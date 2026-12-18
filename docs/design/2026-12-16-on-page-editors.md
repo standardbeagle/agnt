@@ -290,6 +290,8 @@ In v1 a multi-selection opening Show at this width narrows to the primary elemen
 3. Write `serialise(parse(S0))` through that path and read C1.
 4. Restore the inline declaration exactly as it was, value and priority.
 
+**Transitions are paused for the probe** (open and emit). The guard sets an inline `transition-property: none !important` before step 2. After step 4 it flushes the restored value, then puts back the inline `transition-property` exactly. A transition on the probed property otherwise leaves the computed value at its start value right after a write. The probe then read "the sentinel changed nothing" and refused the editor on every element that animates that property, such as a card with `transition: box-shadow .2s`. `TestE2E_Inspect_EditorsOpenOnTransitionedProperties` proves this in Chrome for box-shadow, transform and filter. It also checks that the element's inline style is unchanged afterwards.
+
 **The outcome.** The visual editor is offered only if both hold:
 - **C1 equals C0.** The oracle is the page's own value as the browser rendered it, not a value the editor produced.
 - **The re-parsed specified value from step 3 equals `parse(S0)`.** This catches a misread that renders the same at this size, such as `minmax(0, 1fr)` read as `1fr`, or a % read as px.

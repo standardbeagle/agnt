@@ -382,8 +382,46 @@
         grip.style.cssText = 'position:absolute;top:6px;left:6px;padding:0;width:20px;height:20px;border:1px solid white;border-radius:4px;pointer-events:auto;touch-action:none;cursor:grab;color:white;background:' + TOKENS.colors.primary;
         grip.addEventListener('pointerdown', startLayoutDrag);
         box.appendChild(grip);
+        placeLayoutGrip(grip, rect, mount);
       }
     }
+  }
+
+  // placeLayoutGrip puts the layout-move grip on the first corner of the
+  // selection that the panel and the quick palette do not cover and that is
+  // in the window: inside top-left, top-right, bottom-left, bottom-right,
+  // then just above the element. A full-width element under the panel kept
+  // its grip under the panel, where no click could reach it.
+  function placeLayoutGrip(grip, rect, mount) {
+    var size = 20;
+    var obstacles = [];
+    if (state.panel && state.panel.isConnected) obstacles.push(state.panel.getBoundingClientRect());
+    var pal = mount && mount.querySelector ? mount.querySelector('#__devtool-palette') : null;
+    if (!pal) pal = document.getElementById('__devtool-palette');
+    if (pal && pal.getClientRects && pal.getClientRects().length) obstacles.push(pal.getBoundingClientRect());
+    var candidates = [
+      [rect.left + 6, rect.top + 6],
+      [rect.right - size - 6, rect.top + 6],
+      [rect.left + 6, rect.bottom - size - 6],
+      [rect.right - size - 6, rect.bottom - size - 6],
+      [rect.left, rect.top - size - 4],
+      [rect.right - size, rect.top - size - 4],
+      [rect.left, rect.bottom + 4]
+    ];
+    function clear(x, y) {
+      if (x < 0 || y < 0 || x + size > window.innerWidth || y + size > window.innerHeight) return false;
+      for (var i = 0; i < obstacles.length; i++) {
+        var o = obstacles[i];
+        if (x < o.right && x + size > o.left && y < o.bottom && y + size > o.top) return false;
+      }
+      return true;
+    }
+    var pick = candidates[0];
+    for (var c = 0; c < candidates.length; c++) {
+      if (clear(candidates[c][0], candidates[c][1])) { pick = candidates[c]; break; }
+    }
+    grip.style.left = (pick[0] - rect.left) + 'px';
+    grip.style.top = (pick[1] - rect.top) + 'px';
   }
 
   function scheduleOutlineUpdate() {
@@ -1964,6 +2002,7 @@
       function onUp() {
         document.removeEventListener('mousemove', onMove);
         document.removeEventListener('mouseup', onUp);
+        scheduleOutlineUpdate();
         try { window.__devtool_core.endDragShield(); } catch (e) { /* optional */ }
         titleBar.style.cursor = 'grab';
 
@@ -14047,6 +14086,7 @@
       ? opts.pickSentinel(C0, S0)
       : pickShadowSentinel(C0, S0);
     var result;
+    var resumeTransitions = pauseTransitions(element, property);
 
     try {
       // Step 2: Sentinel write through the same preview path and priority
@@ -14093,9 +14133,28 @@
           element.style.removeProperty(property);
         }
       }
+      resumeTransitions();
     }
 
     return result;
+  }
+
+  // pauseTransitions turns the element's transitions off while a guard
+  // probes a property: with a transition on that property (common for
+  // transform, filter and box-shadow), the computed value right after a
+  // write is still the start of the transition, so the probe read "the
+  // write did nothing" and refused the editor. The returned function
+  // flushes the restored value first, so turning transitions back on starts
+  // no animation, then restores the inline transition-property exactly.
+  function pauseTransitions(element, property) {
+    var prevVal = element.style.getPropertyValue('transition-property');
+    var prevPrio = element.style.getPropertyPriority('transition-property');
+    element.style.setProperty('transition-property', 'none', 'important');
+    return function() {
+      try { getComputedStyle(element).getPropertyValue(property); } catch (e) { /* flush only */ }
+      if (prevVal) element.style.setProperty('transition-property', prevVal, prevPrio);
+      else element.style.removeProperty('transition-property');
+    };
   }
 
   // Emit guard per spec §2.0.
@@ -14129,6 +14188,7 @@
       ? opts.pickSentinel(cBefore, out)
       : pickShadowSentinel(cBefore, out);
     var result;
+    var resumeTransitions = pauseTransitions(element, property);
 
     try {
       // 2. Re-run sentinel through the same preview path and priority
@@ -14168,6 +14228,7 @@
           element.style.removeProperty(property);
         }
       }
+      resumeTransitions();
     }
 
     return result;
@@ -19772,6 +19833,8 @@
     } catch (e) {
       // CustomEvent constructor unsupported in some legacy IE — degrade silently.
     }
+    // The palette is placed now: the layout grip picks a corner clear of it.
+    scheduleOutlineUpdate();
   }
 
   // Close the style editor and clean up

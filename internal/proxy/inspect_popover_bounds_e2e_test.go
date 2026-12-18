@@ -230,3 +230,40 @@ func TestE2E_Inspect_FontPickerOpenedFromAHiddenRow(t *testing.T) {
 	require.GreaterOrEqual(t, got.Menu["l"], got.Content["l"]-0.5)
 	require.LessOrEqual(t, got.Menu["r"], got.Content["r"]+0.5)
 }
+
+// TestE2E_Inspect_EditorsOpenOnTransitionedProperties: a property with a
+// CSS transition (box-shadow, transform and filter on a card that animates
+// its hover state, as most design systems do) still opens its visual
+// editor. The editors' probe wrote a sentinel and read the computed value
+// back; with a transition the computed value was still the start value, so
+// the probe refused with "this property cannot be previewed on this
+// element". The probe pauses transitions and leaves the element's inline
+// style exactly as it was.
+func TestE2E_Inspect_EditorsOpenOnTransitionedProperties(t *testing.T) {
+	page := `<!doctype html><html><head><style>
+	  #card { width: 240px; height: 80px; margin: 40px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3);
+	    transform: rotate(0deg) scale(1); filter: saturate(100%);
+	    transition: box-shadow 300ms ease, transform 300ms ease-out, filter 200ms linear; }
+	</style></head><body><div id="card" style="color: red">Card</div></body></html>`
+	ctx := startInspectFixture(t, 1280, 800, page, "card")
+	for _, c := range []struct{ prop, button, popover string }{
+		{"box-shadow", "[data-shadow-button]", "[data-shadow-editor]"},
+		{"transform", "[data-transform-button]", "[data-transform-editor]"},
+		{"filter", "[data-filter-button]", "[data-filter-editor]"},
+	} {
+		var ignored any
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
+		  var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
+		  se.open(cw.document.getElementById('card'));
+		  var row = __i.panel().querySelector('[data-property-row="%s"]'); var b = row && row.querySelector('%s');
+		  if (b) b.click();
+		})()`, c.prop, c.button), &ignored)))
+		err := cdp.Run(ctx, cdp.Poll(fmt.Sprintf(`!!__i.panel().querySelector('%s')`, c.popover), nil, cdp.WithPollingTimeout(10*time.Second)))
+		var notice, style string
+		evalJSON(ctx, t, fmt.Sprintf(`var row = __i.panel().querySelector('[data-property-row="%s"]');
+		  var n = row && row.querySelector('small'); return n ? n.textContent : '';`, c.prop), &notice)
+		evalJSON(ctx, t, `return __i.page('card').getAttribute('style');`, &style)
+		require.NoError(t, err, "%s editor opened on a transitioned property (row notice %q)", c.prop, notice)
+		require.Equal(t, "color: red;", style, "%s: the probe left the inline style as it was", c.prop)
+	}
+}

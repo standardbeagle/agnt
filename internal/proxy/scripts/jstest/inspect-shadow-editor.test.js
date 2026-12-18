@@ -357,6 +357,42 @@ describe('E2a: open guard and emit guard refusals', () => {
     expect(notice.textContent).toBe('this property cannot be previewed on this element');
   });
 
+  it('a transition on the property does not refuse the editor: the probe pauses transitions and restores the inline style', async () => {
+    const t = await boot();
+    const el = t.el('a');
+    el.setAttribute('style', 'transition: box-shadow 1s ease; color: red');
+    const before = el.style.cssText;
+    // Model a running transition: while transition-property is not none,
+    // a write to box-shadow still reads the start value.
+    const origGCS = t.win.getComputedStyle.bind(t.win);
+    let probedWithTransitions = 0;
+    t.win.getComputedStyle = (node, pseudo) => {
+      const real = origGCS(node, pseudo);
+      if (node !== el) return real;
+      return new Proxy(real, {
+        get(target, prop) {
+          if (prop === 'getPropertyValue') {
+            return (q) => {
+              if (q === 'box-shadow' && el.style.getPropertyValue('transition-property') !== 'none' && el.style.getPropertyValue('box-shadow')) {
+                probedWithTransitions++;
+                return '0 2px 4px rgba(0, 0, 0, 0.1), 0 8px 24px 2px rgba(0, 0, 0, 0.2)';
+              }
+              return target.getPropertyValue(q);
+            };
+          }
+          const v = target[prop];
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      });
+    };
+    t.se.open(el);
+    await tick(10);
+    expect(probedWithTransitions).toBe(0);
+    expect(t.shadowBtn('box-shadow')).not.toBeNull();
+    expect(t.row('box-shadow').querySelector('[data-shadow-notice]')).toBeNull();
+    expect(el.style.cssText).toBe(before);
+  });
+
   it('also refuses an !important page rule via the open sentinel and restores inline value + priority', async () => {
     const t = await boot();
     const el = t.el('imp');
