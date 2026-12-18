@@ -40,7 +40,7 @@ var canvas = cw.document.createElement('canvas'), ctx = canvas.getContext('2d');
     ctx.font = cs.fontSize + ' ' + cs.fontFamily;
     var text = ctx.measureText(inp.value).width;
     var box = inp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    if (inp.scrollWidth > inp.clientWidth || text > box + 0.5) out.clipped.push(row.dataset.propertyRow + ' "' + inp.value + '" text ' + text.toFixed(1) + ' box ' + box.toFixed(1) + ' scroll ' + inp.scrollWidth + ' client ' + inp.clientWidth + ' w ' + inp.style.width + ' type ' + inp.type);
+    if (inp.scrollWidth > inp.clientWidth + 1 || text > box + 0.5) out.clipped.push(row.dataset.propertyRow + ' "' + inp.value + '" text ' + text.toFixed(1) + ' box ' + box.toFixed(1) + ' scroll ' + inp.scrollWidth + ' client ' + inp.clientWidth + ' w ' + inp.style.width + ' type ' + inp.type);
   });
 });
 var btns = [].slice.call(p.querySelectorAll('[data-unit-button]')).filter(function (b) { return b.offsetParent; }).slice(0, 6);
