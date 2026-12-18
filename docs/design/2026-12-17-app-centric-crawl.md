@@ -71,7 +71,7 @@ breakable ──any in-run failure──► stopping (reset, publish nothing mor
 
 Every guarded report identifies the remaining risk of a GET handler or a same-origin WebSocket that writes on the server.
 
-**Static assets from other origins (user decision, 2026-12-17; on by default).** In guarded mode, a paused request that is a GET for a stylesheet, font or image at an `https` URL on another origin is not refused. agnt's Go fetcher fetches it instead and answers the browser with `Fetch.fulfillRequest`. The browser then loads the sheet as it would in production, so the design library and the CSS state graph read CDN-hosted CSS. Without this, every CDN stylesheet would be listed as unread. `proxy.StaticAssetFetcher` shares the public plane’s `guardedUpstreamFetcher.getHop`. Chrome follows each redirect and the guard checks the new request before fetching it. This preserves the final stylesheet URL as the base for imports and assets.
+**Static assets from other origins (user decision, 2026-12-17; on by default).** In guarded mode, agnt’s Go fetcher handles paused GET requests for stylesheets, fonts and images on other origins over HTTPS on port 443 only (explicit or implied). It answers the browser with `Fetch.fulfillRequest`. The browser then loads the sheet as it would in production, so the design library and the CSS state graph read CDN-hosted CSS. Without this, every CDN stylesheet would be listed as unread. `proxy.StaticAssetFetcher` shares the public plane’s `guardedUpstreamFetcher.getHop`. The guard refuses redirects back to the app, including the proxy and backend origins. Chrome follows each permitted redirect and the guard checks the new request before fetching it. This preserves the final stylesheet URL as the base for imports and assets.
 - **Reference-bound.** It fetches only the URL of the paused request, never a URL a tool or the AI names. There is no MCP fetch action.
 - **SSRF.** `https` only (plain `http` assets stay refused). Every resolved address must pass `publish.CheckUpstreamOrigin`'s deny-list (private, loopback, link-local and metadata, CGNAT, multicast, unspecified, NAT64 forms). It dials the validated address itself (pin-and-dial), re-checks every redirect hop, and caps the chain at 5.
 - **Limits.**
@@ -82,8 +82,9 @@ Every guarded report identifies the remaining risk of a GET handler or a same-or
 
   A limit refuses the request, and the report names the reason.
 - **No credentials.** The request carries only `User-Agent` and `Accept`. The page's cookies, `Authorization` header and client certificates are never forwarded, so an asset that needs them is refused and listed. The guard passes through `Access-Control-Allow-Origin` when present, the absolute `Location` on redirects, and the original `Content-Type` and bytes on success.
+- **Known CORS limit.** The fetcher does not forward the page’s `Origin` header. If a font CDN only echoes a specific requesting origin, the font fails Chrome’s CORS check and is reported as unread.
 - **Cache.** One cache per crawl run, keyed by URL, in memory only and never persisted.
-- **Report.** Every fetch and every refusal, with its reason, is listed in the crawl report (`static_assets`, `assets_fetched`, `assets_refused`, `asset_bytes`).
+- **Report.** The crawl report lists up to 200 successes (including cache hits) and 400 refusals with reasons in `static_assets`. `asset_log_cut` counts omitted entries. The totals in `assets_fetched`, `assets_refused` and `asset_bytes` cover the whole crawl.
 - **Mode.** Guarded only. Breakable mode does not use it and is not widened.
 
 The states summary records up to 200 references from CDP stylesheet text in `sheets.refs`, with the remainder counted in `sheets.refs_cut`. Each reference resolves against its own stylesheet URL.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -96,10 +97,31 @@ func assetTypeError(rt network.ResourceType, asset proxy.StaticAsset) error {
 }
 
 func assetHopKey(raw string) string {
-	key, _, _ := strings.Cut(raw, "#")
-	return key
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	if (u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") {
+		u.Host = strings.TrimSuffix(u.Host, ":"+u.Port())
+	}
+	// Clean escaped segments so an encoded slash stays within its segment.
+	escaped := u.EscapedPath()
+	if escaped == "" {
+		escaped = "/"
+	}
+	cleaned := path.Clean(escaped)
+	if cleaned != "/" && (strings.HasSuffix(escaped, "/") || strings.HasSuffix(escaped, "/.") || strings.HasSuffix(escaped, "/..")) {
+		cleaned += "/"
+	}
+	u.RawPath = cleaned
+	u.Path, _ = url.PathUnescape(cleaned)
+	u.Fragment, u.RawFragment = "", ""
+	return u.String()
 }
 
+var errAssetFetchPanic = errors.New("static asset fetch panicked")
 var errAssetByteLimit = errors.New("static asset byte limit per crawl exceeded")
 
 // load coalesces transport work. Each caller checks its own resource type.
@@ -141,13 +163,18 @@ func (a *crawlAssets) load(ctx context.Context, rawURL string) (proxy.StaticAsse
 	}
 	a.mu.Unlock()
 
+	// A panic leaves the sentinel intact. Wake waiters with an error and
+	// allow a retry while the original panic continues unwinding.
+	entry.err = errAssetFetchPanic
+	defer func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if entry.err == errAssetFetchPanic || errors.Is(entry.err, context.Canceled) || errors.Is(entry.err, context.DeadlineExceeded) || entry.err == errAssetByteLimit {
+			delete(a.cache, rawURL)
+		}
+		close(entry.ready)
+	}()
 	entry.asset, entry.err = a.fetchBounded(ctx, rawURL, slots)
-	a.mu.Lock()
-	if errors.Is(entry.err, context.Canceled) || errors.Is(entry.err, context.DeadlineExceeded) || entry.err == errAssetByteLimit {
-		delete(a.cache, rawURL)
-	}
-	close(entry.ready)
-	a.mu.Unlock()
 	return entry.asset, false, entry.err
 }
 
@@ -184,11 +211,7 @@ func (a *crawlAssets) fetchBounded(ctx context.Context, rawURL string, slots *se
 	return asset, nil
 }
 
-func (a *crawlAssets) get(ctx context.Context, rawURL string, rt network.ResourceType) (proxy.StaticAsset, error) {
-	asset, cached, err := a.load(ctx, rawURL)
-	if err == nil {
-		err = assetTypeError(rt, asset)
-	}
+func assetRecord(rawURL string, rt network.ResourceType, cached bool) designlib.AssetFetch {
 	var clean string
 	if u, parseErr := url.Parse(rawURL); parseErr == nil {
 		u.User = nil
@@ -196,31 +219,55 @@ func (a *crawlAssets) get(ctx context.Context, rawURL string, rt network.Resourc
 		u.ForceQuery = false
 		clean = u.String()
 	}
-	record := designlib.AssetFetch{URL: clean, Type: strings.ToLower(string(rt)), Cached: cached}
+	return designlib.AssetFetch{URL: clean, Type: strings.ToLower(string(rt)), Cached: cached}
+}
+
+func (a *crawlAssets) refuse(rawURL string, rt network.ResourceType, cached bool, err error) {
+	record := assetRecord(rawURL, rt, cached)
+	record.Refused = err.Error()
+	// net/http's URL error includes the full URL, possibly after a redirect.
+	var transportErr *url.Error
+	if errors.As(err, &transportErr) {
+		record.Refused = transportErr.Err.Error()
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if err != nil {
-		a.refused++
-		record.Refused = err.Error()
-		// net/http's URL error includes the full URL, possibly after a redirect.
-		var transportErr *url.Error
-		if errors.As(err, &transportErr) {
-			record.Refused = transportErr.Err.Error()
-		}
-	} else {
-		a.fetched++
-		record.Status = asset.Status
-		if asset.Location != "" {
-			next := assetHopKey(asset.Location)
-			a.hops[next] = max(a.hops[next], a.hops[assetHopKey(rawURL)]+1)
-		}
-		record.Bytes = len(asset.Body)
-	}
-	if len(a.log) < maxAssetLog {
+	a.refused++
+	if a.refused <= maxAssetsPerCrawl {
 		a.log = append(a.log, record)
 	}
+}
+
+func (a *crawlAssets) get(ctx context.Context, rawURL string, rt network.ResourceType) (proxy.StaticAsset, error) {
+	return a.getChecked(ctx, rawURL, rt, nil)
+}
+
+func (a *crawlAssets) getChecked(ctx context.Context, rawURL string, rt network.ResourceType, appOrigin func(string) bool) (proxy.StaticAsset, error) {
+	asset, cached, err := a.load(ctx, rawURL)
+	if err == nil {
+		err = assetTypeError(rt, asset)
+		if asset.Status >= 300 && asset.Status < 400 && appOrigin != nil && appOrigin(crawlOrigin(asset.Location)) {
+			err = errors.New("redirect into the app's own origin refused")
+		}
+	}
 	if err != nil {
+		a.refuse(rawURL, rt, cached, err)
 		return proxy.StaticAsset{}, err
+	}
+	record := assetRecord(rawURL, rt, cached)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.fetched++
+	record.Status = asset.Status
+	if asset.Location != "" {
+		next := assetHopKey(asset.Location)
+		a.hops[next] = max(a.hops[next], a.hops[assetHopKey(rawURL)]+1)
+	}
+	record.Bytes = len(asset.Body)
+
+	if a.fetched <= maxAssetLog {
+		a.log = append(a.log, record)
 	}
 	return asset, nil
 }

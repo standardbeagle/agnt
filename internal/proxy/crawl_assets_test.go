@@ -161,3 +161,19 @@ func TestStaticAssetFetch_RefusesOversizeBody(t *testing.T) {
 	_, err := NewStaticAssetFetcher(cfg).Fetch(t.Context(), "https://example.com/x.css")
 	require.ErrorContains(t, err, "exceeds")
 }
+
+func TestStaticAssetFetch_RefusesNon443Port(t *testing.T) {
+	const other = "https://example.com:8443/x.css"
+	const reason = "static assets are fetched from port 443 only"
+	cfg, dials := staticAssetFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other, http.StatusFound)
+	})
+	f := NewStaticAssetFetcher(cfg)
+	_, err := f.Fetch(t.Context(), other)
+	require.EqualError(t, err, reason)
+	require.Empty(t, *dials)
+	asset, err := f.Fetch(t.Context(), "https://example.com:443/start")
+	require.EqualError(t, err, reason)
+	require.Empty(t, asset.Location)
+	require.Equal(t, []string{publicAddr.String() + ":443"}, *dials)
+}

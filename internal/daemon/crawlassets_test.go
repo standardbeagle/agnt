@@ -90,7 +90,7 @@ func TestCrawlAssets_PerOriginCap(t *testing.T) {
 	require.ErrorContains(t, err, "per crawl")
 	require.Len(t, f.urls, 400)
 	log, fetched, refused, _, _ := a.report()
-	require.Len(t, log, 200)
+	require.Len(t, log, maxAssetLog+5)
 	require.Equal(t, 400, fetched)
 	require.Equal(t, 5, refused)
 }
@@ -360,5 +360,104 @@ func TestCrawlAssets_WaiterCancellation(t *testing.T) {
 		close(f.release)
 		require.ErrorIs(t, <-waiter, context.Canceled)
 		require.NoError(t, <-first)
+	})
+}
+
+func TestCrawlAssets_HopKeyCanonical(t *testing.T) {
+	const location = "https://CDN.test:443/a/../b"
+	const raw = "https://cdn.test/b"
+	require.Equal(t, raw, assetHopKey(location))
+	require.Equal(t, "http://cdn.test/", assetHopKey("HTTP://CDN.test:80#frag"))
+	require.Equal(t, "https://cdn.test:8443/b/?z=%2F&a=1", assetHopKey("https://CDN.test:8443/a/../b/?z=%2F&a=1#frag"))
+	require.Equal(t, "https://bad%zz#frag", assetHopKey("https://bad%zz#frag"))
+
+	a := newCrawlAssets(&fakeAssetFetcher{asset: proxy.StaticAsset{Status: 302, Location: location}})
+	for range 6 {
+		_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+		require.NoError(t, err)
+	}
+	_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+	require.EqualError(t, err, "redirect chain exceeded 5 hops")
+	require.Equal(t, map[string]int{raw: 6}, a.hops)
+}
+
+func TestCrawlAssets_RedirectIntoAppRefused(t *testing.T) {
+	for _, location := range []string{"https://APP.test:443/new.css", "https://backend.test/new.css"} {
+		g := guardedCrawl("https://app.test", func(raw string) { t.Errorf("blocked %s", raw) }, func(reason string) { t.Fatal(reason) })
+		g.targetOrigin = crawlOrigin("https://backend.test")
+		g.assets = newCrawlAssets(&fakeAssetFetcher{asset: proxy.StaticAsset{Status: 302, Location: location}})
+		socket := &assetGuardSocket{sentDisposition: make(chan struct{}), waitSends: 2, scriptedGuardSocket: scriptedGuardSocket{events: []string{
+			`{"method":"Fetch.requestPaused","params":{"requestId":"a","resourceType":"Stylesheet","request":{"url":"https://cdn.test/old.css?token=secret","method":"GET"}}}`,
+			`{"id":2,"result":{}}`,
+		}}}
+		require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+		require.Len(t, socket.sent, 2)
+		require.Contains(t, socket.sent[1], "Fetch.failRequest")
+		log, fetched, refused, _, _ := g.assets.report()
+		require.Zero(t, fetched)
+		require.Equal(t, 1, refused)
+		require.Equal(t, []designlib.AssetFetch{{URL: "https://cdn.test/old.css", Type: "stylesheet", Refused: "redirect into the app's own origin refused"}}, log)
+	}
+}
+
+func TestCrawlAssets_RefusalsLoggedPastSuccessCap(t *testing.T) {
+	a := newCrawlAssets(&fakeAssetFetcher{asset: proxy.StaticAsset{Status: 200, MediaType: "text/css"}})
+	const raw = "https://cdn.test/x.css"
+	for range maxAssetLog + 1 {
+		_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+		require.NoError(t, err)
+	}
+	for range maxAssetsPerCrawl + 2 {
+		_, err := a.get(t.Context(), raw, network.ResourceTypeFont)
+		require.Error(t, err)
+	}
+	log, fetched, refused, _, cut := a.report()
+	require.Equal(t, maxAssetLog+1, fetched)
+	require.Equal(t, maxAssetsPerCrawl+2, refused)
+	require.Len(t, log, maxAssetLog+maxAssetsPerCrawl)
+	for _, record := range log[maxAssetLog:] {
+		require.Equal(t, "content-type text/css does not match font", record.Refused)
+	}
+	require.Equal(t, 3, cut)
+}
+
+type panicOnceAssetFetcher struct{ release chan struct{} }
+
+func (f *panicOnceAssetFetcher) Fetch(context.Context, string) (proxy.StaticAsset, error) {
+	if f.release != nil {
+		<-f.release
+		f.release = nil
+		panic("fetch failed")
+	}
+	return proxy.StaticAsset{Status: 200, MediaType: "text/css"}, nil
+}
+
+func TestCrawlAssets_PanicInFetchReleasesWaiters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const raw = "https://cdn.test/x.css"
+		release := make(chan struct{})
+		a := newCrawlAssets(&panicOnceAssetFetcher{release})
+		recovered := make(chan any, 1)
+		go func() {
+			defer func() { recovered <- recover() }()
+			a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+		}()
+		synctest.Wait()
+		waiter := make(chan error, 1)
+		go func() {
+			_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+			waiter <- err
+		}()
+		synctest.Wait()
+		close(release)
+		require.Equal(t, "fetch failed", <-recovered)
+		select {
+		case err := <-waiter:
+			require.ErrorIs(t, err, errAssetFetchPanic)
+		case <-time.After(time.Second):
+			t.Fatal("waiter stranded after fetch panic")
+		}
+		_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+		require.NoError(t, err)
 	})
 }

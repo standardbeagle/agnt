@@ -481,7 +481,9 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				workers.Add(1)
 				go func(session string, id fetch.RequestID) {
 					defer workers.Done()
-					asset, fetchErr := g.assets.get(ctx, raw, rt)
+					asset, fetchErr := g.assets.getChecked(ctx, raw, rt, func(origin string) bool {
+						return g.origins[origin] || (origin != "" && origin == g.targetOrigin)
+					})
 					var sendErr error
 					if fetchErr != nil {
 						sendErr = send(session, "Fetch.failRequest", fetch.FailRequest(id, network.ErrorReasonBlockedByClient), nil, nil)

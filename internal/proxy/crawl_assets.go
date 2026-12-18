@@ -36,18 +36,18 @@ func NewStaticAssetFetcher(c StaticAssetFetcherConfig) *StaticAssetFetcher {
 	}}
 }
 
-// net/http would automatically send Basic auth for userinfo, including
-// on a redirect.
-func assetURLWithoutCredentials(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.User == nil
-}
+var errStaticAssetPort = errors.New("static assets are fetched from port 443 only")
 
 // Fetch takes only a URL: no caller headers, cookies or credentials can be forwarded.
 func (s *StaticAssetFetcher) Fetch(ctx context.Context, rawURL string) (StaticAsset, error) {
 	var asset StaticAsset
-	if !assetURLWithoutCredentials(rawURL) {
+	// net/http would automatically send Basic auth for userinfo.
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User != nil {
 		return asset, errors.New("invalid static asset URL or embedded credentials")
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return asset, errStaticAssetPort
 	}
 	ctx, cancel := context.WithTimeout(ctx, upstreamFetchTimeout)
 	defer cancel()
@@ -70,6 +70,9 @@ func (s *StaticAssetFetcher) Fetch(ctx context.Context, rawURL string) (StaticAs
 		target, err := url.Parse(asset.Location)
 		if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil {
 			return StaticAsset{}, errors.New("redirect target must be https without credentials")
+		}
+		if port := target.Port(); port != "" && port != "443" {
+			return StaticAsset{}, errStaticAssetPort
 		}
 		return asset, nil
 	}
