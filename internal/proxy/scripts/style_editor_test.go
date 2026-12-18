@@ -21,6 +21,7 @@ func TestStyleEditorIsLazy(t *testing.T) {
 		if strings.Contains(combined, "function buildPropertyRow") {
 			t.Errorf("%s bundle: style editor code found in the injected bundle", role)
 		}
+		t.Logf("%s bundle: %d bytes (style editor served separately: %d bytes)", role, len(combined), len(GetStyleEditor()))
 		want := "window.__devtool_style_editor_src = '" + StyleEditorAssetPath() + "'"
 		if !strings.Contains(combined, want) {
 			t.Errorf("%s bundle: missing %q", role, want)
