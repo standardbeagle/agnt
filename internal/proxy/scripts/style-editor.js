@@ -10381,7 +10381,11 @@
     return null;
   }
 
-  function splitTopLevelCommas(tokens) {
+  // splitTopLevelCommasRaw: the grid parser splits on top-level
+  // commas without trimming and keeps empty groups; the gradient parser's
+  // splitTopLevelCommas trims and refuses empty segments. Two functions
+  // with one name would let the later silently replace the earlier.
+  function splitTopLevelCommasRaw(tokens) {
     var groups = [];
     var cur = [];
     var depth = 0;
@@ -10503,7 +10507,7 @@
       if (!collected) return null;
 
       if (fnLc === 'minmax' && mode === 'full') {
-        var parts = splitTopLevelCommas(collected.tokens);
+        var parts = splitTopLevelCommasRaw(collected.tokens);
         if (!parts || parts.length !== 2) return null;
         var minSide = parseSingleTrackArg(parts[0], 'minmax-min');
         var maxSide = parseSingleTrackArg(parts[1], 'minmax-max');
@@ -10576,7 +10580,7 @@
       if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') {
         var col = collectBalancedParenTokens(tokens, i + 1);
         if (!col) return null;
-        var segs = splitTopLevelCommas(col.tokens);
+        var segs = splitTopLevelCommasRaw(col.tokens);
         if (!segs || segs.length !== 2) return null;
         var cntToks = stripWsTokens(segs[0]);
         if (cntToks.length !== 1) return null;
@@ -10653,7 +10657,7 @@
       if (tok.type === 'function' && tok.value.toLowerCase() === 'repeat') {
         var collected = collectBalancedParenTokens(tokens, i + 1);
         if (!collected) return null;
-        var args = splitTopLevelCommas(collected.tokens);
+        var args = splitTopLevelCommasRaw(collected.tokens);
         if (!args || args.length !== 2) return null;
         var countToks = stripWsTokens(args[0]);
         if (countToks.length !== 1) return null;
