@@ -101,6 +101,18 @@ func startInspectPage(t *testing.T, w, h int64, zoom string) context.Context {
 // API synchronously; without, the editor is still the loader's stand-in.
 func startInspectPageOpts(t *testing.T, w, h int64, zoom string, preload bool) context.Context {
 	t.Helper()
+	return startInspectPageWith(t, w, h, zoom, preload, inspectPage, "box-c")
+}
+
+// startInspectFixture opens Inspect on a test's own page, with the editor
+// preloaded, at zoom 1. readyID names an element the page has once loaded.
+func startInspectFixture(t *testing.T, w, h int64, page, readyID string) context.Context {
+	t.Helper()
+	return startInspectPageWith(t, w, h, "1", true, page, readyID)
+}
+
+func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, page, readyID string) context.Context {
+	t.Helper()
 	editorReady := "c.__devtool_style_editor"
 	if preload {
 		editorReady = "c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded()))"
@@ -108,7 +120,7 @@ func startInspectPageOpts(t *testing.T, w, h int64, zoom string, preload bool) c
 	skipIfNoBrowser(t)
 	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(rw, inspectPage)
+		fmt.Fprint(rw, page)
 	}))
 	t.Cleanup(backend.Close)
 	ps := startWrapProxy(t, backend)
@@ -128,7 +140,7 @@ func startInspectPageOpts(t *testing.T, w, h int64, zoom string, preload bool) c
 		cdp.Poll(`(function(){
 		  var f=document.querySelector('iframe'), c=f&&f.contentWindow, host=document.getElementById('__devtool-root');
 		  return !!(c && `+editorReady+` && c.__devtool_transform && c.__devtool_palette &&
-		    c.document.getElementById('box-c') && host && host.shadowRoot &&
+		    c.document.getElementById('`+readyID+`') && host && host.shadowRoot &&
 		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
 		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
 		cdp.Evaluate(inspectJS, &ignored),
