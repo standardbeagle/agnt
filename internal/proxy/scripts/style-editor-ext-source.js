@@ -317,9 +317,16 @@
         } else el.classList.add(to);
         if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
         var after = snapshot(el);
-        var diff = Object.keys(before).concat(Object.keys(after)).find(function(k) {
+        var diffs = Object.keys(before).concat(Object.keys(after)).filter(function(k) {
           return before[k] !== after[k];
         });
+        // Name the difference the user will recognise: the edited property
+        // or its physical longhands first (padding-top, not padding-block-end,
+        // whose rule a stylesheet search can name), then any other property.
+        var mine = [ch.property].concat(host.longhands[ch.property] || []);
+        var logical = /-(block|inline)(-|$)/;
+        var diff = diffs.filter(function(k) { return mine.indexOf(k) >= 0 && !logical.test(k); })[0] ||
+          diffs.filter(function(k) { return !logical.test(k); })[0] || diffs[0];
         if (diff) {
           var winner = host.authored(el, diff, '', scoped ? scope : '');
           return miss((from ? 'swapping ' + from + ' → ' : 'adding ') + to +
