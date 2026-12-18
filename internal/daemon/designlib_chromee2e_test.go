@@ -471,7 +471,7 @@ func TestDesignLib_StatesReadCrossOriginSheet_RealChrome(t *testing.T) {
 	guard.origins[crawlOrigin(cssOrigin.URL)] = true
 	pins, err := guard.browserPins(ctx, nil)
 	require.NoError(t, err)
-	sess := newCrawlBrowser(t.TempDir(), pins)
+	sess := newCrawlBrowser(crawlTestProfile(t), pins)
 	v.sess = sess
 	require.NoError(t, sess.Start(ctx))
 	defer sess.Stop(context.Background())
@@ -620,16 +620,7 @@ func (fixture *assetPage) crawl(t *testing.T, head string) (designlib.StatesSumm
 	}
 	pins, err := guard.browserPins(ctx, nil)
 	require.NoError(t, err)
-	// Chrome can still be flushing its profile after Stop returns, which
-	// fails t.TempDir's strict cleanup; remove the profile with retries.
-	profile, err := os.MkdirTemp("", "agnt-cdn-crawl-*")
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		for i := 0; i < 50 && os.RemoveAll(profile) != nil; i++ {
-			time.Sleep(100 * time.Millisecond)
-		}
-	})
-	sess := newCrawlBrowser(profile, pins)
+	sess := newCrawlBrowser(crawlTestProfile(t), pins)
 	v.sess = sess
 	require.NoError(t, sess.Start(ctx))
 	defer sess.Stop(context.Background())
@@ -785,4 +776,19 @@ func TestDesignLib_TargetOriginAssetRoutedThroughProxy_RealChrome(t *testing.T) 
 	_, blocked, _ := fixture.crawl(t, `<link rel="stylesheet" href="/site.css">`)
 	require.Empty(t, blocked)
 	require.True(t, proxied.Load(), "backend did not receive /img/dot.png through the proxy")
+}
+
+// crawlTestProfile is a Chrome profile directory for one test. Chrome can
+// still be flushing it after Stop returns, which fails t.TempDir's strict
+// cleanup, so it is removed with retries instead.
+func crawlTestProfile(t *testing.T) string {
+	t.Helper()
+	profile, err := os.MkdirTemp("", "agnt-crawl-test-*")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		for i := 0; i < 50 && os.RemoveAll(profile) != nil; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	return profile
 }
