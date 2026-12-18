@@ -174,13 +174,9 @@ func handlePublicInstrumentationAsset(w http.ResponseWriter, r *http.Request) {
 // response is cached immutably: a different bundle ships under a different hash,
 // so the browser fetches it once per version and reuses it across page loads.
 func handleInstrumentationAsset(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, instrumentationAssetPrefix) || !strings.HasSuffix(r.URL.Path, ".js") {
-		http.NotFound(w, r)
-		return
-	}
 	// The style editor, loaded on demand by style-editor-loader.js the first
 	// time Inspect opens (not part of any bundle).
-	if strings.HasPrefix(r.URL.Path, scripts.StyleEditorAssetPrefix) {
+	if strings.HasPrefix(r.URL.Path, scripts.StyleEditorAssetPrefix) && strings.HasSuffix(r.URL.Path, ".js") {
 		body := []byte(scripts.GetStyleEditor())
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		if r.URL.Path == scripts.StyleEditorAssetPath() {
@@ -195,6 +191,10 @@ func handleInstrumentationAsset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write(body)
+		return
+	}
+	if !strings.HasPrefix(r.URL.Path, instrumentationAssetPrefix) || !strings.HasSuffix(r.URL.Path, ".js") {
+		http.NotFound(w, r)
 		return
 	}
 	loadCachedScript()
