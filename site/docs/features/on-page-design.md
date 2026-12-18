@@ -290,14 +290,31 @@ why. Your AI gets the same explanation with the edit.
   **Show at this width** for an element they affect.
 - Several elements can't be edited inside the responsive frame; Show at
   this width narrows to the first one.
-- A move (the grip above the element) previews as a `transform`; your
-  assistant is told to change the layout so the element lands there.
-- `filter`, `backdrop-filter`, numeric grid placement and spans
-  have no visual editor; their rows take typed values.
+- Two different handles move an element. The round handle above the
+  element offsets it and previews as a `transform`; your assistant is told
+  to place it in the layout (margin, inset, grid or flex placement). The
+  square grip (see **Move in the layout**) changes its place in the
+  document order instead.
+- Layout moves work on one element at a time, in the base style.
+- Numeric grid placement and spans (`grid-column: 2 / span 3`) have no
+  visual editor; their rows take typed values. Named areas do (**Grid
+  areas**).
+- Matrix and 3D transforms are shown read-only in the transform editor and
+  edited as text. `@keyframes` rules are not edited; an animation's name,
+  timing and playback are.
+- `clip-path`, `mask` and `mix-blend-mode` take typed values.
 - A value the visual editor cannot read exactly stays a text row, with a
   note saying why.
 - Values from a cross-origin stylesheet are edited and sent, but without the
   rule they came from.
+- Source mapping waits up to 3 seconds at Attach; a lookup still running
+  then is sent as unmapped, with that reason. Class swaps are offered for
+  Tailwind only.
+- Caps fail loudly, with a count: a selection holds at most 200 elements,
+  the font picker reads at most 2,000 elements, the Layers tree shows at
+  most 200 rows, the grid overlay draws at most 48 tracks per axis, a
+  message over 64 KB is refused (send its attachments one at a time), and
+  a source map over 5 MB is not read.
 
 ## Watch it
 
