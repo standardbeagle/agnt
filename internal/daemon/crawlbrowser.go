@@ -65,6 +65,10 @@ func (r *crawlRun) startBrowser() error {
 const crawlIdleJS = `(()=>{
  let pending=0,last=performance.now();
  const changed=()=>{last=performance.now()};
+ // A click can start a document navigation without mutating the old page.
+ // Do not let wait_idle inherit the old page's pre-click quiet interval.
+ for(const event of ["click","keydown","input","change","submit","beforeunload","load"])
+   window.addEventListener(event,changed,true);
  new MutationObserver(changed).observe(document,{childList:true,subtree:true,attributes:true,characterData:true});
  const fetch=window.fetch;
  window.fetch=async function(...args){pending++;try{return await fetch.apply(this,args)}finally{pending--;changed()}};
@@ -75,7 +79,7 @@ const crawlIdleJS = `(()=>{
    this.addEventListener("loadend",done,{once:true});
    try{return send.apply(this,args)}catch(e){this.removeEventListener("loadend",done);done();throw e}
  };
- window.__agntCrawlIdle=()=>pending===0 && performance.now()-last>=500
+ window.__agntCrawlIdle=()=>document.readyState==="complete" && pending===0 && performance.now()-last>=500
 })()`
 
 func (b *crawlBrowser) start(ctx context.Context, g *crawlGuard) error {

@@ -238,7 +238,14 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		isTopLevelNavigation(resp.Request) &&
 		isFullHTMLDocument(modifiedBody)
 	authCfgJS := ps.AuthBreakoutRules().clientConfigJS()
+	// The verified driver operates on the top document. Wrapping it would
+	// hide the app from DOM and accessibility queries and replace a form
+	// POST response with an iframe GET, losing refusal evidence.
+	crawlDocument := false
 	if topLevel {
+		_, crawlDocument = ps.crawlPins.Load(resp.Request.Header.Get("X-Agnt-Crawl-Run"))
+	}
+	if topLevel && !crawlDocument {
 		if c := replayCaptureFrom(resp.Request.Context()); c != nil {
 			c.wrapped = true
 		}
@@ -255,8 +262,8 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		}
 		modifiedBody = BuildShellDocument(ps.ID, shellFrameID(fid), contentFrameSrc(reqURI, fid), shellCfgJS)
 	} else {
-		// Stamp the content role only when this is genuinely our content frame
-		// (the request carries the frame marker minted in the shell). A
+		// Stamp the content role for the verified driver and our content
+		// frame (identified by the marker minted in the shell). A
 		// markerless response — a foreign app-embedded iframe, an HTML fragment,
 		// or a direct unit-test call — gets the bundle with no role marker, so
 		// scripts/frames.js resolves the role: a top frame is canonical content
@@ -273,9 +280,14 @@ func (ps *ProxyServer) modifyResponse(resp *http.Response) error {
 		if m := ps.mocks.Load(); m != nil {
 			modifiedBody, headJS = m.RewriteHTML(modifiedBody), m.HeadJS()
 		}
+		if crawlDocument {
+			markerID = frameIDForPath(resp.Request.URL.Path)
+		}
 		if markerID != "" {
 			modifiedBody = InjectContentRuntime(modifiedBody, ps.ID, markerID, authCfgJS+ps.outboxConfigJS()+headJS)
-			stripFrameDenyHeaders(resp)
+			if !crawlDocument {
+				stripFrameDenyHeaders(resp)
+			}
 		} else {
 			modifiedBody = InjectInstrumentationAndMeta(modifiedBody, ps.ID)
 		}

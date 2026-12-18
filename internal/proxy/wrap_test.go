@@ -413,3 +413,31 @@ func TestBundleIncludesFramesPrimitive(t *testing.T) {
 		}
 	}
 }
+
+func TestModifyResponse_CrawlDocument(t *testing.T) {
+	ps, err := NewProxyServer(ProxyConfig{ID: "shop", TargetURL: "http://127.0.0.1:8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ps.StopChaos()
+	ps.SetCrawlPin("registered", map[string]string{"127.0.0.1": "127.0.0.1"})
+	check := func(nonce string, wrapped bool) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/cart", nil)
+		req.Header.Set("Sec-Fetch-Dest", "document")
+		req.Header.Set("X-Agnt-Crawl-Run", nonce)
+		resp := htmlResp(sampleDoc, req)
+		defer resp.Body.Close()
+		if err := ps.modifyResponse(resp); err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		if strings.Contains(body, contentFrameID) != wrapped || strings.Contains(body, "Hello World") == wrapped || !strings.Contains(body, instrumentationAssetPrefix) {
+			t.Errorf("nonce %q, want wrapped=%t, got %s", nonce, wrapped, body)
+		}
+	}
+	check("unknown", true)
+	check("registered", false)
+	ps.ClearCrawlPin("registered")
+	check("registered", true)
+}

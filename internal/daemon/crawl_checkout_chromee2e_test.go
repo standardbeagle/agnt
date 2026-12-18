@@ -202,7 +202,7 @@ func TestCrawlE2E_CheckoutModel(t *testing.T) {
 func checkCheckoutReport(t *testing.T, result []byte, runErr error, stderr string) {
 	t.Helper()
 	var report struct {
-		Summary   struct{ Scenarios, Failed, Errors int }
+		Summary   struct{ Scenarios, Passed, Failed, Errors, NotChecked int }
 		Scenarios []struct {
 			Name, Outcome string
 			Failure       json.RawMessage
@@ -211,7 +211,7 @@ func checkCheckoutReport(t *testing.T, result []byte, runErr error, stderr strin
 			Transitions        struct{ NoSurface, Total int }
 			MissingTransitions []string
 			Pairs              struct{ Covered, Total int }
-			Refusals           struct{ Total int }
+			Refusals           struct{ Covered, Total, NoRoute, CodesChecked, CodesUnchecked int }
 			Items              struct {
 				Transitions []struct{ Status string }
 				Refusals    []struct{ Machine, Action, State, Role, Status string }
@@ -232,6 +232,7 @@ func checkCheckoutReport(t *testing.T, result []byte, runErr error, stderr strin
 			t.Logf("%s", result)
 		}
 	}
+	t.Logf("statewalk summary %+v, refusals %+v", report.Summary, report.Coverage.Refusals)
 	assert.Positive(t, report.Summary.Scenarios)
 	assert.Len(t, report.Scenarios, report.Summary.Scenarios)
 	assert.Zero(t, report.Summary.Errors)
@@ -278,7 +279,10 @@ func checkCheckoutArtifacts(t *testing.T, runDir, dir, baseline string) {
 	for _, s := range record.Scenarios {
 		assert.Contains(t, s.Stages, "closed", "scenario %d", s.Number)
 	}
-	assert.Equal(t, strings.Repeat(baseline, len(record.Scenarios)+1), string(read(filepath.Join(dir, "resets.log"))))
+	resets := string(read(filepath.Join(dir, "resets.log")))
+	if assert.Equal(t, strings.Repeat(baseline, len(record.Scenarios)+1), resets) {
+		t.Logf("%d resets matched the empty database for %d scenarios", strings.Count(resets, "\n"), len(record.Scenarios))
+	}
 	seeds := strings.Split(strings.TrimSuffix(string(read(filepath.Join(dir, "seeds.log"))), "\n"), "\n")
 	assert.Len(t, seeds, len(record.Scenarios))
 	for _, seed := range seeds {

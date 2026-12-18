@@ -120,6 +120,9 @@ func chromeCrawl(t *testing.T, html string, login bool) (*crawlDriver, *crawlTes
 	}
 	stop := func(reason string) { r.stop("guard", reason) }
 	g := breakableCrawl(base, issuer, r.mocks, nil, func(string) {}, stop)
+	// Match the verified run's proxy registration, including its pinned upstream.
+	px.SetCrawlPin(r.id, map[string]string{"127.0.0.1": "127.0.0.1"})
+	r.unpin = func() { px.ClearCrawlPin(r.id) }
 	g.nonce = r.id
 	pins, err := g.probedPins(t.Context(), nil)
 	require.NoError(t, err)
@@ -239,4 +242,17 @@ func TestCrawlDriver_LazySignInAndPersonaSwitch(t *testing.T) {
 	reply := chromePerform(t, d, "visitor")
 	require.Equal(t, "fault", reply.Result)
 	require.Contains(t, reply.Message, "signed in as wrong@example.com, expected anon")
+}
+
+// The old document can be quiet for seconds before a form click. While
+// navigation is still pending, its old quiet interval must not satisfy wait_idle.
+func TestCrawlDriver_ClickRestartsQuietInterval(t *testing.T) {
+	d, _ := chromeCrawl(t, `<button onclick="window.idleAtClick=window.__agntCrawlIdle()">Add</button>`, false)
+	b := d.run.browser
+	require.NoError(t, b.WaitQuiet(t.Context(), 5*time.Second))
+	require.NoError(t, b.Step(t.Context(), "", crawlmodel.Step{Control: new("Add")}))
+	var idle bool
+	require.NoError(t, b.session.Run(cdp.Evaluate("window.idleAtClick", &idle)))
+	require.False(t, idle)
+	require.NoError(t, b.WaitQuiet(t.Context(), 5*time.Second))
 }
