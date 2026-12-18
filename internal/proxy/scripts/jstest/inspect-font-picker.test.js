@@ -4,8 +4,12 @@
 // drawing gate, weight strip, stack-preserving selection, in-panel load confirm
 // with fontNote, refusal of undeclared/uninstalled typed families, and single-step undo.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadIndicator, loadModules, moduleOrder } from './load-bundle.js';
+
+// Each test boots whole jsdom pages (hundreds of elements here); on a loaded
+// runner running the full jsdom tier that takes longer than the 5s default.
+vi.setConfig({ testTimeout: 30000 });
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });

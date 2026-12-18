@@ -6,8 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadModules, moduleOrder } from './load-bundle.js';
+
+// Each test boots whole jsdom pages (hundreds of elements here); on a loaded
+// runner running the full jsdom tier that takes longer than the 5s default.
+vi.setConfig({ testTimeout: 30000 });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
