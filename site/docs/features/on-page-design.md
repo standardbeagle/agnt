@@ -62,6 +62,41 @@ an element under them can be picked.
   width edit shows when the page is that wide (try it in responsive mode).
   The palette shows which state or width it is editing. Picking another
   element starts again at the base style.
+- **Panel**: drag the panel's edge facing the page to make it 320–560px
+  wide; it remembers the width. Below 400px each row puts its token menu and
+  reset on a second line. Number fields grow with their value, the unit is a
+  `px ▾` menu, and Up/Down step a value (Shift for ten).
+- **Fonts**: the `Aa ▾` button on `font-family` lists the page's
+  `--font-*` tokens, its own fonts, and installed and generic families, each
+  drawn in its own face only when it is already loaded or installed, so
+  opening the list fetches nothing. A font the page declares but has not
+  loaded asks first and says where it is declared. A weight a web font does
+  not declare is unavailable, because the browser would fake it.
+- **Shadows**: the `◧ ▾` button on `box-shadow` and `text-shadow` edits each
+  layer's offset, blur, spread, colour and inset, adds, removes, reorders and
+  turns layers off. A turned-off layer is sent with a note to remove it.
+- **Gradients**: the `◐ ▾` button on `background-image` edits linear,
+  radial and conic gradients: stops on a bar (click to add, drag off to
+  remove), colour hints, an angle dial, a crosshair on the element for a
+  radial centre, repeating and the colour space. Images stay as they are. A
+  value written with the `background` shorthand is changed as
+  `background-image` only.
+- **Grid tracks**: the `▦ ▾` button on `grid-template-columns` and `-rows`
+  lists the tracks (lengths, `fr`, `minmax()`, `repeat()`, line names), and
+  the element shows its track lines: drag a line to resize the tracks beside
+  it, drag inside a gap to change the gap. Two `fr` tracks share their total
+  in quarter steps; a track sized by its content is locked with a padlock.
+- **Several elements**: Shift+click while picking adds or removes elements,
+  and **Select matching** (or Ctrl+A in the panel) selects by tag and
+  classes, with live counts. An edit then applies to each of them as one
+  undo step, and values that differ show `Mixed`. With several elements
+  selected, or on a row you already changed, **Apply to the rule** changes
+  the stylesheet rule they share, in place, so the page shows exactly what
+  the source change will do; **Add to a rule** puts a new property in a
+  rule that matches them all.
+- **Show at this width**: in a width scope, this opens responsive mode at a
+  width where that breakpoint applies; edits made there join the main
+  window's queue and undo history.
 - **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
   editor, the palette or the handles, one step at a time, across
   re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
@@ -122,13 +157,18 @@ style-edit: html > body > main > section > h1
 
 ## Limits
 
-- One element at a time. There is no multi-select yet.
+- Rule edits apply only in the base style, not to a hover or width scope,
+  and not to a rule in a cross-origin stylesheet.
+- Several elements can't be edited inside the responsive frame; Show at
+  this width narrows to the first one.
 - A delete is on the page only and is not sent, and it cannot be undone
   without a reload.
 - A move (the grip above the element) previews as a `transform`; your
   assistant is told to change the layout so the element lands there.
-- There are no visual editors yet for shadows, gradients or grid tracks;
-  their rows take typed values.
+- `filter`, `backdrop-filter`, grid placement and `grid-template-areas`
+  have no visual editor; their rows take typed values.
+- A value the visual editor cannot read exactly stays a text row, with a
+  note saying why.
 - Values from a cross-origin stylesheet are edited and sent, but without the
   rule they came from.
 
