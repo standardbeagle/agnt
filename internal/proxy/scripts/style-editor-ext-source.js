@@ -87,22 +87,54 @@
       return hit;
     }
 
-    function original(map, text, selector) {
-      // Mask comments and quoted strings without moving UTF-16 positions.
-      if (!selector) return miss('the rule has no generated selector');
-      var css = mask(text, null, true);
-      var boundaries = mask(text);
-      var count = 0, at = -1, pos = 0;
-      while ((pos = css.indexOf(selector, pos)) >= 0) {
-        var left = pos - 1, right = pos + selector.length;
-        while (left >= 0 && /\s/.test(css[left])) left--;
-        while (right < css.length && /\s/.test(css[right])) right++;
-        if (boundaries[right] === '{' && (left < 0 || /[;{}]/.test(boundaries[left]))) {
-          count++;
-          at = pos;
-        }
-        pos += selector.length;
+    // Comments are already blanked. Ignore quoted delimiters and escaped
+    // punctuation without shifting the UTF-16 columns used by source maps.
+    function blocks(css, visit) {
+      var masked = mask(css), stack = [], start = 0, depth = 0;
+      for (var i = 0; i < masked.length; i++) {
+        var c = masked[i];
+        if (c === '\\') { i++; continue; }
+        if (c === '(' || c === '[') depth++;
+        if (c === ')' || c === ']') depth--;
+        if (depth || (c !== '{' && c !== '}' && c !== ';')) continue;
+        if (c === '{') {
+          while (start < i && /\s/.test(css[start])) start++;
+          var prelude = css.slice(start, i).trim();
+          if (visit) visit(prelude, start, stack);
+          stack.push(prelude);
+        } else if (c === '}') stack.pop();
+        start = i + 1;
       }
+      return stack;
+    }
+
+    function canonical(text) {
+      // Keep strings and escaped combinators in class names intact.
+      return text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|\s*([>+~,])\s*|\s+/g,
+        function(token, separator) { return separator || (/^\s/.test(token) ? ' ' : token); });
+    }
+
+    function condition(text) {
+      // CSSOM supplies spaces in compact queries such as @media(width:1px).
+      return canonical(text).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|\s*([():<=>])\s*/g,
+        function(token, separator) { return separator || token; });
+    }
+
+    function original(map, text, ctx) {
+      var selector = ctx.writtenSelector;
+      if (!selector) return miss('the rule has no generated selector');
+      var wanted = canonical(selector);
+      var chain = ctx.conditions.map(function(c) { return condition(c.label); });
+      var count = 0, at = -1;
+      blocks(mask(text, null, true), function(prelude, start, parents) {
+        if (canonical(prelude) !== wanted) return;
+        var enclosing = parents.filter(function(p) { return p.charAt(0) === '@'; });
+        if (enclosing.length !== chain.length || !enclosing.every(function(p, i) {
+          return condition(p) === chain[i];
+        })) return;
+        count++;
+        at = start;
+      });
       if (count !== 1) return miss('the rule appears ' + count + ' times in the generated stylesheet');
       var lines = text.slice(0, at).split(/\r\n?|\n/);
       var hit = lookup(map, lines.length - 1, lines[lines.length - 1].length);
@@ -123,11 +155,16 @@
         if (/^\s*@(?:tailwind\s+(?:utilities|components)|import\s+(["'])tailwindcss(?:\/utilities)?\1)\s*;?\s*$/.test(row)) {
           return { kind: 'directive' };
         }
+        var parents = blocks(rows.slice(0, hit.line).concat(row.slice(0, hit.column)).join('\n'));
         rows[hit.line] = row.slice(hit.column);
         var tail = rows.slice(hit.line).join('\n');
         var match = /^([^;{}]+)\{/.exec(mask(tail));
         if (!match || !match[1].trim() || /[&@]/.test(match[1]) || /^\s*["']/.test(tail)) return miss(unreadable);
         result.selector = tail.slice(0, match[1].length).trim().replace(/[\r\n]+/g, ' ');
+        for (var i = parents.length - 1; i >= 0; i--) {
+          if (parents[i].charAt(0) !== '@') return miss(result.selector + ' is nested inside ' +
+            parents[i] + ' in ' + path + '; its full selector cannot be read from the source map');
+        }
       }
       if (/\.module\.(css|scss|sass|less)$/.test(path) && result.selector !== selector) {
         result.kind = 'module';
@@ -153,17 +190,22 @@
       return u.href;
     }
 
-    function fetchText(url, capped) {
+    function fetchText(url, isMap) {
+      var max = isMap ? limit : 10 * 1024 * 1024;
+      var reason = isMap ? tooLarge : 'stylesheet larger than 10 MB';
       return window.fetch(url, { credentials: 'same-origin', mode: 'same-origin' }).then(function(r) {
-        if (!r.ok) fail('HTTP ' + r.status + ' loading ' + (capped ? 'source map' : 'stylesheet'));
-        if (capped && r.headers && Number(r.headers.get('content-length')) > limit) fail(tooLarge);
-        if (!capped || !r.body || !r.body.getReader) return r.text();
+        if (!r.ok) fail('HTTP ' + r.status + ' loading ' + (isMap ? 'source map' : 'stylesheet'));
+        if (r.headers && Number(r.headers.get('content-length')) > max) fail(reason);
+        if (!r.body || !r.body.getReader) return r.text().then(function(text) {
+          if (new Blob([text]).size > max) fail(reason);
+          return text;
+        });
         var reader = r.body.getReader(), size = 0, decoder = new TextDecoder(), text = '';
         function read() {
           return reader.read().then(function(chunk) {
             if (chunk.done) return text + decoder.decode();
             size += chunk.value.length;
-            if (size > limit) { reader.cancel(); fail(tooLarge); }
+            if (size > max) { reader.cancel(); fail(reason); }
             text += decoder.decode(chunk.value, { stream: true });
             return read();
           });
@@ -221,15 +263,91 @@
       return true;
     }
 
+    function computedValue(prop, value) {
+      var root = window.__devtoolGetMountRoot && window.__devtoolGetMountRoot();
+      if (!root || !root.host) return value;
+      var probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;visibility:hidden;contain:strict';
+      probe.style.setProperty(prop, value);
+      root.appendChild(probe);
+      try { return window.getComputedStyle(probe).getPropertyValue(prop) || value; }
+      finally { probe.remove(); }
+    }
+
+    function restore(el, attr, value) {
+      if (value === null) el.removeAttribute(attr);
+      else el.setAttribute(attr, value);
+    }
+
+    // Computed styles are live. Copy every value before touching the class,
+    // including custom properties that may disappear or appear in the swap.
+    function snapshot(el) {
+      var style = window.getComputedStyle(el), values = Object.create(null);
+      for (var i = 0; i < style.length; i++) values[style[i]] = style.getPropertyValue(style[i]);
+      return values;
+    }
+
+    function checkClass(el, ch, from, to, pseudo) {
+      var prop = ch.property, scope = ch.scope, scoped = scope && scope !== 'inline';
+      var classes = el.getAttribute('class'), inline = el.getAttribute('style');
+      var preview = scoped && host.getScoped(el, scope, prop);
+      var forced, previous, force, oid;
+      try {
+        if (pseudo) {
+          force = el.getAttribute(host.forceAttribute);
+          oid = el.getAttribute(host.oidAttribute);
+          el.setAttribute(host.forceAttribute, pseudo.slice(1));
+          forced = document.getElementById('__devtool_forced_state');
+          if (forced) previous = forced.textContent;
+          else {
+            forced = document.createElement('style');
+            forced.id = '__devtool_forced_state';
+            document.head.insertBefore(forced, document.getElementById('__devtool_scoped_edits'));
+          }
+          forced.textContent = host.hoverCss(el, pseudo);
+        }
+        var before = snapshot(el);
+        if (preview) host.flushScoped(el.getAttribute(host.oidAttribute), scope, prop);
+        if (!scoped) {
+          el.style.removeProperty(prop);
+          (host.longhands[prop] || []).forEach(function(k) { el.style.removeProperty(k); });
+        }
+        if (from) {
+          if (!el.classList.replace(from, to)) return miss('the authored rule changed or is unavailable');
+        } else el.classList.add(to);
+        if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
+        var after = snapshot(el);
+        var diff = Object.keys(before).concat(Object.keys(after)).find(function(k) {
+          return before[k] !== after[k];
+        });
+        if (diff) {
+          var winner = host.authored(el, diff, '', scoped ? scope : '');
+          return miss((from ? 'swapping ' + from + ' → ' : 'adding ') + to +
+            ' would not reproduce the preview (' + diff + ' would be ' + (after[diff] || 'unset') +
+            (winner.selector && !winner.base ? '; ' + winner.selector + ' wins' : '') + ')');
+        }
+      } finally {
+        restore(el, 'class', classes);
+        if (!scoped) restore(el, 'style', inline);
+        if (preview) host.flushScoped();
+        if (pseudo) {
+          if (forced && previous === undefined) forced.remove();
+          else if (forced) forced.textContent = previous;
+          restore(el, host.forceAttribute, force);
+          restore(el, host.oidAttribute, oid);
+        }
+      }
+    }
+
     function normalized(el, prop, value, style) {
       var raw = value.trim();
-      if (/^var\(/.test(raw)) return raw;
       raw = raw.replace(/var\((--tw-[\w-]+)\)/g, function(v, k) {
         return style && style.getPropertyValue(k).trim() || v;
       });
       if (/color$|^(fill|stroke)$/.test(prop)) {
         raw = raw.replace(/^rgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\/\s*([\d.]+)\s*\)$/, 'rgba($1,$2,$3,$4)');
       }
+      if (/\b(?:calc|var)\(/.test(raw)) raw = computedValue(prop, raw);
       var v = host.normalize(prop, raw);
       if (/color$|^(fill|stroke)$/.test(prop)) {
         var rgba = host.color(v);
@@ -285,7 +403,7 @@
           });
         }
         var result = then(info.loaded, function() {
-          if (info.map) return original(info.map, info.css, ctx.writtenSelector);
+          if (info.map) return original(info.map, info.css, ctx);
           return null;
         });
         locations.set(ctx, result);
@@ -294,7 +412,7 @@
 
       function proven(ctx, mapped) {
         var info = sheets.get(ctx.sheet);
-        if (mapped && mapped.kind === 'module') return false;
+        if (mapped && (mapped.kind === 'module' || mapped.kind === 'unmapped')) return false;
         return ctx.utilities || (mapped ? mapped.kind === 'directive' : info.marker && info.pure);
       }
 
@@ -314,7 +432,9 @@
             ' sets ' + source.via) + '; the edit changed only ' + prop);
           if (!atomic(from.rule.style, prop)) return miss(reason);
         }
-        var wanted = normalized(el, prop, ch.current), matches = [], existing = false;
+        var token = /^var\(/.test(ch.current);
+        var wanted = token ? ch.current : normalized(el, prop, ch.current);
+        var matches = [], existing = false;
         var candidates = Object.create(null);
         rules.forEach(function(ctx) {
           var style = ctx.rule.style;
@@ -331,7 +451,9 @@
           if (cls === name || el.classList.contains(cls) || !atomic(style, prop) ||
               (style.getPropertyPriority(prop) === 'important') !== !!source.important) return;
           var value = style.getPropertyValue(prop).trim();
-          if (normalized(el, prop, value, style) === wanted) matches.push({ ctx: ctx, name: cls, value: value });
+          if ((token ? value : normalized(el, prop, value, style)) === wanted) {
+            matches.push({ ctx: ctx, name: cls, value: value });
+          }
         });
         if (existing) return miss('an existing class already sets ' + prop);
         if (name && candidates[name] !== 1) return miss('several rules set styles for ' + name);
@@ -345,6 +467,12 @@
           var target = matches[0];
           var conflict = otherUse(rules, target.ctx, target.name, prop);
           if (conflict) return conflict;
+          // A sheet fetch may have outlived the breakpoint.
+          if (/^@media /.test(ch.scope) && !window.matchMedia(ch.scope.slice(7)).matches) {
+            return miss('this width is not active here');
+          }
+          var mismatch = checkClass(el, ch, name, target.name, pseudo);
+          if (mismatch) return mismatch;
           var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
             classes: Array.prototype.slice.call(el.classList), value: target.value };
           if (from) { result.from = name; result.to = target.name; }
@@ -375,7 +503,7 @@
         if (!ctx) return miss('the authored rule is unavailable');
         var selector = ctx.writtenSelector;
         return then(locationFor(ctx), function(mapped) {
-          if (mapped && mapped.kind === 'module') return mapped;
+          if (mapped && (mapped.kind === 'module' || mapped.kind === 'unmapped')) return mapped;
           var fallback = mapped && mapped.kind !== 'directive' ? mapped : miss(noMap);
           if (ctx.parentSelector || !single(selector, pseudo)) return fallback;
           var evidence = proven(ctx, mapped);

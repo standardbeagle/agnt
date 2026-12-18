@@ -485,7 +485,7 @@
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
       scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
       // Hover replay reuses forced-state selectors and the scoped rule map.
-      hoverCss: pageStateCss, forceAttribute: FORCE_STATE_ATTR,
+      flushScoped: flushScoped, hoverCss: pageStateCss, forceAttribute: FORCE_STATE_ATTR, oidAttribute: SCOPE_OID_ATTR,
       hasHover: function(el) {
         var rules = scopedRules[el.getAttribute(SCOPE_OID_ATTR)];
         return !!(rules && rules[':hover'] && Object.keys(rules[':hover']).length);
@@ -3587,8 +3587,9 @@
     var matched = !target;
     for (var i = 0; i < ctx.conditions.length; i++) {
       var cond = ctx.conditions[i];
-      if (target && cond.label === target) matched = true;
-      else if (!cond.active || cond.isContainer) return false;
+      if (cond.kind === 'layer' || (cond.kind === 'supports' && cond.active)) continue;
+      if (matched || cond.label !== target) return false;
+      matched = true;
     }
     return matched;
   }
@@ -3933,9 +3934,9 @@
     }
     if (/SupportsRule/i.test(ctorName) || /^@supports\b/i.test(cssTxt)) {
       var sCond = r.conditionText || '';
-      var sActive = true;
+      var sActive = false;
       if (sCond && window.CSS && typeof window.CSS.supports === 'function') {
-        try { sActive = !!window.CSS.supports(sCond); } catch (e3) { sActive = true; }
+        try { sActive = !!window.CSS.supports(sCond); } catch (e3) { sActive = false; }
       }
       return { kind: 'supports', label: '@supports ' + sCond, active: sActive, isContainer: false };
     }
@@ -4079,16 +4080,20 @@
   // currently supplies `property` on `element` (seeing through agnt's own
   // inline previews). Returns { rule, sheet, ... } or { inline: true } or
   // { none: true, unreadable }.
-  function findWinningRuleForElement(element, property, scope, ignoreInline) {
+  function findWinningRuleForElement(element, property, scope, authored) {
     if (!element || !property) return { none: true, unreadable: 0 };
     var rec = writtenRecord(element, property);
     var inlineVal = rec ? rec.origInline : (element.style ? element.style.getPropertyValue(property).trim() : '');
-    if (!scope && !ignoreInline && inlineVal) {
+    if (!scope && !authored && inlineVal) {
       return { inline: true, value: inlineVal, unreadable: 0 };
     }
     var best = null;
     var walkInfo = walkReadableRules(function(ctx) {
-      if (!ruleInScope(ctx, scope)) return;
+      // A base attachment still names the current breakpoint winner for
+      // per-element advice. That does not make it a base rule edit target.
+      if (authored && !scope) {
+        if (!ctx.conditionsActive || ctx.inContainer) return;
+      } else if (!ruleInScope(ctx, scope)) return;
       var decl = readRuleDeclForProp(ctx.rule, property);
       if (!decl) return;
       var parts = splitSelectorList(ctx.resolvedSelector);
@@ -5789,7 +5794,9 @@
     return oid;
   }
 
-  function flushScoped() {
+  // A source probe can omit one preview without reordering declarations
+  // or changing the editor's ledger.
+  function flushScoped(skipOid, skipScope, skipProp) {
     var el = document.getElementById(SCOPED_STYLE_ID);
     if (!el) {
       el = document.createElement('style');
@@ -5801,7 +5808,10 @@
       var byScope = scopedRules[oid];
       for (var label in byScope) {
         var body = '';
-        for (var prop in byScope[label]) body += prop + ': ' + byScope[label][prop] + ' !important; ';
+        for (var prop in byScope[label]) {
+          if (oid === skipOid && label === skipScope && prop === skipProp) continue;
+          body += prop + ': ' + byScope[label][prop] + ' !important; ';
+        }
         if (!body) continue;
         var base = '[' + SCOPE_OID_ATTR + '="' + oid + '"]';
         if (label.charAt(0) === ':') {

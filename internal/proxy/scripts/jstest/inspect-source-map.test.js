@@ -30,9 +30,35 @@ async function boot(css, classes = 'x') {
   rt.win.eval(shipped('style-editor-ext-source.js'));
   const api = await rt.se._loadExtension('source');
   const el = rt.el('a');
+  // jsdom exposes @layer in CSSOM but skips it in getComputedStyle. Mirror
+  // the fixture's plain layered utilities for layout only, outside host.scan.
+  const doc = rt.win.document;
+  function mirrorLayer(rule) {
+    if (rule.selectorText) return rule.cssText;
+    if (!rule.cssText.startsWith('@layer') && !rule.media) return '';
+    return Array.from(rule.cssRules, mirrorLayer).join('\n');
+  }
+  const flat = Array.from(doc.querySelector('#css').sheet.cssRules)
+    .filter(r => r.cssText.startsWith('@layer')).map(mirrorLayer).join('\n');
+  if (flat) {
+    const mirror = doc.createElement('style');
+    mirror.id = '__devtool_jsdom_layer';
+    mirror.textContent = flat;
+    doc.head.appendChild(mirror);
+    Object.defineProperty(mirror.sheet,'ownerNode',{value:mirror});
+  }
   function map(property = 'padding', current = '24px', scope = 'inline') {
     const source = rt.se.authoredSource(el, property, '', scope);
-    return api.batch()({property, current, scope, source}, el);
+    // Direct mapping calls bypass editProperty. Supply its inline preview.
+    const run = () => api.batch()({property, current, scope, source}, el);
+    if (scope !== 'inline' || el.style.getPropertyValue(property)) return run();
+    const saved = el.getAttribute('style');
+    el.style.setProperty(property,current,source.important ? 'important' : '');
+    try { return run(); }
+    finally {
+      if (saved === null) el.removeAttribute('style');
+      else el.setAttribute('style',saved);
+    }
   }
   return {...rt, api, el, map};
 }
@@ -99,8 +125,6 @@ it('matches generated classes, scopes, escaped brackets and exact tokens', async
   expect(map('padding','33px').reason).toContain('no generated utility');
   el.className = 'md:p-4';
   expect(map().to).toBe('md:p-6');
-  el.className = 'hover:bg-blue-500';
-  expect(map('background-color','#ff0000',':hover').to).toBe('hover:bg-red');
   el.className = 'px-4';
   expect(map('padding-left').kind).toBe('unmapped');
   el.className = 'card';
@@ -310,4 +334,102 @@ it('disables the generated rule button and explains how to edit the element', as
   const button = root.querySelector('[data-apply-to-rule][data-rule-property="padding"]');
   expect(button.disabled).toBe(true);
   expect(button.title).toBe(se.findSharedRule('padding').disabledReason);
+});
+
+it('refuses a losing swap and restores exact attributes and other previews', async () => {
+  const {win,el,map} = await boot('/*! tailwindcss */.p-6{padding:24px}.p-2{padding:8px}.p-4{padding:16px}', 'p-2  p-4');
+  el.setAttribute('style','color:red; padding:24px !important;');
+  const before = el.outerHTML;
+  const observer = new win.MutationObserver(() => {});
+  observer.observe(el,{attributes:true,attributeFilter:['class'],attributeOldValue:true});
+  expect(map()).toEqual({kind:'unmapped',reason:'swapping p-4 → p-6 would not reproduce the preview (padding-top would be 8px; .p-2 wins)'});
+  expect(el.outerHTML).toBe(before);
+  expect(observer.takeRecords().map(r => r.oldValue)).toEqual(['p-2  p-4','p-2 p-6']);
+  observer.disconnect();
+});
+
+it('checks other computed properties on class addition', async () => {
+  const {el,map} = await boot('/*! tailwindcss */.p-6{padding:24px}</style><style>[class~="p-6"]{color:red}div{color:blue}', '');
+  el.style.padding = '24px';
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be')});
+});
+
+it('skips a swap at an inactive width', async () => {
+  const {win,map} = await boot(utilities,'md:p-4');
+  win.matchMedia = () => ({matches:false});
+  expect(map('padding','24px','@media (min-width:768px)')).toEqual({kind:'unmapped',reason:'this width is not active here'});
+});
+
+it('locates a repeated selector by its ordered block context', async () => {
+  const css = '@layer app{.x{padding:1px}\n@media (min-width:600px){.x{padding:2px}}}';
+  const {map} = await boot(sheet(inline({...raw,mappings:'AAAA;AACE'}),css));
+  expect(map('padding','24px','@media (min-width:600px)')).toMatchObject({kind:'module',line:2,selector:'.primary'});
+});
+
+it('matches serialized combinators and commas in the generated selector', async () => {
+  const {win,api} = await boot(sheet(inline(raw),'.a>.b,.x{padding:2px}'));
+  const rule = win.document.querySelector('#css').sheet.cssRules[0];
+  rule.selectorText = '.a > .b, .x';
+  expect(api.batch()({rule,property:'padding'})).toMatchObject({kind:'module',selector:'.primary'});
+});
+
+it.each(['.x{padding:2px}', '@layer utilities{.x{padding:2px}.p-6{padding:24px}}'])('refuses an implicit nested source selector in %s', async css => {
+  const m = {...raw,sources:['x.module.scss'],sourcesContent:['.card { .title { color: red } }'],mappings:'AAAQ'};
+  const {map} = await boot(sheet(inline(m),css));
+  expect(map()).toEqual({kind:'unmapped',reason:'.title is nested inside .card in src/x.module.scss; its full selector cannot be read from the source map'});
+});
+
+it('cancels an oversized stylesheet stream without a content length', async () => {
+  const {win,map} = await boot('.x{padding:2px}');
+  Object.defineProperty(win.document.querySelector('#css').sheet,'href',{value:'http://proxy.test/app.css'});
+  win.TextDecoder = TextDecoder;
+  const cancel = vi.fn();
+  const reader = {read:async () => ({value:new Uint8Array(10*1024*1024+1)}),cancel};
+  win.fetch = async () => ({ok:true,body:{getReader:()=>reader}});
+  expect(await map()).toEqual({kind:'unmapped',reason:'stylesheet larger than 10 MB'});
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('computes v4 spacing inside the shadow mount and removes the probe', async () => {
+  const {win,root,map,el} = await boot(':root{--spacing:.25rem}@layer utilities{.p-4{padding:calc(var(--spacing) * 4)}.p-6{padding:calc(var(--spacing) * 6)}}','p-4');
+  const computed = win.getComputedStyle;
+  let probe;
+  // jsdom has no layer cascade or computed calc lengths.
+  win.getComputedStyle = node => {
+    if (node.parentNode === root && node.style.padding.includes('--spacing')) {
+      probe = node;
+      return {getPropertyValue:()=> '24px'};
+    }
+    if (node === el && node.className === 'p-6') return {0:'padding',length:1,getPropertyValue:()=> '24px'};
+    if (node === el) return {0:'padding',length:1,getPropertyValue:()=> node.style.padding};
+    return computed(node);
+  };
+  el.style.padding = '24px';
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+  expect(probe.style.cssText).toContain('contain: strict');
+  expect(probe.isConnected).toBe(false);
+});
+
+it('checks a forced state with the scoped preview removed and restores it', async () => {
+  const {se,el,win} = await boot(utilities,'hover:bg-blue-500');
+  se.open(el);
+  se.setScope(':hover');
+  // jsdom returns the unresolved rgb() expression for the forced rule.
+  const computed = win.getComputedStyle;
+  win.getComputedStyle = node => {
+    const style = computed(node);
+    if (node === el && style.backgroundColor === 'rgb(255 0 0/var(--tw-bg-opacity))') {
+      const read = style.getPropertyValue.bind(style);
+      style.getPropertyValue = k => k === 'background-color' ? 'rgb(255, 0, 0)' : read(k);
+    }
+    return style;
+  };
+  se.editProperty('background-color','#ff0000');
+  const scoped = win.document.getElementById('__devtool_scoped_edits');
+  const before = scoped.textContent;
+  const result = se.attachChanges().changes[0].sourceMap;
+  expect(result,result.reason).toMatchObject({kind:'class-swap',to:'hover:bg-red'});
+  expect(scoped.textContent).toBe(before);
+  expect(el.className).toBe('hover:bg-blue-500');
+  expect(el.getAttribute('data-agnt-force-state')).toBe('hover');
 });

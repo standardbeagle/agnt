@@ -128,8 +128,14 @@ an excerpt and its source.
   chooses the rule that supplies the property for all selected elements
   in that state or inside that exact media or container query. You can
   edit a breakpoint before the window reaches it. **Add to a rule** lists
-  rules in the same scope that match every selected element. If none
-  match, you can still edit each element. The button, pending changes
+  rules in the same scope that match every selected element. Both actions
+  exclude media and container queries from base and state edits, even at
+  matching widths. A query scope requires exactly that one enclosing query.
+  Layers and matching `@supports` blocks are fine. A failed or unverified
+  `@supports` excludes the rule. If no rule qualifies, you can still edit
+  each element. For example, a base edit can point to the active breakpoint
+  that supplies the value without offering to change its rule.
+  The button, pending changes
   and attachment name the scope so your AI can find the right rule.
   If the browser blocks access to a stylesheet, such as one from a font
   CDN, you can still edit matching rules in readable sheets. Inspect
@@ -329,6 +335,18 @@ generated utility from its layer or the sheet’s `--tw-*` declarations and
 rule shapes, it disables rule edits. Change the element and follow the class
 hint instead.
 
+Inspect resolves Tailwind v4 values such as `calc(var(--spacing) * 6)` and
+`var(--color-blue-500)` on a temporary hidden element in its shadow root.
+Before suggesting a swap or addition, Inspect compares every computed style
+on the edited element with the preview. It removes only that property's
+preview, toggles the class attribute for one synchronous task, then restores
+the exact class and style attributes and any scoped preview before paint.
+Page MutationObservers see the class change. Inspect forces the chosen state
+for this check. At an inactive breakpoint it reports “this width is not active here”.
+If another class wins, the hint names the first differing property and the
+winning selector when readable. For example, replacing `p-4` with `p-6`
+can leave `p-2` winning with 8px of padding.
+
 When several suitable design tokens equal the new value, your AI sees up
 to five names and the total count so it can choose the name that fits.
 For a group edit, the shared-rule warning counts the other elements outside
@@ -337,7 +355,11 @@ giving those elements their own rule if the others should stay as they are.
 
 If your build emits CSS source maps, Inspect can point to the original
 selector, file, line and column, even when CSS Modules changed the class name.
-Nested SCSS and CSS nesting selectors in source maps stay unmapped.
+Inspect counts matches inside the same sequence of `@media`, `@container`,
+`@supports` and `@layer` blocks, allowing different spacing around combinators
+and commas. It reports the count if there isn't exactly one match.
+A source selector inside another style rule stays unmapped even without
+`&`, because the map alone cannot tell Inspect the full selector.
 Inspect cannot match equivalent media queries written differently.
 In Vite, set `css.devSourcemap` to `true` in your development configuration.
 
@@ -376,7 +398,7 @@ why. Your AI gets the same explanation with the edit.
   the font picker reads at most 2,000 elements, the Layers tree shows at
   most 200 rows, the grid overlay draws at most 48 tracks per axis, a
   message over 64 KB is refused (send its attachments one at a time), and
-  a source map over 5 MB is not read.
+  source mapping stops fetching a stylesheet over 10 MB or a map over 5 MB.
 
 ## Watch it
 

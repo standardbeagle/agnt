@@ -1160,3 +1160,32 @@ describe('E7b: In-place rule edits', () => {
     expect(overrideText).toContain('    note: this element also overrides the rule edit for .card below');
   });
 });
+
+it('excludes an active breakpoint from base Apply and Add', async () => {
+  const t = await boot('<style>@media (min-width: 600px){.card{padding:8px}}</style><div id="c1" class="card">One</div>');
+  t.se.open(t.el('c1'));
+  expect(t.se.findSharedRule('padding').mode).toBe('none');
+  expect(t.se.findCandidateRules('margin').candidates).toHaveLength(0);
+  t.se.editProperty('padding','12px');
+  expect(t.se.getChanges()[0]).toMatchObject({scope:'inline',current:'12px',source:{media:'@media (min-width: 600px)'}});
+});
+
+it('excludes extra active conditions from a media rule action', async () => {
+  const t = await boot('<style>@media (min-width: 600px){@media (prefers-color-scheme: dark){.card{padding:8px}}}</style><div id="c1" class="card">One</div>');
+  t.se.open(t.el('c1'));
+  t.se.setScope('mq:(min-width: 600px)');
+  expect(t.se.findSharedRule('padding').mode).toBe('none');
+  expect(t.se.findCandidateRules('margin').candidates).toHaveLength(0);
+});
+
+it('ignores layers and only matching supports blocks for rule actions', async () => {
+  const t = await boot('<style>@layer app{@supports (display: grid){.card{padding:8px}}}</style><div id="c1" class="card">One</div>');
+  t.win.CSS = t.win.CSS || {};
+  t.win.CSS.supports = () => true;
+  t.se.open(t.el('c1'));
+  expect(t.se.findSharedRule('padding').mode).toBe('apply');
+  t.win.CSS.supports = () => false;
+  expect(t.se.findSharedRule('padding').mode).toBe('none');
+  t.win.CSS.supports = undefined;
+  expect(t.se.findSharedRule('padding').mode).toBe('none');
+});

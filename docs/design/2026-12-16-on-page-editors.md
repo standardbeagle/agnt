@@ -142,7 +142,7 @@ Undo walks `subs` in reverse.
 
 **Rule edit, opt-in.**
 - **Apply to the rule** is offered when every selected element takes the property's value from the same rule.
-- **Add to a rule** is offered for a property no shared rule declares yet. It lists readable rules in the chosen scope that match every selected element. Other enclosing conditions must be active. They are ordered by how few other elements each also matches, and the user picks one.
+- **Add to a rule** is offered for a property no shared rule declares yet. It lists readable rules in the chosen scope that match every selected element. They are ordered by how few other elements each also matches, and the user picks one.
 - **Effective on every member.** For a live rule, agnt checks each member by removing the declaration briefly and restoring it in the same synchronous task. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. For forced states and inactive conditions, use the scoped declaration check below.
 - Rule identity is the `CSSRule` object itself, held in the editor. It is not a selector string or an index path, either of which would be retargeted by HMR or by inserted sheets.
 - **Cross-origin sheets.** Only readable rules can be targets. A sheet the browser refuses to expose (for example, a font CDN) leaves Apply and Add available for readable matches. If no readable candidate remains, explain that the sheet cannot be read. Otherwise show a muted note alongside the action, for example `1 cross-origin stylesheet could not be read; the edit was checked on the page`. Use the same per-member checks at preview and Attach. A stronger declaration in an unreadable sheet can still win a live check.
@@ -166,6 +166,7 @@ The page then shows what the source change will do: elements where a stronger ru
 
 **Edit** sets the scope for per-element changes and both rule actions. **Apply to the rule** edits the readable declaration that wins in that scope for every selected element. **Add to a rule** lists matching rules in the same scope. Both use the resolved selector after CSS nesting. When no such rule exists, keep the per-element scoped preview. If a stylesheet cannot be read, explain why its rules are unavailable.
 
+- Compare the whole enclosing chain for both actions. Base and state edits require zero media or container queries, even when a query currently matches. A media or container edit requires exactly one query matching the chosen scope. An additional query, even an identical one, disqualifies the rule. Ignore layers and matching `@supports` blocks. A failed or unverified `@supports` disqualifies the rule. A base per-element edit still names the active media rule that supplies the value in its source advice.
 - In `:hover`, `:focus-visible` or `:active`, the state must occur on the compound matching the element. Remove that pseudo-class for matching and keep it for specificity. An ancestor's state or a different state does not qualify. Refresh the forced-state view from the edited rule.
 - In `mq:<condition>`, compare the complete media condition after whitespace normalization. Match base-state selectors even when the window is outside the breakpoint. Edit the CSSRule in place and show “Edits the rule inside @media (min-width: 768px); visible when the window matches it”. For a forced state or inactive breakpoint, check the winning declaration in the chosen scope at preview and Attach.
 - List each distinct `cq:<name>|<condition>` with a matching selector once. An empty name gives an unnamed query. Require a size or inline-size ancestor for every selected element, with the exact name when specified. Disable unavailable options and explain, for example, “No container named card around this element”. A per-element edit nests its scoped selector inside the full `@container` query in `#__devtool_scoped_edits`. Its attachment says `applies: only inside @container card (min-width: 400px); write it in a @container rule for this element`. Rule edits require the exact name and condition. The panel indicates whether the query currently matches.
@@ -793,8 +794,7 @@ Watch both parents with a MutationObserver while the copy is active. If the page
 
 Opening Inspect starts the separate `source` extension in parallel with the
 panel. Every queued property change, including a rule edit, gets a
-`sourceMap`. This is advice for the AI. Mapping never changes the preview,
-rewrites a value, edits markup or adds a stylesheet rule.
+`sourceMap`. This is advice for the AI. Mapping leaves the preview and markup as it found them after the synchronous class check below.
 
 Inspect checks again at Attach, including the current rule, classes and font
 sizes. It snapshots the queue so a later edit belongs to the next attachment.
@@ -822,8 +822,12 @@ after delivery.
    including escaped variants and arbitrary values. Never construct a variant
    from a prefix. Normalize through `normaliseCssValueViaSheet`, resolve
    `rem` and `em` against the root and element font sizes, and compare colours
-   as RGBA. A token such as `var(--gap)` must match that declaration exactly.
-4. One match gives `class-swap` with `from`, `to`, the element's `classes`,
+   as RGBA. Resolve generated `var()` and `calc()` values, including Tailwind
+   v4 spacing and color variables, on a temporary element in agnt's shadow
+   mount. It inherits page custom properties. Set `position:absolute`,
+   `visibility:hidden` and `contain:strict`, read the computed property and
+   remove the element. A token such as `var(--gap)` must match that declaration exactly.
+4. One match that passes the preview check below gives `class-swap` with `from`, `to`, the element's `classes`,
    `framework` and the generated declaration's `value`. Only when no class
    sets the property and there is no authored declaration can one match
    give `class-add` with `add` and a reason. Both actions tell the AI to edit
@@ -869,6 +873,18 @@ conflict and how many more there are. Removing the class would change those
 rules too. Before adding a class in a swap or an add, run the same check
 on the target. Another use could change more than the edited property.
 
+**Preview check for swaps and additions.** Skip an inactive media query
+with `unmapped: this width is not active here`. For a state, use the editor's
+forced-state attribute and refresh its matching rules after changing classes.
+Snapshot every computed property on the edited element in browser order.
+Remove only the edited property's inline or scoped preview, keeping other
+edits. Toggle the class attribute for one synchronous task, read all computed
+properties again and restore the exact class and style attribute strings and
+scoped preview before paint. Page MutationObservers see the class change.
+Require identical computed styles. Report the first difference and the winning
+selector when the CSSOM identifies it, for example
+`unmapped: swapping p-4 → p-6 would not reproduce the preview (padding-top would be 8px; .p-2 wins)`.
+
 ### Original stylesheet locations
 
 Read a style element's text or fetch a linked or imported stylesheet through
@@ -880,10 +896,14 @@ and fetch only on the same origin. For rules without a map or a more
 specific utility explanation, report “the stylesheet has no source map (enable CSS source maps in dev: Vite
 css.devSourcemap: true)”. Cache parsed maps by href or style element, text
 length and hash, invalidating on any text change. Never cache element values.
-Refuse “source map larger than 5 MB”.
+Check byte counts while streaming both fetches. Refuse “stylesheet larger
+than 10 MB” or “source map larger than 5 MB”.
 
 Locate the generated selector followed by optional whitespace and an opening
-brace outside comments. Require exactly one occurrence or report “the rule
+brace. Scan block preludes outside strings and comments. Match the complete
+ordered CSSOM chain of `@media`, `@container`, `@supports` and `@layer`
+preludes, including layer names. Normalize whitespace around selector
+combinators and commas. Require exactly one match in context or report “the rule
 appears N times in the generated stylesheet”. Decode Source Map v3 (ECMA-426)
 Base64 VLQ deltas for generated columns, source indices, original lines and
 columns and names. Apply indexed section offsets, including the column offset
@@ -897,7 +917,10 @@ original `selector` from that position up to the opening brace in
 `sourcesContent`. Ignore block comments, line comments in SCSS and Less, and
 delimiters inside quoted strings. Preserve quoted selector values. Refuse
 empty selectors or text that crosses a rule boundary or includes a nesting
-reference. A different selector in a `.module.css`, `.module.scss`,
+reference. Scan the enclosing blocks at the mapped position too. Any enclosing
+style rule makes the selector dependent on its parent, even without `&`.
+Report, for example, `unmapped: .title is nested inside .card in src/x.module.scss; its full selector cannot be read from the source map`.
+A different selector in a `.module.css`, `.module.scss`,
 `.module.sass` or `.module.less` file gives `module` with the generated selector
 in `generated`. Other locations give `sourcemap`. Without original content,
 classify by filename and omit the selector (“selector not in the map”).
