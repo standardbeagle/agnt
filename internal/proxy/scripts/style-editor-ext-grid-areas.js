@@ -147,8 +147,10 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', 'Grid areas');
     pop._closeMenu = function() { close(true); };
-    var form = ui.popover(pop, 'Grid areas', close);
-    pop.style.height = '440px';
+    var tabs = ui.popover(pop, 'Grid areas', close);
+    var tab = 'Areas', css;
+    var form = document.createElement('div');
+    form.style.cssText = line;
     var message = node(pop, 'div', '', 'color:' + colors.error);
     message.setAttribute('role', 'alert');
     var body = ui.body(pop);
@@ -158,6 +160,43 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     // a short sheet can scroll the entire last child into view.
     footer.setAttribute('data-area-footer', '');
     var actions = node(footer, 'div', '', 'flex:none;white-space:nowrap');
+
+    function switchTab(next) {
+      if (!rows) return;
+      cancel();
+      tab = next;
+      if (tab === 'Children') {
+        css = footer.querySelector('[data-editor-css]');
+        if (css) css.remove();
+      } else if (css) footer.appendChild(css);
+      renderTabs();
+      render();
+      body.scrollTop = 0;
+      tabs.querySelector('[aria-selected=true]').focus();
+    }
+
+    function renderTabs() {
+      tabs.textContent = '';
+      var track = tabs.appendChild(ui.segmented(['Areas', 'Children'], tab, switchTab));
+      track.setAttribute('role', 'tablist');
+      track.setAttribute('aria-label', 'Grid areas');
+      Array.prototype.forEach.call(track.children, function(b) {
+        var selected = b.textContent === tab;
+        b.setAttribute('data-area-tab', b.textContent);
+        b.setAttribute('role', 'tab');
+        b.removeAttribute('aria-pressed');
+        b.setAttribute('aria-selected', String(selected));
+        b.tabIndex = selected ? 0 : -1;
+        b.onkeydown = function(e) {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          e.preventDefault();
+          switchTab(tab === 'Areas' ? 'Children' : 'Areas');
+        };
+      });
+      body.setAttribute('role', 'tabpanel');
+      body.setAttribute('aria-label', tab);
+    }
+    renderTabs();
 
     function close(restoreFocus) {
       if (!pop) return;
@@ -333,9 +372,9 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     }
 
     function children(boxes, invalid) {
-      if (!target.children.length) return;
+      if (!target.children.length) body.appendChild(ui.caption('This grid has no children.'));
       var list = body.appendChild(ui.layerCard({ title: 'Children' }));
-      list.style.marginTop = '8px';
+      list.style.flex = 'none';
       var selects = [];
       Array.prototype.forEach.call(target.children, function(child, i) {
         var current = getComputedStyle(child).getPropertyValue('grid-area') || 'auto';
@@ -377,7 +416,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         pending = new WeakMap();
         render();
       });
-      apply.disabled = invalid;
+      apply.disabled = invalid || !selects.length;
       apply.setAttribute('data-area-assign', '1');
     }
 
@@ -405,8 +444,14 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       var info = analyse(rows), invalid = info.errors.length > 0;
       var left = matrix ? matrix.scrollLeft : 0;
       body.textContent = '';
-      if (form.parentNode !== pop) body.appendChild(form);
       actions.textContent = '';
+      if (tab === 'Children') {
+        children(info.boxes, invalid);
+        body.scrollTop = scroll;
+        drawPage();
+        return;
+      }
+      body.appendChild(form);
       var chips = node(body, 'div', '', line);
       Object.keys(info.boxes).forEach(function(name) { if (names.indexOf(name) < 0) names.push(name); });
       ['.'].concat(names).forEach(function(name) {
@@ -475,7 +520,6 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       edgeControls('columns', rows[0].length, invalid);
       var help = body.appendChild(ui.caption('Edit track sizes in the grid editor. Adding a row of areas adds an implicit row unless you extend the track list.'));
       help.style.flex = 'none';
-      children(info.boxes, invalid);
       matrix.scrollLeft = left;
       body.scrollTop = scroll;
       drawPage();
@@ -501,12 +545,6 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       return;
     }
     host.placeMenu(anchor, pop, panel);
-    // In a short sheet let the tools scroll away to leave room for a
-    // complete child row at the end of the list.
-    if (body.clientHeight && body.clientHeight < 96) {
-      body.insertBefore(form, body.firstChild);
-      form.style.margin = '-12px -12px 0';
-    }
   }
 
   return { open: open, restorePlacement: restorePlacement, parse: parse, serialise: serialise, analyse: analyse };

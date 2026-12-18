@@ -43,6 +43,7 @@ func TestE2E_Inspect_GridAreas(t *testing.T) {
 	var geometry []float64
 	evalJSON(ctx, t, `
 		var p = __i.panel();
+		p.querySelector('[data-area-tab="Children"]').click();
 		p.querySelector('[data-area-child="0"]').value = 'right';
 		p.querySelector('[data-area-child="1"]').value = 'left';
 		p.querySelector('[data-area-assign]').click();

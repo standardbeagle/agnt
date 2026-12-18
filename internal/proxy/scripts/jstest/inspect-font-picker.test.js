@@ -435,6 +435,11 @@ describe('Inspect font picker (E5)', () => {
     press(t.win, t.fontBtn());
     const picker = t.picker();
 
+    for (const weight of picker.querySelectorAll('[data-font-weight]')) {
+      expect(weight.style.minHeight).toBe('24px');
+      expect(weight.style.minWidth).toBe('24px');
+      expect(weight.style.fontSize).toBe('12px');
+    }
     // Inspect Fraunces (declared weights 400 and 700, both unloaded)
     const frauncesOpt = picker.querySelector('[data-font-option="Fraunces"]');
     frauncesOpt.dispatchEvent(new t.win.MouseEvent('mouseenter', { bubbles: true }));

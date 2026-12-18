@@ -285,6 +285,7 @@ const KINDS = [
       await tick();
     },
     make(t) {
+      press(t.win, t.panel().querySelector('[data-area-tab="Children"]'));
       t.panel().querySelector('[data-area-child]').value = 'a';
       press(t.win, [...t.panel().querySelectorAll('button')].find(b => b.textContent === 'Assign children'));
     },

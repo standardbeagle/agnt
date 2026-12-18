@@ -48,16 +48,16 @@ it('loads on the first header click, reports failure and retries from the row', 
   expect(find('[data-grid-editor]')).toBeNull();
 });
 
-it('keeps Assign outside the scroll range and only Back visible outside the scrolling sheet body', async () => {
+it('switches the sheet body and footer between Areas and Children', async () => {
   await open();
   const body = pop().querySelector('[data-popover-scroll]');
   expect(body.style.overflow).toBe('auto');
-  expect(body.querySelector('[data-area-child]')).toBeTruthy();
+  expect(body.querySelector('[data-area-child]')).toBeNull();
   const footer = pop().lastElementChild;
-  expect(body.nextElementSibling).toBe(footer);
+  expect(body.parentNode.nextElementSibling).toBe(footer);
   // The low 1280×600 sheet has 76px for a 28px row and the card/body insets.
   expect(body.style.paddingBottom).toBe('12px');
-  expect(pop().style.overflowY).toBe('hidden');
+  expect(pop().style.overflow).toBe('hidden');
   expect(body.style.minHeight).toBe('0px');
   expect(body.style.flexShrink).toBe('1');
   expect(footer.style.flexShrink).toBe('0');
@@ -66,12 +66,22 @@ it('keeps Assign outside the scroll range and only Back visible outside the scro
   const help = body.querySelector('[data-ui-kit="caption"]');
   expect(help.textContent).toContain('extend the track list.');
   expect(help.style.flexShrink).toBe('0');
+  expect(footer.querySelector('[data-area-assign]')).toBeNull();
+  click('Children');
+  expect(body.querySelector('[data-area-cell]')).toBeNull();
+  expect(body.querySelectorAll('[data-area-child-row]')).toHaveLength(2);
+  expect(footer.querySelector('[data-editor-css]')).toBeNull();
   expect(footer.querySelector('[data-area-assign]')).toBeTruthy();
+  const tab = find('[role=tab][aria-selected=true]');
+  expect(tab.textContent).toBe('Children');
+  tab.dispatchEvent(new rt.win.KeyboardEvent('keydown', {key:'ArrowLeft'}));
+  expect(find('[role=tab][aria-selected=true]').textContent).toBe('Areas');
+  expect(footer.querySelector('[data-editor-css] input').value).toBe('"a a" "b b"');
   const close = pop().querySelector('[data-popover-close]');
   expect(close.parentNode.textContent).toContain('Grid areas');
-  expect(close.hidden).toBe(true);
+  expect(close.hidden).toBe(false);
   expect(footer.textContent).not.toContain('Close');
-  pop().querySelector('[data-menu-back]').click();
+  pop().querySelector('[data-popover-close]').click();
   expect(pop()).toBeNull();
 });
 
@@ -119,7 +129,7 @@ it('commits only at pointer up and draws the named page overlay', async () => {
   expect(find('[data-grid-areas-overlay]').textContent).toBe('main');
   undo();
   expect(g.style.gridTemplateAreas).toBe('none');
-  pop().querySelector('[data-menu-back]').click();
+  pop().querySelector('[data-popover-close]').click();
   expect(find('[data-grid-areas-overlay]')).toBeNull();
 });
 
@@ -143,6 +153,7 @@ it('keeps the authored shape, changes either edge and extends tracks separately'
 
 it('assigns two children in a single undo and redo and attaches both changes', async () => {
   await open();
+  click('Children');
   const values = () => ['one','two'].map(id => rt.el(id).style.gridArea);
   find('[data-area-child="0"]').value = 'b';
   find('[data-area-child="1"]').value = 'a';
@@ -176,7 +187,9 @@ it('cancels a drag and repairs a draft back to the original without rewriting it
   event(cell('1:1'), 'pointercancel');
   expect(cell('1:1').textContent).toBe('.');
   cell('1:0').click();
+  click('Children');
   expect(find('[data-area-assign]').disabled).toBe(true);
+  click('Areas');
   find('[data-area-name="."]').click();
   cell('1:0').click();
   expect(g.style.gridTemplateAreas).toBe('"a  a" "... ."');

@@ -104,7 +104,12 @@ out.header = content.getBoundingClientRect().top;
 var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
 var problems = [];
 Array.prototype.forEach.call(m.querySelectorAll('button'), function(button) {
-  if (!button.getClientRects().length) return;
+  if (!button.getClientRects().length || button.hasAttribute('data-cascade-rule')) return;
+  if (button.hasAttribute('data-font-weight')) {
+    var size = button.getBoundingClientRect();
+    if (size.width < 24 || size.height < 24 || parseFloat(cw.getComputedStyle(button).fontSize) < 12)
+      problems.push('undersized weight ' + button.textContent);
+  }
   // A label may contain several spans. Their text rectangles must share
   // a line even when the button grew tall enough to fit a second line.
   var doc = button.ownerDocument, walker = doc.createTreeWalker(button, 4);
@@ -124,29 +129,65 @@ Array.prototype.forEach.call(m.querySelectorAll('button'), function(button) {
     problems.push('wrapped or overflowing button ' + (button.textContent || button.title) +
       ' (scrollHeight ' + button.scrollHeight + ', clientHeight ' + button.clientHeight + ')');
 });
-if (m.hasAttribute('data-grid-areas-editor')) {
-  var assign = m.querySelector('[data-area-assign]');
+function checkFade(body, edge, expected) {
+  var fade = body.parentNode.querySelector('[data-fade-edge="' + edge + '"]');
+  if (!fade) { problems.push('missing ' + edge + ' fade'); return; }
+  var f = rect(fade), bounds = rect(body), style = cw.getComputedStyle(fade);
+  var visible = f.b > f.t && f.r > f.l && style.visibility === 'visible' &&
+    style.opacity !== '0' && style.backgroundImage !== 'none' &&
+    f.t >= bounds.t - e && f.b <= bounds.b + e &&
+    Math.abs(edge === 'top' ? f.t - bounds.t : f.b - bounds.b) <= e;
+  if (visible !== expected) problems.push(edge + ' fade visible=' + visible + ', expected=' + expected);
+}
+if (!m.matches('[data-font-picker],[data-unit-menu],[data-select-matching-chooser]')) {
+  if (out.mode !== 'sheet' || ['t','l','r','b'].some(function(k) { return Math.abs(mr[k]-cr[k]) > e; }))
+    problems.push('editor does not fill the content box');
+  var close = m.querySelector('[data-popover-close]');
+  if (!close || !close.getClientRects().length || m.querySelector('[data-menu-back]'))
+    problems.push('expected header Close only');
   var body = m.querySelector('[data-popover-scroll]');
-  var children = m.querySelectorAll('[data-area-child-row]');
-  var footer = m.querySelector('[data-area-footer]');
-  if (!body || !footer || !children.length) problems.push('missing scroll body or grid children');
+  if (!body || !body.clientHeight) problems.push('missing scroll body');
   else {
-    var css = footer.querySelector('[data-editor-css]');
-    if (!css || !css.firstChild || !css.querySelector('input')) problems.push('missing CSS field');
-    else {
-      var range = css.ownerDocument.createRange();
-      range.selectNodeContents(css.firstChild);
-      if (range.getClientRects().length !== 1 || rect(css.querySelector('input')).r > rect(footer).r + e)
-        problems.push('CSS caption wraps or field overflows');
-    }
+    checkFade(body, 'bottom', body.scrollHeight - body.scrollTop > body.clientHeight + 0.5);
+    checkFade(body, 'top', body.scrollTop > 0);
     body.scrollTop = body.scrollHeight;
-    var child = rect(children[children.length - 1]), visible = rect(body);
-    if (visible.b > rect(footer).t + e) problems.push('scroll body extends under the footer');
-    if (child.b <= child.t || child.t < visible.t - e || child.b > visible.b + e ||
-        child.l < visible.l - e || child.r > visible.r + e || child.b > rect(footer).t + e)
-      problems.push('last child clipped at end: ' + JSON.stringify({row: child, body: visible}));
+    body.dispatchEvent(new cw.Event('scroll'));
+    checkFade(body, 'top', body.scrollHeight > body.clientHeight);
+    checkFade(body, 'bottom', false);
   }
-  if (!assign) problems.push('missing Assign children');
+}
+if (m.hasAttribute('data-cascade-popover')) {
+  var rules = p.querySelector('[data-cascade-button="font-size"]');
+  var r = rect(rules), value = rect(rules.previousElementSibling);
+  if (rules.textContent !== 'Rules' || r.b-r.t !== 24 || r.t >= value.b || r.b <= value.t)
+    problems.push('Rules must share the value line at 24px');
+}
+if (m.hasAttribute('data-grid-areas-editor')) {
+  var footer = m.querySelector('[data-area-footer]');
+  var css = footer.querySelector('[data-editor-css]');
+  if (!css || !css.firstChild || !css.querySelector('input') || footer.querySelector('[data-area-assign]'))
+    problems.push('expected CSS only on Areas');
+  else {
+    var range = css.ownerDocument.createRange();
+    range.selectNodeContents(css.firstChild);
+    if (range.getClientRects().length !== 1 || rect(css.querySelector('input')).r > rect(footer).r + e)
+      problems.push('CSS caption wraps or field overflows');
+  }
+  m.querySelector('[data-area-tab="Children"]').click();
+  var children = m.querySelectorAll('[data-area-child-row]');
+  if (children.length !== 4) problems.push('expected four children');
+  var visible = rect(body);
+  if (visible.b > rect(footer).t + e) problems.push('scroll body extends under the footer');
+  Array.prototype.forEach.call(children, function(row, i) {
+    body.scrollTop += rect(row).t - visible.t - 12;
+    if (i === children.length - 1) body.scrollTop = body.scrollHeight;
+    var child = rect(row);
+    if (child.b <= child.t || child.t < visible.t - e || child.b > visible.b + e ||
+        child.l < visible.l - e || child.r > visible.r + e)
+      problems.push('child ' + i + ' clipped: ' + JSON.stringify({row: child, body: visible}));
+  });
+  var assign = footer.querySelector('[data-area-assign]');
+  if (!assign || footer.querySelector('[data-editor-css]')) problems.push('expected Assign only on Children');
   else {
     var b = rect(assign);
     if (b.b <= b.t || b.r <= b.l || b.t < cr.t - e || b.b > cr.b + e || b.l < cr.l - e || b.r > cr.r + e)
@@ -169,6 +210,7 @@ func TestE2E_Inspect_PopoversStayInThePanel(t *testing.T) {
 	kinds := []struct{ kind, button, popover string }{
 		{"font picker", `[data-property-control="font-family"] [data-font-button]`, `[data-font-picker]`},
 		{"unit menu", `[data-property-row="font-size"] [data-unit-button]`, `[data-unit-menu]`},
+		{"cascade", `[data-cascade-button="font-size"]`, `[data-cascade-popover]`},
 		{"shadow editor", `[data-shadow-button]`, `[data-shadow-editor]`},
 		{"gradient editor", `[data-gradient-button]`, `[data-gradient-editor]`},
 		{"grid editor", `[data-grid-button]`, `[data-grid-editor]`},
@@ -406,6 +448,23 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	        problems.push(w + ' ' + name + ' off centre');
 	    });
 	  });
+	  var cw = __i.cw(), content = p.querySelector('#__devtool-style-content');
+	  p.style.width = '360px';
+	  var unit = content.querySelector('[data-property-row="padding"] [data-unit-button]');
+	  Array.from(content.querySelectorAll('[data-section]')).forEach(function(section) {
+	    section.setExpanded(section.contains(unit));
+	  });
+	  content.scrollTop = 60;
+	  unit.click();
+	  var bounds = content.getBoundingClientRect();
+	  if (!p.querySelector('[data-unit-menu]')) problems.push('padding unit menu missing');
+	  Array.from(content.querySelectorAll('[data-box-label]')).forEach(function(label) {
+	    var box = label.getBoundingClientRect();
+	    if (box.top < bounds.top || box.bottom > bounds.bottom) problems.push('clipped ' + label.textContent);
+	  });
+	  p.dispatchEvent(new cw.PointerEvent('pointerdown', {bubbles:true, composed:true}));
+	  p.focus({preventScroll:true});
+	  if (cw.getComputedStyle(p).outlineStyle !== 'none') problems.push('pointer focus outline');
 	  var bank = __i.croot().querySelector('[data-palette-bank]');
 	  if (!bank || bank.scrollWidth > bank.clientWidth) problems.push('toolbar missing or overflowing');
 	  else {

@@ -692,7 +692,7 @@ Try start, centre and end along each side, with one parallel nudge for a clip of
 
 ### Visual system
 
-The §2.0 kit uses a 40px header with one 28px Close or Back button, a 36px
+The §2.0 kit uses a 40px header with one 28px Close button, a 36px
 action strip and a scrolling body with 12px padding. Popovers have 10px
 corners. Controls use a 24px minimum target and a 2px primary focus ring.
 The kit uses `TOKENS.colors` with darker control borders (`#8795A8`) and
@@ -708,7 +708,7 @@ Children so the final row can scroll fully into view.
 **Sliders.** A row's range slider that shows only on hover or focus is hidden with `visibility`, not `display`. It keeps its space, so the number field and unit button never move under the pointer. With `display: none`, a slider appearing on hover pushed the unit button about 130 px to the right, and a click aimed at it landed on the slider.
 
 **Narrow layout.** Below 400 px each row takes two lines:
-- the name, value and unit;
+- the name, value, unit and **Rules** button (24px tall);
 - the token menu and the reset button.
 
 **Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons and row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, the defaults toggle, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The quick palette shows a computed keyword such as `normal` as the placeholder for an empty numeric field.
@@ -718,16 +718,13 @@ Children so the final row can scroll fully into view.
 - Property labels keep the distinguishing edge or corner, for example `radius bottom-left`, `padding block-end` and `template columns`. Other long names use a middle ellipsis that preserves the suffix. Colliding labels wrap in full. The title and accessible label include the CSS name.
 - Quick palette fields size to the value or placeholder with a 6ch minimum. This keeps `normal` visible.
 
-**Font picker.** The weights header says which family the stack renders as. A muted line explains when the first family is unavailable. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
+**Font picker.** Weight buttons use 12px text and measure at least 24 × 24px. The weights header says which family the stack renders as. A muted line explains when the first family is unavailable. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
 
-**Menus.** The unit `<select>` becomes a `px ▾` button. One placement function places every menu and popover:
-- below the anchor if it fits;
-- otherwise above;
-- if neither fits, as a sheet filling the content area down to the footer.
+**Editor sheets.** Shadow, gradient, grid tracks, filter, transform, motion, grid areas and cascade fill the panel content box. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. A 12px fade appears at each edge that has more content beyond it. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
 
-Editors align with both edges of the content box. The unit list stays 72–96px wide and aligns to the trigger’s right edge within that box. Measure its height at that width. Overflow scrolls inside the popover or its list, with `overscroll-behavior: contain`. A 12px fade to the surface colour appears at the bottom while more content remains below. A sheet gets **← Back** and hides its own close control marked `data-popover-close`. Above or below the anchor, the close control stays visible.
+Grid areas has two tabs. **Areas** contains names, the matrix and edge controls, with **CSS** in the footer. **Children** contains the assignment list, with **Assign children** in the footer.
 
-Grid areas keeps **Assign children** and the **CSS** field in a sticky footer. Like the other popovers it shows **Close** in the header or **← Back** in sheet mode. Only the middle scrolls, with the fade just above the footer. The panel and popover roots show a 2px primary outline only on `:focus-visible`.
+**Anchored menus.** The unit button and font picker open their menus below the anchor when they fit, then try above. If neither fits, the menu uses the content height with **← Back** in place of Close. The unit list stays 72–96px wide and aligns to the trigger’s right edge within the content box. Measure its height at that width.
 
 Before placing, the function reveals the anchor: it opens the folded section or the folded defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
 - an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;

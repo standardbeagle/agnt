@@ -252,10 +252,15 @@ describe('Inspect panel layout: narrow mode & long text', () => {
     const t = await boot();
     t.se.open(t.el('a'));
     const css = t.panel().querySelector('[data-panel-layout]').textContent;
-    for (const root of ['#__devtool-style-panel', '[data-menu-mode]']) {
-      expect(css).toContain(root + ':focus:not(:focus-visible)');
-      expect(css).toContain(root + ':focus-visible');
-    }
+    expect(css).toContain('[data-keyboard-focus]:focus-visible');
+    expect(css).toContain('[data-keyboard-focus] [data-menu-mode]:focus-visible');
+    const panel = t.panel();
+    expect(panel.hasAttribute('data-keyboard-focus')).toBe(false);
+    panel.dispatchEvent(new t.win.KeyboardEvent('keydown', {key:'Tab', bubbles:true, composed:true}));
+    expect(panel.hasAttribute('data-keyboard-focus')).toBe(true);
+    t.el('a').dispatchEvent(pointerEvent(t.win, 'pointerdown', 30, 30));
+    panel.focus();
+    expect(panel.hasAttribute('data-keyboard-focus')).toBe(false);
     expect(css).toContain('outline: none');
     expect(css).toContain('outline: 2px solid');
   });
@@ -352,6 +357,49 @@ describe('Inspect panel layout: placeMenu', () => {
       y: r.top,
     });
   }
+
+  it.each([
+    [20, 80, 1160, 140, 820, 232],
+    [20, 640, 1160, 100, 820, 8],
+    [20, 40, 1160, 720, 20, 232],
+    [10, 40, 1010, 720, 820, 232]
+  ])('avoids the top handles and minimizes overlap for (%i,%i,%i,%i)', async (left, top, width, height, x, y) => {
+    const t = await boot({innerWidth:1200, innerHeight:800});
+    stubRect(t.el('a'), {left, top, width, height});
+    t.se.open(t.el('a'));
+    expect(t.panel().style.left).toBe(x + 'px');
+    expect(t.panel().style.top).toBe(y + 'px');
+  });
+
+  it('keeps Rules beside the value before the narrow row break and opens a sheet', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    const button = t.panel().querySelector('[data-cascade-button="width"]');
+    expect(button.textContent).toBe('Rules');
+    expect(button.style.height).toBe('24px');
+    expect(button.previousElementSibling.hasAttribute('data-property-control')).toBe(true);
+    expect(button.nextElementSibling.hasAttribute('data-row-break')).toBe(true);
+    button.click();
+    const pop = t.panel().querySelector('[data-cascade-popover]');
+    expect(pop.dataset.menuMode).toBe('sheet');
+    expect(pop.querySelector('[data-menu-back]')).toBeNull();
+    pop.querySelector('[data-popover-close]').click();
+    expect(pop.isConnected).toBe(false);
+  });
+
+  it('reveals the whole box model when a unit row fits with it', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    const content = t.panel().querySelector('#__devtool-style-content');
+    const box = content.firstElementChild;
+    Object.defineProperty(box, 'offsetHeight', {value:158});
+    stubRect(content, {left:20, top:100, width:360, height:460});
+    const unit = content.querySelector('[data-unit-button]');
+    stubRect(unit.closest('[data-property-row]'), {left:20, top:300, width:330, height:36});
+    content.scrollTop = 60;
+    unit.click();
+    expect(content.scrollTop).toBe(0);
+  });
 
   it('returns below when menu fits below anchor, and aligns with the content box', async () => {
     const t = await boot();

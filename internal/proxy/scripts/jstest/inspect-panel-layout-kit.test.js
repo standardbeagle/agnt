@@ -12,7 +12,10 @@ async function openEditor(property, kind, value, extension) {
   const q = selector => rt.root.querySelector(selector);
   if (extension) rt.win.__devtool_style_editor_ext_src[extension] = '/editor.js';
   rt.se.open(a);
-  q(`[data-property-control="${property}"] [data-${kind}-button]`).click();
+  q('#__devtool-style-content').getBoundingClientRect = () => ({left: 20, top: 80, width: 358, height: 500, right:378, bottom:580});
+  const trigger = q(`[data-property-control="${property}"] [data-${kind}-button]`);
+  trigger.getBoundingClientRect = () => ({left:40, top:90, width:80, height:28, right:120, bottom:118});
+  trigger.click();
   if (extension) {
     rt.win.eval(shipped(`style-editor-ext-${extension}.js`));
     await rt.se._loadExtension(extension);
@@ -39,6 +42,7 @@ it.each([
   expect(pop).toBeTruthy();
   const part = name => pop.querySelector(`[data-ui-kit="${name}"]`);
   if (menu) {
+    expect(pop.dataset.menuMode).toBe('below');
     expect(pop.dataset.uiKit).toBe('unit-menu');
     expect(pop.style.maxWidth).toBe('96px');
   } else {
@@ -50,15 +54,25 @@ it.each([
     expect(part('header').style.height).toBe('40px');
     expect(row.querySelector('button').dataset.compoundSummary).toBe(property);
     expect(row.querySelector('button').textContent.trim()).toBeTruthy();
-    expect(part('header').querySelector('[data-popover-close]').hidden).toBe(true);
-    expect(part('header').querySelectorAll('[data-menu-back]')).toHaveLength(1);
+    expect(pop.dataset.menuMode).toBe('sheet');
+    expect([pop.style.left, pop.style.top, pop.style.width, pop.style.height]).toEqual(['20px','80px','358px','500px']);
+    expect(part('header').querySelector('[data-popover-close]').hidden).toBe(false);
+    expect(pop.querySelector('[data-menu-back]')).toBeNull();
+    const body = part('body');
+    Object.defineProperties(body, { clientHeight: {value: 100}, scrollHeight: {value: 250} });
+    for (const y of [0, 60, 150]) {
+      body.scrollTop = y;
+      body.dispatchEvent(new rt.win.Event('scroll'));
+      expect(pop.querySelector('[data-fade-edge=top]').hidden).toBe(y === 0);
+      expect(pop.querySelector('[data-fade-edge=bottom]').hidden).toBe(y === 150);
+    }
     if (kind === 'grid-areas') {
       expect(css.closest('[data-area-footer]')).toBeTruthy();
       expect(css.parentNode.style.whiteSpace).toBe('nowrap');
       expect(css.style.minWidth).toBe('0px');
     }
     expect(part('toolbar').style.height).toBe('36px');
-    expect(part('card')).toBeTruthy();
+    if (kind !== 'grid-areas') expect(part('card')).toBeTruthy();
     expect(part('field').style.height).toBe('28px');
     expect(pop.querySelectorAll('[data-popover-close]')).toHaveLength(1);
   }

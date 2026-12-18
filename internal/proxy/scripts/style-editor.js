@@ -1333,24 +1333,36 @@
     return name === element.tagName.toLowerCase() && selector ? selector : name;
   }
 
-  // avoidElement moves a panel position to the other side of the viewport
-  // when the panel would cover the element's box; the other side is used
-  // only if it covers less of it.
+  // Keep the saved position when clear. Compare full-height placements so
+  // moving down never wins just by shrinking the editor to its minimum.
   function avoidElement(pos, element) {
     if (!element || typeof element.getBoundingClientRect !== 'function') return pos;
     var r = visualTarget(element).getBoundingClientRect();
-    var panelW = state.panelWidth;
-    var panelH = Math.min(window.innerHeight * 0.7, 640);
-    function covered(x, y) {
-      var w = Math.max(0, Math.min(r.right, x + panelW) - Math.max(r.left, x));
-      var h = Math.max(0, Math.min(r.bottom, y + panelH) - Math.max(r.top, y));
-      return w * h;
+    var width = state.panelWidth, height = Math.round(window.innerHeight * 0.7);
+    var right = window.innerWidth - width - 20;
+    var bottom = window.innerHeight - height - 8;
+    function score(p) {
+      var end = p.x + width, base = p.y + height;
+      var w = Math.max(0, Math.min(r.right, end) - Math.max(r.left, p.x));
+      var h = Math.max(0, Math.min(r.bottom, base) - Math.max(r.top, p.y));
+      function spans(x) { return p.x < x + 8 && end > x - 8; }
+      var top = p.y < r.top + 8 && base > r.top - 8 &&
+        (spans(r.left) || spans((r.left + r.right) / 2) || spans(r.right));
+      var edge = spans(r.right) && p.y < r.bottom + 8 && base > r.top - 8;
+      return { top: top, area: w * h, edge: edge };
     }
-    var here = covered(pos.x, pos.y);
-    if (here === 0) return pos;
-    var onRight = pos.x + panelW / 2 > window.innerWidth / 2;
-    var other = clampPosition(onRight ? 20 : window.innerWidth - panelW - 20, pos.y);
-    return covered(other.x, other.y) < here ? other : pos;
+    var best = score(pos);
+    if (!best.area && !best.top && !best.edge) return pos;
+    [clampPosition(right, 8), clampPosition(right, bottom),
+      clampPosition(20, pos.y), clampPosition(20, 8), clampPosition(20, bottom)].forEach(function(candidate) {
+      var next = score(candidate);
+      if (next.top !== best.top ? !next.top :
+          next.area !== best.area ? next.area < best.area : best.edge && !next.edge) {
+        pos = candidate;
+        best = next;
+      }
+    });
+    return pos;
   }
 
   // Generate XPath for an element
@@ -1687,7 +1699,16 @@
     (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(overlay);
   }
 
-  // Create the floating panel DOM structure
+  // Chrome can carry :focus-visible through a scripted focus after a
+  // prevented pointer press (including a layout drag).
+  var keyboardFocus = false;
+  function trackFocusInput(e) {
+    keyboardFocus = e.type === 'keydown';
+    if (state.panel) state.panel.toggleAttribute('data-keyboard-focus', keyboardFocus);
+  }
+  window.addEventListener('keydown', trackFocusInput, true);
+  window.addEventListener('pointerdown', trackFocusInput, true);
+
   function createPanel(selector) {
     var panel = document.createElement('div');
     panel.id = '__devtool-style-panel';
@@ -1709,6 +1730,7 @@
       'user-select: none'
     ].join(';');
 
+    if (keyboardFocus) panel.setAttribute('data-keyboard-focus', '');
     // Inject panel layout stylesheet inside the panel root so it applies
     // inside the devtool shadow root as well as the light DOM.
     var layoutStyle = document.createElement('style');
@@ -1719,10 +1741,13 @@
       '#__devtool-style-panel [data-property-row] button, #__devtool-style-panel [data-token-for] { min-width: 24px !important; min-height: 24px !important; }',
       '#__devtool-style-panel [data-property-row] button[data-cascade-button] { min-height:24px !important; }',
       '#__devtool-style-panel [data-property-row] button:is([data-unit-button],[data-compound-summary]) { min-height:28px !important; }',
-      '#__devtool-style-panel:focus:not(:focus-visible), #__devtool-style-panel [data-menu-mode]:focus:not(:focus-visible) { outline: none; }',
-      '#__devtool-style-panel:focus-visible, #__devtool-style-panel [data-menu-mode]:focus-visible { outline: 2px solid ' + TOKENS.colors.primary + '; outline-offset: -2px; }',
+      '#__devtool-style-panel:focus, #__devtool-style-panel [data-menu-mode]:focus { outline: none !important; }',
+      '#__devtool-style-panel[data-keyboard-focus]:focus-visible, #__devtool-style-panel[data-keyboard-focus] [data-menu-mode]:focus-visible { outline: 2px solid ' + TOKENS.colors.primary + ' !important; outline-offset: -2px; }',
       '#__devtool-style-panel [data-popover-close][hidden] { display: none !important; }',
-      '#__devtool-style-panel [data-scroll-fade]::after { content: ""; display: block; position: sticky; bottom: 0; height: 12px; flex: none; margin-top: calc(-12px - var(--fade-gap)); pointer-events: none; background: linear-gradient(transparent, ' + TOKENS.colors.surface + '); }',
+      '#__devtool-style-panel [data-scroll-fade]:not([data-ui-kit=body])::after { content: ""; display: block; position: sticky; bottom: 0; height: 12px; flex: none; margin-top: calc(-12px - var(--fade-gap)); pointer-events: none; background: linear-gradient(transparent, ' + TOKENS.colors.surface + '); }',
+      // Leave the underlying controls in layout, out of sight and out of
+      // the tab order, including behind the rounded sheet corners.
+      '#__devtool-style-panel:has(> [data-ui-kit=popover][data-menu-mode=sheet]) #__devtool-style-content { visibility:hidden; }',
       '#__devtool-style-panel [data-row-break] { display: none; }',
       // Number fields show no spin buttons: they would take the space the
       // value needs. Arrow keys and the scrubber step instead.
@@ -1873,6 +1898,15 @@
       'box-sizing: border-box'
     ].join(';');
     panel.appendChild(content);
+
+    // The footer can grow while editing. Keep an open sheet aligned as
+    // the panel moves or the available content height changes.
+    function syncSheet() {
+      var sheet = panel.querySelector('[data-ui-kit=popover][data-menu-mode=sheet]');
+      if (sheet) fitSheet(sheet, content.getBoundingClientRect());
+    }
+    if (window.ResizeObserver) new ResizeObserver(syncSheet).observe(content);
+    new MutationObserver(syncSheet).observe(panel, { attributes: true, attributeFilter: ['style'] });
 
     // Bottom bar
     var bottomBar = document.createElement('div');
@@ -2073,7 +2107,18 @@
     function body(pop) {
       var list = make('div', 'body', stack + 'flex:1 1 auto;overflow:auto;min-height:0;padding:12px;overscroll-behavior:contain');
       list.setAttribute('data-popover-scroll', '');
-      return pop.appendChild(list);
+      // Keep fades outside the scrolling flex stack. Renderers replace its
+      // children, and sticky flex items would affect its gap and scroll range.
+      var frame = pop.appendChild(make('div', 'scroll-frame', 'position:relative;display:flex;flex-direction:column;flex:1;min-height:0'));
+      frame.appendChild(list);
+      ['top', 'bottom'].forEach(function(edge) {
+        var fade = make('div', '', 'position:absolute;left:0;right:0;height:12px;pointer-events:none;z-index:1;' +
+          edge + ':0;background:linear-gradient(to ' + edge + ',transparent,' + c.surface + ')');
+        fade.setAttribute('data-fade-edge', edge);
+        fade.hidden = true;
+        frame.appendChild(fade);
+      });
+      return list;
     }
     function caption(text) {
       return make('span', 'caption', 'font:400 11px/15px ' + sans + ';color:#59677b', text);
@@ -2401,11 +2446,14 @@
     });
   }
 
-  // Place a menu or popover relative to anchorEl inside panelEl's content box.
-  // Chooses 'below' if it fits below anchorEl, otherwise 'above' if it fits
-  // above anchorEl. Unit lists stay compact and align to the trigger.
-  // If neither fits, shows menuEl as a 'sheet' filling the content box with
-  // a back arrow button (data-menu-back) that closes it.
+  function fitSheet(menu, rect) {
+    var style = menu.style;
+    style.left = rect.left + 'px';
+    style.top = rect.top + 'px';
+    style.maxWidth = style.width = rect.width + 'px';
+    style.maxHeight = style.height = rect.height + 'px';
+  }
+
   // revealInPanel makes an element inside the panel visible before a menu
   // is placed against it: it opens a folded section or the "Show all"
   // defaults that hold it, then scrolls it into view in the content box. A
@@ -2424,6 +2472,14 @@
     var row = el.closest ? el.closest('[data-property-row]') : null;
     var target = row || el;
     if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' });
+    // When both fit, reveal the complete diagram with its labelled corners.
+    var content = panelEl.querySelector('#__devtool-style-content');
+    var box = state.boxModelContainer;
+    if (content && box && content.contains(box) && content.contains(target) &&
+        content.scrollTop > 0 && content.scrollTop < box.offsetHeight) {
+      var fits = target.getBoundingClientRect().bottom + content.scrollTop <= content.getBoundingClientRect().bottom;
+      content.scrollTop = fits ? 0 : box.offsetHeight;
+    }
   }
 
   function placeMenu(anchorEl, menuEl, panelEl) {
@@ -2460,10 +2516,19 @@
     }
     style.boxSizing = 'border-box';
     style.position = 'fixed';
-    style.left = cRect.left + 'px';
     style.minWidth = '0';
+    // All kit editors own the content box. Only anchored menus need the
+    // fit calculation and the fallback Back action below.
+    if (menuEl.getAttribute('data-ui-kit') === 'popover') {
+      style.overflow = 'hidden';
+      fitSheet(menuEl, cRect);
+      menuEl.setAttribute('data-menu-mode', 'sheet');
+      Array.prototype.forEach.call(menuEl.querySelectorAll('[data-popover-scroll]'), watchMenuScroll);
+      return { mode: 'sheet', left: cRect.left, top: cRect.top };
+    }
+    style.left = cRect.left + 'px';
     style.maxWidth = style.width = cRect.width + 'px';
-    style.overflowY = menuEl.hasAttribute('data-grid-areas-editor') ? 'hidden' : 'auto';
+    style.overflowY = 'auto';
 
     var aRect = anchorEl.getBoundingClientRect();
     var compact = menuEl.hasAttribute('data-unit-menu');
@@ -2544,8 +2609,14 @@
       el.style.overscrollBehavior = 'contain';
       // The sticky fade must not add another flex gap to the scroll range.
       el.style.setProperty('--fade-gap', el.style.rowGap || el.style.gap || '0px');
+      var frame = el.getAttribute('data-ui-kit') === 'body' && el.parentNode;
+      var top = frame && frame.querySelector('[data-fade-edge=top]');
+      var bottom = frame && frame.querySelector('[data-fade-edge=bottom]');
       el._updateFade = function() {
-        if (el.scrollHeight - el.scrollTop > el.clientHeight + 1) {
+        var more = el.scrollHeight - el.scrollTop > el.clientHeight + 0.5;
+        if (top) top.hidden = el.scrollTop <= 0;
+        if (bottom) bottom.hidden = !more;
+        if (more) {
           el.setAttribute('data-scroll-fade', '');
         } else {
           el.removeAttribute('data-scroll-fade');
@@ -2553,7 +2624,9 @@
       };
       el.addEventListener('scroll', el._updateFade);
       // Lists can change after placement (filtering fonts, adding layers).
-      new MutationObserver(el._updateFade).observe(el, { childList: true, subtree: true });
+      new MutationObserver(el._updateFade).observe(el, { childList: true, subtree: true,
+        attributes: true, attributeFilter: ['style', 'hidden', 'aria-expanded'] });
+      if (window.ResizeObserver) new ResizeObserver(el._updateFade).observe(el);
     }
     el._updateFade();
   }
@@ -5910,11 +5983,10 @@
     var button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('data-cascade-button', property);
-    button.setAttribute('data-row-aux', '1');
     button.title = 'Rules for ' + property;
     button.setAttribute('aria-label', button.title);
-    button.textContent = '☷';
-    button.style.cssText = 'flex:none;width:24px;height:24px;padding:0;background:none;border:0;cursor:pointer;color:' + TOKENS.colors.textMuted;
+    button.textContent = 'Rules';
+    button.style.cssText = 'flex:none;height:24px;padding:0 5px;font:500 12px system-ui;background:transparent;border:1px solid #8795a8;border-radius:4px;cursor:pointer;color:' + TOKENS.colors.textMuted;
     button.onclick = function(e) {
       e.stopPropagation();
       var pop = document.createElement('div');
@@ -5932,7 +6004,7 @@
           !action.disabledReason && !isAnySelectionFrameLocked();
         var line = document.createElement(eligible ? 'button' : 'div');
         line.setAttribute('data-cascade-rule', item.selector);
-        line.style.cssText = 'text-align:left;white-space:pre-wrap;font:inherit;color:inherit;background:none;border:0;padding:6px 0;overflow-wrap:anywhere';
+        line.style.cssText = 'flex:none;text-align:left;white-space:pre-wrap;font:inherit;color:inherit;background:none;border:0;padding:6px 0;overflow-wrap:anywhere';
         if (index) line.style.textDecoration = 'line-through';
         line.textContent = item.selector + ' { ' + (item.via || property) + ': ' + item.value +
           (item.important ? ' !important' : '') + ' }' +
@@ -8587,7 +8659,7 @@
             'font: 500 12px system-ui, sans-serif',
             'color: ' + (entry.isDefault ? TOKENS.colors.textMuted : TOKENS.colors.text),
             'overflow-wrap: anywhere',
-            'flex: 0 1 108px'
+            'flex: 0 1 min(108px, 30%)'
           ].join(';');
           var label = propertyLabel(entry.property);
           nameEl.textContent = labelCounts[label] > 1 ? entry.property : label;
@@ -8770,6 +8842,9 @@
           controlContainer.appendChild(control);
           row.appendChild(controlContainer);
 
+          var ruleEditSlot = renderRuleEditSlot(entry.property);
+          row.appendChild(cascadeButton(entry.property, ruleEditSlot));
+
           // Line-break helper so aux items (token menu + reset) wrap to line 2
           // when the panel is in narrow layout (< 400px).
           var rowBreak = document.createElement('span');
@@ -8787,8 +8862,6 @@
           });
           if (tokSel) row.appendChild(tokSel);
 
-          var ruleEditSlot = renderRuleEditSlot(entry.property);
-          row.appendChild(cascadeButton(entry.property, ruleEditSlot));
           row.appendChild(ruleEditSlot);
 
           resetBtn.addEventListener('click', function(e) {
@@ -11660,9 +11733,10 @@
           wb.setAttribute('data-font-weight', String(w));
           wb.style.cssText = [
             'flex: 1',
-            'min-width: 0',
+            'min-width: 24px',
+            'min-height: 24px',
             'padding: 3px 1px',
-            'font-size: 10px',
+            'font-size: 12px',
             'border: 1px solid ' + TOKENS.colors.border,
             'border-radius: 4px',
             'background: transparent',
