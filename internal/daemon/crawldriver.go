@@ -254,7 +254,7 @@ func (d *crawlDriver) perform(ctx context.Context, q proto.Request) proto.Reply 
 	for _, p := range a.Providers {
 		before[p] = d.lastCall(p)
 	}
-	var prior map[string]bool
+	var prior refusalEvidence
 	var err error
 	switch {
 	case a.Clock != nil:
@@ -290,6 +290,7 @@ func (d *crawlDriver) perform(ctx context.Context, q proto.Request) proto.Reply 
 		if persona == "" {
 			return proto.Fault("no persona for role " + q.Role)
 		}
+		firstLogin := d.active.persona == "" && persona != "anon"
 		if d.active.persona != persona {
 			d.stage("sign in " + persona)
 			at := i.At
@@ -328,6 +329,19 @@ func (d *crawlDriver) perform(ctx context.Context, q proto.Request) proto.Reply 
 			if err := d.step(ctx, i.Scope, step, ph); err != nil {
 				msg := label + ": " + err.Error()
 				if errors.Is(err, errControlDisabled) || a.AbsentIsRefusal && errors.Is(err, errControlMissing) {
+					// An initial refusal probe can require a lazy login just to
+					// inspect the first control. No step ran, so restore the
+					// signed-out fixture for statewalk's unchanged-state check.
+					if firstLogin && n == 0 && len(q.Expect) == 0 {
+						d.stage("restore anonymous view")
+						d.active.persona = ""
+						if err := d.env.SignIn(ctx, "anon"); err != nil {
+							return proto.Fault(err.Error())
+						}
+						if err := d.env.Navigate(ctx, d.bindings.Fixtures[d.active.Fixture].Start); err != nil {
+							return proto.Fault(err.Error())
+						}
+					}
 					return proto.RefusedUncoded(msg)
 				}
 				return proto.Fault(msg)

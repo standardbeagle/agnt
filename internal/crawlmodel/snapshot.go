@@ -14,5 +14,6 @@ const SnapshotJS = `((scope, selectors) => {
         node.checkVisibility({visibilityProperty: true, opacityProperty: true}))
       .map(node => node.innerText ?? node.textContent);
   }
-  return {path: location.pathname, url: location.href, found: roots.length, texts};
+  const documentId = window.__agntCrawlDocumentId ??= crypto.randomUUID();
+  return {documentId, path: location.pathname, url: location.href, found: roots.length, texts};
 })`

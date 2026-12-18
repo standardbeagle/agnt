@@ -1,0 +1,84 @@
+scripts {
+    app {
+        command "{{.Binary}}"
+        args "serve"
+        env {
+            PORT "{{.Port}}"
+            DB "{{.DB}}"
+            PUBLIC_ORIGIN "http://127.0.0.1:{{.ProxyPort}}"
+            OIDC_ISSUER "http://127.0.0.1:{{.ProxyPort}}/__agnt/oidc"
+            OIDC_CLIENT_ID "shop"
+            STRIPE_API_BASE "http://127.0.0.1:{{.StripePort}}"
+            STRIPE_SECRET_KEY "{{.StripeKey}}"
+            POSTMARK_URL "http://127.0.0.1:{{.PostmarkPort}}"
+            POSTMARK_SERVER_TOKEN "POSTMARK_API_TEST"
+        }
+    }
+    crawl-seed {
+        command "{{.Binary}}"
+        args "seed" "one-cart-item"
+        env { DB "{{.DB}}"; }
+    }
+    crawl-reset {
+        command "{{.Binary}}"
+        args "reset"
+        env { DB "{{.DB}}"; }
+    }
+}
+proxies {
+    shop {
+        url "http://127.0.0.1:{{.Port}}"
+        listen-port {{.ProxyPort}}
+    }
+}
+dev-oidc {
+    issuer "http://127.0.0.1:{{.ProxyPort}}/__agnt/oidc"
+    clients {
+        shop {
+            redirect-uri "http://127.0.0.1:{{.ProxyPort}}/callback"
+            login-path "/login"
+            session-cookies "sid"
+        }
+    }
+    personas {
+        member {
+            name "Member"
+            email "member@example.com"
+        }
+        admin {
+            name "Admin"
+            email "admin@example.com"
+        }
+    }
+}
+mocks {
+    services {
+        stripe {
+            port {{.StripePort}}
+            webhook "http://127.0.0.1:{{.Port}}/webhooks/stripe"
+        }
+        postmark {
+            port {{.PostmarkPort}}
+        }
+    }
+}
+outbox {}
+crawl {
+    breakable true
+    providers "stripe" "postmark"
+    issuer-env "OIDC_ISSUER"
+    base-url-env {
+        stripe "STRIPE_API_BASE"
+        postmark "POSTMARK_URL"
+    }
+    canaries {
+        stripe "/canary/stripe"
+        postmark "/canary/postmark"
+    }
+    reset "crawl-reset"
+    seeds "crawl-seed"
+    seed-timeout 60
+    persona-check "/api/me"
+    models "models"
+    statewalk "statewalk"
+}

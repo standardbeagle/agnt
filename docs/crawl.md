@@ -171,9 +171,14 @@ The driver returns to `at`, the last observed URL or the fixture start.
 
 Before clicking, the driver must identify exactly one state. A missing or
 ambiguous control faults the step. A disabled control or a missing control
-with `absent_is_refusal` gives an uncoded refusal. A newly matching machine
-`refusals` DOM predicate gives its code. The driver polls predicted states
-for up to 30 seconds. Empty predictions and self-loops wait for quiet.
+with `absent_is_refusal` gives an uncoded refusal. For an initial probe
+with no predicted changes, if the first control is missing or disabled
+after lazy sign-in, the driver returns to the signed-out fixture before
+statewalk checks for changes. A newly matching machine `refusals` DOM
+predicate gives its code. An alert rendered by a new document counts
+as new evidence even if the previous document showed the same alert.
+The driver polls predicted states for up to 30 seconds.
+Empty predictions and self-loops wait for quiet.
 A settle timeout returns done so the next observation can show the mismatch.
 Each service in `providers` must receive a new call during the action.
 

@@ -360,3 +360,50 @@ func TestCrawlManagedScript(t *testing.T) {
 	require.Equal(t, "cart", strings.TrimSpace(string(data)))
 	require.ErrorContains(t, e.liveDriverEnv.RunScript(t.Context(), "reset", 5*time.Second), "exited 1")
 }
+
+func TestCrawlDriver_RepeatedRefusal(t *testing.T) {
+	d, env := testCrawlDriver(t)
+	m := d.bindings.Machines["Cart"]
+	m.Refusals = map[string]crawlmodel.Refusal{"locked": {DOM: &crawlmodel.Predicate{Present: []string{"[role=alert]"}}}}
+	d.bindings.Machines["Cart"] = m
+	env.view.DocumentID = "before"
+	env.view.Values = map[string][]string{"[role=alert]": {"Locked"}}
+	prior := refusals(m, "", env.view)
+	q := proto.Request{Op: "perform", Machine: "Cart", Instance: "cart"}
+	require.Equal(t, "done", d.settle(t.Context(), q, prior).Result)
+	env.view.DocumentID = "after"
+	reply := d.settle(t.Context(), q, prior)
+	require.Equal(t, "refused", reply.Result)
+	require.Equal(t, "locked", reply.Code)
+}
+
+type refusalProbeEnv struct {
+	*fakeCrawlEnv
+	visits []string
+}
+
+func (e *refusalProbeEnv) SignIn(_ context.Context, name string) error {
+	e.visits = append(e.visits, name)
+	return nil
+}
+func (e *refusalProbeEnv) Navigate(_ context.Context, path string) error {
+	e.visits = append(e.visits, path)
+	return nil
+}
+func (e *refusalProbeEnv) Step(context.Context, string, crawlmodel.Step) error {
+	return errControlMissing
+}
+
+func TestCrawlDriver_InitialRefusalRestoresAnonymousView(t *testing.T) {
+	d, fake := testCrawlDriver(t)
+	resetDriver(t, d)
+	env := &refusalProbeEnv{fakeCrawlEnv: fake}
+	d.env = env
+	d.bindings.Roles = map[string]crawlmodel.Role{"customer": {Persona: "member"}}
+	m := d.bindings.Machines["Cart"]
+	m.Actions["approve"] = crawlmodel.Action{Steps: []crawlmodel.Step{{Control: new("Approve")}}, AbsentIsRefusal: true}
+	reply := d.drive(t.Context(), proto.Request{Op: "perform", Role: "customer", Machine: "Cart", Instance: "cart", Action: "approve"})
+	require.Equal(t, "refused", reply.Result)
+	require.Equal(t, []string{"member", "/cart", "anon", "/cart"}, env.visits)
+	require.Empty(t, d.active.persona)
+}

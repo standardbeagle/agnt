@@ -1,0 +1,132 @@
+// A normal payment settles immediately. Hold callbacks to exercise late delivery.
+// The first customer action signs in lazily. The visitor can also sign in explicitly.
+model "checkout"
+fixture "one-cart-item"
+actor "customer" role="customer"
+actor "visitor" role="visitor"
+
+machine "Session" {
+    state "Out" initial=#true
+    state "In"
+    instance "session"
+    action "signIn" {
+        roles "visitor"
+        no-route "customer"
+        move from="Out" to="In"
+        move from="In" to="In" surface="api"
+        control "Sign in" "Member member@example.com" adapter="ui"
+    }
+}
+
+machine "Delivery" {
+    state "Waiting" initial=#true
+    state "Held" observe-as="Waiting"
+    state "Delivered" terminal=#true
+    instance "hooks"
+    action "webhooksHold" environment=#true {
+        move from="Waiting" to="Held"
+        requires "o1 in (Draft, Declined) and session is In" bound=#true
+    }
+    action "webhooksRelease" environment=#true {
+        move from="Held" to="Delivered"
+        requires "o1 is Processing" bound=#true
+        effect instance="o1" from="Processing" to="Paid"
+    }
+}
+
+machine "Order" {
+    state "Draft" initial=#true
+    state "Declined"
+    state "Authenticating"
+    state "Processing"
+    state "Paid"
+    state "Deleted"
+    instance "o1"
+    field "total" type="int" initial=4200
+
+    action "pay" {
+        roles "customer"
+        no-route "visitor"
+        requires "hooks is Waiting" bound=#true
+        effect instance="session" from="Out" to="In"
+        move from="Draft" to="Paid"
+        move from="Declined" to="Paid"
+        effect instance="hooks" from="Waiting" to="Delivered"
+        refusal "" from="Authenticating,Processing,Paid,Deleted" reason="state"
+        control "Checkout" "Card number" "Pay" adapter="ui"
+    }
+    action "payHeld" {
+        roles "customer"
+        no-route "visitor"
+        requires "hooks is Held" bound=#true
+        move from="Draft" to="Processing"
+        move from="Declined" to="Processing"
+        refusal "" from="Authenticating,Processing,Paid,Deleted" reason="state"
+        control "Checkout" "Card number" "Pay" adapter="ui"
+    }
+    action "decline" {
+        roles "customer"
+        no-route "visitor"
+        requires "hooks is Waiting" bound=#true
+        effect instance="session" from="Out" to="In"
+        move from="Draft" to="Declined"
+        move from="Declined" to="Declined"
+        refusal "" from="Authenticating,Processing,Paid,Deleted" reason="state"
+        control "Checkout" "Card number" "Pay" adapter="ui"
+    }
+    action "challenge" {
+        roles "customer"
+        no-route "visitor"
+        requires "hooks is Waiting" bound=#true
+        effect instance="session" from="Out" to="In"
+        move from="Draft" to="Authenticating"
+        move from="Declined" to="Authenticating"
+        refusal "" from="Authenticating,Processing,Paid,Deleted" reason="state"
+        control "Checkout" "Card number" "Pay" adapter="ui"
+    }
+    action "authenticate" {
+        roles "customer"
+        no-route "visitor"
+        requires "session is In" bound=#true
+        move from="Authenticating" to="Paid"
+        effect instance="hooks" from="Waiting" to="Delivered"
+        refusal "" from="Draft,Declined,Processing,Paid,Deleted" reason="state"
+        control "Complete authentication" "Approve" adapter="ui"
+    }
+    action "delete" {
+        roles "customer"
+        no-route "visitor"
+        move from="Draft" to="Deleted" {
+            effect instance="session" from="Out" to="In"
+        }
+        move from="Declined" to="Deleted"
+        control "Delete order" adapter="ui"
+        refusal "" from="Authenticating,Deleted" reason="state"
+        refusal "order_paid" from="Processing,Paid" reason="state"
+    }
+}
+
+machine "Account" {
+    state "Unverified" initial=#true
+    state "Pending"
+    state "Verified"
+    instance "member"
+    action "send" {
+        roles "customer"
+        no-route "visitor"
+        move from="Unverified" to="Pending"
+        move from="Pending" to="Pending"
+        effect instance="session" from="Out" to="In"
+        control "Send verification email" adapter="ui"
+        refusal "already_verified" from="Verified" reason="state"
+    }
+    action "verifyEmail" {
+        roles "customer"
+        no-route "visitor"
+        requires "session is In" bound=#true
+        move from="Pending" to="Verified"
+        control "Verification instructions" adapter="ui"
+        refusal "" from="Unverified,Verified" reason="state"
+    }
+}
+invariant "delivery matches payment" "(hooks is Delivered) => (o1 is Paid)"

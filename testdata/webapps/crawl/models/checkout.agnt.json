@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "model": "checkout",
+  "roles": {
+    "customer": {"persona": "member"},
+    "visitor": {"persona": "anon"}
+  },
+  "fixtures": {"one-cart-item": {"seed": "crawl-seed", "start": "/cart"}},
+  "machines": {
+    "Session": {
+      "instances": {"session": {"at": "/cart"}},
+      "states": {
+        "Out": {"dom": {"route": "/cart", "present": "[data-session=out]"}},
+        "In": {"dom": {"route": "/cart", "present": "[data-session=in]", "text": {"[data-session=in]": "^Signed in as member@example\\.com$"}}}
+      },
+      "actions": {
+        "signIn": {"steps": [
+          {"control": "Sign in"}, {"wait_idle": true},
+          {"control": "Member member@example.com"}, {"wait_idle": true},
+          {"navigate": "/cart"}
+        ]}
+      }
+    },
+    "Delivery": {
+      "instances": {"hooks": {"at": "/cart"}},
+      "states": {
+        "Waiting": {"dom": {"route": "/cart", "present": "[data-order-slot]:not([data-status=Paid]), [data-empty]"}},
+        "Delivered": {"dom": {"route": "/cart", "present": "[data-order-slot][data-status=Paid]"}}
+      },
+      "actions": {
+        "webhooksHold": {"mock": {"event": {"service": "stripe", "name": "webhooks_hold"}}},
+        "webhooksRelease": {"mock": {"event": {"service": "stripe", "name": "webhooks_release"}}}
+      }
+    },
+    "Order": {
+      "instances": {"o1": {"at": "/cart"}},
+      "states": {
+        "Draft": {"dom": {"route": "/cart", "present": "[data-order-slot='1'][data-status=Draft]"}},
+        "Declined": {"dom": {"route": "/cart", "present": "[data-status=Declined] [role=alert][data-reason=declined]"}},
+        "Authenticating": {"dom": {"route": "/cart", "present": "[data-status=Authenticating] a[href]"}},
+        "Processing": {"dom": {"route": "/cart", "present": "[data-order-slot='1'][data-status=Processing]"}},
+        "Paid": {"dom": {"route": "/cart", "present": "[data-order-slot='1'][data-status=Paid]"}},
+        "Deleted": {"dom": {"route": "/cart", "present": "[data-empty]", "absent": "[data-order-slot='1']"}}
+      },
+      "fields": {"total": {"dom": {"text": "[data-testid=order-total]", "parse": "money-minor"}}},
+      "actions": {
+        "pay": {"absent_is_refusal": true, "providers": ["stripe"], "steps": [
+          {"control": "Checkout"}, {"wait_idle": true},
+          {"fill": "#card", "value": "{{test.stripe.card_visa}}"},
+          {"control": "Pay"}, {"wait_idle": true}, {"navigate": "/cart"}
+        ]},
+        "payHeld": {"absent_is_refusal": true, "providers": ["stripe"], "steps": [
+          {"control": "Checkout"}, {"wait_idle": true},
+          {"fill": "#card", "value": "{{test.stripe.card_visa}}"},
+          {"control": "Pay"}, {"wait_idle": true}, {"navigate": "/cart"}
+        ]},
+        "decline": {"absent_is_refusal": true, "providers": ["stripe"], "steps": [
+          {"control": "Checkout"}, {"wait_idle": true},
+          {"fill": "#card", "value": "{{test.stripe.card_declined}}"},
+          {"control": "Pay"}, {"wait_idle": true}, {"navigate": "/cart"}
+        ]},
+        "challenge": {"absent_is_refusal": true, "providers": ["stripe"], "steps": [
+          {"control": "Checkout"}, {"wait_idle": true},
+          {"fill": "#card", "value": "{{test.stripe.card_3ds}}"},
+          {"control": "Pay"}, {"wait_idle": true}, {"navigate": "/cart"}
+        ]},
+        "authenticate": {"absent_is_refusal": true, "providers": ["stripe"], "steps": [
+          {"control": "Complete authentication"}, {"wait_idle": true},
+          {"control": "Approve"}, {"wait_idle": true}, {"navigate": "/cart"}
+        ]},
+        "delete": {"absent_is_refusal": true, "steps": [{"control": "Delete order"}, {"wait_idle": true}]}
+      },
+      "refusals": {"order_paid": {"dom": {"present": "[role=alert][data-code=order_paid]"}}}
+    },
+    "Account": {
+      "instances": {"member": {"at": "/cart"}},
+      "states": {
+        "Unverified": {"dom": {"route": "/cart", "present": "#account[data-status=unverified]"}},
+        "Pending": {"dom": {"route": "/cart", "present": "#account[data-status=pending]"}},
+        "Verified": {"dom": {"route": "/cart", "present": "#account[data-status=verified]"}}
+      },
+      "actions": {
+        "send": {"providers": ["postmark"], "steps": [{"control": "Send verification email"}, {"wait_idle": true}]},
+        "verifyEmail": {"absent_is_refusal": true, "steps": [
+          {"control": "Verification instructions"}, {"wait_idle": true},
+          {"open_link": {"to": "{{persona.member.email}}", "subject": "Verify your email", "link": "/verify/", "as": "member"}},
+          {"navigate": "/cart"}
+        ]}
+      },
+      "refusals": {"already_verified": {"dom": {"present": "[role=alert][data-code=already_verified]"}}}
+    }
+  },
+  "unbound": [],
+  "exclusions": []
+}

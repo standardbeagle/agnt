@@ -170,10 +170,11 @@ func (b *crawlBrowser) Screenshot(ctx context.Context) ([]byte, error) {
 }
 
 type crawlPage struct {
-	Address string              `json:"url"`
-	Route   string              `json:"path"`
-	Found   int                 `json:"found"`
-	Values  map[string][]string `json:"texts"`
+	DocumentID string              `json:"documentId"`
+	Address    string              `json:"url"`
+	Route      string              `json:"path"`
+	Found      int                 `json:"found"`
+	Values     map[string][]string `json:"texts"`
 }
 
 func (v crawlPage) Path() string                 { return v.Route }

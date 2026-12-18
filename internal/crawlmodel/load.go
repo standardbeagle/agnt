@@ -240,7 +240,9 @@ func (v *validator) machine(b Machine, m statewalk.Machine) {
 			v.action(p+"actions."+a.Name, b.Actions[a.Name], a)
 		}
 		for _, r := range a.Refusals {
-			codes[r.Code] = true
+			if r.Code != "" { // An uncoded refusal has no DOM code to bind.
+				codes[r.Code] = true
+			}
 		}
 		for _, param := range a.Params {
 			if param.Refusal != "" {

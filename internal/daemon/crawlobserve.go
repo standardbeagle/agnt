@@ -66,17 +66,23 @@ func (d *crawlDriver) observe(ctx context.Context, k instanceKey, record bool) (
 	return o, v, nil
 }
 
-func refusals(m crawlmodel.Machine, scope string, v crawlmodel.PageView) map[string]bool {
+type refusalEvidence struct {
+	documentID string
+	codes      map[string]bool
+}
+
+func refusals(m crawlmodel.Machine, scope string, v crawlmodel.PageView) refusalEvidence {
 	codes := map[string]bool{}
 	for code, r := range m.Refusals {
 		if r.DOM != nil && r.DOM.Matches(scope, v) {
 			codes[code] = true
 		}
 	}
-	return codes
+	snap, _ := v.(crawlPage)
+	return refusalEvidence{snap.DocumentID, codes}
 }
 
-func (d *crawlDriver) settle(ctx context.Context, q proto.Request, prior map[string]bool) proto.Reply {
+func (d *crawlDriver) settle(ctx context.Context, q proto.Request, prior refusalEvidence) proto.Reply {
 	k := instanceKey{q.Machine, q.Instance}
 	m := d.bindings.Machines[q.Machine]
 	targets := map[instanceKey]string{}
@@ -107,8 +113,9 @@ func (d *crawlDriver) settle(ctx context.Context, q proto.Request, prior map[str
 			if err != nil {
 				return proto.Fault(err.Error())
 			}
-			for _, code := range slices.Sorted(maps.Keys(refusals(m, m.Instances[k.instance].Scope, v))) {
-				if !prior[code] {
+			now := refusals(m, m.Instances[k.instance].Scope, v)
+			for _, code := range slices.Sorted(maps.Keys(now.codes)) {
+				if now.documentID != prior.documentID || !prior.codes[code] {
 					return proto.Refused(code, "new refusal evidence")
 				}
 			}
