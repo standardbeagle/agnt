@@ -1716,7 +1716,6 @@
     var layoutStyle = document.createElement('style');
     layoutStyle.setAttribute('data-panel-layout', '1');
     layoutStyle.textContent = [
-      '#__devtool-style-panel [data-compound]:not([data-raw]):has([data-compound-summary]:not([aria-expanded=true])) > input { display:none; }',
       '#__devtool-style-panel [data-property-row] :is(input:not([type=range]), select, button) { min-height:28px !important; box-sizing:border-box; font-variant-numeric:tabular-nums; }',
       '#__devtool-style-panel :is(input,select,button):not(:focus):not([data-menu-mode] *), #__devtool-style-panel [data-unit-menu] { border-color:#79889c !important; }',
       '#__devtool-style-panel [data-property-row] button, #__devtool-style-panel [data-token-for] { min-width: 24px !important; min-height: 24px !important; }',
@@ -2027,7 +2026,7 @@
       root.addEventListener('focusout', ring);
     }
     function button(text, fn) {
-      var b = make('button', 'button', control + 'cursor:pointer;font-weight:500;', text);
+      var b = make('button', 'button', control + 'cursor:pointer;font-weight:500;white-space:nowrap;', text);
       if (fn) b.onclick = function(e) { e.stopPropagation(); fn(e); };
       return b;
     }
@@ -2096,10 +2095,10 @@
       return b;
     }
     function segmented(values, value, change) {
-      var track = make('div', 'segmented', row + 'gap:2px;border:1px solid #cbd5e1;background:#f1f5f9;border-radius:6px;padding:1px;height:28px;box-sizing:border-box');
+      var track = make('div', 'segmented', row + 'flex:none;min-width:max-content;gap:2px;border:1px solid #cbd5e1;background:#f1f5f9;border-radius:6px;padding:1px;height:28px;box-sizing:border-box');
       values.forEach(function(v) {
         var b = button(v, function() { if (value !== v) change(v); });
-        b.style.cssText += ';min-width:28px;height:24px;border:none;border-radius:4px;flex:1;' +
+        b.style.cssText += ';min-width:max-content;height:24px;border:none;border-radius:4px;flex:none;' +
           (v === value ? 'font-weight:600;box-shadow:0 1px 2px #0f172a1a' : 'background:transparent;color:#475569');
         b.setAttribute('aria-pressed', String(v === value));
         track.appendChild(b);
@@ -2440,6 +2439,8 @@
       };
     }
 
+    if (anchorEl.cssInput) mountEditorCSS(anchorEl, menuEl);
+
     // Measure at the final width, without a previous sheet's height or Back.
     var existingBack = menuEl.querySelector('[data-menu-back]');
     if (existingBack) existingBack.parentNode.removeChild(existingBack);
@@ -2455,7 +2456,7 @@
     style.left = cRect.left + 'px';
     style.minWidth = '0';
     style.maxWidth = style.width = cRect.width + 'px';
-    style.overflowY = 'auto';
+    style.overflowY = menuEl.hasAttribute('data-grid-areas-editor') ? 'hidden' : 'auto';
 
     var aRect = anchorEl.getBoundingClientRect();
     var compact = menuEl.hasAttribute('data-unit-menu');
@@ -8239,7 +8240,7 @@
     search.style.cssText = 'display:block;box-sizing:border-box;margin:6px 12px;width:calc(100% - 24px);height:28px;padding:0 8px;border:1px solid #79889c;border-radius:6px;font:12px system-ui;color:' + TOKENS.colors.text + ';background:' + TOKENS.colors.surface;
     function refresh() {
       if (!state.selectedElement) return;
-      var cs = getComputedStyle(state.selectedElement);
+      var cs = getComputedStyle(visualTarget(state.selectedElement));
       var grid = /grid$/.test(cs.display);
       if (wasGrid !== undefined && wasGrid !== grid) refreshRowForProperty('grid-template-areas');
       wasGrid = grid;
@@ -14701,7 +14702,7 @@
     }
 
     function downgradeToTextRow(noticeMsg) {
-      if (shadowBtn.parentNode) shadowBtn.parentNode.removeChild(shadowBtn);
+      fallbackToCSS(shadowBtn);
       setRowNotice(noticeMsg);
     }
 
@@ -15248,9 +15249,10 @@
 
               // Colour + Inset row
               var metaRow = document.createElement('div');
-              metaRow.style.cssText = 'display: flex; align-items: center; gap: 6px;';
+              metaRow.style.cssText = ui.row + 'flex-wrap:wrap;gap:6px';
 
               var colorBtn = ui.colorButton(layer.color || 'currentColor', function(b) { openLayerColorMenu(b, layer.id); });
+              colorBtn.style.flex = '1 1 164px';
               colorBtn.setAttribute('data-shadow-color-btn', layer.id);
               metaRow.appendChild(colorBtn);
               if (!isTextShadow) {
@@ -15651,7 +15653,7 @@
     }
 
     function downgradeToTextRow(noticeMsg) {
-      if (gradBtn.parentNode) gradBtn.parentNode.removeChild(gradBtn);
+      fallbackToCSS(gradBtn);
       setRowNotice(noticeMsg);
     }
 
@@ -17262,7 +17264,7 @@
     return ov;
   }
 
-  function gridAreasButton(anchor) {
+  function gridAreasButton() {
     var button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'Areas';
@@ -17274,7 +17276,11 @@
       e.stopPropagation();
       var target = state.selectedElement;
       loadExtension('grid-areas').then(function(api) {
-        if (button.isConnected && target === state.selectedElement) api.open(anchor || button);
+        if (!button.isConnected || target !== state.selectedElement) return;
+        // The tracks toolbar also opens Areas. Use the areas row's CSS
+        // field there, never the track list's.
+        var summary = state.panel.querySelector('[data-compound-summary="grid-template-areas"]');
+        api.open(summary || button);
       }, function() { /* loadExtension already reported the failure */ });
     });
     return button;
@@ -17374,7 +17380,7 @@
     }
 
     function downgradeToTextRow(noticeMsg) {
-      if (gridBtn.parentNode) gridBtn.parentNode.removeChild(gridBtn);
+      fallbackToCSS(gridBtn);
       setRowNotice(noticeMsg);
     }
 
@@ -17536,8 +17542,8 @@
       var addBtn = hdrActions.appendChild(ui.button('+ Add track'));
       addBtn.setAttribute('data-grid-add', '1');
       addBtn.style.height = '24px';
-      if (curEl && /grid$/.test(getComputedStyle(curEl).display)) {
-        var areas = gridAreasButton(gridBtn);
+      if (curEl && /grid$/.test(getComputedStyle(visualTarget(curEl)).display)) {
+        var areas = gridAreasButton();
         areas.style.cssText = ui.control + 'height:24px;cursor:pointer';
         hdrActions.appendChild(areas);
       }
@@ -18428,7 +18434,7 @@
     wrap.appendChild(input);
     wrap.appendChild(button);
     function fallback(text) {
-      button.remove();
+      fallbackToCSS(button);
       var notice = document.createElement('small');
       notice.setAttribute('data-' + kind + '-notice', '');
       notice.textContent = text;
@@ -18525,7 +18531,7 @@
   // Create and return the correct DOM control element for a CSS property and value.
   // onChange receives the new value string when the user edits.
   function renderControl(property, value, onChange) {
-    if (property === 'grid-template-areas' && state.selectedElement && /grid$/.test(getComputedStyle(state.selectedElement).display)) {
+    if (property === 'grid-template-areas' && state.selectedElement && /grid$/.test(getComputedStyle(visualTarget(state.selectedElement)).display)) {
       var wrap = document.createElement('div');
       wrap.style.cssText = 'display:flex;gap:4px;min-width:0;width:100%';
       var text = TextInput(value, onChange);
@@ -18598,6 +18604,33 @@
     return raw;
   }
 
+  // Reuse the editor's validated input. Effects may replace the summary
+  // when undo rebuilds a row, while keeping the same popover open.
+  function mountEditorCSS(summary, menu) {
+    var label = menu.querySelector('[data-editor-css]');
+    if (!label) {
+      label = document.createElement('label');
+      label.setAttribute('data-editor-css', '');
+      label.style.cssText = ui.row + 'flex:1;gap:6px';
+      var footer = menu.querySelector('[data-area-footer]') || menu.appendChild(ui.toolbar());
+      footer.appendChild(label);
+    }
+    if (!label.contains(summary.cssInput)) {
+      label.textContent = 'CSS';
+      label.appendChild(summary.cssInput);
+    }
+    if (summary.focusCSS) {
+      summary.focusCSS = false;
+      summary.cssInput.focus();
+      summary.cssInput.select();
+    }
+  }
+
+  function fallbackToCSS(button) {
+    if (button.cssInput) button.replaceWith(button.cssInput);
+    else button.remove();
+  }
+
   // Retain each editor's own input and commit/validation path. The raw
   // field is available while editing and directly from the keyboard (F2).
   function compoundControl(property, value, onChange) {
@@ -18610,23 +18643,27 @@
     button = control.querySelector('button[aria-haspopup]');
     if (!button) return control; // The visual guard chose a text-only fallback.
     var input = control.querySelector('input');
-    var wrap = button.parentNode;
-    wrap.dataset.compound = '';
-    wrap.style.flexWrap = 'wrap';
+    input.remove();
     input.setAttribute('aria-label', property + ' CSS');
-    input.style.flex = '1 0 100%';
-    input.style.order = '1';
+    input.style.height = '28px';
+    button.cssInput = input;
     button.dataset.compoundSummary = property;
     button.setAttribute('aria-keyshortcuts', 'F2');
     button.onkeydown = function(e) {
-      if (e.key === 'F2') {
-        e.preventDefault();
-        wrap.dataset.raw = '';
-        input.focus();
-        input.select();
-      }
+      if (e.key !== 'F2') return;
+      e.preventDefault();
+      button.focusCSS = true;
+      button.click();
     };
-    input.addEventListener('blur', function() { wrap.removeAttribute('data-raw'); });
+    // Reopen from the newly committed CSS instead of leaving stale visual
+    // controls that could overwrite a typed edit.
+    var beforeEdit;
+    input.addEventListener('focus', function() { beforeEdit = button.title; });
+    input.addEventListener('blur', function() {
+      if (input.isConnected && input.closest('[data-editor-css]') && beforeEdit !== button.title && state.activeMenuCloser) {
+        state.activeMenuCloser(false);
+      }
+    });
     button.style.cssText = 'display:flex;align-items:center;gap:6px;width:100%;height:28px;min-width:0;border:1px solid #79889c;border-radius:6px;cursor:pointer;padding:0 8px;text-align:left;font:12px system-ui;color:' + TOKENS.colors.text + ';background:' + TOKENS.colors.surface;
     function paint(text) {
       button.title = text || 'none';
@@ -18659,7 +18696,7 @@
   // selected elements disagree on a property.
   function renderControlForRow(property, value, onChange, multiInfo) {
     if (!multiInfo || !multiInfo.mixed) {
-      if (STRUCTURED_PROPERTIES[property] || property === 'transform-origin') {
+      if (STRUCTURED_PROPERTIES[property] || /^(transform-origin|translate|rotate|scale)$/.test(property)) {
         return compoundControl(property, multiInfo && multiInfo.primaryValue || value, onChange);
       }
       return renderControl(property, value, onChange);

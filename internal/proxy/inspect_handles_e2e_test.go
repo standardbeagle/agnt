@@ -67,6 +67,15 @@ window.__i = {
   },
   page: function (id) { return __i.cw().document.getElementById(id); },
   panel: function () { return __i.croot().querySelector('#__devtool-style-panel'); },
+  // Containers open Layout and Spacing. Expand Typography before hit-testing.
+  weightField: function () {
+    var section = __i.panel().querySelector('[data-section="Typography"]');
+    var header = section.firstElementChild;
+    if (header.getAttribute('aria-expanded') === 'false') header.click();
+    var field = section.querySelector('[data-property-control="font-weight"] input[type=number]');
+    if (field) field.scrollIntoView({block: 'center'});
+    return field;
+  },
   handle: function (k) { return __i.croot().querySelector('[data-transform-handle="' + k + '"]'); },
   tool: function (label) {
     var b = [].filter.call(__i.root().querySelectorAll('.__devtool-tools-menu .__devtool-tool-btn'), function (b) {
@@ -207,8 +216,7 @@ func TestE2E_Inspect_EditorHandlesAndReselect(t *testing.T) {
 
 			// Click into the font-weight number field and change it: the
 			// editor stays open (bug: the first press closed it).
-			fw := pointOf(ctx, t, `(function(){ var c = __i.panel().querySelector('[data-property-control="font-weight"]');
-			  if (!c) return null; c.scrollIntoView({block: 'center'}); return c.querySelector('input[type=number]'); })()`, "the font-weight field")
+			fw := pointOf(ctx, t, `__i.weightField()`, "the font-weight field")
 			realClick(ctx, t, fw)
 			st = readInspect(ctx, t)
 			require.True(t, st.Open, "a click in the font-weight field keeps the editor open: %+v", st)
@@ -365,14 +373,13 @@ func TestE2E_Inspect_PickUnderPanelLedgerAndSource(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d zoom %q", vp.w, vp.h, vp.zoom), func(t *testing.T) {
 			ctx := startInspectPage(t, vp.w, vp.h, vp.zoom)
 			var ignored any
-			fwField := `__i.panel().querySelector('[data-property-control="font-weight"] input[type=number]')`
+			fwField := `__i.weightField()`
 			require.NoError(t, cdp.Run(ctx,
 				cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('box-a'))`, &ignored),
 				cdp.Poll(`!!__i.panel()`, nil, cdp.WithPollingTimeout(5*time.Second)),
 				cdp.Sleep(200*time.Millisecond)))
 
 			// An edit on box A, not attached.
-			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.scrollIntoView({block:'center'})`, &ignored)))
 			realClick(ctx, t, pointOf(ctx, t, fwField, "box A's font-weight field"))
 			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.select()`, &ignored),
 				cdp.KeyEvent("300"), cdp.KeyEvent("\r"), cdp.Sleep(300*time.Millisecond)))
@@ -405,7 +412,6 @@ func TestE2E_Inspect_PickUnderPanelLedgerAndSource(t *testing.T) {
 			assert.False(t, stillCovered, "the panel moved off box C once it was picked")
 
 			// Edit box C's font-weight: the change names .card.tall in the page's <style>.
-			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.scrollIntoView({block:'center'})`, &ignored)))
 			realClick(ctx, t, pointOf(ctx, t, fwField, "box C's font-weight field"))
 			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fwField+`.select()`, &ignored),
 				cdp.KeyEvent("700"), cdp.KeyEvent("\r"), cdp.Sleep(300*time.Millisecond)))

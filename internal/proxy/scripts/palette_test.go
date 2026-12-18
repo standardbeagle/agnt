@@ -177,43 +177,30 @@ func TestPaletteClassifyElementCovers(t *testing.T) {
 	}
 }
 
-// TestPalettePositioningSpec verifies the positioning rules from the spec:
-//
-//   - 8px gap to the right of the bbox by default
-//   - falls back to below when right-of would overflow viewport
-//   - clamps to viewport bounds so the palette is never off-screen
-//
-// The positioning math lives in computePosition; we assert on the source
-// to lock down the rules. Viewport-bound clamping is asserted by checking
-// for the Math.max(0, Math.min(...)) guard.
+// Quick palette placement, docs/design/2026-12-16-on-page-editors.md §5.
 func TestPalettePositioningSpec(t *testing.T) {
-	// 8px gap: GAP = 8
-	if !strings.Contains(paletteJS, "var GAP = 8") {
-		t.Error("palette must use 8px gap (GAP = 8) per spec")
-	}
-	// Right-of placement: rect.right + GAP
-	if !strings.Contains(paletteJS, "rect.right + GAP") {
-		t.Error("palette default placement must be rect.right + GAP")
-	}
-	// Below fallback: rect.bottom + GAP
-	if !strings.Contains(paletteJS, "rect.bottom + GAP") {
-		t.Error("palette no-room-on-right fallback must place at rect.bottom + GAP")
-	}
-	// Viewport clamp: Math.max(0, Math.min(x, viewportW - w))
-	if !strings.Contains(paletteJS, "Math.max(0, Math.min(x, viewportW") {
-		t.Error("palette must clamp x to [0, viewportW-w] so palette never escapes viewport")
-	}
-	if !strings.Contains(paletteJS, "Math.max(0, Math.min(y, viewportH") {
-		t.Error("palette must clamp y to [0, viewportH-h] so palette never escapes viewport")
+	for _, rule := range []string{
+		"Math.max(12, Math.min(x, vw - w - 12))",
+		"Math.max(12, Math.min(y, vh - h - 12))",
+		"x < 12 || y < 12 || c.right > vw - 12 || c.bottom > vh - 12",
+		"p ? obstacles.concat(p) : obstacles",
+		"left: r.left - 8, right: r.right + 8, top: r.top - 8, bottom: r.bottom + 8",
+		"left: s.left - 12, right: s.right + 12, top: s.top - 28, bottom: s.bottom + 12",
+		"guards.push(g)",
+		"guards.some(function(r) { return intersects(c, r); })) return",
+		"if (distance > 160) return",
+		"if (!pos) return palette.dock(",
+		"pill.style.display = 'flex'",
+	} {
+		if !strings.Contains(paletteJS, rule) {
+			t.Errorf("missing palette placement rule %q", rule)
+		}
 	}
 }
 
-// TestPaletteSizingSpec locks in the ~240px width cap from the spec.
-// "Token-sized: max ~240px wide" — if a future change widens the palette
-// it would break the spec's compactness contract.
 func TestPaletteSizingSpec(t *testing.T) {
-	if !strings.Contains(paletteJS, "var PALETTE_WIDTH = 240") {
-		t.Error("palette width must be 240 per spec ('max ~240px wide')")
+	if !strings.Contains(paletteJS, "var PALETTE_WIDTH = 288;") {
+		t.Error("quick palette width must be 288px")
 	}
 	// Inline style must apply the width cap so the palette doesn't grow
 	// past the spec'd width when controls overflow.
@@ -371,7 +358,9 @@ func TestPaletteDraggable(t *testing.T) {
 		t.Error("palette drag must wire mouseup on document to end drag")
 	}
 	// userMoved gate: repositionToElement returns early when state.userMoved is set.
-	if !strings.Contains(paletteJS, "if (state.userMoved && state.userPos)") {
+	_, reposition, found := strings.Cut(paletteJS, "function repositionToElement() {")
+	guard, _, _ := strings.Cut(reposition, "var bank =")
+	if !found || !strings.Contains(guard, "state.userMoved || state.dragging) return;") {
 		t.Error("palette repositionToElement must respect userMoved flag so scroll/resize doesn't undo a user drag")
 	}
 }

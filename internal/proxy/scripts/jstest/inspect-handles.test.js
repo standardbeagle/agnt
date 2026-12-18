@@ -89,14 +89,21 @@ function serverFrame(msg) {
 describe('Inspect: presses inside agnt UI', () => {
   it('a press in a style-editor field keeps the editor, palette and handles', async () => {
     const t = await boot();
+    t.el('a').style.fontWeight = '700';
     t.se.open(t.el('a'));
     await tick(10);
     expect(t.se.isOpen()).toBe(true);
     expect(t.palette.getState().active).toBe(true);
     expect(t.transform.isVisible()).toBe(true);
 
-    const field = t.panel().querySelector('input');
+    const section = t.panel().querySelector('[data-section="Typography"]');
+    const header = section.firstElementChild;
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    press(t.win, header);
+    const field = section.querySelector('[data-property-control="font-weight"] input[type=number]');
+    expect(header.getAttribute('aria-expanded')).toBe('true');
     expect(field).not.toBeNull();
+    expect(field.closest('[data-defaults]')).toBeNull();
     press(t.win, field);
     await tick(10);
     expect(t.se.isOpen()).toBe(true);
@@ -542,6 +549,27 @@ describe('Inspect: resizing a padded content-box element', () => {
 });
 
 describe('Inspect: the palette keeps off the element', () => {
+  it('keeps a dragged palette pinned through scroll and resize until a grip double-click', async () => {
+    const t = await boot();
+    t.palette.show(t.el('b'));
+    const pal = t.root.querySelector('#__devtool-palette');
+    const grip = pal.querySelector('.__devtool-palette-handle');
+    const mouse = (el, type, x, y) => el.dispatchEvent(new t.win.MouseEvent(type,
+      { bubbles: true, composed: true, clientX: x, clientY: y }));
+    mouse(grip, 'mousedown', 10, 10);
+    mouse(t.win.document, 'mousemove', 90, 120);
+    mouse(t.win.document, 'mouseup', 90, 120);
+    const position = () => [pal.style.left, pal.style.top];
+    expect(position()).toEqual(['80px', '110px']);
+    for (const type of ['scroll', 'resize']) {
+      t.win.dispatchEvent(new t.win.Event(type));
+      await tick(10);
+      expect(position()).toEqual(['80px', '110px']);
+    }
+    mouse(grip, 'dblclick', 90, 120);
+    expect(position()).not.toEqual(['80px', '110px']);
+  });
+
   it('when right, below and above are taken, it goes left of a tall element at the right edge', async () => {
     const t = await boot();
     t.win.innerWidth = 1280;
@@ -553,7 +581,7 @@ describe('Inspect: the palette keeps off the element', () => {
     await tick(10);
     const pal = t.root.querySelector('#__devtool-palette');
     const x = parseFloat(pal.style.left), y = parseFloat(pal.style.top);
-    expect(x + 240).toBeLessThanOrEqual(r.left);
+    expect(x + 288).toBeLessThanOrEqual(r.left - 12);
     expect(y).toBeGreaterThanOrEqual(0);
   });
 });

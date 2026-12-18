@@ -113,6 +113,9 @@ it('leaves an unrendered element in the text row with a notice', async () => {
   const t = await boot('#a{filter:blur(8px)}', 'filter', '', false);
   t.el.getClientRects = () => [];
   await t.open();
+  const row = t.q('[data-property-control="filter"]');
+  expect(row.querySelector('button')).toBeNull();
+  expect(row.querySelector('input').value).toBe('blur(8px)');
   expect(t.q('[data-filter-notice]').textContent).toContain('not rendered');
   expect(t.q('[data-filter-editor]')).toBeNull();
 });
@@ -187,4 +190,18 @@ it('changes an angle unit in the nested menu without closing the filter', async 
   expect(t.q('[data-filter-editor]')).toBeTruthy();
   t.se.undo();
   expect(t.change()).toBeUndefined();
+});
+
+it('keeps only the summary in the open filter row and commits CSS from the editor', async () => {
+  const t = await boot('#a{filter:saturate(120%) blur(0px)}');
+  const row = t.q('[data-property-control="filter"]');
+  expect(row.querySelectorAll('button,input')).toHaveLength(1);
+  const input = t.q('[data-filter-editor] [data-editor-css] input');
+  expect(input.value).toBe('saturate(120%) blur(0px)');
+  expect(row.querySelector('button').title).toBe(input.value);
+  input.focus();
+  input.value = 'blur(4px)';
+  input.blur();
+  expect(t.el.style.filter).toBe('blur(4px)');
+  expect(t.q('[data-compound-summary="filter"]').title).toBe('blur(4px)');
 });

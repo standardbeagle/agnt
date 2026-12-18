@@ -52,7 +52,7 @@ it('keeps units, changes order by drag, and restores disabled layers', async () 
 
 it.each(['matrix(1,0,0,1,2,3)', 'translate3d(2px,3px,4px)'])('keeps %s read only', async css => {
   const t = await boot('#a{transform:' + css + '}');
-  expect(t.q('[data-transform-editor]').textContent).toContain('matrix values are edited in the text row');
+  expect(t.q('[data-transform-editor]').textContent).toContain('Edit matrix values in the CSS field.');
   expect(t.q('[data-transform-add]')).toBeNull();
   expect(t.change()).toBeUndefined();
 });

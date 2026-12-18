@@ -221,7 +221,7 @@ describe('Inspect font picker (E5)', () => {
   });
 
   it('opening the picker from a folded section unfolds it first (no 0x0 anchor)', async () => {
-    const t = await boot();
+    const t = await boot({ html: '<h1 id="a" style="font-family: Georgia">Heading</h1>' });
     t.se.open(t.el('a'));
     await tick(10);
     const panel = t.panel();
@@ -231,7 +231,8 @@ describe('Inspect font picker (E5)', () => {
     while (sect && sect.parentElement !== content) sect = sect.parentElement;
     const header = sect.firstElementChild;
     const body = sect.lastElementChild;
-    if (body.style.display !== 'none') header.click();
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    header.click();
     expect(body.style.display).toBe('none');
     btn.click();
     expect(t.picker()).not.toBeNull();
@@ -276,7 +277,7 @@ describe('Inspect font picker (E5)', () => {
     expect(picker.right).toBeLessThanOrEqual(bounds.right);
   });
 
-  it('detectControlType returns font for font-family and row renders a font summary and stack input with popover lifecycle', async () => {
+  it('renders a font summary with the stack input inside the picker', async () => {
     const t = await boot();
     expect(t.se.detectControlType('font-family', 'Roboto, sans-serif').type).toBe('font');
 
@@ -284,6 +285,8 @@ describe('Inspect font picker (E5)', () => {
     await tick(10);
 
     const btn = t.fontBtn();
+    expect(t.stackInput()).toBeNull();
+    press(t.win, btn);
     const input = t.stackInput();
     expect(btn).not.toBeNull();
     expect(btn.textContent).toContain('Roboto');
@@ -291,8 +294,6 @@ describe('Inspect font picker (E5)', () => {
     expect(input).not.toBeNull();
     expect(input.value).toContain('Roboto');
 
-    // Open picker
-    press(t.win, btn);
     expect(t.picker()).not.toBeNull();
     expect(btn.getAttribute('aria-expanded')).toBe('true');
 
@@ -629,7 +630,7 @@ describe('Inspect font picker (E5)', () => {
     key(t, 'z', { ctrlKey: true });
     expect(t.el('a').style.getPropertyValue('font-family')).toBe(originalStack);
     expect(t.se.getChanges()).toHaveLength(0);
-    expect(t.stackInput().value).toBe(originalStack);
+    expect(t.fontBtn().title).toBe(originalStack);
 
     // Redo puts the chosen font stack back
     key(t, 'z', { ctrlKey: true, shiftKey: true });

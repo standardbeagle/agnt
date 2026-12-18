@@ -48,14 +48,24 @@ it('loads on the first header click, reports failure and retries from the row', 
   expect(find('[data-grid-editor]')).toBeNull();
 });
 
-it('keeps Assign in a sticky footer and only Back visible outside the scrolling sheet body', async () => {
+it('keeps Assign outside the scroll range and only Back visible outside the scrolling sheet body', async () => {
   await open();
   const body = pop().querySelector('[data-popover-scroll]');
   expect(body.style.overflow).toBe('auto');
   expect(body.querySelector('[data-area-child]')).toBeTruthy();
   const footer = pop().lastElementChild;
-  expect(footer.style.position).toBe('sticky');
-  expect(footer.style.bottom).toBe('0px');
+  expect(body.nextElementSibling).toBe(footer);
+  // The low 1280×600 sheet has 76px for a 28px row and the card/body insets.
+  expect(body.style.paddingBottom).toBe('12px');
+  expect(pop().style.overflowY).toBe('hidden');
+  expect(body.style.minHeight).toBe('0px');
+  expect(body.style.flexShrink).toBe('1');
+  expect(footer.style.flexShrink).toBe('0');
+  expect(footer.style.position).toBe('');
+  expect(footer.querySelector('[data-editor-css] input').value).toBe('"a a" "b b"');
+  const help = body.querySelector('[data-ui-kit="caption"]');
+  expect(help.textContent).toContain('extend the track list.');
+  expect(help.style.flexShrink).toBe('0');
   expect(footer.querySelector('[data-area-assign]')).toBeTruthy();
   const close = pop().querySelector('[data-popover-close]');
   expect(close.parentNode.textContent).toContain('Grid areas');
@@ -189,4 +199,17 @@ it('draws the areas overlay at the copy after moving a grid', async () => {
   const overlay = find('[data-grid-areas-overlay]');
   expect(overlay.style.left).toBe('57px');
   expect(overlay.style.top).toBe('180px');
+});
+
+it('falls back to a single CSS input when the grid cannot be previewed', async () => {
+  const g = boot();
+  g.getClientRects = () => [];
+  const row = find('[data-property-control="grid-template-areas"]');
+  row.querySelector('[data-grid-areas-button]').click();
+  rt.win.eval(shipped('style-editor-ext-grid-areas.js'));
+  await rt.se._loadExtension('grid-areas');
+  expect(pop()).toBeNull();
+  expect(row.querySelector('button')).toBeNull();
+  expect(row.querySelector('input').value).toBe('"a a" "b b"');
+  expect(row.querySelector('[role=alert]').textContent).toContain('not rendered');
 });

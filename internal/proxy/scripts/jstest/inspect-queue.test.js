@@ -292,7 +292,8 @@ const KINDS = [
     name: 'font family (base)',
     setup: () => {},
     make: (t) => {
-      const input = t.panel().querySelector('[data-property-control="font-family"] input');
+      t.panel().querySelector('[data-font-button]').click();
+      const input = t.panel().querySelector('[data-font-picker] [data-font-stack-input]');
       input.value = 'Georgia, serif';
       input.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     },
@@ -303,7 +304,8 @@ const KINDS = [
     name: 'font family in :hover',
     setup: (t) => t.se.setScope(':hover'),
     make: (t) => {
-      const input = t.panel().querySelector('[data-property-control="font-family"] input');
+      t.panel().querySelector('[data-font-button]').click();
+      const input = t.panel().querySelector('[data-font-picker] [data-font-stack-input]');
       input.value = 'Georgia, serif';
       input.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     },

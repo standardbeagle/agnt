@@ -448,7 +448,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           if (!current) return close(false);
           anchor = current;
           anchor.setAttribute('aria-expanded', 'true');
-          input = anchor.parentNode.querySelector('input');
+          input = anchor.cssInput || anchor.parentNode.querySelector('input');
           if (!longhands) input.setCommittedValue(serialise(prop, items));
         }
         host.placeMenu(anchor, pop, panel);
@@ -503,7 +503,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           (individual && words(item.raw).length > (prop === 'rotate' ? 1 : 2));
       })) {
         node(body, 'code', serialise(prop, items));
-        node(body, 'div', 'matrix values are edited in the text row');
+        node(body, 'div', 'Edit matrix values in the CSS field.');
         return;
       }
       if (!individual || !items.length) {
@@ -527,7 +527,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           layer.toggle.remove();
           layer.removeButton.remove();
           node(card, 'code', item.raw);
-          node(card, 'div', 'Kept as written; edit in the text row.');
+          node(card, 'div', 'Kept as written. Edit in the CSS field.');
         }
         if (kind === 'filter') {
           if (!own(filters, fn)) return locked();

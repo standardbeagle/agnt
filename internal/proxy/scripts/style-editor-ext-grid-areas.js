@@ -148,13 +148,14 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     pop.setAttribute('aria-label', 'Grid areas');
     pop._closeMenu = function() { close(true); };
     var form = ui.popover(pop, 'Grid areas', close);
-    pop.style.height = '410px';
+    pop.style.height = '440px';
     var message = node(pop, 'div', '', 'color:' + colors.error);
     message.setAttribute('role', 'alert');
     var body = ui.body(pop);
-    var footer = node(pop, 'div', '', line + ';position:sticky;bottom:0;box-sizing:border-box;height:45px;' +
+    var footer = node(pop, 'div', '', ui.row + 'flex:none;box-sizing:border-box;height:45px;' +
       'padding:8px 12px;border-top:1px solid ' + colors.border + ';background:' + colors.surface);
-    body.style.paddingBottom = footer.style.height;
+    // The footer occupies its own flex row. Keep the body’s 12px inset so
+    // a short sheet can scroll the entire last child into view.
     footer.setAttribute('data-area-footer', '');
     var actions = node(footer, 'div');
 
@@ -196,6 +197,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
           rows = null;
           return;
         }
+        if (anchor.cssInput) anchor.cssInput.setCommittedValue(check.sourceValue);
         rows = check.parsed.rows;
         if (!rows.length) {
           var r = sizes('rows'), c = sizes('columns');
@@ -259,6 +261,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         });
         if (check.ok) {
           grid.commit(property, out);
+          if (anchor.cssInput) anchor.cssInput.setCommittedValue(out);
           committed = copy(rows);
         } else rows = previous;
         message.textContent = check.notice || '';
@@ -470,7 +473,8 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       drawMatrix();
       edgeControls('rows', rows.length, invalid);
       edgeControls('columns', rows[0].length, invalid);
-      body.appendChild(ui.caption('Edit track sizes in the grid editor. Adding a row of areas adds an implicit row unless you extend the track list.'));
+      var help = body.appendChild(ui.caption('Edit track sizes in the grid editor. Adding a row of areas adds an implicit row unless you extend the track list.'));
+      help.style.flex = 'none';
       children(info.boxes, invalid);
       matrix.scrollLeft = left;
       body.scrollTop = scroll;
@@ -487,9 +491,18 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     window.addEventListener('resize', drawPage);
     if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.push('grid-areas', close);
     refresh();
+    if (!rows && anchor.cssInput) {
+      var wrap = anchor.parentNode;
+      close(false);
+      anchor.replaceWith(anchor.cssInput);
+      wrap.style.flexWrap = 'wrap';
+      message.style.flexBasis = '100%';
+      wrap.appendChild(message);
+      return;
+    }
     host.placeMenu(anchor, pop, panel);
     // In a short sheet let the tools scroll away to leave room for a
-    // complete child row plus the footer clearance at the end of the list.
+    // complete child row at the end of the list.
     if (body.clientHeight && body.clientHeight < 96) {
       body.insertBefore(form, body.firstChild);
       form.style.margin = '-12px -12px 0';

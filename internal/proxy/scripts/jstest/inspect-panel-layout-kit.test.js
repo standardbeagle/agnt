@@ -37,6 +37,11 @@ it.each([
     expect(pop.dataset.uiKit).toBe('unit-menu');
     expect(pop.style.maxWidth).toBe('96px');
   } else {
+    const row = q(`[data-property-control="${property}"]`);
+    expect(row.querySelectorAll('button,input')).toHaveLength(1);
+    const css = pop.querySelector('[data-editor-css] input');
+    expect(css.getAttribute('aria-label')).toBe(property + ' CSS');
+    expect(css.value).toBe(row.querySelector('button').title);
     expect(part('header').style.height).toBe('40px');
     expect(part('toolbar').style.height).toBe('36px');
     expect(part('card')).toBeTruthy();
@@ -46,6 +51,11 @@ it.each([
   for (const b of pop.querySelectorAll('button')) {
     const size = b.closest('[data-ui-kit=header]') ? 28 : 24;
     for (const axis of ['Width', 'Height']) {
+      if (axis === 'Width' && b.closest('[data-ui-kit=segmented]')) {
+        expect(b.style.minWidth).toBe('max-content');
+        expect(b.style.whiteSpace).toBe('nowrap');
+        continue;
+      }
       const styles = [b.style[axis.toLowerCase()], b.style['min' + axis]];
       expect(styles.some(s => s.endsWith('px') && parseFloat(s) >= size), b.outerHTML).toBe(true);
     }

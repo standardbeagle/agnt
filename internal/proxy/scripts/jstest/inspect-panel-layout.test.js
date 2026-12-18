@@ -786,6 +786,7 @@ describe('Inspect disclosure', () => {
       ['background-image', 'linear-gradient · 3 stops']]) {
       const button = t.panel().querySelector(`[data-compound-summary="${prop}"]`);
       expect(button, prop).not.toBeNull();
+      expect(button.closest('[data-property-control]').querySelectorAll('button,input')).toHaveLength(1);
       expect(button.textContent).toContain(summary);
       expect(button.title).toBe(el.style.getPropertyValue(prop));
       expect(button.style.height).toBe('28px');

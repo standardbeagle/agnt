@@ -103,6 +103,27 @@ out.menu = rect(m); out.content = rect(content); out.panel = rect(p);
 out.header = content.getBoundingClientRect().top;
 var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
 var problems = [];
+Array.prototype.forEach.call(m.querySelectorAll('button'), function(button) {
+  if (!button.getClientRects().length) return;
+  // A label may contain several spans. Their text rectangles must share
+  // a line even when the button grew tall enough to fit a second line.
+  var doc = button.ownerDocument, walker = doc.createTreeWalker(button, 4);
+  var range = doc.createRange(), node, top = -Infinity, bottom = Infinity;
+  while ((node = walker.nextNode())) {
+    if (!node.data.trim()) continue;
+    range.selectNodeContents(node);
+    var boxes = range.getClientRects();
+    for (var i = 0; i < boxes.length; i++) {
+      if (!boxes[i].width || !boxes[i].height) continue;
+      // Ignore the outer quarters: adjacent lines can overlap by a pixel.
+      top = Math.max(top, boxes[i].top + boxes[i].height / 4);
+      bottom = Math.min(bottom, boxes[i].bottom - boxes[i].height / 4);
+    }
+  }
+  if (button.scrollHeight > button.clientHeight + 1 || top >= bottom)
+    problems.push('wrapped or overflowing button ' + (button.textContent || button.title) +
+      ' (scrollHeight ' + button.scrollHeight + ', clientHeight ' + button.clientHeight + ')');
+});
 if (m.hasAttribute('data-grid-areas-editor')) {
   var assign = m.querySelector('[data-area-assign]');
   var body = m.querySelector('[data-popover-scroll]');
@@ -112,6 +133,7 @@ if (m.hasAttribute('data-grid-areas-editor')) {
   else {
     body.scrollTop = body.scrollHeight;
     var child = rect(children[children.length - 1]), visible = rect(body);
+    if (visible.b > rect(footer).t + e) problems.push('scroll body extends under the footer');
     if (child.b <= child.t || child.t < visible.t - e || child.b > visible.b + e ||
         child.l < visible.l - e || child.r > visible.r + e || child.b > rect(footer).t + e)
       problems.push('last child clipped at end: ' + JSON.stringify({row: child, body: visible}));
@@ -244,12 +266,15 @@ func TestE2E_Inspect_FontPickerOpenedFromAHiddenRow(t *testing.T) {
 	  var p = __i.panel(), row = p.querySelector('[data-property-row="font-family"]');
 	  var b = row && row.querySelector('[data-font-button]');
 	  if (!b) return {};
+	  // Typography starts open on headings. Fold it to exercise a boxless anchor.
+	  var header = row.closest('[data-section]').firstElementChild;
+	  if (header.getAttribute('aria-expanded') === 'true') header.click();
 	  var hidden = b.getBoundingClientRect().height === 0;
 	  row.scrollIntoView({block: 'center'}); b.click();
 	  var m = p.querySelector('[data-font-picker]'), c = p.querySelector('#__devtool-style-content');
 	  function rect(el) { var r = el.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; }
 	  return {hidden: hidden, opened: !!m, menu: m ? rect(m) : null, content: rect(c), visible: b.getBoundingClientRect().height > 0};`, &got)
-	require.True(t, got.Hidden, "premise: the heading's font-family row starts hidden (folded or among the defaults)")
+	require.True(t, got.Hidden, "premise: the folded font-family button has no box")
 	require.True(t, got.Opened, "the picker opened")
 	require.True(t, got.Visible, "opening the picker revealed its row")
 	require.GreaterOrEqual(t, got.Menu["t"], got.Content["t"]-0.5, "picker top %v inside the content box %v", got.Menu, got.Content)

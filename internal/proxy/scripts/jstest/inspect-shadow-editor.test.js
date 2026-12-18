@@ -782,3 +782,18 @@ it('rechecks all at emit when a different transition starts after open', async (
   expect(el.style.cssText).toBe(before);
   expect(t.se.getChanges()).toEqual([]);
 });
+
+it('keeps whole shadow segments together and wraps the track below the colour if needed', async () => {
+  const t = await boot();
+  t.se.open(t.el('a'));
+  press(t.win, t.shadowBtn('box-shadow'));
+  const track = t.popover().querySelector('[data-ui-kit="segmented"]');
+  expect(track.parentNode.style.flexWrap).toBe('wrap');
+  expect(track.previousElementSibling.style.flexGrow).toBe('1');
+  expect(track.style.flexShrink).toBe('0');
+  expect(track.children).toHaveLength(2);
+  for (const button of track.children) {
+    expect(button.style.whiteSpace).toBe('nowrap');
+    expect(button.style.minWidth).toBe('max-content');
+  }
+});
