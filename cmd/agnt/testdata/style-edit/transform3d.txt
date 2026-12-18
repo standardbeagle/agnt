@@ -2,3 +2,4 @@ style-edit: #card
   element: <div id="card">
   transform: none → rotateY(30deg) (base style)
     3d: parent .stage has no perspective; added perspective: 800px on .stage
+    rule: no stylesheet rule identified

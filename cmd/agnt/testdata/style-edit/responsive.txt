@@ -7,7 +7,7 @@ style-edit: .card
   opacity: 1 → 0.5 (:hover)
     applies: only :hover; write it in a :hover rule for this element, leaving the base rule alone
     rule: .card in /styles.css sets opacity: var(--visible); there is no :hover rule for it yet
-  margin: 10px → 8px (base style)
+  margin: 10px → 8px (base style) — revert the earlier change
     rule: .card in /styles.css sets margin: 8px
   line-height: 1.5 → 1.6 (:hover)
     now: 24px at 500px
@@ -23,7 +23,9 @@ style-edit: .card
     rule: .card in /styles.css sets font-size: 16px
   padding: 8px → 12px (base style)
     overridden at: below 640px by @media (width < 640px)
+    rule: .card in /styles.css sets padding: 8px
   padding: 4px → 6px (@media (width < 640px))
     applies: only @media (width < 640px); write it in a @media (width < 640px) rule for this element, leaving the base rule alone
     widths: below 640px
     seen at: 500px in responsive mode
+    rule: .card in /styles.css (inside @media (width < 640px)) sets padding: 4px

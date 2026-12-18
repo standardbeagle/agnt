@@ -501,10 +501,12 @@ style-edit: html > body > main > section > h1
 - **base style** means the change applies without a state or width condition.
   The **source** line suggests where to edit.
 - The old value comes from the declaration you changed when Inspect can
-  identify it. **now** shows what the browser rendered before the edit
-  when that differs. For example, a base size of `16px` may render as
-  `18px` at a wide breakpoint. **hidden** warns when breakpoint rules
+  identify it. **now** shows what the browser rendered before the first
+  preview of that property on that element, when that differs.
+  For example, a base size of `16px` may render as `18px` at a wide
+  breakpoint. **hidden** warns when breakpoint rules
   override the base value across every width range.
+- **revert** asks the AI to undo a change you sent earlier.
 - With multiple inline stylesheets, Inspect numbers the page's `<style>`
   blocks in order. It also numbers repeated selectors within a block.
 - **element** is what to search the source for: the tag, id, classes and text.
@@ -557,6 +559,10 @@ hint instead.
 
 Inspect resolves Tailwind v4 values such as `calc(var(--spacing) * 6)` and
 `var(--color-blue-500)` on a temporary hidden element in its shadow root.
+Inspect copies the variables and font settings it needs from the selected
+element, so a theme set on a parent still applies. The check leaves the
+page’s child lists alone. If the browser keeps a percentage, Inspect compares
+it with other percentages.
 Before suggesting a swap or addition, Inspect compares every computed style
 on the element, its parent, up to 50 siblings on either side and the
 descendants of the element and those siblings. Above 200 nodes total,

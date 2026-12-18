@@ -4101,6 +4101,7 @@
       var scope = sc.scope || 'inline';
       var how = sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '');
       var suffix = sc.property === 'dom-position' ? '' : ' (' + (scope === 'inline' ? 'base style' : scope) + ')';
+      if (sc.kind === 'revert') suffix += ' — revert the earlier change';
       var src = sc.source;
       var old = sc.kind !== 'revert' && src && !src.base && !src.via &&
         (!src.media || src.media === scope) && (!src.container || src.container === scope) && src.value || sc.original;
@@ -4133,20 +4134,22 @@
         var ovSel = sc.overridesRuleSelector || sc.overridesRuleEdit;
         lines.push('    note: this element also overrides the rule edit for ' + ovSel + ' below');
       }
-      if (sc.source) {
-        if (sc.source.selector) {
-          lines.push('    rule: ' + styleRuleLocation(sc.source) +
-            ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value +
-            (sc.source.important ? ' !important' : '') +
-            (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
-            (sc.source.base ? '; there is no ' + scope + ' rule for it yet' : ''));
-        } else if (sc.source.unreadable > 0) {
-          lines.push('    rule: not found in the page\'s readable stylesheets (' + sc.source.unreadable + ' cross-origin sheet(s) could not be read)');
-        } else if (sc.source.none && !classEdit && scope === 'inline') {
-          lines.push('    rule: no base rule sets it; add one for this element');
-        } else if (sc.source.none && !classEdit) {
-          lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
-        }
+      if (src && src.selector) {
+        lines.push('    rule: ' + styleRuleLocation(src) +
+          ' sets ' + (src.via || sc.property) + ': ' + src.value +
+          (src.important ? ' !important' : '') +
+          (src.via ? ' (' + sc.property + ' is set through the ' + src.via + ' shorthand)' : '') +
+          (src.base ? '; there is no ' + scope + ' rule for it yet' : ''));
+      } else if (src && src.unreadable > 0) {
+        lines.push('    rule: not found in the page\'s readable stylesheets (' + src.unreadable + ' cross-origin sheet(s) could not be read)');
+      } else if (src && src.none && !classEdit && scope === 'inline') {
+        lines.push('    rule: no base rule sets it; add one for this element');
+      } else if (src && src.none && !classEdit) {
+        lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
+      } else if (sc.property === 'dom-position') {
+        lines.push('    rule: document order in the markup');
+      } else {
+        lines.push('    rule: no stylesheet rule identified');
       }
       if (sc.sourceMap) lines.push(sourceLine(sc, d.elements && d.elements.length));
       if (!classEdit && sc.source && sc.source.selector) {

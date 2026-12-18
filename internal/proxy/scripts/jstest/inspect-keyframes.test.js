@@ -42,7 +42,9 @@ async function boot(shared = true, mapped = false) {
 }
 
 it('round trips grouped from/to, every declaration and outgoing easing', async () => {
-  const { api, rule, w } = await boot();
+  const { api, rule, w, pop } = await boot();
+  const fork = [...pop.querySelectorAll('button')].find(b => b.textContent === 'Fork');
+  expect(fork.compareDocumentPosition(pop.querySelector('[data-stop]')) & w.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const model = api.parse(rule);
   expect(model.map(s => s.at)).toEqual([0, 40, 100]);
   expect(model[0].props).toEqual({ opacity: '1', transform: 'scale(1)' });

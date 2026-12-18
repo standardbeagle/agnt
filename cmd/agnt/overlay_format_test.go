@@ -1125,6 +1125,16 @@ func TestFormatStyleEdit_MoveGolden(t *testing.T) {
 	testStyleEditGolden(t, "move")
 }
 
+func TestFormatStyleEditRuleLineForEveryChange(t *testing.T) {
+	for _, src := range []*styleSource{nil, {}, {None: true}, {Unreadable: 1}, {Selector: "the element's style attribute", Value: "8px"}} {
+		ch := styleChange{Property: "padding", Original: "8px", Current: "12px", Source: src}
+		got := formatStyleEditAttachment(attachmentInfo{StyleChanges: []styleChange{ch}})
+		if strings.Count(got, "\n    rule: ") != 1 {
+			t.Errorf("expected one rule line for source %+v, got %q", src, got)
+		}
+	}
+}
+
 func testStyleEditGolden(t *testing.T, name string) {
 	t.Helper()
 	jsonPath := filepath.Join("testdata", "style-edit", name+".json")

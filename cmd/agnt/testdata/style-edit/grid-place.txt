@@ -2,3 +2,4 @@ style-edit: #tile
   element: <div id="tile">
   grid-column: 1 / 2 → 1 / 5 (base style)
     parent grid: columns [start] repeat(3, 1fr) [end], rows 80px; allowed implicit column 4; overlaps #other
+    rule: no stylesheet rule identified

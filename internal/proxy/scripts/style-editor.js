@@ -7035,11 +7035,11 @@
         if (k !== 'transform' || (info.before && info.before.transform && info.before.transform !== 'none')) {
           try { src = label === 'inline' ? authoredSourceFor(el, k) : authoredSource(el, k, '', label); } catch (e) { src = null; }
         }
-        ledger.originalValues[key] = {
+        captureOriginal(ledger.originalValues, k, label, {
           value: orig, scopeElement: el, inline: '', source: src, resize: true,
           oid: info.oid, prevRuleValue: info.prevRule && info.prevRule[k] ? info.prevRule[k] : '',
           scopedPrev: info.scopedPrev && info.scopedPrev[k] ? info.scopedPrev[k] : ''
-        };
+        });
       }
       var box = /^(width|height)$/.test(k) ? rowStyle(visualTarget(el)).boxSizing || 'unknown' : '';
       var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : tokenFor(el, info.props[k], k));
@@ -7204,7 +7204,7 @@
       var key = props[j] + '|' + label;
       if (ledger.originalValues[key]) {
         var o = ledger.originalValues[key];
-        snap.originals[key] = { value: o.value, rendered: o.rendered, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
+        snap.originals[key] = { value: o.value, rendered: o.rendered, capturedWidth: o.capturedWidth, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
           gridDeclarations: o.gridDeclarations, resize: o.resize, oid: o.oid, prevRuleValue: o.prevRuleValue, scopedPrev: o.scopedPrev };
       }
     }
@@ -7720,6 +7720,31 @@
     return bar;
   }
 
+  // Scopes share one rendered baseline per element and property. Later
+  // reads can already include an inline or scoped preview. Pseudo-elements
+  // have their own computed styles and never share the element's baseline.
+  function captureOriginal(originals, property, scope, record, width) {
+    record.capturedWidth = width || window.innerWidth;
+    if (!isPseudoElement(scope)) {
+      var prefix = property + '|';
+      var keys = Object.keys(originals);
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        if (key.indexOf(prefix) !== 0 || isPseudoElement(key.slice(prefix.length))) continue;
+        var first = originals[key];
+        record.value = first.rendered !== undefined ? first.rendered : first.value;
+        record.capturedWidth = first.capturedWidth || record.capturedWidth;
+        break;
+      }
+    }
+    var src = record.source;
+    if (scope !== 'inline' && src && src.selector && !src.base && src.value && !src.via) {
+      record.rendered = record.value;
+      record.value = src.value;
+    }
+    originals[property + '|' + scope] = record;
+  }
+
   // applyMultiStyleEdit applies one user edit across multiple selected elements
   // as ONE history step whose subs cover every element (per-element ledgers).
   function applyMultiStyleEdit(targets, property, valuesByIndex, beforePrimary, inlineBeforePrimary, opts) {
@@ -7757,17 +7782,12 @@
         var skey = property + '|' + label;
         var sSnap = snapshotLedgerFor(ledger, [property], label);
         if (!ledger.originalValues[skey]) {
-          ledger.originalValues[skey] = {
+          captureOriginal(ledger.originalValues, property, label, {
             value: before !== undefined && before !== '' ? String(before).trim() : rowStyle(el).getPropertyValue(property).trim(),
             scopeElement: el,
             inline: '',
             source: authoredSource(el, property, '', label)
-          };
-          var ss0 = ledger.originalValues[skey].source;
-          if (ss0 && ss0.selector && !ss0.base && ss0.value && !ss0.via) {
-            ledger.originalValues[skey].rendered = ledger.originalValues[skey].value;
-            ledger.originalValues[skey].value = ss0.value;
-          }
+          }, opts && opts.seenAt);
         }
         var prevScopedShadowModel = (isPrimary && opts && opts.prevShadowModel !== undefined)
           ? cloneEditorModel(opts.prevShadowModel)
@@ -7853,13 +7873,13 @@
         var rec0 = writtenRecord(el, property);
         var prevInlineOrig = rec0 ? rec0.origInline : (inlineNow ? String(inlineNow).trim() : '');
         var src0 = rec0 ? rec0.source : authoredSource(el, property, prevInlineOrig);
-        ledger.originalValues[key] = {
+        captureOriginal(ledger.originalValues, property, 'inline', {
           value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(el).getPropertyValue(property).trim(),
           scopeElement: el,
           inline: prevInlineOrig,
           gridDeclarations: partialGrid,
           source: src0
-        };
+        }, opts && opts.seenAt);
         rememberWritten(el, property, prevInlineOrig, src0);
       }
 
@@ -8079,12 +8099,12 @@
       // come from the first time agnt wrote this property.
       var prevInline = rec0 ? rec0.origInline : (inlineNow ? String(inlineNow).trim() : '');
       var src0 = rec0 ? rec0.source : authoredSource(element, property, prevInline);
-      state.originalValues[key] = {
+      captureOriginal(state.originalValues, property, 'inline', {
         value: before !== undefined && before !== '' ? String(before).trim() : getComputedStyle(element).getPropertyValue(property).trim(),
         scopeElement: element,
         inline: prevInline,
         source: src0
-      };
+      });
       rememberWritten(element, property, prevInline, src0);
     }
 
@@ -8189,18 +8209,12 @@
     }
     var key = property + '|' + label;
     if (!state.originalValues[key]) {
-      state.originalValues[key] = {
+      captureOriginal(state.originalValues, property, label, {
         value: before !== undefined && before !== '' ? String(before).trim() : rowStyle(element).getPropertyValue(property).trim(),
         scopeElement: element,
         inline: '',
         source: authoredSource(element, property, '', label)
-      };
-      // The page's own :hover (or @media) value is what this edit replaces.
-      var ss0 = state.originalValues[key].source;
-      if (ss0 && ss0.selector && !ss0.base && ss0.value && !ss0.via) {
-        state.originalValues[key].rendered = state.originalValues[key].value;
-        state.originalValues[key].value = ss0.value;
-      }
+      });
     }
     var prevScopedFontNote = '';
     var prevScopedTracksNote = '';
@@ -21167,7 +21181,7 @@
         var source = ch.source;
         if (!ch.renderedAt && source && source.value && !source.base && !source.via &&
             source.value !== (ch.rendered || ch.original)) {
-          ch.renderedAt = (ch.seenAt || window.innerWidth) + 'px';
+          ch.renderedAt = ((saved && saved.capturedWidth) || ch.seenAt || window.innerWidth) + 'px';
         }
         if (api) api.annotate(ch, ledger.element);
       });
@@ -22610,14 +22624,12 @@
           ? String(change.original).trim()
           : getComputedStyle(targetEl).getPropertyValue(property).trim();
         var sSrc = authoredSource(targetEl, property, '', scope);
-        var rendered = origScoped;
-        if (sSrc && sSrc.selector && !sSrc.base && sSrc.value && !sSrc.via) origScoped = sSrc.value;
-        ledger.originalValues[key] = {
-          value: origScoped, rendered: rendered,
+        captureOriginal(ledger.originalValues, property, scope, {
+          value: origScoped,
           scopeElement: targetEl,
           inline: '',
           source: sSrc
-        };
+        }, seenAtWidth);
       }
       var prevSeenAt = 0;
       for (var sfi = 0; sfi < ledger.changes.length; sfi++) {
@@ -22671,14 +22683,14 @@
         var rec0 = writtenRecord(targetEl, property);
         var origInl = rec0 ? rec0.origInline : (prevInline ? String(prevInline).trim() : '');
         var src0 = rec0 ? rec0.source : authoredSource(targetEl, property, origInl);
-        ledger.originalValues[key] = {
+        captureOriginal(ledger.originalValues, property, scope, {
           value: change.original !== undefined && change.original !== ''
             ? String(change.original).trim()
             : getComputedStyle(targetEl).getPropertyValue(property).trim(),
           scopeElement: targetEl,
           inline: origInl,
           source: src0
-        };
+        }, seenAtWidth);
         rememberWritten(targetEl, property, origInl, src0);
       }
       var prevInlSeenAt = 0;
@@ -22757,9 +22769,9 @@
     var newValue = change.value;
     var oKey = property + '|' + scope;
     if (!entry.originalValues[oKey]) {
-      entry.originalValues[oKey] = {
+      captureOriginal(entry.originalValues, property, scope, {
         value: change.original !== undefined ? String(change.original).trim() : ''
-      };
+      }, seenAtWidth);
     }
     var prevHadChange = false;
     var prevCurrent = '';

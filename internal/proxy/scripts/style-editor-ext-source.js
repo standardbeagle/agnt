@@ -281,12 +281,20 @@
     function computedValue(el, prop, value) {
       var parent = el.parentElement;
       var reason = 'cannot resolve ' + prop + ': ' + value + ' in this element’s context';
-      if (!parent || !el.isConnected) fail(reason);
+      var mount = window.__devtoolGetMountRoot && window.__devtoolGetMountRoot();
+      if (!parent || !el.isConnected || !mount || !mount.host) fail(reason);
       var probe = el.ownerDocument.createElement('div');
       probe.style.cssText = 'display:none!important;transition:none!important;animation:none!important';
       var computed = window.getComputedStyle(el);
-      if (prop !== 'font-size' && computed.fontSize) probe.style.setProperty('font-size', computed.fontSize, 'important');
-      // Include variables declared on the element itself, above sibling inheritance.
+      // A font-size declaration resolves em and % against the parent.
+      // Keep the probe out of the page lists watched by copy previews.
+      var metrics = prop === 'font-size' ? window.getComputedStyle(parent) : computed;
+      if (prop === 'font-size') {
+        var context = el.ownerDocument.createElement('div');
+        context.style.setProperty('font-size', metrics.fontSize, 'important');
+        context.appendChild(probe);
+      } else if (metrics.fontSize) probe.style.setProperty('font-size', metrics.fontSize, 'important');
+      if (prop !== 'line-height' && metrics.lineHeight) probe.style.setProperty('line-height', metrics.lineHeight, 'important');
       value.replace(/var\(\s*(--[\w-]+)/g, function(_, name) {
         var local = computed.getPropertyValue(name);
         if (local) probe.style.setProperty(name, local, 'important');
@@ -295,11 +303,11 @@
       probe.style.setProperty(prop, value, 'important');
       if (!probe.style.getPropertyValue(prop)) fail(reason);
       try {
-        parent.appendChild(probe);
+        mount.appendChild(context || probe);
         var result = window.getComputedStyle(probe).getPropertyValue(prop);
-        if (!result || /\b(?:var|calc)\(|[\d.]%/.test(result)) fail(reason);
+        if (!result || /\b(?:var|calc)\(/.test(result)) fail(reason);
         return result;
-      } finally { probe.remove(); }
+      } finally { (context || probe).remove(); }
     }
 
     function restore(el, attr, value) {

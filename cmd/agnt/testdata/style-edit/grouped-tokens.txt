@@ -8,6 +8,8 @@ style-edit: #a (+1 more)
     shared: that rule also styles 1 other element(s); the user changed only these 2. Keep the other elements as they are: give these 2 their own class or rule.
   padding: 16px → 24px (:hover)
     applies: only :hover — the hover: variant class covers it
+    rule: no stylesheet rule identified
     source: swap class hover:p-4 → hover:p-6 on these 2 elements (Tailwind utility; .hover\:p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
   padding: 0px → 13px (base style)
+    rule: no stylesheet rule identified
     source: add class p-[13px] on these 2 elements (Tailwind utility; .p-\[13px\] sets padding: 13px). Edit the class in the markup, not the stylesheet

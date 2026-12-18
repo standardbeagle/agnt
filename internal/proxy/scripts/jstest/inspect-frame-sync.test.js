@@ -1038,7 +1038,9 @@ it.each(['20px','medium'])('measures the initial font once for relative breakpoi
   expect(calls).toBe(1);
 });
 
-it.each([['640',true,''],['639',false,''],['640',false,'@media (orientation: portrait){.card{font-size:12px}}']])(
+it.each([['640',true,''],['639',false,''],
+  ['640',true,'@media print{.card{font-size:12px}} @media (prefers-reduced-motion: reduce){.card{font-size:13px}} @media (orientation: portrait){.card{font-size:11px}}'],
+  ['640',false,'@media (min-width: 800px) and (orientation: portrait){.card{font-size:12px}}']])(
   'only reports hidden base with full coverage below %s (hidden %s)', async (edge,hidden,extra) => {
   const t = bootRuntime(MAIN_HTML.replace('</style>', `
     .card { font-size:16px }
@@ -1059,5 +1061,41 @@ it.each([['640',true,''],['639',false,''],['640',false,'@media (orientation: por
   t.se.editProperty('font-size','17px');
   const change = t.se.attachChanges().changes[0];
   expect(!!change.hiddenBase).toBe(hidden);
-  expect(change.renderedAt).toBe(extra ? '1440px' : '1440px from @media (min-width: 640px)');
+  expect(change.renderedAt).toBe(extra && !hidden ? '1440px' : '1440px from @media (min-width: 640px)');
+});
+
+it('keeps the page font size when switching from a base preview to a breakpoint', () => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', `
+    .card { font-size:16px }
+    @media (min-width: 1024px) { .card { font-size:18px } }
+    </style>`), {innerWidth:1440});
+  const el = t.el('a');
+  const computed = t.win.getComputedStyle;
+  t.win.getComputedStyle = node => {
+    const style = computed(node);
+    if (node === el && !el.style.fontSize) style.fontSize = '18px';
+    return style;
+  };
+  t.se.open(el);
+  t.se.editProperty('font-size','17px');
+  expect(el.style.fontSize).toBe('17px');
+  t.se.setScope('mq:(min-width: 1024px)');
+  t.se.editProperty('font-size','21px');
+  const media = t.se.attachChanges().changes[1];
+  expect(media).toMatchObject({original:'18px',rendered:'18px',current:'21px'});
+  expect(media.renderedAt).toBeUndefined();
+});
+
+it('keeps each selected element’s rendered value paired with its first viewport width', () => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', '#b { padding: 10px }</style>'), {innerWidth:1440});
+  const a = t.el('a'), b = t.el('b');
+  t.se.open(a);
+  t.se.setSelection([a,b]);
+  t.se.editProperty('padding','17px');
+  t.win.innerWidth = 500;
+  t.se.setScope('mq:(max-width: 767px)');
+  t.se.editProperty('padding','21px');
+  for (const [node,rendered] of [[a,'8px'],[b,'10px']]) {
+    expect(t.se.getChanges(node)[1]).toMatchObject({original:'4px',rendered,renderedAt:'1440px'});
+  }
 });

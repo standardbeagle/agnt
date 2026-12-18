@@ -42,7 +42,7 @@ Scoped previews go in `#__devtool_scoped_edits`; base resizes go in the override
 
 **Rows.** `detectControlType` picks the row type. `box-shadow`, `background-image`, `grid-template-*` and `font-family` are text rows today.
 
-**Panel.** The panel is a fixed 360 px wide.
+**Panel.** The original panel was fixed at 360 px. The panel in §5 resizes from 320 to 560 px.
 
 **Responsive mode.** It renders the page in a separate live iframe at a set width.
 
@@ -675,12 +675,20 @@ Use whole CSS pixels for min/max, equality, one-sided and chained comparisons,
 and intersections. Measure the browser’s initial font size once for
 media-query em and rem. Omit the width summary if it cannot be measured.
 Compare readable matching declarations by importance, layer, specificity and
-source order. A query with additional constraints such as orientation gives
+source order. Ignore queries without a width condition, including print and
+motion preferences. A width query with additional constraints such as orientation gives
 no width-only evidence. Keep its full scope. For each supported condition the
 row, CHANGED and both AI formatters use the same `widths` text, once per scope
 in a block. Base edits carry `overriddenAt` where a readable media
 declaration wins, including when the property has no base declaration. Different override advice
 keeps elements in separate blocks.
+
+Capture the rendered value and viewport width before the first preview of
+each property on each element. Reuse that pair across scopes, keeping
+pseudo-elements separate. Use the authored declaration for the old value
+when available. Show `now:` only when the rendered value differs. Label
+reverts of sent changes and include a `rule:` line for every change, even
+when the editor could not identify a declaration.
 
 ### Selection in the frame
 
@@ -1008,9 +1016,13 @@ after delivery.
    `rem` and `em` against the root and element font sizes, and compare colours
    as RGBA. Resolve generated `var()` and `calc()` values, including Tailwind
    v4 spacing and color variables, on a temporary element in agnt's shadow
-   mount. It inherits page custom properties. Set `position:absolute`,
-   `visibility:hidden` and `contain:strict`, read the computed property and
-   remove the element. A token such as `var(--gap)` must match that declaration exactly.
+   mount. Use `display:none` and disable animations and transitions. Copy
+   the selected element’s resolved custom properties referenced by the
+   declaration, font size and line height. For a font-size candidate use
+   the parent’s font size as the inherited basis. Compare percentages that
+   remain percentages in computed style directly with one another. Remove
+   the probe after reading it. Skip the suggestion if there is no shadow mount.
+   A token such as `var(--gap)` must match that declaration exactly.
 4. One match that passes the preview check below gives `class-swap` with `from`, `to`, the element's `classes`,
    `framework` and the generated declaration's `value`. Only when no class
    sets the property and there is no authored declaration can one match
@@ -1385,6 +1397,10 @@ animation. Inspect walks readable active sheets, including imports, shows
 the last matching definition and reports how many it found. An unreadable
 sheet, ambiguous animation, unsupported timeline or failed probe gives a
 read-only notice.
+
+Place **Ask AI to** directly below the title and playback controls, above
+the timeline, so the choice between editing in place and forking is visible
+when the sheet opens.
 
 CSSOM supplies every declaration at each percentage. Expand grouped
 selectors and from/to into independent stops. Merge repeated offsets in

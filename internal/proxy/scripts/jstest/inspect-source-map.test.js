@@ -412,17 +412,20 @@ it('computes v4 spacing under the themed ancestor and removes the probe', async 
   let probe;
   // jsdom has no layer cascade or computed calc lengths.
   win.getComputedStyle = node => {
-    if (node !== el && node.parentNode === el.parentNode && node.style.padding.includes('--x')) {
+    if (node !== el && node.parentNode === win.__devtoolGetMountRoot() && node.style.padding.includes('--x')) {
       probe = node;
-      return {getPropertyValue:()=> parseFloat(node.parentNode.style.getPropertyValue('--x')) * 6 + 'px'};
+      return {getPropertyValue:()=> parseFloat(node.style.getPropertyValue('--x')) * 6 + 'px'};
     }
     if (node === el && node.className === 'p-6') return {0:'padding',length:1,getPropertyValue:()=> '24px'};
-    if (node === el) return {0:'padding',length:1,getPropertyValue:()=> node.style.padding};
+    if (node === el) return {0:'padding',length:1,fontSize:'18px',lineHeight:'24px',
+      getPropertyValue:key => key === '--x' ? el.parentElement.style.getPropertyValue(key) : node.style.padding};
     return computed(node);
   };
   el.style.padding = '24px';
   expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
   expect(probe.style.display).toBe('none');
+  expect(probe.style.fontSize).toBe('18px');
+  expect(probe.style.lineHeight).toBe('24px');
   expect(probe.isConnected).toBe(false);
 });
 
@@ -756,11 +759,25 @@ it('reads UTF-8 source content and rejects malformed bytes', async () => {
   expect(map().reason).toContain('UTF-8');
 });
 
-it('refuses an unresolved percentage and removes the probe', async () => {
-  const {map,el} = await boot('/*! tailwindcss */.p-4{padding:16px}.half{padding:50%}', 'p-4');
-  const before = el.parentNode.innerHTML;
-  expect(map().reason).toContain('cannot resolve padding');
-  expect(el.parentNode.innerHTML).toBe(before);
+it('compares percentages like for like without retiring a copy preview', async () => {
+  const {map,el,win,se} = await boot('/*! tailwindcss */.p-4{padding:16px}.half{padding:50%}', 'p-4');
+  win.eval(shipped('style-editor-ext-layout.js'));
+  const list = win.document.createElement('main');
+  el.parentNode.appendChild(list);
+  list.appendChild(el);
+  list.appendChild(win.document.createElement('div'));
+  se.open(el);
+  const layout = await se._loadExtension('layout');
+  expect(layout.move(el,list,null)).toBe(true);
+  const observer = new win.MutationObserver(() => {});
+  observer.observe(list,{childList:true});
+  expect(map('padding','50%')).toMatchObject({kind:'class-swap',to:'half'});
+  expect(map('padding','50px').kind).toBe('unmapped');
+  expect(observer.takeRecords()).toHaveLength(0);
+  observer.disconnect();
+  await Promise.resolve();
+  expect(list.querySelector('[data-devtool-move-copy]')).toBeTruthy();
+  se.close();
 });
 
 it('restores the exact inline transition shorthand after class proof', async () => {

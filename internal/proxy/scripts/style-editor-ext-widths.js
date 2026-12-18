@@ -58,7 +58,9 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
     var unknownSize = false, unknownQuery = false;
     var edges = [0], queries = [], entries = [], byLabel = Object.create(null);
     var incomplete = host.widthRules(element, property, entries, function(label) {
-      if (label in byLabel) return;
+      // Only width conditions can define ladder edges. Mixed conditions
+      // still go through the full parser and cannot prove coverage.
+      if (!/\bwidth\b/i.test(label) || label in byLabel) return;
       var q = byLabel[label] = parse(label);
       if (!q) {
         unknownQuery = true;

@@ -1388,6 +1388,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		} else if scope == "inline" {
 			suffix = " (base style)"
 		}
+		if ch.Kind == "revert" {
+			suffix += " — revert the earlier change"
+		}
 		old := ch.Original
 		if src := ch.Source; ch.Kind != "revert" && src != nil && !src.Base &&
 			(src.Media == "" || src.Media == scope) && (src.Container == "" || src.Container == scope) &&
@@ -1443,32 +1446,35 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			}
 			b.WriteString(fmt.Sprintf("    note: this element also overrides the rule edit for %s below\n", ruleSel))
 		}
-		if src := ch.Source; src != nil {
-			switch {
-			case src.Selector != "":
-				where := styleRuleLocation(src)
-				imp := ""
-				if src.Important {
-					imp = " !important"
-				}
-				prop := ch.Property
-				via := ""
-				if src.Via != "" {
-					prop = src.Via
-					via = fmt.Sprintf(" (%s is set through the %s shorthand)", ch.Property, src.Via)
-				}
-				base := ""
-				if src.Base {
-					base = fmt.Sprintf("; there is no %s rule for it yet", scope)
-				}
-				b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
-			case src.Unreadable > 0:
-				b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
-			case src.None && !classEdit && scope == "inline":
-				b.WriteString("    rule: no base rule sets it; add one for this element\n")
-			case src.None && !classEdit:
-				b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
+		src := ch.Source
+		switch {
+		case src != nil && src.Selector != "":
+			where := styleRuleLocation(src)
+			imp := ""
+			if src.Important {
+				imp = " !important"
 			}
+			prop := ch.Property
+			via := ""
+			if src.Via != "" {
+				prop = src.Via
+				via = fmt.Sprintf(" (%s is set through the %s shorthand)", ch.Property, src.Via)
+			}
+			base := ""
+			if src.Base {
+				base = fmt.Sprintf("; there is no %s rule for it yet", scope)
+			}
+			b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
+		case src != nil && src.Unreadable > 0:
+			b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
+		case src != nil && src.None && !classEdit && scope == "inline":
+			b.WriteString("    rule: no base rule sets it; add one for this element\n")
+		case src != nil && src.None && !classEdit:
+			b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
+		case ch.Property == "dom-position":
+			b.WriteString("    rule: document order in the markup\n")
+		default:
+			b.WriteString("    rule: no stylesheet rule identified\n")
 		}
 		b.WriteString(sourceLine(ch, len(att.StyleElements)))
 		if src := ch.Source; !classEdit && src != nil && src.Selector != "" {

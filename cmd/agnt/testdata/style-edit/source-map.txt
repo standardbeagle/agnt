@@ -1,15 +1,18 @@
 style-edit: #button
   padding: 24px → 32px (:hover)
     applies: only :hover — the hover: variant class covers it
+    rule: no stylesheet rule identified
     source: swap class hover:p-6 → hover:p-8 on this element (Tailwind utility; .hover\:p-8 sets padding: 2rem). Edit the class in the markup, not the stylesheet
   gap: 0px → 8px (@media (min-width: 768px))
     applies: only @media (min-width: 768px) — the md: variant class covers it
+    rule: no stylesheet rule identified
     source: add class md:gap-2 on this element (Tailwind utility; .md\:gap-2 sets gap: 8px). Edit the class in the markup, not the stylesheet
   padding: 1rem → 24px (base style)
     now: 16px
     rule: .p-4 (inside @layer components) (inside @supports (display: grid)) sets padding: 1rem
     source: swap class p-4 → p-6 on this element (Tailwind utility; .p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
   margin: 0px → 24px (base style)
+    rule: no stylesheet rule identified
     source: add class m-6 on this element (Tailwind utility; .m-6 sets margin: 1.5rem). Edit the class in the markup, not the stylesheet
   color: red → blue (base style)
     rule: .Button_primary__a1b2c sets color: red
@@ -19,6 +22,8 @@ style-edit: #button
     source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map
     shared: that rule also styles 3 other element(s); the user changed only these 1. Keep the other elements as they are: give these 1 their own class or rule.
   height: auto → 40px (base style)
+    rule: no stylesheet rule identified
     source: unmapped: the stylesheet is on another origin
   gap: 0px → 8px (base style)
+    rule: no stylesheet rule identified
     source: unmapped: 2 utilities set that value (gap-2, gap-sm); pick one

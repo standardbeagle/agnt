@@ -575,6 +575,19 @@ window.__devtool_style_editor_ext_register('keyframes', function(host) {
       var stops = r.value.stops, ctx = r.keyframeContext;
       if (!find(stops, selected)) selected = stops.length ? stops[0].at : null;
       if (list.length > 1) select(body, 'Animation', list, name, function(n) { open(anchor, n, effects); });
+      var sharing = body.appendChild(ui.layerCard({ title: 'Used by ' + (1 + r.others.length) + (r.others.length ? ' elements' : ' element') })).body;
+      sharing.appendChild(ui.caption('Ask AI to'));
+      sharing.appendChild(ui.segmented(['Edit in place', 'Fork'], r.value.fork ? 'Fork' : 'Edit in place', function(v) {
+        edit(function(next) { next.fork = v === 'Fork'; if (next.fork) next.applied = false; });
+      }));
+      if (r.value.fork) sharing.appendChild(ui.caption('New name · ' + r.forkName));
+      else {
+        var apply = button(sharing, 'Apply to the rule', function() { edit(function(v) { v.applied = true; }); });
+        apply.disabled = !r.dirty || r.value.applied;
+        if (r.value.applied) sharing.appendChild(ui.caption('Editing the shared page rule live.'));
+      }
+      sharing.appendChild(ui.caption([r.selector].concat(r.others).join(', '))).style.whiteSpace = 'normal';
+      if (ctx.selectors.length) sharing.appendChild(ui.caption('Selectors · ' + ctx.selectors.join(', '))).style.whiteSpace = 'normal';
       var location = body.appendChild(ui.caption((ctx.count > 1 ? 'Last of ' + ctx.count + ' rules · ' : '') + ctx.label));
       location.style.whiteSpace = 'normal';
       timeline(stops);
@@ -588,19 +601,6 @@ window.__devtool_style_editor_ext_register('keyframes', function(host) {
       button(line, 'Reset', function() { reset(r); }).setAttribute('data-keyframes-reset', '');
       notes(stops).forEach(function(n) { body.appendChild(ui.caption(n)).style.whiteSpace = 'normal'; });
       if (stops.length) inspector(find(stops, selected));
-      var sharing = body.appendChild(ui.layerCard({ title: 'Used by ' + (1 + r.others.length) + (r.others.length ? ' elements' : ' element') })).body;
-      sharing.appendChild(ui.caption([r.selector].concat(r.others).join(', '))).style.whiteSpace = 'normal';
-      if (ctx.selectors.length) sharing.appendChild(ui.caption('Selectors · ' + ctx.selectors.join(', '))).style.whiteSpace = 'normal';
-      sharing.appendChild(ui.caption('Ask AI to'));
-      sharing.appendChild(ui.segmented(['Edit in place', 'Fork'], r.value.fork ? 'Fork' : 'Edit in place', function(v) {
-        edit(function(next) { next.fork = v === 'Fork'; if (next.fork) next.applied = false; });
-      }));
-      if (r.value.fork) sharing.appendChild(ui.caption('New name · ' + r.forkName));
-      else {
-        var apply = button(sharing, 'Apply to the rule', function() { edit(function(v) { v.applied = true; }); });
-        apply.disabled = !r.dirty || r.value.applied;
-        if (r.value.applied) sharing.appendChild(ui.caption('Editing the shared page rule live.'));
-      }
       body.scrollTop = scroll;
     }
     observer = new MutationObserver(function() {
