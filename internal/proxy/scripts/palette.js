@@ -45,6 +45,7 @@
   var state = {
     paletteEl: null,
     selectedElement: null,
+    selectedElements: [],
     elementType: null,
     dragging: false,
     dragOffsetX: 0,
@@ -197,6 +198,131 @@
     y = Math.max(0, Math.min(y, viewportH - h));
 
     return { x: x, y: y };
+  }
+
+  // computeMultiPosition places the palette outside the union of all selected
+  // elements' rects (preferring below the union, then above, then to the side,
+  // kept inside the viewport). If no position avoids every selected rect,
+  // places the palette at the viewport edge farthest from the union.
+  function computeMultiPosition(rects, viewportW, viewportH, paletteH, extraObstacles) {
+    var w = PALETTE_WIDTH;
+    var h = paletteH || PALETTE_HEIGHT_GUESS;
+    var vw = viewportW || window.innerWidth;
+    var vh = viewportH || window.innerHeight;
+    var maxX = Math.max(0, vw - w);
+    var maxY = Math.max(0, vh - h);
+
+    if (!rects || rects.length === 0) return { x: 0, y: 0 };
+    if (rects.length === 1) return computePosition(rects[0], vw, vh, h);
+
+    var uLeft = rects[0].left;
+    var uTop = rects[0].top;
+    var uRight = rects[0].right;
+    var uBottom = rects[0].bottom;
+    for (var i = 1; i < rects.length; i++) {
+      if (rects[i].left < uLeft) uLeft = rects[i].left;
+      if (rects[i].top < uTop) uTop = rects[i].top;
+      if (rects[i].right > uRight) uRight = rects[i].right;
+      if (rects[i].bottom > uBottom) uBottom = rects[i].bottom;
+    }
+    var union = { left: uLeft, top: uTop, right: uRight, bottom: uBottom };
+    var extra = Array.isArray(extraObstacles) ? extraObstacles : [];
+
+    function fit(c) {
+      return {
+        x: Math.max(0, Math.min(c.x, maxX)),
+        y: Math.max(0, Math.min(c.y, maxY))
+      };
+    }
+
+    function overlaps(c, o) {
+      return c.x < o.right && c.x + w > o.left && c.y < o.bottom && c.y + h > o.top;
+    }
+
+    function clearsList(c, list) {
+      for (var k = 0; k < list.length; k++) {
+        if (overlaps(c, list[k])) return false;
+      }
+      return true;
+    }
+
+    var midX = union.left + (union.right - union.left - w) / 2;
+    var candidates = [
+      // Below the union
+      { x: union.left, y: union.bottom + GAP },
+      { x: union.right - w, y: union.bottom + GAP },
+      { x: midX, y: union.bottom + GAP },
+      // Above the union
+      { x: union.left, y: union.top - h - GAP },
+      { x: union.right - w, y: union.top - h - GAP },
+      { x: midX, y: union.top - h - GAP },
+      // To the side of the union (right, then left)
+      { x: union.right + GAP, y: union.top },
+      { x: union.right + GAP, y: union.bottom - h },
+      { x: union.left - w - GAP, y: union.top },
+      { x: union.left - w - GAP, y: union.bottom - h }
+    ];
+
+    // Pass 1: outside union and clear of extra obstacles (e.g. style panel).
+    var ci, cand;
+    if (extra.length > 0) {
+      for (ci = 0; ci < candidates.length; ci++) {
+        cand = fit(candidates[ci]);
+        if (!overlaps(cand, union) && clearsList(cand, extra)) return cand;
+      }
+    }
+
+    // Pass 2: outside union (even if adjacent to style panel).
+    for (ci = 0; ci < candidates.length; ci++) {
+      cand = fit(candidates[ci]);
+      if (!overlaps(cand, union)) return cand;
+    }
+
+    // Pass 3: try positions (including viewport edges/corners) that still avoid every selected rect.
+    var fallbackCandidates = candidates.concat([
+      { x: 0, y: maxY },
+      { x: maxX, y: maxY },
+      { x: 0, y: 0 },
+      { x: maxX, y: 0 }
+    ]);
+    if (extra.length > 0) {
+      for (ci = 0; ci < fallbackCandidates.length; ci++) {
+        cand = fit(fallbackCandidates[ci]);
+        if (clearsList(cand, rects) && clearsList(cand, extra)) return cand;
+      }
+    }
+    for (ci = 0; ci < fallbackCandidates.length; ci++) {
+      cand = fit(fallbackCandidates[ci]);
+      if (clearsList(cand, rects)) return cand;
+    }
+
+    // Pass 4: no position avoids every selected rect — place at the viewport edge
+    // farthest from the union (largest clearance; tie-break: bottom, top, right, left).
+    var edges = [
+      { dist: vh - union.bottom, pos: fit({ x: union.left, y: maxY }) },
+      { dist: union.top, pos: fit({ x: union.left, y: 0 }) },
+      { dist: vw - union.right, pos: fit({ x: maxX, y: union.top }) },
+      { dist: union.left, pos: fit({ x: 0, y: union.top }) }
+    ];
+    var best = edges[0];
+    for (var ei = 1; ei < edges.length; ei++) {
+      if (edges[ei].dist > best.dist) best = edges[ei];
+    }
+    return best.pos;
+  }
+
+  function getSelectedElements() {
+    var se = window.__devtool_style_editor;
+    if (se && typeof se.isOpen === 'function' && se.isOpen() && typeof se.getSelection === 'function') {
+      var sel = se.getSelection();
+      if (sel && sel.length > 0 && (!state.selectedElement || sel.indexOf(state.selectedElement) !== -1)) {
+        return sel;
+      }
+    }
+    if (state.selectedElements && state.selectedElements.length > 1) {
+      return state.selectedElements;
+    }
+    return state.selectedElement ? [state.selectedElement] : [];
   }
 
   // ---------------------------------------------------------------------------
@@ -642,7 +768,7 @@
   // ---------------------------------------------------------------------------
   // Public API: show / hide
   // ---------------------------------------------------------------------------
-  function show(element) {
+  function show(element, selection) {
     if (!element || element.nodeType !== 1) return;
 
     // If already showing for a different element, tear down first so we
@@ -653,6 +779,7 @@
     teardown(false);
 
     state.selectedElement = element;
+    state.selectedElements = Array.isArray(selection) ? selection.slice() : [];
     state.elementType = classifyElement(element);
     state.userMoved = false;
     state.userPos = null;
@@ -752,6 +879,7 @@
     }
     state.paletteEl = null;
     state.selectedElement = null;
+    state.selectedElements = [];
     state.elementType = null;
     // Drop the undo stack: undoing into an unselected element would mutate
     // page state with no visible surface, which breaks the spec invariant
@@ -776,8 +904,9 @@
     });
   }
 
-  // repositionToElement reads the selected element's bbox and writes the
-  // palette's top/left. No-op when the user has dragged the palette.
+  // repositionToElement reads the selected element's bbox (or all selected
+  // elements' bboxes in multi-select) and writes the palette's top/left.
+  // No-op when the user has dragged the palette.
   function repositionToElement() {
     if (!state.paletteEl || !state.selectedElement) return;
     if (state.userMoved && state.userPos) {
@@ -785,14 +914,37 @@
       state.paletteEl.style.top = state.userPos.y + 'px';
       return;
     }
+    var h = state.paletteEl.offsetHeight || PALETTE_HEIGHT_GUESS;
+    var selectedEls = getSelectedElements();
+    if (selectedEls.length > 1) {
+      var rects = [];
+      for (var i = 0; i < selectedEls.length; i++) {
+        var el = selectedEls[i];
+        if (!el || !el.isConnected || typeof el.getBoundingClientRect !== 'function') continue;
+        rects.push(el.getBoundingClientRect());
+      }
+      if (rects.length > 1) {
+        var extraObstacles = [];
+        var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
+        var panel = root && root.querySelector ? root.querySelector('#__devtool-style-panel') : null;
+        if (panel) {
+          var p = panel.getBoundingClientRect();
+          if (p.width) extraObstacles.push(p);
+        }
+        var multiPos = computeMultiPosition(rects, window.innerWidth, window.innerHeight, h, extraObstacles);
+        state.paletteEl.style.left = multiPos.x + 'px';
+        state.paletteEl.style.top = multiPos.y + 'px';
+        return;
+      }
+    }
     var rect = state.selectedElement.getBoundingClientRect();
     var pos = computePosition(
       rect,
       window.innerWidth,
       window.innerHeight,
-      state.paletteEl.offsetHeight || PALETTE_HEIGHT_GUESS
+      h
     );
-    pos = avoidStylePanel(pos, rect, state.paletteEl.offsetHeight || PALETTE_HEIGHT_GUESS);
+    pos = avoidStylePanel(pos, rect, h);
     state.paletteEl.style.left = pos.x + 'px';
     state.paletteEl.style.top = pos.y + 'px';
   }
@@ -875,10 +1027,13 @@
       // hiding here broadcast a deselect that closed the style editor on
       // the first click into one of its own fields.
       if (isAgntUIEvent(e)) return;
-      // Click on the selected element: also keep open. Re-selection of
+      // Click on any selected element: also keep open. Re-selection of
       // a different element is handled by style-editor.js dispatching another
       // palette-show event, which calls show() and tears the palette down.
-      if (state.selectedElement && state.selectedElement.contains(e.target)) return;
+      var selEls = getSelectedElements();
+      for (var si = 0; si < selEls.length; si++) {
+        if (selEls[si] && selEls[si].contains(e.target)) return;
+      }
       hide();
     };
     document.addEventListener('mousedown', state.outsideClickHandler);
@@ -981,9 +1136,14 @@
     if (state.selectionListener) return;
     state.selectionListener = function(e) {
       if (!e || !e.detail || !e.detail.element) return;
-      show(e.detail.element);
+      show(e.detail.element, e.detail.selection);
     };
     document.addEventListener('devtool:palette-show', state.selectionListener);
+    document.addEventListener('devtool:selection-change', function(e) {
+      if (!state.paletteEl || !e || !e.detail) return;
+      state.selectedElements = Array.isArray(e.detail.selection) ? e.detail.selection.slice() : [];
+      if (!state.userMoved) repositionToElement();
+    });
     // A handle drag grows the element under the palette: step aside until
     // it ends, then find a clear place again.
     document.addEventListener('devtool:transform-drag', function(e) {
@@ -1219,6 +1379,7 @@
     classifyElement: classifyElement,
     controlsForType: controlsForType,
     computePosition: computePosition,
+    computeMultiPosition: computeMultiPosition,
     getState: function() {
       return {
         active: !!state.paletteEl,

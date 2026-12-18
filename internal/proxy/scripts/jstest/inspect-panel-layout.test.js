@@ -399,3 +399,138 @@ describe('Inspect panel layout: placeMenu', () => {
     expect(menu.parentNode).toBeNull();
   });
 });
+
+describe('Inspect panel layout: numeric slider density, widths, and colour row', () => {
+  it('hides numeric range sliders unless hovered/focused or commonly scrubbed (opacity, font-weight, line-height)', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    const target = t.el('a');
+    target.style.opacity = '0.8';
+    target.style.fontWeight = '600';
+    target.style.lineHeight = '1.5';
+    target.style.paddingTop = '12px';
+
+    t.se.open(target);
+    await tick(10);
+
+    const panel = t.panel();
+    const widthRow = panel.querySelector('[data-property-row="width"]');
+    expect(widthRow).not.toBeNull();
+    const widthSlider = widthRow.querySelector('input[type="range"]');
+    expect(widthSlider).not.toBeNull();
+    expect(widthSlider.style.display).toBe('none');
+
+    const padRow = panel.querySelector('[data-property-row="padding-top"]');
+    expect(padRow).not.toBeNull();
+    const padSlider = padRow.querySelector('input[type="range"]');
+    expect(padSlider).not.toBeNull();
+    expect(padSlider.style.display).toBe('none');
+
+    // Commonly scrubbed properties always show their range slider.
+    for (const prop of ['opacity', 'font-weight', 'line-height']) {
+      const row = panel.querySelector(`[data-property-row="${prop}"]`);
+      expect(row, `missing row for ${prop}`).not.toBeNull();
+      const sl = row.querySelector('input[type="range"]');
+      expect(sl, `missing slider for ${prop}`).not.toBeNull();
+      expect(sl.style.display, `slider for ${prop} must be visible`).not.toBe('none');
+      expect(sl.getAttribute('data-slider-always')).toBe('1');
+    }
+
+    // Hovering width row reveals the slider; leaving hides it again.
+    widthRow.dispatchEvent(new t.win.MouseEvent('mouseenter', { bubbles: false }));
+    expect(widthSlider.style.display).not.toBe('none');
+    widthRow.dispatchEvent(new t.win.MouseEvent('mouseleave', { bubbles: false }));
+    expect(widthSlider.style.display).toBe('none');
+
+    // Focusing an input in the width row reveals the slider; focusout hides it again.
+    const widthNum = widthRow.querySelector('input[type="number"]');
+    expect(widthNum).not.toBeNull();
+    widthNum.dispatchEvent(new t.win.FocusEvent('focusin', { bubbles: true }));
+    expect(widthSlider.style.display).not.toBe('none');
+    widthNum.dispatchEvent(new t.win.FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    expect(widthSlider.style.display).toBe('none');
+
+    // Stylesheet also declares CSS :hover and :focus-within reveal rules for real browsers.
+    const layoutCss = panel.querySelector('style[data-panel-layout]').textContent;
+    expect(layoutCss).toContain(':hover');
+    expect(layoutCss).toContain(':focus-within');
+  });
+
+  it('prevents horizontal overflow in numeric controls across 320px, 360px, and 400px panel widths', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    t.se.open(t.el('a'));
+    await tick(10);
+
+    const panel = t.panel();
+    expect(panel.style.boxSizing).toBe('border-box');
+
+    const startLeft = parseFloat(panel.style.left);
+    const widths = [320, 360, 400];
+    for (const w of widths) {
+      const curLeft = parseFloat(panel.style.left);
+      const curW = parseFloat(panel.style.width);
+      // Right edge is fixed on right-half panels: move left grip by (curW - w)
+      dragGrip(t, curLeft, curLeft + (curW - w));
+      expect(panel.style.width).toBe(`${w}px`);
+
+      const content = panel.querySelector('#__devtool-style-content');
+      expect(content.style.overflowX).toBe('hidden');
+
+      const widthRow = panel.querySelector('[data-property-row="width"]');
+      expect(widthRow.style.minWidth).toBe('0px');
+      const numCtl = widthRow.querySelector('[data-property-control="width"] > div');
+      expect(numCtl.style.minWidth).toBe('0px');
+      expect(numCtl.style.maxWidth).toBe('100%');
+      expect(numCtl.style.boxSizing).toBe('border-box');
+
+      const slider = numCtl.querySelector('input[type="range"]');
+      // Slider must shrink to 0 min-width so revealing it never forces overflow at 320/360/400px
+      expect(parseFloat(slider.style.minWidth)).toBe(0);
+    }
+    // Sanity: panel stayed within viewport after resizing through widths
+    expect(parseFloat(panel.style.left)).toBeLessThanOrEqual(startLeft + 40);
+  });
+
+  it('keeps the colour row on one line at 360px width at zoom 1.5 with exactly one swatch', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    Object.defineProperty(t.win, 'devicePixelRatio', { value: 1.5, configurable: true });
+    const target = t.el('a');
+    target.style.color = 'rgb(34, 68, 102)';
+    target.style.backgroundColor = 'rgba(34, 68, 102, 0.5)';
+
+    t.se.open(target);
+    await tick(10);
+
+    const panel = t.panel();
+    expect(panel.style.width).toBe('360px');
+    panel.style.zoom = '1.5';
+
+    // Solid color row: single swatch (no duplicate preview div) and nowrap single-line flex row.
+    const colorRow = panel.querySelector('[data-property-row="color"]');
+    expect(colorRow).not.toBeNull();
+    const colorCtl = colorRow.querySelector('[data-property-control="color"] > div');
+    expect(colorCtl).not.toBeNull();
+    expect(colorCtl.style.flexWrap).toBe('nowrap');
+    expect(colorCtl.style.minWidth).toBe('0px');
+
+    const colorInputs = colorCtl.querySelectorAll('input[type="color"]');
+    expect(colorInputs).toHaveLength(1);
+    expect(colorInputs[0].getAttribute('data-color-swatch')).toBe('1');
+    // No duplicate div swatch inside the colour control
+    const swatchDivs = [...colorCtl.querySelectorAll('div')].filter((d) => d.style.background || d.style.backgroundColor);
+    expect(swatchDivs).toHaveLength(0);
+
+    const hexInput = colorCtl.querySelector('input[type="text"]');
+    expect(hexInput).not.toBeNull();
+    expect(hexInput.style.minWidth).toBe('0px');
+    expect(hexInput.style.boxSizing).toBe('border-box');
+
+    // Alpha color row (rgba): also exactly one swatch and nowrap main swatch+hex row.
+    const bgCtl = t.se.renderControl('background-color', 'rgba(34, 68, 102, 0.5)', () => {});
+    expect(bgCtl.querySelectorAll('input[type="color"]')).toHaveLength(1);
+    const bgSwatchDivs = [...bgCtl.querySelectorAll('div')].filter((d) => d.style.background || d.style.backgroundColor);
+    expect(bgSwatchDivs).toHaveLength(0);
+    const mainRow = bgCtl.querySelector('[data-color-main-row]');
+    expect(mainRow).not.toBeNull();
+    expect(mainRow.style.flexWrap).toBe('nowrap');
+  });
+});

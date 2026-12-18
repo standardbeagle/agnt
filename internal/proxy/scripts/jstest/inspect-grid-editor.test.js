@@ -930,4 +930,23 @@ describe('E4: open & emit guards (including probe misread minmax(0, 1fr) vs 1fr)
     expect(t.overlay()).toBeNull();
     expect(t.panel()).not.toBeNull();
   });
+
+  it('renders grid overlay below the Inspect panel and its popovers using __devtoolTokens.z scale', async () => {
+    const t = await boot();
+    const el = t.el('lenFr');
+    stubResolvedTracks(t.win, el, 'grid-template-columns', '200px 1fr', '200px 184px');
+    t.se.open(el);
+    await tick(10);
+    press(t.win, t.gridBtn());
+
+    const tokensZ = t.win.__devtoolTokens.z;
+    const panelZ = parseInt(t.panel().style.zIndex, 10);
+    const popoverZ = parseInt(t.popover().style.zIndex, 10);
+    const overlayZ = parseInt(t.overlay().style.zIndex, 10);
+
+    expect(Object.values(tokensZ)).toContain(overlayZ);
+    expect(overlayZ).toBe(tokensZ.overlay);
+    expect(overlayZ).toBeLessThan(panelZ);
+    expect(overlayZ).toBeLessThan(popoverZ);
+  });
 });

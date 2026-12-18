@@ -822,3 +822,113 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     expect(toasts(t)).toContain('primary');
   });
 });
+
+describe('Multi-select quick palette positioning', () => {
+  function stubBox(el, left, top, width, height) {
+    const box = { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top };
+    el.getBoundingClientRect = () => box;
+    el.getClientRects = () => [box];
+    return box;
+  }
+
+  function palRect(root) {
+    const pal = root.querySelector('#__devtool-palette');
+    expect(pal, 'premise broken: missing palette').not.toBeNull();
+    const left = parseFloat(pal.style.left);
+    const top = parseFloat(pal.style.top);
+    const width = pal.offsetWidth || parseFloat(pal.style.width) || 240;
+    const height = pal.offsetHeight || 44;
+    return { left, top, width, height, right: left + width, bottom: top + height };
+  }
+
+  function overlaps(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  it('places palette outside the union of selected rects: below first, then above, then to the side, inside viewport', async () => {
+    const t = await boot();
+    t.win.innerWidth = 1280;
+    t.win.innerHeight = 800;
+
+    // 1. Prefer below the union: c1 and c2 sit side by side at top=20..100.
+    // Single-select placement (right of c1 at x=228) would cover c2 (x=240..440).
+    const r1 = stubBox(t.el('c1'), 20, 20, 200, 80);
+    const r2 = stubBox(t.el('c2'), 240, 20, 200, 80);
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick(10);
+
+    const pBelow = palRect(t.root);
+    expect(pBelow.top).toBeGreaterThanOrEqual(100);
+    expect(overlaps(pBelow, r1)).toBe(false);
+    expect(overlaps(pBelow, r2)).toBe(false);
+    expect(pBelow.left).toBeGreaterThanOrEqual(0);
+    expect(pBelow.right).toBeLessThanOrEqual(1280);
+    expect(pBelow.bottom).toBeLessThanOrEqual(800);
+
+    // 2. No room below union -> prefer above the union.
+    const r1Bot = stubBox(t.el('c1'), 20, 680, 200, 100);
+    const r2Bot = stubBox(t.el('c2'), 240, 680, 200, 100);
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick(10);
+
+    const pAbove = palRect(t.root);
+    expect(pAbove.bottom).toBeLessThanOrEqual(680);
+    expect(overlaps(pAbove, r1Bot)).toBe(false);
+    expect(overlaps(pAbove, r2Bot)).toBe(false);
+    expect(pAbove.top).toBeGreaterThanOrEqual(0);
+
+    // 3. Neither below nor above fits -> place to the side of the union.
+    const r1Tall = stubBox(t.el('c1'), 300, 10, 200, 380);
+    const r2Tall = stubBox(t.el('c2'), 300, 400, 200, 390);
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick(10);
+
+    const pSide = palRect(t.root);
+    expect(overlaps(pSide, r1Tall)).toBe(false);
+    expect(overlaps(pSide, r2Tall)).toBe(false);
+    expect(pSide.left >= 500 || pSide.right <= 300).toBe(true);
+    expect(pSide.left).toBeGreaterThanOrEqual(0);
+    expect(pSide.right).toBeLessThanOrEqual(1280);
+    expect(pSide.top).toBeGreaterThanOrEqual(0);
+    expect(pSide.bottom).toBeLessThanOrEqual(800);
+  });
+
+  it('places palette at the viewport edge farthest from the union when no position avoids every selected rect', async () => {
+    const t = await boot();
+    t.win.innerWidth = 1000;
+    t.win.innerHeight = 800;
+
+    // Top edge has the largest clearance (30px vs 0px on bottom/left/right), still < 44px palette height.
+    stubBox(t.el('c1'), 0, 30, 1000, 380);
+    stubBox(t.el('c2'), 0, 410, 1000, 390);
+    t.se.open(t.el('c1'));
+    await tick(10);
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick(10);
+
+    const pTop = palRect(t.root);
+    expect(pTop.top).toBe(0);
+    expect(pTop.left).toBeGreaterThanOrEqual(0);
+    expect(pTop.right).toBeLessThanOrEqual(1000);
+
+    // Bottom edge has the largest clearance (30px vs 0px on top/left/right).
+    stubBox(t.el('c1'), 0, 0, 1000, 380);
+    stubBox(t.el('c2'), 0, 380, 1000, 390);
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick(10);
+
+    const pBot = palRect(t.root);
+    expect(pBot.bottom).toBe(800);
+
+    // Left edge has the largest clearance (120px < 240px palette width, vs 0px on right/top/bottom).
+    stubBox(t.el('c1'), 120, 0, 880, 400);
+    stubBox(t.el('c2'), 120, 400, 880, 400);
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick(10);
+
+    const pLeft = palRect(t.root);
+    expect(pLeft.left).toBe(0);
+  });
+});

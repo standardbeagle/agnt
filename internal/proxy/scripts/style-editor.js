@@ -21,7 +21,21 @@
   var PANEL_NARROW_THRESHOLD = 400;
 
   // Shared z-index layer scale (see ui-tokens.js) with load-failure fallbacks.
-  var SE_Z = window.__devtoolTokens ? window.__devtoolTokens.z : { panel: 2147483644, critical: 2147483647 };
+  var SE_Z = window.__devtoolTokens ? window.__devtoolTokens.z : {
+    highlight: 2147483640,
+    overlay: 2147483642,
+    annotation: 2147483643,
+    panel: 2147483644,
+    toast: 2147483646,
+    critical: 2147483647
+  };
+
+  // Numeric properties that are commonly scrubbed and keep their range slider visible.
+  var ALWAYS_SLIDER_PROPERTIES = {
+    'opacity': true,
+    'font-weight': true,
+    'line-height': true
+  };
 
   // Cache for browser default computed styles per tag name.
   // Keys are uppercase tag names (e.g. 'DIV'), values are plain objects
@@ -328,7 +342,7 @@
         'width: 0',
         'height: 0',
         'pointer-events: none',
-        'z-index: ' + (SE_Z.panel - 2)
+        'z-index: ' + SE_Z.overlay
       ].join(';');
       mount.appendChild(cont);
       state.outlineContainer = cont;
@@ -1344,6 +1358,7 @@
     panel.style.cssText = [
       'position: fixed',
       'width: ' + state.panelWidth + 'px',
+      'box-sizing: border-box',
       'max-height: 70vh',
       'display: flex',
       'flex-direction: column',
@@ -1368,6 +1383,14 @@
       // value needs. Arrow keys and the scrubber step instead.
       '#__devtool-style-panel input[type=number]::-webkit-inner-spin-button, #__devtool-style-panel input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }',
       '#__devtool-style-panel input[type=number] { -moz-appearance: textfield; appearance: textfield; }',
+      // Reveal numeric range sliders on row hover or keyboard focus (in addition to always-visible scrubbed props).
+      '#__devtool-style-panel [data-property-row]:hover input[type="range"][data-numeric-slider],',
+      '#__devtool-style-panel [data-property-row]:focus-within input[type="range"][data-numeric-slider],',
+      '#__devtool-style-panel [data-property-row][data-row-hovered="1"] input[type="range"][data-numeric-slider],',
+      '#__devtool-style-panel [data-property-row][data-row-focused="1"] input[type="range"][data-numeric-slider] { display: block !important; }',
+      // Keep the single native color swatch compact without UA padding that inflates at zoom 1.5.
+      '#__devtool-style-panel input[type="color"][data-color-swatch]::-webkit-color-swatch-wrapper { padding: 0; }',
+      '#__devtool-style-panel input[type="color"][data-color-swatch]::-webkit-color-swatch { border: none; border-radius: 4px; }',
       '#__devtool-style-panel[data-narrow] [data-property-row] { flex-wrap: wrap; row-gap: 4px; }',
       '#__devtool-style-panel[data-narrow] [data-property-row] [data-row-break] { display: block; flex-basis: 100%; height: 0; margin: 0; padding: 0; }',
       '#__devtool-style-panel[data-narrow] [data-property-row] [data-row-break] + [data-row-aux] { margin-left: auto; }'
@@ -1517,7 +1540,9 @@
       'flex: 1',
       'overflow-y: auto',
       'overflow-x: hidden',
-      'min-height: 0'
+      'min-height: 0',
+      'min-width: 0',
+      'box-sizing: border-box'
     ].join(';');
     panel.appendChild(content);
 
@@ -1526,11 +1551,13 @@
     bottomBar.style.cssText = [
       'display: flex',
       'align-items: center',
+      'flex-wrap: wrap',
       'gap: 8px',
       'padding: 8px 12px',
       'background: ' + TOKENS.colors.surfaceAlt,
       'border-top: 1px solid ' + TOKENS.colors.border,
-      'flex-shrink: 0'
+      'flex-shrink: 0',
+      'box-sizing: border-box'
     ].join(';');
 
     // Attach Changes button
@@ -2919,9 +2946,23 @@
       refreshRowForProperty(property);
     }, multiInfo);
     controlContainer.appendChild(freshControl);
+    syncRowSliderVisibility(rowEl);
     if (rowEl && rowEl.querySelector) {
       var ruleSlot = rowEl.querySelector('[data-rule-edit-slot]');
       if (ruleSlot) populateRuleEditSlot(ruleSlot, property);
+    }
+  }
+
+  function syncRowSliderVisibility(row) {
+    if (!row || !row.querySelectorAll) return;
+    var active = row.getAttribute('data-row-hovered') === '1' || row.getAttribute('data-row-focused') === '1';
+    var sliders = row.querySelectorAll('input[type="range"][data-numeric-slider]');
+    for (var i = 0; i < sliders.length; i++) {
+      if (sliders[i].getAttribute('data-slider-always') === '1') {
+        sliders[i].style.display = '';
+      } else {
+        sliders[i].style.display = active ? '' : 'none';
+      }
     }
   }
 
@@ -5142,9 +5183,13 @@
   function populateRuleEditSlot(slot, property) {
     if (!slot) return;
     slot.innerHTML = '';
-    if (!rowHasQueuedChange(property)) return;
+    if (!rowHasQueuedChange(property)) {
+      slot.style.display = 'none';
+      return;
+    }
     var action = resolveRuleEditAction(property);
     if (action.mode === 'apply') {
+      slot.style.display = 'inline-flex';
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('data-apply-to-rule', '1');
@@ -5172,6 +5217,7 @@
       });
       slot.appendChild(btn);
     } else if (action.mode === 'add') {
+      slot.style.display = 'inline-flex';
       var addBtn = document.createElement('button');
       addBtn.type = 'button';
       addBtn.setAttribute('data-add-to-rule', '1');
@@ -5796,7 +5842,7 @@
     sel.style.cssText = [
       'font-size: 12px', 'padding: 2px 6px', 'border-radius: ' + TOKENS.radius.sm,
       'border: 1px solid ' + TOKENS.colors.border, 'background: ' + TOKENS.colors.surface,
-      'color: ' + TOKENS.colors.text
+      'color: ' + TOKENS.colors.text, 'min-width: 0', 'max-width: 100%', 'flex: 1 1 140px'
     ].join(';');
     var w = Math.round(window.innerWidth);
     var opts = [['base', 'Base style'], [':hover', 'Hover'], [':focus-visible', 'Keyboard focus'], [':active', 'Pressed'],
@@ -7333,8 +7379,29 @@
             'padding: 3px 0',
             'font-size: 12px',
             'line-height: 1.4',
+            'min-width: 0',
+            'max-width: 100%',
+            'box-sizing: border-box',
             entry.isDefault ? 'opacity: 0.45' : ''
-          ].join(';');
+          ].filter(Boolean).join(';');
+
+          row.addEventListener('mouseenter', function() {
+            row.setAttribute('data-row-hovered', '1');
+            syncRowSliderVisibility(row);
+          });
+          row.addEventListener('mouseleave', function() {
+            row.removeAttribute('data-row-hovered');
+            syncRowSliderVisibility(row);
+          });
+          row.addEventListener('focusin', function() {
+            row.setAttribute('data-row-focused', '1');
+            syncRowSliderVisibility(row);
+          });
+          row.addEventListener('focusout', function(e) {
+            if (e && e.relatedTarget && row.contains(e.relatedTarget)) return;
+            row.removeAttribute('data-row-focused');
+            syncRowSliderVisibility(row);
+          });
 
           // Blue dot indicator (hidden by default)
           var dot = document.createElement('span');
@@ -7568,6 +7635,7 @@
               if (state.selection.length > 1) refreshRowForProperty(entry.property);
             }, nextMulti);
             controlContainer.appendChild(freshControl);
+            syncRowSliderVisibility(row);
             section.updateChanged(countCategoryChanges(entries));
           });
           row.appendChild(resetBtn);
@@ -7936,30 +8004,62 @@
       }, 16);
     }
 
-    // Container
+    // Container: single non-wrapping swatch + hex row (plus opacity row for alpha formats)
     var container = document.createElement('div');
-    container.style.cssText = [
-      'display: flex',
-      'align-items: center',
-      'gap: 6px',
-      'flex-wrap: wrap'
-    ].join(';');
+    var mainRow;
+    if (hasAlpha) {
+      container.style.cssText = [
+        'display: flex',
+        'flex-direction: column',
+        'gap: 4px',
+        'width: 100%',
+        'min-width: 0',
+        'box-sizing: border-box'
+      ].join(';');
+      mainRow = document.createElement('div');
+      mainRow.setAttribute('data-color-main-row', '1');
+      mainRow.style.cssText = [
+        'display: flex',
+        'align-items: center',
+        'gap: 4px',
+        'flex-wrap: nowrap',
+        'width: 100%',
+        'min-width: 0',
+        'box-sizing: border-box'
+      ].join(';');
+      container.appendChild(mainRow);
+    } else {
+      container.setAttribute('data-color-main-row', '1');
+      container.style.cssText = [
+        'display: flex',
+        'align-items: center',
+        'gap: 4px',
+        'flex-wrap: nowrap',
+        'width: 100%',
+        'min-width: 0',
+        'box-sizing: border-box'
+      ].join(';');
+      mainRow = container;
+    }
 
-    // Native color input (swatch)
+    // Single native color input (the sole swatch)
     var colorInput = document.createElement('input');
     colorInput.type = 'color';
+    colorInput.setAttribute('data-color-swatch', '1');
     colorInput.value = rgbaToHex6(parsed);
     colorInput.style.cssText = [
-      'width: 28px',
-      'height: 24px',
+      'width: 24px',
+      'min-width: 24px',
+      'height: 22px',
       'padding: 0',
       'border: 1px solid ' + TOKENS.colors.border,
       'border-radius: ' + TOKENS.radius.sm,
       'cursor: pointer',
       'background: none',
-      'flex-shrink: 0'
+      'flex-shrink: 0',
+      'box-sizing: border-box'
     ].join(';');
-    container.appendChild(colorInput);
+    mainRow.appendChild(colorInput);
 
     // Hex text input
     var hexInput = document.createElement('input');
@@ -7972,8 +8072,11 @@
       'background: ' + TOKENS.colors.surface,
       'border: 1px solid ' + TOKENS.colors.border,
       'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 6px',
-      'width: 80px',
+      'padding: 2px 5px',
+      'flex: 1 1 0',
+      'min-width: 0',
+      'width: 0',
+      'max-width: 100%',
       'outline: none',
       'box-sizing: border-box'
     ].join(';');
@@ -7983,19 +8086,7 @@
     hexInput.addEventListener('blur', function() {
       hexInput.style.borderColor = TOKENS.colors.border;
     });
-    container.appendChild(hexInput);
-
-    // Swatch preview (shows actual color with alpha)
-    var swatch = document.createElement('div');
-    swatch.style.cssText = [
-      'width: 18px',
-      'height: 18px',
-      'border-radius: 3px',
-      'border: 1px solid ' + TOKENS.colors.border,
-      'flex-shrink: 0',
-      'background: ' + formatColor(parsed, 'rgba')
-    ].join(';');
-    container.appendChild(swatch);
+    mainRow.appendChild(hexInput);
 
     // Opacity slider row (only for rgba/hsla/hex8)
     var opacitySlider = null;
@@ -8006,7 +8097,10 @@
         'display: flex',
         'align-items: center',
         'gap: 6px',
-        'width: 100%'
+        'flex-wrap: nowrap',
+        'width: 100%',
+        'min-width: 0',
+        'box-sizing: border-box'
       ].join(';');
 
       var opacityText = document.createElement('span');
@@ -8051,7 +8145,6 @@
     function syncControls(rgba) {
       colorInput.value = rgbaToHex6(rgba);
       hexInput.value = rgbaToHex6(rgba);
-      swatch.style.background = formatColor(rgba, 'rgba');
       if (opacitySlider) {
         opacitySlider.value = String(rgba.a);
         opacityLabel.textContent = String(rgba.a);
@@ -8067,7 +8160,6 @@
         }
         parsed = newParsed;
         hexInput.value = rgbaToHex6(parsed);
-        swatch.style.background = formatColor(parsed, 'rgba');
         debouncedOnChange(parsed);
       }
     });
@@ -8114,7 +8206,6 @@
       opacitySlider.addEventListener('input', function() {
         parsed.a = clampNum(parseFloat(opacitySlider.value), 0, 1);
         opacityLabel.textContent = String(parsed.a);
-        swatch.style.background = formatColor(parsed, 'rgba');
         debouncedOnChange(parsed);
       });
     }
@@ -8557,22 +8648,32 @@
     container.style.cssText = [
       'display: flex',
       'align-items: center',
-      'gap: 4px'
+      'gap: 4px',
+      'width: 100%',
+      'min-width: 0',
+      'max-width: 100%',
+      'box-sizing: border-box'
     ].join(';');
 
-    // Range slider
+    // Range slider: hidden by default unless property is commonly scrubbed
+    // (opacity, font-weight, line-height); revealed on row hover or focus.
+    var alwaysShowSlider = !!ALWAYS_SLIDER_PROPERTIES[property];
     var slider = document.createElement('input');
     slider.type = 'range';
+    slider.setAttribute('data-numeric-slider', '1');
+    if (alwaysShowSlider) slider.setAttribute('data-slider-always', '1');
     slider.min = String(range.min);
     slider.max = String(range.max);
     slider.step = String(range.step);
     slider.value = String(numValue);
     slider.style.cssText = [
-      'flex: 1',
-      'min-width: 60px',
+      'flex: 1 1 32px',
+      'min-width: 0',
+      'max-width: 100%',
       'height: 4px',
-      'cursor: pointer'
-    ].join(';');
+      'cursor: pointer',
+      alwaysShowSlider ? '' : 'display: none'
+    ].filter(Boolean).join(';');
     container.appendChild(slider);
 
     // Number input (sized dynamically from 5ch to 10ch)
@@ -8998,7 +9099,10 @@
     container.style.cssText = [
       'display: flex',
       'flex-direction: column',
-      'gap: 4px'
+      'gap: 4px',
+      'width: 100%',
+      'min-width: 0',
+      'box-sizing: border-box'
     ].join(';');
 
     // Top row: link toggle + unit selector
@@ -17554,7 +17658,7 @@
           'top: 0',
           'width: 0',
           'height: 0',
-          'z-index: ' + (SE_Z.panel),
+          'z-index: ' + SE_Z.overlay,
           'pointer-events: none'
         ].join(';');
 
@@ -19001,7 +19105,7 @@
     if (!element) return;
     try {
       document.dispatchEvent(new CustomEvent('devtool:palette-show', {
-        detail: { element: element, source: 'style-editor' }
+        detail: { element: element, selection: activeSelection(), source: 'style-editor' }
       }));
     } catch (e) {
       // CustomEvent constructor unsupported in some legacy IE — degrade silently.
