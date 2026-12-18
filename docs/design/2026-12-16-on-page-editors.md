@@ -736,18 +736,21 @@ Copy/paste and align/distribute come first if asked for.
 - Cap the view at 200 rows including the count row, “N more children not shown”.
 - Click or press Enter to select through Re-select. The palette and handles follow. Up and Down move focus. Right and Left expand and collapse.
 - The eye is a view aid. Its label says “hidden while you edit, not sent”. A preview stylesheet applies `visibility: hidden` to `[data-devtool-layer-hidden]`. Nothing is queued or attached. Click the eye again, use **Show all**, close Layers or close Inspect to restore visibility.
-- Drag a row among siblings or use Alt+Up or Alt+Down. A horizontal line marks the insertion point.
+- Drag a row among siblings or use Alt+Up or Alt+Down. A line marks the insertion point on the page.
 
-**Drag to move in the layout** appears at the top left of a single selection in base scope. The existing offset handle still uses a transform.
+**Drag to move in the layout** appears on a grip outside a single selection in base scope. Try above the left and right corners, then to the left and below. Use an inside corner only if the viewport, panel or palette blocks every outside position. The existing offset handle still uses a transform.
 
+- Once the grip or a Layers row travels 3 px, fade the panel and quick palette to 0.15 opacity and disable pointer events on both. Restore both on drop or cancellation. Keep the insertion line off the panel. A label beside the pointer names the destination, such as `before li#l3`, `after li#l2 (last)` or `into ul#list`.
 - A 2 px line marks the near or far edge of the sibling under the pointer. Use the horizontal midpoint for a flex row or side-by-side items and the vertical midpoint for stacked items. Escape cancels.
 - A different parent must be a container in the same document, outside the moved subtree. Refuse void and replaced elements, SVG, form controls such as select and textarea, and agnt UI.
 
 **Preview safety**, in order:
 
 1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Ask for document order in the source and name the preview technique.
-2. Otherwise move the node only if the page owns the DOM. Check React fiber keys on the node and both parents. Check Vue, Svelte and Angular markers up the ancestor chains.
-3. If a framework renders the node or either parent, insert a deep copy at the drop point. Mark it `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename every `id` on the copy and its descendants to `data-devtool-id` before insertion. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched. The request identifies the framework and asks for the move in the component's JSX/template.
+2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask for the change in the component's JSX/template. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
+3. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
+
+At drop time record both parents' child sequences and the insertion anchor's position. Check them again on apply and redo. If either list or the anchor changed, refuse with “The list changed. Choose the new position again.”
 
 Watch both parents with a MutationObserver while the copy is active. If the page removes or replaces the original or removes the copy, disconnect the observer and remove the remaining preview. Within 500 ms of applying the preview, withdraw the pending move and its history step. Show “This list re-renders too often to preview a move; nothing was queued.” After that, keep the request and show “The page re-rendered this list; the move is still queued but no longer previewed.”
 
@@ -758,11 +761,11 @@ Watch both parents with a MutationObserver while the copy is active. If the page
   excerpt, // first 200 characters of outerHTML
   from: { parentSelector, index, before, after },
   to:   { parentSelector, index, before, after },
-  preview: 'order' | 'dom' | 'copy', original, current, source, fixedNote }
+  preview: 'order' | 'copy', original, current, source, fixedNote }
 ```
 
 - Indexes are zero-based. `before` names the next element, `after` the previous one. An empty string marks a boundary. `original` and `current` describe the two positions.
-- Undo removes the preview sheet or restores the original parent and exact next node, including text and comments. Redo reapplies the move. Reset All and closing Inspect unwind previews in reverse order.
+- Undo removes the order stylesheet or clears the copy preview. Redo reapplies the move. Reset All and closing Inspect unwind previews in reverse order.
 - Restoring a copy disconnects its observer and removes the copy, source marker and preview sheet. Clearing the selection or leaving the page also restores copies.
 - Attach and Re-select to another element keep the preview. Undo after Attach warns and offers a separate request to put the element back.
 

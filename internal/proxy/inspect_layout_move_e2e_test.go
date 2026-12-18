@@ -51,7 +51,7 @@ main div{height:90px;width:140px;background:#eee}
 			evalJSON(ctx, t, check, &state)
 			require.True(t, state.Moved)
 			switch name {
-			case "react":
+			case "block", "react":
 				require.Equal(t, "copy", state.Preview)
 				require.True(t, state.Hidden)
 				require.True(t, state.CopyAfter)
@@ -59,9 +59,6 @@ main div{height:90px;width:140px;background:#eee}
 			case "flex":
 				require.Equal(t, "alpha", state.First)
 				require.Equal(t, "order", state.Preview)
-			default:
-				require.Equal(t, "beta", state.First)
-				require.Equal(t, "dom", state.Preview)
 			}
 			evalJSON(ctx, t, `__i.cw().__devtool_style_editor.undo();`+check, &state)
 			require.False(t, state.Moved)
@@ -83,7 +80,7 @@ main div{height:90px;width:140px;background:#eee}
 // leave clear. It sat under the panel before, out of reach.
 func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	page := `<!doctype html><html><head><style>body{margin:0;padding:40px 0} li{padding:4px 8px}</style></head>
-<body><ul id="list" style="margin:0;padding:0;list-style:none"><li id="l1">First step</li><li id="l2">Second step</li><li id="l3">Third step</li></ul></body></html>`
+<body><form id="steps"><ul id="list" style="margin:0;padding:0;list-style:none"><li id="l1">First step<input name="step" value="one"></li><li id="l2">Second step</li><li id="l3">Third step</li></ul></form></body></html>`
 	ctx := startInspectFixture(t, 1280, 800, page, "l3")
 	var ignored any
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor;
@@ -101,15 +98,36 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	    JSON.stringify({palette: [r.left, r.top, r.right, r.bottom], panel: [p.left, p.top, p.right, p.bottom]}) : '';`, &paletteOverPanel)
 	require.Empty(t, paletteOverPanel, "the quick palette stays off the panel (its footer holds Attach)")
 	grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip clear of the panel")
+	var overlaps bool
+	evalJSON(ctx, t, `var g = __i.croot().querySelector('[data-layout-move-grip]').getBoundingClientRect(),
+      l = __i.page('l1').getBoundingClientRect();
+      return g.left < l.right && g.right > l.left && g.top < l.bottom && g.bottom > l.top;`, &overlaps)
+	require.False(t, overlaps, "the grip has room outside the selected item")
+	var prior string
+	evalJSON(ctx, t, `return __i.panel().style.opacity;`, &prior)
 	var drop hitPoint
 	evalJSON(ctx, t, `return __i.at(__i.page('l3'), 0.5, 0.8);`, &drop)
 	require.NoError(t, cdp.Run(ctx,
 		input.DispatchMouseEvent(input.MousePressed, grip.X, grip.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1),
 		input.DispatchMouseEvent(input.MouseMoved, drop.X, drop.Y).WithButton(input.Left).WithButtons(1),
-		cdp.Poll(`!!__i.croot().querySelector('[data-layout-insertion]')`, nil, cdp.WithPollingTimeout(10*time.Second)),
+		cdp.Poll(`__i.panel().style.opacity === '0.15' && __i.panel().style.pointerEvents === 'none' &&
+        __i.croot().querySelector('[data-layout-drop-label]')?.textContent === 'after li#l3 (last)' &&
+        !!__i.croot().querySelector('[data-layout-insertion]')`, nil, cdp.WithPollingTimeout(10*time.Second)),
 		input.DispatchMouseEvent(input.MouseReleased, drop.X, drop.Y).WithButton(input.Left).WithClickCount(1),
 		cdp.Sleep(300*time.Millisecond)))
-	var order string
-	evalJSON(ctx, t, `return [].map.call(__i.page('list').children, function(n){ return n.id; }).join(',');`, &order)
-	require.Equal(t, "l2,l3,l1", order, "the drop moved l1 after l3")
+	var result struct {
+		Opacity, Preview        string
+		OriginalFirst, CopyLast bool
+		Values                  []string
+	}
+	evalJSON(ctx, t, `var cw = __i.cw(), list = __i.page('list'), copy = list.querySelector('[data-devtool-move-copy]');
+      return {Opacity: __i.panel().style.opacity, Preview: cw.__devtool_style_editor.getChanges()[0].preview,
+        OriginalFirst: list.firstElementChild === __i.page('l1'),
+        CopyLast: !!copy && copy.previousElementSibling === __i.page('l3') && !!copy.querySelector('input'),
+        Values: new cw.FormData(__i.page('steps')).getAll('step')};`, &result)
+	require.Equal(t, prior, result.Opacity)
+	require.Equal(t, "copy", result.Preview)
+	require.True(t, result.OriginalFirst)
+	require.True(t, result.CopyLast)
+	require.Equal(t, []string{"one"}, result.Values)
 }

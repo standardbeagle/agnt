@@ -149,10 +149,10 @@ async function reselectTo(t, id) {
 // value, and how to read whether the page shows it.
 const KINDS = [
   ...[false, true].map(copy => ({
-    name: copy ? 'layout move with a copy' : 'layout move',
+    name: copy ? 'layout move with a copy' : 'layout move with CSS order',
     setup: async (t) => {
       t.win.eval(shipped('style-editor-ext-layout.js'));
-      if (copy) t.el('a').__reactFiber$x = {};
+      if (!copy) t.win.document.body.style.display = 'flex';
       t.layout = await t.se._loadExtension('layout');
     },
     make: (t) => t.layout.move(t.el('a'), t.win.document.body, t.el('c')),
@@ -160,7 +160,7 @@ const KINDS = [
     shows: (t) => copy
       ? t.win.getComputedStyle(t.el('a')).display === 'none' &&
         t.el('b').nextElementSibling.matches('[data-devtool-move-copy][data-devtool-id="a"]')
-      : t.el('a').previousElementSibling === t.el('b'),
+      : t.win.getComputedStyle(t.el('a')).order === '1',
   })),
   {
     name: 'style (base)',

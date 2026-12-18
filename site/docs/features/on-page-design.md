@@ -196,15 +196,25 @@ to restore visibility.
 
 ### Move in the layout
 
-Select one element in base scope. Drag the grip at its top left until the
-line marks where you want it, then release. You can also drop into another
-container. Escape cancels. The round move handle still offsets the element.
+Select one element in base scope. Look for the square grip just above it.
+Inspect keeps the grip outside the element whenever there’s room. Drag the
+grip or a Layers row to reorder siblings. The panel and quick palette fade
+while you drag. A line on the page marks the insertion point and a label
+beside the pointer names the destination, such as `before li#l3`. You can
+also drag the grip into another container. Release to drop or press Escape
+to cancel. The round move handle still offsets the element.
 
-Inside a flex or grid list, Inspect previews the move with CSS `order`.
-Your AI assistant gets instructions to change the document order in the
-source. In other lists, Inspect moves the element on the page unless
-React, Vue, Svelte or Angular renders the list. In that case, Inspect
-shows a copy at the new place and hides the original.
+Within the same flex or grid container, Inspect previews the move with CSS
+`order`. For every other move it hides the original in place and shows a
+copy at the destination. This protects lists that page scripts manage,
+even when Inspect can’t identify the framework. The copy has disabled
+controls without form names or associations, so submitting the form still
+sends each value once. Empty outlines stand in for media and embedded
+content to avoid loading or playing them twice.
+
+Inspect checks both lists and the insertion point when applying or redoing
+a move. If anything has shifted, choose the position again. Your AI
+assistant gets instructions to change the document order in the source.
 
 If the page re-renders the list, the copy preview goes away and the move
 stays queued. If the list re-renders within half a second, Inspect

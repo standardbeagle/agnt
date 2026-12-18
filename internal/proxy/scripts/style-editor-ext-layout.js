@@ -82,17 +82,42 @@
     }
 
     function standIn(el) {
-      var copy = el.cloneNode(true);
+      // Build in a template's inert document so media cannot start loading
+      // while we remove it, even before the copy reaches the page.
+      var staging = document.createElement('template').content.ownerDocument;
+      var copy = staging.importNode(el, true);
+      var media = 'iframe,video,audio,object,embed,canvas';
+      var originals = el.querySelectorAll(media);
+      function placeholder(original) {
+        var box = staging.createElement('div');
+        var rect = original.getBoundingClientRect();
+        box.style.cssText = 'display:block;box-sizing:border-box;outline:1px dashed #cbd5e1;width:' +
+          rect.width + 'px;height:' + rect.height + 'px';
+        if (original.id) box.id = original.id;
+        return box;
+      }
+      if (el.matches(media)) copy = placeholder(el);
+      else Array.prototype.forEach.call(copy.querySelectorAll(media), function(node, i) {
+        node.parentNode.replaceChild(placeholder(originals[i]), node);
+      });
+      function sanitize(node) {
+        if (node.hasAttribute('id')) {
+          node.setAttribute('data-devtool-id', node.getAttribute('id'));
+          node.removeAttribute('id');
+        }
+        if (node.matches('input,select,textarea,button,fieldset')) {
+          node.removeAttribute('name');
+          node.setAttribute('disabled', '');
+        }
+        ['autofocus', 'for', 'aria-labelledby', 'aria-describedby', 'aria-controls', 'list', 'form'].forEach(function(attr) {
+          node.removeAttribute(attr);
+        });
+      }
+      sanitize(copy);
+      Array.prototype.forEach.call(copy.querySelectorAll('*'), sanitize);
       copy.setAttribute('data-devtool-move-copy', '');
       copy.setAttribute('aria-hidden', 'true');
       copy.setAttribute('inert', '');
-      function rename(node) {
-        if (!node.hasAttribute('id')) return;
-        node.setAttribute('data-devtool-id', node.getAttribute('id'));
-        node.removeAttribute('id');
-      }
-      rename(copy);
-      Array.prototype.forEach.call(copy.querySelectorAll('[id]'), rename);
       return copy;
     }
 
@@ -138,19 +163,23 @@
     }
 
     // before is the target sibling, or null to append. Keep node references
-    // in the callbacks only. nextSibling includes whitespace and comments.
+    // in the callbacks only.
     function move(el, parent, before) {
       var old = el.parentElement;
       var order = old === parent && !!old && ordered(old);
       if (!allowed(el, parent)) return false;
       var owner = !order && renderedBy(el, parent);
-      var next = el.nextSibling;
       var prior = children(old);
-      var list = (old === parent ? prior : children(parent)).filter(function(n) { return n !== el; });
+      var destination = old === parent ? prior : children(parent);
+      var list = destination.filter(function(n) { return n !== el; });
       var index = before ? list.indexOf(before) : list.length;
       if (index < 0 || (old === parent && index === prior.indexOf(el))) return false;
       // Keep trailing instrumentation outside the page's own child list.
       var anchor = before || (index ? list[index - 1].nextSibling : null);
+      function anchorPosition() {
+        return anchor ? Array.prototype.indexOf.call(parent.childNodes, anchor) : parent.childNodes.length;
+      }
+      var position = anchorPosition();
       list.splice(index, 0, el);
       var from = location(old, prior, prior.indexOf(el));
       var to = location(parent, list, index);
@@ -158,8 +187,9 @@
       var note = 'Move ' + name + ' in the source: from ' + summary(from) + ' to ' + summary(to) +
         '. This is a change of document order, not a position offset; do not use absolute positioning or transforms.';
       if (order) note += ' The preview used CSS order. Change the document order in the source.';
-      if (owner) note += " The preview showed a copy at the new place because " + owner +
+      else if (owner) note += " The preview showed a copy at the new place because " + owner +
         " renders this list; move it in the component's JSX/template.";
+      else note += ' The preview showed a copy at the new place; the page itself was not rearranged.';
       var itemComponent = component(el), parentComponent = component(parent);
       if (itemComponent) note += ' ' + itemComponent + ' renders the moved element.';
       if (parentComponent) note += ' ' + parentComponent + ' renders the target parent.';
@@ -167,7 +197,7 @@
       var source = host.authoredSourceFor(el, 'order');
       var change = {
         kind: 'move', property: 'dom-position', scope: 'inline', selector: name,
-        excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : owner ? 'copy' : 'dom',
+        excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'copy',
         original: summary(from), current: summary(to), source: source && source.selector ? source : null, fixedNote: note
       };
       var preview, copy, observer;
@@ -178,7 +208,7 @@
         if (!e.detail.selection.length) endPreview();
       }
       function restore() {
-        if (owner) {
+        if (!order) {
           if (!copy) return;
           observer.disconnect();
           window.removeEventListener('pagehide', endPreview);
@@ -187,8 +217,7 @@
           copy = null;
           el.removeAttribute(sourceAttr);
           preview.remove();
-        } else if (order) preview.remove();
-        else old.insertBefore(el, next && next.parentNode === old ? next : null);
+        } else preview.remove();
       }
       function applyCopy() {
         var started = Date.now();
@@ -219,24 +248,23 @@
         document.addEventListener('devtool:selection-change', selectionChanged);
         return true;
       }
+      function changed(node, snapshot) {
+        var current = children(node);
+        return current.length !== snapshot.length || current.some(function(n, i) { return snapshot[i] !== n; });
+      }
       function apply() {
         if (!allowed(el, parent)) return false;
-        var current = children(old);
-        if (el.parentElement !== old || (!order && owner !== renderedBy(el, parent)) || (anchor && anchor.parentNode !== parent) ||
-            order !== (old === parent && ordered(parent)) || current.length !== prior.length ||
-            current.some(function(n, i) { return prior[i] !== n; })) {
+        if (el.parentElement !== old || anchorPosition() !== position ||
+            order !== (old === parent && ordered(parent)) || changed(old, prior) ||
+            (old !== parent && changed(parent, destination))) {
           return refuse('The list changed. Choose the new position again.');
         }
-        if (owner) return applyCopy();
-        if (order) {
-          preview = sheet('order');
-          preview.textContent = orderCSS(list);
-          if (list.some(function(n, i) { return getComputedStyle(n).order !== String(i); })) {
-            restore();
-            return refuse('The page overrides the order preview. Nothing was queued.');
-          }
-        } else {
-          parent.insertBefore(el, anchor);
+        if (!order) return applyCopy();
+        preview = sheet('order');
+        preview.textContent = orderCSS(list);
+        if (list.some(function(n, i) { return getComputedStyle(n).order !== String(i); })) {
+          restore();
+          return refuse('The page overrides the order preview. Nothing was queued.');
         }
         return true;
       }
@@ -322,8 +350,11 @@
         hint.textContent = 'hidden while you edit, not sent';
         row.appendChild(hint);
       }
-      var eye = button(invisible ? '◌' : '◉', invisible ? 'Show' : 'Hide', function() { toggleEye(el); });
+      var eye = button('', invisible ? 'Show' : 'Hide', function() { toggleEye(el); });
       eye.setAttribute('data-layer-eye', '');
+      eye.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        (invisible ? '<path d="M3 3l18 18M9 5.5Q17 3 22 12l-3 4M6 6Q3 9 2 12q5 9 15 6M10 10a3 3 0 0 0 4 4"/>' :
+          '<path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/>') + '</svg>';
       eye.tabIndex = -1;
       row.appendChild(eye);
       row.onclick = function() { host.select(el); refresh(el); };
@@ -428,12 +459,23 @@
       });
     }
 
+    function dropName(el) {
+      return el.localName + (el.id ? '#' + el.id : '');
+    }
+
     function dropPoint(el, e, inTree) {
       var x = e.clientX, y = e.clientY;
       var root = inTree ? tree.getRootNode() : document;
       var hit;
       if (inTree) {
-        hit = root.elementFromPoint ? root.elementFromPoint(x, y) : e.target;
+        // The faded panel no longer participates in pointer hit testing.
+        for (var i = 0; i < tree.children.length; i++) {
+          var bounds = tree.children[i].getBoundingClientRect();
+          if (x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom) {
+            hit = tree.children[i];
+            break;
+          }
+        }
       } else {
         // agnt's own UI (palette, handles, outlines) can sit over the drop
         // point: look through it to the page element under the pointer.
@@ -456,36 +498,68 @@
       if (!inTree && /^(absolute|fixed)$/.test(getComputedStyle(target).position) && target.parentElement === parent) return null;
       if (target.parentElement !== parent) {
         if (inTree || !container(target)) return null;
-        return { parent: target, before: null, x: rect.left, y: rect.bottom, width: rect.width, height: 2 };
+        return { parent: target, before: null, text: 'into ' + dropName(target), x: rect.left, y: rect.bottom, width: rect.width, height: 2 };
       }
-      var across = !inTree && horizontal(parent, target);
-      var far = across ? x >= rect.left + rect.width / 2 : y >= rect.top + rect.height / 2;
+      var across = horizontal(parent, target);
+      var far = !inTree && across ? x >= rect.left + rect.width / 2 : y >= rect.top + rect.height / 2;
       var css = getComputedStyle(parent);
-      var reverse = !inTree && /flex$/.test(css.display) && /reverse$/.test(css.flexDirection);
+      var reverse = /flex$/.test(css.display) && /reverse$/.test(css.flexDirection);
       if (across && css.direction === 'rtl') reverse = !reverse;
+      // Rows follow logical order. Draw the corresponding edge on the page.
+      var after = inTree ? far : far !== reverse;
+      if (inTree) {
+        rect = target.getBoundingClientRect();
+        far = after !== reverse;
+      }
       var siblings = children(parent).filter(function(n) { return n !== el; });
+      var before = after ? siblings[siblings.indexOf(target) + 1] || null : target;
       return {
-        parent: parent, before: far !== reverse ? siblings[siblings.indexOf(target) + 1] || null : target,
+        parent: parent, before: before,
+        text: before ? 'before ' + dropName(before) : 'after ' + dropName(target) + ' (last)',
         x: across && far ? rect.right : rect.left, y: !across && far ? rect.bottom : rect.top,
         width: across ? 2 : rect.width, height: across ? rect.height : 2
       };
     }
 
+    // The panel is translucent. Cut its intersection out of the line even
+    // when the insertion edge extends past both sides of the panel.
+    function clipLine(line, point) {
+      var panel = host.panel().getBoundingClientRect();
+      var l = Math.max(0, panel.left - point.x), r = Math.min(point.width, panel.right - point.x);
+      var t = Math.max(0, panel.top - point.y), b = Math.min(point.height, panel.bottom - point.y);
+      line.style.clipPath = l < r && t < b ?
+        'polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,' +
+        l + 'px ' + t + 'px,' + r + 'px ' + t + 'px,' + r + 'px ' + b + 'px,' +
+        l + 'px ' + b + 'px,' + l + 'px ' + t + 'px)' : '';
+    }
+
     function drag(el, start, last, release, row) {
       if (cancelDrag) cancelDrag();
-      var line, point;
+      var line, point, hint;
       function update(e) {
         if (!line && Math.abs(e.clientX - start.clientX) + Math.abs(e.clientY - start.clientY) < 3) return;
         if (!line) {
+          host.setSurfacesPassThrough(true, '0.15');
           line = document.createElement('div');
           line.setAttribute('data-layout-insertion', '');
-          line.style.cssText = 'position:fixed;pointer-events:none;z-index:' + host.SE_Z.critical + ';background:' + colors.primary;
+          line.style.cssText = 'position:fixed;pointer-events:none;z-index:' + host.SE_Z.overlay + ';background:' + colors.primary;
           var mount = host.panel().getRootNode();
-          (mount === document ? document.body : mount).appendChild(line);
+          if (mount === document) mount = document.body;
+          mount.appendChild(line);
+          hint = document.createElement('div');
+          hint.setAttribute('data-layout-drop-label', '');
+          hint.style.cssText = 'position:fixed;pointer-events:none;z-index:' + host.SE_Z.critical +
+            ';background:#1e293b;color:white;border-radius:4px;padding:4px 7px;font:12px/16px sans-serif;white-space:nowrap;max-width:80vw;overflow:hidden;text-overflow:ellipsis';
+          mount.appendChild(hint);
         }
         point = dropPoint(el, e, !!row);
-        line.style.display = point ? 'block' : 'none';
+        hint.style.display = line.style.display = point ? 'block' : 'none';
         if (!point) return;
+        hint.textContent = point.text;
+        hint.style.left = Math.max(0, Math.min(e.clientX + 12, window.innerWidth - hint.offsetWidth)) + 'px';
+        hint.style.top = (e.clientY + 12 + hint.offsetHeight > window.innerHeight ?
+          e.clientY - hint.offsetHeight - 12 : e.clientY + 12) + 'px';
+        clipLine(line, point);
         line.style.left = point.x + 'px';
         line.style.top = point.y + 'px';
         line.style.width = point.width + 'px';
@@ -501,7 +575,11 @@
       function cancel(e) {
         if (e && e.type === 'keydown' && e.key !== 'Escape') return;
         if (e) e.stopPropagation();
-        if (line) line.remove();
+        if (line) {
+          line.remove();
+          hint.remove();
+          host.setSurfacesPassThrough(false);
+        }
         window.removeEventListener('pointermove', update, true);
         window.removeEventListener('pointerup', finish, true);
         window.removeEventListener('pointercancel', cancel, true);

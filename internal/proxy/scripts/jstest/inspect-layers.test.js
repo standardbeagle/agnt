@@ -3,7 +3,10 @@ import { afterEach, expect, it } from 'vitest';
 import { bootLayout } from './load-bundle.js';
 
 let rt;
-afterEach(() => rt.close());
+afterEach(() => {
+  if (rt.se.isOpen()) rt.se.close();
+  rt.close();
+});
 const rows = () => [...rt.root.querySelectorAll('[role=treeitem]')];
 const row = id => rows().find(r => r.textContent.includes('#' + id));
 const toggle = () => rt.root.querySelector('[data-layers-button]').click();
@@ -46,7 +49,10 @@ it('hides only while editing and clears on Show all, view close and Inspect clos
   await open();
   const eye = () => row('a').querySelector('[data-layer-eye]').click();
   const visibility = () => rt.win.getComputedStyle(rt.el('a')).visibility;
+  const icon = title => row('a').querySelector('[data-layer-eye][aria-label="' + title + '"] svg[width="16"][height="16"][stroke="currentColor"]');
+  const visible = icon('Hide').innerHTML;
   eye();
+  expect(icon('Show').innerHTML).not.toBe(visible);
   expect(visibility()).toBe('hidden');
   expect(row('a').textContent).toContain('hidden while you edit, not sent');
   expect(rt.se.getChanges()).toEqual([]);
@@ -69,7 +75,7 @@ it('hides only while editing and clears on Show all, view close and Inspect clos
 it('reorders by keyboard and restores on undo', async () => {
   await open();
   key(row('a'), 'ArrowDown', true);
-  expect(rt.el('a').previousElementSibling).toBe(rt.el('d'));
+  expect(rt.el('d').nextElementSibling.dataset.devtoolId).toBe('a');
   expect(rt.se.getChanges()[0].kind).toBe('move');
   rt.se.undo();
   expect(rt.el('a').nextElementSibling).toBe(rt.el('d'));
@@ -80,15 +86,24 @@ it('draws a horizontal insertion line and commits one drop on a sibling', async 
   const { win, root, se } = rt;
   const destination = row('d');
   destination.getBoundingClientRect = () => ({ left: 0, right: 200, top: 40, bottom: 80, width: 200, height: 40 });
-  root.elementFromPoint = () => destination;
+  rt.el('d').getBoundingClientRect = () => ({ left: 0, right: 500, top: 100, bottom: 130, width: 500, height: 30 });
+  const panel = root.querySelector('#__devtool-style-panel');
+  panel.getBoundingClientRect = () => ({ left: 0, right: 200, top: 0, bottom: 500 });
+  const opacity = panel.style.opacity;
   const send = (el, type, clientY) => el.dispatchEvent(new win.MouseEvent(type, { bubbles: true, composed: true, clientY }));
   send(row('a'), 'pointerdown', 10);
+  send(destination, 'pointermove', 12);
+  expect(panel.style.opacity).toBe(opacity);
   send(destination, 'pointermove', 65);
+  expect(panel.style.opacity).toBe('0.15');
+  expect(root.querySelector('[data-layout-drop-label]').textContent).toBe('after div#d (last)');
   const line = root.querySelector('[data-layout-insertion]');
-  expect(line.style.top).toBe('80px');
+  expect(line.style.top).toBe('130px');
+  expect(line.style.clipPath).toContain('200px');
   expect(line.style.height).toBe('2px');
   send(destination, 'pointerup', 65);
+  expect(panel.style.opacity).toBe(opacity);
   expect(line.isConnected).toBe(false);
   expect(se._historyLength()).toBe(1);
-  expect(rt.el('d').nextSibling).toBe(rt.el('a'));
+  expect(rt.el('d').nextSibling.dataset.devtoolId).toBe('a');
 });

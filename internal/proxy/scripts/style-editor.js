@@ -379,7 +379,7 @@
         grip.title = 'Drag to move in the layout';
         grip.setAttribute('aria-label', grip.title);
         grip.setAttribute('data-layout-move-grip', '');
-        grip.style.cssText = 'position:absolute;top:6px;left:6px;padding:0;width:20px;height:20px;border:1px solid white;border-radius:4px;pointer-events:auto;touch-action:none;cursor:grab;color:white;background:' + TOKENS.colors.primary;
+        grip.style.cssText = 'position:fixed;box-sizing:border-box;padding:0;width:20px;height:20px;border:1px solid white;border-radius:4px;pointer-events:auto;touch-action:none;cursor:grab;color:white;background:' + TOKENS.colors.primary;
         grip.addEventListener('pointerdown', startLayoutDrag);
         box.appendChild(grip);
         placeLayoutGrip(grip, rect, mount);
@@ -387,11 +387,7 @@
     }
   }
 
-  // placeLayoutGrip puts the layout-move grip on the first corner of the
-  // selection that the panel and the quick palette do not cover and that is
-  // in the window: inside top-left, top-right, bottom-left, bottom-right,
-  // then just above the element. A full-width element under the panel kept
-  // its grip under the panel, where no click could reach it.
+  // Keep the grip outside the content whenever the viewport and UI allow.
   function placeLayoutGrip(grip, rect, mount) {
     var size = 20;
     var obstacles = [];
@@ -400,13 +396,15 @@
     if (!pal) pal = document.getElementById('__devtool-palette');
     if (pal && pal.getClientRects && pal.getClientRects().length) obstacles.push(pal.getBoundingClientRect());
     var candidates = [
+      [rect.left, rect.top - 22],
+      [rect.right - size, rect.top - 22],
+      [rect.left - 24, rect.top],
+      [rect.left, rect.bottom + 4],
+      [rect.right - size, rect.bottom + 4],
       [rect.left + 6, rect.top + 6],
       [rect.right - size - 6, rect.top + 6],
       [rect.left + 6, rect.bottom - size - 6],
-      [rect.right - size - 6, rect.bottom - size - 6],
-      [rect.left, rect.top - size - 4],
-      [rect.right - size, rect.top - size - 4],
-      [rect.left, rect.bottom + 4]
+      [rect.right - size - 6, rect.bottom - size - 6]
     ];
     function clear(x, y) {
       if (x < 0 || y < 0 || x + size > window.innerWidth || y + size > window.innerHeight) return false;
@@ -416,12 +414,12 @@
       }
       return true;
     }
-    var pick = candidates[0];
+    var pick = [rect.left + 6, rect.top + 6];
     for (var c = 0; c < candidates.length; c++) {
       if (clear(candidates[c][0], candidates[c][1])) { pick = candidates[c]; break; }
     }
-    grip.style.left = (pick[0] - rect.left) + 'px';
-    grip.style.top = (pick[1] - rect.top) + 'px';
+    grip.style.left = pick[0] + 'px';
+    grip.style.top = pick[1] + 'px';
   }
 
   function scheduleOutlineUpdate() {
@@ -504,6 +502,7 @@
         return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
       },
       endCopyPreview: endCopyPreview,
+      setSurfacesPassThrough: setSurfacesPassThrough,
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
       walk: walkReadableRules, authored: authoredSource, sheets: allPageStyleSheets,
@@ -1420,7 +1419,7 @@
   // While picking, agnt's own floating surfaces (the panel, the palette)
   // step aside: they fade and stop taking the pointer, so an element they
   // cover can be hovered and picked. Restored when the pick ends.
-  function setSurfacesPassThrough(on) {
+  function setSurfacesPassThrough(on, opacity) {
     var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
     var els = [state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
     for (var i = 0; i < els.length; i++) {
@@ -1431,7 +1430,7 @@
         el.dataset.agntPassThrough = '1';
         el.dataset.agntPrevOpacity = el.style.opacity || '';
         el.dataset.agntPrevPointer = el.style.pointerEvents || '';
-        el.style.opacity = '0.2';
+        el.style.opacity = opacity || '0.2';
         el.style.pointerEvents = 'none';
       } else if (el.dataset.agntPassThrough === '1') {
         el.style.opacity = el.dataset.agntPrevOpacity;
