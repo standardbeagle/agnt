@@ -969,3 +969,36 @@ it('keeps intermediate slider positions local and commits the release once', asy
   expect(main.fs.getHistory()).toHaveLength(1);
   expect(main.se.getChanges(main.el('b'))[0].current).toBe('19px');
 });
+
+it('wraps width chips, resets the property and hides unrelated or pseudo ranges', async () => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', '@media(min-width:900px){#a{color:red}}</style>'));
+  const read = t.win.getComputedStyle;
+  t.win.getComputedStyle = el => read(el);
+  t.win.eval(shipped('style-editor-ext-widths.js'));
+  await t.se._loadExtension('widths');
+  t.se.open(t.el('a'));
+  const bar = t.panel().querySelector('[data-width-ladder]');
+  const focus = prop => t.panel().querySelector(`[data-property-row="${prop}"]`).dispatchEvent(new t.win.FocusEvent('focusin', { bubbles:true }));
+  focus('width');
+  expect(bar.style.display).toBe('none');
+  focus('color');
+  expect(bar.style.display).toBe('flex');
+  expect(bar.firstChild.title).toBe('color');
+  expect(bar.firstChild.style.textOverflow).toBe('ellipsis');
+  const current = bar.querySelector('[aria-current]');
+  expect(current.parentNode.style.flexWrap).toBe('wrap');
+  expect(current.style.textOverflow).toBe('ellipsis');
+  expect(current.style.height).toBe('auto');
+  expect(current.lastChild.style.display).toBe('block');
+  expect(current.title).toContain(current.firstChild.textContent);
+  expect(current.title).toContain(current.lastChild.textContent);
+  t.se.setSelection([t.el('b')]);
+  expect(bar.firstChild.title).toBe('padding');
+  expect(bar.style.display).toBe('flex');
+  t.se.setScope('::before');
+  expect(bar.style.display).toBe('none');
+  t.se.setScope('base');
+  expect(bar.style.display).toBe('flex');
+  focus('color');
+  expect(bar.style.display).toBe('none');
+});

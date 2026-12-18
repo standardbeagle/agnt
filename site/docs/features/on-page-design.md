@@ -81,7 +81,8 @@ an excerpt and its source.
   **CSS Variables** group; editing one there changes every element that uses
   it.
 - **Padding and margin** each have one row with all four sides (linked or
-  not) above the per-side rows. Switching a value's unit converts it against
+  not) above the per-side rows. For several values, choose **Sides** to
+  change units individually. Switching a value's unit converts it against
   this element: em from its font size, % from its parent's width.
 - **Flex and grid**: a container's **Layout** group lists direction, wrap,
   `justify-content`, `align-items`, `align-self`, `gap` and the grid
@@ -98,8 +99,9 @@ an excerpt and its source.
   **Disabled** appears for form controls and fieldsets.
   Choose `::before` or `::after` to edit generated content. If the box is
   missing, **Add ::before** or **Add ::after** queues `content: ""` first.
-  You can undo that step like any other edit.
-  Focus a property to see which readable rule supplies its value on the
+  You can undo that step like any other edit. Edit pseudo-elements in the
+  panel. The quick palette controls and breakpoint bar are hidden.
+  Focus a property with width queries to see which rule supplies its value on the
   first selected element at each width. The bar below **Edit** marks the
   current width. Click a range to choose its page query or base style and
   resize an open responsive preview. Check **Edit** for the full condition.
@@ -199,6 +201,9 @@ an excerpt and its source.
   If a card cannot be matched, Inspect reports how many are missing and
   leaves the selection unchanged. Each edit joins the main window’s queue
   as one undo step. Identical changes list all the cards together.
+- **Design here** in the footer closes Inspect, attaches pending edits and
+  opens a chooser. Draw a component before or after the selected element,
+  or inside it at the end of its content. Unavailable positions are disabled.
 - **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
   editor, the palette or the handles, one step at a time, across
   re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
@@ -283,8 +288,7 @@ stop and adjust **Alpha** to set its opacity. Use
 A mask leaves invisible areas clickable. Use a clip path to exclude those
 areas from pointer hits.
 
-URL masks and unsupported clip paths such as `path()` and `shape()`
-open read-only.
+Masks using `url()` and clip paths using `path()` or `shape()` open read-only.
 
 ### Filters
 
@@ -583,8 +587,6 @@ why. Your AI gets the same explanation with the edit.
 - Inspect can change a rule in place only if the browser allows it to
   read the stylesheet. Attach or undo pending rule edits before opening
   **Show at this width** for an element they affect.
-- Several elements can't be edited inside the responsive frame; Show at
-  this width narrows to the first one.
 - Two different handles move an element. The round handle above the
   element offsets it and previews as a `transform`; your assistant is told
   to place it in the layout (margin, inset, grid or flex placement). The
@@ -593,7 +595,8 @@ why. Your AI gets the same explanation with the edit.
 - Layout moves work on one element at a time, in the base style.
 - You can edit 3D transforms visually. For matrices, edit the numbers in
   the **CSS** field or choose **Decompose** to check for equivalent functions.
-- `clip-path`, `mask` and `mix-blend-mode` take typed values.
+- Type `mix-blend-mode` values in the text field. Edit `path()` and `shape()`
+  clip paths and `url()` masks in your stylesheet.
 - A value the visual editor cannot read exactly stays a text row, with a
   note saying why.
 - Values from a stylesheet the page’s scripts cannot read (another

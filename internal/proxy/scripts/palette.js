@@ -970,14 +970,13 @@
       bank.appendChild(group);
     });
     state.paletteEl = palette;
-    showScopeBadge();
 
     // Mount into the devtool shadow root (style isolation from host page);
     // falls back to document.body when shadow-root.js is unavailable.
     var mount = pageDom.agntRoot(); // agnt's own UI root, not the page
     installDock(palette, bank, element);
+    showScopeBadge();
     mount.appendChild(palette);
-    state.paletteEl = palette;
 
     // Measure the full bank after mounting, including wrapped controls.
     repositionToElement();
@@ -1413,6 +1412,12 @@
   // palette says so, since its edits go there too.
   function showScopeBadge() {
     if (!state.paletteEl) return;
+    var pseudo = state.scopeLabel === '::before' || state.scopeLabel === '::after';
+    Array.prototype.forEach.call(state.paletteEl.querySelectorAll('[data-palette-group]'), function(group) {
+      group.style.display = pseudo ? 'none' : 'flex';
+      group.inert = pseudo;
+    });
+    state.paletteEl.querySelector('[data-palette-background]').hidden = pseudo;
     var b = state.paletteEl.querySelector('[data-palette-scope]');
     var count = getSelectedElements().length;
     if (!state.scopeLabel && count < 2) { if (b) b.remove(); return; }
@@ -1423,7 +1428,7 @@
       var bank = state.paletteEl.querySelector('[data-palette-bank]');
       bank.insertBefore(b, bank.firstChild);
     }
-    b.textContent = state.scopeLabel ? 'Editing ' + state.scopeLabel : count + ' selected';
+    b.textContent = pseudo ? 'Edit ' + state.scopeLabel + ' in the panel' : state.scopeLabel ? 'Editing ' + state.scopeLabel : count + ' selected';
   }
 
   // refreshAlignPad re-marks the alignment pad after any edit.
@@ -1455,6 +1460,7 @@
       if (e.detail.kind === 'scope') {
         state.scopeLabel = e.detail.label || '';
         showScopeBadge();
+        scheduleReposition();
         return;
       }
 

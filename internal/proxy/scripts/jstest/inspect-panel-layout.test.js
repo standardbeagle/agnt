@@ -789,17 +789,13 @@ describe('Inspect panel layout: numeric slider density, widths, and colour row',
   });
 });
 
-it.each(['padding', 'margin'])('uses the keyboard unit menu for all four %s sides', async prop => {
+it.each(['padding', 'margin'])('keeps the unit menu on individual sides of multi-value %s', async prop => {
   const t = await boot();
   t.el('a').style[prop] = '16px 32px 48px 64px';
   t.se.open(t.el('a'));
   const row = t.panel().querySelector(`[data-property-control="${prop}"]`);
-  row.querySelector('[data-unit-button]').click();
-  const menu = t.panel().querySelector('[data-unit-menu]');
-  expect(menu.hasAttribute('data-menu-mode')).toBe(true);
-  for (const key of ['ArrowDown', 'Enter']) menu.dispatchEvent(new t.win.KeyboardEvent('keydown', { key }));
-  await tick(200);
-  expect(t.el('a').style[prop]).toBe('1rem 2rem 3rem 4rem');
+  expect(row.querySelector('[data-unit-button]')).toBeNull();
+  expect(t.panel().querySelector(`[data-property-control="${prop}-top"] [data-unit-button]`)).toBeTruthy();
 });
 
 it('explains an important declaration from a keyboard-focusable warning', async () => {
@@ -1034,4 +1030,67 @@ it('leaves keyword fields empty until edited, with no implicit zero on focus or 
   await tick(25);
   expect(a.style.lineHeight).toBe('1.4');
   expect(row.querySelector('input[type=range]').disabled).toBe(false);
+});
+
+
+it('restores the right inset after a temporary clamp and follows the unit trigger', async () => {
+  const t = await boot({innerWidth: 1440, innerHeight: 900,
+    storage: { __devtool_style_editor_pos: JSON.stringify({ x: 1040, y: 30, w: 360 }) }});
+  t.se.open(t.el('a'));
+  const p = t.panel();
+  const left = () => parseFloat(p.style.left);
+  const btn = p.querySelector('[data-property-row="width"] [data-unit-button]');
+  p.querySelector('#__devtool-style-content').getBoundingClientRect = () => new t.win.DOMRect(left(), 100, 360, 500);
+  btn.getBoundingClientRect = () => new t.win.DOMRect(left()+240, 120, 40, 28);
+  btn.click();
+  const menu = p.querySelector('[data-unit-menu]');
+  expect(menu.style.left).toBe('1248px');
+  for (const [width, x] of [[320,0],[1200,800],[1440,1040]]) {
+    t.win.innerWidth = width;
+    t.win.dispatchEvent(new t.win.Event('resize'));
+    expect(left()).toBe(x);
+    expect(menu.style.left).toBe((x+208)+'px');
+  }
+  // A responsive change moves the card under the preferred position.
+  t.el('a').getBoundingClientRect = () => new t.win.DOMRect(1060, 100, 200, 500);
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  expect(left()).toBe(20);
+  expect(menu.style.left).toBe('228px');
+  p.style.left = '50px';
+  await tick();
+  expect(menu.style.left).toBe('258px');
+  btn.remove();
+  p.style.left = '80px';
+  await tick();
+  expect(menu.isConnected).toBe(false);
+});
+
+it('keeps a clear left anchor even beside a selection handle', async () => {
+  const t = await boot({innerWidth: 1200, storage: { __devtool_style_editor_pos: JSON.stringify({x: 20, y: 10, w: 360}) }});
+  t.el('b').getBoundingClientRect = () => new t.win.DOMRect(600, 100, 100, 200);
+  t.se.open(t.el('b'));
+  t.el('b').getBoundingClientRect = () => new t.win.DOMRect(381, 100, 100, 200);
+  t.win.innerWidth = 1400;
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  expect(t.panel().style.left).toBe('20px');
+});
+
+it('hides the host palette controls while editing generated content', async () => {
+  const t = await boot();
+  const read = t.win.getComputedStyle;
+  t.win.getComputedStyle = el => read(el);
+  t.se.open(t.el('a'));
+  const bank = t.root.querySelector('[data-palette-bank]');
+  const chip = t.root.querySelector('[data-palette-background]');
+  const groups = [...bank.querySelectorAll('[data-palette-group]')];
+  expect(groups.length).toBeGreaterThan(0);
+  for (const pseudo of ['::before','::after']) {
+    t.se.setScope(pseudo);
+    expect(bank.querySelector('[data-palette-scope]').textContent).toBe('Edit '+pseudo+' in the panel');
+    expect(chip.hidden).toBe(true);
+    expect(groups.every(g => g.inert && g.style.display === 'none')).toBe(true);
+  }
+  t.se.setScope('base');
+  expect(chip.hidden).toBe(false);
+  expect(groups.every(g => !g.inert && g.style.display === 'flex')).toBe(true);
 });

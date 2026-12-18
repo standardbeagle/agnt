@@ -1,6 +1,6 @@
-# On-page editors: multi-select, visual effect editors, font picker, breakpoint preview, panel layout, layers, layout moves, source mapping
+# On-page editors
 
-Status: built (revision 6, 2026-12-18). Sections 0–8 are the editors specified on 2026-12-17; sections 9–13 were added on 2026-12-18 with the features they describe. Every section describes what ships; limits are stated where they apply.
+Built through §16 (2026-12-18). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 14–16 cover grid placement, masks and clipping, and keyframes.
 
 It extends Inspect:
 - the style editor, `internal/proxy/scripts/style-editor.js`;
@@ -17,7 +17,7 @@ The bar is a designer choosing this over Figma or Webflow for edits on a live pa
 
 ## 0. What exists, and the invariants every editor keeps
 
-This section records Inspect before this spec, as the baseline the invariants were written against; sections 1–14 describe what ships now. The baseline is Inspect after commit `d0ba535d`.
+The baseline for these invariants is Inspect after commit `d0ba535d`. Sections 1–16 describe what ships now.
 
 **Queue.** Each selected element has one change queue. `state.changes` holds `{property, scope, original, current, token, source, resize?}`, and `state.originalValues` is keyed `property|scope`.
 
@@ -296,7 +296,7 @@ Undo, redo, row reset, Reset All, re-selection and Attach preserve the scope. Re
 
 **Edit** offers `::before` and `::after`. Read computed styles with the pseudo-element argument. For absent boxes (content is `none` or `normal`), **Add** first queues `content: ""` on just the elements missing that box. Undo and reset treat it like any other property.
 
-Use the originating element for selection and the complete selector for source advice. A rule must end in the selected pseudo-element and meet the same enclosing-condition checks as a state. Preview with the scoped element selector followed by `::before` or `::after`. Both formatters show `(::before)` and `applies: only the ::before pseudo-element; write it in a ::before rule for this element`, with the corresponding wording for `::after`.
+The quick palette hides its controls and directs edits to the panel. Use the originating element for selection and the complete selector for source advice. A rule must end in the selected pseudo-element and meet the same enclosing-condition checks as a state. Preview with the scoped element selector followed by `::before` or `::after`. Both formatters show `(::before)` and `applies: only the ::before pseudo-element; write it in a ::before rule for this element`, with the corresponding wording for `::after`.
 
 Offer **Focus within** for elements with a focusable descendant, **Checked** for checkboxes, radio buttons and options, and **Disabled** for controls and fieldsets. Every selected element must qualify. Preview these states with the same forcing attribute as **Hover**, leaving actual focus and control state alone.
 
@@ -656,7 +656,10 @@ The width is chosen and then verified.
 Inspect loads the `widths` extension on opening the panel. Below Edit, the ladder
 marks the current width and shows the primary element’s value source for the
 focused or clicked property (initially padding; a click anywhere in a row
-counts, including its editor buttons). Each button shows its interval, then
+counts, including its editor buttons). Reset to padding on a new element.
+Hide the ladder without a matching width query or in pseudo-element scope.
+Keep the label fixed, wrap the chips and show full text in titles.
+Each button shows its interval, then
 Base or @media with the value; the full query is in its title. Each button
 selects the winning
 media query, or a page query covering the interval when the property still uses
@@ -758,7 +761,7 @@ main window’s rule queue and a corresponding rule preview in the frame.
 
 **Property disclosure.** Below the box model, the collapsible CHANGED strip appears for pending edits on the selection in the current scope. Open it to bring the live modified rows and their individual reset controls together. Reset there affects those properties. Closing the strip returns the controls to their sections.
 
-Open Layout and Spacing for containers, Typography and Spacing for text. With no authored spacing, an active background image or effect can take the second slot. Also open sections with changes. The 32px headers show set/total counts. Authored declarations stay visible even when equal to initial values. Non-static positioning reveals offsets. Flex and grid unlock their layout controls. A **Show N default properties** button reveals the remaining rows below a divider. Property search opens matching sections and defaults. Padding, margin and border radius each switch between a shared row and individual sides.
+Open Layout and Spacing for containers, Typography and Spacing for text. With no authored spacing, an active background image or effect can take the second slot. Also open sections with changes. The 32px headers show set/total counts. Authored declarations stay visible even when equal to initial values. Non-static positioning reveals offsets. Flex and grid unlock their layout controls. A **Show N default properties** button reveals the remaining rows below a divider. Property search opens matching sections and defaults. Padding, margin and border radius each switch between a shared row and individual sides. Show the unit menu only for a single numeric value.
 
 **Controls.** Panel and quick palette labels use 12px proportional sans-serif text. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Structured values use a button with a summary, such as `2 shadows` or `blur 2px · saturate 120%`. The tooltip and editor retain the full CSS. F2 focuses the raw field. Values that fail visual validation keep their text fallback.
 
@@ -779,7 +782,7 @@ Children so the final row can scroll fully into view.
 
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
-**Placement.** Keep a clear saved position. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. While a grid sheet overlaps the grid, **Move panel** in its header switches sides. Shift overlay labels clear of the panel. During handle drags the panel has 0.92 opacity, dropping to 0.35 with pointer events passing through inside the overlap. Restore the panel on release or cancellation.
+**Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. While a grid sheet overlaps the grid, **Move panel** in its header switches sides. Shift overlay labels clear of the panel. During handle drags the panel has 0.92 opacity, dropping to 0.35 with pointer events passing through inside the overlap. Restore the panel on release or cancellation.
 
 **Launcher.** Map the live launcher rectangle into the page viewport. When the panel spans its horizontal position, reserve 8px above the launcher, including during sheet growth, moves and resizing.
 
@@ -800,7 +803,7 @@ Children so the final row can scroll fully into view.
 
 **Font picker.** Weight buttons use 12px text and measure at least 24 × 24px. The caption in §3 names the rendered family and explains any fallback. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
 
-**Editor sheets.** Shadow, gradient, grid tracks, filter, transform, motion, grid areas and cascade fill the panel content box. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. A 12px fade appears at each edge that has more content beyond it. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
+**Editor sheets.** Shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and cascade fill the panel content box. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. A 12px fade appears at each edge that has more content beyond it. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
 
 Grid areas has two tabs. **Areas** contains names, the matrix and edge controls, with **CSS** in the footer. **Children** contains the assignment list, with **Assign children** in the footer.
 
@@ -896,11 +899,10 @@ The two Inspect demos are re-rendered in E1 and in E7b.
 
 Already covered by existing controls, so not part of this spec: padding and margin (the four-side box-model row), border-radius (numeric rows per corner), and flex alignment (the layout dropdowns added in `4123137c`).
 
-These are left out on purpose, not overlooked:
+The following features remain out of scope.
 - align and distribute across a selection;
 - copy and paste of styles;
 - component variants;
-- multi-select inside the responsive frame;
 - editing a cross-origin rule in place.
 
 Copy/paste and align/distribute come first if asked for.

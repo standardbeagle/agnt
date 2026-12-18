@@ -489,3 +489,28 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	  return problems;`, &problems)
 	require.Empty(t, problems)
 }
+
+func TestE2E_Inspect_UnitMenuAfterResize(t *testing.T) {
+	ctx := startInspectFixture(t, 1440, 1000, shotsPage, "c1")
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.cw().document.getElementById('c1'))`, nil),
+		cdp.Poll(`!!__i.panel()?.querySelector('[data-property-row="padding"] [data-unit-button]')`, nil),
+		cdp.Evaluate(`__i.panel().querySelector('[data-property-row="padding"] [data-unit-button]').click()`, nil),
+		cdp.Poll(`!!__i.panel().querySelector('[data-unit-menu]')`, nil)))
+	for _, width := range []int64{1024, 1440} {
+		require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(width, 1000),
+			cdp.Poll(fmt.Sprintf(`(function(){
+			  var w = __i.cw(), p = __i.panel(), box = p.getBoundingClientRect();
+			  var card = w.document.getElementById('c1').getBoundingClientRect();
+			  if (w.innerWidth !== %d || box.left < card.right || box.right > w.innerWidth ||
+			      w.innerWidth - box.right > 24) return false;
+			  var m = p.querySelector('[data-unit-menu]');
+			  var b = p.querySelector('[data-property-row="padding"] [data-unit-button]');
+			  if (!m) return b.getAttribute('aria-expanded') === 'false';
+			  var menu = m.getBoundingClientRect(), button = b.getBoundingClientRect();
+			  return menu.width > 0 && menu.height > 0 && menu.left >= box.left && menu.right <= box.right &&
+			    menu.top >= box.top && menu.bottom <= box.bottom && Math.abs(menu.right - button.right) < 1 &&
+			    Math.min(Math.abs(menu.top - button.bottom), Math.abs(menu.bottom - button.top)) <= 3;
+			})()`, width), nil)))
+	}
+}

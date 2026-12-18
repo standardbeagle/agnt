@@ -415,6 +415,8 @@ describe('E7b: In-place rule edits', () => {
     // Panel reports losing count and offers per-element edits for the losing member.
     const banner = t.panel().querySelector('[data-rule-losing-banner]');
     expect(banner).not.toBeNull();
+    expect(banner.dataset.uiKit).toBe('toolbar');
+    expect(banner.style.background).toBe(t.win.__devtoolTokens.theme().warningBg);
     expect(banner.textContent).toContain("This rule doesn't win on 1 of the 3 selected elements");
 
     // Nothing queued in the rule edit for losing member c6.

@@ -90,13 +90,19 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
     var list = ranges(element, property);
     bar.textContent = '';
     bar.style.display = list.some(function(r) { return r.scope; }) ? 'flex' : 'none';
-    bar.appendChild(host.ui.caption(property));
+    var truncate = 'overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+    var label = bar.appendChild(host.ui.caption(property));
+    label.title = property;
+    label.style.cssText += 'flex:none;max-width:25%;' + truncate;
+    var chips = bar.appendChild(document.createElement('div'));
+    chips.style.cssText = 'display:flex;flex:1;min-width:0;flex-wrap:wrap;gap:4px';
     list.forEach(function(r) {
       var current = width >= r.lo && width <= r.hi;
       var button = host.ui.button((current ? '● ' + width + 'px · ' : '') + r.text, function() {
         host.chooseWidth(r.scope, r.lo, r.hi);
       });
-      button.style.cssText += ';height:auto;min-height:28px;flex:none;white-space:nowrap;display:block';
+      button.style.cssText += 'height:auto;min-height:28px;display:block;' + truncate;
+      button.style.flex = current ? '1 1 auto' : '1 1 94px';
       button.dataset.widthScope = r.scope;
       if (current) button.setAttribute('aria-current', 'true');
       // The range is the button's first line, so the detail names only the
@@ -104,13 +110,11 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
       var kind = r.source === 'Base' ? 'Base' : r.source.split(' ')[0];
       var detail = host.ui.caption(kind + (r.value ? ' · ' + r.value : ''));
       detail.dataset.widthSource = r.source;
-      detail.style.display = 'block';
+      detail.style.cssText += 'display:block;' + truncate;
+      button.title = button.textContent + ' · ' + detail.textContent + ' · ' + property + ' from ' + r.source + ' · Edit ' + (r.scope || 'Base');
       button.appendChild(detail);
-      button.title = property + ' from ' + r.source + ' · Edit ' + (r.scope || 'Base');
-      bar.appendChild(button);
+      chips.appendChild(button);
     });
-    var marker = bar.querySelector('[aria-current]');
-    if (marker) bar.scrollLeft = Math.max(0, marker.offsetLeft - bar.clientWidth / 2);
   }
 
   return { render: render, annotate: annotate, parse: parse, ranges: ranges };

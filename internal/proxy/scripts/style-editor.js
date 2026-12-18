@@ -51,6 +51,9 @@
       text: '#1e293b',
       textMuted: '#64748b',
       textInverse: '#ffffff',
+      warningFg: '#b45309',
+      warningBg: 'rgba(245, 158, 11, 0.14)',
+      warningBorder: 'rgba(245, 158, 11, 0.40)',
       error: '#ef4444'
     },
     radius: {
@@ -243,6 +246,7 @@
   // code paths continue to work unchanged.
   function syncPrimaryLedger() {
     var primary = state.selection.length > 0 ? state.selection[0] : null;
+    if (primary !== state.selectedElement) widthProperty = 'padding';
     state.selectedElement = primary;
     if (!primary) {
       state.selector = null;
@@ -798,6 +802,7 @@
         state.panel.style.top = moved.y + 'px';
         fitPanelHeight(state.panel, moved.y);
         state.panelPosition = moved;
+        rememberPanelAnchor(state.panel, moved);
         updatePanelGripSide(state.panel, moved.x);
       }
     }
@@ -1748,6 +1753,34 @@
     panel.style.maxHeight = Math.min(cap, room) + 'px';
   }
 
+  // Keep the preferred inset and top independent of temporary viewport
+  // clamps (including the narrow viewport during a full-page screenshot).
+  function rememberPanelAnchor(panel, pos) {
+    var right = panelGripSide(pos.x) === 'left';
+    panel._anchor = { right: right, inset: right ? window.innerWidth - state.panelWidth - pos.x : pos.x, y: pos.y };
+  }
+
+  function resizePanel() {
+    var panel = state.panel;
+    if (!panel) return;
+    refreshWidths();
+    var anchor = panel._anchor;
+    if (!anchor) { refitPanel(); return; }
+    var x = anchor.right ? window.innerWidth - state.panelWidth - anchor.inset : anchor.inset;
+    var pos = clampPosition(x, anchor.y);
+    var target = visualTarget(state.selectedElement);
+    if (target) {
+      var r = target.getBoundingClientRect();
+      var bottom = Math.min(panelBounds(pos.x).bottom, pos.y + Math.round(window.innerHeight * 0.7));
+      if (pos.x < r.right && pos.x + state.panelWidth > r.left && pos.y < r.bottom && bottom > r.top) {
+        pos = avoidElement(pos, state.selectedElement);
+      }
+    }
+    state.panelPosition = pos;
+    refitPanel();
+    panel._syncMenus();
+  }
+
   function refitPanel() {
     var panel = state.panel;
     if (!panel) return;
@@ -2184,6 +2217,7 @@
     panel.style.cssText = [
       'position: fixed',
       'width: ' + state.panelWidth + 'px',
+      'max-width: 100vw',
       'box-sizing: border-box',
       'max-height: 70vh',
       'display: flex',
@@ -2332,7 +2366,7 @@
     panel.appendChild(createScopeBar());
     var ladder = ui.toolbar();
     ladder.dataset.widthLadder = '';
-    ladder.style.cssText += ';display:none;overflow-x:auto;height:auto;flex:none;padding:4px 8px';
+    ladder.style.cssText += 'display:none;height:auto;padding:4px 8px';
     panel.appendChild(ladder);
     function inspectProperty(e) {
       var row = e.target.closest('[data-property-row]');
@@ -2384,14 +2418,17 @@
     ].join(';');
     panel.appendChild(content);
 
-    // The footer can grow while editing. Keep an open sheet aligned as
-    // the panel moves or the available content height changes.
-    function syncSheet() {
-      var sheet = panel.querySelector('[data-ui-kit=popover][data-menu-mode=sheet]');
-      if (sheet) fitSheet(sheet, content.getBoundingClientRect());
-    }
-    if (window.ResizeObserver) new ResizeObserver(syncSheet).observe(content);
-    new MutationObserver(syncSheet).observe(panel, { attributes: true, attributeFilter: ['style'] });
+    // Fixed menus do not follow the panel on a drag or a content resize.
+    // Fit the outer sheet first, then any menu anchored inside it.
+    panel._syncMenus = function() {
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-menu-mode]'), function(menu) {
+        if (menu.dataset.uiKit === 'popover') fitSheet(menu, content.getBoundingClientRect());
+        else if (menu._anchorEl && panel.contains(menu._anchorEl)) placeMenu(menu._anchorEl, menu, panel);
+        else if (menu._closeMenu) menu._closeMenu();
+      });
+    };
+    if (window.ResizeObserver) new ResizeObserver(panel._syncMenus).observe(content);
+    new MutationObserver(panel._syncMenus).observe(panel, { attributes: true, attributeFilter: ['style'] });
 
     // Bottom bar
     var bottomBar = document.createElement('div');
@@ -2854,6 +2891,7 @@
           panel.style.top = pos.y + 'px';
           fitPanelHeight(panel, pos.y);
           state.panelPosition = pos;
+          rememberPanelAnchor(panel, pos);
           updatePanelGripSide(panel, pos.x);
         }
       }
@@ -2911,6 +2949,7 @@
           state.panelPosition = { x: startLeft, y: startTop };
         }
         refitPanel();
+        rememberPanelAnchor(panel, state.panelPosition);
       }
 
       function onUp() {
@@ -2998,6 +3037,7 @@
   }
 
   function placeMenu(anchorEl, menuEl, panelEl) {
+    menuEl._anchorEl = anchorEl;
     var pEl = panelEl || state.panel || null;
     // A replacement can open before the removal observer runs.
     if (pEl && pEl._sheetGrowth) pEl._sheetGrowth();
@@ -3194,6 +3234,7 @@
     panel.style.top = pos.y + 'px';
     fitPanelHeight(panel, pos.y);
     state.panelPosition = pos;
+    rememberPanelAnchor(panel, pos);
     updatePanelGripSide(panel, pos.x);
 
     // Dialog semantics + programmatic focus target for open/close focus
@@ -3206,8 +3247,7 @@
     // Mount into the devtool shadow root when available (style isolation).
     (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(panel);
     state.panel = panel;
-    window.addEventListener('resize', refitPanel);
-    window.addEventListener('resize', refreshWidths);
+    window.addEventListener('resize', resizePanel);
     var bug = launcher();
     if (bug) {
       panel._launcherObserver = new MutationObserver(refitPanel);
@@ -3273,8 +3313,7 @@
 
   // Remove the panel from the DOM and clean up listeners
   function hidePanel() {
-    window.removeEventListener('resize', refitPanel);
-    window.removeEventListener('resize', refreshWidths);
+    window.removeEventListener('resize', resizePanel);
     if (state.panel && state.panel._launcherObserver) state.panel._launcherObserver.disconnect();
     layersOpen = false;
     if (extensions.layout) extensions.layout.hide();
@@ -4985,7 +5024,6 @@
       // per-element advice. That does not make it a base rule edit target.
       if (widthVisitor) {
         if (!ruleInScope(ctx, ctx.media || '')) return;
-        if (ctx.media) widthVisitor(ctx.media);
       } else if (authored && !scope) {
         if (!ctx.conditionsActive || ctx.inContainer) return;
       } else if (!ruleInScope(ctx, scope)) return;
@@ -5024,6 +5062,7 @@
         if (declarationWins(cand, strongest)) strongest = cand;
       }
       if (!strongest) return;
+      if (widthVisitor && ctx.media) widthVisitor(ctx.media);
       if (entries) entries.push(strongest);
       if (declarationWins(strongest, best)) best = strongest;
     });
@@ -5530,32 +5569,24 @@
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-    var banner = document.createElement('div');
+    var banner = ui.toolbar();
     banner.setAttribute('data-rule-losing-banner', '1');
-    banner.style.cssText = [
-      'display: flex', 'align-items: center', 'justify-content: space-between', 'gap: 8px',
-      'padding: 6px 12px', 'background: #fef3c7', 'color: #92400e',
-      'border-bottom: 1px solid #fcd34d', 'font-size: 11px', 'flex-shrink: 0'
-    ].join(';');
-    var txt = document.createElement('span');
+    banner.style.height = 'auto';
+    banner.style.padding = '6px ' + TOKENS.spacing.md;
+    banner.style.background = TOKENS.colors.warningBg;
+    banner.style.borderBottomColor = TOKENS.colors.warningBorder;
+    var txt = ui.caption(msg);
+    txt.style.color = TOKENS.colors.warningFg;
     txt.setAttribute('data-rule-losing-message', '1');
-    txt.textContent = msg;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.setAttribute('data-rule-losing-per-element', '1');
-    btn.textContent = 'Edit ' + losingMembers.length + ' per element';
-    btn.style.cssText = [
-      'padding: 3px 8px', 'font-size: 11px', 'font-weight: 600',
-      'background: #92400e', 'color: #fff', 'border: none',
-      'border-radius: ' + TOKENS.radius.sm, 'cursor: pointer', 'flex-shrink: 0'
-    ].join(';');
-    btn.addEventListener('click', function() {
+    var btn = ui.button('Edit ' + losingMembers.length + ' per element', function() {
       var vals = [];
       for (var i = 0; i < losingMembers.length; i++) vals.push(newValue);
       applyMultiStyleEdit(losingMembers, property, vals, undefined, undefined, { commitStep: true, forceQueue: true });
       refreshRowForProperty(property);
       if (banner.parentNode) banner.parentNode.removeChild(banner);
     });
+    btn.setAttribute('data-rule-losing-per-element', '1');
+    btn.style.flex = 'none';
     banner.appendChild(txt);
     banner.appendChild(btn);
     var content = state.panel.querySelector('#__devtool-style-content');
@@ -7398,6 +7429,7 @@
       return;
     }
     state.scope = scope || 'base';
+    refreshWidths();
     if (state.editTarget && state.editTarget.match && previousScope !== state.scope) state.editTarget = null;
     updateSelectionOutlines();
     state.scopeWidth = Math.round(window.innerWidth);
@@ -11098,21 +11130,6 @@
     field.title = value;
     field.style.minWidth = '0';
     wrap.appendChild(field);
-    var parts = value.trim().split(/\s+/).map(parseNumericUnit);
-    var unit = parts[0] && parts[0].unit;
-    var units = ['px', 'rem', 'em', '%'];
-    if (units.indexOf(unit) >= 0 && parts.every(function(part) { return part && part.unit === unit; })) {
-      unitButton(wrap, units, unit, function(next) {
-        var converted = parts.map(function(part) {
-          part.num = convertUnit(part.num, unit, next, property);
-          return Math.round(part.num * 100) / 100 + next;
-        }).join(' ');
-        unit = next;
-        field.title = converted;
-        field.setCommittedValue(converted);
-        onChange(converted);
-      });
-    }
     return wrap;
   }
 
@@ -16086,6 +16103,7 @@
         var host = popover.parentNode || document.body;
         host.appendChild(menu);
         openColorMenu = menu;
+        menu._closeMenu = closeColorMenu;
         placeMenu(anchorBtn, menu, state.panel);
 
         if (window.__devtoolOverlayStack) {
@@ -17125,6 +17143,7 @@
         var host = popover.parentNode || document.body;
         host.appendChild(menu);
         openColorMenu = menu;
+        menu._closeMenu = closeColorMenu;
         placeMenu(anchorBtn, menu, state.panel);
 
         if (window.__devtoolOverlayStack) {
@@ -18387,6 +18406,7 @@
       var inset = right > 40 ? 20 : 0;
       state.panelPosition.x = state.panelPosition.x < right / 2 ? right - inset : inset;
       refitPanel();
+      rememberPanelAnchor(panel, state.panelPosition);
       sync();
     });
     move.setAttribute('data-grid-move-panel', '');
@@ -21003,6 +21023,12 @@
 
   function refreshWidths() {
     if (!extensions.widths || !state.panel) return;
+    // Width buttons switch to a base or media scope. Neither can keep
+    // a pseudo-element as the edit target.
+    if (isPseudoElement(state.scope)) {
+      state.panel.querySelector('[data-width-ladder]').style.display = 'none';
+      return;
+    }
     extensions.widths.render(state.panel, state.selectedElement, widthProperty,
       state.frameSession ? state.frameSession.width : window.innerWidth);
   }
@@ -21039,7 +21065,6 @@
       }
     }
     setScope(scope);
-    refreshWidths();
   }
 
   function annotateWidths() {
