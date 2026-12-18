@@ -1,5 +1,7 @@
 # Changelog - agnt
 
+## [Unreleased]
+
 ## [0.18.0] - 2026-12-17
 
 ### Added
