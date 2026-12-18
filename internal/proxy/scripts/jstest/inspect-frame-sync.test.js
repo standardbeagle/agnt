@@ -10,6 +10,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageChannel } from 'node:worker_threads';
 import { loadIndicator, loadModules, moduleOrder } from './load-bundle.js';
 
+// Booting the Inspect bundle in jsdom is slow on a runner busy with the full
+// jsdom tier; the 5s default timed out there.
+vi.setConfig({ testTimeout: 30000 });
+
 const MODULES = new Set([
   'frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom',
   'toast', 'palette', 'style-editor', 'override-store', 'transform',

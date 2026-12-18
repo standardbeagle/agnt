@@ -6,8 +6,12 @@
 // one of its fields. Every selection path moves palette and handles; every
 // deselect takes the handles away; a handle release is acked on the page.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadModules, moduleOrder } from './load-bundle.js';
+
+// Booting the Inspect bundle in jsdom is slow on a runner busy with the full
+// jsdom tier; the 5s default timed out there.
+vi.setConfig({ testTimeout: 30000 });
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });

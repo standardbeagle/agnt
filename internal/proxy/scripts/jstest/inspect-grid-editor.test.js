@@ -7,8 +7,12 @@
 // single-step history & exact undo/redo, gap shorthand -> longhand & 8px hit width at gap 0,
 // and open/emit guards including probe misread (minmax(0, 1fr) vs 1fr).
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadIndicator, loadModules, moduleOrder } from './load-bundle.js';
+
+// Booting the Inspect bundle in jsdom is slow on a runner busy with the full
+// jsdom tier; the 5s default timed out there.
+vi.setConfig({ testTimeout: 30000 });
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
