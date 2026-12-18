@@ -496,6 +496,31 @@
     return out;
   }
 
+  function showPadding(input, element) {
+    var padding = computedValue(element, 'padding');
+    input.value = padding.replace(/px\b/g, '');
+    input.title = 'padding: ' + padding;
+    input.style.width = Math.max(6, input.value.length + 2) + 'ch';
+  }
+
+  // Native colour inputs always paint an opaque colour. Keep the input
+  // over the preview so a transparent fill can still be picked.
+  function showSwatch(input, element, prop) {
+    var color = computedValue(element, prop);
+    var image = prop === 'backgroundColor' ? computedValue(element, 'backgroundImage') : '';
+    var gradient = /(?:linear|radial|conic)-gradient\(/i.test(image);
+    var hex = colorToHex(color);
+    var preview = input.parentNode;
+    input.disabled = gradient;
+    input.value = hex || '#000000';
+    input.style.opacity = gradient || !hex ? '0' : '1';
+    preview.style.backgroundImage = gradient ? image : (hex ? 'none' :
+      'repeating-conic-gradient(#ddd 0% 25%, #fff 25% 50%)');
+    preview.style.backgroundSize = gradient || hex ? 'auto' : '8px 8px';
+    preview.title = input.title = gradient ? 'gradient (edit in Inspect)' :
+      (hex ? prop + ': ' + color : 'transparent');
+  }
+
   // toggleOn: whether a toggle's property is on as the element shows it now.
   // font-weight counts as bold from 600 up (computed weights are numbers).
   function toggleOn(descriptor, element) {
@@ -589,7 +614,7 @@
     'color': 'Text colour',
     'line-height': 'Line height (ratio)',
     'object-fit': 'How the image fills its box',
-    'padding': 'Padding, all sides (px)',
+    'padding': 'Padding (1 to 4 values in px)',
     'border-radius': 'Corner radius (px)',
     'background-color': 'Background colour',
     'opacity': 'Opacity (0 to 1)',
@@ -633,6 +658,24 @@
     switch (descriptor.kind) {
       case 'scrubber':
         input = document.createElement('input');
+        input.style.cssText = 'width:42px;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:1px 3px;font-size:11px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
+        if (descriptor.prop === 'padding') {
+          input.type = 'text';
+          showPadding(input, element);
+          input.addEventListener('input', function() {
+            var v = input.value;
+            input.style.width = Math.max(6, v.length + 2) + 'ch';
+            if (v === '') return applyStyle('padding', '');
+            var sides = v.trim().split(/\s+/);
+            if (sides.length > 4) return;
+            for (var i = 0; i < sides.length; i++) {
+              if (!/^(?:\d+|\d*\.\d+)$/.test(sides[i])) return;
+            }
+            applyStyle('padding', sides.join('px ') + 'px');
+          });
+          wrap.appendChild(input);
+          break;
+        }
         input.type = 'number';
         input.min = String(descriptor.min);
         input.max = String(descriptor.max);
@@ -646,7 +689,6 @@
         }
         input.value = isNaN(stripped) ? '' : String(stripped);
         if (shown) input.title = descriptor.prop + ': ' + shown;
-        input.style.cssText = 'width:42px;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:1px 3px;font-size:11px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
         input.addEventListener('input', function() {
           var v = input.value;
           if (v === '') {
@@ -690,17 +732,17 @@
       case 'swatch':
         input = document.createElement('input');
         input.type = 'color';
-        // Color inputs take #rrggbb only; inline and computed values are
-        // usually rgb()/rgba(). A fully transparent colour has no hex: the
-        // swatch then shows the input's default and says so in its title.
-        var hex = colorToHex(shown);
-        if (hex) input.value = hex;
-        input.title = descriptor.prop + ': ' + (shown || 'not set');
-        input.style.cssText = 'width:24px;height:18px;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:0;cursor:pointer;background:transparent';
+        var preview = document.createElement('span');
+        preview.style.cssText = 'display:inline-flex;border:1px solid ' + paletteTheme.border + ';border-radius:3px';
+        input.style.cssText = 'width:24px;height:18px;border:none;padding:0;cursor:pointer;background:transparent';
+        preview.appendChild(input);
+        wrap.appendChild(preview);
+        showSwatch(input, element, descriptor.prop);
         input.addEventListener('input', function() {
+          if (input.disabled) return;
           applyStyle(descriptor.prop, input.value);
+          showSwatch(input, element, descriptor.prop);
         });
-        wrap.appendChild(input);
         break;
 
       case 'select':
@@ -1188,7 +1230,16 @@
           break;
         }
       }
-      if (!descriptor || descriptor.prop !== property) continue;
+      if (!descriptor) continue;
+      if (descriptor.prop === 'backgroundColor' && (property === 'backgroundImage' || property === 'background')) {
+        showSwatch(input, state.selectedElement, descriptor.prop);
+        continue;
+      }
+      if (descriptor.prop === 'padding' && /^padding/.test(property)) {
+        showPadding(input, state.selectedElement);
+        continue;
+      }
+      if (descriptor.prop !== property) continue;
 
       // Patch the input value without firing change events that would
       // re-dispatch and create a feedback loop.
@@ -1204,8 +1255,7 @@
         }
         input.value = isNaN(stripped) ? '' : String(stripped);
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
-        var hx = colorToHex(shownV);
-        if (hx) input.value = hx;
+        showSwatch(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'SELECT') {
         input.value = shownV;
       } else if (input.tagName === 'BUTTON' && descriptor.kind === 'toggle') {

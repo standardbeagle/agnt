@@ -19,21 +19,35 @@ edit is a preview: an inline style, or a rule in a stylesheet agnt adds.
 
 Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd> on the page (<kbd>⌥</kbd><kbd>⇧</kbd><kbd>I</kbd>
 on a Mac), or open agnt's panel (the button at the bottom left of the page)
-and choose **Inspect** in its bar (it is under **Tools** too). Then click an
-element. The same key closes Inspect. Three things appear:
+and choose **Inspect** in its bar (it is under **Tools** too). The editor
+loads the first time you open Inspect. Pages where you never open Inspect
+skip that download. Click an element to see the three tools below. The
+same shortcut closes Inspect.
 
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Next to the element, clear of it and of the editor | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**, which asks twice and removes the element from the page view only. Hover a control for its full name. |
+| Quick palette | Next to the element, clear of it and of the editor | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the arrows in the editor's title bar) picks another element.
 While you pick, the editor and the palette fade and let the pointer through, so
 an element under them can be picked.
 
+**Delete** asks for confirmation. Once you confirm, Inspect hides the
+element as a preview and queues “remove this element” with its selector,
+an excerpt and its source.
+
 ## Edit
 
+- In the **quick palette**, a checkerboard means the fill is transparent.
+  A gradient appears in the swatch itself. The colour input is disabled
+  for gradients. Edit them in the panel's **Background** group.
+- The palette's **pad** field shows padding in pixels, so `8px 12px`
+  appears as `8 12`. Leave it untouched to keep the current padding.
+  Type one number for all sides or two to four numbers in CSS shorthand
+  order. For example, `8 12` sets top and bottom to 8px and both sides to
+  12px. Four numbers run clockwise from the top.
 - **Type a value** in any row, drag its slider, drag its name left or right,
   or switch its unit (px, rem, em, %). Hold Alt and use the mouse wheel over a
   name to step it; a plain wheel scrolls the panel. Colours take a hex value
@@ -58,8 +72,10 @@ an element under them can be picked.
   **Pressed**, the widths below or from the current window width, or one of
   the breakpoints the page's own stylesheets use (in px, rem or the
   `width >=` form). A state is shown on the element while you edit it,
-  without hovering, starting from the page's own style for that state; a
-  width edit shows when the page is that wide (try it in responsive mode).
+  without hovering. The rows show the page's values for that state. For
+  example, if a tile grows from 100px to 120px on hover, **Hover** shows
+  120 in the width row. A width edit shows when the page is that wide
+  (try it in responsive mode).
   The palette shows which state or width it is editing. Picking another
   element starts again at the base style.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
@@ -69,7 +85,8 @@ an element under them can be picked.
 - **Fonts**: the `Aa ▾` button on `font-family` lists the page's
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
-  opening the list fetches nothing. A font the page declares but has not
+  opening the list fetches nothing. The editor scrolls the row into view
+  and opens the picker inside the panel. A font the page declares but has not
   loaded asks first and says where it is declared. A weight a web font does
   not declare is unavailable, because the browser would fake it.
 - **Shadows**: the `◧ ▾` button on `box-shadow` and `text-shadow` edits each
@@ -94,17 +111,22 @@ an element under them can be picked.
   the stylesheet rule they share, in place, so the page shows exactly what
   the source change will do; **Add to a rule** puts a new property in a
   rule that matches them all.
+  When you move or resize several elements, Inspect scales each element's
+  value in its own unit, including `%`, `rem`, `fr` and `vw`. If it can't
+  keep a unit, as with `auto`, `calc()` or other keywords, it uses pixels
+  for that value and says so in the message.
 - **Show at this width**: in a width scope, this opens responsive mode at a
   width where that breakpoint applies; edits made there join the main
   window's queue and undo history.
 - **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
   editor, the palette or the handles, one step at a time, across
   re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
-  page and the queue together. A step already attached changes the page only,
-  and a warning says the attachment still carries it: remove the attachment
-  or tell your assistant. A redo for an element no longer selected, or for a
-  state or width you are no longer editing, is skipped and says why. In a text
-  field, Ctrl+Z undoes your typing instead.
+  page and the queue together. After you attach a change, undo affects only
+  the page. The attachment still carries the change.
+  Choose **Revert the change you sent** to queue a message asking your
+  assistant to put the previous value back. Inspect skips redo and explains
+  why if you switched elements, states or widths. In a text field, Ctrl+Z
+  undoes your typing instead.
 
 ## Send to your AI
 
@@ -161,8 +183,6 @@ style-edit: html > body > main > section > h1
   and not to a rule in a cross-origin stylesheet.
 - Several elements can't be edited inside the responsive frame; Show at
   this width narrows to the first one.
-- A delete is on the page only and is not sent, and it cannot be undone
-  without a reload.
 - A move (the grip above the element) previews as a `transform`; your
   assistant is told to change the layout so the element lands there.
 - `filter`, `backdrop-filter`, grid placement and `grid-template-areas`

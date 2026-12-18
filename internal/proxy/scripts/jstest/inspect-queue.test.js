@@ -728,3 +728,67 @@ describe('Inspect: bug fixes', () => {
     expect(t.se.getState().selecting || t.se.isOpen()).toBe(false);
   });
 });
+
+describe('Inspect values before editing', () => {
+  const field = (t, id) => t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+
+  it('shows a checkerboard for transparent fill and lets the user pick a colour', async () => {
+    const t = await boot();
+    t.se.open(t.el('t1'));
+    await tick(10);
+    const fill = field(t, 'background-color');
+    expect(fill.title).toBe('transparent');
+    expect(fill.disabled).toBe(false);
+    expect(fill.style.opacity).toBe('0');
+    expect(fill.parentNode.style.backgroundImage).toContain('repeating-conic-gradient');
+    palEdit(t, 'background-color', '#ff0000');
+    expect(fill.style.opacity).toBe('1');
+    expect(fill.value).toBe('#ff0000');
+  });
+
+  it('previews the page gradient with the colour input disabled', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const fill = field(t, 'background-color');
+    expect(fill.title).toBe('gradient (edit in Inspect)');
+    expect(fill.disabled).toBe(true);
+    expect(fill.style.opacity).toBe('0');
+    expect(fill.parentNode.style.backgroundImage).toBe(t.win.getComputedStyle(t.el('a')).backgroundImage);
+    expect(t.se.getChanges()).toEqual([]);
+  });
+
+  it('preserves asymmetric padding until edited and accepts one to four sides', async () => {
+    const t = await boot();
+    const el = t.el('a');
+    el.style.padding = '8px 12px';
+    t.se.open(el);
+    await tick(10);
+    const pad = field(t, 'padding');
+    expect(pad.value).toBe('8 12');
+    pad.focus();
+    pad.blur();
+    expect(el.style.padding).toBe('8px 12px');
+    expect(t.se.getChanges()).toEqual([]);
+    for (const value of ['6', '5 10', '4 8 12', '1 2 3 4']) {
+      palEdit(t, 'padding', value);
+      const css = value.split(' ').map(n => n + 'px').join(' ');
+      expect(el.style.padding).toBe(css);
+      expect(t.se.getChanges().find(c => c.property === 'padding').current).toBe(css);
+    }
+  });
+
+  it('reads the forced hover width and restores the base width on exit', async () => {
+    const t = await boot();
+    t.se.open(t.el('t1'));
+    await tick(10);
+    const width = () => t.panel().querySelector('[data-property-control="width"] input[type="number"]').value;
+    expect(width()).toBe('100');
+    t.se.setScope(':hover');
+    expect(width()).toBe('120');
+    expect(t.panel().querySelector('#__devtool-style-scope-note').textContent).toContain('Rows show the :hover values.');
+    t.se.setScope('base');
+    expect(width()).toBe('100');
+    expect(t.se.getChanges()).toEqual([]);
+  });
+});

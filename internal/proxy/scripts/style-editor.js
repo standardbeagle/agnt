@@ -5801,9 +5801,15 @@
 
   function setScope(scope) {
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
+    var previousScope = state.scope;
     state.scope = scope || 'base';
     state.scopeWidth = Math.round(window.innerWidth);
     applyForcedState();
+    // Re-read computed values after adding or removing the forced rules.
+    // A state can introduce properties that had no visible base row.
+    if (previousScope !== state.scope && (previousScope.charAt(0) === ':' || state.scope.charAt(0) === ':')) {
+      populatePanelContent(state.panel, state.selectedElement);
+    }
     try {
       document.dispatchEvent(new CustomEvent('devtool:design-state', {
         detail: { source: 'panel', kind: 'scope', label: state.scope === 'base' ? '' : editScopeLabel() }
@@ -5819,7 +5825,7 @@
     var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
     if (note) {
       note.textContent = state.scope === 'base' ? '' :
-        (state.scope.charAt(0) === ':' ? 'Shown as if ' + state.scope.slice(1) + '. Rows show the base values.' :
+        (state.scope.charAt(0) === ':' ? 'Shown as if ' + state.scope.slice(1) + '. Rows show the ' + state.scope + ' values.' :
           'Applies in ' + editScopeLabel() + '. It shows when the page is that wide; resize the window or use responsive mode to see it.');
     }
     refreshAllRuleEditSlots();
@@ -10972,6 +10978,8 @@
       state.activeMenuCloser = closeFontPicker;
       fontBtn.setAttribute('aria-expanded', 'true');
 
+      var row = fontBtn.closest('#__devtool-style-content [data-property-row]');
+      if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
       placeMenu(fontBtn, picker, hostPanel || state.panel);
 
       if (initialConfirmEntry) {

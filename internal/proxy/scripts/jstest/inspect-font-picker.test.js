@@ -205,6 +205,44 @@ function key(t, k, mods = {}) {
 }
 
 describe('Inspect font picker (E5)', () => {
+  it('reveals a scrolled-away font row before placing the picker inside the panel', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const panel = t.panel();
+    const content = panel.querySelector('#__devtool-style-content');
+    const btn = t.fontBtn();
+    const row = btn.closest('[data-property-row]');
+    // jsdom has no layout. Model the row relative to the scroller and
+    // measure the fixed picker using the coordinates placeMenu writes.
+    const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+    panel.getBoundingClientRect = () => rect(300, 80, 360, 600);
+    content.getBoundingClientRect = () => rect(310, 150, 340, 500);
+    content.scrollTop = 400;
+    row.getBoundingClientRect = () => rect(310, 250 - content.scrollTop, 340, 30);
+    btn.getBoundingClientRect = () => rect(600, row.getBoundingClientRect().top, 40, 24);
+    row.scrollIntoView = ({ block }) => {
+      expect(block).toBe('nearest');
+      content.scrollTop += row.getBoundingClientRect().top - content.getBoundingClientRect().top;
+    };
+    const proto = t.win.HTMLElement.prototype;
+    const original = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = function () {
+      if (!this.hasAttribute('data-font-picker')) return original.call(this);
+      return rect(parseFloat(this.style.left), parseFloat(this.style.top), 300, 320);
+    };
+    expect(row.getBoundingClientRect().bottom).toBeLessThan(content.getBoundingClientRect().top);
+    press(t.win, btn);
+    const bounds = panel.getBoundingClientRect();
+    const picker = t.picker().getBoundingClientRect();
+    expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(content.getBoundingClientRect().top);
+    expect(row.getBoundingClientRect().bottom).toBeLessThanOrEqual(content.getBoundingClientRect().bottom);
+    expect(picker.top).toBeGreaterThanOrEqual(bounds.top);
+    expect(picker.bottom).toBeLessThanOrEqual(bounds.bottom);
+    expect(picker.left).toBeGreaterThanOrEqual(bounds.left);
+    expect(picker.right).toBeLessThanOrEqual(bounds.right);
+  });
+
   it('detectControlType returns font for font-family and row renders stack input + Aa button with popover lifecycle', async () => {
     const t = await boot();
     expect(t.se.detectControlType('font-family', 'Roboto, sans-serif').type).toBe('font');
