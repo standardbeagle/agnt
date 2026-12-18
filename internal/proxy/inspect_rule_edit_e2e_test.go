@@ -2,7 +2,7 @@
 
 package proxy
 
-// Real-browser E2E for E7b (in-place rule edits, base scope only):
+// Real-browser E2E for in-place rule edits:
 // 6 cards, 3 selected; a padding change shows on those 3 with `shared:`;
 // Apply to the rule then shows on all 6 except one whose #id rule wins
 // (unchanged on the page); the attachment is one style-rule-edit.
@@ -24,6 +24,9 @@ const ruleEditInspectPage = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Rule edit fixture</title><style>
   body { margin: 0; padding: 24px; font-family: sans-serif; display: grid; grid-template-columns: repeat(3, 180px); gap: 16px; }
   .card { padding: 8px; background: #eef2ff; border: 1px solid #c7d2fe; box-sizing: border-box; }
+  body { container: card / inline-size; }
+  .card:hover { letter-spacing: 2px; }
+  @container card (min-width: 400px) { .card { margin-top: 3px; } }
   #c6 { padding: 12px; background: #fef3c7; }
 </style></head><body>
   <div class="card" id="c1">Card 1</div>
@@ -179,4 +182,35 @@ func TestE2E_Inspect_RuleEditInPlace(t *testing.T) {
 	assert.Equal(t, ".card", attachRes.Selector)
 	assert.Equal(t, 6, attachRes.Matches)
 	assert.Contains(t, attachRes.Formatted, "style-rule-edit: .card (styles 6 elements; the user chose to change the rule)")
+}
+
+func TestE2E_Inspect_ScopedRuleEdits(t *testing.T) {
+	ctx := startRuleEditInspectPage(t, 1280, 800)
+	var result map[string]string
+	evalJSON(ctx, t, `
+  var cw = __i.cw(), se = cw.__devtool_style_editor;
+  var card = cw.document.getElementById('c1');
+  se.open(card);
+  se.setScope(':hover');
+  var before = cw.getComputedStyle(card).letterSpacing;
+  var hover = se.applyToRule('letter-spacing', '6px', {confirmedUtility: true});
+  if (!hover.ok) throw new Error(hover.reason);
+  var after = cw.getComputedStyle(card).letterSpacing;
+  se.setScope('cq:card|(min-width: 400px)');
+  var initial = cw.getComputedStyle(card).marginTop;
+  var query = se.applyToRule('margin-top', '17px', {confirmedUtility: true});
+  if (!query.ok) throw new Error(query.reason);
+  return {before: before, after: after, selector: hover.ruleEdit.rule.selectorText,
+    declaration: hover.ruleEdit.rule.style.letterSpacing, initial: initial,
+    scope: query.ruleEdit.scope, margin: cw.getComputedStyle(card).marginTop,
+    sibling: cw.getComputedStyle(cw.document.getElementById('c2')).marginTop};
+ `, &result)
+	assert.Equal(t, "2px", result["before"])
+	assert.Equal(t, "6px", result["after"])
+	assert.Equal(t, ".card:hover", result["selector"])
+	assert.Equal(t, "6px", result["declaration"])
+	assert.Equal(t, "3px", result["initial"])
+	assert.Equal(t, "@container card (min-width: 400px)", result["scope"])
+	assert.Equal(t, "17px", result["margin"])
+	assert.Equal(t, "17px", result["sibling"])
 }

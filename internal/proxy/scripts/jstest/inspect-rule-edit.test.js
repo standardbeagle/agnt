@@ -1,5 +1,5 @@
 // @vitest-environment node
-// E7b: In-place rule edits (base scope only) for Inspect multi-select.
+// E7b: In-place rule edits for Inspect multi-select.
 // Covers CSSRule object identity, in-place preview, toggle check, per-property
 // and shorthand longhand restoration, two edits on one rule, app mutation
 // survival, revalidation (MutationObserver + <link> load + 500 ms poll +
@@ -110,6 +110,9 @@ function installLiveCssomComputedStyle(win) {
                 order++;
                 if (r.cssRules && !r.selectorText) {
                   if (r.media && r.conditionText && !win.matchMedia(r.conditionText).matches) continue;
+                  // jsdom has no container layout. The fixture's size container
+                  // satisfies the width query, but only for its own name.
+                  if (r.containerName && r.containerName !== win.document.body.style.containerName) continue;
                   visit(r.cssRules);
                   continue;
                 }
@@ -239,7 +242,7 @@ function findCardRule(win, sheetIdx = 0) {
   return [...sheet.cssRules].find((r) => r.selectorText === '.card');
 }
 
-describe('E7b: In-place rule edits (base scope only)', () => {
+describe('E7b: In-place rule edits', () => {
   it('per-element is the default with shared:, and Apply to the rule edits the CSSRule in place without a scoped copy rule', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
@@ -264,7 +267,7 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     // Row offers "Apply to the rule" for padding in base scope.
     const applyBtn = t.panel().querySelector('[data-property-row="padding"] [data-apply-to-rule]');
     expect(applyBtn).not.toBeNull();
-    expect(applyBtn.textContent).toBe('Apply to the rule');
+    expect(applyBtn.textContent).toBe('Apply to .card');
 
     const sheetsBefore = t.win.document.styleSheets.length;
     // Click Apply to the rule -> overlap dialog (since c1..c3 have per-element edits) -> Drop so rule shows.
@@ -846,7 +849,7 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     expect(t.panel().querySelector('[data-property-row="display"] [data-apply-to-rule], [data-property-row="display"] [data-add-to-rule]')).toBeNull();
   });
 
-  it('Add to a rule orders by fewest extra matches, filters inactive/@container, and hides both in non-base scopes or cross-origin sheets', async () => {
+  it('Add to a rule orders by fewest extra matches, filters inactive/@container, and hides both outside matching scopes or in cross-origin sheets', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
     await tick();
@@ -876,7 +879,7 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     expect(opts[0].getAttribute('data-rule-selector')).toBe('.featured');
     expect(opts[1].getAttribute('data-rule-selector')).toBe('.card');
 
-    // Non-base scopes hide both buttons.
+    // No queued edits in these scopes.
     t.se.setScope(':hover');
     expect(t.panel().querySelector('[data-apply-to-rule]')).toBeNull();
     expect(t.panel().querySelector('[data-add-to-rule]')).toBeNull();
@@ -940,6 +943,136 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     }
   });
 
+  it('edits the winning subject state and restores dropped previews on undo', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      .card:hover { padding: 5px; }
+      .featured:hover { padding: 7px; }
+      .card:focus, .card:focus-visible, body:hover .card, .card:hover:active { padding: 9px; }
+    </style>`));
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    t.se.setScope(':hover');
+    expect(t.se.findCandidateRules('display').candidates.map(c => c.selector)).toEqual(['.featured:hover', '.card:hover']);
+    const rule = t.se.findSharedRule('padding').rule;
+    expect(rule.selectorText).toBe('.featured:hover');
+    t.se.editProperty('padding', '21px');
+    const button = t.panel().querySelector('[data-apply-to-rule][data-rule-property="padding"]');
+    expect(button.textContent).toBe('Apply to .featured:hover');
+    press(t.win, button);
+    press(t.win, t.panel().querySelector('[data-rule-overlap-drop]'));
+    expect(rule.style.padding).toBe('21px');
+    expect(t.se.getChanges()).toHaveLength(0);
+    expect(t.el('__devtool_forced_state').textContent).toContain('21px');
+    expect(t.se._frameSync.hasUnattachedRuleEditMatching(t.el('c2'))).toBe(true);
+    t.se.undo();
+    expect(rule.style.padding).toBe('7px');
+    expect(t.se.getScopedValue(t.el('c2'), ':hover', 'padding')).toBe('21px');
+    t.se.redo();
+    expect(rule.style.padding).toBe('21px');
+    expect(t.se.addToRule(rule, 'letter-spacing', '3px', { confirmedUtility: true }).ok).toBe(true);
+    t.se.setScope('base');
+    t.se.attachStyleEdits();
+    expect(t.attached[0].data).toMatchObject({ scope: ':hover', matches: 2, selector: '.featured:hover' });
+  });
+
+  it('resolves a nested subject before matching its pseudo-class', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      .featured { &:hover { padding: 7px; } &:focus { padding: 8px; } }
+      body:hover { & .featured { padding: 10px; } }
+    </style>`));
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setScope(':hover');
+    const candidates = t.se.findCandidateRules('padding').candidates;
+    expect(candidates.map(c => c.selector)).toEqual(['&:hover']);
+    const source = t.se.authoredSource(t.el('c1'), 'padding', '', ':hover');
+    expect(source).toMatchObject({ selector: '&:hover', nestedIn: '.featured', value: '7px', shared: 1 });
+    expect(t.se.applyToRule('padding', '16px', { confirmedUtility: true }).ok).toBe(true);
+    expect(candidates[0].rule.style.padding).toBe('16px');
+    expect(t.se.revalidateRuleEdits('same context')).toBe(false);
+  });
+
+  it('resets only the current state and converts when the same rule loses its state', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      .card:focus-visible { padding: 9px; }
+      .card:active { padding: 10px; }
+    </style>`));
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setScope(':focus-visible');
+    const focus = t.se.applyToRule('padding', '17px', { confirmedUtility: true }).ruleEdit;
+    t.se.setScope(':active');
+    const active = t.se.applyToRule('padding', '18px', { confirmedUtility: true }).ruleEdit;
+    press(t.win, t.panel().querySelector('[data-property-row="padding"] button[title="Reset to original"]'));
+    expect(active.rule.style.padding).toBe('10px');
+    expect(focus.rule.style.padding).toBe('17px');
+    focus.rule.selectorText = '.card:focus';
+    expect(t.se.revalidateRuleEdits('selector')).toBe(true);
+    expect(focus.rule.style.padding).toBe('9px');
+    expect(t.se.getChanges()[0]).toMatchObject({ scope: ':focus-visible', current: '17px' });
+    t.se.undo();
+    expect(t.se.getChanges()).toHaveLength(0);
+  });
+
+  it('uses the exact inactive media condition and converts to that scope on reload', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      @media (min-width: 768px) { .card { padding: 6px; } }
+      @media (min-width: 7680px) { .card { padding: 8px; } }
+      @media screen and (min-width: 768px) { .card { padding: 9px; } }
+    </style>`));
+    t.win.matchMedia = () => ({ matches: false });
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setScope('mq:(min-width:   768px)');
+    const scope = '@media (min-width: 768px)';
+    expect(t.se.findCandidateRules('padding').candidates.map(c => c.media)).toEqual([scope]);
+    t.se.editProperty('padding', '22px');
+    const btn = t.panel().querySelector('[data-apply-to-rule][data-rule-property="padding"]');
+    expect(btn.textContent).toBe('Apply to .card (inside ' + scope + ')');
+    expect(btn.title).toContain('visible when the window matches it');
+    const result = t.se.applyToRule('padding', '22px', { confirmedUtility: true, overlapMode: 'drop' });
+    expect(result.ruleEdit.original).toBe('6px');
+    expect(t.panel().querySelector('[data-rule-summary]').textContent).toContain(scope);
+    expect(t.se.attachChanges().scope).toBe(scope);
+    t.el('main-sheet').textContent = '.card { padding: 6px; }';
+    expect(t.se.revalidateRuleEdits('reload')).toBe(true);
+    expect(t.se.getChanges()[0]).toMatchObject({ scope, current: '22px' });
+    expect(t.el('c1').style.padding).toBe('');
+    expect(t.el('__devtool_scoped_edits').textContent).toContain(scope);
+    t.se.undo();
+    expect(t.se.getChanges()[0].current).toBe('22px');
+    t.se.undo();
+    expect(t.el('__devtool_scoped_edits').textContent).toBe('');
+  });
+
+  it('lists distinct matching containers, disables missing names and previews inside the query', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      @container card (min-width: 400px) { .card { padding: 8px; } .featured { color: red; } }
+      @container other (min-width: 400px) { .card { padding: 9px; } }
+      @container (min-width: 200px) { .card { opacity: .5; } }
+      @container card (min-width: 300px) { .absent { padding: 10px; } }
+    </style>`));
+    const key = 'cq:card|(min-width: 400px)';
+    const scope = '@container card (min-width: 400px)';
+    t.win.document.body.style.cssText = 'container-name: card; container-type: inline-size';
+    t.se.open(t.el('c1'));
+    await tick();
+    const options = [...t.panel().querySelectorAll('option[value^="cq:"]')];
+    expect(options.map(o => o.textContent)).toEqual([scope, '@container other (min-width: 400px)', '@container (min-width: 200px)']);
+    expect(options[0].disabled).toBe(false);
+    expect(options[1].disabled).toBe(true);
+    expect(options[1].title).toBe('No container named other around this element');
+    t.se.setScope(key);
+    t.se.editProperty('padding', '18px');
+    expect(t.el('__devtool_scoped_edits').textContent).toContain(scope + ' { [');
+    expect(t.se.getChanges()[0]).toMatchObject({ scope, source: { container: scope } });
+    expect(t.se.findCandidateRules('padding').candidates.map(c => c.container)).toEqual([scope, scope]);
+    expect(t.se.applyToRule('padding', '18px', { confirmedUtility: true, overlapMode: 'drop' }).ok).toBe(true);
+    t.se.attachStyleEdits();
+    expect(t.attached[0].data).toMatchObject({ scope, source: { container: scope } });
+  });
+
   it('indicator style-rule-edit formatter matches cmd/agnt/testdata/style-edit/rule-edit.txt line for line', async () => {
     const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/rule-edit.json');
     const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/rule-edit.txt');
@@ -950,6 +1083,13 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     rt = indRt;
     const { win, ind, root, sockets } = indRt;
     for (const s of sockets) s.open();
+
+    for (const name of ['rule-edit-scoped', 'rule-edit-scoped-container', 'rule-edit-scoped-state', 'style-edit-container']) {
+      const file = path.join(path.dirname(jsonPath), name);
+      const data = JSON.parse(fs.readFileSync(file + '.json', 'utf8'));
+      const format = data.type === 'style-edit' ? ind.formatStyleEdit : ind.formatStyleRuleEdit;
+      expect(format(data)).toBe(fs.readFileSync(file + '.txt', 'utf8').trimEnd());
+    }
 
     // Direct formatter parity check.
     expect(ind.formatStyleRuleEdit(fixture)).toBe(expected);

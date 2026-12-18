@@ -1,0 +1,23 @@
+{
+  "type": "style-rule-edit",
+  "selector": ".card:hover",
+  "scope": ":hover",
+  "matches": 2,
+  "source": {
+    "selector": ".card:hover",
+    "sheet": "/styles.css"
+  },
+  "changes": [
+    {
+      "property": "padding",
+      "scope": ":hover",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card:hover",
+        "sheet": "/styles.css",
+        "value": "4px"
+      }
+    }
+  ]
+}

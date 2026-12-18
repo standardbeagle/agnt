@@ -153,7 +153,7 @@
     // Internal flags while applying frame ops / previews.
     applyingFrameOp: false,
     applyingFramePreview: false,
-    // §1 In-place rule edits (base scope only in v1).
+    // §1 In-place rule edits with their scope labels and source context.
     ruleEdits: [],
     ruleEditSeq: 1,
     ruleEditObserver: null,
@@ -610,6 +610,8 @@
 
   function refreshSelectionUI(opts) {
     syncPrimaryLedger();
+    if (state.scope.indexOf('cq:') === 0 && !containerAvailable(state.scope, activeSelection())) setScope('base');
+    refreshContainerOptions(state.panel && state.panel.querySelector('#__devtool-style-scope'));
     updatePanelHeader();
     updateAttachButton();
     applyForcedState();
@@ -750,6 +752,8 @@
     if (label !== 'inline') {
       var sv = getScopedValue(el, label, property);
       if (sv) return sv.trim();
+      var pending = findActiveRuleEditForElement(el, property);
+      if (pending) return pending.current;
     } else {
       var inl = el.style ? el.style.getPropertyValue(property).trim() : '';
       if (inl) return inl;
@@ -843,7 +847,8 @@
     try { nodes = document.querySelectorAll(selectorStr); } catch (e) { return []; }
     var out = [];
     for (var i = 0; i < nodes.length; i++) {
-      if (!isAgntDOMNode(nodes[i])) out.push(nodes[i]);
+      // The forced-state marker belongs to the selected page element.
+      if (nodes[i].hasAttribute(FORCE_STATE_ATTR) || !isAgntDOMNode(nodes[i])) out.push(nodes[i]);
     }
     return out;
   }
@@ -1677,6 +1682,11 @@
 
     panel.appendChild(titleBar);
     panel.appendChild(createScopeBar());
+    var summary = document.createElement('div');
+    summary.setAttribute('data-rule-summary', '1');
+    summary.style.cssText = 'white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 12px; font-size: 11px; overflow: auto; max-height: 72px';
+    summary.hidden = true;
+    panel.appendChild(summary);
 
     // Frame-session lock banner (shown when this element is being edited in responsive frame)
     var frameLockBanner = document.createElement('div');
@@ -3137,6 +3147,7 @@
     // produces a control consistent with the rest of the panel.
     var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(property);
     var multiInfo = inspectMultiProperty(property);
+    if (ruleScope() && !multiInfo.mixed) liveValue = multiInfo.primaryValue;
     if (rowEl && rowEl.setAttribute) {
       if (multiInfo.mixed) rowEl.setAttribute('data-mixed', '1');
       else rowEl.removeAttribute('data-mixed');
@@ -3219,6 +3230,7 @@
           var nl = getLedger(e.detail.element, true);
           nl.selector = e.detail.selector || safeGenerateSelector(e.detail.element);
           syncPrimaryLedger();
+          setScope('base');
           // Re-render panel content for the new element. hidePanel +
           // showPanel rebuilds sections from scratch, which is the
           // simplest correct behaviour and matches what open() does.
@@ -3325,29 +3337,17 @@
   }
 
   function authoredSource(element, property, inlineBefore, stateScope) {
-    if (inlineBefore) {
+    if (inlineBefore && (!stateScope || stateScope === 'inline')) {
       return { selector: 'the element\'s style attribute', sheet: '', media: '', value: inlineBefore, important: false };
     }
-    // A state edit (":hover") looks for that state's rule first; without
-    // one, the base rule is named and marked as such.
-    if (stateScope && /^:(hover|focus-visible|focus|active)$/.test(stateScope)) {
-      var st = findAuthored(element, property, stateScope);
-      if (st && st.selector) return st;
-      var baseSrc = findAuthored(element, property, '');
-      if (baseSrc && baseSrc.selector) { baseSrc.base = true; return baseSrc; }
-      return baseSrc || { selector: '', none: true };
+    if (stateScope && stateScope !== 'inline') {
+      var scoped = findAuthored(element, property, stateScope);
+      if (scoped && scoped.selector) return scoped;
+      var base = findAuthored(element, property, '');
+      if (base && base.selector) base.base = true;
+      return base || scoped || { selector: '', none: true };
     }
-    // A breakpoint edit looks inside that @media first.
-    if (stateScope && stateScope.indexOf('@media ') === 0) {
-      var cond = stateScope.slice(7).replace(/\s+/g, ' ');
-      var inMq = findAuthored(element, property, '', cond);
-      if (inMq && inMq.selector) return inMq;
-      var b2 = findAuthored(element, property, '');
-      if (b2 && b2.selector) { b2.base = true; return b2; }
-      return b2 || { selector: '', none: true };
-    }
-    var found = findAuthored(element, property, '');
-    return found || { selector: '', none: true };
+    return findAuthored(element, property, '') || { selector: '', none: true };
   }
 
   // splitSelectorList splits a selector list at its top-level commas (not
@@ -3381,136 +3381,70 @@
     }).join(', ');
   }
 
-  // findAuthored is the stylesheet search behind authoredSource. With a
-  // state, only selectors carrying that pseudo-class count, matched with it
-  // removed.
-  // mediaCond: for a breakpoint edit, only rules inside an @media whose
-  // condition contains it count, whether or not it matches the window now.
-  function findAuthored(element, property, stateScope, mediaCond) {
-    var shorthands = shorthandsFor(property);
-    var best = null;
-    var order = 0;
-    var unreadable = 0;
-    // parentSel: with CSS nesting, the resolved selector of the style rule
-    // these rules sit inside ("" at the top level).
-    function visit(rules, media, sheet, inTarget, parentSel) {
-      for (var i = 0; i < rules.length; i++) {
-        var r = rules[i];
-        order++;
-        if (r.cssRules && r.conditionText !== undefined) {
-          var here = !!(mediaCond && r.media && r.conditionText.replace(/\s+/g, ' ').indexOf(mediaCond) >= 0);
-          var ok = true;
-          if (!here && r.media && typeof window.matchMedia === 'function') {
-            try { ok = window.matchMedia(r.conditionText).matches; } catch (e) { ok = true; }
-          }
-          if (ok || here) visit(r.cssRules, r.conditionText ? (media ? media + ' and ' : '') + '@' + (r.media ? 'media ' : (r.constructor && /Container/.test(r.constructor.name) ? 'container ' : 'supports ')) + r.conditionText : media, sheet, inTarget || here, parentSel);
+  // Authored values and rule actions use the same resolved selector and cascade.
+  function findAuthored(element, property, scope) {
+    var match = findWinningRuleForElement(element, property, scope, true);
+    if (!match.rule) return match.unreadable ? { selector: '', unreadable: match.unreadable } : null;
+    var src = buildRuleSourceSnapshot(match, property, match.value, match.priority);
+    var count = queryPageElements(match.resolvedSelector).length;
+    if (count > 1) src.shared = count - 1;
+    return src;
+  }
+
+  function ruleScope() {
+    var label = editScopeLabel();
+    return label === 'inline' ? '' : label;
+  }
+
+  // Strip only a direct state on the subject compound. An ancestor state,
+  // :not(:hover), or another interactive state cannot stand in for it.
+  function selectorForScope(part, scope) {
+    var pseudo = scope.charAt(0) === ':' ? scope : '';
+    var depth = 0, quote = '', start = 0, out = '', found = false;
+    for (var i = 0; i < part.length; i++) {
+      var c = part.charAt(i);
+      if (c === '\\') { out += part.slice(i, i + 2); i++; continue; }
+      if (quote) { if (c === quote) quote = ''; }
+      else if (c === '"' || c === "'") quote = c;
+      else if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      else if (!depth && /[\s>+~]/.test(c)) {
+        if (found) return '';
+        start = i + 1;
+      } else if (c === ':') {
+        var m = /^:(hover|focus-visible|focus-within|focus|active|visited)(?![\w-])/i.exec(part.slice(i));
+        if (m) {
+          if (depth || m[0].toLowerCase() !== pseudo) return '';
+          found = true;
+          if (i === start) out += '*';
+          i += m[0].length - 1;
           continue;
-        }
-        if (r.cssRules && !r.selectorText) {
-          visit(r.cssRules, media, sheet, inTarget, parentSel);
-          continue;
-        }
-        // Declarations after a nested rule (CSSNestedDeclarations) belong
-        // to the enclosing style rule.
-        var written = r.selectorText || (parentSel && r.style ? '&' : '');
-        if (!written || !r.style) continue;
-        var resolved = parentSel ? resolveNested(written, parentSel) : written;
-        // A nested rule's own children resolve against this rule.
-        if (r.selectorText && r.cssRules && r.cssRules.length) {
-          visit(r.cssRules, media, sheet, inTarget, resolved);
-        }
-        if (mediaCond && !inTarget) continue;
-        var value = r.style.getPropertyValue(property);
-        var via = '';
-        var prioProp = property;
-        if (!value) {
-          for (var sh = 0; sh < shorthands.length && !value; sh++) {
-            value = r.style.getPropertyValue(shorthands[sh]);
-            if (value) { via = shorthands[sh]; prioProp = via; }
-          }
-        } else if (shorthands.length) {
-          // CSSOM expands shorthands (such as `background`) into their
-          // longhands, so getPropertyValue(property) returns the expanded
-          // longhand even when the rule authored the shorthand. Detect that
-          // shorthand unless cssText explicitly declares the longhand.
-          var cssTxt = typeof r.style.cssText === 'string' ? r.style.cssText : '';
-          var explicitLonghand = cssTxt && new RegExp('(?:^|[;\\s])' + property.replace(/-/g, '\\-') + '\\s*:', 'i').test(cssTxt);
-          if (!explicitLonghand) {
-            for (var sh2 = 0; sh2 < shorthands.length; sh2++) {
-              var shVal = r.style.getPropertyValue(shorthands[sh2]);
-              if (shVal) {
-                via = shorthands[sh2];
-                prioProp = via;
-                value = shVal;
-                break;
-              }
-            }
-          }
-        }
-        if (!value) continue;
-        var parts = splitSelectorList(resolved);
-        var writtenParts = parentSel ? splitSelectorList(written) : parts;
-        for (var p = 0; p < parts.length; p++) {
-          var part = parts[p].trim();
-          var test = part;
-          if (stateScope) {
-            if (part.indexOf(stateScope) < 0) continue;
-            test = part.split(stateScope).join('') || '*';
-          } else if (/:(hover|focus|focus-visible|focus-within|active|visited)\b/.test(part)) {
-            continue; // a state rule is not the base value
-          }
-          var matches = false;
-          try { matches = element.matches(test); } catch (e) { matches = false; }
-          if (!matches) continue;
-          var cand = {
-            selector: part,
-            sheet: sheetLabel(sheet),
-            media: media || '',
-            value: value.trim(),
-            important: r.style.getPropertyPriority(prioProp) === 'important',
-            spec: selectorSpecificity(part),
-            order: order
-          };
-          if (via) cand.via = via;
-          // Name the rule as the stylesheet writes it, and where it nests,
-          // so the AI finds it in the source.
-          if (parentSel) {
-            cand.selector = (writtenParts.length === parts.length ? writtenParts[p] : written).trim();
-            cand.nestedIn = parentSel;
-            cand.resolved = part;
-          }
-          if (!best ||
-              (cand.important !== best.important ? cand.important :
-                (compareSpecificity(cand.spec, best.spec) || (cand.order - best.order)) >= 0)) {
-            best = cand;
-          }
         }
       }
+      out += c;
     }
-    var sheets = document.styleSheets || [];
-    for (var si = 0; si < sheets.length; si++) {
-      var sheet = sheets[si];
-      if (isAgntSheet(sheet)) continue;
-      var rules = null;
-      try { rules = sheet.cssRules; } catch (e) { unreadable++; continue; }
-      if (rules) visit(rules, '', sheet, false, '');
+    return pseudo && !found ? '' : out;
+  }
+
+  function scopeSelectorForRule(ctx, scope) {
+    return splitSelectorList(ctx.resolvedSelector).map(function(part) {
+      return selectorForScope(part.trim(), scope);
+    }).filter(Boolean).join(', ');
+  }
+
+  function normalizeCondition(text) {
+    return text.trim().replace(/\s+/g, ' ');
+  }
+
+  function ruleInScope(ctx, scope) {
+    var target = scope.charAt(0) === '@' ? normalizeCondition(scope) : '';
+    var matched = !target;
+    for (var i = 0; i < ctx.conditions.length; i++) {
+      var cond = ctx.conditions[i];
+      if (target && cond.label === target) matched = true;
+      else if (!cond.active || cond.isContainer) return false;
     }
-    if (!best) {
-      return unreadable ? { selector: '', sheet: '', media: '', value: '', important: false, unreadable: unreadable } : null;
-    }
-    delete best.spec;
-    delete best.order;
-    var resolvedSel = best.resolved;
-    delete best.resolved;
-    // How many other elements the same rule styles: editing a shared rule
-    // changes them too, which the page preview (one element) does not show.
-    try {
-      var full = resolvedSel || best.selector;
-      var countSel = stateScope ? full.split(stateScope).join('') : full;
-      var n = document.querySelectorAll(countSel || '*').length;
-      if (n > 1) best.shared = n - 1;
-    } catch (e) { /* a selector querySelectorAll cannot take */ }
-    return best;
+    return matched;
   }
 
   function normalizeTokenValue(v) {
@@ -3679,7 +3613,7 @@
   }
 
   // =========================================================================
-  // §1 In-place Rule Edits (base scope only in v1)
+  // §1 In-place Rule Edits
   // =========================================================================
 
   var SHORTHAND_LONGHANDS = {
@@ -3837,11 +3771,17 @@
       if (mCond && typeof window.matchMedia === 'function') {
         try { mActive = !!window.matchMedia(mCond).matches; } catch (e2) { mActive = true; }
       }
-      return { kind: 'media', label: '@media ' + mCond, active: mActive, isContainer: false };
+      return { kind: 'media', label: '@media ' + normalizeCondition(mCond), active: mActive, isContainer: false };
     }
     if (/ContainerRule/i.test(ctorName) || /^@container\b/i.test(cssTxt)) {
-      var cCond = r.conditionText || '';
-      return { kind: 'container', label: '@container ' + cCond, active: true, isContainer: true };
+      var name = r.containerName || '';
+      var query = normalizeCondition(r.containerQuery || r.conditionText || cssTxt.split('{')[0].replace(/^@container\s+/i, ''));
+      if (!name) {
+        var named = /^(?!not\s)([\w-]+)\s+(.+)$/i.exec(query);
+        if (named) { name = named[1]; query = named[2]; }
+      } else if (query.indexOf(name + ' ') === 0) query = query.slice(name.length + 1);
+      return { kind: 'container', name: name, key: 'cq:' + name + '|' + query,
+        label: '@container ' + (name ? name + ' ' : '') + query, active: true, isContainer: true };
     }
     if (/SupportsRule/i.test(ctorName) || /^@supports\b/i.test(cssTxt)) {
       var sCond = r.conditionText || '';
@@ -3881,7 +3821,7 @@
           var nextActive = active;
           var nextContainer = inContainer;
           if (ci) {
-            if (ci.label) nextCond = condParts.concat([ci.label]);
+            if (ci.label) nextCond = condParts.concat([ci]);
             if (!ci.active) nextActive = false;
             if (ci.isContainer) nextContainer = true;
           }
@@ -3900,7 +3840,10 @@
           writtenSelector: written,
           resolvedSelector: resolved,
           parentSelector: parentSel,
-          conditionText: condParts.join(' '),
+          conditions: condParts,
+          conditionText: condParts.map(function(c) { return c.label; }).join(' '),
+          media: condParts.filter(function(c) { return !c.isContainer; }).map(function(c) { return c.label; }).join(' '),
+          container: condParts.filter(function(c) { return c.isContainer; }).map(function(c) { return c.label; }).join(' '),
           conditionsActive: active,
           inContainer: inContainer,
           order: order
@@ -3968,39 +3911,45 @@
     };
   }
 
-  // findWinningRuleForElement finds the readable base-scope CSSRule object that
+  function declarationWins(candidate, previous) {
+    if (!previous) return true;
+    if (candidate.important !== previous.important) return candidate.important;
+    return (compareSpecificity(candidate.spec, previous.spec) || (candidate.order - previous.order)) >= 0;
+  }
+
+  // findWinningRuleForElement finds the readable in-scope CSSRule object that
   // currently supplies `property` on `element` (seeing through agnt's own
   // inline previews). Returns { rule, sheet, ... } or { inline: true } or
   // { none: true, unreadable }.
-  function findWinningRuleForElement(element, property) {
+  function findWinningRuleForElement(element, property, scope, ignoreInline) {
     if (!element || !property) return { none: true, unreadable: 0 };
     var rec = writtenRecord(element, property);
     var inlineVal = rec ? rec.origInline : (element.style ? element.style.getPropertyValue(property).trim() : '');
-    if (inlineVal) {
+    if (!scope && !ignoreInline && inlineVal) {
       return { inline: true, value: inlineVal, unreadable: 0 };
     }
     var best = null;
     var walkInfo = walkReadableRules(function(ctx) {
-      if (!ctx.conditionsActive) return;
+      if (!ruleInScope(ctx, scope)) return;
       var decl = readRuleDeclForProp(ctx.rule, property);
       if (!decl) return;
       var parts = splitSelectorList(ctx.resolvedSelector);
       var writtenParts = ctx.parentSelector ? splitSelectorList(ctx.writtenSelector) : parts;
       for (var p = 0; p < parts.length; p++) {
         var part = parts[p].trim();
-        if (!part || STATE_PSEUDO_RE.test(part)) continue;
-        var matches = false;
-        try { matches = element.matches(part); } catch (e) { matches = false; }
-        if (!matches) continue;
+        var test = selectorForScope(part, scope);
+        if (!test || !matchesSelectorSafe(element, test)) continue;
         var spec = selectorSpecificity(part);
         var cand = {
           rule: ctx.rule,
           sheet: ctx.sheet,
           selector: ctx.parentSelector ? (writtenParts.length === parts.length ? writtenParts[p] : ctx.writtenSelector).trim() : part,
           writtenSelector: ctx.writtenSelector,
-          resolvedSelector: part,
+          resolvedSelector: scopeSelectorForRule(ctx, scope),
+          scope: scope,
           nestedIn: ctx.parentSelector || '',
-          media: ctx.conditionText || '',
+          media: ctx.media,
+          container: ctx.container,
           conditionText: ctx.conditionText || '',
           inContainer: ctx.inContainer,
           value: decl.value,
@@ -4010,11 +3959,7 @@
           spec: spec,
           order: ctx.order
         };
-        if (!best ||
-            (cand.important !== best.important ? cand.important :
-              (compareSpecificity(cand.spec, best.spec) || (cand.order - best.order)) >= 0)) {
-          best = cand;
-        }
+        if (declarationWins(cand, best)) best = cand;
       }
     });
     if (!best) {
@@ -4047,20 +3992,13 @@
   function findCandidateRulesForSelection(property, selOverride) {
     var sel = selOverride || activeSelection();
     if (!sel || sel.length === 0) return { candidates: [], unreadable: 0 };
+    var scope = ruleScope();
     var seenRules = [];
     var candidates = [];
     var walkInfo = walkReadableRules(function(ctx) {
-      if (!ctx.conditionsActive || ctx.inContainer) return;
-      if (seenRules.indexOf(ctx.rule) !== -1) return;
-      var parts = splitSelectorList(ctx.resolvedSelector);
-      var baseParts = [];
-      for (var p = 0; p < parts.length; p++) {
-        var part = parts[p].trim();
-        if (!part || STATE_PSEUDO_RE.test(part)) continue;
-        baseParts.push(part);
-      }
-      if (baseParts.length === 0) return;
-      var baseSel = baseParts.join(', ');
+      if (!ruleInScope(ctx, scope) || seenRules.indexOf(ctx.rule) !== -1) return;
+      var baseSel = scopeSelectorForRule(ctx, scope);
+      if (!baseSel) return;
       var allMatch = true;
       for (var si = 0; si < sel.length; si++) {
         if (!matchesSelectorSafe(sel[si], baseSel)) { allMatch = false; break; }
@@ -4077,8 +4015,10 @@
         selector: ctx.writtenSelector,
         writtenSelector: ctx.writtenSelector,
         resolvedSelector: baseSel,
+        scope: scope,
         nestedIn: ctx.parentSelector || '',
-        media: ctx.conditionText || '',
+        media: ctx.media,
+        container: ctx.container,
         conditionText: ctx.conditionText || '',
         totalMatches: matchedNodes.length,
         extraMatches: extraMatches,
@@ -4092,15 +4032,8 @@
     return { candidates: candidates, unreadable: walkInfo.unreadable };
   }
 
-  // resolveRuleEditAction decides whether a property row in base scope should
-  // offer "Apply to the rule" (every selected element takes its value from the
-  // same readable CSSRule object), "Add to a rule" (no shared rule declares it,
-  // readable active non-@container rules match all selected elements), or
-  // neither (non-base scope or cross-origin sheet).
+  // Apply requires a single shared winner. Add lists matching rules in this scope.
   function resolveRuleEditAction(property) {
-    if (state.scope !== 'base') {
-      return { mode: 'none', reason: 'non-base' };
-    }
     var sel = activeSelection();
     if (sel.length === 0) {
       return { mode: 'none', reason: 'no-selection' };
@@ -4110,7 +4043,7 @@
     var allSameRule = true;
     var maxUnreadable = 0;
     for (var i = 0; i < sel.length; i++) {
-      var m = findWinningRuleForElement(sel[i], property);
+      var m = findWinningRuleForElement(sel[i], property, ruleScope());
       if (m.unreadable && m.unreadable > maxUnreadable) maxUnreadable = m.unreadable;
       if (!m || !m.rule || m.inline || m.none) {
         allSameRule = false;
@@ -4229,6 +4162,30 @@
       return String(v || '').trim();
     } catch (e) {
       return '';
+    }
+  }
+
+  // A dormant selector or condition cannot affect computed style. In that
+  // case check the declaration against the other rules in the target scope.
+  function checkRuleInScope(scope, rule, property, value, priority, members, kept) {
+    if (!scope) return runToggleCheckOnRule(rule, property, value, priority, members, kept);
+    var live = [], effective = [], losing = [], lifted = [];
+    var inactiveMedia = scope.indexOf('@media ') === 0 && typeof window.matchMedia === 'function' && !window.matchMedia(scope.slice(7)).matches;
+    members.forEach(function(el) {
+      if (!el.isConnected) return;
+      if (scope.charAt(0) === ':' || inactiveMedia || (scope.indexOf('@container ') === 0 && !containerMatches(el, scope))) {
+        var winner = findWinningRuleForElement(el, property, scope);
+        (winner.rule === rule ? effective : losing).push(el);
+      } else {
+        live.push(el);
+        if (kept.indexOf(el) !== -1) lifted.push({ el: el, value: setScopedValue(el, scope, property, '') });
+      }
+    });
+    try {
+      var result = runToggleCheckOnRule(rule, property, value, priority, live, []);
+      return { effective: effective.concat(result.effective), losing: losing.concat(result.losing) };
+    } finally {
+      lifted.forEach(function(item) { setScopedValue(item.el, scope, property, item.value); });
     }
   }
 
@@ -4351,7 +4308,7 @@
     var tagList = matchedTags.length > 3
       ? (matchedTags.slice(0, 3).join(', ') + ' \u2026')
       : matchedTags.join(', ');
-    var message = ruleMatch.selector + ' styles ' + matched.length + ' elements on this page' +
+    var message = ruleLabel(ruleMatch) + ' styles ' + matched.length + ' elements on this page' +
       (tagList ? (' (' + tagList + ')') : '') + '. Change all of them?';
     return {
       needed: true,
@@ -4368,7 +4325,7 @@
       var ledger = getLedger(el, false);
       if (!ledger || !ledger.changes) continue;
       for (var j = 0; j < ledger.changes.length; j++) {
-        if (ledger.changes[j].property === property && ledger.changes[j].scope === 'inline') {
+        if (ledger.changes[j].property === property && ledger.changes[j].scope === editScopeLabel()) {
           out.push({ element: el, ledger: ledger, change: ledger.changes[j] });
           break;
         }
@@ -4378,6 +4335,7 @@
   }
 
   function isAnySelectionFrameLocked() {
+    if (state.frameClient && state.frameClient.active) return true;
     if (!state.frameSession || !state.frameSession.active || !state.frameSession.element) return false;
     return isInSelection(state.frameSession.element) || state.selectedElement === state.frameSession.element;
   }
@@ -4399,12 +4357,19 @@
     if (!el || !property) return null;
     for (var i = state.ruleEdits.length - 1; i >= 0; i--) {
       var re = state.ruleEdits[i];
-      if (!re || re.converted || re.property !== property) continue;
+      if (!re || re.converted || re.scope !== ruleScope() || re.property !== property) continue;
       if (re.attached) continue;
       var sel = re.resolvedSelector || re.selector;
       if (sel && matchesSelectorSafe(el, sel)) return re;
     }
     return null;
+  }
+
+  function markScopedOverride(el, change) {
+    var re = findActiveRuleEditForElement(el, change.property);
+    if (!re) return;
+    change.overridesRuleEdit = re.id;
+    change.overridesRuleSelector = ruleLabel(re);
   }
 
   function needsImportantForPerElementOverride(el, property, ruleEdit) {
@@ -4468,7 +4433,8 @@
     var src = {
       selector: ruleMatch.selector || ruleMatch.writtenSelector || '',
       sheet: ruleMatch.sheetName || (ruleMatch.sheet ? sheetLabel(ruleMatch.sheet) : ''),
-      media: ruleMatch.media || ruleMatch.conditionText || '',
+      media: ruleMatch.media || '',
+      container: ruleMatch.container || '',
       value: origVal || '',
       important: origPrio === 'important'
     };
@@ -4481,9 +4447,8 @@
   // toggle check, records per-property undo state, and starts revalidation.
   function applyRuleEditCore(ruleMatch, property, newValue, opts) {
     opts = opts || {};
-    if (state.scope !== 'base') {
-      return { ok: false, reason: 'non-base' };
-    }
+    var scope = ruleScope();
+    var label = editScopeLabel();
     if (isAnySelectionFrameLocked()) {
       showNotice('warning', 'Frame session open', 'Rule edits are disabled while editing in responsive mode.');
       return { ok: false, reason: 'frame-locked' };
@@ -4495,23 +4460,36 @@
       revalidateRuleEdits('edit');
     }
     var loc = isRuleInDocument(ruleMatch.rule);
-    if (!loc) {
+    if (!loc || scope !== ruleMatch.scope || loc.conditionText !== ruleMatch.conditionText ||
+        !ruleInScope(loc, scope) || scopeSelectorForRule(loc, scope) !== ruleMatch.resolvedSelector) {
       return { ok: false, reason: 'rule-not-in-document' };
     }
     var sel = activeSelection();
     if (sel.length === 0) return { ok: false, reason: 'no-selection' };
 
+    if (state.scope.indexOf('cq:') === 0 && !containerAvailable(state.scope, sel)) {
+      showNotice('warning', 'Container unavailable', containerWarning(state.scope));
+      return { ok: false, reason: 'no-container' };
+    }
     var rule = ruleMatch.rule;
     var resolvedSel = ruleMatch.resolvedSelector || loc.resolvedSelector || rule.selectorText;
     var writtenSel = ruleMatch.writtenSelector || rule.selectorText;
-    var condText = loc.conditionText || ruleMatch.conditionText || '';
+    var condText = loc.conditionText;
     var newValStr = String(newValue === null || newValue === undefined ? '' : newValue).trim();
     if (!newValStr) return { ok: false, reason: 'empty-value' };
+    if (window.CSS && window.CSS.supports && !window.CSS.supports(property, newValStr)) {
+      showNotice('warning', 'Cannot preview rule edit', 'Invalid value for ' + property + '.');
+      return { ok: false, reason: 'invalid-value' };
+    }
 
     var existingRe = null;
     for (var ei = 0; ei < state.ruleEdits.length; ei++) {
       var candRe = state.ruleEdits[ei];
       if (candRe && !candRe.attached && !candRe.converted && candRe.rule === rule && candRe.property === property) {
+        if (candRe.scope !== scope) {
+          showNotice('warning', 'Rule already edited', 'Attach or undo the edit to ' + ruleLabel(candRe) + ' first.');
+          return { ok: false, reason: 'scope-conflict' };
+        }
         existingRe = candRe;
         break;
       }
@@ -4531,17 +4509,18 @@
         var ov = overlaps[oi];
         var el = ov.element;
         var ledger = ov.ledger;
-        var snap = snapshotLedgerFor(ledger, [property], 'inline');
-        var prevInl = el.style ? el.style.getPropertyValue(property) : '';
+        var snap = snapshotLedgerFor(ledger, [property], label);
+        var prevInl = scope ? getScopedValue(el, label, property) : el.style ? el.style.getPropertyValue(property) : '';
         var prevInlPrio = el.style ? el.style.getPropertyPriority(property) : '';
-        var key = property + '|inline';
+        var key = property + '|' + label;
         var origRec = ledger.originalValues[key];
         var restoreInline = origRec ? origRec.inline : '';
-        if (restoreInline) el.style.setProperty(property, restoreInline);
+        if (scope) setScopedValue(el, label, property, '');
+        else if (restoreInline) el.style.setProperty(property, restoreInline);
         else clearInlineProperty(el, property);
         delete ledger.originalValues[key];
         for (var ci = ledger.changes.length - 1; ci >= 0; ci--) {
-          if (ledger.changes[ci].property === property && ledger.changes[ci].scope === 'inline') {
+          if (ledger.changes[ci].property === property && ledger.changes[ci].scope === label) {
             ledger.changes.splice(ci, 1);
             break;
           }
@@ -4550,7 +4529,7 @@
           type: 'change',
           elementRef: el,
           property: property,
-          scope: 'inline',
+          scope: label,
           before: prevInl || '',
           beforePriority: prevInlPrio || '',
           after: restoreInline || '',
@@ -4582,7 +4561,7 @@
     rule.style.setProperty(property, newValStr, priority);
 
     // Run synchronous toggle check on selected members.
-    var toggleRes = runToggleCheckOnRule(rule, property, newValStr, priority, sel, keepOverrideEls);
+    var toggleRes = checkRuleInScope(scope, rule, property, newValStr, priority, sel, keepOverrideEls);
     var effectiveMembers = toggleRes.effective;
     var losingMembers = toggleRes.losing;
 
@@ -4597,9 +4576,10 @@
       for (var di = droppedSubs.length - 1; di >= 0; di--) {
         var ds = droppedSubs[di];
         if (ds.elementRef && ds.elementRef.isConnected) {
-          if (ds.before) ds.elementRef.style.setProperty(ds.property, ds.before, ds.beforePriority || '');
+          if (scope) setScopedValue(ds.elementRef, label, ds.property, ds.before);
+          else if (ds.before) ds.elementRef.style.setProperty(ds.property, ds.before, ds.beforePriority || '');
           else clearInlineProperty(ds.elementRef, ds.property);
-          restoreLedgerFor(getLedger(ds.elementRef, true), [ds.property], 'inline', ds.ledgerSnap);
+          restoreLedgerFor(getLedger(ds.elementRef, true), [ds.property], label, ds.ledgerSnap);
         }
       }
       updateAttachButton();
@@ -4639,7 +4619,7 @@
         resolvedSelector: resolvedSel,
         conditionText: condText,
         property: property,
-        scope: '',
+        scope: scope,
         priority: priority,
         original: beforeVal,
         current: newValStr,
@@ -4663,8 +4643,8 @@
       for (var k2 = 0; k2 < overlaps.length; k2++) {
         var kov = overlaps[k2];
         kov.change.overridesRuleEdit = re.id;
-        kov.change.overridesRuleSelector = re.selector;
-        if (needsImportantForPerElementOverride(kov.element, property, re)) {
+        kov.change.overridesRuleSelector = ruleLabel(re);
+        if (!scope && needsImportantForPerElementOverride(kov.element, property, re)) {
           kov.element.style.setProperty(property, kov.change.current, 'important');
         }
       }
@@ -4696,7 +4676,9 @@
         writtenSelector: writtenSel,
         resolvedSelector: resolvedSel,
         nestedIn: ruleMatch.nestedIn || '',
-        media: ruleMatch.media || condText,
+        scope: scope,
+        media: loc.media,
+        container: loc.container,
         conditionText: condText,
         via: ruleMatch.via || ''
       },
@@ -4711,7 +4693,7 @@
         isRuleEdit: true,
         ruleEditId: re.id,
         property: property,
-        selector: re.selector,
+        selector: ruleLabel(re),
         element: effectiveMembers[0] || sel[0],
         subs: subs,
         at: Date.now()
@@ -4719,6 +4701,11 @@
       if (state.history.length > 200) state.history.shift();
     }
 
+    if (scope.charAt(0) === ':') applyForcedState();
+    if (scope.indexOf('@media ') === 0) {
+      var note = state.panel && state.panel.querySelector('#__devtool-style-scope-note');
+      if (note) note.textContent = mediaRuleNotice(scope);
+    }
     startRuleEditRevalidation();
     syncPrimaryLedger();
     updateAttachButton();
@@ -4847,7 +4834,8 @@
     if (!re || !re.rule || !re.rule.style) return false;
     var loc = isRuleInDocument(re.rule);
     if (!loc) return false;
-    var curSel = normSelectorText(re.rule.selectorText);
+    if (scopeSelectorForRule(loc, re.scope) !== re.resolvedSelector) return false;
+    var curSel = normSelectorText(loc.writtenSelector);
     if (curSel !== normSelectorText(re.selector)) return false;
     if ((loc.conditionText || '') !== (re.conditionText || '')) return false;
     // Read cssText + edited property value and priority on each tick.
@@ -4880,6 +4868,13 @@
     if (!re || re.attached || re.converted) return false;
     re.converted = true;
 
+    var label = re.scope || 'inline';
+    // If the page moved the same object, remove our declaration from its new context.
+    if (re.scope && isRuleInDocument(re.rule) && re.steps.length &&
+        normaliseCssValueViaSheet(re.property, re.rule.style.getPropertyValue(re.property)) === normaliseCssValueViaSheet(re.property, re.current) &&
+        re.rule.style.getPropertyPriority(re.property) === re.priority) {
+      restoreRuleProps(re.rule, re.steps[0].props, re.property);
+    }
     var snaps = re.memberSnapshots || [];
     var convertedEntries = [];
     var goneEntries = [];
@@ -4892,14 +4887,15 @@
       var ledger = getLedger(el, true);
       if (!ledger) continue;
       if (!ledger.selector && sn.selector) ledger.selector = sn.selector;
-      var snapBefore = snapshotLedgerFor(ledger, [re.property], 'inline');
-      var key = re.property + '|inline';
+      var snapBefore = snapshotLedgerFor(ledger, [re.property], label);
+      var key = re.property + '|' + label;
 
       if (isLive) {
-        var beforeInline = el.style ? el.style.getPropertyValue(re.property) : '';
+        var beforeInline = re.scope ? getScopedValue(el, label, re.property) : el.style ? el.style.getPropertyValue(re.property) : '';
         var beforePrio = el.style ? el.style.getPropertyPriority(re.property) : '';
         var usePrio = (re.priority === 'important' || hasAnyImportantRuleForElement(el, re.property)) ? 'important' : '';
-        el.style.setProperty(re.property, re.current, usePrio);
+        if (re.scope) setScopedValue(el, label, re.property, re.current);
+        else el.style.setProperty(re.property, re.current, usePrio);
         var rec0 = writtenRecord(el, re.property);
         var origInl = rec0 ? rec0.origInline : (beforeInline ? beforeInline.trim() : '');
         if (!ledger.originalValues[key]) {
@@ -4909,11 +4905,11 @@
             inline: origInl,
             source: re.source
           };
-          rememberWritten(el, re.property, origInl, re.source);
+          if (!re.scope) rememberWritten(el, re.property, origInl, re.source);
         }
         var updated = false;
         for (var ci = 0; ci < ledger.changes.length; ci++) {
-          if (ledger.changes[ci].property === re.property && ledger.changes[ci].scope === 'inline') {
+          if (ledger.changes[ci].property === re.property && ledger.changes[ci].scope === label) {
             ledger.changes[ci].current = re.current;
             ledger.changes[ci].token = tokenFor(el, re.current, re.property);
             delete ledger.changes[ci].overridesRuleEdit;
@@ -4925,7 +4921,7 @@
         if (!updated) {
           ledger.changes.push({
             property: re.property,
-            scope: 'inline',
+            scope: label,
             original: re.original || ledger.originalValues[key].value,
             current: re.current,
             token: tokenFor(el, re.current, re.property),
@@ -4937,6 +4933,7 @@
           property: re.property,
           beforeInline: beforeInline || '',
           beforePrio: beforePrio || '',
+          scope: label,
           ledgerSnap: snapBefore
         });
       } else {
@@ -4954,7 +4951,7 @@
         }
         var foundGone = false;
         for (var gi = 0; gi < ledger.changes.length; gi++) {
-          if (ledger.changes[gi].property === re.property && ledger.changes[gi].scope === 'inline') {
+          if (ledger.changes[gi].property === re.property && ledger.changes[gi].scope === label) {
             ledger.changes[gi].current = re.current;
             foundGone = true;
             break;
@@ -4963,7 +4960,7 @@
         if (!foundGone) {
           ledger.changes.push({
             property: re.property,
-            scope: 'inline',
+            scope: label,
             original: re.original || '',
             current: re.current,
             token: '',
@@ -4976,6 +4973,7 @@
           elementRef: el,
           ledger: ledger,
           property: re.property,
+          scope: label,
           ledgerSnap: snapBefore,
           name: gName
         });
@@ -5021,8 +5019,9 @@
     }
 
     var totalMembers = snaps.length;
+    if (re.scope.charAt(0) === ':') applyForcedState();
     var noticeMsg = 'The stylesheet was reloaded; the change now applies to the ' +
-      totalMembers + ' element' + (totalMembers === 1 ? '' : 's') + ' selected when you made it';
+      totalMembers + ' element' + (totalMembers === 1 ? '' : 's') + ' selected when you made it' + (re.scope ? ' in ' + re.scope : '');
     if (goneNames.length > 0) {
       noticeMsg += ' (removed from page: ' + goneNames.join(', ') + ' — kept with elementGone)';
     }
@@ -5227,7 +5226,7 @@
         btn.style.cssText = 'display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 6px; text-align: left; background: transparent; border: 1px solid transparent; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer; color: ' + TOKENS.colors.text + ';';
         var sSpan = document.createElement('span');
         sSpan.style.cssText = 'font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
-        sSpan.textContent = cand.selector;
+        sSpan.textContent = ruleLabel(cand);
         var cSpan = document.createElement('span');
         cSpan.style.cssText = 'color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
         cSpan.textContent = '+' + cand.extraMatches + ' extra';
@@ -5245,7 +5244,7 @@
 
   function triggerRuleEditFlow(anchorEl, property, ruleMatch, opts) {
     opts = opts || {};
-    if (state.scope !== 'base' || isAnySelectionFrameLocked()) return false;
+    if (isAnySelectionFrameLocked()) return false;
     var sel = activeSelection();
     if (sel.length === 0) return false;
 
@@ -5269,7 +5268,7 @@
       var afterUtil = function() {
         var curOverlaps = findOverlappingPerElementChanges(sel, property);
         if (curOverlaps.length > 0 && !opts.overlapMode) {
-          openRuleOverlapDialog(anchorEl, property, ruleMatch.selector, function(mode) {
+          openRuleOverlapDialog(anchorEl, property, ruleLabel(ruleMatch), function(mode) {
             applyRuleEditCore(ruleMatch, property, valStr, {
               overlapMode: mode,
               priority: opts.priority,
@@ -5293,7 +5292,7 @@
 
     if (targetValue === undefined || targetValue === null || String(targetValue).trim() === '') {
       var initial = ruleMatch.value || readElementPropertyForMulti(sel[0], property);
-      openRuleValuePromptDialog(anchorEl, property, ruleMatch.selector, initial, proceedWithValue);
+      openRuleValuePromptDialog(anchorEl, property, ruleLabel(ruleMatch), initial, proceedWithValue);
       return true;
     }
 
@@ -5304,6 +5303,7 @@
   // Public helper for scripted callers & tests: applies `value` to the shared
   // rule for `property` (or prompts via UI dialogs unless opts confirm them).
   function applyToRule(property, value, opts) {
+    if (isAnySelectionFrameLocked()) return { ok: false, reason: 'frame-locked' };
     opts = opts || {};
     var act = resolveRuleEditAction(property);
     if (act.mode !== 'apply') return { ok: false, reason: act.reason || 'no-shared-rule' };
@@ -5315,7 +5315,7 @@
           var nextOpts = { confirmedUtility: true, overlapMode: opts.overlapMode, priority: opts.priority };
           var ovs = findOverlappingPerElementChanges(sel, property);
           if (ovs.length > 0 && !nextOpts.overlapMode) {
-            openRuleOverlapDialog(state.panel, property, act.match.selector, function(mode) {
+            openRuleOverlapDialog(state.panel, property, ruleLabel(act.match), function(mode) {
               nextOpts.overlapMode = mode;
               applyRuleEditCore(act.match, property, value, nextOpts);
             });
@@ -5328,7 +5328,7 @@
     }
     var overlaps = findOverlappingPerElementChanges(sel, property);
     if (overlaps.length > 0 && !opts.overlapMode) {
-      openRuleOverlapDialog(state.panel, property, act.match.selector, function(mode) {
+      openRuleOverlapDialog(state.panel, property, ruleLabel(act.match), function(mode) {
         applyRuleEditCore(act.match, property, value, {
           overlapMode: mode,
           priority: opts.priority,
@@ -5342,8 +5342,8 @@
 
   // Public helper to add `property: value` to a chosen candidate CSSRule.
   function addToRule(rule, property, value, opts) {
+    if (isAnySelectionFrameLocked()) return { ok: false, reason: 'frame-locked' };
     opts = opts || {};
-    if (state.scope !== 'base') return { ok: false, reason: 'non-base' };
     var candRes = findCandidateRulesForSelection(property);
     if (candRes.unreadable > 0) return { ok: false, reason: 'cross-origin' };
     var chosen = null;
@@ -5358,7 +5358,7 @@
     var slot = document.createElement('span');
     slot.setAttribute('data-rule-edit-slot', property);
     slot.setAttribute('data-row-aux', '1');
-    slot.style.cssText = 'display: inline-flex; align-items: center; flex-shrink: 0;';
+    slot.style.cssText = 'display: inline-flex; align-items: center; min-width: 0; max-width: 100%;';
     populateRuleEditSlot(slot, property);
     return slot;
   }
@@ -5367,26 +5367,42 @@
   // or already took to a rule (it turns that change into a rule change).
   // Offering it on every row filled the panel with buttons, one or many
   // elements selected.
-  function rowHasQueuedChange(property) {
+  function rowHasQueuedChange(property, includeAttached) {
     var sel = activeSelection();
     for (var i = 0; i < sel.length; i++) {
       var ledger = getLedger(sel[i], false);
       var list = ledger ? ledger.changes : (sel[i] === state.selectedElement ? state.changes : null);
       if (!list) continue;
       for (var j = 0; j < list.length; j++) {
-        if (list[j].property === property && (list[j].scope === 'inline' || !list[j].scope)) return true;
+        if (list[j].property === property && list[j].scope === editScopeLabel()) return true;
       }
     }
     for (var k = 0; k < (state.ruleEdits || []).length; k++) {
-      if (state.ruleEdits[k].property === property) return true;
+      var re = state.ruleEdits[k];
+      if (re.property !== property || re.scope !== ruleScope() || re.converted || (re.attached && !includeAttached)) continue;
+      if (sel.some(function(el) { return matchesSelectorSafe(el, re.resolvedSelector); })) return true;
     }
     return false;
+  }
+
+  function mediaRuleNotice(scope) {
+    return 'Edits the rule inside ' + scope + '; visible when the window matches it';
+  }
+
+  function ruleLabel(match) {
+    var label = match.selector;
+    if (match.scope && match.scope.charAt(0) === ':' && label.indexOf(match.scope) < 0) label += ' (' + match.scope + ')';
+    var source = match.source || match;
+    if (source.nestedIn) label += ' (nested inside ' + source.nestedIn + ')';
+    if (source.media) label += ' (inside ' + source.media + ')';
+    if (source.container) label += ' (inside ' + source.container + ')';
+    return label;
   }
 
   function populateRuleEditSlot(slot, property) {
     if (!slot) return;
     slot.innerHTML = '';
-    if (!rowHasQueuedChange(property)) {
+    if (!rowHasQueuedChange(property, true)) {
       slot.style.display = 'none';
       return;
     }
@@ -5398,8 +5414,11 @@
       btn.setAttribute('data-apply-to-rule', '1');
       btn.setAttribute('data-rule-property', property);
       btn.setAttribute('data-rule-selector', action.match.selector || '');
-      btn.textContent = 'Apply to the rule';
-      btn.title = 'Edit ' + (action.match.selector || 'the rule') + ' in place';
+      btn.textContent = 'Apply to ' + ruleLabel(action.match);
+      btn.title = 'Edit ' + ruleLabel(action.match) + ' in place';
+      if (action.match.scope.indexOf('@media ') === 0) {
+        btn.title = mediaRuleNotice(action.match.scope);
+      }
       btn.disabled = isAnySelectionFrameLocked();
       btn.style.cssText = [
         'padding: 1px 5px', 'font-size: 10px', 'line-height: 1.3',
@@ -5407,7 +5426,7 @@
         'border: 1px solid ' + TOKENS.colors.border,
         'border-radius: ' + TOKENS.radius.sm,
         'cursor: ' + (btn.disabled ? 'not-allowed' : 'pointer'),
-        'white-space: nowrap', 'flex-shrink: 0',
+        'white-space: normal', 'overflow-wrap: anywhere', 'min-width: 0',
         btn.disabled ? 'opacity: 0.5' : ''
       ].join(';');
       btn.addEventListener('click', function(e) {
@@ -5425,7 +5444,7 @@
       addBtn.type = 'button';
       addBtn.setAttribute('data-add-to-rule', '1');
       addBtn.setAttribute('data-rule-property', property);
-      addBtn.textContent = 'Add to a rule';
+      addBtn.textContent = 'Add to a rule' + (ruleScope() ? ' (' + ruleScope() + ')' : '');
       addBtn.title = 'Add ' + property + ' to a matching rule';
       addBtn.disabled = isAnySelectionFrameLocked();
       addBtn.style.cssText = [
@@ -5434,7 +5453,7 @@
         'border: 1px solid ' + TOKENS.colors.border,
         'border-radius: ' + TOKENS.radius.sm,
         'cursor: ' + (addBtn.disabled ? 'not-allowed' : 'pointer'),
-        'white-space: nowrap', 'flex-shrink: 0',
+        'white-space: normal', 'overflow-wrap: anywhere', 'min-width: 0',
         addBtn.disabled ? 'opacity: 0.5' : ''
       ].join(';');
       addBtn.addEventListener('click', function(e) {
@@ -5446,6 +5465,11 @@
         }
       });
       slot.appendChild(addBtn);
+    } else if (action.reason === 'cross-origin') {
+      slot.style.display = 'inline-flex';
+      slot.textContent = 'Cannot read the cross-origin stylesheet.';
+    } else {
+      slot.style.display = 'none';
     }
   }
 
@@ -5468,7 +5492,8 @@
     var m = /^(max|min):([\d.]+)$/.exec(state.scope);
     if (m) return '@media (' + m[1] + '-width: ' + m[2] + 'px)';
     // A page breakpoint, as the page wrote it ("(min-width: 48rem)").
-    if (state.scope.indexOf('mq:') === 0) return '@media ' + state.scope.slice(3);
+    if (state.scope.indexOf('mq:') === 0) return '@media ' + normalizeCondition(state.scope.slice(3));
+    if (state.scope.indexOf('cq:') === 0) return '@container ' + state.scope.slice(3).replace('|', ' ').trim();
     switch (state.scope) {
       case ':hover': case ':focus-visible': case ':active': return state.scope;
       case 'max': return '@media (max-width: ' + (state.scopeWidth - 1) + 'px)';
@@ -5493,16 +5518,15 @@
         if (r.media && r.conditionText) {
           // (min-width: 48rem), and the range form (width >= 768px).
           var re = /\((max|min)-width:\s*([\d.]+)(px|rem|em)\)/g, m;
-          while ((m = re.exec(r.conditionText))) add(m[1], m[2], m[3], m[0]);
+          if ((m = re.exec(r.conditionText))) add(m[1], m[2], m[3], normalizeCondition(r.conditionText));
           var rr = /\(width\s*(<=|<|>=|>)\s*([\d.]+)(px|rem|em)\)/g;
-          while ((m = rr.exec(r.conditionText))) add(m[1].charAt(0) === '<' ? 'max' : 'min', m[2], m[3], m[0]);
+          if ((m = rr.exec(r.conditionText))) add(m[1].charAt(0) === '<' ? 'max' : 'min', m[2], m[3], normalizeCondition(r.conditionText));
         }
         if (r.cssRules) visit(r.cssRules);
       }
     }
-    var sheets = document.styleSheets || [];
+    var sheets = allPageStyleSheets();
     for (var si = 0; si < sheets.length; si++) {
-      if (isAgntSheet(sheets[si])) continue;
       try { if (sheets[si].cssRules) visit(sheets[si].cssRules); } catch (e) { /* cross-origin */ }
     }
     out.sort(function(a, b) { return parseFloat(a.px) - parseFloat(b.px) || (a.kind < b.kind ? -1 : 1); });
@@ -5582,7 +5606,7 @@
       if (scopedEl && scopedEl.parentNode === mount) mount.insertBefore(forcedEl, scopedEl);
       else mount.appendChild(forcedEl);
     }
-    if (forcedEl) forcedEl.textContent = forcedCss;
+    if (forcedEl && forcedEl.textContent !== forcedCss) forcedEl.textContent = forcedCss;
   }
 
   // scopeResize puts a resize made while editing a state or a width into
@@ -5988,47 +6012,39 @@
   function pageStateCss(element, pseudo) {
     var oid = scopedOid(element);
     var target = '[' + SCOPE_OID_ATTR + '="' + oid + '"][' + FORCE_STATE_ATTR + '="' + pseudo.slice(1) + '"]';
-    var css = '';
-    function visit(rules) {
-      for (var i = 0; i < rules.length; i++) {
-        var r = rules[i];
-        if (r.cssRules && !r.selectorText) {
-          var ok = true;
-          if (r.media && typeof window.matchMedia === 'function') {
-            try { ok = window.matchMedia(r.conditionText).matches; } catch (e) { ok = true; }
-          }
-          if (ok) visit(r.cssRules);
-          continue;
+    // Resolve all declarations in one walk, using the same state matching
+    // and priority comparison as the authored source and Apply action.
+    var winners = Object.create(null);
+    walkReadableRules(function(ctx) {
+      if (!ruleInScope(ctx, pseudo)) return;
+      var style = ctx.rule.style;
+      splitSelectorList(ctx.resolvedSelector).forEach(function(part) {
+        var selector = selectorForScope(part.trim(), pseudo);
+        if (!selector || !matchesSelectorSafe(element, selector)) return;
+        var spec = selectorSpecificity(part);
+        for (var k = 0; k < style.length; k++) {
+          var name = style[k];
+          var cand = {
+            important: style.getPropertyPriority(name) === 'important',
+            spec: spec, order: ctx.order, value: style.getPropertyValue(name)
+          };
+          if (declarationWins(cand, winners[name])) winners[name] = cand;
         }
-        if (!r.selectorText || !r.style) continue;
-        var parts = r.selectorText.split(',');
-        for (var p = 0; p < parts.length; p++) {
-          var part = parts[p].trim();
-          if (part.indexOf(pseudo) < 0) continue;
-          var m = false;
-          try { m = element.matches(part.split(pseudo).join('') || '*'); } catch (e) { m = false; }
-          if (!m) continue;
-          var body = '';
-          for (var k = 0; k < r.style.length; k++) {
-            var name = r.style[k];
-            body += name + ': ' + r.style.getPropertyValue(name) + ' !important; ';
-          }
-          if (body) css += target + ' { ' + body + '}\n';
-          break;
-        }
-      }
-    }
-    var sheets = document.styleSheets || [];
-    for (var si = 0; si < sheets.length; si++) {
-      if (isAgntSheet(sheets[si])) continue;
-      try { if (sheets[si].cssRules) visit(sheets[si].cssRules); } catch (e) { /* cross-origin */ }
-    }
-    return css;
+      });
+    });
+    var body = Object.keys(winners).map(function(name) {
+      return name + ': ' + winners[name].value + ' !important; ';
+    }).join('');
+    return body ? target + ' { ' + body + '}\n' : '';
   }
 
   function setScope(scope) {
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
     var previousScope = state.scope;
+    if (scope && scope.indexOf('cq:') === 0 && !containerAvailable(scope, activeSelection())) {
+      showNotice('warning', 'Container unavailable', containerWarning(scope));
+      return;
+    }
     state.scope = scope || 'base';
     updateSelectionOutlines();
     state.scopeWidth = Math.round(window.innerWidth);
@@ -6047,16 +6063,79 @@
     if (sel && sel.value !== state.scope) sel.value = state.scope;
     var widthBtn = state.panel ? state.panel.querySelector('[data-show-at-width]') : null;
     if (widthBtn) {
-      var isWidthScope = state.scope !== 'base' && state.scope.charAt(0) !== ':';
+      var isWidthScope = editScopeLabel().indexOf('@media ') === 0;
       widthBtn.style.display = isWidthScope ? 'inline-block' : 'none';
     }
     var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
-    if (note) {
+    if (note && state.scope.indexOf('cq:') === 0) {
+      var matches = activeSelection().every(function(el) { return containerMatches(el, editScopeLabel()); });
+      note.textContent = matches ? 'The container matches ' + editScopeLabel() + '.' :
+        'Visible when the container matches ' + editScopeLabel() + '.';
+    } else if (note) {
       note.textContent = state.scope === 'base' ? '' :
         (state.scope.charAt(0) === ':' ? 'Shown as if ' + state.scope.slice(1) + '. Rows show the ' + state.scope + ' values.' :
           'Applies in ' + editScopeLabel() + '. It shows when the page is that wide; resize the window or use responsive mode to see it.');
     }
+    refreshContainerOptions(sel);
     refreshAllRuleEditSlots();
+  }
+
+  function containerWarning(key) {
+    var name = key.slice(3).split('|')[0];
+    return 'No ' + (name ? 'container named ' + name : 'size container') + ' around this element';
+  }
+
+  function containerAvailable(key, elements) {
+    var name = key.slice(3).split('|')[0];
+    return elements.length && elements.every(function(el) {
+      for (var parent = el.parentElement; parent; parent = parent.parentElement) {
+        var style = getComputedStyle(parent);
+        var type = style.containerType || style.getPropertyValue('container-type');
+        var names = style.containerName || style.getPropertyValue('container-name');
+        if (/(^|\s)(inline-size|size)(\s|$)/.test(type) && (!name || names.split(/\s+/).indexOf(name) !== -1)) return true;
+      }
+      return false;
+    });
+  }
+
+  // Let the layout engine evaluate ranges, relative units and container names.
+  // A temporary custom property changes no layout and disappears before paint.
+  function containerMatches(el, label) {
+    if (!window.CSS || !window.CSS.supports || !window.CSS.supports('container-type', 'inline-size')) return true;
+    var probe = document.createElement('style');
+    probe.id = '__devtool_container_probe';
+    var oid = scopedOid(el);
+    probe.textContent = label + ' { [' + SCOPE_OID_ATTR + '="' + oid + '"] { --__devtool-query-match: ' + oid + ' !important; } }';
+    (document.head || document.documentElement).appendChild(probe);
+    try {
+      return getComputedStyle(el).getPropertyValue('--__devtool-query-match').trim() === oid;
+    } finally {
+      probe.parentNode.removeChild(probe);
+    }
+  }
+
+  function refreshContainerOptions(menu) {
+    if (!menu) return;
+    var elements = activeSelection();
+    var old = menu.querySelectorAll('option[value^="cq:"]');
+    for (var i = 0; i < old.length; i++) menu.removeChild(old[i]);
+    var seen = {};
+    walkReadableRules(function(ctx) {
+      if (!ctx.inContainer || !elements.length) return;
+      var selector = scopeSelectorForRule(ctx, '');
+      if (!selector || !elements.every(function(el) { return matchesSelectorSafe(el, selector); })) return;
+      ctx.conditions.forEach(function(cond) {
+        if (!cond.isContainer || seen[cond.key]) return;
+        seen[cond.key] = true;
+        var opt = document.createElement('option');
+        opt.value = cond.key;
+        opt.textContent = cond.label;
+        opt.disabled = !containerAvailable(cond.key, elements);
+        if (opt.disabled) opt.title = containerWarning(cond.key);
+        menu.appendChild(opt);
+      });
+    });
+    menu.value = state.scope;
   }
 
   function createScopeBar() {
@@ -6072,7 +6151,7 @@
     bar.appendChild(label);
     var sel = document.createElement('select');
     sel.id = '__devtool-style-scope';
-    sel.title = 'Which state or screen width your edits apply to';
+    sel.title = 'Which state, screen width or container your edits apply to';
     sel.style.cssText = [
       'font-size: 12px', 'padding: 2px 6px', 'border-radius: ' + TOKENS.radius.sm,
       'border: 1px solid ' + TOKENS.colors.border, 'background: ' + TOKENS.colors.surface,
@@ -6092,14 +6171,14 @@
       o.textContent = opts[i][1];
       sel.appendChild(o);
     }
-    sel.value = state.scope;
+    refreshContainerOptions(sel);
     sel.addEventListener('change', function() { setScope(sel.value); });
     bar.appendChild(sel);
     var widthBtn = document.createElement('button');
     widthBtn.type = 'button';
     widthBtn.setAttribute('data-show-at-width', '1');
     widthBtn.textContent = 'Show at this width';
-    var showWidthBtnNow = state.scope !== 'base' && state.scope.charAt(0) !== ':';
+    var showWidthBtnNow = editScopeLabel().indexOf('@media ') === 0;
     widthBtn.style.cssText = [
       'font-size: 11px', 'padding: 2px 8px', 'border-radius: ' + TOKENS.radius.sm,
       'border: 1px solid ' + TOKENS.colors.border, 'background: ' + TOKENS.colors.surface,
@@ -6173,6 +6252,7 @@
           if (ledger.changes[si].property === property && ledger.changes[si].scope === label) {
             ledger.changes[si].current = newValue;
             ledger.changes[si].token = stoken;
+            markScopedOverride(el, ledger.changes[si]);
             if (fontNote) ledger.changes[si].fontNote = fontNote;
             else if (property === 'font-family') delete ledger.changes[si].fontNote;
             if (tracksNote) ledger.changes[si].tracksNote = tracksNote;
@@ -6195,6 +6275,7 @@
           if (fontNote) sEntry.fontNote = fontNote;
           if (tracksNote) sEntry.tracksNote = tracksNote;
           if (nextLayersOff) sEntry.layersOff = nextLayersOff;
+          markScopedOverride(el, sEntry);
           ledger.changes.push(sEntry);
         }
         subs.push({
@@ -6369,9 +6450,17 @@
   // edit, when the caller already wrote it (the palette writes the inline
   // style first, so reading computed here would see the new value).
   function applyInlineStyleEdit(property, newValue, before, inlineBefore, opts) {
+    if (state.scope.indexOf('cq:') === 0 && !containerAvailable(state.scope, activeSelection())) {
+      if (inlineBefore !== undefined && state.selectedElement) {
+        if (inlineBefore) state.selectedElement.style.setProperty(property, inlineBefore);
+        else state.selectedElement.style.removeProperty(property);
+      }
+      showNotice('warning', 'Container unavailable', containerWarning(state.scope));
+      return;
+    }
     if (state.frameClient && state.frameClient.active && !state.applyingFramePreview) {
       commitFrameEdit(property, newValue, {
-        scope: state.scope !== 'base' ? editScopeLabel() : 'inline',
+        scope: state.scope !== 'base' ? editScopeLabel() : state.frameClient.scopeLabel,
         original: before
       });
       return;
@@ -6607,6 +6696,7 @@
       if (state.changes[i].property === property && state.changes[i].scope === label) {
         state.changes[i].current = newValue;
         state.changes[i].token = token;
+        markScopedOverride(element, state.changes[i]);
         if (scopedFontNote) state.changes[i].fontNote = scopedFontNote;
         else if (property === 'font-family') delete state.changes[i].fontNote;
         if (scopedTracksNote) state.changes[i].tracksNote = scopedTracksNote;
@@ -6629,6 +6719,7 @@
       if (scopedFontNote) sEntry.fontNote = scopedFontNote;
       if (scopedTracksNote) sEntry.tracksNote = scopedTracksNote;
       if (nextScopedLayersOff) sEntry.layersOff = nextScopedLayersOff;
+      markScopedOverride(element, sEntry);
       state.changes.push(sEntry);
     }
     updateAttachButton();
@@ -6704,13 +6795,14 @@
             for (var ci = 0; ci < cList.length; ci++) {
               var ce = cList[ci];
               if (ce.elementRef && ce.elementRef.isConnected) {
-                if (ce.beforeInline) ce.elementRef.style.setProperty(ce.property, ce.beforeInline, ce.beforePrio || '');
+                if (ce.scope !== 'inline') setScopedValue(ce.elementRef, ce.scope, ce.property, ce.beforeInline);
+                else if (ce.beforeInline) ce.elementRef.style.setProperty(ce.property, ce.beforeInline, ce.beforePrio || '');
                 else clearInlineProperty(ce.elementRef, ce.property);
               }
               if (!entry.attached && ce.elementRef) {
                 var cLedger = getLedger(ce.elementRef, false);
                 if (cLedger && ce.ledgerSnap) {
-                  restoreLedgerFor(cLedger, [ce.property], 'inline', ce.ledgerSnap);
+                  restoreLedgerFor(cLedger, [ce.property], ce.scope, ce.ledgerSnap);
                 }
               }
             }
@@ -6718,7 +6810,7 @@
             for (var gi = 0; gi < gList.length; gi++) {
               var ge = gList[gi];
               if (!entry.attached && ge.ledger && ge.ledgerSnap) {
-                restoreLedgerFor(ge.ledger, [ge.property], 'inline', ge.ledgerSnap);
+                restoreLedgerFor(ge.ledger, [ge.property], ge.scope, ge.ledgerSnap);
                 if (ge.ledger.changes.length === 0) {
                   delete ge.ledger.elementGone;
                   delete ge.ledger.goneElementDesc;
@@ -6751,7 +6843,8 @@
           } else if (rsub.type === 'change') {
             var chEl = rsub.elementRef;
             if (chEl && chEl.isConnected) {
-              if (rsub.before) chEl.style.setProperty(rsub.property, rsub.before, rsub.beforePriority || '');
+              if (rsub.scope !== 'inline') setScopedValue(chEl, rsub.scope, rsub.property, rsub.before);
+              else if (rsub.before) chEl.style.setProperty(rsub.property, rsub.before, rsub.beforePriority || '');
               else clearInlineProperty(chEl, rsub.property);
             }
             if (!entry.attached && chEl && rsub.ledgerSnap) {
@@ -6759,6 +6852,7 @@
             }
           }
         }
+        if (state.scope.charAt(0) === ':') applyForcedState();
         if (againRule && !ruleWasGone && !hadConvert) {
           state.redo.push(againRule);
           if (state.redo.length > 200) state.redo.shift();
@@ -7201,7 +7295,7 @@
     }
     if (r.kind === 'rule-edit') {
       var rWhy = '';
-      if (state.scope !== 'base') rWhy = 'Edit is set to ' + editScopeLabel() + ', not the base style';
+      if (ruleScope() !== r.ruleMatchSnap.scope) rWhy = 'Edit is set to ' + editScopeLabel() + ', not ' + (r.ruleMatchSnap.scope || 'the base style');
       else if (!isRuleInDocument(r.rule)) rWhy = 'the stylesheet rule is no longer in the page';
       if (rWhy) {
         showNotice('warning', 'Nothing redone', 'Redo skipped: ' + rWhy + '.');
@@ -7409,23 +7503,7 @@
 
   // Check whether an inline style property has been edited on any selected element.
   function isInlineStyleEdited(property) {
-    if (state.scope === 'base') {
-      for (var ri = 0; ri < state.ruleEdits.length; ri++) {
-        var re = state.ruleEdits[ri];
-        if (re && !re.attached && !re.converted && re.property === property) return true;
-      }
-    }
-    var sel = activeSelection();
-    for (var s = 0; s < sel.length; s++) {
-      var ledger = getLedger(sel[s], false);
-      if (!ledger) continue;
-      for (var i = 0; i < ledger.changes.length; i++) {
-        if (ledger.changes[i].property === property && ledger.changes[i].scope === 'inline') {
-          return true;
-        }
-      }
-    }
-    return false;
+    return rowHasQueuedChange(property);
   }
 
   // Reset a single inline style edit across all selected elements: removes
@@ -7441,41 +7519,41 @@
 
     // In a state or width scope the row's reset undoes that scoped edit.
     var scope = editScopeLabel();
-    if (scope === 'inline') {
-      for (var rei = state.ruleEdits.length - 1; rei >= 0; rei--) {
-        var re = state.ruleEdits[rei];
-        if (!re || re.attached || re.converted || re.property !== property) continue;
-        if (isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
-          var firstProps = re.steps[0].props;
-          if (re.shorthandOrigin && re.shorthandOrigin.shorthand) {
-            var sharedShorthand = false;
-            for (var oj = 0; oj < state.ruleEdits.length; oj++) {
-              var other = state.ruleEdits[oj];
-              if (!other || other === re || other.attached || other.converted) continue;
-              if (other.rule === re.rule && other.shorthandOrigin && other.shorthandOrigin.shorthand === re.shorthandOrigin.shorthand) {
-                sharedShorthand = true;
-                break;
-              }
+    for (var rei = state.ruleEdits.length - 1; rei >= 0; rei--) {
+      var re = state.ruleEdits[rei];
+      if (!re || re.attached || re.converted || re.property !== property || re.scope !== ruleScope()) continue;
+      if (!targets.some(function(el) { return matchesSelectorSafe(el, re.resolvedSelector); })) continue;
+      if (isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
+        var firstProps = re.steps[0].props;
+        if (re.shorthandOrigin && re.shorthandOrigin.shorthand) {
+          var sharedShorthand = false;
+          for (var oj = 0; oj < state.ruleEdits.length; oj++) {
+            var other = state.ruleEdits[oj];
+            if (!other || other === re || other.attached || other.converted) continue;
+            if (other.rule === re.rule && other.shorthandOrigin && other.shorthandOrigin.shorthand === re.shorthandOrigin.shorthand) {
+              sharedShorthand = true;
+              break;
             }
-            if (!sharedShorthand) {
-              restoreRuleProps(re.rule, re.shorthandOrigin.props, re.shorthandOrigin.shorthand);
-            } else {
-              restoreRuleProps(re.rule, firstProps, re.property);
-              showNotice('info', 'Reset as longhand', re.property + ' was written back as a longhand because another edited property shares ' + re.shorthandOrigin.shorthand + '.');
-            }
+          }
+          if (!sharedShorthand) {
+            restoreRuleProps(re.rule, re.shorthandOrigin.props, re.shorthandOrigin.shorthand);
           } else {
             restoreRuleProps(re.rule, firstProps, re.property);
+            showNotice('info', 'Reset as longhand', re.property + ' was written back as a longhand because another edited property shares ' + re.shorthandOrigin.shorthand + '.');
           }
+        } else {
+          restoreRuleProps(re.rule, firstProps, re.property);
         }
-        for (var hi = state.history.length - 1; hi >= 0; hi--) {
-          if (state.history[hi] && state.history[hi].isRuleEdit && state.history[hi].ruleEditId === re.id && !state.history[hi].attached) {
-            state.history.splice(hi, 1);
-          }
-        }
-        state.ruleEdits.splice(rei, 1);
       }
-      if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+      for (var hi = state.history.length - 1; hi >= 0; hi--) {
+        if (state.history[hi] && state.history[hi].isRuleEdit && state.history[hi].ruleEditId === re.id && !state.history[hi].attached) {
+          state.history.splice(hi, 1);
+        }
+      }
+      state.ruleEdits.splice(rei, 1);
     }
+    if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+    if (scope.charAt(0) === ':') applyForcedState();
     for (var ti = 0; ti < targets.length; ti++) {
       var element = targets[ti];
       var ledger = getLedger(element, true);
@@ -7833,6 +7911,7 @@
             resetBtn.style.display = 'inline-block';
             section.updateChanged(countCategoryChanges(entries));
             if (state.selection.length > 1) refreshRowForProperty(entry.property);
+            else populateRuleEditSlot(ruleEditSlot, entry.property);
           }, multiInfo);
           controlContainer.appendChild(control);
           row.appendChild(controlContainer);
@@ -7860,6 +7939,7 @@
           resetBtn.addEventListener('click', function(e) {
             e.stopPropagation();
             resetInlineStyleEdit(entry.property);
+            populateRuleEditSlot(ruleEditSlot, entry.property);
             dot.style.display = 'none';
             resetBtn.style.display = 'none';
             // Replace control with fresh one showing restored value
@@ -7874,6 +7954,7 @@
               resetBtn.style.display = 'inline-block';
               section.updateChanged(countCategoryChanges(entries));
               if (state.selection.length > 1) refreshRowForProperty(entry.property);
+              else populateRuleEditSlot(ruleEditSlot, entry.property);
             }, nextMulti);
             controlContainer.appendChild(freshControl);
             syncRowSliderVisibility(row);
@@ -13687,6 +13768,7 @@
   function isWidthScopeInactive() {
     if (state.scope === 'base' || state.scope.charAt(0) === ':') return false;
     var label = editScopeLabel();
+    if (label.indexOf('@container ') === 0) return !containerMatches(state.selectedElement, label);
     if (label.indexOf('@media ') !== 0) return false;
     var cond = label.slice(7).trim();
     if (typeof window.matchMedia === 'function') {
@@ -18618,7 +18700,7 @@
         if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
           if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
           else clearInlineProperty(orig.scopeElement, name);
-        } else if (scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope) || scope.indexOf('@media') === 0) {
+        } else if (scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope) || scope.indexOf('@media') === 0 || scope.indexOf('@container ') === 0) {
           // A state or breakpoint edit: drop it from the scoped preview rules.
           setScopedValue(orig.scopeElement, scope, name, '');
         } else {
@@ -18696,6 +18778,7 @@
       state.ruleEdits.splice(rei, 1);
     }
     if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+    if (state.scope.charAt(0) === ':') applyForcedState();
     clearRuleLosingBanner();
     state.narrowOnly = {};
     state.shadowModels = [];
@@ -19295,6 +19378,11 @@
 
   // Update the attach button label to reflect current change count
   function updateAttachButton() {
+    var summary = state.panel && state.panel.querySelector('[data-rule-summary]');
+    if (summary) {
+      summary.textContent = pendingRuleEdits().map(function(re) { return ruleLabel(re) + ' · ' + re.property + ': ' + re.current; }).join('\n');
+      summary.hidden = !summary.textContent;
+    }
     var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
     if (btn) {
       btn.textContent = 'Attach Changes (' + totalPendingChanges() + ')';
@@ -19486,6 +19574,7 @@
         src.nestedIn || '',
         src.sheet || '',
         src.media || '',
+        src.container || '',
         src.via || '',
         src.important ? '1' : '0',
         src.base ? '1' : '0'
@@ -19675,7 +19764,7 @@
           }
         }
         if (liveMembers.length > 0) {
-          var tRes = runToggleCheckOnRule(re.rule, re.property, re.current, re.priority, liveMembers, keepSet);
+          var tRes = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, liveMembers, keepSet);
           if (tRes.losing.length > 0) {
             showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length);
             var nextSnaps = [];
@@ -19695,12 +19784,13 @@
 
       var grp = null;
       for (var gi = 0; gi < groups.length; gi++) {
-        if (groups[gi].rule === re.rule) { grp = groups[gi]; break; }
+        if (groups[gi].rule === re.rule && groups[gi].scope === re.scope) { grp = groups[gi]; break; }
       }
       if (!grp) {
         var allMatched = queryPageElements(re.resolvedSelector || re.selector);
         grp = {
           rule: re.rule,
+          scope: re.scope,
           selector: re.selector,
           source: re.source,
           matches: allMatched.length || re.matches || effectiveSnaps.length,
@@ -19719,7 +19809,7 @@
       var tokEl = grp.memberEls.length > 0 && grp.memberEls[0] && grp.memberEls[0].isConnected ? grp.memberEls[0] : null;
       grp.changes.push({
         property: re.property,
-        scope: '',
+        scope: re.scope,
         original: re.original,
         current: re.current,
         token: tokEl ? tokenFor(tokEl, re.current, re.property) : '',
@@ -19734,8 +19824,9 @@
       var cc = g.changes.length;
       atts.push({
         type: 'style-rule-edit',
-        label: g.selector + ': ' + cc + ' rule change' + (cc !== 1 ? 's' : ''),
-        summary: g.selector + ' (styles ' + g.matches + ' element' + (g.matches === 1 ? '' : 's') + ')',
+        scope: g.scope,
+        label: ruleLabel(g) + ': ' + cc + ' rule change' + (cc !== 1 ? 's' : ''),
+        summary: ruleLabel(g) + ' (styles ' + g.matches + ' element' + (g.matches === 1 ? '' : 's') + ')',
         selector: g.selector,
         source: g.source,
         matches: g.matches,
@@ -20935,7 +21026,7 @@
         if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
           if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
           else clearInlineProperty(orig.scopeElement, name);
-        } else if ((scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope)) || scope.indexOf('@media') === 0) {
+        } else if ((scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope)) || scope.indexOf('@media') === 0 || scope.indexOf('@container ') === 0) {
           setScopedValue(orig.scopeElement, scope, name, '');
         } else {
           orig.scopeElement.style.removeProperty(name);

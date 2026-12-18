@@ -30,14 +30,14 @@ This spec builds on Inspect as it is after commit `d0ba535d`.
 **Scopes.**
 - Base (inline).
 - `:hover`, `:focus-visible` and `:active`.
-- `@media`.
+- `@media` and `@container` queries.
 
 Scoped previews go in `#__devtool_scoped_edits`; base resizes go in the override store.
 
 **Authored source.** `authoredSource` names the rule a value comes from. It covers:
 - nesting;
 - shorthands;
-- `@media`;
+- `@media` and `@container` queries;
 - `shared`, the count of other elements the rule styles.
 
 **Rows.** `detectControlType` picks the row type. `box-shadow`, `background-image`, `grid-template-*` and `font-family` are text rows today.
@@ -83,7 +83,7 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 **`state.changes` entry (one per property and scope in an element's ledger):**
 
 ```js
-{ property, scope,            // scope: '' | ':hover' | ':focus-visible' | ':active' | '@media <cond>'
+{ property, scope,            // scope: 'inline' | ':hover' | ':focus-visible' | ':active' | '@media <cond>' | '@container [name] <cond>'
   original, current,          // CSS text as authored/previewed
   token, source, resize?,     // as today
   layersOff?: [{id, css, index}], // §2a: turned-off shadow layers with their position among all layers, kept across popover close/reopen and undo
@@ -97,7 +97,7 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 
 ```js
 { id, rule /* CSSRule, in memory only */, sheetFingerprint, selector, property,
-  scope /* always '' in v1: base scope only */, priority, original, current, source,
+  scope /* '' for base, otherwise the state or full condition label */, priority, original, current, source,
   matches, members: [elementRef], attached: bool,
   steps: [{historyStep, props: [{property, value, priority}]}] }
 ```
@@ -116,11 +116,11 @@ Undo walks `subs` in reverse.
 
 **Attachment JSON** is what `indicator.js` sends and `overlay_format.go` reads:
 - `style-edit`: `{type, elements: [{selector, tag, id, classes, text}], changes: [change entries above], narrowOnly?: bool}`. These element descriptions are written for the AI. `elementRef` (`{xpath, fingerprint}`) is used only in frame messages.
-- `style-rule-edit`: `{type, selector, source, changes, matches, members}`.
+- `style-rule-edit`: `{type, selector, scope, source, changes, matches, members}`. Each change repeats the scope. The fields `source.media` and `source.container` carry the full enclosing at-rule labels when present.
 
 **Frame channel messages (§4):**
 - `{t:'hello', epoch}`;
-- `{t:'sync', epoch, element, changes, revisions}`;
+- `{t:'sync', epoch, scope, scopeLabel, element, changes, revisions}`;
 - `{t:'op', epoch, opId, seq, key, base, change}`;
 - `{t:'ack', opId, result:'applied'|'stale', current, revision}`;
 - `{t:'barrier', epoch, opId, action:'undo'|'redo'|'attach'|'reset', element}`;
@@ -142,8 +142,8 @@ Undo walks `subs` in reverse.
 
 **Rule edit, opt-in.**
 - **Apply to the rule** is offered when every selected element takes the property's value from the same rule.
-- **Add to a rule** is offered for a property no shared rule declares yet. It lists the readable rules that match every selected element and whose enclosing conditions are true now (`matchMedia` for `@media`, `CSS.supports` for `@supports`; rules inside `@container` are not offered in v1). They are ordered by how few other elements each also matches, and the user picks one.
-- **Effective on every member.** After a rule edit is previewed, its effect on each member is checked by toggling it: agnt's declaration is removed for a moment, in the same synchronous task, and put back. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. Nothing is queued for a member where the preview didn't show.
+- **Add to a rule** is offered for a property no shared rule declares yet. It lists readable rules in the chosen scope that match every selected element. Other enclosing conditions must be active. They are ordered by how few other elements each also matches, and the user picks one.
+- **Effective on every member.** For a live rule, agnt checks each member by removing the declaration briefly and restoring it in the same synchronous task. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. For forced states and inactive conditions, use the scoped declaration check below.
 - Rule identity is the `CSSRule` object itself, held in the editor. It is not a selector string or an index path, either of which would be retargeted by HMR or by inserted sheets.
 - The button is hidden when that rule is in a cross-origin sheet, since it cannot be read.
 
@@ -158,11 +158,20 @@ The page then shows what the source change will do: elements where a stronger ru
 - **Restoring the rule.** Each history step saves, for each property it changes, that property's value and priority before the step, as `{property, value, priority}`. A shorthand edit saves each longhand it touches. agnt never writes the whole declaration block (`cssText`) back. A change the application makes to another property of the same rule while the edit is queued is therefore left alone by undo and reset.
   - **Undo** writes back only the properties that step changed, from its saved values.
   - **Resetting one row** restores only that property, from the value saved by the rule's first step that changed it. When that property was authored inside a shorthand (`padding`, `background`) and no other edited property shares the shorthand, the shorthand's saved longhands are all written back. Otherwise the property is written as a longhand, with a notice saying so.
-- **Base scope only in v1.** Rule edits are offered only in the base scope.
-  - **Why.** The page's own `:hover` or `@media` rule edited in place shows nothing unless that state or width is active. Inspect's forced-state attribute works through agnt's scoped rules, not the page's `:hover` selector. The user would queue a change they cannot see, which breaks I1 and I3.
-  - **In a state or width scope**, only per-element edits are offered. They preview through agnt's scoped rules as today, and the `shared:` line names the page's rule.
 - **Two edits on one rule.** Editing padding and then color on one rule gives two steps, each saving only its own property. Undoing the color writes back only the color, so the padding edit stays. Tests cover both orders.
 - **Undo after the rule is gone.** If an attached rule edit's rule is no longer in the document, because the AI's change reloaded the sheet, undo writes nothing to the orphaned rule. It reverts only agnt's own previews, and the notice says `the stylesheet was reloaded; the attachment still carries this change`.
+
+### Rule edits in state, @media and @container scopes
+
+**Edit** sets the scope for per-element changes and both rule actions. **Apply to the rule** edits the readable declaration that wins in that scope for every selected element. **Add to a rule** lists matching rules in the same scope. Both use the resolved selector after CSS nesting. When no such rule exists, keep the per-element scoped preview. If a stylesheet cannot be read, explain why its rules are unavailable.
+
+- In `:hover`, `:focus-visible` or `:active`, the state must occur on the compound matching the element. Remove that pseudo-class for matching and keep it for specificity. An ancestor's state or a different state does not qualify. Refresh the forced-state view from the edited rule.
+- In `mq:<condition>`, compare the complete media condition after whitespace normalization. Match base-state selectors even when the window is outside the breakpoint. Edit the CSSRule in place and show “Edits the rule inside @media (min-width: 768px); visible when the window matches it”. For a forced state or inactive breakpoint, check the winning declaration in the chosen scope at preview and Attach.
+- List each distinct `cq:<name>|<condition>` with a matching selector once. An empty name gives an unnamed query. Require a size or inline-size ancestor for every selected element, with the exact name when specified. Disable unavailable options and explain, for example, “No container named card around this element”. A per-element edit nests its scoped selector inside the full `@container` query in `#__devtool_scoped_edits`. Its attachment says `applies: only inside @container card (min-width: 400px); write it in a @container rule for this element`. Rule edits require the exact name and condition. The panel indicates whether the query currently matches.
+
+The row action, pending summary and attachment identify the target, for example `Apply to .card:hover` or `Apply to .card (inside @media (min-width: 768px))`. After the header both formatters print `  scope: :hover; this edits the rule for that state only, not the base rule` for a state. For a query use its full label and “that condition”. Omit this line for base. The `rule:` line retains the enclosing media and container context.
+
+Undo, redo, row reset, Reset All, re-selection and Attach preserve the scope. Revalidation checks the written and resolved selector and the enclosing conditions. If the context changes, convert the edit to per-element previews in its original scope. Frame sync carries the scope key and label, and the frame lock also covers matching scoped rules.
 
 **Revalidation.**
 - **When:**
@@ -185,7 +194,7 @@ The page then shows what the source change will do: elements where a stronger ru
 **Utility classes.** When the rule matches more than three times the selection, or matches elements of other tags, Apply to the rule asks first. Example: `.p-4 styles 214 elements on this page (div, section, a …). Change all of them?`
 
 **Rule edits combined with per-element changes.**
-- A per-element change and a rule edit on the same property and scope can coexist. The per-element preview is written to win: inline, and `!important` when the rule's declaration, or any rule winning for that element, is `!important`. The page therefore shows the per-element value, and both are attached.
+- A per-element change and a rule edit on the same property and scope can coexist. Base previews use inline style with `!important` when needed. Scoped previews use an element-specific `!important` declaration in the chosen state or query. The page therefore shows the per-element value, and both are attached.
 - The AI line on the per-element change says `    note: this element also overrides the rule edit for .card below`.
 - When Apply to the rule is chosen while selected elements already have per-element changes to that property, a choice is offered: `Keep their own values` or `Drop them so the rule shows`. Dropping is part of the same history step.
 
@@ -249,7 +258,7 @@ In v1 a multi-selection opening Show at this width narrows to the primary elemen
 - The 200-element cap.
 - Ctrl+A in a text field selects text, not elements.
 
-**The sweep:** kinds `multi (per element)` and `multi (rule edit)`.
+**The sweep** covers multi-element changes and rule edits in base, hover and media scopes.
 
 **chromee2e:** 6 cards, 3 selected.
 - A padding change shows on those 3, and the AI line carries `shared:`.
@@ -665,7 +674,7 @@ For the panel:
 | E3 | Gradients (2b) | E2a | M |
 | E4 | Grid tracks, gap, overlay (2c) | E2a | L |
 | E6 | Show at this width with the channel protocol (4) | E1 | L |
-| E7b | Rule edits in place, base scope only, with revalidation; Mixed for the structured rows of shadow, gradient, grid and font | E7a, E2b, E3, E4, E5 | L |
+| E7b | Rule edits in place with revalidation; Mixed for the structured rows of shadow, gradient, grid and font | E7a, E2b, E3, E4, E5 | L |
 
 Each parser and serialiser (shadow, gradient, grid) is built and sized in its own slice (E2b, E3, E4), not in E2a.
 

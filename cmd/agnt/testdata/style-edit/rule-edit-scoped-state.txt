@@ -1,0 +1,5 @@
+style-rule-edit: .card:hover (styles 2 elements; the user chose to change the rule)
+  scope: :hover; this edits the rule for that state only, not the base rule
+  rule: .card:hover in /styles.css
+  padding: 4px → 20px
+    rule: .card:hover in /styles.css sets padding: 4px

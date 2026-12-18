@@ -1317,3 +1317,35 @@ func TestFormatStyleEdit_OverridesRuleEditNote(t *testing.T) {
 	got := formatStyleEditAttachment(info)
 	assertContains(t, got, "    note: this element also overrides the rule edit for .card below\n")
 }
+
+func TestFormatStyleRuleEditScopedGolden(t *testing.T) {
+	for _, name := range []string{"rule-edit-scoped", "rule-edit-scoped-container", "rule-edit-scoped-state", "style-edit-container"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join("testdata", "style-edit", name)
+			raw, err := os.ReadFile(path + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(path + ".txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var data map[string]interface{}
+			if err := json.Unmarshal(raw, &data); err != nil {
+				t.Fatal(err)
+			}
+			info := attachmentInfo{RawData: data, Selector: getStr(data, "selector")}
+			var got string
+			if getStr(data, "type") == "style-edit" {
+				extractStyleEditData(&info, data)
+				got = formatStyleEditAttachment(info)
+			} else {
+				extractStyleRuleEditData(&info, data)
+				got = formatStyleRuleEditAttachment(info)
+			}
+			if got != string(want) {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}

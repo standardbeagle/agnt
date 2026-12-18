@@ -1,0 +1,18 @@
+{
+  "type": "style-edit",
+  "selector": "#c1",
+  "changes": [
+    {
+      "property": "padding",
+      "scope": "@container card (min-width: 400px)",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card",
+        "sheet": "/styles.css",
+        "container": "@container card (min-width: 400px)",
+        "value": "4px"
+      }
+    }
+  ]
+}

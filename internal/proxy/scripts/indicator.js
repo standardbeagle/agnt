@@ -3986,7 +3986,9 @@
       if (sc.resize === 'move' && sc.property === 'transform') {
         lines.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
       }
-      if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
+      if (scope.indexOf('@container ') === 0) {
+        lines.push('    applies: only inside ' + scope + '; write it in a @container rule for this element');
+      } else if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
         lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for this element, leaving the base rule alone');
       }
       if (sc.token) {
@@ -4018,6 +4020,7 @@
             (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') +
             (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
             (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
+            (sc.source.container ? ' (inside ' + sc.source.container + ')' : '') +
             ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value +
             (sc.source.important ? ' !important' : '') +
             (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
@@ -4051,11 +4054,16 @@
     var matches = typeof d.matches === 'number' ? Math.round(d.matches) : 0;
     var elemWord = matches === 1 ? 'element' : 'elements';
     lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
+    if (d.scope) {
+      var kind = d.scope.charAt(0) === ':' ? 'state' : 'condition';
+      lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
+    }
     if (d.source && d.source.selector) {
       var topWhere = d.source.selector +
         (d.source.nestedIn ? ' (nested inside ' + d.source.nestedIn + ')' : '') +
         (d.source.sheet ? ' in ' + d.source.sheet : '') +
-        (d.source.media ? ' (inside ' + d.source.media + ')' : '');
+        (d.source.media ? ' (inside ' + d.source.media + ')' : '') +
+        (d.source.container ? ' (inside ' + d.source.container + ')' : '');
       lines.push('  rule: ' + topWhere);
     }
     if (d.members && d.members.length > 0) {
@@ -4088,7 +4096,8 @@
         var where = sc.source.selector +
           (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') +
           (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
-          (sc.source.media ? ' (inside ' + sc.source.media + ')' : '');
+          (sc.source.media ? ' (inside ' + sc.source.media + ')' : '') +
+          (sc.source.container ? ' (inside ' + sc.source.container + ')' : '');
         if (sc.source.value) {
           lines.push('    rule: ' + where +
             ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value +

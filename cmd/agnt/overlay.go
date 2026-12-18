@@ -704,19 +704,25 @@ type styleChange struct {
 // styleRuleEdit holds parsed data for a style-rule-edit attachment (§1).
 type styleRuleEdit struct {
 	Selector string
-	Source   *styleSource
-	Changes  []styleChange
-	Matches  int
-	Members  []styleElement
+	// Scope is the state or condition the rule edit applies to (":hover",
+	// "@media (min-width: 768px)", "@container card (min-width: 400px)"),
+	// "" for the base rule.
+	Scope   string
+	Source  *styleSource
+	Changes []styleChange
+	Matches int
+	Members []styleElement
 }
 
 // styleSource is where a value was authored: the rule's selector, the
 // stylesheet (a path on the page's origin), an enclosing @media/@container,
 // and the authored value (which may be var(--x) or clamp(...)).
 type styleSource struct {
-	Selector   string
-	Sheet      string
-	Media      string
+	Selector string
+	Sheet    string
+	Media    string
+	// Container is the enclosing @container ("@container card (min-width: 400px)").
+	Container  string
 	Value      string
 	Important  bool
 	Unreadable int
@@ -801,6 +807,7 @@ func parseStyleSource(src map[string]interface{}) *styleSource {
 	ss.Important, _ = src["important"].(bool)
 	ss.Via = getStr(src, "via")
 	ss.NestedIn = getStr(src, "nestedIn")
+	ss.Container = getStr(src, "container")
 	ss.Base, _ = src["base"].(bool)
 	ss.None, _ = src["none"].(bool)
 	if n, ok := src["shared"].(float64); ok {
@@ -913,6 +920,7 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 func extractStyleRuleEditData(info *attachmentInfo, data map[string]interface{}) {
 	re := &styleRuleEdit{
 		Selector: getStr(data, "selector"),
+		Scope:    getStr(data, "scope"),
 	}
 	if re.Selector == "" {
 		re.Selector = info.Selector

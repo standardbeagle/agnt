@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 30000 });
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; column-gap: 16px; }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="card" id="c" style="width: 120px; height: 40px">C</div>
@@ -320,6 +320,24 @@ const KINDS = [
       return !!rule && rule.style.getPropertyValue('padding') === '20px';
     },
   },
+  ...[':hover', '@media (min-width: 9999px)'].map((scope) => ({
+    name: scope + ' rule edit',
+    isRuleEdit: true,
+    scope, prop: 'margin-left', value: '20px',
+    setup(t) {
+      t.win.matchMedia = () => ({ matches: false });
+      t.se.setScope(scope === ':hover' ? scope : 'mq:(min-width: 9999px)');
+    },
+    make(t) {
+      expect(t.se.applyToRule(this.prop, this.value, { confirmedUtility: true }).ok).toBe(true);
+    },
+    shows(t) {
+      const rules = [...t.win.document.styleSheets[0].cssRules];
+      const rule = scope === ':hover' ? rules.find(r => r.selectorText === '.card:hover')
+        : rules.find(r => r.media).cssRules[0];
+      return rule.style.getPropertyValue(this.prop) === this.value;
+    },
+  })),
 ];
 
 function queued(t, k, el) {

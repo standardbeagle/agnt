@@ -261,6 +261,17 @@ describe('Inspect E6: Show at this width (two-runtime MessageChannel)', () => {
     expect(main.panel().getAttribute('data-frame-readonly')).toBeNull();
   });
 
+  it('carries the exact page media scope through sync and panel edits in the frame', async () => {
+    const scope = 'mq:(max-width: 767px)';
+    const scopeLabel = '@media (max-width: 767px)';
+    const { main, frame, bridge } = await setupPair({ scope });
+    expect(bridge.log.m2f.find(m => m.t === 'sync')).toMatchObject({ scope, scopeLabel });
+    frame.se.editProperty('padding', '14px');
+    await flush(40);
+    expect(main.se.getChanges(main.el('a'))[0]).toMatchObject({ scope: scopeLabel, current: '14px' });
+    expect(main.se.applyToRule('padding', '17px', { confirmedUtility: true }).reason).toBe('frame-locked');
+  });
+
   it('two committed edits to one key in quick succession give two ops and two history steps, in commit order, with no stale rejection', async () => {
     const { main, frame, bridge } = await setupPair();
 

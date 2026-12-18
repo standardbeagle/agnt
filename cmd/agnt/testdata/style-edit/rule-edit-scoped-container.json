@@ -1,0 +1,25 @@
+{
+  "type": "style-rule-edit",
+  "selector": ".card",
+  "scope": "@container card (min-width: 400px)",
+  "matches": 2,
+  "source": {
+    "selector": ".card",
+    "sheet": "/styles.css",
+    "container": "@container card (min-width: 400px)"
+  },
+  "changes": [
+    {
+      "property": "padding",
+      "scope": "@container card (min-width: 400px)",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card",
+        "sheet": "/styles.css",
+        "container": "@container card (min-width: 400px)",
+        "value": "4px"
+      }
+    }
+  ]
+}

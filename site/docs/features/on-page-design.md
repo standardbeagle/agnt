@@ -76,6 +76,11 @@ an excerpt and its source.
   example, if a tile grows from 100px to 120px on hover, **Hover** shows
   120 in the width row. A width edit shows when the page is that wide
   (try it in responsive mode).
+  The menu also lists container queries for the selected elements.
+  A named query such as `@container card (min-width: 400px)` is available
+  only when every selected element is inside a size container named
+  `card`. A disabled entry explains which container is missing. The
+  preview appears when the container meets the condition.
   The palette shows which state or width it is editing. Picking another
   element starts again at the base style.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
@@ -108,9 +113,13 @@ an excerpt and its source.
   classes, with live counts. An edit then applies to each of them as one
   undo step, and values that differ show `Mixed`. With several elements
   selected, or on a row you already changed, **Apply to the rule** changes
-  the stylesheet rule they share, in place, so the page shows exactly what
-  the source change will do; **Add to a rule** puts a new property in a
-  rule that matches them all.
+  the shared rule in place. It works in every **Edit** scope. Inspect
+  chooses the rule that supplies the property for all selected elements
+  in that state or inside that exact media or container query. You can
+  edit a breakpoint before the window reaches it. **Add to a rule** lists
+  rules in the same scope that match every selected element. If none
+  match, you can still edit each element. The button, pending changes
+  and attachment name the scope so your AI can find the right rule.
   When you move or resize several elements, Inspect scales each element's
   value in its own unit, including `%`, `rem`, `fr` and `vw`. If it can't
   keep a unit, as with `auto`, `calc()` or other keywords, it uses pixels
@@ -206,14 +215,15 @@ style-edit: html > body > main > section > h1
   the rule line names the shorthand. A hover or focus edit names the page's
   `:hover` rule, or says there is none yet. A property no rule sets says so.
 - With a React dev build, the component and its source file are included.
-- A state or width edit carries its scope, `(:hover)` or
-  `(@media (max-width: 767px))`, and a line saying to put it in that rule and
-  leave the base style alone.
+- A state, width or container edit carries its scope. For example,
+  `@container card (min-width: 400px)` tells your AI which query to edit
+  while leaving the base style alone.
 
 ## Limits
 
-- Rule edits apply only in the base style, not to a hover or width scope,
-  and not to a rule in a cross-origin stylesheet.
+- Inspect can change a rule in place only if the browser allows it to
+  read the stylesheet. Attach or undo pending rule edits before opening
+  **Show at this width** for an element they affect.
 - Several elements can't be edited inside the responsive frame; Show at
   this width narrows to the first one.
 - A move (the grip above the element) previews as a `transform`; your

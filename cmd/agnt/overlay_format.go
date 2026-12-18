@@ -1140,6 +1140,15 @@ func narrowOnlyNote(changes []styleChange) string {
 	return "only on the page at narrow width"
 }
 
+// styleContainer names the @container a rule sits in, as the
+// "(inside ...)" suffix both formatters print after the rule.
+func styleContainer(src *styleSource) string {
+	if src == nil || src.Container == "" {
+		return ""
+	}
+	return " (inside " + src.Container + ")"
+}
+
 // formatStyleEditAttachment renders a style-edit attachment identically to
 // indicator.js's formatStyleEditBlock (invariant I4: both formatters agree
 // line for line).
@@ -1184,7 +1193,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.Resize == "move" && ch.Property == "transform" {
 			b.WriteString("    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
 		}
-		if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
+		if strings.HasPrefix(scope, "@container ") {
+			b.WriteString(fmt.Sprintf("    applies: only inside %s; write it in a @container rule for this element\n", scope))
+		} else if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
 			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
 		}
 		if ch.Token != "" {
@@ -1224,6 +1235,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				if src.Media != "" {
 					where += " (inside " + src.Media + ")"
 				}
+				where += styleContainer(src)
 				imp := ""
 				if src.Important {
 					imp = " !important"
@@ -1275,10 +1287,12 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	var source *styleSource
 	var members []styleElement
 	var changes []styleChange
+	scope := ""
 	if re != nil {
 		if re.Selector != "" {
 			selector = re.Selector
 		}
+		scope = re.Scope
 		matches = re.Matches
 		source = re.Source
 		members = re.Members
@@ -1291,6 +1305,13 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		elemWord = "element"
 	}
 	b.WriteString(fmt.Sprintf("style-rule-edit: %s (styles %d %s; the user chose to change the rule)\n", selector, matches, elemWord))
+	if scope != "" {
+		kind := "condition"
+		if strings.HasPrefix(scope, ":") {
+			kind = "state"
+		}
+		b.WriteString(fmt.Sprintf("  scope: %s; this edits the rule for that %s only, not the base rule\n", scope, kind))
+	}
 	if source != nil && source.Selector != "" {
 		where := source.Selector
 		if source.NestedIn != "" {
@@ -1302,6 +1323,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		if source.Media != "" {
 			where += " (inside " + source.Media + ")"
 		}
+		where += styleContainer(source)
 		b.WriteString("  rule: " + where + "\n")
 	}
 	if len(members) > 0 {
@@ -1337,6 +1359,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 			if src.Media != "" {
 				where += " (inside " + src.Media + ")"
 			}
+			where += styleContainer(src)
 			imp := ""
 			if src.Important {
 				imp = " !important"

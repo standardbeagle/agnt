@@ -1,0 +1,4 @@
+style-edit: #c1
+  padding: 4px → 20px (@container card (min-width: 400px))
+    applies: only inside @container card (min-width: 400px); write it in a @container rule for this element
+    rule: .card in /styles.css (inside @container card (min-width: 400px)) sets padding: 4px
