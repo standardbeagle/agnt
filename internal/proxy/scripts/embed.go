@@ -202,6 +202,9 @@ var (
 	//go:embed style-editor-loader.js
 	styleEditorLoaderJS string
 
+	//go:embed style-editor-ext-effects.js
+	styleEditorEffectsJS string
+
 	//go:embed style-editor-ext-layout.js
 	styleEditorLayoutJS string
 
@@ -945,9 +948,10 @@ func GetScriptNames() []string {
 const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
 
 var styleEditorExtensions = map[string]string{
+	"effects":    styleEditorEffectsJS,
+	"grid-areas": styleEditorGridAreasJS,
 	"layout":     styleEditorLayoutJS,
 	"source":     styleEditorSourceJS,
-	"grid-areas": styleEditorGridAreasJS,
 }
 
 // StyleEditorExtNames returns a fresh sorted list of registered editors.

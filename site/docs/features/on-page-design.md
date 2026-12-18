@@ -149,6 +149,36 @@ When the map outgrows the track list, **Add a track** extends it in a
 separate undo step. To place children, choose their areas and click
 **Assign children**. One undo restores all those placements.
 
+### Filters
+
+Choose **Edit** beside **filter** or **backdrop-filter**. Add a function,
+drag its grip to change the order, or switch it off to compare the result.
+Use the slider or type a number. For a drop shadow, edit its offsets, blur
+and colour. Inspect keeps URL references and unfamiliar functions as written.
+Use the text row to change them.
+
+### Transforms
+
+Choose **Edit** beside **transform** to translate, rotate, scale or skew.
+Drag functions into a different order or turn one off. Your units stay in
+place, including percentages, rem, turns and radians. A move you made with
+the handle appears here too. Use **transform-origin** to pick one of nine
+positions or type a value. Matrices and 3D transforms stay in the text row.
+
+### Transitions and animations
+
+Choose **Edit** beside **transition** or **animation** to adjust layers,
+durations, delays and easing. Pick a preset, type a timing function or drag
+the two points on a cubic Bézier curve. For animations you can also choose
+a keyframe name, repeats, direction, fill mode and play state. Inspect keeps
+unknown names and lets you edit `steps()` and `linear()` as text.
+
+**Preview** restarts an animation. For a transition, start in the base style
+to preview the element's hover state and return. The editor tells you when
+there's no hover state or a reduced-motion rule applies. Preview leaves your
+change queue alone. When the page uses separate properties, the AI sees
+which ones you changed.
+
 ### Layers
 
 Choose **Layers** beside **Re-select** to see the path from the page body to

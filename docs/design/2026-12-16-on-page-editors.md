@@ -895,3 +895,66 @@ string per row, single spaces between cells, right padding for column
 alignment and `.` for empty cells. Both AI formatters keep the exact value
 and derive an additional line from it, for example
 `    areas: "head head" / "side main" (2 rows × 2 columns)`.
+
+## 12. Filter, transform and motion editors
+
+The first **Edit** click on an effects row loads the shared `effects` extension
+(§10). The row keeps its text input. All three dialogs use the panel content
+bounds, the §2.0 guards and the §0 read order. A failed guard leaves a notice.
+The editor preserves untouched functions and units from the specified CSS
+available to Inspect. The browser may have normalised that CSS already.
+
+A slider or curve drag previews between pointer movements. Release restores
+the pre-drag declaration before validating and committing one undo step.
+Escape cancels the drag. A field, add, removal, move or toggle is one step.
+Off functions use the shadow editor's `layersOff` attachment data, including
+their position, and are omitted from the page value. An empty list emits
+`none`.
+
+### Filter
+
+Both `filter` and `backdrop-filter` have an ordered list with a drag grip,
+move buttons, an on/off control and removal. The add menu offers blur
+(0–50px), brightness, contrast and saturate (0–300%), grayscale, invert,
+opacity and sepia (0–100%), hue-rotate (0–360deg) and drop-shadow. Unitless
+ratios display as percentages. Drop-shadow uses the text-shadow parser for
+two offsets, non-negative blur and colour. URL references, unknown functions
+and arguments the fields cannot represent stay locked with their CSS visible.
+Only the text row edits their contents.
+
+### Transform
+
+The list edits translate, rotate, scale and skew, including the X and Y
+variants of translate, scale and skew. The number fields retain units such
+as rem, %, turn and rad. The separate translate, rotate and scale properties
+have their own rows. Transform origin has nine positions and a text field.
+A matrix, matrix3d, perspective or 3D transform makes the entire transform
+read-only in the dialog. Inspect never decomposes it.
+
+A queued handle translation supplies the starting transform. When it lives
+in the base override store, the editor continues in that store with a move
+history snapshot, preserving the move note and the previous override.
+
+### Motion
+
+Transition layers have a property field with common suggestions, duration,
+timing function and delay. Animation layers use keyframe names from readable
+stylesheets, plus none and the current name, with duration, timing function,
+delay, iteration count, direction, fill mode and play state. Timing accepts
+presets, text including steps() and linear(), and cubic-bezier() with four
+numbers and two draggable points on a 120 × 120 SVG. X stays in [0, 1].
+Y can overshoot. Ambiguous shorthand expressions such as var() stay in the
+text row.
+
+The editor uses a shorthand when the source exposes that shorthand. Otherwise
+it reads each longhand separately. Property or name determines the layer count.
+Shorter lists repeat as in CSS. A field changes only its own column. Removing
+a layer adjusts the parallel lists whose values would otherwise shift, with
+one undo step. The attachment's property names identify the form used.
+
+In base scope, transition **Preview** temporarily forces the page's hover
+rules and queued hover edits, then restores the prior state. Without a hover
+target the dialog explains why there is nothing to transition between.
+Animation **Preview** temporarily sets animation-name to none, flushes style
+and restores it. Neither action queues an edit or changes classes.
+The dialog reports matching reduced-motion rules in readable sheets.

@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 30000 });
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; grid-template-rows: 80px; grid-template-areas: ". ."; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { filter: blur(2px); transform: rotate(2deg); transition: opacity 1s; padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; grid-template-rows: 80px; grid-template-areas: ". ."; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="card" id="c" style="width: 120px; height: 40px">C</div>
@@ -236,6 +236,21 @@ const KINDS = [
     prop: 'transform', scope: 'inline', value: 'translate(40px, 0px)',
     shows: (t) => /translate\(40px, 0px\)/.test(overrides(t)),
   },
+  ...[
+    ['filter', 'filter', 'blur(2px) blur(0px)'],
+    ['transform', 'transform', 'rotate(2deg) translate(0px, 0px)'],
+    ['transition', 'motion', 'opacity 1s, opacity 200ms'],
+  ].map(([prop, kind, value]) => ({
+    name: prop + ' editor',
+    setup: async t => {
+      t.win.eval(shipped('style-editor-ext-effects.js'));
+      press(t.win, t.panel().querySelector(`[data-property-control="${prop}"] [data-${kind}-button]`));
+      await tick();
+    },
+    make: t => press(t.win, t.root.querySelector(`[data-${kind}-editor] [data-${kind}-add]`)),
+    prop, scope: 'inline', value,
+    shows: t => t.el('a').style.getPropertyValue(prop) === value,
+  })),
   {
     name: 'box-shadow (base)',
     setup: () => {},

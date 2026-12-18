@@ -77,6 +77,8 @@
   var SELECTION_CAP = 200;
 
   var STRUCTURED_PROPERTIES = {
+    'filter': true, 'backdrop-filter': true, 'transform': true,
+    'transition': true, 'animation': true,
     'box-shadow': true,
     'text-shadow': true,
     'background-image': true,
@@ -420,8 +422,40 @@
   // select follows Re-select. queueMove takes serializable change data plus
   // local apply/restore callbacks which never enter the attachment. The rest
   // are shared panel primitives, selector and source lookup, and notices.
+  // Effects share the CSS tokenizer, visual guards and scoped preview path.
+  // change reads a snapshot for the current scope. commitProperties groups sibling
+  // longhands in one history step. A move continues through the handle's override store
+  // and queueResize so undo restores the previous override and move note.
+  // savedOff keeps disabled functions available after Attach clears the queue.
+  // watchMenu owns dismissal and refresh after history navigation.
   function extensionHost() {
     return {
+      css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
+      readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
+      scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
+      // Hover replay reuses forced-state selectors and the scoped rule map.
+      hoverCss: pageStateCss, forceAttribute: FORCE_STATE_ATTR,
+      hasHover: function(el) {
+        var rules = scopedRules[el.getAttribute(SCOPE_OID_ATTR)];
+        return !!(rules && rules[':hover'] && Object.keys(rules[':hover']).length);
+      },
+      change: function(prop) {
+        return snapshotLedger([prop], editScopeLabel()).changes.map(function(c) { return c.change; })[0];
+      },
+      savedOff: function(prop) {
+        return getSavedShadowModel(state.selectedElement, prop, editScopeLabel()) || [];
+      },
+      commitProperties: commitExtensionProperties,
+      commitMove: queueResize,
+      watchMenu: function(close, refresh) {
+        if (state.activeMenuCloser) state.activeMenuCloser(false);
+        state.activeMenuCloser = close;
+        state.activeShadowRefresh = refresh;
+        return function() {
+          if (state.activeMenuCloser === close) state.activeMenuCloser = null;
+          if (state.activeShadowRefresh === refresh) state.activeShadowRefresh = null;
+        };
+      },
       selectedElement: function() { return state.selectedElement; },
       selection: getSelection, isOpen: isOpen, scope: function() { return state.scope; },
       panel: function() { return state.panel; },
@@ -468,6 +502,26 @@
         root.insertBefore(alert, root.firstChild);
       }
     };
+  }
+
+  // Removing a motion layer can shorten several parallel longhand lists.
+  // Reuse multi-edit snapshots for the affected (element, property) pairs.
+  function commitExtensionProperties(prop, edits) {
+    var subs = [], targets = getSelection();
+    edits.forEach(function(edit) {
+      if (edits.length === 1 || (state.frameClient && state.frameClient.active)) {
+        applyInlineStyleEdit(edit.property, edit.value, undefined, undefined, { commitStep: true });
+      } else {
+        applyMultiStyleEdit(targets, edit.property, targets.map(function() { return edit.value; }),
+          undefined, undefined, { collect: subs });
+      }
+      refreshRowForProperty(edit.property);
+    });
+    if (!subs.length) return;
+    if (!state.redoing) state.redo = [];
+    state.history.push({ id: nextHistoryId(), multi: true, longhands: true, property: prop, scope: editScopeLabel(),
+      element: state.selectedElement, subs: subs, at: Date.now() });
+    if (state.history.length > 200) state.history.shift();
   }
 
   window.__devtool_style_editor_ext_register = function(name, factory) {
@@ -2887,7 +2941,7 @@
     ],
     'Effects': [
       'opacity', 'box-shadow', 'transform', 'transition', 'filter',
-      'animation', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode'
+      'backdrop-filter', 'translate', 'rotate', 'scale', 'animation', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode'
     ]
   };
 
@@ -2992,6 +3046,15 @@
       }
       groups[shc].push({ category: shc, property: shp, value: shv.trim(), isDefault: false });
     }
+
+    // Browsers enumerate the motion longhands, even for a shorthand rule.
+    ['transition', 'animation'].forEach(function(prop) {
+      var rows = groups.Effects;
+      if (rows.some(function(row) { return row.property === prop; })) return;
+      var set = rows.some(function(row) { return row.property.indexOf(prop + '-') === 0 && !row.isDefault; });
+      groups.Effects.push({ category: 'Effects', property: prop,
+        value: computed.getPropertyValue(prop), isDefault: !set });
+    });
 
     // Flatten in category order; within a category, in the order a design
     // panel shows them (DESIGN_ORDER), then alphabetical.
@@ -5732,12 +5795,20 @@
     var keys = Object.keys(info.props);
     var snap = snapshotLedgerFor(ledger, keys, label);
     applyResizeToLedger(ledger, info, label);
+    if (info.layersOff) {
+      ledger.changes.forEach(function(ch) {
+        if (ch.property !== 'transform' || ch.scope !== label) return;
+        if (info.layersOff.length) ch.layersOff = cloneLayersOff(info.layersOff);
+        else delete ch.layersOff;
+      });
+    }
     if (!state.redoing) state.redo = [];
     state.history.push({ id: nextHistoryId(), element: el, resize: true, queued: true, kind: info.kind || 'resize', oid: info.oid,
-      prevRule: info.prevRule, before: info.before, props: info.props, scope: label,
+      prevRule: info.prevRule, before: info.before, props: info.props, scope: label, layersOff: info.layersOff,
       scopedPrev: info.scopedPrev || null, fixedNotes: info.fixedNotes || null, ledger: snap, at: Date.now() });
     if (state.history.length > 200) state.history.shift();
     updateAttachButton();
+    if (info.props.transform && state.activeShadowRefresh) state.activeShadowRefresh('transform');
     refreshRowForProperty('width');
     refreshRowForProperty('height');
     if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
@@ -6010,7 +6081,7 @@
         for (var j = 0; j < ledger.changes.length; j++) {
           var ch = ledger.changes[j];
           if (ch.scope !== (entry.scopeSelector || entry.scope || 'inline')) continue;
-          if (entry.resize ? parts[i].props[ch.property] : ch.property === entry.property) add(el, ch);
+          if (entry.resize ? parts[i].props[ch.property] : ch.property === (parts[i].property || entry.property)) add(el, ch);
         }
       }
     }
@@ -6448,7 +6519,9 @@
 
     if (!anyChanged || subs.length === 0) return;
 
-    if (!state.undoing) {
+    if (opts && opts.collect) {
+      Array.prototype.push.apply(opts.collect, subs);
+    } else if (!state.undoing) {
       var top = state.history[state.history.length - 1];
       var canCoalesce = !(opts && opts.commitStep) && top && !top.attached && top.multi && !top.resize &&
         top.property === property && (top.scope || 'inline') === label &&
@@ -7075,6 +7148,7 @@
         refreshRowForProperty('height');
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         notifyTransformMoved(el);
+        if (entry.props.transform && state.activeShadowRefresh) state.activeShadowRefresh('transform');
         if (entry.attached || el !== state.selectedElement) {
           warnUndoneOnPageOnly('The ' + (entry.kind === 'move' ? 'move' : 'resize') + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : ''), entry);
         }
@@ -7279,6 +7353,7 @@
         multi: true,
         kind: mScope !== 'inline' ? 'multi-scoped' : 'multi-inline',
         gridParent: entry.gridParent,
+        longhands: entry.longhands,
         property: entry.property,
         scope: mScope,
         element: entry.element,
@@ -7288,7 +7363,7 @@
     var el = entry.element;
     if (entry.resize && entry.queued) {
       return { kind: 'resize', element: el, info: { element: el, oid: entry.oid, kind: entry.kind, props: entry.props,
-        before: entry.before, prevRule: entry.prevRule, scope: entry.scope, scopedPrev: entry.scopedPrev } };
+        before: entry.before, prevRule: entry.prevRule, scope: entry.scope, scopedPrev: entry.scopedPrev, layersOff: entry.layersOff } };
     }
     if (entry.resize) return null; // a resize sent without Inspect is not Inspect's to redo
     if (entry.variable) {
@@ -7297,7 +7372,8 @@
     }
     var curFontNote = '';
     var curTracksNote = '';
-    var curLayersOff = null;
+    // Redoing an enable must clear the previous step's disabled functions.
+    var curLayersOff = /^(filter|backdrop-filter|transform|translate|rotate|scale)$/.test(entry.property) ? [] : null;
     var targetScope = entry.scope || 'inline';
     if (el === state.selectedElement) {
       for (var ci = 0; ci < state.changes.length; ci++) {
@@ -7416,7 +7492,13 @@
           queueMultiResize({ kind: r.dragKind, scope: mScope, items: r.items });
           if (state.selectedElement) notifyTransformMoved(state.selectedElement);
         } else {
-          applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined, { commitStep: true, gridParent: r.gridParent });
+          if (r.longhands) {
+            var edits = r.subs.filter(function(sub) { return sub.elementRef === r.element; });
+            commitExtensionProperties(r.property, edits);
+            if (state.activeShadowRefresh) state.activeShadowRefresh(r.property);
+          } else {
+            applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined, { commitStep: true, gridParent: r.gridParent });
+          }
           refreshRowForProperty(r.property);
           if (state.activeGridRefresh) state.activeGridRefresh(r.property);
         }
@@ -9827,6 +9909,7 @@
       'transition: border-color 0.15s ease'
     ].join(';');
 
+    input.setCommittedValue = function(v) { lastApplied = input.value = v; };
     function commit() {
       var v = input.value;
       if (v !== lastApplied) {
@@ -11756,6 +11839,8 @@
 
   function cloneShadowLayers(layers) {
     if (!layers || !layers.length) return [];
+    // Effects use this history slot for disabled functions only.
+    if (layers[0].css !== undefined) return cloneLayersOff(layers);
     var res = [];
     for (var i = 0; i < layers.length; i++) {
       res.push(cloneShadowLayer(layers[i]));
@@ -18433,10 +18518,53 @@
   // Regex for numeric values with optional CSS unit.
   var NUMERIC_VALUE_RE = /^-?\d+\.?\d*(px|rem|em|%|vw|vh)?$/;
 
+  function EffectControl(property, value, onChange, kind) {
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;width:100%';
+    var input = TextInput(value, function(v) {
+      onChange(v, { commitStep: true, layersOff: [], shadowModel: null });
+    });
+    input.style.cssText += ';min-width:0;flex:1';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.title = 'Edit ' + property;
+    button.setAttribute('data-' + kind + '-button', property);
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-expanded', 'false');
+    button.style.cssText = 'cursor:pointer;color:inherit;background:none;border:1px solid ' + TOKENS.colors.border + ';border-radius:4px';
+    button.textContent = 'Edit ▾';
+    wrap.appendChild(input);
+    wrap.appendChild(button);
+    function fallback(text) {
+      button.remove();
+      var notice = document.createElement('small');
+      notice.setAttribute('data-' + kind + '-notice', '');
+      notice.textContent = text;
+      notice.style.flexBasis = '100%';
+      wrap.appendChild(notice);
+    }
+    button.onclick = function(e) {
+      e.stopPropagation();
+      if (button.getAttribute('aria-expanded') === 'true') return state.activeMenuCloser(true);
+      var el = state.selectedElement, scope = editScopeLabel();
+      button.disabled = true;
+      button.textContent = 'Loading…';
+      function ready() { button.disabled = false; button.textContent = 'Edit ▾'; }
+      loadExtension('effects').then(function(api) {
+        ready();
+        if (button.isConnected && state.selectedElement === el && editScopeLabel() === scope) {
+          api.open(kind, property, button, input, onChange, fallback);
+        }
+      }, ready);
+    };
+    return wrap;
+  }
+
   // Detect the appropriate control type for a CSS property and value.
-  // Returns {type: 'font'|'shadow'|'gradient'|'color'|'numeric'|'multivalue'|'dropdown'|'text', config: {...}}
-  // where config contains control-specific parameters.
   function detectControlType(property, value) {
+    if (/^(backdrop-)?filter$/.test(property)) return { type: 'filter' };
+    if (/^(transform(-origin)?|translate|rotate|scale)$/.test(property)) return { type: 'transform' };
+    if (/^(transition|animation)$/.test(property)) return { type: 'motion' };
     var v = (value || '').trim();
 
     // 0. font-family -> FontPicker
@@ -18513,6 +18641,8 @@
     var detected = detectControlType(property, value);
 
     switch (detected.type) {
+      case 'filter': case 'transform': case 'motion':
+        return EffectControl(property, value, onChange, detected.type);
       case 'font':
         return FontPicker(value, onChange);
       case 'shadow':
