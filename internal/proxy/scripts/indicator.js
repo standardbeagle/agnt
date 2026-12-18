@@ -4031,6 +4031,18 @@
     if (cells) lines.push('    areas: ' + rows.join(' / ') + ' (' + rows.length + ' rows × ' + cells.length + ' columns)');
   }
 
+  function widthLines(lines) {
+    var seen = Object.create(null);
+    return function(ch) {
+      if (ch.widths && !seen[ch.scope]) {
+        seen[ch.scope] = true;
+        lines.push('    widths: ' + ch.widths);
+      }
+      if (ch.overriddenAt) lines.push('    overridden at: ' + ch.overriddenAt);
+      if (ch.seenAt > 0) lines.push('    seen at: ' + Math.round(ch.seenAt) + 'px in responsive mode');
+    };
+  }
+
   // formatStyleEditBlock formats a style-edit attachment identically to
   // cmd/agnt/overlay_format.go's formatStyleEditAttachment (invariant I4).
   function formatStyleEditBlock(data) {
@@ -4056,6 +4068,7 @@
     } else if (d.element && d.element.tag) {
       lines.push('  element: ' + describeStyleElementTag(d.element));
     }
+    var widths = widthLines(lines);
     var seChanges = d.changes || [];
     for (var sci = 0; sci < seChanges.length; sci++) {
       var sc = seChanges[sci];
@@ -4099,9 +4112,7 @@
       if (sc.fontNote) {
         lines.push('    font: ' + sc.fontNote);
       }
-      if (typeof sc.seenAt === 'number' && sc.seenAt > 0) {
-        lines.push('    seen at: ' + Math.round(sc.seenAt) + 'px in responsive mode');
-      }
+      widths(sc);
       if (sc.overridesRuleEdit || sc.overridesRuleSelector) {
         var ovSel = sc.overridesRuleSelector || sc.overridesRuleEdit;
         lines.push('    note: this element also overrides the rule edit for ' + ovSel + ' below');
@@ -4160,10 +4171,11 @@
     var selector = d.selector || '';
     var matches = typeof d.matches === 'number' ? Math.round(d.matches) : 0;
     var elemWord = matches === 1 ? 'element' : 'elements';
+    var widths = widthLines(lines);
     if (d.type === 'style-new-rule') {
       lines.push('style-new-rule: ' + selector + ' (matches ' + matches + ' ' + elemWord + '; the user chose this selector)');
       if (d.scope) lines.push('  scope: ' + d.scope);
-      (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); });
+      (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); widths(ch); });
       lines.push('  place: ' + d.placement);
     } else {
       lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
@@ -4195,6 +4207,7 @@
     for (var ci = 0; ci < changes.length; ci++) {
       var sc = changes[ci];
       lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
+      widths(sc);
       appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
       appendClipDescription(lines, sc);

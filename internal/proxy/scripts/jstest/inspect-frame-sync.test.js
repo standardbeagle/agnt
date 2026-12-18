@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageChannel } from 'node:worker_threads';
-import { loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { shipped, loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -159,7 +159,9 @@ async function setupPair(opts = {}) {
   const frame = bootRuntime(opts.frameHtml || FRAME_HTML, { innerWidth: 766 });
 
   main.se.open(main.el('a'));
+  if (opts.multi) main.se.setSelection([main.el("a"), main.el("b")]);
   main.se.setScope(opts.scope || 'max');
+  if (opts.configure) opts.configure(main);
 
   const hooks = opts.hooks || {};
   const bridge = createBridgedChannels(hooks);
@@ -823,4 +825,139 @@ describe('Inspect E6: Show at this width (two-runtime MessageChannel)', () => {
     expect(tried2).toEqual([899, 600, 750]);
     expect(main.fs.getMainSession().width).toBe(750);
   });
+});
+
+describe('Responsive selection', () => {
+  it('resolves each member, previews both, and groups a commit through undo, redo and Attach', async () => {
+    const { main, frame } = await setupPair({ multi: true, configure(t) {
+      t.win.eval(shipped('style-editor-ext-widths.js'));
+    } });
+    expect(frame.se.getSelection().map(e => e.id)).toEqual(['a', 'b']);
+    frame.se.editProperty('padding', '21px');
+    await flush(40);
+    expect(main.fs.getHistory()).toHaveLength(1);
+    expect(frame.scopedCss().match(/padding: 21px/g)).toHaveLength(2);
+    for (const id of ['a', 'b']) expect(main.se.getChanges(main.el(id))[0]).toMatchObject({
+      property: 'padding', current: '21px', seenAt: 766, widths: 'below 768px',
+    });
+    expect(main.panel().querySelector('[data-changed-widths]').textContent).toBe('below 768px');
+    frame.fs.sendBarrier('undo');
+    await flush(40);
+    expect(main.scopedCss()).not.toContain('21px');
+    frame.fs.sendBarrier('redo');
+    await flush(40);
+    frame.fs.sendBarrier('attach');
+    await flush(40);
+    expect(main.attached).toHaveLength(1);
+    const data = main.attached[0].data;
+    expect(data.elements.map(el => el.id)).toEqual(['a', 'b']);
+    expect(data.changes[0].seenAt).toBe(766);
+    const rt = await loadIndicator();
+    cleanups.push(() => rt.close());
+    expect(rt.ind.formatStyleEdit(data).match(/widths: below 768px/g)).toHaveLength(1);
+  });
+
+  it('refuses the entire selection with the mismatch count', async () => {
+    const { main, frame } = await setupPair({ multi: true, frameHtml: FRAME_HTML.replace('id="b"', 'id="other"') });
+    expect(frame.toasts()).toContain('1 of 2');
+    expect(frame.fs.commitEdit('padding', '18px')).toBeNull();
+    expect(main.fs.getHistory()).toHaveLength(0);
+  });
+
+  it('sorts width edges, marks the current range and compares actual declarations', async () => {
+    const t = bootRuntime(MAIN_HTML.replace('</style>', `
+      @media (min-width: 1024px) { .card { padding: 30px; } }
+      @media (640px <= width < 1024px) { #a { padding: 16px; } }
+      </style>`), {innerWidth: 800});
+    t.win.eval(shipped('style-editor-ext-widths.js'));
+    const api = await t.se._loadExtension('widths');
+    for (const [query, expected] of [
+      ['(min-width: 48rem)', '768px and up'], ['(width < 640px)', 'below 640px'],
+      ['(max-width: 639px)', 'below 640px'], ['(640px <= width < 1024px)', '640–1023px'],
+      ['(1024px > width >= 640px)', '640–1023px'],
+      ['(min-width: 640px) and (max-width: 1023px)', '640–1023px'],
+    ]) expect(api.parse(query).text).toBe(expected);
+    expect(api.parse('(orientation: landscape) and (width > 100px)')).toBeNull();
+    t.se.open(t.el('a'));
+    const ranges = api.ranges(t.el('a'), 'padding');
+    expect(ranges.map(r => r.lo)).toEqual([0,640,768,1024]);
+    expect(ranges.map(r => r.value)).toEqual(['4px','16px','16px','30px']);
+    expect(api.ranges(t.el('a'), 'color').every(r => r.source === 'Base')).toBe(true);
+    const current = t.panel().querySelector('[data-width-ladder] [aria-current]');
+    expect(current.textContent).toContain('800px');
+    current.click();
+    t.se.editProperty('padding', '18px');
+    expect(t.se.getChanges()[0].widths).toBe('640–1023px');
+    t.se.setScope('base');
+    t.se.editProperty('padding', '12px');
+    expect(t.se.getChanges().find(ch => ch.scope === 'inline').overriddenAt).toContain('1024px and up by @media (min-width: 1024px)');
+  });
+});
+
+it.each(['rule', 'selector'])('keeps the %s target when editing at a breakpoint', async kind => {
+  const { main, frame } = await setupPair({ multi: true, configure(t) {
+    t.win.matchMedia = () => ({ matches: false });
+    t.panel().querySelector('[data-edit-target]').click();
+    if (kind === 'rule') t.panel().querySelector('[data-target-kind="rule"]').click();
+    else {
+      const input = t.panel().querySelector('[data-target-selector]');
+      input.value = 'div.card';
+      input.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter' }));
+    }
+  } });
+  frame.se.editProperty('padding', '25px');
+  await flush(60);
+  expect(main.fs.getHistory(), main.toasts() + frame.toasts()).toHaveLength(1);
+  expect(main.fs.getHistory()[0].isRuleEdit).toBe(true);
+  expect(main.se.getChanges(main.el('a'))).toHaveLength(0);
+  frame.fs.sendBarrier('undo');
+  await flush(60);
+  expect(main.fs.getHistory()).toHaveLength(0);
+  frame.fs.sendBarrier('redo');
+  await flush(60);
+  frame.fs.sendBarrier('attach');
+  await flush(60);
+  expect(main.attached[0].type).toBe(kind === 'rule' ? 'style-rule-edit' : 'style-new-rule');
+  const data = main.attached[0].data;
+  expect((data.changes || data.declarations)[0]).toMatchObject({
+    scope: '@media (max-width: 767px)', current: '25px', seenAt: 766,
+  });
+});
+
+it('resizes the open frame and edits in the page query selected on the ladder', async () => {
+  const html = MAIN_HTML.replace('</style>', '@media (min-width: 900px) { .card { padding: 30px; } }</style>');
+  const { main, frame } = await setupPair({ mainHtml: html, frameHtml: html, multi: true, configure(t) {
+    t.win.eval(shipped('style-editor-ext-widths.js'));
+  } });
+  const widths = [];
+  main.win.__devtool_responsive = { setWidth(width) { widths.push(width); frame.win.innerWidth = width; } };
+  main.panel().querySelector('[data-width-scope="@media (min-width: 900px)"]').click();
+  await flush(40);
+  expect(widths).toEqual([900]);
+  expect(frame.fs.getFrameClient().scopeLabel).toBe('@media (min-width: 900px)');
+  frame.se.editProperty('padding', '27px');
+  await flush(60);
+  expect(main.se.getChanges(main.el('b'))[0]).toMatchObject({ seenAt: 900, widths: '900px and up' });
+  expect(main.panel().querySelector('[data-property-row="padding"] [data-source-hint]').textContent).toContain('900px and up');
+  frame.fs.sendBarrier('reset');
+  await flush(40);
+  expect(main.fs.getHistory()).toHaveLength(0);
+  expect(main.se.getChanges(main.el('b'))).toHaveLength(0);
+});
+
+it('keeps intermediate slider positions local and commits the release once', async () => {
+  const { main, frame } = await setupPair({ multi: true });
+  const slider = frame.panel().querySelector('[data-property-row="padding"] [data-numeric-slider]');
+  expect(slider).toBeTruthy();
+  for (const px of [11, 19]) {
+    slider.value = String(px);
+    slider.dispatchEvent(new frame.win.Event('input'));
+    await flush(30);
+    expect(main.fs.getHistory()).toHaveLength(0);
+    expect(frame.scopedCss()).toContain('padding: ' + px + 'px');
+  }
+  slider.dispatchEvent(new frame.win.Event('change'));
+  await flush(50);
+  expect(main.fs.getHistory()).toHaveLength(1);
+  expect(main.se.getChanges(main.el('b'))[0].current).toBe('19px');
 });

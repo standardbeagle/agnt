@@ -1116,6 +1116,10 @@ func TestFormatStyleEdit_ClipGolden(t *testing.T) {
 	testStyleEditGolden(t, "clip")
 }
 
+func TestFormatStyleEdit_ResponsiveGolden(t *testing.T) {
+	testStyleEditGolden(t, "responsive")
+}
+
 func TestFormatStyleEdit_MoveGolden(t *testing.T) {
 	testStyleEditGolden(t, "move")
 }

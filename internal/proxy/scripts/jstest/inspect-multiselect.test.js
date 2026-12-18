@@ -487,7 +487,7 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     expect(t2.attached[0].data.elements.map((e) => e.id)).toEqual(['c1', 'c2']);
   });
 
-  it.each(['grouped', 'grouped-tokens', 'move', 'source-map', 'grid-areas', 'grid-place', 'clip', 'transform3d'])('indicator formatter matches %s.txt line for line', { timeout: 30_000 }, async name => {
+  it.each(['responsive', 'grouped', 'grouped-tokens', 'move', 'source-map', 'grid-areas', 'grid-place', 'clip', 'transform3d'])('indicator formatter matches %s.txt line for line', { timeout: 30_000 }, async name => {
     const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.json');
     const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.txt');
     const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
@@ -817,7 +817,7 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     expect(overrides(t)).not.toContain('translate(40px, 0px)');
   });
 
-  it('Show at this width narrows a multi-selection to the primary element with a notice', async () => {
+  it('Show at this width keeps the whole selection', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
     await tick(10);
@@ -832,9 +832,8 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     press(t.win, widthBtn);
     await tick(10);
 
-    expect(t.se.getSelection()).toEqual([t.el('c1')]);
-    expect(toasts(t)).toContain('Narrowed selection');
-    expect(toasts(t)).toContain('primary');
+    expect(t.se.getSelection()).toEqual([t.el('c1'), t.el('c2'), t.el('c3')]);
+    expect(toasts(t)).not.toContain('Narrowed selection');
   });
 });
 

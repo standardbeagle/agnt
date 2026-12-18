@@ -575,6 +575,16 @@ const KINDS = [
     shows: (t) => t.el('g').style.getPropertyValue('column-gap') === '24px',
   },
   {
+    name: 'multi-select in a breakpoint', targets: ['a', 'b'],
+    setup(t) { t.se.setSelection([t.el('a'), t.el('b')]); t.se.setScope('mq:(max-width: 767px)'); },
+    make(t) { t.se.editProperty('padding', '12px'); },
+    prop: 'padding', scope: '@media (max-width: 767px)', value: '12px',
+    showsFor(t, id) {
+      const oid = t.el(id).getAttribute('data-devtool-oid');
+      return !!oid && scoped(t).split(oid).slice(1).some(s => s.split('}')[0].includes('padding: 12px'));
+    },
+  },
+  {
     name: 'multi-select per element',
     targets: ['a', 'b', 'c'],
     setup: (t) => t.se.setSelection([t.el('a'), t.el('b'), t.el('c')]),

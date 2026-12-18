@@ -1,0 +1,10 @@
+style-edit: .card
+  elements (2):
+    #a <div id="a">
+    #b <div id="b">
+  padding: 8px → 12px (base style)
+    overridden at: below 640px by @media (width < 640px)
+  padding: 4px → 6px (@media (width < 640px))
+    applies: only @media (width < 640px); write it in a @media (width < 640px) rule for this element, leaving the base rule alone
+    widths: below 640px
+    seen at: 500px in responsive mode

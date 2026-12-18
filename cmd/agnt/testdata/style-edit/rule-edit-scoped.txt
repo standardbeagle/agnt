@@ -2,4 +2,5 @@ style-rule-edit: .card (styles 2 elements; the user chose to change the rule)
   scope: @media (min-width: 768px); this edits the rule for that condition only, not the base rule
   rule: .card in /styles.css (inside @media (min-width: 768px))
   padding: 4px → 20px
+    widths: 768px and up
     rule: .card in /styles.css (inside @media (min-width: 768px)) sets padding: 4px

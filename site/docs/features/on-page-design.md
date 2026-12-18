@@ -99,8 +99,13 @@ an excerpt and its source.
   Choose `::before` or `::after` to edit generated content. If the box is
   missing, **Add ::before** or **Add ::after** queues `content: ""` first.
   You can undo that step like any other edit.
-  A width edit shows when the page is that wide
-  (try it in responsive mode).
+  Focus a property to see which readable rule supplies its value on the
+  first selected element at each width. The bar below **Edit** marks the
+  current width. Click a range to choose its page query or base style and
+  resize an open responsive preview. Check **Edit** for the full condition.
+  A query can cover several ranges. Changed rows and **CHANGED** show
+  widths such as “below 640px” or “768px and up”. Your AI also sees where
+  a readable breakpoint rule overrides a base declaration.
   The menu also lists container queries for the selected elements.
   A named query such as `@container card (min-width: 400px)` is available
   only when every selected element is inside a size container named
@@ -189,8 +194,11 @@ an excerpt and its source.
   keep a unit, as with `auto`, `calc()` or other keywords, it uses pixels
   for that value and says so in the message.
 - **Show at this width**: in a width scope, this opens responsive mode at a
-  width where that breakpoint applies; edits made there join the main
-  window's queue and undo history.
+  width where that breakpoint applies. Shift-click several cards first
+  to edit them together, or choose a rule or selector under **Target**.
+  If a card cannot be matched, Inspect reports how many are missing and
+  leaves the selection unchanged. Each edit joins the main window’s queue
+  as one undo step. Identical changes list all the cards together.
 - **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
   editor, the palette or the handles, one step at a time, across
   re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the

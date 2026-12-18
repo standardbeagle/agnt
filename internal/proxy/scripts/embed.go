@@ -216,6 +216,9 @@ var (
 	//go:embed style-editor-ext-layout.js
 	styleEditorLayoutJS string
 
+	//go:embed style-editor-ext-widths.js
+	styleEditorWidthsJS string
+
 	//go:embed style-editor-ext-source.js
 	styleEditorSourceJS string
 	//go:embed style-editor-ext-grid-areas.js
@@ -967,6 +970,7 @@ var styleEditorExtensions = map[string]string{
 	"layout":      styleEditorLayoutJS,
 	"source":      styleEditorSourceJS,
 	"transform3d": styleEditorTransform3DJS,
+	"widths":      styleEditorWidthsJS,
 }
 
 // StyleEditorExtNames returns a fresh sorted list of registered editors.

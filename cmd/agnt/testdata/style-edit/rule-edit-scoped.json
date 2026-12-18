@@ -11,6 +11,7 @@
   "changes": [
     {
       "property": "padding",
+      "widths": "768px and up",
       "scope": "@media (min-width: 768px)",
       "original": "4px",
       "current": "20px",

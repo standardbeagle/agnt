@@ -1,0 +1,9 @@
+{
+  "type": "style-edit",
+  "selector": ".card",
+  "elements": [{"selector":"#a","tag":"div","id":"a"}, {"selector":"#b","tag":"div","id":"b"}],
+  "changes": [
+    {"property":"padding","original":"8px","current":"12px","scope":"inline","overriddenAt":"below 640px by @media (width < 640px)"},
+    {"property":"padding","original":"4px","current":"6px","scope":"@media (width < 640px)","widths":"below 640px","seenAt":500}
+  ]
+}

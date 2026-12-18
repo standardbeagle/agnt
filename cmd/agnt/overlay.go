@@ -702,7 +702,9 @@ type styleChange struct {
 	Resize string `json:"resize"`
 	// FixedNote records when a resize turned a fluid axis (auto, %, fr) into a
 	// fixed px length, e.g. "was auto; now a fixed 240px".
-	FixedNote string `json:"fixedNote"`
+	FixedNote    string `json:"fixedNote"`
+	Widths       string `json:"widths,omitempty"`
+	OverriddenAt string `json:"overriddenAt,omitempty"`
 	// SeenAt is the px width the edit was made at in the responsive frame (§4).
 	SeenAt int `json:"seenAt,omitempty"`
 	// OverridesRuleEdit is the ruleEditId this per-element change overrides (§1).
@@ -906,6 +908,8 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 				sc.SourceMap = &sm
 			}
 		}
+		sc.Widths = getStr(cm, "widths")
+		sc.OverriddenAt = getStr(cm, "overriddenAt")
 		if n, ok := cm["seenAt"].(float64); ok && n > 0 {
 			sc.SeenAt = int(n)
 		} else if n, ok := cm["seenAt"].(int); ok && n > 0 {

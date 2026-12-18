@@ -1292,6 +1292,26 @@ func appendTrackNote(b *strings.Builder, property, note string) {
 	fmt.Fprintf(b, "    %s: %s\n", label, note)
 }
 
+// Widths come from the editor's CSS parser. Each distinct query gets
+// one summary per block, even when multiple declarations share it.
+func widthLines() func(styleChange) string {
+	seen := make(map[string]bool)
+	return func(ch styleChange) string {
+		var lines string
+		if ch.Widths != "" && !seen[ch.Scope] {
+			seen[ch.Scope] = true
+			lines = "    widths: " + ch.Widths + "\n"
+		}
+		if ch.OverriddenAt != "" {
+			lines += "    overridden at: " + ch.OverriddenAt + "\n"
+		}
+		if ch.SeenAt > 0 {
+			lines += fmt.Sprintf("    seen at: %dpx in responsive mode\n", ch.SeenAt)
+		}
+		return lines
+	}
+}
+
 // formatStyleEditAttachment renders a style-edit attachment identically to
 // indicator.js's formatStyleEditBlock (invariant I4: both formatters agree
 // line for line).
@@ -1316,6 +1336,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 	} else if el := att.StyleElement; el != nil {
 		b.WriteString("  element: " + describeStyleElement(el) + "\n")
 	}
+	widths := widthLines()
 	for _, ch := range att.StyleChanges {
 		scope := ch.Scope
 		if scope == "" {
@@ -1378,9 +1399,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.FontNote != "" {
 			b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
 		}
-		if ch.SeenAt > 0 {
-			b.WriteString(fmt.Sprintf("    seen at: %dpx in responsive mode\n", ch.SeenAt))
-		}
+		b.WriteString(widths(ch))
 		if ch.OverridesRuleEdit != "" || ch.OverridesRuleSelector != "" {
 			ruleSel := ch.OverridesRuleSelector
 			if ruleSel == "" {
@@ -1506,6 +1525,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	if matches == 1 {
 		elemWord = "element"
 	}
+	widths := widthLines()
 	if re != nil && re.NewRule {
 		fmt.Fprintf(&b, "style-new-rule: %s (matches %d %s; the user chose this selector)\n", selector, matches, elemWord)
 		if scope != "" {
@@ -1513,6 +1533,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		}
 		for _, ch := range changes {
 			fmt.Fprintf(&b, "  add: %s: %s\n", ch.Property, ch.Current)
+			b.WriteString(widths(ch))
 		}
 		fmt.Fprintf(&b, "  place: %s\n", re.Placement)
 		changes = nil
@@ -1555,6 +1576,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	}
 	for _, ch := range changes {
 		b.WriteString(fmt.Sprintf("  %s: %s → %s\n", ch.Property, ch.Original, ch.Current))
+		b.WriteString(widths(ch))
 		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
 		appendClipDescription(&b, ch.Property, ch.Current)
