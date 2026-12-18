@@ -146,7 +146,13 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	assert.Zero(t, s.Crawl.Failed, "%v", s.Crawl.Errors)
 	assert.Positive(t, s.Crawl.Skipped["unsafe"])
 	assert.Contains(t, s.Crawl.Redirects, "/old-pricing -> /pricing")
-	assert.True(t, len(s.Crawl.Blocked) > 0 && strings.Contains(s.Crawl.Blocked[0], "/logout"), "the redirect to /logout was not refused: %v", s.Crawl.Blocked)
+	// The crawl guard records every refusal, in arrival order; since crawl C1 the page's own
+	// telemetry POST (/__devtool_beacon) is refused too and can come first.
+	refusedLogout := false
+	for _, b := range s.Crawl.Blocked {
+		refusedLogout = refusedLogout || strings.HasSuffix(b, "/logout")
+	}
+	assert.True(t, refusedLogout, "the redirect to /logout was not refused: %v", s.Crawl.Blocked)
 	// 1rem resolves to the 16px spacing token: the site's name for it.
 	for _, sp := range s.Spacing {
 		if sp.Value == "16px" {
