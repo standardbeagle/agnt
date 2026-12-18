@@ -25,7 +25,8 @@
   const className = n => unescapeCSS(n.content.slice(1));
   // StatesJS substitutes the same grammar used to validate wire templates.
   const attributeName = /__STATE_ATTRIBUTE__/u;
-  const stateAttribute = name => attributeName.test(name.toLowerCase());
+  const asciiLower = name => name.replace(/[A-Z]/g, c => c.toLowerCase());
+  const stateAttribute = name => attributeName.test(name);
   const state = n => (n.type === 'pseudo-class' && pseudos.has(n.name)) ||
     (n.type === 'attribute' && stateAttribute(n.name));
   const contextClass = n => /^(dark|light|is-.+|has-.+|theme-.+)$/.test(className(n));
@@ -108,6 +109,15 @@
     return result;
   }
 
+  // Row 8 precedes even parser-specific shape errors. CSSOM has already
+  // tokenized the rule. Ignore quoted text, escaped punctuation and ::parts.
+  function hasStructural(text) {
+    for (const token of text.matchAll(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|::|:([-\w\P{ASCII}]+)/gu)) {
+      if (token[1] && structural.has(asciiLower(token[1]))) return true;
+    }
+    return false;
+  }
+
   function inspect(node, info, depth = 0, hostArg = false) {
     if (depth > 64) throw Error('depth');
     if (node.type === 'class') {
@@ -116,7 +126,8 @@
       if (hostArg) node.hostState = true;
     }
     if (node.type === 'attribute') {
-      if (/^(?:aria|data)-/i.test(node.name) && !stateAttribute(node.name)) unsupported('state attribute name');
+      node.name = asciiLower(node.name);
+      if (/^(?:aria|data)-/.test(node.name) && !stateAttribute(node.name)) unsupported('state attribute name');
       if (state(node)) info.dynamic = true;
     }
     if (hostArg && node.type === 'complex') unsupported('complex host argument');
@@ -125,7 +136,7 @@
     if (node.list) for (const part of node.list) inspect(part, info, depth + 1, hostArg);
     if (node.type !== 'pseudo-class' && node.type !== 'pseudo-element') return;
     // Parsel only recursively parses lower-case functional names.
-    node.name = node.name.toLowerCase();
+    node.name = asciiLower(node.name);
     if (node.argument && !node.subtree && logical.has(node.name)) {
       node.subtree = parsel.parse(node.argument);
     }
@@ -133,8 +144,8 @@
       if (node.argument != null || info.pseudoElement) info.unsupportedPart = node.content;
       info.pseudoElement = true;
     }
-    if (structural.has(node.name)) info.structural = true;
-    else if (node.type === 'pseudo-class' && !pseudos.has(node.name) && !stablePseudos.has(node.name) &&
+    if ((logical.has(node.name) || node.name === 'slotted') && !node.argument?.trim()) unsupported('empty ' + node.name);
+    if (node.type === 'pseudo-class' && !pseudos.has(node.name) && !stablePseudos.has(node.name) &&
              !logical.has(node.name) && !['host', 'host-context'].includes(node.name)) {
       info.unknown = ':' + node.name;
     }
@@ -149,7 +160,7 @@
 
   function condition(node, anchor = 'self') {
     const attr = node.type === 'attribute';
-    const name = attr ? node.name.toLowerCase() : node.type === 'class' ? className(node) : node.name;
+    const name = node.type === 'class' ? className(node) : node.name;
     const keyboard = !attr && node.type === 'pseudo-class' && name === 'focus-visible' && anchor === 'self';
     const kind = attr ? (node.operator ? 'attr-value' : 'attr-present') :
       keyboard ? 'keyboard-focus' : node.type === 'class' ? 'class' : 'pseudo';
@@ -170,19 +181,29 @@
   // A term is one conjunction. Stable fragments follow the AST, including
   // functional boundaries. In particular, :is(A B) never becomes A outside :is.
   const term = () => ({stable: '', classes: [], dims: [], local: []});
-  function join(a, b) {
-    return {
-      stable: a.stable + b.stable, classes: a.classes.concat(b.classes),
-      dims: a.dims.concat(b.dims), local: a.local.concat(b.local),
-      pseudoElement: a.pseudoElement || b.pseudoElement,
-      typed: a.typed || b.typed, constrained: a.constrained || b.constrained,
-      contextual: a.contextual || b.contextual,
-      prefix: a.prefix ?? b.prefix, compound: a.compound ?? b.compound,
-      nonAncestor: a.nonAncestor || b.nonAncestor, hostChild: a.hostChild || b.hostChild,
-      subject: a.subject || b.subject
-    };
+  // Compound and negation accumulators own their left-hand arrays.
+  // Append in place for a single choice. Charge copies before forking.
+  function conjoin(left, right, budget) {
+    const size = t => Math.max(1, t.classes.length + t.local.length + t.dims.length);
+    return product(left, right, (a, b) => {
+      const fork = right.length > 1;
+      budget.remaining -= size(b) + (fork ? size(a) : 0);
+      if (budget.remaining < 0) throw Error('compound terms');
+      const dst = fork ? {...a, classes: [...a.classes], local: [...a.local], dims: [...a.dims]} : a;
+      dst.stable += b.stable;
+      dst.classes.push(...b.classes);
+      dst.local.push(...b.local);
+      dst.dims.push(...b.dims);
+      dst.pseudoElement ||= b.pseudoElement;
+      dst.typed ||= b.typed;
+      dst.constrained ||= b.constrained;
+      dst.contextual ||= b.contextual;
+      dst.nonAncestor ||= b.nonAncestor;
+      dst.subject ||= b.subject;
+      return dst;
+    });
   }
-  function product(left, right, combine = join) {
+  function product(left, right, combine) {
     if (left.length * right.length > 256) throw Error('expansion');
     return left.flatMap(a => right.map(b => combine(a, b)));
   }
@@ -227,20 +248,20 @@
       dims: dims.concat(b.dims)};
   }
 
-  function negative(node, op, depth) {
+  function negative(budget, node, op, depth) {
     // Inspect the argument before expansion strips subject classes.
     // Only a single class (or a list of single classes) denotes modifiers.
     const info = {};
     inspect(node.subtree, info);
     const args = node.subtree.type === 'list' ? node.subtree.list : [node.subtree];
-    if (op && args.some(n => n.type === 'class')) unsupported('negated ancestor class');
+    if (op && info.classes) unsupported('negated ancestor class');
     if (!info.dynamic && !args.every(n => n.type === 'class')) {
       return [{...term(), stable: node.content, subject: true, constrained: true}];
     }
     if (info.dynamic && info.classes && args.some(n => n.type !== 'class' && !state(n))) {
       unsupported('mixed negation');
     }
-    const alternatives = expand(node.subtree, op, depth + 1, true);
+    const alternatives = expand(budget, node.subtree, op, depth + 1, true);
     // NOT(A OR B) = NOT(A) AND NOT(B). A compound in an argument
     // in turn contributes alternatives, one per negated conjunct.
     let result = [term()];
@@ -252,38 +273,40 @@
         return {...term(), local: [{...n, negated: !n.negated}]};
       });
       if (!choices.length) unsupported('mixed negation');
-      result = product(result, choices);
+      result = conjoin(result, choices, budget);
     }
     return result;
   }
 
-  function expand(node, op, depth = 0, negated = false) {
+  function expand(budget, node, op, depth = 0, negated = false) {
     if (depth > 32) throw Error('expansion depth');
     if (node.type === 'list') {
       const out = [];
       for (const arg of node.list) {
-        out.push(...expand(arg, op, depth, negated));
+        out.push(...expand(budget, arg, op, depth, negated));
         if (out.length > 256) throw Error('expansion');
       }
       return out;
     }
     if (node.type === 'complex') {
-      const left = expand(node.left, node.combinator, depth);
-      const right = expand(node.right, op, depth, negated);
+      const left = expand(budget, node.left, node.combinator, depth);
+      const right = expand(budget, node.right, op, depth, negated);
       return product(left, right, (a, b) => combineContext(a, b, node.combinator));
     }
     if (node.type === 'compound') {
       let result = [term()];
-      for (const n of node.list) result = product(result, expand(n, op, depth, negated));
+      for (const n of node.list) result = conjoin(result, expand(budget, n, op, depth, negated), budget);
       return result;
     }
     if (node.subtree && ['is', 'where'].includes(node.name)) {
-      return expand(node.subtree, op, depth + 1, negated).map(a => ({
-        ...a, stable: op && (!a.stable || node.subtree.type === 'class') ? a.stable :
+      return expand(budget, node.subtree, op, depth + 1, negated).map(a => ({
+        // The prefix inside this function qualifies its own argument.
+        // The enclosing compound must build its anchor from the whole wrapper.
+        ...a, prefix: undefined, compound: undefined, stable: op && (!a.stable || node.subtree.type === 'class') ? a.stable :
           ':' + node.name + '(' + (a.stable || '*') + ')'
       }));
     }
-    if (node.subtree && node.name === 'not') return negative(node, op, depth);
+    if (node.subtree && node.name === 'not') return negative(budget, node, op, depth);
     const a = term();
     if (node.type === 'pseudo-element') a.pseudoElement = node.name;
     else if (state(node) || node.hostState || (node.type === 'class' && (negated || (op && contextClass(node))))) a.local.push(node);
@@ -340,14 +363,14 @@
     // Choose the roots inside out. The outer root must contain the
     // inner root, and each limit excludes its entire subtree.
     const inner = scopes.at(-1);
-    for (let base = el.closest(inner.start); base; base = base.parentElement?.closest(inner.start)) {
+    bases: for (let base = el.closest(inner.start); base; base = base.parentElement?.closest(inner.start)) {
       let root = base;
       for (let i = scopes.length - 1; i >= 0; i--) {
         const {start, end} = scopes[i];
         if (i !== scopes.length - 1) root = root.closest(start);
-        if (!root) return false;
+        if (!root) continue bases;
         const limit = end && el.closest(end);
-        if (limit && limit !== root && root.contains(limit)) return false;
+        if (limit && limit !== root && root.contains(limit)) continue bases;
       }
       if (!/:scope\b/i.test(candidate)) return el.matches(candidate);
       if (base === el ? el.matches(candidate) : Array.prototype.includes.call(base.querySelectorAll(candidate), el)) return true;
@@ -385,6 +408,8 @@
         for (const dims of alternatives) dims.push({id: 'media.' + feature, kind: 'media', anchor: 'media', values, value});
       } else if (/^(?:(?:min-|max-)?width:|width(?:[<>]=?|=))(?:\d*\.?\d+(?:px|em|rem)|0)$/.test(body) ||
                  /^(?:\d*\.?\d+(?:px|em|rem)|0)(?:[<>]=?|=)width(?:[<>]=?(?:\d*\.?\d+(?:px|em|rem)|0))?$/.test(body)) {
+        const range = /([<>=])=?width([<>=])/.exec(body);
+        if (range && (range[1] !== range[2] || range[1] === '=')) return null;
         for (const dims of alternatives) dims.push({id: 'media.width', kind: 'media', anchor: 'media', values: [body], value: body});
       } else return null;
     }
@@ -442,7 +467,7 @@
         const probe = new CSSStyleSheet();
         const condition = /^[-\w]+\s*:/.test(supports.trim()) ? '(' + supports + ')' : supports;
         probe.replaceSync('@supports ' + condition + ' {}');
-        if (!probe.cssRules.length || !/^(?:\(|(?:selector|font-tech|font-format)\(|not\s+\(|[-\w]+\s*:)/i.test(supports.trim())) {
+        if (!probe.cssRules.length || !/^(?:(?:not\s+)?(?:selector|font-tech|font-format)?\(|[-\w]+\s*:)/i.test(supports.trim())) {
           yield {invalid: 'invalid supports()'};
           continue;
         }
@@ -515,6 +540,20 @@
       }
     }
     const variants = [];
+    // Bound observations before materializing the wire maps. Retained keys
+    // keep accumulating exact counts even after the last slot is used.
+    let observationSlots = 50000;
+    function observe(map, name) {
+      if (!map.has(name)) {
+        if (!observationSlots || name.length > 200 || encoder.encode(name).length > 200) {
+          count('observationEntriesCut');
+          return false;
+        }
+        observationSlots--;
+      }
+      map.set(name, (map.get(name) || 0) + 1);
+      return true;
+    }
     count('variantsCut', Math.max(0, (opts.variants || []).length - 80));
     for (const v of (opts.variants || []).slice(0, 80)) {
       const elements = new Set();
@@ -532,14 +571,16 @@
       }
       count('unresolvedExamples', unresolvedExamples);
       const classCounts = new Map(), attrCounts = new Map();
+      let classCountsCut = 0, attrCountsCut = 0;
       for (const el of elements) {
-        for (const name of el.classList) classCounts.set(name, (classCounts.get(name) || 0) + 1);
-        for (const name of el.getAttributeNames()) {
-          if (stateAttribute(name)) attrCounts.set(name, (attrCounts.get(name) || 0) + 1);
+        for (const name of el.classList) if (!observe(classCounts, name)) classCountsCut++;
+        for (const attr of el.attributes) {
+          const name = asciiLower(attr.name);
+          if (stateAttribute(name) && !observe(attrCounts, name)) attrCountsCut++;
         }
       }
       variants.push({family: v.family, fp: v.fp, els: Array.from(elements), observed: classCounts, examples: elements.size,
-        unresolvedExamples,
+        unresolvedExamples, classCountsCut, attrCountsCut,
         attrCounts: Object.fromEntries(attrCounts), records: [], total: 0});
     }
 
@@ -627,15 +668,15 @@
       }
       if (matches.length) return true;
       if (shadow) return 'shadowScoped';
-      if (names.length === 1 && /^(is-|has-)/.test(names[0])) return 'unresolvable';
+      if (names.length === 1 && /^(is-|has-)/.test(names[0])) return t.subject ? 'unmatched' : 'unresolvable';
       return dims.length ? 'unmatched' : 'unmatchedStatic';
     }
 
     // Resolve shadow ownership before classification. Host conditions target
     // self for host examples and the root's host for examples inside it.
-    function shadowSubject(ast, info, root, localExample) {
+    function shadowSubject(budget, ast, info, root, localExample) {
       const shadow = info.shadow;
-      if (!shadow) return {terms: expand(ast)};
+      if (!shadow) return {terms: expand(budget, ast)};
       if (root === document) return 'shadowScoped';
       if (shadow.name === 'host-context') unsupported('host-context');
       if (info.multipleShadow) unsupported('multiple shadow predicates');
@@ -651,15 +692,15 @@
         }
         const host = hostCompound(left, shadow);
         if (!host) unsupported('host compound');
-        if (!chain.length) return {terms: expand(host), shadow};
+        if (!chain.length) return {terms: expand(budget, host), shadow};
         const first = chain.shift();
         const hostChild = first.combinator === '>';
         if (hostChild && chain.length) unsupported('multi-hop direct host child');
         const suffix = chain.reduce((left, step) => ({...step, left}), first.right);
-        const hosts = expand(host).filter(t => !t.stable || root.host.matches(t.stable));
+        const hosts = expand(budget, host).filter(t => !t.stable || root.host.matches(t.stable));
         if (!hosts.length) return 'shadowScoped';
         if (!localExample) return 'shadowLocal';
-        const terms = product(hosts, expand(suffix), (h, t) => {
+        const terms = product(hosts, expand(budget, suffix), (h, t) => {
           const dims = h.local.map(n => {
             const d = condition(n, 'host');
             d.context = {combinator: hostChild ? 'child' : 'descendant',
@@ -684,7 +725,7 @@
           unsupported('dynamic slot predicate');
         }
       }
-      const terms = expand({type: 'compound', list: [shadow.subtree, ...trailing]});
+      const terms = expand(budget, {type: 'compound', list: [shadow.subtree, ...trailing]});
       return {terms, shadow, slotSelector};
     }
 
@@ -695,9 +736,13 @@
       // witness slots. Canonical order also makes the per-rule cap stable.
       for (const text of alternatives.sort()) {
         try {
+          if (hasStructural(text)) {
+            record('structural', text);
+            continue;
+          }
           const ast = parsel.parse(text);
           const selector = alternatives.length === 1 ? parsel.stringify(ast) : branch;
-          const subject = prepareAlternative(ast, ctx, root, selector);
+          const subject = prepareAlternative(ast, ctx, root, selector, {remaining: 4096});
           if (subject) {
             terms += subject.prepared.length;
             staged.push(subject);
@@ -722,22 +767,22 @@
     }
 
     function reportSelectorError(err, selector) {
+      if (err.message === 'compound terms') count('compoundTermsCut');
       if (err.message === 'depth' || err.message === 'expansion depth') count('depthCut');
       const category = err.message.startsWith('unsupported:') ? 'unsupported' : 'unresolved';
       record(category, err.message + ': ' + selector);
     }
 
-    function prepareAlternative(ast, ctx, root, selector) {
+    function prepareAlternative(ast, ctx, root, selector, budget) {
       const info = {};
       inspect(ast, info);
-      if (info.structural) return record('structural', selector);
       const localExample = root !== document && variants.some(v => v.els.some(e => e.getRootNode() === root));
       if (!info.shadow && root !== document && !localExample) return record('shadowLocal', selector);
       try {
         if (info.unknown) unsupported('pseudo-class ' + info.unknown);
         if (info.unsupportedPart) unsupported('pseudo-element ' + info.unsupportedPart);
         if (info.shadow && ctx.scopes.length) unsupported('scoped shadow subject');
-        const subject = shadowSubject(ast, info, root, localExample);
+        const subject = shadowSubject(budget, ast, info, root, localExample);
         if (typeof subject === 'string') return record(subject, selector);
         const prepared = subject.terms.map(t => ({t, dims: finish(t)}));
         return {selector, prepared, shadow: subject.shadow, slotSelector: subject.slotSelector, scoped: !!info.shadow};
@@ -768,6 +813,11 @@
                 pseudoElement: t.pseudoElement, ...witnessAt(ctx.at)});
             }
             owned = true;
+          } else {
+            // A scoped global needs a proven owner to enter the global
+            // list. Ordinary route-local misses can match on another page.
+            count('unmatchedScopedGlobal');
+            reason = 'unmatched';
           }
           continue;
         }
@@ -870,24 +920,35 @@
           }
           // A rejected parent is still part of the authored union, even
           // when only one branch survives for positive descendant rules.
-          const valid = {branches: [], multiple: !!parent?.multiple};
+          const valid = {branches: [], omitted: 0, multiple: !!parent?.multiple};
           let branches = 0;
           try {
-            if (parent === null) throw Error('unresolved parent');
             const style = type === 'CSSStyleRule';
-            if (!style && !parent) throw Error('nesting');
-            let size = 0;
+            if (!style && !parent) throw Error('unresolved parent');
+            if (!style && parent.omitted) count('nestingCut', parent.omitted);
             // Visit each rule once for accounting. Resolve its branches
             // separately so structural and shadow parents cannot mask peers.
             for (const raw of style ? selectorList(r.selectorText) : parent.branches) {
               if (++branches > 1) valid.multiple = true;
-              for (const base of (style && parent ? parent.branches : [''])) {
+              if (parent === null) {
+                record('unresolved', 'unresolved parent: ' + raw);
+                continue;
+              }
+              if (style && parent?.omitted) count('nestingCut', parent.omitted);
+              const bases = style && parent ? parent.branches : [''];
+              let units = 0;
+              for (const [index, base] of bases.entries()) {
                 let branch = raw;
                 try {
                   if (raw.length > 65536) throw Error('nesting');
                   if (style) branch = nested(raw, base, parent?.multiple);
-                  size += branch.length + 1;
-                  if (!branch || size > 65537) throw Error('nesting');
+                  if (!branch || branch.length > 65536) throw Error('nesting');
+                  // Charge parent products to this authored alternative only.
+                  units += branch.length;
+                  if (units > maxBytes) {
+                    count('nestingCut', bases.length - index);
+                    break;
+                  }
                   // Guard the parser itself before its recursive descent.
                   let nesting = 0;
                   for (const m of branch.matchAll(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]/g)) {
@@ -895,12 +956,16 @@
                     if (m[0] === ')') nesting--;
                   }
                   selectorRule(branch, ctx, scope.root, keys.get(id));
-                  valid.branches.push(branch);
+                  // Only descendants consume the parent table. Classify
+                  // every branch above, even after this table is full.
+                  if (r.cssRules?.length) {
+                    if (valid.branches.length < 256) valid.branches.push(branch);
+                    else valid.omitted++;
+                  }
                 } catch (err) {
                   reportSelectorError(err, branch);
                   if (err instanceof ParentListError) break;
                 }
-                if (size > 65537) throw Error('nesting');
               }
             }
           } catch (err) {
@@ -915,6 +980,10 @@
             break;
           case 'CSSContainerRule': {
             const name = r.containerName || '*', query = r.containerQuery || r.conditionText;
+            if (!query || !query.includes('(') || !query.endsWith(')') || query.trim() !== query || /^\(\s*\)$/.test(query)) {
+              record('unsupported', 'unsupported: container query: ' + r.conditionText);
+              continue;
+            }
             const dim = {id: 'container.' + name + '.' + query, kind: 'container', anchor: name, values: flags, value: 'on'};
             if (oversizedCondition(dim)) {
               record('unresolved', 'condition too long: @container ' + r.conditionText);
@@ -1052,21 +1121,38 @@
     counts.rules = keys.size;
     const accounting = {counts, spent, ruleKeys: Array.from(keys.keys())};
     for (const v of variants) {
-      const required = new Set(v.records.flatMap(r => r.classes));
-      for (const r of v.records) {
-        if (r.prefix) required.add(r.classes[0].split('--', 1)[0]);
-        for (const t of r.templates || []) if (t.kind === 'class') required.add(t.id.slice('self.class.'.length));
+      // Stream references directly into the bounded output map. Missing
+      // names are zero only if all observations fit on this variant.
+      const counts = new Map();
+      let cut = v.classCountsCut;
+      function requireClass(name) {
+        if (counts.has(name)) return;
+        if (v.observed.has(name)) counts.set(name, v.observed.get(name));
+        else if (!v.classCountsCut) {
+          if (observationSlots) {
+            observationSlots--;
+            counts.set(name, 0);
+          } else {
+            count('observationEntriesCut');
+            cut++;
+          }
+        }
       }
-      const counts = new Map(Array.from(required, name => [name, v.observed.get(name) || 0]));
-      let cut = 0;
+      for (const r of v.records) {
+        for (const name of r.classes) requireClass(name);
+        if (r.prefix) requireClass(r.classes[0].split('--', 1)[0]);
+        for (const t of r.templates || []) if (t.kind === 'class') requireClass(t.id.slice('self.class.'.length));
+      }
+      const keep = counts.size + 64;
       for (const [name, n] of v.observed) {
-        if (required.has(name)) continue;
-        if (counts.size < required.size + 64) counts.set(name, n);
+        if (counts.has(name)) continue;
+        if (counts.size < keep) counts.set(name, n);
         else cut++;
       }
       v.classCounts = Object.fromEntries(counts);
       v.classCountsCut = cut;
       count('classCountsCut', cut);
+      count('attrCountsCut', v.attrCountsCut);
       delete v.els;
       delete v.observed;
       delete v.total;

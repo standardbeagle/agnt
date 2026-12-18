@@ -15,8 +15,18 @@ func TestDesignLibraryExclusive(t *testing.T) {
 		t.Fatalf("%+v %v", cfg.DesignLibrary, cfg.Warnings)
 	}
 	for input, want := range map[string]string{
-		`exclusive "a" ""`:  "nonempty",
-		`exclusive " " "b"`: "nonempty",
+		`exclusive "a" ""`:        "nonempty",
+		`exclusive " " "b"`:       "nonempty",
+		`exclusive " a" "b"`:      "whitespace",
+		`exclusive "a " "b"`:      "whitespace",
+		`exclusive "a b" "c"`:     "whitespace",
+		`exclusive "a\tb" "c"`:    "whitespace",
+		`exclusive 1 "a"`:         "nonempty",
+		`exclusive "a" "b" k="c"`: "expected exclusive",
+		`exclusive "a" "b" {
+ child
+ }`: "expected exclusive",
+		`exclusive`:         "distinct",
 		`exclusive "a"`:     "distinct",
 		`exclusive "b" "b"`: "distinct",
 		`bad "a" "b"`:       "expected exclusive",
@@ -39,5 +49,13 @@ design-library {
 }`)
 	if err == nil || !strings.Contains(err.Error(), "overlap") {
 		t.Fatalf("overlap across blocks: %v", err)
+	}
+}
+
+func TestDesignLibraryRejectsArgumentsAndProperties(t *testing.T) {
+	for _, suffix := range []string{`"unexpected"`, `prop="value"`} {
+		if _, err := ParseAgntConfig("design-library " + suffix + " {\n exclusive \"a\" \"b\"\n}"); err == nil || !strings.Contains(err.Error(), "expects exclusive") {
+			t.Errorf("%s: %v", suffix, err)
+		}
 	}
 }

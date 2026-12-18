@@ -34,10 +34,11 @@ const (
 // A visitor owns a single serial crawl. Keep its rule index separate from
 // the project store, which can include observations from earlier crawls.
 type stateCrawl struct {
-	rules    designlib.StateRuleIndex
-	notesCut int
-	refs     int
-	refBytes int
+	rules                 designlib.StateRuleIndex
+	headerDiscoveryFailed bool
+	notesCut              int
+	refs                  int
+	refBytes              int
 }
 
 var stateCrawls sync.Map // *designVisitor -> *stateCrawl
@@ -69,8 +70,6 @@ func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project 
 		groups = cfg.DesignLibrary.Exclusive
 	}
 	v.store.SetExclusive(groups)
-	stateCrawls.Store(v, &stateCrawl{rules: designlib.StateRuleIndex{}})
-	context.AfterFunc(ctx, func() { stateCrawls.Delete(v) })
 	if target := v.sess.Context(); target != nil && !v.cssEnabled {
 		enableCtx, cancel := context.WithTimeout(target, designNavTimeout)
 		defer cancel()
@@ -78,27 +77,33 @@ func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project 
 		v.cssEnabled = err == nil
 		v.stateNote("enable CSS", err)
 	}
+	// readStates may enable CSS later, after navigation. That cannot
+	// establish whether earlier stylesheet events were missed.
+	stateCrawls.Store(v, &stateCrawl{rules: designlib.StateRuleIndex{}, headerDiscoveryFailed: !v.cssEnabled})
+	context.AfterFunc(ctx, func() { stateCrawls.Delete(v) })
 	return cfg
 }
 
 // Start listening before each navigation, with CSS enabled for the session.
 type stateSheets struct {
-	mu                 sync.Mutex
-	cut                map[protocol.FrameID]int
-	size               map[protocol.FrameID]int
-	headers            map[css.StyleSheetID]*css.StyleSheetHeader
-	uncertain          map[protocol.FrameID]map[string]bool
-	dropped, untracked int
-	overflow           map[protocol.FrameID]bool
+	mu             sync.Mutex
+	cut            map[protocol.FrameID]int
+	size           map[protocol.FrameID]int
+	headers        map[css.StyleSheetID]*css.StyleSheetHeader
+	uncertain      map[protocol.FrameID]map[string]bool
+	untracked      int
+	uncertainBytes map[protocol.FrameID]int
+	overflow       map[protocol.FrameID]bool
 }
 
 func newStateSheets() *stateSheets {
 	return &stateSheets{
-		overflow:  make(map[protocol.FrameID]bool),
-		headers:   make(map[css.StyleSheetID]*css.StyleSheetHeader),
-		cut:       make(map[protocol.FrameID]int),
-		size:      make(map[protocol.FrameID]int),
-		uncertain: make(map[protocol.FrameID]map[string]bool),
+		uncertainBytes: make(map[protocol.FrameID]int),
+		overflow:       make(map[protocol.FrameID]bool),
+		headers:        make(map[css.StyleSheetID]*css.StyleSheetHeader),
+		cut:            make(map[protocol.FrameID]int),
+		size:           make(map[protocol.FrameID]int),
+		uncertain:      make(map[protocol.FrameID]map[string]bool),
 	}
 }
 
@@ -126,17 +131,22 @@ func (h *stateSheets) add(header *css.StyleSheetHeader) {
 	}
 	if h.size[frame] >= maxHeadersPerFrame || len(h.headers) >= maxStateHeaders || len(header.SourceURL) > designlib.MaxSheetFieldBytes {
 		h.cut[frame]++
-		if h.dropped >= maxStateHeaders {
-			h.overflow[frame] = true
+		// Bound both the count and retained URL bytes independently per
+		// frame. An overlong URL can never equal a retained header.
+		url := header.SourceURL
+		if h.overflow[frame] || len(url) > designlib.MaxSheetFieldBytes || h.uncertain[frame][url] {
 			return
 		}
-		h.dropped++
-		if len(header.SourceURL) <= designlib.MaxSheetFieldBytes {
-			if h.uncertain[frame] == nil {
-				h.uncertain[frame] = map[string]bool{}
-			}
-			h.uncertain[frame][header.SourceURL] = true
+		if len(h.uncertain[frame]) >= maxStateHeaders || h.uncertainBytes[frame]+len(url) > 16<<10 {
+			h.overflow[frame] = true
+			delete(h.uncertain, frame)
+			return
 		}
+		if h.uncertain[frame] == nil {
+			h.uncertain[frame] = map[string]bool{}
+		}
+		h.uncertain[frame][url] = true
+		h.uncertainBytes[frame] += len(url)
 		return
 	}
 	h.headers[header.StyleSheetID] = header
@@ -643,6 +653,9 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 		p.Counts = map[string]int{}
 	}
 	p.Counts["sheetLookupCut"] += sheets.omitted
+	if crawlState.headerDiscoveryFailed || !v.cssEnabled {
+		p.Counts["headerDiscoveryCut"]++
+	}
 	p.Sheets.Refs, p.Sheets.RefsCut = sheets.Refs, sheets.RefsCut
 	if n := boundStoredStates(p); n > 0 {
 		v.stateNote(obs.URL, fmt.Errorf("enriched CSS state reading exceeds budget (%d bytes)", n))

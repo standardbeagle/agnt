@@ -124,6 +124,7 @@ type VariantStates struct {
 	ClassCounts        map[string]int `json:"classCounts,omitempty"`
 	ClassCountsCut     int            `json:"classCountsCut,omitempty"`
 	AttrCounts         map[string]int `json:"attrCounts,omitempty"`
+	AttrCountsCut      int            `json:"attrCountsCut,omitempty"`
 	Records            []StateRecord  `json:"records,omitempty"`
 	Witnesses          []StateWitness `json:"witnesses,omitempty"`
 	Anchors            []string       `json:"anchors,omitempty"`
@@ -144,8 +145,9 @@ type FamilyStates struct {
 }
 
 type StateSelector struct {
-	Selector string `json:"selector"`
-	Part     string `json:"part"`
+	SelectorHash string `json:"selectorHash,omitempty"`
+	Selector     string `json:"selector"`
+	Part         string `json:"part"`
 }
 
 const (
@@ -213,7 +215,7 @@ type StatesPage struct {
 }
 
 // StatesSummary reports LowShare over all family dimensions plus unique
-// global selectors. ThinShare uses variants as its denominator.
+// global selectors. ThinShare uses resolved variants as its denominator.
 type StatesSummary struct {
 	GlobalWitnesses    []StateWitness    `json:"globalWitnesses,omitempty"`
 	Complete           bool              `json:"complete"`
@@ -609,6 +611,59 @@ func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) boo
 	return owned
 }
 
+// Persisted globals have assignments instead of browser templates. Rebuild
+// the domains so both formats pass the same predicate and conjunction checks.
+func validGlobalWitness(w *StateWitness, nKeys int, counts map[string]int) bool {
+	if len(w.All) == 0 || len(w.All) > 4096 || len(w.Contexts) != 0 ||
+		slices.ContainsFunc(w.At, func(at string) bool { return clean(at, 200) == "" }) {
+		return false
+	}
+	r := StateRecord{StateWitness: *w, Matched: 1}
+	for i, a := range w.All {
+		if i > 0 && w.All[i-1].ID >= a.ID {
+			return false
+		}
+		d := StateTemplate{ID: a.ID, Anchor: "self", Value: a.Value, Values: []string{"off", "on"}}
+		switch {
+		case a.ID == "self.keyboard-focus":
+			d.Kind = "keyboard-focus"
+		case strings.HasPrefix(a.ID, "self.pseudo."):
+			d.Kind = "pseudo"
+		case strings.HasPrefix(a.ID, "self.attr."):
+			d.Kind = "attr-present"
+			d.Values = []string{"absent", "present"}
+			if a.Value != "absent" && a.Value != "present" {
+				d.Kind = "attr-value"
+				d.Values[1] = a.Value
+				d.AttrValue = true
+				if !strings.HasPrefix(a.Value, "=") {
+					d.OperatorValue = a.Value
+				}
+			}
+		case strings.HasPrefix(a.ID, "media."):
+			d.Kind, d.Anchor, d.Values = "media", "media", mediaDomains[a.ID]
+			if a.ID == "media.width" {
+				d.Values = []string{a.Value}
+			}
+		case strings.HasPrefix(a.ID, "container."):
+			d.Kind = "container"
+			d.Anchor, _, _ = strings.Cut(strings.TrimPrefix(a.ID, "container."), ".")
+		default:
+			return false
+		}
+		r.Templates = append(r.Templates, d)
+	}
+	if !validRecord(&r, 1, nKeys, counts) {
+		return false
+	}
+	terms, problem := normalizeConditions(r.Templates)
+	if problem != "" || !slices.EqualFunc(terms, w.All, func(t StateTemplate, a StateAssignment) bool { return t.ID == a.ID && t.Value == a.Value }) {
+		return false
+	}
+	w.AtHash = r.AtHash
+	return true
+}
+
 // ParseStatesPage isolates bad dimensions so one malformed entry cannot
 // discard other variants. Family and value budgets apply after aggregation.
 func ParseStatesPage(raw []byte) (*StatesPage, error) {
@@ -628,8 +683,9 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	var p StatesPage
 	var wire struct {
 		*StatesPage
-		Global   []json.RawMessage `json:"global"`
-		Variants []struct {
+		GlobalWitnesses []json.RawMessage `json:"globalWitnesses"`
+		Global          []json.RawMessage `json:"global"`
+		Variants        []struct {
 			VariantStates
 			Dims    json.RawMessage   `json:"dims"`
 			Records []json.RawMessage `json:"records"`
@@ -639,15 +695,18 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return nil, err
 	}
-	if wire.StatesPage == nil || wire.Variants == nil && p.Oversize == 0 && p.Failure == "" {
+	if p.Oversize < 0 {
+		return nil, fmt.Errorf("negative CSS state oversize")
+	}
+	if wire.StatesPage == nil || wire.Variants == nil && p.Oversize == 0 && clean(p.Failure, 200) == "" {
 		return nil, fmt.Errorf("missing CSS state variants")
 	}
 	p.Version = StatesVersion
 	counts := map[string]int{}
-	for _, k := range strings.Fields(`rules notIndexed unresolved structural structuralCut unmatched unmatchedStatic unmatchedStaticCut unread unresolvable shadowScoped shadowLocal
+	for _, k := range strings.Fields(`rules notIndexed unresolved structural structuralCut unmatched unmatchedScopedGlobal unmatchedStatic unmatchedStaticCut unread unresolvable shadowScoped shadowLocal
  global pseudoElements atRules overlong variantsCut globalCut unresolvableCut pseudoElementsCut
  shadowLocalCut shadowScopedCut atRulesCut unresolvedCut unresolvedExamples candidateErrors rejectedDims rejectedVariants
- witnessesCut classCountsCut depthCut sheetsCut atRulesSkipped atRulesSkippedCut media.unparsed media.unparsedCut unreadCut
+ headerDiscoveryCut compoundTermsCut observationEntriesCut nestingCut globalWitnessesCut witnessesCut classCountsCut attrCountsCut depthCut sheetsCut atRulesSkipped atRulesSkippedCut media.unparsed media.unparsedCut unreadCut
  static mediaSkipped unsatisfiable unsatisfiableCut disabledSheets sheetLookupCut atCut unsupported unsupportedCut`) {
 		counts[k] = max(0, min(p.Counts[k], 1<<30))
 	}
@@ -686,7 +745,6 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	p.AtRules = stateStrings(p.AtRules, 200, "atRules", counts)
 	p.ShadowLocal = stateStrings(p.ShadowLocal, 200, "shadowLocal", counts)
 	p.ShadowScoped = stateStrings(p.ShadowScoped, 200, "shadowScoped", counts)
-	p.GlobalWitnesses = nil
 	p.Unsatisfiable = stateStrings(p.Unsatisfiable, 200, "unsatisfiable", counts)
 	type globalBranch struct {
 		rule              int
@@ -697,7 +755,8 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	for _, raw := range stateLimit(wire.Global, 200, "global", counts) {
 		var g struct {
 			StateRecord
-			Part string
+			Part         string
+			SelectorHash string
 		}
 		if json.Unmarshal(raw, &g) != nil {
 			counts["rejectedDims"]++
@@ -734,10 +793,30 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 			}
 			seenGlobal[branch] = len(p.Global)
 		}
-		p.Global = append(p.Global, StateSelector{g.Selector, g.Part})
+		entry := StateSelector{Selector: g.Selector, Part: g.Part}
+		if len(g.Selector) > 200 {
+			entry.SelectorHash = fmt.Sprintf("%x", sha256.Sum256([]byte(g.Selector)))
+		} else if !live && g.Templates == nil && g.SelectorHash != "" {
+			if len(g.SelectorHash) != 64 || !atFingerprint.MatchString(g.SelectorHash) {
+				counts["rejectedDims"]++
+				continue
+			}
+			entry.SelectorHash = g.SelectorHash
+		}
+		p.Global = append(p.Global, entry)
 	}
 	for branch, index := range seenGlobal {
 		p.Global[index].Part = strings.Join(parts[branch], ", ")
+	}
+	if !live && len(wire.GlobalWitnesses) > 0 {
+		for _, raw := range stateLimit(wire.GlobalWitnesses, 200-len(p.GlobalWitnesses), "globalWitnesses", counts) {
+			var w StateWitness
+			if json.Unmarshal(raw, &w) != nil || !validGlobalWitness(&w, len(p.RuleKeys), counts) {
+				counts["rejectedDims"]++
+				continue
+			}
+			p.GlobalWitnesses = append(p.GlobalWitnesses, w)
+		}
 	}
 	if live {
 		// The browser counts unvalidated alternatives. Keep the page's
@@ -749,7 +828,8 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	p.PseudoElements = stateLimit(p.PseudoElements, 200, "pseudoElements", counts)
 	for _, list := range [][]StateSelector{p.Global, p.PseudoElements} {
 		for i, r := range list {
-			list[i] = StateSelector{stateText(r.Selector, counts), stateText(r.Part, counts)}
+			list[i].Selector = stateText(r.Selector, counts)
+			list[i].Part = stateText(r.Part, counts)
 		}
 	}
 	for key, n := range map[string]int{
@@ -761,7 +841,10 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	} {
 		counts[key] = max(counts[key], n)
 	}
-	unresolvedExamples, classCuts := 0, 0
+	if wire.Variants != nil {
+		p.Variants = make([]VariantStates, 0, min(len(wire.Variants), MaxComponents))
+	}
+	unresolvedExamples, classCuts, attrCuts := 0, 0, 0
 	for _, item := range stateLimit(wire.Variants, MaxComponents, "variants", counts) {
 		v := item.VariantStates
 		if !stateIdentity(v.Family, counts) || !stateIdentity(v.FP, counts) || v.Family == "" || v.FP == "" || v.Examples < 0 || v.UnresolvedExamples < 0 {
@@ -799,7 +882,10 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 		validateObservations(v.ClassCounts, v.Examples, 64, required, "classCounts", counts)
 		v.ClassCountsCut = max(0, min(v.ClassCountsCut, 1<<30)) + counts["classCountsCut"] - before
 		classCuts += v.ClassCountsCut
+		before = counts["attrCountsCut"]
 		validateObservations(v.AttrCounts, v.Examples, MaxStateRules, nil, "attrCounts", counts)
+		v.AttrCountsCut = max(0, min(v.AttrCountsCut, 1<<30)) + counts["attrCountsCut"] - before
+		attrCuts += v.AttrCountsCut
 		if live {
 			v.Anchors, v.Unresolved = nil, false
 		} else {
@@ -819,6 +905,7 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 		p.Variants = append(p.Variants, v)
 	}
 	counts["classCountsCut"] = max(counts["classCountsCut"], classCuts)
+	counts["attrCountsCut"] = max(counts["attrCountsCut"], attrCuts)
 	counts["unresolvedExamples"] = max(counts["unresolvedExamples"], unresolvedExamples)
 	return &p, nil
 }
@@ -1050,6 +1137,7 @@ type variantIndex struct {
 	evidence       []Dimension
 	pending        []pendingWitness
 	partialClasses []map[string]int
+	partialAttrs   []map[string]int
 }
 
 type classOwners struct {
@@ -1251,7 +1339,7 @@ func widthRange(group []StateTemplate) (string, string) {
 	}
 	for _, t := range group {
 		m := widthTest.FindStringSubmatch(t.Value)
-		if m == nil {
+		if m == nil || m[6] != "" && m[7] != "" && (m[6][0] != m[7][0] || m[6] == "=") {
 			return "", "unsupported"
 		}
 		if m[2] != "" {
@@ -1309,6 +1397,19 @@ func (v *variantIndex) classify(r indexedRecord, out *StatesSummary) {
 		}
 		return false
 	}
+	// Missing attribute counts cannot prove nonuniform presence. Skip
+	// the whole record before committing any other part of its conjunction.
+	for _, t := range r.Templates {
+		if t.Kind == "attr-present" && t.Value == "present" {
+			name := strings.TrimPrefix(t.ID, "self.attr.")
+			for _, sample := range v.partialAttrs {
+				if _, ok := sample[name]; !ok {
+					out.Counts["attrUnknown"]++
+					return
+				}
+			}
+		}
+	}
 	// Uniformity needs every count. Observation of a template class is
 	// existential, so one known positive is enough even on a partial crawl.
 	if slices.ContainsFunc(r.Classes, unknown) || slices.ContainsFunc(r.Templates, func(t StateTemplate) bool {
@@ -1320,6 +1421,10 @@ func (v *variantIndex) classify(r indexedRecord, out *StatesSummary) {
 	}
 	if r.Prefix > 0 && len(r.Classes) == 1 && v.ClassCounts[r.Classes[0]] == 0 {
 		block, _, _ := strings.Cut(r.Classes[0], "--")
+		if unknown(block) {
+			out.Counts["classUnknown"]++
+			return
+		}
 		if _, ok := slices.BinarySearch(v.Anchors, block); !ok {
 			out.Counts["prefixNotAnchor"]++
 			out.PrefixNotAnchor = append(out.PrefixNotAnchor, stateText(r.Selector, out.Counts))
@@ -1451,7 +1556,7 @@ func confidence(d *Dimension, v *variantIndex, owners classOwners) string {
 	if d.ContextOnly || d.PrefixOnly {
 		return "low"
 	}
-	if v.Examples < 3 || len(owners.seen[d.BaseClass]) > 1 {
+	if d.BaseClass == "" || v.Examples < 3 || len(owners.seen[d.BaseClass]) > 1 {
 		return "medium"
 	}
 	return "high"
@@ -1494,7 +1599,8 @@ func (s *Store) States() StatesSummary {
 	owners := classOwners{seen: map[string]map[string]bool{}, partial: map[string][]map[string]int{}}
 	rules := StateRuleIndex{}
 	viaText := map[string]bool{}
-	unread, global, unresolved := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	unread, unresolved := map[string]bool{}, map[string]bool{}
+	global := map[string]string{}
 	unmatchedStatic := map[string]bool{}
 	structural := map[string]bool{}
 	shadowScoped := map[string]bool{}
@@ -1533,7 +1639,15 @@ func (s *Store) States() StatesSummary {
 			unread[u] = true
 		}
 		for _, g := range p.Global {
-			global[g.Selector] = true
+			key := g.SelectorHash
+			if len(key) != 64 {
+				key = fmt.Sprintf("%x", sha256.Sum256([]byte(g.Selector)))
+			}
+			display := g.Selector
+			if g.SelectorHash != "" || len(display) > 200 {
+				display = clean(display, 184) + "…#" + key[:12]
+			}
+			global[key] = display
 		}
 		for _, u := range p.Unresolvable {
 			unresolved[u] = true
@@ -1570,6 +1684,9 @@ func (s *Store) States() StatesSummary {
 				if n > 0 {
 					observe(name)
 				}
+			}
+			if v.Examples > 0 && v.AttrCountsCut > 0 {
+				idx.partialAttrs = append(idx.partialAttrs, v.AttrCounts)
 			}
 			for name, n := range v.AttrCounts {
 				idx.AttrCounts[name] += n
@@ -1657,7 +1774,7 @@ func (s *Store) States() StatesSummary {
 	out.ShadowScoped = diagnosticList(out.ShadowScoped, "shadowScoped", out.Counts)
 	out.Structural = diagnosticList(out.Structural, "structural", out.Counts)
 	out.UnmatchedStatic = diagnosticList(out.UnmatchedStatic, "unmatchedStatic", out.Counts)
-	out.Global = stateLimit(slices.Sorted(maps.Keys(global)), 200, "global", out.Counts)
+	out.Global = stateLimit(slices.Sorted(maps.Values(global)), 200, "global", out.Counts)
 	out.Unresolvable = stateLimit(slices.Sorted(maps.Keys(unresolved)), 200, "unresolvable", out.Counts)
 	if n := out.Counts["notIndexed"]; n > 0 {
 		out.Cuts = append(out.Cuts, fmt.Sprintf("%d rules not indexed", n))
@@ -1679,6 +1796,7 @@ func (s *Store) States() StatesSummary {
 	if total > 0 {
 		out.LowShare = float64(low) / float64(total)
 	}
+	variants -= out.UnresolvedVariants
 	if variants > 0 {
 		out.ThinShare = float64(thin) / float64(variants)
 	}
@@ -1693,8 +1811,8 @@ func (s *Store) States() StatesSummary {
 		out.Cuts = append(out.Cuts, failure.Route+" "+failure.Reason)
 	}
 	incomplete := []string{
-		"unread", "unresolved", "unresolvable", "unresolvedExamples", "unresolvedVariants", "candidateErrors",
-		"rejectedDims", "rejectedVariants", "emptyDims", "overlong", "atRulesSkipped", "media.unparsed", "mediaSkipped", "noAnchor", "prefixNotAnchor", "classUnknown", "unsupported", "unsatisfiable",
+		"unread", "unmatchedScopedGlobal", "unresolved", "unresolvable", "unresolvedExamples", "unresolvedVariants", "candidateErrors",
+		"rejectedDims", "rejectedVariants", "emptyDims", "overlong", "atRulesSkipped", "media.unparsed", "mediaSkipped", "noAnchor", "prefixNotAnchor", "classUnknown", "attrUnknown", "unsupported", "unsatisfiable",
 	}
 	for _, key := range slices.Sorted(maps.Keys(out.Counts)) {
 		// Display samples do not remove any assignment or supporting rule.

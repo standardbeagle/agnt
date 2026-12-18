@@ -826,6 +826,7 @@ func stateFrameBrowser(t *testing.T, body, allowedOrigin string) (context.Contex
 	nav, stop := context.WithTimeout(v.sess.Context(), designNavTimeout)
 	t.Cleanup(stop)
 	require.NoError(t, cdp.Run(nav, css.Enable()))
+	v.cssEnabled = true
 	headers := listenStateSheets(nav)
 	require.NoError(t, cdp.Run(nav, cdp.Navigate(app.URL)))
 	stateCrawls.Store(v, &stateCrawl{rules: designlib.StateRuleIndex{}})
@@ -1105,4 +1106,26 @@ func TestDesignLib_StatesIgnoreBrowserDimensions_RealChrome(t *testing.T) {
 	require.Empty(t, p.Failure)
 	require.Len(t, p.Variants, 1)
 	require.Empty(t, p.Variants[0].Dims)
+}
+
+func TestDesignLib_StatesDisclosureSheetAndDiscoveryFailure_RealChrome(t *testing.T) {
+	ctx, v, headers := stateFrameBrowser(t, `<details open><summary>More</summary>Text</details><style>button:hover{color:red}</style>`, "")
+	obs := designlib.PageObs{V: 1, URL: "/"}
+	store, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	for _, failed := range []bool{false, true} {
+		// Simulate failed pre-navigation enable followed by a successful retry.
+		state, _ := stateCrawls.Load(v)
+		state.(*stateCrawl).headerDiscoveryFailed = failed
+		page := v.extractStates(ctx, obs, headers)
+		require.Empty(t, page.Failure)
+		require.Empty(t, page.Sheets.Unread)
+		require.Len(t, page.GlobalWitnesses, 1)
+		store.AddWithStates(obs, time.Now(), page)
+		sum := store.States()
+		require.Equal(t, !failed, sum.Complete, "%v", sum.Cuts)
+		if failed {
+			require.Contains(t, sum.Cuts, "1 headerDiscoveryCut")
+		}
+	}
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/sblinch/kdl-go/document"
 )
@@ -32,6 +33,9 @@ func (c *DesignLibraryConfig) UnmarshalKDL(node *document.Node) error {
 			name, ok := a.Value.(string)
 			if !ok || strings.TrimSpace(name) == "" {
 				return fmt.Errorf("design-library exclusive group %d requires nonempty strings", i+1)
+			}
+			if strings.IndexFunc(name, unicode.IsSpace) >= 0 {
+				return fmt.Errorf("design-library exclusive group %d class names cannot contain whitespace", i+1)
 			}
 			if prev, seen := owners[name]; seen {
 				if prev == i {

@@ -22,7 +22,7 @@ func assignmentsEqual(got []StateAssignment, want []string) bool {
 }
 
 func TestParseStatesPageHostile(t *testing.T) {
-	for _, bad := range []string{"null", "{", "{}", "[]", `{"variants":"oops"}`} {
+	for _, bad := range []string{"null", "{", "{}", "[]", `{"variants":"oops"}`, `{"oversize":-1}`, `{"oversize":-1,"variants":[]}`, `{"oversize":0}`, `{"oversize":0,"failure":" "}`} {
 		if _, err := ParseStatesPage([]byte(bad)); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
@@ -102,7 +102,7 @@ func TestStates_Merge(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, value := range []string{"open", "closed"} {
-		d := Dimension{ID: "self.attr.data-state", Kind: "attr-value", Anchor: "self", Row: "attr", Rules: 2, Values: []string{"absent", value}, Sources: []string{"same", value, "a", "b", "c"}}
+		d := Dimension{ID: "self.attr.data-state", Kind: "attr-value", Anchor: "self", BaseClass: "btn", Row: "attr", Rules: 2, Values: []string{"absent", value}, Sources: []string{"same", value, "a", "b", "c"}}
 		addStatePage(t, st, "/"+value, StatesPage{Sheets: StateSheets{Unread: []string{"sheet"}}, Counts: map[string]int{"rules": 2}, Variants: []VariantStates{{Family: "a", FP: "b", Examples: i + 1, Dims: []Dimension{d}}}})
 	}
 	if err := st.Save(); err != nil {
@@ -140,7 +140,7 @@ func TestStates_Confidence(t *testing.T) {
 	for _, d := range sum.Families[0].Dims {
 		got[d.ID] = d.Confidence
 	}
-	want := map[string]string{"self.class.x--only": "high", "self.class.x--never": "low", "self.class.x--shared": "medium", "self.class.thin": "medium", "self.class.solid": "high", ctx.ID: "low"}
+	want := map[string]string{"self.class.x--only": "high", "self.class.x--never": "low", "self.class.x--shared": "medium", "self.class.thin": "medium", "self.class.solid": "medium", ctx.ID: "low"}
 	if !reflect.DeepEqual(got, want) || sum.LowShare != 3.0/8 || sum.ThinShare != 1.0/3 {
 		t.Fatalf("%v %+v", got, sum)
 	}
@@ -308,7 +308,7 @@ func TestStates_DistinctValueRulesAndDiagnostics(t *testing.T) {
 			RuleKeys: []string{unique, "shared"}, Values: []string{"absent", "open", "closed"},
 			ValueKeys: map[string][]string{"open": {"shared"}, "closed": {unique}}}
 		p := StatesPage{RuleKeys: d.RuleKeys, Counts: map[string]int{"rules": 2, "pseudoElements": 1, "shadowScoped": 1, "shadowLocal": 1, "atRules": 1},
-			PseudoElements: []StateSelector{{".btn::before", "before"}}, AtRules: []string{"@layer ui"}, ShadowLocal: []string{".x"}, ShadowScoped: []string{":host"},
+			PseudoElements: []StateSelector{{Selector: ".btn::before", Part: "before"}}, AtRules: []string{"@layer ui"}, ShadowLocal: []string{".x"}, ShadowScoped: []string{":host"},
 			Variants: []VariantStates{{Family: "btn", FP: fmt.Sprint(i % 2), Examples: 1, Dims: []Dimension{d}}}}
 		addStatePage(t, st, path, p)
 	}
@@ -629,6 +629,9 @@ func TestStates_WidthIntersections(t *testing.T) {
 		{"768px<=width<1024px", "width>=800px", "800px<=width<1024px", ""},
 		{"1024px>=width>768px", "width:900px", "width:900px", ""},
 		{"max-width:20em", "min-width:20em", "width:20em", ""},
+		{"768px<width>1024px", "width>100px", "", "unsupported"},
+		{"1024px>=width<=768px", "width>100px", "", "unsupported"},
+		{"768px=width<1024px", "width>100px", "", "unsupported"},
 		{"width<20em", "min-width:20em", "", "unsatisfiable"},
 		{"max-width:20em", "min-width:100px", "", "unsupported"},
 	} {
@@ -1053,5 +1056,81 @@ func TestStates_DiagnosticTextAndRefCleaning(t *testing.T) {
 	if sum.Complete || !slices.Equal(sum.NoAnchor, []string{r.Selector[:200]}) || sum.Counts["textCut"] != 1 ||
 		!slices.Equal(sum.Sheets.Refs, []SheetRef{{Sheet: "se", Authored: "ab", Resolved: "ur"}}) {
 		t.Fatal(sum)
+	}
+}
+
+func TestStates_PersistedGlobalWitnesses(t *testing.T) {
+	prefix := "button" + strings.Repeat(":hover", 35)
+	raw := fmt.Sprintf(`{"ruleKeys":["b","a"],"variants":[],"global":[
+ {"selector":%q,"part":":hover","rule":0,"matched":1,"at":["@layer demo"],"atHash":"a-b","templates":[{"id":"self.pseudo.hover","kind":"pseudo","anchor":"self","values":["off","on"],"value":"on"}]},
+ {"selector":%q,"part":":active","rule":1,"matched":1,"templates":[{"id":"self.pseudo.active","kind":"pseudo","anchor":"self","values":["off","on"],"value":"on"}]}]}`, prefix, prefix+":active")
+	page, err := ParseBrowserStatesPage([]byte(raw))
+	if err != nil || len(page.GlobalWitnesses) != 2 {
+		t.Fatalf("%v %+v", err, page)
+	}
+	saved, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := ParseStatesPage(saved)
+	if err != nil || !reflect.DeepEqual(restored.GlobalWitnesses, page.GlobalWitnesses) {
+		t.Fatalf("round trip: %v %+v", err, restored)
+	}
+	st := stateStore(t)
+	addStatePage(t, st, "/first", *restored)
+	addStatePage(t, st, "/second", *restored)
+	addStatePage(t, st, "/variant", StatesPage{Variants: []VariantStates{{Family: "f", FP: "v", Examples: 1, Dims: []Dimension{stateFlag("x", 5, true)}}}})
+	sum := st.States()
+	if !sum.Complete || len(sum.Global) != 2 || sum.Global[0] == sum.Global[1] || sum.LowShare != 2.0/3 || len(sum.GlobalWitnesses) != 2 || sum.GlobalWitnesses[0].Rule != 1 {
+		t.Fatal(sum)
+	}
+	good := page.GlobalWitnesses[0]
+	for _, bad := range []StateWitness{
+		{Selector: prefix, At: []string{" "}, All: good.All},
+		{Selector: prefix, Rule: 2, All: good.All}, {Selector: prefix, All: good.All, At: good.At, AtHash: "invalid"},
+		{Selector: prefix, All: []StateAssignment{{"self.pseudo.hover", "bad"}}},
+		{Selector: prefix, All: []StateAssignment{{"self.class.x", "on"}}},
+		{Selector: prefix, All: append(slices.Clone(good.All), good.All...)},
+		{Selector: prefix, All: good.All, Contexts: map[string]ContextPath{"x": {}}},
+		{Selector: prefix, All: good.All, PseudoElement: strings.Repeat("x", 201)},
+	} {
+		page.GlobalWitnesses = []StateWitness{good, bad}
+		saved, _ := json.Marshal(page)
+		got, err := ParseStatesPage(saved)
+		if err != nil || got.Counts["rejectedDims"] != 1 || !reflect.DeepEqual(got.GlobalWitnesses, []StateWitness{good}) {
+			t.Fatalf("%v %+v", err, got)
+		}
+	}
+}
+
+func TestStates_PartialPrefixAndResolvedThinShare(t *testing.T) {
+	st := stateStore(t)
+	r := StateRecord{StateWitness: StateWitness{Selector: ".tile--big"}, Matched: 1, Classes: []string{"tile--big"}, Prefix: 1}
+	addStatePage(t, st, "/one", stateRecordPage(1, map[string]int{"tile": 1}, r))
+	partial := stateRecordPage(1, map[string]int{"tile--big": 0})
+	partial.Variants[0].ClassCountsCut = 1
+	partial.Variants = append(partial.Variants, VariantStates{Family: "button", FP: "missing"})
+	addStatePage(t, st, "/two", partial)
+	s := st.States()
+	if s.Counts["classUnknown"] != 1 || s.Counts["prefixNotAnchor"] != 0 || s.ThinShare != 1 || s.UnresolvedVariants != 1 {
+		t.Fatal(s)
+	}
+}
+
+func TestStates_PartialAttributeCannotProveVariation(t *testing.T) {
+	st := stateStore(t)
+	r := StateRecord{StateWitness: StateWitness{Selector: ".btn[data-x]:hover"}, Matched: 1, Classes: []string{"btn"}, Carried: map[string]int{"btn": 1}, Templates: []StateTemplate{
+		{ID: "self.attr.data-x", Kind: "attr-present", Anchor: "self", Value: "present", Values: []string{"absent", "present"}},
+		{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Value: "on", Values: []string{"off", "on"}},
+	}}
+	p := stateRecordPage(1, r.Carried, r)
+	p.Variants[0].AttrCounts = map[string]int{"data-x": 1}
+	addStatePage(t, st, "/one", p)
+	other := stateRecordPage(1, r.Carried)
+	other.Variants[0].AttrCountsCut = 1
+	addStatePage(t, st, "/two", other)
+	s := st.States()
+	if s.Complete || s.Counts["attrUnknown"] != 1 || len(s.Families[0].Dims) != 0 {
+		t.Fatal(s)
 	}
 }
