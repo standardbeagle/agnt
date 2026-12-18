@@ -205,6 +205,9 @@ var (
 	//go:embed style-editor-ext-layout.js
 	styleEditorLayoutJS string
 
+	//go:embed style-editor-ext-source.js
+	styleEditorSourceJS string
+
 	//go:embed override-store.js
 	overrideStoreJS string
 
@@ -939,7 +942,7 @@ func GetScriptNames() []string {
 // StyleEditorExtAssetPrefix reserves the namespace for on-demand editors.
 const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
 
-var styleEditorExtensions = map[string]string{"layout": styleEditorLayoutJS}
+var styleEditorExtensions = map[string]string{"layout": styleEditorLayoutJS, "source": styleEditorSourceJS}
 
 // StyleEditorExtNames returns a fresh sorted list of registered editors.
 func StyleEditorExtNames() []string {

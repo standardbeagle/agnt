@@ -1098,6 +1098,10 @@ func TestFormatStyleEdit_GroupedGolden(t *testing.T) {
 	testStyleEditGolden(t, "grouped")
 }
 
+func TestFormatStyleEdit_SourceMapGolden(t *testing.T) {
+	testStyleEditGolden(t, "source-map")
+}
+
 func TestFormatStyleEdit_MoveGolden(t *testing.T) {
 	testStyleEditGolden(t, "move")
 }
@@ -1121,6 +1125,7 @@ func testStyleEditGolden(t *testing.T, name string) {
 		t.Fatalf("unmarshal %s: %v", jsonPath, err)
 	}
 	info := attachmentInfo{
+		RawData:  data,
 		Type:     getStr(data, "type"),
 		Selector: getStr(data, "selector"),
 	}
@@ -1252,6 +1257,7 @@ func TestFormatStyleRuleEdit_Golden(t *testing.T) {
 		t.Fatalf("unmarshal %s: %v", jsonPath, err)
 	}
 	info := attachmentInfo{
+		RawData:  data,
 		Type:     getStr(data, "type"),
 		Selector: getStr(data, "selector"),
 	}

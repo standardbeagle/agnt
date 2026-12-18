@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { loadModules, moduleOrder, shipped, withLazyEditor } from './load-bundle.js';
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -729,6 +729,7 @@ describe('E7b: In-place rule edits', () => {
 
   it('utility confirm appears for rules matching >3x selection or other tags', async () => {
     const t = await boot();
+    t.win.eval(shipped('style-editor-ext-source.js'));
     t.se.open(t.el('u1'));
     await tick();
     // 2 selected, 10 matching .p-4 (10 > 2 * 3) -> utility confirm required.
@@ -756,6 +757,11 @@ describe('E7b: In-place rule edits', () => {
     press(t.win, t.panel().querySelector('[data-rule-utility-accept]'));
     await tick();
     expect(p4Rule.style.getPropertyValue('margin')).toBe('16px');
+
+    expect(t.se.attachChanges().changes[0].sourceMap).toEqual({
+      kind: 'unmapped',
+      reason: 'editing the utility rule .p-4 changes every element using it; change the class in the markup instead',
+    });
 
     // Other-tag trigger: mt1 (div) selected, .mixed-tag also matches mt2 (section).
     t.se.setSelection([t.el('mt1')]);

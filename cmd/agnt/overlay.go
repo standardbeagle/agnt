@@ -699,6 +699,26 @@ type styleChange struct {
 	OverridesRuleEdit string `json:"overridesRuleEdit,omitempty"`
 	// OverridesRuleSelector names the rule selector being overridden (e.g. ".card").
 	OverridesRuleSelector string `json:"overridesRuleSelector,omitempty"`
+	// SourceMap is where the edit goes in the source (§11): a utility class
+	// swap, a CSS-module or source-mapped rule, or why it is unmapped.
+	SourceMap *styleSourceMap `json:"sourceMap,omitempty"`
+}
+
+// styleSourceMap mirrors the editor's sourceMap object (§11).
+type styleSourceMap struct {
+	Kind      string   `json:"kind"`
+	Framework string   `json:"framework"`
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	Add       string   `json:"add"`
+	Value     string   `json:"value"`
+	Reason    string   `json:"reason"`
+	File      string   `json:"file"`
+	Selector  string   `json:"selector"`
+	Generated string   `json:"generated"`
+	Line      int      `json:"line"`
+	Column    int      `json:"column"`
+	Classes   []string `json:"classes"`
 }
 
 // styleRuleEdit holds parsed data for a style-rule-edit attachment (§1).
@@ -838,6 +858,12 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 			FixedNote:             getStr(cm, "fixedNote"),
 			OverridesRuleEdit:     getStr(cm, "overridesRuleEdit"),
 			OverridesRuleSelector: getStr(cm, "overridesRuleSelector"),
+		}
+		if m, ok := cm["sourceMap"].(map[string]interface{}); ok {
+			var sm styleSourceMap
+			if b, err := json.Marshal(m); err == nil && json.Unmarshal(b, &sm) == nil {
+				sc.SourceMap = &sm
+			}
 		}
 		if n, ok := cm["seenAt"].(float64); ok && n > 0 {
 			sc.SeenAt = int(n)

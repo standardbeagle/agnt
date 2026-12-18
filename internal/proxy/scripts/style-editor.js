@@ -431,6 +431,9 @@
       },
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
+      walk: walkReadableRules, authored: authoredSource, sheets: allPageStyleSheets,
+      longhands: SHORTHAND_LONGHANDS, shorthands: shorthandsFor,
+      normalize: normaliseCssValueViaSheet, color: parseColor,
       detectReactComponent: detectReactComponent,
       showNotice: function(root, text) {
         showNotice('warning', 'Layout move', text);
@@ -3386,6 +3389,8 @@
     var match = findWinningRuleForElement(element, property, scope, true);
     if (!match.rule) return match.unreadable ? { selector: '', unreadable: match.unreadable } : null;
     var src = buildRuleSourceSnapshot(match, property, match.value, match.priority);
+    // Keep CSSOM identity local (source mapping reads it). Never serialized.
+    Object.defineProperty(src, '_rule', { value: match.rule });
     var count = queryPageElements(match.resolvedSelector).length;
     if (count > 1) src.shared = count - 1;
     return src;
@@ -3814,6 +3819,16 @@
       for (var i = 0; i < rules.length; i++) {
         var r = rules[i];
         if (!r) continue;
+        if (r.type === 3 && r.styleSheet) {
+          var imported, condition = r.media && r.media.mediaText;
+          try { imported = r.styleSheet.cssRules; } catch (e) { unreadable++; continue; }
+          // An @import with a media list acts like an @media around the sheet.
+          var importActive = !condition || !window.matchMedia || window.matchMedia(condition).matches;
+          visit(imported, r.styleSheet, condition ? condParts.concat([{ kind: 'media',
+            label: '@media ' + normalizeCondition(condition), active: importActive, isContainer: false }]) : condParts,
+            active && importActive, inContainer, parentSel);
+          continue;
+        }
         order++;
         if (r.cssRules && !r.selectorText) {
           var ci = conditionRuleInfo(r);
@@ -7963,6 +7978,7 @@
           row.appendChild(resetBtn);
 
           rowControls.push({ row: row, dot: dot, resetBtn: resetBtn, controlContainer: controlContainer, ruleEditSlot: ruleEditSlot, property: entry.property });
+          showRowSource(row);
           return row;
         }
 
@@ -19376,16 +19392,101 @@
     return section;
   }
 
-  // Update the attach button label to reflect current change count
+  // Outstanding sends can be flushed synchronously before navigation.
+  var mappingSends = [];
+  var loadingReason = 'the source map was still loading';
+
+  function showRowSource(row) {
+    var old = row.querySelector('[data-source-hint]');
+    if (old) {
+      row.style.flexWrap = old.dataset.previousWrap;
+      old.remove();
+    }
+    var prop = row.dataset.propertyRow, scope = editScopeLabel();
+    var changes = state.changes.filter(function(ch) { return ch.property === prop && ch.scope === scope; });
+    if (!changes.length && scope === 'inline') changes = pendingRuleEdits().filter(function(re) {
+      return re.property === prop && re.members.indexOf(state.selectedElement) >= 0;
+    });
+    var m = changes.length && changes[0].sourceMap;
+    if (!m) return;
+    var hint = document.createElement('small');
+    hint.setAttribute('data-source-hint', '');
+    hint.style.cssText = 'display:block;flex-basis:100%;opacity:.7;font-size:11px;overflow-wrap:anywhere';
+    hint.textContent = m.file ? '→ ' + m.file.split('/').pop() + ':' + m.line :
+      m.to || m.add ? '→ class ' + (m.to || m.add) : 'unmapped';
+    hint.title = m.reason || m.file || hint.textContent;
+    hint.dataset.previousWrap = row.style.flexWrap;
+    row.style.flexWrap = 'wrap';
+    row.appendChild(hint);
+  }
+
+  function refreshSourceRows() {
+    if (!state.panel) return;
+    var rows = state.panel.querySelectorAll('[data-property-row]');
+    for (var i = 0; i < rows.length; i++) showRowSource(rows[i]);
+  }
+
+  // Each pass owns fresh placeholders. A slow queue lookup can never overwrite
+  // a later edit, a new Attach pass, or a timed-out attachment.
+  function mapPendingSources() {
+    if (!extensions.source && !extensionLoads.source && !(window.__devtool_style_editor_ext_src || {}).source) return;
+    var pending = [], closed = false, mapper;
+    function mapOne(ch, el) {
+      var slot = ch.sourceMap = { kind: 'unmapped', reason: loadingReason };
+      function resolve(m) {
+        if (closed) return;
+        delete slot.reason;
+        Object.assign(slot, m);
+      }
+      function reject(err) {
+        resolve({ kind: 'unmapped', reason: err.message || 'source mapping failed' });
+      }
+      function run(api) {
+        if (!mapper) mapper = api.batch();
+        return mapper(ch, el);
+      }
+      try {
+        if (!extensions.source && !extensionLoads.source) {
+          resolve({ kind: 'unmapped', reason: 'the source extension could not load' });
+          return;
+        }
+        var value = extensions.source ? run(extensions.source) : extensionLoads.source.promise.then(run);
+        if (value && value.then) pending.push(value.then(resolve, reject));
+        else resolve(value);
+      } catch (e) { reject(e); }
+    }
+    allLedgersWithChanges().concat(narrowOnlyWithChanges()).forEach(function(ledger) {
+      ledger.changes.forEach(function(ch) { mapOne(ch, ledger.element); });
+    });
+    pendingRuleEdits().forEach(function(re) { mapOne(re, null); });
+    refreshSourceRows();
+    if (!pending.length) return;
+    var stop;
+    var ready = new Promise(function(done) {
+      stop = finish;
+      function finish() {
+        if (closed) return;
+        closed = true;
+        clearTimeout(timer);
+        refreshSourceRows();
+        done();
+      }
+      var timer = setTimeout(finish, 3000);
+      Promise.all(pending).then(finish);
+    });
+    return { ready: ready, stop: stop };
+  }
+
   function updateAttachButton() {
     var summary = state.panel && state.panel.querySelector('[data-rule-summary]');
     if (summary) {
       summary.textContent = pendingRuleEdits().map(function(re) { return ruleLabel(re) + ' · ' + re.property + ': ' + re.current; }).join('\n');
       summary.hidden = !summary.textContent;
     }
+    mapPendingSources();
     var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
     if (btn) {
-      btn.textContent = 'Attach Changes (' + totalPendingChanges() + ')';
+      btn.textContent = mappingSends.length ? 'Mapping to source…' : 'Attach Changes (' + totalPendingChanges() + ')';
     }
   }
 
@@ -19403,6 +19504,10 @@
   function open(element) {
     if (state.isOpen) return;
     state.isOpen = true;
+    var paths = window.__devtool_style_editor_ext_src;
+    if (paths && paths.source && !extensions.source) {
+      loadExtension('source').then(updateAttachButton, updateAttachButton);
+    }
     notifyInspectState();
     announceUndoOwner(true);
 
@@ -19601,7 +19706,7 @@
       ch.scope || 'inline',
       normOrig,
       normCur,
-      sourceRuleKey(ch.source),
+      sourceRuleKey(ch.source), JSON.stringify(ch.sourceMap),
       ch.resize || '',
       ch.kind || '',
       ch.fixedNote || '',
@@ -19633,6 +19738,8 @@
         // Repeated moves can have identical endpoints with a different
         // intervening move. Keep every drop in the attachment.
         var key = ch.kind === 'move' ? 'move:' + li + ':' + ci : changeGroupKey(ch);
+        // Unresolved mappings may differ even for identical computed values.
+        if (ch.sourceMap && ch.sourceMap.reason === loadingReason) key += ':' + li;
         var grp = groupByKey[key];
         if (!grp) {
           grp = { key: key, change: ch, ledgers: [] };
@@ -19813,7 +19920,7 @@
         original: re.original,
         current: re.current,
         token: tokEl ? tokenFor(tokEl, re.current, re.property) : '',
-        source: re.source
+        source: re.source, sourceMap: re.sourceMap
       });
       included.push(re);
     }
@@ -19895,17 +20002,11 @@
       return;
     }
 
+    // Snapshot and drain synchronously, including when close() discards
+    // the editor state or a frame immediately sends another operation.
+    var wait = mapPendingSources();
     var blocks = buildGroupedAttachments(gone);
-    for (var bi = 0; bi < blocks.length; bi++) {
-      indicator.addAttachment('style-edit', blocks[bi]);
-    }
-
-    // Attach style-rule-edit blocks after style-edit blocks so "overrides the
-    // rule edit for .card below" points directly to the rule edit below.
     var ruleRes = buildRuleEditAttachments(true);
-    for (var rbi = 0; rbi < ruleRes.attachments.length; rbi++) {
-      indicator.addAttachment('style-rule-edit', ruleRes.attachments[rbi]);
-    }
     var attachedRuleIds = {};
     for (var ari = 0; ari < ruleRes.includedRuleEdits.length; ari++) {
       ruleRes.includedRuleEdits[ari].attached = true;
@@ -19963,12 +20064,26 @@
       }
     }
     syncPrimaryLedger();
-    updateAttachButton();
-    var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
-    if (btn) {
-      btn.textContent = 'Attached ' + totalChanges + ' \u2713';
-      setTimeout(function() { updateAttachButton(); }, 1600);
+    function send() {
+      if (wait) {
+        var index = mappingSends.indexOf(send);
+        if (index < 0) return;
+        mappingSends.splice(index, 1);
+        wait.stop();
+      }
+      blocks.forEach(function(block) { indicator.addAttachment('style-edit', block); });
+      ruleRes.attachments.forEach(function(block) { indicator.addAttachment('style-rule-edit', block); });
+      updateAttachButton();
+      var btn = state.panel && state.panel.querySelector('#__devtool-style-attach-btn');
+      if (btn && !mappingSends.length && !totalPendingChanges()) {
+        btn.textContent = 'Attached ' + totalChanges + ' ✓';
+        setTimeout(updateAttachButton, 1600);
+      }
     }
+    if (!wait) return send();
+    mappingSends.push(send);
+    updateAttachButton();
+    return wait.ready.then(send);
   }
 
   // reactContext: the React component that renders the element and its
@@ -20021,8 +20136,11 @@
   // panel; when the panel itself unloads with the page (no agnt shell
   // around it), the browser is asked to confirm leaving.
   window.addEventListener('beforeunload', function(e) {
-    if (totalPendingChanges() === 0) return;
-    try { attachPending(); } catch (err) { console.error('[StyleEditor] attaching before unload failed', err); }
+    if (totalPendingChanges() === 0 && !mappingSends.length) return;
+    try {
+      attachPending();
+      mappingSends.slice().forEach(function(send) { send(); });
+    } catch (err) { console.error('[StyleEditor] attaching before unload failed', err); }
     // No agnt shell around this page: the panel holding the attachment
     // unloads with it.
     var sameWindowPanel = false;
@@ -21099,7 +21217,7 @@
         resetSingleElement(target.element, target.narrowKey);
         bumpMainElementFloor(session, target.elKey);
       } else if (action === 'attach') {
-        attachStyleEdits(false);
+        var attaching = attachStyleEdits(false);
         bumpMainElementFloor(session, target.elKey);
       } else {
         result = 'refused';
@@ -21121,7 +21239,7 @@
       sync: syncPayload
     };
     if (reason) ans.reason = reason;
-    return ans;
+    return attaching ? attaching.then(function() { return ans; }) : ans;
   }
 
   function enqueueMainSeqMessage(session, msg) {
@@ -21135,6 +21253,7 @@
       // Stale/duplicate sequence already processed
       return;
     }
+    if (session.waitingForAttach && seq === session.expectedSeq) return;
     if (seq > session.expectedSeq) {
       // Hold until the earlier seq gap fills
       session.holdBuffer[seq] = msg;
@@ -21147,6 +21266,22 @@
         try { session.port.postMessage(session.recordedAnswers[cur.opId]); } catch (e0) { /* ignore */ }
       } else {
         var ans = cur.t === 'barrier' ? processMainBarrier(session, cur) : processMainOp(session, cur);
+        if (ans && ans.then) {
+          session.waitingForAttach = true;
+          ans.then(function(reply) {
+            if (session.epoch !== reply.epoch) return;
+            session.waitingForAttach = false;
+            if (cur.opId) session.recordedAnswers[cur.opId] = reply;
+            try { session.port.postMessage(reply); } catch (e) { /* disconnected */ }
+            session.expectedSeq++;
+            var held = session.holdBuffer[session.expectedSeq];
+            if (held) {
+              delete session.holdBuffer[session.expectedSeq];
+              enqueueMainSeqMessage(session, held);
+            }
+          });
+          return;
+        }
         if (cur.opId) session.recordedAnswers[cur.opId] = ans;
         try { session.port.postMessage(ans); } catch (e1) { /* ignore */ }
       }
@@ -21166,6 +21301,7 @@
     if (!session || !session.active) return null;
     var newEpoch = nextFrameEpoch();
     session.epoch = newEpoch;
+    session.waitingForAttach = false;
     session.expectedSeq = 1;
     session.holdBuffer = {};
     session.answered = false;

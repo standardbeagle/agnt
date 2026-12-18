@@ -768,3 +768,90 @@ Copy/paste and align/distribute come first if asked for.
 - Serve `/__devtool/style-editor-ext.<name>.<hash>.js`. The hash is the first eight SHA-256 bytes in hex. Cache the current URL immutably. Serve current bytes with `no-store` for an old hash. Unknown names get 404.
 - The first Layers click or layout grip press loads `layout`. Concurrent opens share a promise. The script calls `window.__devtool_style_editor_ext_register(name, factory)`. The factory receives selection readers, panel helpers, source lookup, selection and move queueing. Registration resolves the promise and caches the API.
 - A failed load logs an error, shows a toast and rejects the promise. The next attempt retries.
+
+## 11. Mapping edits to source
+
+Opening Inspect starts the separate `source` extension in parallel with the
+panel. Every queued property change, including a rule edit, gets a
+`sourceMap`. This is advice for the AI. Mapping never changes the preview,
+rewrites a value, edits markup or adds a stylesheet rule.
+
+Inspect checks again at Attach, including the current rule, classes and font
+sizes. It snapshots the queue so a later edit belongs to the next attachment.
+The button reads “Mapping to source…” for up to three seconds. Unfinished
+lookups become `unmapped` with “the source map was still loading”. Leaving
+the page flushes the snapshot immediately. Late responses cannot change
+a sent attachment. A responsive frame receives its Attach acknowledgement
+after delivery.
+
+### Utility classes
+
+1. Start with the rule identified by `authoredSource`. Remove one trailing
+   state pseudo-class matching the scope. The whole remaining selector must
+   be one class, and its CSS-unescaped identifier must occur in the element's
+   class list. A selector list, nesting or a compound selector cannot prove a
+   swap. Neither can a base rule standing in for a missing state or breakpoint.
+2. Require just the edited property, allowing its equivalent CSSOM expansion
+   and ignoring `--tw-*` declarations. Refuse a partial edit with, for example,
+   “p-4 sets all four sides; the edit changed only padding-top”. A two-sided
+   `px-4` cannot replace a change to one side either. For a component rule
+   with other declarations, report “the value comes from .card, not a single
+   utility class” when there is no original source location.
+3. Search readable rules for the same declaration set, priority, state,
+   `@media` and `@container` conditions. Use the matching rule's actual class,
+   including escaped variants and arbitrary values. Never construct a variant
+   from a prefix. Normalize through `normaliseCssValueViaSheet`, resolve
+   `rem` and `em` against the root and element font sizes, and compare colours
+   as RGBA. A token such as `var(--gap)` must match that declaration exactly.
+4. One match gives `class-swap` with `from`, `to`, the element's `classes`,
+   `framework` and the generated declaration's `value`. Only when no class
+   sets the property and there is no authored declaration can one match
+   give `class-add` with `add` and a reason. The framework is `tailwind` only
+   with a `--tw-` declaration or a readable `tailwindcss` banner comment.
+   Otherwise it is `utility`.
+5. Zero matches report “no generated utility sets padding: 24px”. For Tailwind
+   append “Tailwind only ships classes your source uses, so either use an
+   arbitrary value (the AI chooses the class) or a theme step”. For several,
+   report “N utilities set that value (a, b, c); pick one” with the full count
+   and up to five names. Duplicate declarations that make a class ambiguous
+   also prevent a swap.
+6. A utility rule edit is always `unmapped`. Explain “editing the utility rule
+   .p-4 changes every element using it; change the class in the markup instead”.
+   A CSS module identified by its original selector and file is a module rule.
+
+### Original stylesheet locations
+
+Read a style element's text or fetch a linked or imported stylesheet through
+the page with same-origin credentials. Refuse other origins (“the stylesheet
+is on another origin”) and include the HTTP status on fetch failures. Use the
+last `/*# sourceMappingURL=… */` comment. Decode inline JSON data URLs
+(base64 or percent-encoded UTF-8), or resolve the URL against the stylesheet
+and fetch only on the same origin. Without a comment or utility mapping,
+report “the stylesheet has no source map (enable CSS source maps in dev: Vite
+css.devSourcemap: true)”. Cache parsed maps by href or style element, text
+length and hash, invalidating on any text change. Never cache element values.
+Refuse “source map larger than 5 MB”.
+
+Locate the generated selector followed by optional whitespace and an opening
+brace outside comments. Require exactly one occurrence or report “the rule
+appears N times in the generated stylesheet”. Decode Source Map v3 (ECMA-426)
+Base64 VLQ deltas for generated columns, source indices, original lines and
+columns and names. Apply indexed section offsets, including the column offset
+on the first line only. Use the nearest segment at or before the selector on
+that same line. A missing or explicitly unmapped segment gives “no source
+mapping at the rule on that line”.
+
+Join `sourceRoot` and the named source, stripping only a `webpack://<name>/`
+prefix and leading `./`. Report one-based `line` and `column`. Read the
+original `selector` from that position up to the opening brace in
+`sourcesContent`. A different selector in a `.module.css`, `.module.scss`,
+`.module.sass` or `.module.less` file gives `module` with the generated selector
+in `generated`. Other locations give `sourcemap`. Without original content,
+classify by filename and omit the selector (“selector not in the map”).
+
+### Presentation
+
+A muted line on each changed row shows “→ class p-6”, “→ Button.module.css:12”
+or “unmapped”. Hover for the reason. Both message formatters put one
+`source:` line after the change's `rule:` line, including for rule edits.
+The shared `source-map` and `rule-edit` fixtures define the exact wording.

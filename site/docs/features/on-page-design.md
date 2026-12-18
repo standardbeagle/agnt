@@ -219,6 +219,22 @@ style-edit: html > body > main > section > h1
   `@container card (min-width: 400px)` tells your AI which query to edit
   while leaving the base style alone.
 
+### Where the change goes in your source
+
+Inspect shows a source hint below each changed property. If you change
+padding from 16px to 24px, for example, your AI might see a suggestion to
+swap `p-4` for `p-6` in the markup. For Tailwind and other utility CSS,
+Inspect only suggests classes the page already generated. The new class must
+match the edit, including any hover state or breakpoint.
+
+If your build emits CSS source maps, Inspect can point to the original
+selector, file and line, even when CSS Modules changed the class name.
+In Vite, set `css.devSourcemap` to `true` in your development configuration.
+
+When more than one class fits or the original rule can't be identified,
+Inspect says **unmapped** rather than guessing. Hover over the hint to see
+why. Your AI gets the same explanation with the edit.
+
 ## Limits
 
 - Inspect can change a rule in place only if the browser allows it to

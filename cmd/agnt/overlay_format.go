@@ -1149,6 +1149,41 @@ func styleContainer(src *styleSource) string {
 	return " (inside " + src.Container + ")"
 }
 
+// sourceLine prints where the edit goes in the source (§11), or nothing.
+func sourceLine(ch styleChange) string {
+	m := ch.SourceMap
+	if m == nil {
+		return ""
+	}
+	const prefix = "    source: "
+	switch m.Kind {
+	case "unmapped":
+		return prefix + "unmapped: " + m.Reason + "\n"
+	case "class-swap", "class-add":
+		target, action, suffix := m.Add, "add class "+m.Add, ""
+		if m.Kind == "class-swap" {
+			target = m.To
+			action = "swap class " + m.From + " → " + target + " on this element"
+			suffix = ". Edit the class in the markup, not the stylesheet"
+		}
+		framework := ""
+		if m.Framework == "tailwind" {
+			framework = "Tailwind "
+		}
+		return prefix + action + " (" + framework + "utility; ." + target + " sets " + ch.Property + ": " + m.Value + ")" + suffix + "\n"
+	default:
+		selector := m.Selector
+		if selector == "" {
+			selector = "selector not in the map"
+		}
+		module := ""
+		if m.Kind == "module" {
+			module = " (CSS module; generated class " + m.Generated + ")"
+		}
+		return fmt.Sprintf("%s%s in %s:%d%s, from the stylesheet's source map\n", prefix, selector, m.File, m.Line, module)
+	}
+}
+
 // formatStyleEditAttachment renders a style-edit attachment identically to
 // indicator.js's formatStyleEditBlock (invariant I4: both formatters agree
 // line for line).
@@ -1251,14 +1286,15 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 					base = fmt.Sprintf("; there is no %s rule for it yet", scope)
 				}
 				b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
-				if src.Shared > 0 {
-					b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
-				}
 			case src.Unreadable > 0:
 				b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
 			case src.None:
 				b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
 			}
+		}
+		b.WriteString(sourceLine(ch))
+		if src := ch.Source; src != nil && src.Selector != "" && src.Shared > 0 {
+			b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
 		}
 	}
 	if att.ReactComponent != "" {
@@ -1376,6 +1412,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 				b.WriteString(fmt.Sprintf("    rule: %s (added %s)\n", where, ch.Property))
 			}
 		}
+		b.WriteString(sourceLine(ch))
 	}
 	return b.String()
 }

@@ -3949,6 +3949,22 @@
     return 'only on the page at narrow width';
   }
 
+  function sourceLine(ch) {
+    var m = ch.sourceMap;
+    var prefix = '    source: ';
+    if (m.kind === 'unmapped') return prefix + 'unmapped: ' + m.reason;
+    if (m.kind === 'class-swap' || m.kind === 'class-add') {
+      var swap = m.kind === 'class-swap';
+      var target = swap ? m.to : m.add;
+      return prefix + (swap ? 'swap class ' + m.from + ' → ' + target + ' on this element' : 'add class ' + target) +
+        ' (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; .' + target +
+        ' sets ' + ch.property + ': ' + m.value + ')' + (swap ? '. Edit the class in the markup, not the stylesheet' : '');
+    }
+    return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line +
+      (m.kind === 'module' ? ' (CSS module; generated class ' + m.generated + ')' : '') +
+      ", from the stylesheet's source map";
+  }
+
   // formatStyleEditBlock formats a style-edit attachment identically to
   // cmd/agnt/overlay_format.go's formatStyleEditAttachment (invariant I4).
   function formatStyleEditBlock(data) {
@@ -4025,14 +4041,15 @@
             (sc.source.important ? ' !important' : '') +
             (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : '') +
             (sc.source.base ? '; there is no ' + scope + ' rule for it yet' : ''));
-          if (sc.source.shared > 0) {
-            lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
-          }
         } else if (sc.source.unreadable > 0) {
           lines.push('    rule: not found in the page\'s readable stylesheets (' + sc.source.unreadable + ' cross-origin sheet(s) could not be read)');
         } else if (sc.source.none) {
           lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
         }
+      }
+      if (sc.sourceMap) lines.push(sourceLine(sc));
+      if (sc.source && sc.source.selector && sc.source.shared > 0) {
+        lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
       }
     }
     if (d.reactProps && d.reactProps.component) {
@@ -4107,6 +4124,7 @@
           lines.push('    rule: ' + where + ' (added ' + sc.property + ')');
         }
       }
+      if (sc.sourceMap) lines.push(sourceLine(sc));
     }
     return lines.join('\n');
   }
