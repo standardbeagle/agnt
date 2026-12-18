@@ -194,3 +194,15 @@ func TestLoadUnbound(t *testing.T) {
 		t.Fatal(ps)
 	}
 }
+
+func TestLoadClient(t *testing.T) {
+	_, env := declarations()
+	data := strings.Replace(sample, `"version":1`, `"version":1,"client":"shop"`, 1)
+	if _, p := loadSample(t, data, env); len(p) != 1 || p[0].Path != "$.client" {
+		t.Fatal(p)
+	}
+	env.Clients = []string{"shop", "other"}
+	if b, p := loadSample(t, data, env); len(p) != 0 || b.Client != "shop" {
+		t.Fatal(p)
+	}
+}

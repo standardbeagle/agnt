@@ -52,6 +52,9 @@ func Load(path string, c *statewalk.ContractInfo, env LoadEnv) (*Bindings, []Pro
 }
 
 func (v *validator) validate(b *Bindings, c *statewalk.ContractInfo) {
+	if b.Client != "" && !slices.Contains(v.env.Clients, b.Client) {
+		v.add("$.client", "unknown dev-oidc client %q", b.Client)
+	}
 	if b.Version != 1 {
 		v.add("$.version", "expected version 1")
 	}

@@ -823,8 +823,9 @@ A successful verification reports `breakable` and a receipt with the approved
 config digest, pinned addresses, backend PIDs and start times, mock instance
 identity and dev-oidc generation. A live key at a mock or a changed receipt
 stops verification. The run releases the lease and pins before returning.
-Breakable writes are unavailable until a later phase. Neither action runs
-scripts or walks pages. A guarded walk can still change server state
+After B7 passes, a late failure has its own `receipt` or `live-key` result.
+Neither action runs model scenarios. Use [agnt crawl run](crawl.md) for
+breakable browser actions. A guarded walk can still change server state
 through a GET handler or a same-origin WebSocket.
 
 agnt cannot verify

@@ -348,6 +348,7 @@ func (d *Daemon) Stop(ctx context.Context) error {
 	d.shutdownMu.Unlock()
 
 	debug.Log("daemon", "Daemon stopping")
+	d.endCrawlRuns() // reset while the process manager and mocks are still available
 	d.daemonStartupLog("info", "daemon_stopping", "daemon shutdown starting")
 
 	// Signal all goroutines to stop

@@ -23,6 +23,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
+	"github.com/standardbeagle/agnt/internal/statewalk/proto"
 	hubpkg "github.com/standardbeagle/go-cli-server/hub"
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
 )
@@ -32,7 +33,11 @@ func (d *Daemon) hubHandleCrawl(ctx context.Context, conn *hubpkg.Connection, cm
 }
 
 func (d *Daemon) crawlActions() map[string]handlerFn {
-	return map[string]handlerFn{"CHECK": d.crawlCall, "VERIFY": d.crawlCall}
+	actions := map[string]handlerFn{}
+	for _, name := range []string{"CHECK", "VERIFY", "START", "ATTACH", "DRIVE", "STATUS", "END"} {
+		actions[name] = d.crawlCall
+	}
+	return actions
 }
 
 func (d *Daemon) crawlCall(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
@@ -41,8 +46,11 @@ func (d *Daemon) crawlCall(ctx context.Context, conn *hubpkg.Connection, cmd *hu
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "invalid crawl scope")
 	}
 	q, err := unmarshalCommand[struct {
-		ProxyID string `json:"proxy_id"`
-		Seed    uint64 `json:"seed"`
+		RunID   string        `json:"run_id"`
+		Idle    int           `json:"idle_seconds"`
+		Request proto.Request `json:"request"`
+		ProxyID string        `json:"proxy_id"`
+		Seed    uint64        `json:"seed"`
 	}](cmd)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "invalid crawl parameters")
@@ -55,9 +63,17 @@ func (d *Daemon) crawlCall(ctx context.Context, conn *hubpkg.Connection, cmd *hu
 	if err != nil {
 		return d.writeScopeErr(conn, err, "session_code")
 	}
-	verify := cmd.SubVerb == "VERIFY"
+	switch cmd.SubVerb {
+	case "ATTACH", "DRIVE", "STATUS", "END":
+		data, err := d.crawlCommand(ctx, project, cmd.SubVerb, q.RunID, q.Request)
+		if err != nil {
+			return conn.WriteErr(hubproto.ErrInvalidArgs, err.Error())
+		}
+		return conn.WriteJSON(data)
+	}
+	verify := cmd.SubVerb != "CHECK"
 	if verify && !d.wholeSiteAllowed() {
-		return conn.WriteErr(hubproto.ErrInvalidArgs, "crawl verify requires Pro whole_site")
+		return conn.WriteErr(hubproto.ErrInvalidArgs, "crawl "+strings.ToLower(cmd.SubVerb)+" requires Pro whole_site")
 	}
 	var px *proxy.ProxyServer
 	if q.ProxyID != "" {
@@ -74,7 +90,15 @@ func (d *Daemon) crawlCall(ctx context.Context, conn *hubpkg.Connection, cmd *hu
 			px = list[0]
 		}
 	}
-	out := d.checkCrawl(ctx, project, px, verify, q.Seed)
+	var out crawlResult
+	if verify {
+		out, err = d.startCrawl(ctx, project, px, q.Seed, q.Idle, cmd.SubVerb == "VERIFY")
+		if err != nil {
+			return conn.WriteErr(hubproto.ErrInvalidArgs, err.Error())
+		}
+	} else {
+		out = d.checkCrawl(ctx, project, px, false, q.Seed)
+	}
 	data, err := json.Marshal(out)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
@@ -83,6 +107,8 @@ func (d *Daemon) crawlCall(ctx context.Context, conn *hubpkg.Connection, cmd *hu
 }
 
 type crawlResult struct {
+	RunID        string             `json:"run_id,omitempty"`
+	StopReason   string             `json:"stop_reason,omitempty"`
 	State        string             `json:"state"`
 	Checks       []crawlsafe.Result `json:"checks"`
 	ResidualRisk string             `json:"residual_risk"`
@@ -193,6 +219,18 @@ func (d *Daemon) currentCrawlReceipt(ctx context.Context, project string, px *pr
 }
 
 func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.ProxyServer, verify bool, seed uint64) crawlResult {
+	if verify {
+		out, err := d.startCrawl(ctx, project, px, seed, 0, true)
+		if err != nil {
+			return crawlResult{State: "guarded", StopReason: err.Error()}
+		}
+		return out
+	}
+	return d.prepareCrawl(ctx, project, px, nil)
+}
+
+func (d *Daemon) prepareCrawl(ctx context.Context, project string, px *proxy.ProxyServer, r *crawlRun) crawlResult {
+	verify := r != nil
 	cfg, hash, err := config.LoadAllowedConfigHash(project)
 	budget := 45 * time.Second
 	if verify && cfg != nil && cfg.Crawl != nil {
@@ -223,6 +261,11 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 	report := crawlsafe.Preflight(ctx, inputs)
 	receipt.Pins = report.Pins
 	out := crawlResult{ResidualRisk: crawlsafe.ResidualRisk}
+	if r != nil {
+		r.cfg, r.mocks, r.px = cfg, m, px
+		out.RunID = r.id
+		out.Seed = strconv.FormatUint(r.seed, 10)
+	}
 	if verify && report.State == crawlsafe.Verifying {
 		dialer := net.Dialer{Timeout: 2 * time.Second}
 		run := crawlVerification{
@@ -231,18 +274,16 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 				return d.currentCrawlReceipt(ctx, project, px, receipt)
 			},
 		}
-		used, err := run.verify(ctx, m, cfg.Crawl, receipt, &report, seed)
-		out.Seed = used
-		if err != nil {
-			report.Results = append(report.Results, crawlsafe.Result{ID: "B7", Status: "fail", Refusal: err.Error()})
-			if report.State == crawlsafe.Verifying {
-				report.Transition(crawlsafe.Guarded)
-			}
-		}
+		r.current = run.current
+		r.receipt = receipt
+		run.verify(ctx, r, cfg.Crawl, &report)
 		if report.State == crawlsafe.Breakable {
 			out.Receipt = &receipt
 			out.ResidualRisk = report.ResidualRisk
 		}
+	}
+	if r != nil {
+		r.report = report
 	}
 	out.State = string(report.State)
 	out.Checks = report.Results
@@ -325,50 +366,84 @@ func (run crawlVerification) listeningAddress(ctx context.Context, ep crawlsafe.
 	return "", fmt.Errorf("no loopback address of %s accepts connections on %d", ep.Host, ep.Port)
 }
 
-func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg *config.CrawlConfig, receipt crawlsafe.Receipt, report *crawlsafe.Report, seed uint64) (string, error) {
-	nonce := rand.Text()
+// verify records acquisition failures once. After admission, end owns the
+// stopping and done transitions as well as the mandatory reset.
+func (run crawlVerification) verify(ctx context.Context, r *crawlRun, cfg *config.CrawlConfig, report *crawlsafe.Report) {
+	err := run.acquire(ctx, r, cfg, report)
+	if err != nil {
+		id := "B7"
+		if f := r.failure(); f != nil {
+			id = f.id
+			err = f
+		}
+		report.Results = append(report.Results, crawlsafe.Result{ID: id, Status: "fail", Refusal: err.Error()})
+		if report.State == crawlsafe.Verifying {
+			report.Transition(crawlsafe.Guarded)
+		}
+	}
+	if report.State == crawlsafe.Guarded {
+		r.release()
+	}
+}
+
+func newCrawlRun(parent context.Context, seed uint64) *crawlRun {
+	id := rand.Text()
 	if seed == 0 {
-		digest := sha256.Sum256([]byte(nonce))
+		digest := sha256.Sum256([]byte(id))
 		seed = binary.BigEndian.Uint64(digest[:8]) | 1
 	}
-	ctx, cancel := context.WithCancelCause(parent)
+	lifetime, interrupt := context.WithCancelCause(parent)
+	ctx, cancel := context.WithCancelCause(lifetime)
+	return &crawlRun{lifetime: lifetime, interrupt: interrupt, id: id, seed: seed, ctx: ctx, cancel: cancel, finished: make(chan struct{})}
+}
+
+// acquire transfers the verified resources to the run. The canary budget
+// bounds acquisition only. The watcher lives until release joins it.
+func (run crawlVerification) acquire(ctx context.Context, r *crawlRun, cfg *config.CrawlConfig, report *crawlsafe.Report) error {
+	nonce, seed, m := r.id, r.seed, r.mocks
+	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	stop := func(reason string) { cancel(errors.New(reason)) }
-	if m == nil && len(cfg.Providers) > 0 {
-		return "", errors.New("no project mocks to lease")
-	}
+	lifetime := r.ctx
+	off := context.AfterFunc(lifetime, func() { cancel(context.Cause(lifetime)) })
+	defer off()
 	if m != nil {
-		release, err := m.holdCrawl(nonce, time.Minute+canaryBudget(cfg), stop)
+		stop := r.cancel
+		release, err := m.holdCrawl(nonce, 2*time.Minute+canaryBudget(cfg), func(reason string) { stop(&crawlFailure{"live-key", reason}) })
 		if err != nil {
-			return "", err
+			return err
 		}
-		defer release()
+		r.unlease = release
+	} else if len(cfg.Providers) > 0 {
+		return errors.New("no project mocks to lease")
 	}
 	pins, err := run.dialPins(ctx, report)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if len(pins) == 0 {
-		return "", errors.New("no verified proxy dial pin")
+		return errors.New("no verified proxy dial pin")
 	}
+	r.pins = pins
 	run.proxy.SetCrawlPin(nonce, pins)
-	defer run.proxy.ClearCrawlPin(nonce)
-	join := watchCrawlReceipt(ctx, receipt, 2*time.Second, run.current, stop)
-	defer join()
+	r.unpin = func() { run.proxy.ClearCrawlPin(nonce) }
+	r.join = watchCrawlReceipt(r.ctx, r.receipt, 2*time.Second, run.current, func(reason string) { r.stop("receipt", reason) })
 	check := func() error {
 		// Never authorize a canary or reset on a failed observation.
 		for attempt := 1; ctx.Err() == nil; attempt++ {
 			now, err := crawlsafe.Observe(ctx, run.current)
 			if err != nil {
 				if attempt == 3 {
-					stop("cannot re-check the receipt: " + err.Error())
+					r.stop("receipt", "cannot re-check the receipt: "+err.Error())
 				}
 				continue
 			}
-			if reason := receipt.Changed(now); reason != "" {
-				stop(reason)
+			if reason := r.receipt.Changed(now); reason != "" {
+				r.stop("receipt", reason)
 			}
 			break
+		}
+		if r.ctx.Err() != nil {
+			return context.Cause(r.ctx)
 		}
 		return context.Cause(ctx)
 	}
@@ -401,12 +476,14 @@ func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg
 	}
 	err = report.Verify(cfg, nonce, reset, get, calls)
 	if err == nil && report.State == crawlsafe.Breakable {
-		if cause := check(); cause != nil {
-			report.Transition(crawlsafe.Stopping)
-			return strconv.FormatUint(seed, 10), cause
+		if err := check(); err != nil {
+			if r.failure() == nil {
+				r.stop("receipt", err.Error())
+			}
+			return err
 		}
 	}
-	return strconv.FormatUint(seed, 10), err
+	return err
 }
 
 func crawlCanary(ctx context.Context, base, path, nonce string, seconds int, transport http.RoundTripper) error {

@@ -35,6 +35,7 @@ type crawlGuard struct {
 	mode            crawlsafe.State
 	nonce           string // registered proxy pin for a verified browser run
 	origins         map[string]bool
+	apiHosts        map[string]bool
 	proxyOrigin     string
 	targetOrigin    string
 	blocked         func(string)
@@ -75,6 +76,12 @@ func guardedCrawl(base string, blocked, stop func(string)) *crawlGuard {
 func breakableCrawl(base, issuer string, m *projectMocks, verifiedAPIs []string, blocked, stop func(string)) *crawlGuard {
 	g := guardedCrawl(base, blocked, stop)
 	g.mode = crawlsafe.Breakable
+	g.apiHosts = map[string]bool{}
+	for _, raw := range verifiedAPIs {
+		if u, err := url.Parse(raw); err == nil {
+			g.apiHosts[strings.ToLower(u.Hostname())] = true
+		}
+	}
 	var origins []string
 	if m != nil && m.Set != nil {
 		origins = m.Origins()
@@ -145,7 +152,10 @@ func (g *crawlGuard) allow(raw, method string, rt network.ResourceType) (bool, s
 // Only browser-visible origins belong here. The backend behind the proxy
 // may also have a receipt pin but is not itself a browser destination.
 func (g *crawlGuard) browserPins(ctx context.Context, verified crawlsafe.Pins) (map[string]string, error) {
-	preferred := verified.Preferred()
+	return g.resolveBrowserPins(ctx, verified.Preferred())
+}
+
+func (g *crawlGuard) resolveBrowserPins(ctx context.Context, preferred map[string]string) (map[string]string, error) {
 	pins := map[string]string{}
 	for origin := range g.origins {
 		u, err := url.Parse(origin)

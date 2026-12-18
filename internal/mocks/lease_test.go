@@ -272,3 +272,25 @@ func TestTestValues(t *testing.T) {
 		}
 	}
 }
+
+func TestLeasedPlaybookLifecycle(t *testing.T) {
+	s := openShop(t, false)
+	if !s.KnownOperation("stripe", "playbook", "webhook-never") {
+		t.Fatal("expected declared Stripe playbook")
+	}
+	release, err := s.Lease("crawl", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := s.LeasedStart("crawl", "webhook-never", "stripe", 42); err != nil {
+		t.Fatal(err)
+	}
+	s.StopLeasedPlaybook("crawl")
+	if s.State().Running != "" {
+		t.Fatal("leased playbook still running at reset")
+	}
+	if err := s.LeasedReset("crawl", 42); err != nil {
+		t.Fatal(err)
+	}
+}

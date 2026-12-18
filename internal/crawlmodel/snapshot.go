@@ -1,6 +1,6 @@
 package crawlmodel
 
-// SnapshotJS is a function expression for the future PageView transport.
+// SnapshotJS is a function expression for the browser PageView.
 // Pass scope and selectors as JSON data. Derive Visible from the length of
 // each text array so the counts and texts cannot describe different frames.
 // Invalid selectors must throw, since treating them as empty proves absence.
@@ -14,5 +14,5 @@ const SnapshotJS = `((scope, selectors) => {
         node.checkVisibility({visibilityProperty: true, opacityProperty: true}))
       .map(node => node.innerText ?? node.textContent);
   }
-  return {path: location.pathname, found: roots.length, texts};
+  return {path: location.pathname, url: location.href, found: roots.length, texts};
 })`

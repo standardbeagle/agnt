@@ -203,6 +203,7 @@ type runState struct {
 
 // Run is a playbook in progress.
 type Run struct {
+	owner  string // crawl lease, empty for a standalone playbook
 	set    *Set
 	app    *appSpec
 	ctx    context.Context
@@ -268,7 +269,7 @@ func (s *Set) startPlaybook(owner, id, service string, seed uint64) (*Report, er
 	if seed == 0 {
 		seed = uint64(rand.Uint32()) + 1
 	}
-	r := &Run{set: s, app: app, rng: rand.New(rand.NewPCG(seed, 7)), began: time.Now(),
+	r := &Run{owner: owner, set: s, app: app, rng: rand.New(rand.NewPCG(seed, 7)), began: time.Now(),
 		client: &http.Client{Transport: s.hooks.client.Transport, CheckRedirect: s.hooks.client.CheckRedirect, Timeout: 40 * time.Second}}
 	r.nonce = fmt.Sprintf("%08x", r.rng.Uint32())
 	r.report = &Report{Playbook: id, Title: pb.Title, Seed: seed, Started: time.Now().UTC().Format(time.RFC3339), Result: "running", Note: reportNote, Checks: []Check{}, Steps: []string{}}
@@ -433,9 +434,11 @@ func (r *Run) execute(pb playbook) {
 	s := r.set
 	// The seed decides what happens, not the ids: an app that remembers the
 	// events it handled must see new ones on every run.
-	s.Reset(0)
-	s.hooks.hold(true)
-	err := r.guarded(pb)
+	err := s.reset(r.owner, 0)
+	if err == nil {
+		s.hooks.hold(true)
+		err = r.guarded(pb)
+	}
 	if r.pay != nil && r.pay.paddle() != nil {
 		r.paddleAnswerTime()
 	}

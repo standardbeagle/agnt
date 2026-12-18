@@ -420,13 +420,15 @@ func TestCrawlVerifyPinsAndSeed(t *testing.T) {
 					return a, nil
 				},
 			}
-			used, err := run.verify(t.Context(), nil, &config.CrawlConfig{}, receipt, &r, seed)
-			require.NoError(t, err)
+			live := newCrawlRun(t.Context(), seed)
+			defer live.interrupt(nil)
+			live.receipt = receipt
+			run.verify(t.Context(), live, &config.CrawlConfig{}, &r)
+			live.release()
 			require.True(t, observed.Load())
 			require.True(t, px.cleared)
 			require.Equal(t, crawlsafe.Breakable, r.State)
-			n, err := strconv.ParseUint(used, 10, 64)
-			require.NoError(t, err)
+			n := live.seed
 			require.NotZero(t, n)
 			if seed != 0 {
 				require.Equal(t, seed, n)
@@ -569,7 +571,14 @@ func TestCrawlLeaseWithoutProviders(t *testing.T) {
 		m.Server("postmark").ServeHTTP(httptest.NewRecorder(), req)
 		return nil, net.ErrClosed
 	}}
-	_, err = run.verify(t.Context(), m, &config.CrawlConfig{}, crawlsafe.Receipt{}, &r, 1)
-	require.EqualError(t, err, "live key rejected by postmark")
+	live := newCrawlRun(t.Context(), 1)
+	defer live.interrupt(nil)
+	live.mocks = m
+	run.verify(t.Context(), live, &config.CrawlConfig{}, &r)
+	require.NotEmpty(t, r.Results)
+	last := r.Results[len(r.Results)-1]
+	require.Equal(t, "live-key", last.ID)
+	require.Contains(t, last.Refusal, "live key rejected by postmark")
+	live.release()
 	require.NoError(t, m.Reset(2))
 }

@@ -10,11 +10,11 @@ import (
 // LoadEnv supplies declarations from the approved project. KnownMock receives
 // "event" or "playbook". TestValues defaults to the published mock table.
 type LoadEnv struct {
-	Crawl                       config.CrawlConfig
-	Scripts, Personas, Services []string
-	Outbox                      bool
-	KnownMock                   func(service, kind, name string) bool
-	TestValues                  TestValuesFunc
+	Crawl                                config.CrawlConfig
+	Scripts, Personas, Services, Clients []string
+	Outbox                               bool
+	KnownMock                            func(service, kind, name string) bool
+	TestValues                           TestValuesFunc
 }
 
 type Problem struct {
@@ -23,6 +23,7 @@ type Problem struct {
 }
 
 type Bindings struct {
+	Client     string             `json:"client,omitempty"`
 	Version    int                `json:"version,omitempty"`
 	Model      string             `json:"model,omitempty"`
 	Roles      map[string]Role    `json:"roles,omitempty"`

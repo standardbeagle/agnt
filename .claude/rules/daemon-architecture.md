@@ -80,6 +80,9 @@ The daemon is lock-free by default. The exception is the per-key gates (`session
 | `projectLifecycle` | project path | a session joining a project (SESSION REGISTER, a reconnect that keeps its project, session-host create) against a cleanup's "last session?" decision through to its removal |
 | `resourceOps` | `proc:<id>` / `proxy:<id>` | restart, stop and start of one process or proxy |
 | admission | daemon | idle exit's decision against commands being served |
+| crawlRun.gate | run ID | START, DRIVE, status and close of one crawl run |
+
+The crawl run gate precedes mocks lease admission, never the reverse. Callbacks signal cancellation without taking the run gate. Release it before writing a hub reply.
 
 **Lock order: session gate, then project gate, then resource gate. Never re-enter a gate you hold, and never take an earlier gate while holding a later one.** A dependency start waits outside the gate of the script that depends on it.
 

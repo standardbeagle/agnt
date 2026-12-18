@@ -23,3 +23,15 @@ func TestCrawlVerifyConnection(t *testing.T) {
 		t.Fatal("lost implicit session")
 	}
 }
+
+func TestCrawlRunConnections(t *testing.T) {
+	c := NewClientWithPath("project.sock")
+	defer c.Close()
+	for _, op := range []string{"START", "DRIVE", "END"} {
+		conn := c.crawlConnection(op, protocol.DirectoryFilter{Directory: "project"})
+		if conn == c.conn || conn.SocketPath() != c.SocketPath() {
+			t.Fatalf("%s needs a dedicated deadline", op)
+		}
+		conn.Close()
+	}
+}

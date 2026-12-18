@@ -248,7 +248,7 @@ func paddleTaxTotal(r *Run) error {
 	r.pay.with(func() { saved = pd.settings })
 	defer r.pay.with(func() { pd.settings = saved })
 	for _, tc := range []struct{ mode, label string }{{"external", "added"}, {"internal", "included"}} {
-		if _, err := r.set.Trigger(r.pay.srv.cfg.Name, "settings", object{"tax_rate": "0.2", "account_tax_mode": tc.mode}); err != nil {
+		if _, err := r.set.trigger(r.owner, r.pay.srv.cfg.Name, "settings", object{"tax_rate": "0.2", "account_tax_mode": tc.mode}); err != nil {
 			return err
 		}
 		r.step("tax %s using agnt's 20%% test rate, not Paddle's rate", tc.label)

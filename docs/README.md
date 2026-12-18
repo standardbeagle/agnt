@@ -29,6 +29,7 @@ Current, maintained references for specific subsystems:
 | [visual-regression-usage.md](visual-regression-usage.md) | Snapshot tool usage guide |
 | [visual-regression-spec.md](visual-regression-spec.md) | Snapshot tool technical spec |
 | [responsive-canonical-target.md](responsive-canonical-target.md) | Responsive frame as the canonical interaction target (shipped model) |
+| [crawl.md](crawl.md) | Run statewalk models against a disposable web app, bind actions and read crawl results |
 | [replaytest.md](replaytest.md) | Record front-end tests and replay them in Chrome over CDP |
 | [licensing.md](licensing.md) | Pro licence keys and capability gating |
 | [error-formats/](error-formats/) | Real error-message formats per toolchain, the classifier's pattern bank reference |

@@ -344,7 +344,9 @@ type Daemon struct {
 	// with portKillDeclined.
 	launchEnv sync.Map // processID -> []string
 	// crawlEnvs keeps the redacted post-injection record until the process exits.
-	crawlEnvs sync.Map // *process.ManagedProcess -> *crawlLaunch
+	crawlEnvs     sync.Map // *process.ManagedProcess -> *crawlLaunch
+	crawlRuns     sync.Map // run ID -> *crawlRun
+	crawlProjects sync.Map // normalized project -> *crawlRun
 	// scopeConfigErrReported holds, per project path, the .agnt.kdl load error
 	// resolveProjectScope last put in that project's startup log, so a polled
 	// scoped query records it once rather than on every call. Cleared when the

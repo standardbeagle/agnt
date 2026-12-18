@@ -1580,10 +1580,20 @@ func (c *Client) secRun(raw []byte, err error) (*secaudit.RunStatus, error) {
 // preflight and one full timeout per provider without blocking other calls.
 // Preserve the original connection when it supplies the implicit session.
 func (c *Client) crawlConnection(action string, filter protocol.DirectoryFilter) *client.Conn {
-	if action != "VERIFY" || filter.SessionCode == "" && filter.Directory == "" {
+	if filter.SessionCode == "" && filter.Directory == "" {
 		return c.conn
 	}
-	budget := time.Minute + time.Duration(len(config.CrawlProviders())*config.MaxCanaryTimeout)*time.Second
+	var budget time.Duration
+	switch action {
+	case "START", "VERIFY":
+		budget = time.Minute + time.Duration(len(config.CrawlProviders())*config.MaxCanaryTimeout)*time.Second
+	case "DRIVE":
+		budget = 120 * time.Second
+	case "END":
+		budget = 150 * time.Second
+	default:
+		return c.conn
+	}
 	return client.NewConn(client.WithSocketPath(c.SocketPath()), client.WithTimeout(budget))
 }
 
