@@ -75,6 +75,7 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 			return ctx.Err()
 		}
 		graph.SkipBudget(b.example.Family, b.overBudget)
+		graph.SkipInvalid(b.example.Family, b.invalidWitnesses)
 		for _, e := range r.renderBundle(ctx, b) {
 			graph.Add(e)
 		}
@@ -95,7 +96,7 @@ type renderPage struct {
 	forced                     []cdp.NodeID
 	env                        designlib.Environment
 	badBase, retired           bool
-	baseline                   string
+	baseline, sheetDigest      string
 	style                      designlib.Style
 	sheetsChanged              atomic.Bool
 	activeSheets               map[css.StyleSheetID]bool // accessed only by the serial CDP listener
@@ -196,6 +197,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		}
 		return nil, err
 	}
+	r.guard.rendering.Store(id, true)
 	dispose := func() {
 		stop()
 		cancel(nil)
@@ -209,6 +211,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 			return
 		}
 		r.guard.unseal(id)
+		r.guard.rendering.Delete(id)
 	}
 	tid, err := target.CreateTarget("about:blank").WithBrowserContextID(id).WithNewWindow(true).Do(lifetime)
 	if err != nil {
@@ -297,7 +300,6 @@ func (p *renderPage) barrier() error {
 
 func (p *renderPage) seal() error {
 	id := chromedp.FromContext(p.ctx).BrowserContextID
-	p.console.Store(false)
 	p.guard.sealed.Store(id, &renderSeal{
 		console: func() { p.console.Store(true) },
 		request: func(_ string, rt string) {
@@ -311,6 +313,11 @@ func (p *renderPage) seal() error {
 	if err := p.barrier(); err != nil {
 		return err
 	}
+	// Fence the separate chromedp session as well as the guard reader.
+	if err := p.evaluate("true", nil); err != nil {
+		return errSealIncomplete
+	}
+	p.console.Store(false)
 	if p.guard.refuseConnection(id) {
 		return errOpenConnection
 	}
@@ -364,6 +371,14 @@ func (p *renderPage) prepare(b Bundle) error {
 		return errors.New("baseline unavailable")
 	}
 	p.baseline = b.baseline
+	// Let Blink report every adopted inspector sheet before arming
+	// stylesheet events. The DOM and CSSOM observers are already live.
+	if err = p.evaluate("renderState.settle(0)", nil); err != nil {
+		return err
+	}
+	if err = p.evaluate("renderState.sheetDigest()", &p.sheetDigest); err != nil {
+		return errors.New("stylesheet unavailable")
+	}
 	// Navigation, the inspector freeze sheet and initial shadow adoption
 	// precede this fence. All subsequent sheet changes retire the context.
 	p.sheetsChanged.Store(false)
@@ -371,7 +386,7 @@ func (p *renderPage) prepare(b Bundle) error {
 }
 
 func conflictingPseudos(names []string) bool {
-	for _, pair := range [][2]string{{"enabled", "disabled"}, {"valid", "invalid"}, {"user-valid", "user-invalid"}, {"required", "optional"}, {"read-only", "read-write"}, {"in-range", "out-of-range"}, {"visited", "link"}} {
+	for _, pair := range [][2]string{{"enabled", "disabled"}, {"valid", "invalid"}, {"user-valid", "user-invalid"}, {"required", "optional"}, {"read-only", "read-write"}, {"in-range", "out-of-range"}, {"visited", "link"}, {"checked", "indeterminate"}} {
 		if slices.Contains(names, pair[0]) && slices.Contains(names, pair[1]) {
 			return true
 		}
@@ -612,8 +627,9 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 }
 
 type renderSample struct {
-	evidence designlib.Evidence
-	png      []byte
+	evidence    designlib.Evidence
+	png         []byte
+	sheetDigest string
 }
 
 func (p *renderPage) reset(base renderSample) (ok bool) {
@@ -716,7 +732,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 		if e.Render == "" {
 			shot = p.capture(s, &e)
 			if isBase {
-				r.base = renderSample{e, shot}
+				r.base = renderSample{e, shot, p.sheetDigest}
 			} else if !p.retired && r.reuse && !s.touch && i+1 < len(b.states) && !p.reset(r.base) {
 				r.resetFailed++
 			}

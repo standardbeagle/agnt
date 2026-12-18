@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -560,6 +561,9 @@ func stateGraphReason(graph *designlib.StateGraph) string {
 			return ""
 		}
 	}
+	if slices.ContainsFunc(graph.Evidence, func(e designlib.Evidence) bool { return strings.HasPrefix(e.Render, "impure: ") }) {
+		return "no states measured"
+	}
 	return "all states refused"
 }
 
@@ -662,7 +666,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		}
 		c.mu.Unlock()
 		if (c.visitedCount())%5 == 0 {
-			_ = st.Save()
+			_ = st.Checkpoint()
 		}
 	})
 	switch {

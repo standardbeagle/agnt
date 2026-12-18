@@ -18,8 +18,9 @@ import (
 // navigation and publishes a seal until browser context disposal completes.
 // Neither registry is exposed to callers.
 type renderSeals struct {
-	sessions sync.Map // flattened session ID -> *renderTarget
-	sealed   sync.Map // browser context ID -> *renderSeal
+	rendering sync.Map // disposable browser contexts, registered before target creation
+	sessions  sync.Map // flattened session ID -> *renderTarget
+	sealed    sync.Map // browser context ID -> *renderSeal
 }
 
 var errSealIncomplete = errors.New("seal incomplete")
@@ -59,6 +60,23 @@ func (g *renderSeals) session(id string) *renderTarget {
 	return s
 }
 
+// A dedicated worker does not inherit offline WebSocket blocking. Install
+// before resume so even constructors saved at startup see the seal.
+const workerChannelGuard = `(()=>{
+ const report=globalThis.` + socketBinding + `;
+ if(typeof report!=='function') return false;
+ let sealed=false;
+ Object.defineProperty(globalThis,'__agntSealChannels',{value:()=>sealed=true});
+ for(const name of ['WebSocket','WebSocketStream','WebTransport','EventSource']){
+   if(!globalThis[name]) continue;
+   globalThis[name]=new Proxy(globalThis[name],{construct(target,args,ctor){
+     if(sealed){ report('sealed channel'); throw new DOMException('Sealed','NetworkError'); }
+     return Reflect.construct(target,args,ctor);
+   }});
+ }
+ return true;
+})()`
+
 type guardSend func(string, string, any, *target.Info, func() error) error
 
 func (g *renderSeals) attachRenderTarget(session, parent string, info *target.Info, send guardSend) *renderTarget {
@@ -74,6 +92,8 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 		// interception. Other contexts that can independently make requests
 		// get the second layer too, before a new target resumes.
 		switch s.kind {
+		case "worker":
+			return send(session, "Runtime.evaluate", map[string]string{"expression": "globalThis.__agntSealChannels()"}, info, done)
 		case "page", "iframe", "service_worker", "shared_worker":
 			return send(session, "Network.emulateNetworkConditions", network.EmulateNetworkConditions(true, 0, -1, -1), info, func() error {
 				return send(session, "Network.setBypassServiceWorker", network.SetBypassServiceWorker(true), info, done)

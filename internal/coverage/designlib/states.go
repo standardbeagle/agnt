@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 //go:embed js/parsel.min.js
@@ -232,6 +233,7 @@ type StatesSummary struct {
 	Complete           bool              `json:"complete"`
 	RuleKeys           []string          `json:"ruleKeys,omitempty"`
 	PagesFailed        int               `json:"pagesFailed"`
+	MissingPages       []string          `json:"missingPages,omitempty"`
 	FailedPages        []FailedStatePage `json:"failedPages,omitempty"`
 	UnresolvedVariants int               `json:"unresolvedVariants"`
 	Unresolved         []string          `json:"unresolved,omitempty"`
@@ -537,7 +539,7 @@ func validTemplate(d StateTemplate, counts map[string]int) bool {
 	case "container":
 		query, ok := strings.CutPrefix(d.ID, "container."+d.Anchor+".")
 		return ok && strings.TrimSpace(query) == query && strings.Contains(query, "(") &&
-			strings.HasSuffix(query, ")") && plain && flags && d.Value == "on"
+			strings.HasSuffix(query, ")") && strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(query, "("), ")")) != "" && plain && flags && d.Value == "on"
 	case "keyboard-focus":
 		return d.Anchor == "self" && d.ID == "self.keyboard-focus" && plain && flags
 	case "context":
@@ -571,6 +573,25 @@ func validTemplate(d StateTemplate, counts map[string]int) bool {
 	return false
 }
 
+func bemBlock(name string) string {
+	block, modifier, _ := strings.Cut(name, "--")
+	if modifier == "" {
+		return ""
+	}
+	return block
+}
+
+func validSelector(text string) bool {
+	units := 0
+	for _, r := range text {
+		units += utf16.RuneLen(r)
+		if units > 65536 {
+			return false
+		}
+	}
+	return clean(text, len(text)) == text
+}
+
 func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) bool {
 	if r.SelectorIndex < 0 || r.SelectorIndex > 1<<20 || len(r.Media) > len(r.At) {
 		return false
@@ -580,7 +601,7 @@ func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) boo
 	}
 	// Selectors participate in witness identity. Keep the reader's nesting
 	// bound and shorten only the display string in Dimension.Sources.
-	if clean(r.Selector, 65536) != r.Selector || !stateIdentity(r.PseudoElement, counts) || len(r.At) > 64 {
+	if !validSelector(r.Selector) || !stateIdentity(r.PseudoElement, counts) || len(r.At) > 64 {
 		return false
 	}
 	switch r.Shadow {
@@ -631,7 +652,7 @@ func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) boo
 		}
 		names[name] = true
 	}
-	if r.Prefix > 0 && (len(r.Classes) != 1 || !strings.Contains(r.Classes[0], "--")) {
+	if r.Prefix > 0 && (len(r.Classes) != 1 || bemBlock(r.Classes[0]) == "") {
 		return false
 	}
 	owned := len(names) == 0 || r.Prefix > 0
@@ -685,7 +706,18 @@ func validGlobalWitness(w *StateWitness, nKeys int, counts map[string]int) bool 
 			}
 		case strings.HasPrefix(a.ID, "container."):
 			d.Kind = "container"
-			d.Anchor, _, _ = strings.Cut(strings.TrimPrefix(a.ID, "container."), ".")
+			nameAndQuery := strings.TrimPrefix(a.ID, "container.")
+			// A CSS name can contain escaped dots. The query begins at the
+			// separator preceding its first feature, not at the first name dot.
+			end := strings.IndexByte(nameAndQuery, '(')
+			if end < 1 {
+				return false
+			}
+			sep := strings.LastIndexByte(nameAndQuery[:end], '.')
+			if sep < 1 {
+				return false
+			}
+			d.Anchor = nameAndQuery[:sep]
 		default:
 			return false
 		}
@@ -744,7 +776,7 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	for _, k := range strings.Fields(`rules notIndexed unresolved structural structuralCut unmatched unmatchedScopedGlobal unmatchedStatic unmatchedStaticCut unread unresolvable shadowScoped shadowLocal
  global pseudoElements atRules overlong variantsCut globalCut unresolvableCut pseudoElementsCut
  shadowLocalCut shadowScopedCut atRulesCut unresolvedCut unresolvedExamples candidateErrors rejectedDims rejectedVariants
- headerDiscoveryCut compoundTermsCut observationEntriesCut nestingCut globalWitnessesCut witnessesCut classCountsCut attrCountsCut depthCut sheetsCut atRulesSkipped atRulesSkippedCut media.unparsed media.unparsedCut unreadCut
+ headerDiscoveryCut compoundTermsCut observationEntriesCut nestingCut globalWitnessesCut witnessesDedup witnessesCut classCountsCut attrCountsCut depthCut sheetsCut atRulesSkipped atRulesSkippedCut media.unparsed media.unparsedCut unreadCut
  static mediaSkipped unsatisfiable unsatisfiableCut disabledSheets sheetLookupCut atCut unsupported unsupportedCut`) {
 		counts[k] = max(0, min(p.Counts[k], 1<<30))
 	}
@@ -790,7 +822,8 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 	}
 	seenGlobal := map[globalBranch]int{}
 	parts := map[globalBranch][]string{}
-	for _, raw := range stateLimit(wire.Global, 200, "global", counts) {
+	var globals globalLimits
+	for _, raw := range stateLimit(wire.Global, maxWitnesses, "global", counts) {
 		var g struct {
 			StateRecord
 			Part         string
@@ -821,6 +854,9 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 			for _, term := range terms {
 				g.All = append(g.All, StateAssignment{term.ID, term.Value})
 			}
+			if !globals.admit(g.StateWitness, counts) {
+				continue
+			}
 			p.GlobalWitnesses = append(p.GlobalWitnesses, g.StateWitness)
 			branch := globalBranch{g.Rule, g.Selector, g.AtHash}
 			if !slices.Contains(parts[branch], g.Part) {
@@ -847,13 +883,15 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 		p.Global[index].Part = strings.Join(parts[branch], ", ")
 	}
 	if !live && len(wire.GlobalWitnesses) > 0 {
-		for _, raw := range stateLimit(wire.GlobalWitnesses, 200-len(p.GlobalWitnesses), "globalWitnesses", counts) {
+		for _, raw := range stateLimit(wire.GlobalWitnesses, maxWitnesses-len(p.GlobalWitnesses), "globalWitnesses", counts) {
 			var w StateWitness
 			if json.Unmarshal(raw, &w) != nil || !validGlobalWitness(&w, len(p.RuleKeys), counts) {
 				counts["rejectedDims"]++
 				continue
 			}
-			p.GlobalWitnesses = append(p.GlobalWitnesses, w)
+			if globals.admit(w, counts) {
+				p.GlobalWitnesses = append(p.GlobalWitnesses, w)
+			}
 		}
 	}
 	if live {
@@ -861,6 +899,7 @@ func parseStatesPage(raw []byte, live bool) (*StatesPage, error) {
 		// accepted rule occurrences plus any omitted by its reporting cap.
 		counts["global"] = len(p.Global) + max(0, counts["global"]-len(wire.Global))
 	}
+	p.Global = stateLimit(p.Global, 200, "global", counts)
 	p.Unsupported = stateLimit(p.Unsupported, 200, "unsupported", counts)
 	p.Unsatisfiable = stateLimit(p.Unsatisfiable, 200, "unsatisfiable", counts)
 	p.PseudoElements = stateLimit(p.PseudoElements, 200, "pseudoElements", counts)
@@ -1198,9 +1237,18 @@ func (o classOwners) uncertain(name, family string) bool {
 	return false
 }
 
+// CSS pseudo-class matches, not IDL properties. An indeterminate
+// checkbox can have checked=true without matching :checked.
+var impliedPseudos = map[string][]string{
+	"focus-visible": {"focus", "focus-within"},
+	"focus":         {"focus-within"},
+	"user-valid":    {"valid"},
+	"user-invalid":  {"invalid"},
+}
+
 var oppositePseudos = [][2]string{
 	{"enabled", "disabled"}, {"valid", "invalid"}, {"user-valid", "user-invalid"},
-	{"playing", "paused"}, {"link", "visited"},
+	{"playing", "paused"}, {"link", "visited"}, {"checked", "indeterminate"},
 	{"read-only", "read-write"}, {"required", "optional"}, {"in-range", "out-of-range"},
 	{"user-valid", "invalid"}, {"user-invalid", "valid"},
 }
@@ -1299,13 +1347,19 @@ func normalizeConditions(in []StateTemplate) ([]StateTemplate, string) {
 	// true (e.g. a div is neither enabled nor disabled).
 	for _, t := range out {
 		prefix := t.Anchor + ".pseudo."
-		if t.Value == "on" && (t.ID == "self.keyboard-focus" || t.ID == prefix+"focus-visible") {
-			if focus := groups[prefix+"focus"]; len(focus) > 0 && focus[0].Value == "off" {
+		if t.Value != "on" {
+			continue
+		}
+		name, pseudo := strings.CutPrefix(t.ID, prefix)
+		if t.ID == "self.keyboard-focus" {
+			name = "focus-visible"
+		} else if !pseudo {
+			continue
+		}
+		for _, implied := range impliedPseudos[name] {
+			if other := groups[prefix+implied]; len(other) > 0 && other[0].Value == "off" {
 				return nil, "unsatisfiable"
 			}
-		}
-		if t.Value != "on" || !strings.HasPrefix(t.ID, prefix) {
-			continue
 		}
 		for _, pair := range oppositePseudos {
 			if t.ID != prefix+pair[0] {
@@ -1601,7 +1655,10 @@ func confidence(d *Dimension, v *variantIndex, owners classOwners) string {
 	if d.ContextOnly || d.PrefixOnly {
 		return "low"
 	}
-	if d.BaseClass == "" || v.Examples < 3 || len(owners.seen[d.BaseClass]) > 1 {
+	if d.BaseClass != "" && len(owners.seen[d.BaseClass]) <= 1 {
+		d.OwnershipUncertain = owners.uncertain(d.BaseClass, v.Family)
+	}
+	if d.OwnershipUncertain || d.BaseClass == "" || v.Examples < 3 || len(owners.seen[d.BaseClass]) > 1 {
 		return "medium"
 	}
 	return "high"
@@ -1623,6 +1680,41 @@ func diagnosticList(items []string, name string, counts map[string]int) []string
 	return stateLimit(slices.Compact(items), 200, name, counts)
 }
 
+// Bound distinct conjunctions after validation, both on a page and
+// after remapping rule IDs across routes. The selector list has its own cap.
+type globalLimits struct {
+	seen     map[string]bool
+	branches map[branchKey]int
+}
+type branchKey struct {
+	rule     int
+	selector string
+}
+
+func (g *globalLimits) admit(w StateWitness, counts map[string]int) bool {
+	if g.seen == nil {
+		g.seen = map[string]bool{}
+		g.branches = map[branchKey]int{}
+	}
+	key, _ := json.Marshal(w)
+	if g.seen[string(key)] {
+		counts["witnessesDedup"]++
+		return false
+	}
+	branch := branchKey{w.Rule, w.Selector}
+	if g.branches[branch] >= 64 {
+		counts["witnessesCut"]++
+		return false
+	}
+	if len(g.seen) >= maxWitnesses {
+		counts["globalWitnessesCut"]++
+		return false
+	}
+	g.seen[string(key)] = true
+	g.branches[branch]++
+	return true
+}
+
 // States merges only the latest reading of each retained route.
 func (s *Store) States() StatesSummary {
 	s.mu.Lock()
@@ -1635,9 +1727,16 @@ func (s *Store) States() StatesSummary {
 				out.PagesFailed++
 				out.FailedPages = append(out.FailedPages, FailedStatePage{stateText(route, out.Counts), stateText(p.Failure, out.Counts)})
 			}
+		} else {
+			out.MissingPages = append(out.MissingPages, stateText(route, out.Counts))
 		}
 	}
 	s.mu.Unlock()
+	if n := len(out.MissingPages); n > 0 {
+		out.Counts["pagesMissing"] = n
+		out.Cuts = append(out.Cuts, fmt.Sprintf("%d routes without CSS reading", n))
+		out.MissingPages = stateLimit(out.MissingPages, 200, "missingPages", out.Counts)
+	}
 
 	families := map[string]map[string]*variantIndex{}
 	mergeTerms := map[string]int{}
@@ -1780,7 +1879,7 @@ func (s *Store) States() StatesSummary {
 		}
 	}
 	out.RuleKeys = slices.Sorted(maps.Keys(rules))
-	globalKeys := map[string]bool{}
+	var globals globalLimits
 	for _, p := range pages {
 		for _, w := range p.GlobalWitnesses {
 			if w.Rule < 0 || w.Rule >= len(p.RuleKeys) {
@@ -1788,15 +1887,9 @@ func (s *Store) States() StatesSummary {
 				continue
 			}
 			w.Rule, _ = slices.BinarySearch(out.RuleKeys, p.RuleKeys[w.Rule])
-			key, _ := json.Marshal(w)
-			if globalKeys[string(key)] {
+			if !globals.admit(w, out.Counts) {
 				continue
 			}
-			if len(out.GlobalWitnesses) >= 200 {
-				out.Counts["globalWitnessesCut"]++
-				continue
-			}
-			globalKeys[string(key)] = true
 			out.GlobalWitnesses = append(out.GlobalWitnesses, w)
 		}
 	}
@@ -1933,7 +2026,7 @@ func familyStates(name string, variants map[string]*variantIndex, owners classOw
 			d.Values = slices.Sorted(maps.Keys(d.ValueRules))
 			if d.Kind == "class" {
 				class := strings.TrimPrefix(d.ID, "self.class.")
-				if base, _, ok := strings.Cut(class, "--"); ok {
+				if base := bemBlock(class); base != "" {
 					if siblings[base] == nil {
 						siblings[base] = map[string]bool{}
 					}
@@ -1968,7 +2061,7 @@ func familyStates(name string, variants map[string]*variantIndex, owners classOw
 	slices.Sort(ids)
 	for _, id := range ids {
 		d := dims[id]
-		if base, _, ok := strings.Cut(strings.TrimPrefix(id, "self.class."), "--"); ok && len(siblings[base]) > 1 && d.Kind == "class" {
+		if base := bemBlock(strings.TrimPrefix(id, "self.class.")); base != "" && len(siblings[base]) > 1 && d.Kind == "class" {
 			d.ProbablyExclusive = "naming"
 		}
 		d.Values = slices.Sorted(maps.Keys(d.ValueRules))
@@ -2006,6 +2099,17 @@ func familyStates(name string, variants map[string]*variantIndex, owners classOw
 			}
 		}
 		v.finishWitnesses(counts)
+		// A retained negative predicate can legitimately be absence-only.
+		// Remove a synthetic absence left by pruning the last positive value.
+		if len(v.pending) > 0 {
+			used := map[string]bool{}
+			for _, w := range v.Witnesses {
+				for _, a := range w.All {
+					used[a.ID] = true
+				}
+			}
+			v.Dims = slices.DeleteFunc(v.Dims, func(d Dimension) bool { return !used[d.ID] && len(d.Values) == 1 && d.Values[0] == "absent" })
+		}
 		v.pending = nil
 		v.ClassCounts, v.AttrCounts = nil, nil
 		f.Variants = append(f.Variants, v.VariantStates)
@@ -2048,10 +2152,6 @@ func (v *variantIndex) finishWitnesses(counts map[string]int) {
 			continue
 		}
 		unique[string(key)] = w
-	}
-	type branchKey struct {
-		rule     int
-		selector string
 	}
 	branches := map[branchKey]int{}
 	for _, key := range slices.Sorted(maps.Keys(unique)) {

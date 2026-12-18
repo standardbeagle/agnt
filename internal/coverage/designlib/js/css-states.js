@@ -126,7 +126,7 @@
       if (hostArg) node.hostState = true;
     }
     if (node.type === 'attribute') {
-      node.name = asciiLower(node.name);
+      node.name = asciiLower(unescapeCSS(node.name));
       if (/^(?:aria|data)-/.test(node.name) && !stateAttribute(node.name)) unsupported('state attribute name');
       if (state(node)) info.dynamic = true;
     }
@@ -151,6 +151,9 @@
     }
     if (state(node)) info.dynamic = true;
     if (['host', 'host-context', 'slotted'].includes(node.name)) {
+      if ((node.name === 'slotted') !== (node.type === 'pseudo-element')) unsupported('shadow predicate');
+      if (node.name === 'slotted' && node.argument && parsel.parse(node.argument)?.type === 'complex')
+        unsupported('complex slot argument');
       if (info.shadow) info.multipleShadow = true;
       info.shadow = node;
       if (node.argument) node.subtree = parsel.parse(node.argument);
@@ -241,8 +244,8 @@
     });
     // A state-only ancestor already has its own path to the subject.
     // Its matching wildcard is not part of the next ancestor's identity.
-    const prefix = a.local.length && !(a.compound ?? a.stable) ? '' :
-      (a.prefix || '') + (a.compound ?? a.stable) + hop(op);
+    const part = a.compound ?? a.stable;
+    const prefix = !a.prefix && !part ? '' : (a.prefix || '') + (part || '*') + hop(op);
     return {...b, prefix, compound: b.stable, stable: (a.stable || '*') + hop(op) + (b.stable || '*'),
       contextual: true, nonAncestor: a.nonAncestor || b.nonAncestor || !ancestorHop(op),
       dims: dims.concat(b.dims)};
@@ -253,7 +256,10 @@
     // Only a single class (or a list of single classes) denotes modifiers.
     const info = {};
     inspect(node.subtree, info);
-    const args = node.subtree.type === 'list' ? node.subtree.list : [node.subtree];
+    const args = (node.subtree.type === 'list' ? node.subtree.list : [node.subtree]).map(n => {
+      while (n.type === 'pseudo-class' && ['is','where'].includes(n.name) && n.subtree) n = n.subtree;
+      return n;
+    });
     if (op && info.classes) unsupported('negated ancestor class');
     if (!info.dynamic && !args.every(n => n.type === 'class')) {
       return [{...term(), stable: node.content, subject: true, constrained: true}];
@@ -302,7 +308,7 @@
       return expand(budget, node.subtree, op, depth + 1, negated).map(a => ({
         // The prefix inside this function qualifies its own argument.
         // The enclosing compound must build its anchor from the whole wrapper.
-        ...a, prefix: undefined, compound: undefined, stable: op && (!a.stable || node.subtree.type === 'class') ? a.stable :
+        ...a, prefix: undefined, compound: undefined, stable: op && (!a.stable || parsel.parse(a.stable)?.type === 'class') ? a.stable :
           ':' + node.name + '(' + (a.stable || '*') + ')'
       }));
     }
@@ -523,7 +529,9 @@
     }
     function record(name, item) {
       count(name);
-      if (diagnostics[name].length >= 200) return count(name + 'Cut');
+      // Global conjunctions are inputs to Go's validation, not display
+      // entries. Apply the 200-selector limit only after normalization.
+      if (diagnostics[name].length >= (name === 'global' ? 4000 : 200)) return count(name + 'Cut');
       retain(diagnostics[name], item);
     }
     const limit = Math.min(50000, opts.maxRules ?? 50000);
@@ -617,7 +625,7 @@
       return atEntries.get(at);
     }
 
-    const tooLong = text => text && (text.length > 200 || encoder.encode(text).length > 200);
+    const tooLong = text => text && (text.length > 200 || encoder.encode(text).length > 200 || /[\p{Cc}\p{Cf}]/u.test(text));
     const oversizedCondition = d => [d.id, d.anchor, d.value, d.operatorValue, d.context?.path, ...d.values].some(tooLong);
 
     function classify(t, dims, selector, ctx, root, rule, shadow, slotSelector, emitted) {
@@ -736,16 +744,13 @@
     }
 
     function selectorRule(branch, ctx, root, rule) {
+      if (hasStructural(branch)) return record('structural', branch);
       const alternatives = choices(branch), emitted = new Map(), staged = [];
       let terms = 0;
       // Exhaust expansion before committing. Invalid choices consume no
       // witness slots. Canonical order also makes the per-rule cap stable.
       for (const text of alternatives.sort()) {
         try {
-          if (hasStructural(text)) {
-            record('structural', text);
-            continue;
-          }
           const ast = parsel.parse(text);
           const selector = alternatives.length === 1 ? parsel.stringify(ast) : branch;
           const subject = prepareAlternative(ast, ctx, root, selector, {remaining: 4096});
@@ -808,7 +813,7 @@
           owned = true;
           continue;
         }
-        if (!shadow && !t.classes.length && !t.local.some(n => n.type === 'class') && t.typed && !t.constrained && !t.contextual &&
+        if (root === document && !shadow && !t.classes.length && !t.local.some(n => n.type === 'class') && t.typed && !t.constrained && !t.contextual &&
             (t.local.length || ctx.environments.some(env => env.length))) {
           if (!ctx.scopes.length || variants.some(v => v.els.some(el =>
               el.getRootNode() === root && matchesCandidate(el, t.stable || '*', ctx.scopes)))) {
@@ -1057,8 +1062,8 @@
           let url;
           try { url = new URL(child.url, href).href; } catch (_) { unread(child.url, 'invalid import URL'); continue; }
           // One supplied text represents one sheet, even in a diamond.
-          if (!scope.active.has(url) && !importedTexts.has(url) && remaining.get(url)) {
-            importedTexts.add(url);
+          if (!scope.active.has(url) && !scope.importedTexts.has(url) && remaining.get(url)) {
+            scope.importedTexts.add(url);
             reach(url);
           }
           textSheet(url, scope, importContext(ctx, child.layer, child.supports, child.media), depth + 1);
@@ -1075,7 +1080,7 @@
     // Count objects once across roots. CDP reports each header once,
     // including sheets hidden behind closed shadow roots.
     let textVisits = 0, parseUnits = 16 * 1024 * 1024;
-    const reached = new WeakSet(), importedTexts = new Set(), remaining = new Map();
+    const reached = new WeakSet(), remaining = new Map();
     for (const key of opts.headerKeys || []) remaining.set(key, (remaining.get(key) || 0) + 1);
     function reach(key) {
       if (remaining.get(key)) remaining.set(key, remaining.get(key) - 1);
@@ -1102,23 +1107,22 @@
       }
       sheets.read++;
       // Use the live CSSOM serialization, including insertRule changes.
-      const digest = sheetDigest(rules);
-      let id;
-      if (s.href) id = hash(s.href) + ':' + digest;
-      else {
-        id = identities.get(s);
-        if (!id) {
+      let id = identities.get(s);
+      if (!id) {
+        const digest = sheetDigest(rules);
+        if (s.href) id = hash(s.href) + ':' + digest;
+        else {
           const occurrence = occurrences.get(digest) || 0;
           occurrences.set(digest, occurrence + 1);
           id = 'inline:' + digest + ':' + occurrence;
-          identities.set(s, id);
         }
+        identities.set(s, id);
       }
       walk(rules, ctx, '', scope, id, depth + 1);
     }
     function visit(root, depth) {
       if (depthExceeded(depth)) return;
-      const scope = {root, sheets: new Set(), texts: new Set(), active: new Set()};
+      const scope = {root, importedTexts: new Set(), sheets: new Set(), texts: new Set(), active: new Set()};
       for (const s of [...root.styleSheets, ...(root.adoptedStyleSheets || [])]) {
         sheet(s, scope, {at: [], environments: [[]], scopes: []}, 0);
       }

@@ -121,10 +121,13 @@ type Store struct {
 	data file
 	// rev counts changes; sum caches the summary of rev, so status polling
 	// and page views do not recompute an unchanged library.
-	rev          int
-	sum          *Summary
-	sumRev       int
-	pendingGraph bool // set until the first durable save of a new graph
+	rev    int
+	sum    *Summary
+	sumRev int
+	// Content-addressed images from the last atomic publication stay
+	// pinned even when the next crawl has a different in-memory shot set.
+	published *StateGraph
+	pinned    map[string]int
 }
 
 // Open loads the project's library, or starts an empty one.
@@ -186,6 +189,7 @@ func Open(projectDir string) (*Store, error) {
 		}
 	}
 	s.data = f
+	s.pinGraphLocked()
 	return s, nil
 }
 
@@ -216,13 +220,12 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	defer s.mu.Unlock()
 	s.data.Gen++
 	s.data.StateGraph = nil
-	s.pendingGraph = false
 	s.gcShotsLocked()
 	s.data.Crawl = &Crawl{StartedAt: time.Now(), Stopped: "running", Start: start}
 	s.data.Evicted, s.data.EvictedRoutes = 0, nil
 	if noShots {
 		for fp := range s.data.Shots {
-			_ = os.Remove(filepath.Join(s.dir, "shots", fp+".png"))
+			s.removeUnpinnedLocked(fp)
 		}
 		s.data.Shots, s.data.ShotGen = map[string]int{}, map[string]int{}
 	}
@@ -409,22 +412,38 @@ func (s *Store) ensureDirLocked() error {
 
 // Save writes library.json atomically. A library over MaxFileBytes drops its
 // state graph before dropping the oldest pages until it fits.
-func (s *Store) Save() (err error) {
+func (s *Store) Save() error { return s.save(false) }
+
+// Checkpoint saves partial crawl progress only when there is no published
+// graph to replace. The new graph isn't built until after the last visit.
+func (s *Store) Checkpoint() error { return s.save(true) }
+
+func (s *Store) save(checkpoint bool) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if checkpoint && s.published != nil {
+		return nil
+	}
 	defer func() {
-		// A failed first save leaves the on-disk library without this
-		// graph. Never discard a previously published graph on a retry.
-		if err != nil && s.pendingGraph && s.data.StateGraph != nil {
-			s.data.StateGraph = nil
+		if err == nil {
+			for fp := range s.pinned {
+				if _, kept := s.data.Shots[fp]; !kept {
+					_ = os.Remove(filepath.Join(s.dir, "shots", fp+".png"))
+				}
+			}
+			s.pinGraphLocked()
+		} else if s.data.StateGraph != s.published || s.published != nil {
+			s.data.StateGraph = s.published
+			s.gcShotsLocked()
+			for fp, n := range s.pinned {
+				s.data.Shots[fp] = n
+			}
 			if c := s.data.Crawl; c != nil {
 				c.StatesRendered = false
 				c.StatesSkipped = "state graph save failed"
 			}
-			s.gcShotsLocked()
 			s.rev++
 		}
-		s.pendingGraph = false
 	}()
 	if err := s.ensureDirLocked(); err != nil {
 		return err
@@ -461,6 +480,24 @@ func (s *Store) Save() (err error) {
 	}
 }
 
+func (s *Store) pinGraphLocked() {
+	s.published = s.data.StateGraph
+	s.pinned = map[string]int{}
+	if s.published != nil {
+		for _, e := range s.published.Evidence {
+			if e.Shot != "" {
+				s.pinned[e.Shot] = s.data.Shots[e.Shot]
+			}
+		}
+	}
+}
+
+func (s *Store) removeUnpinnedLocked(fp string) {
+	if s.pinned[fp] == 0 {
+		_ = os.Remove(filepath.Join(s.dir, "shots", fp+".png"))
+	}
+}
+
 // ReconcileShots drops pending shots that did not reach a published graph.
 func (s *Store) ReconcileShots() {
 	s.mu.Lock()
@@ -488,7 +525,7 @@ func (s *Store) gcShotsLocked() {
 		if !used[fp] {
 			delete(s.data.Shots, fp)
 			delete(s.data.ShotGen, fp)
-			_ = os.Remove(filepath.Join(s.dir, "shots", fp+".png"))
+			s.removeUnpinnedLocked(fp)
 			s.rev++
 		}
 	}
@@ -498,7 +535,8 @@ func (s *Store) gcShotsLocked() {
 func (s *Store) Clear() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pendingGraph = false
+	s.published = nil
+	s.pinned = nil
 	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
 	s.rev++
 	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
@@ -606,7 +644,6 @@ func (s *Store) SetStateGraph(g *StateGraph) error {
 		}
 	}
 	s.data.StateGraph = g
-	s.pendingGraph = g != nil
 	s.rev++
 	return nil
 }

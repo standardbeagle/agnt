@@ -1134,3 +1134,95 @@ func TestStates_PartialAttributeCannotProveVariation(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestStates_R4MissingAndUncertain(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		st := stateStore(t)
+		st.Add(PageObs{V: 1, URL: "/old"}, time.Now())
+		if s := st.States(); s.Complete || s.Counts["pagesMissing"] != 1 {
+			t.Fatal(s)
+		}
+		r := StateRecord{StateWitness: StateWitness{Selector: ".btn.big:hover"}, Matched: 3, Classes: []string{"btn", "big"}, Carried: map[string]int{"btn": 3}, Templates: []StateTemplate{{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}}}
+		p := stateRecordPage(3, r.Carried, r)
+		other := VariantStates{Family: "link", FP: "x", Examples: 1, ClassCountsCut: 1}
+		if known {
+			other.ClassCounts = map[string]int{"btn": 0}
+		}
+		p.Variants = append(p.Variants, other)
+		addStatePage(t, st, "/", p)
+		s := st.States()
+		v := s.Families[0].Variants[0]
+		want := "medium"
+		if known {
+			want = "high"
+		}
+		if s.Complete || s.Counts["pagesMissing"] != 1 || len(v.Dims) != 2 || v.Witnesses[0].Confidence != want {
+			t.Fatal(s)
+		}
+		for _, d := range v.Dims {
+			if d.OwnershipUncertain == known || d.Confidence != want {
+				t.Fatal(d)
+			}
+		}
+	}
+}
+
+func TestStates_R4GlobalMerge(t *testing.T) {
+	st := stateStore(t)
+	for i, route := range []string{"/a", "/b"} {
+		p := StatesPage{RuleKeys: []string{"sheet.1"}, Variants: []VariantStates{}}
+		for n := i; n < 64+i; n++ {
+			p.GlobalWitnesses = append(p.GlobalWitnesses, StateWitness{Selector: "button", All: []StateAssignment{{"self.attr.data-x", fmt.Sprintf("=%d", n)}}})
+		}
+		addStatePage(t, st, route, p)
+	}
+	s := st.States()
+	if len(s.GlobalWitnesses) != 64 || s.Counts["witnessesCut"] != 1 || s.Counts["witnessesDedup"] != 63 {
+		t.Fatal(s.Counts)
+	}
+}
+
+func TestStates_R4Validation(t *testing.T) {
+	counts := map[string]int{}
+	for _, query := range []string{"()", "( )"} {
+		if validTemplate(StateTemplate{ID: "container.card." + query, Anchor: "card", Kind: "container", Value: "on", Values: []string{"off", "on"}}, counts) {
+			t.Error(query)
+		}
+	}
+	for _, class := range []string{"--big", "btn--"} {
+		r := StateRecord{StateWitness: StateWitness{Selector: "." + class}, Matched: 1, Classes: []string{class}, Prefix: 1}
+		if validRecord(&r, 1, 1, counts) {
+			t.Error(class)
+		}
+	}
+	w := StateWitness{Selector: "button", All: []StateAssignment{{"container.card.wide.(width > 2.5px)", "on"}}}
+	if !validGlobalWitness(&w, 1, counts) {
+		t.Error(w)
+	}
+	for _, tc := range []struct {
+		n     int
+		valid bool
+	}{{32768, true}, {32769, false}} {
+		if validSelector(strings.Repeat("💡", tc.n)) != tc.valid {
+			t.Error(tc)
+		}
+	}
+}
+
+func TestStates_R4PrunedValue(t *testing.T) {
+	st := stateStore(t)
+	p := stateRecordPage(1, nil)
+	p.Variants = nil
+	for i := 0; i < 17; i++ {
+		value := fmt.Sprintf("=v%02d", i)
+		d := StateTemplate{ID: "self.attr.data-x", Kind: "attr-value", Anchor: "self", Value: value, Values: []string{"absent", value}, AttrValue: true}
+		r := StateRecord{StateWitness: StateWitness{Selector: "button[data-x" + value + "]"}, Matched: 1, Templates: []StateTemplate{d}}
+		p.Variants = append(p.Variants, VariantStates{Family: "button", FP: value[1:], Examples: 1, Records: []StateRecord{r}})
+	}
+	addStatePage(t, st, "/", p)
+	s := st.States()
+	v := s.Families[0].Variants[16]
+	if s.Counts["valuesCut"] == 0 || len(v.Witnesses) != 0 || len(v.Dims) != 0 {
+		t.Fatal(s.Counts, v)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/chromedp/cdproto/css"
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 )
 
@@ -36,6 +37,8 @@ type renderBox struct {
 	Inside, Connected, Intersects, Clipped             bool
 	DocWidth, DocHeight                                float64
 	Viewport                                           int
+	SubjectTransform                                   bool
+	HitX, HitY                                         float64
 }
 
 func shotPadding(props map[string]string) float64 {
@@ -70,7 +73,9 @@ func shotPadding(props map[string]string) float64 {
 			pad = max(pad, extent)
 		}
 	}
-	pad += max(0, cssNumber(props["outline-width"])+cssNumber(props["outline-offset"]))
+	if width := cssNumber(props["outline-width"]); width > 0 && props["outline-style"] != "none" {
+		pad += max(0, width+cssNumber(props["outline-offset"]))
+	}
 	return pad
 }
 
@@ -321,6 +326,42 @@ func confirmWitness(s renderState, rules []designlib.MatchedRule) string {
 	return "rule not matched"
 }
 
+// Hit-test in viewport coordinates through the proxy frame. Chrome's
+// inspector includes pointer-events:none overlays that elementFromPoint
+// would skip. Resolve each distinct hit in the isolated world.
+func (p *renderPage) coverage(box renderBox) string {
+	const group = "agnt-state-hits"
+	defer runtime.ReleaseObjectGroup(group).Do(p.ctx)
+	seen := map[cdp.BackendNodeID]bool{}
+	for _, point := range [][2]float64{{.5, .5}, {.25, .25}, {.75, .25}, {.25, .75}, {.75, .75}} {
+		x, y := box.HitX+point[0]*box.Width, box.HitY+point[1]*box.Height
+		id, frame, _, err := dom.GetNodeForLocation(int64(x), int64(y)).WithIgnorePointerEventsNone(true).Do(p.ctx)
+		if err != nil || id == 0 {
+			return "hit test unavailable"
+		}
+		if frame != p.world.frame {
+			return "covered by frame or overlay"
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		hit, err := dom.ResolveNode().WithBackendNodeID(id).WithExecutionContextID(p.world.id).WithObjectGroup(group).Do(p.ctx)
+		if err != nil || hit == nil || hit.ObjectID == "" {
+			return "hit test unavailable"
+		}
+		result, exception, err := runtime.CallFunctionOn("function(){return renderState.coveringSelector(this)}").WithObjectID(hit.ObjectID).WithReturnByValue(true).Do(p.ctx)
+		var cover string
+		if err != nil || exception != nil || result == nil || result.Type != runtime.TypeString || json.Unmarshal(result.Value, &cover) != nil {
+			return "hit test unavailable"
+		}
+		if cover != "" {
+			return "covered by " + designlib.StateText(cover, 189)
+		}
+	}
+	return ""
+}
+
 func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, string) {
 	var box renderBox
 	if len(s.media) > 0 {
@@ -340,7 +381,16 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if len(s.assignment) == 0 && !p.checkBaseStyle() {
 		return box, "not_rendered: example unavailable"
 	}
-	if err := p.evaluate("renderState.geometry()", &box); err != nil || box.FrameUnavailable {
+	// Prove the rule and read styles even if geometry later fails.
+	// A post-shot resize cannot hide lost witness proof.
+	if why := p.matched(s, e); why != "" {
+		return box, "not_rendered: " + designlib.StateText(why, 200)
+	}
+	props, err := trackedStyles(p.ctx, p.node)
+	if err != nil {
+		return box, "not_rendered: " + err.Error()
+	}
+	if err := p.evaluate(fmt.Sprintf("renderState.geometry(%g)", shotPadding(props)), &box); err != nil || box.FrameUnavailable {
 		return box, "not_rendered: frame unavailable"
 	}
 	if !box.Connected {
@@ -356,18 +406,17 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if box.HasFrame {
 		return box, "not_rendered: unobserved frame"
 	}
+	if box.SubjectTransform {
+		return box, "not_rendered: transformed subject"
+	}
 	if box.Transformed {
 		return box, "not_rendered: transformed ancestor"
 	}
 	if box.Clipped {
 		return box, "not_rendered: clipped by frame or ancestor"
 	}
-	if why := p.matched(s, e); why != "" {
-		return box, "not_rendered: " + designlib.StateText(why, 200)
-	}
-	props, err := trackedStyles(p.ctx, p.node)
-	if err != nil {
-		return box, "not_rendered: " + err.Error()
+	if why := p.coverage(box); why != "" {
+		return box, "not_rendered: " + why
 	}
 	e.Longhands = props
 	if props["visibility"] == "hidden" || props["visibility"] == "collapse" {
@@ -422,6 +471,9 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 	}
 	e.Longhands = props
 	e.Render = "not_rendered: baseline mismatch"
+	if base.sheetDigest == "" || base.sheetDigest != p.sheetDigest || p.matched(renderState{}, e) != "" || !reflect.DeepEqual(base.evidence.MatchedRules, e.MatchedRules) {
+		return
+	}
 	if len(base.evidence.Longhands) > 0 && !reflect.DeepEqual(props, base.evidence.Longhands) {
 		return
 	}
@@ -431,7 +483,7 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 	}
 	var box renderBox
 	rect := base.evidence.PadRect
-	if p.evaluate("renderState.geometry()", &box) != nil || box.FrameUnavailable || !box.Connected || box.Transformed || box.HasFrame || paddedRect(box, props) != rect {
+	if p.evaluate("renderState.geometry()", &box) != nil || box.FrameUnavailable || !box.Connected || box.Transformed || box.SubjectTransform || box.HasFrame || p.coverage(box) != "" || box.Invisible || box.Clipped || !box.Intersects || paddedRect(box, props) != rect {
 		return
 	}
 	png, err := screenshot(rect).Do(p.ctx)

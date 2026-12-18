@@ -19,12 +19,13 @@ type renderSummary struct {
 // A bundle always belongs to one example. Touch emulation cannot be
 // reversed reliably so those witnesses never share a bundle.
 type Bundle struct {
-	example    designlib.ExampleIdentity
-	path       string
-	style      designlib.Style
-	baseline   string
-	states     []renderState
-	overBudget int
+	example          designlib.ExampleIdentity
+	path             string
+	style            designlib.Style
+	baseline         string
+	states           []renderState
+	overBudget       int
+	invalidWitnesses int
 }
 
 type renderState struct {
@@ -42,6 +43,7 @@ type renderChange struct {
 	Anchor, Kind, Name, Value string
 	Operation, Path           string
 	MinWidth, MaxWidth        int
+	Exclusive                 []string `json:",omitempty"`
 }
 
 var mediaFeature = regexp.MustCompile(`^(?:prefers-color-scheme:(?:dark|light)|prefers-reduced-motion:(?:reduce|no-preference)|prefers-contrast:(?:more|less|custom|no-preference)|forced-colors:(?:active|none)|hover:(?:none|hover)|pointer:(?:fine|coarse|none))$`)
@@ -126,6 +128,14 @@ func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups []
 		case "keyboard-focus":
 		default:
 			c.Kind, c.Name, _ = strings.Cut(c.Name, ".")
+			if c.Kind == "class" && c.Anchor == "self" && value == "on" {
+				for _, group := range groups {
+					if slices.Contains(group, c.Name) {
+						c.Exclusive = group
+						break
+					}
+				}
+			}
 			if c.Kind == "attr" {
 				c.Operation, c.Value = attributeOperation(value)
 			}
@@ -224,7 +234,7 @@ func planS2(summary renderSummary) []Bundle {
 	var plan []Bundle
 	total := 0
 	for _, f := range families {
-		used, skips := 0, 0
+		used, skips, invalid := 0, 0, 0
 		vs := slices.Clone(f.Variants)
 		slices.SortFunc(vs, func(a, b designlib.Variant) int { return strings.Compare(a.FP, b.FP) })
 		for _, v := range vs {
@@ -242,7 +252,11 @@ func planS2(summary renderSummary) []Bundle {
 					return
 				}
 				seen[key] = true
-				if used >= designlib.MaxFamilyEvidence || total >= designlib.MaxEvidence || s.invalid || !s.assignment.FitsEvidence() {
+				if s.invalid {
+					invalid++
+					return
+				}
+				if used >= designlib.MaxFamilyEvidence || total >= designlib.MaxEvidence || !s.assignment.FitsEvidence() {
 					skips++
 					return
 				}
@@ -267,8 +281,8 @@ func planS2(summary renderSummary) []Bundle {
 			}
 			plan = append(plan, touch...)
 		}
-		if skips > 0 {
-			plan = append(plan, Bundle{example: designlib.ExampleIdentity{Family: f.Family}, overBudget: skips})
+		if skips > 0 || invalid > 0 {
+			plan = append(plan, Bundle{example: designlib.ExampleIdentity{Family: f.Family}, overBudget: skips, invalidWitnesses: invalid})
 		}
 	}
 	return plan

@@ -320,10 +320,10 @@ func TestStates_GuardServiceWorkerStartup(t *testing.T) {
 		want    int
 	}{
 		{"waiting for fetch", false, nil, 2},
-		{"sealed waits for network", true, []int{2}, 3},
-		{"waiting for network", false, []int{2, 4}, 4},
-		{"waiting for resume", false, []int{2, 3}, 4},
-		{"ready", false, []int{2, 4, 3, 5, 6}, 6},
+		{"sealed waits for network", true, []int{2, 3, 4}, 5},
+		{"waiting for network", false, []int{2, 3, 4, 6}, 6},
+		{"waiting for resume", false, []int{2, 3, 4, 5}, 6},
+		{"ready", false, []int{2, 3, 4, 6, 5}, 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			socket := &scriptedGuardSocket{events: []string{attached}}
@@ -336,7 +336,7 @@ func TestStates_GuardServiceWorkerStartup(t *testing.T) {
 			}
 			require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
 			require.Len(t, socket.sent, tc.want)
-			for i, method := range []string{"Target.setAutoAttach", "Fetch.enable", "Network.enable", "Runtime.runIfWaitingForDebugger", "Runtime.enable", "Target.setAutoAttach"}[:tc.want] {
+			for i, method := range []string{"Target.setAutoAttach", "Fetch.enable", "Target.setAutoAttach", "Runtime.enable", "Network.enable", "Runtime.runIfWaitingForDebugger"}[:tc.want] {
 				require.Contains(t, socket.sent[i], method)
 			}
 			require.Equal(t, tc.name == "ready", g.session("sw").isReady())

@@ -169,7 +169,8 @@ func TestStates_RenderCompoundMedia(t *testing.T) {
 			input := renderSummary{states: designlib.StatesSummary{Families: []designlib.FamilyStates{{Family: "01234567", Variants: []designlib.VariantStates{v}}}}, components: []designlib.Component{{Family: "01234567", Variants: []designlib.Variant{{FP: v.FP, Example: designlib.Example{Route: "/", Sel: ".btn"}}}}}}
 			plan := planS2(input)
 			require.Len(t, plan, 2)
-			require.Equal(t, 1, plan[1].overBudget)
+			require.Zero(t, plan[1].overBudget)
+			require.Equal(t, 1, plan[1].invalidWitnesses)
 			require.Len(t, plan[0].states, 3)
 			unsupported := 0
 			for _, s := range plan[0].states[1:] {
@@ -540,5 +541,37 @@ func TestStates_RenderNeedsSetup(t *testing.T) {
 		require.Equal(t, x.Fixture, e.Example.Fixture)
 		require.Equal(t, "not_rendered: needs setup", e.Render)
 		require.True(t, e.FitsStorage())
+	}
+}
+
+func TestStates_RenderUnmeasuredReason(t *testing.T) {
+	g := designlib.NewStateGraph()
+	g.Evidence = []designlib.Evidence{{Render: "impure: container resize"}}
+	require.Equal(t, "no states measured", stateGraphReason(g))
+	require.Equal(t, 16.0, shotPadding(map[string]string{"outline-style": "none", "outline-width": "3px", "outline-offset": "42px"}))
+}
+
+func TestStates_SealWorkerAcknowledgement(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		g := guardedCrawl("http://app.test", nil, nil)
+		id := cdp.BrowserContextID("render")
+		g.rendering.Store(id, true)
+		g.seal(id, func(string, string) {})
+		socket := &scriptedGuardSocket{events: []string{
+			`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"type":"worker","targetId":"w","browserContextId":"render"},"waitingForDebugger":true}}`,
+		}}
+		for i := 2; i <= 6; i++ {
+			socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
+		}
+		socket.events = append(socket.events, fmt.Sprintf(`{"id":7,"result":{"result":{"value":%t}}}`, installed))
+		err := g.serve(socket, "root", make(chan struct{}))
+		if installed {
+			require.ErrorIs(t, err, io.EOF)
+			require.Contains(t, socket.sent[7], "__agntSealChannels()")
+		} else {
+			require.ErrorContains(t, err, "channel guard unavailable")
+		}
+		require.False(t, g.session("w").isReady())
+		require.NotContains(t, strings.Join(socket.sent, "\n"), "Runtime.runIfWaitingForDebugger")
 	}
 }

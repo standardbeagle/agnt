@@ -1480,3 +1480,100 @@ func TestStates_GlobalBrowserRoundTrip(t *testing.T) {
 		t.Fatal(sum)
 	}
 }
+
+func TestStates_R4Structural(t *testing.T) {
+	p := stateHTML(t, `<style>.btn:is(:hover,:first-child){} .btn:where(:hover,:has(b)){} .btn:is(`+strings.Repeat(":active,", 257)+`:focus):has(i){}</style><button class=btn></button>`)
+	s := stateSummary(t, p)
+	if !s.Complete || s.Counts["structural"] != 3 || len(s.Families[0].Dims) != 0 || len(s.Families[0].Variants[0].Witnesses) != 0 {
+		t.Fatal(s.Counts, s.Cuts)
+	}
+}
+
+func TestStates_R4Predicates(t *testing.T) {
+	p := stateHTML(t, `<style>.btn:focus:not(:focus-within){} button:focus-visible:not(:focus-within){} .group:focus:not(:focus-within) .btn{} .btn:checked:indeterminate{} input:checked:indeterminate{}
+ .btn:not(:where(.muted)){} .group:hover .btn{} :where(.group:hover) .btn{} .outer > .dark > .group:hover .btn{}
+ </style><div class=outer><div><div class=group><button class=btn></button></div></div></div>`)
+	s := stateSummary(t, p)
+	if s.Counts["unsatisfiable"] != 5 || len(s.GlobalWitnesses) != 0 {
+		t.Error(s.Counts, s.GlobalWitnesses)
+	}
+	v := s.Families[0].Variants[0]
+	if !hasWitness(v, "self.class.muted=off") {
+		t.Error(v.Witnesses)
+	}
+	stateIDs(t, v, "ancestor(.group).pseudo.hover", "ancestor(.outer > * > .group).pseudo.hover", "ancestor(.outer > .dark).class.dark", "self.class.muted")
+}
+
+func TestStates_R4GlobalLimits(t *testing.T) {
+	var choices []string
+	for i := 0; i < 65; i++ {
+		choices = append(choices, fmt.Sprintf("[data-x=v%d]", i))
+	}
+	p := stateHTML(t, "<style>button:is("+strings.Join(choices, ",")+"){}</style>")
+	s := stateSummary(t, p)
+	if len(s.GlobalWitnesses) != 64 || s.Counts["witnessesCut"] != 1 || s.Complete {
+		t.Error(len(s.GlobalWitnesses), s.Counts)
+	}
+	p.js(`document.querySelector('style').textContent='button:focus:not(:focus){}'.repeat(201)+'a:hover{}'`)
+	s = stateSummary(t, p)
+	if !slices.Equal(s.Global, []string{"a:hover"}) {
+		t.Error(s.Counts, s.Global)
+	}
+}
+
+func TestStates_R4Unicode(t *testing.T) {
+	value := strings.Repeat("界", 23000)
+	p := stateHTML(t, `<style>.btn[title="`+value+`"]:hover{}</style><button class=btn title="`+value+`"></button>`)
+	s := stateSummary(t, p)
+	if !s.Complete || len(s.Families[0].Dims) != 1 {
+		t.Fatal(s.Counts, s.Cuts)
+	}
+}
+
+func TestStates_R4ShadowAndCheckbox(t *testing.T) {
+	p := stateHTML(t, `<input type=checkbox checked><div id=h></div><script>
+ document.querySelector("input").indeterminate=true;
+ h.attachShadow({mode:"open"}).innerHTML="<style>button:hover{}</style><button>Click</button>"</script>`)
+	if string(p.js(`document.querySelector("input").checked && document.querySelector("input").matches(":indeterminate:not(:checked)")`)) != "true" {
+		t.Error("unexpected Chrome checkbox pseudo-class semantics")
+	}
+	raw := p.js(StatesJS() + `
+ window.__agnt_cssstates.extract({variants:[{family:"button",fp:"a",examples:[{host:"#h",selector:"button"}]}]})`)
+	page, err := ParseBrowserStatesPage(raw)
+	s0Check(t, err)
+	if len(page.Global) != 0 {
+		t.Fatal(page.Global)
+	}
+	stateIDs(t, classifiedPage(t, page).Variants[0], "self.pseudo.hover")
+}
+
+func TestStates_R4ShadowImports(t *testing.T) {
+	base := s0Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		if r.URL.Path == "/parent.css" {
+			fmt.Fprint(w, `@import "child.css";`)
+		} else {
+			fmt.Fprint(w, ".btn:hover{}")
+		}
+	}))
+	parent, child := base+"/parent.css", base+"/child.css"
+	p := stateHTML(t, `<div></div><div></div><script>for(const h of document.querySelectorAll("div"))h.attachShadow({mode:"open"}).innerHTML='<link rel=stylesheet href="`+parent+`">'</script>`)
+	raw := p.js(StatesJS() + "\nwindow.__agnt_cssstates.extract(" + s0JSON(s0Params{"headerKeys": []string{parent, child, parent, child}, "texts": map[string]string{parent: `@import "child.css";`, child: ".btn:hover{}"}}) + ")")
+	page, err := ParseBrowserStatesPage(raw)
+	s0Check(t, err)
+	if len(page.Sheets.Unread) > 0 || page.Sheets.Read != 4 {
+		t.Fatal(page.Sheets)
+	}
+}
+
+func TestStates_R4PredicateSyntax(t *testing.T) {
+	p := stateHTML(t, `<style>.btn[\64 ata-ready]{} .btn[data-x="\a"]{} .btn:not(:is(.busy)){} .btn[data-y="\200b"]{}</style><button class=btn></button>`)
+	s := stateSummary(t, p)
+	if s.Counts["rejectedDims"] != 0 || s.Counts["unresolved"] != 2 {
+		t.Error(s.Counts)
+	}
+	v := s.Families[0].Variants[0]
+	if !hasWitness(v, "self.class.busy=off") || !hasWitness(v, "self.attr.data-ready=present") {
+		t.Error(v)
+	}
+}

@@ -343,3 +343,71 @@ func TestStates_RenderFamilyEvidenceCap(t *testing.T) {
 	g.Evidence = append(g.Evidence, e)
 	require.Error(t, g.checkGraph(nil, true))
 }
+
+func TestStates_RenderFailedReplacement(t *testing.T) {
+	for _, noShots := range []bool{false, true} {
+		dir := t.TempDir()
+		st, err := Open(dir)
+		require.NoError(t, err)
+		stage := func(n byte) *StateGraph {
+			g := NewStateGraph()
+			e := graphEvidence()
+			key, err := st.PutStateShot(renderPNG(t, n))
+			require.NoError(t, err)
+			e.Shot = key
+			g.Add(e)
+			require.NoError(t, st.SetStateGraph(g))
+			return g
+		}
+		old := stage(1)
+		require.NoError(t, st.Save())
+		st, err = Open(dir)
+		require.NoError(t, err)
+		path := st.ShotPath(old.Evidence[0].Shot)
+		st.BeginCrawl(nil, noShots)
+		// The daemon checkpoints every five visits, before rendering.
+		require.NoError(t, st.Checkpoint())
+		checkpoint, err := Open(dir)
+		require.NoError(t, err)
+		require.Equal(t, old, checkpoint.StateGraph())
+		require.FileExists(t, path)
+		var staged string
+		if !noShots {
+			staged = st.ShotPath(stage(2).Evidence[0].Shot)
+		}
+		st.ReconcileShots()
+		// Inject a JSON marshal failure after staging, without touching library.json.
+		st.data.Crawl.StartedAt = st.data.Crawl.StartedAt.AddDate(10000, 0, 0)
+		require.Error(t, st.Save())
+		require.Equal(t, old, st.StateGraph())
+		if staged != "" {
+			require.NoFileExists(t, staged)
+		}
+		reopened, err := Open(dir)
+		require.NoError(t, err)
+		require.Equal(t, old, reopened.StateGraph())
+		for _, e := range reopened.StateGraph().Evidence {
+			data, err := os.ReadFile(reopened.ShotPath(e.Shot))
+			require.NoError(t, err)
+			require.Equal(t, e.Shot, StateShotKey(data))
+		}
+		st.BeginCrawl(nil, noShots)
+		require.NoError(t, st.Save())
+		require.NoFileExists(t, path)
+	}
+}
+
+func TestStates_RenderUnmeasuredCounts(t *testing.T) {
+	g := NewStateGraph()
+	e := graphEvidence()
+	e.Render = "impure: container resize"
+	e.Longhands = nil
+	e.PadRect = Rect{}
+	g.Add(e)
+	g.SkipInvalid(e.Example.Family, 2)
+	c := g.Skipped[e.Example.Family]
+	require.Empty(t, c.RenderedImpure)
+	require.Equal(t, 1, c.UnmeasuredImpure["container resize"])
+	require.Equal(t, 2, c.NotRendered["invalid witness"])
+	require.NoError(t, g.validate(nil))
+}

@@ -284,3 +284,15 @@ func TestStateSheetOverflowStaysInFrame(t *testing.T) {
 	require.Equal(t, maxStateHeaders+2, cut)
 	require.Nil(t, headers["0"])
 }
+
+func TestStates_HeaderMetadataBudget(t *testing.T) {
+	h := newStateSheets()
+	h.add(&css.StyleSheetHeader{FrameID: "f", StyleSheetID: "1", SourceURL: "a.css", SourceMapURL: strings.Repeat("x", 1<<20), Title: "unneeded", Length: 20})
+	got, _ := h.snapshot("f")
+	require.Equal(t, []*css.StyleSheetHeader{{FrameID: "f", StyleSheetID: "1", SourceURL: "a.css", Length: 20}}, got["a.css"])
+	h.add(&css.StyleSheetHeader{FrameID: "f", StyleSheetID: css.StyleSheetID(strings.Repeat("x", 257)), SourceURL: "b.css"})
+	_, cut := h.snapshot("f")
+	require.Equal(t, 1, cut)
+	_, err := marshalStateOptions(map[string]any{"texts": map[string]string{"a.css": strings.Repeat("&", maxStateOptions/6+1)}})
+	require.ErrorContains(t, err, "exceed")
+}

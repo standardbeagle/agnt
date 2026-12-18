@@ -151,7 +151,7 @@ func TestCrawlBrowserResolverChrome(t *testing.T) {
 	defer cancel()
 	pins, err := g.browserPins(ctx, map[string][]string{"api.test": {"127.0.0.1"}})
 	require.NoError(t, err)
-	s := newCrawlBrowser(t.TempDir(), pins)
+	s := newCrawlBrowser(crawlTestProfile(t), pins)
 	require.NoError(t, s.Start(ctx))
 	defer s.Stop(context.Background())
 	for _, host := range []string{"localhost", "api.test"} {

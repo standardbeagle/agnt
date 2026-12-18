@@ -120,6 +120,12 @@ func (h *stateSheets) remove(id css.StyleSheetID) {
 func (h *stateSheets) add(header *css.StyleSheetHeader) {
 	h.remove(header.StyleSheetID)
 	frame := header.FrameID
+	// IDs come from CDP. Do not let malformed identifiers defeat the
+	// bounds on frame keys or retained header strings.
+	if len(frame) > 256 {
+		h.untracked++
+		return
+	}
 	// Reserve a counter for every admitted frame, even before any loss.
 	// Never start trusting a frame after losing its earlier occurrences.
 	if _, tracked := h.cut[frame]; !tracked {
@@ -129,7 +135,7 @@ func (h *stateSheets) add(header *css.StyleSheetHeader) {
 		}
 		h.cut[frame] = 0
 	}
-	if h.size[frame] >= maxHeadersPerFrame || len(h.headers) >= maxStateHeaders || len(header.SourceURL) > designlib.MaxSheetFieldBytes {
+	if len(header.StyleSheetID) > 256 || h.size[frame] >= maxHeadersPerFrame || len(h.headers) >= maxStateHeaders || len(header.SourceURL) > designlib.MaxSheetFieldBytes {
 		h.cut[frame]++
 		// Bound both the count and retained URL bytes independently per
 		// frame. An overlong URL can never equal a retained header.
@@ -149,7 +155,12 @@ func (h *stateSheets) add(header *css.StyleSheetHeader) {
 		h.uncertainBytes[frame] += len(url)
 		return
 	}
-	h.headers[header.StyleSheetID] = header
+	// Source maps and titles may contain arbitrarily large page strings.
+	h.headers[header.StyleSheetID] = &css.StyleSheetHeader{
+		StyleSheetID: header.StyleSheetID, FrameID: frame, SourceURL: header.SourceURL,
+		OwnerNode: header.OwnerNode, IsInline: header.IsInline, IsConstructed: header.IsConstructed,
+		Length: header.Length, LoadingFailed: header.LoadingFailed,
+	}
 	h.size[header.FrameID]++
 }
 
@@ -590,7 +601,47 @@ func (v *designVisitor) stateFailure(path string) func(string, error) *designlib
 	}
 }
 
+// Count escaped sheet text before JSON encoding. The text and URL maps
+// dominate options and encoding/json can expand one byte to six. The
+// remaining fields have independent count and input-length limits.
 func marshalStateOptions(options map[string]any) ([]byte, error) {
+	remaining := maxStateOptions
+	charge := func(s string) {
+		remaining -= len(s)
+		for i := 0; remaining >= 0 && i < len(s); i++ {
+			switch s[i] {
+			case '<', '>', '&':
+				remaining -= 5
+			case '"', '\\', '\n', '\r', '\t', '\b', '\f':
+				remaining--
+			default:
+				if s[i] < 0x20 {
+					remaining -= 5
+				}
+				if s[i] == 0xe2 && i+2 < len(s) && s[i+1] == 0x80 && (s[i+2] == 0xa8 || s[i+2] == 0xa9) {
+					remaining -= 3
+				}
+			}
+		}
+	}
+	for _, value := range options {
+		switch v := value.(type) {
+		case string:
+			charge(v)
+		case map[string]string:
+			for k, s := range v {
+				charge(k)
+				charge(s)
+			}
+		case []string:
+			for _, s := range v {
+				charge(s)
+			}
+		}
+	}
+	if remaining < 0 {
+		return nil, fmt.Errorf("CSS state options exceed %d bytes", maxStateOptions)
+	}
 	raw, err := json.Marshal(options)
 	if len(raw) > maxStateOptions {
 		return nil, fmt.Errorf("CSS state options exceed %d bytes (%d)", maxStateOptions, len(raw))

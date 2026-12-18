@@ -137,10 +137,11 @@ type Edge struct {
 }
 
 type StateCounts struct {
-	Planned        int            `json:"planned"`
-	RenderedPure   int            `json:"rendered_pure"`
-	RenderedImpure map[string]int `json:"rendered_impure,omitempty"`
-	NotRendered    map[string]int `json:"not_rendered,omitempty"`
+	Planned          int            `json:"planned"`
+	RenderedPure     int            `json:"rendered_pure"`
+	UnmeasuredImpure map[string]int `json:"unmeasured_impure,omitempty"`
+	RenderedImpure   map[string]int `json:"rendered_impure,omitempty"`
+	NotRendered      map[string]int `json:"not_rendered,omitempty"`
 }
 
 type StateGraph struct {
@@ -173,19 +174,25 @@ func increment(m *map[string]int, reason string, n int) {
 
 // Budget overflow is counted without allocating a record per skipped witness.
 func (g *StateGraph) SkipBudget(family string, n int) {
+	g.skip(family, "budget", n)
+}
+
+func (g *StateGraph) SkipInvalid(family string, n int) { g.skip(family, "invalid witness", n) }
+
+func (g *StateGraph) skip(family, reason string, n int) {
 	if n <= 0 {
 		return
 	}
 	c := g.counts(family)
 	c.Planned += n
-	increment(&c.NotRendered, "budget", n)
+	increment(&c.NotRendered, reason, n)
 }
 
 func (g *StateGraph) Add(e Evidence) {
 	// Keep live page data from invalidating unrelated records. Actual
 	// shot metadata is checked against the store again on publication.
 	c := g.counts(e.Example.Family)
-	if len(g.Evidence) >= MaxEvidence || c.Planned-c.NotRendered["budget"] >= MaxFamilyEvidence || !e.FitsStorage() {
+	if len(g.Evidence) >= MaxEvidence || c.Planned-c.NotRendered["budget"]-c.NotRendered["invalid witness"] >= MaxFamilyEvidence || !e.FitsStorage() {
 		g.SkipBudget(e.Example.Family, 1)
 		return
 	}
@@ -193,6 +200,8 @@ func (g *StateGraph) Add(e Evidence) {
 	switch {
 	case e.Render == "pure":
 		c.RenderedPure++
+	case strings.HasPrefix(e.Render, "impure: ") && !e.Measured():
+		increment(&c.UnmeasuredImpure, strings.TrimPrefix(e.Render, "impure: "), 1)
 	case strings.HasPrefix(e.Render, "impure: "):
 		increment(&c.RenderedImpure, strings.TrimPrefix(e.Render, "impure: "), 1)
 	default:
@@ -291,7 +300,7 @@ func (e Evidence) FitsStorage() bool {
 			return false
 		}
 	}
-	if e.Render == "not_rendered: budget" {
+	if e.Render == "not_rendered: budget" || e.Render == "not_rendered: invalid witness" {
 		return false
 	} // reserved for omitted assignments
 	if e.Render != "pure" {
@@ -359,6 +368,11 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 			return bad
 		}
 		check.SkipBudget(f, c.NotRendered["budget"])
+		if n := c.NotRendered["invalid witness"]; n < 0 || n > MaxPages*MaxComponents*maxWitnesses {
+			return bad
+		} else {
+			check.SkipInvalid(f, n)
+		}
 	}
 	for i, e := range g.Evidence {
 		if !e.FitsStorage() || e.Shot != "" && (shots[e.Shot] <= 0 || shots[e.Shot] > MaxShotBytes) {
@@ -367,6 +381,23 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 		check.Add(e)
 		if len(check.Evidence) != i+1 {
 			return bad
+		}
+	}
+	if loading && !reflect.DeepEqual(g.Skipped, check.Skipped) {
+		// Earlier S2 files counted all impurities together. Accept only the
+		// exact derived legacy counts and upgrade them on read.
+		legacy := map[string]*StateCounts{}
+		for family, c := range check.Skipped {
+			old := *c
+			old.RenderedImpure = maps.Clone(c.RenderedImpure)
+			for reason, n := range c.UnmeasuredImpure {
+				increment(&old.RenderedImpure, reason, n)
+			}
+			old.UnmeasuredImpure = nil
+			legacy[family] = &old
+		}
+		if reflect.DeepEqual(legacy, g.Skipped) {
+			g.Skipped = check.Skipped
 		}
 	}
 	if !reflect.DeepEqual(g.Skipped, check.Skipped) {

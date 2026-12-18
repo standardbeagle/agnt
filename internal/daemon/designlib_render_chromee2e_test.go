@@ -889,7 +889,7 @@ func (x renderIntercept) Execute(ctx context.Context, method string, params, res
 }
 
 func TestStates_RenderObservationWindow(t *testing.T) {
-	f := renderSite(t, hoverRule, renderButton+`<canvas width="20" height="20" style="position:absolute;left:100px;top:100px"></canvas>`, nil)
+	f := renderSite(t, hoverRule, renderButton+`<canvas width="12" height="12" style="position:absolute;left:86px;top:100px"></canvas>`, nil)
 	r, b := f.renderer(t, "")
 	for _, tc := range []struct {
 		name, script, want string
@@ -1289,9 +1289,19 @@ func TestStates_RenderVisibleWitnessAfterBaseRefusal(t *testing.T) {
 }
 
 func TestStates_SealWitnessSocket(t *testing.T) {
+	var hits atomic.Int32
 	body := renderButton + strings.Replace(onClass, "ACTION", `window.socket=new WebSocket('ws://'+location.host+'/socket')`, 1)
-	f := renderSite(t, `.btn.is-first{color:red}.btn.is-active{color:blue}.btn.is-later{color:green}`, body, nil)
+	f := renderSite(t, `.btn.is-first{color:red}.btn.is-active{color:blue}.btn.is-later{color:green}`, body, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/socket" {
+			hits.Add(1)
+			u := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+			if c, err := u.Upgrade(w, req, nil); err == nil {
+				c.Close()
+			}
+		}
+	})
 	g := f.crawl(t)
+	require.Zero(t, hits.Load())
 	require.Equal(t, "pure", renderFind(t, g).Render)
 	for _, name := range []string{"first", "later"} {
 		e := renderFind(t, g, "self.class.is-"+name+"=on")
@@ -1338,5 +1348,271 @@ func TestStates_SealRefusalScopedToContext(t *testing.T) {
 	for _, i := range []int{0, 1, 3} {
 		require.Equal(t, "pure", out[i].Render)
 		require.NotEmpty(t, out[i].Shot)
+	}
+}
+
+func TestStates_R4Paint(t *testing.T) {
+	f := renderSite(t, `
+ .btn.is-big{transform:scale(2);box-shadow:20px 0 20px red}
+ .btn.is-cover,.btn.is-pass{color:red}
+ body:has(.is-pass) #veil{position:fixed;inset:0;z-index:10;background:black;pointer-events:none}
+ body:has(.is-cover) #veil{position:fixed;inset:0;z-index:10;background:black}
+ .btn.is-round{color:green;outline:none;outline-offset:100px}
+ .card:has(.is-round){overflow:hidden;border-radius:12px;padding:40px}
+ `, "<div class=card>"+renderButton+"</div><div id=veil></div>", nil)
+	g := f.crawl(t)
+	for k, want := range map[string]string{"big": "not_rendered: transformed subject", "cover": "not_rendered: covered by #veil", "pass": "not_rendered: covered by #veil", "round": "pure"} {
+		t.Run(k, func(t *testing.T) { require.Equal(t, want, renderFind(t, g, "self.class.is-"+k+"=on").Render) })
+	}
+}
+
+func TestStates_R4Size(t *testing.T) {
+	for _, q := range []string{"(min-width:300px)", "(50px < width < 500px)"} {
+		t.Run(q, func(t *testing.T) {
+			g := renderSite(t, `.wrap{container:card / inline-size;width:200px}.wrap[style] .btn{background:red}
+ @container card `+q+`{.btn{color:blue}}`, "<div class=wrap>"+renderButton+"</div>", nil).crawl(t)
+			require.Len(t, g.Evidence, 2)
+			e := g.Evidence[1]
+			require.Equal(t, "pure", e.Render, e.Diagnostics)
+			require.Equal(t, "rgb(255, 255, 255)", e.Longhands["background-color"])
+		})
+	}
+}
+
+func TestStates_R4Exclusive(t *testing.T) {
+	f := renderSite(t, ".btn.btn--lg{color:red}", strings.Replace(renderButton, "btn", "btn btn--sm", 1), nil)
+	r, _ := f.renderer(t, "")
+	states, components := f.store.RenderInputs()
+	states.Exclusive = [][]string{{"btn--sm", "btn--lg"}}
+	b := planS2(renderSummary{states, components})[0]
+	out := r.renderBundle(f.ctx, b)
+	require.Len(t, out, 2)
+	require.Equal(t, "not_rendered: exclusive classes btn--sm btn--lg", out[1].Render)
+}
+
+func TestStates_R4Channels(t *testing.T) {
+	var ws, events atomic.Int32
+	f := renderSite(t, hoverRule, renderButton, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/socket":
+			ws.Add(1)
+			u := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+			if c, err := u.Upgrade(w, r, nil); err == nil {
+				c.Close()
+			}
+		case "/events":
+			events.Add(1)
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: open\n\n")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	r, b := f.renderer(t, "")
+	for _, worker := range []bool{false, true} {
+		t.Run(fmt.Sprint(worker), func(t *testing.T) {
+			p, err := r.open(f.ctx, b)
+			require.NoError(t, err)
+			defer p.close()
+			defer p.deadline()()
+			script := `async()=>{const code="try{const ws=new WebSocket('ws://"+location.host+"/socket');}catch{} try{const es=new EventSource('"+location.origin+"/events'); es.onmessage=()=>es.close();}catch{}";
+ if(!` + fmt.Sprint(worker) + `){eval(code);return 'ran'}
+ const w=new Worker(URL.createObjectURL(new Blob([code+"postMessage('ran')"],{type:'text/javascript'})));
+ return new Promise(resolve=>w.onmessage=e=>resolve(e.data))}`
+			for _, sealed := range []bool{false, true} {
+				if sealed {
+					require.NoError(t, p.prepare(b))
+				}
+				var result string
+				require.NoError(t, p.evaluate("("+script+")()", &result))
+				require.Equal(t, "ran", result)
+				require.NoError(t, p.evaluate("renderState.settle(300)", nil))
+				if sealed {
+					require.NoError(t, p.barrier())
+					require.True(t, p.request.Load())
+					require.Zero(t, ws.Load(), "WebSocket reached server")
+					require.Zero(t, events.Load(), "EventSource reached server")
+				} else {
+					require.Positive(t, ws.Swap(0))
+					require.Positive(t, events.Swap(0))
+				}
+			}
+		})
+	}
+}
+
+func TestStates_R4BaselineCSS(t *testing.T) {
+	var loads atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/" {
+			http.NotFound(w, req)
+			return
+		}
+		color := "red"
+		if req.Header.Get("Sec-Fetch-Dest") == "iframe" && loads.Add(1) == 3 {
+			color = "lime"
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<!doctype html><style>body{margin:100px}.btn.is-first{color:red}.btn.is-next{color:%s}</style>%s`, color, renderButton)
+	}))
+	t.Cleanup(site.Close)
+	f := renderProxy(t, site)
+	r, b := f.renderer(t, "")
+	out := r.renderBundle(f.ctx, b)
+	require.Len(t, out, 3)
+	require.Equal(t, "pure", out[0].Render)
+	require.Equal(t, "pure", out[1].Render)
+	require.Equal(t, "not_rendered: baseline mismatch", out[2].Render)
+}
+
+func TestStates_R4PostProof(t *testing.T) {
+	f := renderSite(t, `@container card (min-width:300px){.btn{color:red}}`, `<div style="container:card / inline-size;width:200px">`+renderButton+"</div>", nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	calls := 0
+	p.ctx = cdp.WithExecutor(p.ctx, renderIntercept{cdp.ExecutorFromContext(p.ctx), func() {
+		calls++
+		if calls == 1 {
+			require.NoError(t, p.evaluate(`document.querySelector('#save').parentElement.style.maxWidth='10px'`, nil))
+		}
+	}})
+	var e designlib.Evidence
+	require.Empty(t, p.capture(b.states[1], &e))
+	require.Equal(t, 2, calls)
+	require.Equal(t, "not_rendered: container query unmatched", e.Render)
+}
+
+func TestStates_R4ComposedAncestry(t *testing.T) {
+	f := renderSite(t, hoverRule, `<div id=host style="container:card / inline-size;transform:translateX(5px)">`+renderButton+`</div>
+ <script>document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<section class=wrap style="container:inner / inline-size;overflow:hidden;width:40px"><slot></slot></section>'</script>`, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	var clipped bool
+	require.NoError(t, p.evaluate("renderState.geometry().clipped", &clipped))
+	require.True(t, clipped)
+	var result string
+	require.NoError(t, p.evaluate(`renderState.apply([{Kind:"class",Anchor:"ancestor(.wrap)",Path:":scope *",Name:"large",Value:"on"}]).reason||""`, &result))
+	require.Empty(t, result)
+	var transformed bool
+	require.NoError(t, p.evaluate("renderState.geometry().transformed", &transformed))
+	require.True(t, transformed)
+	require.NoError(t, p.evaluate(`renderState.apply([{Kind:"container",Anchor:"inner",MinWidth:200,MaxWidth:400},{Kind:"container",Anchor:"card",MinWidth:300,MaxWidth:500}]).reason||""`, &result))
+	require.Empty(t, result)
+	require.NoError(t, p.evaluate(`renderState.containers.map(n=>n.className||n.id).join(',')`, &result))
+	require.Equal(t, "wrap large,host", result)
+	require.NoError(t, p.evaluate(`document.querySelector("#save").assignedSlot.animate([{opacity:0},{opacity:1}],10000);renderState.motion()`, &transformed))
+	require.True(t, transformed)
+	// Move the same retained subject inside the root, with no assigned slot.
+	require.NoError(t, p.evaluate(`(()=>{
+ const host=document.querySelector("#host");
+ host.shadowRoot.append(renderState.element);
+ host.animate([{opacity:0},{opacity:1}],10000);
+ return renderState.geometry().transformed && renderState.motion() &&
+   !renderState.apply([{Kind:"class",Anchor:"ancestor(#host)",Path:":scope > *",Name:"active",Value:"on"}]).reason &&
+   host.classList.contains("active");
+ })()`, &transformed))
+	require.True(t, transformed)
+}
+
+func TestStates_RenderSizingSelectorCollision(t *testing.T) {
+	f := renderSite(t, `.wrap{container:card / inline-size;width:200px}@container card (min-width:300px){.btn{color:red}}`, "<div class=wrap>"+renderButton+"</div><span></span>", nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	// Deliberately target the generated attribute from an author selector
+	// whose subject is neither the example nor the container.
+	require.NoError(t, p.evaluate(`(()=>{
+ const sheet=document.adoptedStyleSheets.at(-1);
+ document.styleSheets[0].insertRule(sheet.cssRules[0].selectorText+" + span{color:green}");
+ })()`, nil))
+	var e designlib.Evidence
+	require.Empty(t, p.capture(b.states[1], &e))
+	require.Equal(t, "not_rendered: container not sizable", e.Render)
+}
+
+func TestStates_SealWebTransportConstructor(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	// Use the app's main world where the guard installed its constructor.
+	var result string
+	require.NoError(t, chromedp.Evaluate(`(()=>{try{
+ new (document.querySelector('#__devtool_content_frame').contentWindow.WebTransport)('https://127.0.0.1/');
+ return 'opened'
+ }catch(e){return e.name}})()`, &result).Do(p.ctx))
+	require.Equal(t, "SecurityError", result)
+	require.NoError(t, p.barrier())
+	require.True(t, p.request.Load())
+}
+
+func TestStates_RenderLoadConsoleFence(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	// Deliver an already queued load error just as the guard drains the
+	// main target. The next error belongs to the observation itself.
+	c := chromedp.FromContext(p.ctx)
+	var main *renderTarget
+	r.guard.sessions.Range(func(_, v any) bool {
+		s := v.(*renderTarget)
+		if s.target == c.Target.TargetID {
+			main = s
+			return false
+		}
+		return true
+	})
+	require.NotNil(t, main)
+	flush := main.flush
+	main.flush = func(done func() error) error {
+		p.console.Store(true)
+		return flush(done)
+	}
+	require.NoError(t, p.prepare(b))
+	main.flush = flush
+	require.False(t, p.console.Load())
+	require.NoError(t, p.evaluate(`console.error("during observation")`, nil))
+	var e designlib.Evidence
+	p.capture(b.states[0], &e)
+	require.Equal(t, "impure: console error", e.Render)
+}
+
+func TestStates_RenderOpenRootMotionAndSVG(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton+`<div id=host></div><svg><rect id=icon width=30 height=30 /></svg>
+ <script>const root=document.querySelector('#host').attachShadow({mode:'open'});
+ root.innerHTML='<span>moving</span>';
+ root.querySelector('span').animate([{opacity:1},{opacity:0}],{duration:10000,iterations:Infinity})</script>`, nil)
+	r, b := f.renderer(t, "")
+	for _, selector := range []string{"#host", "#icon"} {
+		t.Run(selector, func(t *testing.T) {
+			p, err := r.open(f.ctx, b)
+			require.NoError(t, err)
+			defer p.close()
+			b.example.Selector = selector
+			require.NoError(t, p.prepare(b))
+			var ok bool
+			if selector == "#host" {
+				require.NoError(t, p.evaluate("renderState.motion()", &ok))
+			} else {
+				// HTML folds ASCII capitals. SVG preserves the supplied name.
+				require.NoError(t, p.evaluate(`(()=>{
+ renderState.apply([{Kind:"attr",Anchor:"self",Name:"data-Foo",Operation:"=",Value:"x"}]);
+ return renderState.element.hasAttribute('data-Foo') && !renderState.watch().mutated
+ })()`, &ok))
+			}
+			require.True(t, ok)
+		})
 	}
 }

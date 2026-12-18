@@ -316,6 +316,7 @@ type guardEvent struct {
 	Session string          `json:"sessionId"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params"`
+	Result  json.RawMessage `json:"result"`
 	Error   *struct {
 		Code    int
 		Message string
@@ -415,6 +416,12 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			}
 			return fmt.Errorf("Chrome guard command %d failed (%d %s)", e.ID, code, e.Error.Message)
 		}
+		if cmd.method == "Runtime.evaluate" {
+			var reply struct{ Result struct{ Value bool } }
+			if json.Unmarshal(e.Result, &reply) != nil || !reply.Result.Value {
+				return errors.New("worker channel guard unavailable")
+			}
+		}
 		if then := cmd.then; then != nil {
 			if err := then(); err != nil {
 				return err
@@ -458,7 +465,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				method string
 				params any
 			}
-			steps := []step{{"Fetch.enable", patterns}, {"Network.enable", struct{}{}}}
+			steps := []step{{"Fetch.enable", patterns}}
+			if attached.kind == "service_worker" {
+				steps = append(steps, step{"Target.setAutoAttach", attach}, step{"Runtime.enable", struct{}{}})
+			}
+			steps = append(steps, step{"Network.enable", struct{}{}})
 			if g.mode == crawlsafe.Breakable && g.nonce != "" {
 				steps = append(steps, step{"Network.setExtraHTTPHeaders", network.SetExtraHTTPHeaders(network.Headers{"X-Agnt-Crawl-Run": g.nonce})})
 			}
@@ -470,10 +481,15 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 					step{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": g.socketScript(), "runImmediately": true}},
 				)
 			}
-			if attached.kind == "worker" || attached.kind == "service_worker" || attached.kind == "shared_worker" {
+			if attached.kind == "worker" || attached.kind == "shared_worker" {
 				steps = append(steps, step{"Runtime.enable", struct{}{}})
 			}
-			steps = append(steps, step{"Target.setAutoAttach", attach})
+			if attached.kind != "service_worker" {
+				steps = append(steps, step{"Target.setAutoAttach", attach})
+			}
+			if _, rendering := g.rendering.Load(attached.id); attached.kind == "worker" && rendering {
+				steps = append(steps, step{"Runtime.addBinding", map[string]string{"name": socketBinding}}, step{"Runtime.evaluate", map[string]string{"expression": workerChannelGuard}})
+			}
 			var advance func() error
 			advance = func() error {
 				if len(steps) == 0 {
@@ -489,13 +505,13 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				}
 				next := steps[0]
 				steps = steps[1:]
-				// Chrome defers the service worker's Network.enable reply
+				// Chrome defers service worker Runtime and Network replies
 				// until startup resumes. Only for a known, unsealed context,
-				// after Fetch.enable has succeeded, queue Network first and
-				// await both replies. Sealing refuses any unfinished setup.
-				if next.method == "Network.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
+				// after Fetch and auto-attach, queue both before resume and
+				// await all replies. Sealing refuses any unfinished setup.
+				if next.method == "Runtime.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
 					if _, sealed := g.sealed.Load(attached.id); !sealed {
-						remaining := 2
+						remaining := 2 + len(steps)
 						ack := func() error {
 							remaining--
 							if remaining == 0 {
@@ -506,6 +522,12 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 						if err := send(session, next.method, next.params, a.TargetInfo, ack); err != nil {
 							return err
 						}
+						for _, cmd := range steps {
+							if err := send(session, cmd.method, cmd.params, a.TargetInfo, ack); err != nil {
+								return err
+							}
+						}
+						steps = nil
 						a.WaitingForDebugger = false
 						return send(session, "Runtime.runIfWaitingForDebugger", struct{}{}, a.TargetInfo, ack)
 					}
@@ -584,6 +606,9 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				return err
 			}
 			if event.Name == socketBinding {
+				if (event.Payload == "sealed channel" || event.Payload == "WebTransport") && g.sealedRequest(e.Session, "", "GET", network.ResourceTypeOther) {
+					continue
+				}
 				if event.Payload == "WebTransport" {
 					g.blocked(event.Payload)
 					reason := "crawl refused WebTransport"
