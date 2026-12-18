@@ -239,8 +239,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	  function inSheet(node) {
 	    if (!node) return false;
 	    const r = node.getBoundingClientRect(), body = node.closest('[data-popover-scroll]').getBoundingClientRect();
-	    // Scroll offsets are whole pixels; a fractional layout can leave 1px over.
-	    return r.height > 0 && r.top >= body.top - 1 && r.bottom <= body.bottom + 1;
+	    // Clear of the 12px edge fades (whole-pixel scroll offsets leave 1px of slack).
+	    return r.height > 0 && r.top >= body.top + 11 && r.bottom <= body.bottom - 11;
 	  }
 	  function target(selector) {
 	    q('[data-edit-target]').click();

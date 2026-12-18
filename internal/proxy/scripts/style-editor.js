@@ -2286,6 +2286,8 @@
       '#__devtool-style-panel:focus, #__devtool-style-panel [data-menu-mode]:focus { outline: none !important; }',
       '#__devtool-style-panel[data-keyboard-focus]:focus-visible, #__devtool-style-panel[data-keyboard-focus] [data-menu-mode]:focus-visible { outline: 2px solid ' + TOKENS.colors.primary + ' !important; outline-offset: -2px; }',
       '#__devtool-style-panel [data-ui-kit=body] > * { flex-shrink: 0; }',
+      // Scrolling an item into view keeps it clear of the 12px edge fades.
+      '#__devtool-style-panel [data-ui-kit=body] { scroll-padding-block: 14px; }',
       '#__devtool-style-panel [data-popover-close][hidden] { display: none !important; }',
       '#__devtool-style-panel [data-scroll-fade]:not([data-ui-kit=body])::after { content: ""; display: block; position: sticky; bottom: 0; height: 12px; flex: none; margin-top: calc(-12px - var(--fade-gap)); pointer-events: none; background: linear-gradient(transparent, ' + TOKENS.colors.surface + '); }',
       // Leave the underlying controls in layout, out of sight and out of
