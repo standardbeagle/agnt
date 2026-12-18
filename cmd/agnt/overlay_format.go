@@ -1194,7 +1194,7 @@ func sourceLine(ch styleChange) string {
 		if m.Kind == "module" {
 			module = " (CSS module; generated class " + m.Generated + ")"
 		}
-		return fmt.Sprintf("%s%s in %s:%d%s, from the stylesheet's source map\n", prefix, selector, m.File, m.Line, module)
+		return fmt.Sprintf("%s%s in %s:%d:%d%s, from the stylesheet's source map\n", prefix, selector, m.File, m.Line, m.Column, module)
 	}
 }
 
@@ -1252,7 +1252,13 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		default:
 			how = ", resized with the handles"
 		}
-		b.WriteString(fmt.Sprintf("  %s: %s → %s (%s)%s\n", ch.Property, ch.Original, ch.Current, scope, how))
+		suffix := " (" + scope + ")"
+		if ch.Property == "dom-position" {
+			suffix = ""
+		} else if scope == "inline" {
+			suffix = " (base style)"
+		}
+		fmt.Fprintf(&b, "  %s: %s → %s%s%s\n", ch.Property, ch.Original, ch.Current, suffix, how)
 		if ch.FixedNote != "" {
 			b.WriteString("    " + ch.FixedNote + "\n")
 		}
@@ -1330,7 +1336,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			if n := len(att.StyleElements); n <= 1 {
 				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
 			} else if others := src.Shared + 1 - n; others > 0 {
-				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s) that were not selected; the user changed only the %d selected elements. Edit the rule if all should change, or give the selected elements their own rule\n", others, n))
+				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s) besides the %d listed here; the user changed only the %d selected elements. Edit the rule if all should change, or give the selected elements their own rule\n", others, n, n))
 			}
 		}
 	}

@@ -8,4 +8,4 @@ style-rule-edit: .card (styles 12 elements; the user chose to change the rule)
   padding: 4px → 20px
     token: the new value equals var(--space-5), var(--pad) and var(--spacing) (3 tokens with this value); pick the one that names this use
     rule: .card in /styles.css sets padding: 4px
-    source: .card in src/styles/cards.scss:40, from the stylesheet's source map
+    source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map

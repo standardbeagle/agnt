@@ -204,7 +204,7 @@ async function film(d) {
   d.sfx('whoosh');
   const note = await until('both changes reaching Claude', () => aiLog().filter((e) => e.msg).slice(nBefore).find((e) => e.msg.includes('style-edit')), 10000);
   if (!/font-weight:\s*800\s*→\s*400/.test(note.msg)) throw new Error('the headline change is not in the message: ' + note.msg.slice(0, 400));
-  if (!new RegExp(`width:\\s*\\S+\\s*→\\s*${W}px \\(inline\\), resized with the handles`).test(note.msg)) throw new Error('the resize is not in the message: ' + note.msg.slice(0, 600));
+  if (!new RegExp(`width:\\s*\\S+\\s*→\\s*${W}px \\(base style\\), resized with the handles`).test(note.msg)) throw new Error('the resize is not in the message: ' + note.msg.slice(0, 600));
   if (!new RegExp(`height:\\s*\\S+\\s*→\\s*${H}px`).test(note.msg)) throw new Error('Claude got a different height: ' + note.msg.slice(0, 600));
   await vo7;
   // Mark this page load, so the measurement below can only read the reloaded one.
@@ -227,8 +227,8 @@ async function film(d) {
   const lineOf = (re) => ((note.msg.match(re) || [''])[0]).trim();
   await show({t: 'user', s: note.msg.split('\n')[0]},
     {t: 'out', s: lineOf(/^\s+font-weight:.*$/m)},
-    {t: 'out', s: lineOf(/^\s+width:.*resized with the handles$/m).replace(' (inline), resized with the handles', ' · resized')},
-    {t: 'out', s: lineOf(/^\s+height:.*$/m).replace(/ \(inline\).*$/, '')});
+    {t: 'out', s: lineOf(/^\s+width:.*resized with the handles$/m).replace(' (base style), resized with the handles', ' · resized')},
+    {t: 'out', s: lineOf(/^\s+height:.*$/m).replace(/ \(base style\).*$/, '')});
   await sp(d, 900);
   for (const e of edits) {
     await show({t: 'call', s: `Edit styles.css  ${e.rule}`}, ...e.changes.map((c) => ({t: 'ok', s: `  ${c.prop}: ${c.from} → ${c.to}`})));

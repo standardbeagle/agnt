@@ -9,7 +9,7 @@
 //                selector and "- width: 416px" lines: those values go into
 //                that element's rule in styles.css.
 //   panel note   one "style-edit: <selector>" block per attached element,
-//                with "  font-weight: 800 → 400 (inline)" lines (a resize
+//                with "  font-weight: 800 → 400 (base style)" lines (a resize
 //                made with Inspect's handles is one of these too, marked
 //                ", resized with the handles"): each element's new values go
 //                into its rule. Then it reloads the page through the proxy

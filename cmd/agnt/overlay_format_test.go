@@ -297,8 +297,8 @@ func TestFormatPanelMessageBody_StyleEditAttachment(t *testing.T) {
 	result := formatPanelMessageBody("p1", "http://localhost/", "Style changed", nil, attachments)
 
 	assertContains(t, result, "style-edit: .button")
-	assertContains(t, result, "color: #333 → #fff (inline)")
-	assertContains(t, result, "background: #fff → #007bff (inline)")
+	assertContains(t, result, "color: #333 → #fff (base style)")
+	assertContains(t, result, "background: #fff → #007bff (base style)")
 	assertContains(t, result, "component: Button (src/Button.tsx:42)")
 }
 
@@ -330,11 +330,11 @@ func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
 
 	assertContains(t, result, "style-edit: html > body > main > section > h1")
 	assertContains(t, result, `  element: <h1 class="hero-title"> "Across town"`)
-	assertContains(t, result, "  color: rgb(138, 143, 152) → #1b2a4a (inline)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
+	assertContains(t, result, "  color: rgb(138, 143, 152) → #1b2a4a (base style)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
 	assertContains(t, result, "    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
 	assertContains(t, result, "    rule: not found in the page's readable stylesheets (2 cross-origin sheet(s) could not be read)")
 	if strings.Contains(result, "applies: only") {
-		t.Errorf("base (inline) edits must not carry a scope line: %q", result)
+		t.Errorf("base (base style) edits must not carry a scope line: %q", result)
 	}
 }
 
@@ -995,10 +995,10 @@ func TestFormatPanelMessageBody_StyleEditResizeMoveNestingGone(t *testing.T) {
 	extractStyleEditData(&info, data)
 	result := formatPanelMessageBody("p1", "http://localhost/", "", nil, []attachmentInfo{info})
 	assertContains(t, result, "  note: the element left the page after these edits")
-	assertContains(t, result, "  padding: 4px → 20px (inline)\n")
-	assertContains(t, result, "  width: 236px → 256px (inline), resized with the handles\n")
+	assertContains(t, result, "  padding: 4px → 20px (base style)\n")
+	assertContains(t, result, "  width: 236px → 256px (base style), resized with the handles\n")
 	assertContains(t, result, "    rule: &.wide (nested inside .plan) in /styles.css sets width: 236px\n")
-	assertContains(t, result, "  transform: none → translate(40px, 0px) (inline), moved with the drag handle\n")
+	assertContains(t, result, "  transform: none → translate(40px, 0px) (base style), moved with the drag handle\n")
 	assertContains(t, result, "    move: the offset is how far the user dragged the element")
 }
 
@@ -1023,7 +1023,7 @@ func TestFormatPanelMessageBody_StyleEditFontNote(t *testing.T) {
 		t.Fatalf("expected FontNote to be extracted, got %+v", info.StyleChanges)
 	}
 	result := formatPanelMessageBody("p1", "http://localhost/", "Update font", nil, []attachmentInfo{info})
-	assertContains(t, result, "  font-family: Georgia, serif → Fraunces, Georgia, serif (inline)\n")
+	assertContains(t, result, "  font-family: Georgia, serif → Fraunces, Georgia, serif (base style)\n")
 	assertContains(t, result,
 		"    token: the new value equals var(--font-display), a token named for this kind of property; write the token\n"+
 			"    font: Fraunces is declared in /fonts.css and was loaded for this preview\n"+
@@ -1057,7 +1057,7 @@ func TestFormatPanelMessageBody_StyleEditLayersOff(t *testing.T) {
 		t.Fatalf("unexpected LayersOff entry: %+v", ol)
 	}
 	result := formatPanelMessageBody("p1", "http://localhost/", "Drop outer shadow", nil, []attachmentInfo{info})
-	assertContains(t, result, "  box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2) → 0 2px 4px rgba(0,0,0,.1) (inline)\n")
+	assertContains(t, result, "  box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2) → 0 2px 4px rgba(0,0,0,.1) (base style)\n")
 	assertContains(t, result,
 		"    token: the new value equals var(--shadow-sm), a token named for this kind of property; write the token\n"+
 			"    layers: off: 0 8px 24px rgba(0,0,0,.2) (the user turned it off; remove it from the rule)\n"+
@@ -1085,7 +1085,7 @@ func TestFormatPanelMessageBody_StyleEditTracksNote(t *testing.T) {
 		t.Fatalf("expected TracksNote to be extracted, got %+v", info.StyleChanges)
 	}
 	result := formatPanelMessageBody("p1", "http://localhost/", "Widen column 3", nil, []attachmentInfo{info})
-	assertContains(t, result, "  grid-template-columns: repeat(12, 1fr) → 1fr 1fr 2fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr (inline)\n")
+	assertContains(t, result, "  grid-template-columns: repeat(12, 1fr) → 1fr 1fr 2fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr (base style)\n")
 	assertContains(t, result,
 		"    token: the new value equals var(--grid-12), a token named for this kind of property; write the token\n"+
 			"    tracks: repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr\n"+
@@ -1179,7 +1179,7 @@ func TestFormatPanelMessageBody_GroupedSelectionSubsetAndAutoFixed(t *testing.T)
 	assertContains(t, result, "  elements (2 of 5 selected):\n")
 	assertContains(t, result, "    #c1 <div id=\"c1\" class=\"card\"> \"A\"\n")
 	assertContains(t, result, "    #c2 <div id=\"c2\" class=\"card\"> \"B\"\n")
-	assertContains(t, result, "  width: auto → 240px (inline), resized with the handles\n    was auto; now a fixed 240px\n")
+	assertContains(t, result, "  width: auto → 240px (base style), resized with the handles\n    was auto; now a fixed 240px\n")
 }
 
 func TestFormatPanelMessageBody_StyleEditSeenAtAndNarrowOnly(t *testing.T) {

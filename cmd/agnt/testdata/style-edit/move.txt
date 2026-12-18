@@ -1,4 +1,4 @@
 style-edit: #a
   element: <div id="a"> "A"
-  dom-position: inside #list as its first child before #b → inside #list after #b as its last child (inline)
+  dom-position: inside #list as its first child before #b → inside #list after #b as its last child
     Move #a in the source: from inside #list as its first child before #b to inside #list after #b as its last child. This is a change of document order, not a position offset; do not use absolute positioning or transforms. The preview showed a copy at the new place; the page itself was not rearranged.

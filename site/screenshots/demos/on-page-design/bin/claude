@@ -126,8 +126,8 @@ function plan(msg) {
     const byScope = {};
     let rule = null, last = null;
     for (const l of lines.slice(1)) {
-      const m = /^  ([a-z-]+):\s*(.+?)\s*→\s*(.+?)\s*\((inline|:[\w-]+)\)(?:,[^\n]*)?\s*$/.exec(l);
-      if (m) { last = {scope: m[4] === 'inline' ? '' : m[4], prop: m[1]}; (byScope[last.scope] ||= {})[m[1]] = m[3]; continue; }
+      const m = /^  ([a-z-]+):\s*(.+?)\s*→\s*(.+?)\s*\((base style|:[\w-]+)\)(?:,[^\n]*)?\s*$/.exec(l);
+      if (m) { last = {scope: m[4] === 'base style' ? '' : m[4], prop: m[1]}; (byScope[last.scope] ||= {})[m[1]] = m[3]; continue; }
       const tok = /^\s{4}token: the new value equals (var\(--[\w-]+\))/.exec(l);
       if (tok && last) { byScope[last.scope][last.prop] = tok[1]; continue; }
       const r = /^\s{4}rule: (\S+) in \/styles\.css sets /.exec(l);

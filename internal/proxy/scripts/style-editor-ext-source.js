@@ -209,18 +209,7 @@
       for (var i = 0; i < nodes.length; i++) if (nodes[i].sheet === sheet) return nodes[i];
     }
 
-    // Match one CSS identifier, including CSS.escape hex escapes and their
-    // optional terminating space. A pseudo must be outside the identifier.
-    function single(selector, pseudo) {
-      if (pseudo) {
-        if (selector.slice(-pseudo.length) !== pseudo) return '';
-        selector = selector.slice(0, -pseudo.length);
-      }
-      if (!/^\.(?:[\w\u0080-\uffff-]|\\(?:[\da-f]{1,6}\s?|[^\r\n]))+$/i.test(selector)) return '';
-      return selector.slice(1).replace(/\\([\da-f]{1,6}\s?|.)/gi, function(_, v) {
-        return /^[\da-f]/i.test(v) ? String.fromCodePoint(parseInt(v, 16)) : v;
-      });
-    }
+    var single = host.singleClass;
 
     function atomic(style, prop) {
       if (!style.getPropertyValue(prop)) return false;
@@ -253,57 +242,24 @@
       });
     }
 
-    function utilityShape(ctx) {
-      if (ctx.parentSelector) return false;
-      var sel = ctx.writtenSelector;
-      if (!single(sel, '')) {
-        return sel.split(',').every(function(part) {
-          return /^(?:[a-z][\w-]*|\*|::?before|::?after|:root|\[type\s*=\s*[^\]]+\])$/i.test(part.trim());
-        });
-      }
-      var style = ctx.rule.style, props = [];
-      for (var i = 0; i < style.length; i++) {
-        if (style[i].indexOf('--tw-') !== 0) props.push(style[i]);
-      }
-      if (!props.length || props[0].indexOf('--') === 0) return false;
-      return props.length === 1 || [props[0]].concat(host.shorthands(props[0])).some(function(prop) {
-        var allowed = host.longhands[prop] || [];
-        return props.every(function(k) { return k === prop || allowed.indexOf(k) >= 0; });
-      });
-    }
-
     function references(selector, name) {
       // Consume escapes as a unit so an escaped dot never starts a class.
       var tokens = mask(selector).match(/\\(?:[\da-f]{1,6}\s?|.)|\.(?:[\w\u0080-\uffff-]|\\(?:[\da-f]{1,6}\s?|.))+/gi) || [];
       return tokens.some(function(token) { return single(token, '') === name; });
     }
 
-    function otherUse(rules, from, name) {
+    function otherUse(rules, from, name, addingProperty) {
       var others = rules.filter(function(ctx) {
         return ctx !== from && references(ctx.resolvedSelector, name);
       });
       if (others.length) return miss(name + ' is also used by ' + others[0].resolvedSelector +
-        (others.length > 1 ? ' (and ' + (others.length - 1) + ' more)' : '') + '; swapping it would change that rule too');
+        (others.length > 1 ? ' (and ' + (others.length - 1) + ' more)' : '') +
+        (addingProperty ? '; adding it could change more than ' + addingProperty : '; swapping it would change that rule too'));
     }
 
     function batch() {
-      var rules = [], byRule = new Map(), sheets = new Map(), locations = new Map();
-      host.walk(function(ctx) {
-        rules.push(ctx);
-        byRule.set(ctx.rule, ctx);
-        var info = sheets.get(ctx.sheet);
-        if (!info) {
-          info = { pure: true, marker: false };
-          sheets.set(ctx.sheet, info);
-        }
-        ctx.utilities = ctx.conditions.some(function(c) { return c.kind === 'layer' && c.label === '@layer utilities'; });
-        // An explicit utilities layer identifies its own rules only.
-        if (info.pure && (ctx.utilities || !utilityShape(ctx))) info.pure = false;
-        var style = ctx.rule.style;
-        for (var i = 0; !info.marker && i < style.length; i++) {
-          if (/^--tw-/.test(style[i])) info.marker = true;
-        }
-      });
+      var scan = host.scanUtilities();
+      var rules = scan.rules, byRule = scan.byRule, sheets = scan.sheets, locations = new Map();
 
       // Read each sheet once per batch. Only look up mappings for the
       // edited rule and candidates whose declarations actually match.
@@ -387,7 +343,8 @@
           if (matches.length > 1) return miss(matches.length + ' utilities set that value (' +
             matches.slice(0, 5).map(function(m) { return m.name; }).join(', ') + '); pick one');
           var target = matches[0];
-          if (candidates[target.name] !== 1) return miss('several rules set styles for ' + target.name);
+          var conflict = otherUse(rules, target.ctx, target.name, prop);
+          if (conflict) return conflict;
           var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
             classes: Array.prototype.slice.call(el.classList), value: target.value };
           if (from) { result.from = name; result.to = target.name; }
@@ -434,7 +391,7 @@
           }
           if (!ch.rule) return utility(ch, el, ctx, pseudo);
           if (!atomic(rule.style, ch.property)) return fallback;
-          return miss('editing the utility rule ' + selector + ' changes every element using it; change the class in the markup instead');
+          return miss(selector + " looks like a utility; the user still chose to change this rule — change it only if the project's CSS owns it");
         });
       }
       function failed(err) { return miss(err.message || 'source mapping failed'); }

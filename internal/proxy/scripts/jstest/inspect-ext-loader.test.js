@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { bootLayout, shipped } from './load-bundle.js';
 
 let rt;
-afterEach(() => rt.close());
+afterEach(() => { rt.close(); vi.useRealTimers(); });
 const script = () => rt.win.document.querySelector('script[data-devtool-style-editor-ext="layout"]');
 
 it('shares in-flight requests and caches the registered extension', async () => {
@@ -18,13 +18,19 @@ it('shares in-flight requests and caches the registered extension', async () => 
   expect(rt.win.document.querySelectorAll('script[data-devtool-style-editor-ext]')).toHaveLength(1);
 });
 
-it.each(['onerror', 'onload'])('reports failure on %s without registration and retries', async event => {
+it.each(['onerror', 'onload', 'timeout'])('reports failure on %s without registration and retries', async event => {
   rt = bootLayout(undefined, false);
+  vi.useFakeTimers();
   rt.win.console.error = vi.fn();
   rt.win.__devtool_toast = { error: vi.fn() };
   const first = rt.se._loadExtension('layout');
   const old = script();
-  old[event]();
+  if (event === 'timeout') {
+    vi.advanceTimersByTime(14999);
+    expect(script()).toBe(old);
+    vi.advanceTimersByTime(1);
+    expect(script()).toBeNull();
+  } else old[event]();
   await expect(first).rejects.toThrow();
   expect(rt.win.console.error).toHaveBeenCalled();
   expect(rt.win.__devtool_toast.error).toHaveBeenCalledWith('Layout could not load. Reload the page to try again.');

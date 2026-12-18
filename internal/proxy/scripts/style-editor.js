@@ -506,6 +506,7 @@
       setSurfacesPassThrough: setSurfacesPassThrough,
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
+      singleClass: singleClass, scanUtilities: scanUtilities,
       walk: walkReadableRules, authored: authoredSource, sheets: allPageStyleSheets,
       longhands: SHORTHAND_LONGHANDS, shorthands: shorthandsFor,
       normalize: normaliseCssValueViaSheet, color: parseColor,
@@ -584,10 +585,17 @@
     var pending = extensionLoads[name] = {};
     var script = document.createElement('script');
     pending.promise = new Promise(function(resolve, reject) {
-      pending.resolve = resolve;
+      var timer = setTimeout(function() {
+        pending.fail(new Error('Timed out loading ' + name));
+      }, 15000);
+      pending.resolve = function(api) {
+        clearTimeout(timer);
+        resolve(api);
+      };
       pending.fail = function(err) {
         if (extensionLoads[name] !== pending) return;
         delete extensionLoads[name];
+        clearTimeout(timer);
         script.remove();
         reject(err);
         console.error('[StyleEditor] Could not load ' + name, err);
@@ -4120,6 +4128,69 @@
     return found;
   }
 
+  // Match one CSS identifier, including CSS.escape hex escapes and their
+  // optional terminating space. A pseudo must be outside the identifier.
+  function singleClass(selector, pseudo) {
+    if (pseudo) {
+      if (selector.slice(-pseudo.length) !== pseudo) return '';
+      selector = selector.slice(0, -pseudo.length);
+    }
+    if (!/^\.(?:[\w\u0080-\uffff-]|\\(?:[\da-f]{1,6}\s?|[^\r\n]))+$/i.test(selector)) return '';
+    return selector.slice(1).replace(/\\([\da-f]{1,6}\s?|.)/gi, function(_, v) {
+      return /^[\da-f]/i.test(v) ? String.fromCodePoint(parseInt(v, 16)) : v;
+    });
+  }
+
+  function utilityShape(ctx) {
+    if (ctx.parentSelector) return false;
+    var sel = ctx.writtenSelector;
+    if (!singleClass(sel, '')) {
+      return sel.split(',').every(function(part) {
+        return /^(?:[a-z][\w-]*|\*|::?before|::?after|:root|\[type\s*=\s*[^\]]+\])$/i.test(part.trim());
+      });
+    }
+    var style = ctx.rule.style, props = [];
+    for (var i = 0; i < style.length; i++) {
+      if (style[i].indexOf('--tw-') !== 0) props.push(style[i]);
+    }
+    if (!props.length || props[0].indexOf('--') === 0) return false;
+    return props.length === 1 || [props[0]].concat(shorthandsFor(props[0])).some(function(prop) {
+      var allowed = SHORTHAND_LONGHANDS[prop] || [];
+      return props.every(function(k) { return k === prop || allowed.indexOf(k) >= 0; });
+    });
+  }
+
+  // Rule actions need the same synchronous evidence even before source loads.
+  function scanUtilities() {
+    var rules = [], byRule = new Map(), sheets = new Map();
+    walkReadableRules(function(ctx) {
+      rules.push(ctx);
+      byRule.set(ctx.rule, ctx);
+      var info = sheets.get(ctx.sheet);
+      if (!info) {
+        info = { pure: true, marker: false };
+        sheets.set(ctx.sheet, info);
+      }
+      ctx.utilities = ctx.conditions.some(function(c) { return c.kind === 'layer' && c.label === '@layer utilities'; });
+      // An explicit utilities layer identifies its own rules only.
+      if (info.pure && (ctx.utilities || !utilityShape(ctx))) info.pure = false;
+      var style = ctx.rule.style;
+      for (var i = 0; !info.marker && i < style.length; i++) {
+        if (/^--tw-/.test(style[i])) info.marker = true;
+      }
+    });
+
+    return { rules: rules, byRule: byRule, sheets: sheets };
+  }
+
+  function utilityEditReason(match, scan) {
+    var ctx = scan.byRule.get(match.rule);
+    if (!ctx) return '';
+    var info = scan.sheets.get(ctx.sheet);
+    if (!ctx.utilities && !(info.pure && info.marker && singleClass(ctx.writtenSelector, ''))) return '';
+    return ctx.writtenSelector + " is a Tailwind utility generated from your markup; change the element's class instead (the row's source hint names the class)";
+  }
+
   function findCandidateRulesForSelection(property, selOverride) {
     var sel = selOverride || activeSelection();
     if (!sel || sel.length === 0) return { candidates: [], unreadable: 0 };
@@ -4156,7 +4227,11 @@
         order: ctx.order
       });
     });
-    candidates.forEach(function(candidate) { candidate.unreadable = walkInfo.unreadable; });
+    var scan = candidates.length && scanUtilities();
+    candidates.forEach(function(candidate) {
+      candidate.unreadable = walkInfo.unreadable;
+      candidate.disabledReason = utilityEditReason(candidate, scan);
+    });
     candidates.sort(function(a, b) {
       if (a.extraMatches !== b.extraMatches) return a.extraMatches - b.extraMatches;
       return a.order - b.order;
@@ -4193,6 +4268,7 @@
     if (allSameRule && sharedRule && firstMatch) {
       return {
         mode: 'apply',
+        disabledReason: utilityEditReason(firstMatch, scanUtilities()),
         unreadable: maxUnreadable,
         rule: sharedRule,
         sheet: firstMatch.sheet,
@@ -4203,6 +4279,8 @@
     if (candRes.candidates.length > 0) {
       return {
         mode: 'add',
+        disabledReason: candRes.candidates.every(function(c) { return c.disabledReason; }) ?
+          candRes.candidates[0].disabledReason : '',
         unreadable: candRes.unreadable,
         candidates: candRes.candidates
       };
@@ -4587,7 +4665,10 @@
     if (hasUnattachedRuleEdits()) {
       revalidateRuleEdits('edit');
     }
-    var loc = isRuleInDocument(ruleMatch.rule);
+    var scan = scanUtilities();
+    var disabledReason = utilityEditReason(ruleMatch, scan);
+    if (disabledReason) return { ok: false, reason: disabledReason };
+    var loc = scan.byRule.get(ruleMatch.rule);
     if (!loc || scope !== ruleMatch.scope || loc.conditionText !== ruleMatch.conditionText ||
         !ruleInScope(loc, scope) || scopeSelectorForRule(loc, scope) !== ruleMatch.resolvedSelector) {
       return { ok: false, reason: 'rule-not-in-document' };
@@ -5350,6 +5431,10 @@
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.setAttribute('data-add-rule-option', '1');
+        if (cand.disabledReason) {
+          btn.disabled = true;
+          btn.title = cand.disabledReason;
+        }
         btn.setAttribute('data-rule-selector', cand.selector);
         btn.setAttribute('data-extra-matches', String(cand.extraMatches));
         btn.style.cssText = 'display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 6px; text-align: left; background: transparent; border: 1px solid transparent; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer; color: ' + TOKENS.colors.text + ';';
@@ -5436,6 +5521,7 @@
     if (isAnySelectionFrameLocked()) return { ok: false, reason: 'frame-locked' };
     opts = opts || {};
     var act = resolveRuleEditAction(property);
+    if (act.disabledReason) return { ok: false, reason: act.disabledReason };
     if (act.mode !== 'apply') return { ok: false, reason: act.reason || 'no-shared-rule' };
     var sel = activeSelection();
     if (!opts.confirmedUtility) {
@@ -5548,7 +5634,8 @@
       if (action.match.scope.indexOf('@media ') === 0) {
         btn.title = mediaRuleNotice(action.match.scope);
       }
-      btn.disabled = isAnySelectionFrameLocked();
+      if (action.disabledReason) btn.title = action.disabledReason;
+      btn.disabled = !!action.disabledReason || isAnySelectionFrameLocked();
       btn.style.cssText = [
         'padding: 1px 5px', 'font-size: 10px', 'line-height: 1.3',
         'background: transparent', 'color: ' + TOKENS.colors.primary,
@@ -5562,7 +5649,7 @@
         e.stopPropagation();
         if (btn.disabled) return;
         var liveAct = resolveRuleEditAction(property);
-        if (liveAct.mode === 'apply') {
+        if (liveAct.mode === 'apply' && !liveAct.disabledReason) {
           triggerRuleEditFlow(btn, property, liveAct.match, {});
         }
       });
@@ -5575,7 +5662,8 @@
       addBtn.setAttribute('data-rule-property', property);
       addBtn.textContent = 'Add to a rule' + (ruleScope() ? ' (' + ruleScope() + ')' : '');
       addBtn.title = 'Add ' + property + ' to a matching rule';
-      addBtn.disabled = isAnySelectionFrameLocked();
+      if (action.disabledReason) addBtn.title = action.disabledReason;
+      addBtn.disabled = !!action.disabledReason || isAnySelectionFrameLocked();
       addBtn.style.cssText = [
         'padding: 1px 5px', 'font-size: 10px', 'line-height: 1.3',
         'background: transparent', 'color: ' + TOKENS.colors.textMuted,

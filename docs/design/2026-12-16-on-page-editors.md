@@ -17,7 +17,7 @@ The bar is a designer choosing this over Figma or Webflow for edits on a live pa
 
 ## 0. What exists, and the invariants every editor keeps
 
-This spec builds on Inspect as it is after commit `d0ba535d`.
+This section records Inspect before this spec, as the baseline the invariants were written against; sections 1–13 describe what ships now. The baseline is Inspect after commit `d0ba535d`.
 
 **Queue.** Each selected element has one change queue. `state.changes` holds `{property, scope, original, current, token, source, resize?}`, and `state.originalValues` is keyed `property|scope`.
 
@@ -192,7 +192,7 @@ Undo, redo, row reset, Reset All, re-selection and Attach preserve the scope. Re
   - the mapping is recorded in the history step, so undo reverts the per-element changes it became;
   - a notice says `The stylesheet was reloaded; the change now applies to the 3 elements selected when you made it`.
 
-**Utility classes.** When the rule matches more than three times the selection, or matches elements of other tags, Apply to the rule asks first. Example: `.p-4 styles 214 elements on this page (div, section, a …). Change all of them?`
+**Utility classes.** Apply and Add are disabled for Tailwind utilities identified synchronously (§11). For other rules, when the rule matches more than three times the selection, or matches elements of other tags, Apply to the rule asks first. Example: `.p-4 styles 214 elements on this page (div, section, a …). Change all of them?`
 
 **Rule edits combined with per-element changes.**
 - A per-element change and a rule edit on the same property and scope can coexist. Base previews use inline style with `!important` when needed. Scoped previews use an element-specific `!important` declaration in the chosen state or query. The page therefore shows the per-element value, and both are attached.
@@ -709,7 +709,7 @@ The two Inspect demos are re-rendered in E1 and in E7b.
 | Risk | Containment |
 |---|---|
 | A misread value is rewritten | The probe guard on the element itself (no clone), on open and on emit. Field-semantics tables independent of the serialiser. Refusal tables. All mutation-checked |
-| The AI changes elements the user did not see change | Per-element edits by default, with `shared:`. Rule edits are opt-in and previewed in place on the real rule, so the page shows the true effect. Utility classes need a confirm |
+| The AI changes elements the user did not see change | Per-element edits by default, with `shared:`. Rule edits are opt-in and previewed in place on the real rule, so the page shows the true effect. Generated utilities identified synchronously cannot be edited in place. Broad matches require confirmation |
 | HMR retargets a rule edit | Identity is the `CSSRule` object. A `MutationObserver` revalidates it at once, as do Attach and each edit. A stale rule edit becomes previewed per-element changes, with undo mapped to them |
 | The responsive hand-off loses, duplicates or revives edits | The main window owns the queue. A private MessageChannel, epochs, idempotent op ids, a commit-order `seq` with no merging, barriers, stale-base rejection, and resync from the main window instead of rollback in the frame |
 | The font picker triggers requests or shows fonts that are not there | Families are drawn only from loaded `FontFace` entries or measured installed fonts. Any load needs a confirm. A zero-request assertion across origins and unicode-range subsets |
@@ -829,9 +829,10 @@ after delivery.
    report “N utilities set that value (a, b, c); pick one” with the full count
    and up to five names. Duplicate declarations that make a class ambiguous
    also prevent a swap.
-6. A rule edit on a proven Tailwind utility is always `unmapped`. Explain
-   “editing the utility rule .p-4 changes every element using it; change the
-   class in the markup instead”.
+6. Disable Apply and Add for utilities identified synchronously by a utilities
+   layer or a utility-only sheet with a `--tw-*` declaration. If only a banner
+   or source map identifies a utility later, mark the rule edit `unmapped`
+   and tell the AI to change the rule only if the project's CSS owns it.
    A CSS module identified by its original selector and file is a module rule.
 
 Apply the same evidence check to the original class, every proposed class
@@ -856,7 +857,8 @@ and no source map to the Tailwind directive)”. Before removing a class, scan
 all readable selectors for the same CSS identifier, including compound,
 descendant, nested and functional pseudo-class selectors. Report the first
 conflict and how many more there are. Removing the class would change those
-rules too.
+rules too. Before adding a class in a swap or an add, run the same check
+on the target. Another use could change more than the edited property.
 
 ### Original stylesheet locations
 
@@ -892,6 +894,10 @@ in `generated`. Other locations give `sourcemap`. Without original content,
 classify by filename and omit the selector (“selector not in the map”).
 
 ### Presentation
+
+The AI message labels a base edit `(base style)` and shows the chosen state
+or query for scoped edits. A document move has no scope label. Original
+locations in the message include the one-based line and column.
 
 A muted line on each changed row shows “→ class p-6”, “→ Button.module.css:12”
 or “unmapped”. Hover for the reason. Both message formatters put one

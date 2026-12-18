@@ -3,10 +3,10 @@ style-edit: #c1 (+2 more)
     #c1 <div id="c1" class="card featured"> "Card one"
     #c2 <div id="c2" class="card"> "Card two"
     #c3 <div id="c3" class="card"> "Card three with a very long heading text…"
-  padding: 4px → 20px (inline)
+  padding: 4px → 20px (base style)
     token: the new value equals var(--space-5), a token named for this kind of property; write the token
     rule: .card in /styles.css sets padding: 4px
-    shared: that rule also styles 3 other element(s) that were not selected; the user changed only the 3 selected elements. Edit the rule if all should change, or give the selected elements their own rule
-  width: auto → 240px (inline), resized with the handles
+    shared: that rule also styles 3 other element(s) besides the 3 listed here; the user changed only the 3 selected elements. Edit the rule if all should change, or give the selected elements their own rule
+  width: auto → 240px (base style), resized with the handles
     was auto; now a fixed 240px
     rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element

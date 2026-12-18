@@ -113,7 +113,7 @@ it('lists ties and warns when the rule itself is edited', async () => {
   const {map,api,win} = await boot(utilities+'@layer utilities{.other{padding:24px}}', 'p-4');
   expect(map().reason).toContain('2 utilities set that value (p-6, other)');
   const rule = win.document.querySelector('#css').sheet.cssRules[0].cssRules[0];
-  expect(api.batch()({rule,property:'padding'}).reason).toContain('editing the utility rule .p-4');
+  expect(api.batch()({rule,property:'padding'}).reason).toContain(".p-4 looks like a utility; the user still chose to change this rule — change it only if the project's CSS owns it");
 });
 
 it('rechecks the element context on Attach', async () => {
@@ -210,7 +210,7 @@ it('rejects mixed globals.css components as sources, targets and rule warnings',
     '.header{display:flex;color:red}.card{padding:1rem}.featured{padding:1.5rem}', 'card');
   expect(map()).toEqual({kind:'unmapped',reason:'cannot tell whether .card is a Tailwind utility (no @layer utilities and no source map to the Tailwind directive)'});
   const rules = win.document.querySelector('#css').sheet.cssRules;
-  expect(api.batch()({rule:rules[4],property:'padding'}).reason).not.toContain('editing the utility');
+  expect(api.batch()({rule:rules[4],property:'padding'}).reason).not.toContain('looks like a utility');
   el.className = '';
   expect(map().kind).toBe('unmapped');
 });
@@ -219,7 +219,7 @@ it('recognizes v4 utilities nested in a layer without granting the rest of globa
   const {map,api,win} = await boot('/*! tailwindcss */@layer app{' + layer + '}.featured{padding:1.5rem}', 'p-4');
   expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
   const rule = win.document.querySelector('#css').sheet.cssRules[0].cssRules[0].cssRules[0];
-  expect(api.batch()({rule,property:'padding'}).reason).toContain('editing the utility rule .p-4');
+  expect(api.batch()({rule,property:'padding'}).reason).toContain(".p-4 looks like a utility; the user still chose to change this rule — change it only if the project's CSS owns it");
 });
 
 it.each(['@tailwind utilities;', '@tailwind components;', '@import "tailwindcss";', "@import 'tailwindcss';", '@import "tailwindcss/utilities";'])('uses a mapping to %s for both classes', async directive => {
@@ -227,7 +227,7 @@ it.each(['@tailwind utilities;', '@tailwind components;', '@import "tailwindcss"
   const {map,api,win,el} = await boot(sheet(inline(m),pair+'\n.featured{padding:1.5rem}'), 'p-4');
   expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
   const rule = win.document.querySelector('#css').sheet.cssRules[0];
-  expect(api.batch()({rule,property:'padding'}).reason).toContain('editing the utility rule');
+  expect(api.batch()({rule,property:'padding'}).reason).toContain(".p-4 looks like a utility; the user still chose to change this rule — change it only if the project's CSS owns it");
   el.className = '';
   expect(map()).toMatchObject({kind:'class-add',add:'p-6'});
 });
@@ -281,4 +281,33 @@ it('reports a conflicting selector even when it makes the same sheet mixed', asy
 it('allows preflight selectors and shorthand expansions in a utility-only sheet', async () => {
   const {map} = await boot('*,::before,::after{--tw-x:0}:root,html,body,[type="text"]{color:red;margin:0}'+pair,'p-4');
   expect(map()).toMatchObject({kind:'class-swap',from:'p-4',to:'p-6'});
+});
+
+it.each(['p-4', ''])('checks other selectors before introducing p-6 with initial classes "%s"', async classes => {
+  const {map} = await boot(layer+'</style><style>.featured.p-6{color:red}.group:hover .p-6{display:block}', classes);
+  expect(map()).toEqual({kind:'unmapped',reason:'p-6 is also used by .featured.p-6 (and 1 more); adding it could change more than padding'});
+});
+
+it.each([layer, '*{--tw-x:0}'+pair])('blocks Apply and Add for generated rules in %s', async css => {
+  const {se,el,root,win} = await boot(css,'p-4');
+  se.open(el);
+  const sheet = win.document.querySelector('#css').sheet;
+  const rule = css === layer ? sheet.cssRules[0].cssRules[0] : sheet.cssRules[1];
+  const reason = ".p-4 is a Tailwind utility generated from your markup; change the element's class instead (the row's source hint names the class)";
+  expect(se.findSharedRule('padding').disabledReason).toBe(reason);
+  expect(se.findSharedRule('margin').candidates.find(c => c.rule === rule).disabledReason).toBe(reason);
+  expect(se.applyToRule('padding','24px',{confirmedUtility:true})).toEqual({ok:false, reason});
+  expect(se.addToRule(rule,'margin','8px')).toEqual({ok:false, reason});
+  expect(root.querySelector('[data-rule-utility-confirm]')).toBeNull();
+  se.editProperty('padding','24px');
+  expect(se.attachChanges().changes[0].sourceMap.to).toBe('p-6');
+});
+
+it('disables the generated rule button and explains how to edit the element', async () => {
+  const {se,el,root} = await boot('*{--tw-x:0}'+pair,'p-4');
+  se.open(el);
+  se.editProperty('padding','24px');
+  const button = root.querySelector('[data-apply-to-rule][data-rule-property="padding"]');
+  expect(button.disabled).toBe(true);
+  expect(button.title).toBe(se.findSharedRule('padding').disabledReason);
 });

@@ -273,7 +273,7 @@ async function film(d) {
   if (!/border-radius:.*→\s*12px/.test(note.msg)) throw new Error('the palette change is not in the message: ' + note.msg.slice(0, 600));
   if (!/background-color:.*→\s*#d9560f \(:hover\)/.test(note.msg)) throw new Error('the hover change is not in the message: ' + note.msg.slice(0, 800));
   if (!/rule: \.hero-title in \/styles\.css sets font-weight: 800/.test(note.msg)) throw new Error('the message does not name the headline rule: ' + note.msg.slice(0, 800));
-  if (!new RegExp(`width:\\s*\\S+\\s*→\\s*${W}px \\(inline\\), resized with the handles`).test(note.msg)) throw new Error('the resize is not in the message: ' + note.msg.slice(0, 900));
+  if (!new RegExp(`width:\\s*\\S+\\s*→\\s*${W}px \\(base style\\), resized with the handles`).test(note.msg)) throw new Error('the resize is not in the message: ' + note.msg.slice(0, 900));
   if (!new RegExp(`height:\\s*\\S+\\s*→\\s*${H}px`).test(note.msg)) throw new Error('Claude got a different height: ' + note.msg.slice(0, 900));
   await vo7;
   await d.cf().evaluate(() => { window.__opdPreReload = true; });

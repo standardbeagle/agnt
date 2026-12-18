@@ -3960,7 +3960,7 @@
         ' on this element (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; .' + target +
         ' sets ' + ch.property + ': ' + m.value + '). Edit the class in the markup, not the stylesheet';
     }
-    return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line +
+    return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line + ':' + m.column +
       (m.kind === 'module' ? ' (CSS module; generated class ' + m.generated + ')' : '') +
       ", from the stylesheet's source map";
   }
@@ -4017,7 +4017,8 @@
       var sc = seChanges[sci];
       var scope = sc.scope || 'inline';
       var how = sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '');
-      lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + ' (' + scope + ')' + how);
+      var suffix = sc.property === 'dom-position' ? '' : ' (' + (scope === 'inline' ? 'base style' : scope) + ')';
+      lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current + suffix + how);
       if (sc.fixedNote) {
         lines.push('    ' + sc.fixedNote);
       }
@@ -4076,7 +4077,7 @@
         if (n === 1) {
           lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
         } else if (others > 0) {
-          lines.push('    shared: that rule also styles ' + others + ' other element(s) that were not selected; the user changed only the ' +
+          lines.push('    shared: that rule also styles ' + others + ' other element(s) besides the ' + n + ' listed here; the user changed only the ' +
             n + ' selected elements. Edit the rule if all should change, or give the selected elements their own rule');
         }
       }

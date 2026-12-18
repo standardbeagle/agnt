@@ -1,17 +1,17 @@
 style-edit: #button
-  padding: 16px → 24px (inline)
+  padding: 16px → 24px (base style)
     rule: .p-4 sets padding: 1rem
     source: swap class p-4 → p-6 on this element (Tailwind utility; .p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
-  margin: 0px → 24px (inline)
+  margin: 0px → 24px (base style)
     source: add class m-6 on this element (Tailwind utility; .m-6 sets margin: 1.5rem). Edit the class in the markup, not the stylesheet
-  color: red → blue (inline)
+  color: red → blue (base style)
     rule: .Button_primary__a1b2c sets color: red
-    source: .primary in src/components/Button.module.css:12 (CSS module; generated class .Button_primary__a1b2c), from the stylesheet's source map
-  width: 20px → 40px (inline)
+    source: .primary in src/components/Button.module.css:12:3 (CSS module; generated class .Button_primary__a1b2c), from the stylesheet's source map
+  width: 20px → 40px (base style)
     rule: .card sets width: 20px
-    source: .card in src/styles/cards.scss:40, from the stylesheet's source map
+    source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map
     shared: that rule also styles 3 other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule
-  height: auto → 40px (inline)
+  height: auto → 40px (base style)
     source: unmapped: the stylesheet is on another origin
-  gap: 0px → 8px (inline)
+  gap: 0px → 8px (base style)
     source: unmapped: 2 utilities set that value (gap-2, gap-sm); pick one

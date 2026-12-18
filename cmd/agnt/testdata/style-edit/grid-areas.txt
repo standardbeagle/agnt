@@ -1,4 +1,4 @@
 style-edit: #grid
   element: <div id="grid">
-  grid-template-areas: none → "header  header" "sidebar main" "footer  footer" (inline)
+  grid-template-areas: none → "header  header" "sidebar main" "footer  footer" (base style)
     areas: "header  header" / "sidebar main" / "footer  footer" (3 rows × 2 columns)

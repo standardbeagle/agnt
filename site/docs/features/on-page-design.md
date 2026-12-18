@@ -27,7 +27,7 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Next to the element, clear of it and of the editor | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
+| Quick palette | Next to the element. If space is tight, it may cover part of the element. It never covers the editor panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment pad (click where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the arrows in the editor's title bar) picks another element.
@@ -258,18 +258,22 @@ What your assistant receives for each element:
 ```text
 style-edit: html > body > main > section > h1
   element: <h1 class="hero-title"> "Across town in under an hour, by bike."
-  font-weight: 800 → 600 (inline)
+  font-weight: 800 → 600 (base style)
     rule: .hero-title in /styles.css sets font-weight: 800
-  color: rgb(138, 143, 152) → #1b2a4a (inline)
+    source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
+  color: rgb(138, 143, 152) → #1b2a4a (base style)
     token: the new value equals var(--ink), a token named for this kind of property; write the token
     rule: .hero-title in /styles.css sets color: #8a8f98
+    source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
 ```
 
+- **base style** means the change applies without a state or width condition.
+  The **source** line suggests where to edit.
 - **element** is what to search the source for: the tag, id, classes and text.
 - **rule** is the declaration the edit replaces: its selector, its stylesheet,
   any `@media` or `@container` around it, and the value as written (for
   example `var(--space-4)` or `clamp(...)`), so the change lands in the right
-  rule. A stylesheet from another origin cannot be read, and the line says so.
+  rule. The line says when the page’s scripts cannot read the stylesheet.
 - **token** names the design token whose value the new one equals, so your
   assistant can write `var(--ink)` instead of a raw colour. A resize that
   snapped to a size token says so too.
@@ -296,11 +300,18 @@ requires a Tailwind banner or `--tw-*` variable and only base rules or
 single-class rules for one property. A component with several properties
 in the same sheet rules out that fallback.
 
-The new class must already exist and match the value, state, media queries
-and container queries, including container names and nested conditions.
+Tailwind only ships classes your source uses. Inspect cannot suggest a class
+until it appears in the page’s generated CSS. The new class must match the
+value, state, media queries and container queries, including container names
+and nested conditions.
 Inspect checks other readable selectors before suggesting a swap. If
 `.p-4.featured` or `:has(.p-4)` also uses `p-4`, the hint names the
 conflicting selector and explains why removing the class would affect it.
+Inspect also checks the new class before a swap or addition. For example,
+adding `p-6` could activate `.featured.p-6` too. When Inspect recognizes a
+generated utility from its layer or the sheet’s `--tw-*` declarations and
+rule shapes, it disables rule edits. Change the element and follow the class
+hint instead.
 
 When several suitable design tokens equal the new value, your AI sees up
 to five names and the total count so it can choose the name that fits.
@@ -309,7 +320,9 @@ the group and says how many selected elements you changed. It suggests
 giving those elements their own rule if the others should stay as they are.
 
 If your build emits CSS source maps, Inspect can point to the original
-selector, file and line, even when CSS Modules changed the class name.
+selector, file, line and column, even when CSS Modules changed the class name.
+Nested SCSS and CSS nesting selectors in source maps stay unmapped.
+Inspect cannot match equivalent media queries written differently.
 In Vite, set `css.devSourcemap` to `true` in your development configuration.
 
 When more than one class fits or the original rule can't be identified,
@@ -338,8 +351,8 @@ why. Your AI gets the same explanation with the edit.
 - `clip-path`, `mask` and `mix-blend-mode` take typed values.
 - A value the visual editor cannot read exactly stays a text row, with a
   note saying why.
-- Values from a cross-origin stylesheet are edited and sent, but without the
-  rule they came from.
+- Values from a stylesheet the page’s scripts cannot read (another
+  origin without CORS) are edited and sent, but without the rule they came from.
 - Source mapping waits up to 3 seconds at Attach; a lookup still running
   then is sent as unmapped, with that reason. Class swaps are offered for
   Tailwind only.
