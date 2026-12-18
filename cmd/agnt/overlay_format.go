@@ -1311,7 +1311,10 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			}
 		}
 		b.WriteString(sourceLine(ch))
-		if src := ch.Source; src != nil && src.Selector != "" && src.Shared > 0 {
+		// A class swap changes only this element, so "edit the rule if all
+		// should change" would contradict it.
+		swap := ch.SourceMap != nil && ch.SourceMap.Kind == "class-swap"
+		if src := ch.Source; src != nil && src.Selector != "" && src.Shared > 0 && !swap {
 			b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
 		}
 	}

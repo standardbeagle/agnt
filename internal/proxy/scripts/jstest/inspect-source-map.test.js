@@ -137,7 +137,7 @@ it.each([500,3500])('waits for a %i ms fetch with a three-second deadline', asyn
 });
 
 it('opens immediately and maps an edit made before source registration', async () => {
-  rt = bootLayout('<style>.a{width:10px}.b{width:20px}</style><div id="a" class="a">A</div>', false);
+  rt = bootLayout('<style>*{--tw-ring-offset-width:0px}.a{width:10px}.b{width:20px}</style><div id="a" class="a">A</div>', false);
   const {se,win,root} = rt;
   win.__devtool_style_editor_ext_src.source = '/__devtool/style-editor-ext.source.test.js';
   se.open(rt.el('a'));
@@ -145,8 +145,24 @@ it('opens immediately and maps an edit made before source registration', async (
   se.editProperty('width','20px');
   win.eval(shipped('style-editor-ext-source.js'));
   await se._loadExtension('source');
-  expect(se.attachChanges().changes[0].sourceMap).toMatchObject({framework:'utility',to:'b'});
+  expect(se.attachChanges().changes[0].sourceMap).toMatchObject({framework:'tailwind',to:'b'});
   expect(root.querySelector('[data-property-row="width"] [data-source-hint]').textContent).toBe('→ class b');
+});
+
+it('a one-declaration rule in a stylesheet Tailwind did not generate is never a utility', async () => {
+  // .card and .box each set only padding, like utilities, but no --tw-*
+  // declaration or tailwindcss banner says Tailwind generated them: a swap
+  // from .card to .box would be a guess.
+  rt = bootLayout('<style>.card{padding:10px}.box{padding:20px}.card:hover{box-shadow:0 1px 2px red}</style><div id="a" class="card">A</div>', false);
+  const {se,win} = rt;
+  win.__devtool_style_editor_ext_src.source = '/__devtool/style-editor-ext.source.test.js';
+  se.open(rt.el('a'));
+  win.eval(shipped('style-editor-ext-source.js'));
+  await se._loadExtension('source');
+  se.editProperty('padding','20px');
+  const m = se.attachChanges().changes[0].sourceMap;
+  expect(m.kind).toBe('unmapped');
+  expect(m.reason).toContain('Tailwind did not generate');
 });
 
 it('rejects different priority, uses element em units, and detects the banner', async () => {

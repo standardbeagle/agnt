@@ -268,9 +268,12 @@ style-edit: html > body > main > section > h1
 
 Inspect shows a source hint below each changed property. If you change
 padding from 16px to 24px, for example, your AI might see a suggestion to
-swap `p-4` for `p-6` in the markup. For Tailwind and other utility CSS,
-Inspect only suggests classes the page already generated. The new class must
-match the edit, including any hover state or breakpoint.
+swap `p-4` for `p-6` in the markup. Inspect suggests a class only for
+Tailwind: the rule must be in a stylesheet Tailwind generated (it carries
+Tailwind's `--tw-*` variables or its banner comment), and the new class must
+be one the page already generated that matches the edit exactly, including
+any hover state or breakpoint. A one-property rule in your own CSS, such as
+`.card:hover { box-shadow: … }`, is never treated as a utility class.
 
 If your build emits CSS source maps, Inspect can point to the original
 selector, file and line, even when CSS Modules changed the class name.

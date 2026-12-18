@@ -810,16 +810,20 @@ after delivery.
 4. One match gives `class-swap` with `from`, `to`, the element's `classes`,
    `framework` and the generated declaration's `value`. Only when no class
    sets the property and there is no authored declaration can one match
-   give `class-add` with `add` and a reason. The framework is `tailwind` only
-   with a `--tw-` declaration or a readable `tailwindcss` banner comment.
-   Otherwise it is `utility`.
+   give `class-add` with `add` and a reason. Only rules in a stylesheet
+   Tailwind generated count, as the source rule or as a candidate. Such a
+   sheet declares a `--tw-*` custom property or has a readable `tailwindcss`
+   banner comment. A one-declaration rule in any other sheet (`.card:hover {
+   box-shadow }`, `.box { padding }`) is never a utility. Mapping one to
+   another would be a guess, so it is unmapped: "a rule in a stylesheet
+   Tailwind did not generate". `framework` is always `tailwind`.
 5. Zero matches report “no generated utility sets padding: 24px”. For Tailwind
    append “Tailwind only ships classes your source uses, so either use an
    arbitrary value (the AI chooses the class) or a theme step”. For several,
    report “N utilities set that value (a, b, c); pick one” with the full count
    and up to five names. Duplicate declarations that make a class ambiguous
    also prevent a swap.
-6. A utility rule edit is always `unmapped`. Explain “editing the utility rule
+6. A rule edit on a Tailwind utility (a rule in a Tailwind sheet) is always `unmapped`. Explain “editing the utility rule
    .p-4 changes every element using it; change the class in the markup instead”.
    A CSS module identified by its original selector and file is a module rule.
 

@@ -4058,7 +4058,8 @@
         }
       }
       if (sc.sourceMap) lines.push(sourceLine(sc));
-      if (sc.source && sc.source.selector && sc.source.shared > 0) {
+      // A class swap changes only this element (see overlay_format.go).
+      if (sc.source && sc.source.selector && sc.source.shared > 0 && !(sc.sourceMap && sc.sourceMap.kind === 'class-swap')) {
         lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
       }
     }

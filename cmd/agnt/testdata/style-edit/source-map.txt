@@ -10,6 +10,7 @@ style-edit: #button
   width: 20px → 40px (inline)
     rule: .card sets width: 20px
     source: .card in src/styles/cards.scss:40, from the stylesheet's source map
+    shared: that rule also styles 3 other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule
   height: auto → 40px (inline)
     source: unmapped: the stylesheet is on another origin
   gap: 0px → 8px (inline)

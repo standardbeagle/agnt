@@ -244,14 +244,23 @@
     }
 
     function batch() {
-      var rules = [], byRule = new Map(), texts = new Map(), tw = false, banners;
+      // twSheets: the sheets Tailwind generated, known by a --tw-* declaration
+      // or a tailwindcss banner comment. Only a rule in one of them is a
+      // utility class; a one-declaration component rule (.card:hover) is not.
+      var rules = [], byRule = new Map(), texts = new Map(), tw = false, banners, twSheets = [];
       var sheets = host.sheets();
       host.walk(function(ctx) {
         rules.push(ctx);
         byRule.set(ctx.rule, ctx);
         if (sheets.indexOf(ctx.sheet) < 0) sheets.push(ctx.sheet);
         var style = ctx.rule.style;
-        for (var i = 0; !tw && i < style.length; i++) if (/^--tw-/.test(style[i])) tw = true;
+        for (var i = 0; i < style.length; i++) {
+          if (/^--tw-/.test(style[i])) {
+            tw = true;
+            if (twSheets.indexOf(ctx.sheet) < 0) twSheets.push(ctx.sheet);
+            break;
+          }
+        }
       });
 
       function sheetText(sheet) {
@@ -267,6 +276,10 @@
         var context = from ? from.conditionText : ch.scope && ch.scope.indexOf('@media ') === 0 ? ch.scope : '';
         var name = from && single(from.writtenSelector, pseudo);
         var reason = 'the value comes from ' + source.selector + ', not a single utility class';
+        if (from && twSheets.indexOf(from.sheet) < 0) {
+          return miss('the value comes from ' + source.selector + ', a rule in a stylesheet Tailwind did not generate');
+        }
+        if (!from && !twSheets.length) return miss('no rule sets ' + prop + ' and the page has no Tailwind stylesheet');
         if (from) {
           if (!name || from.parentSelector || !el.classList.contains(name)) return miss(reason);
           if (source.via) return miss(name + (/^(padding|margin)$/.test(source.via) ? ' sets all four sides' :
@@ -278,7 +291,7 @@
         rules.forEach(function(ctx) {
           var style = ctx.rule.style;
           var cls = single(ctx.writtenSelector, pseudo);
-          if (!cls || ctx.parentSelector) return;
+          if (!cls || ctx.parentSelector || twSheets.indexOf(ctx.sheet) < 0) return;
           if (!from && el.classList.contains(cls) && (style.getPropertyValue(prop) ||
               host.shorthands(prop).concat(host.longhands[prop] || []).some(function(k) {
                 return style.getPropertyValue(k);
@@ -300,7 +313,7 @@
           matches.slice(0, 5).map(function(m) { return m.name; }).join(', ') + '); pick one');
         var target = matches[0];
         if (candidates[target.name] !== 1) return miss('several rules set styles for ' + target.name);
-        var result = { kind: from ? 'class-swap' : 'class-add', framework: tw ? 'tailwind' : 'utility',
+        var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
           classes: Array.prototype.slice.call(el.classList), value: target.value };
         if (from) { result.from = name; result.to = target.name; }
         else { result.add = target.name; result.reason = 'no class sets ' + prop; }
@@ -308,13 +321,17 @@
       }
 
       function classify(fn) {
-        if (tw) return fn();
         if (banners) return banners.then(fn);
         var pending = [];
         sheets.forEach(function(sheet) {
-          if (tw) return;
+          if (twSheets.indexOf(sheet) >= 0) return;
           function banner(css) {
-            mask(css, function(comment) { if (/\btailwindcss\b/i.test(comment)) tw = true; });
+            mask(css, function(comment) {
+              if (/\btailwindcss\b/i.test(comment)) {
+                tw = true;
+                if (twSheets.indexOf(sheet) < 0) twSheets.push(sheet);
+              }
+            });
           }
           try {
             var text = sheetText(sheet);
@@ -322,7 +339,7 @@
             else banner(text);
           } catch (e) { /* cross-origin sheets cannot provide a banner */ }
         });
-        if (!pending.length || tw) return fn();
+        if (!pending.length) return fn();
         banners = Promise.all(pending);
         return banners.then(fn);
       }
@@ -346,7 +363,12 @@
         var ctx = byRule.get(rule);
         if (!ctx) return miss('the authored rule is unavailable');
         var selector = ctx.writtenSelector;
-        var utilityRule = ch.rule && !ctx.parentSelector && single(selector, pseudo) && atomic(rule.style, ch.property);
+        // A rule edit on a Tailwind utility; known only once the sheets'
+        // banners are read, so it is a function, called inside classify.
+        function utilityRule() {
+          return !!ch.rule && twSheets.indexOf(ctx.sheet) >= 0 && !ctx.parentSelector &&
+            !!single(selector, pseudo) && atomic(rule.style, ch.property);
+        }
         function ruleWarning() {
           return miss('editing the utility rule ' + selector + ' changes every element using it; change the class in the markup instead');
         }
@@ -361,7 +383,7 @@
             return then(map, function(m) {
               var mapped = original(m, css, selector);
               if (mapped.kind === 'module') return mapped;
-              if (utilityRule) return ruleWarning();
+              if (ch.rule) return classify(function() { return utilityRule() ? ruleWarning() : mapped; });
               if (!ch.rule && mapped.kind === 'sourcemap' && !ctx.parentSelector &&
                   single(selector, pseudo) && atomic(rule.style, ch.property)) {
                 return classify(function() {
@@ -373,7 +395,7 @@
             });
           }
           if (ctx.parentSelector || !single(selector, pseudo)) return miss(noMap);
-          if (ch.rule) return utilityRule ? ruleWarning() : miss(noMap);
+          if (ch.rule) return classify(function() { return utilityRule() ? ruleWarning() : miss(noMap); });
           return classify(function() { return utility(ch, el, ctx, pseudo); });
         });
       }

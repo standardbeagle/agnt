@@ -758,9 +758,12 @@ describe('E7b: In-place rule edits', () => {
     await tick();
     expect(p4Rule.style.getPropertyValue('margin')).toBe('16px');
 
+    // The fixture's .p-4 is not in a Tailwind-generated sheet (no --tw-*
+    // declaration or banner), so it is not called a utility: it is just a
+    // rule without a source map.
     expect(t.se.attachChanges().changes[0].sourceMap).toEqual({
       kind: 'unmapped',
-      reason: 'editing the utility rule .p-4 changes every element using it; change the class in the markup instead',
+      reason: 'the stylesheet has no source map (enable CSS source maps in dev: Vite css.devSourcemap: true)',
     });
 
     // Other-tag trigger: mt1 (div) selected, .mixed-tag also matches mt2 (section).
