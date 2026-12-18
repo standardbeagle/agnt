@@ -92,7 +92,7 @@ func TestStaticAssetFetch_PassesAllowOriginOnly(t *testing.T) {
 	const raw = "https://example.com/x.css"
 	asset, err := NewStaticAssetFetcher(cfg).Fetch(t.Context(), raw)
 	require.NoError(t, err)
-	require.Equal(t, StaticAsset{Body: []byte("body{}"), MediaType: "text/css", AllowOrigin: "https://app.test", Status: 200, ContentType: "text/css; charset=utf-8"}, asset)
+	require.Equal(t, StaticAsset{Downloaded: 6, Body: []byte("body{}"), MediaType: "text/css", AllowOrigin: "https://app.test", Status: 200, ContentType: "text/css; charset=utf-8"}, asset)
 }
 
 func TestStaticAssetFetch_RedirectIsReturnedNotFollowed(t *testing.T) {
