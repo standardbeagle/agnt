@@ -1330,7 +1330,7 @@ func TestFormatStyleEdit_OverridesRuleEditNote(t *testing.T) {
 }
 
 func TestFormatStyleRuleEditScopedGolden(t *testing.T) {
-	for _, name := range []string{"rule-edit-scoped", "rule-edit-scoped-container", "rule-edit-scoped-state", "style-edit-container"} {
+	for _, name := range []string{"rule-edit-scoped", "rule-edit-scoped-container", "rule-edit-scoped-state", "style-edit-container", "style-edit-pseudo"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join("testdata", "style-edit", name)
 			raw, err := os.ReadFile(path + ".json")

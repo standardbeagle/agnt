@@ -1,0 +1,17 @@
+{
+  "type": "style-edit",
+  "selector": "#c1",
+  "changes": [
+    {
+      "property": "padding",
+      "scope": "::before",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card::before",
+        "sheet": "/styles.css",
+        "value": "4px"
+      }
+    }
+  ]
+}

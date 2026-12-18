@@ -289,8 +289,8 @@
 
     // Computed styles are live. Copy every value before touching the class,
     // including custom properties that may disappear or appear in the swap.
-    function snapshot(el) {
-      var style = window.getComputedStyle(el), values = Object.create(null);
+    function snapshot(el, pseudo) {
+      var style = window.getComputedStyle(el, pseudo), values = Object.create(null);
       for (var i = 0; i < style.length; i++) values[style[i]] = style.getPropertyValue(style[i]);
       return values;
     }
@@ -347,6 +347,9 @@
       pause.textContent = '[' + attr + '] { transition: none !important; }';
       document.head.appendChild(pause);
       nodes.forEach(function(node) { node.setAttribute(attr, ''); });
+      // A generated box is inspected directly. Only states use forced CSS.
+      var box = pseudo.indexOf('::') === 0 ? pseudo : '';
+      if (box) pseudo = '';
       var forced, previous, force, oid;
       try {
         if (pseudo) {
@@ -362,7 +365,8 @@
           }
           forced.textContent = host.hoverCss(el, pseudo);
         }
-        var before = nodes.map(snapshot);
+        var before = nodes.map(function(node) { return snapshot(node); });
+        var boxBefore = box && snapshot(el, box);
         if (preview) host.flushScoped(el.getAttribute(host.oidAttribute), scope, prop);
         if (!scoped) {
           el.style.removeProperty(prop);
@@ -372,6 +376,10 @@
           if (!el.classList.replace(from, to)) return miss('the authored rule changed or is unavailable');
         } else el.classList.add(to);
         if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
+        if (box) {
+          var boxMismatch = compareStyles(el, boxBefore, snapshot(el, box), false);
+          if (boxMismatch) return boxMismatch;
+        }
         for (var i = 0; i < nodes.length; i++) {
           var mismatch = compareStyles(nodes[i], before[i], snapshot(nodes[i]));
           if (mismatch) return mismatch;

@@ -55,7 +55,8 @@
       for (var a = 0; a < attrs.length; a++) {
         var n = attrs[a].name;
         if (AGNT_ATTRS[n]) return true;
-        if (n.indexOf('data-agnt-') === 0 && n !== DEVELOPER_ATTR) return true;
+        // Inspect sets the forcing attribute on the page element itself.
+        if (n.indexOf('data-agnt-') === 0 && n !== DEVELOPER_ATTR && n !== 'data-agnt-force-state') return true;
       }
     }
     if (el.localName === 'script' || el.localName === 'link' || el.localName === 'style') {

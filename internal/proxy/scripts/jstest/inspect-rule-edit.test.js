@@ -1062,6 +1062,8 @@ describe('E7b: In-place rule edits', () => {
     t.se.setScope('mq:(min-width:   768px)');
     const scope = '@media (min-width: 768px)';
     expect(t.se.findCandidateRules('padding').candidates.map(c => c.media)).toEqual([scope]);
+    t.panel().querySelector('[data-cascade-button="padding"]').click();
+    expect(t.panel().querySelector('[data-cascade-rule]').textContent).toContain(scope);
     t.se.editProperty('padding', '22px');
     const btn = t.panel().querySelector('[data-apply-to-rule][data-rule-property="padding"]');
     expect(btn.textContent).toBe('Apply to .card (inside ' + scope + ')');
@@ -1099,6 +1101,8 @@ describe('E7b: In-place rule edits', () => {
     expect(options[1].disabled).toBe(true);
     expect(options[1].title).toBe('No container named other around this element');
     t.se.setScope(key);
+    t.panel().querySelector('[data-cascade-button="padding"]').click();
+    expect(t.panel().querySelector('[data-cascade-rule]').textContent).toContain(scope);
     t.se.editProperty('padding', '18px');
     expect(t.el('__devtool_scoped_edits').textContent).toContain(scope + ' { [');
     expect(t.se.getChanges()[0]).toMatchObject({ scope, source: { container: scope } });
@@ -1119,7 +1123,7 @@ describe('E7b: In-place rule edits', () => {
     const { win, ind, root, sockets } = indRt;
     for (const s of sockets) s.open();
 
-    for (const name of ['rule-edit-scoped', 'rule-edit-scoped-container', 'rule-edit-scoped-state', 'style-edit-container']) {
+    for (const name of ['rule-edit-scoped', 'rule-edit-scoped-container', 'rule-edit-scoped-state', 'style-edit-container', 'style-edit-pseudo']) {
       const file = path.join(path.dirname(jsonPath), name);
       const data = JSON.parse(fs.readFileSync(file + '.json', 'utf8'));
       const format = data.type === 'style-edit' ? ind.formatStyleEdit : ind.formatStyleRuleEdit;
@@ -1188,4 +1192,103 @@ it('ignores layers and only matching supports blocks for rule actions', async ()
   expect(t.se.findSharedRule('padding').mode).toBe('none');
   t.win.CSS.supports = undefined;
   expect(t.se.findSharedRule('padding').mode).toBe('none');
+});
+
+describe('Inspect pseudo-elements and cascade', () => {
+  it('reads the pseudo box, isolates its source and selects its winning rule without writing', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      #c1::before { content: "tag"; background-color: red }
+      .card::before { background-color: blue }
+      .card::after { background-color: yellow }
+      @media (min-width: 1px) { #c1::before { background-color: black } }
+    </style>`));
+    const el = t.el('c1'), computed = t.win.getComputedStyle;
+    const pseudo = t.win.document.createElement('span').style;
+    pseudo.cssText = 'content: "tag"; background-color: rgb(255, 0, 0); width: 39px';
+    t.win.getComputedStyle = (node, scope) => scope === '::before' ? pseudo : computed(node);
+    t.se.open(el);
+    const menu = t.panel().querySelector('#__devtool-style-scope');
+    expect(menu.querySelector('[value="::before"]').textContent).toBe('::before');
+    expect(menu.querySelector('[value="::after"]').textContent).toBe('Add ::after');
+    menu.value = '::before';
+    menu.dispatchEvent(new t.win.Event('change'));
+    expect(t.se.getChanges()).toHaveLength(0);
+    expect(t.se.extractComputedStyles(el).find(e => e.property === 'width').value).toBe('39px');
+    expect(t.se.authoredSource(el, 'color', '', '::before').none).toBe(true);
+    expect(t.se.authoredSource(el, 'background-color', '', '::before').selector).toBe('#c1::before');
+    t.panel().querySelector('[data-cascade-button="background-color"]').click();
+    const lines = [...t.panel().querySelectorAll('[data-cascade-rule]')];
+    expect(lines.map(l => l.dataset.cascadeRule)).toEqual(['#c1::before', '.card::before']);
+    expect(lines[1].style.textDecoration).toBe('line-through');
+    lines[0].click();
+    expect(t.panel().querySelector('[data-apply-to-rule]').dataset.ruleSelector).toBe('#c1::before');
+    expect(t.se.getRuleEdits()).toHaveLength(0);
+    t.panel().querySelector('[data-apply-to-rule]').click();
+    expect(t.panel().querySelector('[data-rule-value-input]').value).toBe('red');
+    t.se.editProperty('background-color', 'green');
+    expect(t.el('__devtool_scoped_edits').textContent).toMatch(/\]::before \{ background-color: green !important;/);
+    expect(el.style.backgroundColor).toBe('');
+    expect(t.el('__devtool_forced_state')?.textContent || '').toBe('');
+  });
+
+  it('orders important declarations, shows inherited sources and counts blocked sheets once', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      .featured, div.featured { padding: 2px !important }
+      #c1 { padding: 12px }
+      body { color: red }
+    </style>`));
+    Object.defineProperty(t.win.document, 'adoptedStyleSheets', { value: [1, 2].map(() => ({
+      get cssRules() { throw new Error('blocked'); },
+    })) });
+    t.se.open(t.el('c1'));
+    t.panel().querySelector('[data-cascade-button="padding"]').click();
+    const lines = [...t.panel().querySelectorAll('[data-cascade-rule]')];
+    expect(lines.map(l => l.dataset.cascadeRule)).toEqual(['div.featured', '#c1', '.card']);
+    expect(lines[0].textContent).toContain('2px !important');
+    expect(lines[0].textContent).toContain('<style>');
+    t.panel().querySelector('[data-cascade-button="color"]').click();
+    const pop = t.panel().querySelector('[data-cascade-popover]');
+    expect(pop.querySelector('[data-ui-kit="header"]')).toBeTruthy();
+    expect(pop.textContent).toContain('inherited from html > body');
+    expect(pop.textContent).toMatch(/2 stylesheets could not be read$/);
+  });
+
+  it('limits state choices to relevant selections and forces each state', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      input:checked { opacity: 0.3 }
+      input:disabled { opacity: 0.4 }
+      #c1:focus-within { opacity: 0.5 }
+    </style>`).replace('Card one', '<input id="check" type="checkbox">'));
+    t.se.open(t.el('c1'));
+    const options = () => [...t.panel().querySelectorAll('#__devtool-style-scope option')].map(o => o.value);
+    expect(options()).toContain(':focus-within');
+    expect(options()).not.toContain(':checked');
+    expect(options()).not.toContain(':disabled');
+    t.se.setScope(':focus-within');
+    expect(t.el('__devtool_forced_state').textContent).toContain('opacity: 0.5');
+    t.se.setSelection([t.el('check')]);
+    expect(options()).not.toContain(':focus-within');
+    for (const [scope, val] of [[':checked', '0.3'], [':disabled', '0.4']]) {
+      expect(options()).toContain(scope);
+      t.se.setScope(scope);
+      expect(t.el('__devtool_forced_state').textContent).toContain('opacity: ' + val);
+      expect(t.se.authoredSource(t.el('check'), 'opacity', '', scope).selector).toBe('input' + scope);
+    }
+    expect(t.el('check').checked || t.el('check').disabled).toBe(false);
+  });
+});
+
+it('orders layers before specificity and reverses layer order for important rules', async () => {
+  const t = await boot(`<style>
+    @layer first { #c1 { padding: 5px; margin: 3px !important } }
+    @layer second { .card { padding: 7px; margin: 6px !important } }
+  </style><div id="c1" class="card">One</div>`);
+  t.se.open(t.el('c1'));
+  for (const [property, layer] of [['padding', 'second'], ['margin', 'first']]) {
+    t.panel().querySelector('[data-cascade-button="' + property + '"]').click();
+    const entries = t.panel().querySelectorAll('[data-cascade-rule]');
+    expect(entries).toHaveLength(2);
+    expect(entries[0].textContent).toContain('@layer ' + layer);
+    expect(t.se.authoredSource(t.el('c1'), property, '').selector).toBe(entries[0].dataset.cascadeRule);
+  }
 });

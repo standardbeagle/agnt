@@ -49,6 +49,10 @@ async function boot(withIndicator = false) {
   // so in-place rule edits and their toggle check run genuinely.
   const origGCS = win.getComputedStyle.bind(win);
   win.getComputedStyle = (el, pseudo) => {
+    if (pseudo && el.matches('.card')) {
+      const rule = [...win.document.styleSheets[0].cssRules].find(r => r.selectorText === '.card' + pseudo);
+      if (rule) return rule.style;
+    }
     const base = origGCS(el, pseudo);
     if (pseudo || !el || el.nodeType !== 1) return base;
     return new Proxy(base, {
@@ -177,6 +181,34 @@ const KINDS = [
     make: (t) => t.se.editProperty('padding', '20px'),
     prop: 'padding', scope: 'inline', value: '20px',
     shows: (t) => t.el('a').style.getPropertyValue('padding') === '20px',
+  },
+  ...['::before', '::after', ':focus-within', ':checked', ':disabled'].map(scope => ({
+    name: 'style in ' + scope,
+    beforeOpen(t) {
+      const el = t.el('a');
+      if (scope === ':focus-within') el.innerHTML = '<button>Focus</button>';
+      if (scope === ':checked' || scope === ':disabled') {
+        el.outerHTML = '<input type="checkbox" id="a" class="card" style="width:200px">';
+      }
+      if (scope.startsWith('::')) {
+        t.win.document.styleSheets[0].insertRule('.card' + scope + ' { content: "x"; }', 0);
+      }
+    },
+    setup: t => t.se.setScope(scope),
+    make: t => t.se.editProperty('padding', '30px'),
+    prop: 'padding', scope, value: '30px',
+    shows: t => scoped(t).includes(scope) && scoped(t).includes('padding: 30px'),
+  })),
+  {
+    name: 'add ::before',
+    setup() {},
+    make(t) {
+      const menu = t.panel().querySelector('#__devtool-style-scope');
+      menu.value = '::before';
+      menu.dispatchEvent(new t.win.Event('change'));
+    },
+    prop: 'content', scope: '::before', value: '""',
+    shows: t => scoped(t).includes('::before { content: ""'),
   },
   {
     name: 'style in :hover',
@@ -436,7 +468,7 @@ const KINDS = [
       return !!rule && rule.style.getPropertyValue('padding') === '20px';
     },
   },
-  ...[':hover', '@media (min-width: 9999px)', '@container card (min-width: 400px)'].map((scope) => ({
+  ...[':hover', '::before', '::after', '@media (min-width: 9999px)', '@container card (min-width: 400px)'].map((scope) => ({
     name: scope + ' rule edit',
     isRuleEdit: true,
     scope, prop: 'margin-left', value: '20px',
@@ -448,14 +480,15 @@ const KINDS = [
         t.se.setScope('cq:card|(min-width: 400px)');
         return;
       }
-      t.se.setScope(scope === ':hover' ? scope : 'mq:(min-width: 9999px)');
+      if (scope.startsWith('::')) t.win.document.styleSheets[0].insertRule('.card' + scope + ' { content: "x"; margin-left: 3px; }', 0);
+      t.se.setScope(scope.startsWith(':') ? scope : 'mq:(min-width: 9999px)');
     },
     make(t) {
       expect(t.se.applyToRule(this.prop, this.value, { confirmedUtility: true }).ok).toBe(true);
     },
     shows(t) {
       const rules = [...t.win.document.styleSheets[0].cssRules];
-      const rule = scope === ':hover' ? rules.find(r => r.selectorText === '.card:hover')
+      const rule = scope.startsWith(':') ? rules.find(r => r.selectorText === '.card' + scope)
         : scope.startsWith('@container') ? rules[0].cssRules[0] : rules.find(r => r.media).cssRules[0];
       return rule.style.getPropertyValue(this.prop) === this.value;
     },

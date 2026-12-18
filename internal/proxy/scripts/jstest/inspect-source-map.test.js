@@ -549,3 +549,19 @@ it('keeps layer and supports separate from media in authored rule context', asyn
   win.CSS = {supports:()=>true};
   expect(se.authoredSource(el,'padding','','inline')).toMatchObject({media:'',layer:'@layer components',supports:'@supports (display: grid)'});
 });
+
+it('checks the pseudo box itself before suggesting a utility swap', async () => {
+  const {win, el, map} = await boot('/*! tailwindcss */@layer utilities { .small::before { padding: 4px } .large::before { padding: 8px } }', 'small');
+  const computed = win.getComputedStyle;
+  win.getComputedStyle = (node, pseudo) => {
+    if (node !== el || pseudo !== '::before') return computed(node, pseudo);
+    const style = win.document.createElement('span').style;
+    style.padding = el.classList.contains('large') ? '12px' : '8px';
+    return style;
+  };
+  expect(map('padding', '8px', '::before')).toMatchObject({
+    kind: 'unmapped', reason: expect.stringContaining('would not reproduce the preview'),
+  });
+  expect(el.className).toBe('small');
+  expect(el.hasAttribute('data-agnt-force-state')).toBe(false);
+});

@@ -92,7 +92,13 @@ an excerpt and its source.
   `width >=` form). A state is shown on the element while you edit it,
   without hovering. The rows show the page's values for that state. For
   example, if a tile grows from 100px to 120px on hover, **Hover** shows
-  120 in the width row. A width edit shows when the page is that wide
+  120 in the width row. **Focus within** previews focus on a descendant.
+  **Checked** appears for checkboxes, radio buttons and options.
+  **Disabled** appears for form controls and fieldsets.
+  Choose `::before` or `::after` to edit generated content. If the box is
+  missing, **Add ::before** or **Add ::after** queues `content: ""` first.
+  You can undo that step like any other edit.
+  A width edit shows when the page is that wide
   (try it in responsive mode).
   The menu also lists container queries for the selected elements.
   A named query such as `@container card (min-width: 400px)` is available
@@ -101,6 +107,12 @@ an excerpt and its source.
   preview appears when the container meets the condition.
   The palette shows which state or width it is editing. Picking another
   element starts again at the base style.
+- **Where a value comes from** — Open **Rules** beside a property to see
+  the winning declaration in the selected scope. Overridden declarations
+  appear crossed out. Each entry shows its stylesheet and any enclosing
+  queries or layers. Inherited values name the ancestor. Inspect counts
+  sheets the browser cannot read. Select an eligible winner to target it
+  with **Apply to the rule**. Selecting it leaves the page unchanged.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
   wide; it remembers the width. Below 400px each row puts its token menu and
   reset on a second line. Short labels such as `radius bottom-left` keep

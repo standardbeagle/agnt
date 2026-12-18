@@ -1,0 +1,4 @@
+style-edit: #c1
+  padding: 4px → 20px (::before)
+    applies: only the ::before pseudo-element; write it in a ::before rule for this element
+    rule: .card::before in /styles.css sets padding: 4px

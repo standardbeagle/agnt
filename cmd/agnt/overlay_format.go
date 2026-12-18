@@ -1297,7 +1297,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.Resize == "move" && ch.Property == "transform" {
 			b.WriteString("    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
 		}
-		if strings.HasPrefix(scope, "@container ") {
+		if scope == "::before" || scope == "::after" {
+			fmt.Fprintf(&b, "    applies: only the %s pseudo-element; write it in a %s rule for this element\n", scope, scope)
+		} else if strings.HasPrefix(scope, "@container ") {
 			b.WriteString(fmt.Sprintf("    applies: only inside %s; write it in a @container rule for this element\n", scope))
 		} else if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
 			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
@@ -1419,7 +1421,9 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	}
 	if scope != "" {
 		kind := "condition"
-		if strings.HasPrefix(scope, ":") {
+		if strings.HasPrefix(scope, "::") {
+			kind = "pseudo-element"
+		} else if strings.HasPrefix(scope, ":") {
 			kind = "state"
 		}
 		b.WriteString(fmt.Sprintf("  scope: %s; this edits the rule for that %s only, not the base rule\n", scope, kind))

@@ -4044,7 +4044,9 @@
       if (sc.resize === 'move' && sc.property === 'transform') {
         lines.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
       }
-      if (scope.indexOf('@container ') === 0) {
+      if (scope === '::before' || scope === '::after') {
+        lines.push('    applies: only the ' + scope + ' pseudo-element; write it in a ' + scope + ' rule for this element');
+      } else if (scope.indexOf('@container ') === 0) {
         lines.push('    applies: only inside ' + scope + '; write it in a @container rule for this element');
       } else if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
         lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for this element, leaving the base rule alone');
@@ -4122,7 +4124,7 @@
         ' could not be read; the change was verified on the page');
     }
     if (d.scope) {
-      var kind = d.scope.charAt(0) === ':' ? 'state' : 'condition';
+      var kind = d.scope.indexOf('::') === 0 ? 'pseudo-element' : d.scope.charAt(0) === ':' ? 'state' : 'condition';
       lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
     }
     if (d.source && d.source.selector) {

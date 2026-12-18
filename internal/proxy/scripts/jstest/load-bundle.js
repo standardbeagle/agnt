@@ -97,6 +97,14 @@ export function loadModules(names, opts = {}) {
   });
   const { FakeWebSocket, sockets } = fakeWebSocket();
   const win = dom.window;
+  // jsdom reports a not-implemented error and returns the host style for
+  // pseudo-elements. Default to an absent box unless a fixture supplies one.
+  if (names.includes('style-editor')) {
+    const computed = win.getComputedStyle.bind(win);
+    const absent = win.document.createElement('span').style;
+    absent.content = 'normal';
+    win.getComputedStyle = (el, pseudo) => pseudo === '::before' || pseudo === '::after' ? absent : computed(el, pseudo);
+  }
   win.WebSocket = FakeWebSocket;
   if (opts.role) win.__devtool_role = opts.role;
   if (opts.before) opts.before(win);
