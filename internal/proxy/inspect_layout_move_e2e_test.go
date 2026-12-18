@@ -139,7 +139,7 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	  // The panel now avoids wide selections on its own; pin it over the
 	  // element's top-left corner, the case this test is about.
 	  var p = __i.panel(); p.style.left = '0px'; p.style.top = '0px';
-	  cw.dispatchEvent(new cw.Event('scroll')); cw.dispatchEvent(new cw.Event('resize')); })()`, &ignored), cdp.Sleep(600*time.Millisecond)))
+	  cw.dispatchEvent(new cw.Event('scroll')); })()`, &ignored), cdp.Sleep(600*time.Millisecond)))
 	var covered bool
 	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), l = __i.page('l1').getBoundingClientRect();
 	  return p.left <= l.left + 26 && p.right >= l.left + 26 && p.top <= l.top + 6 && p.bottom >= l.top + 26;`, &covered)

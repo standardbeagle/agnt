@@ -136,9 +136,10 @@ if (m.hasAttribute('data-gradient-editor')) {
   var summary = p.querySelector('[data-compound-summary="background-image"]');
   var label = summary && summary.lastElementChild;
   var layer = m.querySelector('[data-gradient-tab]');
-  [label, layer].forEach(function(el) {
+  [label, layer].forEach(function(el, i) {
     if (!el || !el.clientWidth || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
-      problems.push('clipped gradient summary');
+      problems.push('clipped gradient ' + (i ? 'tab' : 'summary') + (el ?
+        ' ' + el.scrollWidth + 'x' + el.scrollHeight + ' in ' + el.clientWidth + 'x' + el.clientHeight : ' missing'));
   });
 }
 function checkFade(body, edge, expected) {

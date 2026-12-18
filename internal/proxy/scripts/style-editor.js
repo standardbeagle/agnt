@@ -1538,6 +1538,7 @@
   // Apply panel width and narrow-layout attribute (< 400px)
   function applyPanelWidth(panel, width) {
     var w = clampPanelWidth(width);
+    var changedLayout = (state.panelWidth < PANEL_NARROW_THRESHOLD) !== (w < PANEL_NARROW_THRESHOLD);
     state.panelWidth = w;
     if (panel) {
       panel.style.width = w + 'px';
@@ -1545,6 +1546,10 @@
         panel.setAttribute('data-narrow', '1');
       } else {
         panel.removeAttribute('data-narrow');
+      }
+      if (changedLayout) {
+        var labels = panel.querySelectorAll('[data-gradient-summary]');
+        for (var i = 0; i < labels.length; i++) updateGradientLabel(labels[i]);
       }
     }
     return w;
@@ -16275,6 +16280,13 @@
     return layer.type + angle + ' · ' + layer.stops.filter(function(stop) { return !stop.off; }).length + ' stops';
   }
 
+  // Keep the full description for assistive technology and live panel resizing.
+  function updateGradientLabel(label) {
+    var full = label.dataset.gradientSummary || label.textContent;
+    label.dataset.gradientSummary = full;
+    label.textContent = state.panelWidth < PANEL_NARROW_THRESHOLD ? full.replace(/ stops$/, '') : full;
+  }
+
   function gradientAngleToDeg(angleStr) {
     var s = normGradSpace(angleStr);
     if (!s || s === 'to bottom') return 180;
@@ -17137,6 +17149,9 @@
               commitLayers(next, currentLayers);
             }
           }));
+          card.label.setAttribute('aria-label', card.label.textContent);
+          updateGradientLabel(card.label);
+          card.label.style.removeProperty('text-overflow');
           card.label.setAttribute('data-gradient-tab', idx);
           card.label.setAttribute('data-gradient-tab-active', String(selected));
           card.grip.setAttribute('data-gradient-layer-drag', idx);
@@ -19610,8 +19625,10 @@
       var label = document.createElement('span');
       label.style.cssText = 'flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
       label.textContent = compoundSummary(property, text);
+      if (property === 'background-image') button.setAttribute('aria-label', label.textContent);
       if (property === 'background-image' && /gradient\(/.test(text)) {
-        label.style.cssText = 'flex:1;white-space:normal;line-height:12px;overflow-wrap:anywhere';
+        updateGradientLabel(label);
+        label.style.cssText = 'flex:1;white-space:normal;line-height:16px;overflow-wrap:anywhere';
         button.style.height = 'auto';
       }
       button.appendChild(label);

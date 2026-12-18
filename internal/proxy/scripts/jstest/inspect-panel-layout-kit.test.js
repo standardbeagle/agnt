@@ -102,7 +102,7 @@ it.each([
 
 it.each([
   ['box-shadow', 'shadow', '0 2px 4px black, 0 8px 24px red', '0 8 24'],
-  ['background-image', 'gradient', 'linear-gradient(red, blue), radial-gradient(white, black)', 'radial · 2 stops'],
+  ['background-image', 'gradient', 'linear-gradient(red, blue), radial-gradient(white, black)', 'radial · 2'],
   ['filter', 'filter', 'blur(2px) saturate(125%)', 'saturate(125%)', 'effects'],
   ['transform', 'transform', 'rotate(15deg) scale(2)', 'scale(2)', 'effects']
 ])('%s expands one card and selects additions', async (prop, kind, value, summary, ext) => {

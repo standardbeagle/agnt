@@ -878,6 +878,32 @@ describe('Inspect disclosure', () => {
       expect([display(prop), display(side)]).toEqual(['block', 'none']);
     });
 
+  it('shortens gradient labels below 400px and restores the stop unit on resize', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    const el = t.el('a');
+    el.getClientRects = () => [el.getBoundingClientRect()];
+    el.style.backgroundImage = 'linear-gradient(135deg, red, blue, green)';
+    t.se.open(el);
+    await tick(10);
+    const panel = t.panel();
+    const summary = panel.querySelector('[data-compound-summary="background-image"]');
+    summary.click();
+    const tab = panel.querySelector('[data-gradient-tab]');
+    expect(tab.style.whiteSpace).toBe('nowrap');
+    expect(tab.style.textOverflow).not.toBe('ellipsis');
+    for (const button of [summary, tab]) {
+      expect(button.getAttribute('aria-label')).toBe('linear 135° · 3 stops');
+    }
+    for (const width of [320, 400, 560, 399]) {
+      const left = parseFloat(panel.style.left);
+      dragGrip(t, left, left + parseFloat(panel.style.width) - width);
+      expect(panel.style.width).toBe(width + 'px');
+      const expected = width < 400 ? 'linear 135° · 3' : 'linear 135° · 3 stops';
+      expect(summary.lastElementChild.textContent).toBe(expected);
+      expect(tab.textContent).toBe(expected);
+    }
+  });
+
   it('summarises compound values and retains the raw CSS as the title', async () => {
     const t = await boot();
     const el = t.el('a');
@@ -887,7 +913,7 @@ describe('Inspect disclosure', () => {
     el.style.backgroundImage = 'linear-gradient(45deg, red, blue, green)';
     t.se.open(el);
     for (const [prop, summary] of [['filter', 'blur 2px · saturate 120%'], ['box-shadow', '2 shadows'],
-      ['background-image', 'linear 45° · 3 stops']]) {
+      ['background-image', 'linear 45° · 3']]) {
       const button = t.panel().querySelector(`[data-compound-summary="${prop}"]`);
       expect(button, prop).not.toBeNull();
       expect(button.closest('[data-property-control]').querySelectorAll('button,input')).toHaveLength(1);
