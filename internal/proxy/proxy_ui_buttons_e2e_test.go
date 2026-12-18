@@ -235,9 +235,11 @@ func TestE2E_ShellToolbar_EveryButtonReachesTheContentFrame(t *testing.T) {
 		var ok bool
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__t.clickTool('Inspect')`, &ok)))
 		require.True(t, ok)
-		var open bool
-		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__t.content().__devtool_style_editor.isOpen()`, &open)))
-		assert.True(t, open, "style editor runs in the content frame")
+		// The editor loads on demand the first time Inspect opens
+		// (style-editor-loader.js): wait for it to load and open.
+		err := cdp.Run(ctx, cdp.Poll(`(function(){ var se = __t.content().__devtool_style_editor;
+		  return !!(se && (!se.isLoaded || se.isLoaded()) && se.isOpen()); })()`, nil, cdp.WithPollingTimeout(15*time.Second)))
+		assert.NoError(t, err, "style editor loads and opens in the content frame")
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__t.content().__devtool_style_editor.close()`, &ignored)))
 	})
 
