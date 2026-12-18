@@ -82,6 +82,7 @@
     'background-image': true,
     'grid-template-columns': true,
     'grid-template-rows': true,
+    'grid-template-areas': true,
     'font-family': true
   };
 
@@ -173,6 +174,7 @@
     if (prop.indexOf('--') !== 0) {
       try { el.style[cssPropToCamel(prop)] = ''; } catch (e) { /* ignore */ }
     }
+    if (prop === 'grid-area' && extensions['grid-areas']) extensions['grid-areas'].restorePlacement(el);
     var lhs = SHORTHAND_LONGHANDS && SHORTHAND_LONGHANDS[prop];
     if (lhs && lhs.length) {
       for (var i = 0; i < lhs.length; i++) {
@@ -434,6 +436,26 @@
       walk: walkReadableRules, authored: authoredSource, sheets: allPageStyleSheets,
       longhands: SHORTHAND_LONGHANDS, shorthands: shorthandsFor,
       normalize: normaliseCssValueViaSheet, color: parseColor,
+      grid: {
+        source: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
+        trackGuard: makeGridGuardOpts, addTrack: withGridTrack, sizes: parseResolvedTrackSizes, gap: readResolvedGapPx,
+        overlay: createGridOverlay, limit: GRID_OVERLAY_MAX_TRACKS,
+        menu: function(close, refresh) {
+          if (close && state.activeMenuCloser) state.activeMenuCloser(false);
+          state.activeMenuCloser = close;
+          state.activeGridRefresh = refresh;
+        },
+        commit: function(property, value) {
+          applyInlineStyleEdit(property, value, undefined, undefined, { commitStep: true });
+          refreshRowForProperty(property);
+        },
+        assign: function(children, values) {
+          if ((state.frameClient && state.frameClient.active) || children.some(isElementLockedByFrame)) return false;
+          applyMultiStyleEdit(children, 'grid-area', values, undefined, undefined,
+            { commitStep: true, gridParent: state.selectedElement });
+          return true;
+        }
+      },
       detectReactComponent: detectReactComponent,
       showNotice: function(root, text) {
         showNotice('warning', 'Layout move', text);
@@ -2948,6 +2970,11 @@
       });
     }
 
+    if (/grid$/.test(computed.display) && !computed.getPropertyValue('grid-template-areas')) {
+      var layout = categorizeProperty('grid-template-areas');
+      groups[layout].push({ category: layout, property: 'grid-template-areas', value: 'none', isDefault: true });
+    }
+
     // The four-side shorthands a design panel edits as one box: padding and
     // margin get a row of their own (top right bottom left, linked or not)
     // when any side is set, above the per-side rows.
@@ -2990,7 +3017,7 @@
   // follows alphabetically.
   var DESIGN_ORDER = [
     'display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-content', 'gap', 'row-gap', 'column-gap',
-    'grid-template-columns', 'grid-template-rows', 'justify-items', 'align-self', 'justify-self', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
+    'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'justify-items', 'align-self', 'justify-self', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
     'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'aspect-ratio', 'box-sizing',
     'position', 'top', 'right', 'bottom', 'left', 'z-index', 'overflow', 'overflow-x', 'overflow-y',
     'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
@@ -6442,6 +6469,7 @@
         state.history.push({
           id: nextHistoryId(),
           kind: isScoped ? 'multi-scoped' : 'multi-inline',
+          gridParent: opts && opts.gridParent,
           multi: true,
           property: property,
           scope: label,
@@ -7250,6 +7278,7 @@
       return {
         multi: true,
         kind: mScope !== 'inline' ? 'multi-scoped' : 'multi-inline',
+        gridParent: entry.gridParent,
         property: entry.property,
         scope: mScope,
         element: entry.element,
@@ -7358,7 +7387,10 @@
         for (var i1 = 0; i1 < r.subs.length; i1++) {
           var subEl = r.subs[i1].elementRef;
           if (!subEl || !subEl.isConnected) { mWhy = 'an element has left the page'; break; }
-          if (!isInSelection(subEl)) { mWhy = 'the selection has changed'; break; }
+          var selected = r.gridParent
+            ? state.selectedElement === r.gridParent && subEl.parentElement === r.gridParent
+            : isInSelection(subEl);
+          if (!selected) { mWhy = 'the selection has changed'; break; }
           mTargets.push(subEl);
           mValues.push(r.subs[i1].value);
         }
@@ -7384,8 +7416,9 @@
           queueMultiResize({ kind: r.dragKind, scope: mScope, items: r.items });
           if (state.selectedElement) notifyTransformMoved(state.selectedElement);
         } else {
-          applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined, { commitStep: true });
+          applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined, { commitStep: true, gridParent: r.gridParent });
           refreshRowForProperty(r.property);
+          if (state.activeGridRefresh) state.activeGridRefresh(r.property);
         }
       } finally {
         state.redoing = false;
@@ -17082,6 +17115,49 @@
     return null;
   }
 
+  function withGridTrack(model) {
+    var next = model.kind === 'none' ? { kind: 'tracks', items: [], trailingNames: [] } : cloneTrackModel(model);
+    next.items.push({ kind: 'track', names: [], track: { type: 'fr', value: 1, unit: 'fr' } });
+    return next;
+  }
+
+  function createGridOverlay(property, readOnly, isRtl, capped) {
+    var ov = document.createElement('div');
+    ov.setAttribute('data-grid-overlay', '1');
+    ov.setAttribute('data-grid-overlay-property', property);
+    ov.setAttribute('data-grid-overlay-readonly', readOnly ? '1' : '0');
+    ov.setAttribute('data-grid-overlay-rtl', isRtl ? '1' : '0');
+    if (capped) ov.setAttribute('data-grid-overlay-capped', '1');
+    ov.style.cssText = [
+      'position: fixed',
+      'left: 0',
+      'top: 0',
+      'width: 0',
+      'height: 0',
+      'z-index: ' + SE_Z.overlay,
+      'pointer-events: none'
+    ].join(';');
+    return ov;
+  }
+
+  function gridAreasButton(anchor) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Areas';
+    button.setAttribute('data-grid-areas-button', '1');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.style.cssText = 'font-size:11px;padding:2px 5px;cursor:pointer;color:' + TOKENS.colors.text +
+      ';background:' + TOKENS.colors.surfaceAlt + ';border:1px solid ' + TOKENS.colors.border + ';border-radius:4px';
+    button.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var target = state.selectedElement;
+      loadExtension('grid-areas').then(function(api) {
+        if (button.isConnected && target === state.selectedElement) api.open(anchor || button);
+      }, function() { /* loadExtension already reported the failure */ });
+    });
+    return button;
+  }
+
   function GridTracksControl(property, value, onChange) {
     var isRows = property === 'grid-template-rows';
     var gapProp = isRows ? 'row-gap' : 'column-gap';
@@ -17370,6 +17446,7 @@
         addBtn.disabled = true;
         addBtn.style.display = 'none';
       }
+      if (curEl && /grid$/.test(getComputedStyle(curEl).display)) hdrActions.appendChild(gridAreasButton(gridBtn));
       hdrActions.appendChild(addBtn);
 
       var closeBtn = document.createElement('button');
@@ -17495,14 +17572,7 @@
         ev.stopPropagation();
         if (currentModel.kind === 'subgrid') return;
         var prev = cloneTrackModel(currentModel);
-        var next = currentModel.kind === 'none'
-          ? { kind: 'tracks', items: [], trailingNames: [] }
-          : cloneTrackModel(currentModel);
-        next.items.push({
-          kind: 'track',
-          names: [],
-          track: { type: 'fr', value: 1, unit: 'fr' }
-        });
+        var next = withGridTrack(currentModel);
         commitModel(next, prev);
       });
 
@@ -17991,21 +18061,7 @@
           overlayNotice = overlayNotice ? (overlayNotice + ' \u00B7 ' + capMsg) : capMsg;
         }
 
-        var ov = document.createElement('div');
-        ov.setAttribute('data-grid-overlay', '1');
-        ov.setAttribute('data-grid-overlay-property', property);
-        ov.setAttribute('data-grid-overlay-readonly', readOnly ? '1' : '0');
-        ov.setAttribute('data-grid-overlay-rtl', isRtl ? '1' : '0');
-        if (capped) ov.setAttribute('data-grid-overlay-capped', '1');
-        ov.style.cssText = [
-          'position: fixed',
-          'left: 0',
-          'top: 0',
-          'width: 0',
-          'height: 0',
-          'z-index: ' + SE_Z.overlay,
-          'pointer-events: none'
-        ].join(';');
+        var ov = createGridOverlay(property, readOnly, isRtl, capped);
 
         if (overlayNotice) {
           var ovNotice = document.createElement('div');
@@ -18445,6 +18501,15 @@
   // Create and return the correct DOM control element for a CSS property and value.
   // onChange receives the new value string when the user edits.
   function renderControl(property, value, onChange) {
+    if (property === 'grid-template-areas' && state.selectedElement && /grid$/.test(getComputedStyle(state.selectedElement).display)) {
+      var wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex;gap:4px;min-width:0;width:100%';
+      var text = TextInput(value, onChange);
+      text.style.minWidth = '0';
+      wrap.appendChild(text);
+      wrap.appendChild(gridAreasButton());
+      return wrap;
+    }
     var detected = detectControlType(property, value);
 
     switch (detected.type) {

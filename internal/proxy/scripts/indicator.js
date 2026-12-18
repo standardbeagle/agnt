@@ -3965,6 +3965,15 @@
       ", from the stylesheet's source map";
   }
 
+  function appendGridAreas(lines, change) {
+    if (change.property !== 'grid-template-areas') return;
+    var css = change.current || '';
+    var rows = css.match(/"[^"]*"|'[^']*'/g);
+    if (!rows || css.replace(/"[^"]*"|'[^']*'/g, '').trim()) return;
+    var cells = rows[0].slice(1, -1).match(/\.+|[^.\s]+/g);
+    if (cells) lines.push('    areas: ' + rows.join(' / ') + ' (' + rows.length + ' rows × ' + cells.length + ' columns)');
+  }
+
   // formatStyleEditBlock formats a style-edit attachment identically to
   // cmd/agnt/overlay_format.go's formatStyleEditAttachment (invariant I4).
   function formatStyleEditBlock(data) {
@@ -4010,6 +4019,7 @@
       if (sc.token) {
         lines.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
       }
+      appendGridAreas(lines, sc);
       if (sc.tracksNote) {
         lines.push('    tracks: ' + sc.tracksNote);
       }
@@ -4096,6 +4106,7 @@
       if (sc.token) {
         lines.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
       }
+      appendGridAreas(lines, sc);
       if (sc.tracksNote) {
         lines.push('    tracks: ' + sc.tracksNote);
       }

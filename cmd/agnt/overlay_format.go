@@ -1184,6 +1184,23 @@ func sourceLine(ch styleChange) string {
 	}
 }
 
+var gridAreaRows = regexp.MustCompile(`"[^"]*"|'[^']*'`)
+var gridAreaCells = regexp.MustCompile(`\.+|[^.\s]+`)
+
+func appendGridAreas(b *strings.Builder, property, current string) {
+	if property != "grid-template-areas" {
+		return
+	}
+	rows := gridAreaRows.FindAllString(current, -1)
+	if len(rows) == 0 || strings.TrimSpace(gridAreaRows.ReplaceAllString(current, "")) != "" {
+		return
+	}
+	cols := len(gridAreaCells.FindAllString(rows[0][1:len(rows[0])-1], -1))
+	if cols > 0 {
+		fmt.Fprintf(b, "    areas: %s (%d rows × %d columns)\n", strings.Join(rows, " / "), len(rows), cols)
+	}
+}
+
 // formatStyleEditAttachment renders a style-edit attachment identically to
 // indicator.js's formatStyleEditBlock (invariant I4: both formatters agree
 // line for line).
@@ -1236,6 +1253,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.Token != "" {
 			b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
 		}
+		appendGridAreas(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
 			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
 		}
@@ -1373,6 +1391,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		if ch.Token != "" {
 			b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
 		}
+		appendGridAreas(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
 			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
 		}

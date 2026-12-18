@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 30000 });
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; grid-template-rows: 80px; grid-template-areas: ". ."; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="card" id="c" style="width: 120px; height: 40px">C</div>
@@ -266,6 +266,24 @@ const KINDS = [
     prop: 'background-image', scope: 'inline',
     value: 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
     shows: (t) => t.el('a').style.getPropertyValue('background-image') === 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
+  },
+  {
+    name: 'grid areas (base)',
+    target: 'g',
+    setup: async (t) => {
+      t.win.eval(shipped('style-editor-ext-grid-areas.js'));
+      press(t.win, t.panel().querySelector('[data-grid-areas-button]'));
+      await tick();
+    },
+    make: (t) => {
+      const editor = t.panel().querySelector('[data-grid-areas-editor]');
+      editor.querySelector('input').value = 'a';
+      press(t.win, [...editor.querySelectorAll('button')].find(b => b.textContent === 'New area'));
+      press(t.win, editor.querySelector('[data-area-cell="0:0"]'));
+    },
+    prop: 'grid-template-areas', scope: 'inline',
+    value: '"a ."',
+    shows: (t) => t.el('g').style.gridTemplateAreas === '"a ."',
   },
   {
     name: 'grid track (base)',

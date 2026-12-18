@@ -137,6 +137,18 @@ an excerpt and its source.
   why if you switched elements, states or widths. In a text field, Ctrl+Z
   undoes your typing instead.
 
+### Grid areas
+
+Select a grid and click **Areas** on the `grid-template-areas` row or in
+the grid track editor. Choose a name or create one with **New area**, then
+click or drag across cells. Choose `.` to clear cells. Each name must fill
+one rectangle. Red outlines show what to fix before the page updates.
+
+Add or remove cells along any edge. Edit track sizes in the grid editor.
+When the map outgrows the track list, **Add a track** extends it in a
+separate undo step. To place children, choose their areas and click
+**Assign children**. One undo restores all those placements.
+
 ### Layers
 
 Choose **Layers** beside **Re-select** to see the path from the page body to
@@ -244,7 +256,7 @@ why. Your AI gets the same explanation with the edit.
   this width narrows to the first one.
 - A move (the grip above the element) previews as a `transform`; your
   assistant is told to change the layout so the element lands there.
-- `filter`, `backdrop-filter`, grid placement and `grid-template-areas`
+- `filter`, `backdrop-filter`, numeric grid placement and spans
   have no visual editor; their rows take typed values.
 - A value the visual editor cannot read exactly stays a text row, with a
   note saying why.

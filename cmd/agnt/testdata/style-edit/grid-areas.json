@@ -1,0 +1,11 @@
+{
+  "type": "style-edit",
+  "selector": "#grid",
+  "element": {"tag": "div", "id": "grid"},
+  "changes": [{
+    "property": "grid-template-areas",
+    "scope": "inline",
+    "original": "none",
+    "current": "\"header  header\" \"sidebar main\" \"footer  footer\""
+  }]
+}

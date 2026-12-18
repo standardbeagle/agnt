@@ -468,3 +468,13 @@ func TestAuditMenuAnchorPositionedSkipsJSFallback(t *testing.T) {
 		t.Errorf("supportsAnchorPositioning is declared but never read (%d occurrences). The modern path must branch on it to skip JS positioning.", occurrences)
 	}
 }
+
+func TestEmbeddedGridAreasRegistration(t *testing.T) {
+	body, ok := GetStyleEditorExt("grid-areas")
+	if !ok || !strings.Contains(body, "__devtool_style_editor_ext_register('grid-areas',") {
+		t.Fatal("Areas must register under its loader name")
+	}
+	if !strings.Contains(GetStyleEditor(), "loadExtension('grid-areas')") {
+		t.Fatal("Areas trigger missing from the style editor")
+	}
+}

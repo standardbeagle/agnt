@@ -27,7 +27,7 @@ import (
 const popoverBoundsPage = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Popover fixture</title><style>
   body { margin: 0; padding: 40px; font-family: sans-serif; }
-  #grid { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; width: 420px; padding: 12px;
+  #grid { display: grid; grid-template-columns: 1fr 2fr; grid-template-areas: "left right"; gap: 8px; width: 420px; padding: 12px;
     background: linear-gradient(90deg, #fde68a, #a7f3d0); box-shadow: 0 2px 6px rgba(0,0,0,.3);
     font-size: 18px; font-weight: 600; }
 </style></head><body>
@@ -114,6 +114,7 @@ func TestE2E_Inspect_PopoversStayInThePanel(t *testing.T) {
 		{"shadow editor", `[data-shadow-button]`, `[data-shadow-editor]`},
 		{"gradient editor", `[data-gradient-button]`, `[data-gradient-editor]`},
 		{"grid editor", `[data-grid-button]`, `[data-grid-editor]`},
+		{"grid areas", `[data-grid-areas-button]`, `[data-grid-areas-editor]`},
 		{"select matching", `[data-select-matching]`, `[data-select-matching-chooser]`},
 	}
 	for _, vp := range []struct {

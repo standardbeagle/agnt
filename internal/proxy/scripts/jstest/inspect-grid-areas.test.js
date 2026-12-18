@@ -1,0 +1,157 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest';
+import { bootLayout, shipped } from './load-bundle.js';
+
+let rt;
+afterEach(() => rt.close());
+const find = sel => rt.root.querySelector(sel);
+const pop = () => find('[data-grid-areas-editor]');
+const cell = xy => find(`[data-area-cell="${xy}"]`);
+const click = text => [...pop().querySelectorAll('button')].find(b => b.textContent === text).click();
+const undo = (shiftKey = false) => rt.win.document.dispatchEvent(new rt.win.KeyboardEvent('keydown',
+  { key: 'z', ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
+const script = () => rt.win.document.querySelector('script[data-devtool-style-editor-ext="grid-areas"]');
+function boot(areas = '"a a" "b b"') {
+  rt = bootLayout(`<!doctype html><div id="grid" style='display:grid;grid-template-rows:40px 40px;grid-template-columns:60px 60px;grid-template-areas:${areas}'><div id="one"></div><div id="two"></div></div>`, false);
+  const g = rt.el('grid');
+  g.getClientRects = () => [{width:120,height:80}];
+  rt.win.__devtool_style_editor_ext_src['grid-areas'] = '/areas.js';
+  rt.se.open(g);
+  return g;
+}
+async function open(areas) {
+  const g = boot(areas);
+  find('[data-grid-areas-button]').click();
+  rt.win.eval(shipped('style-editor-ext-grid-areas.js'));
+  await rt.se._loadExtension('grid-areas');
+  expect(pop().querySelector('input'), pop().textContent).toBeTruthy();
+  return g;
+}
+function event(el, type) {
+  el.dispatchEvent(new rt.win.MouseEvent(type, { bubbles: true, composed: true, cancelable: true }));
+}
+
+it('loads on the first header click, reports failure and retries from the row', async () => {
+  boot();
+  expect(script()).toBeNull();
+  find('[data-grid-button]').click();
+  rt.win.console.error = vi.fn();
+  rt.win.__devtool_toast = { error: vi.fn() };
+  find('[data-grid-editor] [data-grid-areas-button]').click();
+  script().onerror();
+  expect(rt.win.console.error).toHaveBeenCalled();
+  expect(rt.win.__devtool_toast.error).toHaveBeenCalled();
+  find('[data-property-control="grid-template-areas"] [data-grid-areas-button]').click();
+  rt.win.eval(shipped('style-editor-ext-grid-areas.js'));
+  await rt.se._loadExtension('grid-areas');
+  expect(pop()).toBeTruthy();
+  expect(find('[data-grid-editor]')).toBeNull();
+});
+
+it('preserves unedited bytes, normalises empty cells and validates rectangles', async () => {
+  await open();
+  const api = await rt.se._loadExtension('grid-areas');
+  const css = ' "one  ... "  " . two" ';
+  const model = api.parse(css);
+  expect(api.serialise(model)).toBe(css);
+  expect(model.rows).toEqual([['one', '.'], ['.', 'two']]);
+  expect(api.serialise({rows:model.rows})).toBe('"one ." ".   two"');
+  for (const bad of ['"a a" "a ."', '"a . a"', '"a" ". ."']) {
+    expect(api.analyse(api.parse(bad).rows).errors).toHaveLength(1);
+  }
+  expect(api.analyse([['a']]).errors).toEqual([]);
+  expect(rt.se.getChanges()).toEqual([]);
+});
+
+it('holds invalid paints locally until repaired and restores the exact original', async () => {
+  const g = await open('"header   header" ". ..."');
+  click('header');
+  cell('1:0').click();
+  expect(pop().textContent).toContain('header is not a rectangle');
+  expect(rt.se.getChanges()).toEqual([]);
+  expect(g.style.gridTemplateAreas).toBe('"header   header" ". ..."');
+  cell('1:1').click();
+  expect(g.style.gridTemplateAreas).toBe('"header header" "header header"');
+  undo();
+  expect(g.style.gridTemplateAreas).toBe('"header   header" ". ..."');
+  expect(rt.se.getChanges()).toEqual([]);
+});
+
+it('commits only at pointer up and draws the named page overlay', async () => {
+  const g = await open('none');
+  pop().querySelector('input').value = '3 bad';
+  click('New area');
+  expect(pop().textContent).toContain('valid CSS');
+  pop().querySelector('input').value = 'main';
+  click('New area');
+  event(cell('0:0'), 'pointerdown');
+  event(cell('1:1'), 'pointerenter');
+  expect(rt.se.getChanges()).toHaveLength(0);
+  event(cell('1:1'), 'pointerup');
+  expect(g.style.gridTemplateAreas).toBe('"main main" "main main"');
+  expect(find('[data-grid-areas-overlay]').textContent).toBe('main');
+  undo();
+  expect(g.style.gridTemplateAreas).toBe('none');
+  click('Close');
+  expect(find('[data-grid-areas-overlay]')).toBeNull();
+});
+
+it('keeps the authored shape, changes either edge and extends tracks separately', async () => {
+  const g = await open('"a b"');
+  expect(find('[data-area-mismatch]').textContent).toContain('1 × 2');
+  expect(pop().querySelectorAll('[data-area-cell]')).toHaveLength(2);
+  const edge = name => find(`[data-area-edge="${name}"]`).click();
+  edge('add-rows-start');
+  edge('add-columns-end');
+  expect(g.style.gridTemplateAreas).toBe('". . ." "a b ."');
+  find('[data-area-track="columns"]').click();
+  expect(g.style.gridTemplateColumns).toBe('60px 60px 1fr');
+  undo();
+  expect(g.style.gridTemplateColumns).toBe('60px 60px');
+  expect(g.style.gridTemplateAreas).toBe('". . ." "a b ."');
+  edge('remove-columns-start');
+  edge('remove-rows-end');
+  expect(g.style.gridTemplateAreas).toBe('". ."');
+});
+
+it('assigns two children in a single undo and redo and attaches both changes', async () => {
+  await open();
+  const values = () => ['one','two'].map(id => rt.el(id).style.gridArea);
+  find('[data-area-child="0"]').value = 'b';
+  find('[data-area-child="1"]').value = 'a';
+  click('Assign children');
+  expect(values()).toEqual(['b','a']);
+  undo();
+  expect(values()).toEqual(['','']);
+  undo(true);
+  expect(values()).toEqual(['b','a']);
+  find('#__devtool-style-attach-btn').click();
+  expect(rt.attached.map(a => [a.selector, a.changes[0].property, a.changes[0].current]))
+    .toEqual([['#one', 'grid-area', 'b'], ['#two', 'grid-area', 'a']]);
+});
+
+it('keeps all cells while capping the page overlay at 48 tracks', async () => {
+  const g = boot('none');
+  g.style.gridTemplateColumns = Array(50).fill('10px').join(' ');
+  rt.win.eval(shipped('style-editor-ext-grid-areas.js'));
+  find('[data-grid-areas-button]').click();
+  await rt.se._loadExtension('grid-areas');
+  expect(pop().querySelectorAll('[data-area-cell]')).toHaveLength(100);
+  expect(pop().textContent).toContain('48 tracks per axis for 2 × 50 tracks');
+  expect(find('[data-grid-areas-overlay]').style.gridTemplateColumns.split(' ')).toHaveLength(48);
+});
+
+it('cancels a drag and repairs a draft back to the original without rewriting it', async () => {
+  const g = await open('"a  a" "... ."');
+  click('a');
+  event(cell('1:0'), 'pointerdown');
+  event(cell('1:1'), 'pointermove');
+  event(cell('1:1'), 'pointercancel');
+  expect(cell('1:1').textContent).toBe('.');
+  cell('1:0').click();
+  expect(find('[data-area-assign]').disabled).toBe(true);
+  find('[data-area-name="."]').click();
+  cell('1:0').click();
+  expect(g.style.gridTemplateAreas).toBe('"a  a" "... ."');
+  expect(rt.se.getChanges()).toEqual([]);
+});
