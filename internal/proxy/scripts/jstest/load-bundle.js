@@ -154,3 +154,18 @@ export async function loadIndicator(opts = {}) {
     internal: win.__devtool_indicator_internal,
   };
 }
+
+// Exercise registration through the real loader, substituting the shipped
+// extension text for the network response jsdom does not fetch.
+export function bootLayout(html, load = true) {
+  const rt = loadModules(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom',
+    'toast', 'style-editor-loader', 'style-editor'], { html });
+  const win = rt.window;
+  win.__devtool_style_editor_ext_src = { layout: '/__devtool/style-editor-ext.layout.test.js' };
+  const se = win.__devtool_style_editor;
+  if (load) win.eval(shipped('style-editor-ext-layout.js'));
+  const attached = [];
+  win.__devtool_indicator = { addAttachment: (type, data) => attached.push(data) };
+  const root = win.__devtoolGetMountRoot();
+  return Object.assign(rt, { win, se, root, attached, el: id => win.document.getElementById(id) });
+}

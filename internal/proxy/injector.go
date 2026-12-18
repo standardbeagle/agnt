@@ -174,23 +174,20 @@ func handlePublicInstrumentationAsset(w http.ResponseWriter, r *http.Request) {
 // response is cached immutably: a different bundle ships under a different hash,
 // so the browser fetches it once per version and reuses it across page loads.
 func handleInstrumentationAsset(w http.ResponseWriter, r *http.Request) {
+	if asset, ok := strings.CutPrefix(r.URL.Path, scripts.StyleEditorExtAssetPrefix); ok {
+		name, hash, found := strings.Cut(strings.TrimSuffix(asset, ".js"), ".")
+		body, known := scripts.GetStyleEditorExt(name)
+		if !known || !found || hash == "" || strings.ContainsAny(hash, "./") || !strings.HasSuffix(asset, ".js") {
+			http.NotFound(w, r)
+			return
+		}
+		serveEditorAsset(w, r, body, scripts.StyleEditorExtAssetPath(name))
+		return
+	}
 	// The style editor, loaded on demand by style-editor-loader.js the first
 	// time Inspect opens (not part of any bundle).
 	if strings.HasPrefix(r.URL.Path, scripts.StyleEditorAssetPrefix) && strings.HasSuffix(r.URL.Path, ".js") {
-		body := []byte(scripts.GetStyleEditor())
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		if r.URL.Path == scripts.StyleEditorAssetPath() {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			// An old hash from a page cached across an upgrade: serve the
-			// current editor, but do not let it be cached under the old name.
-			w.Header().Set("Cache-Control", "no-store")
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		if r.Method == http.MethodHead {
-			return
-		}
-		_, _ = w.Write(body)
+		serveEditorAsset(w, r, scripts.GetStyleEditor(), scripts.StyleEditorAssetPath())
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, instrumentationAssetPrefix) || !strings.HasSuffix(r.URL.Path, ".js") {
@@ -761,4 +758,21 @@ func metaIsCSP(z *xhtml.Tokenizer) bool {
 			return found
 		}
 	}
+}
+
+func serveEditorAsset(w http.ResponseWriter, r *http.Request, source, currentPath string) {
+	body := []byte(source)
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	if r.URL.Path == currentPath {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		// An old hash from a page cached across an upgrade: serve the
+		// current editor, but do not let it be cached under the old name.
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(body)
 }

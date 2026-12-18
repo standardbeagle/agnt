@@ -1,0 +1,35 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest';
+import { bootLayout, shipped } from './load-bundle.js';
+
+let rt;
+afterEach(() => rt.close());
+const script = () => rt.win.document.querySelector('script[data-devtool-style-editor-ext="layout"]');
+
+it('shares in-flight requests and caches the registered extension', async () => {
+  rt = bootLayout(undefined, false);
+  expect(script()).toBeNull();
+  const first = rt.se._loadExtension('layout');
+  expect(rt.se._loadExtension('layout')).toBe(first);
+  expect(script().src).toContain('layout.test.js');
+  rt.win.eval(shipped('style-editor-ext-layout.js'));
+  script().onload();
+  expect(await rt.se._loadExtension('layout')).toBe(await first);
+  expect(rt.win.document.querySelectorAll('script[data-devtool-style-editor-ext]')).toHaveLength(1);
+});
+
+it.each(['onerror', 'onload'])('reports failure on %s without registration and retries', async event => {
+  rt = bootLayout(undefined, false);
+  rt.win.console.error = vi.fn();
+  rt.win.__devtool_toast = { error: vi.fn() };
+  const first = rt.se._loadExtension('layout');
+  const old = script();
+  old[event]();
+  await expect(first).rejects.toThrow();
+  expect(rt.win.console.error).toHaveBeenCalled();
+  expect(rt.win.__devtool_toast.error).toHaveBeenCalledWith('Layout could not load. Reload the page to try again.');
+  const retry = rt.se._loadExtension('layout');
+  expect(script()).not.toBe(old);
+  rt.win.eval(shipped('style-editor-ext-layout.js'));
+  expect((await retry).show).toBeTypeOf('function');
+});

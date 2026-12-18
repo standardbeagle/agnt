@@ -128,6 +128,39 @@ an excerpt and its source.
   why if you switched elements, states or widths. In a text field, Ctrl+Z
   undoes your typing instead.
 
+### Layers
+
+Choose **Layers** beside **Re-select** to see the path from the page body to
+your selection, its siblings and its children. Expand a triangle to look
+deeper. The tree shows up to 200 rows and counts any children left out.
+
+Click a row or press Enter to select it. The palette and handles follow.
+Use Up and Down to move between rows and Right and Left to expand and
+collapse. Drag a row or press Alt+Up or Alt+Down to reorder siblings.
+
+The eye is a view aid. The row says **hidden while you edit, not sent**.
+The element keeps its space. Hiding is never queued or attached.
+Click the eye again, choose **Show all**, close Layers or close Inspect
+to restore visibility.
+
+### Move in the layout
+
+Select one element in base scope. Drag the grip at its top left until the
+line marks where you want it, then release. You can also drop into another
+container. Escape cancels. The round move handle still offsets the element.
+
+Inside a flex or grid list, Inspect previews the move with CSS `order`.
+Your AI assistant gets instructions to change the document order in the
+source. Elsewhere, Inspect moves the element on the page for the preview.
+If React, Vue, Svelte or Angular controls that part of the page, moving
+the node can break the next render. Inspect explains why it refused the
+move and queues nothing.
+
+Each drop takes one undo step. **Reset All** and closing Inspect restore
+the layout. If you already attached the move, undo leaves the attachment
+intact. Choose **Revert the change you sent** to ask your AI assistant
+to put the element back.
+
 ## Send to your AI
 
 - **Attach Changes** in the editor adds the element's changes to agnt's

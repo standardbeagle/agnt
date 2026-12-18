@@ -1095,8 +1095,17 @@ func TestFormatPanelMessageBody_StyleEditTracksNote(t *testing.T) {
 // TestFormatStyleEdit_GroupedGolden compares the Go formatter against the
 // shared golden fixture (also read line for line by the indicator jsdom test).
 func TestFormatStyleEdit_GroupedGolden(t *testing.T) {
-	jsonPath := filepath.Join("testdata", "style-edit", "grouped.json")
-	txtPath := filepath.Join("testdata", "style-edit", "grouped.txt")
+	testStyleEditGolden(t, "grouped")
+}
+
+func TestFormatStyleEdit_MoveGolden(t *testing.T) {
+	testStyleEditGolden(t, "move")
+}
+
+func testStyleEditGolden(t *testing.T, name string) {
+	t.Helper()
+	jsonPath := filepath.Join("testdata", "style-edit", name+".json")
+	txtPath := filepath.Join("testdata", "style-edit", name+".txt")
 
 	rawJSON, err := os.ReadFile(jsonPath)
 	if err != nil {
@@ -1117,20 +1126,21 @@ func TestFormatStyleEdit_GroupedGolden(t *testing.T) {
 	}
 	extractStyleEditData(&info, data)
 
-	if len(info.StyleElements) != 3 {
-		t.Fatalf("expected 3 StyleElements, got %d", len(info.StyleElements))
+	if name == "grouped" {
+		if len(info.StyleElements) != 3 {
+			t.Fatalf("expected 3 StyleElements, got %d", len(info.StyleElements))
+		}
+		if info.StyleSelection.Selected != 3 {
+			t.Fatalf("expected StyleSelection.Selected == 3, got %d", info.StyleSelection.Selected)
+		}
+		if len(info.StyleChanges) != 2 || info.StyleChanges[1].FixedNote != "was auto; now a fixed 240px" {
+			t.Fatalf("expected FixedNote on second change, got %+v", info.StyleChanges)
+		}
 	}
-	if info.StyleSelection.Selected != 3 {
-		t.Fatalf("expected StyleSelection.Selected == 3, got %d", info.StyleSelection.Selected)
-	}
-	if len(info.StyleChanges) != 2 || info.StyleChanges[1].FixedNote != "was auto; now a fixed 240px" {
-		t.Fatalf("expected FixedNote on second change, got %+v", info.StyleChanges)
-	}
-
 	got := formatStyleEditAttachment(info)
 	want := string(wantBytes)
 	if got != want {
-		t.Errorf("grouped golden mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
+		t.Errorf("%s golden mismatch:\n--- got ---\n%s\n--- want ---\n%s", name, got, want)
 	}
 }
 

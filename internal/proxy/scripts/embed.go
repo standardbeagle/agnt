@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -199,6 +201,9 @@ var (
 
 	//go:embed style-editor-loader.js
 	styleEditorLoaderJS string
+
+	//go:embed style-editor-ext-layout.js
+	styleEditorLayoutJS string
 
 	//go:embed override-store.js
 	overrideStoreJS string
@@ -811,6 +816,14 @@ func buildCombinedScript(role Role) string {
 		sb.WriteString("  window.__devtool_style_editor_src = '")
 		sb.WriteString(StyleEditorAssetPath())
 		sb.WriteString("';\n\n")
+		paths := make(map[string]string)
+		for _, name := range StyleEditorExtNames() {
+			paths[name] = StyleEditorExtAssetPath(name)
+		}
+		encoded, _ := json.Marshal(paths) // string keys and values only
+		sb.WriteString("  window.__devtool_style_editor_ext_src = ")
+		sb.Write(encoded)
+		sb.WriteString(";\n\n")
 	}
 
 	// Load modules in dependency order from moduleOrder
@@ -921,4 +934,35 @@ func GetScriptNames() []string {
 		names[i] = m.name + ".js"
 	}
 	return names
+}
+
+// StyleEditorExtAssetPrefix reserves the namespace for on-demand editors.
+const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
+
+var styleEditorExtensions = map[string]string{"layout": styleEditorLayoutJS}
+
+// StyleEditorExtNames returns a fresh sorted list of registered editors.
+func StyleEditorExtNames() []string {
+	names := make([]string, 0, len(styleEditorExtensions))
+	for name := range styleEditorExtensions {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// GetStyleEditorExt returns the script for an on-demand editor.
+func GetStyleEditorExt(name string) (string, bool) {
+	body, ok := styleEditorExtensions[name]
+	return body, ok
+}
+
+// StyleEditorExtAssetPath returns the content-addressed URL or "" for an unknown editor.
+func StyleEditorExtAssetPath(name string) string {
+	body, ok := GetStyleEditorExt(name)
+	if !ok {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(body))
+	return StyleEditorExtAssetPrefix + name + "." + hex.EncodeToString(sum[:8]) + ".js"
 }

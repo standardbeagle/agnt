@@ -369,6 +369,16 @@
         'border-radius: 2px'
       ].join(';');
       container.appendChild(box);
+      if (sel.length === 1 && state.scope === 'base') {
+        var grip = document.createElement('button');
+        grip.textContent = '⠿';
+        grip.title = 'Drag to move in the layout';
+        grip.setAttribute('aria-label', grip.title);
+        grip.setAttribute('data-layout-move-grip', '');
+        grip.style.cssText = 'position:absolute;top:6px;left:6px;padding:0;width:20px;height:20px;border:1px solid white;border-radius:4px;pointer-events:auto;touch-action:none;cursor:grab;color:white;background:' + TOKENS.colors.primary;
+        grip.addEventListener('pointerdown', startLayoutDrag);
+        box.appendChild(grip);
+      }
     }
   }
 
@@ -400,12 +410,181 @@
     }
   }
 
+  var extensions = Object.create(null);
+  var extensionLoads = Object.create(null);
+  var layersOpen = false;
+
+  // Extension boundary. Readers return live selection, scope and panel state.
+  // select follows Re-select. queueMove takes serializable change data plus
+  // local apply/restore callbacks which never enter the attachment. The rest
+  // are shared panel primitives, selector and source lookup, and notices.
+  function extensionHost() {
+    return {
+      selectedElement: function() { return state.selectedElement; },
+      selection: getSelection, isOpen: isOpen, scope: function() { return state.scope; },
+      panel: function() { return state.panel; },
+      select: function(el) {
+        reselectElement(el, safeGenerateSelector(el), generateXPath(el), captureElementScreenshot(el));
+      },
+      queueMove: function(element, change, apply, restore) {
+        return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
+      },
+      placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
+      safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
+      detectReactComponent: detectReactComponent,
+      showNotice: function(root, text) {
+        showNotice('warning', 'Layout move', text);
+        if (!root) return;
+        var alert = root.querySelector('[data-layout-notice]') || document.createElement('div');
+        alert.setAttribute('data-layout-notice', '');
+        alert.setAttribute('role', 'alert');
+        alert.style.cssText = 'padding:6px;font-size:12px;flex-shrink:0';
+        alert.textContent = text;
+        root.insertBefore(alert, root.firstChild);
+      }
+    };
+  }
+
+  window.__devtool_style_editor_ext_register = function(name, factory) {
+    var pending = extensionLoads[name];
+    if (extensions[name]) return;
+    try {
+      var api = factory(extensionHost());
+      if (!api) throw new Error('Missing extension API');
+      extensions[name] = api;
+      if (pending) pending.resolve(api);
+      delete extensionLoads[name];
+    } catch (err) {
+      if (!pending) throw err;
+      pending.fail(err);
+    }
+  };
+
+  function loadExtension(name) {
+    if (extensions[name]) return Promise.resolve(extensions[name]);
+    if (extensionLoads[name]) return extensionLoads[name].promise;
+    var pending = extensionLoads[name] = {};
+    var script = document.createElement('script');
+    pending.promise = new Promise(function(resolve, reject) {
+      pending.resolve = resolve;
+      pending.fail = function(err) {
+        if (extensionLoads[name] !== pending) return;
+        delete extensionLoads[name];
+        script.remove();
+        reject(err);
+        console.error('[StyleEditor] Could not load ' + name, err);
+        var msg = name.charAt(0).toUpperCase() + name.slice(1) + ' could not load. Reload the page to try again.';
+        var toast = window.__devtool_toast;
+        if (toast && typeof toast.error === 'function') toast.error(msg);
+        else if (toast && typeof toast.show === 'function') toast.show(msg, 'error');
+      };
+    });
+    try {
+      var paths = window.__devtool_style_editor_ext_src;
+      if (!paths || !Object.prototype.hasOwnProperty.call(paths, name) || !paths[name]) throw new Error('No extension path');
+      script.src = paths[name];
+      script.setAttribute('data-devtool-style-editor-ext', name);
+      script.onerror = function() { pending.fail(new Error('Could not load ' + script.src)); };
+      script.onload = function() { pending.fail(new Error(name + ' did not register')); };
+      (document.head || document.documentElement).appendChild(script);
+    } catch (err) { pending.fail(err); }
+    return pending.promise;
+  }
+
+  function toggleLayers() {
+    var button = this;
+    layersOpen = !layersOpen;
+    button.setAttribute('aria-pressed', String(layersOpen));
+    if (!layersOpen) {
+      if (extensions.layout) extensions.layout.hide();
+      populatePanelContent(state.panel, state.selectedElement);
+      return;
+    }
+    loadExtension('layout').then(function() {
+      if (layersOpen && button.isConnected) populatePanelContent(state.panel, state.selectedElement);
+    }, function() {
+      if (button.isConnected) {
+        layersOpen = false;
+        button.setAttribute('aria-pressed', 'false');
+      }
+    });
+  }
+
+  function startLayoutDrag(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    var el = state.selectedElement;
+    // Keep the first gesture even if the pointer outruns the asset fetch.
+    var last, release, cancelled;
+    function moved(ev) { last = ev; }
+    function ended(ev) { release = ev; detach(); }
+    function cancel(ev) {
+      if (ev.type === 'keydown' && ev.key !== 'Escape') return;
+      ev.stopPropagation();
+      cancelled = true;
+      detach();
+    }
+    function detach() {
+      window.removeEventListener('pointermove', moved, true);
+      window.removeEventListener('pointerup', ended, true);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('keydown', cancel, true);
+    }
+    window.addEventListener('pointermove', moved, true);
+    window.addEventListener('pointerup', ended, true);
+    window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('keydown', cancel, true);
+    loadExtension('layout').then(function(layout) {
+      detach();
+      if (!cancelled && state.isOpen && state.selectedElement === el &&
+          state.scope === 'base' && state.selection.length === 1) layout.drag(el, e, last, release);
+    }, detach);
+  }
+
+  function reselectElement(el, sel, xpath, screenshotId) {
+    if (el !== state.selectedElement || state.selection.length > 1) {
+      attachPending();
+      state.ledgers = [];
+    }
+    state.selection = [el];
+    var ledger = getLedger(el, true);
+    ledger.selector = sel;
+    ledger.xpath = xpath;
+    ledger.beforeScreenshotId = screenshotId;
+    syncPrimaryLedger();
+    state.shadowModels = [];
+    updateAttachButton();
+    // A new element starts at its base style, not the last one's state.
+    setScope('base');
+    if (state.panel && state.panelPosition) {
+      var moved = avoidElement(state.panelPosition, el);
+      if (moved !== state.panelPosition) {
+        state.panel.style.left = moved.x + 'px';
+        state.panel.style.top = moved.y + 'px';
+        fitPanelHeight(state.panel, moved.y);
+        state.panelPosition = moved;
+        updatePanelGripSide(state.panel, moved.x);
+      }
+    }
+    updatePanelHeader();
+    populatePanelContent(state.panel, el);
+    updateSelectionOutlines();
+    // Every selection path moves the palette and the resize handles to
+    // the element (they follow palette-show). state.selectedElement is
+    // already el, so the palette's "select" echo does not rebuild us.
+    dispatchPaletteShow(el);
+  }
+
   function populatePanelContent(panel, element) {
     var content = panel ? panel.querySelector('#__devtool-style-content') : null;
     if (!content) return;
     content.innerHTML = '';
     state.sections = [];
     if (!element) return;
+    if (layersOpen && extensions.layout) {
+      extensions.layout.show(content);
+      return;
+    }
     state.boxModelContainer = renderBoxModel(element, scrollToBoxModelInput);
     content.appendChild(state.boxModelContainer);
 
@@ -1478,40 +1657,15 @@
     });
     titleBar.appendChild(pinBtn);
 
+    var layersBtn = createTitleButton('Layers', 'Layers', toggleLayers);
+    layersBtn.setAttribute('data-layers-button', '');
+    layersBtn.setAttribute('aria-pressed', 'false');
+    titleBar.appendChild(layersBtn);
+
     // Re-select button
     var reselectBtn = createTitleButton(ICONS.reselect, 'Re-select element', function() {
       if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
-      startSelection(function(el, sel, xpath, screenshotId) {
-        if (el !== state.selectedElement || state.selection.length > 1) attachPending();
-        state.selection = [el];
-        state.ledgers = [];
-        var ledger = getLedger(el, true);
-        ledger.selector = sel;
-        ledger.xpath = xpath;
-        ledger.beforeScreenshotId = screenshotId;
-        syncPrimaryLedger();
-        state.shadowModels = [];
-        updateAttachButton();
-        // A new element starts at its base style, not the last one's state.
-        setScope('base');
-        if (state.panel && state.panelPosition) {
-          var moved = avoidElement(state.panelPosition, el);
-          if (moved !== state.panelPosition) {
-            state.panel.style.left = moved.x + 'px';
-            state.panel.style.top = moved.y + 'px';
-            fitPanelHeight(state.panel, moved.y);
-            state.panelPosition = moved;
-            updatePanelGripSide(state.panel, moved.x);
-          }
-        }
-        updatePanelHeader();
-        populatePanelContent(state.panel, el);
-        updateSelectionOutlines();
-        // Every selection path moves the palette and the resize handles to
-        // the element (they follow palette-show). state.selectedElement is
-        // already el, so the palette's "select" echo does not rebuild us.
-        dispatchPaletteShow(el);
-      });
+      startSelection(reselectElement);
     });
     titleBar.appendChild(reselectBtn);
 
@@ -2089,6 +2243,8 @@
 
   // Remove the panel from the DOM and clean up listeners
   function hidePanel() {
+    layersOpen = false;
+    if (extensions.layout) extensions.layout.hide();
     if (typeof state.activeMenuCloser === 'function') {
       state.activeMenuCloser(false);
     }
@@ -5692,12 +5848,34 @@
 
   // Requests share the element ledger and history, but must never coalesce
   // with a typed CSS value for the same property.
+  // Neither the 200-step history limit nor Attach ends a layout preview.
+  // Unwind across ledgers in reverse drop order, including attached moves.
+  var activeMoves = [];
+  function restoreMoves(element) {
+    for (var i = activeMoves.length - 1; i >= 0; i--) {
+      if (element && activeMoves[i].element !== element) continue;
+      activeMoves.splice(i, 1)[0].restore();
+    }
+    if (layersOpen && extensions.layout && state.isOpen) extensions.layout.refresh();
+  }
+
   function queueRequests(items, redoing) {
     if (!state.isOpen || !items.length) return false;
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       var el = item.element;
-      getLedger(el, true).requests.push(item.change);
+      var ledger = getLedger(el, true);
+      if (item.change.kind === 'move') {
+        if (isElementLockedByFrame(el) || (state.frameClient && state.frameClient.active)) {
+          showNotice('warning', 'Layout move', 'Close responsive editing before moving this element.');
+          return false;
+        }
+        if (!item.apply()) return false;
+        activeMoves.push(item);
+        notifyTransformMoved(el);
+        if (layersOpen) extensions.layout.refresh(el);
+      }
+      ledger.requests.push(item.change);
       if (item.change.kind === 'remove') {
         el.style.setProperty('display', 'none', 'important');
         notifyTransformMoved(el);
@@ -5738,6 +5916,7 @@
     for (var i = ledger.requests.length - 1; i >= 0; i--) {
       var change = ledger.requests[i];
       if (change.kind === 'remove') restoreRemoval(ledger.element, change);
+      if (change.kind === 'move' && activeMoves.length) restoreMoves(ledger.element);
     }
     ledger.requests = [];
   }
@@ -5788,7 +5967,8 @@
           return { element: item.element, change: {
             kind: 'revert', selector: selector, property: ch.property, scope: ch.scope || 'inline',
             original: ch.current, current: original, source: ch.source,
-            fixedNote: ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
+            fixedNote: ch.kind === 'move' ? 'Revert the move of ' + selector + ': put it back ' + ch.original + '.' :
+              ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
               'Revert the change you sent for ' + selector + ': put ' + ch.property +
               ' back from ' + ch.current + ' to ' + original + '.'
           } };
@@ -5850,6 +6030,7 @@
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
     var previousScope = state.scope;
     state.scope = scope || 'base';
+    updateSelectionOutlines();
     state.scopeWidth = Math.round(window.innerWidth);
     applyForcedState();
     // Re-read computed values after adding or removing the forced rules.
@@ -6492,6 +6673,13 @@
           if (index !== -1) ledger.requests.splice(index, 1);
         }
         if (item.change.kind === 'remove') restoreRemoval(item.element, item.change);
+        if (item.change.kind === 'move') {
+          item.restore();
+          var moveIndex = activeMoves.indexOf(item);
+          if (moveIndex >= 0) activeMoves.splice(moveIndex, 1);
+          notifyTransformMoved(item.element);
+          if (layersOpen) extensions.layout.refresh(item.element);
+        }
       }
       state.redo.push(entry);
       updateAttachButton();
@@ -18411,6 +18599,8 @@
       sendFrameBarrier('reset');
       return;
     }
+    restoreMoves();
+    state.history = state.history.filter(function(entry) { return !(entry.requests && entry.kind === 'move'); });
     var ledgersToReset = state.ledgers.length > 0 ? state.ledgers : [{
       element: state.selectedElement,
       changes: state.changes,
@@ -19178,6 +19368,8 @@
       endMainFrameSession({ closeResponsive: true });
     }
     attachPending();
+    layersOpen = false;
+    restoreMoves();
     var hadSelection = !!state.selectedElement;
     state.isOpen = false;
     notifyInspectState();
@@ -19349,7 +19541,9 @@
       var changes = ledger.changes.concat(ledger.requests);
       for (var ci = 0; ci < changes.length; ci++) {
         var ch = changes[ci];
-        var key = changeGroupKey(ch);
+        // Repeated moves can have identical endpoints with a different
+        // intervening move. Keep every drop in the attachment.
+        var key = ch.kind === 'move' ? 'move:' + li + ':' + ci : changeGroupKey(ch);
         var grp = groupByKey[key];
         if (!grp) {
           grp = { key: key, change: ch, ledgers: [] };
@@ -21773,6 +21967,7 @@
     serializeProps: serializeProps,
     captureContextHTML: captureContextHTML,
     sendReactPropsToAgent: sendReactPropsToAgent,
+    _loadExtension: loadExtension,
     _placeMenu: placeMenu,
     _normaliseCssValue: normaliseCssValue,
     _historyLength: function() { return state.history.length; },

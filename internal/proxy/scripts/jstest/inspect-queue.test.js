@@ -7,7 +7,7 @@
 // checks those three agree after each one.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { loadModules, shipped, moduleOrder, withLazyEditor} from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -148,6 +148,16 @@ async function reselectTo(t, id) {
 // Every edit kind: how to make it, the property and scope it lands in, the
 // value, and how to read whether the page shows it.
 const KINDS = [
+  {
+    name: 'layout move',
+    setup: async (t) => {
+      t.win.eval(shipped('style-editor-ext-layout.js'));
+      t.layout = await t.se._loadExtension('layout');
+    },
+    make: (t) => t.layout.move(t.el('a'), t.win.document.body, t.el('c')),
+    prop: 'dom-position', scope: 'inline', value: 'inside html > body after #b before #c',
+    shows: (t) => t.el('a').previousElementSibling === t.el('b'),
+  },
   {
     name: 'style (base)',
     setup: () => {},
@@ -388,7 +398,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       const t = await boot();
       t.se.open(t.el(targetId));
       await tick(10);
-      k.setup(t);
+      await k.setup(t);
       k.make(t);
       await tick(10);
       agree(t, k, 'queued', 'the edit');
@@ -409,7 +419,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       const t = await boot();
       t.se.open(t.el(targetId));
       await tick(10);
-      k.setup(t);
+      await k.setup(t);
       k.make(t);
       await tick(10);
       resetAll(t);
@@ -425,7 +435,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       const t = await boot();
       t.se.open(t.el(targetId));
       await tick(10);
-      k.setup(t);
+      await k.setup(t);
       k.make(t);
       await tick(10);
       await reselectTo(t, 'b');
@@ -439,7 +449,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       const t = await boot();
       t.se.open(t.el(targetId));
       await tick(10);
-      k.setup(t);
+      await k.setup(t);
       k.make(t);
       await tick(10);
       t.win.dispatchEvent(new t.win.Event('beforeunload', { cancelable: true }));
@@ -701,7 +711,7 @@ describe('Inspect: bug fixes', () => {
       const t = await boot();
       t.se.open(t.el('a'));
       await tick(10);
-      k.setup(t);
+      await k.setup(t);
       k.make(t);
       await tick(10);
       attach(t);

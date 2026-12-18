@@ -716,3 +716,46 @@ These are left out on purpose, not overlooked:
 - editing a cross-origin rule in place.
 
 Copy/paste and align/distribute come first if asked for.
+
+## 9. Layers and layout moves
+
+**Layers** replaces the panel content with a tree. Opening it and changing selection rebuild the tree from the page.
+
+- Show the path from `body`, the selected element and its siblings, and one level of its children. Expand a branch to see its children.
+- Show the tag, id, up to two classes and a short excerpt for text-only nodes. Skip agnt's own nodes.
+- Cap the view at 200 rows including the count row, “N more children not shown”.
+- Click or press Enter to select through Re-select. The palette and handles follow. Up and Down move focus. Right and Left expand and collapse.
+- The eye is a view aid. Its label says “hidden while you edit, not sent”. A preview stylesheet applies `visibility: hidden` to `[data-devtool-layer-hidden]`. Nothing is queued or attached. Click the eye again, use **Show all**, close Layers or close Inspect to restore visibility.
+- Drag a row among siblings or use Alt+Up or Alt+Down. A horizontal line marks the insertion point.
+
+**Drag to move in the layout** appears at the top left of a single selection in base scope. The existing offset handle still uses a transform.
+
+- A 2 px line marks the near or far edge of the sibling under the pointer. Use the horizontal midpoint for a flex row or side-by-side items and the vertical midpoint for stacked items. Escape cancels.
+- A different parent must be a container outside the moved subtree. Refuse void and replaced elements, SVG, form controls such as select and textarea, and agnt UI.
+
+**Preview safety**, in order:
+
+1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Ask for document order in the source and name the preview technique.
+2. Otherwise move the node only if the page owns the DOM. Check React fiber keys on the node and both parents. Check Vue, Svelte and Angular markers up the ancestor chains.
+3. Refuse a framework-owned DOM move with a visible explanation. Queue nothing.
+
+**Request.** Each drop is one history step. Both formatters print `fixedNote` verbatim. It names both positions, asks for a source change in document order, rules out positioning and transforms, and names known React components, source files and component crossings.
+
+```js
+{ kind: 'move', property: 'dom-position', scope: 'inline', selector,
+  excerpt, // first 200 characters of outerHTML
+  from: { parentSelector, index, before, after },
+  to:   { parentSelector, index, before, after },
+  preview: 'order' | 'dom', original, current, source, fixedNote }
+```
+
+- Indexes are zero-based. `before` names the next element, `after` the previous one. An empty string marks a boundary. `original` and `current` describe the two positions.
+- Undo removes the preview sheet or restores the original parent and exact next node, including text and comments. Redo reapplies the move. Reset All and closing Inspect unwind previews in reverse order.
+- Attach and Re-select keep the preview. Undo after Attach warns and offers a separate request to put the element back.
+
+## 10. On-demand editor extensions
+
+- Embed each `style-editor-ext-<name>.js` separately. The development bundles carry a JSON map of names to URLs in `window.__devtool_style_editor_ext_src`. Neither the bundle nor the style editor contains the extension code.
+- Serve `/__devtool/style-editor-ext.<name>.<hash>.js`. The hash is the first eight SHA-256 bytes in hex. Cache the current URL immutably. Serve current bytes with `no-store` for an old hash. Unknown names get 404.
+- The first Layers click or layout grip press loads `layout`. Concurrent opens share a promise. The script calls `window.__devtool_style_editor_ext_register(name, factory)`. The factory receives selection readers, panel helpers, source lookup, selection and move queueing. Registration resolves the promise and caches the API.
+- A failed load logs an error, shows a toast and rejects the promise. The next attempt retries.

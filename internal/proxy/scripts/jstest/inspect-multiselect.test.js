@@ -472,9 +472,9 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     expect(t2.attached[0].data.elements.map((e) => e.id)).toEqual(['c1', 'c2']);
   });
 
-  it('indicator formatter matches cmd/agnt/testdata/style-edit/grouped.txt line for line', { timeout: 30_000 }, async () => {
-    const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/grouped.json');
-    const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/grouped.txt');
+  it.each(['grouped', 'move'])('indicator formatter matches %s.txt line for line', { timeout: 30_000 }, async name => {
+    const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.json');
+    const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.txt');
     const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
     const expected = fs.readFileSync(txtPath, 'utf8').trimEnd();
 

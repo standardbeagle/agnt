@@ -605,3 +605,21 @@ func TestBuildShellDocument_DeviceWidthViewport(t *testing.T) {
 		t.Fatalf("shell <head> has no device-width viewport meta: %s", head)
 	}
 }
+
+func TestInstrumentationAssetEditorExtension(t *testing.T) {
+	body, _ := scripts.GetStyleEditorExt("layout")
+	for _, tc := range []struct {
+		path, cache string
+		status      int
+	}{
+		{scripts.StyleEditorExtAssetPath("layout"), "immutable", 200},
+		{scripts.StyleEditorExtAssetPrefix + "layout.0000000000000000.js", "no-store", 200},
+		{scripts.StyleEditorExtAssetPrefix + "missing.0000000000000000.js", "", 404},
+	} {
+		w := httptest.NewRecorder()
+		handleInstrumentationAsset(w, httptest.NewRequest("GET", tc.path, nil))
+		if w.Code != tc.status || !strings.Contains(w.Header().Get("Cache-Control"), tc.cache) || (tc.status == 200 && w.Body.String() != body) {
+			t.Errorf("%s: %d %v", tc.path, w.Code, w.Header())
+		}
+	}
+}

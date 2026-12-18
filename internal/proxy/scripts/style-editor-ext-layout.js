@@ -1,0 +1,458 @@
+// Layers and document-order moves. Loaded on first use by Inspect.
+(function() {
+  'use strict';
+
+  window.__devtool_style_editor_ext_register('layout', function(host) {
+    var colors = host.TOKENS.colors;
+    var selector = host.safeGenerateSelector;
+    var content, tree, selected, cancelDrag, hideSheet;
+    var expanded = [], hidden = [];
+    var hiddenAttr = 'data-devtool-layer-hidden';
+    var cap = 200;
+
+    function refuse(message) {
+      host.showNotice(content || host.panel(), message);
+      return false;
+    }
+
+    function marked(el, forTree) {
+      if (/^__devtool/.test(el.id) || /(^|\s)__devtool/.test(el.getAttribute('class') || '')) return true;
+      if (/^(script|link|style)$/.test(el.localName) && /^\/__devtool/.test(el.getAttribute('src') || el.getAttribute('href') || '')) return true;
+      for (var i = 0; i < el.attributes.length; i++) {
+        var name = el.attributes[i].name;
+        // Scope and resize previews put an oid on real page elements.
+        // They remain movable by grip. Layers omits marked nodes.
+        if (!forTree && name === 'data-devtool-oid' && /^oid-s?[0-9]+$/.test(el.attributes[i].value)) continue;
+        if (name === hiddenAttr && hidden.indexOf(el) !== -1) continue;
+        if (/^(__devtool|data-devtool)/.test(name)) return true;
+      }
+      return false;
+    }
+
+    function own(el, forTree) {
+      for (; el; el = el.parentElement) if (marked(el, forTree)) return true;
+      return false;
+    }
+
+    function ordered(parent) {
+      return /^(inline-)?(flex|grid)$/.test(getComputedStyle(parent).display);
+    }
+
+    // Stable ties preserve DOM order. Read order again after every preview.
+    function children(parent, forTree) {
+      var list = Array.prototype.filter.call(parent.children, function(el) { return !marked(el, forTree); });
+      if (!ordered(parent)) return list;
+      return list.map(function(el, i) {
+        return { el: el, index: i, order: Number(getComputedStyle(el).order) || 0 };
+      }).sort(function(a, b) {
+        return a.order - b.order || a.index - b.index;
+      }).map(function(item) { return item.el; });
+    }
+
+    function framework(el) {
+      if (Object.getOwnPropertyNames(el).some(function(key) {
+        return /^__react(Fiber|InternalInstance)\$/.test(key);
+      })) return 'React';
+      for (; el; el = el.parentElement) {
+        if ('__vue__' in el || '__vueParentComponent' in el || '__vue_app__' in el) return 'Vue';
+        if ('__svelte_meta' in el) return 'Svelte';
+        if (el.hasAttribute('ng-version') || Array.prototype.some.call(el.attributes, function(a) {
+          return /^_ng(host|content)-/.test(a.name);
+        })) return 'Angular';
+      }
+      return '';
+    }
+
+    function container(el) {
+      return el && el.isConnected && el.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+        !/^(html|head|script|style|template|area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr|video|audio|canvas|iframe|object|select|textarea)$/i.test(el.tagName) && !own(el);
+    }
+
+    function allowed(el, parent, order) {
+      if (!host.isOpen() || !el || !el.isConnected || el === document.body || own(el) ||
+          !container(parent) || el.contains(parent)) {
+        return refuse('Choose a container outside the element. Nothing was queued.');
+      }
+      if (!order) {
+        var owner = framework(el) || framework(el.parentElement) || framework(parent);
+        if (owner) return refuse('This list is rendered by ' + owner + '; agnt cannot preview moving it without breaking the page, so nothing was queued.');
+      }
+      return true;
+    }
+
+    function sheet(kind) {
+      var style = document.createElement('style');
+      style.setAttribute('data-devtool', 'layout-' + kind);
+      document.head.appendChild(style);
+      return style;
+    }
+
+    // Target the actual nodes, including anonymous siblings. No marker or
+    // inline style is written to a framework-owned list. Each drop has its
+    // own sheet so undo exposes exactly the previous cascade.
+    function orderCSS(list) {
+      var parent = list[0].parentElement;
+      var path = [];
+      for (var n = parent; n !== document.documentElement; n = n.parentElement) {
+        path.unshift(':nth-child(' + (Array.prototype.indexOf.call(n.parentElement.children, n) + 1) + ')');
+      }
+      var prefix = ':root > ' + path.join(' > ') + ' > ';
+      return list.map(function(el, index) {
+        var pos = Array.prototype.indexOf.call(parent.children, el) + 1;
+        return prefix + ':nth-child(' + pos + '){order:' + index + ' !important}';
+      }).join('\n');
+    }
+
+    function location(parent, list, i) {
+      return { parentSelector: selector(parent), index: i,
+        before: selector(list[i + 1]), after: selector(list[i - 1]) };
+    }
+
+    function summary(loc) {
+      return 'inside ' + loc.parentSelector +
+        (loc.after ? ' after ' + loc.after : ' as its first child') +
+        (loc.before ? ' before ' + loc.before : ' as its last child');
+    }
+
+    function component(el) {
+      var info = host.detectReactComponent(el);
+      if (!info) return '';
+      return info.componentName + (info.source && info.source.fileName ? ' (' + info.source.fileName +
+        (info.source.lineNumber ? ':' + info.source.lineNumber : '') + ')' : '');
+    }
+
+    // before is the target sibling, or null to append. Keep node references
+    // in the callbacks only. nextSibling includes whitespace and comments.
+    function move(el, parent, before) {
+      var old = el.parentElement;
+      var order = old === parent && !!old && ordered(old);
+      if (!allowed(el, parent, order)) return false;
+      var next = el.nextSibling;
+      var prior = children(old);
+      var list = (old === parent ? prior : children(parent)).filter(function(n) { return n !== el; });
+      var index = before ? list.indexOf(before) : list.length;
+      if (index < 0 || (old === parent && index === prior.indexOf(el))) return false;
+      // Keep trailing instrumentation outside the page's own child list.
+      var anchor = before || (index ? list[index - 1].nextSibling : null);
+      list.splice(index, 0, el);
+      var from = location(old, prior, prior.indexOf(el));
+      var to = location(parent, list, index);
+      var name = selector(el);
+      var note = 'Move ' + name + ' in the source: from ' + summary(from) + ' to ' + summary(to) +
+        '. This is a change of document order, not a position offset; do not use absolute positioning or transforms.';
+      if (order) note += ' The preview used CSS order. Change the document order in the source.';
+      var itemComponent = component(el), parentComponent = component(parent);
+      if (itemComponent) note += ' ' + itemComponent + ' renders the moved element.';
+      if (parentComponent) note += ' ' + parentComponent + ' renders the target parent.';
+      if (itemComponent && parentComponent && itemComponent !== parentComponent) note += ' This move crosses components.';
+      var source = host.authoredSourceFor(el, 'order');
+      var change = {
+        kind: 'move', property: 'dom-position', scope: 'inline', selector: name,
+        excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'dom',
+        original: summary(from), current: summary(to), source: source && source.selector ? source : null, fixedNote: note
+      };
+      var preview;
+      function restore() {
+        if (order) preview.remove();
+        else old.insertBefore(el, next && next.parentNode === old ? next : null);
+      }
+      function apply() {
+        if (!allowed(el, parent, order)) return false;
+        var current = children(old);
+        if (el.parentElement !== old || (anchor && anchor.parentNode !== parent) ||
+            order !== (old === parent && ordered(parent)) || current.length !== prior.length ||
+            current.some(function(n, i) { return prior[i] !== n; })) {
+          return refuse('The list changed. Choose the new position again.');
+        }
+        if (order) {
+          preview = sheet('order');
+          preview.textContent = orderCSS(list);
+          if (list.some(function(n, i) { return getComputedStyle(n).order !== String(i); })) {
+            restore();
+            return refuse('The page overrides the order preview. Nothing was queued.');
+          }
+        } else {
+          parent.insertBefore(el, anchor);
+        }
+        return true;
+      }
+      return host.queueMove(el, change, apply, restore);
+    }
+
+    function showAll() {
+      while (hidden.length) hidden.pop().removeAttribute(hiddenAttr);
+      if (hideSheet) hideSheet.remove();
+      hideSheet = null;
+    }
+
+    function toggleEye(el) {
+      var i = hidden.indexOf(el);
+      if (i < 0) {
+        if (!hideSheet) {
+          hideSheet = sheet('visibility');
+          hideSheet.textContent = '[' + hiddenAttr + ']{visibility:hidden !important}';
+        }
+        hidden.push(el);
+        el.setAttribute(hiddenAttr, '');
+      } else {
+        hidden.splice(i, 1);
+        el.removeAttribute(hiddenAttr);
+        if (!hidden.length) showAll();
+      }
+      refresh(el);
+    }
+
+    function label(el) {
+      var text = el.localName + (el.id ? '#' + el.id : '');
+      for (var i = 0; i < Math.min(2, el.classList.length); i++) text += '.' + el.classList[i];
+      if (!el.children.length) text += ' ' + el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40);
+      return text.trim();
+    }
+
+    function button(text, title, action) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      b.textContent = text;
+      b.style.cssText = 'cursor:pointer;border:0;background:transparent;color:inherit;padding:4px';
+      b.onclick = function(e) { e.stopPropagation(); action(); };
+      return b;
+    }
+
+    function focus(row) {
+      if (!row || !row.layerElement) return;
+      var prev = tree.querySelector('[tabindex="0"]');
+      if (prev) prev.tabIndex = -1;
+      row.tabIndex = 0;
+      row.focus();
+    }
+
+    function rowFor(el, depth) {
+      var row = document.createElement('div');
+      var open = expanded.indexOf(el) >= 0;
+      var invisible = hidden.indexOf(el) >= 0;
+      row.setAttribute('role', 'treeitem');
+      row.setAttribute('aria-level', depth);
+      row.setAttribute('aria-selected', el === selected);
+      row.tabIndex = -1;
+      row.style.cssText = 'display:flex;align-items:center;cursor:pointer;touch-action:none;min-height:28px;padding-left:' +
+        (depth - 1) * 12 + 'px;background:' + (el === selected ? colors.surfaceAlt : 'transparent');
+      function toggle() {
+        if (open) expanded.splice(expanded.indexOf(el), 1);
+        else expanded.push(el);
+        refresh(el);
+      }
+      if (Array.prototype.some.call(el.children, function(n) { return !marked(n, true); })) {
+        row.setAttribute('aria-expanded', open);
+        var arrow = button(open ? '▾' : '▸', open ? 'Collapse' : 'Expand', toggle);
+        arrow.tabIndex = -1;
+        row.appendChild(arrow);
+      }
+      var name = document.createElement('span');
+      name.textContent = label(el);
+      name.style.cssText = 'flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      row.appendChild(name);
+      if (invisible) {
+        var hint = document.createElement('small');
+        hint.textContent = 'hidden while you edit, not sent';
+        row.appendChild(hint);
+      }
+      var eye = button(invisible ? '◌' : '◉', invisible ? 'Show' : 'Hide', function() { toggleEye(el); });
+      eye.setAttribute('data-layer-eye', '');
+      eye.tabIndex = -1;
+      row.appendChild(eye);
+      row.onclick = function() { host.select(el); refresh(el); };
+      row.onkeydown = function(e) {
+        if (e.target !== row) return;
+        var up = e.key === 'ArrowUp';
+        if (up || e.key === 'ArrowDown') {
+          if (e.altKey) {
+            var siblings = children(el.parentElement);
+            var i = siblings.indexOf(el);
+            if (siblings[i + (up ? -1 : 1)]) {
+              move(el, el.parentElement, siblings[i + (up ? -1 : 2)] || null);
+            }
+          } else focus(up ? row.previousElementSibling : row.nextElementSibling);
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          if (row.hasAttribute('aria-expanded') && open === (e.key === 'ArrowLeft')) toggle();
+          else if (e.key === 'ArrowRight' && open) focus(row.nextElementSibling);
+          else if (e.key === 'ArrowLeft') focus(findRow(el.parentElement));
+        } else if (e.key === 'Enter') row.click();
+        else if (e.key === ' ') toggleEye(el);
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      row.addEventListener('pointerdown', function(e) {
+        if (e.button === 0 && !e.target.closest('button')) drag(el, e, null, null, row);
+      });
+      row.layerElement = el;
+      return row;
+    }
+
+    function findRow(el) {
+      for (var i = 0; i < tree.children.length; i++) {
+        if (tree.children[i].layerElement === el) return tree.children[i];
+      }
+      return null;
+    }
+
+    function refresh(focusEl) {
+      if (!content) return;
+      content.textContent = '';
+      if (hidden.length) content.appendChild(button('Show all', 'Show all', function() { showAll(); refresh(); }));
+      tree = document.createElement('div');
+      tree.setAttribute('data-layers-tree', '');
+      tree.setAttribute('role', 'tree');
+      tree.setAttribute('aria-label', 'Layers');
+      content.appendChild(tree);
+      var count = 0;
+      var target = focusEl || selected;
+      function visit(el, depth) {
+        if (count++ < cap) tree.appendChild(rowFor(el, depth));
+        else if (el === target) {
+          // Keep the focused item reachable even at the end of a long list.
+          tree.replaceChild(rowFor(el, depth), tree.lastChild);
+        }
+        if (expanded.indexOf(el) < 0) return;
+        if (el !== selected && el !== selected.parentElement && el.contains(selected)) {
+          var child = selected;
+          while (child.parentElement !== el) child = child.parentElement;
+          visit(child, depth + 1);
+        } else {
+          children(el, true).forEach(function(n) { visit(n, depth + 1); });
+        }
+      }
+      if (selected && document.body.contains(selected) && !own(selected, true)) visit(document.body, 1);
+      else tree.textContent = 'This element is outside the page layers.';
+      if (count > cap) {
+        (tree.lastChild.layerElement === target ? tree.lastChild.previousElementSibling : tree.lastChild).remove();
+        var more = document.createElement('div');
+        more.textContent = (count - cap + 1) + ' more children not shown';
+        more.setAttribute('role', 'status');
+        tree.appendChild(more);
+      }
+      var current = findRow(focusEl || selected) || tree.firstElementChild;
+      if (current) current.tabIndex = 0;
+      if (focusEl) focus(current);
+    }
+
+    function show(root) {
+      content = root;
+      selected = host.selectedElement();
+      expanded = [];
+      for (var n = selected; n; n = n.parentElement) expanded.push(n);
+      refresh();
+    }
+
+    function hide() {
+      if (cancelDrag) cancelDrag();
+      showAll();
+      expanded = [];
+      selected = tree = content = null;
+    }
+
+    function horizontal(parent, target) {
+      var css = getComputedStyle(parent);
+      if (/flex$/.test(css.display)) return !/^column/.test(css.flexDirection);
+      var rect = target.getBoundingClientRect();
+      return Array.prototype.some.call(parent.children, function(n) {
+        if (n === target || marked(n)) return false;
+        var r = n.getBoundingClientRect();
+        return r.top < rect.bottom && r.bottom > rect.top && (r.left >= rect.right || r.right <= rect.left);
+      });
+    }
+
+    function dropPoint(el, e, inTree) {
+      var x = e.clientX, y = e.clientY;
+      var root = inTree ? tree.getRootNode() : document;
+      var hit;
+      if (inTree) {
+        hit = root.elementFromPoint ? root.elementFromPoint(x, y) : e.target;
+      } else {
+        // agnt's own UI (palette, handles, outlines) can sit over the drop
+        // point: look through it to the page element under the pointer.
+        var stack = root.elementsFromPoint ? root.elementsFromPoint(x, y) :
+          [root.elementFromPoint ? root.elementFromPoint(x, y) : e.target];
+        for (var si = 0; si < stack.length && !hit; si++) {
+          if (stack[si] && stack[si].nodeType === 1 && !own(stack[si])) hit = stack[si];
+        }
+      }
+      if (!hit || !hit.closest) return null;
+      var row = inTree && hit.closest('[role="treeitem"]');
+      if (inTree && (!row || !tree.contains(row))) return null;
+      var target = inTree ? row.layerElement : hit;
+      if (!target || own(target) || el.contains(target)) return null;
+      var parent = el.parentElement;
+      if (!inTree && parent.contains(target) && target !== parent) {
+        while (target.parentElement !== parent) target = target.parentElement;
+      }
+      var rect = (row || target).getBoundingClientRect();
+      if (!inTree && /^(absolute|fixed)$/.test(getComputedStyle(target).position) && target.parentElement === parent) return null;
+      if (target.parentElement !== parent) {
+        if (inTree || !container(target)) return null;
+        return { parent: target, before: null, x: rect.left, y: rect.bottom, width: rect.width, height: 2 };
+      }
+      var across = !inTree && horizontal(parent, target);
+      var far = across ? x >= rect.left + rect.width / 2 : y >= rect.top + rect.height / 2;
+      var css = getComputedStyle(parent);
+      var reverse = !inTree && /flex$/.test(css.display) && /reverse$/.test(css.flexDirection);
+      if (across && css.direction === 'rtl') reverse = !reverse;
+      var siblings = children(parent).filter(function(n) { return n !== el; });
+      return {
+        parent: parent, before: far !== reverse ? siblings[siblings.indexOf(target) + 1] || null : target,
+        x: across && far ? rect.right : rect.left, y: !across && far ? rect.bottom : rect.top,
+        width: across ? 2 : rect.width, height: across ? rect.height : 2
+      };
+    }
+
+    function drag(el, start, last, release, row) {
+      if (cancelDrag) cancelDrag();
+      var line, point;
+      function update(e) {
+        if (!line && Math.abs(e.clientX - start.clientX) + Math.abs(e.clientY - start.clientY) < 3) return;
+        if (!line) {
+          line = document.createElement('div');
+          line.setAttribute('data-layout-insertion', '');
+          line.style.cssText = 'position:fixed;pointer-events:none;z-index:' + host.SE_Z.critical + ';background:' + colors.primary;
+          var mount = host.panel().getRootNode();
+          (mount === document ? document.body : mount).appendChild(line);
+        }
+        point = dropPoint(el, e, !!row);
+        line.style.display = point ? 'block' : 'none';
+        if (!point) return;
+        line.style.left = point.x + 'px';
+        line.style.top = point.y + 'px';
+        line.style.width = point.width + 'px';
+        line.style.height = point.height + 'px';
+      }
+      function finish(e) {
+        update(e);
+        cancel();
+        if (!line) return;
+        if (!point) refuse('Choose a valid layout position. Nothing was queued.');
+        else move(el, point.parent, point.before);
+      }
+      function cancel(e) {
+        if (e && e.type === 'keydown' && e.key !== 'Escape') return;
+        if (e) e.stopPropagation();
+        if (line) line.remove();
+        window.removeEventListener('pointermove', update, true);
+        window.removeEventListener('pointerup', finish, true);
+        window.removeEventListener('pointercancel', cancel, true);
+        window.removeEventListener('keydown', cancel, true);
+        cancelDrag = null;
+      }
+      cancelDrag = cancel;
+      window.addEventListener('pointermove', update, true);
+      window.addEventListener('pointerup', finish, true);
+      window.addEventListener('pointercancel', cancel, true);
+      window.addEventListener('keydown', cancel, true);
+      if (last) update(last);
+      if (release) finish(release);
+    }
+
+    return { show: show, hide: hide, refresh: refresh, drag: drag, move: move };
+  });
+})();
