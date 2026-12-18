@@ -5114,14 +5114,12 @@
     return slot;
   }
 
-  // rowHasQueuedChange: with one element selected, a rule action belongs on
-  // a row the user has changed or already took to a rule (it turns that
-  // change into a rule change). Offering it on every row of an untouched
-  // element filled the panel with buttons.
+  // rowHasQueuedChange: a rule action belongs on a row the user has changed
+  // or already took to a rule (it turns that change into a rule change).
+  // Offering it on every row filled the panel with buttons, one or many
+  // elements selected.
   function rowHasQueuedChange(property) {
     var sel = activeSelection();
-    // With several elements selected, rule edits are the point of the row.
-    if (sel.length > 1) return true;
     for (var i = 0; i < sel.length; i++) {
       var ledger = getLedger(sel[i], false);
       var list = ledger ? ledger.changes : (sel[i] === state.selectedElement ? state.changes : null);
@@ -21436,6 +21434,9 @@
     // editVariable(name, value, scopeElement, scopeSelector): a token edit,
     // as the CSS Variables rows make it (for scripted callers and tests).
     editVariable: applyVariableEdit,
+    // editProperty(property, value): a typed edit through the same path as a
+    // row (one history step, every selected element).
+    editProperty: function(property, value) { applyInlineStyleEdit(property, value, undefined, undefined, { commitStep: true }); refreshAllRuleEditSlots(); },
     scopeResize: scopeResize,
     queueResize: queueResize,
     queueMultiResize: queueMultiResize,

@@ -832,14 +832,18 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     expect(t.se.getChanges(t.el('c2')).find((c) => c.property === 'color')?.current).toBe('rgb(10, 20, 30)');
   });
 
-  it('with one element selected, rule actions appear only on a row the user changed', async () => {
+  it('rule actions appear only on a row the user changed, one element or several', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
     await tick();
     expect(t.panel().querySelector('[data-apply-to-rule], [data-add-to-rule]')).toBeNull();
     t.se.setSelection([t.el('c1'), t.el('c2')]);
     await tick();
-    expect(t.panel().querySelector('[data-apply-to-rule], [data-add-to-rule]')).not.toBeNull();
+    expect(t.panel().querySelector('[data-apply-to-rule], [data-add-to-rule]')).toBeNull();
+    t.se.editProperty('padding', '20px');
+    await tick();
+    expect(t.panel().querySelector('[data-property-row="padding"] [data-apply-to-rule], [data-property-row="padding"] [data-add-to-rule]')).not.toBeNull();
+    expect(t.panel().querySelector('[data-property-row="display"] [data-apply-to-rule], [data-property-row="display"] [data-add-to-rule]')).toBeNull();
   });
 
   it('Add to a rule orders by fewest extra matches, filters inactive/@container, and hides both in non-base scopes or cross-origin sheets', async () => {
@@ -859,7 +863,10 @@ describe('E7b: In-place rule edits (base scope only)', () => {
     expect(candRes.candidates[1].extraMatches).toBe(4);
     expect(candRes.candidates.some((c) => c.media && c.media.includes('9999px'))).toBe(false);
 
-    // UI button appears in base scope (display is in computed styles, declared by no shared rule).
+    // UI button appears in base scope on a changed row (display is in
+    // computed styles, declared by no shared rule).
+    t.se.editProperty('display', 'flex');
+    await tick();
     const addBtn = t.panel().querySelector('[data-property-row="display"] [data-add-to-rule]');
     expect(addBtn).not.toBeNull();
     expect(addBtn.textContent).toBe('Add to a rule');
