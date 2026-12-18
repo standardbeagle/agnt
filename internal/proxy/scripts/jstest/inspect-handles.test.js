@@ -311,7 +311,7 @@ describe('Inspect: the quick palette shows the element as it is', () => {
     expect(pal.dataset.elementType).toBe('button');
     const ctl = (id) => pal.querySelector(`[data-palette-ctl="${id}"] input`);
     expect(ctl('border-radius')).not.toBeNull();
-    expect(ctl('padding').value).toBe('8');
+    expect(ctl('padding').value).toBe('8 12'); // padding: 8px 12px, kept as written
     expect(ctl('background-color').value).toBe('#b8bec8');
     expect(ctl('color').value).toBe('#ffffff');
   });
