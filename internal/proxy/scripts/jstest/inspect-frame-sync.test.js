@@ -42,8 +42,25 @@ afterEach(() => {
   }
 });
 
-function flush(ms = 15) {
-  return new Promise((r) => setTimeout(r, ms));
+// Real timers, captured before any test fakes them.
+const realSetTimeout = globalThis.setTimeout;
+const activeLogs = [];
+const sleepReal = (ms) => new Promise((r) => realSetTimeout(r, ms));
+const traffic = () => activeLogs.reduce((n, l) => n + l.f2m.length + l.m2f.length, 0);
+
+// flush waits at least ms, then until the bridged channels have been quiet
+// for three 10ms checks (at most 3s). A fixed sleep was enough on an idle
+// machine and not on a loaded runner, where the handshake had not finished.
+async function flush(ms = 15) {
+  await sleepReal(ms);
+  let last = traffic();
+  let quiet = 0;
+  const until = Date.now() + 3000;
+  while (quiet < 3 && Date.now() < until) {
+    await sleepReal(10);
+    const now = traffic();
+    if (now === last) quiet++; else { quiet = 0; last = now; }
+  }
 }
 
 function bootRuntime(html, opts = {}) {
@@ -98,6 +115,8 @@ function createBridgedChannels(hooks = {}) {
   });
 
   const log = { f2m: [], m2f: [] };
+  activeLogs.push(log);
+  cleanups.push(() => { const i = activeLogs.indexOf(log); if (i >= 0) activeLogs.splice(i, 1); });
 
   frameCh.port1.onmessage = (ev) => {
     const msg = ev.data;
@@ -153,6 +172,10 @@ async function setupPair(opts = {}) {
   });
 
   await flush(30);
+  // The handshake (hello and sync) must be done before a test commits.
+  const until = Date.now() + 3000;
+  while (!(frame.fs.getFrameClient() && frame.fs.getFrameClient().active) && Date.now() < until) await sleepReal(10);
+  expect(frame.fs.getFrameClient() && frame.fs.getFrameClient().active, 'frame session active').toBe(true);
   return { main, frame, bridge, session };
 }
 
