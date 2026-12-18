@@ -12,7 +12,9 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
   };
   var transforms = {
     translate: '0px, 0px', translateX: '0px', translateY: '0px', rotate: '0deg',
-    scale: '1, 1', scaleX: '1', scaleY: '1', skew: '0deg, 0deg', skewX: '0deg', skewY: '0deg'
+    scale: '1, 1', scaleX: '1', scaleY: '1', skew: '0deg, 0deg', skewX: '0deg', skewY: '0deg',
+    perspective: '800px', rotateX: '0deg', rotateY: '0deg', rotateZ: '0deg', rotate3d: '0, 1, 0, 0deg',
+    translateZ: '0px', translate3d: '0px, 0px, 0px', scaleZ: '1', scale3d: '1, 1, 1'
   };
   var presets = ['ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', 'step-start', 'step-end'];
   var choices = {
@@ -25,7 +27,12 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     animation: { name: 'none', duration: '0s', 'timing-function': 'ease', delay: '0s',
       'iteration-count': '1', direction: 'normal', 'fill-mode': 'none', 'play-state': 'running' }
   };
+  var spatial = {
+    'transform-origin': '50% 50%', 'perspective-origin': '50% 50%', perspective: 'none',
+    'transform-style': 'flat', 'backface-visibility': 'visible'
+  };
   var sentinels = {
+    perspective: '777px', 'perspective-origin': '7px 9px', 'transform-style': 'preserve-3d', 'backface-visibility': 'hidden',
     filter: 'blur(7px)', 'backdrop-filter': 'blur(7px)', transform: 'translateX(7px)',
     translate: '7px', rotate: '7deg', scale: '1.75', 'transform-origin': '7px 9px',
     transition: 'opacity 7s', animation: 'agnt-probe 7s', property: 'opacity',
@@ -86,7 +93,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         return layer;
       });
       if (items.indexOf(null) >= 0) return null;
-    } else if (/^(transition-|animation-)/.test(prop) || prop === 'transform-origin') {
+    } else if (/^(transition-|animation-)/.test(prop) || own(spatial, prop)) {
       if (!parts(text)) return null;
       items = [{ raw: text }];
     } else if (text === 'none') {
@@ -124,6 +131,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       return style.getPropertyValue(prop);
     }
     return {
+      initial: spatial[prop] || (/^(transform|translate|rotate|scale)$/.test(prop) ? 'none' : ''),
       parse: function(text) { return parse(prop, text); },
       serialise: function(model) { return serialise(prop, model); },
       equals: function(a, b) {
@@ -131,9 +139,11 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         return !!css && css === canonical(b);
       },
       rejectNotice: 'The browser rejected this value.',
-      pickSentinel: function(c) {
+      pickSentinel: function(c, specified) {
         var probe = sentinels[key];
+        if (key === 'transform' && (specified === probe || c === 'matrix(1, 0, 0, 1, 7, 0)')) return 'translateY(11px)';
         if (c !== probe) return probe;
+        if (own(spatial, key)) return spatial[key];
         return defaults.animation[key] || defaults.transition[key] || (key === 'transform-origin' ? '0px 0px' : 'none');
       }
     };
@@ -298,9 +308,9 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     paint();
   }
 
-  function open(kind, prop, anchor, input, onChange, fallback) {
+  function open(kind, prop, anchor, input, onChange, fallback, geometry) {
     var el = host.selectedElement(), panel = host.panel(), scope = host.scopeLabel();
-    var items, longhands, cancelDrag, restoreLive, restoreReplay, release;
+    var rings, items, longhands, cancelDrag, restoreLive, restoreReplay, release;
     var stack = window.__devtoolOverlayStack, stackId = 'style-editor-effects';
     var pop = document.createElement('div');
     pop.setAttribute('data-' + kind + '-editor', '');
@@ -323,6 +333,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (pop._closeUnitMenu) pop._closeUnitMenu(false);
       if (cancelDrag) cancelDrag();
       restore();
+      if (rings) rings.close();
       document.removeEventListener('mousedown', outside, true);
       if (stack) stack.pop(stackId);
       else document.removeEventListener('keydown', escape, true);
@@ -333,6 +344,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     }
     function outside(e) {
       var path = e.composedPath ? e.composedPath() : [e.target];
+      if (rings && path.indexOf(rings.node) >= 0) return;
       if (path.indexOf(pop) < 0 && path.indexOf(anchor) < 0) close(false);
     }
     function escape(e) {
@@ -420,6 +432,8 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       return true;
     }
     function refresh(p) {
+      if (cancelDrag) cancelDrag();
+      if (rings && p === 'perspective') return render();
       if (p === prop || (kind === 'motion' && p && p.indexOf(prop + '-') === 0)) read();
     }
     function write(next, live, key) {
@@ -491,7 +505,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       }
       input.setCommittedValue(out);
       var options = { commitStep: true };
-      if (prop !== 'transform-origin' && (kind !== 'motion' || off.length || items.some(function(item) { return item.off; }))) {
+      if (!own(spatial, prop) && (kind !== 'motion' || off.length || items.some(function(item) { return item.off; }))) {
         options.layersOff = options.shadowModel = off;
         options.prevShadowModel = host.savedOff(prop);
       }
@@ -509,8 +523,18 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       body.textContent = '';
       tools.textContent = '';
       if (kind === 'motion') renderMotion();
-      else if (prop === 'transform-origin') renderOrigin();
+      else if (/-origin$/.test(prop)) renderOrigin();
+      else if (prop === 'perspective') {
+        field(body, prop, items[0].raw, null, function(v) {
+          if (!v || /%$/.test(v) || parseFloat(v) < 0) return invalid();
+          replace(0, v);
+        });
+      } else if (own(spatial, prop)) {
+        var choices = prop === 'transform-style' ? ['flat', 'preserve-3d'] : ['visible', 'hidden'];
+        body.appendChild(ui.segmented(choices, items[0].raw, function(v) { replace(0, v); }));
+      }
       else renderFunctions();
+      if (rings) rings.place();
       tools.style.display = tools.childElementCount ? 'flex' : 'none';
       if (pop.isConnected) {
         // Undo and multi-selection refresh rebuild the panel row.
@@ -526,15 +550,36 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       }
     }
     function renderOrigin() {
+      var coords = words(items[0].raw);
+      if (!coords || !coords.length || coords.length > 3 || /var\(/i.test(items[0].raw)) {
+        node(body, 'div', 'Kept as written. Edit in the CSS field.');
+        return;
+      }
+      var z = coords.length === 3 ? coords.pop() : '';
+      if (coords.length === 1) coords.push('center');
+      if (/^(top|bottom)$/i.test(coords[0]) || /^(left|right)$/i.test(coords[1])) coords.reverse();
       var grid = node(body, 'div', '', 'display:grid;grid-template-columns:repeat(3,30px);gap:3px;margin:auto;width:max-content');
       for (var i = 0; i < 9; i++) {
         (function(value) {
-          var b = button(grid, '●', value, 'transform-origin', function() { replace(0, value); });
-          b.setAttribute('aria-pressed', String(items[0].raw === value));
-          if (items[0].raw === value) b.style.color = colors.primary;
+          var b = button(grid, '●', value, prop, function() { replace(0, value + (z ? ' ' + z : '')); });
+          b.setAttribute('aria-pressed', String(coords.join(' ') === value));
+          if (coords.join(' ') === value) b.style.color = colors.primary;
         })((i % 3 * 50) + '% ' + (Math.floor(i / 3) * 50) + '%');
       }
-      field(body, 'origin', items[0].raw, null, function(v) { replace(0, v); });
+      var fields = row(body);
+      if (z) coords.push(z);
+      (prop === 'transform-origin' ? ['x','y','z'] : ['x','y']).forEach(function(key, i) {
+        field(fields, key, coords[i] || '0px', null, function(v) {
+          if (!v || (i === 2 && /%$/.test(v))) return invalid();
+          var next = coords.slice();
+          next[i] = v;
+          replace(0, next.join(' '));
+        });
+      });
+      field(body, 'origin', items[0].raw, null, function(v) {
+        if (!v || (words(v).length === 3 && /%$/.test(v))) return invalid();
+        replace(0, v);
+      });
     }
     var activeEffectId;
     function cardFor(item, i, title, fixed, primary) {
@@ -575,17 +620,117 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       }
       return card.body;
     }
+    function decompose(i, card) {
+      var candidate = geometry.decompose(items[i].raw);
+      if (candidate.error) { notice.textContent = candidate.error; return; }
+      var next = copy(items);
+      next.splice.apply(next, [i, 1].concat(parse(prop, candidate.css)));
+      var out = serialise(prop, next);
+      function verify() {
+        if (host.selection().length !== 1 || !el.isConnected) {
+          notice.textContent = 'Select one rendered element to verify this matrix.';
+          return false;
+        }
+        // The page oracle is still C0. Compare the first parse with our
+        // source list and the browser's re-parse with the proposed list.
+        var opts = guardOptions(prop), equal = opts.equals;
+        opts.serialise = function() { return out; };
+        opts.equals = function(before, after) { return equal(before, items) && equal(next, after); };
+        var checked = probe(el, prop, function() { return host.openGuard(el, prop, opts); });
+        if (!checked.ok || checked.uncheckedPage) {
+          notice.textContent = checked.reason === 'roundtrip' ? 'The proposed functions do not reproduce the computed matrix exactly.' :
+            checked.notice || 'Cannot verify this matrix on the page.';
+          return false;
+        }
+        return true;
+      }
+      if (!verify()) return;
+      card.querySelector('[data-transform-decompose]').remove();
+      node(card, 'code', candidate.css, 'overflow-wrap:anywhere');
+      button(card, 'Apply functions', 'Replace matrix', 'transform-apply', function() {
+        if (verify()) write(next);
+      });
+    }
+
+    function renderRings() {
+      if (host.selection().length !== 1) return;
+      if (!rings) rings = geometry.gizmo(el, startRing);
+      body.appendChild(ui.caption('Drag X, Y or Z on the page. Shift snaps to 15°.'));
+      var parent = el.parentElement;
+      if (!parent || scope !== 'inline') return;
+      var perspective = getComputedStyle(parent).getPropertyValue('perspective');
+      if (perspective && perspective !== 'none') return;
+      var hint = row(body);
+      hint.appendChild(ui.caption('Parent ' + host.safeGenerateSelector(parent) + ' has no perspective.'));
+      button(hint, 'Add 800px', 'Add perspective on the parent', 'parent-perspective', function() {
+        if (el.parentElement !== parent || (getComputedStyle(parent).getPropertyValue('perspective') || 'none') !== 'none') {
+          notice.textContent = 'The parent or its perspective changed. Check it again.';
+          return render();
+        }
+        var opts = guardOptions('perspective');
+        var checked = host.openGuard(parent, 'perspective', opts);
+        if (checked.ok) checked = host.emitGuard(parent, 'perspective', [{ raw:'800px' }], '800px', opts);
+        if (!checked.ok) { notice.textContent = checked.notice; return; }
+        if (!host.commitPerspective(parent)) {
+          notice.textContent = 'Select the parent in the main page to edit its perspective.';
+          return;
+        }
+        render();
+      });
+    }
+
+    function startRing(axis, cancel) {
+      restore();
+      var source = host.authoredSourceFor(el, 'rotate', scope === 'inline' ? '' : scope);
+      var separate = prop === 'rotate' || host.change('rotate') || el.style.getPropertyValue('rotate') ||
+        host.getScoped(el, scope, 'rotate') || (source && source.value);
+      var p = separate ? 'rotate' : 'transform';
+      var checked = check(p);
+      if (!checked.ok || checked.uncheckedPage) { notice.textContent = checked.notice; return; }
+      var base = p === prop ? items : checked.parsed;
+      if (serialise(p, base) !== checked.sourceValue || (separate && host.savedOff('rotate').length)) {
+        notice.textContent = 'Reopen the current rotation or enable it before dragging.';
+        return;
+      }
+      var index = -1, name = 'rotate' + axis;
+      base.forEach(function(item,i) {
+        if (item.off || index >= 0) return;
+        if (separate || item.name.toLowerCase() === name.toLowerCase()) index = i;
+      });
+      var raw = index < 0 ? '' : base[index].raw;
+      var spin = geometry.rotation(separate || !raw ? raw : raw.slice(raw.indexOf('(')+1,-1), axis, !!separate);
+      if (!spin) { notice.textContent = 'This rotation needs a numeric angle. Edit it in the CSS field.'; return; }
+      cancelDrag = cancel;
+      return function(delta, snap, live) {
+        restore();
+        if (!live) cancelDrag = null;
+        if (!delta || (index < 0 && snap && Math.round(delta/15) === 0)) return;
+        if (!el.isConnected || host.selectedElement() !== el || scope !== host.scopeLabel()) return close(false);
+        if (!live && (host.readValue(el, p) || 'none') !== checked.sourceValue) {
+          notice.textContent = 'The rotation changed during the drag. Reopen the editor.';
+          return;
+        }
+        var value = spin(delta, snap);
+        if (!live && value === raw) return;
+        if (separate && p !== prop) {
+          if (live) { restoreLive = preview(el, p, value); return; }
+          var result = host.emitGuard(el, p, parse(p, value), value, guardOptions(p));
+          if (!result.ok) { notice.textContent = result.notice; return; }
+          host.commitProperties(p, [{ property:p, value:value }]);
+          return;
+        }
+        var next = copy(base);
+        var css = separate ? value : name + '(' + value + ')';
+        if (index < 0) next.push(parse(p, css)[0]);
+        else next[index].raw = css;
+        write(next, live);
+      };
+    }
+
     function renderFunctions() {
       var individual = /^(translate|rotate|scale)$/.test(prop);
       var menu = kind === 'filter' ? filters : transforms;
-      if (kind === 'transform' && items.some(function(item) {
-        return /^(matrix|perspective)|3d$|z$/i.test(item.name) ||
-          (individual && words(item.raw).length > (prop === 'rotate' ? 1 : 2));
-      })) {
-        node(body, 'code', serialise(prop, items));
-        node(body, 'div', 'Edit matrix values in the CSS field.');
-        return;
-      }
+      if (prop === 'transform' || prop === 'rotate') renderRings();
       if (!individual || !items.length) {
         var addRow = tools;
         var pick = individual ? null : field(addRow, 'function', Object.keys(menu)[0], Object.keys(menu), function() {});
@@ -602,7 +747,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         if (first) activeEffectId = first.id || (first.id = 'effect-' + (++seq));
       }
       items.forEach(function(item, i) {
-        var card = cardFor(item, i, item.name, individual);
+        var card = cardFor(item, i, item.name, individual || /^matrix(3d)?$/i.test(item.name));
         var name = item.name, fn = name.toLowerCase();
         var args = individual ? item.raw : item.raw.slice(item.raw.indexOf('(') + 1, -1).trim();
         function update(value, live) {
@@ -650,20 +795,47 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           }
         } else {
           var values = individual ? words(args) : parts(args);
-          if (!/^(translate[xy]?|scale[xy]?|rotate|skew[xy]?)$/.test(fn) || !values ||
-              !values.length || values.length > 2 || !values.every(dimension)) return locked();
+          if (/^matrix(3d)?$/.test(fn)) {
+            locked();
+            if (!item.off) button(card, 'Decompose', 'Check equivalent functions', 'transform-decompose', function() {
+              decompose(i, card);
+            });
+            return;
+          }
+          if (!Object.keys(transforms).some(function(k) { return k.toLowerCase() === fn; }) ||
+              !values || !values.length || values.length > 4) return locked();
           var fields = row(card);
+          var angleIndex = values.length - 1;
+          if (individual && fn === 'rotate') {
+            if (values.length > 1 && /(?:deg|rad|turn)$/i.test(values[0])) angleIndex = 0;
+            if (values.length < 3) {
+              var axis = values.length === 1 ? 'z' : values[1-angleIndex].toLowerCase();
+              if (!/^[xyz]$/.test(axis)) return locked();
+              fields.appendChild(ui.segmented(['x','y','z'], axis, function(a) { update(a + ' ' + values[angleIndex]); }));
+            }
+          }
+          if (!values.every(function(v) { return dimension(v) || (individual && fn === 'rotate' && /^[xyz]$/i.test(v)); })) return locked();
           values.forEach(function(v, index) {
-            var dim = dimension(v), angle = /^(rotate|skew)/.test(fn);
-            var unit = dim.unit || (angle ? 'deg' : /^translate/.test(fn) ? 'px' : '');
-            var range = angle ? ui.turns[unit] || 360 : /^scale/.test(fn) ? 5 : 200;
-            numberControl(fields, fn === 'rotate' ? 'angle' : index || /y$/.test(fn) ? 'y' : 'x',
-              dim.value, unit, -range, range, function(n, live, selected) {
-                var next = values.slice();
-                next[index] = n + (selected || unit);
-                update(next.join(individual ? ' ' : ', '), live);
-              });
+            var dim = dimension(v);
+            if (!dim) return;
+            var rotation = /^rotate/.test(fn) && index === angleIndex;
+            var angle = rotation || /^skew/.test(fn);
+            var unit = dim.unit || (angle ? 'deg' : /^(translate|perspective)/.test(fn) ? 'px' : '');
+            var range = angle ? ui.turns[unit] || 360 : /^scale/.test(fn) ? 5 : fn === 'perspective' ? 2000 : 200;
+            var label = rotation ? 'angle' : fn === 'perspective' ? 'distance' :
+              /[xyz]$/.test(fn) ? fn.slice(-1) : 'xyz'[angleIndex === 0 && index ? index-1 : index];
+            numberControl(fields, label, dim.value, unit, fn === 'perspective' ? 0 : -range, range, function(n, live, selected) {
+              if (fn === 'perspective' && n < 0) return invalid();
+              var next = values.slice();
+              next[index] = n + (selected || unit);
+              update(next.join(individual ? ' ' : ', '), live);
+            });
           });
+          if (individual && /^(translate|scale)$/.test(fn) && values.length < 3) {
+            button(card, '+ Z', 'Set Z separately', 'transform-z', function() {
+              update([values[0], values[1] || (fn === 'scale' ? values[0] : '0px'), fn === 'scale' ? '1' : '0px'].join(' '));
+            });
+          }
           if (values.length === 1 && /^(translate|scale|skew)$/.test(fn)) {
             button(card, '+ Y', 'Set Y separately', 'transform-y', function() {
               update(values[0] + (individual ? ' ' : ', ') + (fn === 'scale' ? values[0] : '0'));
@@ -673,6 +845,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       });
     }
     function invalid() {
+      restore();
       notice.textContent = 'Check the value and its unit.';
       render();
     }

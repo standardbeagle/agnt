@@ -292,7 +292,26 @@ Click the **transform** summary to translate, rotate, scale or skew.
 Drag functions into a different order or turn one off. Your units stay in
 place, including percentages, rem, turns and radians. A move you made with
 the handle appears here too. Use **transform-origin** to pick one of nine
-positions or type a value. Use the **CSS** field for matrices and 3D transforms.
+positions or type coordinates. The Z coordinate takes a length such as
+`10px`. Picking another position keeps that depth.
+
+For a 3D turn, select one element and open **transform** or **rotate**.
+Drag the X, Y or Z ring over the element. Hold Shift to snap to 15°.
+Escape cancels a drag. Each release is one undo step. Inspect updates
+the matching rotation layer or adds one. If the page uses the individual
+**rotate** property, the rings edit that property.
+
+Use **Add 800px** to give the parent perspective when it has none.
+You can undo that change separately. Select the parent to fine-tune
+**perspective**, pick a **perspective-origin**, or set **transform-style**
+to **preserve-3d**. Use **backface-visibility** on a turning card to
+hide its reverse side. The **perspective()** layer applies to the selected
+element itself. Its position in the function list matters.
+
+For a matrix, choose **Decompose** to check for equivalent functions.
+Inspect offers **Apply functions** only when the browser computes exactly
+the same matrix on the element. Otherwise it explains why and leaves the
+matrix intact.
 
 ### Transitions and animations
 
@@ -564,8 +583,8 @@ why. Your AI gets the same explanation with the edit.
   square grip (see **Move in the layout**) changes its place in the
   document order instead.
 - Layout moves work on one element at a time, in the base style.
-- Matrix and 3D transforms are shown read-only in the transform editor and
-  edited as text.
+- You can edit 3D transforms visually. For matrices, edit the numbers in
+  the **CSS** field or choose **Decompose** to check for equivalent functions.
 - `clip-path`, `mask` and `mix-blend-mode` take typed values.
 - A value the visual editor cannot read exactly stays a text row, with a
   note saying why.

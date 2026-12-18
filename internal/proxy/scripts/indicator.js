@@ -4085,6 +4085,7 @@
       appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
       appendClipDescription(lines, sc);
+      if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote);
       if (sc.tracksNote) {
         lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
       }
@@ -4197,6 +4198,7 @@
       appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
       appendClipDescription(lines, sc);
+      if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote);
       if (sc.tracksNote) {
         lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
       }

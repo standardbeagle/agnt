@@ -60,6 +60,9 @@ async function boot(withIndicator = false) {
       get(target, prop) {
         if (prop === 'getPropertyValue') {
           return (p) => {
+            // jsdom has no transform resolver. Supply the computed matrix
+            // for the exact equivalent translation in the decomposition case.
+            if (p === 'transform' && el.dataset.matrix && el.style.transform === 'translate(2px, 3px)') return el.dataset.matrix;
             if (p === 'padding' && !el.style.getPropertyValue('padding') && el.classList && el.classList.contains('card')) {
               const preview = win.document.getElementById('__devtool_scoped_targets')?.sheet;
               const added = [...(preview?.cssRules || [])].find(r => el.matches(r.selectorText) && r.style.padding);
@@ -411,6 +414,7 @@ const KINDS = [
   ].map(([prop, kind, value]) => ({
     name: prop + ' editor',
     setup: async t => {
+      t.win.eval(shipped('style-editor-ext-transform3d.js'));
       t.win.eval(shipped('style-editor-ext-effects.js'));
       press(t.win, t.panel().querySelector(`[data-property-control="${prop}"] [data-${kind}-button]`));
       await tick();
@@ -418,6 +422,66 @@ const KINDS = [
     make: t => press(t.win, t.root.querySelector(`[data-${kind}-editor] [data-${kind}-add]`)),
     prop, scope: 'inline', value,
     shows: t => t.el('a').style.getPropertyValue(prop) === value,
+  })),
+  ...[
+    ['matrix decomposition', 'transform', 'translate(2px, 3px)'],
+    ['3D rotation ring', 'transform', 'rotate(2deg) rotateY(90deg)'],
+    ['individual rotation ring', 'rotate', 'y 100deg'],
+    ['3D transform layer', 'transform', 'rotate(2deg) translate3d(0px, 0px, 0px)'],
+    ['parent perspective', 'perspective', '800px'],
+    ['perspective distance', 'perspective', '900px'],
+    ['perspective origin', 'perspective-origin', '0% 0%'],
+    ['transform depth origin', 'transform-origin', '50% 50% 4px'],
+    ['transform style', 'transform-style', 'preserve-3d'],
+    ['backface visibility', 'backface-visibility', 'hidden'],
+    ['individual translate Z', 'translate', '2px 0px 0px'],
+    ['individual scale Z', 'scale', '2 2 1'],
+  ].map(([name, prop, value]) => ({
+    name, prop, value, scope: 'inline',
+    child: name === 'parent perspective' ? 'stage' : undefined,
+    noRow: name === 'parent perspective' ? 'The parent has its own ledger and no row on the child' : undefined,
+    beforeOpen(t) {
+      const stage = t.win.document.body;
+      stage.id = 'stage';
+      stage.getClientRects = () => [t.el('a').getBoundingClientRect()];
+      if (name === 'matrix decomposition') {
+        t.el('a').style.transform = t.el('a').dataset.matrix = 'matrix(1,0,0,1,2,3)';
+      }
+      if (prop === 'rotate') t.el('a').style.rotate = 'y 10deg';
+      if (prop === 'translate') t.el('a').style.translate = '2px';
+      if (prop === 'scale') t.el('a').style.scale = '2';
+    },
+    async setup(t) {
+      t.win.eval(shipped('style-editor-ext-transform3d.js'));
+      t.win.eval(shipped('style-editor-ext-effects.js'));
+      const row = name === 'parent perspective' || prop === 'rotate' ? 'transform' : prop;
+      press(t.win, t.panel().querySelector(`[data-property-control="${row}"] [data-transform-button]`));
+      await tick();
+    },
+    make(t) {
+      const q = s => t.root.querySelector(s);
+      if (name.endsWith('ring')) {
+        q('[data-rotation-ring=Y]').dispatchEvent(mouse(t, 'pointerdown', 149, 60));
+        t.win.document.dispatchEvent(mouse(t, 'pointermove', 140, 90));
+        t.win.document.dispatchEvent(mouse(t, 'pointerup', 120, 122));
+      } else if (this.child) q('[data-parent-perspective]').click();
+      else if (name === 'matrix decomposition') {
+        q('[data-transform-decompose]').click();
+        q('[data-transform-apply]').click();
+      } else if (prop === 'transform') {
+        q('[data-effect-field=function]').value = 'translate3d';
+        q('[data-transform-add]').click();
+      } else if (prop === 'perspective-origin') q('[data-perspective-origin]').click();
+      else if (prop === 'scale' || prop === 'translate') q('[data-transform-z]').click();
+      else if (prop === 'transform-style' || prop === 'backface-visibility') {
+        [...q('[data-transform-editor]').querySelectorAll('button')].find(b => b.textContent === value).click();
+      } else {
+        const input = q(prop === 'perspective' ? '[data-effect-field=perspective]' : '[data-effect-field=z]');
+        input.value = prop === 'perspective' ? value : '4px';
+        input.dispatchEvent(new t.win.Event('change'));
+      }
+    },
+    shows(t) { return t.el(this.child || 'a').style.getPropertyValue(prop) === value; },
   })),
   {
     name: 'box-shadow (base)',

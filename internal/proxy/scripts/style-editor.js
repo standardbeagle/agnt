@@ -520,6 +520,14 @@
         return getSavedShadowModel(state.selectedElement, prop, editScopeLabel()) || [];
       },
       commitProperties: commitExtensionProperties,
+      commitPerspective: function(parent) {
+        if (state.scope !== 'base' || state.editTarget || getSelection().length !== 1 ||
+            state.selectedElement.parentElement !== parent || isElementLockedByFrame(parent) ||
+            (state.frameClient && state.frameClient.active)) return false;
+        applyMultiStyleEdit([parent], 'perspective', ['800px'], undefined, undefined,
+          { commitStep: true, perspectiveChild: state.selectedElement });
+        return true;
+      },
       commitMove: queueResize,
       watchMenu: function(close, refresh) {
         if (state.activeMenuCloser) state.activeMenuCloser(false);
@@ -3857,7 +3865,8 @@
       'border-image', 'outline'
     ],
     'Effects': [
-      'opacity', 'box-shadow', 'transform', 'transition', 'filter',
+      'opacity', 'box-shadow', 'transform', 'perspective', 'backface-visibility', 'transition', 'filter',
+      'transform-origin', 'transform-style', 'perspective-origin',
       'clip-path', 'mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-mode',
       'backdrop-filter', 'translate', 'rotate', 'scale', 'animation', 'animation-name', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode'
     ]
@@ -3929,6 +3938,8 @@
     // Some CSSOM implementations only enumerate set properties.
     ['position','top','right','bottom','left','gap','flex-direction','flex-wrap','justify-content',
       'align-items','grid-template-columns','grid-template-rows','grid-template-areas','opacity',
+      'transform','transform-origin','translate','rotate','scale','perspective','perspective-origin',
+      'backface-visibility','transform-style',
       'transition','animation','animation-name','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode'].forEach(function(prop) {
       add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
         /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
@@ -4061,14 +4072,14 @@
   var applyingRemoteDesignState = false;
   var designStateListener = null;
 
-  function dispatchDesignStateEdit(property, value) {
+  function dispatchDesignStateEdit(property, value, target) {
     if (applyingRemoteDesignState) return;
     try {
       document.dispatchEvent(new CustomEvent('devtool:design-state', {
         detail: {
           source: 'panel',
           kind: 'edit',
-          selector: state.selector || null,
+          selector: target ? safeGenerateSelector(target) : state.selector || null,
           change: { property: property, value: value }
         }
       }));
@@ -7771,6 +7782,7 @@
           id: nextHistoryId(),
           kind: isScoped ? 'multi-scoped' : 'multi-inline',
           gridParent: opts && opts.gridParent,
+          perspectiveChild: opts && opts.perspectiveChild,
           multi: true,
           property: property,
           scope: label,
@@ -7787,7 +7799,7 @@
       state.boxModelContainer.refresh();
     }
     updateSelectionOutlines();
-    if (!isScoped) dispatchDesignStateEdit(property, primaryValue);
+    if (!isScoped) dispatchDesignStateEdit(property, primaryValue, opts && opts.perspectiveChild && targets[0]);
   }
 
   // before/inlineBefore: the element's computed and inline values before this
@@ -8336,7 +8348,7 @@
         updateSelectionOutlines();
         if (entry.property && !entry.resize && (!entry.scope || entry.scope === 'inline')) {
           var primSub = entry.subs[0];
-          dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '');
+          dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '', entry.perspectiveChild && primSub.elementRef);
         }
         if (state.selectedElement) notifyTransformMoved(state.selectedElement);
         if (entry.attached) {
@@ -8606,6 +8618,7 @@
         multi: true,
         kind: mScope !== 'inline' ? 'multi-scoped' : 'multi-inline',
         gridParent: entry.gridParent,
+        perspectiveChild: entry.perspectiveChild,
         longhands: entry.longhands,
         property: entry.property,
         scope: mScope,
@@ -8726,7 +8739,9 @@
         for (var i1 = 0; i1 < r.subs.length; i1++) {
           var subEl = r.subs[i1].elementRef;
           if (!subEl || !subEl.isConnected) { mWhy = 'an element has left the page'; break; }
-          var selected = r.gridParent
+          var selected = r.perspectiveChild
+            ? state.selectedElement === r.perspectiveChild && r.perspectiveChild.parentElement === subEl
+            : r.gridParent
             ? state.selectedElement === r.gridParent && subEl.parentElement === r.gridParent
             : isInSelection(subEl);
           if (!selected) { mWhy = 'the selection has changed'; break; }
@@ -8760,7 +8775,9 @@
             commitExtensionProperties(r.property, edits);
             if (state.activeShadowRefresh) state.activeShadowRefresh(r.property);
           } else {
-            applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined, { commitStep: true, gridParent: r.gridParent });
+            applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined,
+              { commitStep: true, gridParent: r.gridParent, perspectiveChild: r.perspectiveChild });
+            if (r.perspectiveChild && state.activeShadowRefresh) state.activeShadowRefresh(r.property);
           }
           refreshRowForProperty(r.property);
           if (state.activeGridRefresh) state.activeGridRefresh(r.property);
@@ -15160,10 +15177,12 @@
   // Spec §0 I6: read the most authored value available for (element, property).
   function readVisualSourceValue(element, property) {
     var scopeLabel = editScopeLabel();
-    // 1. Queued current in state.changes
-    for (var i = 0; i < state.changes.length; i++) {
-      if (state.changes[i].property === property && state.changes[i].scope === scopeLabel) {
-        return state.changes[i].current;
+    // 1. Read the target ledger, including when editing a parent.
+    var ledger = getLedger(element, false);
+    var changes = element === state.selectedElement ? state.changes : ledger ? ledger.changes : [];
+    for (var i = 0; i < changes.length; i++) {
+      if (changes[i].property === property && changes[i].scope === scopeLabel) {
+        return changes[i].current;
       }
     }
     // 2. Scoped preview rule (when in state/width scope)
@@ -15225,7 +15244,7 @@
       return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
     }
 
-    var S0 = readVisualSourceValue(original, property);
+    var S0 = readVisualSourceValue(original, property) || opts.initial || '';
     var C0 = rowStyle(element).getPropertyValue(property).trim();
     var parsedS0 = parser(S0);
     if (!parsedS0) {
@@ -15287,7 +15306,10 @@
           specifiedAfter = element.style.getPropertyValue(property).trim();
         }
         var C1 = rowStyle(element).getPropertyValue(property).trim();
-        var cMatches = (C1 === C0) || (opts.initial && !C0 && C1 === opts.initial && !S0) || (C0 === '' && C1 === 'none' && (S0 === '' || S0.toLowerCase() === 'none'));
+        var cMatches = (C1 === C0) ||
+          (opts.initial && !C0 && C1 === opts.initial && !S0) ||
+          (!C0 && C1 === opts.initial && S0 === opts.initial) ||
+          (C0 === '' && C1 === 'none' && (S0 === '' || S0.toLowerCase() === 'none'));
         var reParsed = specifiedAfter ? parser(specifiedAfter) : null;
         var specMatches = true;
         if (opts && typeof opts.specifiedMatches === 'function') {
@@ -19552,12 +19574,18 @@
         if (button.refreshSummary) button.refreshSummary();
         else button.textContent = 'Edit ▾';
       }
-      loadExtension(kind === 'clip' ? 'clip' : 'effects').then(function(api) {
+      function showEditor(api, geometry) {
         ready();
         if (button.isConnected && state.selectedElement === el && editScopeLabel() === scope) {
-          api.open(kind, property, button, input, onChange, fallback);
+          api.open(kind, property, button, input, onChange, fallback, geometry);
         }
-      }, ready);
+      }
+      var effects = loadExtension(kind === 'clip' ? 'clip' : 'effects');
+      if (kind === 'transform') {
+        Promise.all([effects, loadExtension('transform3d')]).then(function(apis) {
+          showEditor(apis[0], apis[1]);
+        }, ready);
+      } else effects.then(showEditor, ready);
     };
     return wrap;
   }
@@ -19566,7 +19594,7 @@
   function detectControlType(property, value) {
     if (property === 'clip-path') return { type: 'clip' };
     if (/^(backdrop-)?filter$/.test(property)) return { type: 'filter' };
-    if (/^(transform(-origin)?|translate|rotate|scale)$/.test(property)) return { type: 'transform' };
+    if (/^(transform(-origin|-style)?|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(property)) return { type: 'transform' };
     if (property === 'animation-name') return { type: 'keyframes' };
     if (/^(transition|animation)$/.test(property)) return { type: 'motion' };
     var v = (value || '').trim();
@@ -19833,7 +19861,7 @@
   function renderControlForRow(property, value, onChange, multiInfo) {
     if (state.editTarget && multiInfo && !multiInfo.mixed) value = multiInfo.primaryValue;
     if (!multiInfo || !multiInfo.mixed) {
-      if (STRUCTURED_PROPERTIES[property] || /^(transform-origin|translate|rotate|scale)$/.test(property)) {
+      if (STRUCTURED_PROPERTIES[property] || /^(transform-origin|transform-style|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(property)) {
         return compoundControl(property, multiInfo && multiInfo.primaryValue || value, onChange);
       }
       return renderControl(property, value, onChange);
@@ -21104,6 +21132,7 @@
       JSON.stringify(ch.token || ''),
       ch.fontNote || '',
       ch.tracksNote || '',
+      ch.threeDNote || '',
       ch.seenAt ? String(ch.seenAt) : '',
       ch.overridesRuleEdit || '',
       ch.overridesRuleSelector || '',
@@ -21128,6 +21157,11 @@
         var ch = changes[ci];
         if (extensions['grid-place'] && ch.tracksNote && /^grid-(area|column|row)$/.test(ch.property)) {
           extensions['grid-place'].updateNote(ledger.element, ch);
+        }
+        if (extensions.transform3d) {
+          var note = extensions.transform3d.note(ledger.element, ch, getLedger);
+          if (note) ch.threeDNote = note;
+          else delete ch.threeDNote;
         }
         // Repeated moves can have identical endpoints with a different
         // intervening move. Keep every drop in the attachment.

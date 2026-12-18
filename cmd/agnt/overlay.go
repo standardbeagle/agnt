@@ -688,7 +688,8 @@ type styleChange struct {
 	TokenDefinitions []tokenDefinition
 	TokenCount       int
 	// LayersOff holds shadow layers the user turned off, with their position among all layers.
-	LayersOff []offLayer `json:"layersOff,omitempty"`
+	LayersOff  []offLayer `json:"layersOff,omitempty"`
+	ThreeDNote string     `json:"threeDNote"`
 	// TracksNote records when editing one track inside a repeat() wrote the repeat out in full.
 	TracksNote string `json:"tracksNote"`
 	// FontNote records when a declared web font was loaded for this preview.
@@ -874,6 +875,7 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 			Original:              getStr(cm, "original"),
 			Current:               getStr(cm, "current"),
 			Token:                 getStr(cm, "token"),
+			ThreeDNote:            getStr(cm, "threeDNote"),
 			TracksNote:            getStr(cm, "tracksNote"),
 			FontNote:              getStr(cm, "fontNote"),
 			Resize:                getStr(cm, "resize"),

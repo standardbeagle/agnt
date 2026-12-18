@@ -16,11 +16,12 @@ async function boot(css, prop = 'transform', inline = '', load = true) {
   el.getBoundingClientRect = () => ({ left: 20, top: 20, right: 220, bottom: 100, width: 200, height: 80 });
   el.getClientRects = () => [el.getBoundingClientRect()];
   const se = win.__devtool_style_editor;
-  win.__devtool_style_editor_ext_src = { effects: '/effects.js' };
+  win.__devtool_style_editor_ext_src = { effects: '/effects.js', transform3d: '/transform3d.js' };
   se.open(el);
   const q = selector => root.querySelector(selector);
   const open = async () => {
     q(`[data-property-control="${prop}"] [data-transform-button]`).click();
+    if (!win.effects) win.eval(shipped('style-editor-ext-transform3d.js'));
     if (!win.effects) win.eval(shipped('style-editor-ext-effects.js'));
     win.effects = await se._loadExtension('effects');
     await Promise.resolve();
@@ -50,10 +51,10 @@ it('keeps units, changes order by drag, and restores disabled layers', async () 
   expect(t.el.style.transform).toBe('translate(3rem, 30%) rotate(.5turn)');
 });
 
-it.each(['matrix(1,0,0,1,2,3)', 'translate3d(2px,3px,4px)'])('keeps %s read only', async css => {
+it.each(['matrix(1,0,0,1,2,3)'])('keeps %s read only', async css => {
   const t = await boot('#a{transform:' + css + '}');
-  expect(t.q('[data-transform-editor]').textContent).toContain('Edit matrix values in the CSS field.');
-  expect(t.q('[data-transform-add]')).toBeNull();
+  expect(t.q('[data-transform-decompose]')).toBeTruthy();
+  expect(t.q('[data-transform-field]')).toBeNull();
   expect(t.change()).toBeUndefined();
 });
 
@@ -88,4 +89,147 @@ it('retains individual rotation units and authored transform whitespace', async 
   expect(t.change()).toMatchObject({property: 'rotate', current: '2rad'});
   const raw = 'translate( 20%,  1rem )   rotate(.25turn)';
   expect(t.win.effects.serialise('transform', t.win.effects.parse('transform', raw))).toBe(raw);
+});
+
+it.each([
+  ['perspective(50rem)', 'distance', '51', 'perspective(51rem)'],
+  ['rotateX(.5turn)', 'angle', '1', 'rotateX(1turn)'],
+  ['rotateY(2rad)', 'angle', '3', 'rotateY(3rad)'],
+  ['rotateZ(10grad)', 'angle', '15', 'rotateZ(15grad)'],
+  ['rotate3d(1, 2, 3, 45deg)', 'z', '4', 'rotate3d(1, 2, 4, 45deg)'],
+  ['translateZ(-2em)', 'z', '5', 'translateZ(5em)'],
+  ['translate3d(30%, 4vw, 1rem)', 'y', '6', 'translate3d(30%, 6vw, 1rem)'],
+  ['scaleZ(2)', 'z', '3', 'scaleZ(3)'],
+  ['scale3d(1, 2, 3)', 'y', '4', 'scale3d(1, 4, 3)'],
+])('round trips and edits %s', async (css, field, next, expected) => {
+  const t = await boot('#a{transform:' + css + '}');
+  expect(t.win.effects.serialise('transform', t.win.effects.parse('transform', css))).toBe(css);
+  t.edit(field, next);
+  expect(t.change().current).toBe(expected);
+});
+
+it.each([
+  ['matrix(1,0,0,1,2,3)', 'translate(2px, 3px)'],
+  ['matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,2,3,4,1)', 'translate3d(2px, 3px, 4px)'],
+])('only proposes %s after the page reports an identical matrix', async (matrix, css) => {
+  const t = await boot('#a{transform:' + matrix + '}');
+  const computed = t.win.getComputedStyle.bind(t.win);
+  let exact = false;
+  // jsdom returns the function text. Model the browser's resolved matrix
+  // independently of the candidate, including a changed value before Apply.
+  t.win.getComputedStyle = (el, pseudo) => {
+    const style = computed(el, pseudo);
+    if (el === t.el && el.style.transform === css) style.transform = exact ? matrix : 'matrix(1,0,0,1,2,3.00001)';
+    return style;
+  };
+  const check = () => t.q('[data-transform-decompose]').click();
+  check();
+  expect(t.q('[data-transform-editor-notice]').textContent).toMatch(/exactly/);
+  expect(t.q('[data-transform-apply]')).toBeNull();
+  exact = true;
+  check();
+  expect(t.el.style.transform).toBe('');
+  expect(t.change()).toBeUndefined();
+  exact = false;
+  t.q('[data-transform-apply]').click();
+  expect(t.change()).toBeUndefined();
+  exact = true;
+  t.q('[data-transform-apply]').click();
+  expect(t.change().current).toBe(css);
+  t.se.undo();
+  expect(t.el.style.transform).toBe('');
+});
+
+function dragY(t, end = 'pointerup', shiftKey = false) {
+  const event = (type, clientX, clientY) => new t.win.MouseEvent(type, {
+    bubbles: true, composed: true, clientX, clientY, shiftKey,
+  });
+  t.q('[data-rotation-ring=Y]').dispatchEvent(event('pointerdown', 149, 60));
+  t.win.document.dispatchEvent(event('pointermove', 140, 90));
+  expect(t.change()).toBeUndefined();
+  t.win.document.dispatchEvent(event(end, shiftKey ? 145 : 120, shiftKey ? 100 : 122));
+}
+
+it('previews multiple moves, cancels, snaps absolute angles and commits a single step', async () => {
+  const t = await boot('#a{transform:rotateY(4deg) translateZ(1rem)}');
+  dragY(t, 'pointercancel');
+  expect(t.el.style.transform).toBe('');
+  dragY(t, 'pointerup', true);
+  expect(t.change().current).toBe('rotateY(45deg) translateZ(1rem)');
+  t.se.undo();
+  expect(t.change()).toBeUndefined();
+  expect(t.el.style.transform).toBe('');
+  dragY(t);
+  expect(t.change().current).toBe('rotateY(94deg) translateZ(1rem)');
+});
+
+it('keeps individual rotation units and queues the parent separately', async () => {
+  const t = await boot('#a{transform:none;rotate:y .25turn}');
+  const parent = t.el.parentElement;
+  parent.getClientRects = t.el.getClientRects;
+  dragY(t);
+  expect(t.change()).toMatchObject({ property:'rotate', current:'y 0.5turn' });
+  expect(t.el.style.transform).toBe('');
+  t.q('[data-parent-perspective]').click();
+  expect(t.se.getChanges(parent)).toMatchObject([{ property:'perspective', current:'800px' }]);
+  expect(t.se.attachChanges().changes[0].threeDNote).toMatch(/added perspective: 800px/);
+  t.se.undo();
+  expect(parent.style.perspective).toBe('');
+  expect(t.el.style.rotate).toBe('y 0.5turn');
+  expect(t.se.attachChanges().changes[0].threeDNote).not.toMatch(/added/);
+});
+
+it('preserves origin depth and refuses a percentage on Z', async () => {
+  const t = await boot('#a{transform-origin:10% 20% 2em}', 'transform-origin');
+  t.edit('z', '10%');
+  expect(t.change()).toBeUndefined();
+  t.q('[data-transform-origin]').click();
+  expect(t.change().current).toBe('0% 0% 2em');
+});
+
+it('attaches the rotation and parent perspective in distinct element blocks', async () => {
+  const t = await boot('#a{transform:none}');
+  const parent = t.el.parentElement;
+  parent.id = 'stage';
+  parent.getClientRects = t.el.getClientRects;
+  const blocks = [];
+  t.win.__devtool_indicator = { addAttachment: (type, data) => blocks.push(data) };
+  dragY(t);
+  t.q('[data-parent-perspective]').click();
+  t.se.attachStyleEdits();
+  expect(t.q('[data-rotation-gizmo]')).toBeNull();
+  expect(blocks).toHaveLength(2);
+  expect(blocks.find(b => b.selector === '#a').changes).toMatchObject([{
+    property: 'transform', current: 'rotateY(90deg)',
+    threeDNote: 'parent #stage has no perspective; added perspective: 800px on #stage',
+  }]);
+  expect(blocks.find(b => b.selector === '#stage').changes).toMatchObject([{
+    property: 'perspective', current: '800px',
+  }]);
+});
+
+it('refuses an unrendered parent without queuing anything', async () => {
+  const t = await boot('#a{transform:none}');
+  t.q('[data-parent-perspective]').click();
+  expect(t.q('[data-transform-editor-notice]').textContent).toContain('not rendered');
+  expect(t.se.attachChanges()).toBeNull();
+});
+
+it('composes an individual X rotation with a Y drag', async () => {
+  const t = await boot('#a{transform:none;rotate:x 90deg}');
+  dragY(t);
+  const [x, y, z, angle] = t.change().current.split(' ');
+  expect(Number(x)).toBeCloseTo(1 / Math.sqrt(3));
+  expect(Number(y)).toBeCloseTo(1 / Math.sqrt(3));
+  expect(Number(z)).toBeCloseTo(-1 / Math.sqrt(3));
+  expect(angle).toBe('120deg');
+  expect(t.change().property).toBe('rotate');
+});
+
+it('leaves singular matrices untouched and explains why', async () => {
+  const t = await boot('#a{transform:matrix(0,0,0,0,2,3)}');
+  t.q('[data-transform-decompose]').click();
+  expect(t.q('[data-transform-editor-notice]').textContent).toContain('singular');
+  expect(t.q('[data-transform-apply]')).toBeNull();
+  expect(t.change()).toBeUndefined();
 });

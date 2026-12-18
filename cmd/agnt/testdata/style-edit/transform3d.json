@@ -1,0 +1,12 @@
+{
+  "type": "style-edit",
+  "selector": "#card",
+  "element": {"tag": "div", "id": "card"},
+  "changes": [{
+    "property": "transform",
+    "scope": "inline",
+    "original": "none",
+    "current": "rotateY(30deg)",
+    "threeDNote": "parent .stage has no perspective; added perspective: 800px on .stage"
+  }]
+}

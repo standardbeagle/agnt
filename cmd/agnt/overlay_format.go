@@ -1364,6 +1364,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
 		appendClipDescription(&b, ch.Property, ch.Current)
+		if ch.ThreeDNote != "" {
+			b.WriteString(fmt.Sprintf("    3d: %s\n", ch.ThreeDNote))
+		}
 		if ch.TracksNote != "" {
 			appendTrackNote(&b, ch.Property, ch.TracksNote)
 		}
@@ -1555,6 +1558,9 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
 		appendClipDescription(&b, ch.Property, ch.Current)
+		if ch.ThreeDNote != "" {
+			b.WriteString(fmt.Sprintf("    3d: %s\n", ch.ThreeDNote))
+		}
 		if ch.TracksNote != "" {
 			appendTrackNote(&b, ch.Property, ch.TracksNote)
 		}
