@@ -118,11 +118,20 @@ describe('style editor loader', () => {
   it('a frame-session port that arrives before the editor is kept and handed over in order', () => {
     const { win } = boot([], { src: '/__devtool/style-editor.abc.js' });
     const se = win.__devtool_style_editor;
-    const ch1 = new win.MessageChannel();
-    const ch2 = new win.MessageChannel();
-    win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, data: { __devtool_inspect_channel: true, n: 1 }, ports: [ch1.port2] }));
-    win.dispatchEvent(new win.MessageEvent('message', { origin: 'http://evil.test', data: { __devtool_inspect_channel: true, n: 9 }, ports: [ch2.port2] }));
-    win.dispatchEvent(new win.MessageEvent('message', { origin: win.location.origin, data: { __devtool_inspect_channel: true, n: 2 }, ports: [ch2.port2] }));
+    // A message event as the browser delivers it: origin, data and a port.
+    // Plain stand-in ports: the stand-in only keeps and hands them over.
+    const post = (origin, n, port) => {
+      const ev = new win.Event('message');
+      Object.defineProperties(ev, {
+        origin: { value: origin },
+        data: { value: { __devtool_inspect_channel: true, n } },
+        ports: { value: [port] },
+      });
+      win.dispatchEvent(ev);
+    };
+    post(win.location.origin, 1, { id: 'p1' });
+    post('http://evil.test', 9, { id: 'p9' });
+    post(win.location.origin, 2, { id: 'p2' });
     expect(editorTag(win)).not.toBe(null);
     const accepted = [];
     se.__register({ isOpen: () => false, _frameSync: { acceptPort: (port, data) => accepted.push(data.n) } });
