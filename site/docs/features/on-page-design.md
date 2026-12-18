@@ -107,7 +107,9 @@ an excerpt and its source.
   resize an open responsive preview. Check **Edit** for the full condition.
   A query can cover several ranges. Changed rows and **CHANGED** show
   widths such as “below 640px” or “768px and up”. Your AI also sees where
-  a readable breakpoint rule overrides a base declaration.
+  a readable breakpoint rule wins. For em and rem, Inspect measures the
+  browser’s initial font size and skips the width summary if it cannot
+  read that size.
   The menu also lists container queries for the selected elements.
   A named query such as `@container card (min-width: 400px)` is available
   only when every selected element is inside a size container named
@@ -182,8 +184,8 @@ an excerpt and its source.
   matching widths. A query scope requires exactly that one enclosing query.
   Layers and matching `@supports` blocks are fine. A failed or unverified
   `@supports` excludes the rule. If no rule qualifies, you can still edit
-  each element. For example, a base edit can point to the active breakpoint
-  that supplies the value without offering to change its rule.
+  each element. A Base edit names the unconditional declaration or says
+  there is no base rule. Your AI sees breakpoint overrides separately.
   The button, pending changes
   and attachment name the scope so your AI can find the right rule.
   If the browser blocks access to a stylesheet, such as one from a font
@@ -229,6 +231,8 @@ Open **Target** below **Edit** to choose where the next property change goes.
   gets a `style-rule-edit`. Otherwise Inspect previews a new rule and sends
   `style-new-rule` with the declarations, scope, match count, up to 20
   examples and a suggested location based on the page's stylesheets.
+  Each declaration includes the same notes as an individual edit,
+  including matching tokens.
   When a source map identifies the file and line, Inspect includes them.
 
 The count covers every match. Inspect outlines up to 200 and checks all
@@ -256,7 +260,11 @@ rows are below.
 Select a grid item and click **Place** beside `grid-column`, `grid-row` or
 `grid-area`. You can also click **Place** on the item in the grid track
 overlay. Choose **Auto**, **Span**, **Lines**, **Named lines** or **Named
-area**. The names come from the parent grid.
+area**. The names come from the parent grid. `col 2` selects the second
+line named `col` and `col -1` selects the last. A span such as `span col 2`
+counts matching lines from the opposite edge. Inspect refuses a placement
+it cannot resolve. For a named span or a numbered occurrence of a name,
+use the placement fields. Dragging would lose the named placement.
 
 Drag an edge to resize the item or drag its middle to move it. The badge
 shows the CSS you'll get on release. Press Escape to cancel. One undo
@@ -437,7 +445,10 @@ For a framework list rendered from data, the request suggests reordering the dat
 The copy follows changes to text, attributes and children inside the moved
 element. If a change makes the copy unsafe or the page adds, removes or
 reorders items in either list, Inspect clears the preview and keeps the move
-queued. Open **CHANGED** and
+queued. The copy reuses the original media sizes. Adding new media ends
+the preview. At **Attach**, Inspect checks both lists and the drop position.
+If they changed, Inspect skips the move and asks you to drop again.
+You can still undo that step. Open **CHANGED** and
 choose **Undo** beside a move to remove just that request. Later edits stay
 in place.
 
@@ -533,9 +544,11 @@ Before suggesting a swap or addition, Inspect compares every computed style
 on the element, its parent, up to 50 siblings on either side and the
 descendants of the element and those siblings. Above 200 nodes total,
 Inspect reports the count and skips the class suggestion.
-The check includes each node’s `::before` and `::after`. Inspect skips the
-suggestion while any of those nodes is animating or a required media or
-container query is inactive. Otherwise it temporarily disables transitions
+The check includes each node’s `::before` and `::after`. Inspect pauses
+running page animations for the comparison and restores their playback
+state and time. It skips the suggestion if that fails, a selector could
+reach beyond the sampled siblings, the edits mix scopes, or a required
+media or container query is inactive. It temporarily disables transitions
 only on nodes whose transition list covers a property the classes can change.
 Inspect tries all proposed classes for the element together, removing
 their previews and forcing the chosen state. It restores the exact class

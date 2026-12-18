@@ -554,7 +554,8 @@
       select: function(el) {
         reselectElement(el, safeGenerateSelector(el), generateXPath(el), captureElementScreenshot(el));
       },
-      queueMove: function(element, change, apply, restore) {
+      queueMove: function(element, change, apply, restore, valid) {
+        moveChecks.set(change, valid);
         return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
       },
       endCopyPreview: endMovePreview,
@@ -5020,12 +5021,10 @@
     }
     var best = null;
     var walkInfo = walkReadableRules(function(ctx) {
-      // A base attachment still names the current breakpoint winner for
-      // per-element advice. That does not make it a base rule edit target.
       if (widthVisitor) {
         if (!ruleInScope(ctx, ctx.media || '')) return;
       } else if (authored && !scope) {
-        if (!ctx.conditionsActive || ctx.inContainer) return;
+        if (ctx.supports || !ruleInScope(ctx, scope)) return;
       } else if (!ruleInScope(ctx, scope)) return;
       var decl = readRuleDeclForProp(ctx.rule, property);
       if (!decl) return;
@@ -7225,6 +7224,28 @@
   // Neither the 200-step history limit nor Attach ends a layout preview.
   // Unwind across ledgers in reverse drop order, including attached moves.
   var activeMoves = [];
+  var moveChecks = new WeakMap();
+
+  function excludeStaleMoves() {
+    var stale = [];
+    state.ledgers.forEach(function(ledger) {
+      for (var i = ledger.requests.length - 1; i >= 0; i--) {
+        var change = ledger.requests[i];
+        if (change.kind !== 'move') continue;
+        var valid = moveChecks.get(change);
+        if (valid && valid()) continue;
+        ledger.requests.splice(i, 1);
+        stale.push(change);
+        endMovePreview(change);
+      }
+    });
+    if (!stale.length) return;
+    state.history.forEach(function(entry) {
+      if (entry.requests && stale.indexOf(entry.requests[0].change) >= 0) entry.stale = true;
+    });
+    updateAttachButton();
+    extensionHost().showNotice(state.panel, 'The list changed. The move was not attached. Drop it again.');
+  }
   function restoreMoves(element) {
     for (var i = activeMoves.length - 1; i >= 0; i--) {
       if (element && activeMoves[i].element !== element) continue;
@@ -21585,6 +21606,7 @@
         original: re.original,
         current: re.current,
         token: tokEl ? tokenFor(tokEl, re.current, re.property) : '',
+        fontNote: re.fontNote, tracksNote: re.tracksNote, layersOff: re.layersOff, threeDNote: re.threeDNote,
         widths: re.widths, overriddenAt: re.overriddenAt, seenAt: re.seenAt,
         source: re.source, sourceMap: re.sourceMap
       });
@@ -21612,7 +21634,13 @@
       };
       if (g.newRule) {
         delete block.source;
-        block.declarations = g.changes.map(function(ch) { return { property: ch.property, current: ch.current, scope: ch.scope, widths: ch.widths, seenAt: ch.seenAt }; });
+        block.declarations = g.changes.map(function(ch) {
+          var declaration = { property: ch.property, current: ch.current, scope: ch.scope };
+          ['widths', 'seenAt', 'token', 'fontNote', 'tracksNote', 'layersOff', 'threeDNote'].forEach(function(key) {
+            if (ch[key]) declaration[key] = ch[key];
+          });
+          return declaration;
+        });
         block.placement = placementText(g.evidence, g.changes[0].sourceMap);
         // The mapper may still be loading when the queue is drained.
         if (g.evidence) placements.push({ block: block, evidence: g.evidence, map: g.changes[0].sourceMap });
@@ -21624,6 +21652,7 @@
 
   // Build and return a style-edit (or style-rule-edit) attachment from current changes
   function attachChanges() {
+    excludeStaleMoves();
     if (totalPendingChanges() === 0) {
       return null;
     }
@@ -21663,6 +21692,7 @@
       return;
     }
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
+    excludeStaleMoves();
     // Revalidate pending rule edits at Attach; any invalidated rule converts
     // immediately to per-element changes and is included below.
     if (hasUnattachedRuleEdits()) {
@@ -21722,7 +21752,7 @@
     }
     for (var hi = 0; hi < state.history.length; hi++) {
       var he = state.history[hi];
-      if (he.attached) continue;
+      if (he.attached || he.stale) continue;
       if (he.isRuleEdit && (attachedRuleIds[he.ruleEditId] || (he.subs && he.subs.some(function(s) { return s.type === 'convert'; })))) {
         he.attached = true;
       } else if (he.narrowOnly && attachedNarrowKeys[he.narrowKey]) {

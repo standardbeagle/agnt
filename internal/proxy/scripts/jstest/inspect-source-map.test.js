@@ -124,7 +124,11 @@ it('matches generated classes, scopes, escaped brackets and exact tokens', async
   expect(map('padding-top').reason).toContain('all four sides');
   expect(map('padding','33px').reason).toContain('no generated utility');
   el.className = 'md:p-4';
-  expect(map().to).toBe('md:p-6');
+  expect(map().to).toBeUndefined();
+  // Mirror the active scoped preview until the probe removes the old class.
+  const mirror = el.ownerDocument.getElementById('__devtool_jsdom_layer').sheet;
+  mirror.insertRule('.md\\:p-4 { padding:24px }', mirror.cssRules.length);
+  expect(map('padding','24px','@media (min-width:768px)')).toMatchObject({to:'md:p-6'});
   el.className = 'px-4';
   expect(map('padding-left').kind).toBe('unmapped');
   el.className = 'card';
@@ -565,10 +569,10 @@ it('distinguishes unsupported data URLs from other origins', async () => {
   expect(map()).toEqual({kind:'unmapped',reason:'unsupported source map data URL (text/plain)'});
 });
 
-it('keeps layer and supports separate from media in authored rule context', async () => {
+it('excludes conditional supports declarations from the base source', async () => {
   const {se,el,win} = await boot('@layer components{@supports (display: grid){.x{padding:2px}}}');
   win.CSS = {supports:()=>true};
-  expect(se.authoredSource(el,'padding','','inline')).toMatchObject({media:'',layer:'@layer components',supports:'@supports (display: grid)'});
+  expect(se.authoredSource(el,'padding','','inline')).toMatchObject({none:true});
 });
 
 it('checks the pseudo box itself before suggesting a utility swap', async () => {
@@ -680,4 +684,64 @@ it('names the style attribute when the page authored the value inline', async ()
   const source = se.authoredSource(el, 'padding', '8px', 'inline');
   expect(api.batch()({property:'padding', current:'24px', scope:'inline', source}, el)).toEqual({kind:'unmapped',
     reason:"the value is in the element's style attribute; change it where the markup is rendered"});
+});
+
+it('names an unsupported attribute selector instead of leaking a matches error', async () => {
+  const {map,el} = await boot(layer+'</style><style>[class~="p-4"] .badge{color:red}', 'p-4');
+  const matches = el.matches.bind(el);
+  el.matches = selector => {
+    if (selector.includes('[class')) throw new Error('unsupported');
+    return matches(selector);
+  };
+  expect(map()).toEqual({kind:'unmapped',reason:'cannot check class selector [class~="p-4"] .badge in this browser'});
+});
+
+it.each(['~ .badge','+ .badge',':has(.badge)'])('refuses a class selector outside the sibling sample (%s)', async tail => {
+  const {map,el} = await boot(layer+'</style><style>[class~="p-4"] '+tail+'{color:red}', 'p-4');
+  el.insertAdjacentHTML('afterend','<i></i>'.repeat(50)+'<i class="badge"></i>');
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('beyond the 50 siblings')});
+});
+
+it('freezes an infinite sibling animation through both snapshots and restores its time', async () => {
+  const {map,el,win} = await boot(layer,'p-4');
+  el.insertAdjacentHTML('afterend','<b style="animation:pulse 1s infinite"></b>');
+  const badge = el.nextSibling;
+  const pulse = {playState:'running',currentTime:123,
+    pause() { this.playState='paused'; this.currentTime=0; },
+    play() { this.playState='running'; }};
+  win.document.getAnimations = badge.getAnimations = () => [pulse];
+  const computed = win.getComputedStyle, seen = [];
+  win.getComputedStyle = (node,pseudo) => {
+    if (node === badge && pseudo === '::before') seen.push([pulse.playState,pulse.currentTime]);
+    return computed(node,pseudo);
+  };
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+  expect(seen).toEqual([['paused',123],['paused',123]]);
+  expect(pulse).toMatchObject({playState:'running',currentTime:123});
+});
+
+it('checks a joint class change across inline and media scopes instead of refusing it', async () => {
+  const scope = '@media (min-width:768px)';
+  const {api,el,se} = await boot('/*! tailwindcss */@layer utilities{'+pair+scope+'{.m4{margin:16px}.m6{margin:24px}}}', 'p-4 m4');
+  const prove = api.batch(true), slots = [{},{}];
+  for (const [i,property,label] of [[0,'padding','inline'],[1,'margin',scope]]) {
+    prove({property,scope:label,current:'24px',source:se.authoredSource(el,property,'',label)},el,slots[i]);
+  }
+  prove.prove();
+  for (const slot of slots) expect(slot.reason || '').not.toContain('different scopes');
+});
+
+it('restores earlier animations when another timeline cannot pause', async () => {
+  const {map,win} = await boot(layer,'p-4');
+  const first = {playState:'running',currentTime:17,
+    pause() { this.playState='paused'; }, play() { this.playState='running'; }};
+  win.document.getAnimations = () => [first,{...first,currentTime:null}];
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('animating')});
+  expect(first).toMatchObject({playState:'running',currentTime:17});
+});
+
+it('allows unrelated sibling selectors in a long list', async () => {
+  const {map,el} = await boot(layer+'</style><style>[class~="other"] ~ .badge{color:red}', 'p-4');
+  el.insertAdjacentHTML('afterend','<i></i>'.repeat(51));
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
 });

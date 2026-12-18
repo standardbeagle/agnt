@@ -2,6 +2,9 @@ style-edit: .card
   elements (2):
     #a <div id="a">
     #b <div id="b">
+  font-size: 18px → 20px (base style)
+    overridden at: 1024px and up by @media (min-width: 1024px)
+    rule: .card in /styles.css sets font-size: 16px
   padding: 8px → 12px (base style)
     overridden at: below 640px by @media (width < 640px)
   padding: 4px → 6px (@media (width < 640px))

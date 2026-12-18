@@ -711,3 +711,50 @@ it('rebuilds the sanitized copy once per frame and ends a newly unsafe preview',
   expect(root.querySelector('[data-layout-notice]').textContent).toContain('still queued but no longer previewed');
   expect(se.getChanges()[0].preview).toBe('copy');
 });
+
+it.each(['source','destination','anchor'])('excludes a stale %s at Attach and retains Undo', async which => {
+  const {se,layout,a,b,parent,el,root,attached,win} = await open();
+  const target = el('target');
+  target.appendChild(win.document.createElement('i'));
+  layout.move(a,target,target.firstChild);
+  if (which === 'source') parent.replaceChild(b.cloneNode(),b);
+  if (which === 'destination') target.appendChild(win.document.createElement('b'));
+  if (which === 'anchor') target.prepend('gap');
+  await Promise.resolve();
+  await se.attachStyleEdits();
+  expect(attached).toHaveLength(0);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('Drop it again');
+  expect(se.getChanges()).toHaveLength(0);
+  expect(se.undo()).toBe(true);
+});
+
+it('keeps pre-hide media sizes across rebuilds and retires a copy with new media', async () => {
+  const {layout,a,parent,root,win} = await open();
+  a.innerHTML = '<video></video><img><canvas></canvas><iframe></iframe>';
+  Array.from(a.children).forEach((node,i) => {
+    node.getBoundingClientRect = () => a.hasAttribute('data-devtool-move-source') ?
+      {width:0,height:0} : {width:100+i,height:50};
+  });
+  layout.move(a,parent,null);
+  a.prepend('updated');
+  await new Promise(resolve => win.requestAnimationFrame(resolve));
+  expect(parent.lastChild.textContent).toBe('updated');
+  expect(Array.from(parent.lastChild.children, n => [n.style.width,n.style.height])).toEqual(
+    [0,1,2,3].map(i => [100+i+'px','50px']));
+  a.appendChild(win.document.createElement('canvas'));
+  await new Promise(resolve => win.requestAnimationFrame(resolve));
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('no longer previewed');
+});
+
+it('checks a stale move before observer delivery without losing a valid edit', async () => {
+  const {se,layout,a,b,parent,attached,win} = await open();
+  se.editProperty('color','red');
+  layout.move(a,parent,null);
+  b.remove();
+  await se.attachStyleEdits();
+  expect(attached[0].changes.map(ch => ch.property)).toEqual(['color']);
+  win.__devtool_toast = {show:vi.fn()};
+  expect(se.undo()).toBe(true);
+  expect(win.__devtool_toast.show).not.toHaveBeenCalled();
+});

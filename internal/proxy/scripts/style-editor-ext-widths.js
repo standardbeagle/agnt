@@ -2,6 +2,24 @@
 window.__devtool_style_editor_ext_register('widths', function(host) {
   'use strict';
 
+  var initialSize;
+  function initialPixels() {
+    if (initialSize !== undefined) return initialSize;
+    initialSize = null;
+    var probe = document.createElement('span');
+    probe.style.cssText = 'display:none!important;font-size:initial!important';
+    try {
+      document.documentElement.appendChild(probe);
+      var value = window.getComputedStyle(probe).fontSize;
+      if (/^(?:\d*\.)?\d+px$/.test(value) && parseFloat(value) > 0) initialSize = parseFloat(value);
+    } catch (e) {
+      return null;
+    } finally {
+      probe.remove();
+    }
+    return initialSize;
+  }
+
   function text(lo, hi) {
     if (lo === hi) return lo + 'px';
     if (hi === Infinity) return lo ? lo + 'px and up' : 'All widths';
@@ -12,11 +30,12 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
   // "not" nor an orientation constraint proves a width-only override.
   function parse(label) {
     var query = label.replace(/^@media\s+/i, '').replace(/^(?:only\s+)?(?:screen|all)\s+and\s+/i, '');
+    if (/\dr?em\b/i.test(query) && !initialPixels()) return null;
     var parts = query.toLowerCase().split(/\s+and\s+/);
     var lo = 0, hi = Infinity;
     var reverse = { '<': '>', '<=': '>=', '>': '<', '>=': '<=', '=': '=' };
     function bound(op, length) {
-      var n = parseFloat(length) * (/em$/.test(length) ? 16 : 1);
+      var n = parseFloat(length) * (/em$/.test(length) ? initialSize : 1);
       if (op === '>' || op === '>=' || op === '=') lo = Math.max(lo, op === '>' ? Math.floor(n) + 1 : Math.ceil(n));
       if (op === '<' || op === '<=' || op === '=') hi = Math.min(hi, op === '<' ? Math.ceil(n) - 1 : Math.floor(n));
     }
@@ -36,15 +55,20 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
   }
 
   function ranges(element, property) {
+    var unknownSize = false;
     var edges = [0], queries = [], entries = [], byLabel = Object.create(null);
     host.widthRules(element, property, entries, function(label) {
       if (label in byLabel) return;
       var q = byLabel[label] = parse(label);
-      if (!q) return;
+      if (!q) {
+        if (initialSize === null && /\dr?em\b/i.test(label)) unknownSize = true;
+        return;
+      }
       queries.push(q);
       if (edges.indexOf(q.lo) < 0) edges.push(q.lo);
       if (q.hi !== Infinity && edges.indexOf(q.hi + 1) < 0) edges.push(q.hi + 1);
     });
+    if (unknownSize) return [];
     edges.sort(function(a, b) { return a - b; });
     queries.sort(function(a, b) { return b.lo - a.lo || a.hi - b.hi; });
     return edges.map(function(lo, index) {
@@ -73,7 +97,7 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
     } else if ((!ch.scope || ch.scope === 'inline') && el && el.isConnected) {
       var overrides = [];
       ranges(el, ch.property).forEach(function(r) {
-        if (!r.base || !r.winner.media || (ch.rule && r.base.rule !== ch.rule)) return;
+        if (!r.winner || !r.winner.media || (ch.rule && (!r.base || r.base.rule !== ch.rule))) return;
         var prev = overrides[overrides.length - 1];
         if (prev && prev.hi + 1 === r.lo && prev.source === r.source) prev.hi = r.hi;
         else overrides.push(r);

@@ -190,7 +190,7 @@ Undo walks `subs` in reverse.
 **Attachment JSON** is what `indicator.js` sends and `overlay_format.go` reads:
 - `style-edit`: `{type, elements: [{selector, tag, id, classes, text}], changes: [change entries above], narrowOnly?: bool}`. These element descriptions are written for the AI. `elementRef` (`{xpath, fingerprint}`) is used only in frame messages.
 - `style-rule-edit`: `{type, selector, scope, source, changes, matches, members, overriddenBy?, overriddenCount?}`. Each change repeats the scope. The fields `source.media` and `source.container` carry the full enclosing at-rule labels when present.
-- `style-new-rule` carries `{type, selector, scope, declarations: [{property, current, scope}], matches, members, placement, overriddenBy, overriddenCount}`. The queue keeps one entry per property for undo. Attach groups declarations by CSSRule and scope. Both rule blocks use `overriddenBy: [{element, selector, sheet}]` for up to 20 exceptions and `overriddenCount` for the total.
+- `style-new-rule` carries `{type, selector, scope, declarations: [{property, current, scope, token?, widths?, seenAt?, fontNote?, tracksNote?, layersOff?, threeDNote?}], matches, members, placement, overriddenBy, overriddenCount}`. The queue keeps one entry per property for undo. Attach groups declarations by CSSRule and scope. Print the same notes as for a per-element change immediately below each `add:` line, including descriptions derived from grid areas, clips and masks. Both rule blocks use `overriddenBy: [{element, selector, sheet}]` for up to 20 exceptions and `overriddenCount` for the total.
 
 **Frame channel messages (§4):**
 - `{t:'hello', epoch}`;
@@ -250,7 +250,7 @@ The page then shows what the source change will do: elements where a stronger ru
 
 **Edit** sets the scope for per-element changes and both rule actions. **Apply to the rule** edits the readable declaration that wins in that scope for every selected element. **Add to a rule** lists matching rules in the same scope. Both use the resolved selector after CSS nesting. When no such rule exists, keep the per-element scoped preview. If a stylesheet cannot be read, explain why its rules are unavailable.
 
-- Compare the whole enclosing chain for both actions. Base and state edits require zero media or container queries, even when a query currently matches. A media or container edit requires exactly one query matching the chosen scope. An additional query, even an identical one, disqualifies the rule. Ignore layers and matching `@supports` blocks. A failed or unverified `@supports` disqualifies the rule. A base per-element edit still names the active media rule that supplies the value in its source advice.
+- Compare the whole enclosing chain for both actions. Base and state edits require zero media or container queries, even when a query currently matches. A media or container edit requires exactly one query matching the chosen scope. An additional query, even an identical one, disqualifies the rule. Ignore layers and matching `@supports` blocks. A failed or unverified `@supports` disqualifies the rule. For a Base per-element edit, name the unconditional declaration or say that no base rule sets the property. Report winning media rules separately under `overridden at`.
 - In a state scope, the state must occur on the compound matching the element. Remove that pseudo-class for matching and keep it for specificity. An ancestor's state or a different state does not qualify. Refresh the forced-state view from the edited rule.
 - In `mq:<condition>`, compare the complete media condition after whitespace normalization. Match base-state selectors even when the window is outside the breakpoint. Edit the CSSRule in place and show “Edits the rule inside @media (min-width: 768px); visible when the window matches it”. For a forced state or inactive breakpoint, check the winning declaration in the chosen scope at preview and Attach.
 - List each distinct `cq:<name>|<condition>` with a matching selector once. An empty name gives an unnamed query. Require a size or inline-size ancestor for every selected element, with the exact name when specified. Disable unavailable options and explain, for example, “No container named card around this element”. A per-element edit nests its scoped selector inside the full `@container` query in `#__devtool_scoped_edits`. Its attachment says `applies: only inside @container card (min-width: 400px); write it in a @container rule for this element`. Rule edits require the exact name and condition. The panel indicates whether the query currently matches.
@@ -667,13 +667,14 @@ its base value. An interval without a query selects Base. With responsive mode
 open, the frame moves into the chosen interval.
 
 Use whole CSS pixels for min/max, equality, one-sided and chained comparisons,
-and intersections. The default media-query em and rem conversion is 16px.
+and intersections. Measure the browser’s initial font size once for
+media-query em and rem. Omit the width summary if it cannot be measured.
 Compare readable matching declarations by importance, layer, specificity and
 source order. A query with additional constraints such as orientation gives
 no width-only evidence. Keep its full scope. For each supported condition the
 row, CHANGED and both AI formatters use the same `widths` text, once per scope
-in a block. Base edits carry `overriddenAt` only where a readable media
-declaration wins over a readable base declaration. Different override advice
+in a block. Base edits carry `overriddenAt` where a readable media
+declaration wins, including when the property has no base declaration. Different override advice
 keeps elements in separate blocks.
 
 ### Selection in the frame
@@ -932,13 +933,13 @@ The grip minimises overlap with siblings and text-bearing elements sampled at th
 2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask to “move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data)”. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
 3. Before either an order or a copy preview, walk readable CSS rules. CSS order leaves the DOM sequence intact and a hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty`, `:has()`, and sibling combinators `+` and `~`. For a copy, also refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
 4. Before cloning, refuse any element with a hyphen in its tag name, including the moved root. Show “This element contains `<my-widget>`, whose own code would run for a preview copy; nothing was queued.” This check applies only to copies.
-5. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
+5. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace images, iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
 
-The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror the original's inline style, styling oid and forced state immediately. Watch the original subtree for text, attribute and child changes. Recheck the copy restrictions and rebuild the sanitized copy at most once per animation frame. If a change makes the copy unsafe, end the preview with the same notice as a list re-render. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
+The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror the original's inline style, styling oid and forced state immediately. Watch the original subtree for text, attribute and child changes. Cache media sizes by original node before hiding it. Reuse those sizes on rebuild and end the preview if an unmeasured media node appears. Recheck the copy restrictions and rebuild the sanitized copy at most once per animation frame. If a change makes the copy unsafe, end the preview with the same notice as a list re-render. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
 
 A copy preview reserves both its source and destination lists. Refuse a second move of that element or any move into, out of or within either list with “Undo the previous move in this list (or close Inspect after attaching it) to move another element here” Release both lists when the preview ends. Consecutive CSS `order` moves use the current preview order to describe both positions.
 
-At drop time record both parents' child sequences and the insertion anchor's position. Check them again on apply and redo. If either list or the anchor changed, refuse with “The list changed. Choose the new position again.”
+At drop time record both parents' child sequences and the insertion anchor's position. Check them again on apply and redo. At Attach compare both DOM sequences and anchor position without the preview copy. Exclude changed moves, retain the stale history step for Undo and ask the user to drop again. If either list or the anchor changed, refuse with “The list changed. Choose the new position again.”
 
 Watch both parents with a MutationObserver after inserting the copy. Disconnect before removing it. Any child-list mutation of either parent invalidates the preview, even if the original and copy stay connected or the sequence returns to its original state. Also check for removal of a whole list. Restore the page, keep the request and history step, and show “The page re-rendered this list; the move is still queued but no longer previewed.”
 
@@ -1062,9 +1063,12 @@ Snapshot every computed property on the edited element, its parent, up to
 50 previous and 50 next element siblings, and the subtrees of the edited
 element and those siblings. Above 200 nodes total, report the count as
 unmapped and skip the toggle. Include `::before` and `::after` on every node.
-If any compared node has a running transition or animation, skip the probe
-and report “the page is animating here; edit again when it settles”.
-Otherwise pause only `transition-property` on nodes whose transition list
+When the sibling sample is incomplete, refuse class selectors with sibling
+combinators or `:has()` that could affect unsampled nodes. Report unsupported
+selectors as unmapped. Check each forced state in turn with every class change applied. Pause running document animations
+for both snapshots and restore time and playback state even on failure.
+If an animation cannot be paused, skip the probe.
+During the probe disable `transition-property` on nodes whose transition list
 covers a declaration in the candidate rules or its longhands. Flush restored
 styles before restoring those inline declarations exactly.
 
@@ -1298,7 +1302,10 @@ outside the responsive frame. The CSS input remains available on the row.
 
 Read the child's value in I6 order. Auto, Span, Lines and Named lines keep
 the authored arguments, including a span on either side of the slash and
-negative indices. Named area chooses a rectangle from the parent's
+negative indices. Count repeated names from the start or, for negative
+indices, the end. Count named spans from the opposite line in the direction
+of the span. Accept either order of name and count. Refuse unresolved names.
+Named area chooses a rectangle from the parent's
 `grid-template-areas`. The explicit line count comes from the authored
 track lists (including numeric repeats) and the area map. Resolved pixel
 tracks include implicit tracks, so use them only for geometry. Refuse

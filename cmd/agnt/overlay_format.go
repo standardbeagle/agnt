@@ -1176,6 +1176,26 @@ func styleClassSelector(name string) string {
 	return b.String()
 }
 
+func appendChangeNotes(b *strings.Builder, ch styleChange) {
+	b.WriteString(tokenLine(ch))
+	appendGridAreas(b, ch.Property, ch.Current)
+	appendClipDescription(b, ch.Property, ch.Current)
+	if ch.ThreeDNote != "" {
+		b.WriteString(fmt.Sprintf("    3d: %s\n", ch.ThreeDNote))
+	}
+	if ch.TracksNote != "" {
+		appendTrackNote(b, ch.Property, ch.TracksNote)
+	}
+	for _, ol := range ch.LayersOff {
+		if ol.CSS != "" {
+			b.WriteString(fmt.Sprintf("    layers: off: %s (the user turned it off; remove it from the rule)\n", ol.CSS))
+		}
+	}
+	if ch.FontNote != "" {
+		b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
+	}
+}
+
 func tokenLine(ch styleChange) string {
 	const prefix = "    token: the new value equals "
 	if n := len(ch.TokenNames); n > 1 {
@@ -1382,23 +1402,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		} else if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
 			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
 		}
-		b.WriteString(tokenLine(ch))
-		appendGridAreas(&b, ch.Property, ch.Current)
-		appendClipDescription(&b, ch.Property, ch.Current)
-		if ch.ThreeDNote != "" {
-			b.WriteString(fmt.Sprintf("    3d: %s\n", ch.ThreeDNote))
-		}
-		if ch.TracksNote != "" {
-			appendTrackNote(&b, ch.Property, ch.TracksNote)
-		}
-		for _, ol := range ch.LayersOff {
-			if ol.CSS != "" {
-				b.WriteString(fmt.Sprintf("    layers: off: %s (the user turned it off; remove it from the rule)\n", ol.CSS))
-			}
-		}
-		if ch.FontNote != "" {
-			b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
-		}
+		appendChangeNotes(&b, ch)
 		b.WriteString(widths(ch))
 		if ch.OverridesRuleEdit != "" || ch.OverridesRuleSelector != "" {
 			ruleSel := ch.OverridesRuleSelector
@@ -1428,6 +1432,8 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
 			case src.Unreadable > 0:
 				b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
+			case src.None && !classEdit && scope == "inline":
+				b.WriteString("    rule: no base rule sets it; add one for this element\n")
 			case src.None && !classEdit:
 				b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
 			}
@@ -1533,6 +1539,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		}
 		for _, ch := range changes {
 			fmt.Fprintf(&b, "  add: %s: %s\n", ch.Property, ch.Current)
+			appendChangeNotes(&b, ch)
 			b.WriteString(widths(ch))
 		}
 		fmt.Fprintf(&b, "  place: %s\n", re.Placement)
@@ -1577,23 +1584,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	for _, ch := range changes {
 		b.WriteString(fmt.Sprintf("  %s: %s → %s\n", ch.Property, ch.Original, ch.Current))
 		b.WriteString(widths(ch))
-		b.WriteString(tokenLine(ch))
-		appendGridAreas(&b, ch.Property, ch.Current)
-		appendClipDescription(&b, ch.Property, ch.Current)
-		if ch.ThreeDNote != "" {
-			b.WriteString(fmt.Sprintf("    3d: %s\n", ch.ThreeDNote))
-		}
-		if ch.TracksNote != "" {
-			appendTrackNote(&b, ch.Property, ch.TracksNote)
-		}
-		for _, ol := range ch.LayersOff {
-			if ol.CSS != "" {
-				b.WriteString(fmt.Sprintf("    layers: off: %s (the user turned it off; remove it from the rule)\n", ol.CSS))
-			}
-		}
-		if ch.FontNote != "" {
-			b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
-		}
+		appendChangeNotes(&b, ch)
 		if src := ch.Source; src != nil && src.Selector != "" {
 			where := styleRuleLocation(src)
 			imp := ""

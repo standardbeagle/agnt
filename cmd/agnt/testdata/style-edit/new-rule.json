@@ -3,7 +3,7 @@
   "selector": ".card.featured",
   "scope": "@media (min-width: 768px)",
   "matches": 2,
-  "declarations": [{"property": "padding", "current": "20px"}],
+  "declarations": [{"property": "padding", "current": "20px", "token": "--space-5"}],
   "placement": "in src/components/Card.module.css:14 after .card (the rule that styles these elements), from the stylesheet's source map",
   "overriddenCount": 1,
   "overriddenBy": [{"element": "#c6", "selector": "#c6", "sheet": "/styles.css"}],

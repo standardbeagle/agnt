@@ -203,3 +203,30 @@ it('offers line numbers without silently replacing an authored named area', asyn
   expect(pop().textContent).toContain('Choose Lines');
   expect(rt.se.getChanges()).toEqual([]);
 });
+
+it('counts repeated names from either end and named spans from the opposite line', async () => {
+  await boot();
+  const axis = api.tracks('repeat(3, [col] 1fr 1fr) [col]', 0);
+  for (const [css, expected] of [
+    ['col 2 / col -1', [3,7]], ['-2 col / 7', [5,7]],
+    ['2 / span 2 col', [2,5]], ['2 / span col 2', [2,5]],
+    ['span col / 5', [3,5]], ['span col 2 / 6', [3,6]]
+  ]) {
+    const parsed = api.parse(css);
+    expect(api.serialise(parsed)).toBe(css);
+    expect(api.range(parsed,axis)).toEqual(expected);
+  }
+  for (const css of ['span col 0','span -2 col','col col','col 0']) expect(api.parse(css)).toBeNull();
+  for (const css of ['col 5 / 7','2 / span missing','span col / 1','span col']) {
+    expect(api.range(api.parse(css),axis).every(Number.isNaN)).toBe(true);
+  }
+});
+
+it('refuses an unavailable named span instead of changing it to a numeric span', async () => {
+  await boot('grid-column','grid-column:1 / span Last;grid-row:1 / 2');
+  expect(field('Span').value).toBe('1');
+  change('Span','2');
+  expect(pop().textContent).toContain('Choose a line defined on the parent grid');
+  expect(drag('right',100,40,100,0)).toContain('No matching named line');
+  expect(rt.se.getChanges()).toEqual([]);
+});

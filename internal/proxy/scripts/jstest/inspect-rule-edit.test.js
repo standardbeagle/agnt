@@ -1189,7 +1189,7 @@ it('excludes an active breakpoint from base Apply and Add', async () => {
   expect(t.se.findSharedRule('padding').mode).toBe('none');
   expect(t.se.findCandidateRules('margin').candidates).toHaveLength(0);
   t.se.editProperty('padding','12px');
-  expect(t.se.getChanges()[0]).toMatchObject({scope:'inline',current:'12px',source:{media:'@media (min-width: 600px)'}});
+  expect(t.se.getChanges()[0]).toMatchObject({scope:'inline',current:'12px',source:{none:true}});
 });
 
 it('excludes extra active conditions from a media rule action', async () => {
@@ -1346,11 +1346,11 @@ describe('Edit target', () => {
     t.se.open(t.el('c1'));
     await tick();
     typeTarget(t, '.card.featured');
-    t.se.editProperty('padding', '21px');
+    t.se.editProperty('padding', '20px');
     t.se.editProperty('margin', '7px');
     const rules = t.el('__devtool_scoped_targets').sheet.cssRules;
     expect(rules).toHaveLength(1);
-    expect(rules[0].style.padding).toBe('21px');
+    expect(rules[0].style.padding).toBe('20px');
     t.se.undo();
     expect(rules[0].style.margin).toBe('');
     t.se.undo();
@@ -1358,7 +1358,7 @@ describe('Edit target', () => {
     t.se.redo();
     t.panel().querySelector('#__devtool-style-attach-btn').click();
     expect(t.attached[0]).toMatchObject({type:'style-new-rule',data:{matches:2,
-      declarations:[{property:'padding',current:'21px'}],placement:expect.stringContaining('after .card ')}});
+      declarations:[{property:'padding',current:'20px',token:'--space-5'}],placement:expect.stringContaining('after .card ')}});
   });
 
   it('caps outlines and member descriptions with an honest no-stylesheet fallback', async () => {

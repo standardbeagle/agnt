@@ -9,6 +9,21 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       !/^(auto|span|default|initial|inherit|unset|revert|revert-layer)$/i.test(s);
   }
 
+  function lineSpec(s) {
+    var words = s.split(/\s+/), span = /^span$/i.test(words[0]);
+    if (span) words.shift();
+    if (!words.length || words.length > 2) return null;
+    var name = '', n;
+    for (var i = 0; i < words.length; i++) {
+      var word = words[i];
+      if (!name && ident(word)) name = word;
+      else if (n === undefined && /^[+-]?\d+$/.test(word)) n = Number(word);
+      else return null;
+    }
+    if (n === 0 || (span && n < 0) || Math.abs(n) > 9007199254740991) return null;
+    return { span: span, name: name, count: n === undefined ? 1 : n, explicit: n !== undefined };
+  }
+
   function parse(css, property) {
     var parts = (String(css || '').trim() || 'auto').split(/\s*\/\s*/);
     if (parts.length > (property === area ? 4 : 2)) return null;
@@ -16,16 +31,18 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     for (var i = 0; i < parts.length; i++) {
       var s = parts[i];
       if (/^auto$/i.test(s)) parts[i] = 'auto';
-      else if (/^-?[1-9]\d*$/.test(s)) continue;
-      else if (/^span\s+[1-9]\d*$/i.test(s)) {
-        parts[i] = 'span ' + s.split(/\s+/)[1];
-        span = true;
-      } else if (ident(s)) named = true;
-      else return null;
+      else {
+        var spec = lineSpec(s);
+        if (!spec) return null;
+        if (spec.span) {
+          parts[i] = s.replace(/^span\s+/i, 'span ');
+          span = true;
+        } else if (spec.name) named = true;
+      }
     }
     if (parts.length === 2 && parts.every(isSpan)) return null;
     var mode = parts.every(function(p) { return p === 'auto'; }) ? 'Auto' :
-      property === area && named && parts.length === 1 ? 'Named area' :
+      property === area && ident(parts[0]) && parts.length === 1 ? 'Named area' :
       span ? 'Span' : named ? 'Named lines' : 'Lines';
     return { mode: mode, parts: parts };
   }
@@ -150,20 +167,32 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
 
   function range(model, a) {
     if (!model) return null;
-    var p = expand(model), span = 1;
+    var p = expand(model), span;
+    function nth(lines, n) {
+      var value = lines && lines[n > 0 ? n - 1 : lines.length + n];
+      return value === undefined ? NaN : value;
+    }
     function line(s, end) {
       if (s === 'auto') return null;
-      if (isSpan(s)) { span = Number(s.slice(5)); return null; }
-      if (!ident(s)) return Number(s) < 0 ? a.count + 2 + Number(s) : Number(s);
-      var side = a.names[s + (end ? '-end' : '-start')];
-      if (side) return side[0];
-      if (a.boxes[s]) return a.boxes[s][a.index][end ? 1 : 0];
-      return a.names[s] ? a.names[s][0] : NaN;
+      var spec = lineSpec(s), name = spec.name, n = spec.count;
+      if (spec.span) { span = spec; return null; }
+      if (!name) return n < 0 ? a.count + 2 + n : n;
+      if (!spec.explicit) {
+        var side = a.names[name + (end ? '-end' : '-start')];
+        if (side) return side[0];
+        if (a.boxes && a.boxes[name]) return a.boxes[name][a.index][end ? 1 : 0];
+      }
+      return nth(a.names[name], n);
+    }
+    function offset(anchor, direction) {
+      if (!span || !span.name) return anchor + direction * (span ? span.count : 1);
+      var lines = (a.names[span.name] || []).filter(function(n) { return (n - anchor) * direction > 0; });
+      return nth(lines, direction * span.count);
     }
     var start = line(p[0], false), end = line(p[1], true);
-    if (start === null && end === null) return null;
-    if (start === null) start = end - span;
-    if (end === null || start === end) end = start + span;
+    if (start === null && end === null) return span && span.name ? [NaN, NaN] : null;
+    if (start === null) start = offset(end, -1);
+    if (end === null || start === end) end = offset(start, 1);
     return [Math.min(start, end), Math.max(start, end)];
   }
 
@@ -229,7 +258,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       var a = ctx.axes[i], m = parse(change.current);
       if (!m) return;
       var r = range(m, a);
-      if (!r && m.mode === 'Span') r = [1, 1 + Number(m.parts.filter(isSpan)[0].slice(5))];
+      if (!r && m.mode === 'Span') r = [1, 1 + lineSpec(m.parts.filter(isSpan)[0]).count];
       added = implicit(r, a);
       // A layout change after the edit is not permission to add a track.
       if (added.length && change.tracksNote.indexOf('; allowed implicit ' + added.join(', ')) < 0) return;
@@ -318,6 +347,11 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
   function dragValue(m, a, r, move) {
     var p = expand(m), len = r[1] - r[0];
     var start = literal(r[0], a, Number(p[0]) < 0), end = literal(r[1], a, Number(p[1]) < 0);
+    // Dragging must not silently replace a named span or occurrence with a number.
+    if (p.some(function(part) {
+      var spec = lineSpec(part);
+      return spec && spec.name && (spec.span || spec.explicit);
+    })) return null;
     if (m.mode === 'Span') {
       if (ident(p[0]) || ident(p[1])) {
         var before = range(m, a);
@@ -418,7 +452,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
         if (r && !isFinite(r[0])) invalid = 'Choose a line defined on the parent grid.';
         if (!r && next[i].mode === 'Span') {
           var span = next[i].parts.filter(isSpan)[0];
-          r = [1, 1 + Number(span.slice(5))];
+          r = [1, 1 + lineSpec(span).count];
         }
         if (!r) return;
         var count = Math.max(r[1] - 1, a.count) - Math.min(0, r[0] - 1);
@@ -507,9 +541,10 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
         var pair = expand(m);
         if (mode === 'Span') {
           var slot = isSpan(pair[0]) ? 0 : 1;
-          field('Span', pair[slot].slice(5), function(n) {
+          var spec = lineSpec(pair[slot]);
+          field('Span', String(spec.count), function(n) {
             var parts = m.parts.slice();
-            parts[slot] = 'span ' + n;
+            parts[slot] = 'span ' + n + (spec.name ? ' ' + spec.name : '');
             set(property, parts.join(' / '));
           });
         } else if (mode === 'Lines' || mode === 'Named lines') {
@@ -570,7 +605,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
         if (!g) return null;
         var lo = Math.max(g.first, Math.min(g.last - 1, g.nearest(i ? item.top : g.rtl ? item.right : item.left)));
         var span = ms[i].parts.filter(isSpan)[0];
-        return [lo, lo + (span ? Number(span.slice(5)) : 1)];
+        return [lo, lo + (span ? lineSpec(span).count : 1)];
       });
     }
 

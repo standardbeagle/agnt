@@ -314,10 +314,41 @@
       });
       // Distinct forced states cannot be rendered simultaneously. Each sees
       // the same complete set of class changes.
-      for (var i = 0; i < states.length; i++) {
-        var mismatch = compareClasses(el, edits, rules, states[i]);
-        if (mismatch) return mismatch;
+      function compareAll() {
+        for (var i = 0; i < states.length; i++) {
+          var mismatch = compareClasses(el, edits, rules, states[i]);
+          if (mismatch) return mismatch;
+        }
+        return null;
       }
+      if (!document.getAnimations) return compareAll();
+
+      var saved = [], result, failed = false;
+      try {
+        try {
+          document.getAnimations().forEach(function(animation) {
+            if (animation.playState !== 'running' && !animation.pending) return;
+            var item = { animation: animation, time: animation.currentTime, state: animation.playState };
+            if (item.time == null || item.state !== 'running' || !animation.play || !animation.pause) {
+              throw new Error('Cannot pause this animation');
+            }
+            saved.push(item);
+            animation.pause();
+            // Resolve a pending pause now, before the next animation frame.
+            animation.currentTime = item.time;
+          });
+        } catch (e) {
+          failed = true;
+        }
+        if (!failed) result = compareAll();
+      } finally {
+        // One detached timeline must not leave the other animations paused.
+        saved.forEach(function(item) {
+          try { item.animation.currentTime = item.time; } catch (e) { failed = true; }
+          try { if (item.state === 'running') item.animation.play(); } catch (e) { failed = true; }
+        });
+      }
+      return failed ? miss('the page is animating here; edit again when it settles') : result;
     }
 
     function compareClasses(el, edits, rules, pseudo) {
@@ -352,9 +383,11 @@
         nodes.push(el.parentElement);
         count++;
       }
+      var truncated = false;
       ['previousElementSibling', 'nextElementSibling'].forEach(function(key) {
         var sibling = el[key];
         for (var j = 0; sibling && j < 50; j++, sibling = sibling[key]) addTree(sibling);
+        if (sibling) truncated = true;
       });
       if (count > 200) return miss('this comparison covers ' + count + ' nodes; Inspect can check at most 200');
 
@@ -374,7 +407,12 @@
             node === el.parentElement ? 'on the parent, ' : 'in a neighbouring subtree, ';
           if (combined) where = 'on ' + (node.id ? '#' + node.id : host.safeGenerateSelector(node)) + ', ';
           if (box) where += box + ' ';
-          var winner = host.authored(node, diff, '', box || (scope === 'inline' ? '' : scope));
+          // Name the winner in the scope of the edit that owns this property.
+          var owner = edits.filter(function(edit) {
+            return [edit.ch.property].concat(host.longhands[edit.ch.property] || []).indexOf(diff) >= 0;
+          })[0];
+          var ownScope = owner ? owner.ch.scope : (pseudo || scope);
+          var winner = host.authored(node, diff, '', box || (!ownScope || ownScope === 'inline' ? '' : ownScope));
           var action = combined ? 'the class changes for this element together' :
             (from ? 'swapping ' + from + ' → ' : 'adding ') + to;
           return miss(action +
@@ -383,7 +421,26 @@
         }
       }
 
-      if (nodes.some(function(node) {
+      if (truncated) {
+        var candidate = document.createElement('span');
+        if (classes !== null) candidate.className = classes;
+        edits.forEach(function(edit) {
+          if (edit.from) candidate.classList.replace(edit.from, edit.to);
+          else candidate.classList.add(edit.to);
+        });
+        for (var r = 0; r < rules.length; r++) {
+          var selector = rules[r].resolvedSelector;
+          var structure = mask(selector).replace(/\[[^\]]*\]/g, '');
+          if (!/[+~]|:has\(/i.test(structure)) continue;
+          var attributes = selector.match(/\[\s*class\s*[~|*^$]?=[^\]]*\]/gi) || [];
+          if (attributes.some(function(attr) {
+            return matchesClassSelector(el, attr) !== matchesClassSelector(candidate, attr);
+          }) || edits.some(function(edit) {
+            return references(selector, edit.to) || (edit.from && references(selector, edit.from));
+          })) return miss(selector + ' can reach beyond the 50 siblings checked on each side');
+        }
+      }
+      if (!document.getAnimations && nodes.some(function(node) {
         return node.getAnimations && node.getAnimations().some(function(anim) {
           return anim.playState === 'running' || anim.pending;
         });
@@ -429,7 +486,7 @@
         if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
         var conflicts = checks.filter(function(check) {
           return nodes.some(function(node, i) {
-            return check.before[i] !== node.matches(check.hostSelector);
+            return check.before[i] !== matchesClassSelector(node, check.hostSelector);
           });
         });
         // Prefer the actual computed difference for a joint failure.
@@ -492,6 +549,11 @@
       return tokens.some(function(token) { return single(token, '') === name; });
     }
 
+    function matchesClassSelector(node, selector) {
+      try { return node.matches(selector); }
+      catch (e) { throw new Error('cannot check class selector ' + selector + ' in this browser'); }
+    }
+
     // Compare complete selectors on the same nodes as the computed-style
     // proof. A changed attribute test alone need not change a rule's matches.
     function classAttributeChecks(rules, nodes) {
@@ -504,7 +566,7 @@
             function(_, space) { return space ? ' *' : ''; }) || '*';
         }).join(',');
         checks.push({ selector: selector, hostSelector: hostSelector, before: nodes.map(function(node) {
-          return node.matches(hostSelector);
+          return matchesClassSelector(node, hostSelector);
         }) });
       });
       return checks;

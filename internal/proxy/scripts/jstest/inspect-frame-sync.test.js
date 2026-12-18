@@ -872,7 +872,7 @@ describe('Responsive selection', () => {
     t.win.eval(shipped('style-editor-ext-widths.js'));
     const api = await t.se._loadExtension('widths');
     for (const [query, expected] of [
-      ['(min-width: 48rem)', '768px and up'], ['(width < 640px)', 'below 640px'],
+      ['(width < 640px)', 'below 640px'],
       ['(max-width: 639px)', 'below 640px'], ['(640px <= width < 1024px)', '640–1023px'],
       ['(1024px > width >= 640px)', '640–1023px'],
       ['(min-width: 640px) and (max-width: 1023px)', '640–1023px'],
@@ -1001,4 +1001,39 @@ it('wraps width chips, resets the property and hides unrelated or pseudo ranges'
   expect(bar.style.display).toBe('flex');
   focus('color');
   expect(bar.style.display).toBe('none');
+});
+
+it('names only the base declaration at an active breakpoint and still reports media overrides', async () => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', `
+    .card { font-size:16px }
+    @media (min-width: 1024px) { .card { font-size:18px; letter-spacing:1px } }
+    </style>`), {innerWidth:1440});
+  t.win.matchMedia = () => ({matches:true});
+  t.win.eval(shipped('style-editor-ext-widths.js'));
+  await t.se._loadExtension('widths');
+  t.se.open(t.el('a'));
+  t.se.editProperty('font-size','20px');
+  t.se.editProperty('letter-spacing','2px');
+  const changes = t.se.attachChanges().changes;
+  expect(changes[0].source).toMatchObject({selector:'.card',value:'16px',media:''});
+  expect(changes[1].source.none).toBe(true);
+  for (const ch of changes) expect(ch.overriddenAt).toBe('1024px and up by @media (min-width: 1024px)');
+});
+
+it.each(['20px','medium'])('measures the initial font once for relative breakpoints (%s)', async size => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', '@media (min-width: 40em){.card{padding:10px}}</style>'));
+  const computed = t.win.getComputedStyle;
+  let calls = 0;
+  t.win.getComputedStyle = node => {
+    if (node.style.fontSize !== 'initial') return computed(node);
+    calls++;
+    return {fontSize:size};
+  };
+  t.win.eval(shipped('style-editor-ext-widths.js'));
+  const api = await t.se._loadExtension('widths');
+  for (const unit of ['em','rem']) {
+    expect(api.parse('(min-width: 40'+unit+')')?.lo).toBe(size === '20px' ? 800 : undefined);
+  }
+  expect(api.ranges(t.el('a'),'padding').map(r => r.lo)).toEqual(size === '20px' ? [0,768,800] : []);
+  expect(calls).toBe(1);
 });

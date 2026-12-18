@@ -3991,6 +3991,26 @@
       ", from the stylesheet's source map";
   }
 
+  function appendChangeNotes(lines, sc) {
+    appendToken(lines, sc.token);
+    appendGridAreas(lines, sc);
+    appendClipDescription(lines, sc);
+    if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote);
+    if (sc.tracksNote) {
+      lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
+    }
+    if (sc.layersOff && sc.layersOff.length) {
+      for (var loi = 0; loi < sc.layersOff.length; loi++) {
+        if (sc.layersOff[loi] && sc.layersOff[loi].css) {
+          lines.push('    layers: off: ' + sc.layersOff[loi].css + ' (the user turned it off; remove it from the rule)');
+        }
+      }
+    }
+    if (sc.fontNote) {
+      lines.push('    font: ' + sc.fontNote);
+    }
+  }
+
   function appendToken(lines, token) {
     if (!token) return;
     var prefix = '    token: the new value equals ';
@@ -4095,23 +4115,7 @@
       } else if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
         lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for this element, leaving the base rule alone');
       }
-      appendToken(lines, sc.token);
-      appendGridAreas(lines, sc);
-      appendClipDescription(lines, sc);
-      if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote);
-      if (sc.tracksNote) {
-        lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
-      }
-      if (sc.layersOff && sc.layersOff.length) {
-        for (var loi = 0; loi < sc.layersOff.length; loi++) {
-          if (sc.layersOff[loi] && sc.layersOff[loi].css) {
-            lines.push('    layers: off: ' + sc.layersOff[loi].css + ' (the user turned it off; remove it from the rule)');
-          }
-        }
-      }
-      if (sc.fontNote) {
-        lines.push('    font: ' + sc.fontNote);
-      }
+      appendChangeNotes(lines, sc);
       widths(sc);
       if (sc.overridesRuleEdit || sc.overridesRuleSelector) {
         var ovSel = sc.overridesRuleSelector || sc.overridesRuleEdit;
@@ -4126,6 +4130,8 @@
             (sc.source.base ? '; there is no ' + scope + ' rule for it yet' : ''));
         } else if (sc.source.unreadable > 0) {
           lines.push('    rule: not found in the page\'s readable stylesheets (' + sc.source.unreadable + ' cross-origin sheet(s) could not be read)');
+        } else if (sc.source.none && !classEdit && scope === 'inline') {
+          lines.push('    rule: no base rule sets it; add one for this element');
         } else if (sc.source.none && !classEdit) {
           lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
         }
@@ -4175,7 +4181,7 @@
     if (d.type === 'style-new-rule') {
       lines.push('style-new-rule: ' + selector + ' (matches ' + matches + ' ' + elemWord + '; the user chose this selector)');
       if (d.scope) lines.push('  scope: ' + d.scope);
-      (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); widths(ch); });
+      (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); appendChangeNotes(lines, ch); widths(ch); });
       lines.push('  place: ' + d.placement);
     } else {
       lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
@@ -4208,23 +4214,7 @@
       var sc = changes[ci];
       lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
       widths(sc);
-      appendToken(lines, sc.token);
-      appendGridAreas(lines, sc);
-      appendClipDescription(lines, sc);
-      if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote);
-      if (sc.tracksNote) {
-        lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
-      }
-      if (sc.layersOff && sc.layersOff.length) {
-        for (var loi = 0; loi < sc.layersOff.length; loi++) {
-          if (sc.layersOff[loi] && sc.layersOff[loi].css) {
-            lines.push('    layers: off: ' + sc.layersOff[loi].css + ' (the user turned it off; remove it from the rule)');
-          }
-        }
-      }
-      if (sc.fontNote) {
-        lines.push('    font: ' + sc.fontNote);
-      }
+      appendChangeNotes(lines, sc);
       if (sc.source && sc.source.selector) {
         var where = styleRuleLocation(sc.source);
         if (sc.source.value) {

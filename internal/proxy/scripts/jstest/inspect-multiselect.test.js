@@ -487,7 +487,7 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     expect(t2.attached[0].data.elements.map((e) => e.id)).toEqual(['c1', 'c2']);
   });
 
-  it.each(['responsive', 'grouped', 'grouped-tokens', 'move', 'source-map', 'grid-areas', 'grid-place', 'clip', 'transform3d'])('indicator formatter matches %s.txt line for line', { timeout: 30_000 }, async name => {
+  it.each(['new-rule', 'responsive', 'grouped', 'grouped-tokens', 'move', 'source-map', 'grid-areas', 'grid-place', 'clip', 'transform3d'])('indicator formatter matches %s.txt line for line', { timeout: 30_000 }, async name => {
     const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.json');
     const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit', name + '.txt');
     const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
@@ -498,7 +498,7 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     const { win, ind, root, sockets } = indRt;
     for (const s of sockets) s.open();
     ind.togglePanel(true);
-    ind.addAttachment('style-edit', fixture);
+    ind.addAttachment(fixture.type || 'style-edit', fixture);
     ind.setMessage('Apply grouped edits');
     press(win, root.querySelector('.__devtool-send'));
 
@@ -511,7 +511,7 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
       || '';
 
     // Extract the style-edit block from the sent panel message and compare line for line
-    const startIdx = msg.indexOf('style-edit: ');
+    const startIdx = msg.indexOf((fixture.type || 'style-edit') + ': ');
     expect(startIdx).toBeGreaterThanOrEqual(0);
     const endIdx = msg.indexOf('\n\n*Use `proxy exec`', startIdx);
     expect(endIdx).toBeGreaterThan(startIdx);

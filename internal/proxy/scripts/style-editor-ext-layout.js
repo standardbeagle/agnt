@@ -166,16 +166,21 @@
 
     var gridReason = 'These grid items are placed with grid-row/grid-column (or named areas); document order does not move them. Edit their placement (Grid areas, or the grid-column row) instead; nothing was queued.';
 
-    function standIn(el) {
+    function standIn(el, sizes, capture) {
       // Build in a template's inert document so media cannot start loading
       // while we remove it, even before the copy reaches the page.
       var staging = document.createElement('template').content.ownerDocument;
       var copy = staging.importNode(el, true);
-      var media = 'iframe,video,audio,object,embed,canvas';
+      var media = 'iframe,video,audio,object,embed,canvas,img';
       var originals = el.querySelectorAll(media);
+      var measured = el.matches(media) ? [el] : originals;
+      for (var i = 0; i < measured.length; i++) {
+        if (capture) sizes.set(measured[i], measured[i].getBoundingClientRect());
+        else if (!sizes.has(measured[i])) return null;
+      }
       function placeholder(original) {
         var box = staging.createElement('div');
-        var rect = original.getBoundingClientRect();
+        var rect = sizes.get(original);
         box.style.cssText = 'display:block;box-sizing:border-box;outline:1px dashed #cbd5e1;width:' +
           rect.width + 'px;height:' + rect.height + 'px';
         if (original.id) box.id = original.id;
@@ -331,7 +336,8 @@
         }
       }
       function applyCopy() {
-        copy = standIn(el);
+        var sizes = new WeakMap();
+        copy = standIn(el, sizes, true);
         active = { source: el, copy: copy, old: old, parent: parent };
         copies.push(active);
         // Mirror editor styling inputs immediately. Keep the sanitized identity and inert
@@ -350,7 +356,8 @@
         function rebuild() {
           rebuildFrame = null;
           if (!canPreview(el, parent, false, true)) return stale();
-          var fresh = standIn(el);
+          var fresh = standIn(el, sizes, false);
+          if (!fresh) return stale();
           // Our replacement must not invalidate the destination list.
           observer.disconnect();
           parent.replaceChild(fresh, copy);
@@ -438,7 +445,22 @@
         }
         return true;
       }
-      return host.queueMove(el, change, apply, restore);
+      // Compare DOM order, independent of the order stylesheet and our copy.
+      function sequence(node) {
+        return Array.prototype.filter.call(node.children, function(child) { return child !== copy; });
+      }
+      var sourceNodes = sequence(old), targetNodes = old === parent ? sourceNodes : sequence(parent);
+      function unchanged(node, snapshot) {
+        var current = sequence(node);
+        return node.isConnected && current.length === snapshot.length &&
+          current.every(function(child, i) { return child === snapshot[i]; });
+      }
+      function valid() {
+        var nodes = Array.prototype.filter.call(parent.childNodes, function(child) { return child !== copy; });
+        return unchanged(old, sourceNodes) && (old === parent || unchanged(parent, targetNodes)) &&
+          (anchor ? nodes.indexOf(anchor) : nodes.length) === position;
+      }
+      return host.queueMove(el, change, apply, restore, valid);
     }
 
     function showAll() {

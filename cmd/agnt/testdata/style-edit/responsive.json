@@ -3,6 +3,7 @@
   "selector": ".card",
   "elements": [{"selector":"#a","tag":"div","id":"a"}, {"selector":"#b","tag":"div","id":"b"}],
   "changes": [
+    {"property":"font-size","original":"18px","current":"20px","scope":"inline","source":{"selector":".card","sheet":"/styles.css","value":"16px"},"overriddenAt":"1024px and up by @media (min-width: 1024px)"},
     {"property":"padding","original":"8px","current":"12px","scope":"inline","overriddenAt":"below 640px by @media (width < 640px)"},
     {"property":"padding","original":"4px","current":"6px","scope":"@media (width < 640px)","widths":"below 640px","seenAt":500}
   ]
