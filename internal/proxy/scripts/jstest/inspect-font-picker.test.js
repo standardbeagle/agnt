@@ -205,6 +205,24 @@ function key(t, k, mods = {}) {
 }
 
 describe('Inspect font picker (E5)', () => {
+  it('opening the picker from a folded section unfolds it first (no 0x0 anchor)', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const panel = t.panel();
+    const btn = t.fontBtn();
+    const content = panel.querySelector('#__devtool-style-content');
+    let sect = btn.parentElement;
+    while (sect && sect.parentElement !== content) sect = sect.parentElement;
+    const header = sect.firstElementChild;
+    const body = sect.lastElementChild;
+    if (body.style.display !== 'none') header.click();
+    expect(body.style.display).toBe('none');
+    btn.click();
+    expect(t.picker()).not.toBeNull();
+    for (let n = btn; n && n !== content; n = n.parentElement) expect(n.style.display).not.toBe('none');
+  });
+
   it('reveals a scrolled-away font row before placing the picker inside the panel', async () => {
     const t = await boot();
     t.se.open(t.el('a'));

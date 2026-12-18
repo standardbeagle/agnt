@@ -1,0 +1,227 @@
+//go:build chromee2e
+
+package proxy
+
+// Real-browser bounds of every style-editor popover: the font picker, the
+// unit menu, and the shadow, gradient and grid editors open inside the
+// panel's content box, never over the panel's title bar or Edit menu and
+// never outside the panel or the viewport. Each is opened with a real mouse
+// click (mousedown focus, scrollIntoView and any re-render run as they do
+// for a user) with the panel pinned high, in the middle and low, and the
+// trigger row scrolled to the top, middle and bottom of the content box, and
+// once from a folded section by a script click (the API and shortcut path,
+// where the trigger has no box until it is revealed).
+// jsdom has no layout, so this is only proven here.
+
+import (
+	"fmt"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/input"
+	cdp "github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/require"
+)
+
+const popoverBoundsPage = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Popover fixture</title><style>
+  body { margin: 0; padding: 40px; font-family: sans-serif; }
+  #grid { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; width: 420px; padding: 12px;
+    background: linear-gradient(90deg, #fde68a, #a7f3d0); box-shadow: 0 2px 6px rgba(0,0,0,.3);
+    font-size: 18px; font-weight: 600; }
+</style></head><body>
+<div id="grid"><div>One</div><div>Two</div></div>
+</body></html>`
+
+type popoverRect struct {
+	Kind    string             `json:"kind"`
+	Case    string             `json:"case"`
+	Opened  bool               `json:"opened"`
+	Mode    string             `json:"mode"`
+	Menu    map[string]float64 `json:"menu"`
+	Content map[string]float64 `json:"content"`
+	Panel   map[string]float64 `json:"panel"`
+	Header  float64            `json:"header"`
+	Problem string             `json:"problem"`
+}
+
+// One case: pin the panel, scroll the trigger to a spot, click it for real,
+// then measure. "folded" opens it from a folded section with a
+// script click, as the API, shortcuts and the screenshot test do.
+const popoverPrepJS = `
+var cw = __i.cw(), se = cw.__devtool_style_editor, p = __i.panel();
+var btn = p.querySelector(%q);
+if (!btn) return {missing: true};
+var content = p.querySelector('#__devtool-style-content');
+var row = btn.closest('[data-property-row]') || btn;
+var want = %q;
+// A title-bar trigger has no section or scroll position: one case is enough.
+if (!content.contains(btn) && want !== 'top') return {x: -2, y: -2, hit: true, inside: true};
+var chain = []; for (var n = row; n && n !== content; n = n.parentElement) chain.push(n);
+if (want === 'folded') {
+  // The trigger's section is folded (and its row may sit in the hidden
+  // defaults): the popover is opened the way the API and shortcuts do,
+  // with a click on a button that has no box yet.
+  var sect = chain[chain.length - 1];
+  var header = sect && sect.firstElementChild, body = sect && sect.lastElementChild;
+  if (header && body && body.style.display !== 'none') header.click();
+  var boxless = btn.getBoundingClientRect().height === 0;
+  btn.click();
+  return {x: -1, y: -1, hit: boxless, inside: false};
+}
+// Open what holds the trigger, the way a user would (section header, Show all).
+for (var i = chain.length - 1; i >= 0; i--) { if (chain[i].style && chain[i].style.display === 'none' && chain[i].__devtoolReveal) chain[i].__devtoolReveal(); }
+var cr = content.getBoundingClientRect(), rr = row.getBoundingClientRect();
+var target = want === 'top' ? cr.top + 4 : want === 'bottom' ? cr.bottom - rr.height - 4 : cr.top + (cr.height - rr.height) / 2;
+content.scrollTop += rr.top - target;
+var b = btn.getBoundingClientRect();
+var pt = __i.toShell(b.left + b.width / 2, b.top + b.height / 2);
+return {x: pt.x, y: pt.y, hit: true, inside: true};`
+
+// Where the trigger is now (shell pixels) and whether a press there reaches it.
+const popoverWhereJS = `
+var p = __i.panel(), btn = p.querySelector(%q);
+var b = btn.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+var hit = __i.croot().elementFromPoint(x, y);
+var pt = __i.toShell(x, y);
+return {x: pt.x, y: pt.y, hit: !!(hit && (hit === btn || btn.contains(hit))), inside: true};`
+
+const popoverMeasureJS = `
+var p = __i.panel(), cw = __i.cw();
+var m = p.querySelector(%q) || __i.croot().querySelector(%q);
+var content = p.querySelector('#__devtool-style-content');
+function rect(el) { var r = el.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; }
+var out = {kind: %q, case: %q, opened: !!m};
+if (!m) return out;
+out.mode = m.getAttribute('data-menu-mode') || '';
+out.menu = rect(m); out.content = rect(content); out.panel = rect(p);
+out.header = content.getBoundingClientRect().top;
+var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
+var problems = [];
+if (mr.t < cr.t - e) problems.push('top ' + mr.t.toFixed(1) + ' above the content box ' + cr.t.toFixed(1) + ' (over the title bar / Edit menu)');
+if (mr.b > cr.b + e) problems.push('bottom ' + mr.b.toFixed(1) + ' below the content box ' + cr.b.toFixed(1));
+if (mr.l < pr.l - e || mr.r > pr.r + e) problems.push('outside the panel horizontally');
+if (mr.t < -e || mr.l < -e || mr.b > cw.innerHeight + e || mr.r > cw.innerWidth + e) problems.push('outside the viewport');
+if (mr.b - mr.t < 20) problems.push('collapsed height ' + (mr.b - mr.t));
+out.problem = problems.join('; ');
+return out;`
+
+func TestE2E_Inspect_PopoversStayInThePanel(t *testing.T) {
+	kinds := []struct{ kind, button, popover string }{
+		{"font picker", `[data-property-control="font-family"] [data-font-button]`, `[data-font-picker]`},
+		{"unit menu", `[data-property-row="font-size"] [data-unit-button]`, `[data-unit-menu]`},
+		{"shadow editor", `[data-shadow-button]`, `[data-shadow-editor]`},
+		{"gradient editor", `[data-gradient-button]`, `[data-gradient-editor]`},
+		{"grid editor", `[data-grid-button]`, `[data-grid-editor]`},
+		{"select matching", `[data-select-matching]`, `[data-select-matching-chooser]`},
+	}
+	for _, vp := range []struct {
+		name string
+		w, h int64
+	}{{"1280x800", 1280, 800}, {"1280x600", 1280, 600}} {
+		t.Run(vp.name, func(t *testing.T) {
+			ctx := startInspectFixture(t, vp.w, vp.h, popoverBoundsPage, "grid")
+			var failures []string
+			measured := 0
+			for _, pin := range []struct {
+				name string
+				y    int64
+			}{{"high", 8}, {"middle", vp.h / 4}, {"low", vp.h / 2}} {
+				for _, k := range kinds {
+					for _, spot := range []string{"top", "middle", "bottom", "folded"} {
+						var ignored any
+						require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
+						  var cw = __i.cw(), se = cw.__devtool_style_editor;
+						  if (se.isOpen()) se.close();
+						  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x: 760, y: %d, w: 360}));
+						  se.open(cw.document.getElementById('grid'));
+						})()`, pin.y), &ignored), cdp.Sleep(300*time.Millisecond)))
+						var pt *hitPoint
+						evalJSON(ctx, t, fmt.Sprintf(popoverPrepJS, k.button, spot), &pt)
+						require.NotNil(t, pt)
+						if pt.X == 0 && pt.Y == 0 {
+							failures = append(failures, k.kind+": no trigger "+k.button)
+							continue
+						}
+						if pt.X == -2 {
+							continue
+						}
+						if spot == "folded" {
+							// Opened by the script itself; the premise is a trigger with no box.
+							if !pt.Hit {
+								failures = append(failures, k.kind+" "+pin.name+": premise: the folded trigger still had a box")
+							}
+						} else {
+							// Hover first, as a user does; a trigger that moves under the
+							// pointer on hover is a defect of its own.
+							require.NoError(t, cdp.Run(ctx, cdp.MouseEvent(input.MouseMoved, pt.X, pt.Y), cdp.Sleep(200*time.Millisecond)))
+							var now *hitPoint
+							evalJSON(ctx, t, fmt.Sprintf(popoverWhereJS, k.button), &now)
+							if math.Abs(now.X-pt.X) > 1 || math.Abs(now.Y-pt.Y) > 1 {
+								failures = append(failures, fmt.Sprintf("%s %s/%s: the trigger moved under the pointer on hover from (%.0f,%.0f) to (%.0f,%.0f)", k.kind, pin.name, spot, pt.X, pt.Y, now.X, now.Y))
+							}
+							if !now.Hit {
+								failures = append(failures, fmt.Sprintf("%s %s/%s: a click at the trigger's centre does not reach it", k.kind, pin.name, spot))
+							}
+							realClick(ctx, t, *now)
+						}
+						require.NoError(t, cdp.Run(ctx, cdp.Sleep(250*time.Millisecond)))
+						name := pin.name + "/" + spot
+						var got popoverRect
+						evalJSON(ctx, t, fmt.Sprintf(popoverMeasureJS, k.popover, k.popover, k.kind, name), &got)
+						if !got.Opened {
+							failures = append(failures, fmt.Sprintf("%s %s: did not open", k.kind, name))
+							continue
+						}
+						measured++
+						t.Logf("%s %s: mode %s menu %v content %v", k.kind, name, got.Mode, got.Menu, got.Content)
+						if got.Problem != "" {
+							failures = append(failures, fmt.Sprintf("%s %s (mode %s): %s menu=%v content=%v", k.kind, name, got.Mode, got.Problem, got.Menu, got.Content))
+						}
+					}
+				}
+			}
+			require.Greater(t, measured, 30, "popovers measured")
+			require.Empty(t, failures, "popovers outside the panel's content box")
+		})
+	}
+}
+
+// TestE2E_Inspect_FontPickerOpenedFromAHiddenRow is the case the 2026-12-17
+// review screenshots showed: the heading's font-family row sat among the
+// hidden defaults ("Show all"), the picker was opened by a script click, and
+// it was placed against the hidden button's 0x0 box at the top of the
+// window, over the page and above the panel. It must open inside the panel's
+// content box, with the row revealed.
+func TestE2E_Inspect_FontPickerOpenedFromAHiddenRow(t *testing.T) {
+	ctx := startInspectFixture(t, 1440, 900, shotsPage, "grid")
+	var got struct {
+		Hidden  bool               `json:"hidden"`
+		Opened  bool               `json:"opened"`
+		Menu    map[string]float64 `json:"menu"`
+		Content map[string]float64 `json:"content"`
+		Visible bool               `json:"visible"`
+	}
+	var ignored any
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){
+	  var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
+	  se.open(cw.document.getElementById('title'));
+	})()`, &ignored), cdp.Sleep(400*time.Millisecond)))
+	evalJSON(ctx, t, `
+	  var p = __i.panel(), row = p.querySelector('[data-property-row="font-family"]');
+	  var b = row && row.querySelector('[data-font-button]');
+	  if (!b) return {};
+	  var hidden = b.getBoundingClientRect().height === 0;
+	  row.scrollIntoView({block: 'center'}); b.click();
+	  var m = p.querySelector('[data-font-picker]'), c = p.querySelector('#__devtool-style-content');
+	  function rect(el) { var r = el.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; }
+	  return {hidden: hidden, opened: !!m, menu: m ? rect(m) : null, content: rect(c), visible: b.getBoundingClientRect().height > 0};`, &got)
+	require.True(t, got.Hidden, "premise: the heading's font-family row starts hidden (folded or among the defaults)")
+	require.True(t, got.Opened, "the picker opened")
+	require.True(t, got.Visible, "opening the picker revealed its row")
+	require.GreaterOrEqual(t, got.Menu["t"], got.Content["t"]-0.5, "picker top %v inside the content box %v", got.Menu, got.Content)
+	require.LessOrEqual(t, got.Menu["b"], got.Content["b"]+0.5, "picker bottom %v inside the content box %v", got.Menu, got.Content)
+	require.GreaterOrEqual(t, got.Menu["l"], got.Content["l"]-0.5)
+	require.LessOrEqual(t, got.Menu["r"], got.Content["r"]+0.5)
+}

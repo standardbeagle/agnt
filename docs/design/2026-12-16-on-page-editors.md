@@ -597,6 +597,10 @@ The width is chosen and then verified.
 
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
+**Panel height.** The panel is at most 70vh tall and never taller than the room under its top (8 px margin), so its footer (Attach) stays in the window wherever it is placed. Its top is kept at least 240 px above the window's bottom.
+
+**Sliders.** A row's range slider that shows only on hover or focus is hidden with `visibility`, not `display`. It keeps its space, so the number field and unit button never move under the pointer. With `display: none`, a slider appearing on hover pushed the unit button about 130 px to the right, and a click aimed at it landed on the slider.
+
 **Narrow layout.** Below 400 px each row takes two lines:
 - the name, value and unit;
 - the token menu and the reset button.
@@ -610,6 +614,13 @@ The width is chosen and then verified.
 - otherwise above;
 - shifted sideways to stay inside the panel's content box;
 - if neither below nor above fits, shown as a sheet filling the panel's content area, with a back arrow.
+
+Before placing, the function reveals the anchor: it opens the folded section or the hidden "Show all" defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
+- an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;
+- an anchor below it opens its menu at the bottom;
+- an anchor that still has no box opens a sheet over the content.
+
+A popover opened from a folded row (by the API, a shortcut or a script) used to be placed against a 0×0 box at the viewport's top-left, above the panel. That was the font picker bug in the 2026-12-17 screenshots.
 
 **Keyboard.**
 - Tab moves in row order.
@@ -629,8 +640,10 @@ For longer values:
 - the title holds the whole value.
 
 For the panel:
-- every open menu and popover is inside both the viewport and the panel. This includes the shadow, gradient, grid and font popovers, each opened at a panel width of 320;
+- every open menu and popover is inside both the viewport and the panel's content box (never over the title bar or Edit row). This includes the shadow, gradient, grid and font popovers, each opened at a panel width of 320;
 - no row overflows.
+
+`TestE2E_Inspect_PopoversStayInThePanel` opens every popover kind (font picker, unit menu, shadow, gradient, grid, Select matching) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover's rect must lie inside the content box. Against the editor before the reveal fix, the folded case fails.
 
 **jsdom** covers:
 - tab order;

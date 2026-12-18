@@ -970,12 +970,21 @@
   }
 
   // Clamp position within viewport bounds
+  // The panel is at least PANEL_MIN_H tall where it is placed; below that
+  // its top moves up. fitPanelHeight caps its height at what is left of the
+  // viewport under its top, so the footer (Attach) never leaves the window.
+  var PANEL_MIN_H = 240;
   function clampPosition(x, y) {
     var panelW = state.panelWidth;
-    var panelH = 400;
     x = Math.max(0, Math.min(x, window.innerWidth - panelW));
-    y = Math.max(0, Math.min(y, window.innerHeight - panelH));
+    y = Math.max(0, Math.min(y, window.innerHeight - Math.min(PANEL_MIN_H, window.innerHeight) - 8));
     return { x: x, y: y };
+  }
+
+  function fitPanelHeight(panel, y) {
+    if (!panel) return;
+    var room = Math.max(PANEL_MIN_H, window.innerHeight - y - 8);
+    panel.style.maxHeight = Math.min(Math.round(window.innerHeight * 0.7), room) + 'px';
   }
 
   // Default position: right side of viewport, vertically centered
@@ -1387,7 +1396,7 @@
       '#__devtool-style-panel [data-property-row]:hover input[type="range"][data-numeric-slider],',
       '#__devtool-style-panel [data-property-row]:focus-within input[type="range"][data-numeric-slider],',
       '#__devtool-style-panel [data-property-row][data-row-hovered="1"] input[type="range"][data-numeric-slider],',
-      '#__devtool-style-panel [data-property-row][data-row-focused="1"] input[type="range"][data-numeric-slider] { display: block !important; }',
+      '#__devtool-style-panel [data-property-row][data-row-focused="1"] input[type="range"][data-numeric-slider] { visibility: visible !important; }',
       // Keep the single native color swatch compact without UA padding that inflates at zoom 1.5.
       '#__devtool-style-panel input[type="color"][data-color-swatch]::-webkit-color-swatch-wrapper { padding: 0; }',
       '#__devtool-style-panel input[type="color"][data-color-swatch]::-webkit-color-swatch { border: none; border-radius: 4px; }',
@@ -1490,6 +1499,7 @@
           if (moved !== state.panelPosition) {
             state.panel.style.left = moved.x + 'px';
             state.panel.style.top = moved.y + 'px';
+            fitPanelHeight(state.panel, moved.y);
             state.panelPosition = moved;
             updatePanelGripSide(state.panel, moved.x);
           }
@@ -1701,6 +1711,7 @@
           var pos = clampPosition(startLeft + dx, startTop + dy);
           panel.style.left = pos.x + 'px';
           panel.style.top = pos.y + 'px';
+          fitPanelHeight(panel, pos.y);
           state.panelPosition = pos;
           updatePanelGripSide(panel, pos.x);
         }
@@ -1784,8 +1795,29 @@
   // above anchorEl, shifting sideways to stay inside the content box.
   // If neither fits, shows menuEl as a 'sheet' filling the content box with
   // a back arrow button (data-menu-back) that closes it.
+  // revealInPanel makes an element inside the panel visible before a menu
+  // is placed against it: it opens a folded section or the "Show all"
+  // defaults that hold it, then scrolls it into view in the content box. A
+  // popover opened from a hidden row (through the API, a shortcut or a
+  // test) was placed against a 0x0 rect at the viewport's top-left, above
+  // the panel.
+  function revealInPanel(el, panelEl) {
+    if (!el || !panelEl || !panelEl.contains(el)) return;
+    var chain = [];
+    for (var n = el; n && n !== panelEl; n = n.parentNode) chain.push(n);
+    for (var i = chain.length - 1; i >= 0; i--) {
+      var node = chain[i];
+      if (!node.style || node.style.display !== 'none') continue;
+      if (typeof node.__devtoolReveal === 'function') node.__devtoolReveal();
+    }
+    var row = el.closest ? el.closest('[data-property-row]') : null;
+    var target = row || el;
+    if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' });
+  }
+
   function placeMenu(anchorEl, menuEl, panelEl) {
     var pEl = panelEl || state.panel || null;
+    if (pEl && pEl.contains && pEl.contains(anchorEl)) revealInPanel(anchorEl, pEl);
     var boundsEl = (pEl && pEl.querySelector) ? pEl.querySelector('#__devtool-style-content') : null;
     var cRect = boundsEl ? boundsEl.getBoundingClientRect() : null;
     var pRect = pEl ? pEl.getBoundingClientRect() : null;
@@ -1819,8 +1851,17 @@
       existingBack.parentNode.removeChild(existingBack);
     }
 
-    var spaceBelow = cRect.bottom - aRect.bottom;
-    var spaceAbove = aRect.top - cRect.top;
+    // An anchor above the content box (the title bar, the Edit row) opens
+    // its menu at the top of the content box; one below it (the footer)
+    // at the bottom. A menu never covers the title bar or the Edit menu.
+    // An anchor with no box (still hidden) has no "below" or "above": the
+    // menu becomes a sheet over the content.
+    var hasBox = aRect.width > 0 || aRect.height > 0;
+    var aTop = Math.min(Math.max(aRect.top, cRect.top), cRect.bottom);
+    var aBottom = Math.min(Math.max(aRect.bottom, cRect.top), cRect.bottom);
+    aRect = { left: aRect.left, right: aRect.right, width: aRect.width, top: aTop, bottom: aBottom, height: aBottom - aTop };
+    var spaceBelow = hasBox ? cRect.bottom - aBottom : -1;
+    var spaceAbove = hasBox ? aTop - cRect.top : -1;
     var mode;
     var left;
     var top;
@@ -1975,6 +2016,7 @@
 
     panel.style.left = pos.x + 'px';
     panel.style.top = pos.y + 'px';
+    fitPanelHeight(panel, pos.y);
     state.panelPosition = pos;
     updatePanelGripSide(panel, pos.x);
 
@@ -2169,6 +2211,9 @@
 
     // Expose content element and update methods for external use
     section.contentEl = content;
+    // revealInPanel opens a folded section through its header, so the
+    // header's other listeners (the folded summary) stay in step.
+    content.__devtoolReveal = function() { if (!expanded) header.click(); };
     section.setExpanded = function(on) {
       expanded = !!on;
       content.style.display = expanded ? 'block' : 'none';
@@ -2958,10 +3003,12 @@
     var active = row.getAttribute('data-row-hovered') === '1' || row.getAttribute('data-row-focused') === '1';
     var sliders = row.querySelectorAll('input[type="range"][data-numeric-slider]');
     for (var i = 0; i < sliders.length; i++) {
+      // visibility, not display: the hidden slider keeps its space, so the
+      // number field and unit button never move under the pointer on hover.
       if (sliders[i].getAttribute('data-slider-always') === '1') {
-        sliders[i].style.display = '';
+        sliders[i].style.visibility = '';
       } else {
-        sliders[i].style.display = active ? '' : 'none';
+        sliders[i].style.visibility = active ? '' : 'hidden';
       }
     }
   }
@@ -7689,6 +7736,7 @@
               : 'Show all (' + defaultEntries.length + ' defaults)';
           });
           section.contentEl.appendChild(toggleBtn);
+          defaultRowContainer.__devtoolReveal = function() { if (!showingAll) toggleBtn.click(); };
         }
 
         // Wire summary visibility to section collapse state
@@ -8663,6 +8711,9 @@
 
     // Range slider: hidden by default unless property is commonly scrubbed
     // (opacity, font-weight, line-height); revealed on row hover or focus.
+    // Hidden with visibility so it keeps its space: a slider that appeared
+    // on hover pushed the number and unit button 130px right, out from
+    // under the pointer.
     var alwaysShowSlider = !!ALWAYS_SLIDER_PROPERTIES[property];
     var slider = document.createElement('input');
     slider.type = 'range';
@@ -8678,7 +8729,7 @@
       'max-width: 100%',
       'height: 4px',
       'cursor: pointer',
-      alwaysShowSlider ? '' : 'display: none'
+      alwaysShowSlider ? '' : 'visibility: hidden'
     ].filter(Boolean).join(';');
     container.appendChild(slider);
 
@@ -10978,8 +11029,8 @@
       state.activeMenuCloser = closeFontPicker;
       fontBtn.setAttribute('aria-expanded', 'true');
 
-      var row = fontBtn.closest('#__devtool-style-content [data-property-row]');
-      if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+      // placeMenu reveals the row (folded section, hidden defaults, scrolled
+      // away) before placing the picker against it.
       placeMenu(fontBtn, picker, hostPanel || state.panel);
 
       if (initialConfirmEntry) {

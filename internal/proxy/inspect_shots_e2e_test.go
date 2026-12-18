@@ -89,7 +89,8 @@ func TestE2E_Inspect_EditorShots(t *testing.T) {
 
 // TestE2E_Inspect_EditorPopoversStayInPanel opens the font, shadow, gradient
 // and grid editors at panel widths 320 and 360, and requires each popover
-// inside both the panel and the viewport (§5).
+// inside the panel's content box (below the title bar and Edit row) and the
+// viewport (§5).
 func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 	skipIfNoBrowser(t)
 	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -134,12 +135,14 @@ func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 			  b.click(); var pop = __i.croot().querySelector('%s') || p.querySelector('%s');
 			  if (!pop) return {found: true, opened: false};
 			  var r = pop.getBoundingClientRect(), q = p.getBoundingClientRect(), cw = __i.cw();
-			  var ok = r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= 0 && r.right <= cw.innerWidth && r.top >= 0 && r.bottom <= cw.innerHeight + 0.5;
-			  return {found: true, opened: true, where: ok ? '' : JSON.stringify({l: r.left, r: r.right, t: r.top, b: r.bottom, pl: q.left, pr: q.right})};`,
+			  var c = p.querySelector('#__devtool-style-content').getBoundingClientRect();
+			  var ok = r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= 0 && r.right <= cw.innerWidth &&
+			    r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5 && r.bottom <= cw.innerHeight + 0.5;
+			  return {found: true, opened: true, where: ok ? '' : JSON.stringify({l: r.left, r: r.right, t: r.top, b: r.bottom, pl: q.left, pr: q.right, ct: c.top, cb: c.bottom})};`,
 				c.prop, c.btn, c.pop, c.pop), &got)
 			require.True(t, got.Found, "%s row and editor button at panel %d", c.prop, pw)
 			require.True(t, got.Opened, "%s editor opened at panel %d", c.prop, pw)
-			require.Empty(t, got.Where, "%s editor stays inside the panel and viewport at panel %d", c.prop, pw)
+			require.Empty(t, got.Where, "%s editor stays inside the panel's content box and the viewport at panel %d", c.prop, pw)
 		}
 	}
 }

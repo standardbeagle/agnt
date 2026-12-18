@@ -400,6 +400,75 @@ describe('Inspect panel layout: placeMenu', () => {
   });
 });
 
+describe('Inspect panel layout: placeMenu never leaves the content box', () => {
+  it('a panel placed low keeps its footer in the window: its height is capped by the room under its top', async () => {
+    const t = await boot({ innerWidth: 1280, innerHeight: 800 });
+    t.win.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({ x: 760, y: 700, w: 360 }));
+    t.se.open(t.el('a'));
+    const panel = t.panel();
+    const top = parseFloat(panel.style.top);
+    const maxH = parseFloat(panel.style.maxHeight);
+    expect(top).toBeLessThanOrEqual(800 - 240 - 8);
+    expect(top + maxH).toBeLessThanOrEqual(800 - 8);
+    expect(maxH).toBeGreaterThanOrEqual(240);
+  });
+
+  function stubRect(el, r) {
+    el.getBoundingClientRect = () => ({ left: r.left, top: r.top, width: r.width, height: r.height,
+      right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top });
+  }
+  function rig(t) {
+    const doc = t.win.document;
+    const panel = doc.createElement('div');
+    const content = doc.createElement('div');
+    content.id = '__devtool-style-content';
+    const menu = doc.createElement('div');
+    panel.appendChild(content);
+    panel.appendChild(menu);
+    stubRect(panel, { left: 100, top: 100, width: 320, height: 500 });  // title bar + Edit row: 100..180
+    stubRect(content, { left: 100, top: 180, width: 320, height: 400 }); // content: 180..580
+    stubRect(menu, { left: 0, top: 0, width: 200, height: 150 });
+    return { doc, panel, content, menu };
+  }
+
+  it('a title-bar anchor opens its menu at the top of the content box, not over the title bar', async () => {
+    const t = await boot();
+    const { doc, panel, menu } = rig(t);
+    const anchor = doc.createElement('button');
+    panel.appendChild(anchor);
+    stubRect(anchor, { left: 300, top: 110, width: 24, height: 24 });
+    const res = t.se._placeMenu(anchor, menu, panel);
+    expect(res.mode).toBe('below');
+    expect(res.top).toBeGreaterThanOrEqual(180);
+    expect(res.top + 150).toBeLessThanOrEqual(580);
+  });
+
+  it('an anchor with no box (a hidden row) gets a sheet over the content, never the viewport corner', async () => {
+    const t = await boot();
+    const { doc, panel, content, menu } = rig(t);
+    const anchor = doc.createElement('button');
+    content.appendChild(anchor);
+    stubRect(anchor, { left: 0, top: 0, width: 0, height: 0 });
+    const res = t.se._placeMenu(anchor, menu, panel);
+    expect(res.mode).toBe('sheet');
+    expect(res.top).toBe(180);
+    expect(res.left).toBe(100);
+  });
+
+  it('an anchor scrolled below the content box opens above its bottom edge', async () => {
+    const t = await boot();
+    const { doc, panel, content, menu } = rig(t);
+    const anchor = doc.createElement('button');
+    content.appendChild(anchor);
+    stubRect(anchor, { left: 120, top: 700, width: 40, height: 24 });
+    const res = t.se._placeMenu(anchor, menu, panel);
+    expect(res.mode).toBe('above');
+    expect(res.top).toBeGreaterThanOrEqual(180);
+    expect(res.top + 150).toBeLessThanOrEqual(580);
+  });
+
+});
+
 describe('Inspect panel layout: numeric slider density, widths, and colour row', () => {
   it('hides numeric range sliders unless hovered/focused or commonly scrubbed (opacity, font-weight, line-height)', async () => {
     const t = await boot({ innerWidth: 1280, innerHeight: 800 });
@@ -417,13 +486,15 @@ describe('Inspect panel layout: numeric slider density, widths, and colour row',
     expect(widthRow).not.toBeNull();
     const widthSlider = widthRow.querySelector('input[type="range"]');
     expect(widthSlider).not.toBeNull();
-    expect(widthSlider.style.display).toBe('none');
+    expect(widthSlider.style.visibility).toBe('hidden');
+    // Hidden sliders keep their space (no display: none), so nothing moves on hover.
+    expect(widthSlider.style.display).not.toBe('none');
 
     const padRow = panel.querySelector('[data-property-row="padding-top"]');
     expect(padRow).not.toBeNull();
     const padSlider = padRow.querySelector('input[type="range"]');
     expect(padSlider).not.toBeNull();
-    expect(padSlider.style.display).toBe('none');
+    expect(padSlider.style.visibility).toBe('hidden');
 
     // Commonly scrubbed properties always show their range slider.
     for (const prop of ['opacity', 'font-weight', 'line-height']) {
@@ -431,23 +502,23 @@ describe('Inspect panel layout: numeric slider density, widths, and colour row',
       expect(row, `missing row for ${prop}`).not.toBeNull();
       const sl = row.querySelector('input[type="range"]');
       expect(sl, `missing slider for ${prop}`).not.toBeNull();
-      expect(sl.style.display, `slider for ${prop} must be visible`).not.toBe('none');
+      expect(sl.style.visibility, `slider for ${prop} must be visible`).not.toBe('hidden');
       expect(sl.getAttribute('data-slider-always')).toBe('1');
     }
 
     // Hovering width row reveals the slider; leaving hides it again.
     widthRow.dispatchEvent(new t.win.MouseEvent('mouseenter', { bubbles: false }));
-    expect(widthSlider.style.display).not.toBe('none');
+    expect(widthSlider.style.visibility).not.toBe('hidden');
     widthRow.dispatchEvent(new t.win.MouseEvent('mouseleave', { bubbles: false }));
-    expect(widthSlider.style.display).toBe('none');
+    expect(widthSlider.style.visibility).toBe('hidden');
 
     // Focusing an input in the width row reveals the slider; focusout hides it again.
     const widthNum = widthRow.querySelector('input[type="number"]');
     expect(widthNum).not.toBeNull();
     widthNum.dispatchEvent(new t.win.FocusEvent('focusin', { bubbles: true }));
-    expect(widthSlider.style.display).not.toBe('none');
+    expect(widthSlider.style.visibility).not.toBe('hidden');
     widthNum.dispatchEvent(new t.win.FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
-    expect(widthSlider.style.display).toBe('none');
+    expect(widthSlider.style.visibility).toBe('hidden');
 
     // Stylesheet also declares CSS :hover and :focus-within reveal rules for real browsers.
     const layoutCss = panel.querySelector('style[data-panel-layout]').textContent;
