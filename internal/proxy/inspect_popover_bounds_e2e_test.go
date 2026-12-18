@@ -379,7 +379,7 @@ func TestE2E_Inspect_EditorsOpenOnTransitionedProperties(t *testing.T) {
 		  var n = row && row.querySelector('small'); return n ? n.textContent : '';`, c.prop), &notice)
 		evalJSON(ctx, t, `return __i.page('card').getAttribute('style');`, &style)
 		require.NoError(t, err, "%s editor opened on a transitioned property (row notice %q)", c.prop, notice)
-		require.Equal(t, "color: red;", style, "%s: the probe left the inline style as it was", c.prop)
+		require.Equal(t, "color: red", style, "%s: the probe left the inline style attribute byte for byte", c.prop)
 	}
 }
 
