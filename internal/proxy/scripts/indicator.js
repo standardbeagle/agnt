@@ -1583,12 +1583,38 @@
       rules.push('#__devtool-audit-btn {');
       rules.push('  anchor-name: --devtool-audit-anchor;');
       rules.push('}');
+      // position-area makes the menu's containing block the free space on
+      // that side of the button, so max-height: 100% caps the menu to the
+      // room actually there; most-block-size picks whichever side (below
+      // or above, either inline direction) has the most room. Without the
+      // cap a tall menu under a low button (a wrapped composer bar at
+      // 150% zoom) overflowed both the preferred and the flipped slot.
+      var supportsArea = CSS.supports('position-area: block-end span-inline-end');
+      if (!supportsArea) {
+        // Anchor positioning without position-area (Chrome 125-128): the
+        // older anchor() placement with the inline/block flips.
+        rules.push('[popover]#__devtool-audit-menu {');
+        rules.push('  position-anchor: --devtool-audit-anchor;');
+        rules.push('  top: anchor(bottom);');
+        rules.push('  left: anchor(left);');
+        rules.push('  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;');
+        rules.push('  max-height: calc(100vh - 16px);');
+        rules.push('  box-sizing: border-box;');
+        rules.push('  overflow-y: auto;');
+        rules.push('}');
+      } else {
       rules.push('[popover]#__devtool-audit-menu {');
       rules.push('  position-anchor: --devtool-audit-anchor;');
-      rules.push('  top: anchor(bottom);');
-      rules.push('  left: anchor(left);');
-      rules.push('  position-try-fallbacks: flip-block, flip-inline;');
+      rules.push('  position-area: block-end span-inline-end;');
+      rules.push('  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;');
+      rules.push('  position-try-order: most-block-size;');
+      rules.push('  max-height: 100%;');
+      // The cap includes the border and padding, or they spill past it.
+      rules.push('  box-sizing: border-box;');
+      rules.push('  overflow-y: auto;');
+      rules.push('  margin: 0;');
       rules.push('}');
+      }
     }
 
     var style = document.createElement('style');
