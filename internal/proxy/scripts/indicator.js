@@ -4001,6 +4001,20 @@
     }
   }
 
+  function appendClipDescription(lines, change) {
+    var css = change.current || '';
+    if (change.property === 'clip-path') {
+      var shape = /^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon)\(/.exec(css);
+      if (css === 'none') lines.push('    clip: remove the clipping region');
+      else if (shape) lines.push('    clip: limit painting and pointer hits to the ' +
+        (shape[1] === 'inset' ? 'inset rectangle' : shape[1]));
+    } else if (change.property === 'mask-image') {
+      var gradient = /^(?:repeating-)?(linear|radial)-gradient\(/.exec(css);
+      if (css === 'none') lines.push('    mask: remove the mask image');
+      else if (gradient) lines.push('    mask: use a ' + gradient[1] + ' gradient to control visibility without changing pointer hits');
+    }
+  }
+
   function appendGridAreas(lines, change) {
     if (change.property !== 'grid-template-areas') return;
     var css = change.current || '';
@@ -4063,6 +4077,7 @@
       }
       appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
+      appendClipDescription(lines, sc);
       if (sc.tracksNote) {
         lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
       }
@@ -4161,6 +4176,7 @@
       lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
       appendToken(lines, sc.token);
       appendGridAreas(lines, sc);
+      appendClipDescription(lines, sc);
       if (sc.tracksNote) {
         lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
       }

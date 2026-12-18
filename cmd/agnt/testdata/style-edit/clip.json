@@ -1,0 +1,9 @@
+{
+  "type": "style-edit",
+  "selector": "#card",
+  "element": {"tag": "div", "id": "card"},
+  "changes": [
+    {"property":"clip-path","scope":"inline","original":"none","current":"polygon(50% 0%, 100% 100%, 0% 100%)"},
+    {"property":"mask-image","scope":"inline","original":"none","current":"linear-gradient(180deg, white, transparent)"}
+  ]
+}

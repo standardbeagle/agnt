@@ -411,6 +411,21 @@ const KINDS = [
     prop: 'text-shadow', scope: 'inline', value: '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
     shows: (t) => t.el('a').style.getPropertyValue('text-shadow') === '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
   },
+  ...[
+    ['clip-path', 'clip', '[data-clip-preset="Triangle"]', 'polygon(50% 0%, 100% 100%, 0% 100%)'],
+    ['mask-image', 'gradient', '[data-gradient-add]', 'linear-gradient(180deg, white, transparent)'],
+  ].map(([prop, kind, control, value]) => ({
+    name: prop + ' editor',
+    beforeOpen: t => t.el('a').style.setProperty(prop, 'none'),
+    setup: async t => {
+      t.win.eval(shipped('style-editor-ext-clip.js'));
+      press(t.win, t.panel().querySelector(`[data-property-control="${prop}"] [data-${kind}-button]`));
+      await tick();
+    },
+    make: t => press(t.win, t.root.querySelector(control)),
+    prop, scope: 'inline', value,
+    shows: t => t.el('a').style.getPropertyValue(prop) === value,
+  })),
   {
     name: 'gradient (base)',
     setup: () => {},

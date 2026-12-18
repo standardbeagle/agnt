@@ -1108,6 +1108,10 @@ func TestFormatStyleEdit_GridAreasGolden(t *testing.T) {
 	testStyleEditGolden(t, "grid-place")
 }
 
+func TestFormatStyleEdit_ClipGolden(t *testing.T) {
+	testStyleEditGolden(t, "clip")
+}
+
 func TestFormatStyleEdit_MoveGolden(t *testing.T) {
 	testStyleEditGolden(t, "move")
 }

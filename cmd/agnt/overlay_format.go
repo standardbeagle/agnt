@@ -1242,6 +1242,30 @@ func sourceLine(ch styleChange, count int) string {
 	}
 }
 
+var clipShape = regexp.MustCompile(`^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon)\(`)
+var maskGradient = regexp.MustCompile(`^(?:repeating-)?(linear|radial)-gradient\(`)
+
+func appendClipDescription(b *strings.Builder, property, current string) {
+	switch property {
+	case "clip-path":
+		if current == "none" {
+			b.WriteString("    clip: remove the clipping region\n")
+		} else if shape := clipShape.FindStringSubmatch(current); shape != nil {
+			name := shape[1]
+			if name == "inset" {
+				name = "inset rectangle"
+			}
+			fmt.Fprintf(b, "    clip: limit painting and pointer hits to the %s\n", name)
+		}
+	case "mask-image":
+		if current == "none" {
+			b.WriteString("    mask: remove the mask image\n")
+		} else if gradient := maskGradient.FindStringSubmatch(current); gradient != nil {
+			fmt.Fprintf(b, "    mask: use a %s gradient to control visibility without changing pointer hits\n", gradient[1])
+		}
+	}
+}
+
 var gridAreaRows = regexp.MustCompile(`"[^"]*"|'[^']*'`)
 var gridAreaCells = regexp.MustCompile(`\.+|[^.\s]+`)
 
@@ -1339,6 +1363,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
+		appendClipDescription(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
 			appendTrackNote(&b, ch.Property, ch.TracksNote)
 		}
@@ -1487,6 +1512,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		b.WriteString(fmt.Sprintf("  %s: %s → %s\n", ch.Property, ch.Original, ch.Current))
 		b.WriteString(tokenLine(ch))
 		appendGridAreas(&b, ch.Property, ch.Current)
+		appendClipDescription(&b, ch.Property, ch.Current)
 		if ch.TracksNote != "" {
 			appendTrackNote(&b, ch.Property, ch.TracksNote)
 		}

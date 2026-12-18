@@ -202,6 +202,9 @@ var (
 	//go:embed style-editor-loader.js
 	styleEditorLoaderJS string
 
+	//go:embed style-editor-ext-clip.js
+	styleEditorClipJS string
+
 	//go:embed style-editor-ext-effects.js
 	styleEditorEffectsJS string
 
@@ -951,6 +954,7 @@ func GetScriptNames() []string {
 const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
 
 var styleEditorExtensions = map[string]string{
+	"clip":       styleEditorClipJS,
 	"effects":    styleEditorEffectsJS,
 	"grid-areas": styleEditorGridAreasJS,
 	"grid-place": styleEditorGridPlaceJS,

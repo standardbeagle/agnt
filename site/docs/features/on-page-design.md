@@ -257,6 +257,27 @@ overlapping placements. The AI receives the parent tracks, any accepted
 extra track and the overlapping items. For subgrid or automatic repeats,
 use the CSS input on the row.
 
+### Masks and clipping
+
+Open **Effects** and choose **clip-path**. Start with a triangle, hexagon,
+star, chevron, rounded inset, circle or ellipse. Choose the reference box
+to set where measurements start. Drag the outline’s handles to change
+the shape, or type exact lengths in the fields. A drag counts as one undo.
+
+For polygons, Alt-click an edge to add a point. Focus a point and press
+Delete to remove it. Keep at least three points. Choose **evenodd** to cut
+holes where a polygon crosses itself.
+
+Choose **mask-image** to add a linear or radial fade. In **alpha** mode,
+opaque stops show the element and transparent stops hide it. Expand a
+stop and adjust **Alpha** to set its opacity. Use
+**mask-size**, **mask-position** and **mask-repeat** to place the fade.
+A mask leaves invisible areas clickable. Use a clip path to exclude those
+areas from pointer hits.
+
+URL masks and unsupported clip paths such as `path()` and `shape()`
+open read-only.
+
 ### Filters
 
 Click the **filter** or **backdrop-filter** summary. Add a function,

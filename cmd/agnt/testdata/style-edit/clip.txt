@@ -1,0 +1,6 @@
+style-edit: #card
+  element: <div id="card">
+  clip-path: none → polygon(50% 0%, 100% 100%, 0% 100%) (base style)
+    clip: limit painting and pointer hits to the polygon
+  mask-image: none → linear-gradient(180deg, white, transparent) (base style)
+    mask: use a linear gradient to control visibility without changing pointer hits

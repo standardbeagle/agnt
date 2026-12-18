@@ -76,7 +76,7 @@
     'transition': true, 'animation': true,
     'box-shadow': true,
     'text-shadow': true,
-    'background-image': true,
+    'background-image': true, 'clip-path': true, 'mask-image': true,
     'grid-template-columns': true,
     'grid-template-rows': true,
     'grid-template-areas': true,
@@ -473,6 +473,7 @@
   // watchMenu owns dismissal and refresh after history navigation.
   function extensionHost() {
     return {
+      overlayZ: SE_Z.panel - 1, parseColor: parseColor, formatColor: formatRgbOrRgba,
       ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
       scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
@@ -3827,6 +3828,7 @@
     ],
     'Effects': [
       'opacity', 'box-shadow', 'transform', 'transition', 'filter',
+      'clip-path', 'mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-mode',
       'backdrop-filter', 'translate', 'rotate', 'scale', 'animation', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode'
     ]
   };
@@ -3897,7 +3899,7 @@
     // Some CSSOM implementations only enumerate set properties.
     ['position','top','right','bottom','left','gap','flex-direction','flex-wrap','justify-content',
       'align-items','grid-template-columns','grid-template-rows','grid-template-areas','opacity',
-      'transition','animation'].forEach(function(prop) {
+      'transition','animation','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode'].forEach(function(prop) {
       add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
         /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
     });
@@ -10942,6 +10944,8 @@
 
   // Known enum value lists for CSS properties with discrete options.
   var ENUM_VALUES = {
+    'mask-mode': ['match-source', 'alpha', 'luminance'],
+    'mask-repeat': ['repeat', 'no-repeat', 'repeat-x', 'repeat-y', 'round', 'space'],
     'display': ['none', 'block', 'inline', 'inline-block', 'flex', 'inline-flex', 'grid', 'inline-grid'],
     'position': ['static', 'relative', 'absolute', 'fixed', 'sticky'],
     'text-align': ['left', 'center', 'right', 'justify'],
@@ -16480,15 +16484,16 @@
   }
 
   function GradientControl(property, value, onChange) {
+    var mask = property === 'mask-image', maskConfig;
     var guardOpts = makeGradientGuardOpts();
     var el = state.selectedElement;
 
-    if (el) {
+    if (el && !mask) {
       var initialGuard = runVisualOpenGuard(el, property, guardOpts);
       if (!initialGuard.ok) {
         return buildGradientTextFallbackRow(value, initialGuard.notice, onChange);
       }
-    } else if (!cssApi.parseBackgroundImage(value)) {
+    } else if (!mask && !cssApi.parseBackgroundImage(value)) {
       return buildGradientTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
     }
 
@@ -16528,6 +16533,7 @@
 
     var gradBtn = document.createElement('button');
     gradBtn.type = 'button';
+    if (mask) input.readOnly = true;
     gradBtn.setAttribute('data-gradient-button', '1');
     gradBtn.setAttribute('aria-haspopup', 'dialog');
     gradBtn.setAttribute('aria-expanded', 'false');
@@ -16576,6 +16582,7 @@
     }
 
     function commitTypedGradient() {
+      if (mask) return;
       var v = String(input.value || '').trim();
       if (v === lastApplied) return;
       if (!v) {
@@ -16708,7 +16715,7 @@
       if (prop && prop !== property) return;
       if (!openPopover || !state.selectedElement) return;
       var s0 = readVisualSourceValue(state.selectedElement, property);
-      var parsed = cssApi.parseBackgroundImage(s0);
+      var parsed = guardOpts.parse(s0);
       if (!parsed) {
         closeGradientPopover(false);
         return;
@@ -16749,7 +16756,8 @@
       if (curEl) {
         var guard = runVisualOpenGuard(curEl, property, guardOpts);
         if (!guard.ok) {
-          downgradeToTextRow(guard.notice);
+          if (mask) input.value = lastApplied = readVisualSourceValue(curEl, property);
+          downgradeToTextRow(mask && guard.reason === 'unparseable' ? maskConfig.notice : guard.notice);
           return;
         }
         parsedInitial = guard.parsed;
@@ -16762,6 +16770,7 @@
         }
       }
 
+      if (mask) input.value = lastApplied = guardOpts.serialise(parsedInitial);
       currentLayers = loadImage(parsedInitial);
       selectedLayerIdx = -1;
       selectedStopIdx = -1;
@@ -16797,6 +16806,7 @@
       popover.appendChild(popoverNoticeEl);
 
       // Scrollable body
+      if (mask) popover.appendChild(ui.caption(maskConfig.hint));
       var bodyEl = ui.body(popover);
       bodyEl.setAttribute('data-gradient-body', '1');
 
@@ -16848,7 +16858,8 @@
         var out = cssApi.serialiseBackgroundImage(nextModel);
 
         if (target) {
-          var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
+          var emitRes = mask ? maskConfig.check(property, nextModel, out, guardOpts) :
+            runVisualEmitGuard(target, property, nextModel, out, guardOpts);
           if (!emitRes.ok) {
             showPopoverNotice(emitRes.notice);
             currentLayers = cloneBackgroundLayers(prevLayersSnapshot);
@@ -16883,7 +16894,7 @@
         ev.stopPropagation();
         var prev = cloneBackgroundLayers(currentLayers);
         var next = cloneBackgroundLayers(currentLayers);
-        next.push(makeDefaultGradientLayer(state.selectedElement));
+        next.push(mask ? maskConfig.create() : makeDefaultGradientLayer(state.selectedElement));
         selectedLayerIdx = next.length - 1;
         selectedStopIdx = -1;
         commitLayers(next, prev);
@@ -17253,7 +17264,7 @@
         if (layer.off) return;
         var layerBar = document.createElement('div');
         layerBar.style.cssText = ui.row + 'flex-wrap:wrap';
-        var typeSel = ui.segmented(['Linear', 'Radial', 'Conic'], layer.type.charAt(0).toUpperCase() + layer.type.slice(1), function(v) {
+        var typeSel = ui.segmented(mask ? maskConfig.types : ['Linear', 'Radial', 'Conic'], layer.type.charAt(0).toUpperCase() + layer.type.slice(1), function(v) {
           var nt = v.toLowerCase();
           if (nt === layer.type) return;
           closeCrosshair();
@@ -17834,6 +17845,9 @@
           var color = card.body.appendChild(ui.colorButton(stop.color, function(b) { openStopColorMenu(b, layerIdx, index); }));
           color.style.flex = 'none';
           color.setAttribute('data-gradient-color-btn', index);
+          if (mask) maskConfig.alphaField(card.body, stop.color, function(value) {
+            editStop(function(stops) { stops[index].color = value; });
+          });
           ['pos', 'pos2'].forEach(function(key) {
             if (key === 'pos2' && !stop.pos2) return;
             var pos = stop[key] || '';
@@ -17963,7 +17977,16 @@
 
     gradBtn.addEventListener('click', function(ev) {
       ev.stopPropagation();
-      openGradientPopover();
+      if (!mask) return openGradientPopover();
+      var target = state.selectedElement, scope = editScopeLabel();
+      gradBtn.disabled = true;
+      loadExtension('clip').then(function(api) {
+        gradBtn.disabled = false;
+        if (!gradBtn.isConnected || target !== state.selectedElement || scope !== editScopeLabel()) return;
+        maskConfig = api.mask;
+        guardOpts.parse = maskConfig.parse;
+        openGradientPopover();
+      }, function() { gradBtn.disabled = false; });
     });
 
     return outer;
@@ -19456,6 +19479,7 @@
     var button = document.createElement('button');
     button.type = 'button';
     button.title = 'Edit ' + property;
+    if (kind === 'clip') input.readOnly = true;
     button.setAttribute('data-' + kind + '-button', property);
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-expanded', 'false');
@@ -19482,7 +19506,7 @@
         if (button.refreshSummary) button.refreshSummary();
         else button.textContent = 'Edit ▾';
       }
-      loadExtension('effects').then(function(api) {
+      loadExtension(kind === 'clip' ? 'clip' : 'effects').then(function(api) {
         ready();
         if (button.isConnected && state.selectedElement === el && editScopeLabel() === scope) {
           api.open(kind, property, button, input, onChange, fallback);
@@ -19494,6 +19518,7 @@
 
   // Detect the appropriate control type for a CSS property and value.
   function detectControlType(property, value) {
+    if (property === 'clip-path') return { type: 'clip' };
     if (/^(backdrop-)?filter$/.test(property)) return { type: 'filter' };
     if (/^(transform(-origin)?|translate|rotate|scale)$/.test(property)) return { type: 'transform' };
     if (/^(transition|animation)$/.test(property)) return { type: 'motion' };
@@ -19510,7 +19535,7 @@
     }
 
     // 0c. background-image -> GradientControl
-    if (property === 'background-image') {
+    if (property === 'background-image' || property === 'mask-image') {
       return { type: 'gradient', config: {} };
     }
 
@@ -19587,7 +19612,7 @@
     var detected = detectControlType(property, value);
 
     switch (detected.type) {
-      case 'filter': case 'transform': case 'motion':
+      case 'clip': case 'filter': case 'transform': case 'motion':
         return EffectControl(property, value, onChange, detected.type);
       case 'font':
         return FontPicker(value, onChange);
@@ -19616,8 +19641,12 @@
     if (!raw || raw === 'none') return 'None';
     var parts = splitSelectorList(raw);
     function count(noun) { return parts.length + ' ' + noun + (parts.length > 1 ? 's' : ''); }
+    if (property === 'clip-path') {
+      var shape = raw.match(/([a-z-]+)\(/i);
+      if (shape) return shape[1] === 'polygon' ? 'Polygon · ' + raw.replace(/(?:evenodd|nonzero)\s*,/, '').split(',').length + ' points' : shape[1];
+    }
     if (/shadow$/.test(property)) return count('shadow');
-    if (property === 'background-image') {
+    if (property === 'background-image' || property === 'mask-image') {
       if (parts.length > 1) return count('layer');
       var model = parseBackgroundImage(raw);
       var layer = model && model.layers[0];
@@ -19714,7 +19743,7 @@
     function paint(text) {
       button.title = text || 'none';
       button.textContent = '';
-      if (/shadow$|^background-image$/.test(property)) {
+      if (/shadow$|^(background|mask)-image$/.test(property)) {
         var chip = document.createElement('span');
         chip.style.cssText = 'width:16px;height:16px;flex:none;border-radius:3px;background:repeating-conic-gradient(#cbd5e1 0% 25%,white 0% 50%) 0 0/8px 8px';
         var preview = document.createElement('span');
@@ -19790,6 +19819,17 @@
         e.stopPropagation();
         var primary = state.selectedElement;
         if (!primary) return;
+        if (property === 'clip-path' || property === 'mask-image') {
+          var scope = editScopeLabel();
+          setAllBtn.disabled = true;
+          loadExtension('clip').then(function(api) {
+            setAllBtn.disabled = false;
+            if (!setAllBtn.isConnected || state.selectedElement !== primary || editScopeLabel() !== scope) return;
+            var checked = api.copyToSelection(property, makeGradientGuardOpts(), onChange);
+            if (checked.notice) showNotice('warning', property, checked.notice);
+          }, function() { setAllBtn.disabled = false; });
+          return;
+        }
         var primaryVal = readElementPropertyForMulti(primary, property);
         if (!primaryVal) primaryVal = getComputedStyle(primary).getPropertyValue(property).trim();
         if (typeof onChange === 'function') {
