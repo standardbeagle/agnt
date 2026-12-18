@@ -73,7 +73,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			if graph.Skipped[id] != nil {
 				planned = graph.Skipped[id].Planned
 			}
-			rows = append(rows, map[string]any{"family": id, "name": names[id], "dimensions": len(dimensions(id)), "evidence": len(records), "edges": len(edges), "planned": planned, "findings": 0})
+			rows = append(rows, map[string]any{"family": id, "name": names[id], "dimensions": len(dimensions(id)), "evidence": len(records), "edges": len(edges), "planned": planned, "findings": len(graph.Findings[id])})
 		}
 		result["families"] = rows
 		return result, nil
@@ -103,7 +103,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	result["evidence"] = records[start:end]
 	start, end = bounds("edges", len(edges))
 	result["edges"] = edges[start:end]
-	bounds("findings", 0)
-	result["findings"] = []any{}
+	fs := graph.Findings[family]
+	start, end = bounds("findings", len(fs))
+	result["findings"] = append([]designlib.Finding{}, fs[start:end]...)
+	result["observation_limits"] = designlib.ObservationLimits
 	return result, nil
 }

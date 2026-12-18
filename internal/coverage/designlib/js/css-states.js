@@ -633,31 +633,53 @@
       if (!shadow && !names.length && !t.subject) return dims.length ? 'unresolvable' : 'unmatchedStatic';
       const candidate = t.stable || '*';
       const block = names.length === 1 && names[0].match(/^(.+?)--.+$/);
-      const matches = [];
+      // A stable relation has no mutable dimension. Retain its prerequisite
+      // for a locally owned state even when the relation is absent here.
+      // Only drop a relation for a class-only subject. A stable subject
+      // constraint (including :is() with its own chain) must still match.
+      const relation = opts.probePrerequisites && root === document && !shadow && !ctx.scopes.length && dims.length && names.length &&
+        !t.compound && t.prefix?.match(/^(.+?)(?: ([>+~]))? $/);
+      const fallback = relation && !tooLong(candidate) && encoder.encode(relation[1]).length <= 150;
+      const requires = fallback && !dims.some(d => d.kind === 'context') ?
+        'needs ' + (['+','~'].includes(relation[2]) ? 'sibling ' : 'ancestor ') + relation[1] : undefined;
+      const matches = [], missing = [];
       try {
         if (!parsel.parse(candidate)) throw Error('candidate');
         for (const v of variants) {
           // Most utility selectors have no class in this sample.
           if (names.length && !names.some(name => v.observed.has(name)) && !(block && v.observed.has(block[1]))) continue;
           const carried = Object.create(null);
-          let matched = 0, prefix = 0;
+          let matched = 0, prefix = 0, absent = 0;
+          const local = Object.create(null);
           for (const el of v.els) {
             if (shadow?.name === 'slotted') {
               const slot = el.assignedSlot;
               if (slot?.getRootNode() !== root || (slotSelector && !slot.matches(slotSelector))) continue;
             } else if (shadow?.name === 'host' ? el !== root.host : el.getRootNode() !== root) continue;
             if (t.hostChild && el.parentNode !== root) continue;
-            if (!matchesCandidate(el, candidate, ctx.scopes)) continue;
+            if (!matchesCandidate(el, candidate, ctx.scopes)) {
+              if (fallback && names.some(name => el.classList.contains(name))) {
+                absent++;
+                for (const name of names) if (el.classList.contains(name)) local[name] = (local[name] || 0) + 1;
+              }
+              continue;
+            }
             matched++;
             for (const name of names) if (el.classList.contains(name)) carried[name] = (carried[name] || 0) + 1;
             if (block && el.classList.contains(block[1])) prefix++;
           }
+          if (absent) missing.push({v, carried:local, matched:absent});
           if (!matched || (names.length && !Object.keys(carried).length && !prefix)) continue;
           matches.push({v, carried, matched, prefix});
         }
       } catch (_) {
         count('candidateErrors');
         throw Error('candidate');
+      }
+      // An existing candidate always owns the rule. Do not promote a decoy
+      // variant just because it has a similarly named subject.
+      if (missing.length && !matches.some(m => Object.keys(m.carried).length)) {
+        for (const m of missing) if (!matches.some(other => other.v === m.v)) matches.push(m);
       }
       for (const {v, carried, matched, prefix} of matches) {
         for (const environment of ctx.environments) {
@@ -673,7 +695,7 @@
           emitted.set(v, (emitted.get(v) || 0) + 1);
           // Only the merge knows the final assignment (promotion,
           // focus folding and class ownership depend on other pages).
-          const record = {rule, selector, classes: names, carried, matched, prefix: prefix || undefined,
+          const record = {rule, selector, requires, candidate: requires ? candidate : undefined, classes: names, carried, matched, prefix: prefix || undefined,
             shadow: shadow?.name, pseudoElement: t.pseudoElement,
             selectorIndex: ctx.selectorIndex || undefined, ...witnessAt(ctx), templates: templates.length ? templates : undefined};
           v.total++;

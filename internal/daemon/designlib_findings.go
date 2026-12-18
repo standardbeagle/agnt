@@ -1,0 +1,300 @@
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+)
+
+type familyAudit struct {
+	family    *familyPlan
+	remaining *int
+	records   []designlib.Evidence
+	shots     map[int][]byte
+	equal     map[[2]int]bool
+	current   []byte
+}
+
+// Measure shorter assignments first so a witness's partner is available
+// before its disposable context closes. Only keep one example's PNGs.
+func (a *familyAudit) run(ctx context.Context, r *stateRenderer, g *designlib.StateGraph) error {
+	f := a.family
+	f.coverage.Checks = &designlib.StateChecks{}
+	start := len(g.Evidence)
+	run := func(b Bundle, states []renderState) error {
+		for _, s := range states {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			b.states = []renderState{s}
+			a.current = nil
+			e := r.renderBundle(ctx, b)[0]
+			prior := len(a.records)
+			g.Add(e)
+			a.records = g.Evidence[start:]
+			if len(a.records) == prior {
+				for pair := range a.equal {
+					if pair[1] == prior {
+						delete(a.equal, pair)
+					}
+				}
+				continue
+			}
+			if e.Render == "pure" && len(a.records) > 0 && a.current != nil && len(a.current) <= designlib.MaxShotBytes {
+				a.shots[len(a.records)-1] = a.current
+			}
+		}
+		return nil
+	}
+	var first renderSample
+	for i, b := range f.examples {
+		a.shots = map[int][]byte{}
+		states := slices.Clone(b.states)
+		slices.SortStableFunc(states, func(x, y renderState) int { return len(x.assignment) - len(y.assignment) })
+		if err := run(b, states); err != nil {
+			return err
+		}
+		if i == 0 {
+			first = r.base
+		}
+	}
+	n := len(f.examples[0].states)
+	f.pairwise(a.remaining)
+	r.base = first
+	err := run(f.examples[0], f.examples[0].states[n:])
+	a.shots = nil
+	a.current = nil
+	a.records = nil
+	return err
+}
+
+func (a *familyAudit) find(x designlib.ExampleIdentity, assignment designlib.Assignment) int {
+	return slices.IndexFunc(a.records, func(e designlib.Evidence) bool {
+		return e.Example == x && e.Origin == "rendered" && slices.Equal(e.Assignment, assignment)
+	})
+}
+
+func (a *familyAudit) inspect(p *renderPage, s renderState, e *designlib.Evidence, shot []byte) {
+	a.current = shot
+	if len(e.Assignment) == 0 || e.Measurement == nil {
+		return
+	}
+	for i, prior := range a.records {
+		if prior.Example != e.Example || prior.Render != "pure" || prior.PadRect != e.PadRect || a.shots[i] == nil {
+			continue
+		}
+		if len(prior.Assignment) != len(e.Assignment)-1 {
+			continue
+		}
+		if differs, err := designlib.PixelsDiffer(a.shots[i], shot, 8); err == nil {
+			a.equal[[2]int{i, len(a.records)}] = !differs
+		}
+	}
+	a.experiments(p, s, e, shot)
+}
+
+func assignmentOf(parts []designlib.StateAssignment) designlib.Assignment {
+	var pairs []string
+	for _, part := range parts {
+		pairs = append(pairs, designlib.StatePair(part.ID, part.Value))
+	}
+	return designlib.NewAssignment(pairs...)
+}
+
+func (r orderedWitness) proof() designlib.MatchedRule {
+	w := r.witness
+	return designlib.MatchedRule{Selector: w.Selector, Index: w.SelectorIndex, At: w.At, PseudoElement: w.PseudoElement}
+}
+
+func (a *familyAudit) same(i, j int) bool {
+	return a.equal[[2]int{i, j}] && maps.Equal(a.records[i].Longhands, a.records[j].Longhands)
+}
+
+func disabledSame(left, right map[string]string) bool {
+	for _, name := range []string{"color", "background-color", "background-image", "opacity", "filter", "cursor", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness"} {
+		if left[name] == "" || left[name] != right[name] {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *familyAudit) findings(g *designlib.StateGraph) {
+	id := a.family.id
+	a.records, _ = g.FamilyEvidence(id)
+	checks := a.family.coverage.Checks
+	report := func(f designlib.Finding) { g.Report(id, a.records, f) }
+	for j, e := range a.records {
+		if !g.Eligible(e) {
+			continue
+		}
+		m := e.Measurement
+		if m.Ratio == 0 {
+			checks.Undetermined++
+		}
+		if len(e.Assignment) == 0 {
+			continue
+		}
+		for _, r := range m.Removals {
+			if r.Render != "pure" || !r.Unchanged {
+				continue
+			}
+			msg := fmt.Sprintf("In state %s, %s’s %s had no measured effect.", designlib.StateLabel(e.Assignment), r.Rule, r.Declaration)
+			if len(r.AlsoSetBy) > 0 {
+				msg += " Also set by (unranked) " + strings.Join(r.AlsoSetBy, ", ") + "."
+			}
+			report(designlib.Finding{Kind: "declaration_no_effect", Message: msg + " Descendants, untracked properties, frozen animations and paint outside the padded rect were not measured.", Contract: "One declaration removed with CSS.setStyleTexts in the sealed witness. Tracked longhands and stable pixels stayed unchanged.", Rule: r.Rule, Declaration: r.Declaration, AlsoSetBy: r.AlsoSetBy, Evidence: []int{j}})
+		}
+		i := a.find(e.Example, nil)
+		if i < 0 || !g.Eligible(a.records[i]) {
+			continue
+		}
+		b := a.records[i]
+		base := b.Measurement
+		pair := []int{i, j}
+		state := designlib.StateLabel(e.Assignment)
+		if base.Ratio >= base.Threshold && base.Ratio > 0 && m.Ratio > 0 && m.Ratio < m.Threshold {
+			report(designlib.Finding{Kind: "contrast", Message: fmt.Sprintf("Text contrast in %s falls from %.2f:1 to %.2f:1 (requires %.1f:1).", state, base.Ratio, m.Ratio, m.Threshold), Evidence: pair, Contract: "Opaque text and known opaque background, full effective opacity, no image, filter, blend, painted pseudo overlap or obstruction at the text corners and centre. Base passes and state fails (4.5:1, or 3:1 for large text)."})
+		}
+		if base.Interactive && m.Interactive && base.Width >= 24 && base.Height >= 24 && (m.Width < 24 || m.Height < 24) {
+			report(designlib.Finding{Kind: "target_size", Message: fmt.Sprintf("Target in %s is %.2f × %.2f CSS px. Check WCAG 2.5.8's spacing and inline exceptions.", state, m.Width, m.Height), Evidence: pair, Contract: "Interactive border box meets 24 × 24 CSS px at base and falls below it in this state."})
+		}
+		if e.Intent != "probe" || len(e.Assignment) != 1 {
+			continue
+		}
+		switch e.Assignment[0] {
+		case "self.keyboard-focus=on":
+			if !m.TabReachable || !base.Enabled {
+				continue
+			}
+			if (e.Longhands["outline-style"] == "none" || e.Longhands["outline-width"] == "0px") && base.Ancestors != "" && base.Ancestors == m.Ancestors && a.same(i, j) {
+				report(designlib.Finding{Kind: "no_visible_focus", Message: "No visible keyboard focus. A possible WCAG 2.4.7 failure. A script-drawn indicator or one outside the padded rect is not excluded.", Evidence: pair, Contract: "AX focusable, nonnegative tabIndex, enabled and visible. Focus and focus-visible forced together. No outline, no tracked element or intersecting ancestor changes, no stable pixel delta above 8/255."})
+			}
+			k := a.find(e.Example, designlib.NewAssignment("media.forced-colors=active"))
+			l := a.find(e.Example, designlib.NewAssignment("media.forced-colors=active", "self.keyboard-focus=on"))
+			equal, known := a.equal[[2]int{i, j}]
+			if k >= 0 && l >= 0 && g.Eligible(a.records[k]) && g.Eligible(a.records[l]) && a.records[l].Measurement.TabReachable && a.records[k].Env.Media["forced-colors"] == "active" && a.records[l].Env.Media["forced-colors"] == "active" && (!maps.Equal(b.Longhands, e.Longhands) || known && !equal) && a.same(k, l) {
+				report(designlib.Finding{Kind: "forced_colours", Message: "Base and keyboard focus can't be told apart in forced-colours mode (emulated).", Evidence: []int{i, j, k, l}, Contract: "Normal pair differs. With forced-colors active, the same pair has identical tracked longhands and no stable pixel change above 8/255."})
+			}
+		case "self.pseudo.disabled=on", "self.attr.aria-disabled==true":
+			if base.Enabled && base.DisabledStyle != "" && base.DisabledStyle == m.DisabledStyle && disabledSame(b.Longhands, e.Longhands) && a.equal[[2]int{i, j}] {
+				report(designlib.Finding{Kind: "disabled_looks_enabled", Evidence: pair, Message: "Disabled looks enabled (" + state + "), possibly deliberate.", Contract: "Enabled base and disabled probe have unchanged colour, background, opacity, filter, cursor and text decoration, and no stable pixel change above 8/255."})
+			}
+		}
+	}
+	a.rules(report)
+}
+
+func (a *familyAudit) rules(report func(designlib.Finding)) {
+	f := a.family
+	type group struct {
+		tested  []int
+		reason  string
+		blocked bool
+	}
+	groups := map[string]*group{}
+	unused, seen := map[string]bool{}, map[string]bool{}
+	for _, r := range f.witnesses {
+		w := r.witness
+		if a.outsideModel(w.All) {
+			report(designlib.Finding{Kind: "not_in_model", Rule: r.label, Evidence: []int{}, Message: fmt.Sprintf("%s styles a value the %s model's exhaustive binding never sets. Either the model lacks a state or the rule is left over.", r.label, f.name), Contract: "Exhaustive bindings exclude every required value, with no contradictory capture. Required values " + assignmentOf(w.All).Canonical()})
+		}
+		x := f.examples[r.example].example
+		j := a.find(x, assignmentOf(w.All))
+		if j < 0 {
+			continue
+		}
+		e := a.records[j]
+		if groups[r.label] == nil {
+			groups[r.label] = &group{}
+		}
+		gr := groups[r.label]
+		reason := e.Render
+		if w.Requires != "" && e.Render == "pure" && e.Measurement != nil && slices.Contains(e.Measurement.Missing, "not_rendered: "+w.Requires) {
+			reason = "not_rendered: " + w.Requires
+		}
+		if missingContext(reason) && (w.Requires == "" || reason == "not_rendered: "+w.Requires) && len(e.Diagnostics) == 0 && (gr.reason == "" || gr.reason == reason) {
+			if !slices.Contains(gr.tested, j) {
+				gr.tested = append(gr.tested, j)
+			}
+			gr.reason = reason
+			continue
+		}
+		gr.blocked = true
+		proof := r.proof()
+		if e.Witness != nil && e.Witness.SameSelector(proof) && e.CanonicalWitness != nil {
+			proof = *e.CanonicalWitness
+		}
+		if e.Render != "pure" || !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) {
+			continue
+		}
+		unused[r.label] = true
+		for _, capture := range f.captures {
+			if !slices.ContainsFunc(w.All, func(p designlib.StateAssignment) bool { return capture.Assignment.Value(p.ID) != p.Value }) {
+				seen[r.label] = true
+			}
+		}
+		i := a.find(x, assignmentOf(w.All[:len(w.All)-1]))
+		if i < 0 || a.records[i].Render != "pure" || slices.ContainsFunc(a.records[i].MatchedRules, proof.SameSelector) || !a.same(i, j) {
+			continue
+		}
+		report(designlib.Finding{Kind: "rule_no_effect", Rule: r.label, Evidence: []int{i, j}, Message: r.label + " matches but nothing you can see changes.", Contract: "Selector matches in the witness only. Removing the last state part changes neither tracked longhands nor stable pixels above 8/255."})
+	}
+	for label := range unused {
+		if !seen[label] {
+			f.coverage.Checks.UnusedHere++
+		}
+	}
+	for _, label := range slices.Sorted(maps.Keys(groups)) {
+		gr := groups[label]
+		if gr.blocked || len(gr.tested) == 0 {
+			continue
+		}
+		var tested, untested []string
+		name := func(x designlib.ExampleIdentity) string { return x.Route + " " + x.Selector }
+		for _, i := range gr.tested {
+			tested = append(tested, name(a.records[i].Example))
+		}
+		for _, x := range f.identities {
+			if !slices.Contains(tested, name(x)) {
+				untested = append(untested, name(x))
+			}
+		}
+		relation, selector, _ := strings.Cut(strings.TrimPrefix(gr.reason, "not_rendered: needs "), " ")
+		subject := "examples"
+		if len(tested) == 1 {
+			subject = "example"
+		}
+		verb := "examples were"
+		if len(untested) == 1 {
+			verb = "example was"
+		}
+		msg := fmt.Sprintf("%s didn't match on the %d tested %s (%s). None has a %s %s. %d %s not tested", label, len(tested), subject, strings.Join(tested, ", "), selector, relation, len(untested), verb)
+		if len(untested) > 0 {
+			msg += " (" + strings.Join(untested, ", ") + ")"
+		}
+		report(designlib.Finding{Kind: "no_match", Rule: label, Evidence: gr.tested, Message: msg + ".", Contract: "Every tested witness returned " + gr.reason + "."})
+	}
+}
+
+func (a *familyAudit) outsideModel(parts []designlib.StateAssignment) bool {
+	b := a.family.binding
+	if b == nil || len(parts) == 0 {
+		return false
+	}
+	for _, part := range parts {
+		if part.Value == "base" || part.Value == "unknown" || !b.exhaustive[part.ID] || slices.ContainsFunc(b.tuples, func(t []designlib.StateAssignment) bool { return slices.Contains(t, part) }) {
+			return false
+		}
+		for _, capture := range a.family.captures {
+			if slices.Contains(capture.Assignment, designlib.StatePair(part.ID, part.Value)) {
+				return false
+			}
+		}
+	}
+	return true
+}

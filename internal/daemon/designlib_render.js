@@ -257,13 +257,14 @@ globalThis.renderState = (() => {
     }
     return '';
   }
-  async function settle(ms) {
+  async function settle(ms, editing=false) {
     if (el) scan(document);
     el?.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
     for(let i=0;i<2;i++) await new Promise(resolve=>requestAnimationFrame(resolve));
     await document.fonts.ready;
     if (ms) await new Promise(resolve=>setTimeout(resolve,ms));
-    if (el) watch();
+    // For a declaration experiment the normal watch runs after restoration.
+    if (el && !editing) watch();
     return true;
   }
   // Chrome's stylesheet events cover inspector edits. A script can also

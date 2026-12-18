@@ -91,6 +91,8 @@ type MediaCondition struct {
 // Rule is an index in the containing page's (or summary's) RuleKeys table.
 // Each All is one conjunction. Separate witnesses are alternatives.
 type StateWitness struct {
+	Requires      string                 `json:"requires,omitempty"`
+	Candidate     string                 `json:"candidate,omitempty"`
 	Contexts      map[string]ContextPath `json:"contexts,omitempty"`
 	Rule          int                    `json:"rule"`
 	Selector      string                 `json:"selector"`
@@ -594,6 +596,9 @@ func validSelector(text string) bool {
 }
 
 func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) bool {
+	if !boundedText(r.Requires, 180) || !boundedText(r.Candidate, MaxSelectorLen) {
+		return false
+	}
 	if r.SelectorIndex < 0 || r.SelectorIndex > 1<<20 || len(r.Media) > len(r.At) {
 		return false
 	}

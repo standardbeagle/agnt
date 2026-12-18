@@ -583,8 +583,10 @@ func (s *Store) Summary() *Summary {
 	for fp, g := range s.data.ShotGen {
 		shotGen[fp] = g
 	}
+	graph := s.data.StateGraph
 	s.mu.Unlock()
 	sum := Summarize(pages, shots)
+	sum.Graph = graph
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {
 			v := &sum.Components[ci].Variants[vi]
@@ -595,6 +597,9 @@ func (s *Store) Summary() *Summary {
 	}
 	sum.Crawl = crawl
 	sum.addLibraryGaps(crawl, evicted, evictedRoutes, stale)
+	if line := graph.StateGap(); line != "" {
+		sum.Gaps = append(sum.Gaps, line)
+	}
 	s.mu.Lock()
 	if s.rev == rev {
 		s.sum, s.sumRev = sum, rev

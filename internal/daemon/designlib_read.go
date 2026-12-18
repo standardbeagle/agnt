@@ -257,7 +257,25 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 			return failure
 		}
 	}
-	if s.witness.Selector != "" && confirmWitness(s, e.MatchedRules) != "" {
+	if len(s.prerequisites) > 0 && confirmWitness(s, e.MatchedRules) != "" {
+		for _, pr := range s.prerequisites {
+			raw, _ := json.Marshal(pr.Candidate)
+			var matches bool
+			if p.evaluate("renderState.element.matches("+string(raw)+")", &matches) == nil && !matches {
+				return strings.TrimPrefix(pr.Reason, "not_rendered: ")
+			}
+		}
+	}
+	if s.witness.Selector == "" && len(e.MatchedRules) > 0 {
+		// Partners and bases need the same CSSOM spelling as their witness.
+		raw, _ := json.Marshal(e.MatchedRules)
+		var canonical []designlib.MatchedRule
+		if p.evaluate("renderState.canonicalRules("+string(raw)+")", &canonical) != nil || len(canonical) != len(e.MatchedRules) || slices.ContainsFunc(canonical, func(r designlib.MatchedRule) bool { return !r.Valid() }) {
+			return "matched styles unavailable"
+		}
+		e.MatchedRules = canonical
+	}
+	if s.witness.Selector != "" {
 		// Inspector can retain authored quotes, while S1's parser removes
 		// spaces around combinators. Compare both sides through CSSOM.
 		raw, _ := json.Marshal(append(e.MatchedRules, s.witness))
@@ -435,6 +453,7 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if math.Floor(box.X-pad) < box.Left || math.Floor(box.Y-pad) < box.Top || math.Ceil(box.X+box.Width+pad) > min(box.Right, box.DocWidth) || math.Ceil(box.Y+box.Height+pad) > min(box.Bottom, box.DocHeight) {
 		return box, "not_rendered: incomplete padding"
 	}
+	e.Measurement = p.stateMeasurement(s, box, props)
 	e.PadRect = rect
 	return box, ""
 }
@@ -521,6 +540,9 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 	}
 	var post designlib.Evidence
 	after, why := p.measure(s, &post)
+	if !reflect.DeepEqual(e.Measurement, post.Measurement) {
+		e.Measurement = nil
+	}
 	if why != "" || after != before || e.PadRect != post.PadRect || !reflect.DeepEqual(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
 		e.Diagnostics = append(e.Diagnostics, "impure: observation changed")
 		if why != "" {

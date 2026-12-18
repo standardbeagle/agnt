@@ -690,7 +690,8 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 	sheets := stateFallback{refBytes: crawlState.refBytes}
 	texts := v.sheetTexts(ctx, headers, world, obs.URL, &sheets, designlib.MaxSheetRefs-crawlState.refs)
 	opts, err := marshalStateOptions(map[string]any{
-		"variants": variants, "maxRules": max(0, designlib.MaxStateRules-v.indexedRules),
+		"probePrerequisites": v.measureBaselines,
+		"variants":           variants, "maxRules": max(0, designlib.MaxStateRules-v.indexedRules),
 		"knownRules": slices.Sorted(maps.Keys(rules)),
 		"headerKeys": headers.headerKeys(world.frame),
 		"texts":      texts, "unreadReasons": sheets.reasons,

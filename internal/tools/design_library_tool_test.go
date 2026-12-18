@@ -81,6 +81,10 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 			graph.Add(e)
 		}
 	}
+	graph.Findings = map[string][]designlib.Finding{"abcdef34": {
+		{Kind: "no_visible_focus", Contract: "Tab reachable and stable", Message: "No visible focus", Evidence: []int{0, 1}},
+		{Kind: "rule_no_effect", Contract: "Witness only", Message: "No change", Evidence: []int{0, 1}},
+	}}
 	require.NoError(t, store.SetStateGraph(graph))
 	require.NoError(t, store.Save())
 	socket := shortDemoSock(t)
@@ -107,6 +111,8 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, result)
 	require.EqualValues(t, 1, output.Result["evidence_next_offset"])
+	require.EqualValues(t, 1, output.Result["findings_next_offset"])
+	require.EqualValues(t, 2, output.Result["findings_total"])
 	require.Equal(t, []any{map[string]any{"from": float64(0), "to": float64(1)}}, output.Result["edges"])
 	require.EqualValues(t, 2, output.Result["skipped"].(map[string]any)["rendered_pure"])
 	input.Offset = 1
@@ -117,7 +123,11 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	require.EqualValues(t, 1, output.Result["evidence_offset"])
 	require.NotContains(t, output.Result, "evidence_next_offset")
 	require.Len(t, output.Result["evidence"], 1)
-	require.Contains(t, output.Result, "findings")
+	require.Len(t, output.Result["findings"], 1)
+	f := output.Result["findings"].([]any)[0].(map[string]any)
+	require.Equal(t, "Witness only", f["contract"])
+	require.Equal(t, []any{float64(0), float64(1)}, f["evidence"])
+	require.NotContains(t, output.Result, "findings_next_offset")
 	require.Equal(t, "no model bound", output.Result["model"])
 	for _, bad := range []DesignLibraryInput{{Action: "states", Offset: -1}, {Action: "states", Family: "missing"}, {Action: "states", Global: new(true)}} {
 		result, _, err = handler(t.Context(), nil, bad)

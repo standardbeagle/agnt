@@ -57,11 +57,12 @@ type stateRenderer struct {
 	// Production never applies two witnesses in one context: a timer can
 	// leave residue after a clean reset and a quiet observation window.
 	reuse bool
+	audit *familyAudit
 }
 
 func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
 	states, components := v.store.RenderInputs()
-	planner := planStates(renderSummary{states, components}, nil)
+	planner, remaining := reserveStates(renderSummary{states, components}, nil)
 	if len(planner.families) == 0 {
 		return nil
 	}
@@ -70,13 +71,14 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 	defer v.store.ReconcileShots()
 	graph := designlib.NewStateGraph()
 	r := stateRenderer{visitor: v, guard: guard}
-	for _, b := range planner.bundles {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	audits := []*familyAudit{}
+	for _, family := range planner.families {
+		audit := &familyAudit{family: family, remaining: &remaining, equal: map[[2]int]bool{}}
+		r.audit = audit
+		if err := audit.run(ctx, &r, graph); err != nil {
+			return err
 		}
-		for _, e := range r.renderBundle(ctx, b) {
-			graph.Add(e)
-		}
+		audits = append(audits, audit)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -85,10 +87,15 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 	if err := planner.finish(graph); err != nil {
 		return err
 	}
+	for _, audit := range audits {
+		audit.findings(graph)
+	}
+	v.store.Summary().StateOutliers(graph)
 	return v.store.SetStateGraph(graph)
 }
 
 type renderPage struct {
+	editing                    atomic.Pointer[css.StyleSheetID]
 	guard                      *crawlGuard
 	ctx                        context.Context // target executor, valid until close
 	close                      func()
@@ -127,6 +134,9 @@ func (p *renderPage) listen(event any) {
 		// also reports synthetic inline declarations on any attribute
 		// write, and detached scratch sheets used by canonicalRules.
 		// Neither is active. The DOM observer accounts for inline edits.
+		if id := p.editing.Load(); id != nil && *id == e.StyleSheetID && p.editing.CompareAndSwap(id, nil) {
+			return
+		}
 		if p.activeSheets[e.StyleSheetID] {
 			p.sheetsChanged.Store(true)
 		}
@@ -267,7 +277,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		}
 		// Use exactly the same Style normalisation and quiet window as Visit.
 		adapter := `window.__devtool_page={doc:()=>document,query:s=>document.querySelector(s),computed:el=>getComputedStyle(el)};`
-		return p.evaluate(adapter+scripts.DesignLibraryReader()+"\n"+renderJS+"\n__devtool_designlib.settle()", nil)
+		return p.evaluate(adapter+scripts.DesignLibraryReader()+"\n"+renderJS+"\n"+statePaintJS+"\n__devtool_designlib.settle()", nil)
 	}))
 	if err != nil {
 		if cause := context.Cause(lifetime); cause != nil {
@@ -481,7 +491,9 @@ func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
 // captures, without imposing capture eligibility on the unchanged state.
 func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *renderSample) []byte {
 	finish := p.deadline()
-	e.Env = p.env
+	if s.removal == nil {
+		e.Env = p.env
+	}
 	// Always close the observation window, including early refusals. Swap
 	// at the end so events during reset or between reads cannot be lost.
 	defer func() {
@@ -538,6 +550,9 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 	if p.retired {
 		e.Render = "not_rendered: context retired"
 		return nil
+	}
+	if s.removal != nil {
+		return p.removed(s, e)
 	}
 	if why := p.apply(s, &e.Env); why != "" {
 		e.Render = "not_rendered: " + designlib.StateText(why, 200)
@@ -608,6 +623,7 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 		e.Diagnostics = append([]string{designlib.StateText(e.Render, 214)}, e.Diagnostics...)
 	}
 	e.Render = budget
+	e.Measurement = nil
 	e.CanonicalWitness = nil
 	e.MatchedRules = nil
 	e.Longhands = nil
@@ -739,6 +755,9 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 		var shot []byte
 		if e.Render == "" {
 			shot = p.capture(s, &e)
+			if r.audit != nil && e.Render == "pure" {
+				r.audit.inspect(p, s, &e, shot)
+			}
 			if isBase {
 				r.base = renderSample{e, shot, p.sheetDigest}
 			} else if !p.retired && r.reuse && !s.touch && i+1 < len(b.states) && !p.reset(r.base) {

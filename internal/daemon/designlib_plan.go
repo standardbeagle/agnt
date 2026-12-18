@@ -29,6 +29,8 @@ type Bundle struct {
 }
 
 type renderState struct {
+	removal       *removalEdit
+	prerequisites []prerequisite
 	intent        string
 	assignment    designlib.Assignment
 	changes       []renderChange

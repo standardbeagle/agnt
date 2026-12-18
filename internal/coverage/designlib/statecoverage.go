@@ -18,6 +18,7 @@ type PairCoverage struct {
 
 // StateCoverage is absent on pre-planner graphs.
 type StateCoverage struct {
+	Checks              *StateChecks `json:"checks,omitempty"`
 	Examples            int          `json:"examples"`
 	Raw                 string       `json:"raw"`
 	Infeasible          string       `json:"infeasible"`

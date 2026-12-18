@@ -4,6 +4,7 @@ package designlib
 // same-origin screenshot policy apply unchanged, including in comparisons.
 const matrixHTML = `
 {{define "chips"}}<div class="mx-chips">{{range .}}<a href="{{.Href}}" {{if .Active}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
+{{define "finding"}}<p>{{.Message}} {{range .Links}}<a href="{{.Href}}">{{.Label}}</a> {{end}}</p>{{end}}
 {{define "matrix"}}
 <main id="matrix">
 <header><a href="./#component-{{.Family}}">← Variants</a><h1>{{.Name}}</h1>
@@ -19,6 +20,8 @@ const matrixHTML = `
 <p>{{.Raw}} raw · {{.Infeasible}} infeasible · {{.Captured}} captures{{if .CapturesCut}} · {{.CapturesCut}} captures omitted{{end}}{{if .InvalidWitnesses}} · {{.InvalidWitnesses}} invalid witnesses{{end}}{{if .PlanningCut}} · planning time limit reached{{end}}</p>
 {{range .RulesWithoutWitness}}<div><code>{{.}}</code></div>{{end}}</details>
 {{end}}{{end}}
+{{with .Counts}}{{if .StateCoverage}}{{with .Checks}}<p>{{.UnusedHere}} unused here · {{.Undetermined}} contrast undetermined · {{.Removals}} removals · {{.RemovalFailed}} failed · {{.RemovalSkipped}} skipped · {{.FindingsCut}} findings omitted</p>{{end}}{{end}}{{end}}
+{{if .Findings}}<section><h2>Findings <small>{{len .Findings}}</small></h2>{{range .Findings}}{{template "finding" .}}{{end}}<p class="dim">{{.Limits}}</p></section>{{end}}
 <section id="records"><h2>Evidence <small>{{len .Rows}}</small></h2>{{template "chips" .Filters}}
 <div class="mx-scroll"><table><thead><tr><th>Node detail</th><th>Preview</th><th>Render</th><th>Findings</th>{{range .Columns}}<th>{{.}}</th>{{end}}</tr></thead>
 <tbody>{{range .Rows}}<tr id="record-{{.Number}}">
@@ -30,9 +33,11 @@ const matrixHTML = `
 {{with .Witness}}<p>Witness <code>{{.Selector}}</code></p>{{end}}
 <h3>Matched rules</h3>{{range .MatchedRules}}<div><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> [{{.Index}}] {{.PseudoElement}}</div>{{else}}None recorded{{end}}
 <h3>Longhand changes from base</h3>{{range .Diff}}<div><code>{{.}}</code></div>{{else}}No comparable measurement{{end}}
-<h3>Findings</h3>Checks pending{{range .Diagnostics}}<p>{{.}}</p>{{end}}</div></details></td>
+{{with .Measurement}}<p>{{.Width}} × {{.Height}} CSS px · contrast {{if .Ratio}}{{printf "%.2f" .Ratio}}:1 ({{.Foreground}} on {{.Background}}){{else}}undetermined{{end}}</p>
+{{range .Missing}}<p>{{.}}</p>{{end}}{{range .Removals}}<div>Removal · {{.Rule}} · {{.Declaration}} · {{.Render}}{{if .Unchanged}} · unchanged{{end}}</div>{{end}}{{end}}
+<h3>Findings</h3>{{range .Findings}}{{template "finding" .}}<p><b>Contract</b> {{.Contract}}</p>{{else}}None recorded{{end}}{{range .Diagnostics}}<p>{{.}}</p>{{end}}</div></details></td>
 <td>{{if .ShotURL}}<a href="{{.ShotURL}}"><img loading="lazy" src="{{.ShotURL}}" alt="Node {{.Number}}"></a>{{else}}—{{end}}</td>
-<td>{{if eq .Origin "captured"}}Captured{{else}}{{.Render}}{{end}}</td><td><span class="pill">Pending</span></td>
+<td>{{if eq .Origin "captured"}}Captured{{else}}{{.Render}}{{end}}</td><td>{{range .Findings}}<span class="pill">{{.Kind}}</span>{{else}}—{{end}}</td>
 {{range .Values}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table></div></section>
 <section id="compare"><h2>Compare</h2>
 {{if .Grid}}<h3>Columns</h3>{{template "chips" .Horizontal}}<h3>Rows</h3>{{template "chips" .Vertical}}

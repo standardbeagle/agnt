@@ -9,7 +9,13 @@ import (
 	"strings"
 )
 
+type matrixFinding struct {
+	Finding
+	Links []matrixLink
+}
 type matrixView struct {
+	Findings                      []matrixFinding
+	Limits                        string
 	Family, Name, Model, Message  string
 	LowShare, ThinShare           float64
 	Counts                        *StateCounts
@@ -30,7 +36,8 @@ type matrixLink struct {
 }
 
 type matrixRow struct {
-	Number int
+	Findings []matrixFinding
+	Number   int
 	Evidence
 	Values         []string
 	ShotURL, Label string
@@ -82,6 +89,14 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 	records, edges := graph.FamilyEvidence(id)
 	if graph != nil {
 		view.Counts = graph.Skipped[id]
+		for _, finding := range graph.Findings[id] {
+			display := matrixFinding{Finding: finding}
+			for _, i := range finding.Evidence {
+				display.Links = append(display.Links, matrixLink{Label: fmt.Sprintf("#%d", i+1), Href: fmt.Sprintf("?matrix=%s#record-%d", id, i+1)})
+			}
+			view.Findings = append(view.Findings, display)
+		}
+		view.Limits = ObservationLimits
 	}
 	if counts := view.Counts; counts != nil {
 		if counts.StateCoverage != nil && counts.ModelBound {
@@ -140,6 +155,11 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 			continue
 		}
 		row := matrixRow{Number: index + 1, Evidence: record, Label: record.Example.Selector}
+		for _, finding := range view.Findings {
+			if slices.Contains(finding.Evidence, index) {
+				row.Findings = append(row.Findings, finding)
+			}
+		}
 		for _, dimension := range dims {
 			value := record.Assignment.Value(dimension.ID)
 			if value == "base" {

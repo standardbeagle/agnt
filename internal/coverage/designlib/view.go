@@ -492,7 +492,7 @@ const viewHTML = `<!DOCTYPE html>
 <style nonce="{{.Nonce}}">{{.CSS}}</style></head>
 <body>
 <div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{if .S.Crawl}} · last crawl {{.S.Crawl.Visited}} visited{{if .S.Crawl.Failed}}, {{.S.Crawl.Failed}} failed{{end}}, stopped: {{.S.Crawl.Stopped}}{{end}}</div></div>
-{{if and .S.Gaps (gt .S.Pages 0)}}<div class="partial"><b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{if and .S.Gaps (gt .S.Pages 0)}}<div class="partial">{{if not .S.Complete}}<b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.{{end}}<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{if .Matrix}}{{template "matrix" .Matrix}}{{else if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
 <div class="wrap">
 <nav class="side">

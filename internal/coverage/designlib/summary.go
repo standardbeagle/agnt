@@ -129,6 +129,8 @@ type Scale struct {
 
 // Summary is the library across pages.
 type Summary struct {
+	Graph       *StateGraph `json:"-"`
+	declared    map[string]bool
 	GeneratedAt time.Time `json:"generated_at"`
 	// Complete is true only when the last crawl finished with nothing left
 	// out: every route it found was read, in full. Otherwise Gaps says what
@@ -274,6 +276,13 @@ func Summarize(pages []Page, shots map[string]bool) *Summary {
 			lengthVars.add(ln, k, vv.Uses)
 			gradientVars.add(cleanGradient(vv.Raw), k, nil)
 		}
+	}
+	s.declared = map[string]bool{}
+	for v := range colorVars {
+		s.declared[v] = true
+	}
+	for v := range lengthVars {
+		s.declared[v] = true
 	}
 	s.Vars = len(colorVars) + len(lengthVars) + len(gradientVars)
 	s.Gradients = toTokens(collect(pages, map[string]string{"gradient": ""}))
@@ -770,7 +779,8 @@ func lin(c float64) float64 {
 func luminance(c rgb) float64 { return 0.2126*lin(c.r) + 0.7152*lin(c.g) + 0.0722*lin(c.b) }
 
 // Contrast is the WCAG 2 contrast ratio of two opaque hex colours, or 0.
-func Contrast(fg, bg string) float64 {
+func Contrast(fg, bg string) float64 { return math.Round(contrastRatio(fg, bg)*100) / 100 }
+func contrastRatio(fg, bg string) float64 {
 	a, ok1 := parseHex(fg)
 	b, ok2 := parseHex(bg)
 	if !ok1 || !ok2 || a.a < 1 || b.a < 1 {
@@ -780,7 +790,7 @@ func Contrast(fg, bg string) float64 {
 	if la < lb {
 		la, lb = lb, la
 	}
-	return math.Round((la+0.05)/(lb+0.05)*100) / 100
+	return (la + 0.05) / (lb + 0.05)
 }
 
 func contrastOf(st Style) float64 {
@@ -961,6 +971,16 @@ func ratioConfidence(anchorUses, uses int) string {
 	return "review"
 }
 
+func nearColorDistance(a, b Token) float64 {
+	if !sharesRole(a, b) {
+		return math.Inf(1)
+	}
+	if de := DeltaE(a.Value, b.Value); de <= nearColorDE00 {
+		return de
+	}
+	return math.Inf(1)
+}
+
 func outliers(s *Summary) []Outlier {
 	var out []Outlier
 	for i := range s.Colors {
@@ -968,15 +988,7 @@ func outliers(s *Summary) []Outlier {
 		if v.Var != "" {
 			continue // a declared token, not drift
 		}
-		best, d, ok := nearestAnchor(s.Colors, *v, func(a, b Token) float64 {
-			if !sharesRole(a, b) {
-				return math.Inf(1)
-			}
-			if de := DeltaE(a.Value, b.Value); de <= nearColorDE00 {
-				return de
-			}
-			return math.Inf(1)
-		})
+		best, d, ok := nearestAnchor(s.Colors, *v, nearColorDistance)
 		if !ok {
 			continue
 		}

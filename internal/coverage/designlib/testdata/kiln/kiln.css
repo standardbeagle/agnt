@@ -1,0 +1,45 @@
+/* Kiln UI — the component library the AI assistant built for this app. */
+:root{--ink:#1f2430;--muted:#5b6474;--line:#d9dee7;--paper:#ffffff;--wash:#f4f6fa;--brand:#4338ca;--brand-dark:#3730a3;--danger:#b42318;--ok:#067647;--radius:10px;font-family:Inter,system-ui,sans-serif;color:var(--ink);background:var(--wash)}
+body{margin:0}
+.shell{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+.nav{background:var(--paper);border-right:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;gap:4px}
+.nav__brand{font-weight:700;font-size:20px;margin-bottom:16px}
+.nav__link{color:var(--muted);text-decoration:none;padding:8px 12px;border-radius:8px}
+.nav__link:hover{background:var(--wash);color:var(--ink)}
+.nav__link[aria-current=page]{background:#eef0ff;color:var(--brand)}
+.main{padding:32px 40px;display:grid;gap:24px;align-content:start}
+h1{margin:0;font-size:28px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:20px 24px;display:grid;gap:14px}
+.card__title{font-weight:600;font-size:16px;margin:0}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+
+/* Buttons */
+.btn{font:inherit;font-size:14px;font-weight:600;border-radius:8px;border:1px solid transparent;padding:9px 16px;cursor:pointer;background:var(--brand);color:#fff;transition:background .15s}
+.btn:hover{background:var(--brand-dark)}
+.btn:focus{outline:none}
+.btn--ghost{background:var(--paper);color:var(--ink);border-color:var(--line)}
+.btn--ghost:hover{background:var(--paper);color:#b8c2d0}
+.btn--danger{background:var(--danger)}
+.btn--danger:hover{background:#912018}
+.btn--sm{padding:6px 10px;font-size:13px}
+.btn--lg{padding:12px 22px;font-size:16px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn--link{background:none;color:var(--brand);padding:0;border:0}
+.card .btn--link:hover{text-decoration:underline}
+
+/* Fields */
+.field{display:grid;gap:6px;font-size:14px}
+.field__input{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);min-width:260px}
+.field__input:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.field__input[aria-invalid=true]{border-color:var(--danger);background:#fff6f5}
+.field__input:disabled{background:var(--wash);color:var(--muted)}
+
+/* Badges and toggles */
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:#eef0ff;color:var(--brand)}
+.badge--ok{background:#ecfdf3;color:var(--ok)}
+.badge--warn{background:#fffaeb;color:#93370d}
+.toggle{width:40px;height:22px;border-radius:999px;border:0;background:#cfd5df;position:relative;cursor:pointer}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.toggle[aria-checked=true]{background:var(--brand)}
+.toggle[aria-checked=true]::after{left:21px}
+.toggle:focus-visible{outline:2px solid var(--brand);outline-offset:2px}

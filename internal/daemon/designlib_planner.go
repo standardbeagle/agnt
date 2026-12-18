@@ -34,7 +34,7 @@ func interactiveRole(role string) bool {
 // Read both signals in the disposable context before forcing any state.
 func (page *renderPage) keyboardProbe() string {
 	var tabIndex int
-	if page.evaluate("renderState.element.tabIndex", &tabIndex) != nil {
+	if page.evaluate(`renderState.element.matches(':disabled') || renderState.element.closest('[inert],[hidden]') ? -1 : renderState.element.tabIndex`, &tabIndex) != nil {
 		return "tab index unavailable"
 	}
 	// Read only the properties in the S0 contract. Chrome can return
@@ -128,20 +128,23 @@ type statePlan struct {
 }
 
 type familyPlan struct {
-	id              string
-	dimensions      []designlib.Dimension
-	examples        []Bundle
-	captures        []designlib.Evidence
-	binding         *stateBinding
-	groups          [][]string
-	mandatory       []stateBundle
-	model, removals []stateBundle
-	coverage        designlib.StateCoverage
-	used            int
-	scheduled       map[renderKey]int
-	rules           map[string]bool
-	independent     []designlib.Dimension
-	timeLeft        time.Duration
+	id          string
+	dimensions  []designlib.Dimension
+	examples    []Bundle
+	captures    []designlib.Evidence
+	binding     *stateBinding
+	groups      [][]string
+	mandatory   []stateBundle
+	model       []stateBundle
+	witnesses   []orderedWitness
+	identities  []designlib.ExampleIdentity
+	name        string
+	coverage    designlib.StateCoverage
+	used        int
+	scheduled   map[renderKey]int
+	rules       map[string]bool
+	independent []designlib.Dimension
+	timeLeft    time.Duration
 }
 
 type renderKey struct {
@@ -164,6 +167,22 @@ type orderedWitness struct {
 }
 
 func planStates(summary renderSummary, bindings map[string]*stateBinding) statePlan {
+	result, remaining := reserveStates(summary, bindings)
+	for _, family := range result.families {
+		family.pairwise(&remaining)
+		family.timeLeft = 0
+		for _, example := range family.examples {
+			for _, state := range example.states {
+				single := example
+				single.states = []renderState{state}
+				result.bundles = append(result.bundles, single)
+			}
+		}
+	}
+	return result
+}
+
+func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (statePlan, int) {
 	var result statePlan
 	byFamily := map[string]designlib.FamilyStates{}
 	for _, family := range summary.states.Families {
@@ -197,30 +216,16 @@ func planStates(summary renderSummary, bindings map[string]*stateBinding) stateP
 		family.mandatory = nil
 	}
 	for _, family := range result.families {
-		for _, stage := range [][]stateBundle{family.model, family.removals} {
-			for _, bundle := range stage {
-				family.admit(bundle, &remaining)
-			}
-		}
-		family.pairwise(&remaining)
-		family.timeLeft = 0
-		for _, example := range family.examples {
-			// The renderer keeps the reference sample across adjacent
-			// calls for one example. One call per render also isolates the
-			// first probe from the context used for the published base.
-			for _, state := range example.states {
-				single := example
-				single.states = []renderState{state}
-				result.bundles = append(result.bundles, single)
-			}
+		for _, bundle := range family.model {
+			family.admit(bundle, &remaining)
 		}
 	}
-	return result
+	return result, remaining
 }
 
 func prepareFamily(component designlib.Component, extracted designlib.FamilyStates, summary designlib.StatesSummary, binding *stateBinding) *familyPlan {
 	deadline := time.Now().Add(2 * time.Second)
-	family := &familyPlan{id: component.Family, binding: binding, groups: summary.Exclusive, scheduled: map[renderKey]int{}, rules: map[string]bool{}}
+	family := &familyPlan{name: component.Name, id: component.Family, binding: binding, groups: summary.Exclusive, scheduled: map[renderKey]int{}, rules: map[string]bool{}}
 	if binding != nil {
 		family.coverage.ModelBound = true
 		family.groups = append(slices.Clone(family.groups), binding.exclusive...)
@@ -250,6 +255,7 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 		// Each variant has one render example, as in the library summary.
 		// Repeated uses still supply captures with their own route identity.
 		identity := designlib.ExampleIdentity{Family: component.Family, BaseFP: variant.FP, Route: example.Route, Selector: example.Sel, Persona: example.Persona, Fixture: example.Fixture}
+		family.identities = append(family.identities, identity)
 		for _, name := range []string{"hover", "focus"} {
 			if style, ok := variant.States[name]; ok {
 				id := "self.pseudo." + name
@@ -369,6 +375,10 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 			// charging a render or admitting just its partner.
 			family.coverage.InvalidWitnesses++
 			continue
+		}
+		family.witnesses = append(family.witnesses, rule)
+		if witness.Requires != "" {
+			state.prerequisites = []prerequisite{{witness.Candidate, "not_rendered: " + witness.Requires}}
 		}
 		partner := family.synthetic("partner", witness.All[:len(witness.All)-1], witness.Contexts)
 		family.mandatory = append(family.mandatory, stateBundle{
@@ -503,7 +513,11 @@ func (family *familyPlan) admit(bundle stateBundle, remaining *int) bool {
 			fresh[key] = true
 		}
 	}
-	if len(fresh) > *remaining || family.used+len(fresh) > designlib.MaxFamilyEvidence {
+	used := family.used
+	if family.coverage.Checks != nil {
+		used += family.coverage.Checks.Removals
+	}
+	if len(fresh) > *remaining || used+len(fresh) > designlib.MaxFamilyEvidence {
 		return false
 	}
 	for _, state := range bundle.states {
@@ -511,10 +525,17 @@ func (family *familyPlan) admit(bundle stateBundle, remaining *int) bool {
 		if index, exists := family.scheduled[key]; exists {
 			// Shared probes/partners still need the witness's matched-rule proof.
 			prior := &example.states[index]
-			if prior.witness.Selector == "" && state.witness.Selector != "" {
+			checks := prior.prerequisites
+			if len(checks) < designlib.MaxMatchedRules {
+				checks = append(checks, state.prerequisites...)
+			}
+			// A missing relation must not invalidate an independent probe.
+			prefer := prior.witness.Selector == "" || len(prior.prerequisites) > 0 && len(state.prerequisites) == 0
+			if prefer && state.witness.Selector != "" && (prior.intent != "probe" || len(state.prerequisites) == 0) {
 				state.intent = prior.intent
 				*prior = state
 			}
+			prior.prerequisites = checks
 			continue
 		}
 		family.scheduled[key] = len(example.states)

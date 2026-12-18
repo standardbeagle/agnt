@@ -114,6 +114,7 @@ func (m MatchedRule) Valid() bool {
 }
 
 type Evidence struct {
+	Measurement      *StateMeasurement `json:"measurement,omitempty"`
 	Intent           string            `json:"intent,omitempty"`
 	CapturedStyle    *Style            `json:"captured_style,omitempty"`
 	Assignment       Assignment        `json:"assignment"`
@@ -149,6 +150,7 @@ type StateCounts struct {
 }
 
 type StateGraph struct {
+	Findings     map[string][]Finding   `json:"findings,omitempty"`
 	Dimensions   map[string][]Dimension `json:"dimensions,omitempty"`
 	BeyondBudget []string               `json:"beyond_budget,omitempty"`
 	captures     int
@@ -296,7 +298,7 @@ func (e Evidence) FitsStorage() bool {
 	if !boundedText(x.Persona, 200) || !boundedText(x.Fixture, 200) || !fpRe.MatchString(x.Family) || !fpRe.MatchString(x.BaseFP) || !strings.HasPrefix(x.Route, "/") || strings.HasPrefix(x.Route, "//") || strings.ContainsAny(x.Route, "?#") || !boundedText(x.Route, maxPathLen) || x.Selector == "" || !boundedText(x.Selector, MaxSelectorLen) {
 		return false
 	}
-	if !e.Assignment.FitsEvidence() || !slices.Equal(e.Assignment, NewAssignment(e.Assignment...)) || e.Key != e.Assignment.LogicalKey() {
+	if !e.Measurement.valid() || !e.Assignment.FitsEvidence() || !slices.Equal(e.Assignment, NewAssignment(e.Assignment...)) || e.Key != e.Assignment.LogicalKey() {
 		return false
 	}
 	if len(e.Diagnostics) > 16 || e.Render == "pure" && len(e.Diagnostics) > 0 {
@@ -432,6 +434,9 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 		if reflect.DeepEqual(legacy, g.Skipped) {
 			g.Skipped = check.Skipped
 		}
+	}
+	if !g.validFindings() {
+		return bad
 	}
 	if err := g.checkDomains(); err != nil {
 		return err

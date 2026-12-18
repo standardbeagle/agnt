@@ -47,8 +47,8 @@ func code(s string) string {
 func yk(s string) string { return yq(s) }
 
 // md escapes text for a markdown line.
-func md(s string) string {
-	s = clean(s, 200)
+func md(s string) string { return mdFinding(clean(s, 200)) }
+func mdFinding(s string) string {
 	r := strings.NewReplacer("`", "'", "|", "\\|", "<", "&lt;", ">", "&gt;", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]")
 	return r.Replace(s)
 }
@@ -245,6 +245,31 @@ func DesignMD(s *Summary, name string) []byte {
 		}
 		fmt.Fprintf(&b, "- **%s** (%s): %s; used %d× on %d pages; example %s on %s.\n",
 			md(c.Name), c.Kind, strings.Join(vn, ", "), c.Uses, c.Pages, code(c.Variants[0].Example.Sel), code(c.Variants[0].Example.Path))
+	}
+	if s.Graph != nil {
+		b.WriteString("\n## States\n\n")
+		for _, c := range s.Components {
+			counts := s.Graph.Skipped[c.Family]
+			if counts == nil {
+				continue
+			}
+			fmt.Fprintf(&b, "### %s\n\n%d planned · %d pure.\n\n", md(c.Name), counts.Planned, counts.RenderedPure)
+			seen := map[string]bool{}
+			var labels []string
+			for _, e := range s.Graph.Evidence {
+				if e.Example.Family == c.Family && e.Render == "pure" && len(e.Assignment) > 0 && !seen[e.Key] {
+					labels = append(labels, code(StateLabel(e.Assignment)))
+					seen[e.Key] = true
+				}
+			}
+			if len(labels) > 0 {
+				fmt.Fprintf(&b, "Measured states include %s.\n\n", strings.Join(labels, ", "))
+			}
+			for _, f := range s.Graph.Findings[c.Family] {
+				fmt.Fprintf(&b, "- %s\n", mdFinding(f.Message))
+			}
+			b.WriteString("\n")
+		}
 	}
 	b.WriteString("\n## Do's and Don'ts\n\n")
 	b.WriteString("- Do use the tokens above; they are what most of the app already renders.\n")
