@@ -679,13 +679,22 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         }
         var timing = item.fields['timing-function'];
         var cubic = /^cubic-bezier\((.*)\)$/.exec(timing);
-        var curve = 'cubic-bezier';
+        var custom = {
+          'cubic-bezier': 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+          steps: 'steps(2, end)',
+          'linear()': 'linear(0, 1)'
+        };
+        var mode = cubic ? 'cubic-bezier' : /^steps\(/.test(timing) ? 'steps' :
+          /^linear\(/.test(timing) ? 'linear()' : timing;
         function setTiming(v, live) { set('timing-function', v, live); }
-        field(card, 'timing', cubic ? curve : timing, presets.concat([curve]), function(v) {
-          setTiming(v === curve ? 'cubic-bezier(0.25, 0.1, 0.25, 1)' : v);
+        var select = field(card, 'timing', mode, presets.concat(Object.keys(custom)), function(v) {
+          setTiming(custom[v] || v);
+        });
+        Object.keys(custom).forEach(function(key, index) {
+          select.options[presets.length + index].textContent = key + '…';
         });
         if (cubic) drawCurve(card, cubic[1].split(',').map(Number), setTiming);
-        else field(card, 'timing-function', timing, null, setTiming);
+        else if (presets.indexOf(mode) < 0) field(card, 'timing-function', timing, null, setTiming);
       });
     }
 

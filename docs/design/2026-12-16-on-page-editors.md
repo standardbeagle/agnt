@@ -621,7 +621,10 @@ The width is chosen and then verified.
 
 **Long text.**
 - The number field sizes to its text, from 5ch up to 10ch. A longer value scrolls inside the field, and its title shows the whole value.
-- A long property name ends in an ellipsis, with the full name in its title.
+- Property labels keep the distinguishing edge or corner, for example `radius bottom-left`, `padding block-end` and `template columns`. Other long names use a middle ellipsis that preserves the suffix. Colliding labels wrap in full. The title and accessible label include the CSS name.
+- Quick palette fields size to the value or placeholder with a 6ch minimum. This keeps `normal` visible.
+
+**Font picker.** The weights header says which family the stack renders as. A muted line explains when the first family is unavailable. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
 
 **Menus.** The unit `<select>` becomes a `px ▾` button. One placement function places every menu and popover:
 - below the anchor if it fits;
@@ -629,6 +632,8 @@ The width is chosen and then verified.
 - if neither fits, as a sheet filling the content area down to the footer.
 
 Every menu and popover aligns with both edges of the content box. Measure its height at that width. Overflow scrolls inside the popover or its list, with `overscroll-behavior: contain`. A 12px fade to the surface colour appears at the bottom while more content remains below. A sheet gets **← Back** and hides its own close control marked `data-popover-close`. Above or below the anchor, the close control stays visible.
+
+Grid areas keeps **Assign children** and **Close** together in a sticky footer even in sheet mode. Only the middle scrolls, with the fade just above the footer. The panel and popover roots show a 2px primary outline only on `:focus-visible`.
 
 Before placing, the function reveals the anchor: it opens the folded section or the hidden "Show all" defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
 - an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;
@@ -966,8 +971,9 @@ history snapshot, preserving the move note and the previous override.
 Transition layers have a property field with common suggestions, duration,
 timing function and delay. Animation layers use keyframe names from readable
 stylesheets, plus none and the current name, with duration, timing function,
-delay, iteration count, direction, fill mode and play state. Timing accepts
-presets, text including steps() and linear(), and cubic-bezier() with four
+delay, iteration count, direction, fill mode and play state. One timing selector offers presets and function editors.
+A preset needs no other field. Choosing `steps…` or `linear()…` reveals
+the function as editable text. Choosing `cubic-bezier…` shows four
 numbers and two draggable points on a 120 × 120 SVG. X stays in [0, 1].
 Y can overshoot. Ambiguous shorthand expressions such as var() stay in the
 text row.

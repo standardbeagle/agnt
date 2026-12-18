@@ -127,6 +127,7 @@ async function boot(opts = {}) {
             if (m) {
               const fam = m[1].toLowerCase();
               const gen = m[2].toLowerCase();
+              if (installedSet.has(fam) && fam === 'times new roman') return { width: baseWidths.serif };
               if (installedSet.has(fam)) {
                 // Differs from at least 2 of the 3 generics
                 return { width: (baseWidths[gen] || 100) + 37 };
@@ -205,6 +206,15 @@ function key(t, k, mods = {}) {
 }
 
 describe('Inspect font picker (E5)', () => {
+  it('names the serif fallback and explains the unavailable first family', async () => {
+    const t = await boot({ installed: ['Roboto', 'Times New Roman'],
+      html: '<!doctype html><p style="font-family:Roboto">Other</p><p style="font-family:Times New Roman">Sample</p><div id="a" style="font-family:Georgia, serif">Heading</div>' });
+    t.se.open(t.el('a'));
+    press(t.win, t.fontBtn());
+    expect(t.picker().querySelector('[data-font-weight-family]').textContent).toBe('renders as Times New Roman');
+    expect(t.picker().textContent).toContain('Georgia is not available here; the browser falls back');
+  });
+
   it('opening the picker from a folded section unfolds it first (no 0x0 anchor)', async () => {
     const t = await boot();
     t.se.open(t.el('a'));

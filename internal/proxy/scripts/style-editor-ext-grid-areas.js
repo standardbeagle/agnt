@@ -143,7 +143,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     var rows, committed, overlay, drag, brush = '.', pending = new WeakMap(), names = [];
     var line = 'display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:5px 0';
     grid.menu(close, refresh);
-    var pop = node(panel, 'div', '', 'position:fixed;box-sizing:border-box;width:330px;height:410px;max-height:100%;overflow:auto;' +
+    var pop = node(panel, 'div', '', 'position:fixed;box-sizing:border-box;width:330px;height:410px;max-height:100%;display:flex;flex-direction:column;' +
       'padding:9px;z-index:' + (host.SE_Z.panel + 1) + ';background:' + colors.surface + ';color:' + colors.text +
       ';border:1px solid ' + colors.border + ';border-radius:8px;box-shadow:0 6px 20px #0003;font:12px/1.4 system-ui');
     pop.setAttribute('data-grid-areas-editor', '1');
@@ -152,10 +152,14 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     pop._closeMenu = close;
     var head = node(pop, 'div', '', line + ';justify-content:space-between');
     node(head, 'strong', 'Grid areas');
-    button(head, 'Close', close).setAttribute('data-popover-close', '');
+    head.style.flexShrink = '0';
     var message = node(pop, 'div', '', 'color:' + colors.error);
     message.setAttribute('role', 'alert');
-    var body = node(pop, 'div');
+    var body = node(pop, 'div', '', 'flex:1;min-height:0;overflow:auto;overscroll-behavior:contain');
+    body.setAttribute('data-popover-scroll', '');
+    var footer = node(pop, 'div', '', line + ';position:sticky;bottom:0;flex:none;background:' + colors.surface);
+    var actions = node(footer, 'div');
+    button(footer, 'Close', close);
 
     function close() {
       if (!pop) return;
@@ -188,6 +192,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         if (!check.ok || check.parsed.rows.some(function(row) { return row.length !== check.parsed.rows[0].length; })) {
           if (check.ok) message.textContent = 'Rows must have the same number of cells. Edit the areas as text.';
           body.textContent = '';
+          actions.textContent = '';
           if (overlay) overlay.remove();
           rows = null;
           return;
@@ -198,6 +203,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
           if (!r || !c) {
             if (overlay) overlay.remove();
             body.textContent = '';
+            actions.textContent = '';
             message.textContent = 'Track sizes are unavailable. Edit the areas as text.';
             rows = null;
             return;
@@ -339,7 +345,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         select.onchange = function() { pending.set(child, select.value); };
         selects.push({ child: child, select: select });
       });
-      var apply = button(body, 'Assign children', function() {
+      var apply = button(actions, 'Assign children', function() {
         var targets = [], values = [];
         for (var i = 0; i < selects.length; i++) {
           var item = selects[i], value = item.select.value;
@@ -390,10 +396,11 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     }
 
     function render() {
-      var scroll = pop.scrollTop;
+      var scroll = body.scrollTop;
       var info = analyse(rows), invalid = info.errors.length > 0;
       var left = matrix ? matrix.scrollLeft : 0;
       body.textContent = '';
+      actions.textContent = '';
       var chips = node(body, 'div', '', line);
       Object.keys(info.boxes).forEach(function(name) { if (names.indexOf(name) < 0) names.push(name); });
       ['.'].concat(names).forEach(function(name) {
@@ -460,7 +467,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       node(body, 'p', 'Edit track sizes in the grid editor. Adding a row of areas adds an implicit row unless you extend the track list.');
       children(info.boxes, invalid);
       matrix.scrollLeft = left;
-      pop.scrollTop = scroll;
+      body.scrollTop = scroll;
       drawPage();
     }
 

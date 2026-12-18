@@ -124,3 +124,22 @@ it('edits animation longhands independently', async () => {
   expect(t.el.style.animationIterationCount).toBe('infinite');
   expect(t.el.style.animationPlayState).toBe('');
 });
+
+it('shows only the timing selector for presets and the matching editor for functions', async () => {
+  const t = await boot('#a{transition:opacity 300ms ease-out}');
+  const custom = () => t.q('[data-effect-field="timing-function"]');
+  expect(custom()).toBeNull();
+  t.edit('timing', 'steps');
+  expect(custom().value).toBe('steps(2, end)');
+  t.edit('timing-function', 'steps(5, start)');
+  expect(t.change().current).toBe('opacity 300ms steps(5, start)');
+  t.edit('timing', 'linear()');
+  expect(custom().value).toBe('linear(0, 1)');
+  t.edit('timing', 'cubic-bezier');
+  expect(t.q('[data-motion-curve]')).toBeTruthy();
+  expect(custom()).toBeNull();
+  t.edit('timing', 'linear');
+  expect(t.change().current).toBe('opacity 300ms linear');
+  expect(t.q('[data-motion-curve]')).toBeNull();
+  expect(custom()).toBeNull();
+});

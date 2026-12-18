@@ -16,7 +16,7 @@ let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
 const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { padding: 4px; box-sizing: border-box; --card-pad: 3px; }</style></head><body>
-  <div class="card" id="a" style="width: 200px; height: 80px; border-bottom-left-radius: 12px">A</div>
+  <div class="card" id="a" style="width: 200px; height: 80px; border-bottom-left-radius: 12px; border-bottom-right-radius: 8px; padding-block-start: 2px; padding-block-end: 4px; transition-timing-function: ease">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
 </body></html>`;
 
@@ -223,21 +223,41 @@ describe('Inspect panel layout: narrow mode & long text', () => {
     expect(num.title).toBe('123456789012');
   });
 
-  it('truncates long property names with ellipsis and puts the full name in title', async () => {
+  it('keeps labels distinct within every section at 320px, including folded rows', async () => {
+    const t = await boot({ storage: { __devtool_style_editor_pos: JSON.stringify({ x: 500, y: 20, w: 320 }) } });
+    t.se.open(t.el('a'));
+    const panel = t.panel();
+    expect(panel.style.width).toBe('320px');
+    const labels = {};
+    for (const section of panel.querySelector('#__devtool-style-content').children) {
+      const seen = new Set();
+      for (const row of section.querySelectorAll('[data-property-row]')) {
+        const prop = row.dataset.propertyRow;
+        const name = row.querySelector('[data-property-label]');
+        expect(name.title.startsWith(prop)).toBe(true);
+        expect(name.getAttribute('aria-label')).toBe(prop);
+        expect(seen.has(name.textContent)).toBe(false);
+        seen.add(name.textContent);
+        labels[prop] = name.textContent;
+      }
+    }
+    expect(labels).toMatchObject({
+      'border-bottom-left-radius': 'radius bottom-left', 'border-bottom-right-radius': 'radius bottom-right',
+      'padding-block-start': 'padding block-start', 'padding-block-end': 'padding block-end',
+      'transition-timing-function': expect.stringMatching(/^trans.*…-function$/)
+    });
+  });
+
+  it('reserves the primary focus ring for keyboard focus on panel and popovers', async () => {
     const t = await boot();
     t.se.open(t.el('a'));
-    await tick(10);
-
-    const row = t.panel().querySelector('[data-property-row="border-bottom-left-radius"]') ||
-      t.panel().querySelector('[data-property-row="width"]');
-    expect(row).not.toBeNull();
-    const propName = row.getAttribute('data-property-row');
-    const nameEl = [...row.querySelectorAll('span')].find((s) => s.textContent === propName);
-    expect(nameEl).not.toBeNull();
-    expect(nameEl.style.overflow).toBe('hidden');
-    expect(nameEl.style.textOverflow).toBe('ellipsis');
-    expect(nameEl.style.minWidth).toBe('0px');
-    expect(nameEl.title.startsWith(propName)).toBe(true);
+    const css = t.panel().querySelector('[data-panel-layout]').textContent;
+    for (const root of ['#__devtool-style-panel', '[data-menu-mode]']) {
+      expect(css).toContain(root + ':focus:not(:focus-visible)');
+      expect(css).toContain(root + ':focus-visible');
+    }
+    expect(css).toContain('outline: none');
+    expect(css).toContain('outline: 2px solid');
   });
 });
 

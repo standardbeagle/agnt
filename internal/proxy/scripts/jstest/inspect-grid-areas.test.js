@@ -48,9 +48,17 @@ it('loads on the first header click, reports failure and retries from the row', 
   expect(find('[data-grid-editor]')).toBeNull();
 });
 
-it('offers Back as the only exit in a grid areas sheet', async () => {
+it('keeps Assign and Close in a sticky footer outside the scrolling sheet body', async () => {
   await open();
-  expect(pop().querySelector('[data-popover-close]').hidden).toBe(true);
+  const body = pop().querySelector('[data-popover-scroll]');
+  expect(body.style.overflow).toBe('auto');
+  expect(body.querySelector('[data-area-child]')).toBeTruthy();
+  const footer = pop().lastElementChild;
+  expect(footer.style.position).toBe('sticky');
+  expect(footer.style.bottom).toBe('0px');
+  expect(footer.querySelector('[data-area-assign]')).toBeTruthy();
+  expect(footer.lastElementChild.textContent).toBe('Close');
+  expect(footer.lastElementChild.hidden).toBe(false);
   pop().querySelector('[data-menu-back]').click();
   expect(pop()).toBeNull();
 });

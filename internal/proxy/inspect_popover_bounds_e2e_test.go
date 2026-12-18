@@ -27,12 +27,12 @@ import (
 const popoverBoundsPage = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Popover fixture</title><style>
   body { margin: 0; padding: 40px; font-family: sans-serif; }
-  #grid { display: grid; grid-template-columns: 1fr 2fr; grid-template-areas: "left right"; gap: 8px; width: 420px; padding: 12px;
+  #grid { display: grid; grid-template-columns: 1fr 2fr; grid-template-areas: "left right" "bottom bottom"; gap: 8px; width: 420px; padding: 12px;
     background: linear-gradient(90deg, #fde68a, #a7f3d0); box-shadow: 0 2px 6px rgba(0,0,0,.3);
     font-size: 18px; font-weight: 600; filter: blur(0.5px) saturate(120%); transform: rotate(1deg);
     transition: opacity 200ms ease; }
 </style></head><body>
-<div id="grid"><div>One</div><div>Two</div></div>
+<div id="grid"><div>One</div><div>Two</div><div>Three</div><div>Four</div></div>
 </body></html>`
 
 type popoverRect struct {
@@ -100,6 +100,15 @@ out.menu = rect(m); out.content = rect(content); out.panel = rect(p);
 out.header = content.getBoundingClientRect().top;
 var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
 var problems = [];
+if (m.hasAttribute('data-grid-areas-editor')) {
+  var assign = m.querySelector('[data-area-assign]');
+  if (!assign) problems.push('missing Assign children');
+  else {
+    var b = rect(assign);
+    if (b.b <= b.t || b.r <= b.l || b.t < cr.t - e || b.b > cr.b + e || b.l < cr.l - e || b.r > cr.r + e)
+      problems.push('Assign children outside the content box: ' + JSON.stringify(b));
+  }
+}
 if (mr.t < cr.t - e) problems.push('top ' + mr.t.toFixed(1) + ' above the content box ' + cr.t.toFixed(1) + ' (over the title bar / Edit menu)');
 if (mr.b > cr.b + e) problems.push('bottom ' + mr.b.toFixed(1) + ' below the content box ' + cr.b.toFixed(1));
 if (Math.abs(mr.l - cr.l) > 1 || Math.abs(mr.r - cr.r) > 1) problems.push('edges differ from the content box by more than 1px');

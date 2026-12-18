@@ -1716,6 +1716,8 @@
     layoutStyle.setAttribute('data-panel-layout', '1');
     layoutStyle.textContent = [
       '#__devtool-style-panel [data-property-row] button, #__devtool-style-panel [data-token-for] { min-width: 24px !important; min-height: 24px !important; }',
+      '#__devtool-style-panel:focus:not(:focus-visible), #__devtool-style-panel [data-menu-mode]:focus:not(:focus-visible) { outline: none; }',
+      '#__devtool-style-panel:focus-visible, #__devtool-style-panel [data-menu-mode]:focus-visible { outline: 2px solid ' + TOKENS.colors.primary + '; outline-offset: -2px; }',
       '#__devtool-style-panel [data-popover-close][hidden] { display: none !important; }',
       '#__devtool-style-panel [data-scroll-fade]::after { content: ""; display: block; position: sticky; bottom: 0; height: 12px; flex: none; margin-top: calc(-12px - var(--fade-gap)); pointer-events: none; background: linear-gradient(transparent, ' + TOKENS.colors.surface + '); }',
       '#__devtool-style-panel [data-row-break] { display: none; }',
@@ -2971,7 +2973,7 @@
       'aspect-ratio'
     ],
     'Spacing': [
-      'margin-', 'padding-'
+      'margin-', 'padding-', 'scroll-padding-', 'scroll-margin-', 'inset-'
     ],
     'Typography': [
       'font-size', 'font-weight', 'font-family', 'font-style', 'font-variant',
@@ -7924,6 +7926,34 @@
     return count;
   }
 
+  // The label column fits 20 monospace characters. Keep the edge or
+  // corner visible even when the rest of a longhand needs shortening.
+  var propertyLabels = {
+    'grid-template-columns': 'template columns',
+    'grid-template-rows': 'template rows',
+    'grid-template-areas': 'template areas'
+  };
+  ['top-left', 'top-right', 'bottom-left', 'bottom-right'].forEach(function(corner) {
+    propertyLabels['border-' + corner + '-radius'] = 'radius ' + corner;
+  });
+  ['block-start', 'block-end', 'inline-start', 'inline-end', 'top', 'right', 'bottom', 'left'].forEach(function(edge) {
+    ['padding', 'margin', 'inset', 'scroll-padding', 'scroll-margin'].forEach(function(prop) {
+      if (edge.indexOf('-') >= 0 || prop.indexOf('scroll-') === 0) {
+        propertyLabels[prop + '-' + edge] = prop.replace('scroll-padding', 's-pad').replace('scroll-margin', 's-margin') + ' ' + edge;
+      }
+    });
+  });
+
+  function propertyLabel(prop) {
+    if (Object.prototype.hasOwnProperty.call(propertyLabels, prop)) return propertyLabels[prop];
+    if (prop.length <= 20) return prop;
+    var tail = prop.slice(prop.lastIndexOf('-'));
+    var start = prop.lastIndexOf('-', prop.length - tail.length - 1);
+    if (start > 0 && prop.length - start <= 12) tail = prop.slice(start);
+    if (tail.length > 16 || tail.length < 2) return prop.slice(0, 9) + '…' + prop.slice(-10);
+    return prop.slice(0, 18 - tail.length).replace(/-$/, '') + '-…' + tail;
+  }
+
   // Render computed styles as collapsible category sections in the panel.
   // Returns an array of section elements (one per non-empty category).
   function renderComputedStylesSections(styles) {
@@ -7947,6 +7977,11 @@
         var entries = byCategory[cat];
         if (!entries || entries.length === 0) return;
 
+        var labelCounts = Object.create(null);
+        entries.forEach(function(entry) {
+          var label = propertyLabel(entry.property);
+          labelCounts[label] = (labelCounts[label] || 0) + 1;
+        });
         var nonDefaultEntries = [];
         var defaultEntries = [];
         for (var si = 0; si < entries.length; si++) {
@@ -8038,13 +8073,14 @@
             'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
             'color: ' + (entry.isDefault ? TOKENS.colors.textMuted : TOKENS.colors.text),
             'font-weight: 500',
-            'white-space: nowrap',
-            'overflow: hidden',
-            'text-overflow: ellipsis',
-            'min-width: 0',
-            'flex: 0 1 110px'
+            'font-size: 11px',
+            'overflow-wrap: anywhere',
+            'flex: 0 1 20ch'
           ].join(';');
-          nameEl.textContent = entry.property;
+          var label = propertyLabel(entry.property);
+          nameEl.textContent = labelCounts[label] > 1 ? entry.property : label;
+          nameEl.setAttribute('data-property-label', '');
+          nameEl.setAttribute('aria-label', entry.property);
           nameEl.title = entry.property;
           row.appendChild(nameEl);
 
@@ -10429,7 +10465,7 @@
       }
     }
 
-    return function isInstalled(familyName) {
+    return function isInstalled(familyName, matches) {
       var clean = stripFontQuotes(familyName);
       if (!clean || isGenericFont(clean)) return false;
       if (!ensureInit()) return false;
@@ -10440,6 +10476,7 @@
         ctx.font = '72px "' + escaped + '", ' + g;
         var w = ctx.measureText(FONT_MEASURE_SAMPLE).width;
         if (w !== baseWidths[g]) diffs++;
+        else if (matches) matches[g] = true;
       }
       return diffs >= 2;
     };
@@ -10677,10 +10714,12 @@
       var ckey = cand.toLowerCase();
       if (fontFaceKeys[ckey]) continue;
       if (familyMap[ckey] && familyMap[ckey].declared) continue;
-      if (measureInstalled(cand)) {
+      var matches = {};
+      if (measureInstalled(cand, matches)) {
         var instEntry = ensureFamily(cand);
         if (instEntry) {
           instEntry.installed = true;
+          instEntry.genericMatches = matches;
         }
       }
     }
@@ -11207,14 +11246,29 @@
       var weightBtns = {};
 
       // Track which family the weight strip currently inspects
-      var inspectedEntry = null;
-      var curFirst = parseFontStack(currentStack)[0];
-      if (curFirst && catalog.familyMap[curFirst.toLowerCase()]) {
-        inspectedEntry = catalog.familyMap[curFirst.toLowerCase()];
-      } else if (catalog.families.length > 0) {
-        inspectedEntry = catalog.families[0];
-      } else if (catalog.generics.length > 0) {
-        inspectedEntry = catalog.generics[0];
+      var stack = parseFontStack(currentStack);
+      var rendered = null;
+      for (var si = 0; si < stack.length; si++) {
+        var candidate = catalog.familyMap[stack[si].toLowerCase()];
+        if (canDrawInOwnFace(candidate, activeWeight, activeStyle)) {
+          rendered = candidate;
+          break;
+        }
+      }
+      // Canvas exposes metrics, not a platform font name. Prefer a unique
+      // installed match already measured on this page, otherwise keep the generic.
+      if (rendered && rendered.kind === 'generic') {
+        var matching = catalog.families.filter(function(family) {
+          return family.genericMatches && family.genericMatches[rendered.key];
+        });
+        if (matching.length === 1) rendered = matching[0];
+      }
+      var inspectedEntry = rendered;
+      if (si > 0 && stack.length) {
+        var fallback = document.createElement('div');
+        fallback.style.cssText = 'font-size: 11px; color: ' + TOKENS.colors.textMuted;
+        fallback.textContent = stack[0] + ' is not available here; the browser falls back';
+        weightSection.appendChild(fallback);
       }
 
       var listEl = document.createElement('div');
@@ -11231,7 +11285,8 @@
 
       function renderWeightStrip(entry) {
         inspectedEntry = entry || inspectedEntry;
-        weightFamilyLabel.textContent = inspectedEntry ? inspectedEntry.name : '';
+        weightFamilyLabel.textContent = inspectedEntry ?
+          (inspectedEntry === rendered ? 'renders as ' : 'preview ') + inspectedEntry.name : 'browser default';
         for (var wi = 0; wi < FONT_WEIGHT_STEPS.length; wi++) {
           var w = FONT_WEIGHT_STEPS[wi];
           var btn = weightBtns[w];

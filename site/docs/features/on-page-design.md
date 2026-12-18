@@ -87,8 +87,11 @@ an excerpt and its source.
   element starts again at the base style.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
   wide; it remembers the width. Below 400px each row puts its token menu and
-  reset on a second line. Number fields grow with their value, the unit is a
-  `px ▾` menu, and Up/Down step a value (Shift for ten).
+  reset on a second line. Short labels such as `radius bottom-left` keep
+  corners and edges distinct. Other long names shorten in the middle.
+  Hover over a label to see the full CSS property name. Number fields grow
+  with their value. Choose units from the `px ▾` menu and use Up/Down to
+  step a value (Shift for ten).
   Popovers span the panel's content width. A fade at the bottom means
   there's more to scroll. When a popover fills the area above the footer,
   use **← Back** to return to the panel.
@@ -96,7 +99,9 @@ an excerpt and its source.
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
   opening the list fetches nothing. The editor scrolls the row into view
-  and opens the picker inside the panel. A font the page declares but has not
+  and opens the picker inside the panel. Beside the weights, **renders as**
+  names the family the browser uses. If your first choice is unavailable,
+  the picker explains the fallback. A font the page declares but has not
   loaded asks first and says where it is declared. A weight a web font does
   not declare is unavailable, because the browser would fake it.
 - **Shadows**: the `◧ ▾` button on `box-shadow` and `text-shadow` edits each
@@ -158,7 +163,9 @@ one rectangle. Red outlines show what to fix before the page updates.
 Add or remove cells along any edge. Edit track sizes in the grid editor.
 When the map outgrows the track list, **Add a track** extends it in a
 separate undo step. To place children, choose their areas and click
-**Assign children**. One undo restores all those placements.
+**Assign children**. It stays beside **Close** at the bottom while you
+scroll through the grid. A fade above the buttons means more rows are
+below. One undo restores all those placements.
 
 ### Filters
 
@@ -179,10 +186,11 @@ positions or type a value. Matrices and 3D transforms stay in the text row.
 ### Transitions and animations
 
 Choose **Edit** beside **transition** or **animation** to adjust layers,
-durations, delays and easing. Pick a preset, type a timing function or drag
-the two points on a cubic Bézier curve. For animations you can also choose
+durations, delays and easing. In **timing**, pick a preset or choose
+**cubic-bezier…** to drag two points on the curve. Choose **steps…** or
+**linear()…** to edit the function as text. For animations you can also choose
 a keyframe name, repeats, direction, fill mode and play state. Inspect keeps
-unknown names and lets you edit `steps()` and `linear()` as text.
+unknown names.
 
 **Preview** restarts an animation. For a transition, start in the base style
 to preview the element's hover state and return. The editor tells you when

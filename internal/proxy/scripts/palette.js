@@ -501,11 +501,15 @@
     return out;
   }
 
+  function sizeField(input) {
+    input.style.width = Math.max(6, (input.value || input.placeholder).length + 2) + 'ch';
+  }
+
   function showPadding(input, element) {
     var padding = computedValue(element, 'padding');
     input.value = padding.replace(/px\b/g, '');
     input.title = 'padding: ' + padding;
-    input.style.width = Math.max(6, input.value.length + 2) + 'ch';
+    sizeField(input);
   }
 
   // Native colour inputs always paint an opaque colour. Keep the input
@@ -663,13 +667,13 @@
     switch (descriptor.kind) {
       case 'scrubber':
         input = document.createElement('input');
-        input.style.cssText = 'width:42px;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:1px 3px;font-size:11px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
+        input.style.cssText = 'flex:none;box-sizing:content-box;appearance:textfield;border:1px solid ' + paletteTheme.border + ';border-radius:3px;padding:1px 3px;font-size:11px;font-family:inherit;background:' + paletteTheme.surface + ';color:' + paletteTheme.text + '';
         if (descriptor.prop === 'padding') {
           input.type = 'text';
           showPadding(input, element);
           input.addEventListener('input', function() {
             var v = input.value;
-            input.style.width = Math.max(6, v.length + 2) + 'ch';
+            sizeField(input);
             if (v === '') return applyStyle('padding', '');
             var sides = v.trim().split(/\s+/);
             if (sides.length > 4) return;
@@ -694,9 +698,11 @@
         }
         input.value = isNaN(stripped) ? '' : String(stripped);
         input.placeholder = isNaN(stripped) ? (shown || '') : '';
+        sizeField(input);
         if (shown) input.title = descriptor.prop + ': ' + shown;
         input.addEventListener('input', function() {
           var v = input.value;
+          sizeField(input);
           if (v === '') {
             applyStyle(descriptor.prop, '');
             return;
@@ -859,6 +865,11 @@
       'row-gap: 2px',
       'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
     ].join(';');
+
+    var fieldStyle = document.createElement('style');
+    fieldStyle.textContent = '#__devtool-palette input[type=number]::-webkit-inner-spin-button,' +
+      '#__devtool-palette input[type=number]::-webkit-outer-spin-button { appearance:none; margin:0; }';
+    palette.appendChild(fieldStyle);
 
     // Drag handle — small grip on the left, doubles as element-type badge.
     var handle = document.createElement('div');
@@ -1279,6 +1290,7 @@
         }
         input.value = isNaN(stripped) ? '' : String(stripped);
         input.placeholder = isNaN(stripped) ? (shownV || '') : '';
+        sizeField(input);
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
         showSwatch(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'SELECT') {

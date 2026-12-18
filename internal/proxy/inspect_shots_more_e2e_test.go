@@ -95,6 +95,12 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	}
 
 	openRow("title", "font-family", "[data-font-button]", "[data-font-picker]")
+	var clipped []string
+	evalJSON(ctx, t, `var inputs = __i.croot().querySelectorAll('#__devtool-palette input');
+	  if (!inputs.length) return ['missing palette inputs'];
+	  return Array.from(inputs).filter(function(i){ return i.scrollWidth > i.clientWidth; })
+	    .map(function(i){ return i.title + ' ' + i.scrollWidth + ' > ' + i.clientWidth; });`, &clipped)
+	require.Empty(t, clipped, "palette values fit")
 	shot("02-font-picker")
 	openRow("hero", "filter", "[data-filter-button]", "[data-filter-editor]")
 	shot("07-filter-editor")

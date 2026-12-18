@@ -455,6 +455,15 @@ describe('Inspect: palette labels and line height', () => {
     const input = t.root.querySelector('[data-palette-ctl="line-height"] input');
     expect(input.value).toBe('');
     expect(input.placeholder).toBe('normal');
+    expect(input.style.width).toBe('8ch');
+    const size = t.root.querySelector('[data-palette-ctl="font-size"] input');
+    expect(size.style.width).toBe('6ch');
+    const width = field => parseFloat(t.win.getComputedStyle(field).width);
+    expect(width(input)).toBeGreaterThan(width(size));
+    size.value = '123.456';
+    size.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    expect(size.style.width).toBe('9ch');
+    expect(width(size)).toBeGreaterThan(width(input));
   });
 
   it('every palette control says what it is, and a px line height shows as its ratio', async () => {
