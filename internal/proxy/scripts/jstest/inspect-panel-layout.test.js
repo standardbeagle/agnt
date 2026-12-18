@@ -684,3 +684,27 @@ describe('Inspect panel layout: numeric slider density, widths, and colour row',
     expect(mainRow.style.flexWrap).toBe('nowrap');
   });
 });
+
+it.each(['padding', 'margin'])('uses the keyboard unit menu for all four %s sides', async prop => {
+  const t = await boot();
+  t.el('a').style[prop] = '16px 32px 48px 64px';
+  t.se.open(t.el('a'));
+  const row = t.panel().querySelector(`[data-property-control="${prop}"]`);
+  row.querySelector('[data-unit-button]').click();
+  const menu = t.panel().querySelector('[data-unit-menu]');
+  expect(menu.hasAttribute('data-menu-mode')).toBe(true);
+  for (const key of ['ArrowDown', 'Enter']) menu.dispatchEvent(new t.win.KeyboardEvent('keydown', { key }));
+  await tick(200);
+  expect(t.el('a').style[prop]).toBe('1rem 2rem 3rem 4rem');
+});
+
+it('explains an important declaration from a keyboard-focusable warning', async () => {
+  const t = await boot();
+  t.win.document.querySelector('style').textContent += '.card { opacity: .6 !important }';
+  t.se.open(t.el('a'));
+  const warn = t.panel().querySelector('[data-property-row="opacity"] button[aria-label*="!important"]');
+  expect(warn.tabIndex).toBe(0);
+  expect(warn.title).toBe(warn.getAttribute('aria-label'));
+  warn.click();
+  expect(t.root.querySelector('#__devtool-toast-container').textContent).toContain(warn.title);
+});

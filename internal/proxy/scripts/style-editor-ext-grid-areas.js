@@ -152,6 +152,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     pop._closeMenu = close;
     var head = node(pop, 'div', '', line + ';justify-content:space-between');
     node(head, 'strong', 'Grid areas');
+    host.popoverClose(head, close);
     head.style.flexShrink = '0';
     var message = node(pop, 'div', '', 'color:' + colors.error);
     message.setAttribute('role', 'alert');
@@ -159,7 +160,6 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     body.setAttribute('data-popover-scroll', '');
     var footer = node(pop, 'div', '', line + ';position:sticky;bottom:0;flex:none;background:' + colors.surface);
     var actions = node(footer, 'div');
-    button(footer, 'Close', close);
 
     function close() {
       if (!pop) return;

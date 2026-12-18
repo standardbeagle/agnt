@@ -48,7 +48,7 @@ it('loads on the first header click, reports failure and retries from the row', 
   expect(find('[data-grid-editor]')).toBeNull();
 });
 
-it('keeps Assign and Close in a sticky footer outside the scrolling sheet body', async () => {
+it('keeps Assign in a sticky footer and only Back visible outside the scrolling sheet body', async () => {
   await open();
   const body = pop().querySelector('[data-popover-scroll]');
   expect(body.style.overflow).toBe('auto');
@@ -57,8 +57,10 @@ it('keeps Assign and Close in a sticky footer outside the scrolling sheet body',
   expect(footer.style.position).toBe('sticky');
   expect(footer.style.bottom).toBe('0px');
   expect(footer.querySelector('[data-area-assign]')).toBeTruthy();
-  expect(footer.lastElementChild.textContent).toBe('Close');
-  expect(footer.lastElementChild.hidden).toBe(false);
+  const close = pop().querySelector('[data-popover-close]');
+  expect(close.parentNode.textContent).toContain('Grid areas');
+  expect(close.hidden).toBe(true);
+  expect(footer.textContent).not.toContain('Close');
   pop().querySelector('[data-menu-back]').click();
   expect(pop()).toBeNull();
 });
@@ -107,7 +109,7 @@ it('commits only at pointer up and draws the named page overlay', async () => {
   expect(find('[data-grid-areas-overlay]').textContent).toBe('main');
   undo();
   expect(g.style.gridTemplateAreas).toBe('none');
-  click('Close');
+  pop().querySelector('[data-menu-back]').click();
   expect(find('[data-grid-areas-overlay]')).toBeNull();
 });
 

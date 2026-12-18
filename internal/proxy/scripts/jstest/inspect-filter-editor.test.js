@@ -168,3 +168,12 @@ it('refuses an adjustment when the preview path stops working', async () => {
   expect(t.el.style.filter).toBe('');
   expect(t.change()).toBeUndefined();
 });
+
+it('gives layer actions and Close matching 24px buttons', async () => {
+  const { q } = await boot('#a{filter:blur(1px) blur(2px)}');
+  for (const attr of ['filter-up', 'filter-down', 'filter-remove', 'popover-close']) {
+    const button = q('[data-' + attr + ']');
+    expect([button.style.width, button.style.height]).toEqual(['24px', '24px']);
+    expect(button.style.cssText).toBe(q('[data-filter-up]').style.cssText);
+  }
+});

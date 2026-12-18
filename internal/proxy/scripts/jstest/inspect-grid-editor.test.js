@@ -738,6 +738,9 @@ describe('E4: single-step history, exact undo/redo, and list editor operations',
     expect(s4).toBe('[MainStart] 200px minmax(0, 1fr) 1fr [GridEnd]');
 
     // Step 5: Remove track 2 -> '[MainStart] 200px minmax(0, 1fr) [GridEnd]'
+    const action = pop.querySelector('[data-grid-track-remove]');
+    expect([action.style.width, action.style.height]).toEqual(['24px', '24px']);
+    expect(action.style.cssText).toBe(pop.querySelector('[data-popover-close]').style.cssText);
     press(t.win, pop.querySelector('[data-grid-track-remove="2"]'));
     const s5 = el.style.getPropertyValue('grid-template-columns');
     expect(s5).toBe('[MainStart] 200px minmax(0, 1fr) [GridEnd]');
@@ -949,4 +952,29 @@ describe('E4: open & emit guards (including probe misread minmax(0, 1fr) vs 1fr)
     expect(overlayZ).toBeLessThan(panelZ);
     expect(overlayZ).toBeLessThan(popoverZ);
   });
+});
+
+it('keeps grid open across nested unit menu Escape and selection', async () => {
+  const t = await boot();
+  t.se.open(t.el('lenFr'));
+  press(t.win, t.gridBtn());
+  const button = t.popover().querySelector('[data-grid-track-unit][data-unit-button]');
+  press(t.win, button);
+  const menu = () => t.root.querySelector('[data-unit-menu]');
+  menu().dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+  expect(menu()).toBeNull();
+  expect(t.popover()).toBeTruthy();
+  press(t.win, button);
+  press(t.win, menu().querySelector('[data-unit-option=rem]'));
+  expect(t.popover()).toBeTruthy();
+  expect(t.el('lenFr').style.gridTemplateColumns).toBe('200rem 1fr');
+});
+
+it('offers the same unit menu for fit-content limits', async () => {
+  const t = await boot();
+  t.se.open(t.el('intrinsic'));
+  press(t.win, t.gridBtn());
+  press(t.win, t.popover().querySelector('[data-grid-track-fit-unit][data-unit-button]'));
+  press(t.win, t.root.querySelector('[data-unit-option="%"]'));
+  expect(t.el('intrinsic').style.gridTemplateColumns).toContain('fit-content(200%)');
 });

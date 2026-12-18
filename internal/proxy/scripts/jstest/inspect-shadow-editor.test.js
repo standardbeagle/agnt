@@ -546,6 +546,9 @@ describe('E2b: shadow editor interactions, history, off layers, token chips, and
 
     // Step 4: Remove the added (last) layer
     const lastId = pop.querySelectorAll('[data-shadow-layer]')[2].getAttribute('data-shadow-layer');
+    const action = pop.querySelector('[data-shadow-remove]');
+    expect([action.style.width, action.style.height]).toEqual(['24px', '24px']);
+    expect(action.style.cssText).toBe(pop.querySelector('[data-popover-close]').style.cssText);
     press(t.win, pop.querySelector(`[data-shadow-remove="${lastId}"]`));
     expect(pop.querySelectorAll('[data-shadow-layer]')).toHaveLength(2);
 
@@ -733,4 +736,49 @@ describe('E2b: shadow editor interactions, history, off layers, token chips, and
       '    rule: .card in /styles.css sets box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2)'
     );
   });
+});
+
+it.each([
+  ['opacity, box-shadow, color', 'opacity, color'],
+  ['opacity, color', null],
+  ['all', 'refused'],
+])('protects a running opacity transition with transition-property %s', async (list, expected) => {
+  const t = await boot();
+  const el = t.el('a');
+  el.style.cssText = 'transition-property:' + list + ' !important;transition-duration:1s, 2s;transition-delay:0s, 1s, 2s;transition-timing-function:steps(2, end), ease';
+  const before = el.style.cssText;
+  el.getAnimations = () => [{ playState: 'running', transitionProperty: 'opacity' }];
+  const writes = [];
+  const set = el.style.setProperty.bind(el.style);
+  el.style.setProperty = (p, ...args) => {
+    if (p === 'box-shadow') writes.push([el.style.transitionProperty, el.style.transitionDuration,
+      el.style.transitionDelay, el.style.transitionTimingFunction]);
+    return set(p, ...args);
+  };
+  t.se.open(el);
+  await tick();
+  if (expected === 'refused') {
+    expect(t.row('box-shadow').textContent).toContain('animating; edit when it settles');
+    expect(writes).toEqual([]);
+  } else {
+    expect(writes[0]).toEqual(expected
+      ? [expected, '1s, 1s', '0s, 2s', 'steps(2, end), steps(2, end)']
+      : [list, '1s, 2s', '0s, 1s, 2s', 'steps(2, end), ease']);
+  }
+  expect(el.style.cssText).toBe(before);
+});
+
+it('rechecks all at emit when a different transition starts after open', async () => {
+  const t = await boot();
+  const el = t.el('a');
+  el.style.transitionProperty = 'all';
+  el.getAnimations = () => [];
+  t.se.open(el);
+  press(t.win, t.shadowBtn('box-shadow'));
+  const before = el.style.cssText;
+  el.getAnimations = () => [{ transitionProperty: 'opacity', playState: 'running' }];
+  press(t.win, t.popover().querySelector('[data-shadow-add]'));
+  expect(t.popover().querySelector('[data-shadow-editor-notice]').textContent).toBe('animating; edit when it settles');
+  expect(el.style.cssText).toBe(before);
+  expect(t.se.getChanges()).toEqual([]);
 });

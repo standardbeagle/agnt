@@ -213,6 +213,11 @@ describe('Inspect font picker (E5)', () => {
     press(t.win, t.fontBtn());
     expect(t.picker().querySelector('[data-font-weight-family]').textContent).toBe('renders as Times New Roman');
     expect(t.picker().textContent).toContain('Georgia is not available here; the browser falls back');
+    const close = t.picker().querySelector('[data-popover-close]');
+    expect(close.hidden).toBe(true);
+    expect(close.style.width).toBe('24px');
+    close.click();
+    expect(t.picker()).toBeNull();
   });
 
   it('opening the picker from a folded section unfolds it first (no 0x0 anchor)', async () => {

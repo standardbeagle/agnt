@@ -511,6 +511,7 @@
       endCopyPreview: endCopyPreview,
       previewChanged: notifyTransformMoved,
       setSurfacesPassThrough: setSurfacesPassThrough,
+      popoverClose: popoverClose, styleIconButton: styleIconButton,
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
       singleClass: singleClass, scanUtilities: scanUtilities,
@@ -624,10 +625,15 @@
     return pending.promise;
   }
 
+  function updateLayersButton(button) {
+    button.setAttribute('aria-pressed', String(layersOpen));
+    button.style.background = layersOpen ? TOKENS.colors.primary + '24' : 'none';
+  }
+
   function toggleLayers() {
     var button = this;
     layersOpen = !layersOpen;
-    button.setAttribute('aria-pressed', String(layersOpen));
+    updateLayersButton(button);
     if (!layersOpen) {
       if (extensions.layout) extensions.layout.hide();
       populatePanelContent(state.panel, state.selectedElement);
@@ -638,7 +644,7 @@
     }, function() {
       if (button.isConnected) {
         layersOpen = false;
-        button.setAttribute('aria-pressed', 'false');
+        updateLayersButton(button);
       }
     });
   }
@@ -1801,7 +1807,8 @@
 
     var layersBtn = createTitleButton('Layers', 'Layers', toggleLayers);
     layersBtn.setAttribute('data-layers-button', '');
-    layersBtn.setAttribute('aria-pressed', 'false');
+    layersBtn.onmouseleave = function() { updateLayersButton(layersBtn); };
+    updateLayersButton(layersBtn);
     titleBar.appendChild(layersBtn);
 
     // Re-select button
@@ -1960,6 +1967,28 @@
   }
 
   // Create a small title bar button
+  function styleIconButton(button) {
+    button.style.cssText = 'box-sizing:border-box;width:24px;height:24px;flex:none;padding:0;' +
+      'font:12px/1 system-ui;cursor:pointer;border-radius:4px;border:1px solid ' + TOKENS.colors.border +
+      ';background:' + TOKENS.colors.surface + ';color:' + TOKENS.colors.text;
+    button.setAttribute('aria-label', button.title);
+  }
+
+  function popoverClose(parent, close) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.title = 'Close';
+    button.textContent = '\u00D7';
+    button.setAttribute('data-popover-close', '');
+    styleIconButton(button);
+    button.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      close(true);
+    });
+    parent.appendChild(button);
+    return button;
+  }
+
   function createTitleButton(icon, title, onClick) {
     var btn = document.createElement('button');
     btn.style.cssText = [
@@ -8200,15 +8229,25 @@
 
           // Warning icon for !important properties
           if (importantProps[entry.property]) {
-            var warnIcon = document.createElement('span');
+            var warnIcon = document.createElement('button');
+            warnIcon.type = 'button';
             warnIcon.style.cssText = [
               'flex-shrink: 0',
               'font-size: 13px',
               'line-height: 1',
-              'cursor: help'
+              'cursor: help',
+              'background: none',
+              'color: inherit',
+              'border: none',
+              'padding: 0'
             ].join(';');
             warnIcon.textContent = '\u26A0';
             warnIcon.title = entry.property + ' has !important in stylesheet';
+            warnIcon.setAttribute('aria-label', warnIcon.title);
+            warnIcon.onclick = function(e) {
+              e.stopPropagation();
+              showNotice('warning', 'Stylesheet priority', this.title);
+            };
             row.appendChild(warnIcon);
           }
 
@@ -9268,6 +9307,234 @@
     });
   }
 
+  function unitButton(container, units, currentUnit, onChange) {
+    var grid = null;
+    var unitBtn = null;
+    var openMenu = null;
+    var activeOptIndex = 0;
+    var optionEls = [];
+    var outsideDownHandler = null;
+
+    function closeUnitMenu(restoreFocus) {
+      if (!openMenu) return;
+      var m = openMenu;
+      openMenu = null;
+      if (grid) grid._closeUnitMenu = null;
+      optionEls = [];
+      if (m.parentNode) m.parentNode.removeChild(m);
+      if (outsideDownHandler) {
+        document.removeEventListener('mousedown', outsideDownHandler, true);
+        outsideDownHandler = null;
+      }
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.pop('style-editor-unit-menu');
+      }
+      if (unitBtn) {
+        unitBtn.setAttribute('aria-expanded', 'false');
+      }
+      if (state.activeMenuCloser === closeUnitMenu) {
+        state.activeMenuCloser = null;
+      }
+      if (restoreFocus && unitBtn && typeof unitBtn.focus === 'function') {
+        try { unitBtn.focus(); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function setActiveOption(idx) {
+      if (!optionEls.length) return;
+      activeOptIndex = (idx + optionEls.length) % optionEls.length;
+      for (var i = 0; i < optionEls.length; i++) {
+        var isActive = (i === activeOptIndex);
+        optionEls[i].tabIndex = isActive ? 0 : -1;
+        optionEls[i].style.background = isActive ? TOKENS.colors.surfaceAlt : 'transparent';
+        if (isActive) {
+          optionEls[i].setAttribute('data-active', '1');
+        } else {
+          optionEls[i].removeAttribute('data-active');
+        }
+      }
+      try { optionEls[activeOptIndex].focus(); } catch (e) { /* ignore */ }
+    }
+
+    function chooseOption(idx) {
+      var chosen = units[idx];
+      closeUnitMenu(true);
+      currentUnit = chosen;
+      unitBtn.textContent = (chosen || '0') + ' \u25be';
+      onChange(chosen);
+    }
+
+    function handleMenuKeydown(e) {
+      if (!openMenu) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveOption(activeOptIndex + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveOption(activeOptIndex - 1);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        chooseOption(activeOptIndex);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeUnitMenu(true);
+      }
+    }
+
+    function openUnitMenu() {
+      if (openMenu) {
+        closeUnitMenu(true);
+        return;
+      }
+      // A grid menu is a child of the popover. Keep its outside-click
+      // handler and Escape entry alive while this listbox owns focus.
+      grid = unitBtn.closest('[data-grid-editor]');
+      if (grid && grid._closeUnitMenu) grid._closeUnitMenu(false);
+      if (!grid && typeof state.activeMenuCloser === 'function') {
+        state.activeMenuCloser(false);
+      }
+
+      var menu = document.createElement('div');
+      menu.setAttribute('data-unit-menu', '1');
+      menu.setAttribute('role', 'listbox');
+      menu.setAttribute('aria-label', 'Unit');
+      menu.tabIndex = -1;
+      menu.style.cssText = [
+        'position: fixed',
+        'z-index: ' + (SE_Z.panel + 1),
+        'background: ' + TOKENS.colors.surface,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'box-shadow: 0 4px 12px rgba(0,0,0,0.15)',
+        'padding: 2px',
+        'min-width: 56px',
+        'display: flex',
+        'flex-direction: column',
+        'outline: none'
+      ].join(';');
+
+      optionEls = [];
+      activeOptIndex = 0;
+      for (var i = 0; i < units.length; i++) {
+        (function(idx, u) {
+          var optEl = document.createElement('button');
+          optEl.type = 'button';
+          optEl.setAttribute('role', 'option');
+          optEl.setAttribute('data-unit-option', u);
+          var isSelected = (u === currentUnit);
+          optEl.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+          if (isSelected) activeOptIndex = idx;
+          optEl.tabIndex = isSelected ? 0 : -1;
+          optEl.textContent = u || '0';
+          optEl.style.cssText = [
+            'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+            'font-size: 11px',
+            'color: ' + TOKENS.colors.text,
+            'background: ' + (isSelected ? TOKENS.colors.surfaceAlt : 'transparent'),
+            'border: none',
+            'border-radius: 4px',
+            'padding: 4px 8px',
+            'text-align: left',
+            'cursor: pointer',
+            'outline: none',
+            'width: 100%',
+            'box-sizing: border-box',
+            'font-weight: ' + (isSelected ? '600' : '400')
+          ].join(';');
+          optEl.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            chooseOption(idx);
+          });
+          optEl.addEventListener('mouseenter', function() {
+            setActiveOption(idx);
+          });
+          menu.appendChild(optEl);
+          optionEls.push(optEl);
+        })(i, units[i]);
+      }
+
+      menu.addEventListener('keydown', handleMenuKeydown);
+      menu._closeMenu = function() { closeUnitMenu(true); };
+
+      var hostPanel = (unitBtn && unitBtn.closest && unitBtn.closest('#__devtool-style-panel')) ||
+        (state.panel && unitBtn && state.panel.contains(unitBtn) ? state.panel : null);
+      var menuHost = grid || hostPanel || (unitBtn && unitBtn.isConnected ? document.body : container);
+      menuHost.appendChild(menu);
+
+      openMenu = menu;
+      if (grid) grid._closeUnitMenu = closeUnitMenu;
+      else state.activeMenuCloser = closeUnitMenu;
+      unitBtn.setAttribute('aria-expanded', 'true');
+
+      placeMenu(unitBtn, menu, hostPanel || state.panel);
+      setActiveOption(activeOptIndex);
+
+      if (window.__devtoolOverlayStack) {
+        window.__devtoolOverlayStack.push('style-editor-unit-menu', function() {
+          closeUnitMenu(true);
+        });
+      }
+
+      outsideDownHandler = function(e) {
+        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+        if (path) {
+          if (path.indexOf(menu) !== -1 || path.indexOf(unitBtn) !== -1) return;
+        } else if (menu.contains(e.target) || unitBtn.contains(e.target)) {
+          return;
+        }
+        closeUnitMenu(false);
+      };
+      document.addEventListener('mousedown', outsideDownHandler, true);
+    }
+
+    unitBtn = document.createElement('button');
+    unitBtn.type = 'button';
+    unitBtn.setAttribute('data-unit-button', '1');
+    unitBtn.setAttribute('aria-haspopup', 'listbox');
+    unitBtn.setAttribute('aria-expanded', 'false');
+    unitBtn.textContent = (currentUnit || '0') + ' \u25be';
+    unitBtn.style.cssText = [
+      'min-width: 24px',
+      'min-height: 24px',
+      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      'font-size: 11px',
+      'color: ' + TOKENS.colors.text,
+      'background: ' + TOKENS.colors.surface,
+      'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.sm,
+      'padding: 2px 5px',
+      'outline: none',
+      'cursor: pointer',
+      'flex-shrink: 0',
+      'white-space: nowrap'
+    ].join(';');
+    unitBtn.addEventListener('focus', function() {
+      unitBtn.style.borderColor = TOKENS.colors.primary;
+    });
+    unitBtn.addEventListener('blur', function() {
+      unitBtn.style.borderColor = TOKENS.colors.border;
+    });
+    unitBtn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      openUnitMenu();
+    });
+    unitBtn.addEventListener('keydown', function(e) {
+      if (openMenu) {
+        handleMenuKeydown(e);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        openUnitMenu();
+      }
+    });
+    container.appendChild(unitBtn);
+    return unitBtn;
+  }
+
   // NumericSlider(property, value, unit, onChange) -- Reusable numeric slider control.
   // Returns a DOM element containing a synced range slider, number input,
   // and unit menu button.  onChange receives the formatted value+unit string
@@ -9381,10 +9648,6 @@
     // Unit menu button + hidden backing select (hidden for unitless properties)
     var unitSelect = null;
     var unitBtn = null;
-    var openMenu = null;
-    var activeOptIndex = 0;
-    var optionEls = [];
-    var outsideDownHandler = null;
 
     function applyUnitChange(newUnit) {
       if (!newUnit) return;
@@ -9401,174 +9664,6 @@
       debouncedOnChange();
     }
 
-    function closeUnitMenu(restoreFocus) {
-      if (!openMenu) return;
-      var m = openMenu;
-      openMenu = null;
-      optionEls = [];
-      if (m.parentNode) m.parentNode.removeChild(m);
-      if (outsideDownHandler) {
-        document.removeEventListener('mousedown', outsideDownHandler, true);
-        outsideDownHandler = null;
-      }
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.pop('style-editor-unit-menu');
-      }
-      if (unitBtn) {
-        unitBtn.setAttribute('aria-expanded', 'false');
-      }
-      if (state.activeMenuCloser === closeUnitMenu) {
-        state.activeMenuCloser = null;
-      }
-      if (restoreFocus && unitBtn && typeof unitBtn.focus === 'function') {
-        try { unitBtn.focus(); } catch (e) { /* ignore */ }
-      }
-    }
-
-    function setActiveOption(idx) {
-      if (!optionEls.length) return;
-      activeOptIndex = (idx + optionEls.length) % optionEls.length;
-      for (var i = 0; i < optionEls.length; i++) {
-        var isActive = (i === activeOptIndex);
-        optionEls[i].tabIndex = isActive ? 0 : -1;
-        optionEls[i].style.background = isActive ? TOKENS.colors.surfaceAlt : 'transparent';
-        if (isActive) {
-          optionEls[i].setAttribute('data-active', '1');
-        } else {
-          optionEls[i].removeAttribute('data-active');
-        }
-      }
-      try { optionEls[activeOptIndex].focus(); } catch (e) { /* ignore */ }
-    }
-
-    function chooseOption(idx) {
-      var chosen = units[idx];
-      applyUnitChange(chosen);
-      closeUnitMenu(true);
-    }
-
-    function handleMenuKeydown(e) {
-      if (!openMenu) return;
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        e.stopPropagation();
-        setActiveOption(activeOptIndex + 1);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        setActiveOption(activeOptIndex - 1);
-      } else if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-        chooseOption(activeOptIndex);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeUnitMenu(true);
-      }
-    }
-
-    function openUnitMenu() {
-      if (openMenu) {
-        closeUnitMenu(true);
-        return;
-      }
-      if (typeof state.activeMenuCloser === 'function') {
-        state.activeMenuCloser(false);
-      }
-
-      var menu = document.createElement('div');
-      menu.setAttribute('data-unit-menu', '1');
-      menu.setAttribute('role', 'listbox');
-      menu.setAttribute('aria-label', 'Unit');
-      menu.tabIndex = -1;
-      menu.style.cssText = [
-        'position: fixed',
-        'z-index: ' + (SE_Z.panel + 1),
-        'background: ' + TOKENS.colors.surface,
-        'border: 1px solid ' + TOKENS.colors.border,
-        'border-radius: ' + TOKENS.radius.sm,
-        'box-shadow: 0 4px 12px rgba(0,0,0,0.15)',
-        'padding: 2px',
-        'min-width: 56px',
-        'display: flex',
-        'flex-direction: column',
-        'outline: none'
-      ].join(';');
-
-      optionEls = [];
-      activeOptIndex = 0;
-      for (var i = 0; i < units.length; i++) {
-        (function(idx, u) {
-          var optEl = document.createElement('button');
-          optEl.type = 'button';
-          optEl.setAttribute('role', 'option');
-          optEl.setAttribute('data-unit-option', u);
-          var isSelected = (u === currentUnit);
-          optEl.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-          if (isSelected) activeOptIndex = idx;
-          optEl.tabIndex = isSelected ? 0 : -1;
-          optEl.textContent = u;
-          optEl.style.cssText = [
-            'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-            'font-size: 11px',
-            'color: ' + TOKENS.colors.text,
-            'background: ' + (isSelected ? TOKENS.colors.surfaceAlt : 'transparent'),
-            'border: none',
-            'border-radius: 4px',
-            'padding: 4px 8px',
-            'text-align: left',
-            'cursor: pointer',
-            'outline: none',
-            'width: 100%',
-            'box-sizing: border-box',
-            'font-weight: ' + (isSelected ? '600' : '400')
-          ].join(';');
-          optEl.addEventListener('click', function(ev) {
-            ev.stopPropagation();
-            chooseOption(idx);
-          });
-          optEl.addEventListener('mouseenter', function() {
-            setActiveOption(idx);
-          });
-          menu.appendChild(optEl);
-          optionEls.push(optEl);
-        })(i, units[i]);
-      }
-
-      menu.addEventListener('keydown', handleMenuKeydown);
-      menu._closeMenu = function() { closeUnitMenu(true); };
-
-      var hostPanel = (unitBtn && unitBtn.closest && unitBtn.closest('#__devtool-style-panel')) ||
-        (state.panel && unitBtn && state.panel.contains(unitBtn) ? state.panel : null);
-      var menuHost = hostPanel || (unitBtn && unitBtn.isConnected ? document.body : container);
-      menuHost.appendChild(menu);
-
-      openMenu = menu;
-      state.activeMenuCloser = closeUnitMenu;
-      unitBtn.setAttribute('aria-expanded', 'true');
-
-      placeMenu(unitBtn, menu, hostPanel || state.panel);
-      setActiveOption(activeOptIndex);
-
-      if (window.__devtoolOverlayStack) {
-        window.__devtoolOverlayStack.push('style-editor-unit-menu', function() {
-          closeUnitMenu(true);
-        });
-      }
-
-      outsideDownHandler = function(e) {
-        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-        if (path) {
-          if (path.indexOf(menu) !== -1 || path.indexOf(unitBtn) !== -1) return;
-        } else if (menu.contains(e.target) || unitBtn.contains(e.target)) {
-          return;
-        }
-        closeUnitMenu(false);
-      };
-      document.addEventListener('mousedown', outsideDownHandler, true);
-    }
-
     if (!isUnitless && currentUnit) {
       unitSelect = document.createElement('select');
       unitSelect.style.display = 'none';
@@ -9583,45 +9678,7 @@
       }
       container.appendChild(unitSelect);
 
-      unitBtn = document.createElement('button');
-      unitBtn.type = 'button';
-      unitBtn.setAttribute('data-unit-button', '1');
-      unitBtn.setAttribute('aria-haspopup', 'listbox');
-      unitBtn.setAttribute('aria-expanded', 'false');
-      unitBtn.textContent = currentUnit + ' \u25be';
-      unitBtn.style.cssText = [
-        'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-        'font-size: 11px',
-        'color: ' + TOKENS.colors.text,
-        'background: ' + TOKENS.colors.surface,
-        'border: 1px solid ' + TOKENS.colors.border,
-        'border-radius: ' + TOKENS.radius.sm,
-        'padding: 2px 5px',
-        'outline: none',
-        'cursor: pointer',
-        'flex-shrink: 0',
-        'white-space: nowrap'
-      ].join(';');
-      unitBtn.addEventListener('focus', function() {
-        unitBtn.style.borderColor = TOKENS.colors.primary;
-      });
-      unitBtn.addEventListener('blur', function() {
-        unitBtn.style.borderColor = TOKENS.colors.border;
-      });
-      unitBtn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        openUnitMenu();
-      });
-      unitBtn.addEventListener('keydown', function(e) {
-        if (openMenu) {
-          handleMenuKeydown(e);
-        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          e.stopPropagation();
-          openUnitMenu();
-        }
-      });
-      container.appendChild(unitBtn);
+      unitBtn = unitButton(container, units, currentUnit, applyUnitChange);
     }
 
     // Sync controls from current numValue
@@ -9798,34 +9855,6 @@
     }
     topRow.appendChild(linkBtn);
 
-    // Unit selector
-    var unitSelect = document.createElement('select');
-    unitSelect.style.cssText = [
-      'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      'font-size: 11px',
-      'color: ' + TOKENS.colors.text,
-      'background: ' + TOKENS.colors.surface,
-      'border: 1px solid ' + TOKENS.colors.border,
-      'border-radius: ' + TOKENS.radius.sm,
-      'padding: 2px 2px',
-      'outline: none',
-      'cursor: pointer'
-    ].join(';');
-    for (var ui = 0; ui < units.length; ui++) {
-      var opt = document.createElement('option');
-      opt.value = units[ui];
-      opt.textContent = units[ui];
-      if (units[ui] === currentUnit) opt.selected = true;
-      unitSelect.appendChild(opt);
-    }
-    unitSelect.addEventListener('focus', function() {
-      unitSelect.style.borderColor = TOKENS.colors.primary;
-    });
-    unitSelect.addEventListener('blur', function() {
-      unitSelect.style.borderColor = TOKENS.colors.border;
-    });
-    topRow.appendChild(unitSelect);
-
     container.appendChild(topRow);
 
     // Grid of 4 side inputs
@@ -10001,8 +10030,7 @@
     });
 
     // Unit selector: convert all values to the new unit
-    unitSelect.addEventListener('change', function() {
-      var newUnit = unitSelect.value;
+    unitButton(topRow, units, currentUnit, function(newUnit) {
       for (var si = 0; si < 4; si++) {
         sideValues[si] = convertUnit(sideValues[si], currentUnit, newUnit, property);
         sideInputs[si].value = String(sideValues[si]);
@@ -11075,6 +11103,14 @@
         'font-size: 12px',
         'color: ' + TOKENS.colors.text
       ].join(';');
+
+      var header = document.createElement('div');
+      header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;flex:none';
+      var title = document.createElement('strong');
+      title.textContent = 'Font family';
+      header.appendChild(title);
+      popoverClose(header, closeFontPicker);
+      picker.appendChild(header);
 
       // Search / type-a-family row
       var searchRow = document.createElement('div');
@@ -14096,16 +14132,23 @@
     return String(prop || '').replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
   }
 
-  function isElementAnimatingProperty(element, property) {
+  function transitionProperties(element) {
+    var list = getComputedStyle(element).getPropertyValue('transition-property') || 'all';
+    return splitSelectorList(list).map(function(p) { return p.trim(); });
+  }
+
+  function probeWouldInterruptAnimation(element, property, transitions) {
     if (!element || typeof element.getAnimations !== 'function') return false;
     var anims;
-    try { anims = element.getAnimations(); } catch (e) { return false; }
+    try { anims = element.getAnimations(); } catch (e) { return true; }
     if (!anims || !anims.length) return false;
     var camel = cssPropToCamel(property);
     for (var i = 0; i < anims.length; i++) {
       var a = anims[i];
       if (!a) continue;
       if (a.playState && a.playState !== 'running') continue;
+      // Suspending 'all' would cancel even an unrelated transition.
+      if (a.transitionProperty && transitions.indexOf('all') !== -1) return true;
       if (a.transitionProperty === property || a.transitionProperty === 'all' || a.property === property) {
         return true;
       }
@@ -14206,7 +14249,8 @@
     }
 
     // 2. Refuse animated properties without probing
-    if (isElementAnimatingProperty(element, property)) {
+    var transitions = transitionProperties(element);
+    if (probeWouldInterruptAnimation(element, property, transitions)) {
       return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
     }
 
@@ -14248,7 +14292,7 @@
       ? opts.pickSentinel(C0, S0)
       : pickShadowSentinel(C0, S0);
     var result;
-    var resumeTransitions = pauseTransitions(element, property);
+    var resumeTransitions = pauseTransitions(element, property, transitions);
 
     try {
       // Step 2: Sentinel write through the same preview path and priority
@@ -14301,21 +14345,40 @@
     return result;
   }
 
-  // pauseTransitions turns the element's transitions off while a guard
-  // probes a property: with a transition on that property (common for
-  // transform, filter and box-shadow), the computed value right after a
-  // write is still the start of the transition, so the probe read "the
-  // write did nothing" and refused the editor. The returned function
-  // flushes the restored value first, so turning transitions back on starts
-  // no animation, then restores the inline transition-property exactly.
-  function pauseTransitions(element, property) {
-    var prevVal = element.style.getPropertyValue('transition-property');
-    var prevPrio = element.style.getPropertyPriority('transition-property');
-    element.style.setProperty('transition-property', 'none', 'important');
+  // Snapshot the computed lists before writing (computed style is live).
+  // Shorter lists cycle against transition-property, including across a
+  // removed slot. Keep functional easings containing commas intact.
+  function pauseTransitions(element, property, props) {
+    var all = props.indexOf('all') !== -1;
+    if (!all && props.indexOf(property) === -1) return function() {};
+
+    var computed = getComputedStyle(element);
+    var keep = [];
+    if (!all) props.forEach(function(p, index) {
+      if (p !== property) keep.push(index);
+    });
+    var fields = ['property'];
+    if (keep.length) fields.push('duration', 'delay', 'timing-function', 'behavior');
+    var style = element.style;
+    var changes = [];
+    fields.forEach(function(field) {
+      var name = 'transition-' + field;
+      var value = computed.getPropertyValue(name);
+      if (!value && field !== 'property') return;
+      var list = splitSelectorList(value);
+      changes.push({
+        name: name, old: style.getPropertyValue(name), priority: style.getPropertyPriority(name),
+        next: keep.length ? keep.map(function(index) { return list[index % list.length].trim(); }).join(', ') : 'none'
+      });
+    });
+    changes.forEach(function(c) { style.setProperty(c.name, c.next, 'important'); });
     return function() {
+      // Flush the restored target before re-enabling its transition.
       try { getComputedStyle(element).getPropertyValue(property); } catch (e) { /* flush only */ }
-      if (prevVal) element.style.setProperty('transition-property', prevVal, prevPrio);
-      else element.style.removeProperty('transition-property');
+      changes.forEach(function(c) {
+        if (c.old) style.setProperty(c.name, c.old, c.priority);
+        else style.removeProperty(c.name);
+      });
     };
   }
 
@@ -14346,12 +14409,16 @@
     var origInlinePrio = element.style.getPropertyPriority(property);
     var origScopedVal = isScoped ? getScopedValue(original, scopeLabel, property) : '';
 
+    var transitions = transitionProperties(element);
+    if (probeWouldInterruptAnimation(element, property, transitions)) {
+      return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
+    }
     var cBefore = getComputedStyle(element).getPropertyValue(property).trim();
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
       ? opts.pickSentinel(cBefore, out)
       : pickShadowSentinel(cBefore, out);
     var result;
-    var resumeTransitions = pauseTransitions(element, property);
+    var resumeTransitions = pauseTransitions(element, property, transitions);
 
     try {
       // 2. Re-run sentinel through the same preview path and priority
@@ -14800,17 +14867,7 @@
       ].join(';');
       hdrActions.appendChild(addBtn);
 
-      var closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.setAttribute('aria-label', 'Close');
-      closeBtn.setAttribute('data-popover-close', '');
-      closeBtn.textContent = '\u00D7';
-      closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
-      closeBtn.addEventListener('click', function(ev) {
-        ev.stopPropagation();
-        closeShadowPopover(true);
-      });
-      hdrActions.appendChild(closeBtn);
+      popoverClose(hdrActions, closeShadowPopover);
       header.appendChild(hdrActions);
       popover.appendChild(header);
 
@@ -15198,7 +15255,7 @@
             upBtn.textContent = '\u2191';
             upBtn.title = 'Move up';
             upBtn.disabled = (idx === 0);
-            upBtn.style.cssText = 'font-size: 11px; padding: 1px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+            styleIconButton(upBtn);
             upBtn.addEventListener('click', function(ev) {
               ev.stopPropagation();
               if (idx <= 0) return;
@@ -15217,7 +15274,7 @@
             downBtn.textContent = '\u2193';
             downBtn.title = 'Move down';
             downBtn.disabled = (idx === currentLayers.length - 1);
-            downBtn.style.cssText = 'font-size: 11px; padding: 1px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+            styleIconButton(downBtn);
             downBtn.addEventListener('click', function(ev) {
               ev.stopPropagation();
               if (idx >= currentLayers.length - 1) return;
@@ -15235,7 +15292,7 @@
             removeBtn.setAttribute('data-shadow-remove', layer.id);
             removeBtn.textContent = '\u00D7';
             removeBtn.title = 'Remove layer';
-            removeBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+            styleIconButton(removeBtn);
             removeBtn.addEventListener('click', function(ev) {
               ev.stopPropagation();
               var prev = cloneShadowLayers(currentLayers);
@@ -15977,17 +16034,7 @@
       ].join(';');
       hdrActions.appendChild(addBtn);
 
-      var closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.setAttribute('aria-label', 'Close');
-      closeBtn.setAttribute('data-popover-close', '');
-      closeBtn.textContent = '\u00D7';
-      closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
-      closeBtn.addEventListener('click', function(ev) {
-        ev.stopPropagation();
-        closeGradientPopover(true);
-      });
-      hdrActions.appendChild(closeBtn);
+      popoverClose(hdrActions, closeGradientPopover);
       header.appendChild(hdrActions);
       popover.appendChild(header);
 
@@ -16535,7 +16582,7 @@
         prevBtn.textContent = '\u2190';
         prevBtn.title = 'Move gradient layer earlier';
         prevBtn.disabled = (prevGradIdx < 0);
-        prevBtn.style.cssText = 'font-size: 11px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+        styleIconButton(prevBtn);
         prevBtn.addEventListener('click', function(ev) {
           ev.stopPropagation();
           if (prevGradIdx < 0) return;
@@ -16555,7 +16602,7 @@
         nextBtn.textContent = '\u2192';
         nextBtn.title = 'Move gradient layer later';
         nextBtn.disabled = (nextGradIdx < 0);
-        nextBtn.style.cssText = 'font-size: 11px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + '; cursor: pointer;';
+        styleIconButton(nextBtn);
         nextBtn.addEventListener('click', function(ev) {
           ev.stopPropagation();
           if (nextGradIdx < 0) return;
@@ -16574,7 +16621,7 @@
         remLayerBtn.setAttribute('data-gradient-layer-remove', '1');
         remLayerBtn.textContent = '\u00D7';
         remLayerBtn.title = 'Remove gradient layer';
-        remLayerBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+        styleIconButton(remLayerBtn);
         remLayerBtn.addEventListener('click', function(ev) {
           ev.stopPropagation();
           closeCrosshair();
@@ -17151,7 +17198,7 @@
           removeStopBtn.textContent = '\u00D7';
           removeStopBtn.title = 'Remove stop';
           removeStopBtn.disabled = (layer.stops.length <= 2);
-          removeStopBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+          styleIconButton(removeStopBtn);
           removeStopBtn.addEventListener('click', function(ev) {
             ev.stopPropagation();
             if (layer.stops.length <= 2) return;
@@ -17647,6 +17694,7 @@
       }
       removeGridOverlay();
       if (!openPopover) return;
+      if (openPopover._closeUnitMenu) openPopover._closeUnitMenu(false);
       var p = openPopover;
       openPopover = null;
       if (p.parentNode) p.parentNode.removeChild(p);
@@ -17787,17 +17835,7 @@
       if (curEl && /grid$/.test(getComputedStyle(curEl).display)) hdrActions.appendChild(gridAreasButton(gridBtn));
       hdrActions.appendChild(addBtn);
 
-      var closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.setAttribute('aria-label', 'Close');
-      closeBtn.setAttribute('data-popover-close', '');
-      closeBtn.textContent = '\u00D7';
-      closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
-      closeBtn.addEventListener('click', function(ev) {
-        ev.stopPropagation();
-        closeGridPopover(true);
-      });
-      hdrActions.appendChild(closeBtn);
+      popoverClose(hdrActions, closeGridPopover);
       header.appendChild(hdrActions);
       popover.appendChild(header);
 
@@ -17950,20 +17988,10 @@
           numIn.setAttribute(dataPrefix + '-value', '1');
           numIn.style.cssText = 'width: 56px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
 
-          var unitSel = document.createElement('select');
-          unitSel.setAttribute(dataPrefix + '-unit', '1');
-          unitSel.style.cssText = 'font-size: 11px; padding: 2px 3px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
           var uList = ['px', 'rem', 'em', 'vw', 'vh', 'ch'];
           var curU = trackSize.unit || (trackSize.value === 0 ? '' : 'px');
           if (curU && uList.indexOf(curU) === -1) uList.push(curU);
           if (curU === '') uList.unshift('');
-          for (var ui = 0; ui < uList.length; ui++) {
-            var uop = document.createElement('option');
-            uop.value = uList[ui];
-            uop.textContent = uList[ui] || '0';
-            if (curU === uList[ui]) uop.selected = true;
-            unitSel.appendChild(uop);
-          }
 
           function commitLen() {
             var v = parseFloat(numIn.value);
@@ -17971,15 +17999,17 @@
               numIn.value = formatGridNum(trackSize.value);
               return;
             }
-            var u = unitSel.value;
+            var u = curU;
             if (v > 0 && !u) u = 'px';
             onSizeChange({ type: 'length', value: v, unit: u });
           }
           numIn.addEventListener('change', commitLen);
           numIn.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); commitLen(); } });
-          unitSel.addEventListener('change', commitLen);
           wrapEd.appendChild(numIn);
-          wrapEd.appendChild(unitSel);
+          unitButton(wrapEd, uList, curU, function(unit) {
+            curU = unit;
+            commitLen();
+          }).setAttribute(dataPrefix + '-unit', '1');
         } else if (trackSize.type === 'percentage' || trackSize.type === 'fr') {
           var pIn = document.createElement('input');
           pIn.type = 'number';
@@ -18013,19 +18043,9 @@
           fcNum.setAttribute(dataPrefix + '-fit-value', '1');
           fcNum.style.cssText = 'width: 56px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; padding: 2px 4px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
 
-          var fcUnit = document.createElement('select');
-          fcUnit.setAttribute(dataPrefix + '-fit-unit', '1');
-          fcUnit.style.cssText = 'font-size: 11px; padding: 2px 3px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.text + ';';
           var fcUnits = ['px', '%', 'rem', 'em'];
           var curFcU = lim.type === 'percentage' ? '%' : (lim.unit || 'px');
           if (fcUnits.indexOf(curFcU) === -1) fcUnits.push(curFcU);
-          for (var fui = 0; fui < fcUnits.length; fui++) {
-            var fuo = document.createElement('option');
-            fuo.value = fcUnits[fui];
-            fuo.textContent = fcUnits[fui];
-            if (curFcU === fcUnits[fui]) fuo.selected = true;
-            fcUnit.appendChild(fuo);
-          }
 
           function commitFit() {
             var v = parseFloat(fcNum.value);
@@ -18033,7 +18053,7 @@
               fcNum.value = formatGridNum(lim.value);
               return;
             }
-            var fu = fcUnit.value;
+            var fu = curFcU;
             var newLim = fu === '%'
               ? { type: 'percentage', value: v, unit: '%' }
               : { type: 'length', value: v, unit: fu };
@@ -18041,9 +18061,11 @@
           }
           fcNum.addEventListener('change', commitFit);
           fcNum.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); commitFit(); } });
-          fcUnit.addEventListener('change', commitFit);
           wrapEd.appendChild(fcNum);
-          wrapEd.appendChild(fcUnit);
+          unitButton(wrapEd, fcUnits, curFcU, function(unit) {
+            curFcU = unit;
+            commitFit();
+          }).setAttribute(dataPrefix + '-fit-unit', '1');
         } else if (trackSize.type === 'minmax') {
           var mmBox = document.createElement('div');
           mmBox.style.cssText = 'display: flex; flex-direction: column; gap: 3px; width: 100%; padding-left: 8px; border-left: 2px solid ' + TOKENS.colors.border + ';';
@@ -18174,7 +18196,7 @@
               remBtn.setAttribute('data-grid-track-remove', String(itemIdx));
               remBtn.textContent = '\u00D7';
               remBtn.title = 'Remove track';
-              remBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer; flex-shrink: 0;';
+              styleIconButton(remBtn);
               remBtn.addEventListener('click', function(ev) {
                 ev.stopPropagation();
                 var prev = cloneTrackModel(currentModel);
@@ -18221,7 +18243,7 @@
               remRepBtn.setAttribute('data-grid-track-remove', String(itemIdx));
               remRepBtn.textContent = '\u00D7';
               remRepBtn.title = 'Remove repeat group';
-              remRepBtn.style.cssText = 'font-size: 12px; padding: 1px 5px; border: 1px solid ' + TOKENS.colors.border + '; border-radius: 4px; background: ' + TOKENS.colors.surface + '; color: ' + TOKENS.colors.error + '; cursor: pointer;';
+              styleIconButton(remRepBtn);
               remRepBtn.addEventListener('click', function(ev) {
                 ev.stopPropagation();
                 var prev = cloneTrackModel(currentModel);

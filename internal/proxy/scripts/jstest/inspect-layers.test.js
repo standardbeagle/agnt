@@ -107,3 +107,14 @@ it('draws a horizontal insertion line and commits one drop on a sibling', async 
   expect(se._historyLength()).toBe(1);
   expect(rt.el('d').nextSibling.dataset.devtoolId).toBe('a');
 });
+
+it('keeps Layers visibly pressed after pointer leave', async () => {
+  await open();
+  const b = rt.root.querySelector('[data-layers-button]');
+  b.onmouseleave();
+  expect(b.getAttribute('aria-pressed')).toBe('true');
+  const tint = b.style.background;
+  toggle();
+  expect(b.getAttribute('aria-pressed')).toBe('false');
+  expect(b.style.background).not.toBe(tint);
+});

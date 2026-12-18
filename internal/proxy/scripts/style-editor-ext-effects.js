@@ -155,6 +155,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     var b = node(parent, 'button', text, control + ';cursor:pointer');
     b.type = 'button';
     b.title = title;
+    if (/-(up|down|remove)$/.test(attr)) host.styleIconButton(b);
     b.setAttribute('aria-label', title);
     b.setAttribute('data-' + attr, '');
     b.onclick = fn;
@@ -217,7 +218,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       ';color:' + colors.text + ';border:1px solid ' + colors.border + ';box-shadow:0 6px 20px #0003;z-index:' + (host.SE_Z.panel + 1);
     var head = row(pop);
     node(head, 'strong', prop, 'flex:1');
-    button(head, '×', 'Close', kind + '-close', function() { close(true); }).setAttribute('data-popover-close', '');
+    host.popoverClose(head, close).setAttribute('data-' + kind + '-close', '');
     var notice = node(pop, 'div');
     notice.setAttribute('role', 'status');
     notice.setAttribute('data-' + kind + '-editor-notice', '');

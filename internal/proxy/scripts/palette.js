@@ -554,6 +554,19 @@
     'gap': 'Space between children (px)'
   };
 
+  // Round only the display. The input event sends the user's own text.
+  function showNumber(input, descriptor, element, shown) {
+    var value = parseFloat(shown);
+    if (descriptor.prop === 'lineHeight' && /px$/.test(String(shown))) {
+      var fs = parseFloat(computedValue(element, 'fontSize'));
+      value = fs > 0 ? value / fs : NaN;
+    }
+    if (!descriptor.unit) value = Number(value.toFixed(3));
+    input.value = isNaN(value) ? '' : String(value);
+    input.placeholder = isNaN(value) ? (shown || '') : '';
+    sizeField(input);
+  }
+
   function buildControl(descriptor, element) {
     var wrap = document.createElement('div');
     wrap.className = '__devtool-palette-ctl';
@@ -608,16 +621,7 @@
         input.min = String(descriptor.min);
         input.max = String(descriptor.max);
         input.step = String(descriptor.step);
-        // Strip unit when prepopulating from inline style ('16px' -> '16').
-        var stripped = parseFloat(shown);
-        // The palette's line height is a ratio; a computed one is in px.
-        if (descriptor.prop === 'lineHeight' && /px$/.test(String(shown))) {
-          var fs = parseFloat(computedValue(element, 'fontSize'));
-          stripped = fs > 0 ? Math.round(stripped / fs * 100) / 100 : NaN;
-        }
-        input.value = isNaN(stripped) ? '' : String(stripped);
-        input.placeholder = isNaN(stripped) ? (shown || '') : '';
-        sizeField(input);
+        showNumber(input, descriptor, element, shown);
         if (shown) input.title = descriptor.prop + ': ' + shown;
         input.addEventListener('input', function() {
           var v = input.value;
@@ -1128,14 +1132,7 @@
       // A token (var(--x)) or nothing shows as the value it resolves to.
       var shownV = value && !/^var\(/.test(String(value)) ? value : computedValue(state.selectedElement, descriptor.prop);
       if (input.tagName === 'INPUT' && input.type === 'number') {
-        var stripped = parseFloat(shownV);
-        if (descriptor.prop === 'lineHeight' && /px$/.test(String(shownV))) {
-          var fsz = parseFloat(computedValue(state.selectedElement, 'fontSize'));
-          stripped = fsz > 0 ? Math.round(stripped / fsz * 100) / 100 : NaN;
-        }
-        input.value = isNaN(stripped) ? '' : String(stripped);
-        input.placeholder = isNaN(stripped) ? (shownV || '') : '';
-        sizeField(input);
+        showNumber(input, descriptor, state.selectedElement, shownV);
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
         showSwatch(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'SELECT') {

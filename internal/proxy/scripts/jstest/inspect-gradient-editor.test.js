@@ -502,6 +502,9 @@ describe('E3: controls, single-step history, exact undo, empty-start defaults, a
     expect(s6).toContain('repeating-linear-gradient(45deg, rgb(255, 0, 0) 10%, rgb(0, 0, 255) 90%), linear-gradient(180deg,');
 
     // Step 7: Remove the added gradient layer
+    const action = pop.querySelector('[data-gradient-layer-remove]');
+    expect([action.style.width, action.style.height]).toEqual(['24px', '24px']);
+    expect(action.style.cssText).toBe(pop.querySelector('[data-popover-close]').style.cssText);
     press(t.win, pop.querySelector('[data-gradient-layer-remove]'));
     const s7 = el.style.getPropertyValue('background-image');
     expect(pop.querySelectorAll('[data-gradient-tab]')).toHaveLength(1);
