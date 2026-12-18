@@ -128,6 +128,11 @@
 
   // ── Selection wiring ───────────────────────────────────────────────────────
 
+  function visualTarget(el) {
+    var se = window.__devtool_style_editor;
+    return se && se.visualTarget ? se.visualTarget(el) : el;
+  }
+
   function onPaletteShow(e) {
     var el = e && e.detail && e.detail.element;
     if (!el) return;
@@ -147,12 +152,13 @@
     ensureContainer();
     showHandles();
     scheduleReposition();
-    observeSize(element);
   }
 
   // observeSize keeps the handles on the box when a style edit (padding,
   // font size, a hover preview) changes its size.
   function observeSize(element) {
+    if (state.observed === element) return;
+    state.observed = element;
     if (state.sizeObserver) { state.sizeObserver.disconnect(); state.sizeObserver = null; }
     if (!element || typeof window.ResizeObserver !== 'function') return;
     state.sizeObserver = new window.ResizeObserver(function() { scheduleReposition(); });
@@ -267,7 +273,7 @@
     state.moveTimer = setInterval(function() {
       if (!state.element) { clearInterval(state.moveTimer); state.moveTimer = null; return; }
       if (state.dragging) return;
-      var r = state.element.getBoundingClientRect();
+      var r = visualTarget(state.element).getBoundingClientRect();
       var key = r.left + ',' + r.top + ',' + r.width + ',' + r.height;
       if (key !== last) { last = key; scheduleReposition(); }
     }, 200);
@@ -300,7 +306,9 @@
       hide();
       return;
     }
-    var rect = state.element.getBoundingClientRect();
+    var target = visualTarget(state.element);
+    observeSize(target);
+    var rect = target.getBoundingClientRect();
     if (state.frame) {
       state.frame.style.left = rect.left + 'px';
       state.frame.style.top = rect.top + 'px';
@@ -446,8 +454,9 @@
       return;
     }
 
-    var rect = state.element.getBoundingClientRect();
-    var cs = getComputedStyle(state.element);
+    var target = visualTarget(state.element);
+    var rect = target.getBoundingClientRect();
+    var cs = getComputedStyle(target);
     var st = getStore();
     var items = null;
     if (selectedEls.length > 1) {
@@ -455,8 +464,9 @@
       for (var i = 0; i < selectedEls.length; i++) {
         var el = selectedEls[i];
         if (!el || !el.isConnected) continue;
-        var er = el.getBoundingClientRect();
-        var ecs = getComputedStyle(el);
+        var box = visualTarget(el);
+        var er = box.getBoundingClientRect();
+        var ecs = getComputedStyle(box);
         var eoid = el.getAttribute('data-devtool-oid');
         var previous = st && eoid ? st.read(eoid) : null;
         var scope = editScope();
@@ -490,7 +500,7 @@
       // preview rule exists), so the AI edits that rule.
       sources: authoredSources(state.element, ['width', 'height']),
       dimCandidates: collectTokens(),
-      guides: collectGuides(state.element),
+      guides: collectGuides(target),
       // The preview rule before this drag, for undo.
       prevRule: (function() {
         var o = state.element.getAttribute('data-devtool-oid');
@@ -849,7 +859,7 @@
       y.push(pr.top, pr.bottom);
       var sibs = parent.children;
       for (var i = 0; i < sibs.length; i++) {
-        if (sibs[i] === element) continue;
+        if (sibs[i] === element || sibs[i].hasAttribute('data-devtool-move-source')) continue;
         var sr = sibs[i].getBoundingClientRect();
         x.push(sr.left, sr.right);
         y.push(sr.top, sr.bottom);
@@ -870,7 +880,7 @@
     var store = getStore();
     var oid = state.element.getAttribute(store.OID_ATTR);
     var deltas = store.read(oid) || d.props;
-    var cs = getComputedStyle(state.element);
+    var cs = getComputedStyle(visualTarget(state.element));
     var clientId = newClientId();
     var label = describeEdit(state.selector, cs);
 
@@ -925,7 +935,7 @@
     }
     scheduleReposition();
     if (!core || !core.send) return true;
-    var cs = getComputedStyle(element);
+    var cs = getComputedStyle(visualTarget(element));
     var clientId = newClientId();
     var sel = safeSelector(element);
     var sent = core.send('design_edit', {
@@ -1083,7 +1093,7 @@
       classes: Array.prototype.slice.call(element.classList),
       attributes: captureAttributes(element),
       text: (element.textContent || '').trim().substring(0, 100),
-      rect: { width: element.offsetWidth, height: element.offsetHeight }
+      rect: { width: visualTarget(element).offsetWidth, height: visualTarget(element).offsetHeight }
     };
   }
 

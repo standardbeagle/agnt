@@ -10,6 +10,14 @@
     var hiddenAttr = 'data-devtool-layer-hidden';
     var sourceAttr = 'data-devtool-move-source';
     var cap = 200;
+    var copies = [];
+
+    function visualTarget(el) {
+      for (var i = 0; i < copies.length; i++) {
+        if (copies[i].source === el && copies[i].copy.isConnected) return copies[i].copy;
+      }
+      return el;
+    }
 
     function refuse(message) {
       host.showNotice(content || host.panel(), message);
@@ -70,6 +78,11 @@
     }
 
     function allowed(el, parent) {
+      // Check before own(): the hidden original carries our source marker.
+      if (copies.some(function(active) {
+        return active.source === el || active.old === el.parentElement || active.parent === el.parentElement ||
+          active.old === parent || active.parent === parent;
+      })) return refuse('Attach or undo the previous move in this list first; agnt previews one move per list at a time.');
       if (!host.isOpen() || !el || !el.isConnected || !el.parentElement || el.ownerDocument !== document || el === document.body || own(el) ||
           !container(parent) || parent.ownerDocument !== document || el.contains(parent)) {
         return refuse('Choose a container outside the element. Nothing was queued.');
@@ -199,7 +212,7 @@
         excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'copy',
         original: summary(from), current: summary(to), source: null, fixedNote: note
       };
-      var preview, copy, observer;
+      var preview, copy, observer, active;
       function endPreview() {
         host.endCopyPreview(change, false);
       }
@@ -210,6 +223,8 @@
         if (!order) {
           if (!copy) return;
           observer.disconnect();
+          copies.splice(copies.indexOf(active), 1);
+          active = null;
           window.removeEventListener('pagehide', endPreview);
           document.removeEventListener('devtool:selection-change', selectionChanged);
           copy.remove();
@@ -221,8 +236,30 @@
       function applyCopy() {
         var started = Date.now();
         copy = standIn(el);
-        observer = new MutationObserver(function() {
-          if (el.isConnected && el.parentNode === old && copy.isConnected && copy.parentNode === parent) return;
+        active = { source: el, copy: copy, old: old, parent: parent };
+        copies.push(active);
+        // Only mirror styling inputs. Keep the sanitized identity and inert
+        // controls intact, including when a first resize assigns an oid.
+        function mirror(name) {
+          var value = el.getAttribute(name);
+          if (copy.getAttribute(name) === value) return;
+          if (value === null) copy.removeAttribute(name);
+          else copy.setAttribute(name, value);
+        }
+        // A media placeholder was built from scratch instead of cloned.
+        mirror('data-devtool-oid');
+        mirror(host.forceAttribute);
+        observer = new MutationObserver(function(records) {
+          if (el.isConnected && el.parentNode === old && copy.isConnected && copy.parentNode === parent) {
+            var edited = false;
+            records.forEach(function(record) {
+              if (record.type !== 'attributes') return;
+              mirror(record.attributeName);
+              edited = true;
+            });
+            if (edited) host.previewChanged(el);
+            return;
+          }
           var withdrawn = host.endCopyPreview(change, Date.now() - started < 500);
           host.showNotice(content || host.panel(), withdrawn ?
             'This list re-renders too often to preview a move; nothing was queued.' :
@@ -233,6 +270,7 @@
         function watch(node) {
           for (; node; node = node.parentNode) observer.observe(node, { childList: true });
         }
+        observer.observe(el, { attributeFilter: ['style', 'data-devtool-oid', host.forceAttribute] });
         watch(old);
         if (old !== parent) watch(parent);
         parent.insertBefore(copy, anchor);
@@ -594,6 +632,6 @@
       if (release) finish(release);
     }
 
-    return { show: show, hide: hide, refresh: refresh, drag: drag, move: move };
+    return { visualTarget: visualTarget, show: show, hide: hide, refresh: refresh, drag: drag, move: move };
   });
 })();

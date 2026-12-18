@@ -28,6 +28,10 @@ it('uses stylesheet order even for React flex lists, including repeated moves', 
   expect(win.getComputedStyle(b).order).toBe('0');
   expect(se.getChanges()[0]).toMatchObject({ preview: 'order', fixedNote: expect.stringContaining('List.jsx') });
   layout.move(a, parent, b);
+  const [first, second] = se.getChanges();
+  expect(first.to).toMatchObject({ index: 1, after: '#b', before: '' });
+  expect(second.from).toEqual(first.to);
+  expect(second.to).toEqual(first.from);
   expect(win.getComputedStyle(a).order).toBe('0');
   se.undo();
   expect(win.getComputedStyle(a).order).toBe('1');
@@ -320,4 +324,160 @@ it('supports the first grip gesture across registration and cancels with Escape'
   expect(label()).toBeUndefined();
   expect(el('b').nextSibling.dataset.devtoolId).toBe('a');
   expect(se.getChanges()).toHaveLength(1);
+});
+
+it('anchors the outline, grip, palette, handles and box model to the visible copy', async () => {
+  rt = bootLayout('<main id="list"><div id="a">A</div><div>B</div></main>');
+  const { win, se, el, root } = rt;
+  win.eval(shipped('palette.js'));
+  win.eval(shipped('transform.js'));
+  win.document.head.appendChild(win.document.createElement('style')).textContent =
+    '[data-devtool-move-copy]{width:130px;height:56px}';
+  const a = el('a');
+  const rect = { left: 80, top: 220, width: 130, height: 56, right: 210, bottom: 276 };
+  const getRect = win.Element.prototype.getBoundingClientRect;
+  win.Element.prototype.getBoundingClientRect = function() {
+    return this.hasAttribute('data-devtool-move-copy') ? rect : getRect.call(this);
+  };
+  const frame = () => new Promise(resolve => win.requestAnimationFrame(resolve));
+  se.open(a);
+  const layout = await se._loadExtension('layout');
+  await frame();
+  expect(layout.move(a, el('list'), null)).toBe(true);
+  await frame();
+  expect(se.getSelection()[0]).toBe(a);
+  const style = selector => root.querySelector(selector).style;
+  expect(style('[data-selection-outline]').top).toBe('220px');
+  expect(style('[data-layout-move-grip]').top).toBe('198px');
+  expect(style('#__devtool-palette').left).toBe('218px');
+  expect(style('#__devtool-palette').top).toBe('220px');
+  expect(style('[data-transform-frame]').width).toBe('130px');
+  expect(style('[data-transform-handle=move]').top).toBe('190px');
+  expect(root.querySelector('#__devtool-style-panel').textContent).toContain('130 × 56');
+  se.undo();
+  await frame();
+  expect(style('[data-selection-outline]').top).toBe('0px');
+  expect(style('#__devtool-palette').left).toBe('8px');
+  expect(style('[data-transform-frame]').width).toBe('0px');
+});
+
+it('mirrors inline edits and undo without copying identity or losing preview markers', async () => {
+  const { win, se, layout, a, parent } = await open();
+  layout.move(a, parent, null);
+  const copy = parent.lastChild;
+  se.editProperty('padding-left', '17px');
+  await Promise.resolve();
+  expect(win.getComputedStyle(copy).paddingLeft).toBe('17px');
+  expect(a.style.paddingLeft).toBe('17px');
+  expect(copy.matches('[data-devtool-move-copy][inert]:not([id])')).toBe(true);
+  se.undo();
+  await Promise.resolve();
+  expect(copy.style.paddingLeft).toBe('');
+  a.removeAttribute('style');
+  await Promise.resolve();
+  expect(copy.hasAttribute('style')).toBe(false);
+  se.undo();
+  a.style.padding = '5px';
+  await Promise.resolve();
+  expect(copy.style.paddingLeft).toBe('');
+});
+
+it('shares scoped and resize rules but resolves an oid only to the original', async () => {
+  const { win, se, layout, a, b, parent } = await open();
+  win.eval(shipped('override-store.js'));
+  se.setSelection([b]);
+  layout.move(b, parent, a);
+  const copy = parent.firstChild;
+  const store = win.__devtool_override_store;
+  const oid = store.ensureOID(b);
+  store.upsert(oid, { width: '99px' });
+  await Promise.resolve();
+  expect(win.getComputedStyle(copy).width).toBe('99px');
+  expect(win.__devtool_page.query('[data-devtool-oid="' + oid + '"]')).toBe(b);
+  se.setScope(':hover');
+  se.editProperty('padding', '12px');
+  await Promise.resolve();
+  expect(se.getScopedValue(b, ':hover', 'padding')).toBe('12px');
+  expect(win.getComputedStyle(copy).paddingLeft).toBe('12px');
+  se.setScope('base');
+  await Promise.resolve();
+  expect(win.getComputedStyle(copy).paddingLeft).not.toBe('12px');
+});
+
+it('opens the shadow editor after a move and probes only the visible copy', async () => {
+  rt = bootLayout('<main id="list"><div id="a" style="box-shadow:none;color:rgb(10,20,30)">A</div><div>B</div></main>');
+  const { win, root, se, el } = rt;
+  const a = el('a'), parent = el('list');
+  a.getClientRects = () => a.hasAttribute('data-devtool-move-source') ? [] : [{}];
+  se.open(a);
+  const layout = await se._loadExtension('layout');
+  layout.move(a, parent, null);
+  const copy = parent.lastChild;
+  copy.getClientRects = () => [{ width: 100, height: 60 }];
+  const writes = vi.spyOn(a.style, 'setProperty');
+  const probes = vi.spyOn(copy.style, 'setProperty');
+  function press(node) {
+    for (const type of ['mousedown', 'mouseup', 'click']) {
+      node.dispatchEvent(new win.MouseEvent(type, { bubbles: true, composed: true, cancelable: true }));
+    }
+  }
+  press(root.querySelector('[data-property-control="box-shadow"] [data-shadow-button]'));
+  expect(root.querySelector('[data-shadow-editor]')).toBeTruthy();
+  expect(writes).not.toHaveBeenCalled();
+  probes.mockClear();
+  press(root.querySelector('[data-shadow-add]'));
+  expect(probes.mock.calls.some(([name]) => name === 'box-shadow')).toBe(true);
+  await Promise.resolve();
+  expect(a.style.boxShadow).toContain('0 2px 4px');
+  expect(copy.style.boxShadow).toBe(a.style.boxShadow);
+  expect(se.getChanges().some(c => c.property === 'box-shadow')).toBe(true);
+});
+
+it('rejects a contradictory sibling move while a plain list shows a copy', async () => {
+  const { win, se, layout, a, b, parent } = await open();
+  const c = parent.appendChild(win.document.createElement('div'));
+  c.id = 'c';
+  expect(layout.move(a, parent, c)).toBe(true);
+  expect(se.getChanges(a)[0].to).toMatchObject({ after: '#b', before: '#c' });
+  expect(layout.move(b, parent, null)).toBe(false);
+  expect(se.getChanges(b)).toEqual([]);
+  expect(se._historyLength()).toBe(1);
+});
+
+it('blocks both lists of a copy preview and releases them on undo', async () => {
+  const { win, root, se, layout, a, b, parent, el } = await open();
+  const dest = el('target');
+  dest.innerHTML = '<i></i>';
+  const other = win.document.body.appendChild(win.document.createElement('section'));
+  other.innerHTML = '<em></em><strong></strong>';
+  expect(layout.move(a, dest, null)).toBe(true);
+  for (const [node, to] of [[b, other], [a, other], [dest.firstChild, other],
+    [other.firstChild, parent], [other.firstChild, dest]]) {
+    root.querySelector('[data-layout-notice]')?.remove();
+    expect(layout.move(node, to, null)).toBe(false);
+    if (node !== a) expect(se.getChanges(node)).toEqual([]);
+    expect(root.querySelector('[data-layout-notice]').textContent).toBe(
+      'Attach or undo the previous move in this list first; agnt previews one move per list at a time.');
+  }
+  expect(se._historyLength()).toBe(1);
+  expect(layout.move(other.firstChild, other, null)).toBe(true);
+  se.undo();
+  se.undo();
+  expect(layout.move(b, dest, null)).toBe(true);
+});
+
+it('places the layout grip clear of both the round offset and resize handles', async () => {
+  const { root, win, se, a } = await open();
+  a.getBoundingClientRect = () => ({ left: 80, top: 100, right: 100, bottom: 116, width: 20, height: 16 });
+  for (const [key, left, top] of [['move', 81, 70], ['w', 67, 101]]) {
+    const h = win.document.createElement('div');
+    h.dataset.transformHandle = key;
+    h.getClientRects = () => [h.getBoundingClientRect()];
+    h.getBoundingClientRect = () => ({ left, top, right: left + 18, bottom: top + 18 });
+    root.appendChild(h);
+  }
+  se.setScope('base');
+  const grip = root.querySelector('[data-layout-move-grip]');
+  expect(grip.style.left).toBe('108px');
+  expect(grip.style.top).toBe('100px');
 });

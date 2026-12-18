@@ -311,6 +311,11 @@
     return best.pos;
   }
 
+  function visualTarget(el) {
+    var se = window.__devtool_style_editor;
+    return se && se.visualTarget ? se.visualTarget(el) : el;
+  }
+
   function getSelectedElements() {
     var se = window.__devtool_style_editor;
     if (se && typeof se.isOpen === 'function' && se.isOpen() && typeof se.getSelection === 'function') {
@@ -964,7 +969,7 @@
       for (var i = 0; i < selectedEls.length; i++) {
         var el = selectedEls[i];
         if (!el || !el.isConnected || typeof el.getBoundingClientRect !== 'function') continue;
-        rects.push(el.getBoundingClientRect());
+        rects.push(visualTarget(el).getBoundingClientRect());
       }
       if (rects.length > 1) {
         var extraObstacles = [];
@@ -980,7 +985,7 @@
         return;
       }
     }
-    var rect = state.selectedElement.getBoundingClientRect();
+    var rect = visualTarget(state.selectedElement).getBoundingClientRect();
     var pos = computePosition(
       rect,
       window.innerWidth,
@@ -1343,6 +1348,7 @@
         return;
       }
 
+      if (e.detail.kind === 'edit' && !e.detail.change) scheduleReposition();
       if (e.detail.kind === 'edit' && e.detail.change) {
         // Mirror the panel's edit into the palette without re-dispatching.
         // applyStyle's applyingRemote guard skips the outbound dispatch

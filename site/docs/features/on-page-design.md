@@ -223,6 +223,14 @@ controls without form names or associations, so submitting the form still
 sends each value once. Empty outlines stand in for media and embedded
 content to avoid loading or playing them twice.
 
+The outline, grip, quick palette, resize handles and box model follow the
+copy. Keep editing the selected element to see your changes at its new
+position. A copy preview allows one move at a time in each affected list,
+including both lists when you change parents. Undo the move to free the
+lists immediately. After attaching, close Inspect to clear the preview.
+Within a flex or grid container, you can keep reordering items using the
+order you see on the page.
+
 Inspect checks both lists and the insertion point when applying or redoing
 a move. If anything has shifted, choose the position again. Your AI
 assistant gets instructions to change the document order in the source.

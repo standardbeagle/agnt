@@ -742,7 +742,7 @@ Copy/paste and align/distribute come first if asked for.
 - The eye is a view aid. Its label says “hidden while you edit, not sent”. A preview stylesheet applies `visibility: hidden` to `[data-devtool-layer-hidden]`. Nothing is queued or attached. Click the eye again, use **Show all**, close Layers or close Inspect to restore visibility.
 - Drag a row among siblings or use Alt+Up or Alt+Down. A line marks the insertion point on the page.
 
-**Drag to move in the layout** appears on a grip outside a single selection in base scope. Try above the left and right corners, then to the left and below. Use an inside corner only if the viewport, panel or palette blocks every outside position. The existing offset handle still uses a transform.
+**Drag to move in the layout** appears on a grip outside a single selection in base scope. Try above the left and right corners, then beside the element and below. Keep clear of the panel, palette, resize handles and round offset handle. Use an inside corner only if every outside position is blocked. The existing offset handle still uses a transform.
 
 - Once the grip or a Layers row travels 3 px, fade the panel and quick palette to 0.15 opacity and disable pointer events on both. Restore both on drop or cancellation. Keep the insertion line off the panel. A label beside the pointer names the destination, such as `before li#l3`, `after li#l2 (last)` or `into ul#list`.
 - A 2 px line marks the near or far edge of the sibling under the pointer. Use the horizontal midpoint for a flex row or side-by-side items and the vertical midpoint for stacked items. Escape cancels.
@@ -753,6 +753,10 @@ Copy/paste and align/distribute come first if asked for.
 1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Ask for document order in the source and name the preview technique.
 2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask for the change in the component's JSX/template. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
 3. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
+
+The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror changes to the original's inline style, styling oid and forced state onto the copy. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
+
+A copy preview reserves both its source and destination lists. Refuse a second move of that element or any move into, out of or within either list with “Attach or undo the previous move in this list first; agnt previews one move per list at a time.” Release both lists when the preview ends. Consecutive CSS `order` moves use the current preview order to describe both positions.
 
 At drop time record both parents' child sequences and the insertion anchor's position. Check them again on apply and redo. If either list or the anchor changed, refuse with “The list changed. Choose the new position again.”
 

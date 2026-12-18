@@ -162,3 +162,21 @@ it('cancels a drag and repairs a draft back to the original without rewriting it
   expect(g.style.gridTemplateAreas).toBe('"a  a" "... ."');
   expect(rt.se.getChanges()).toEqual([]);
 });
+
+it('draws the areas overlay at the copy after moving a grid', async () => {
+  const grid = boot();
+  const dest = rt.win.document.body.appendChild(rt.win.document.createElement('section'));
+  rt.win.eval(shipped('style-editor-ext-layout.js'));
+  const layout = await rt.se._loadExtension('layout');
+  expect(layout.move(grid, dest, null)).toBe(true);
+  const copy = dest.firstChild;
+  grid.getClientRects = () => [];
+  copy.getClientRects = () => [{ width: 120, height: 80 }];
+  copy.getBoundingClientRect = () => ({ left: 57, top: 180, width: 120, height: 80 });
+  find('[data-grid-areas-button]').click();
+  rt.win.eval(shipped('style-editor-ext-grid-areas.js'));
+  await rt.se._loadExtension('grid-areas');
+  const overlay = find('[data-grid-areas-overlay]');
+  expect(overlay.style.left).toBe('57px');
+  expect(overlay.style.top).toBe('180px');
+});

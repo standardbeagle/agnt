@@ -328,6 +328,12 @@
     state.outlineContainer = null;
   }
 
+  // Only geometry and temporary visual probes follow the inert stand-in.
+  // Selection, source lookup and history always refer to the page node.
+  function visualTarget(el) {
+    return extensions.layout ? extensions.layout.visualTarget(el) : el;
+  }
+
   function updateSelectionOutlines() {
     var sel = activeSelection();
     if (!state.isOpen || sel.length === 0) {
@@ -356,7 +362,7 @@
     for (var i = 0; i < sel.length; i++) {
       var el = sel[i];
       if (!el || !el.isConnected || typeof el.getBoundingClientRect !== 'function') continue;
-      var rect = el.getBoundingClientRect();
+      var rect = visualTarget(el).getBoundingClientRect();
       var box = document.createElement('div');
       box.setAttribute('data-selection-outline', '1');
       if (i === 0) box.setAttribute('data-primary', '1');
@@ -395,12 +401,20 @@
     var pal = mount && mount.querySelector ? mount.querySelector('#__devtool-palette') : null;
     if (!pal) pal = document.getElementById('__devtool-palette');
     if (pal && pal.getClientRects && pal.getClientRects().length) obstacles.push(pal.getBoundingClientRect());
+    // Includes the round offset handle (data-transform-handle="move").
+    var handles = mount.querySelectorAll('[data-transform-handle]');
+    for (var h = 0; h < handles.length; h++) {
+      if (handles[h].getClientRects().length) obstacles.push(handles[h].getBoundingClientRect());
+    }
     var candidates = [
       [rect.left, rect.top - 22],
       [rect.right - size, rect.top - 22],
-      [rect.left - 24, rect.top],
-      [rect.left, rect.bottom + 4],
-      [rect.right - size, rect.bottom + 4],
+      [rect.left, rect.top - 28],
+      [rect.right - size, rect.top - 28],
+      [rect.left - 28, rect.top],
+      [rect.right + 8, rect.top],
+      [rect.left, rect.bottom + 8],
+      [rect.right - size, rect.bottom + 8],
       [rect.left + 6, rect.top + 6],
       [rect.right - size - 6, rect.top + 6],
       [rect.left + 6, rect.bottom - size - 6],
@@ -494,6 +508,7 @@
         };
       },
       selectedElement: function() { return state.selectedElement; },
+      visualTarget: visualTarget,
       selection: getSelection, isOpen: isOpen, scope: function() { return state.scope; },
       panel: function() { return state.panel; },
       select: function(el) {
@@ -503,6 +518,7 @@
         return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
       },
       endCopyPreview: endCopyPreview,
+      previewChanged: notifyTransformMoved,
       setSurfacesPassThrough: setSurfacesPassThrough,
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
@@ -973,8 +989,9 @@
     try { nodes = document.querySelectorAll(selectorStr); } catch (e) { return []; }
     var out = [];
     for (var i = 0; i < nodes.length; i++) {
-      // The forced-state marker belongs to the selected page element.
-      if (nodes[i].hasAttribute(FORCE_STATE_ATTR) || !isAgntDOMNode(nodes[i])) out.push(nodes[i]);
+      // A forced state also appears on an inert copy for styling alone.
+      if (!isAgntDOMNode(nodes[i]) ||
+          (nodes[i].hasAttribute(FORCE_STATE_ATTR) && !nodes[i].closest('[data-devtool-move-copy]'))) out.push(nodes[i]);
     }
     return out;
   }
@@ -1322,7 +1339,7 @@
   // only if it covers less of it.
   function avoidElement(pos, element) {
     if (!element || typeof element.getBoundingClientRect !== 'function') return pos;
-    var r = element.getBoundingClientRect();
+    var r = visualTarget(element).getBoundingClientRect();
     var panelW = state.panelWidth;
     var panelH = Math.min(window.innerHeight * 0.7, 640);
     function covered(x, y) {
@@ -1396,7 +1413,7 @@
     };
 
     if (element) {
-      var rect = element.getBoundingClientRect();
+      var rect = visualTarget(element).getBoundingClientRect();
       opts.x = rect.left + window.scrollX;
       opts.y = rect.top + window.scrollY;
       opts.width = rect.width;
@@ -2790,7 +2807,7 @@
 
     // Read computed box model values from the element.
     function readValues() {
-      var cs = getComputedStyle(element);
+      var cs = getComputedStyle(visualTarget(element));
       var vals = { margin: [], border: [], padding: [] };
       for (var si = 0; si < BOX_MODEL_SIDES.length; si++) {
         var side = BOX_MODEL_SIDES[si];
@@ -5764,6 +5781,9 @@
       oid = 'oid-s' + (scopedOidSeq++);
       element.setAttribute(SCOPE_OID_ATTR, oid);
     }
+    // Scoped probes read the cascade synchronously, before observer delivery.
+    var target = visualTarget(element);
+    if (target !== element) target.setAttribute(SCOPE_OID_ATTR, oid);
     return oid;
   }
 
@@ -5816,6 +5836,8 @@
     if (sel.length > 0 && state.scope.charAt(0) === ':') {
       for (var j = 0; j < sel.length; j++) {
         sel[j].setAttribute(FORCE_STATE_ATTR, state.scope.slice(1));
+        var target = visualTarget(sel[j]);
+        if (target !== sel[j]) target.setAttribute(FORCE_STATE_ATTR, state.scope.slice(1));
         forcedCss += pageStateCss(sel[j], state.scope);
       }
     }
@@ -6096,11 +6118,14 @@
   // notifyTransformMoved: the handles and palette follow a size the editor
   // changed (undo, reset).
   function notifyTransformMoved(element) {
+    if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
     try {
       document.dispatchEvent(new CustomEvent('devtool:design-state', {
         detail: { source: 'panel', kind: 'edit', element: element, change: null }
       }));
     } catch (e) { /* handles follow on the next scroll */ }
+    // Read obstacles after the handles and palette have repositioned.
+    scheduleOutlineUpdate();
   }
 
   // Requests share the element ledger and history, but must never coalesce
@@ -14113,7 +14138,8 @@
   }
 
   // Open guard per spec §2.0 (rev 7).
-  function runVisualOpenGuard(element, property, opts) {
+  function runVisualOpenGuard(original, property, opts) {
+    var element = visualTarget(original);
     var parser = opts.parse;
     var serialiser = opts.serialise;
     var equalsFn = opts.equals;
@@ -14128,7 +14154,7 @@
       return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
     }
 
-    var S0 = readVisualSourceValue(element, property);
+    var S0 = readVisualSourceValue(original, property);
     var C0 = getComputedStyle(element).getPropertyValue(property).trim();
     var parsedS0 = parser(S0);
     if (!parsedS0) {
@@ -14160,7 +14186,7 @@
     var isScoped = scopeLabel !== 'inline';
     var origInlineVal = element.style.getPropertyValue(property);
     var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
+    var origScopedVal = isScoped ? getScopedValue(original, scopeLabel, property) : '';
 
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
       ? opts.pickSentinel(C0, S0)
@@ -14171,7 +14197,7 @@
     try {
       // Step 2: Sentinel write through the same preview path and priority
       if (isScoped) {
-        setScopedValue(element, scopeLabel, property, sentinel);
+        setScopedValue(original, scopeLabel, property, sentinel);
       } else {
         element.style.setProperty(property, sentinel, '');
       }
@@ -14182,7 +14208,7 @@
         // Step 3: Write serialise(parse(S0)) and check C1 === C0 and re-parse of specified value
         var specifiedAfter = '';
         if (isScoped) {
-          setScopedValue(element, scopeLabel, property, roundTrip);
+          setScopedValue(original, scopeLabel, property, roundTrip);
           specifiedAfter = verifyCssomSpecified(property, roundTrip);
         } else {
           element.style.removeProperty(property);
@@ -14205,7 +14231,7 @@
     } finally {
       // Step 4: Restore inline (value AND priority) or scoped declaration exactly
       if (isScoped) {
-        setScopedValue(element, scopeLabel, property, origScopedVal);
+        setScopedValue(original, scopeLabel, property, origScopedVal);
       } else {
         if (origInlineVal) {
           element.style.setProperty(property, origInlineVal, origInlinePrio);
@@ -14238,7 +14264,8 @@
   }
 
   // Emit guard per spec §2.0.
-  function runVisualEmitGuard(element, property, model, out, opts) {
+  function runVisualEmitGuard(original, property, model, out, opts) {
+    var element = visualTarget(original);
     var parser = opts.parse;
     var equalsFn = opts.equals;
 
@@ -14261,7 +14288,7 @@
     var isScoped = scopeLabel !== 'inline';
     var origInlineVal = element.style.getPropertyValue(property);
     var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
+    var origScopedVal = isScoped ? getScopedValue(original, scopeLabel, property) : '';
 
     var cBefore = getComputedStyle(element).getPropertyValue(property).trim();
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
@@ -14273,7 +14300,7 @@
     try {
       // 2. Re-run sentinel through the same preview path and priority
       if (isScoped) {
-        setScopedValue(element, scopeLabel, property, sentinel);
+        setScopedValue(original, scopeLabel, property, sentinel);
       } else {
         element.style.setProperty(property, sentinel, '');
       }
@@ -14284,7 +14311,7 @@
         // 3. Browser accepted `out`: clear then write `out`, verify specified is non-empty and re-parses to model
         var specifiedAfter = '';
         if (isScoped) {
-          setScopedValue(element, scopeLabel, property, out);
+          setScopedValue(original, scopeLabel, property, out);
           specifiedAfter = verifyCssomSpecified(property, out);
         } else {
           element.style.removeProperty(property);
@@ -14300,7 +14327,7 @@
       }
     } finally {
       if (isScoped) {
-        setScopedValue(element, scopeLabel, property, origScopedVal);
+        setScopedValue(original, scopeLabel, property, origScopedVal);
       } else {
         if (origInlineVal) {
           element.style.setProperty(property, origInlineVal, origInlinePrio);
@@ -16076,7 +16103,7 @@
           closeCrosshair();
           return;
         }
-        var target = state.selectedElement;
+        var target = visualTarget(state.selectedElement);
         if (!target || !target.isConnected) return;
         var layer = currentLayers[layerIndex];
         if (!layer || layer.kind !== 'gradient') return;
@@ -18249,7 +18276,7 @@
 
       function renderOverlay() {
         removeGridOverlay();
-        var target = state.selectedElement;
+        var target = visualTarget(state.selectedElement);
         if (!target || !target.isConnected) return;
 
         var cs = getComputedStyle(target);
@@ -22561,6 +22588,7 @@
     detectControlType: detectControlType,
     renderControl: renderControl,
     detectReactComponent: detectReactComponent,
+    visualTarget: visualTarget,
     renderBoxModel: renderBoxModel,
     serializeProps: serializeProps,
     captureContextHTML: captureContextHTML,

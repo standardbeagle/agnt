@@ -36,7 +36,7 @@
 
   var AGNT_ID_PREFIX = '__devtool';
   var AGNT_PROP_RE = /^--(?:agnt|devtool)-/;
-  var AGNT_ATTRS = { 'data-devtool-ui': 1, 'data-devtool-probe': 1, 'data-devtool-impeccable': 1 };
+  var AGNT_ATTRS = { 'data-devtool-ui': 1, 'data-devtool-move-copy': 1, 'data-devtool-probe': 1, 'data-devtool-impeccable': 1 };
   var DEVELOPER_ATTR = 'data-agnt-ignore';
   var MAX_CLIMB = 1024;
 

@@ -176,7 +176,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     }
 
     function sizes(axis) {
-      return grid.sizes(getComputedStyle(target).getPropertyValue('grid-template-' + axis));
+      return grid.sizes(getComputedStyle(host.visualTarget(target)).getPropertyValue('grid-template-' + axis));
     }
 
     function refresh(prop) {
@@ -214,15 +214,16 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       if (!rows || !target.isConnected) return;
       var r = sizes('rows'), c = sizes('columns'), limit = grid.limit;
       if (!r || !c || !r.length || !c.length) return;
-      var cs = getComputedStyle(target), rect = target.getBoundingClientRect();
+      var visible = host.visualTarget(target);
+      var cs = getComputedStyle(visible), rect = visible.getBoundingClientRect();
       overlay = grid.overlay(property, true, cs.direction === 'rtl', r.length > limit || c.length > limit);
       overlay.setAttribute('data-grid-areas-overlay', '1');
       var s = overlay.style;
       s.display = 'grid';
-      s.left = (rect.left + target.clientLeft) + 'px';
-      s.top = (rect.top + target.clientTop) + 'px';
-      s.width = target.clientWidth + 'px';
-      s.height = target.clientHeight + 'px';
+      s.left = (rect.left + visible.clientLeft) + 'px';
+      s.top = (rect.top + visible.clientTop) + 'px';
+      s.width = visible.clientWidth + 'px';
+      s.height = visible.clientHeight + 'px';
       s.boxSizing = 'border-box';
       s.padding = cs.padding;
       s.direction = cs.direction;
@@ -231,8 +232,8 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       s.alignContent = cs.alignContent;
       s.gridTemplateRows = r.slice(0, limit).join('px ') + 'px';
       s.gridTemplateColumns = c.slice(0, limit).join('px ') + 'px';
-      s.rowGap = grid.gap(target, 'row-gap') + 'px';
-      s.columnGap = grid.gap(target, 'column-gap') + 'px';
+      s.rowGap = grid.gap(visible, 'row-gap') + 'px';
+      s.columnGap = grid.gap(visible, 'column-gap') + 'px';
       var boxes = analyse(rows).boxes;
       Object.keys(boxes).forEach(function(name) {
         rectangle(overlay, name, boxes[name], Math.min(limit, r.length), Math.min(limit, c.length));

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
 )
@@ -14,7 +15,10 @@ import (
 func TestE2E_InspectLayoutMove(t *testing.T) {
 	for _, name := range []string{"flex", "block", "react"} {
 		t.Run(name, func(t *testing.T) {
-			display, script := name, ""
+			display, script, extra := name, "", ""
+			if name == "block" {
+				extra = `<div id="gamma">C</div>`
+			}
 			if name == "react" {
 				display = "block"
 				script = `<script>document.querySelectorAll('main,main div').forEach(function(n){n.__reactFiber$x={};});</script>`
@@ -22,7 +26,7 @@ func TestE2E_InspectLayoutMove(t *testing.T) {
 			page := `<!doctype html><html><head><style>
 body{margin:100px} main{display:` + display + `;width:320px}
 main div{height:90px;width:140px;background:#eee}
-</style></head><body><main id="list"><div id="alpha">A</div><div id="beta">B</div></main>` + script + `</body></html>`
+</style></head><body><main id="list"><div id="alpha">A</div><div id="beta">B</div>` + extra + `</main>` + script + `</body></html>`
 			ctx := startInspectFixture(t, 1280, 900, page, "beta")
 			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('alpha'))`, nil)))
 			grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip")
@@ -56,6 +60,36 @@ main div{height:90px;width:140px;background:#eee}
 				require.True(t, state.Hidden)
 				require.True(t, state.CopyAfter)
 				require.True(t, state.OriginalsInPlace)
+				if name == "block" {
+					// The grip and palette clear the content by design. Check
+					// intersection with the copy including their placement gaps.
+					require.NoError(t, cdp.Run(ctx, cdp.Poll(`(function(){
+      var root=__i.croot(), copy=__i.page('list').querySelector('[data-devtool-move-copy]');
+      var r=copy.getBoundingClientRect();
+      function intersects(selector,gap) {
+        var node=root.querySelector(selector);
+        if (!node) return false;
+        var b=node.getBoundingClientRect();
+        return b.width>0 && b.height>0 && b.left>0 && b.top>0 &&
+          b.right>=r.left-gap && b.left<=r.right+gap && b.bottom>=r.top-gap && b.top<=r.bottom+gap;
+      }
+      return intersects('[data-selection-outline]',0) && intersects('[data-layout-move-grip]',8) &&
+        intersects('#__devtool-palette',8) && intersects('[data-transform-handle="se"]',0);
+    })()`, nil),
+						cdp.Evaluate(`__i.cw().__devtool_style_editor.editProperty('padding','17px')`, nil),
+						cdp.Poll(`__i.cw().getComputedStyle(__i.page('list').querySelector('[data-devtool-move-copy]')).paddingLeft==='17px'`, nil),
+						cdp.Evaluate(`__i.cw().__devtool_style_editor.undo()`, nil)))
+					// Moving beta after gamma would contradict the first drop.
+					var refused bool
+					require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async function(){
+      var se=__i.cw().__devtool_style_editor, layout=await se._loadExtension('layout');
+      var count=se._historyLength();
+      return !layout.move(__i.page('beta'),__i.page('list'),null) &&
+        se._historyLength()===count && se.getChanges().length===1 && se.getChanges(__i.page('beta')).length===0 &&
+        __i.panel().querySelector('[data-layout-notice]').textContent.indexOf('Attach or undo')===0;
+    })()`, &refused, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })))
+					require.True(t, refused)
+				}
 			case "flex":
 				require.Equal(t, "alpha", state.First)
 				require.Equal(t, "order", state.Preview)
