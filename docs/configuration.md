@@ -941,6 +941,20 @@ config load. The block is read on each `stop` and `edit`, so a change needs no
 restart. If `.agnt.kdl` cannot be read at that moment, the built-in rules
 still run and the message says the project rules were skipped.
 
+## Design library (`design-library` in `.agnt.kdl`)
+
+Use one `exclusive` line per group of class names that cannot apply together.
+
+```kdl
+design-library {
+    exclusive "btn--sm" "btn--md" "btn--lg"
+    exclusive "btn--primary" "btn--secondary"
+}
+```
+
+Each group needs at least two distinct names. A name in two groups is a
+configuration error. Similar BEM names alone only suggest exclusivity.
+
 ## Crawl safety (`crawl` in `.agnt.kdl`)
 
 **Use `breakable true` only for a disposable, isolated environment.** By

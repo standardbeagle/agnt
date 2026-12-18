@@ -508,7 +508,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 	run := func() {
 		defer cancel()
 		// The design-library link walk is guarded and has no verified receipt.
-		d.runDesignCrawl(ctx, c, st, nil, base, start, budget, !q.NoShots)
+		d.runDesignCrawl(ctx, c, st, nil, project, base, start, budget, !q.NoShots)
 	}
 	if !d.goTracked(run) {
 		cancel()
@@ -549,7 +549,7 @@ func newCrawlBrowser(profile string, pins map[string]string) *chromedp.Automatio
 	})
 }
 
-func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, base string, start []string, budget crawl.Budget, shots bool) {
+func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, project, base string, start []string, budget crawl.Budget, shots bool) {
 	started := time.Now()
 	st.BeginCrawl(start, !shots)
 	var v *designVisitor
@@ -557,6 +557,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
 		if v != nil {
+			rec.Notes = v.stateNotes
 			rec.ShotsSkipped = v.shotsMissing()
 			rec.Redirects = v.redirects
 			v.mu.Lock()
@@ -608,6 +609,8 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		return
 	}
 	defer sess.Stop(context.Background())
+	// The states reader enables CSS on the started session.
+	v.configureStates(ctx, d, project)
 
 	guard.documentRefused = func() { v.mu.Lock(); v.blockedDocuments++; v.mu.Unlock() }
 	if err := guard.install(sess); err != nil {
@@ -642,13 +645,15 @@ func (c *designCrawlState) visitedCount() int {
 // designVisitor loads one page through the proxy in headless Chrome, reads
 // it with design-lib.js, and screenshots its new component variants.
 type designVisitor struct {
-	sess       *chromedp.AutomationSession
-	base       string
-	store      *designlib.Store
-	shots      bool
-	state      *designCrawlState
-	taken      int
-	cssEnabled bool
+	sess         *chromedp.AutomationSession
+	base         string
+	store        *designlib.Store
+	shots        bool
+	state        *designCrawlState
+	taken        int
+	cssEnabled   bool
+	stateNotes   []string
+	indexedRules int
 	// unshot holds variants a budget or a failed capture left without a
 	// screenshot, by fingerprint, so one variant on many pages counts once.
 	unshot           map[string]bool
@@ -703,6 +708,7 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	v.mu.Lock()
 	blockedBefore := v.blockedDocuments
 	v.mu.Unlock()
+	headers := listenStateSheets(navCtx)
 	if err := cdp.Run(navCtx, cdp.Navigate(v.base+path)); err != nil {
 		v.mu.Lock()
 		refused := v.blockedDocuments > blockedBefore
@@ -766,7 +772,8 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	if landed := strings.SplitN(obs.URL, "?", 2)[0]; landed != strings.SplitN(path, "?", 2)[0] && len(v.redirects) < 20 {
 		v.redirects = append(v.redirects, path+" -> "+landed)
 	}
-	v.store.Add(obs, time.Now())
+	states := v.extractStates(navCtx, obs, headers)
+	v.store.AddWithStates(obs, time.Now(), states)
 	if v.shots {
 		v.shoot(navCtx, obs)
 	}

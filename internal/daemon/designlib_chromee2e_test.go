@@ -22,8 +22,10 @@ import (
 
 	cdp "github.com/chromedp/chromedp"
 
+	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -421,4 +423,108 @@ func TestDesignLib_CapturesTailwindV4HoverVariant_RealChrome(t *testing.T) {
 		}
 	}
 	t.Fatalf("no component captured the hover:bg-blue-700 background; variants: %v", seen)
+}
+
+func TestDesignLib_StatesReadCrossOriginSheet_RealChrome(t *testing.T) {
+	designSkipIfNoBrowser(t)
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	d, c := designDaemon(t, &lib, &site)
+	cssOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		if r.URL.Path == "/remote.css" {
+			io.WriteString(w, `@import "imported.css"; .btn:active{color:red}`)
+			return
+		}
+		io.WriteString(w, ".btn:hover{background:blue}")
+	}))
+	t.Cleanup(cssOrigin.Close)
+	href := cssOrigin.URL + "/remote.css"
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<!doctype html><html><head><script>CSSStyleSheet.prototype.replaceSync = () => {throw Error("page override")}</script><link rel="stylesheet" href="%s"></head><body><button class="btn">Save</button></body></html>`, href)
+	}))
+	t.Cleanup(backend.Close)
+	dir := normalizePath(t.TempDir())
+	attachProjectSession(t, c, dir)
+	_, err := c.ProxyStart("css-states", backend.URL, 0, 0, dir)
+	require.NoError(t, err)
+	proxies := d.proxym.ListScoped(scope.Project(dir))
+	require.Len(t, proxies, 1)
+	base := strings.TrimRight(proxies[0].URL(), "/")
+	store, err := d.designStore(dir)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	v := &designVisitor{base: base, store: store, state: &designCrawlState{}}
+	// The ordinary CRAWL command permits only the proxy origin. Use its
+	// visitor and guard with the fixture's second loopback origin allowed,
+	// and launch Chrome with that guard's resolver pins as the crawl does.
+	guard := guardedCrawl(base, v.blockedNav, func(string) { cancel() })
+	guard.origins[crawlOrigin(cssOrigin.URL)] = true
+	pins, err := guard.browserPins(ctx, nil)
+	require.NoError(t, err)
+	sess := newCrawlBrowser(t.TempDir(), pins)
+	v.sess = sess
+	require.NoError(t, sess.Start(ctx))
+	defer sess.Stop(context.Background())
+	v.configureStates(ctx, d, dir)
+	require.NoError(t, guard.install(sess))
+	result := crawl.Run(ctx, []string{"/"}, crawl.Budget{MaxPages: 1}, v, nil)
+	require.Len(t, result.Visits, 1)
+	require.Empty(t, result.Visits[0].Error)
+	sum := store.States()
+	require.Contains(t, sum.Sheets.ViaText, cssOrigin.URL+"/imported.css")
+	require.Contains(t, sum.Sheets.ViaText, href, "notes %v, sheets %+v", v.stateNotes, sum.Sheets)
+	for _, family := range sum.Families {
+		for _, dim := range family.Dims {
+			if dim.ID == "self.pseudo.hover" && dim.BaseClass == "btn" {
+				return
+			}
+		}
+	}
+	t.Fatalf("missing .btn:hover in %+v", sum)
+}
+
+func TestDesignLib_StatesIgnorePageOverrides_RealChrome(t *testing.T) {
+	designSkipIfNoBrowser(t)
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	d, c := designDaemon(t, &lib, &site)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, `<!doctype html><html><head><style>.btn:hover{color:red}</style></head><body>
+ <button class="btn">Save</button><script>
+ window.__agnt_cssstates = {extract(){return {variants:[{family:'x',fp:'y',dims:[{id:'self.class.evil',kind:'class',values:['off','on']}]}]}}};
+ CSSStyleSheet.prototype.replaceSync = function(){throw Error("page override")};
+ </script></body></html>`)
+	}))
+	t.Cleanup(backend.Close)
+	dir := normalizePath(t.TempDir())
+	attachProjectSession(t, c, dir)
+	_, err := c.ProxyStart("states-isolated", backend.URL, 0, 0, dir)
+	require.NoError(t, err)
+	filter := protocol.DirectoryFilter{Directory: dir}
+	_, err = c.DesignLibrary("CRAWL", filter, map[string]interface{}{"max_pages": 1})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		status, err := c.DesignLibrary("STATUS", filter, nil)
+		require.NoError(t, err)
+		return !status["crawl"].(map[string]interface{})["running"].(bool)
+	}, 2*time.Minute, 500*time.Millisecond)
+	store, err := d.designStore(dir)
+	require.NoError(t, err)
+	sum := store.States()
+	found := false
+	for _, f := range sum.Families {
+		for _, dim := range f.Dims {
+			require.NotEqual(t, "self.class.evil", dim.ID)
+			if dim.ID == "self.pseudo.hover" && dim.BaseClass == "btn" {
+				found = true
+			}
+		}
+	}
+	require.True(t, found, "missing .btn:hover in %+v", sum)
 }

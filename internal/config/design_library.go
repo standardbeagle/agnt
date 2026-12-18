@@ -1,0 +1,51 @@
+package config
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/sblinch/kdl-go/document"
+)
+
+type DesignLibraryConfig struct {
+	Exclusive [][]string
+}
+
+// UnmarshalKDL preserves repeated exclusive nodes and validates the groups together.
+func (c *DesignLibraryConfig) UnmarshalKDL(node *document.Node) error {
+	if len(node.Arguments) != 0 || node.Properties.Len() != 0 {
+		return fmt.Errorf("design-library expects exclusive nodes")
+	}
+	owners := map[string]int{}
+	for i, group := range c.Exclusive {
+		for _, name := range group {
+			owners[name] = i
+		}
+	}
+	for _, n := range node.Children {
+		i := len(c.Exclusive)
+		if nodeName(n) != "exclusive" || len(n.Children) != 0 || n.Properties.Len() != 0 {
+			return fmt.Errorf("design-library: expected exclusive followed by class names, got %q", nodeName(n))
+		}
+		var group []string
+		for _, a := range n.Arguments {
+			name, ok := a.Value.(string)
+			if !ok || strings.TrimSpace(name) == "" {
+				return fmt.Errorf("design-library exclusive group %d requires nonempty strings", i+1)
+			}
+			if prev, seen := owners[name]; seen {
+				if prev == i {
+					continue
+				}
+				return fmt.Errorf("design-library exclusive groups %d %q and %d %s overlap on %q", prev+1, c.Exclusive[prev], i+1, n.String(), name)
+			}
+			owners[name] = i
+			group = append(group, name)
+		}
+		if len(group) < 2 {
+			return fmt.Errorf("design-library exclusive group %d needs at least two distinct names", i+1)
+		}
+		c.Exclusive = append(c.Exclusive, group)
+	}
+	return nil
+}

@@ -92,6 +92,9 @@ type AgntConfig struct {
 	Mocks *MocksConfig `kdl:"mocks"`
 	Crawl *CrawlConfig `kdl:"crawl"`
 
+	// DesignLibrary declares mutually exclusive component states.
+	DesignLibrary *DesignLibraryConfig `kdl:"design-library"`
+
 	// Warnings holds non-fatal configuration warnings collected at parse
 	// time (e.g. a script that depends-on a non-autostart script, which with
 	// the default dep timeout of 0 would hang autostart forever with no

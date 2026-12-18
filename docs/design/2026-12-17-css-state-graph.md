@@ -133,21 +133,21 @@ The new record sits **beside** today's hover/focus `States` map. It doesn't repl
    - Same-origin and constructed sheets are walked through CSSOM `cssRules`, recursing into `@media`, `@container`, `@supports`, `@layer`, `@scope` and nested style rules.
    - Cross-origin sheets are read with `CSS.getStyleSheetText`, loaded into a `new CSSStyleSheet()` with `replaceSync`, and then walked the same way.
    - An `@import`ed sheet arrives as its own `styleSheetAdded`.
-   - Any sheet that can't be read either way is listed as **unread**, by URL.
+   - Unread sheets are counted and listed by URL. A sheet without a URL uses `inline:<owner tag>#<index>`, with `constructed` for an ownerless sheet.
 3. **Nesting.** Nested selectors are made absolute the way the CSS Nesting spec does it. Each `&` becomes `:is(<parent>)`. A nested selector with no `&` gets `& ` prepended if it begins with a combinator (`> .x`, `+ .x`, `~ .x`), and `& ` (descendant) otherwise. CDP's `nestingSelectors` is used as a cross-check in tests. Anything that can't be resolved is counted as **unresolved**.
 4. **Selectors.** Each absolute selector list is parsed with **parsel** (MIT, about 2.3 kB gzipped, [GitHub](https://github.com/LeaVerou/parsel)), vendored with its licence. No Go library exposes a selector AST: cascadia and ericchiang/css are only matchers, and tdewolff/parse is a lexer.
 
-**Classifying each selector.** The steps run in order, per variant of the family, except that row 8 (structural) is checked first: a selector with any structural part is structural. Otherwise the first step that applies wins. Row 6 needs a BEM prefix match or an observation; a class with neither falls to row 7.
+**Classifying each selector.** The steps run in order, per variant of the family, except that row 8 (structural) is checked first: a selector with any structural part is structural. Otherwise the first step that applies wins. Row 6 needs a BEM prefix match or an observation. Unmatched static selectors such as `.footer` and `.p-4` go in `unmatchedStatic`.
 
 | # | Subject compound (rightmost) | Result |
 |---|---|---|
 | 1 | Has a pseudo-element (`::before`, `::after`, `::placeholder`, …) | The rule styles a pseudo-element of the subject. It is classified on the originating compound by steps 2–8, and recorded with `pseudo-element: <name>`. Its effect is read from `pseudoElements` in the matched styles. |
-| 2 | Uses `:host`, `:host()` or `::slotted()` | **shadow-scoped**. Matched only inside the owning shadow root's host family. Otherwise recorded and counted. |
+| 2 | Uses `:host`, `:host()` or `::slotted()` | Match the host against host examples and the slotted argument against examples assigned to a slot of this root. `:host(.x)` yields `self.class.x` even when the class is absent. Record unmatched selectors in `shadowScoped`. |
 | 3 | Only a type selector or `*`, plus state parts (`a:hover`, `button:disabled`) | **global**. Listed once, under "global states". |
 | 4 | Has a class carried by every example **of this variant**, and the rule has no other class (`.btn {…}`, `.hover\:bg-blue-600:hover`) | That class is an **anchor**. The remaining parts are state parts. This is how utility-first CSS works: `hover:bg-blue-600` is an anchor class of the variants that carry it, and `:hover` is the state. |
 | 5 | Has an anchor class **and** another class (`.btn.is-loading`) | The other class is a **modifier** of that anchor, and becomes a state dimension **even when every example carries it**. A rule that pairs it with the anchor is the evidence that it is a modifier. This guards the uniform-state family where, for example, every crawled button was loading. |
-| 6 | A single class C, not carried by every example (`.btn--primary`) | A **standalone modifier**, matched through a separate **prefix index** (BEM `block--mod`, `block__elem--mod`) against the family's anchors. Confidence `high` if C was observed on an example of this family and on no other family, `medium` if observed on several families, `low` (naming) if never observed but its prefix matches an anchor. |
-| 7 | State parts only, no class or type (`.is-active` with no owner, `[aria-busy]` alone) | **unresolvable**. Counted, not enumerated. |
+| 6 | A single class C carried by some examples, or a BEM modifier (`.btn--primary`) | A **standalone modifier**, matched through a separate **prefix index** (BEM `block--mod`, `block__elem--mod`) against the family's anchors. Confidence `high` if C was observed on an example of this family and on no other family, `medium` if observed on several families, `low` (naming) if never observed but its prefix matches an anchor. |
+| 7 | State parts only, without a class, type, ID or other stable subject (`:hover`, `[aria-busy]` alone) | **unresolvable**. Counted and listed up to 200. |
 | 8 | Contains `:has()`, `:nth-*`, or `:not()`/`:is()`/`:where()` over structural arguments | **structural**. Recorded and counted, not varied. |
 
 **State parts inside `:is()`, `:where()` and `:not()` are read like plain state parts when their arguments are**:
@@ -158,7 +158,7 @@ The new record sits **beside** today's hover/focus `States` map. It doesn't repl
 - **Ancestor and sibling compounds.** State parts on compounds other than the subject (`.dark .btn`, `.group:hover .x`, `.peer:checked ~ .x`) become `context` dimensions, anchored on that compound's stable part and keeping the combinator kind.
 - **Attributes** are split two ways. `[data-state]` with every example carrying it is stable presence. `[data-state=open]` and `[data-state=closed]` are values of one `attr-value` dimension, whatever the examples currently hold.
 - **At-rules.** `@media` and `@container` conditions become `media` and `container` dimensions. `@layer`, `@supports` and `@scope` are recorded but are not dimensions.
-- **Candidate check.** A rule applies to a variant when an example `matches()` the selector with its state parts removed, re-parsed by parsel. The browser does the match. If removing the state parts leaves nothing valid, the rule falls back to row 7.
+- **Candidate check.** A rule applies to a variant when an example `matches()` the selector with its state parts removed, re-parsed by parsel. The browser does the match. For row 6 the example itself must carry the modifier or its inferred block. Row 7 applies only to a state-only subject.
 
 **Bounds.** These hold per crawl and are reported when hit:
 
@@ -168,6 +168,16 @@ The new record sits **beside** today's hover/focus `States` map. It doesn't repl
 | Dimensions per family | 32 | Kept by confidence, then by rule count. The rest are listed |
 | Values per dimension | 16 | Kept by rule count. The rest are listed |
 | Planning time per family | 2 s | Planning stops there and the remainder is listed |
+
+**S1 extraction decisions (2026-12-17)**
+
+- Each navigation creates the `agnt-css-states` isolated world in the content frame. Both CSSOM discovery and extraction use its document and JavaScript built-ins. CDP supplies text from that frame only. Since `replaceSync` drops imports, the reader resolves import URLs relative to the parent sheet and follows available CDP texts recursively. Missing texts count as unread.
+- Structural checks include arguments of host and slot selectors and precede all shadow diagnostics. Diagnostic lists retain up to 200 entries. Summary lists deduplicate across routes and counts retain observation totals. `unmatched` counts stateful selectors whose stable subject missed the sample.
+- Row 4 keeps ordinary shared classes as anchors. In row 6, direct observation of the modifier suffices even when its BEM block is missing. Only an inferred block match without observation gets naming-only evidence.
+- For context classes such as `dark`, `light`, `theme-*`, `is-*` and `has-*`, the other stable parts supply the anchor. For example, `html.dark .btn` yields `ancestor(html).class.dark`. Each variant gets independent ownership evidence for media and container dimensions.
+- Attribute presence uses flags until an equality selector supplies values. Promotion preserves operator evidence such as `^=prefix` under the same 16-value limit. Each value counts distinct rule keys across routes and variants. Stored pages record the key subset when a value has fewer supporting rules than its dimension.
+- Discrete media dimensions expose the feature’s settings. The source keeps the complete query that selected the rule. `media.width` holds normalized range strings. The color scheme’s `absent` value means none of the recorded conditions applies.
+- Rule identity combines a sheet fingerprint with its CSSOM index path. External sheets use the URL, inline and constructed sheets use owner order and a text hash. Sheet reads count observations. Rule totals count distinct identities. Before evaluation the daemon reserves the remaining budget. It charges the new keys reported by the browser even if the page exceeds storage limits and releases the reservation if evaluation fails. Known keys remain readable at zero budget. Skipped new style rules increment `notIndexed`.
 
 **Confidence:**
 - `high`: rows 4 and 5 on a variant with 3 or more examples, or row 6 observed on this family only.

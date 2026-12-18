@@ -36,8 +36,9 @@ type Page struct {
 	VisitedAt time.Time `json:"visited_at"`
 	// Gen is the crawl that read it (Store.BeginCrawl); 0 for a page added
 	// outside a crawl.
-	Gen int     `json:"gen"`
-	Obs PageObs `json:"obs"`
+	Gen    int         `json:"gen"`
+	Obs    PageObs     `json:"obs"`
+	States *StatesPage `json:"states,omitempty"`
 }
 
 // Crawl records the last crawl's outcome for the view and status.
@@ -48,6 +49,7 @@ type Crawl struct {
 	Failed    int            `json:"failed"`
 	Stopped   string         `json:"stopped"`
 	Skipped   map[string]int `json:"skipped,omitempty"`
+	Notes     []string       `json:"notes,omitempty"`
 	Errors    []string       `json:"errors,omitempty"` // first few page errors, "path: error"
 	// Routes a budget kept the crawl from (up to 100), and how many in all.
 	Unvisited      []string `json:"unvisited,omitempty"`
@@ -72,9 +74,10 @@ type Crawl struct {
 }
 
 type file struct {
-	Version int              `json:"version"`
-	Pages   map[string]*Page `json:"pages"`
-	Shots   map[string]int   `json:"shots"` // variant fp -> bytes on disk
+	Version   int              `json:"version"`
+	Exclusive [][]string       `json:"exclusive,omitempty"`
+	Pages     map[string]*Page `json:"pages"`
+	Shots     map[string]int   `json:"shots"` // variant fp -> bytes on disk
 	// ShotGen is the crawl that took each screenshot: one from an earlier
 	// crawl is retaken when its variant is seen again, and shown as older.
 	ShotGen map[string]int `json:"shot_gen,omitempty"`
@@ -124,6 +127,9 @@ func Open(projectDir string) (*Store, error) {
 		f.Shots = map[string]int{}
 	}
 	for k, p := range f.Pages {
+		if p != nil && p.States != nil && p.States.Version != StatesVersion {
+			p.States = nil
+		}
 		if p == nil || p.Obs.Validate() != nil {
 			delete(f.Pages, k)
 		}
@@ -135,10 +141,15 @@ func Open(projectDir string) (*Store, error) {
 // Add records a page observation under its route, replacing that route's
 // previous one. The observation must already be validated.
 func (s *Store) Add(obs PageObs, at time.Time) {
+	s.AddWithStates(obs, at, nil)
+}
+
+// AddWithStates replaces both observations atomically, including on a failed CSS reading.
+func (s *Store) AddWithStates(obs PageObs, at time.Time, states *StatesPage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	route := coverage.Template(obs.URL)
-	s.data.Pages[route] = &Page{Route: route, Path: obs.URL, VisitedAt: at, Gen: s.data.Gen, Obs: obs}
+	s.data.Pages[route] = &Page{Route: route, Path: obs.URL, VisitedAt: at, Gen: s.data.Gen, Obs: obs, States: states}
 	for len(s.data.Pages) > MaxPages {
 		s.dropOldestLocked()
 	}
