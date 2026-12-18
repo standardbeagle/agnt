@@ -218,6 +218,7 @@
       xpath: generateXPath(element),
       beforeScreenshotId: null,
       changes: [],
+      requests: [],
       originalValues: {}
     };
     state.ledgers.push(ledger);
@@ -250,7 +251,7 @@
   function allLedgersWithChanges() {
     var out = [];
     for (var i = 0; i < state.ledgers.length; i++) {
-      if (state.ledgers[i].changes && state.ledgers[i].changes.length > 0) {
+      if (state.ledgers[i].changes.length || state.ledgers[i].requests.length) {
         out.push(state.ledgers[i]);
       }
     }
@@ -271,7 +272,7 @@
   function totalPendingChanges() {
     var total = 0;
     for (var i = 0; i < state.ledgers.length; i++) {
-      if (state.ledgers[i].changes) total += state.ledgers[i].changes.length;
+      total += state.ledgers[i].changes.length + state.ledgers[i].requests.length;
     }
     var narrows = narrowOnlyWithChanges();
     for (var ni = 0; ni < narrows.length; ni++) {
@@ -2946,7 +2947,7 @@
         // The palette hid (Escape, a press on the page, delete). A palette
         // hide never closes the editor: the editor has its own outside-click
         // (which honours the pin) and its own Escape. The one exception is
-        // the palette's delete — the element is gone, so there is nothing
+        // a detached element — the element is gone, so there is nothing
         // left to edit. applyingRemoteDesignState suppresses our deselect
         // re-broadcast so the round-trip terminates.
         if (state.selectedElement && !state.selectedElement.isConnected) {
@@ -5358,10 +5359,10 @@
       var key = k + '|' + label;
       if (!ledger.originalValues[key]) {
         var orig;
-        if (k === 'transform') orig = (info.prevRule && info.prevRule.transform) || 'none';
+        if (k === 'transform') orig = (info.before && info.before.transform) || (info.prevRule && info.prevRule.transform) || 'none';
         else orig = info.before && info.before[k] ? info.before[k] : getComputedStyle(el).getPropertyValue(k).trim();
         var src = null;
-        if (k !== 'transform') {
+        if (k !== 'transform' || (info.before && info.before.transform && info.before.transform !== 'none')) {
           try { src = label === 'inline' ? authoredSourceFor(el, k) : authoredSource(el, k, '', label); } catch (e) { src = null; }
           if (src && src.selector && !src.base && src.value && label !== 'inline') orig = src.value;
         }
@@ -5379,7 +5380,14 @@
           ledger.changes[c].current = info.props[k];
           ledger.changes[c].token = token;
           ledger.changes[c].resize = info.kind || 'resize';
-          if (fixedNote) ledger.changes[c].fixedNote = fixedNote;
+          // Successive drags share one queued change. Describe its first
+          // value and final preview, including an earlier switch to px.
+          var queued = ledger.changes[c];
+          if (k !== 'transform' && (fixedNote || queued.fixedNote)) {
+            queued.fixedNote = k + ' was ' + queued.original +
+              (/px$/i.test(queued.current) ? ', now ' + queued.current + ' fixed' : ', kept as ' + queued.current);
+          } else if (fixedNote) queued.fixedNote = fixedNote;
+          else delete queued.fixedNote;
           found = true;
           break;
         }
@@ -5463,8 +5471,8 @@
       if (item.fixedNotes) {
         var fParts = [];
         for (var fk in item.fixedNotes) {
-          if (Object.prototype.hasOwnProperty.call(item.fixedNotes, fk) && item.fixedNotes[fk]) {
-            fParts.push(fk + ': ' + item.fixedNotes[fk]);
+          if (Object.prototype.hasOwnProperty.call(item.fixedNotes, fk) && / fixed$/.test(item.fixedNotes[fk])) {
+            fParts.push(item.fixedNotes[fk]);
           }
         }
         if (fParts.length) {
@@ -5589,13 +5597,114 @@
     } catch (e) { /* handles follow on the next scroll */ }
   }
 
-  // warnUndoneOnPageOnly: an undo of a change the AI already has (it was
-  // attached) changes the page, not the attachment. Say so every time.
-  function warnUndoneOnPageOnly(what) {
+  // Requests share the element ledger and history, but must never coalesce
+  // with a typed CSS value for the same property.
+  function queueRequests(items, redoing) {
+    if (!state.isOpen || !items.length) return false;
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var el = item.element;
+      getLedger(el, true).requests.push(item.change);
+      if (item.change.kind === 'remove') {
+        el.style.setProperty('display', 'none', 'important');
+        notifyTransformMoved(el);
+      }
+    }
+    if (!redoing) state.redo = [];
+    state.history.push({ id: nextHistoryId(), element: items[0].element,
+      kind: items[0].change.kind, requests: items, at: Date.now() });
+    if (state.history.length > 200) state.history.shift();
+    updateAttachButton();
+    updateSelectionOutlines();
+    return true;
+  }
+
+  function queueRemove(el) {
+    if (!state.isOpen || el !== state.selectedElement || isElementLockedByFrame(el)) return false;
+    var excerpt = el.outerHTML.slice(0, 200);
+    var selector = state.selector;
+    var source = authoredSourceFor(el, 'display');
+    var change = {
+      kind: 'remove', selector: selector, excerpt: excerpt, property: 'display', scope: 'inline',
+      display: el.style.display, priority: el.style.getPropertyPriority('display'),
+      original: getComputedStyle(el).display, current: 'none', source: source && source.selector ? source : null,
+      // Both the browser and the overlay print fixedNote verbatim.
+      fixedNote: 'Remove this element ' + selector + ' from the source. Preview only uses display: none. ' + excerpt
+    };
+    return queueRequests([{ element: el, change: change }]);
+  }
+
+  function restoreRemoval(el, item) {
+    if (item.display) el.style.setProperty('display', item.display, item.priority);
+    else el.style.removeProperty('display');
+    notifyTransformMoved(el);
+  }
+
+  function resetRequests(ledger) {
+    if (!ledger.requests) return;
+    for (var i = ledger.requests.length - 1; i >= 0; i--) {
+      var change = ledger.requests[i];
+      if (change.kind === 'remove') restoreRemoval(ledger.element, change);
+    }
+    ledger.requests = [];
+  }
+
+  // Capture the final attached values before Attach clears the ledgers.
+  // A single drag may have changed more than one property and element.
+  function attachedChangesFor(entry) {
+    var items = [];
+    function add(el, change) {
+      var ledger = getLedger(el, false);
+      items.push({ element: el, selector: change.selector || (ledger && ledger.selector) || safeGenerateSelector(el),
+        change: change });
+    }
+    if (entry.isRuleEdit) {
+      for (var r = 0; r < state.ruleEdits.length; r++) {
+        var rule = state.ruleEdits[r];
+        if (rule.id === entry.ruleEditId) add(entry.element, rule);
+      }
+    } else {
+      var parts = entry.multi ? entry.subs : [entry];
+      for (var i = 0; i < parts.length; i++) {
+        var el = parts[i].elementRef || entry.element;
+        var ledger = getLedger(entry.variable ? state.selectedElement : el, false);
+        if (!ledger) continue;
+        for (var j = 0; j < ledger.changes.length; j++) {
+          var ch = ledger.changes[j];
+          if (ch.scope !== (entry.scopeSelector || entry.scope || 'inline')) continue;
+          if (entry.resize ? parts[i].props[ch.property] : ch.property === entry.property) add(el, ch);
+        }
+      }
+    }
+    return items;
+  }
+
+  function warnUndoneOnPageOnly(what, entry) {
     var toast = window.__devtool_toast;
-    var msg = what + ' was already attached. Remove that attachment in agnt\'s message panel, or tell your AI to drop the change.';
+    var msg = what + ' was already attached. Your AI still has that change.';
+    var actions = [];
+    if (entry.sent && entry.sent.length) {
+      actions.push({ label: 'Revert the change you sent', onClick: function() {
+        var items = entry.sent.map(function(item) {
+          var ch = item.change;
+          var selector = item.selector || ch.selector;
+          var original = ch.original;
+          if (!ch.resize && !ch.kind && !entry.prevInline && !entry.prevScoped && ch.source && ch.source.value && !ch.source.via) {
+            original = ch.source.value;
+          }
+          return { element: item.element, change: {
+            kind: 'revert', selector: selector, property: ch.property, scope: ch.scope || 'inline',
+            original: ch.current, current: original, source: ch.source,
+            fixedNote: ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
+              'Revert the change you sent for ' + selector + ': put ' + ch.property +
+              ' back from ' + ch.current + ' to ' + original + '.'
+          } };
+        });
+        if (!queueRequests(items)) showNotice('warning', 'Revert not queued', 'Open Inspect to queue a revert.');
+      } });
+    }
     if (toast && typeof toast.show === 'function') {
-      toast.show({ type: 'warning', title: 'Undone on the page only', message: msg });
+      toast.show({ type: 'warning', title: 'Undone on the page only', message: msg, actions: actions });
     } else {
       console.warn('[StyleEditor] Undone on the page only: ' + msg);
     }
@@ -5938,7 +6047,7 @@
 
     if (!state.undoing) {
       var top = state.history[state.history.length - 1];
-      var canCoalesce = !(opts && opts.commitStep) && top && top.multi && !top.resize &&
+      var canCoalesce = !(opts && opts.commitStep) && top && !top.attached && top.multi && !top.resize &&
         top.property === property && (top.scope || 'inline') === label &&
         ((opts && opts.coalesceWithTop) || (now - top.at < 800)) &&
         top.subs && top.subs.length === subs.length;
@@ -6038,7 +6147,10 @@
       ov.inline = inlineNow ? String(inlineNow).trim() : '';
       rememberWritten(element, property, ov.inline, ov.source);
       for (var rc = 0; rc < state.changes.length; rc++) {
-        if (state.changes[rc].property === property && state.changes[rc].scope === 'inline') delete state.changes[rc].resize;
+        if (state.changes[rc].property === property && state.changes[rc].scope === 'inline') {
+          delete state.changes[rc].resize;
+          delete state.changes[rc].fixedNote;
+        }
       }
     }
 
@@ -6193,7 +6305,7 @@
     if (!state.undoing) {
       var now = Date.now();
       var top = state.history[state.history.length - 1];
-      if (!(opts && opts.commitStep) && top && top.element === element && top.property === property && top.scope === label && now - top.at < 800) {
+      if (!(opts && opts.commitStep) && top && !top.attached && top.element === element && top.property === property && top.scope === label && now - top.at < 800) {
         top.at = now;
       } else {
         if (!state.redoing) state.redo = [];
@@ -6248,7 +6360,7 @@
     if (state.undoing) return;
     var now = Date.now();
     var top = state.history[state.history.length - 1];
-    if (!forceNewStep && top && top.element === element && top.property === property && !top.scope && now - top.at < 800) {
+    if (!forceNewStep && top && !top.attached && top.element === element && top.property === property && !top.scope && now - top.at < 800) {
       top.at = now;
       return;
     }
@@ -6272,6 +6384,22 @@
     }
     var entry = state.history.pop();
     if (!entry) return false;
+    if (entry.requests) {
+      for (var qi = 0; qi < entry.requests.length; qi++) {
+        var item = entry.requests[qi];
+        var ledger = getLedger(item.element, false);
+        if (ledger && !entry.attached) {
+          var index = ledger.requests.indexOf(item.change);
+          if (index !== -1) ledger.requests.splice(index, 1);
+        }
+        if (item.change.kind === 'remove') restoreRemoval(item.element, item.change);
+      }
+      state.redo.push(entry);
+      updateAttachButton();
+      updateSelectionOutlines();
+      if (entry.attached) warnUndoneOnPageOnly('The ' + entry.kind + ' request', entry);
+      return true;
+    }
     if (entry.isRuleEdit && entry.subs && entry.subs.length > 0) {
       var hadConvert = false;
       var ruleWasGone = false;
@@ -6358,7 +6486,7 @@
           if (ruleWasGone) {
             showNotice('warning', 'Stylesheet reloaded', 'the stylesheet was reloaded; the attachment still carries this change');
           } else {
-            warnUndoneOnPageOnly((entry.selector ? entry.selector + ' ' : '') + entry.property);
+            warnUndoneOnPageOnly((entry.selector ? entry.selector + ' ' : '') + entry.property, entry);
           }
         }
       } finally {
@@ -6466,7 +6594,7 @@
         if (entry.attached) {
           warnUndoneOnPageOnly(entry.resize
             ? ('The ' + (entry.kind === 'move' ? 'move' : 'resize'))
-            : (entry.property + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : '')));
+            : (entry.property + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : '')), entry);
         }
       } finally {
         state.undoing = false;
@@ -6500,7 +6628,7 @@
         for (var ss = 0; ss < state.sections.length; ss++) {
           if (typeof state.sections[ss].refreshRows === 'function') state.sections[ss].refreshRows();
         }
-        if (entry.attached) warnUndoneOnPageOnly('The token ' + entry.property);
+        if (entry.attached) warnUndoneOnPageOnly('The token ' + entry.property, entry);
         return true;
       }
       if (entry.resize && entry.queued) {
@@ -6524,7 +6652,7 @@
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         notifyTransformMoved(el);
         if (entry.attached || el !== state.selectedElement) {
-          warnUndoneOnPageOnly('The ' + (entry.kind === 'move' ? 'move' : 'resize') + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : ''));
+          warnUndoneOnPageOnly('The ' + (entry.kind === 'move' ? 'move' : 'resize') + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : ''), entry);
         }
         return true;
       }
@@ -6590,7 +6718,7 @@
           }
         }
         bumpFrameRevisionsForElement(el, entry.property, entry.scope);
-        if (entry.attached || (el !== state.selectedElement && !state.applyingFrameOp)) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')');
+        if (entry.attached || (el !== state.selectedElement && !state.applyingFrameOp)) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')', entry);
         return true;
       }
       if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
@@ -6651,7 +6779,7 @@
         }
       }
       bumpFrameRevisionsForElement(el, entry.property, 'inline');
-      if ((el !== state.selectedElement && !state.applyingFrameOp) || entry.attached) warnUndoneOnPageOnly(entry.property);
+      if ((el !== state.selectedElement && !state.applyingFrameOp) || entry.attached) warnUndoneOnPageOnly(entry.property, entry);
     } finally {
       state.undoing = false;
     }
@@ -6777,6 +6905,13 @@
     }
     var r = state.redo.pop();
     if (!r) return false;
+    if (r.requests) {
+      if (r.kind === 'remove' && (!r.element.isConnected || !isInSelection(r.element))) {
+        showNotice('warning', 'Nothing redone', 'Redo skipped: the selection has changed.');
+        return true;
+      }
+      return queueRequests(r.requests, true);
+    }
     if (r.kind === 'rule-edit') {
       var rWhy = '';
       if (state.scope !== 'base') rWhy = 'Edit is set to ' + editScopeLabel() + ', not the base style';
@@ -18042,7 +18177,7 @@
     if (!state.undoing) {
       var now = Date.now();
       var top = state.history[state.history.length - 1];
-      if (!(top && top.variable && top.element === scopeElement && top.property === name && now - top.at < 800)) {
+      if (!(top && !top.attached && top.variable && top.element === scopeElement && top.property === name && now - top.at < 800)) {
         if (!state.redoing) state.redo = [];
         state.history.push({ element: scopeElement, property: name, variable: true, scopeSelector: scopeSelector,
           prevInline: scopeElement.style.getPropertyValue(name), at: now });
@@ -18120,6 +18255,7 @@
     }];
     for (var li = 0; li < ledgersToReset.length; li++) {
       var ledger = ledgersToReset[li];
+      resetRequests(ledger);
       var keys = Object.keys(ledger.originalValues || {});
       for (var i = 0; i < keys.length; i++) {
         var orig = ledger.originalValues[keys[i]];
@@ -19023,6 +19159,7 @@
       normCur,
       sourceRuleKey(ch.source),
       ch.resize || '',
+      ch.kind || '',
       ch.fixedNote || '',
       ch.token || '',
       ch.fontNote || '',
@@ -19046,8 +19183,9 @@
     var groupByKey = {};
     for (var li = 0; li < ledgers.length; li++) {
       var ledger = ledgers[li];
-      for (var ci = 0; ci < ledger.changes.length; ci++) {
-        var ch = ledger.changes[ci];
+      var changes = ledger.changes.concat(ledger.requests);
+      for (var ci = 0; ci < changes.length; ci++) {
+        var ch = changes[ci];
         var key = changeGroupKey(ch);
         var grp = groupByKey[key];
         if (!grp) {
@@ -19341,6 +19479,7 @@
     }
     for (var hi = 0; hi < state.history.length; hi++) {
       var he = state.history[hi];
+      if (he.attached) continue;
       if (he.isRuleEdit && (attachedRuleIds[he.ruleEditId] || (he.subs && he.subs.some(function(s) { return s.type === 'convert'; })))) {
         he.attached = true;
       } else if (he.narrowOnly && attachedNarrowKeys[he.narrowKey]) {
@@ -19357,12 +19496,14 @@
       } else if (attachedEls.indexOf(he.element) !== -1 && (!he.resize || he.queued)) {
         he.attached = true;
       }
+      if (he.attached) he.sent = he.requests || attachedChangesFor(he);
     }
 
     // Attached changes are the AI's now: clear all ledgers so a second attach
     // sends only what changed since and never the same change twice.
     for (var cl = 0; cl < state.ledgers.length; cl++) {
       state.ledgers[cl].changes = [];
+      state.ledgers[cl].requests = [];
       state.ledgers[cl].originalValues = {};
       delete state.ledgers[cl].elementGone;
       delete state.ledgers[cl].goneElementDesc;
@@ -19400,7 +19541,7 @@
   // element or closes go into the message panel rather than vanish (the
   // page would still show them, with nothing on its way to the AI).
   // An element that left the page (a client-side navigation re-rendered
-  // it, or the palette deleted it) still has its changes attached: the user
+  // it) still has its changes attached: the user
   // made them, and the page alone no longer shows them. The attachment says
   // the element is gone, and a toast says what happened.
   function attachPending() {
@@ -19456,9 +19597,9 @@
   function getChanges(element) {
     if (element) {
       var ledger = getLedger(element, false);
-      return ledger ? ledger.changes.slice() : [];
+      return ledger ? ledger.changes.concat(ledger.requests) : [];
     }
-    return state.changes.slice();
+    return state.selectedElement ? getChanges(state.selectedElement) : state.changes.slice();
   }
 
   // Find the React fiber key on an element.
@@ -20428,6 +20569,7 @@
     if (!targetEl) return;
     var ledger = getLedger(targetEl, false);
     if (ledger) {
+      resetRequests(ledger);
       var keys = Object.keys(ledger.originalValues || {});
       for (var i = 0; i < keys.length; i++) {
         var orig = ledger.originalValues[keys[i]];
@@ -21445,7 +21587,9 @@
     // row (one history step, every selected element).
     editProperty: function(property, value) { applyInlineStyleEdit(property, value, undefined, undefined, { commitStep: true }); refreshAllRuleEditSlots(); },
     scopeResize: scopeResize,
+    getScopedValue: getScopedValue,
     queueResize: queueResize,
+    queueRemove: queueRemove,
     queueMultiResize: queueMultiResize,
     setScope: setScope,
     editScopeLabel: editScopeLabel,

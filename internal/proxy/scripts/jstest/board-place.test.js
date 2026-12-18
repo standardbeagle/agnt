@@ -15,13 +15,14 @@ const EMPTY = '<h1>Dashboard</h1>';
 const FULL = '<section class="stats"><h2>Revenue</h2><p>One</p></section><section class="list"><table><tbody><tr><td>x</td></tr></tbody></table><p>' +
   'A long page of real content. '.repeat(12) + '</p></section>';
 
-function boot({ main = EMPTY, path = '/dashboard', width = 944, store } = {}) {
+function boot({ main = EMPTY, path = '/dashboard', width = 944, store, clock } = {}) {
   rt = loadBundle({
     html: APP.replace('MAIN', main), url: 'http://proxy.test' + path,
     before: (win) => {
       for (const l of ['log', 'warn', 'error']) win.console[l] = () => {};
       win.fetch = () => new Promise(() => {});
       if (store) win.sessionStorage.setItem('__devtool_board_draft', store);
+      if (clock) win.Date.now = clock;
       const real = win.Element.prototype.getBoundingClientRect;
       win.Element.prototype.getBoundingClientRect = function() {
         if (this.id === '__devtool-board-spot' && this.isConnected) return { left: 0, top: 80, right: rt_width(), bottom: 400, width: rt_width(), height: 320, x: 0, y: 80 };
@@ -178,12 +179,18 @@ describe('staying on a page that re-renders', () => {
   });
 
   it('stops fighting a page that keeps removing it', async () => {
-    const { w, B, spot } = boot();
+    // Eviction is "removed 20 times within 3 s of the keeper's clock". The
+    // test owns that clock (5 ms per reading), so a loaded runner stretching
+    // wall time can no longer push the 20 removals out of the window. It
+    // then waits for the state, not for a fixed time: each removal round
+    // trip costs a 16 ms timer, which a busy runner also stretches.
+    let now = 1_000_000;
+    const { w, B, spot } = boot({ clock: () => (now += 5) });
     B.newPageHere();
     const mo = new w.MutationObserver(() => { const s = spot(); if (s) s.remove(); });
     mo.observe(w.document.getElementById('content'), { childList: true });
     spot().remove();
-    await tick(1500);
+    for (let i = 0; i < 160 && B.where().state !== 'evicted'; i++) await tick(50);
     expect(B.where().state).toBe('evicted');
     expect(B.isOpen()).toBe(true);
     mo.disconnect();

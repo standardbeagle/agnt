@@ -363,35 +363,71 @@
     return false;
   }
 
-  // detectFluidSizing reports 'auto', '<n>%', or '<n>fr' when an element's
-  // authored size on axis ('width' or 'height') is fluid rather than a fixed
-  // length, or null if it already has a fixed length.
-  function detectFluidSizing(element, axis) {
-    if (!element) return null;
-    var raw = '';
-    if (element.style) {
-      raw = element.style.getPropertyValue(axis).trim();
+  // Read before the first preview. A second drag scales the previous
+  // preview, while the ledger keeps the original authored declaration.
+  function dragValue(el, prop, previous, scope) {
+    var se = window.__devtool_style_editor;
+    if (scope !== 'inline') {
+      var preview = se.getScopedValue(el, scope, prop);
+      if (preview) return preview;
+      var scoped = se.authoredSource(el, prop, '', scope);
+      if (scoped && !scoped.base && scoped.value) return scoped.value.trim();
     }
-    if (!raw) {
-      var se = window.__devtool_style_editor;
-      if (se) {
-        try {
-          var src = typeof se.authoredSourceFor === 'function'
-            ? se.authoredSourceFor(element, axis)
-            : (typeof se.authoredSource === 'function' ? se.authoredSource(element, axis, '') : null);
-          if (src && src.selector && src.value) raw = String(src.value).trim();
-          else if (!src || src.none) raw = 'auto';
-        } catch (e) { /* fall through */ }
+    if (previous && previous[prop]) return previous[prop];
+    var inline = el.style.getPropertyValue(prop);
+    if (inline) return inline.trim();
+    var src = se.authoredSourceFor(el, prop);
+    return (src && src.value || (prop === 'transform' ? 'none' : 'auto')).trim();
+  }
+
+  function scaledSize(item, axis, extra, primaryPx, targetPx) {
+    var oldPx = Math.max(0, item.rect[axis] - extra);
+    var newPx = oldPx && primaryPx > 0 ? oldPx * targetPx / primaryPx : oldPx + targetPx - primaryPx;
+    newPx = Math.max(0, MIN_SIZE - extra, newPx);
+    var old = item.before[axis];
+    var match = /^([+-]?(?:\d*\.)?\d+)(%|rem|em|fr|vw|vh|ch)$/i.exec(old);
+    var value = Math.round(newPx) + 'px';
+    if (match && oldPx > 0 && Number(match[1]) > 0) {
+      value = Number((Number(match[1]) * newPx / oldPx).toPrecision(4)) + match[2];
+      item.notes[axis] = axis + ' was ' + old + ', kept as ' + value;
+    } else if (!/^[\d.]+px$/i.test(old)) {
+      item.notes[axis] = axis + ' was ' + old + ', now ' + value + ' fixed';
+    }
+    return value;
+  }
+
+  // A translate percentage is relative to the translated box. For other
+  // lengths the browser's resolved matrix gives the old offset in pixels.
+  function moveAxis(raw, delta, size, resolved) {
+    if (!delta) return raw;
+    var m = /^([+-]?(?:\d*\.)?\d+)(%|rem|em|vw|vh|ch|px)?$/i.exec(raw);
+    if (!m) return null;
+    var n = Number(m[1]);
+    var unit = m[2] || 'px';
+    var factor = unit === 'px' ? 1 : unit === '%' ? size / 100 : resolved / n;
+    if (!isFinite(factor) || factor <= 0) return null;
+    return Number((n + delta / factor).toPrecision(4)) + unit;
+  }
+
+  function movedTransform(item, dx, dy) {
+    delete item.notes.transform;
+    var base = item.before.transform;
+    var m = /^translate([xy]?)\(\s*([^,\s]+)(?:,\s*([^\s]+))?\s*\)$/i.exec(base);
+    if (m) {
+      var vertical = m[1].toLowerCase() === 'y';
+      var x = moveAxis(vertical ? '0px' : m[2], dx, item.rect.width, item.matrix[4]);
+      var y = moveAxis(vertical ? m[2] : m[3] || '0px', dy, item.rect.height, item.matrix[5]);
+      if (x && y) {
+        var value = 'translate(' + x + ', ' + y + ')';
+        if (/%|rem|em|vw|vh|ch/i.test(base)) item.notes.transform = 'transform was ' + base + ', kept as ' + value;
+        return value;
       }
     }
-    if (!raw) {
-      var csVal = getComputedStyle(element).getPropertyValue(axis).trim();
-      if (!csVal || csVal === 'auto') raw = 'auto';
-      else raw = csVal;
-    }
-    if (!raw || raw === 'auto') return 'auto';
-    if (/%$/.test(raw) || /fr$/.test(raw)) return raw;
-    return null;
+    // Keep compound transforms intact behind a page-coordinate offset.
+    var offset = 'translate(' + dx + 'px, ' + dy + 'px)';
+    if (base === 'none') return offset;
+    item.notes.transform = 'transform was ' + base + ', added ' + offset + ' fixed';
+    return offset + ' ' + base;
   }
 
   function startDrag(ev, def, handleEl) {
@@ -422,18 +458,19 @@
         var er = el.getBoundingClientRect();
         var ecs = getComputedStyle(el);
         var eoid = el.getAttribute('data-devtool-oid');
-        var fluidW = detectFluidSizing(el, 'width');
-        var fluidH = detectFluidSizing(el, 'height');
+        var previous = st && eoid ? st.read(eoid) : null;
+        var scope = editScope();
         items.push({
           el: el,
           rect: { left: er.left, top: er.top, width: er.width, height: er.height },
-          before: {
-            width: ecs.width || (fluidW || (Math.round(er.width) + 'px')),
-            height: ecs.height || (fluidH || (Math.round(er.height) + 'px'))
+          before: def.move ? { transform: dragValue(el, 'transform', previous, scope) } : {
+            width: dragValue(el, 'width', previous, scope),
+            height: dragValue(el, 'height', previous, scope)
           },
           extra: boxExtra(ecs),
-          prevRule: st && eoid ? st.read(eoid) : null,
-          fluid: { width: fluidW, height: fluidH },
+          prevRule: previous,
+          matrix: def.move && /^matrix\(/.test(ecs.transform) ? ecs.transform.slice(7, -1).split(',').map(Number) : [],
+          notes: {},
           props: null
         });
       }
@@ -488,32 +525,18 @@
           var moveDy = primNext.y - primPrev.y;
           for (var mi = 0; mi < d.items.length; mi++) {
             var mItem = d.items[mi];
-            var pv = prevTranslate(mItem.prevRule);
-            var ntx = Math.round(pv.x + moveDx);
-            var nty = Math.round(pv.y + moveDy);
-            var mProps = {};
-            if (ntx !== 0 || nty !== 0) {
-              mProps.transform = 'translate(' + ntx + 'px, ' + nty + 'px)';
-            }
+            var mProps = { transform: movedTransform(mItem, moveDx, moveDy) };
             mItem.props = mProps;
             var mOid = store.ensureOID(mItem.el);
             store.upsert(mOid, mProps);
           }
         } else {
           var ex0 = d.extra || { w: 0, h: 0 };
-          var deltaW = d.def.ex && props.width ? (parseFloat(props.width) + ex0.w - d.rect.width) : 0;
-          var deltaH = d.def.ey && props.height ? (parseFloat(props.height) + ex0.h - d.rect.height) : 0;
           for (var ri = 0; ri < d.items.length; ri++) {
             var rItem = d.items[ri];
             var rProps = {};
-            if (d.def.ex) {
-              var nw = Math.max(MIN_SIZE, rItem.rect.width + deltaW);
-              rProps.width = Math.round(Math.max(0, nw - rItem.extra.w)) + 'px';
-            }
-            if (d.def.ey) {
-              var nh = Math.max(MIN_SIZE, rItem.rect.height + deltaH);
-              rProps.height = Math.round(Math.max(0, nh - rItem.extra.h)) + 'px';
-            }
+            if (d.def.ex) rProps.width = scaledSize(rItem, 'width', rItem.extra.w, d.rect.width - ex0.w, parseFloat(props.width));
+            if (d.def.ey) rProps.height = scaledSize(rItem, 'height', rItem.extra.h, d.rect.height - ex0.h, parseFloat(props.height));
             rItem.props = rProps;
             var rOid = store.ensureOID(rItem.el);
             store.upsert(rOid, rProps);
@@ -590,19 +613,6 @@
           scopedPrev = null;
         }
       }
-      var fixedNotes = null;
-      if (kind === 'resize' && item.fluid) {
-        if (item.props.width && item.fluid.width) {
-          fixedNotes = fixedNotes || {};
-          fixedNotes.width = 'was ' + item.fluid.width + '; now a fixed ' + item.props.width;
-          if (!item.before.width || item.before.width === item.fluid.width) item.before.width = item.fluid.width;
-        }
-        if (item.props.height && item.fluid.height) {
-          fixedNotes = fixedNotes || {};
-          fixedNotes.height = 'was ' + item.fluid.height + '; now a fixed ' + item.props.height;
-          if (!item.before.height || item.before.height === item.fluid.height) item.before.height = item.fluid.height;
-        }
-      }
       payloadItems.push({
         element: item.el,
         oid: oid,
@@ -611,7 +621,7 @@
         prevRule: item.prevRule,
         scopedPrev: scopedPrev,
         tokens: sizeTokens(item.props, d.dimCandidates),
-        fixedNotes: fixedNotes
+        fixedNotes: item.notes
       });
     }
     var ok = false;

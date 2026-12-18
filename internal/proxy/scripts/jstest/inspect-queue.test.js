@@ -30,8 +30,8 @@ const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit',
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
-async function boot() {
-  rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => MODULES.has(n)), {
+async function boot(withIndicator = false) {
+  rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => withIndicator ? n !== 'bootstrap' : MODULES.has(n)), {
     html: PAGE,
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
@@ -89,11 +89,12 @@ async function boot() {
   }
   const root = win.__devtoolGetMountRoot();
   const attached = [];
+  const format = withIndicator && win.__devtool_indicator.formatStyleEdit;
   win.__devtool_indicator = { addAttachment: (type, data) => attached.push({ type, data }) };
   return {
     win,
     root,
-    attached,
+    attached, format,
     se: win.__devtool_style_editor,
     transform: win.__devtool_transform,
     el: (id) => win.document.getElementById(id),
@@ -401,6 +402,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       expect(k.shows(t), `${k.name}: undo after attach changes the page`).toBe(false);
       expect(queued(t, k), `${k.name}: and leaves the queue empty`).toBeUndefined();
       expect(toasts(t), `${k.name}: and says the attachment still carries it`).toContain('already attached');
+      expect(toasts(t)).toContain('Revert the change you sent');
     });
 
     it(`${k.name}: Reset All takes it off the page and out of the queue`, async () => {
@@ -445,6 +447,80 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       expect(t.se.getChanges()).toEqual([]);
     });
   }
+
+  it('undo after Attach offers a queued revert with its own undo, redo and attachment', async () => {
+    const t = await boot(true);
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    await tick(10);
+    attach(t);
+    undo(t);
+    expect(t.el('a').style.padding).toBe('');
+    expect(t.se.getChanges()).toEqual([]);
+    expect(toasts(t)).toContain('already attached');
+    press(t.win, t.root.querySelector('[data-agnt-toast-action="Revert the change you sent"]'));
+    expect(t.se.getChanges()).toMatchObject([{ kind: 'revert', property: 'padding', original: '20px', current: '4px' }]);
+    expect(t.attached).toHaveLength(1);
+    undo(t);
+    expect(t.se.getChanges()).toEqual([]);
+    expect(t.el('a').style.padding).toBe('');
+    redo(t);
+    expect(t.se.getChanges()[0].kind).toBe('revert');
+    attach(t);
+    expect(t.se.getChanges()).toEqual([]);
+    expect(t.attached[0].data.changes[0].current).toBe('20px');
+    const msg = t.format(t.attached[1].data);
+    expect(msg).toMatch(/Revert .*#a.*padding.*20px.*4px/);
+    expect(msg).toContain('rule: .card');
+    expect(sentEdits()).toHaveLength(0);
+  });
+
+  it('reverting a second attachment restores the first attached value', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    palEdit(t, 'padding', '20');
+    attach(t);
+    palEdit(t, 'padding', '24');
+    attach(t);
+    undo(t);
+    expect(t.el('a').style.padding).toBe('20px');
+    press(t.win, t.root.querySelector('[data-agnt-toast-action="Revert the change you sent"]'));
+    expect(t.se.getChanges()).toMatchObject([{ kind: 'revert', original: '24px', current: '20px' }]);
+    expect(t.attached).toHaveLength(2);
+    expect(sentEdits()).toHaveLength(0);
+  });
+
+  it('confirmed delete previews removal, undoes exactly, redoes and attaches the excerpt', async () => {
+    const t = await boot(true);
+    const el = t.el('a');
+    el.style.setProperty('display', 'flex', 'important');
+    el.textContent = 'Card'.repeat(80);
+    t.se.open(el);
+    await tick(10);
+    const excerpt = el.outerHTML.slice(0, 200);
+    const del = t.root.querySelector('#__devtool-palette [data-palette-ctl="delete"] button');
+    press(t.win, del);
+    press(t.win, del);
+    expect(t.el('a')).toBe(el);
+    expect(el.style.display).toBe('none');
+    expect(t.se.getChanges()).toMatchObject([{ kind: 'remove', excerpt }]);
+    expect(t.attached).toEqual([]);
+    undo(t);
+    expect(el.style.display).toBe('flex');
+    expect(el.style.getPropertyPriority('display')).toBe('important');
+    expect(t.se.getChanges()).toEqual([]);
+    redo(t);
+    expect(el.style.display).toBe('none');
+    expect(t.se.getChanges()[0].kind).toBe('remove');
+    attach(t);
+    expect(t.se.getChanges()).toEqual([]);
+    const msg = t.format(t.attached[0].data);
+    expect(msg).toMatch(/Remove this element .*#a/);
+    expect(msg).toContain(excerpt);
+    expect(sentEdits()).toHaveLength(0);
+  });
 
   it('a row reset of a queued resize puts that size back and takes it out of the queue', async () => {
     const t = await boot();

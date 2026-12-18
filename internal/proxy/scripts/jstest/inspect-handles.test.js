@@ -174,7 +174,7 @@ describe('Inspect: selection and deselection', () => {
     expect(t.palette.getState().active).toBe(false);
   });
 
-  it('deleting the element from the palette closes the editor', async () => {
+  it('deselecting a detached element closes the editor', async () => {
     const t = await boot();
     t.se.open(t.el('a'));
     await tick(10);
@@ -658,18 +658,21 @@ describe('Inspect: round-2 fixes', () => {
     expect(parseFloat(se.style.top)).toBe(140 - 5);
   });
 
-  it('delete asks twice, then says the AI was not told', async () => {
+  it('cancelling Delete leaves the element, queue and history alone', async () => {
     const t = await boot();
     t.se.open(t.el('b'));
     await tick(10);
-    const del = t.root.querySelector('#__devtool-palette [data-palette-ctl="delete"] button');
-    del.click();
-    expect(t.el('b')).not.toBeNull();
+    const ctl = t.root.querySelector('#__devtool-palette [data-palette-ctl="delete"]');
+    const del = ctl.querySelector('button');
+    const before = t.el('b').outerHTML;
+    press(t.win, del);
     expect(del.textContent).toBe('Delete?');
-    del.click();
-    expect(t.win.document.getElementById('b')).toBeNull();
-    const toasts = [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
-    expect(toasts).toContain('Your AI was not told');
+    press(t.win, [...ctl.querySelectorAll('button')].find((b) => b.textContent === 'Cancel'));
+    expect(del.textContent).toBe('Delete');
+    expect(t.el('b').outerHTML).toBe(before);
+    expect(t.se.getChanges()).toEqual([]);
+    expect(t.se._historyLength()).toBe(0);
+    expect(sent('design_edit')).toHaveLength(0);
   });
 });
 

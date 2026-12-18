@@ -669,53 +669,38 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     expect(t.se._historyLength()).toBe(0);
   });
 
-  it('multi-resize adds same delta to all, turns auto/% to fixed px with AI line and notice, as ONE step', { timeout: 30_000 }, async () => {
+  it('multi-resize scales % and rem, reports fixed auto and undoes all three in one step', { timeout: 30_000 }, async () => {
     const t = await boot();
-    t.se.open(t.el('c1'));
+    t.el('c1').style.width = '10rem';
+    const els = ['c1', 'pct1', 'auto1'].map(t.el);
+    const widths = () => els.map((el) => t.se.authoredSourceFor(el, 'width').value);
+    const queued = () => els.map((el) => t.se.getChanges(el).find((c) => c.property === 'width'));
+    const notes = ['width was 10rem, kept as 11rem', 'width was 50%, kept as 55%', 'width was auto, now 220px fixed'];
+    t.se.open(els[0]);
     await tick(10);
-    t.se.setSelection([t.el('c1'), t.el('auto1'), t.el('pct1')]);
+    t.se.setSelection(els);
     await tick(10);
-
-    // Drag east handle on c1 from x=220 to x=260 (+40px width):
-    // c1: 200 -> 240px (fixed); auto1: 200 -> 240px (was auto); pct1: 180 -> 220px (was 50%)
-    dragHandle(t, 'e', [220, 60], [260, 60]);
+    expect(widths()).toEqual(['10rem', '50%', 'auto']);
+    dragHandle(t, 'e', [220, 60], [240, 60]);
     await tick(10);
-
     expect(t.se._historyLength()).toBe(1);
-    const chC1 = t.se.getChanges(t.el('c1')).find((c) => c.property === 'width');
-    const chAuto = t.se.getChanges(t.el('auto1')).find((c) => c.property === 'width');
-    const chPct = t.se.getChanges(t.el('pct1')).find((c) => c.property === 'width');
-
-    expect(chC1.current).toBe('240px');
-    expect(chC1.resize).toBe('resize');
-    expect(chC1.fixedNote).toBeUndefined();
-
-    expect(chAuto.current).toBe('240px');
-    expect(chAuto.resize).toBe('resize');
-    expect(chAuto.fixedNote).toBe('was auto; now a fixed 240px');
-
-    expect(chPct.current).toBe('220px');
-    expect(chPct.resize).toBe('resize');
-    expect(chPct.fixedNote).toBe('was 50%; now a fixed 220px');
-
-    // Drag notice lists elements switched from auto/% to fixed px
-    const toastText = toasts(t);
-    expect(toastText).toContain('auto1');
-    expect(toastText).toContain('pct1');
-
-    // Single undo reverts all 3
+    expect(queued().map((c) => c.current)).toEqual(['11rem', '55%', '220px']);
+    expect(queued().map((c) => c.fixedNote)).toEqual(notes);
+    for (const c of queued()) expect(overrides(t)).toContain('width: ' + c.current);
+    expect(toasts(t)).toContain('auto1');
+    expect(toasts(t)).not.toContain('pct1');
+    expect(t.attached).toEqual([]);
     undo(t);
-    await tick(10);
-    expect(overrides(t)).not.toContain('240px');
-    expect(overrides(t)).not.toContain('220px');
-    expect(t.se.getChanges(t.el('auto1'))).toEqual([]);
-
-    // Redo then attach, and verify indicator formats `    was auto; now a fixed 240px`
+    expect(widths()).toEqual(['10rem', '50%', 'auto']);
+    expect(overrides(t)).not.toContain('width:');
+    for (const el of els) expect(t.se.getChanges(el)).toEqual([]);
+    expect(t.attached).toEqual([]);
     redo(t);
-    await tick(10);
+    expect(queued().map((c) => c.fixedNote)).toEqual(notes);
+    for (const c of queued()) expect(overrides(t)).toContain('width: ' + c.current);
     attach(t);
-    const autoAtt = t.attached.find((a) => (a.data.changes || []).some((c) => c.fixedNote === 'was auto; now a fixed 240px'));
-    expect(autoAtt).toBeTruthy();
+    for (const el of els) expect(t.se.getChanges(el)).toEqual([]);
+    expect(t.attached).toHaveLength(3);
 
     rt.close();
     rt = null;
@@ -724,7 +709,7 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     const { win, ind, root, sockets } = indRt;
     for (const s of sockets) s.open();
     ind.togglePanel(true);
-    ind.addAttachment('style-edit', autoAtt.data);
+    for (const a of t.attached) ind.addAttachment(a.type, a.data);
     ind.setMessage('Resize auto card');
     press(win, root.querySelector('.__devtool-send'));
 
@@ -734,7 +719,61 @@ describe('E7a: Handles with several selected and Show at this width', () => {
       || (last.payload && last.payload.message)
       || (last.data && last.data.payload && last.data.payload.message)
       || '';
-    expect(msg).toContain('    was auto; now a fixed 240px');
+    for (const note of notes) expect(msg).toContain('    ' + note);
+  });
+
+  it('scoped multi-resize rounds to four significant digits and flags a compound height', async () => {
+    const t = await boot();
+    const els = ['c1', 'c2'].map(t.el);
+    els[0].style.height = '3.14159em';
+    els[1].style.height = 'calc(100% - 2rem)';
+    const original = els.map((el) => el.style.height);
+    t.se.open(els[0]);
+    await tick(10);
+    t.se.setSelection(els);
+    t.se.setScope(':hover');
+    await tick(10);
+    dragHandle(t, 's', [120, 100], [120, 140]);
+    await tick(10);
+    const scoped = () => t.win.document.getElementById('__devtool_scoped_edits')?.textContent || '';
+    expect(scoped()).toContain('height: 4.712em');
+    expect(scoped()).toContain('height: 120px');
+    expect(overrides(t)).not.toContain('height:');
+    expect(els.map((el) => t.se.getChanges(el)[0].current)).toEqual(['4.712em', '120px']);
+    expect(t.attached).toEqual([]);
+    undo(t);
+    expect(scoped()).not.toContain('height:');
+    expect(els.map((el) => el.style.height)).toEqual(original);
+    for (const el of els) expect(t.se.getChanges(el)).toEqual([]);
+    redo(t);
+    attach(t);
+    expect(t.attached.map((a) => a.data.changes[0].fixedNote)).toEqual([
+      'height was 3.14159em, kept as 4.712em', 'height was ' + original[1] + ', now 120px fixed',
+    ]);
+  });
+
+  it('multi-move keeps relative translations and restores each transform on undo', async () => {
+    const t = await boot();
+    const els = ['c1', 'c2'].map(t.el);
+    els[0].style.transform = 'translateX(50%)';
+    els[1].style.transform = 'translate(10%, 1em)';
+    t.se.open(els[0]);
+    await tick(10);
+    t.se.setSelection(els);
+    await tick(10);
+    dragHandle(t, 'move', [120, 60], [160, 60]);
+    await tick(10);
+    const values = ['translate(70%, 0px)', 'translate(30%, 1em)'];
+    expect(els.map((el) => t.se.getChanges(el)[0].current)).toEqual(values);
+    for (const value of values) expect(overrides(t)).toContain(value);
+    expect(t.attached).toEqual([]);
+    undo(t);
+    expect(els.map((el) => el.style.transform)).toEqual(['translateX(50%)', 'translate(10%, 1em)']);
+    expect(overrides(t)).not.toContain('translate');
+    for (const el of els) expect(t.se.getChanges(el)).toEqual([]);
+    redo(t);
+    attach(t);
+    expect(t.attached.map((a) => a.data.changes[0].current)).toEqual(values);
   });
 
   it('multi-move writes the same translate offset to every selected element in ONE step', async () => {

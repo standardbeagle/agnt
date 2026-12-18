@@ -312,16 +312,20 @@
   function applyAction(action) {
     if (!state.selectedElement) return;
     if (action === 'delete') {
-      var parent = state.selectedElement.parentNode;
-      if (parent) {
-        parent.removeChild(state.selectedElement);
-      }
-      // After delete the element no longer exists — hide the palette.
-      hide();
-      var toast = window.__devtool_toast;
-      if (toast && typeof toast.show === 'function') {
-        toast.show({ type: 'info', title: 'Removed from the page only',
-          message: 'The element is gone from this page view. Your AI was not told; ask it if the element should go from the source. Reload to bring it back.' });
+      var editor = window.__devtool_style_editor;
+      var target = state.selectedElement;
+      var refused = function() {
+        if (window.__devtool_toast) window.__devtool_toast.show({ type: 'warning', title: 'Delete was not queued', message: 'Open Inspect and select the element to delete it. Nothing changed.' });
+      };
+      if (editor && typeof editor.queueRemove === 'function') {
+        if (editor.queueRemove(target)) hide(); else refused();
+      } else if (editor && typeof editor.ensure === 'function') {
+        // The editor loads on demand: load it, then queue the removal.
+        editor.ensure().then(function(api) {
+          if (api && typeof api.queueRemove === 'function' && api.queueRemove(target)) hide(); else refused();
+        }, refused);
+      } else {
+        refused();
       }
     }
   }
@@ -602,25 +606,25 @@
         wrap.removeChild(label);
         input.style.cssText = 'border:1px solid ' + paletteTheme.error + ';color:' + paletteTheme.error + ';background:' + paletteTheme.surface + ';border-radius:3px;padding:1px 6px;font-size:11px;font-weight:600;font-family:inherit;cursor:pointer';
         if (descriptor.action === 'delete') {
-          // A delete asks twice: the first press turns the button into
-          // "Delete?" for three seconds, the second deletes.
           input.textContent = 'Delete';
-          var armed = null;
+          var cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.textContent = 'Cancel';
+          cancel.style.cssText = input.style.cssText;
+          function disarm() {
+            input.textContent = 'Delete';
+            input.setAttribute('aria-label', 'Delete element');
+            cancel.remove();
+          }
+          cancel.addEventListener('click', disarm);
           input.addEventListener('click', function() {
-            if (!armed) {
+            if (!cancel.parentNode) {
               input.textContent = 'Delete?';
-              input.style.background = paletteTheme.error;
-              input.style.color = paletteTheme.textInverse || '#ffffff';
-              armed = setTimeout(function() {
-                armed = null;
-                input.textContent = 'Delete';
-                input.style.background = paletteTheme.surface;
-                input.style.color = paletteTheme.error;
-              }, 3000);
+              input.setAttribute('aria-label', 'Confirm delete');
+              wrap.appendChild(cancel);
               return;
             }
-            clearTimeout(armed);
-            armed = null;
+            disarm();
             applyAction(descriptor.action);
           });
         } else {

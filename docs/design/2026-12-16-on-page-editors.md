@@ -9,6 +9,12 @@ It extends Inspect:
 
 The bar is a designer choosing this over Figma or Webflow for edits on a live page, and it shipping without emergency patches after launch.
 
+## Decisions (user, 2026-12-17)
+
+- **Undo after Attach** restores only the page. The warning offers **Revert the change you sent**. This queues a separate request naming the element, property, attached value, previous value and known source. Undo and redo can remove and restore that request before Attach. The original attachment stays intact.
+- **Moving and resizing a selection** preserves each element’s authored units. A move leaves sizes alone. A resize scales each affected dimension by the drag ratio, keeping `%`, `rem`, `em`, `fr`, `vw`, `vh` or `ch` to at most four significant digits. The attachment reports each preserved unit and any fallback to fixed pixels for automatic, compound or unparseable values.
+- **Delete** asks for confirmation in the palette. Cancel leaves the page and queue alone. Confirm previews `display: none` on the original node and queues a removal with the selector, up to 200 characters of outer HTML and any known source. Undo restores the previous display and drops the request. Redo hides it again. Attach asks the AI to remove the element.
+
 ## 0. What exists, and the invariants every editor keeps
 
 This spec builds on Inspect as it is after commit `d0ba535d`.
@@ -213,9 +219,7 @@ The page then shows what the source change will do: elements where a stronger ru
 ### Handles with several selected
 
 - **Contained elements.** A selection where one element contains another is refused: `Move or resize the outer element only`.
-- **Resize** adds the same width and height delta to every element. An element sized `auto`, `%` or `fr` on that axis gets an explicit length: its current size plus the delta, in px.
-  - Its AI line says `was auto; now a fixed 240px`.
-  - The drag's notice lists those elements, so the switch to a fixed size is never silent.
+- **Resize** applies the primary element’s size ratio on each dragged axis. The AI sees a line such as `width was 50%, kept as 55%` or `height was auto, now 120px fixed`. The drag notice lists only elements converted to fixed pixels.
 - **Layout.** The elements stay in the layout, so their positions come from the layout as it reflows. That is the live-page equivalent of a group resize: there are no absolute positions to scale.
 - **Move** writes the same `transform: translate()` offset to each element, like a single move today, and is described to the AI as a move to place in the layout.
 - **History.** Each drag is one history step.
