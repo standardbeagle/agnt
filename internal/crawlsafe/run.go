@@ -58,7 +58,8 @@ type Endpoint struct {
 }
 
 type Report struct {
-	Endpoints    []Endpoint `json:"-"`
+	credentials  map[string]string // B4 evidence only, never values
+	Endpoints    []Endpoint        `json:"-"`
 	State        State
 	Results      []Result
 	Pins         Pins
@@ -70,7 +71,7 @@ func (r *Report) Transition(next State) error {
 	switch {
 	case r.State == StatePreflight && (next == Guarded || next == Verifying):
 	case r.State == Verifying && (next == Guarded || next == Breakable):
-	case r.State == Breakable && next == Stopping:
+	case r.State == Breakable && (next == Stopping || next == Done):
 	case (r.State == Stopping || r.State == Guarded || r.State == Verifying) && next == Done:
 	default:
 		return fmt.Errorf("invalid crawl transition %s to %s", r.State, next)

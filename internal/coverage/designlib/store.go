@@ -80,12 +80,13 @@ type Crawl struct {
 	Redirects []string `json:"redirects,omitempty"`
 	// Blocked are navigations the browser refused because they left the
 	// app's origin or looked state-changing (a redirect to /logout), up to 20.
-	Blocked       []string     `json:"blocked,omitempty"`
-	StaticAssets  []AssetFetch `json:"static_assets,omitempty"`
-	AssetsFetched int          `json:"assets_fetched,omitempty"`
-	AssetsRefused int          `json:"assets_refused,omitempty"`
-	AssetLogCut   int          `json:"asset_log_cut,omitempty"`
-	AssetBytes    int64        `json:"asset_bytes,omitempty"`
+	Blocked              []string     `json:"blocked,omitempty"`
+	StaticAssets         []AssetFetch `json:"static_assets,omitempty"`
+	AssetsFetched        int          `json:"assets_fetched,omitempty"`
+	AssetsRefused        int          `json:"assets_refused,omitempty"`
+	AssetLogCut          int          `json:"asset_log_cut,omitempty"`
+	AssetBytesDownloaded int64        `json:"asset_bytes_downloaded,omitempty"`
+	AssetBytes           int64        `json:"asset_bytes,omitempty"`
 }
 
 type file struct {

@@ -97,7 +97,7 @@ func crawlScheme(raw string) string {
 	return "unknown scheme"
 }
 
-func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
+func (g *crawlGuard) allow(raw, method string, rt network.ResourceType) (bool, string) {
 	origin := crawlOrigin(raw)
 	var scheme string
 	if origin == "" {
@@ -108,20 +108,14 @@ func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
 		}
 	}
 	allowed := origin != "" && g.origins[origin]
-	// agnt's own routes on the proxy origin (its beacon, bundle, outbox,
-	// mocks, design library, dev-oidc) are answered by the proxy and never
-	// reach the app, so a POST there cannot change the app's state. Only the
-	// exact routes the proxy's mux serves qualify (proxy.ServedByProxy): an
-	// unregistered /__devtool... path still falls through to the app.
-	if allowed && g.mode == crawlsafe.Guarded && origin == g.proxyOrigin {
-		if u, err := url.Parse(raw); err == nil && proxy.ServedByProxy(u.Path) {
-			return true, ""
-		}
-	}
 	if allowed && g.mode == crawlsafe.Guarded {
-		allowed = method == "GET" || method == "HEAD" || method == "OPTIONS"
-		if document {
-			u, _ := url.Parse(raw)
+		u, _ := url.Parse(raw)
+		// Proxy control routes can mutate state too. Only the beacon may write.
+		allowed = method == "GET" || method == "HEAD" || method == "OPTIONS" ||
+			(origin == g.proxyOrigin && proxy.TelemetryRoute(u.Path))
+		switch rt {
+		case network.ResourceTypeDocument, network.ResourceTypeXHR, network.ResourceTypeFetch,
+			network.ResourceTypeEventSource, network.ResourceTypePing, network.ResourceTypeOther:
 			allowed = allowed && crawl.SkipReason(u.EscapedPath()) != "unsafe"
 		}
 	}
@@ -135,7 +129,7 @@ func (g *crawlGuard) allow(raw, method string, document bool) (bool, string) {
 		if g.refusalBytes > 1<<20 {
 			return false, "crawl refusal log exceeded 1 MiB"
 		}
-		if document && g.documentRefused != nil {
+		if rt == network.ResourceTypeDocument && g.documentRefused != nil {
 			g.documentRefused()
 		}
 		if origin == "" {
@@ -210,13 +204,15 @@ const socketBinding = "__agntCrawlSocketBlocked"
 
 // Fetch does not see upgrades. Check the URL once and pass that exact URL
 // to the native constructor, even when the caller supplied a stringifier.
+// Dedicated workers cannot receive the page script and still rely on
+// Network.webSocketCreated as the stop signal.
 func (g *crawlGuard) socketScript() string {
 	origins, _ := json.Marshal(g.origins)
 	return `(() => {
  const allowed = ` + string(origins) + `;
  const report = window.` + socketBinding + `;
  const parse = URL, construct = Reflect.construct;
- window.WebSocket = new Proxy(window.WebSocket, {
+ const guard = target => new Proxy(target, {
    construct(target, args, newTarget) {
      const url = new parse(args[0], document.baseURI);
      const secure = url.protocol === "wss:" || url.protocol === "https:";
@@ -231,6 +227,14 @@ func (g *crawlGuard) socketScript() string {
      return construct(target, args, newTarget);
    }
  });
+ window.WebSocket = guard(window.WebSocket);
+ if (window.WebSocketStream) window.WebSocketStream = guard(window.WebSocketStream);
+ if (window.WebTransport) window.WebTransport = class {
+   constructor() {
+     report("WebTransport");
+     throw new DOMException("Crawl refused WebTransport", "SecurityError");
+   }
+ };
 })();`
 }
 
@@ -481,7 +485,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				workers.Add(1)
 				go func(session string, id fetch.RequestID) {
 					defer workers.Done()
-					asset, fetchErr := g.assets.getChecked(ctx, raw, rt, func(origin string) bool {
+					asset, fetchErr := g.assets.getChecked(ctx, raw, rt, assetRequest{session, id}, req.RedirectedRequestID, func(origin string) bool {
 						return g.origins[origin] || (origin != "" && origin == g.targetOrigin)
 					})
 					var sendErr error
@@ -509,7 +513,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				}(e.Session, req.RequestID)
 				continue
 			}
-			if allowed, reason := g.allow(raw, req.Request.Method, rt == network.ResourceTypeDocument); allowed {
+			if allowed, reason := g.allow(raw, req.Request.Method, rt); allowed {
 				err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID), nil, nil)
 			} else {
 				err = send(e.Session, "Fetch.failRequest", fetch.FailRequest(req.RequestID, network.ErrorReasonBlockedByClient), nil, nil)
@@ -524,6 +528,12 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				return err
 			}
 			if event.Name == socketBinding {
+				if event.Payload == "WebTransport" {
+					g.blocked(event.Payload)
+					reason := "crawl refused WebTransport"
+					g.stop(reason)
+					return errors.New(reason)
+				}
 				origin := crawlOrigin(event.Payload)
 				if origin == "" {
 					origin = "unknown origin"

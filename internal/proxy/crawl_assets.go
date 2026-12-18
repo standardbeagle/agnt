@@ -5,14 +5,19 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 
 	"github.com/standardbeagle/agnt/internal/publish"
 )
 
+// MaxStaticAssetBytes is reserved before a crawl fetch starts.
+const MaxStaticAssetBytes = maxPublicSubresourceBytes
+
 // StaticAsset is one guarded fetch's result.
 type StaticAsset struct {
+	Downloaded  int64 // includes partial reads even on refusal
 	Status      int
 	Location    string
 	Body        []byte
@@ -77,9 +82,31 @@ func (s *StaticAssetFetcher) Fetch(ctx context.Context, rawURL string) (StaticAs
 		return asset, nil
 	}
 	asset.ContentType = resp.Header.Get("Content-Type")
+	// The shared reader normally probes one byte past the limit. Never
+	// spend that byte outside the crawl's reservation.
+	body := &staticAssetBody{ReadCloser: resp.Body}
+	resp.Body = body
 	asset.Body, asset.MediaType, err = readUpstreamSubresource(resp)
-	if err != nil {
-		return StaticAsset{}, err
+	asset.Downloaded = body.read
+	return asset, err
+}
+
+type staticAssetBody struct {
+	io.ReadCloser
+	read int64
+	eof  bool
+}
+
+func (b *staticAssetBody) Read(p []byte) (int, error) {
+	if b.eof {
+		return 0, io.EOF
 	}
-	return asset, nil
+	remaining := MaxStaticAssetBytes - b.read
+	if remaining == 0 {
+		return 0, fmt.Errorf("subresource exceeds %d bytes or ended without EOF at the limit", MaxStaticAssetBytes)
+	}
+	n, err := b.ReadCloser.Read(p[:min(int64(len(p)), remaining)])
+	b.read += int64(n)
+	b.eof = err == io.EOF
+	return n, err
 }

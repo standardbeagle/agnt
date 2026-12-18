@@ -51,7 +51,8 @@ preflight ──fail──► guarded (link walk only) ──► done (exit as �
 verifying ──fail──► guarded (link walk only) ──► done
     │pass
     ▼
-breakable ──any in-run failure──► stopping (reset, publish nothing more) ──► done (exit 1)
+breakable ──clean finish──► done
+    └───────any in-run failure──► stopping (reset, publish nothing more) ──► done (exit 1)
 ```
 
 - **Preflight and verify failures** are about the environment. The run continues as a guarded link walk. Every script is `needs breakable`, and the failed check is named.
@@ -67,7 +68,7 @@ breakable ──any in-run failure──► stopping (reset, publish nothing mor
 | Mock state (fault, event, playbook, time, `Set.Reset`) | no | no | `Set.Reset` only | yes | `Set.Reset` |
 | Persona sign-in | no | no | no | yes | no |
 
-**Guarded** is the design-library link walk. The browser intercepts every resource type with `Fetch`. It uses `Target.setAutoAttach` with `waitForDebuggerOnStart` to guard new targets before they resume. App requests must stay on the proxy origin and use GET, HEAD or OPTIONS. Proxy-owned routes may receive telemetry. Pages and frames may open same-origin WebSockets for hot reload.
+**Guarded** is the design-library link walk. The browser intercepts every resource type with `Fetch`. It uses `Target.setAutoAttach` with `waitForDebuggerOnStart` to guard new targets before they resume. App requests must stay on the proxy origin and use GET, HEAD or OPTIONS. Only the proxy telemetry beacon may receive other methods. The guard filters unsafe paths on documents, XHR, fetch, EventSource, Ping and Other requests. Pages and frames may open same-origin WebSockets for hot reload.
 
 Every guarded report identifies the remaining risk of a GET handler or a same-origin WebSocket that writes on the server.
 
@@ -84,7 +85,7 @@ Every guarded report identifies the remaining risk of a GET handler or a same-or
 - **No credentials.** The request carries only `User-Agent` and `Accept`. The page's cookies, `Authorization` header and client certificates are never forwarded, so an asset that needs them is refused and listed. The guard passes through `Access-Control-Allow-Origin` when present, the absolute `Location` on redirects, and the original `Content-Type` and bytes on success.
 - **Known CORS limit.** The fetcher does not forward the page’s `Origin` header. If a font CDN only echoes a specific requesting origin, the font fails Chrome’s CORS check and is reported as unread.
 - **Cache.** One cache per crawl run, keyed by URL, in memory only and never persisted.
-- **Report.** The crawl report lists up to 200 successes (including cache hits) and 400 refusals with reasons in `static_assets`. `asset_log_cut` counts omitted entries. The totals in `assets_fetched`, `assets_refused` and `asset_bytes` cover the whole crawl.
+- **Report.** The crawl report lists up to 200 successes (including cache hits) and 400 refusals with reasons in `static_assets`. `asset_log_cut` counts omitted entries. The totals in `assets_fetched`, `assets_refused` and `asset_bytes` cover the whole crawl. `asset_bytes` counts accepted bytes once per cached URL. If refused reads add bytes, `asset_bytes_downloaded` gives the total including those reads.
 - **Mode.** Guarded only. Breakable mode does not use it and is not widened.
 
 The states summary records up to 200 references from CDP stylesheet text in `sheets.refs`, with the remainder counted in `sheets.refs_cut`. Each reference resolves against its own stylesheet URL.
@@ -121,7 +122,7 @@ Breakable is reached only if every preflight check passes (all passive: no reque
   - the identity of the project's `projectMocks` instance, which a config change replaces and nothing mutates (`daemon/mocks.go:16-22`), so `Set.Reset` leaves it unchanged;
   - the dev-oidc config generation.
 
-  The receipt is rechecked before every script, and by a watcher every 2 s during one. A change stops the run.
+  The receipt is rechecked before every script, and by a watcher every 2 s during one. A change stops the run immediately. Each observation has a five-second deadline. Three consecutive failed observations stop the run with the last error.
 - **`run_seed`** is nonzero. It comes from `--seed`, or is derived from the run id, and is printed in the report so a run can be replayed.
 
 **In-run checks (breakable).**
@@ -135,14 +136,14 @@ Breakable is reached only if every preflight check passes (all passive: no reque
   
   In both modes Chrome maps the proxy hostname to verified loopback. Breakable also maps allowlisted issuer and API names. IP literals keep their addresses. Resolver rules end with `MAP * ~NOTFOUND`.
 
-  `Fetch` cannot intercept WebSockets. Before resuming each page or iframe, the guard installs a `window.WebSocket` wrapper with `Page.addScriptToEvaluateOnNewDocument`. It throws before a foreign handshake and reports the refusal. Guarded allows only the proxy origin. Breakable uses the origins above. `Network.webSocketCreated` remains a stop signal, including for workers where the page script cannot run.
+  `Fetch` cannot intercept WebSockets. Before resuming each page or iframe, the guard installs wrappers for `WebSocket` and `WebSocketStream` and blocks `WebTransport` with `Page.addScriptToEvaluateOnNewDocument`. It throws before a foreign handshake and reports the refusal. Guarded allows only the proxy origin. Breakable uses the origins above. `Network.webSocketCreated` remains a stop signal, including for workers where the page script cannot run.
 - **Expected provider calls.** A scenario whose model bindings name a provider must cause at least one call on that mock, or it fails: "expected a call on <provider>; none came".
 
 **Provider table.** This ships with agnt and is extended per mock. Each row is checked against the provider's docs.
 
 | Provider | Credential variables (defaults, overridable per project) | Safe value | Base-URL variable |
 |---|---|---|---|
-| Stripe | `STRIPE_SECRET_KEY`, `STRIPE_API_KEY` | `sk_test_…`, `rk_test_…` | `STRIPE_API_BASE` or the mock override in `Info.Override` |
+| Stripe | `STRIPE_SECRET_KEY`, `STRIPE_API_KEY` | `sk_test_…`, `rk_test_…` | No SDK default. Set `stripe "<VAR>"` in `base-url-env` to name the variable the app passes to the Stripe client's host option |
 | Postmark | `POSTMARK_SERVER_TOKEN`, `POSTMARK_API_TOKEN` | `POSTMARK_API_TEST`, or the mock's `token` | per `Info.Override` |
 | Others | from each mock's `Info()` | the documented test credential, or the mock's configured one | from each mock's `Info()` |
 

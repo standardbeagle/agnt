@@ -39,6 +39,7 @@ func TestCrawlConfig(t *testing.T) {
 	}
 	for _, tc := range [][3]string{
 		{"providers \"stripe\"", "providers \"bad\"", "providers"},
+		{"postmark \"/mail\"", "", "canaries.postmark"},
 		{"issuer-env \"OIDC_ISSUER\"", "", "issuer-env"},
 		{"issuer-env", "no-sign-in true\n issuer-env", "no-sign-in"},
 		{"breakable true", "env-precedence \"bad\"", "env-precedence"},

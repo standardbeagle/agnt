@@ -807,11 +807,11 @@ preflight it opens a TCP connection without sending HTTP to find a listening
 loopback address for each backend, trying IPv4 first. It registers a private upstream
 connection pool for the run, even when there are no providers. Only requests
 with the registered `X-Agnt-Crawl-Run` nonce use these loopback pins. Other
-traffic keeps the proxy's ordinary connections. With providers, verification
-leases the project's mocks, resets them and sends B7 GET canaries through
-the loopback project proxy. Pass a nonzero integer `seed` to replay a reset.
-Zero or omission generates a seed. The report gives the seed used as a
-decimal string in `run_seed`.
+traffic keeps the proxy's ordinary connections. Verification leases the project's mocks whenever present.
+With declared providers it resets them and sends B7 GET canaries through
+the loopback project proxy. To replay a reset, pass the decimal string from
+`run_seed` as `seed`. JSON integers from 0 through 2^53 are also accepted.
+Zero or omission generates a nonzero seed.
 Each GET has a `canary-timeout` of 30 seconds by default (1–600 seconds).
 A timeout identifies the path and deadline. Other transport failures include
 the cause. Redirects are refused. Each provider must receive a new call. A matching

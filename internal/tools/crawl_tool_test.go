@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/standardbeagle/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,7 +22,22 @@ func TestCrawlToolGate(t *testing.T) {
 }
 
 func TestCrawlToolSeed(t *testing.T) {
-	var in CrawlInput
-	require.NoError(t, json.Unmarshal([]byte(`{"action":"verify","seed":42}`), &in))
-	require.Equal(t, uint64(42), in.Seed)
+	for token, want := range map[string]uint64{"42": 42, "9007199254740992": 1 << 53, "\"18446744073709551615\"": 1<<64 - 1, "\"0\"": 0} {
+		raw := []byte("{\"seed\":" + token + "}")
+		var in CrawlInput
+		require.NoError(t, json.Unmarshal(raw, &in))
+		n, err := in.seed(&mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Arguments: raw}})
+		require.NoError(t, err)
+		require.Equal(t, want, n)
+	}
+	for _, token := range []string{"1.1", "-1", "9007199254740993", "\"18446744073709551616\"", "\"1.2\""} {
+		raw := []byte("{\"seed\":" + token + "}")
+		var in CrawlInput
+		require.NoError(t, json.Unmarshal(raw, &in))
+		req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Arguments: raw}}
+		res, _, err := makeCrawlHandler(nil, nil)(t.Context(), req, in)
+		require.NoError(t, err)
+		require.True(t, res.IsError)
+		require.Contains(t, mocksText(res), "decimal string")
+	}
 }

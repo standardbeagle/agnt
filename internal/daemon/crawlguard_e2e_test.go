@@ -79,6 +79,7 @@ func TestCrawlGuardForeignTargets(t *testing.T) {
 		{"breakable-fetch", `fetch(other+"/fetch").catch(()=>{})`, false, false},
 		{"breakable-popup", `document.querySelector("button").onclick=()=>window.open(other+"/popup","_blank")`, false, false},
 		{"breakable-websocket", `window.ws=new WebSocket(other.replace("http:", "ws:")+"/socket")`, false, true},
+		{"guarded-websocketstream", `window.ws=new WebSocketStream(other.replace("http:", "ws:")+"/socket")`, true, true},
 		{"guarded-websocket", `window.ws=new WebSocket(other.replace("http:", "ws:")+"/socket")`, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -120,6 +121,9 @@ func TestCrawlGuardForeignTargets(t *testing.T) {
 					require.Equal(t, "off-allowlist WebSocket to "+foreign.URL, reason)
 					foreign.Close()
 					require.Zero(t, hits.Load(), "foreign WebSocket handshake reached the server")
+					v.mu.Lock()
+					defer v.mu.Unlock()
+					require.Contains(t, v.blocked, foreign.URL)
 				} else {
 					require.Equal(t, "off-allowlist request to "+foreign.URL, reason)
 					foreign.Close()

@@ -104,6 +104,9 @@ func validateCrawl(cfg *AgntConfig, names []string) error {
 		if !slices.Contains(names, name) {
 			return fmt.Errorf("crawl.providers: unknown mock %q", name)
 		}
+		if c.Breakable && c.Canaries[name] == "" {
+			return fmt.Errorf("crawl.canaries.%s is required when breakable", name)
+		}
 	}
 	if c.NoSignIn && c.IssuerEnv != "" || c.Breakable && !c.NoSignIn && strings.TrimSpace(c.IssuerEnv) == "" {
 		return fmt.Errorf("crawl: choose exactly one of issuer-env and no-sign-in when breakable, never both")

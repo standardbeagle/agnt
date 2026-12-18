@@ -90,7 +90,9 @@ func (d *Daemon) recordLaunch(proc *process.ManagedProcess, record *crawlLaunch)
 }
 
 func (d *Daemon) projectPortOwner(port int) (string, string, bool) {
-	p, pids, _ := d.crawlListener(port)
+	ctx, cancel := context.WithTimeout(d.ctx, 3*time.Second)
+	defer cancel()
+	p, pids, _ := d.crawlListener(ctx, port)
 	if len(pids) == 0 {
 		return "", "", false
 	}
@@ -98,9 +100,10 @@ func (d *Daemon) projectPortOwner(port int) (string, string, bool) {
 }
 
 // Refuse ambiguous ports and PIDs from a different kernel under WSL.
-func (d *Daemon) crawlListener(port int) (*process.ManagedProcess, []int, int) {
-	ctx, cancel := context.WithTimeout(d.ctx, 3*time.Second)
-	defer cancel()
+func (d *Daemon) crawlListener(ctx context.Context, port int) (*process.ManagedProcess, []int, int) {
+	if ctx.Err() != nil {
+		return nil, nil, 0
+	}
 	local, windows := config.FindPIDsByPortTagged(ctx, port)
 	if windowsPIDsAreLocal {
 		local = append(local, windows...)

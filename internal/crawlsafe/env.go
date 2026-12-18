@@ -348,8 +348,14 @@ func liveRefusal(key, source, prefix string) Result {
 }
 
 func B4(names []string, table Table, record EnvRecord, files EnvFiles) Result {
-	for id, env := range record {
-		for key, value := range env {
+	return checkCredentials(&config.CrawlConfig{Providers: names}, table, record, files, nil)
+}
+
+func checkCredentials(c *config.CrawlConfig, table Table, record EnvRecord, files EnvFiles, evidence map[string]string) Result {
+	for _, id := range slices.Sorted(maps.Keys(record)) {
+		env := record[id]
+		for _, key := range slices.Sorted(maps.Keys(env)) {
+			value := env[key]
 			if strings.HasPrefix(value, "\x00") {
 				_, verdict, _ := strings.Cut(value[1:], "\x00")
 				if prefix, ok := strings.CutPrefix(verdict, "live\x00"); ok {
@@ -360,17 +366,34 @@ func B4(names []string, table Table, record EnvRecord, files EnvFiles) Result {
 			}
 		}
 	}
-	for key, entries := range files {
-		for _, a := range entries {
+	// Check listed files in load order, then all other files by name.
+	order := c.EnvFiles
+	if order == nil {
+		order = config.DefaultCrawlEnvFiles()
+	}
+	type finding struct{ key, prefix string }
+	hits := map[string]finding{}
+	for _, key := range slices.Sorted(maps.Keys(files)) {
+		for _, a := range files[key] {
+			if _, seen := hits[a.source]; seen {
+				continue
+			}
 			if _, ok := LiveProvider(table, a.value); ok {
-				return liveRefusal(key, a.source, mocks.LiveKeyPrefix(a.value))
+				hits[a.source] = finding{key, mocks.LiveKeyPrefix(a.value)}
+			}
+		}
+	}
+	if len(hits) > 0 {
+		for _, name := range append(slices.Clone(order), slices.Sorted(maps.Keys(hits))...) {
+			if h, ok := hits[name]; ok {
+				return liveRefusal(h.key, name, h.prefix)
 			}
 		}
 	}
 	var reasons, sources []string
-	for _, name := range names {
+	for _, name := range c.Providers {
 		p := table[name]
-		found := false
+		var found, test, token bool
 		for _, key := range p.CredentialVars {
 			for _, a := range record.values(key, files) {
 				if !a.launch && (strings.HasSuffix(a.source, ".example") || strings.HasSuffix(a.source, ".sample")) {
@@ -386,8 +409,10 @@ func B4(names []string, table Table, record EnvRecord, files EnvFiles) Result {
 					}
 				}
 				switch class {
-				case Test, MockToken:
-					continue
+				case Test:
+					test = true
+				case MockToken:
+					token = true
 				case Live:
 					return liveRefusal(key, a.source, mocks.LiveKeyPrefix(a.value))
 				default:
@@ -399,6 +424,16 @@ func B4(names []string, table Table, record EnvRecord, files EnvFiles) Result {
 					sources = append(sources, a.source)
 				}
 			}
+		}
+		if evidence != nil {
+			var used []string
+			if test {
+				used = append(used, "a documented test credential")
+			}
+			if token {
+				used = append(used, "the mock's configured token")
+			}
+			evidence[name] = strings.Join(used, " and ")
 		}
 		if !found {
 			reasons = append(reasons, "no credential verified for "+name)
@@ -456,6 +491,20 @@ func B5(c *config.CrawlConfig, table Table, mockURL func(string) string, record 
 				check(key, a)
 			}
 		}
+		for _, id := range slices.Sorted(maps.Keys(record)) {
+			backend := EnvRecord{id: record[id]}
+			has := func(keys []string) bool {
+				for _, key := range keys {
+					if len(backend.effective(key, files, c)) > 0 {
+						return true
+					}
+				}
+				return false
+			}
+			if has(table[name].CredentialVars) && !has(table[name].BaseURLVars) && len(backend.effective(injected, files, c)) == 0 {
+				missing = append(missing, fmt.Sprintf("backend %s has credentials for %s but no base URL", id, name))
+			}
+		}
 		if !found {
 			missing = append(missing, fmt.Sprintf("declare base-url-env for %s: the variable your app reads its %s base URL from", name, name))
 		} else if expected == "" {
@@ -474,6 +523,11 @@ func B5(c *config.CrawlConfig, table Table, mockURL func(string) string, record 
 func B6(c *config.CrawlConfig, record EnvRecord, files EnvFiles, issuerURL string) Result {
 	if c.NoSignIn {
 		return pass("B6", "no sign-in declared")
+	}
+	for _, id := range slices.Sorted(maps.Keys(record)) {
+		if len((EnvRecord{id: record[id]}).effective(c.IssuerEnv, files, c)) == 0 {
+			return unverified("B6", c.IssuerEnv+" is missing on backend "+id)
+		}
 	}
 	values := record.effective(c.IssuerEnv, files, c)
 	if issuerURL == "" || len(values) == 0 {

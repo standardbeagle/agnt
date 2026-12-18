@@ -15,11 +15,12 @@ import (
 )
 
 type Result struct {
-	ID       string
-	OK       bool
-	Status   string
-	Evidence string
-	Refusal  string
+	ResolutionError error `json:"-"`
+	ID              string
+	OK              bool
+	Status          string
+	Evidence        string
+	Refusal         string
 }
 
 func pass(id, evidence string) Result {
@@ -95,7 +96,8 @@ func Preflight(ctx context.Context, in Inputs) Report {
 		return r
 	}
 	table := ProviderTable(in.Config)
-	if check(B4(c.Providers, table, records, files)) &&
+	r.credentials = map[string]string{}
+	if check(checkCredentials(c, table, records, files, r.credentials)) &&
 		check(B5(c, table, in.MockURL, records, files)) &&
 		check(B6(c, records, files, in.IssuerURL)) {
 		r.Transition(Verifying)
@@ -146,7 +148,12 @@ func B2(ctx context.Context, c *config.CrawlConfig, target string, resolver Reso
 			ips, err = resolver.LookupIPAddr(ctx, host)
 		}
 		if err != nil || len(ips) == 0 {
-			return fail("B2", kind+" "+host+" did not resolve"), nil, nil
+			result := fail("B2", kind+" "+host+" did not resolve")
+			if err == nil {
+				err = fmt.Errorf("%s returned no addresses", host)
+			}
+			result.ResolutionError = err
+			return result, nil, nil
 		}
 		seen := map[string]bool{}
 		for _, ip := range ips {
@@ -204,12 +211,6 @@ type Call struct {
 	Headers http.Header
 }
 
-// B7 compares IDs, not log lengths: the mocks keep a bounded newest-first
-// log. A different nonce is evidence of another run, not a missing header.
-func B7(c *config.CrawlConfig, nonce string, reset func(), get func(path, nonce string) error, calls func(string) []Call) Result {
-	return verifyCanaries(c, nonce, func() error { reset(); return nil }, get, calls)
-}
-
 // Verify runs B7 only after successful preflight. A failed leased reset
 // prevents all GETs. Environment failures are recorded in the report,
 // while invoking Verify in the wrong state is a caller error.
@@ -228,13 +229,17 @@ func (r *Report) Verify(c *config.CrawlConfig, nonce string, reset func() error,
 	for _, name := range c.Providers {
 		line := name + " has a documented live key shape"
 		if mocks.LiveKeyPattern(name) == nil {
-			line = name + " has no documented live key shape. B4 relies on the mock's configured token"
+			line = name + " has no documented live key shape"
+		}
+		if evidence := r.credentials[name]; evidence != "" {
+			line += ". B4 verified " + evidence
 		}
 		r.ResidualRisk += "\n" + line
 	}
 	return nil
 }
 
+// Compare IDs because mocks keep a bounded newest-first log.
 func verifyCanaries(c *config.CrawlConfig, nonce string, reset func() error, get func(path, nonce string) error, calls func(string) []Call) Result {
 	if len(c.Providers) == 0 {
 		return pass("B7", "no providers declared")

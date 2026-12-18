@@ -152,7 +152,9 @@ func TestCrawlSocketScriptBeforeResume(t *testing.T) {
 		require.Len(t, s.sent, 9)
 		require.Contains(t, s.sent[4], "Runtime.addBinding")
 		require.Contains(t, s.sent[6], "Page.addScriptToEvaluateOnNewDocument")
-		require.Contains(t, s.sent[6], "window.WebSocket")
+		require.Contains(t, s.sent[6], "window.WebSocket = guard")
+		require.Contains(t, s.sent[6], "window.WebSocketStream = guard")
+		require.Contains(t, s.sent[6], "window.WebTransport = class")
 		require.Contains(t, s.sent[8], "Runtime.runIfWaitingForDebugger")
 	}
 }
@@ -162,11 +164,11 @@ func TestCrawlLocalSchemes(t *testing.T) {
 	for _, mode := range []crawlsafe.State{crawlsafe.Guarded, crawlsafe.Breakable} {
 		g.mode = mode
 		for _, raw := range []string{"data:text/plain,hi", "blob:http://app.test/id", "about:blank"} {
-			ok, reason := g.allow(raw, "GET", true)
+			ok, reason := g.allow(raw, "GET", "Document")
 			require.True(t, ok, raw)
 			require.Empty(t, reason)
 		}
-		ok, reason := g.allow("file:///tmp/private", "GET", false)
+		ok, reason := g.allow("file:///tmp/private", "GET", "Other")
 		require.False(t, ok)
 		require.Contains(t, reason, "file:")
 		require.NotContains(t, reason, "private")
@@ -261,4 +263,48 @@ func TestCrawlBrowserRunHeader(t *testing.T) {
 	}}
 	require.ErrorIs(t, g.serve(s, "root", make(chan struct{})), io.EOF)
 	require.JSONEq(t, `{"id":4,"method":"Network.setExtraHTTPHeaders","sessionId":"s","params":{"headers":{"X-Agnt-Crawl-Run":"run-nonce"}}}`, s.sent[3])
+}
+
+func TestCrawlProxyMethods(t *testing.T) {
+	g := guardedCrawl("http://app.test", func(string) {}, nil)
+	for _, path := range []string{"/__devtool_mocks/stripe/reset", "/__agnt/oidc/switch", "/__agnt/oidc/handoff", "/__agnt/oidc/pick", "/__devtool_beacon"} {
+		for _, method := range []string{"GET", "HEAD", "OPTIONS", "POST"} {
+			ok, reason := g.allow("http://app.test"+path, method, "Fetch")
+			require.Empty(t, reason)
+			require.Equal(t, method != "POST" || path == "/__devtool_beacon", ok, method+" "+path)
+		}
+	}
+}
+
+func TestCrawlUnsafeResourcePaths(t *testing.T) {
+	for _, rt := range []string{"Document", "XHR", "Fetch", "EventSource", "Ping", "Other", "Stylesheet", "Script", "Image", "Font", "Media", "Manifest", "TextTrack"} {
+		t.Run(rt, func(t *testing.T) {
+			var blocked []string
+			g := guardedCrawl("http://app.test", func(s string) { blocked = append(blocked, s) }, func(s string) { t.Fatal(s) })
+			for _, path := range []string{"/logout", "/api/orders/1/delete", "/add/icon.png"} {
+				raw := "http://app.test" + path
+				s := &scriptedGuardSocket{events: []string{fmt.Sprintf(`{"method":"Fetch.requestPaused","params":{"requestId":"a","resourceType":%q,"request":{"url":%q,"method":"GET"}}}`, rt, raw)}}
+				require.ErrorIs(t, g.serve(s, "root", make(chan struct{})), io.EOF)
+				switch rt {
+				case "Document", "XHR", "Fetch", "EventSource", "Ping", "Other":
+					require.Contains(t, s.sent[1], "Fetch.failRequest")
+					require.Contains(t, blocked, raw)
+				default:
+					require.Contains(t, s.sent[1], "Fetch.continueRequest")
+					require.Empty(t, blocked)
+				}
+			}
+		})
+	}
+}
+
+func TestCrawlWebTransportStop(t *testing.T) {
+	s := &scriptedGuardSocket{events: []string{
+		`{"method":"Runtime.bindingCalled","params":{"name":"__agntCrawlSocketBlocked","payload":"WebTransport"}}`,
+	}}
+	var blocked, stopped string
+	g := guardedCrawl("http://app.test", func(s string) { blocked = s }, func(s string) { stopped = s })
+	require.EqualError(t, g.serve(s, "root", make(chan struct{})), "crawl refused WebTransport")
+	require.Equal(t, "WebTransport", blocked)
+	require.Equal(t, "crawl refused WebTransport", stopped)
 }

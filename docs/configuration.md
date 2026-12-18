@@ -1006,6 +1006,10 @@ crawl {
   `AGNT_MOCK_<SERVICE>_URL` remains checked. Supply documented test credentials
   or a configured mock token for every declared credential assignment in
   launch records and project `.env*` files (except examples and samples).
+- Stripe has no default base-URL variable. In the `base-url-env` block,
+  set `stripe "<VAR>"` to the variable your app passes to the Stripe
+  client's host option. Stripe SDKs have no documented environment
+  variable for this setting.
 - B4 rejects a known live key shape under **any** variable name, even for
   undeclared providers, overridden assignments, `*.example`, `*.sample`,
   `.envrc` and files outside `env-files`. It reports the variable, source and

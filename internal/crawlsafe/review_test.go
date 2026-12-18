@@ -143,13 +143,25 @@ F=` + strings.Repeat("z", 100000)
 }
 
 func TestCrawlProviderDisclosure(t *testing.T) {
-	r := Report{State: Verifying}
-	c := config.CrawlConfig{Providers: []string{"stripe", "postmark"}, Canaries: config.Canaries{"stripe": "/one", "postmark": "/two"}}
-	calls := 0
-	require.NoError(t, r.Verify(&c, "run", func() error { return nil }, func(string, string) error { calls++; return nil }, func(string) []Call { return []Call{{ID: fmt.Sprint(calls)}} }))
-	require.Equal(t, Breakable, r.State)
-	require.Contains(t, r.ResidualRisk, "\nstripe has a documented live key shape")
-	require.Contains(t, r.ResidualRisk, "\npostmark has no documented live key shape. B4 relies on the mock's configured token")
+	for _, tc := range []struct{ value, want string }{
+		{"POSTMARK_API_TEST", "a documented test credential"},
+		{"local-token", "the mock's configured token"},
+	} {
+		in := fixture()
+		c := in.Config.Crawl
+		c.Providers = []string{"stripe", "postmark"}
+		c.Canaries = config.Canaries{"stripe": "/one", "postmark": "/two"}
+		in.Config.Mocks = &config.MocksConfig{Services: map[string]*config.MockServiceConfig{"postmark": {Token: "local-token"}}}
+		in.Record["812"]["POSTMARK_SERVER_TOKEN"] = LaunchCredential(ProviderTable(in.Config)["postmark"], tc.value)
+		in.Record["812"]["POSTMARK_URL"] = in.MockURL("postmark")
+		r := Preflight(t.Context(), in)
+		calls := 0
+		require.NoError(t, r.Verify(c, "run", func() error { return nil }, func(string, string) error { calls++; return nil }, func(string) []Call { return []Call{{ID: fmt.Sprint(calls)}} }))
+		require.Equal(t, Breakable, r.State)
+		require.Contains(t, r.ResidualRisk, "\nstripe has a documented live key shape. B4 verified a documented test credential")
+		require.Contains(t, r.ResidualRisk, "\npostmark has no documented live key shape. B4 verified "+tc.want)
+		require.NotContains(t, r.ResidualRisk, tc.value)
+	}
 }
 
 func TestCrawlEmptyCanaries(t *testing.T) {
@@ -292,4 +304,65 @@ func TestCrawlEnvFilesLinkedDirectory(t *testing.T) {
 	in.FS = os.DirFS(dir)
 	in.Config.Crawl.EnvFiles = []string{"app/.env"}
 	refuse(t, in, "B5", "fail", "app/.env")
+}
+
+func TestCrawlMissingBackendIssuer(t *testing.T) {
+	in := fixture()
+	in.Owner = backendPair{}
+	in.Record["second"] = map[string]string{}
+	refuse(t, in, "B6", "unverified", "second")
+	in.FS = fstest.MapFS{".env": {Data: []byte("OIDC_ISSUER=issuer")}}
+	for _, precedence := range []string{"file", "process"} {
+		in.Config.Crawl.EnvPrecedence = precedence
+		require.Equal(t, Verifying, Preflight(t.Context(), in).State)
+	}
+}
+
+func TestCrawlMissingBackendURL(t *testing.T) {
+	in := fixture()
+	in.Owner = backendPair{}
+	in.Record["second"] = map[string]string{"OIDC_ISSUER": "issuer"}
+	require.Equal(t, Verifying, Preflight(t.Context(), in).State)
+	in.FS = fstest.MapFS{".env": {Data: []byte("STRIPE_API_KEY=sk_test_example")}}
+	refuse(t, in, "B5", "unverified", "second has credentials for stripe")
+	in.Record["second"]["AGNT_MOCK_STRIPE_URL"] = in.MockURL("stripe")
+	require.Equal(t, Verifying, Preflight(t.Context(), in).State)
+	delete(in.Record["second"], "AGNT_MOCK_STRIPE_URL")
+	in.Record["second"]["STRIPE_SECRET_KEY"] = "sk_test_example"
+	in.FS = fstest.MapFS{}
+	refuse(t, in, "B5", "unverified", "second has credentials for stripe")
+}
+
+func TestCrawlEmbeddedLiveKey(t *testing.T) {
+	table := ProviderTable(fixture().Config)
+	for _, value := range []string{"Bearer sk_live_hidden", `{"key":"sk_live_hidden"}`, "https://example.test/?token=sk_live_hidden", "`sk_live_hidden`"} {
+		files, err := ReadEnvFiles(fstest.MapFS{".env": {Data: []byte("OTHER=" + value)}})
+		require.NoError(t, err)
+		require.Equal(t, "OTHER in .env is a live key (sk_live_…)", B4(nil, table, nil, files).Refusal)
+		require.Equal(t, Live, table["stripe"].Classify(value))
+		require.Equal(t, "OTHER in web is a live key (sk_live_…)", B4(nil, table, EnvRecord{"web": {"OTHER": value}}, nil).Refusal)
+	}
+}
+
+func TestCrawlStableLiveRefusal(t *testing.T) {
+	in := fixture()
+	in.Owner = backendPair{}
+	in.Config.Crawl.EnvFiles = []string{".env.z", ".env.a"}
+	in.FS = fstest.MapFS{".env.z": {Data: []byte("Z=sk_live_hidden\nY=sk_live_hidden")}, ".env.a": {Data: []byte("A=sk_live_hidden")}}
+	for range 20 {
+		in.Record = EnvRecord{"812": {"B": "sk_live_hidden", "A": "sk_live_hidden"}, "second": {"C": "sk_live_hidden"}}
+		refuse(t, in, "B4", "fail", "A in 812")
+		in.Record = EnvRecord{"812": {}, "second": {}}
+		refuse(t, in, "B4", "fail", "Y in .env.z")
+	}
+}
+
+func TestCrawlReceiptResolutionError(t *testing.T) {
+	in := fixture()
+	missing, pins, _ := B2(t.Context(), in.Config.Crawl, "http://missing", in.Resolver)
+	require.Error(t, missing.ResolutionError)
+	require.Empty(t, pins)
+	changed, _, _ := B2(t.Context(), in.Config.Crawl, "http://192.168.1.1", in.Resolver)
+	require.False(t, changed.OK)
+	require.NoError(t, changed.ResolutionError)
 }

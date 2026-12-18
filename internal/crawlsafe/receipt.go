@@ -2,6 +2,7 @@ package crawlsafe
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/netip"
 	"slices"
@@ -74,9 +75,33 @@ func (r Receipt) Changed(now Receipt) string {
 	return ""
 }
 
-// Watch blocks until cancellation or the first change. current must supply
-// a consistent snapshot on each tick.
-func (r Receipt) Watch(ctx context.Context, interval time.Duration, current func() Receipt, stop func(string)) {
+// Observe bounds one snapshot, including filesystem reads that cannot
+// take a context. A late result can never be used by the next tick.
+func Observe(parent context.Context, current func(context.Context) (Receipt, error)) (Receipt, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	type observation struct {
+		receipt Receipt
+		err     error
+	}
+	done := make(chan observation, 1)
+	go func() {
+		r, err := current(ctx)
+		done <- observation{r, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return Receipt{}, ctx.Err()
+	case result := <-done:
+		if ctx.Err() != nil {
+			return Receipt{}, ctx.Err()
+		}
+		return result.receipt, result.err
+	}
+}
+
+// Watch blocks until cancellation, a change or three consecutive failed observations.
+func (r Receipt) Watch(ctx context.Context, interval time.Duration, current func(context.Context) (Receipt, error), stop func(string)) {
 	r.Pins = maps.Clone(r.Pins)
 	for host, ips := range r.Pins {
 		r.Pins[host] = slices.Clone(ips)
@@ -87,12 +112,26 @@ func (r Receipt) Watch(ctx context.Context, interval time.Duration, current func
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	failures := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if reason := r.Changed(current()); reason != "" {
+			now, err := Observe(ctx, current)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				failures++
+				if failures == 3 {
+					stop(fmt.Sprintf("cannot re-check the receipt: %v", err))
+					return
+				}
+				continue
+			}
+			failures = 0
+			if reason := r.Changed(now); reason != "" {
 				stop(reason)
 				return
 			}

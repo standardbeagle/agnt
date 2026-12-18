@@ -16,6 +16,9 @@ import (
 // route of the same path.
 const beaconPath = "/__devtool_beacon"
 
+// TelemetryRoute identifies the proxy's telemetry endpoint.
+func TelemetryRoute(path string) bool { return path == beaconPath }
+
 // maxBeaconBytes bounds one beacon's body. Chrome caps the beacons a page has
 // in flight at 64 KB; the page sends at most 40 events per beacon.
 const maxBeaconBytes = 256 << 10

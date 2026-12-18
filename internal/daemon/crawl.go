@@ -91,6 +91,7 @@ type crawlResult struct {
 }
 
 type crawlOwners struct {
+	ctx      context.Context
 	d        *Daemon
 	backends map[string]crawlsafe.Backend
 	// During preflight make sure B4 reads the record of the lifetime
@@ -102,7 +103,7 @@ type crawlOwners struct {
 // Bind the receipt to the listener itself. Restarting a child inside a
 // surviving npm wrapper must also invalidate the run.
 func (o crawlOwners) Owner(port int) (string, string, int, bool) {
-	proc, pids, pid := o.d.crawlListener(port)
+	proc, pids, pid := o.d.crawlListener(o.ctx, port)
 	if proc == nil {
 		return "", "", pid, false
 	}
@@ -144,15 +145,40 @@ func crawlReceipt(hash string, px *proxy.ProxyServer, m *projectMocks) (r crawls
 	return r
 }
 
-func (d *Daemon) currentCrawlReceipt(ctx context.Context, project string, px *proxy.ProxyServer, original crawlsafe.Receipt) crawlsafe.Receipt {
+func (d *Daemon) currentCrawlReceipt(ctx context.Context, project string, px *proxy.ProxyServer, original crawlsafe.Receipt) (crawlsafe.Receipt, error) {
 	cfg, hash, err := config.LoadAllowedConfigHash(project)
 	r := crawlReceipt(hash, px, d.mocksFor(project))
-	if err != nil || cfg.Crawl == nil || !px.IsRunning() {
-		return r
+	if errors.Is(err, config.ErrConfigChanged) || errors.Is(err, config.ErrConfigNew) {
+		return r, nil // approval lost
 	}
-	_, r.Pins, _ = crawlsafe.B2(ctx, cfg.Crawl, px.TargetURL.String(), net.DefaultResolver)
-	owners := crawlOwners{d: d, backends: r.Backends}
+	if err != nil {
+		return r, err
+	}
+	if ctx.Err() != nil {
+		return r, ctx.Err()
+	}
+	if hash != original.ConfigHash || cfg.Crawl == nil || !px.IsRunning() {
+		return r, nil
+	}
+	// A known change needs no DNS or process probes. Preserve the
+	// unobserved fields so Changed can name the actual change.
+	if r.MocksID != original.MocksID || r.OIDCGeneration != original.OIDCGeneration {
+		r.Pins, r.Backends = original.Pins, original.Backends
+		return r, nil
+	}
+	result, pins, _ := crawlsafe.B2(ctx, cfg.Crawl, px.TargetURL.String(), net.DefaultResolver)
+	if result.ResolutionError != nil {
+		return r, result.ResolutionError
+	}
+	r.Pins = pins
+	if !result.OK {
+		return r, nil // a confirmed non-loopback answer
+	}
+	owners := crawlOwners{ctx: ctx, d: d, backends: r.Backends}
 	for key := range original.Backends {
+		if ctx.Err() != nil {
+			return r, ctx.Err()
+		}
 		port, err := strconv.Atoi(key)
 		if err != nil {
 			// Additional worker slots are populated with the primary port.
@@ -163,7 +189,7 @@ func (d *Daemon) currentCrawlReceipt(ctx context.Context, project string, px *pr
 			r.Backends[key] = crawlsafe.Backend{}
 		}
 	}
-	return r
+	return r, ctx.Err()
 }
 
 func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.ProxyServer, verify bool, seed uint64) crawlResult {
@@ -180,7 +206,7 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 	inputs := crawlsafe.Inputs{
 		Config: cfg, Approved: err == nil && hash != "",
 		Resolver: net.DefaultResolver, Project: project,
-		Owner:  crawlOwners{d: d, backends: receipt.Backends, records: records, hash: hash},
+		Owner:  crawlOwners{ctx: ctx, d: d, backends: receipt.Backends, records: records, hash: hash},
 		Record: records, FS: os.DirFS(project),
 		MockURL: func(name string) string {
 			if m != nil && m.Server(name) != nil {
@@ -201,7 +227,9 @@ func (d *Daemon) checkCrawl(ctx context.Context, project string, px *proxy.Proxy
 		dialer := net.Dialer{Timeout: 2 * time.Second}
 		run := crawlVerification{
 			proxy: px, dial: dialer.DialContext,
-			current: func(ctx context.Context) crawlsafe.Receipt { return d.currentCrawlReceipt(ctx, project, px, receipt) },
+			current: func(ctx context.Context) (crawlsafe.Receipt, error) {
+				return d.currentCrawlReceipt(ctx, project, px, receipt)
+			},
 		}
 		used, err := run.verify(ctx, m, cfg.Crawl, receipt, &report, seed)
 		out.Seed = used
@@ -242,7 +270,7 @@ func (m *projectMocks) holdCrawl(owner string, ttl time.Duration, stop func(stri
 
 // watchCrawlReceipt joins the watcher before pins and the lease are
 // released. The same observation is also used at synchronous boundaries.
-func watchCrawlReceipt(ctx context.Context, receipt crawlsafe.Receipt, interval time.Duration, current func() crawlsafe.Receipt, stop func(string)) func() {
+func watchCrawlReceipt(ctx context.Context, receipt crawlsafe.Receipt, interval time.Duration, current func(context.Context) (crawlsafe.Receipt, error), stop func(string)) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); receipt.Watch(ctx, interval, current, stop) }()
@@ -256,7 +284,7 @@ type crawlVerification struct {
 		URL() string
 	}
 	dial    func(context.Context, string, string) (net.Conn, error)
-	current func(context.Context) crawlsafe.Receipt
+	current func(context.Context) (crawlsafe.Receipt, error)
 }
 
 // Probe only the numeric addresses approved by B2. Leave the full DNS
@@ -306,10 +334,10 @@ func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	stop := func(reason string) { cancel(errors.New(reason)) }
-	if len(cfg.Providers) > 0 {
-		if m == nil {
-			return "", errors.New("no project mocks to lease")
-		}
+	if m == nil && len(cfg.Providers) > 0 {
+		return "", errors.New("no project mocks to lease")
+	}
+	if m != nil {
 		release, err := m.holdCrawl(nonce, time.Minute+canaryBudget(cfg), stop)
 		if err != nil {
 			return "", err
@@ -325,14 +353,22 @@ func (run crawlVerification) verify(parent context.Context, m *projectMocks, cfg
 	}
 	run.proxy.SetCrawlPin(nonce, pins)
 	defer run.proxy.ClearCrawlPin(nonce)
-	current := func() crawlsafe.Receipt { return run.current(ctx) }
-	join := watchCrawlReceipt(ctx, receipt, 2*time.Second, current, stop)
+	join := watchCrawlReceipt(ctx, receipt, 2*time.Second, run.current, stop)
 	defer join()
 	check := func() error {
-		if ctx.Err() == nil {
-			if reason := receipt.Changed(current()); reason != "" {
+		// Never authorize a canary or reset on a failed observation.
+		for attempt := 1; ctx.Err() == nil; attempt++ {
+			now, err := crawlsafe.Observe(ctx, run.current)
+			if err != nil {
+				if attempt == 3 {
+					stop("cannot re-check the receipt: " + err.Error())
+				}
+				continue
+			}
+			if reason := receipt.Changed(now); reason != "" {
 				stop(reason)
 			}
+			break
 		}
 		return context.Cause(ctx)
 	}

@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
 	"github.com/standardbeagle/agnt/internal/mocks"
@@ -70,7 +71,11 @@ func TestCrawlGuardPolicy(t *testing.T) {
 	var blocked, stopped []string
 	g := guardedCrawl("http://localhost:3000", func(s string) { blocked = append(blocked, s) }, func(s string) { stopped = append(stopped, s) })
 	allowed := func(url, method string, document bool) bool {
-		ok, reason := g.allow(url, method, document)
+		rt := network.ResourceTypeOther
+		if document {
+			rt = network.ResourceTypeDocument
+		}
+		ok, reason := g.allow(url, method, rt)
 		require.Empty(t, reason)
 		return ok
 	}
@@ -80,10 +85,7 @@ func TestCrawlGuardPolicy(t *testing.T) {
 	require.False(t, allowed("http://localhost:3000/save?token=private", "POST", false))
 	require.False(t, allowed("http://localhost:3000/logout", "GET", true))
 	require.False(t, allowed("http://localhost:3001/frame", "GET", false))
-	// agnt's own routes are answered by the proxy, so even a POST there is
-	// allowed and not listed; an unregistered /__devtool path reaches the app.
 	require.True(t, allowed("http://localhost:3000/__devtool_beacon", "POST", false))
-	require.True(t, allowed("http://localhost:3000/__devtool_mocks/stripe/v1/payment_intents", "POST", false))
 	require.False(t, allowed("http://localhost:3000/__devtool_unknown", "POST", false))
 	require.False(t, allowed("http://localhost:3001/__devtool_beacon", "POST", false))
 	require.Empty(t, stopped)
@@ -96,7 +98,7 @@ func TestCrawlGuardPolicy(t *testing.T) {
 		require.True(t, allowed(raw, "POST", true))
 	}
 	require.Empty(t, stopped)
-	ok, reason := g.allow("wss://api.test/socket?private", "GET", false)
+	ok, reason := g.allow("wss://api.test/socket?private", "GET", "Other")
 	require.False(t, ok)
 	require.Equal(t, "off-allowlist request to https://api.test:443", reason)
 	require.Empty(t, stopped)
@@ -235,10 +237,12 @@ func TestCrawlSafetyDaemon_StopsOnReceiptChange(t *testing.T) {
 	require.NoError(t, err)
 	r := crawlReceipt(hash, px, nil)
 	r.Pins = crawlsafe.Pins{"127.0.0.1": {"127.0.0.1"}}
-	_, _, _, ok := (crawlOwners{d: d, backends: r.Backends}).Owner(port)
+	_, _, _, ok := (crawlOwners{ctx: t.Context(), d: d, backends: r.Backends}).Owner(port)
 	require.True(t, ok)
-	current := func() crawlsafe.Receipt { return d.currentCrawlReceipt(t.Context(), dir, px, r) }
-	require.Empty(t, r.Changed(current()))
+	current := func(ctx context.Context) (crawlsafe.Receipt, error) { return d.currentCrawlReceipt(ctx, dir, px, r) }
+	now, err := current(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, r.Changed(now))
 	stop := make(chan string, 1)
 	join := watchCrawlReceipt(t.Context(), r, 25*time.Millisecond, current, func(reason string) { stop <- reason })
 	defer join()
@@ -404,9 +408,9 @@ func TestCrawlVerifyPinsAndSeed(t *testing.T) {
 			var observed atomic.Bool
 			run := crawlVerification{
 				proxy: px,
-				current: func(context.Context) crawlsafe.Receipt {
+				current: func(context.Context) (crawlsafe.Receipt, error) {
 					observed.Store(px.pins["localhost"] == "127.0.0.1" && !px.cleared)
-					return receipt
+					return receipt, nil
 				},
 				dial: func(_ context.Context, network, address string) (net.Conn, error) {
 					require.Equal(t, "tcp", network)
@@ -548,4 +552,24 @@ func TestCrawlCanaryTimeout(t *testing.T) {
 		require.NoError(t, get(config.DefaultCanaryTimeout))
 		require.EqualError(t, get(2), "GET /slow timed out after 2s")
 	})
+}
+
+func TestCrawlLeaseWithoutProviders(t *testing.T) {
+	set, err := mocks.Open(mocks.Options{NoListen: true, Services: []mocks.ServiceConfig{{Name: "postmark"}}})
+	require.NoError(t, err)
+	defer set.Close()
+	m := &projectMocks{Set: set}
+	r := crawlsafe.Report{State: crawlsafe.Verifying, Pins: crawlsafe.Pins{"localhost": {"127.0.0.1"}}, Endpoints: []crawlsafe.Endpoint{{Host: "localhost", Port: 8080}}}
+	run := crawlVerification{proxy: &recordingCrawlProxy{}, dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		mutation := make(chan error, 1)
+		go func() { mutation <- m.Reset(1) }()
+		assert.ErrorContains(t, <-mutation, "a crawl owns the mocks")
+		req := httptest.NewRequest("GET", "http://127.0.0.1/templates", nil)
+		req.Header.Set("X-Postmark-Server-Token", "sk_live_"+strings.Repeat("x", 20))
+		m.Server("postmark").ServeHTTP(httptest.NewRecorder(), req)
+		return nil, net.ErrClosed
+	}}
+	_, err = run.verify(t.Context(), m, &config.CrawlConfig{}, crawlsafe.Receipt{}, &r, 1)
+	require.EqualError(t, err, "live key rejected by postmark")
+	require.NoError(t, m.Reset(2))
 }

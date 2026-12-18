@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"sync/atomic"
@@ -176,4 +177,21 @@ func TestStaticAssetFetch_RefusesNon443Port(t *testing.T) {
 	require.EqualError(t, err, reason)
 	require.Empty(t, asset.Location)
 	require.Equal(t, []string{publicAddr.String() + ":443"}, *dials)
+}
+
+func TestCrawlAssetReadLimit(t *testing.T) {
+	for _, n := range []int{MaxStaticAssetBytes, MaxStaticAssetBytes + 1} {
+		cfg, _ := staticAssetFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/css")
+			w.Header().Set("Content-Length", fmt.Sprint(n))
+			w.Write(make([]byte, n))
+		})
+		asset, err := NewStaticAssetFetcher(cfg).Fetch(t.Context(), "https://example.com/style.css")
+		require.EqualValues(t, MaxStaticAssetBytes, asset.Downloaded)
+		if n > MaxStaticAssetBytes {
+			require.ErrorContains(t, err, "exceeds")
+		} else {
+			require.NoError(t, err)
+		}
+	}
 }

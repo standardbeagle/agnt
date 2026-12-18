@@ -137,7 +137,7 @@ func TestLiveKeyRequestShapes(t *testing.T) {
 			t.Errorf("%s redaction retained credential material", name)
 		}
 		re := LiveKeyPattern(name)
-		if !re.MatchString(value) || re.MatchString("x "+value) {
+		if !re.MatchString(value) || !re.MatchString("x "+value) || re.MatchString("x"+value) {
 			t.Fatal(name)
 		}
 		for _, body := range []string{"bad% " + value, `{"key":"` + strings.ReplaceAll(value, "_", `\u005F`) + `"}`, "?k=" + value} {

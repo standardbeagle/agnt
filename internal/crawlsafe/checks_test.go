@@ -177,7 +177,8 @@ func TestCrawlCanary(t *testing.T) {
 	for _, mode := range []string{"none", "missing", "wrong", "match", "error"} {
 		var log []Call
 		reset := false
-		r := B7(c, "abc", func() { reset = true; log = []Call{old} }, func(path, nonce string) error {
+		report := Report{State: Verifying}
+		err := report.Verify(c, "abc", func() error { reset = true; log = []Call{old}; return nil }, func(path, nonce string) error {
 			if !reset || path != "/products" || nonce != "abc" {
 				t.Fatal("GET before reset or wrong path/nonce")
 			}
@@ -200,6 +201,10 @@ func TestCrawlCanary(t *testing.T) {
 			}
 			return log
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := report.Results[0]
 		if r.OK != (mode == "missing" || mode == "match") || mode == "missing" && !strings.Contains(r.Evidence, "unverified-attribution") || mode == "match" && strings.Contains(r.Evidence, "unverified") {
 			t.Fatal(mode, r)
 		}

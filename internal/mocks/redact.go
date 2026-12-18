@@ -18,9 +18,9 @@ const maxLogged = 8 << 10
 
 var (
 	liveKeyPatterns = map[string]*regexp.Regexp{
-		"stripe": regexp.MustCompile(`^(sk|rk|pk)_live_`),
-		"paddle": regexp.MustCompile(`^pdl_live_apikey_`),
-		"mollie": regexp.MustCompile(`^live_[A-Za-z0-9]{20,}`),
+		"stripe": regexp.MustCompile(`\b(sk|rk|pk)_live_`),
+		"paddle": regexp.MustCompile(`\bpdl_live_apikey_`),
+		"mollie": regexp.MustCompile(`\blive_[A-Za-z0-9]{20,}`),
 	}
 	liveKeyRe      = requestKeyPattern()
 	jsonByteEscape = regexp.MustCompile(`\\u00[0-9a-fA-F]{2}`)
@@ -35,20 +35,26 @@ var (
 	cvcRe    = regexp.MustCompile(`(?i)("?(?:cvc|cvv|security_code|card%5Bcvc%5D|card\[cvc\])"?\s*[:=]\s*"?)\d{3,4}`)
 )
 
-// LiveKeyPattern matches a credential from its start, or is nil for
+// LiveKeyPattern finds a credential at a word boundary, or is nil for
 // providers with no documented live shape.
 func LiveKeyPattern(name string) *regexp.Regexp { return liveKeyPatterns[name] }
 
 func requestKeyPattern() *regexp.Regexp {
 	var parts []string
 	for _, re := range liveKeyPatterns {
-		parts = append(parts, strings.TrimPrefix(re.String(), "^"))
+		parts = append(parts, re.String())
 	}
-	return regexp.MustCompile(`\b(?:` + strings.Join(parts, "|") + `)`)
+	return regexp.MustCompile(`(?:` + strings.Join(parts, "|") + `)`)
 }
 
 // LiveKeyPrefix returns only the public portion of a matched live key.
-func LiveKeyPrefix(s string) string { return livePrefix(s) }
+func LiveKeyPrefix(s string) string {
+	if match := liveKeyRe.FindString(s); match != "" {
+		return livePrefix(match)
+	}
+	// A launch record already contains only the public prefix.
+	return livePrefix(s)
+}
 
 // livePrefix keeps only the public prefix of a matched live key: the match
 // itself can be the whole credential, which must never reach a reply, the
