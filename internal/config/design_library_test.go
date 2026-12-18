@@ -14,8 +14,15 @@ func TestDesignLibraryExclusive(t *testing.T) {
 	if cfg.DesignLibrary == nil || !reflect.DeepEqual(cfg.DesignLibrary.Exclusive, [][]string{{"sm", "lg"}, {"a", "b"}}) || len(cfg.Warnings) > 0 {
 		t.Fatalf("%+v %v", cfg.DesignLibrary, cfg.Warnings)
 	}
-	for input, want := range map[string]string{`exclusive "a"`: "distinct", `exclusive "b" "b"`: "distinct", `exclusive "sm" "lg"
- exclusive "lg" "xl"`: "overlap", `bad "a" "b"`: "expected exclusive"} {
+	for input, want := range map[string]string{
+		`exclusive "a" ""`:  "nonempty",
+		`exclusive " " "b"`: "nonempty",
+		`exclusive "a"`:     "distinct",
+		`exclusive "b" "b"`: "distinct",
+		`bad "a" "b"`:       "expected exclusive",
+		`exclusive "sm" "lg"
+ exclusive "lg" "xl"`: "overlap",
+	} {
 		_, err := ParseAgntConfig("design-library {\n " + input + "\n}")
 		if err == nil || !strings.Contains(err.Error(), want) || want == "overlap" && (!strings.Contains(err.Error(), "sm") || !strings.Contains(err.Error(), "xl")) {
 			t.Errorf("%s: %v", input, err)

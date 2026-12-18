@@ -12,6 +12,15 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 )
 
+// Only for fixtures with simple identifiers. Production keeps IDs and
+// values separate because either can contain an equals sign.
+func assignmentsEqual(got []StateAssignment, want []string) bool {
+	return slices.EqualFunc(got, want, func(a StateAssignment, text string) bool {
+		id, value, ok := strings.Cut(text, "=")
+		return ok && a.ID == id && a.Value == value
+	})
+}
+
 func TestParseStatesPageHostile(t *testing.T) {
 	for _, bad := range []string{"null", "{", "{}", "[]", `{"variants":"oops"}`} {
 		if _, err := ParseStatesPage([]byte(bad)); err == nil {
@@ -36,6 +45,31 @@ func TestParseStatesPageHostile(t *testing.T) {
 	if d.ID != "self.pseudo.hover" || len(d.Sources) != 5 || len(d.Sources[0]) != 200 || d.Confidence != "" {
 		t.Fatalf("%+v", d)
 	}
+	good := StateRecord{StateWitness: StateWitness{Selector: ".btn"}, Matched: 1, Classes: []string{"btn"}, Carried: map[string]int{"btn": 1}}
+	records := []StateRecord{good}
+	for _, mutate := range []func(*StateRecord){
+		func(r *StateRecord) { r.Shadow = "made-up" },
+		func(r *StateRecord) { r.Shadow = long },
+		func(r *StateRecord) { r.Carried = map[string]int{"btn": 1, "extra": 0} },
+		func(r *StateRecord) { r.Carried = map[string]int{"btn": 2} },
+		func(r *StateRecord) { r.Rule = 2 },
+		func(r *StateRecord) { r.Matched = -1 },
+		func(r *StateRecord) { r.Prefix = 1 },
+	} {
+		bad := good
+		mutate(&bad)
+		records = append(records, bad)
+	}
+	data, err := json.Marshal(stateRecordPage(1, good.Carried, records...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), `"records":[`, `"records":[{"shadow":42},`, 1))
+	p, err = ParseStatesPage(data)
+	if err != nil || p.Counts["rejectedDims"] != len(records) || !reflect.DeepEqual(p.Variants[0].Records, records[:1]) {
+		t.Fatalf("hostile records: %+v %v", p, err)
+	}
+
 }
 
 func stateStore(t *testing.T) *Store {
@@ -340,7 +374,7 @@ func TestStates_AnchorAcrossRoutes(t *testing.T) {
 	addStatePage(t, st, "/b", stateRecordPage(1, map[string]int{"btn": 1}))
 	sum := st.States()
 	v := sum.Families[0].Variants[0]
-	if !sum.Complete || v.Examples != 3 || !slices.Equal(v.Anchors, []string{"btn"}) || len(v.Dims) != 1 || v.Dims[0].ID != "self.class.is-loading" || v.Dims[0].Row != 5 || v.Dims[0].BaseClass != "btn" || len(v.Witnesses) != 1 || !slices.Equal(v.Witnesses[0].All, []string{"self.class.is-loading=on"}) {
+	if !sum.Complete || v.Examples != 3 || !slices.Equal(v.Anchors, []string{"btn"}) || len(v.Dims) != 1 || v.Dims[0].ID != "self.class.is-loading" || v.Dims[0].Row != 5 || v.Dims[0].BaseClass != "btn" || len(v.Witnesses) != 1 || !assignmentsEqual(v.Witnesses[0].All, []string{"self.class.is-loading=on"}) {
 		t.Fatalf("%+v", sum)
 	}
 }
@@ -348,8 +382,8 @@ func TestStates_AnchorAcrossRoutes(t *testing.T) {
 func TestStates_ModifierSeenOnOneRouteOnly(t *testing.T) {
 	st := stateStore(t)
 	classes := map[string]int{"btn": 1, "btn--big": 1, "other": 1}
-	standalone := StateRecord{StateWitness: StateWitness{Selector: ".btn--big"}, Classes: []string{"btn--big"}, Matched: 1, Carried: classes}
-	pair := StateRecord{StateWitness: StateWitness{Selector: ".other.btn--big", Rule: 1}, Classes: []string{"other", "btn--big"}, Matched: 1, Carried: classes}
+	standalone := StateRecord{StateWitness: StateWitness{Selector: ".btn--big"}, Classes: []string{"btn--big"}, Matched: 1, Carried: map[string]int{"btn--big": 1}}
+	pair := StateRecord{StateWitness: StateWitness{Selector: ".other.btn--big", Rule: 1}, Classes: []string{"other", "btn--big"}, Matched: 1, Carried: map[string]int{"other": 1, "btn--big": 1}}
 	addStatePage(t, st, "/first", stateRecordPage(1, classes, standalone, pair))
 	if v := st.States().Families[0].Variants[0]; len(v.Dims) != 1 || v.Dims[0].Row != 5 {
 		t.Fatalf("uniform BEM class must anchor its standalone rule: %+v", v)
@@ -366,7 +400,7 @@ func TestStates_ConfidenceOrderIndependent(t *testing.T) {
 	classes := map[string]int{"shared": 1, "unique": 1}
 	hover := StateTemplate{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Value: "on", Values: []string{"off", "on"}}
 	makeRule := func(name string, rule int) StateRecord {
-		return StateRecord{StateWitness: StateWitness{Rule: rule, Selector: "." + name + ":hover"}, Matched: 1, Carried: classes, Classes: []string{name}, Templates: []StateTemplate{hover}}
+		return StateRecord{StateWitness: StateWitness{Rule: rule, Selector: "." + name + ":hover"}, Matched: 1, Carried: map[string]int{name: 1}, Classes: []string{name}, Templates: []StateTemplate{hover}}
 	}
 	var want string
 	for i := range 4 {
@@ -403,10 +437,10 @@ func TestStates_ConfidenceOrderIndependent(t *testing.T) {
 func TestStates_AttrPromotionKeepsDomain(t *testing.T) {
 	st := stateStore(t)
 	for i, kind := range []string{"attr-present", "attr-value"} {
-		attr := StateTemplate{ID: "self.attr.data-x", Anchor: "self", Kind: kind, Values: []string{"off", "on"}, Value: "on"}
+		attr := StateTemplate{ID: "self.attr.data-x", Anchor: "self", Kind: kind, Values: []string{"absent", "present"}, Value: "present"}
 		if i == 1 {
-			attr.Values = []string{"absent", "open"}
-			attr.Value = "open"
+			attr.Values = []string{"absent", "=open"}
+			attr.Value = "=open"
 			attr.AttrValue = true
 		}
 		p := stateRecordPage(1, map[string]int{"btn": 1}, StateRecord{StateWitness: StateWitness{Rule: i, Selector: ".btn[data-x]"}, Matched: 1, Classes: []string{"btn"}, Carried: map[string]int{"btn": 1}, Templates: []StateTemplate{attr}})
@@ -415,7 +449,7 @@ func TestStates_AttrPromotionKeepsDomain(t *testing.T) {
 	}
 	f := st.States().Families[0]
 	v := f.Variants[0]
-	if len(v.Dims) != 1 || v.Dims[0].Kind != "attr-value" || !slices.Equal(v.Dims[0].Values, []string{"absent", "present"}) || !slices.Equal(f.Dims[0].Values, []string{"absent", "open", "present"}) || len(v.Witnesses) != 1 || !slices.Equal(v.Witnesses[0].All, []string{"self.attr.data-x=present"}) {
+	if len(v.Dims) != 1 || v.Dims[0].Kind != "attr-value" || !slices.Equal(v.Dims[0].Values, []string{"absent", "present"}) || !slices.Equal(f.Dims[0].Values, []string{"=open", "absent", "present"}) || len(v.Witnesses) != 1 || !assignmentsEqual(v.Witnesses[0].All, []string{"self.attr.data-x=present"}) {
 		t.Fatalf("%+v", f)
 	}
 }
@@ -481,7 +515,543 @@ func TestStates_WitnessLimitsAcrossRoutes(t *testing.T) {
 	}
 	sum := st.States()
 	v := sum.Families[0].Variants[0]
-	if sum.Complete || len(v.Witnesses) != 64 || sum.Counts["witnessesCut"] != 6 || v.Dims[0].Rules != 1 {
+	if sum.Complete || len(v.Witnesses) != 64 || sum.Counts["witnessesDedup"] != 10 || sum.Counts["witnessesCut"] != 6 || v.Dims[0].Rules != 1 {
 		t.Fatalf("witnesses=%d counts=%v", len(v.Witnesses), sum.Counts)
+	}
+}
+
+func TestStates_NormalizeBeforeClassification(t *testing.T) {
+	st := stateStore(t)
+	classes := map[string]int{"btn": 2}
+	flag := func(id, value string) StateTemplate {
+		return StateTemplate{ID: id, Anchor: "self", Kind: "pseudo", Values: []string{"off", "on"}, Value: value}
+	}
+	width := func(value string) StateTemplate {
+		return StateTemplate{ID: "media.width", Anchor: "media", Kind: "media", Values: []string{value}, Value: value}
+	}
+	attr := func(value string) StateTemplate {
+		a := StateTemplate{ID: "self.attr.data-x", Anchor: "self", Kind: "attr-value", AttrValue: true, Values: []string{"absent", value}, Value: value}
+		if value == "present" {
+			a.Kind = "attr-present"
+			a.AttrValue = false
+		}
+		if strings.HasPrefix(value, "^=") || strings.HasPrefix(value, "$=") {
+			a.OperatorValue = value
+		}
+		return a
+	}
+	rule := func(selector string, terms ...StateTemplate) StateRecord {
+		return StateRecord{StateWitness: StateWitness{Selector: selector}, Matched: 2, Classes: []string{"btn"}, Carried: classes, Templates: terms}
+	}
+	focus := flag("self.pseudo.focus", "on")
+	keyboard := flag("self.keyboard-focus", "off")
+	keyboard.Kind = "keyboard-focus"
+	page := stateRecordPage(2, classes,
+		rule(".btn"),
+		rule(".btn:focus", focus),
+		rule(".btn:not(:focus)", flag("self.pseudo.focus", "off")),
+		rule("button.btn:focus", focus),
+		rule(".btn:focus", focus),
+		rule(".btn:focus:not(:focus-visible)", focus, keyboard),
+		rule(".btn:hover:not(:hover)", flag("self.pseudo.hover", "on"), flag("self.pseudo.hover", "off")),
+		rule(".btn[data-x][data-x=absent]", attr("present"), attr("=absent")),
+		rule(".btn[data-x=present][data-x^=pre]", attr("=present"), attr("^=pre")),
+		rule(".btn[data-x=a][data-x=b]", attr("=a"), attr("=b")),
+		rule(".btn[data-x^=a][data-x$=b]", attr("^=a"), attr("$=b")),
+		rule(".btn.range", width("max-width:1024px"), width("min-width:768px"), width("width>=600px")),
+		rule(".btn.impossible", width("width>1024px"), width("width<=1024px")),
+	)
+	addStatePage(t, st, "/", page)
+	sum := st.States()
+	v := sum.Families[0].Variants[0]
+	want := map[string][]string{
+		".btn:focus":                        {"self.keyboard-focus=on"},
+		".btn:not(:focus)":                  {"self.pseudo.focus=off"},
+		"button.btn:focus":                  {"self.keyboard-focus=on"},
+		".btn:focus:not(:focus-visible)":    {"self.keyboard-focus=off", "self.pseudo.focus=on"},
+		".btn[data-x][data-x=absent]":       {"self.attr.data-x==absent"},
+		".btn[data-x=present][data-x^=pre]": {"self.attr.data-x==present"},
+		".btn.range":                        {"media.width=768px<=width<=1024px"},
+	}
+	for _, w := range v.Witnesses {
+		if vals, ok := want[w.Selector]; !ok || !assignmentsEqual(w.All, vals) {
+			t.Errorf("unexpected witness %+v", w)
+		}
+		delete(want, w.Selector)
+	}
+	if len(want) != 0 || sum.Complete || len(v.Dims) != 4 || sum.Counts["static"] != 1 || sum.Counts["unsatisfiable"] != 3 || len(sum.Unsatisfiable) != 3 || sum.Counts["unsupported"] != 1 || len(sum.Unsupported) != 1 || sum.Counts["witnessesDedup"] != 1 {
+		t.Fatalf("missing %v summary %+v", want, sum)
+	}
+}
+
+func TestStates_ClassUniformityBeyondCap(t *testing.T) {
+	for _, unknown := range []bool{false, true} {
+		st := stateStore(t)
+		counts := map[string]int{"zz": 3}
+		for i := range 64 {
+			counts[fmt.Sprint(i)] = 3
+		}
+		page := stateRecordPage(3, counts, StateRecord{StateWitness: StateWitness{Selector: ".zz:hover"}, Matched: 3, Classes: []string{"zz"}, Carried: map[string]int{"zz": 3}, Templates: []StateTemplate{{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}}})
+		page.Counts = map[string]int{"classCountsCut": 1}
+		addStatePage(t, st, "/one", page)
+		if unknown {
+			second := stateRecordPage(1, map[string]int{"a": 1})
+			second.Counts = map[string]int{"classCountsCut": 1}
+			addStatePage(t, st, "/two", second)
+		}
+		sum := st.States()
+		v := sum.Families[0].Variants[0]
+		if unknown {
+			if len(v.Dims) != 0 || sum.Counts["classUnknown"] != 1 {
+				t.Fatalf("%+v", sum)
+			}
+		} else if len(v.Dims) != 1 || v.Dims[0].BaseClass != "zz" || v.Dims[0].ID != "self.pseudo.hover" {
+			t.Fatalf("%+v", sum)
+		}
+	}
+}
+
+func TestStates_RejectInvalidRuleTable(t *testing.T) {
+	for _, key := range []string{"", "bad\u200b", strings.Repeat("x", 201)} {
+		raw, _ := json.Marshal(StatesPage{RuleKeys: []string{key, "good"}, Variants: []VariantStates{}})
+		if _, err := ParseStatesPage(raw); err == nil {
+			t.Errorf("accepted key %q", key)
+		}
+	}
+	p, err := ParseStatesPage([]byte(`{"variants":[],"counts":{"sheetLookupCut":7,"disabledSheets":3}}`))
+	if err != nil || p.Counts["sheetLookupCut"] != 7 || p.Counts["disabledSheets"] != 3 {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestStates_WidthIntersections(t *testing.T) {
+	for _, tc := range []struct{ a, b, value, problem string }{
+		{"768px<=width<1024px", "width>=800px", "800px<=width<1024px", ""},
+		{"1024px>=width>768px", "width:900px", "width:900px", ""},
+		{"max-width:20em", "min-width:20em", "width:20em", ""},
+		{"width<20em", "min-width:20em", "", "unsatisfiable"},
+		{"max-width:20em", "min-width:100px", "", "unsupported"},
+	} {
+		value, problem := widthRange([]StateTemplate{{Value: tc.a}, {Value: tc.b}})
+		if value != tc.value || problem != tc.problem {
+			t.Errorf("%+v: %q, %q", tc, value, problem)
+		}
+	}
+}
+
+func TestStates_WitnessIdentityUsesFullSelector(t *testing.T) {
+	st := stateStore(t)
+	prefix := "." + strings.Repeat("x", 205) + " "
+	record := StateRecord{StateWitness: StateWitness{Selector: prefix + ".btn:hover"}, Matched: 1, Templates: []StateTemplate{{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}}}
+	other := record
+	other.Selector = prefix + "button.btn:hover"
+	pseudo := record
+	pseudo.PseudoElement = "before"
+	addStatePage(t, st, "/", stateRecordPage(1, nil, record, other, pseudo, record))
+	sum := st.States()
+	v := sum.Families[0].Variants[0]
+	if len(v.Witnesses) != 3 || sum.Counts["witnessesDedup"] != 1 || !slices.ContainsFunc(v.Witnesses, func(w StateWitness) bool { return w.Selector == other.Selector }) {
+		t.Fatalf("%+v", sum)
+	}
+}
+
+func TestStates_PseudoContradictions(t *testing.T) {
+	flag := func(anchor, name, value string) StateTemplate {
+		kind := "pseudo"
+		if anchor != "self" {
+			kind = "context"
+		}
+		return StateTemplate{ID: anchor + ".pseudo." + name, Anchor: anchor, Kind: kind, Values: []string{"off", "on"}, Value: value}
+	}
+	for _, pair := range [][2]string{
+		{"enabled", "disabled"}, {"valid", "invalid"}, {"user-valid", "user-invalid"},
+		{"playing", "paused"}, {"link", "visited"},
+		{"read-only", "read-write"}, {"required", "optional"}, {"in-range", "out-of-range"},
+	} {
+		t.Run(pair[0], func(t *testing.T) {
+			a, b := pair[0], pair[1]
+			st := stateStore(t)
+			r := StateRecord{StateWitness: StateWitness{Selector: ".btn:" + a + ":" + b}, Matched: 1, Classes: []string{"btn"}, Carried: map[string]int{"btn": 1},
+				Templates: []StateTemplate{flag("self", b, "on"), flag("self", a, "on")}}
+			addStatePage(t, st, "/", stateRecordPage(1, r.Carried, r))
+			s := st.States()
+			if s.Counts["unsatisfiable"] != 1 || !slices.Equal(s.Unsatisfiable, []string{r.Selector}) || len(s.Families[0].Dims)+len(s.Families[0].Variants[0].Witnesses) != 0 {
+				t.Fatalf("%+v", s)
+			}
+			for _, tc := range []struct {
+				other StateTemplate
+				want  string
+			}{
+				{flag("ancestor(.g)", b, "on"), "unsatisfiable"},
+				{flag("ancestor(.g)", b, "off"), ""},
+				{flag("self", b, "on"), ""},
+			} {
+				if _, got := normalizeConditions([]StateTemplate{flag("ancestor(.g)", a, "on"), tc.other}); got != tc.want {
+					t.Errorf("%+v got %q", tc, got)
+				}
+			}
+		})
+	}
+}
+
+func TestStates_ClassOwnershipUnknown(t *testing.T) {
+	for _, absent := range []bool{false, true} {
+		st := stateStore(t)
+		r := StateRecord{StateWitness: StateWitness{Selector: ".sale"}, Matched: 2, Classes: []string{"sale"}, Carried: map[string]int{"sale": 1}}
+		p := stateRecordPage(2, r.Carried, r, r)
+		other := VariantStates{Family: "link", FP: "x", Examples: 1, ClassCountsCut: 1}
+		if absent {
+			other.ClassCounts = map[string]int{"sale": 0, "link": 1}
+			other.Records = []StateRecord{{StateWitness: StateWitness{Selector: ".link.sale"}, Matched: 1, Classes: []string{"link", "sale"}, Carried: map[string]int{"link": 1}}}
+		}
+		p.Variants = append(p.Variants, other)
+		addStatePage(t, st, "/", p)
+		s := st.States()
+		d := s.Families[0].Dims[0]
+		want, n := "medium", 1
+		if absent {
+			want, n = "high", 0
+		}
+		if s.Complete || d.Confidence != want || d.OwnershipUncertain == absent || s.Counts["ownershipUncertain"] != n {
+			t.Fatalf("absent %t: %+v", absent, s)
+		}
+	}
+}
+
+func TestStates_PrefixRequiresCrawlAnchor(t *testing.T) {
+	st := stateStore(t)
+	r := StateRecord{StateWitness: StateWitness{Selector: ".tile--big"}, Matched: 1, Classes: []string{"tile--big"}, Prefix: 1}
+	addStatePage(t, st, "/one", stateRecordPage(1, map[string]int{"tile": 1}, r))
+	if s := st.States(); len(s.Families[0].Dims) != 1 {
+		t.Fatal(s)
+	}
+	addStatePage(t, st, "/two", stateRecordPage(1, map[string]int{"other": 1}))
+	s := st.States()
+	if s.Counts["prefixNotAnchor"] != 1 || !slices.Equal(s.PrefixNotAnchor, []string{r.Selector}) || len(s.Families[0].Dims) != 0 {
+		t.Fatal(s)
+	}
+}
+
+func TestStates_CanonicalIDBeforeValue(t *testing.T) {
+	st := stateStore(t)
+	r := StateRecord{StateWitness: StateWitness{Selector: ".btn.a-b.a"}, Matched: 1, Classes: []string{"btn", "a-b", "a"}, Carried: map[string]int{"btn": 1}}
+	addStatePage(t, st, "/", stateRecordPage(1, r.Carried, r))
+	w := st.States().Families[0].Variants[0].Witnesses
+	if len(w) != 1 || !assignmentsEqual(w[0].All, []string{"self.class.a=on", "self.class.a-b=on"}) {
+		t.Fatal(w)
+	}
+}
+
+func TestStates_DisplayAndEvidenceBounds(t *testing.T) {
+	st := stateStore(t)
+	var records []StateRecord
+	for i := range 7 {
+		records = append(records, StateRecord{StateWitness: StateWitness{Selector: fmt.Sprintf(".s%d%s .btn:hover", i, strings.Repeat("x", 201))}, Matched: 1,
+			Templates: []StateTemplate{{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}}})
+	}
+	p := stateRecordPage(1, nil, records...)
+	url := "https://test/" + strings.Repeat("a", MaxSheetFieldBytes-13)
+	p.Sheets.ViaText = []string{url}
+	addStatePage(t, st, "/", p)
+	s := st.States()
+	if !s.Complete || s.Counts["variantSourcesCut"] != 2 || s.Counts["textCut"] == 0 || !slices.Equal(s.Sheets.ViaText, []string{url}) {
+		t.Fatal(s)
+	}
+	p.Sheets.Unread = []string{url, "not reachable: " + url}
+	records[0].At = []string{"@supports " + strings.Repeat("a", 201)}
+	addStatePage(t, st, "/", p)
+	s = st.States()
+	ws := s.Families[0].Variants[0].Witnesses
+	if s.Complete || !slices.Equal(s.Sheets.Unread, p.Sheets.Unread) || s.Counts["atCut"] != 1 || s.Counts["rejectedDims"] != 0 || len(ws) != 7 ||
+		!slices.ContainsFunc(ws, func(w StateWitness) bool { return len(w.At) == 1 && len(w.At[0]) == 200 }) {
+		t.Fatal(s)
+	}
+}
+
+func TestStates_MergeWorkingSetDropsWholeRecords(t *testing.T) {
+	st := stateStore(t)
+	// Redundant conditions normalize to one dimension, but every input
+	// still costs work. Reuse a single parsed page to exercise the crawl cap.
+	hover := StateTemplate{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}
+	r := StateRecord{StateWitness: StateWitness{Selector: "button" + strings.Repeat(":hover", 1000)}, Matched: 1, Templates: slices.Repeat([]StateTemplate{hover}, 1000)}
+	page := stateRecordPage(1, nil, r)
+	for i := range maxMergeTerms / 1000 {
+		st.AddWithStates(PageObs{V: 1, URL: fmt.Sprintf("/route-%d", i)}, time.Now(), &page)
+	}
+	last := stateRecordPage(1, map[string]int{"btn": 1}, StateRecord{StateWitness: StateWitness{Selector: ".btn.active"}, Matched: 1, Carried: map[string]int{"btn": 1}, Classes: []string{"btn", "active"}})
+	last.RuleKeys = []string{"new"}
+	addStatePage(t, st, "/z", last)
+	s := st.States()
+	v := s.Families[0].Variants[0]
+	if s.Complete || s.Counts["mergeRecordsCut"] != 1 || len(s.RuleKeys) != 3 || len(v.Dims) != 1 || v.Dims[0].ID != hover.ID || v.Examples != 129 {
+		t.Fatalf("%+v", s.Counts)
+	}
+}
+
+func TestStates_AlternativeContextPathsSurviveMerge(t *testing.T) {
+	st := stateStore(t)
+	id := "ancestor(.outer > .group).pseudo.hover"
+	paths := []ContextPath{{"child", ":scope > *"}, {"descendant", ":scope .inner *"}}
+	for i, path := range paths {
+		d := StateTemplate{ID: id, Kind: "context", Anchor: "ancestor(.outer > .group)", Values: []string{"off", "on"}, Value: "on", Context: &path}
+		r := StateRecord{StateWitness: StateWitness{Selector: ".outer > .group:hover " + strings.TrimPrefix(path.Path, ":scope ")}, Matched: 1, Templates: []StateTemplate{d}}
+		addStatePage(t, st, fmt.Sprintf("/page-%d", i), stateRecordPage(1, nil, r))
+	}
+	f := st.States().Families[0]
+	v := f.Variants[0]
+	if !slices.Equal(f.Dims[0].Paths, paths) || !slices.Equal(v.Dims[0].Paths, paths) || len(v.Witnesses) != 2 {
+		t.Fatal(f)
+	}
+	for _, path := range paths {
+		if !slices.ContainsFunc(v.Witnesses, func(w StateWitness) bool { return w.Contexts[id] == path }) {
+			t.Fatal(v.Witnesses)
+		}
+	}
+}
+
+func TestStates_MergedSourceSamplingIsComplete(t *testing.T) {
+	st := stateStore(t)
+	var page StatesPage
+	for i := range 2 {
+		d := stateFlag("sale", 5, true)
+		for j := range 5 {
+			d.Sources = append(d.Sources, fmt.Sprintf(".v%d.s%d.sale", i, j))
+		}
+		page.Variants = append(page.Variants, VariantStates{Family: "btn", FP: fmt.Sprint(i), Examples: 1, Dims: []Dimension{d}})
+	}
+	addStatePage(t, st, "/", page)
+	s := st.States()
+	if !s.Complete || s.Counts["mergedSourcesCut"] != 5 || len(s.Families[0].Dims[0].Sources) != 5 {
+		t.Fatal(s)
+	}
+}
+
+func TestStates_BrowserTemplateContract(t *testing.T) {
+	flags := []string{"off", "on"}
+	hover := StateTemplate{ID: "self.pseudo.hover", Anchor: "self", Kind: "pseudo", Values: flags, Value: "on"}
+	attr := StateTemplate{ID: "self.attr.data-x", Anchor: "self", Kind: "attr-value", Values: []string{"absent", "^=a"}, Value: "^=a", OperatorValue: "^=a", AttrValue: true}
+	context := StateTemplate{ID: "ancestor(.group).pseudo.hover", Anchor: "ancestor(.group)", Kind: "context", Values: flags, Value: "on", Context: &ContextPath{"child", ":scope > *"}}
+	media := StateTemplate{ID: "media.hover", Anchor: "media", Kind: "media", Values: []string{"hover", "none"}, Value: "hover"}
+	container := StateTemplate{ID: "container.card.(width >= 400px)", Anchor: "card", Kind: "container", Values: flags, Value: "on"}
+	for _, tc := range []struct {
+		name    string
+		good    StateTemplate
+		breakIt func(*StateTemplate)
+	}{
+		{"anchor", hover, func(d *StateTemplate) { d.Anchor = "host" }},
+		{"kind", hover, func(d *StateTemplate) { d.Kind = "class" }},
+		{"pseudo name", hover, func(d *StateTemplate) { d.ID = "self.pseudo.unknown" }},
+		{"logical focus", hover, func(d *StateTemplate) { d.ID = "self.pseudo.focus-visible" }},
+		{"domain", hover, func(d *StateTemplate) { d.Values = []string{"no", "on"} }},
+		{"operator on flag", hover, func(d *StateTemplate) { d.OperatorValue = "*=x" }},
+		{"operator mismatch", attr, func(d *StateTemplate) { d.OperatorValue = "~=x" }},
+		{"operator missing", attr, func(d *StateTemplate) { d.OperatorValue = "" }},
+		{"attribute tag", attr, func(d *StateTemplate) { d.AttrValue = false }},
+		{"stable attribute", attr, func(d *StateTemplate) { d.ID = "self.attr.href" }},
+		{"path absent", context, func(d *StateTemplate) { d.Context = nil }},
+		{"path relation", context, func(d *StateTemplate) { d.Context = &ContextPath{"descendant", ":scope > *"} }},
+		{"context prefix", context, func(d *StateTemplate) { d.ID = "ancestor(.other).pseudo.hover" }},
+		{"feature domain", media, func(d *StateTemplate) { d.Values = append(d.Values, "maybe") }},
+		{"container anchor", container, func(d *StateTemplate) { d.Anchor = "other" }},
+		{"container value", container, func(d *StateTemplate) { d.Value = "off" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := tc.good
+			tc.breakIt(&bad)
+			record := func(d StateTemplate) StateRecord {
+				return StateRecord{StateWitness: StateWitness{Selector: ".btn:hover"}, Matched: 1, Templates: []StateTemplate{d}}
+			}
+			p := stateRecordPage(1, nil, record(tc.good), record(bad))
+			p.Variants[0].Dims = []Dimension{stateFlag("forged", 5, true)}
+			p.Variants[0].Anchors = []string{"forged"}
+			raw, err := json.Marshal(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseBrowserStatesPage(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := got.Variants[0]
+			if got.Counts["rejectedDims"] != 1 || len(v.Dims)+len(v.Anchors) != 0 || !reflect.DeepEqual(v.Records, []StateRecord{record(tc.good)}) {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
+func TestStates_TokenWhitespaceAndAssignmentIdentity(t *testing.T) {
+	st := stateStore(t)
+	op := "~=foo bar"
+	r := StateRecord{StateWitness: StateWitness{Selector: `.btn[data-tags~="foo bar"]`}, Matched: 1,
+		Templates: []StateTemplate{{ID: "self.attr.data-tags", Kind: "attr-value", Anchor: "self", AttrValue: true, Value: op, OperatorValue: op, Values: []string{"absent", op}}}}
+	const id = "container.card.(width >= 400px)"
+	valid := StateRecord{StateWitness: StateWitness{Selector: `.btn.a\=b`}, Matched: 1, Classes: []string{"btn", "a=b"}, Carried: map[string]int{"btn": 1},
+		Templates: []StateTemplate{{ID: id, Kind: "container", Anchor: "card", Value: "on", Values: []string{"off", "on"}}}}
+	addStatePage(t, st, "/", stateRecordPage(1, valid.Carried, r, valid))
+	sum := st.States()
+	ws := sum.Families[0].Variants[0].Witnesses
+	if sum.Counts["unsatisfiable"] != 1 || len(ws) != 1 || !slices.Equal(ws[0].All, []StateAssignment{{id, "on"}, {"self.class.a=b", "on"}}) {
+		t.Fatal(sum)
+	}
+}
+
+func TestStates_CrawlWideClassObservations(t *testing.T) {
+	st := stateStore(t)
+	prefix := StateRecord{StateWitness: StateWitness{Selector: ".tile--big"}, Matched: 1, Classes: []string{"tile--big"}, Prefix: 1}
+	flag := func(name, value, selector, shadow string) StateRecord {
+		return StateRecord{StateWitness: StateWitness{Selector: selector}, Matched: 1, Shadow: shadow,
+			Templates: []StateTemplate{{ID: "self.class." + name, Kind: "class", Anchor: "self", Value: value, Values: []string{"off", "on"}}}}
+	}
+	addStatePage(t, st, "/one", stateRecordPage(1, map[string]int{"tile": 1, "tile--big": 0, "muted": 0, "dark": 0}, prefix,
+		flag("muted", "off", "button:not(.muted)", ""), flag("dark", "on", ":host(.dark)", "host")))
+	addStatePage(t, st, "/two", stateRecordPage(1, map[string]int{"tile--big": 1, "muted": 1, "dark": 1}))
+	sum := st.States()
+	v := sum.Families[0].Variants[0]
+	if !sum.Complete || sum.Counts["prefixNotAnchor"] != 0 || len(v.Dims) != 3 {
+		t.Fatal(sum)
+	}
+	for _, d := range v.Dims {
+		if !d.ObservedHere || d.PrefixOnly {
+			t.Error(d)
+		}
+	}
+}
+
+func TestStates_CompletenessByOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		page     StatesPage
+		complete bool
+	}{
+		{"unknown subject", StatesPage{Unresolvable: []string{":hover"}}, false},
+		{"unsupported shadow", StatesPage{ShadowScoped: []string{"slot:hover::slotted(.btn)"}, Unsupported: []string{"unsupported: dynamic slot predicate"}}, false},
+		{"unowned", StatesPage{Counts: map[string]int{"static": 1, "shadowLocal": 3, "shadowScoped": 2, "shadowLocalCut": 1}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := stateStore(t)
+			tc.page.Variants = []VariantStates{}
+			addStatePage(t, st, "/", tc.page)
+			sum := st.States()
+			if sum.Complete != tc.complete || len(sum.Unsupported) != len(tc.page.Unsupported) || (len(sum.Cuts) == 0) != tc.complete {
+				t.Fatal(sum)
+			}
+		})
+	}
+}
+
+func TestStates_ClassTemplateWithPartialObservations(t *testing.T) {
+	st := stateStore(t)
+	r := StateRecord{StateWitness: StateWitness{Selector: ".btn:not(.muted)"}, Matched: 1, Classes: []string{"btn"}, Carried: map[string]int{"btn": 1},
+		Templates: []StateTemplate{{ID: "self.class.muted", Anchor: "self", Kind: "class", Values: []string{"off", "on"}, Value: "off"}}}
+	addStatePage(t, st, "/one", stateRecordPage(1, map[string]int{"btn": 1, "muted": 0}, r))
+	partial := stateRecordPage(1, map[string]int{"btn": 1})
+	partial.Variants[0].ClassCountsCut = 1
+	addStatePage(t, st, "/partial", partial)
+	s := st.States()
+	if s.Counts["classUnknown"] != 1 || len(s.Families[0].Dims) != 0 {
+		t.Fatal(s)
+	}
+	addStatePage(t, st, "/seen", stateRecordPage(1, map[string]int{"btn": 1, "muted": 1}))
+	s = st.States()
+	if s.Counts["classUnknown"] != 0 || len(s.Families[0].Dims) != 1 || !s.Families[0].Dims[0].ObservedHere {
+		t.Fatal(s)
+	}
+}
+
+func TestStates_LongAtIdentityBeforeDisplayCut(t *testing.T) {
+	st := stateStore(t)
+	record := func(suffix string) StateRecord {
+		return StateRecord{StateWitness: StateWitness{Selector: ".btn:hover", At: []string{"@layer " + strings.Repeat("x", 210) + suffix}}, Matched: 1,
+			Templates: []StateTemplate{{ID: "self.pseudo.hover", Kind: "pseudo", Anchor: "self", Values: []string{"off", "on"}, Value: "on"}}}
+	}
+	addStatePage(t, st, "/", stateRecordPage(1, nil, record("a"), record("b"), record("a")))
+	sum := st.States()
+	ws := sum.Families[0].Variants[0].Witnesses
+	if !sum.Complete || sum.Counts["witnessesDedup"] != 1 || sum.Counts["atCut"] != 3 || len(ws) != 2 ||
+		!slices.Equal(ws[0].At, ws[1].At) || ws[0].AtHash == ws[1].AtHash {
+		t.Fatal(sum)
+	}
+}
+
+func TestStates_LiveBoundsReported(t *testing.T) {
+	for _, values := range []bool{false, true} {
+		p := stateRecordPage(3, map[string]int{"btn": 3})
+		p.RuleKeys = nil
+		n := 40
+		if values {
+			n = 20
+		}
+		for i := range n {
+			name := fmt.Sprintf("v%02d", i)
+			d := StateTemplate{Anchor: "self", ID: "self.class." + name, Kind: "class", Values: []string{"off", "on"}, Value: "on"}
+			if values {
+				d = StateTemplate{Anchor: "self", ID: "self.attr.data-x", Kind: "attr-value", AttrValue: true, Values: []string{"absent", "=" + name}, Value: "=" + name}
+			}
+			for j := 0; j <= i; j++ {
+				r := StateRecord{StateWitness: StateWitness{Rule: len(p.RuleKeys), Selector: ".btn" + name}, Matched: 3, Classes: []string{"btn"}, Carried: map[string]int{"btn": 3}, Templates: []StateTemplate{d}}
+				p.RuleKeys = append(p.RuleKeys, fmt.Sprintf("%d.%d", i, j))
+				p.Variants[0].Records = append(p.Variants[0].Records, r)
+			}
+		}
+		raw, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := ParseBrowserStatesPage(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := stateStore(t)
+		st.AddWithStates(PageObs{V: 1, URL: "/"}, time.Now(), page)
+		sum := st.States()
+		f := sum.Families[0]
+		if sum.Complete || sum.Counts["rejectedDims"] != 0 {
+			t.Fatal(sum.Counts)
+		}
+		if values {
+			if len(f.Dims) != 1 || len(f.Dims[0].Values) != 16 || f.Dims[0].Values[0] != "=v05" || sum.Counts["valuesCut"] != 5 || sum.Counts["witnessesCut"] != 15 {
+				t.Fatal(f.Dims, sum.Counts)
+			}
+		} else if len(f.Dims) != 32 || f.Dims[0].ID != "self.class.v08" || sum.Counts["dimsCut"] != 8 || sum.Counts["witnessesCut"] != 36 {
+			t.Fatal(f.Cut, sum.Counts)
+		}
+	}
+}
+
+func TestStates_DiagnosticCountsAndCompleteness(t *testing.T) {
+	for _, key := range []string{"unresolved", "media.unparsed", "atRulesSkipped", "unsupported", "unresolvable", "unsatisfiable", "mediaSkipped", "shadowScoped", "shadowLocal", "structural", "atRules", "unmatchedStatic", "pseudoElements", "global"} {
+		items := `["x"]`
+		if key == "global" || key == "pseudoElements" {
+			items = `[{"selector":"x"}]`
+		}
+		raw := fmt.Sprintf(`{"variants":[],"%s":%s}`, key, items)
+		if key == "mediaSkipped" {
+			raw = `{"variants":[],"counts":{"mediaSkipped":1}}`
+		}
+		p, err := ParseStatesPage([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := stateStore(t)
+		st.AddWithStates(PageObs{V: 1, URL: "/"}, time.Now(), p)
+		sum := st.States()
+		complete := slices.Contains([]string{"shadowScoped", "shadowLocal", "structural", "atRules", "unmatchedStatic", "pseudoElements", "global"}, key)
+		if p.Counts[key] != 1 || sum.Complete != complete {
+			t.Errorf("%s: %v %v", key, p.Counts, sum.Cuts)
+		}
+	}
+}
+
+func TestStates_DiagnosticTextAndRefCleaning(t *testing.T) {
+	st := stateStore(t)
+	r := StateRecord{StateWitness: StateWitness{Selector: strings.Repeat(".a.b", 1000)}, Classes: []string{"a", "b"}, Carried: map[string]int{"a": 1}, Matched: 1}
+	p := stateRecordPage(2, map[string]int{"a": 1, "b": 0}, r)
+	p.Sheets.Refs = []SheetRef{{Sheet: "s\u202Ee", Authored: "a\r\nb", Resolved: "u\u2066r"}}
+	addStatePage(t, st, "/", p)
+	sum := st.States()
+	if sum.Complete || !slices.Equal(sum.NoAnchor, []string{r.Selector[:200]}) || sum.Counts["textCut"] != 1 ||
+		!slices.Equal(sum.Sheets.Refs, []SheetRef{{Sheet: "se", Authored: "ab", Resolved: "ur"}}) {
+		t.Fatal(sum)
 	}
 }

@@ -231,6 +231,7 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	require.GreaterOrEqual(t, len(buttons.Variants), 3)
 	st, err := designlib.Open(dir)
 	require.NoError(t, err)
+	checkHarborStates(t, st)
 	var primary bool
 	for i, v := range buttons.Variants {
 		if i >= 3 && v.Name != "btn-primary" {
@@ -888,4 +889,220 @@ func TestDesignLib_StatesBudgetRefundOnFailure_RealChrome(t *testing.T) {
 	require.Equal(t, 1, next.Counts["rules"])
 	require.Zero(t, next.Counts["notIndexed"])
 	require.Equal(t, designlib.MaxStateRules, v.indexedRules)
+}
+
+// Use the actual family and fingerprints selected by the multi-route crawl.
+// Harbor's site.css has only two state rules. In particular, the placeholder
+// pseudo-element is static, the disclosure summary is a box, and the primary
+// link is a button. Include the empty variants so unexpected evidence fails too.
+func checkHarborStates(t *testing.T, reopened *designlib.Store) {
+	t.Helper()
+	type dim struct {
+		ID, Kind, Anchor, Confidence string
+		Values                       []string
+	}
+	type variant struct {
+		Anchors   []string
+		Dims      []dim
+		Witnesses []string
+	}
+	type family struct {
+		Dims     []dim
+		Variants map[string]variant
+	}
+	static := func(name string, anchors ...string) family {
+		return family{Variants: map[string]variant{name: {Anchors: anchors}}}
+	}
+	primary := []dim{
+		{"self.pseudo.focus", "pseudo", "self", "high", []string{"off", "on"}},
+		{"self.pseudo.hover", "pseudo", "self", "high", []string{"off", "on"}},
+	}
+	// Keys are the family FNVs of the reviewed structures in design-lib.js.
+	// Use variant names within a family to avoid platform font/height hashes.
+	want := map[string]family{
+		"e60a90c0": static("site-header", "site-header"),
+		"e3d556c4": static("site-nav", "site-nav"),
+		"01bd7f60": static("site-footer", "site-footer"),
+		"69dac823": {Variants: map[string]variant{"logo": {Anchors: []string{"logo"}}}}, // nav and footer links below
+		"e9c66f69": static("card", "card"),
+		"ce3f0de0": static("summary", "summary"),
+		"a9d419d2": static("btn-ghost", "btn", "btn-ghost"), // details summary
+		"7f263ed4": static("menu-panel", "menu-panel"),
+		"704ba614": {Variants: map[string]variant{"badge": {Anchors: []string{"badge"}}, "promo": {Anchors: []string{"promo"}}}},
+		"3c55f0ed": static("input", "input"), // text
+		"d0f3ee3a": static("input", "input"), // date
+		"ba474689": static("table", "table"),
+		"75cbb6e7": {Dims: primary, Variants: map[string]variant{
+			"btn-ghost": {Anchors: []string{"btn", "btn-ghost"}},
+			"pay-btn":   {Anchors: []string{"pay-btn"}},
+			"btn-primary": {Anchors: []string{"btn", "btn-primary"}, Dims: primary, Witnesses: []string{
+				".btn-primary:focus self.pseudo.focus=on",
+				".btn-primary:hover self.pseudo.hover=on",
+			}},
+		}},
+	}
+	want["69dac823"].Variants["link #64748b"] = variant{}
+	want["69dac823"].Variants["link #2563eb"] = variant{}
+	// The crawl opens the account menu, so its items are a link variant too.
+	want["69dac823"].Variants["menu-item"] = variant{Anchors: []string{"menu-item"}}
+
+	names := map[string]string{}
+	merged, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	for _, page := range reopened.Pages() {
+		require.NotNil(t, page.States, page.Route)
+		require.Empty(t, page.States.Sheets.Unread, page.Route)
+		merged.AddWithStates(page.Obs, page.VisitedAt, page.States)
+		for _, c := range page.Obs.Components {
+			name := c.Name
+			if name == "link" {
+				name += " " + c.Style.Color
+			}
+			names[c.FP] = name
+		}
+	}
+	states := reopened.States()
+	require.Equal(t, merged.States(), states)
+	require.True(t, states.Complete, "%v", states.Cuts)
+	require.Empty(t, states.Cuts)
+	for _, key := range []string{"notIndexed", "witnessesCut", "mergeRecordsCut", "dimsCut", "valuesCut", "rejectedDims", "classCountsCut", "refsCut"} {
+		require.Zero(t, states.Counts[key], key)
+	}
+	require.Empty(t, states.FailedPages)
+	require.Empty(t, states.Unresolved)
+	require.Empty(t, states.Global)
+	require.Zero(t, states.UnresolvedVariants)
+	dimensions := func(ds []designlib.Dimension) []dim {
+		var result []dim
+		for _, d := range ds {
+			require.Equal(t, 1, d.Rules, d.ID)
+			result = append(result, dim{d.ID, d.Kind, d.Anchor, d.Confidence, d.Values})
+		}
+		return result
+	}
+	got := map[string]family{}
+	for _, f := range states.Families {
+		require.NotContains(t, got, f.Family)
+		actual := family{Dims: dimensions(f.Dims), Variants: map[string]variant{}}
+		for _, v := range f.Variants {
+			name := names[v.FP]
+			require.NotEmpty(t, name, v.FP)
+			require.NotContains(t, actual.Variants, name, f.Family)
+			item := variant{Anchors: v.Anchors, Dims: dimensions(v.Dims)}
+			for _, w := range v.Witnesses {
+				require.Empty(t, w.At)
+				require.Empty(t, w.PseudoElement)
+				var assignments []string
+				for _, a := range w.All {
+					assignments = append(assignments, a.ID+"="+a.Value)
+				}
+				item.Witnesses = append(item.Witnesses, w.Selector+" "+strings.Join(assignments, " "))
+			}
+			sort.Strings(item.Witnesses)
+			actual.Variants[name] = item
+		}
+		got[f.Family] = actual
+	}
+	require.Equal(t, want, got)
+}
+
+func TestDesignLib_StatesLookupVisitedAndBounded_RealChrome(t *testing.T) {
+	ctx, _, _ := stateFrameBrowser(t, `<style>.btn{}</style>`, "")
+	var world stateWorld
+	require.NoError(t, cdp.Run(ctx, cdp.ActionFunc(world.create)))
+	// A real CSSOM sheet can recur through adoption or imports. Supply a
+	// cycle explicitly because Chrome also breaks cycles during loading.
+	var lookup stateLookup
+	require.NoError(t, cdp.Run(ctx, world.evaluate(`(()=>{
+	const root=document.styleSheets[0];
+	const sheets=[root];
+	for (let i=0;i<150;i++) {
+		const sheet=new CSSStyleSheet();
+		Object.defineProperties(sheet,{
+			href:{value:"https://example.test/"+i+"/"+"x".repeat(i===0?2049:2000)},
+			cssRules:{get(){throw new DOMException("unread","SecurityError")}}
+		});
+		sheets.push(sheet);
+	}
+	Object.defineProperty(root,"cssRules",{value:sheets.map(styleSheet=>({styleSheet}))});
+	return `+unreadStateSheets+`;
+	})()`, &lookup)))
+	require.NotEmpty(t, lookup.URLs)
+	require.Equal(t, 150, len(lookup.URLs)+lookup.Cut)
+	require.Greater(t, lookup.Cut, 1)
+	for _, u := range lookup.URLs {
+		require.LessOrEqual(t, len(u), 2048)
+	}
+	raw, err := json.Marshal(lookup)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(raw), 256<<10)
+}
+
+func TestDesignLib_StatesClosedShadowSheet_RealChrome(t *testing.T) {
+	ctx, v, headers := stateFrameBrowser(t, `<style>.btn:hover{color:red}</style><div id=host></div><button class=btn></button>
+    <script>document.querySelector('#host').attachShadow({mode:'closed'}).innerHTML='<style>.btn:active{color:blue}</style>'</script>`, "")
+	page := v.extractStates(ctx, designlib.PageObs{V: 1, URL: "/"}, headers)
+	require.Empty(t, page.Failure)
+	require.Equal(t, 1, page.Sheets.Read)
+	require.Len(t, page.Sheets.Unread, 1)
+	require.Contains(t, page.Sheets.Unread[0], "not reachable: inline:style#")
+	require.Equal(t, 1, page.Counts["unread"])
+}
+
+// The same visitor and its rule index span three client-side routes. The
+// shared sheet remains readable even after the second route fills the index.
+func TestDesignLib_StatesRuleCeilingAcrossRoutes_RealChrome(t *testing.T) {
+	ctx, v, headers := stateFrameBrowser(t, `<style>.btn:focus{}</style><style id="route"></style><button class=btn></button>`, "")
+	store, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		path                string
+		n, indexed, skipped int
+	}{
+		{"/first", 24999, 25000, 0},
+		{"/second", 25001, 50000, 1},
+		{"/third", 1, 50000, 1},
+	} {
+		var world stateWorld
+		var count int
+		script := fmt.Sprintf(`(()=>{
+			history.replaceState(null, "", %q);
+			const sheet = document.querySelector('#route');
+			sheet.textContent = Array.from({length:%d}, (_,i) => {
+				if (i === 24999) return ".btn:hover{}";
+				if (i === 25000) return ".btn:disabled{}";
+				return "." + location.pathname.slice(1) + i + "{}";
+			}).join("");
+			return sheet.sheet.cssRules.length;
+		})()`, tc.path, tc.n)
+		require.NoError(t, cdp.Run(ctx, cdp.ActionFunc(world.create)))
+		require.NoError(t, cdp.Run(ctx, world.evaluate(script, &count)))
+		require.Equal(t, tc.n, count)
+		obs := designlib.PageObs{V: 1, URL: tc.path, Components: []designlib.PageComponent{{Family: "button", FP: "v", Sel: ".btn"}}}
+		page := v.extractStates(ctx, obs, headers)
+		require.Empty(t, page.Failure)
+		require.Equal(t, tc.indexed, v.indexedRules)
+		require.Equal(t, tc.skipped, page.Counts["notIndexed"])
+		require.Len(t, page.RuleKeys, tc.n+1-tc.skipped)
+		store.AddWithStates(obs, time.Now(), page)
+	}
+	sum := store.States()
+	require.False(t, sum.Complete)
+	require.Len(t, sum.RuleKeys, 50000)
+	require.Equal(t, 2, sum.Counts["notIndexed"])
+	require.Len(t, sum.Families[0].Dims, 2)
+	require.Equal(t, "self.pseudo.focus", sum.Families[0].Dims[0].ID)
+	require.Equal(t, "self.pseudo.hover", sum.Families[0].Dims[1].ID)
+}
+
+func TestDesignLib_StatesIgnoreBrowserDimensions_RealChrome(t *testing.T) {
+	ctx, v, _ := stateFrameBrowser(t, `<button></button>`, "")
+	var world stateWorld
+	require.NoError(t, cdp.Run(ctx, cdp.ActionFunc(world.create)))
+	p := v.evaluateStates(ctx, world, `({spent:0,ruleKeys:[],counts:{rules:0},variants:[
+		{family:"button",fp:"v",examples:1,dims:[{id:"self.pseudo.hover",anchor:"self",kind:"pseudo",row:4,values:["off","on"],rules:1}]}
+	]})`, "/", designlib.StateRuleIndex{})
+	require.Empty(t, p.Failure)
+	require.Len(t, p.Variants, 1)
+	require.Empty(t, p.Variants[0].Dims)
 }

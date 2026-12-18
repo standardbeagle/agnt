@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -23,7 +24,12 @@ import (
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 )
 
-const maxHeadersPerFrame = 500
+const (
+	maxHeadersPerFrame = 500
+	maxStateHeaders    = 2000
+	maxStateOptions    = 8 << 20
+	maxSheetText       = 4 << 20
+)
 
 // A visitor owns a single serial crawl. Keep its rule index separate from
 // the project store, which can include observations from earlier crawls.
@@ -31,6 +37,7 @@ type stateCrawl struct {
 	rules    designlib.StateRuleIndex
 	notesCut int
 	refs     int
+	refBytes int
 }
 
 var stateCrawls sync.Map // *designVisitor -> *stateCrawl
@@ -76,27 +83,60 @@ func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project 
 
 // Start listening before each navigation, with CSS enabled for the session.
 type stateSheets struct {
-	mu      sync.Mutex
-	cut     map[protocol.FrameID]int
-	size    map[protocol.FrameID]int
-	headers map[css.StyleSheetID]*css.StyleSheetHeader
+	mu                 sync.Mutex
+	cut                map[protocol.FrameID]int
+	size               map[protocol.FrameID]int
+	headers            map[css.StyleSheetID]*css.StyleSheetHeader
+	uncertain          map[protocol.FrameID]map[string]bool
+	dropped, untracked int
+	overflow           map[protocol.FrameID]bool
 }
 
 func newStateSheets() *stateSheets {
-	return &stateSheets{headers: make(map[css.StyleSheetID]*css.StyleSheetHeader), cut: map[protocol.FrameID]int{}, size: map[protocol.FrameID]int{}}
+	return &stateSheets{
+		overflow:  make(map[protocol.FrameID]bool),
+		headers:   make(map[css.StyleSheetID]*css.StyleSheetHeader),
+		cut:       make(map[protocol.FrameID]int),
+		size:      make(map[protocol.FrameID]int),
+		uncertain: make(map[protocol.FrameID]map[string]bool),
+	}
 }
 
 func (h *stateSheets) remove(id css.StyleSheetID) {
 	if old := h.headers[id]; old != nil {
 		h.size[old.FrameID]--
+		if h.size[old.FrameID] == 0 {
+			delete(h.size, old.FrameID)
+		}
 		delete(h.headers, id)
 	}
 }
 
 func (h *stateSheets) add(header *css.StyleSheetHeader) {
 	h.remove(header.StyleSheetID)
-	if h.size[header.FrameID] >= maxHeadersPerFrame {
-		h.cut[header.FrameID]++
+	frame := header.FrameID
+	// Reserve a counter for every admitted frame, even before any loss.
+	// Never start trusting a frame after losing its earlier occurrences.
+	if _, tracked := h.cut[frame]; !tracked {
+		if len(h.cut) >= 2*maxStateHeaders {
+			h.untracked++
+			return
+		}
+		h.cut[frame] = 0
+	}
+	if h.size[frame] >= maxHeadersPerFrame || len(h.headers) >= maxStateHeaders || len(header.SourceURL) > designlib.MaxSheetFieldBytes {
+		h.cut[frame]++
+		if h.dropped >= maxStateHeaders {
+			h.overflow[frame] = true
+			return
+		}
+		h.dropped++
+		if len(header.SourceURL) <= designlib.MaxSheetFieldBytes {
+			if h.uncertain[frame] == nil {
+				h.uncertain[frame] = map[string]bool{}
+			}
+			h.uncertain[frame][header.SourceURL] = true
+		}
 		return
 	}
 	h.headers[header.StyleSheetID] = header
@@ -111,11 +151,84 @@ func (h *stateSheets) snapshot(frame protocol.FrameID) (map[string][]*css.StyleS
 	byURL := map[string][]*css.StyleSheetHeader{}
 	for _, id := range slices.Sorted(maps.Keys(h.headers)) {
 		header := h.headers[id]
-		if header.FrameID == frame && !header.LoadingFailed {
+		if header.FrameID == frame && !header.LoadingFailed && !header.IsInline && !header.IsConstructed && header.SourceURL != "" {
 			byURL[header.SourceURL] = append(byURL[header.SourceURL], header)
 		}
 	}
+	// A present nil entry is ambiguous, including after a retained header
+	// is removed and another header for the same URL arrives.
+	for href := range h.uncertain[frame] {
+		byURL[href] = nil
+	}
+	if h.overflow[frame] {
+		for href := range byURL {
+			byURL[href] = nil
+		}
+	}
+	if _, tracked := h.cut[frame]; !tracked {
+		return byURL, h.untracked
+	}
 	return byURL, h.cut[frame]
+}
+
+// Chrome reports the built-in <details> disclosure styles as regular
+// sheets. Exclude only owners whose root CDP positively identifies as UA.
+// An inaccessible or closed author root still needs reconciliation.
+func (w stateWorld) excludeBrowserSheets(ctx context.Context, h *stateSheets) {
+	h.mu.Lock()
+	var candidates []*css.StyleSheetHeader
+	for _, header := range h.headers {
+		if header.FrameID == w.frame && header.OwnerNode != 0 && header.SourceURL == "" && !header.IsConstructed {
+			candidates = append(candidates, header)
+		}
+	}
+	h.mu.Unlock()
+	if len(candidates) == 0 {
+		return
+	}
+	const group = "agnt-css-owners"
+	defer runtime.ReleaseObjectGroup(group).Do(ctx)
+	for _, header := range candidates {
+		owner, err := dom.ResolveNode().WithBackendNodeID(header.OwnerNode).WithExecutionContextID(w.id).WithObjectGroup(group).Do(ctx)
+		if err != nil || owner == nil || owner.ObjectID == "" {
+			continue
+		}
+		root, exception, err := runtime.CallFunctionOn("function(){return this.getRootNode()}").WithObjectID(owner.ObjectID).WithObjectGroup(group).Do(ctx)
+		if err != nil || exception != nil || root == nil || root.ObjectID == "" || root.ClassName != "ShadowRoot" {
+			continue
+		}
+		node, err := dom.DescribeNode().WithObjectID(root.ObjectID).WithDepth(0).Do(ctx)
+		if err == nil && node != nil && node.ShadowRootType == protocol.ShadowRootTypeUserAgent {
+			h.mu.Lock()
+			if h.headers[header.StyleSheetID] == header {
+				h.remove(header.StyleSheetID)
+			}
+			h.mu.Unlock()
+		}
+	}
+}
+
+// Include every live author header, even when CSSOM never exposed its
+// owner. Keep multiplicity: a visible and a closed root may use the same URL.
+func (h *stateSheets) headerKeys(frame protocol.FrameID) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var keys []string
+	for _, id := range slices.Sorted(maps.Keys(h.headers)) {
+		header := h.headers[id]
+		if header.FrameID != frame {
+			continue
+		}
+		key := header.SourceURL
+		switch {
+		case header.IsConstructed:
+			key = "inline:constructed"
+		case header.IsInline || key == "":
+			key = "inline:style"
+		}
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 func listenStateSheets(ctx context.Context) *stateSheets {
@@ -123,7 +236,7 @@ func listenStateSheets(ctx context.Context) *stateSheets {
 	cdp.ListenTarget(ctx, func(event any) {
 		switch e := event.(type) {
 		case *css.EventStyleSheetAdded:
-			if e.Header != nil && !e.Header.IsInline && e.Header.SourceURL != "" {
+			if e.Header != nil && e.Header.Origin == css.StyleSheetOriginRegular {
 				h.mu.Lock()
 				h.add(e.Header)
 				h.mu.Unlock()
@@ -140,15 +253,20 @@ func listenStateSheets(ctx context.Context) *stateSheets {
 // Restrict the fallback to sheets CSSOM refused, including imports and
 // adopted sheets. Never pass another frame's stylesheet text to the page.
 const unreadStateSheets = `(function(){
- const urls = new Set();
- let cut=0;
+ const urls = new Set(), seen = new Set(), encoder = new TextEncoder();
+ let cut=0, bytes=64;
  function sheet(s, depth=0) {
+   if (s.disabled || seen.has(s)) return;
    if (depth>64) {cut++;return;}
+   seen.add(s);
    let rules;
    try {rules = s.cssRules;} catch(e) {
      if (e.name === 'SecurityError' && s.href && !urls.has(s.href)) {
-       if (urls.size < 200) urls.add(s.href);
-       else cut++;
+       if (urls.size >= 200 || s.href.length > 2048 || encoder.encode(s.href).length > 2048) {cut++;return;}
+       const n=encoder.encode(JSON.stringify(s.href)).length+1;
+       if (bytes+n > 262144) {cut++;return;}
+       bytes+=n;
+       urls.add(s.href);
      }
      return;
    }
@@ -209,9 +327,26 @@ const cssQuotedRef = `"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`
 
 const cssSpace = `(?:\s|/\*.*?\*/)*`
 
-var sheetReference = regexp.MustCompile(`(?is)/\*.*?\*/|` + cssQuotedRef +
-	`|(@import\b` + cssSpace + `)?(?:\burl\(` + cssSpace + `(` + cssQuotedRef + `|(?:\\.|[^\s()"'\\])+)` + cssSpace + `\))` +
+var sheetReference = regexp.MustCompile(`(?is)/\*.*?\*/|\{|` + cssQuotedRef +
+	`|(@import\b` + cssSpace + `)?(?:\burl\(` + cssSpace + `(` + cssQuotedRef + `|(?:\\[0-9a-f]{1,6}(?:\r\n|\s)?|\\.|[^\s()"'\\])+)` + cssSpace + `\))` +
 	`|@import\b` + cssSpace + `(` + cssQuotedRef + `)`)
+
+var cssEscape = regexp.MustCompile(`(?i)\\(?:[0-9a-f]{1,6}(?:\r\n|\s)?|\r\n|[\r\n\f]|.)`)
+
+func decodeCSSURL(authored string) string {
+	return cssEscape.ReplaceAllStringFunc(authored, func(s string) string {
+		if strings.ContainsAny(s[1:2], "\r\n\f") {
+			return "" // escaped newline in a quoted URL
+		}
+		if n, err := strconv.ParseUint(strings.TrimSpace(s[1:]), 16, 32); err == nil {
+			if n == 0 || n > 0x10ffff || n >= 0xd800 && n <= 0xdfff {
+				return "\uFFFD"
+			}
+			return string(rune(n))
+		}
+		return s[1:]
+	})
+}
 
 func resolveSheetRefs(sheetURL, pageOrigin, text string) []designlib.SheetRef {
 	var refs []designlib.SheetRef
@@ -223,12 +358,13 @@ func resolveSheetRefs(sheetURL, pageOrigin, text string) []designlib.SheetRef {
 
 // Stream references so a large sheet cannot fill the crawl's memory after
 // the reporting cap. Imports still need to be followed beyond that cap.
-func walkSheetRefs(sheetURL, pageOrigin, text string, visit func(designlib.SheetRef, bool)) {
+func walkSheetRefs(sheetURL, pageOrigin, text string, visit func(designlib.SheetRef, bool)) (cut int) {
 	base, err := url.Parse(sheetURL)
 	if err != nil || !base.IsAbs() {
-		return
+		return 1
 	}
 	origin := crawlOrigin(pageOrigin)
+	prelude := true
 	for {
 		m := sheetReference.FindStringSubmatchIndex(text)
 		if m == nil {
@@ -236,6 +372,14 @@ func walkSheetRefs(sheetURL, pageOrigin, text string, visit func(designlib.Sheet
 		}
 		match := text
 		text = text[m[1]:]
+		if match[m[0]] == '{' {
+			prelude = false
+			continue
+		}
+		imported := m[2] >= 0 || m[6] >= 0
+		if imported && !prelude {
+			continue
+		}
 		start, end := m[4], m[5]
 		if start < 0 {
 			start, end = m[6], m[7]
@@ -247,58 +391,104 @@ func walkSheetRefs(sheetURL, pageOrigin, text string, visit func(designlib.Sheet
 		if len(authored) >= 2 && (authored[0] == '"' || authored[0] == '\'') {
 			authored = authored[1 : len(authored)-1]
 		}
-		raw := strings.TrimSpace(authored)
+		if len(authored) > designlib.MaxSheetFieldBytes {
+			cut++
+			continue
+		}
+		raw := strings.TrimSpace(decodeCSSURL(authored))
 		if raw == "" || strings.HasPrefix(raw, "#") {
 			continue
 		}
 		child, err := base.Parse(raw)
-		if err != nil || child.Scheme == "data" {
+		if err != nil {
+			cut++
+			continue
+		}
+		if child.Scheme == "data" {
 			continue
 		}
 		resolved := child.String()
-		visit(designlib.SheetRef{Sheet: sheetURL, Authored: strings.Clone(authored), Resolved: resolved, SameOrigin: origin != "" && crawlOrigin(resolved) == origin}, m[2] >= 0 || m[6] >= 0)
+		visit(designlib.SheetRef{Sheet: sheetURL, Authored: strings.Clone(authored), Resolved: resolved, SameOrigin: origin != "" && crawlOrigin(resolved) == origin}, imported)
 	}
 }
 
 var errAmbiguousSheet = errors.New("ambiguous")
 
+// Retained bytes are charged once per agreed URL. CDP work includes
+// duplicates, conflicting responses and failed requests.
+type stateReadBudget struct {
+	retain, work int
+}
+
 // A URL is usable only if every live header agrees. A failed read must
 // not turn an ambiguous sheet into a guess.
-func readStateSheet(headers []*css.StyleSheetHeader, remaining *int, read func(css.StyleSheetID) (string, error)) (string, error) {
+func readStateSheet(headers []*css.StyleSheetHeader, budget *stateReadBudget, read func(css.StyleSheetID) (string, error)) (string, error) {
+	if len(headers) == 0 {
+		return "", errAmbiguousSheet
+	}
 	var first string
 	for i, header := range headers {
-		if header.Length > float64(*remaining) {
+		if budget.work <= 0 || header.Length > float64(min(budget.retain, budget.work)) {
 			return "", fmt.Errorf("stylesheet text budget")
 		}
 		text, err := read(header.StyleSheetID)
+		budget.work -= max(1, len(text), int(header.Length))
 		if err != nil {
 			return "", err
 		}
-		if len(text) > *remaining {
+		if len(text) > budget.retain || budget.work < 0 {
 			return "", fmt.Errorf("stylesheet text budget")
 		}
-		*remaining -= len(text)
 		if i > 0 && text != first {
 			return "", errAmbiguousSheet
 		}
 		first = text
 	}
+	budget.retain -= len(first)
 	return first, nil
 }
 
 type stateFallback struct {
 	designlib.StateSheets
-	omitted int
-	reasons map[string]string
+	omitted  int
+	reasons  map[string]string
+	refBytes int
+}
+
+type stateLookup struct {
+	URLs []string
+	Cut  int
+}
+
+func parseStateLookup(raw []byte) (stateLookup, error) {
+	var lookup stateLookup
+	if len(raw) > designlib.MaxSheetRefBytes || json.Unmarshal(raw, &lookup) != nil || lookup.URLs == nil {
+		return stateLookup{}, fmt.Errorf("invalid stylesheet lookup (%d bytes)", len(raw))
+	}
+	urls := lookup.URLs
+	lookup.URLs = nil
+	lookup.Cut = max(0, min(lookup.Cut, 1<<30))
+	for _, href := range urls {
+		if href == "" || len(href) > designlib.MaxSheetFieldBytes || len(lookup.URLs) >= designlib.MaxSheetRefs {
+			lookup.Cut++
+			continue
+		}
+		lookup.URLs = append(lookup.URLs, href)
+	}
+	return lookup, nil
 }
 
 func (v *designVisitor) sheetTexts(ctx context.Context, h *stateSheets, world stateWorld, path string, sheets *stateFallback, limit int) map[string]string {
-	var lookup struct {
-		URLs []string
-		Cut  int
-	}
+	var raw []byte
 	texts := map[string]string{}
-	if err := cdp.Run(ctx, world.evaluate(unreadStateSheets, &lookup)); err != nil {
+	if err := cdp.Run(ctx, world.evaluate(unreadStateSheets, &raw)); err != nil {
+		sheets.omitted++
+		v.stateNote(path, err)
+		return texts
+	}
+	lookup, err := parseStateLookup(raw)
+	if err != nil {
+		sheets.omitted++
 		v.stateNote(path, err)
 		return texts
 	}
@@ -311,8 +501,8 @@ func (v *designVisitor) sheetTexts(ctx context.Context, h *stateSheets, world st
 	if len(lookup.URLs) == 0 {
 		return texts
 	}
-	err := cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
-		remaining := 4 << 20
+	err = cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
+		budget := stateReadBudget{retain: maxSheetText, work: 2 * maxSheetText}
 		queued := map[string]bool{}
 		for _, u := range lookup.URLs {
 			queued[u] = true
@@ -320,35 +510,34 @@ func (v *designVisitor) sheetTexts(ctx context.Context, h *stateSheets, world st
 		for len(lookup.URLs) > 0 {
 			href := lookup.URLs[0]
 			lookup.URLs = lookup.URLs[1:]
-			headers := byURL[href]
-			if len(headers) == 0 {
+			headers, exists := byURL[href]
+			if !exists {
+				sheets.reasons[href] = "no live header"
 				continue
 			}
-			text, err := readStateSheet(headers, &remaining, func(id css.StyleSheetID) (string, error) {
+			text, err := readStateSheet(headers, &budget, func(id css.StyleSheetID) (string, error) {
 				return css.GetStyleSheetText(id).Do(ctx)
 			})
 			if err != nil {
 				v.stateNote(path, err)
-				if errors.Is(err, errAmbiguousSheet) {
-					sheets.reasons[href] = "ambiguous"
-				}
+				sheets.reasons[href] = fmt.Sprintf("%.160s", err)
 				continue
 			}
 			texts[href] = text
-			walkSheetRefs(href, v.base, text, func(ref designlib.SheetRef, imported bool) {
-				if len(sheets.Refs) < limit {
-					sheets.Refs = append(sheets.Refs, ref)
-				} else {
-					sheets.RefsCut++
-				}
-				if imported && !queued[ref.Resolved] && byURL[ref.Resolved] != nil {
+			invalid := walkSheetRefs(href, v.base, text, func(ref designlib.SheetRef, imported bool) {
+				sheets.AppendRef(ref, &sheets.refBytes, limit)
+				if _, exists := byURL[ref.Resolved]; imported && !queued[ref.Resolved] && exists {
 					queued[ref.Resolved] = true
 					lookup.URLs = append(lookup.URLs, ref.Resolved)
 				}
 			})
+			sheets.RefsCut += invalid
 		}
 		return nil
 	}))
+	if err != nil {
+		sheets.omitted++
+	}
 	v.stateNote(path, err)
 	return texts
 }
@@ -368,6 +557,9 @@ func (r stateReservation) settle(indexed *int, rules designlib.StateRuleIndex, k
 	seen := designlib.StateRuleIndex{}
 	added := 0
 	for _, key := range keys {
+		if !designlib.ValidStateRuleKey(key) {
+			return fmt.Errorf("invalid CSS rule key")
+		}
 		if !rules[key] && !seen[key] {
 			added++
 		}
@@ -386,6 +578,14 @@ func (v *designVisitor) stateFailure(path string) func(string, error) *designlib
 		v.stateNote(path, fmt.Errorf("%s: %w", reason, err))
 		return &designlib.StatesPage{Version: designlib.StatesVersion, Failure: reason}
 	}
+}
+
+func marshalStateOptions(options map[string]any) ([]byte, error) {
+	raw, err := json.Marshal(options)
+	if len(raw) > maxStateOptions {
+		return nil, fmt.Errorf("CSS state options exceed %d bytes (%d)", maxStateOptions, len(raw))
+	}
+	return raw, err
 }
 
 func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs, headers *stateSheets) *designlib.StatesPage {
@@ -413,15 +613,25 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 	}
 	crawlState := state.(*stateCrawl)
 	rules := crawlState.rules
+	if len(rules) > designlib.MaxStateRules {
+		return fail("options failed", fmt.Errorf("too many known CSS rules (%d)", len(rules)))
+	}
 	var world stateWorld
 	if err := cdp.Run(ctx, cdp.ActionFunc(world.create)); err != nil {
 		return fail("world creation failed", err)
 	}
-	var sheets stateFallback
+	if err := cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
+		world.excludeBrowserSheets(ctx, headers)
+		return ctx.Err()
+	})); err != nil {
+		return fail("stylesheet owner check failed", err)
+	}
+	sheets := stateFallback{refBytes: crawlState.refBytes}
 	texts := v.sheetTexts(ctx, headers, world, obs.URL, &sheets, designlib.MaxSheetRefs-crawlState.refs)
-	opts, err := json.Marshal(map[string]any{
+	opts, err := marshalStateOptions(map[string]any{
 		"variants": variants, "maxRules": max(0, designlib.MaxStateRules-v.indexedRules),
 		"knownRules": slices.Sorted(maps.Keys(rules)),
+		"headerKeys": headers.headerKeys(world.frame),
 		"texts":      texts, "unreadReasons": sheets.reasons,
 	})
 	if err != nil {
@@ -434,8 +644,40 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 	}
 	p.Counts["sheetLookupCut"] += sheets.omitted
 	p.Sheets.Refs, p.Sheets.RefsCut = sheets.Refs, sheets.RefsCut
-	crawlState.refs += len(sheets.Refs)
+	if n := boundStoredStates(p); n > 0 {
+		v.stateNote(obs.URL, fmt.Errorf("enriched CSS state reading exceeds budget (%d bytes)", n))
+	}
+	if len(p.Sheets.Refs) > 0 {
+		crawlState.refs += len(p.Sheets.Refs)
+		crawlState.refBytes = sheets.refBytes
+	}
 	return p
+}
+
+// Go's JSON escaping, validation counters and references can grow a page
+// beyond its browser size. Drop references first, then preserve accounting
+// alone if the page itself cannot fit.
+func boundStoredStates(p *designlib.StatesPage) int {
+	raw, err := json.Marshal(p)
+	if err == nil && len(raw) <= designlib.MaxStatesBytes {
+		return 0
+	}
+	size := len(raw)
+	p.Sheets.RefsCut += len(p.Sheets.Refs)
+	p.Sheets.Refs = nil
+	if raw, err = json.Marshal(p); err == nil && len(raw) <= designlib.MaxStatesBytes {
+		return size
+	}
+	*p = designlib.StatesPage{Version: designlib.StatesVersion, Failure: "oversize stored page", Oversize: size,
+		RuleKeys: p.RuleKeys, Counts: p.Counts, Sheets: designlib.StateSheets{RefsCut: p.Sheets.RefsCut}}
+	if raw, err = json.Marshal(p); err != nil || len(raw) > designlib.MaxStatesBytes {
+		if p.Counts == nil {
+			p.Counts = map[string]int{}
+		}
+		p.Counts["ruleKeysCut"] += len(p.RuleKeys)
+		p.RuleKeys = nil
+	}
+	return size
 }
 
 // Keep the reservation around the actual CDP operation. An exception or an
@@ -471,7 +713,7 @@ func (v *designVisitor) evaluateStates(ctx context.Context, world stateWorld, sc
 		return fail("inconsistent budget", err)
 	}
 	settled = true
-	p, err := designlib.ParseStatesPage(raw)
+	p, err := designlib.ParseBrowserStatesPage(raw)
 	if err != nil {
 		p = fail("invalid state page", err)
 		p.RuleKeys = report.RuleKeys
