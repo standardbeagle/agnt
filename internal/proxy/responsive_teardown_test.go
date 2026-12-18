@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -35,7 +36,10 @@ func TestResponsive_NoShellInShell(t *testing.T) {
 	}
 	// Both helpers delegate marker construction to the canonical frame-context
 	// adapter instead of reinterpreting the iframe protocol themselves.
-	if c := strings.Count(bundle, ".contentURL(window.location.href, rid)"); c < 2 {
+	// responsive-mode.js strips the current frame marker first (cleanURL), so a
+	// preview opened from inside the shell's content frame gets its own id.
+	adapter := regexp.MustCompile(`\.contentURL\((?:context\.cleanURL\()?window\.location\.href\)?, rid\)`)
+	if c := len(adapter.FindAllString(bundle, -1)); c < 2 {
 		t.Errorf("both responsive iframe helpers must use the frame-context adapter, found %d", c)
 	}
 }

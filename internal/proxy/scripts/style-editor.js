@@ -54,7 +54,7 @@
       surfaceAlt: '#f8fafc',
       border: '#e2e8f0',
       text: '#1e293b',
-      textMuted: '#52637a',
+      textMuted: '#64748b',
       textInverse: '#ffffff',
       error: '#ef4444'
     },
