@@ -181,6 +181,21 @@ async function shiftPick(t, el) {
 }
 
 describe('E7a: Selecting (Shift+click, Select matching, Ctrl+A, 200 cap)', () => {
+  it('keeps the count outside the shrinking selector and hides it on single selection', async () => {
+    const t = await boot();
+    t.el('c1').className = 'card p-4 rounded-lg long-selector-with-many-utilities';
+    t.se.open(t.el('c1'));
+    t.se.setSelection(['c1','c2','c3'].map(id => t.el(id)));
+    const title = t.panel().querySelector('[data-selector-display]');
+    const count = title.nextElementSibling;
+    expect(count.hasAttribute('data-selection-count')).toBe(true);
+    expect(count.style.flexShrink).toBe('0');
+    expect(count.textContent).toBe('3 selected');
+    expect(title.textContent).not.toContain('selected');
+    t.se.setSelection([t.el('c1')]);
+    expect(t.panel().querySelector('[data-selection-count]').hidden).toBe(true);
+  });
+
   it('Shift+click while picking adds elements and removes already-selected ones, with outlines and primary first', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));

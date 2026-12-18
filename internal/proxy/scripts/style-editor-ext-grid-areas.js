@@ -152,7 +152,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     pop._closeMenu = close;
     var head = node(pop, 'div', '', line + ';justify-content:space-between');
     node(head, 'strong', 'Grid areas');
-    button(head, 'Close', close);
+    button(head, 'Close', close).setAttribute('data-popover-close', '');
     var message = node(pop, 'div', '', 'color:' + colors.error);
     message.setAttribute('role', 'alert');
     var body = node(pop, 'div');

@@ -145,7 +145,8 @@ Undo walks `subs` in reverse.
 - **Add to a rule** is offered for a property no shared rule declares yet. It lists readable rules in the chosen scope that match every selected element. Other enclosing conditions must be active. They are ordered by how few other elements each also matches, and the user picks one.
 - **Effective on every member.** For a live rule, agnt checks each member by removing the declaration briefly and restoring it in the same synchronous task. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. For forced states and inactive conditions, use the scoped declaration check below.
 - Rule identity is the `CSSRule` object itself, held in the editor. It is not a selector string or an index path, either of which would be retargeted by HMR or by inserted sheets.
-- The button is hidden when that rule is in a cross-origin sheet, since it cannot be read.
+- **Cross-origin sheets.** Only readable rules can be targets. A sheet the browser refuses to expose (for example, a font CDN) leaves Apply and Add available for readable matches. If no readable candidate remains, explain that the sheet cannot be read. Otherwise show a muted note alongside the action, for example `1 cross-origin stylesheet could not be read; the edit was checked on the page`. Use the same per-member checks at preview and Attach. A stronger declaration in an unreadable sheet can still win a live check.
+- The rule attachment carries the unreadable sheet count as `unreadable`. For a positive count both formatters print a note after the header, for example `  note: 2 cross-origin stylesheets could not be read; the change was verified on the page`. Count sheets once across selected elements.
 
 **Previewing a rule edit.** The rule is edited in place, with `rule.style.setProperty(property, value, priority)` on that `CSSRule`, so the preview has exactly the rule's cascade:
 - layer;
@@ -214,7 +215,7 @@ Undo, redo, row reset, Reset All, re-selection and Attach preserve the scope. Re
 - **Go fields:**
   - `attachmentInfo.StyleElements []styleElement`;
   - `StyleSelection {Selected int}`;
-  - a new attachment type `style-rule-edit` with `Selector string, Source *styleSource, Changes []styleChange, Matches int, Members []styleElement`. Its line reads `style-rule-edit: .card (styles 12 elements; the user chose to change the rule)`.
+  - a new attachment type `style-rule-edit` with `Selector string, Source *styleSource, Changes []styleChange, Matches int, Unreadable int, Members []styleElement`. Its line reads `style-rule-edit: .card (styles 12 elements; the user chose to change the rule)`.
 
 ### Mixed values
 
@@ -616,6 +617,8 @@ The width is chosen and then verified.
 - the name, value and unit;
 - the token menu and the reset button.
 
+**Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons and row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, Show all, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The quick palette shows a computed keyword such as `normal` as the placeholder for an empty numeric field.
+
 **Long text.**
 - The number field sizes to its text, from 5ch up to 10ch. A longer value scrolls inside the field, and its title shows the whole value.
 - A long property name ends in an ellipsis, with the full name in its title.
@@ -623,8 +626,9 @@ The width is chosen and then verified.
 **Menus.** The unit `<select>` becomes a `px ▾` button. One placement function places every menu and popover:
 - below the anchor if it fits;
 - otherwise above;
-- shifted sideways to stay inside the panel's content box;
-- if neither below nor above fits, shown as a sheet filling the panel's content area, with a back arrow.
+- if neither fits, as a sheet filling the content area down to the footer.
+
+Every menu and popover aligns with both edges of the content box. Measure its height at that width. Overflow scrolls inside the popover or its list, with `overscroll-behavior: contain`. A 12px fade to the surface colour appears at the bottom while more content remains below. A sheet gets **← Back** and hides its own close control marked `data-popover-close`. Above or below the anchor, the close control stays visible.
 
 Before placing, the function reveals the anchor: it opens the folded section or the hidden "Show all" defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
 - an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;
@@ -654,7 +658,7 @@ For the panel:
 - every open menu and popover is inside both the viewport and the panel's content box (never over the title bar or Edit row). This includes the shadow, gradient, grid and font popovers, each opened at a panel width of 320;
 - no row overflows.
 
-`TestE2E_Inspect_PopoversStayInThePanel` opens every popover kind (font picker, unit menu, shadow, gradient, grid, Select matching) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover's rect must lie inside the content box. Against the editor before the reveal fix, the folded case fails.
+`TestE2E_Inspect_PopoversStayInThePanel` opens every popover kind (font picker, unit menu, shadow, gradient, grid, grid areas, Select matching, filter, transform and motion) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover's rect must lie inside the content box and match both horizontal edges within 1px. Against the editor before the reveal fix, the folded case fails.
 
 **jsdom** covers:
 - tab order;

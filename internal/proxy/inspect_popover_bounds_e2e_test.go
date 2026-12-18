@@ -102,6 +102,7 @@ var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
 var problems = [];
 if (mr.t < cr.t - e) problems.push('top ' + mr.t.toFixed(1) + ' above the content box ' + cr.t.toFixed(1) + ' (over the title bar / Edit menu)');
 if (mr.b > cr.b + e) problems.push('bottom ' + mr.b.toFixed(1) + ' below the content box ' + cr.b.toFixed(1));
+if (Math.abs(mr.l - cr.l) > 1 || Math.abs(mr.r - cr.r) > 1) problems.push('edges differ from the content box by more than 1px');
 if (mr.l < pr.l - e || mr.r > pr.r + e) problems.push('outside the panel horizontally');
 if (mr.t < -e || mr.l < -e || mr.b > cw.innerHeight + e || mr.r > cw.innerWidth + e) problems.push('outside the viewport');
 if (mr.b - mr.t < 20) problems.push('collapsed height ' + (mr.b - mr.t));

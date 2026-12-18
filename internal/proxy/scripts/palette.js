@@ -688,6 +688,7 @@
           stripped = fs > 0 ? Math.round(stripped / fs * 100) / 100 : NaN;
         }
         input.value = isNaN(stripped) ? '' : String(stripped);
+        input.placeholder = isNaN(stripped) ? (shown || '') : '';
         if (shown) input.title = descriptor.prop + ': ' + shown;
         input.addEventListener('input', function() {
           var v = input.value;
@@ -1272,6 +1273,7 @@
           stripped = fsz > 0 ? Math.round(stripped / fsz * 100) / 100 : NaN;
         }
         input.value = isNaN(stripped) ? '' : String(stripped);
+        input.placeholder = isNaN(stripped) ? (shownV || '') : '';
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
         showSwatch(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'SELECT') {

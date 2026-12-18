@@ -447,6 +447,16 @@ describe('Inspect: undo, picking through the panel, and units', () => {
 });
 
 describe('Inspect: palette labels and line height', () => {
+  it('shows normal as the line-height placeholder', async () => {
+    const t = await boot();
+    t.el('h').style.lineHeight = 'normal';
+    t.se.open(t.el('h'));
+    await tick(10);
+    const input = t.root.querySelector('[data-palette-ctl="line-height"] input');
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('normal');
+  });
+
   it('every palette control says what it is, and a px line height shows as its ratio', async () => {
     const t = await boot();
     t.se.open(t.el('h'));

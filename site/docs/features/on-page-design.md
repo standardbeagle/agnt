@@ -43,6 +43,8 @@ an excerpt and its source.
 - In the **quick palette**, a checkerboard means the fill is transparent.
   A gradient appears in the swatch itself. The colour input is disabled
   for gradients. Edit them in the panel's **Background** group.
+- When line height is `normal`, the quick palette shows that word until
+  you enter a number.
 - The palette's **pad** field shows padding in pixels, so `8px 12px`
   appears as `8 12`. Leave it untouched to keep the current padding.
   Type one number for all sides or two to four numbers in CSS shorthand
@@ -87,6 +89,9 @@ an excerpt and its source.
   wide; it remembers the width. Below 400px each row puts its token menu and
   reset on a second line. Number fields grow with their value, the unit is a
   `px ▾` menu, and Up/Down step a value (Shift for ten).
+  Popovers span the panel's content width. A fade at the bottom means
+  there's more to scroll. When a popover fills the area above the footer,
+  use **← Back** to return to the panel.
 - **Fonts**: the `Aa ▾` button on `font-family` lists the page's
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
@@ -110,9 +115,10 @@ an excerpt and its source.
   in quarter steps; a track sized by its content is locked with a padlock.
 - **Several elements**: Shift+click while picking adds or removes elements,
   and **Select matching** (or Ctrl+A in the panel) selects by tag and
-  classes, with live counts. An edit then applies to each of them as one
-  undo step, and values that differ show `Mixed`. With several elements
-  selected, or on a row you already changed, **Apply to the rule** changes
+  classes, with live counts. The selection count stays visible beside
+  the element name even when the name is long. Each edit applies to all
+  selected elements in one undo step. Values that differ show `Mixed`.
+  On a changed row, **Apply to the rule** changes
   the shared rule in place. It works in every **Edit** scope. Inspect
   chooses the rule that supplies the property for all selected elements
   in that state or inside that exact media or container query. You can
@@ -120,6 +126,11 @@ an excerpt and its source.
   rules in the same scope that match every selected element. If none
   match, you can still edit each element. The button, pending changes
   and attachment name the scope so your AI can find the right rule.
+  If the browser blocks access to a stylesheet, such as one from a font
+  CDN, you can still edit matching rules in readable sheets. Inspect
+  reports how many sheets it couldn't read and checks which elements
+  the edit affects. When another rule wins, you can edit those elements
+  individually.
   When you move or resize several elements, Inspect scales each element's
   value in its own unit, including `%`, `rem`, `fr` and `vw`. If it can't
   keep a unit, as with `auto`, `calc()` or other keywords, it uses pixels

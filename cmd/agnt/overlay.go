@@ -729,11 +729,12 @@ type styleRuleEdit struct {
 	// Scope is the state or condition the rule edit applies to (":hover",
 	// "@media (min-width: 768px)", "@container card (min-width: 400px)"),
 	// "" for the base rule.
-	Scope   string
-	Source  *styleSource
-	Changes []styleChange
-	Matches int
-	Members []styleElement
+	Scope      string
+	Source     *styleSource
+	Changes    []styleChange
+	Matches    int
+	Unreadable int
+	Members    []styleElement
 }
 
 // styleSource is where a value was authored: the rule's selector, the
@@ -962,6 +963,11 @@ func extractStyleRuleEditData(info *attachmentInfo, data map[string]interface{})
 	}
 	if re.Selector == "" {
 		re.Selector = info.Selector
+	}
+	if n, ok := data["unreadable"].(float64); ok {
+		re.Unreadable = int(n)
+	} else if n, ok := data["unreadable"].(int); ok {
+		re.Unreadable = n
 	}
 	if n, ok := data["matches"].(float64); ok {
 		re.Matches = int(n)

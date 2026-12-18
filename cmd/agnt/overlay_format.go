@@ -1378,6 +1378,13 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		elemWord = "element"
 	}
 	b.WriteString(fmt.Sprintf("style-rule-edit: %s (styles %d %s; the user chose to change the rule)\n", selector, matches, elemWord))
+	if re != nil && re.Unreadable > 0 {
+		sheet := "stylesheet"
+		if re.Unreadable != 1 {
+			sheet = "stylesheets"
+		}
+		fmt.Fprintf(&b, "  note: %d cross-origin %s could not be read; the change was verified on the page\n", re.Unreadable, sheet)
+	}
 	if scope != "" {
 		kind := "condition"
 		if strings.HasPrefix(scope, ":") {

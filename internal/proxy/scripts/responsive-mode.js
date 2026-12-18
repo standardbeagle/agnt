@@ -64,7 +64,8 @@
   // distinct content frame. A unique id per open keeps it addressable.
   function responsiveContentSrc() {
     var rid = 'resp-' + Date.now();
-    var u = window.__devtool_context.contentURL(window.location.href, rid);
+    var context = window.__devtool_context;
+    var u = context.contentURL(context.cleanURL(window.location.href), rid);
     return u ? u.toString() : window.location.href;
   }
 
@@ -2512,6 +2513,9 @@
     state.lastVisibleMode = keep.lastVisibleMode;
     state.health = keep.health;
     var cf = getContentFrame();
+    // Inspect runs inside the shell's content frame. Its queue must stay
+    // in this window while a separate document receives the preview port.
+    if (cf && cf.contentWindow === window) cf = null;
     state.adopted = !!cf;
     state.open = true;
     state.panel = buildPanel();

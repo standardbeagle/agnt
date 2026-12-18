@@ -1,4 +1,5 @@
 style-rule-edit: .card (styles 12 elements; the user chose to change the rule)
+  note: 2 cross-origin stylesheets could not be read; the change was verified on the page
   rule: .card in /styles.css
   members (3):
     #c1 <div id="c1" class="card featured"> "Card one"

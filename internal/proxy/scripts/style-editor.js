@@ -54,7 +54,7 @@
       surfaceAlt: '#f8fafc',
       border: '#e2e8f0',
       text: '#1e293b',
-      textMuted: '#64748b',
+      textMuted: '#52637a',
       textInverse: '#ffffff',
       error: '#ef4444'
     },
@@ -432,22 +432,23 @@
 
   function updatePanelHeader() {
     if (!state.panel) return;
-    var disp = state.panel.querySelector('[data-selector-display]');
-    if (!disp) return;
+    renderPanelTitle(state.panel, state.selector);
+  }
+
+  function renderPanelTitle(panel, selector) {
+    var disp = panel.querySelector('[data-selector-display]');
+    var count = panel.querySelector('[data-selection-count]');
+    if (!disp || !count) return;
+    count.hidden = state.selection.length < 2;
+    count.textContent = count.hidden ? '' : state.selection.length + ' selected';
     var primary = state.selectedElement;
     if (!primary) {
       disp.textContent = 'No selection';
       disp.title = '';
       return;
     }
-    var baseName = displayName(primary, state.selector);
-    if (state.selection.length > 1) {
-      disp.textContent = baseName + ' (' + state.selection.length + ' selected)';
-      disp.title = state.selection.length + ' elements selected (primary: ' + (state.selector || baseName) + ')';
-    } else {
-      disp.textContent = baseName;
-      disp.title = state.selector || '';
-    }
+    disp.textContent = displayName(primary, selector);
+    disp.title = selector || disp.textContent;
   }
 
   var extensions = Object.create(null);
@@ -1011,6 +1012,7 @@
 
     var listEl = document.createElement('div');
     listEl.style.cssText = 'display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto;';
+    listEl.setAttribute('data-popover-scroll', '');
     chooser.appendChild(listEl);
 
     var checkboxes = [];
@@ -1688,6 +1690,9 @@
     var layoutStyle = document.createElement('style');
     layoutStyle.setAttribute('data-panel-layout', '1');
     layoutStyle.textContent = [
+      '#__devtool-style-panel [data-property-row] button, #__devtool-style-panel [data-token-for] { min-width: 24px !important; min-height: 24px !important; }',
+      '#__devtool-style-panel [data-popover-close][hidden] { display: none !important; }',
+      '#__devtool-style-panel [data-scroll-fade]::after { content: ""; display: block; position: sticky; bottom: 0; height: 12px; flex: none; margin-top: calc(-12px - var(--fade-gap)); pointer-events: none; background: linear-gradient(transparent, ' + TOKENS.colors.surface + '); }',
       '#__devtool-style-panel [data-row-break] { display: none; }',
       // Number fields show no spin buttons: they would take the space the
       // value needs. Arrow keys and the scrubber step instead.
@@ -1752,15 +1757,12 @@
       'text-overflow: ellipsis',
       'font-weight: 600'
     ].join(';');
-    var baseTitleName = displayName(state.selectedElement, selector);
-    if (state.selection.length > 1) {
-      selectorDisplay.textContent = baseTitleName + ' (' + state.selection.length + ' selected)';
-      selectorDisplay.title = state.selection.length + ' elements selected (primary: ' + (selector || baseTitleName) + ')';
-    } else {
-      selectorDisplay.textContent = baseTitleName;
-      selectorDisplay.title = selector || '';
-    }
     titleBar.appendChild(selectorDisplay);
+    var count = document.createElement('span');
+    count.setAttribute('data-selection-count', '');
+    count.style.cssText = 'flex-shrink: 0; white-space: nowrap; font-size: 11px; padding: 2px 5px; border-radius: 8px; background: ' + TOKENS.colors.border;
+    titleBar.appendChild(count);
+    renderPanelTitle(titleBar, selector);
 
     // Select matching button
     var selectMatchingBtn = createTitleButton(ICONS.selectMatching, 'Select matching', function(e) {
@@ -1943,6 +1945,8 @@
   function createTitleButton(icon, title, onClick) {
     var btn = document.createElement('button');
     btn.style.cssText = [
+      'min-width: 24px',
+      'min-height: 24px',
       'background: none',
       'border: none',
       'color: ' + TOKENS.colors.textMuted,
@@ -2074,7 +2078,7 @@
 
   // Place a menu or popover relative to anchorEl inside panelEl's content box.
   // Chooses 'below' if it fits below anchorEl, otherwise 'above' if it fits
-  // above anchorEl, shifting sideways to stay inside the content box.
+  // above anchorEl. Both span the full content width.
   // If neither fits, shows menuEl as a 'sheet' filling the content box with
   // a back arrow button (data-menu-back) that closes it.
   // revealInPanel makes an element inside the panel visible before a menu
@@ -2117,89 +2121,45 @@
       };
     }
 
-    // A menu or popover never sticks out of the panel: one wider than the
-    // content box is narrowed to it before placing.
-    if (cRect.width > 0 && menuEl.getBoundingClientRect().width > cRect.width) {
-      menuEl.style.boxSizing = 'border-box';
-      menuEl.style.width = cRect.width + 'px';
+    // Measure at the final width, without a previous sheet's height or Back.
+    var existingBack = menuEl.querySelector('[data-menu-back]');
+    if (existingBack) existingBack.parentNode.removeChild(existingBack);
+    var close = menuEl.querySelector('[data-popover-close]');
+    if (close) close.hidden = false;
+    var style = menuEl.style;
+    if (menuEl.getAttribute('data-menu-mode') === 'sheet') {
+      style.height = menuEl._naturalHeight;
+      style.maxHeight = menuEl._naturalMaxHeight;
     }
+    style.boxSizing = 'border-box';
+    style.position = 'fixed';
+    style.left = cRect.left + 'px';
+    style.minWidth = '0';
+    style.maxWidth = style.width = cRect.width + 'px';
+    style.overflowY = 'auto';
+
     var aRect = anchorEl.getBoundingClientRect();
-    var mRect = menuEl.getBoundingClientRect();
-    var menuW = mRect.width;
-    var menuH = mRect.height;
-
-    var existingBack = menuEl.querySelector ? menuEl.querySelector('[data-menu-back]') : null;
-    if (existingBack && existingBack.parentNode) {
-      existingBack.parentNode.removeChild(existingBack);
-    }
-
-    // An anchor above the content box (the title bar, the Edit row) opens
-    // its menu at the top of the content box; one below it (the footer)
-    // at the bottom. A menu never covers the title bar or the Edit menu.
-    // An anchor with no box (still hidden) has no "below" or "above": the
-    // menu becomes a sheet over the content.
+    var menuH = menuEl.getBoundingClientRect().height;
     var hasBox = aRect.width > 0 || aRect.height > 0;
     var aTop = Math.min(Math.max(aRect.top, cRect.top), cRect.bottom);
     var aBottom = Math.min(Math.max(aRect.bottom, cRect.top), cRect.bottom);
-    aRect = { left: aRect.left, right: aRect.right, width: aRect.width, top: aTop, bottom: aBottom, height: aBottom - aTop };
     var spaceBelow = hasBox ? cRect.bottom - aBottom : -1;
     var spaceAbove = hasBox ? aTop - cRect.top : -1;
     var mode;
-    var left;
     var top;
-
     if (spaceBelow >= menuH) {
       mode = 'below';
-      top = spaceBelow >= menuH + 2 ? aRect.bottom + 2 : aRect.bottom;
-      left = aRect.left;
-      if (left + menuW > cRect.right) left = cRect.right - menuW;
-      if (left < cRect.left) left = cRect.left;
-      menuEl.setAttribute('data-menu-mode', 'below');
-      menuEl.style.position = 'fixed';
-      menuEl.style.left = left + 'px';
-      menuEl.style.top = top + 'px';
-      // Only undo a width and height this function set for a sheet; a
-      // popover's own width stays (clearing it let content widen the
-      // shadow editor past the panel).
-      if (menuEl.getAttribute('data-sheet-sized') === '1') {
-        menuEl.style.width = '';
-        menuEl.style.height = '';
-        menuEl.removeAttribute('data-sheet-sized');
-      }
-      if (cRect.width > 0) menuEl.style.maxWidth = cRect.width + 'px';
+      top = aBottom + Math.min(2, spaceBelow - menuH);
     } else if (spaceAbove >= menuH) {
       mode = 'above';
-      top = spaceAbove >= menuH + 2 ? aRect.top - menuH - 2 : aRect.top - menuH;
-      left = aRect.left;
-      if (left + menuW > cRect.right) left = cRect.right - menuW;
-      if (left < cRect.left) left = cRect.left;
-      menuEl.setAttribute('data-menu-mode', 'above');
-      menuEl.style.position = 'fixed';
-      menuEl.style.left = left + 'px';
-      menuEl.style.top = top + 'px';
-      // Only undo a width and height this function set for a sheet; a
-      // popover's own width stays (clearing it let content widen the
-      // shadow editor past the panel).
-      if (menuEl.getAttribute('data-sheet-sized') === '1') {
-        menuEl.style.width = '';
-        menuEl.style.height = '';
-        menuEl.removeAttribute('data-sheet-sized');
-      }
-      if (cRect.width > 0) menuEl.style.maxWidth = cRect.width + 'px';
+      top = aTop - menuH - Math.min(2, spaceAbove - menuH);
     } else {
       mode = 'sheet';
-      left = cRect.left;
       top = cRect.top;
-      menuEl.setAttribute('data-menu-mode', 'sheet');
-      menuEl.style.position = 'fixed';
-      menuEl.style.left = left + 'px';
-      menuEl.style.top = top + 'px';
-      menuEl.style.width = cRect.width + 'px';
-      menuEl.style.height = cRect.height + 'px';
-      menuEl.setAttribute('data-sheet-sized', '1');
-      menuEl.style.maxWidth = cRect.width + 'px';
-      menuEl.style.boxSizing = 'border-box';
-      menuEl.style.overflowY = 'auto';
+      menuEl._naturalHeight = style.height;
+      menuEl._naturalMaxHeight = style.maxHeight;
+      style.maxHeight = style.height = cRect.height + 'px';
+      if (close) close.hidden = true;
 
       var backBtn = document.createElement('button');
       backBtn.type = 'button';
@@ -2232,7 +2192,32 @@
       menuEl.insertBefore(backBtn, menuEl.firstChild);
     }
 
-    return { mode: mode, left: left, top: top };
+    style.top = top + 'px';
+    menuEl.setAttribute('data-menu-mode', mode);
+    watchMenuScroll(menuEl);
+    var body = menuEl.querySelector('[data-popover-scroll]');
+    if (body) watchMenuScroll(body);
+    return { mode: mode, left: cRect.left, top: top };
+  }
+
+  // Some editors keep the header fixed and scroll only the list underneath.
+  function watchMenuScroll(el) {
+    if (!el._updateFade) {
+      el.style.overscrollBehavior = 'contain';
+      // The sticky fade must not add another flex gap to the scroll range.
+      el.style.setProperty('--fade-gap', el.style.rowGap || el.style.gap || '0px');
+      el._updateFade = function() {
+        if (el.scrollHeight - el.scrollTop > el.clientHeight + 1) {
+          el.setAttribute('data-scroll-fade', '');
+        } else {
+          el.removeAttribute('data-scroll-fade');
+        }
+      };
+      el.addEventListener('scroll', el._updateFade);
+      // Lists can change after placement (filtering fonts, adding layers).
+      new MutationObserver(el._updateFade).observe(el, { childList: true, subtree: true });
+    }
+    el._updateFade();
   }
 
   // Scroll to and focus the first input for the given box model region.
@@ -2468,7 +2453,7 @@
     var changedBadge = document.createElement('span');
     changedBadge.style.cssText = [
       'font-size: 10px',
-      'color: ' + TOKENS.colors.primary,
+      'color: ' + TOKENS.colors.text,
       'font-weight: 600',
       'flex-shrink: 0',
       'display: ' + (changedCount > 0 ? 'inline' : 'none')
@@ -4171,6 +4156,7 @@
         order: ctx.order
       });
     });
+    candidates.forEach(function(candidate) { candidate.unreadable = walkInfo.unreadable; });
     candidates.sort(function(a, b) {
       if (a.extraMatches !== b.extraMatches) return a.extraMatches - b.extraMatches;
       return a.order - b.order;
@@ -4207,25 +4193,21 @@
     if (allSameRule && sharedRule && firstMatch) {
       return {
         mode: 'apply',
+        unreadable: maxUnreadable,
         rule: sharedRule,
         sheet: firstMatch.sheet,
         match: firstMatch
       };
     }
-    if (maxUnreadable > 0) {
-      return { mode: 'none', reason: 'cross-origin' };
-    }
     var candRes = findCandidateRulesForSelection(property, sel);
-    if (candRes.unreadable > 0) {
-      return { mode: 'none', reason: 'cross-origin' };
-    }
     if (candRes.candidates.length > 0) {
       return {
         mode: 'add',
+        unreadable: candRes.unreadable,
         candidates: candRes.candidates
       };
     }
-    return { mode: 'none', reason: 'no-candidates' };
+    return { mode: 'none', reason: candRes.unreadable ? 'cross-origin' : 'no-candidates' };
   }
 
   function touchedPropertiesForRuleEdit(property, value) {
@@ -4783,6 +4765,8 @@
       state.ruleEdits.push(re);
     }
 
+    re.unreadable = ruleMatch.unreadable || 0;
+
     // If overlapping per-element changes were kept, mark overridesRuleEdit and
     // ensure their inline preview wins (including !important when needed).
     if (overlaps.length > 0 && opts.overlapMode === 'keep') {
@@ -4815,6 +4799,7 @@
       savedProps: savedProps,
       prevReExisted: prevReExisted,
       ruleMatchSnap: {
+        unreadable: re.unreadable,
         rule: rule,
         sheet: loc.sheet,
         sheetName: sheetLabel(loc.sheet),
@@ -5208,9 +5193,8 @@
       if (state.activeMenuCloser === closer) state.activeMenuCloser = null;
     };
     state.activeMenuCloser = closer;
-    if (anchorEl && typeof placeMenu === 'function') {
-      try { placeMenu(dialogEl, anchorEl); } catch (e) { /* ignore */ }
-    }
+    dialogEl._closeMenu = closer;
+    if (anchorEl) placeMenu(anchorEl, dialogEl, state.panel);
     return closer;
   }
 
@@ -5361,7 +5345,6 @@
     hdr.style.cssText = 'font-weight: 600; padding: 2px 4px; color: ' + TOKENS.colors.textMuted + ';';
     hdr.textContent = 'Add ' + property + ' to a rule';
     menu.appendChild(hdr);
-    var closer = mountRuleEditDialog(menu, anchorEl);
     for (var i = 0; i < candidates.length; i++) {
       (function(cand) {
         var btn = document.createElement('button');
@@ -5385,6 +5368,7 @@
         menu.appendChild(btn);
       })(candidates[i]);
     }
+    var closer = mountRuleEditDialog(menu, anchorEl);
     return menu;
   }
 
@@ -5491,7 +5475,6 @@
     if (isAnySelectionFrameLocked()) return { ok: false, reason: 'frame-locked' };
     opts = opts || {};
     var candRes = findCandidateRulesForSelection(property);
-    if (candRes.unreadable > 0) return { ok: false, reason: 'cross-origin' };
     var chosen = null;
     for (var i = 0; i < candRes.candidates.length; i++) {
       if (candRes.candidates[i].rule === rule) { chosen = candRes.candidates[i]; break; }
@@ -5616,6 +5599,14 @@
       slot.textContent = 'Cannot read the cross-origin stylesheet.';
     } else {
       slot.style.display = 'none';
+    }
+    if (action.unreadable) {
+      var note = document.createElement('small');
+      note.style.cssText = 'color: ' + TOKENS.colors.textMuted + '; white-space: normal; overflow-wrap: anywhere;';
+      note.textContent = action.unreadable + ' cross-origin stylesheet' + (action.unreadable === 1 ? '' : 's') +
+        ' could not be read; the edit was checked on the page';
+      slot.style.flexDirection = 'column';
+      slot.appendChild(note);
     }
   }
 
@@ -7895,8 +7886,7 @@
             'line-height: 1.4',
             'min-width: 0',
             'max-width: 100%',
-            'box-sizing: border-box',
-            entry.isDefault ? 'opacity: 0.45' : ''
+            'box-sizing: border-box'
           ].filter(Boolean).join(';');
 
           row.addEventListener('mouseenter', function() {
@@ -8191,7 +8181,7 @@
             'transition: color 0.15s ease'
           ].join(';');
           toggleBtn.textContent = 'Show all (' + defaultEntries.length + ' defaults)';
-          toggleBtn.onmouseenter = function() { toggleBtn.style.color = TOKENS.colors.primary; };
+          toggleBtn.onmouseenter = function() { toggleBtn.style.color = TOKENS.colors.text; };
           toggleBtn.onmouseleave = function() { toggleBtn.style.color = TOKENS.colors.textMuted; };
           toggleBtn.addEventListener('click', function() {
             showingAll = !showingAll;
@@ -11233,6 +11223,7 @@
 
       weightSection.appendChild(weightStrip);
       picker.appendChild(weightSection);
+      listEl.setAttribute('data-popover-scroll', '');
       picker.appendChild(listEl);
 
       function chooseFamilyEntry(entry) {
@@ -14641,6 +14632,7 @@
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.setAttribute('data-popover-close', '');
       closeBtn.textContent = '\u00D7';
       closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
       closeBtn.addEventListener('click', function(ev) {
@@ -14673,6 +14665,7 @@
       var listEl = document.createElement('div');
       listEl.setAttribute('data-shadow-list', '1');
       listEl.style.cssText = 'flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;';
+      listEl.setAttribute('data-popover-scroll', '');
       popover.appendChild(listEl);
 
       function previewLive(layersSnapshot) {
@@ -15816,6 +15809,7 @@
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.setAttribute('data-popover-close', '');
       closeBtn.textContent = '\u00D7';
       closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
       closeBtn.addEventListener('click', function(ev) {
@@ -15848,6 +15842,7 @@
       var bodyEl = document.createElement('div');
       bodyEl.setAttribute('data-gradient-body', '1');
       bodyEl.style.cssText = 'flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;';
+      bodyEl.setAttribute('data-popover-scroll', '');
       popover.appendChild(bodyEl);
 
       function capturePreviewState() {
@@ -17624,6 +17619,7 @@
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.setAttribute('data-popover-close', '');
       closeBtn.textContent = '\u00D7';
       closeBtn.style.cssText = 'background: none; border: none; color: ' + TOKENS.colors.textMuted + '; font-size: 14px; cursor: pointer; padding: 0 4px;';
       closeBtn.addEventListener('click', function(ev) {
@@ -17656,6 +17652,7 @@
       var bodyEl = document.createElement('div');
       bodyEl.setAttribute('data-grid-body', '1');
       bodyEl.style.cssText = 'flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;';
+      bodyEl.setAttribute('data-popover-scroll', '');
       popover.appendChild(bodyEl);
 
       function capturePreviewStateFor(propName) {
@@ -20191,6 +20188,7 @@
         };
         groups.push(grp);
       }
+      grp.unreadable = Math.max(grp.unreadable || 0, re.unreadable || 0);
       for (var ms = 0; ms < effectiveSnaps.length; ms++) {
         if (grp.memberEls.indexOf(effectiveSnaps[ms].element) === -1) {
           grp.memberEls.push(effectiveSnaps[ms].element);
@@ -20221,6 +20219,7 @@
         selector: g.selector,
         source: g.source,
         matches: g.matches,
+        unreadable: g.unreadable,
         members: g.memberSnaps,
         changes: g.changes
       });

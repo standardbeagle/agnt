@@ -2,6 +2,7 @@
   "type": "style-rule-edit",
   "selector": ".card",
   "matches": 12,
+  "unreadable": 2,
   "source": {
     "selector": ".card",
     "sheet": "/styles.css",

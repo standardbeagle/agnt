@@ -118,7 +118,7 @@
       surfaceAlt: '#f8fafc',
       border: '#e2e8f0',
       text: '#1e293b',
-      textMuted: '#64748b',
+      textMuted: '#52637a',
       textInverse: '#ffffff',
       glassBg: 'rgba(255, 255, 255, 0.88)',
       glassBorder: 'rgba(15, 23, 42, 0.10)',

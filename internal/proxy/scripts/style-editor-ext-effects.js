@@ -217,7 +217,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       ';color:' + colors.text + ';border:1px solid ' + colors.border + ';box-shadow:0 6px 20px #0003;z-index:' + (host.SE_Z.panel + 1);
     var head = row(pop);
     node(head, 'strong', prop, 'flex:1');
-    button(head, '×', 'Close', kind + '-close', function() { close(true); });
+    button(head, '×', 'Close', kind + '-close', function() { close(true); }).setAttribute('data-popover-close', '');
     var notice = node(pop, 'div');
     notice.setAttribute('role', 'status');
     notice.setAttribute('data-' + kind + '-editor-notice', '');

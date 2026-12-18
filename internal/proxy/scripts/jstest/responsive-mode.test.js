@@ -300,6 +300,19 @@ const q = (doc, sel) => doc.querySelector(sel);
 const text = (doc, sel) => (doc.querySelector(sel) || {}).textContent || '';
 
 describe('workbench', () => {
+  it('opens a distinct preview when Inspect itself owns the content window', async () => {
+    const { win, ns } = await openWorkbench();
+    ns.close();
+    win.__devtool_context.contentFrame = () => ({ contentWindow: win });
+    win.__devtool_context.cleanURL = url => url;
+    ns.openAtWidth(390);
+    const preview = win.document.getElementById('__devtool_responsive_frame');
+    expect(preview.style.width).toBe('390px');
+    expect(ns.getFrameWindow()).toBe(preview.contentWindow);
+    expect(ns.getFrameWindow()).not.toBe(win);
+    ns.close();
+  });
+
   it('lays the adopted frame out centred in CSS px at zoom 1.5 and drags 1:1', async () => {
     const { win, ns, frame } = await openWorkbench();
     // Focus rests on the stage, not on a toolbar button that would look selected.

@@ -858,6 +858,32 @@ describe('E7b: In-place rule edits', () => {
     expect(t.panel().querySelector('[data-property-row="display"] [data-apply-to-rule], [data-property-row="display"] [data-add-to-rule]')).toBeNull();
   });
 
+  it('keeps readable Apply and Add with an unreadable CDN sheet and verifies each member', async () => {
+    const t = await boot();
+    const doc = t.win.document;
+    const sheets = doc.styleSheets;
+    const cdn = { href: 'https://cdn.example/fonts.css', get cssRules() { throw new Error('SecurityError'); } };
+    Object.defineProperty(doc, 'styleSheets', { configurable: true, get: () => [...sheets, cdn] });
+    t.se.open(t.el('c1'));
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    t.se.editProperty('padding', '20px');
+    const slot = t.panel().querySelector('[data-rule-edit-slot="padding"]');
+    expect(slot.querySelector('[data-apply-to-rule]')).toBeTruthy();
+    expect(slot.querySelector('small').textContent).toBe('1 cross-origin stylesheet could not be read; the edit was checked on the page');
+    expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true, overlapMode: 'drop' }).ok).toBe(true);
+    expect(t.se.getRuleEdits()[0].unreadable).toBe(1);
+    t.se.undo();
+    t.se.undo();
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c6')]);
+    expect(t.se.findSharedRule('padding')).toMatchObject({ mode: 'add', unreadable: 1 });
+    const result = t.se.addToRule(findCardRule(t.win), 'padding', '20px', { confirmedUtility: true });
+    expect(result.ok).toBe(true);
+    expect(result.losingMembers.map(el => el.id)).toEqual(['c6']);
+    attach(t);
+    expect(t.attached[0].data.unreadable).toBe(1);
+    expect(t.attached[0].data.members.map(m => m.id)).toEqual(['c1', 'c2']);
+  });
+
   it('Add to a rule orders by fewest extra matches, filters inactive/@container, and hides both outside matching scopes or in cross-origin sheets', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));

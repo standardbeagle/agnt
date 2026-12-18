@@ -48,6 +48,13 @@ it('loads on the first header click, reports failure and retries from the row', 
   expect(find('[data-grid-editor]')).toBeNull();
 });
 
+it('offers Back as the only exit in a grid areas sheet', async () => {
+  await open();
+  expect(pop().querySelector('[data-popover-close]').hidden).toBe(true);
+  pop().querySelector('[data-menu-back]').click();
+  expect(pop()).toBeNull();
+});
+
 it('preserves unedited bytes, normalises empty cells and validates rectangles', async () => {
   await open();
   const api = await rt.se._loadExtension('grid-areas');

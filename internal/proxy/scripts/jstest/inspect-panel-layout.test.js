@@ -333,7 +333,7 @@ describe('Inspect panel layout: placeMenu', () => {
     });
   }
 
-  it('returns below when menu fits below anchor, and shifts sideways to stay inside panel content box', async () => {
+  it('returns below when menu fits below anchor, and aligns with the content box', async () => {
     const t = await boot();
     const doc = t.win.document;
     const panel = doc.createElement('div');
@@ -349,8 +349,7 @@ describe('Inspect panel layout: placeMenu', () => {
     expect(res.mode).toBe('below');
     expect(res.top).toBeGreaterThanOrEqual(164);
     expect(res.top + 120).toBeLessThanOrEqual(500);
-    // Shifted left so left + 100 <= 420
-    expect(res.left).toBe(320);
+    expect(res.left).toBe(100);
     expect(menu.querySelector('[data-menu-back]')).toBeNull();
   });
 
@@ -370,7 +369,7 @@ describe('Inspect panel layout: placeMenu', () => {
     expect(res.mode).toBe('above');
     expect(res.top + 120).toBeLessThanOrEqual(440);
     expect(res.top).toBeGreaterThanOrEqual(100);
-    expect(res.left).toBe(120);
+    expect(res.left).toBe(100);
     expect(menu.querySelector('[data-menu-back]')).toBeNull();
   });
 
@@ -430,6 +429,66 @@ describe('Inspect panel layout: placeMenu never leaves the content box', () => {
     stubRect(menu, { left: 0, top: 0, width: 200, height: 150 });
     return { doc, panel, content, menu };
   }
+
+  it('keeps secondary text legible and title and row controls at least 24px', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    const panel = t.panel();
+    const colors = t.win.__devtoolTokens.theme();
+    for (const row of panel.querySelectorAll('[data-property-row]')) {
+      expect(Number(row.style.opacity || 1)).toBe(1);
+    }
+    function luminance(hex) {
+      const rgb = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255)
+        .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    }
+    for (const surface of [colors.surface, colors.surfaceAlt]) {
+      const [a, b] = [surface, colors.textMuted].map(luminance).sort((x, y) => x - y);
+      expect((b + 0.05) / (a + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const btn of panel.querySelector('[data-selector-display]').parentElement.querySelectorAll('button')) {
+      expect(btn.style.minWidth).toBe('24px');
+      expect(btn.style.minHeight).toBe('24px');
+    }
+    expect(panel.querySelector('[data-panel-layout]').textContent).toMatch(
+      /\[data-property-row\] button, .*\[data-token-for\] \{ min-width: 24px .*min-height: 24px/);
+  });
+
+  it('fills the content width and fades only while there is more to scroll', async () => {
+    const t = await boot();
+    const { doc, panel, menu } = rig(t);
+    const anchor = doc.createElement('button');
+    stubRect(anchor, { left: 330, top: 185, width: 24, height: 24 });
+    Object.defineProperties(menu, { clientHeight: { value: 150 }, scrollHeight: { value: 300 } });
+    expect(t.se._placeMenu(anchor, menu, panel).mode).toBe('below');
+    expect(menu.style.width).toBe('320px');
+    expect(menu.style.left).toBe('100px');
+    expect(menu.style.overscrollBehavior).toBe('contain');
+    expect(menu.hasAttribute('data-scroll-fade')).toBe(true);
+    menu.scrollTop = 150;
+    menu.dispatchEvent(new t.win.Event('scroll'));
+    expect(menu.hasAttribute('data-scroll-fade')).toBe(false);
+  });
+
+  it('keeps only Back in a sheet and restores Close on normal placement', async () => {
+    const t = await boot();
+    const { doc, panel, menu } = rig(t);
+    menu.innerHTML = '<button data-popover-close>Close</button>';
+    menu.style.maxHeight = '180px';
+    const close = menu.firstChild;
+    const anchor = doc.createElement('button');
+    t.se._placeMenu(anchor, menu, panel);
+    expect(menu.style.maxHeight).toBe('400px');
+    expect(menu.querySelector('[data-menu-back]')).toBeTruthy();
+    expect(close.hidden).toBe(true);
+    stubRect(anchor, { left: 330, top: 185, width: 24, height: 24 });
+    t.se._placeMenu(anchor, menu, panel);
+    expect(menu.style.maxHeight).toBe('180px');
+    expect(menu.querySelector('[data-menu-back]')).toBeNull();
+    expect(close.hidden).toBe(false);
+    expect(menu.hasAttribute('data-scroll-fade')).toBe(false);
+  });
 
   it('a title-bar anchor opens its menu at the top of the content box, not over the title bar', async () => {
     const t = await boot();

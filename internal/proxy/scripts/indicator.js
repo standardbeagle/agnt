@@ -4100,6 +4100,10 @@
     var matches = typeof d.matches === 'number' ? Math.round(d.matches) : 0;
     var elemWord = matches === 1 ? 'element' : 'elements';
     lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
+    if (d.unreadable > 0) {
+      lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
+        ' could not be read; the change was verified on the page');
+    }
     if (d.scope) {
       var kind = d.scope.charAt(0) === ':' ? 'state' : 'condition';
       lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
