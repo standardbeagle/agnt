@@ -340,6 +340,11 @@ func TestE2E_Inspect_FilterUnitBaselines(t *testing.T) {
 	  __i.panel().querySelector('[data-property-control="filter"] [data-filter-button]').click();
 	  })()`, nil), cdp.Poll(fields+".length === 3", nil, cdp.WithPollingTimeout(10*time.Second))))
 	for i, unit := range []string{"px", "%", "deg"} {
+		// Inactive layer cards collapse to a summary: open this one first.
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
+		  var f = %s[%d], c = f && f.closest('[data-ui-kit=card]');
+		  var t = c && c.querySelector('[aria-expanded="false"]'); if (t) t.click(); })()`, fields, i), nil),
+			cdp.Poll(fmt.Sprintf(`!!(%s[%d] && %s[%d].offsetParent)`, fields, i, fields, i), nil, cdp.WithPollingTimeout(5*time.Second))))
 		var field *runtime.RemoteObject
 		var bottoms []float64
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf("%s[%d]", fields, i), &field), cdp.ActionFunc(func(ctx context.Context) error {
