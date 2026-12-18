@@ -67,6 +67,10 @@ func (s *StaticAssetFetcher) Fetch(ctx context.Context, rawURL string) (StaticAs
 		if err != nil {
 			return StaticAsset{}, fmt.Errorf("upstream: bad redirect target: %w", err)
 		}
+		target, err := url.Parse(asset.Location)
+		if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil {
+			return StaticAsset{}, errors.New("redirect target must be https without credentials")
+		}
 		return asset, nil
 	}
 	asset.ContentType = resp.Header.Get("Content-Type")

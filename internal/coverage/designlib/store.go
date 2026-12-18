@@ -41,7 +41,7 @@ type Page struct {
 	States *StatesPage `json:"states,omitempty"`
 }
 
-// AssetFetch records one cross-origin static request without its query or fragment.
+// AssetFetch records one cross-origin static request without userinfo, query or fragment.
 type AssetFetch struct {
 	Status  int    `json:"status,omitempty"`
 	URL     string `json:"url"`
@@ -84,6 +84,7 @@ type Crawl struct {
 	StaticAssets  []AssetFetch `json:"static_assets,omitempty"`
 	AssetsFetched int          `json:"assets_fetched,omitempty"`
 	AssetsRefused int          `json:"assets_refused,omitempty"`
+	AssetLogCut   int          `json:"asset_log_cut,omitempty"`
 	AssetBytes    int64        `json:"asset_bytes,omitempty"`
 }
 

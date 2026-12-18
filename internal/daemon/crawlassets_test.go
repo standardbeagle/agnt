@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/chromedp/cdproto/network"
@@ -48,7 +49,7 @@ func TestCrawlAssets_FontWithWrongContentTypeRefused(t *testing.T) {
 		require.EqualError(t, err, "content-type text/css does not match font")
 	}
 	require.Len(t, f.urls, 1)
-	log, _, refused, _ := a.report()
+	log, _, refused, _, _ := a.report()
 	require.Equal(t, 2, refused)
 	require.True(t, log[1].Cached)
 }
@@ -62,10 +63,16 @@ func TestCrawlAssets_PerCrawlByteCap(t *testing.T) {
 	}
 	_, err := a.get(t.Context(), "https://other.test/x", network.ResourceTypeImage)
 	require.ErrorContains(t, err, "byte limit")
-	_, fetched, refused, n := a.report()
+	_, fetched, refused, n, _ := a.report()
 	require.Equal(t, 16, fetched)
 	require.Equal(t, 1, refused)
 	require.Equal(t, int64(32<<20), n)
+
+	// Once the cap is exceeded even a small new request must not dial.
+	f.asset.Body = []byte("x")
+	_, err = a.get(t.Context(), "https://other.test/y", network.ResourceTypeImage)
+	require.ErrorContains(t, err, "byte limit")
+	require.Len(t, f.urls, 17)
 }
 
 func TestCrawlAssets_PerOriginCap(t *testing.T) {
@@ -82,7 +89,7 @@ func TestCrawlAssets_PerOriginCap(t *testing.T) {
 	_, err := a.get(t.Context(), "https://other.test/x", network.ResourceTypeFont)
 	require.ErrorContains(t, err, "per crawl")
 	require.Len(t, f.urls, 400)
-	log, fetched, refused, _ := a.report()
+	log, fetched, refused, _, _ := a.report()
 	require.Len(t, log, 200)
 	require.Equal(t, 400, fetched)
 	require.Equal(t, 5, refused)
@@ -102,7 +109,7 @@ func TestCrawlAssets_CacheServesRepeatWithoutRefetch(t *testing.T) {
 	_, err = a.get(t.Context(), "https://cdn.test/x?v=2", network.ResourceTypeStylesheet)
 	require.NoError(t, err)
 	require.Equal(t, []string{raw, "https://cdn.test/x?v=2"}, f.urls)
-	log, _, _, n := a.report()
+	log, _, _, n, _ := a.report()
 	require.True(t, log[1].Cached)
 	require.Equal(t, int64(6), n)
 	require.Equal(t, 2, a.count)
@@ -116,7 +123,7 @@ func TestCrawlAssets_ReportListsEachFetch(t *testing.T) {
 	f.err = errors.New("denied")
 	_, err = a.get(t.Context(), "https://cdn.test/y#frag", network.ResourceTypeImage)
 	require.ErrorIs(t, err, f.err)
-	log, fetched, refused, n := a.report()
+	log, fetched, refused, n, _ := a.report()
 	require.Equal(t, []designlib.AssetFetch{{URL: "https://cdn.test/x", Type: "font", Status: 200, Bytes: 4}, {URL: "https://cdn.test/y", Type: "image", Refused: "denied"}}, log)
 	require.Equal(t, 1, fetched)
 	require.Equal(t, 1, refused)
@@ -181,7 +188,7 @@ func TestCrawlAssets_RedirectHopCap(t *testing.T) {
 	_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
 	require.EqualError(t, err, "redirect chain exceeded 5 hops")
 	require.Len(t, f.urls, 6)
-	log, _, refused, _ := a.report()
+	log, _, refused, _, _ := a.report()
 	require.Equal(t, 1, refused)
 	require.Equal(t, err.Error(), log[len(log)-1].Refused)
 }
@@ -215,4 +222,135 @@ func TestCrawlAssets_RedirectDisposition(t *testing.T) {
 	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
 	require.Len(t, socket.sent, 2)
 	require.JSONEq(t, `{"id":2,"method":"Fetch.fulfillRequest","params":{"requestId":"a","responseCode":301,"responseHeaders":[{"name":"Location","value":"https://cdn.test/new.css"},{"name":"Access-Control-Allow-Origin","value":"*"}]}}`, socket.sent[1])
+}
+
+func TestCrawlAssets_HopCountIgnoresFragmentAndNeverResets(t *testing.T) {
+	f := &fakeAssetFetcher{}
+	a := newCrawlAssets(f)
+	for i := range 6 {
+		f.asset = proxy.StaticAsset{Status: 302, Location: fmt.Sprintf("https://cdn.test/%d#frag", i+1)}
+		_, err := a.get(t.Context(), fmt.Sprintf("https://cdn.test/%d", i), network.ResourceTypeStylesheet)
+		require.NoError(t, err)
+	}
+	// A shallow redirect to the same destination must preserve its depth.
+	_, err := a.get(t.Context(), "https://cdn.test/prime", network.ResourceTypeStylesheet)
+	require.NoError(t, err)
+	for _, suffix := range []string{"", "#other"} {
+		_, err = a.get(t.Context(), "https://cdn.test/6"+suffix, network.ResourceTypeStylesheet)
+		require.EqualError(t, err, "redirect chain exceeded 5 hops")
+	}
+	require.Len(t, f.urls, 7)
+}
+
+func TestCrawlAssets_TypeMismatchNotCached(t *testing.T) {
+	const raw = "https://cdn.test/x.css"
+	f := &fakeAssetFetcher{asset: proxy.StaticAsset{Status: 200, MediaType: "text/css", Body: []byte("a{}")}}
+	a := newCrawlAssets(f)
+	_, err := a.get(t.Context(), raw, network.ResourceTypeImage)
+	require.ErrorContains(t, err, "does not match image")
+	asset, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+	require.NoError(t, err)
+	require.Equal(t, f.asset, asset)
+	require.Equal(t, []string{raw}, f.urls)
+	_, _, _, n, _ := a.report()
+	require.EqualValues(t, 3, n)
+}
+
+func TestCrawlAssets_CanceledFetchNotCached(t *testing.T) {
+	const raw = "https://cdn.test/x.css"
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		f := &fakeAssetFetcher{err: fmt.Errorf("fetch: %w", cause)}
+		a := newCrawlAssets(f)
+		_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+		require.ErrorIs(t, err, cause)
+		f.err = nil
+		f.asset = proxy.StaticAsset{Status: 200, MediaType: "text/css"}
+		_, err = a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+		require.NoError(t, err)
+		require.Len(t, f.urls, 2)
+	}
+}
+
+func TestCrawlAssets_ReportStripsUserinfo(t *testing.T) {
+	a := newCrawlAssets(&fakeAssetFetcher{err: errors.New("credentials refused")})
+	_, err := a.get(t.Context(), "https://u:p@cdn.test/x.css?secret#frag", network.ResourceTypeStylesheet)
+	require.Error(t, err)
+	log, _, _, _, _ := a.report()
+	require.Equal(t, "https://cdn.test/x.css", log[0].URL)
+}
+
+func TestCrawlAssets_LogCutCounted(t *testing.T) {
+	a := newCrawlAssets(&fakeAssetFetcher{asset: proxy.StaticAsset{Status: 200, MediaType: "text/css"}})
+	for range maxAssetLog + 7 {
+		_, err := a.get(t.Context(), "https://cdn.test/x.css", network.ResourceTypeStylesheet)
+		require.NoError(t, err)
+	}
+	log, _, _, _, cut := a.report()
+	require.Len(t, log, maxAssetLog)
+	require.Equal(t, 7, cut)
+}
+
+type blockingAssetFetcher struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (f blockingAssetFetcher) Fetch(ctx context.Context, _ string) (proxy.StaticAsset, error) {
+	f.started <- struct{}{}
+	select {
+	case <-f.release:
+		return proxy.StaticAsset{Status: 200, MediaType: "text/css"}, nil
+	case <-ctx.Done():
+		return proxy.StaticAsset{}, ctx.Err()
+	}
+}
+
+func TestCrawlAssets_ConcurrencyBounded(t *testing.T) {
+	for _, tc := range []struct{ origins, limit int }{{1, 4}, {6, 16}} {
+		synctest.Test(t, func(t *testing.T) {
+			f := blockingAssetFetcher{make(chan struct{}, 30), make(chan struct{})}
+			a := newCrawlAssets(f)
+			done := make(chan error, 30)
+			for i := range 30 {
+				go func() {
+					raw := fmt.Sprintf("https://cdn%d.test/%d", i%tc.origins, i)
+					_, err := a.get(t.Context(), raw, network.ResourceTypeStylesheet)
+					done <- err
+				}()
+			}
+			synctest.Wait()
+			started := len(f.started)
+			close(f.release)
+			require.Equal(t, tc.limit, started)
+			for range 30 {
+				require.NoError(t, <-done)
+			}
+		})
+	}
+}
+
+func TestCrawlAssets_WaiterCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := blockingAssetFetcher{make(chan struct{}, 2), make(chan struct{})}
+		a := newCrawlAssets(f)
+		const raw = "https://cdn.test/x.css"
+		get := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				_, err := a.get(ctx, raw, network.ResourceTypeStylesheet)
+				done <- err
+			}()
+			return done
+		}
+		first := get(t.Context())
+		<-f.started
+		ctx, cancel := context.WithCancel(t.Context())
+		waiter := get(ctx)
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		close(f.release)
+		require.ErrorIs(t, <-waiter, context.Canceled)
+		require.NoError(t, <-first)
+	})
 }

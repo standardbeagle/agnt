@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/chromedp/cdproto/network"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/proxy"
@@ -42,6 +43,8 @@ type crawlAssets struct {
 	hops             map[string]int
 	cache            map[string]*cachedAsset
 	perOrigin        map[string]int
+	originSlots      map[string]*semaphore.Weighted
+	crawlSlots       *semaphore.Weighted
 	count            int
 	total            int64
 	log              []designlib.AssetFetch
@@ -50,7 +53,14 @@ type crawlAssets struct {
 }
 
 func newCrawlAssets(f assetFetcher) *crawlAssets {
-	return &crawlAssets{fetch: f, hops: make(map[string]int), cache: make(map[string]*cachedAsset), perOrigin: make(map[string]int)}
+	return &crawlAssets{
+		fetch:       f,
+		hops:        make(map[string]int),
+		cache:       make(map[string]*cachedAsset),
+		perOrigin:   make(map[string]int),
+		originSlots: make(map[string]*semaphore.Weighted),
+		crawlSlots:  semaphore.NewWeighted(16),
+	}
 }
 
 func (a *crawlAssets) eligible(method string, rt network.ResourceType, rawURL string) bool {
@@ -85,64 +95,107 @@ func assetTypeError(rt network.ResourceType, asset proxy.StaticAsset) error {
 	return fmt.Errorf("content-type %s does not match %s", media, strings.ToLower(string(rt)))
 }
 
-// load reserves a request before dialing. Concurrent callers for the same
-// URL wait for the first result, including a refusal.
-func (a *crawlAssets) load(ctx context.Context, rawURL string, rt network.ResourceType) (proxy.StaticAsset, bool, error) {
+func assetHopKey(raw string) string {
+	key, _, _ := strings.Cut(raw, "#")
+	return key
+}
+
+var errAssetByteLimit = errors.New("static asset byte limit per crawl exceeded")
+
+// load coalesces transport work. Each caller checks its own resource type.
+func (a *crawlAssets) load(ctx context.Context, rawURL string) (proxy.StaticAsset, bool, error) {
 	origin := crawlOrigin(rawURL)
 	a.mu.Lock()
-	if a.hops[rawURL] > 5 {
+	if a.hops[assetHopKey(rawURL)] > 5 {
 		a.mu.Unlock()
 		return proxy.StaticAsset{}, false, errors.New("redirect chain exceeded 5 hops")
 	}
 	if entry := a.cache[rawURL]; entry != nil {
 		a.mu.Unlock()
-		<-entry.ready
-		if entry.err != nil {
-			return proxy.StaticAsset{}, true, entry.err
+		select {
+		case <-ctx.Done():
+			return proxy.StaticAsset{}, true, ctx.Err()
+		case <-entry.ready:
+			return entry.asset, true, entry.err
 		}
-		// Chrome can request the same URL as a different resource type.
-		return entry.asset, true, assetTypeError(rt, entry.asset)
 	}
+	switch {
+	case a.total > maxAssetBytesPerCrawl:
+		a.mu.Unlock()
+		return proxy.StaticAsset{}, false, errAssetByteLimit
+	case a.perOrigin[origin] >= maxAssetsPerOrigin:
+		a.mu.Unlock()
+		return proxy.StaticAsset{}, false, errors.New("static asset limit per origin exceeded")
+	case a.count >= maxAssetsPerCrawl:
+		a.mu.Unlock()
+		return proxy.StaticAsset{}, false, errors.New("static asset limit per crawl exceeded")
+	}
+	a.perOrigin[origin]++
+	a.count++
 	entry := &cachedAsset{ready: make(chan struct{})}
 	a.cache[rawURL] = entry
-	defer close(entry.ready)
-	switch {
-	case a.perOrigin[origin] >= maxAssetsPerOrigin:
-		entry.err = errors.New("static asset limit per origin exceeded")
-	case a.count >= maxAssetsPerCrawl:
-		entry.err = errors.New("static asset limit per crawl exceeded")
-	default:
-		a.perOrigin[origin]++
-		a.count++
+	slots := a.originSlots[origin]
+	if slots == nil {
+		slots = semaphore.NewWeighted(4)
+		a.originSlots[origin] = slots
 	}
 	a.mu.Unlock()
-	if entry.err != nil {
-		return proxy.StaticAsset{}, false, entry.err
-	}
 
+	entry.asset, entry.err = a.fetchBounded(ctx, rawURL, slots)
+	a.mu.Lock()
+	if errors.Is(entry.err, context.Canceled) || errors.Is(entry.err, context.DeadlineExceeded) || entry.err == errAssetByteLimit {
+		delete(a.cache, rawURL)
+	}
+	close(entry.ready)
+	a.mu.Unlock()
+	return entry.asset, false, entry.err
+}
+
+func (a *crawlAssets) fetchBounded(ctx context.Context, rawURL string, slots *semaphore.Weighted) (proxy.StaticAsset, error) {
+	if err := slots.Acquire(ctx, 1); err != nil {
+		return proxy.StaticAsset{}, err
+	}
+	defer slots.Release(1)
+	if err := a.crawlSlots.Acquire(ctx, 1); err != nil {
+		return proxy.StaticAsset{}, err
+	}
+	defer a.crawlSlots.Release(1)
+
+	// Recheck after queuing and charge before releasing either slot. Only the
+	// in-flight set (16 × 2 MiB) can overshoot the cap. We never roll back
+	// the total, so refusal of new fetches is sticky by design.
+	a.mu.Lock()
+	exceeded := a.total > maxAssetBytesPerCrawl
+	a.mu.Unlock()
+	if exceeded {
+		return proxy.StaticAsset{}, errAssetByteLimit
+	}
 	asset, err := a.fetch.Fetch(ctx, rawURL)
-	if err == nil {
-		err = assetTypeError(rt, asset)
+	if err != nil {
+		return proxy.StaticAsset{}, err
 	}
-	if err == nil {
-		a.mu.Lock()
-		a.total += int64(len(asset.Body))
-		if a.total > maxAssetBytesPerCrawl {
-			err = errors.New("static asset byte limit per crawl exceeded")
-		}
-		a.mu.Unlock()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.total += int64(len(asset.Body))
+	if a.total > maxAssetBytesPerCrawl {
+		return proxy.StaticAsset{}, errAssetByteLimit
 	}
-	entry.err = err
-	if err == nil {
-		entry.asset = asset
-	}
-	return entry.asset, false, err
+	a.bytes += int64(len(asset.Body))
+	return asset, nil
 }
 
 func (a *crawlAssets) get(ctx context.Context, rawURL string, rt network.ResourceType) (proxy.StaticAsset, error) {
-	asset, cached, err := a.load(ctx, rawURL, rt)
-	clean, _, _ := strings.Cut(rawURL, "?")
-	clean, _, _ = strings.Cut(clean, "#")
+	asset, cached, err := a.load(ctx, rawURL)
+	if err == nil {
+		err = assetTypeError(rt, asset)
+	}
+	var clean string
+	if u, parseErr := url.Parse(rawURL); parseErr == nil {
+		u.User = nil
+		u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
+		u.ForceQuery = false
+		clean = u.String()
+	}
 	record := designlib.AssetFetch{URL: clean, Type: strings.ToLower(string(rt)), Cached: cached}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -158,12 +211,10 @@ func (a *crawlAssets) get(ctx context.Context, rawURL string, rt network.Resourc
 		a.fetched++
 		record.Status = asset.Status
 		if asset.Location != "" {
-			a.hops[asset.Location] = a.hops[rawURL] + 1
+			next := assetHopKey(asset.Location)
+			a.hops[next] = max(a.hops[next], a.hops[assetHopKey(rawURL)]+1)
 		}
 		record.Bytes = len(asset.Body)
-		if !cached {
-			a.bytes += int64(record.Bytes)
-		}
 	}
 	if len(a.log) < maxAssetLog {
 		a.log = append(a.log, record)
@@ -174,8 +225,8 @@ func (a *crawlAssets) get(ctx context.Context, rawURL string, rt network.Resourc
 	return asset, nil
 }
 
-func (a *crawlAssets) report() (log []designlib.AssetFetch, fetched, refused int, bytes int64) {
+func (a *crawlAssets) report() (log []designlib.AssetFetch, fetched, refused int, bytes int64, logCut int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return slices.Clone(a.log), a.fetched, a.refused, a.bytes
+	return slices.Clone(a.log), a.fetched, a.refused, a.bytes, a.fetched + a.refused - len(a.log)
 }

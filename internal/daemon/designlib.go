@@ -559,7 +559,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
 		if guard != nil && guard.assets != nil {
-			rec.StaticAssets, rec.AssetsFetched, rec.AssetsRefused, rec.AssetBytes = guard.assets.report()
+			rec.StaticAssets, rec.AssetsFetched, rec.AssetsRefused, rec.AssetBytes, rec.AssetLogCut = guard.assets.report()
 		}
 		if v != nil {
 			rec.Notes = v.stateNotes

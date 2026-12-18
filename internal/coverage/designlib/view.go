@@ -593,7 +593,8 @@ const viewHTML = `<!DOCTYPE html>
 <section id="pages"><h2>Pages</h2>
 {{with .S.Crawl}}
 {{if or .AssetsFetched .AssetsRefused}}<div class="lede">Fetched from other origins for this crawl: {{.AssetsFetched}} assets ({{.AssetsRefused}} refused)
-{{range .StaticAssets}}{{if .Refused}}<div><span class="mono">{{.URL}}</span> — {{.Refused}}</div>{{end}}{{end}}</div>{{end}}
+{{range .StaticAssets}}{{if .Refused}}<div><span class="mono">{{.URL}}</span> — {{.Refused}}</div>{{end}}{{end}}
+{{if gt .AssetLogCut 0}}<div>{{.AssetLogCut}} more not listed</div>{{end}}</div>{{end}}
 {{if or .UnsafeSkipped .Blocked .Redirects}}<div class="lede">{{if .UnsafeSkipped}}<div>Not visited, because the link looks state-changing: <span class="mono">{{join .UnsafeSkipped}}</span></div>{{end}}{{if .Blocked}}<div>Refused by the crawl's browser (left the app or looked state-changing): <span class="mono">{{join .Blocked}}</span></div>{{end}}{{if .Redirects}}<div>Redirected: <span class="mono">{{join .Redirects}}</span></div>{{end}}</div>{{end}}{{end}}
 <table><thead><tr><th>Route</th><th>Title</th><th>Components</th><th>Read</th></tr></thead><tbody>
 {{range .S.Routes}}<tr><td class="mono">{{.Route}}{{if ne .Route .Path}}<div class="dim">{{.Path}}</div>{{end}}</td><td>{{.Title}}</td><td>{{.Components}}</td><td class="dim">{{.VisitedAt.Format "2 Jan 15:04"}}{{if eq .Settle "low"}} · still changing{{end}}{{range .Truncated}} · {{.}} capped{{end}}</td></tr>{{end}}

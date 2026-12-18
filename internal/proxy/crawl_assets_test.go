@@ -75,9 +75,7 @@ func TestStaticAssetFetch_SendsNoCredentials(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.Fetch(t.Context(), "https://user:password@example.com/x.css")
 	require.ErrorContains(t, err, "credentials")
-	redirect, err := f.Fetch(t.Context(), "https://example.com/redirect")
-	require.NoError(t, err)
-	_, err = f.Fetch(t.Context(), redirect.Location)
+	_, err = f.Fetch(t.Context(), "https://example.com/redirect")
 	require.ErrorContains(t, err, "credentials")
 	require.Len(t, *dials, 2)
 }
@@ -124,4 +122,42 @@ func TestStaticAssetFetch_ContentTypeVerbatimAndBodyUntouched(t *testing.T) {
 	require.Equal(t, ct, asset.ContentType)
 	require.Equal(t, "text/css", asset.MediaType)
 	require.Equal(t, sha256.Sum256(body), sha256.Sum256(asset.Body))
+}
+
+func TestStaticAssetFetch_RefusesCredentialedURL(t *testing.T) {
+	cfg, dials := staticAssetFixture(t, http.NotFound)
+	_, err := NewStaticAssetFetcher(cfg).Fetch(t.Context(), "https://u:p@example.com/x.css")
+	require.ErrorContains(t, err, "credentials")
+	require.Empty(t, *dials)
+}
+
+func TestStaticAssetFetch_RefusesRedirectToHTTPOrCredentials(t *testing.T) {
+	for _, location := range []string{"http://example.com/x.css", "https://u:p@example.com/x.css"} {
+		cfg, dials := staticAssetFixture(t, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, location, http.StatusFound)
+		})
+		asset, err := NewStaticAssetFetcher(cfg).Fetch(t.Context(), "https://example.com/start")
+		require.EqualError(t, err, "redirect target must be https without credentials")
+		require.Empty(t, asset.Location)
+		require.Len(t, *dials, 1)
+	}
+}
+
+func TestStaticAssetFetch_RefusesEncodedBody(t *testing.T) {
+	cfg, _ := staticAssetFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Write([]byte("body{}"))
+	})
+	_, err := NewStaticAssetFetcher(cfg).Fetch(t.Context(), "https://example.com/x.css")
+	require.ErrorContains(t, err, "Content-Encoding")
+}
+
+func TestStaticAssetFetch_RefusesOversizeBody(t *testing.T) {
+	cfg, _ := staticAssetFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		w.Write(make([]byte, (2<<20)+1))
+	})
+	_, err := NewStaticAssetFetcher(cfg).Fetch(t.Context(), "https://example.com/x.css")
+	require.ErrorContains(t, err, "exceeds")
 }

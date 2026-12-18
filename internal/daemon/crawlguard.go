@@ -471,10 +471,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			external := g.mode == crawlsafe.Guarded && origin != "" && !g.origins[origin]
 			if external && origin == g.targetOrigin && req.Request.Method == "GET" && staticResource(rt) {
 				// Keep the authored URL visible to Chrome for relative CSS references.
-				u, _ := url.Parse(raw)
-				override := g.proxyOrigin + u.RequestURI()
-				err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID).WithURL(override), nil, nil)
-				break
+				if u, parseErr := url.Parse(raw); parseErr == nil {
+					override := g.proxyOrigin + u.RequestURI()
+					err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID).WithURL(override), nil, nil)
+					break
+				}
 			}
 			if external && g.assets != nil && g.assets.eligible(req.Request.Method, rt, raw) {
 				workers.Add(1)

@@ -647,7 +647,7 @@ func (fixture *assetPage) crawl(t *testing.T, head string) (designlib.StatesSumm
 
 func TestDesignLib_FetchesCDNStylesheetThroughGuard_RealChrome(t *testing.T) {
 	sum, blocked, assets := crawlCDNPage(t, cdnLink, true)
-	log, fetched, _, _ := assets.report()
+	log, fetched, _, _, _ := assets.report()
 	require.Positive(t, fetched, "%+v", log)
 	require.Contains(t, log, designlib.AssetFetch{Status: 200, URL: cdnSheet, Type: "stylesheet", Bytes: len(".btn:hover{background:blue}")})
 	require.NotContains(t, strings.Join(blocked, " "), "cdn.test")
@@ -676,7 +676,7 @@ func TestDesignLib_StaticAssetsOff_RefusesCDN_RealChrome(t *testing.T) {
 func TestDesignLib_CDNPostStillRefused_RealChrome(t *testing.T) {
 	_, blocked, assets := crawlCDNPage(t, `<script>fetch('https://cdn.test/x', {method:'POST'}).catch(()=>{})</script>`, true)
 	require.Contains(t, blocked, "https://cdn.test/x")
-	log, _, _, _ := assets.report()
+	log, _, _, _, _ := assets.report()
 	require.Empty(t, log)
 }
 
@@ -727,7 +727,7 @@ func TestDesignLib_CDNRedirectHandedToBrowser_RealChrome(t *testing.T) {
 	}}
 	_, _, assets := fixture.crawl(t, `<link rel="stylesheet" href="https://cdn.test/old.css">`)
 	fixture.requirePaths(t, "/old.css", "/new/main.css", "/new/icon.png")
-	log, _, _, _ := assets.report()
+	log, _, _, _, _ := assets.report()
 	require.GreaterOrEqual(t, len(log), 2)
 	require.Equal(t, "https://cdn.test/old.css", log[0].URL)
 	require.Equal(t, 301, log[0].Status)
