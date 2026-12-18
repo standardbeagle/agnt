@@ -670,6 +670,12 @@ type offLayer struct {
 	Index int    `json:"index"`
 }
 
+type tokenDefinition struct {
+	Value    string
+	Selector string
+	Sheet    string
+}
+
 // styleChange represents a single CSS property change in a style-edit attachment.
 type styleChange struct {
 	Property string `json:"property"`
@@ -677,9 +683,10 @@ type styleChange struct {
 	Original string `json:"original"`
 	Current  string `json:"current"`
 	// Token is the CSS custom property whose value equals Current ("--ink").
-	Token      string `json:"token"`
-	TokenNames []string
-	TokenCount int
+	Token            string `json:"token"`
+	TokenNames       []string
+	TokenDefinitions []tokenDefinition
+	TokenCount       int
 	// LayersOff holds shadow layers the user turned off, with their position among all layers.
 	LayersOff []offLayer `json:"layersOff,omitempty"`
 	// TracksNote records when editing one track inside a repeat() wrote the repeat out in full.
@@ -872,6 +879,13 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 				if str, ok := name.(string); ok {
 					sc.TokenNames = append(sc.TokenNames, str)
 				}
+			}
+			definitions, _ := tie["definitions"].([]interface{})
+			for _, raw := range definitions {
+				site, _ := raw.(map[string]interface{})
+				sc.TokenDefinitions = append(sc.TokenDefinitions, tokenDefinition{
+					Value: getStr(site, "value"), Selector: getStr(site, "selector"), Sheet: getStr(site, "sheet"),
+				})
 			}
 			count, _ := tie["count"].(float64)
 			sc.TokenCount = int(count)

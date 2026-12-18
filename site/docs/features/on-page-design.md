@@ -54,7 +54,8 @@ an excerpt and its source.
   order. For example, `8 12` sets top and bottom to 8px and both sides to
   12px. Four numbers run clockwise from the top.
 - **CHANGED** appears beneath the box model after an edit. Expand it to
-  review only the modified rows, reset one property or reset the group.
+  review modified rows and pending moves. Reset one property or the group
+  of properties, or choose **Undo** beside a move.
   Inspect opens up to two sections for the selection, plus sections with
   edits. The counts show set properties out of the total.
 - Each section starts with authored values and edits. Positioning an element
@@ -299,9 +300,10 @@ a move. If anything has shifted, choose the position again. Your AI
 assistant gets instructions to change the document order in the source.
 For a framework list rendered from data, the request suggests reordering the data.
 
-If the page re-renders the list, the copy preview goes away and the move
-stays queued. If the list re-renders within half a second, Inspect
-refuses the move and queues nothing.
+If the page adds, removes or reorders children in either list, Inspect
+clears the copy preview and keeps the move queued. Open **CHANGED** and
+choose **Undo** beside a move to remove just that request. Later edits stay
+in place.
 
 Each drop takes one undo step. **Reset All** and closing Inspect restore
 the layout. If you already attached the move, undo leaves the attachment
@@ -383,7 +385,8 @@ conflicting selector and explains why removing the class would affect it.
 Inspect also checks the new class before a swap or addition. For example,
 adding `p-6` could activate `.featured.p-6` or `[class~="p-6"] .badge`.
 Inspect checks selectors against the full class attribute before and after
-the edit. Adding `m-6` can also turn off `[class="card"] + .badge`.
+the edit. A selector that keeps matching the same elements is safe.
+Adding `m-6` can also turn off `[class="card"] + .badge`.
 When a sheet has a `--tw-*` declaration, Inspect disables rule edits for
 rules in its utilities layer or for utilities in a sheet of only base and utility rules. Change the element and follow the class
 hint instead.
@@ -405,14 +408,15 @@ winning selector when readable. For example, replacing `p-4` with `p-6`
 can leave `p-2` winning with 8px of padding.
 
 When several suitable design tokens equal the new value, your AI sees up
-to five names and the total count so it can choose the name that fits.
-For a group edit, the shared-rule warning counts the other elements outside
-the group and says how many elements this block changes. If the selection
-is larger, the warning gives its total separately. It suggests
-giving those elements their own rule if the others should stay as they are.
+to five names with their values and where they were defined. Inspect gives
+the total when more match. For a per-element edit, the shared-rule warning
+counts the other elements outside the group and tells the AI to leave them
+unchanged. When you choose to edit the rule, Inspect says so explicitly.
 
-The AI message shows class names as CSS selectors, such as `.hover\:p-6`,
-and gives the number of elements in a group. The rule line includes enclosing
+The AI sees class names as written in markup, such as `hover:p-6`. A
+variant class already covers its state or breakpoint. The CSS explanation
+uses the escaped selector, such as `.hover\:p-6`.
+The rule line includes enclosing
 `@layer` and `@supports` blocks as well as media and container queries.
 
 Inspect reads inline `application/json` maps with optional parameters such
@@ -434,6 +438,13 @@ why. Your AI gets the same explanation with the edit.
 
 ## Limits
 
+- Inspect checks up to 200 nodes to verify a class swap. Larger comparisons
+  leave the edit unmapped.
+- Nested source selectors and selectors that repeat in the same context
+  in a generated stylesheet stay unmapped.
+- Inspect refuses copy previews for custom elements, including any inside
+  the moved element. Creating a copy could run their code.
+- If an editor fails to load, try again. Reload the page if it keeps failing.
 - Inspect can change a rule in place only if the browser allows it to
   read the stylesheet. Attach or undo pending rule edits before opening
   **Show at this width** for an element they affect.

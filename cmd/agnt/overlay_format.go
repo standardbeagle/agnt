@@ -1182,8 +1182,20 @@ func tokenLine(ch styleChange) string {
 		vars := make([]string, n)
 		for i, name := range ch.TokenNames {
 			vars[i] = "var(" + name + ")"
+			if i < len(ch.TokenDefinitions) {
+				site := ch.TokenDefinitions[i]
+				where := site.Selector
+				if site.Sheet != "" {
+					where += " in " + site.Sheet
+				}
+				vars[i] += " (" + site.Value + ", " + where + ")"
+			}
 		}
-		return fmt.Sprintf("%s%s and %s (%d tokens with this value); pick the one that names this use\n", prefix, strings.Join(vars[:n-1], ", "), vars[n-1], ch.TokenCount)
+		total := ""
+		if ch.TokenCount > n {
+			total = fmt.Sprintf(" (%d tokens with this value)", ch.TokenCount)
+		}
+		return prefix + strings.Join(vars[:n-1], ", ") + " and " + vars[n-1] + total + "; pick the one that names this use\n"
 	}
 	if ch.Token != "" {
 		return prefix + "var(" + ch.Token + "), a token named for this kind of property; write the token\n"
@@ -1206,17 +1218,17 @@ func sourceLine(ch styleChange, count int) string {
 		if count > 1 {
 			on = fmt.Sprintf("these %d elements", count)
 		}
-		target := styleClassSelector(m.Add)
+		target := m.Add
 		action := "add class " + target
 		if m.Kind == "class-swap" {
-			target = styleClassSelector(m.To)
-			action = "swap class " + styleClassSelector(m.From) + " → " + target
+			target = m.To
+			action = "swap class " + m.From + " → " + target
 		}
 		framework := ""
 		if m.Framework == "tailwind" {
 			framework = "Tailwind "
 		}
-		return prefix + action + " on " + on + " (" + framework + "utility; " + target + " sets " + ch.Property + ": " + m.Value + "). Edit the class in the markup, not the stylesheet\n"
+		return prefix + action + " on " + on + " (" + framework + "utility; " + styleClassSelector(target) + " sets " + ch.Property + ": " + m.Value + "). Edit the class in the markup, not the stylesheet\n"
 	default:
 		selector := m.Selector
 		if selector == "" {
@@ -1297,7 +1309,19 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.Resize == "move" && ch.Property == "transform" {
 			b.WriteString("    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
 		}
-		if scope == "::before" || scope == "::after" {
+		mapping := ch.SourceMap
+		classEdit := mapping != nil && (mapping.Kind == "class-swap" || mapping.Kind == "class-add")
+		if classEdit && scope != "inline" {
+			target := mapping.To
+			if mapping.Kind == "class-add" {
+				target = mapping.Add
+			}
+			variant := target[:strings.LastIndex(target, ":")+1]
+			if variant != "" {
+				variant += " "
+			}
+			fmt.Fprintf(&b, "    applies: only %s — the %svariant class covers it\n", scope, variant)
+		} else if scope == "::before" || scope == "::after" {
 			fmt.Fprintf(&b, "    applies: only the %s pseudo-element; write it in a %s rule for this element\n", scope, scope)
 		} else if strings.HasPrefix(scope, "@container ") {
 			b.WriteString(fmt.Sprintf("    applies: only inside %s; write it in a @container rule for this element\n", scope))
@@ -1348,23 +1372,15 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
 			case src.Unreadable > 0:
 				b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
-			case src.None:
+			case src.None && !classEdit:
 				b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
 			}
 		}
 		b.WriteString(sourceLine(ch, len(att.StyleElements)))
-		// A class swap changes only this element, so "edit the rule if all
-		// should change" would contradict it.
-		swap := ch.SourceMap != nil && ch.SourceMap.Kind == "class-swap"
-		if src := ch.Source; src != nil && src.Selector != "" && src.Shared > 0 && !swap {
-			if n := len(att.StyleElements); n <= 1 {
-				b.WriteString(fmt.Sprintf("    shared: that rule also styles %d other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule\n", src.Shared))
-			} else if others := src.Shared + 1 - n; others > 0 {
-				selection := ""
-				if total := att.StyleSelection.Selected; total > n {
-					selection = fmt.Sprintf(" (the selection has %d elements)", total)
-				}
-				fmt.Fprintf(&b, "    shared: that rule also styles %d other element(s) besides the %d listed here; this change applies to these %d%s. Edit the rule if all should change, or give these %d their own rule\n", others, n, n, selection, n)
+		if src := ch.Source; !classEdit && src != nil && src.Selector != "" {
+			n := max(1, len(att.StyleElements))
+			if others := src.Shared + 1 - n; others > 0 {
+				fmt.Fprintf(&b, "    shared: that rule also styles %d other element(s); the user changed only these %d. Keep the other elements as they are: give these %d their own class or rule.\n", others, n, n)
 			}
 		}
 	}

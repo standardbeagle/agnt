@@ -41,7 +41,7 @@
       "scope": "",
       "original": "4px",
       "current": "20px",
-      "token": {"names":["--space-5","--pad","--spacing"],"count":3},
+      "token": {"names":["--space-5","--pad","--spacing"],"count":3,"definitions":[{"value":"20px","selector":":root","sheet":"/tokens.css"},{"value":"20px","selector":":root","sheet":"/tokens.css"},{"value":"20px","selector":":root","sheet":"/tokens.css"}]},
       "sourceMap": {"kind":"sourcemap","file":"src/styles/cards.scss","line":40,"column":1,"selector":".card"},
       "source": {
         "selector": ".card",

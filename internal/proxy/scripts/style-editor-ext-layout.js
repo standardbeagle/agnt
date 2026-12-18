@@ -82,7 +82,7 @@
       if (copies.some(function(active) {
         return active.source === el || active.old === el.parentElement || active.parent === el.parentElement ||
           active.old === parent || active.parent === parent;
-      })) return refuse('Attach or undo the previous move in this list first; agnt previews one move per list at a time.');
+      })) return refuse('Undo the previous move in this list (or close Inspect after attaching it) to move another element here');
       if (!host.isOpen() || !el || !el.isConnected || !el.parentElement || el.ownerDocument !== document || el === document.body || own(el) ||
           !container(parent) || parent.ownerDocument !== document || el.contains(parent)) {
         return refuse('Choose a container outside the element. Nothing was queued.');
@@ -101,6 +101,11 @@
 
     function canPreview(el, parent, order) {
       var nodes = order ? [] : [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
+      for (var i = 0; i < nodes.length; i++) {
+        var tag = nodes[i].localName;
+        if (tag.indexOf('-') !== -1) return refuse('This element contains <' + tag +
+          '>, whose own code would run for a preview copy; nothing was queued.');
+      }
       var ids = new Set(), selectors = new Set();
       nodes.forEach(function(node) {
         if (node.id) ids.add('#' + host.escapeIdent(node.id));
@@ -286,14 +291,19 @@
       if (itemComponent) note += ' ' + itemComponent + ' renders the moved element.';
       if (parentComponent) note += ' ' + parentComponent + ' renders the target parent.';
       if (itemComponent && parentComponent && itemComponent !== parentComponent) note += ' This move crosses components.';
+      function shortName(node) {
+        return node.id ? node.localName + '#' + node.id : selector(node);
+      }
       var change = {
+        moveLabel: shortName(el) + ' moved ' + (index ? 'after ' + shortName(list[index - 1]) :
+          list[1] ? 'before ' + shortName(list[1]) : 'into ' + shortName(parent)),
         kind: 'move', property: 'dom-position', scope: 'inline', selector: name,
         excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'copy',
         original: summary(from), current: summary(to), source: null, fixedNote: note
       };
       var preview, copy, observer, active;
       function endPreview() {
-        host.endCopyPreview(change, false);
+        host.endCopyPreview(change);
       }
       function selectionChanged(e) {
         if (!e.detail.selection.length) endPreview();
@@ -317,7 +327,6 @@
         }
       }
       function applyCopy() {
-        var started = Date.now();
         copy = standIn(el);
         active = { source: el, copy: copy, old: old, parent: parent };
         copies.push(active);
@@ -333,7 +342,10 @@
         mirror('data-devtool-oid');
         mirror(host.forceAttribute);
         observer = new MutationObserver(function(records) {
-          if (el.isConnected && el.parentNode === old && copy.isConnected && copy.parentNode === parent) {
+          var listChanged = records.some(function(record) {
+            return record.type === 'childList' && (record.target === old || record.target === parent);
+          });
+          if (!listChanged && el.isConnected && el.parentNode === old && copy.isConnected && copy.parentNode === parent) {
             var edited = false;
             records.forEach(function(record) {
               if (record.type !== 'attributes') return;
@@ -343,9 +355,8 @@
             if (edited) host.previewChanged(el);
             return;
           }
-          var withdrawn = host.endCopyPreview(change, Date.now() - started < 500);
-          host.showNotice(content || host.panel(), withdrawn ?
-            'This list re-renders too often to preview a move; nothing was queued.' :
+          endPreview();
+          host.showNotice(content || host.panel(),
             'The page re-rendered this list; the move is still queued but no longer previewed.');
         });
         // Watch direct children only, including the path to each parent so
@@ -354,9 +365,10 @@
           for (; node; node = node.parentNode) observer.observe(node, { childList: true });
         }
         observer.observe(el, { attributeFilter: ['style', 'data-devtool-oid', host.forceAttribute] });
+        // Our insert precedes observation and restore disconnects before removal.
+        parent.insertBefore(copy, anchor);
         watch(old);
         if (old !== parent) watch(parent);
-        parent.insertBefore(copy, anchor);
         preview = sheet('copy');
         preview.textContent = '[' + sourceAttr + ']{display:none !important}';
         el.setAttribute(sourceAttr, '');

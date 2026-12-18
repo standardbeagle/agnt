@@ -204,7 +204,7 @@ it('keeps a stale move queued after a later render', async () => {
   expect(win.document.body.contains(a)).toBe(false);
 });
 
-it.each(['original', 'copy', 'list'])('withdraws a fast React render removing the %s', async what => {
+it.each(['original', 'copy', 'list'])('keeps the request on a fast React render removing the %s', async what => {
   const { root, se, el, layout, a, parent } = await open();
   parent.__reactFiber$abc = {};
   layout.move(a, el('target'), null);
@@ -213,9 +213,68 @@ it.each(['original', 'copy', 'list'])('withdraws a fast React render removing th
   await Promise.resolve();
   expect(copy.isConnected).toBe(false);
   expect(a.hasAttribute('data-devtool-move-source')).toBe(false);
+  expect(se.getChanges()[0].preview).toBe('copy');
+  expect(se._historyLength()).toBe(1);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('still queued');
+});
+
+it.each(['list','target'])('retires the copy on sibling changes in %s', async id => {
+  const {root,se,el,layout,a} = await open();
+  expect(layout.move(a,el('target'),null)).toBe(true);
+  await Promise.resolve();
+  const copy = el('target').firstChild;
+  expect(copy.isConnected).toBe(true);
+  const sibling = el(id).appendChild(a.ownerDocument.createTextNode('new'));
+  sibling.remove();
+  await Promise.resolve();
+  expect(copy.isConnected).toBe(false);
+  expect(a.hasAttribute('data-devtool-move-source')).toBe(false);
+  expect(se.getChanges()[0].preview).toBe('copy');
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('still queued');
+});
+
+it.each([true,false])('refuses a custom element before cloning (root %s)', async rootWidget => {
+  const {root,se,el,layout,a,win} = await open();
+  const widget = a.appendChild(win.document.createElement('my-widget'));
+  expect(layout.move(rootWidget ? widget : a,el('target'),null)).toBe(false);
+  expect(se.getChanges()).toEqual([]);
+  expect(root.querySelector('[data-layout-notice]').textContent).toBe(
+    'This element contains <my-widget>, whose own code would run for a preview copy; nothing was queued.');
+});
+
+it('CHANGED removes just the earlier move and preserves later undo', async () => {
+  const {root,se,layout,a,parent} = await open();
+  layout.move(a,parent,null);
+  se.editProperty('padding','12px');
+  const strip = root.querySelector('[data-changed-strip]');
+  strip.firstChild.click();
+  expect(strip.textContent).toContain('div#a moved after div#b');
+  strip.querySelector('[data-undo-move]').click();
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(se.getChanges().map(c => c.property)).toEqual(['padding']);
+  se.undo();
   expect(se.getChanges()).toEqual([]);
   expect(se._historyLength()).toBe(0);
-  expect(root.querySelector('[data-layout-notice]').textContent).toBe('This list re-renders too often to preview a move; nothing was queued.');
+});
+
+it('lists both moves and routes the newest row through undo and redo', async () => {
+  const {root,se,el,layout,a,parent} = await open();
+  const target = el('target');
+  target.innerHTML = '<li id="l1">one</li><li id="l3">three</li>';
+  layout.move(a,parent,null);
+  layout.move(el('l1'),target,null);
+  const strip = root.querySelector('[data-changed-strip]');
+  strip.firstChild.click();
+  const buttons = strip.querySelectorAll('[data-undo-move]');
+  expect(buttons).toHaveLength(2);
+  expect(buttons[1].parentElement.textContent).toContain('li#l1 moved after li#l3');
+  buttons[1].click();
+  expect(strip.querySelectorAll('[data-undo-move]')).toHaveLength(1);
+  expect(target.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeTruthy();
+  se.redo();
+  expect(strip.querySelectorAll('[data-undo-move]')).toHaveLength(2);
+  expect(target.querySelector('[data-devtool-move-copy]')).toBeTruthy();
 });
 
 it.each(['empty selection', 'pagehide'])('ends a copy on %s', async event => {
@@ -461,7 +520,7 @@ it('blocks both lists of a copy preview and releases them on undo', async () => 
     expect(layout.move(node, to, null)).toBe(false);
     if (node !== a) expect(se.getChanges(node)).toEqual([]);
     expect(root.querySelector('[data-layout-notice]').textContent).toBe(
-      'Attach or undo the previous move in this list first; agnt previews one move per list at a time.');
+      'Undo the previous move in this list (or close Inspect after attaching it) to move another element here');
   }
   expect(se._historyLength()).toBe(1);
   expect(layout.move(other.firstChild, other, null)).toBe(true);

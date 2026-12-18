@@ -442,11 +442,12 @@ it.each(['.card .title', '.card .title, .banner .label'])('reads the full source
 });
 
 it.each([
-  ['~="p-6"', 'p-6'], ['*="p-"', 'p-4'], ['^="row p-6"', 'p-6'],
-  ['$="p-4"', 'p-4'], ['|=p', 'p-4'], ['="p-6"', 'p-6']
-])('checks [class%s] even without a matching descendant', async (condition, name) => {
+  ['~="p-6"', 'p-6'], ['*="p-4"', 'p-4'], ['^="row p-6"', 'p-6'],
+  ['$="p-4"', 'p-4'], ['|="row p-4"', 'p-4'], ['="row p-6"', 'p-6']
+])('checks [class%s] on a matching descendant', async (condition, name) => {
   const selector = '[class'+condition+'] .badge';
-  const {map} = await boot(layer+'</style><style>'+selector+'{color:red}', 'row p-4');
+  const {map,el} = await boot(layer+'</style><style>'+selector+'{color:red}', 'row p-4');
+  el.insertAdjacentHTML('beforeend','<i class="badge"></i>');
   expect(map()).toEqual({kind:'unmapped',reason:name+' is also matched by '+selector+'; swapping would change that rule too'});
 });
 
@@ -466,18 +467,30 @@ it('reports overflow instead of silently checking only 200 nodes', async () => {
   expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('203 nodes')});
 });
 
-it('refuses class attribute conditions matching both strings', async () => {
-  const {map} = await boot(layer+'</style><style>[class~="row"] .badge{color:red}', 'row p-4');
-  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('[class~="row"]')});
+it.each(['[class~="row"]', '[class*="col-"]', '[class*="p-"]', '[class="p-4"]', '[class~="p-4"] .absent'])(
+  'allows unchanged class attribute matches for %s', async selector => {
+    const {map} = await boot(layer+'</style><style>'+selector+'{color:red}', 'row col-2 p-4');
+    expect(map()).toMatchObject({kind:'class-swap',from:'p-4',to:'p-6'});
+  });
+
+it('records values and definition sites for tied tokens', async () => {
+  const {win,se,el} = await boot(':root{--gap:8px;--space-2:8px}');
+  Object.defineProperty(win.document.styleSheets[0], 'href', {value:'/tokens.css'});
+  expect(se.tokenFor(el,'8px','gap')).toEqual({
+    names:['--gap','--space-2'], count:2,
+    definitions: Array(2).fill({value:'8px',selector:':root',sheet:'/tokens.css'})
+  });
 });
 
 it('checks attribute selectors before adding a class', async () => {
-  const {map} = await boot(layer+'</style><style>[class~="p-6"] .badge{color:red}', '');
+  const {map,el} = await boot(layer+'</style><style>[class~="p-6"] .badge{color:red}', '');
+  el.insertAdjacentHTML('beforeend','<i class="badge"></i>');
   expect(map()).toEqual({kind:'unmapped',reason:'p-6 is also matched by [class~="p-6"] .badge; adding it could change more than padding'});
 });
 
 it('checks the old full class value before an addition deactivates a selector', async () => {
-  const {map} = await boot('/*! tailwindcss */.m-6{margin:24px}</style><style>[class="card"] + .badge{color:red}', 'card');
+  const {map,el} = await boot('/*! tailwindcss */.m-6{margin:24px}</style><style>[class="card"] + .badge{color:red}', 'card');
+  el.insertAdjacentHTML('afterend','<i class="badge"></i>');
   expect(map('margin')).toMatchObject({kind:'unmapped',reason:expect.stringContaining('[class="card"] + .badge')});
 });
 

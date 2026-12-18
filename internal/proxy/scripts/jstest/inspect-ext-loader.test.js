@@ -33,7 +33,7 @@ it.each(['onerror', 'onload', 'timeout'])('reports failure on %s without registr
   } else old[event]();
   await expect(first).rejects.toThrow();
   expect(rt.win.console.error).toHaveBeenCalled();
-  expect(rt.win.__devtool_toast.error).toHaveBeenCalledWith('Layout could not load. Reload the page to try again.');
+  expect(rt.win.__devtool_toast.error).toHaveBeenCalledWith('Layout could not load. Try again; reload the page if it keeps failing.');
   const retry = rt.se._loadExtension('layout');
   expect(script()).not.toBe(old);
   rt.win.eval(shipped('style-editor-ext-layout.js'));

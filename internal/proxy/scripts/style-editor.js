@@ -502,7 +502,7 @@
       queueMove: function(element, change, apply, restore) {
         return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
       },
-      endCopyPreview: endCopyPreview,
+      endCopyPreview: endMovePreview,
       previewChanged: notifyTransformMoved,
       setSurfacesPassThrough: setSurfacesPassThrough,
       popoverClose: popoverClose, styleIconButton: styleIconButton,
@@ -607,7 +607,7 @@
         script.remove();
         reject(err);
         console.error('[StyleEditor] Could not load ' + name, err);
-        var msg = name.charAt(0).toUpperCase() + name.slice(1) + ' could not load. Reload the page to try again.';
+        var msg = name.charAt(0).toUpperCase() + name.slice(1) + ' could not load. Try again; reload the page if it keeps failing.';
         var toast = window.__devtool_toast;
         if (toast && typeof toast.error === 'function') toast.error(msg);
         else if (toast && typeof toast.show === 'function') toast.show(msg, 'error');
@@ -2846,7 +2846,8 @@
       node = node.parentElement;
     }
 
-    // 1. getComputedStyle — all resolved custom properties on the element
+    // 1. Computed values are fallbacks. Even :root is closer than a
+    // computed value without a readable definition.
     var computed = getComputedStyle(element);
     for (var i = 0; i < computed.length; i++) {
       var prop = computed[i];
@@ -2856,7 +2857,7 @@
           value: computed.getPropertyValue(prop).trim(),
           scopeElement: document.documentElement,
           scopeSelector: ':root',
-          depth: ancestors.length - 1
+          depth: ancestors.length
         };
       }
     }
@@ -2870,11 +2871,13 @@
         if (sp.indexOf('--') === 0) {
           var existing = found[sp];
           if (!existing || ai < existing.depth) {
+            var inlineSelector = scopeLabel(anc);
             found[sp] = {
               name: sp,
               value: style.getPropertyValue(sp).trim(),
               scopeElement: anc,
-              scopeSelector: scopeLabel(anc),
+              scopeSelector: inlineSelector,
+              definition: { selector: inlineSelector, sheet: 'inline style' },
               depth: ai
             };
           }
@@ -2906,6 +2909,7 @@
         value: entry.value,
         scopeElement: entry.scopeElement,
         scopeSelector: entry.scopeSelector,
+        definition: entry.definition,
         depth: entry.depth
       });
     }
@@ -2982,6 +2986,7 @@
             value: ruleStyle.getPropertyValue(cp).trim(),
             scopeElement: matchedEl,
             scopeSelector: scopeLabel(matchedEl),
+            definition: { selector: rule.selectorText, sheet: sheetLabel(rule.parentStyleSheet) },
             depth: matchedAncestorIndex
           };
         }
@@ -3936,20 +3941,24 @@
     for (var h = 0; property && h < TOKEN_HINTS.length; h++) {
       if (TOKEN_HINTS[h][0].test(property)) { hint = TOKEN_HINTS[h][1]; break; }
     }
-    var names = [], count = 0, bestScore = -1;
+    var names = [], definitions = [], count = 0, bestScore = -1;
     for (var i = 0; i < vars.length; i++) {
       if (normalizeTokenValue(vars[i].value) !== want) continue;
       if (isColorProp !== looksLikeColor(vars[i].value)) continue;
       var score = hint && hint.test(vars[i].name) ? 1 : 0;
       if (score < bestScore) continue;
-      if (score > bestScore) { names = []; count = 0; bestScore = score; }
+      if (score > bestScore) { names = []; definitions = []; count = 0; bestScore = score; }
       count++;
-      if (names.length < 5) names.push(vars[i].name);
+      if (names.length < 5) {
+        names.push(vars[i].name);
+        var site = vars[i].definition || {};
+        definitions.push({ value: vars[i].value, selector: site.selector || 'definition unavailable', sheet: site.sheet || '' });
+      }
     }
     // A length token whose name says nothing about this property is a
     // coincidence of value, not a match.
     if (!isColorProp && hint && bestScore === 0) return '';
-    return count > 1 ? { names: names, count: count } : names[0] || '';
+    return count > 1 ? { names: names, definitions: definitions, count: count } : names[0] || '';
   }
 
   // elementContext: what a coding assistant greps for to find the element.
@@ -6524,28 +6533,33 @@
     if (layersOpen && extensions.layout && state.isOpen) extensions.layout.refresh();
   }
 
-  // A render can invalidate a copy after other edits have been made.
-  // Retire just that preview, and only withdraw a still-pending request.
-  function endCopyPreview(change, withdraw) {
+  // Retire the preview independently of the pending request and history.
+  function endMovePreview(change) {
     for (var i = 0; i < activeMoves.length; i++) {
       if (activeMoves[i].change !== change) continue;
       var item = activeMoves.splice(i, 1)[0];
       item.restore();
-      var ledger = getLedger(item.element, false);
-      var index = ledger ? ledger.requests.indexOf(change) : -1;
-      if (withdraw && index >= 0) {
-        ledger.requests.splice(index, 1);
-        state.history = state.history.filter(function(entry) {
-          return !entry.requests || entry.requests.indexOf(item) < 0;
-        });
-        updateAttachButton();
-      }
       notifyTransformMoved(item.element);
       updateSelectionOutlines();
       if (layersOpen) extensions.layout.refresh();
-      return withdraw && index >= 0;
+      return;
     }
-    return false;
+  }
+
+  function resetMove(ledger, change) {
+    var index = ledger.requests.indexOf(change);
+    if (index < 0) return;
+    // Like a property reset, retire just this request even after history eviction.
+    for (var i = state.history.length - 1; i >= 0; i--) {
+      var entry = state.history[i];
+      if (!entry.requests || entry.requests[0].change !== change) continue;
+      if (i === state.history.length - 1) return undo();
+      state.history.splice(i, 1);
+      break;
+    }
+    ledger.requests.splice(index, 1);
+    endMovePreview(change);
+    updateAttachButton();
   }
 
   function queueRequests(items, redoing) {
@@ -8415,6 +8429,31 @@
     };
     strip.setExpanded(false);
     var changed = [], wasGrid;
+    var moves = document.createElement('div');
+    strip.contentEl.appendChild(moves);
+    function renderMoves() {
+      moves.textContent = '';
+      var count = 0;
+      state.ledgers.forEach(function(ledger) {
+        ledger.requests.forEach(function(change) {
+          if (change.kind !== 'move') return;
+          count++;
+          var row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 0;overflow-wrap:anywhere';
+          row.textContent = change.moveLabel;
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.dataset.undoMove = '';
+          button.textContent = 'Undo';
+          button.setAttribute('aria-label', 'Undo move: ' + change.moveLabel);
+          button.style.cssText = 'margin-left:auto;min-height:24px;cursor:pointer';
+          button.onclick = function() { resetMove(ledger, change); };
+          row.appendChild(button);
+          moves.appendChild(row);
+        });
+      });
+      return count;
+    }
     var reset = document.createElement('button');
     reset.type = 'button';
     reset.textContent = 'Reset';
@@ -8441,8 +8480,10 @@
       sections.forEach(function(section) {
         section.disclose(cs, query, changed, expanded && !query ? strip.contentEl : null);
       });
-      strip.style.display = changed.length && !query ? 'block' : 'none';
-      strip.updateCount(changed.length);
+      var total = changed.length + renderMoves();
+      reset.hidden = !changed.length;
+      strip.style.display = total && !query ? 'block' : 'none';
+      strip.updateCount(total);
     }
     search.oninput = refresh;
     strip.firstChild.addEventListener('click', function() {

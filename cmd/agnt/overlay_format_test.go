@@ -359,7 +359,7 @@ func TestFormatPanelMessageBody_StyleEditSourceKinds(t *testing.T) {
 	assertContains(t, result, "    rule: .cta in /styles.css sets background: var(--grey) (background-color is set through the background shorthand)\n")
 	assertContains(t, result, "    rule: .cta in /styles.css sets background-color: #f26b1d; there is no :hover rule for it yet\n")
 	assertContains(t, result, "    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
-	assertContains(t, result, "    shared: that rule also styles 2 other element(s); the user saw only this one change.")
+	assertContains(t, result, "    shared: that rule also styles 2 other element(s); the user changed only these 1.")
 }
 
 // A state or breakpoint edit says where it applies, so the AI writes a

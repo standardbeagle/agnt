@@ -295,7 +295,7 @@
       return values;
     }
 
-    function checkClass(el, ch, from, to, pseudo) {
+    function checkClass(el, ch, from, to, pseudo, rules) {
       var prop = ch.property, scope = ch.scope, scoped = scope && scope !== 'inline';
       var classes = el.getAttribute('class'), inline = el.getAttribute('style');
       var preview = scoped && host.getScoped(el, scope, prop);
@@ -365,6 +365,7 @@
           }
           forced.textContent = host.hoverCss(el, pseudo);
         }
+        var checks = classAttributeChecks(rules, nodes);
         var before = nodes.map(function(node) { return snapshot(node); });
         var boxBefore = box && snapshot(el, box);
         if (preview) host.flushScoped(el.getAttribute(host.oidAttribute), scope, prop);
@@ -376,6 +377,17 @@
           if (!el.classList.replace(from, to)) return miss('the authored rule changed or is unavailable');
         } else el.classList.add(to);
         if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
+        var conflicts = checks.filter(function(check) {
+          return nodes.some(function(node, i) {
+            return check.before[i] !== node.matches(check.selector);
+          });
+        });
+        if (conflicts.length) {
+          var first = conflicts[0];
+          return miss((from && first.before.some(Boolean) ? from : to) + ' is also matched by ' + first.selector +
+            (conflicts.length > 1 ? ' (and ' + (conflicts.length - 1) + ' more)' : '') +
+            (from ? '; swapping would change that rule too' : '; adding it could change more than ' + prop));
+        }
         if (box) {
           var boxMismatch = compareStyles(el, boxBefore, snapshot(el, box), false);
           if (boxMismatch) return boxMismatch;
@@ -428,39 +440,30 @@
       return tokens.some(function(token) { return single(token, '') === name; });
     }
 
-    // Let the browser interpret CSS quoting, escapes, operators and case flags.
-    // A substring can span multiple tokens, so check the full attribute too.
-    function classAttribute(selector, token, before, after) {
-      var attrs = selector.match(/\\.|\[(?:\\.|[^\]"'\\]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*\]/g) || [];
-      return attrs.some(function(attr) {
-        if (!/^\[\s*class\s*[~|*^$]?=/i.test(attr)) return false;
-        return before.matches(attr) || after.matches(attr) || token.matches(attr);
+    // Compare complete selectors on the same nodes as the computed-style
+    // proof. A changed attribute test alone need not change a rule's matches.
+    function classAttributeChecks(rules, nodes) {
+      var checks = [];
+      rules.forEach(function(ctx) {
+        var selector = ctx.resolvedSelector;
+        if (!/\[\s*class\s*[~|*^$]?=/i.test(selector)) return;
+        checks.push({ selector: selector, before: nodes.map(function(node) {
+          return node.matches(selector);
+        }) });
       });
+      return checks;
     }
 
-    function otherUse(rules, from, name, el, addingProperty, removed) {
-      var token = document.createElement('div'), before = document.createElement('div');
-      token.className = name;
-      restore(before, 'class', el.getAttribute('class'));
-      var after = before.cloneNode(false);
-      if (removed) after.classList.replace(removed, name);
-      else if (addingProperty) after.classList.add(name);
-      var first, byAttribute, count = 0;
+    function otherUse(rules, from, name, addingProperty) {
+      var first, count = 0;
       rules.forEach(function(ctx) {
-        if (ctx === from) return;
-        var selector = ctx.resolvedSelector;
-        var attribute = classAttribute(selector, token, before, after);
-        if (!attribute && !references(selector, name)) return;
-        if (!count++) {
-          first = selector;
-          byAttribute = attribute;
-        }
+        if (ctx === from || !references(ctx.resolvedSelector, name)) return;
+        if (!count++) first = ctx.resolvedSelector;
       });
       if (!count) return;
-      return miss(name + (byAttribute ? ' is also matched by ' : ' is also used by ') + first +
+      return miss(name + ' is also used by ' + first +
         (count > 1 ? ' (and ' + (count - 1) + ' more)' : '') +
-        (byAttribute && (removed || !addingProperty) ? '; swapping would change that rule too' :
-          addingProperty ? '; adding it could change more than ' + addingProperty : '; swapping it would change that rule too'));
+        (addingProperty ? '; adding it could change more than ' + addingProperty : '; swapping it would change that rule too'));
     }
 
     var unprovenLayer = 'a rule in a utilities layer that Tailwind did not provably generate';
@@ -557,13 +560,13 @@
           if (matches.length > 1) return miss(matches.length + ' utilities set that value (' +
             matches.slice(0, 5).map(function(m) { return m.name; }).join(', ') + '); pick one');
           var target = matches[0];
-          var conflict = otherUse(rules, target.ctx, target.name, el, prop, name);
+          var conflict = otherUse(rules, target.ctx, target.name, prop);
           if (conflict) return conflict;
           // A sheet fetch may have outlived the breakpoint.
           if (/^@media /.test(ch.scope) && !window.matchMedia(ch.scope.slice(7)).matches) {
             return miss('this width is not active here');
           }
-          var mismatch = checkClass(el, ch, name, target.name, pseudo);
+          var mismatch = checkClass(el, ch, name, target.name, pseudo, rules);
           if (mismatch) return mismatch;
           var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
             classes: Array.prototype.slice.call(el.classList), value: target.value };
@@ -602,7 +605,7 @@
           if (ctx.utilities && !evidence) return miss(unprovenLayer);
           if (ctx.parentSelector || !single(selector, pseudo)) return fallback;
           if (!ch.rule && (evidence || (!mapped && sheets.get(ctx.sheet).marker)) && atomic(rule.style, ch.property)) {
-            var conflict = otherUse(rules, ctx, single(selector, pseudo), el);
+            var conflict = otherUse(rules, ctx, single(selector, pseudo));
             if (conflict) return conflict;
           }
           if (!evidence) {

@@ -154,7 +154,7 @@ async function reselectTo(t, id) {
 // value, and how to read whether the page shows it.
 const KINDS = [
   ...[false, true].map(copy => ({
-    noRow: 'Layout moves have no property row',
+    reset: t => t.panel().querySelector('[data-changed-strip] [data-undo-move]'),
     name: copy ? 'layout move with a copy' : 'layout move with CSS order',
     setup: async (t) => {
       t.win.eval(shipped('style-editor-ext-layout.js'));
@@ -585,14 +585,18 @@ function coverageTable() {
   ].join('\n');
 }
 
+it('keeps the spec invariant sweep coverage table in sync', () => {
+  const spec = new URL('../../../../docs/design/2026-12-16-on-page-editors.md', import.meta.url);
+  const doc = readFileSync(spec, 'utf8');
+  expect(doc).toContain('### JS state');
+  const updated = doc.replace(/(?:### Invariant sweep coverage[\s\S]*?)?### JS state/, coverageTable() + '### JS state');
+  if (process.env.UPDATE_SWEEP === '1') writeFileSync(spec, updated);
+  else expect(doc, 'Regenerate the invariant sweep table').toBe(updated);
+});
+
 describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
   afterAll(() => {
     for (const { kind, steps, ran } of MATRIX) expect(ran, kind.name).toEqual(new Set(steps));
-    const spec = new URL('../../../../docs/design/2026-12-16-on-page-editors.md', import.meta.url);
-    const doc = readFileSync(spec, 'utf8');
-    const updated = doc.replace(/(?:### Invariant sweep coverage[\s\S]*?)?### JS state/, coverageTable() + '### JS state');
-    if (process.env.UPDATE_SWEEP === '1') writeFileSync(spec, updated);
-    else expect(doc === updated, 'Regenerate the invariant sweep table').toBe(true);
   });
 
   for (const { kind: k, ran } of MATRIX) {

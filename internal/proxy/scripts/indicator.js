@@ -3973,10 +3973,10 @@
     if (m.kind === 'unmapped') return prefix + 'unmapped: ' + m.reason;
     if (m.kind === 'class-swap' || m.kind === 'class-add') {
       var swap = m.kind === 'class-swap';
-      var target = classSelector(swap ? m.to : m.add);
+      var target = swap ? m.to : m.add;
       var on = count > 1 ? 'these ' + count + ' elements' : 'this element';
-      return prefix + (swap ? 'swap class ' + classSelector(m.from) + ' → ' + target : 'add class ' + target) +
-        ' on ' + on + ' (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; ' + target +
+      return prefix + (swap ? 'swap class ' + m.from + ' → ' + target : 'add class ' + target) +
+        ' on ' + on + ' (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; ' + classSelector(target) +
         ' sets ' + ch.property + ': ' + m.value + '). Edit the class in the markup, not the stylesheet';
     }
     return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line + ':' + m.column +
@@ -3990,10 +3990,14 @@
     if (typeof token === 'string') {
       lines.push(prefix + 'var(' + token + '), a token named for this kind of property; write the token');
     } else if (token.names && token.names.length > 1) {
-      var vars = token.names.map(function(name) { return 'var(' + name + ')'; });
+      var vars = token.names.map(function(name, i) {
+        var site = token.definitions && token.definitions[i];
+        return 'var(' + name + ')' + (site ? ' (' + site.value + ', ' + site.selector +
+          (site.sheet ? ' in ' + site.sheet : '') + ')' : '');
+      });
+      var total = token.count > vars.length ? ' (' + token.count + ' tokens with this value)' : '';
       var last = vars.pop();
-      lines.push(prefix + vars.join(', ') + ' and ' + last + ' (' + token.count +
-        ' tokens with this value); pick the one that names this use');
+      lines.push(prefix + vars.join(', ') + ' and ' + last + total + '; pick the one that names this use');
     }
   }
 
@@ -4044,7 +4048,13 @@
       if (sc.resize === 'move' && sc.property === 'transform') {
         lines.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
       }
-      if (scope === '::before' || scope === '::after') {
+      var mapping = sc.sourceMap;
+      var classEdit = mapping && (mapping.kind === 'class-swap' || mapping.kind === 'class-add');
+      if (classEdit && scope !== 'inline') {
+        var target = mapping.kind === 'class-add' ? mapping.add : mapping.to;
+        var variant = target.slice(0, target.lastIndexOf(':') + 1);
+        lines.push('    applies: only ' + scope + ' — the ' + (variant ? variant + ' ' : '') + 'variant class covers it');
+      } else if (scope === '::before' || scope === '::after') {
         lines.push('    applies: only the ' + scope + ' pseudo-element; write it in a ' + scope + ' rule for this element');
       } else if (scope.indexOf('@container ') === 0) {
         lines.push('    applies: only inside ' + scope + '; write it in a @container rule for this element');
@@ -4082,21 +4092,17 @@
             (sc.source.base ? '; there is no ' + scope + ' rule for it yet' : ''));
         } else if (sc.source.unreadable > 0) {
           lines.push('    rule: not found in the page\'s readable stylesheets (' + sc.source.unreadable + ' cross-origin sheet(s) could not be read)');
-        } else if (sc.source.none) {
+        } else if (sc.source.none && !classEdit) {
           lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
         }
       }
       if (sc.sourceMap) lines.push(sourceLine(sc, d.elements && d.elements.length));
-      // A class swap changes only this element (see overlay_format.go).
-      if (sc.source && sc.source.selector && sc.source.shared > 0 && !(sc.sourceMap && sc.sourceMap.kind === 'class-swap')) {
+      if (!classEdit && sc.source && sc.source.selector) {
         var n = d.elements && d.elements.length || 1;
         var others = sc.source.shared + 1 - n;
-        if (n === 1) {
-          lines.push('    shared: that rule also styles ' + sc.source.shared + ' other element(s); the user saw only this one change. Edit the rule if all should change, or give this element its own rule');
-        } else if (others > 0) {
-          lines.push('    shared: that rule also styles ' + others + ' other element(s) besides the ' + n + ' listed here; this change applies to these ' +
-            n + (selCount > n ? ' (the selection has ' + selCount + ' elements)' : '') +
-            '. Edit the rule if all should change, or give these ' + n + ' their own rule');
+        if (others > 0) {
+          lines.push('    shared: that rule also styles ' + others + ' other element(s); the user changed only these ' +
+            n + '. Keep the other elements as they are: give these ' + n + ' their own class or rule.');
         }
       }
     }
