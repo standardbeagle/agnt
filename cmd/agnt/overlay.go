@@ -695,6 +695,19 @@ type styleChange struct {
 	FixedNote string `json:"fixedNote"`
 	// SeenAt is the px width the edit was made at in the responsive frame (§4).
 	SeenAt int `json:"seenAt,omitempty"`
+	// OverridesRuleEdit is the ruleEditId this per-element change overrides (§1).
+	OverridesRuleEdit string `json:"overridesRuleEdit,omitempty"`
+	// OverridesRuleSelector names the rule selector being overridden (e.g. ".card").
+	OverridesRuleSelector string `json:"overridesRuleSelector,omitempty"`
+}
+
+// styleRuleEdit holds parsed data for a style-rule-edit attachment (§1).
+type styleRuleEdit struct {
+	Selector string
+	Source   *styleSource
+	Changes  []styleChange
+	Matches  int
+	Members  []styleElement
 }
 
 // styleSource is where a value was authored: the rule's selector, the
@@ -754,6 +767,8 @@ type attachmentInfo struct {
 	StyleElements  []styleElement
 	StyleSelection StyleSelection
 	StyleChanges   []styleChange
+	// StyleRuleEdit holds parsed fields for a style-rule-edit attachment (§1).
+	StyleRuleEdit *styleRuleEdit
 	// StyleElementGone: the element left the page after the edits (a
 	// navigation or re-render) and the changes were attached anyway.
 	StyleElementGone bool
@@ -773,70 +788,85 @@ type screenshotArea struct {
 	Height int `json:"height"`
 }
 
+func parseStyleSource(src map[string]interface{}) *styleSource {
+	if src == nil {
+		return nil
+	}
+	ss := &styleSource{
+		Selector: getStr(src, "selector"),
+		Sheet:    getStr(src, "sheet"),
+		Media:    getStr(src, "media"),
+		Value:    getStr(src, "value"),
+	}
+	ss.Important, _ = src["important"].(bool)
+	ss.Via = getStr(src, "via")
+	ss.NestedIn = getStr(src, "nestedIn")
+	ss.Base, _ = src["base"].(bool)
+	ss.None, _ = src["none"].(bool)
+	if n, ok := src["shared"].(float64); ok {
+		ss.Shared = int(n)
+	}
+	if n, ok := src["unreadable"].(float64); ok {
+		ss.Unreadable = int(n)
+	}
+	return ss
+}
+
+func parseStyleChanges(changesRaw []interface{}) []styleChange {
+	var out []styleChange
+	for _, c := range changesRaw {
+		cm, ok := c.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		sc := styleChange{
+			Property:              getStr(cm, "property"),
+			Scope:                 getStr(cm, "scope"),
+			Original:              getStr(cm, "original"),
+			Current:               getStr(cm, "current"),
+			Token:                 getStr(cm, "token"),
+			TracksNote:            getStr(cm, "tracksNote"),
+			FontNote:              getStr(cm, "fontNote"),
+			Resize:                getStr(cm, "resize"),
+			FixedNote:             getStr(cm, "fixedNote"),
+			OverridesRuleEdit:     getStr(cm, "overridesRuleEdit"),
+			OverridesRuleSelector: getStr(cm, "overridesRuleSelector"),
+		}
+		if n, ok := cm["seenAt"].(float64); ok && n > 0 {
+			sc.SeenAt = int(n)
+		} else if n, ok := cm["seenAt"].(int); ok && n > 0 {
+			sc.SeenAt = n
+		}
+		if loRaw, ok := cm["layersOff"].([]interface{}); ok {
+			for _, item := range loRaw {
+				lm, ok := item.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				ol := offLayer{
+					ID:  getStr(lm, "id"),
+					CSS: getStr(lm, "css"),
+				}
+				if idx, ok := lm["index"].(float64); ok {
+					ol.Index = int(idx)
+				}
+				if ol.CSS != "" {
+					sc.LayersOff = append(sc.LayersOff, ol)
+				}
+			}
+		}
+		if src, ok := cm["source"].(map[string]interface{}); ok {
+			sc.Source = parseStyleSource(src)
+		}
+		out = append(out, sc)
+	}
+	return out
+}
+
 // extractStyleEditData populates style-edit fields on attachmentInfo from raw data.
 func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 	if changesRaw, ok := data["changes"].([]interface{}); ok {
-		for _, c := range changesRaw {
-			cm, ok := c.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			sc := styleChange{
-				Property:   getStr(cm, "property"),
-				Scope:      getStr(cm, "scope"),
-				Original:   getStr(cm, "original"),
-				Current:    getStr(cm, "current"),
-				Token:      getStr(cm, "token"),
-				TracksNote: getStr(cm, "tracksNote"),
-				FontNote:   getStr(cm, "fontNote"),
-				Resize:     getStr(cm, "resize"),
-				FixedNote:  getStr(cm, "fixedNote"),
-			}
-			if n, ok := cm["seenAt"].(float64); ok && n > 0 {
-				sc.SeenAt = int(n)
-			} else if n, ok := cm["seenAt"].(int); ok && n > 0 {
-				sc.SeenAt = n
-			}
-			if loRaw, ok := cm["layersOff"].([]interface{}); ok {
-				for _, item := range loRaw {
-					lm, ok := item.(map[string]interface{})
-					if !ok {
-						continue
-					}
-					ol := offLayer{
-						ID:  getStr(lm, "id"),
-						CSS: getStr(lm, "css"),
-					}
-					if idx, ok := lm["index"].(float64); ok {
-						ol.Index = int(idx)
-					}
-					if ol.CSS != "" {
-						sc.LayersOff = append(sc.LayersOff, ol)
-					}
-				}
-			}
-			if src, ok := cm["source"].(map[string]interface{}); ok {
-				ss := &styleSource{
-					Selector: getStr(src, "selector"),
-					Sheet:    getStr(src, "sheet"),
-					Media:    getStr(src, "media"),
-					Value:    getStr(src, "value"),
-				}
-				ss.Important, _ = src["important"].(bool)
-				ss.Via = getStr(src, "via")
-				ss.NestedIn = getStr(src, "nestedIn")
-				ss.Base, _ = src["base"].(bool)
-				ss.None, _ = src["none"].(bool)
-				if n, ok := src["shared"].(float64); ok {
-					ss.Shared = int(n)
-				}
-				if n, ok := src["unreadable"].(float64); ok {
-					ss.Unreadable = int(n)
-				}
-				sc.Source = ss
-			}
-			info.StyleChanges = append(info.StyleChanges, sc)
-		}
+		info.StyleChanges = append(info.StyleChanges, parseStyleChanges(changesRaw)...)
 	}
 	info.StyleElementGone, _ = data["elementGone"].(bool)
 	info.NarrowOnly, _ = data["narrowOnly"].(bool)
@@ -877,6 +907,40 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 			info.ScreenshotAfter = after
 		}
 	}
+}
+
+// extractStyleRuleEditData populates style-rule-edit fields on attachmentInfo from raw data.
+func extractStyleRuleEditData(info *attachmentInfo, data map[string]interface{}) {
+	re := &styleRuleEdit{
+		Selector: getStr(data, "selector"),
+	}
+	if re.Selector == "" {
+		re.Selector = info.Selector
+	}
+	if n, ok := data["matches"].(float64); ok {
+		re.Matches = int(n)
+	} else if n, ok := data["matches"].(int); ok {
+		re.Matches = n
+	}
+	if src, ok := data["source"].(map[string]interface{}); ok {
+		re.Source = parseStyleSource(src)
+	}
+	if changesRaw, ok := data["changes"].([]interface{}); ok {
+		re.Changes = parseStyleChanges(changesRaw)
+	}
+	if memsRaw, ok := data["members"].([]interface{}); ok {
+		for _, item := range memsRaw {
+			em, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			se := parseStyleElement(em)
+			if se.Tag != "" || se.Selector != "" {
+				re.Members = append(re.Members, se)
+			}
+		}
+	}
+	info.StyleRuleEdit = re
 }
 
 // parseStyleElement decodes one styleElement object from attachment JSON.

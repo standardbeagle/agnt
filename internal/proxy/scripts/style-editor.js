@@ -134,7 +134,13 @@
     frameClient: null,
     // Internal flags while applying frame ops / previews.
     applyingFrameOp: false,
-    applyingFramePreview: false
+    applyingFramePreview: false,
+    // §1 In-place rule edits (base scope only in v1).
+    ruleEdits: [],
+    ruleEditSeq: 1,
+    ruleEditObserver: null,
+    ruleEditPollTimer: null,
+    ruleEditVisibilityHandler: null
   };
 
   var cssomScratchEl = null;
@@ -148,6 +154,12 @@
     el.style.removeProperty(prop);
     if (prop.indexOf('--') !== 0) {
       try { el.style[cssPropToCamel(prop)] = ''; } catch (e) { /* ignore */ }
+    }
+    var lhs = SHORTHAND_LONGHANDS && SHORTHAND_LONGHANDS[prop];
+    if (lhs && lhs.length) {
+      for (var i = 0; i < lhs.length; i++) {
+        el.style.removeProperty(lhs[i]);
+      }
     }
   }
 
@@ -260,6 +272,10 @@
     var narrows = narrowOnlyWithChanges();
     for (var ni = 0; ni < narrows.length; ni++) {
       total += narrows[ni].changes.length;
+    }
+    for (var ri = 0; ri < state.ruleEdits.length; ri++) {
+      var re = state.ruleEdits[ri];
+      if (re && !re.attached && !re.converted) total++;
     }
     return total;
   }
@@ -2879,6 +2895,10 @@
       refreshRowForProperty(property);
     }, multiInfo);
     controlContainer.appendChild(freshControl);
+    if (rowEl && rowEl.querySelector) {
+      var ruleSlot = rowEl.querySelector('[data-rule-edit-slot]');
+      if (ruleSlot) populateRuleEditSlot(ruleSlot, property);
+    }
   }
 
   function attachDesignStateListener() {
@@ -3390,6 +3410,1760 @@
     return authoredSource(element, property, rec ? rec.origInline : inline, stateScope);
   }
 
+  // =========================================================================
+  // §1 In-place Rule Edits (base scope only in v1)
+  // =========================================================================
+
+  var SHORTHAND_LONGHANDS = {
+    'padding': ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
+    'margin': ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
+    'border-width': ['border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width'],
+    'border-style': ['border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style'],
+    'border-color': ['border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'],
+    'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
+    'border-top': ['border-top-width', 'border-top-style', 'border-top-color'],
+    'border-right': ['border-right-width', 'border-right-style', 'border-right-color'],
+    'border-bottom': ['border-bottom-width', 'border-bottom-style', 'border-bottom-color'],
+    'border-left': ['border-left-width', 'border-left-style', 'border-left-color'],
+    'border': [
+      'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+      'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+      'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'
+    ],
+    'background': [
+      'background-color', 'background-image', 'background-position', 'background-size',
+      'background-repeat', 'background-origin', 'background-clip', 'background-attachment'
+    ],
+    'inset': ['top', 'right', 'bottom', 'left'],
+    'gap': ['row-gap', 'column-gap'],
+    'grid-gap': ['row-gap', 'column-gap'],
+    'overflow': ['overflow-x', 'overflow-y'],
+    'outline': ['outline-width', 'outline-style', 'outline-color'],
+    'flex': ['flex-grow', 'flex-shrink', 'flex-basis'],
+    'font': ['font-style', 'font-variant', 'font-weight', 'font-size', 'line-height', 'font-family'],
+    'place-items': ['align-items', 'justify-items'],
+    'place-content': ['align-content', 'justify-content'],
+    'place-self': ['align-self', 'justify-self'],
+    'text-decoration': ['text-decoration-line', 'text-decoration-style', 'text-decoration-color']
+  };
+
+  var STATE_PSEUDO_RE = /:(hover|focus|focus-visible|focus-within|active|visited)\b/;
+  var cssomScratchSheetRule = null;
+
+  function getCssomScratchSheetStyle() {
+    if (cssomScratchSheetRule && cssomScratchSheetRule.style) return cssomScratchSheetRule.style;
+    try {
+      if (typeof window.CSSStyleSheet === 'function') {
+        var s = new window.CSSStyleSheet();
+        if (typeof s.insertRule === 'function') {
+          s.insertRule('a {}', 0);
+          if (s.cssRules && s.cssRules[0] && s.cssRules[0].style) {
+            cssomScratchSheetRule = s.cssRules[0];
+            return cssomScratchSheetRule.style;
+          }
+        }
+      }
+    } catch (e) { /* fall through to detached document style sheet */ }
+    try {
+      if (document.implementation && typeof document.implementation.createHTMLDocument === 'function') {
+        var doc = document.implementation.createHTMLDocument('');
+        var st = doc.createElement('style');
+        st.textContent = 'a {}';
+        if (doc.head) doc.head.appendChild(st);
+        if (st.sheet && st.sheet.cssRules && st.sheet.cssRules[0] && st.sheet.cssRules[0].style) {
+          cssomScratchSheetRule = st.sheet.cssRules[0];
+          return cssomScratchSheetRule.style;
+        }
+      }
+    } catch (e2) { /* fall through */ }
+    if (!cssomScratchEl) cssomScratchEl = document.createElement('div');
+    return cssomScratchEl.style;
+  }
+
+  // normaliseCssValueViaSheet writes property: value onto a scratch declaration
+  // in agnt's own detached CSSStyleSheet and reads it back so CSSOM-normalised
+  // forms (#fff vs rgb(255, 255, 255), 0 vs 0px) compare equal.
+  function normaliseCssValueViaSheet(property, value) {
+    var raw = String(value === null || value === undefined ? '' : value).trim();
+    if (!raw || !property || property.indexOf('--') === 0) return raw;
+    var style = getCssomScratchSheetStyle();
+    if (!style) return normaliseCssValue(property, raw);
+    try {
+      style.cssText = '';
+      style.setProperty(property, raw);
+      var norm = style.getPropertyValue(property);
+      if (norm && norm.trim()) return norm.trim();
+      var lhs = SHORTHAND_LONGHANDS[property];
+      if (lhs && lhs.length) {
+        var parts = [];
+        for (var i = 0; i < lhs.length; i++) {
+          parts.push(style.getPropertyValue(lhs[i]).trim());
+        }
+        var joined = parts.join('|');
+        if (joined.replace(/\|/g, '')) return joined;
+      }
+    } catch (e) { /* fallback */ }
+    return normaliseCssValue(property, raw);
+  }
+
+  function normSelectorText(sel) {
+    return String(sel || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function matchesSelectorSafe(el, selector) {
+    if (!el || el.nodeType !== 1 || !selector) return false;
+    var parts = splitSelectorList(selector);
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i].trim();
+      if (!part) continue;
+      try {
+        if (el.matches(part)) return true;
+      } catch (e) { /* unsupported selector */ }
+    }
+    return false;
+  }
+
+  function allPageStyleSheets() {
+    var out = [];
+    var sheets = document.styleSheets || [];
+    for (var i = 0; i < sheets.length; i++) {
+      var sh = sheets[i];
+      if (!sh || isAgntSheet(sh)) continue;
+      if (out.indexOf(sh) === -1) out.push(sh);
+    }
+    var adopted = document.adoptedStyleSheets;
+    if (adopted && adopted.length) {
+      for (var j = 0; j < adopted.length; j++) {
+        var ash = adopted[j];
+        if (!ash || isAgntSheet(ash)) continue;
+        if (out.indexOf(ash) === -1) out.push(ash);
+      }
+    }
+    return out;
+  }
+
+  function fingerprintSheet(sheet) {
+    if (!sheet) return '';
+    if (sheet.href) return 'href:' + sheet.href;
+    var node = sheet.ownerNode;
+    if (node) {
+      var tag = node.tagName ? node.tagName.toLowerCase() : 'style';
+      var id = node.id ? ('#' + node.id) : '';
+      var sheets = allPageStyleSheets();
+      var idx = sheets.indexOf(sheet);
+      return tag + id + '@' + idx;
+    }
+    var all = allPageStyleSheets();
+    return 'adopted@' + all.indexOf(sheet);
+  }
+
+  function conditionRuleInfo(r) {
+    if (!r || !r.cssRules) return null;
+    if (r.selectorText) return null;
+    var ctorName = r.constructor && r.constructor.name ? String(r.constructor.name) : '';
+    var cssTxt = '';
+    try { cssTxt = typeof r.cssText === 'string' ? r.cssText : ''; } catch (e) { cssTxt = ''; }
+    if (r.media || /MediaRule/i.test(ctorName)) {
+      var mCond = r.conditionText || (r.media && r.media.mediaText) || '';
+      var mActive = true;
+      if (mCond && typeof window.matchMedia === 'function') {
+        try { mActive = !!window.matchMedia(mCond).matches; } catch (e2) { mActive = true; }
+      }
+      return { kind: 'media', label: '@media ' + mCond, active: mActive, isContainer: false };
+    }
+    if (/ContainerRule/i.test(ctorName) || /^@container\b/i.test(cssTxt)) {
+      var cCond = r.conditionText || '';
+      return { kind: 'container', label: '@container ' + cCond, active: true, isContainer: true };
+    }
+    if (/SupportsRule/i.test(ctorName) || /^@supports\b/i.test(cssTxt)) {
+      var sCond = r.conditionText || '';
+      var sActive = true;
+      if (sCond && window.CSS && typeof window.CSS.supports === 'function') {
+        try { sActive = !!window.CSS.supports(sCond); } catch (e3) { sActive = true; }
+      }
+      return { kind: 'supports', label: '@supports ' + sCond, active: sActive, isContainer: false };
+    }
+    if (/LayerBlockRule/i.test(ctorName) || /^@layer\b/i.test(cssTxt) || (typeof r.name === 'string' && r.conditionText === undefined)) {
+      var lName = typeof r.name === 'string' ? r.name : '';
+      return { kind: 'layer', label: lName ? ('@layer ' + lName) : '@layer', active: true, isContainer: false };
+    }
+    if (r.conditionText !== undefined) {
+      return { kind: 'other', label: String(r.conditionText || ''), active: true, isContainer: false };
+    }
+    return { kind: 'group', label: '', active: true, isContainer: false };
+  }
+
+  // walkReadableRules visits every CSSStyleRule in document.styleSheets and
+  // document.adoptedStyleSheets (excluding agnt's own sheets), tracking
+  // enclosing @media/@supports/@container/@layer conditions and CSS nesting.
+  function walkReadableRules(visitor) {
+    var sheets = allPageStyleSheets();
+    var unreadable = 0;
+    var order = 0;
+
+    function visit(rules, sheet, condParts, active, inContainer, parentSel) {
+      if (!rules) return;
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (!r) continue;
+        order++;
+        if (r.cssRules && !r.selectorText) {
+          var ci = conditionRuleInfo(r);
+          var nextCond = condParts;
+          var nextActive = active;
+          var nextContainer = inContainer;
+          if (ci) {
+            if (ci.label) nextCond = condParts.concat([ci.label]);
+            if (!ci.active) nextActive = false;
+            if (ci.isContainer) nextContainer = true;
+          }
+          visit(r.cssRules, sheet, nextCond, nextActive, nextContainer, parentSel);
+          continue;
+        }
+        var written = r.selectorText || (parentSel && r.style ? '&' : '');
+        if (!written || !r.style) continue;
+        var resolved = parentSel ? resolveNested(written, parentSel) : written;
+        if (r.selectorText && r.cssRules && r.cssRules.length) {
+          visit(r.cssRules, sheet, condParts, active, inContainer, resolved);
+        }
+        visitor({
+          rule: r,
+          sheet: sheet,
+          writtenSelector: written,
+          resolvedSelector: resolved,
+          parentSelector: parentSel,
+          conditionText: condParts.join(' '),
+          conditionsActive: active,
+          inContainer: inContainer,
+          order: order
+        });
+      }
+    }
+
+    for (var si = 0; si < sheets.length; si++) {
+      var sheet = sheets[si];
+      if (sheet.disabled) continue;
+      if (sheet.ownerNode && sheet.ownerNode.isConnected === false) continue;
+      var rules = null;
+      try { rules = sheet.cssRules; } catch (e) { unreadable++; continue; }
+      if (rules) visit(rules, sheet, [], true, false, '');
+    }
+    return { unreadable: unreadable };
+  }
+
+  // isRuleInDocument verifies CSSRule identity by strict object reference (===)
+  // across document.styleSheets and document.adoptedStyleSheets. Never matches
+  // by selectorText or rule index.
+  function isRuleInDocument(targetRule) {
+    if (!targetRule) return null;
+    var found = null;
+    walkReadableRules(function(ctx) {
+      if (!found && ctx.rule === targetRule) {
+        found = ctx;
+      }
+    });
+    return found;
+  }
+
+  function readRuleDeclForProp(rule, property) {
+    if (!rule || !rule.style) return null;
+    var shorthands = shorthandsFor(property);
+    var value = rule.style.getPropertyValue(property);
+    var via = '';
+    var prioProp = property;
+    if (!value) {
+      for (var sh = 0; sh < shorthands.length && !value; sh++) {
+        value = rule.style.getPropertyValue(shorthands[sh]);
+        if (value) { via = shorthands[sh]; prioProp = via; }
+      }
+    } else if (shorthands.length) {
+      var cssTxt = typeof rule.style.cssText === 'string' ? rule.style.cssText : '';
+      var explicitLonghand = cssTxt && new RegExp('(?:^|[;\\s])' + property.replace(/-/g, '\\-') + '\\s*:', 'i').test(cssTxt);
+      if (!explicitLonghand) {
+        for (var sh2 = 0; sh2 < shorthands.length; sh2++) {
+          var shVal = rule.style.getPropertyValue(shorthands[sh2]);
+          if (shVal) {
+            via = shorthands[sh2];
+            prioProp = via;
+            value = shVal;
+            break;
+          }
+        }
+      }
+    }
+    if (!value) return null;
+    return {
+      value: value.trim(),
+      via: via,
+      priority: rule.style.getPropertyPriority(prioProp) || '',
+      important: rule.style.getPropertyPriority(prioProp) === 'important'
+    };
+  }
+
+  // findWinningRuleForElement finds the readable base-scope CSSRule object that
+  // currently supplies `property` on `element` (seeing through agnt's own
+  // inline previews). Returns { rule, sheet, ... } or { inline: true } or
+  // { none: true, unreadable }.
+  function findWinningRuleForElement(element, property) {
+    if (!element || !property) return { none: true, unreadable: 0 };
+    var rec = writtenRecord(element, property);
+    var inlineVal = rec ? rec.origInline : (element.style ? element.style.getPropertyValue(property).trim() : '');
+    if (inlineVal) {
+      return { inline: true, value: inlineVal, unreadable: 0 };
+    }
+    var best = null;
+    var walkInfo = walkReadableRules(function(ctx) {
+      if (!ctx.conditionsActive) return;
+      var decl = readRuleDeclForProp(ctx.rule, property);
+      if (!decl) return;
+      var parts = splitSelectorList(ctx.resolvedSelector);
+      var writtenParts = ctx.parentSelector ? splitSelectorList(ctx.writtenSelector) : parts;
+      for (var p = 0; p < parts.length; p++) {
+        var part = parts[p].trim();
+        if (!part || STATE_PSEUDO_RE.test(part)) continue;
+        var matches = false;
+        try { matches = element.matches(part); } catch (e) { matches = false; }
+        if (!matches) continue;
+        var spec = selectorSpecificity(part);
+        var cand = {
+          rule: ctx.rule,
+          sheet: ctx.sheet,
+          selector: ctx.parentSelector ? (writtenParts.length === parts.length ? writtenParts[p] : ctx.writtenSelector).trim() : part,
+          writtenSelector: ctx.writtenSelector,
+          resolvedSelector: part,
+          nestedIn: ctx.parentSelector || '',
+          media: ctx.conditionText || '',
+          conditionText: ctx.conditionText || '',
+          inContainer: ctx.inContainer,
+          value: decl.value,
+          via: decl.via || '',
+          priority: decl.priority,
+          important: decl.important,
+          spec: spec,
+          order: ctx.order
+        };
+        if (!best ||
+            (cand.important !== best.important ? cand.important :
+              (compareSpecificity(cand.spec, best.spec) || (cand.order - best.order)) >= 0)) {
+          best = cand;
+        }
+      }
+    });
+    if (!best) {
+      return { none: true, unreadable: walkInfo.unreadable };
+    }
+    best.unreadable = walkInfo.unreadable;
+    best.sheetName = sheetLabel(best.sheet);
+    return best;
+  }
+
+  function hasAnyImportantRuleForElement(element, property) {
+    if (!element || !property) return false;
+    var found = false;
+    walkReadableRules(function(ctx) {
+      if (found || !ctx.conditionsActive) return;
+      var decl = readRuleDeclForProp(ctx.rule, property);
+      if (!decl || !decl.important) return;
+      var parts = splitSelectorList(ctx.resolvedSelector);
+      for (var p = 0; p < parts.length; p++) {
+        var part = parts[p].trim();
+        if (!part || STATE_PSEUDO_RE.test(part)) continue;
+        try {
+          if (element.matches(part)) { found = true; return; }
+        } catch (e) { /* ignore */ }
+      }
+    });
+    return found;
+  }
+
+  function findCandidateRulesForSelection(property, selOverride) {
+    var sel = selOverride || activeSelection();
+    if (!sel || sel.length === 0) return { candidates: [], unreadable: 0 };
+    var seenRules = [];
+    var candidates = [];
+    var walkInfo = walkReadableRules(function(ctx) {
+      if (!ctx.conditionsActive || ctx.inContainer) return;
+      if (seenRules.indexOf(ctx.rule) !== -1) return;
+      var parts = splitSelectorList(ctx.resolvedSelector);
+      var baseParts = [];
+      for (var p = 0; p < parts.length; p++) {
+        var part = parts[p].trim();
+        if (!part || STATE_PSEUDO_RE.test(part)) continue;
+        baseParts.push(part);
+      }
+      if (baseParts.length === 0) return;
+      var baseSel = baseParts.join(', ');
+      var allMatch = true;
+      for (var si = 0; si < sel.length; si++) {
+        if (!matchesSelectorSafe(sel[si], baseSel)) { allMatch = false; break; }
+      }
+      if (!allMatch) return;
+      seenRules.push(ctx.rule);
+      var matchedNodes = queryPageElements(baseSel);
+      var extraMatches = matchedNodes.length - sel.length;
+      if (extraMatches < 0) extraMatches = 0;
+      candidates.push({
+        rule: ctx.rule,
+        sheet: ctx.sheet,
+        sheetName: sheetLabel(ctx.sheet),
+        selector: ctx.writtenSelector,
+        writtenSelector: ctx.writtenSelector,
+        resolvedSelector: baseSel,
+        nestedIn: ctx.parentSelector || '',
+        media: ctx.conditionText || '',
+        conditionText: ctx.conditionText || '',
+        totalMatches: matchedNodes.length,
+        extraMatches: extraMatches,
+        order: ctx.order
+      });
+    });
+    candidates.sort(function(a, b) {
+      if (a.extraMatches !== b.extraMatches) return a.extraMatches - b.extraMatches;
+      return a.order - b.order;
+    });
+    return { candidates: candidates, unreadable: walkInfo.unreadable };
+  }
+
+  // resolveRuleEditAction decides whether a property row in base scope should
+  // offer "Apply to the rule" (every selected element takes its value from the
+  // same readable CSSRule object), "Add to a rule" (no shared rule declares it,
+  // readable active non-@container rules match all selected elements), or
+  // neither (non-base scope or cross-origin sheet).
+  function resolveRuleEditAction(property) {
+    if (state.scope !== 'base') {
+      return { mode: 'none', reason: 'non-base' };
+    }
+    var sel = activeSelection();
+    if (sel.length === 0) {
+      return { mode: 'none', reason: 'no-selection' };
+    }
+    var sharedRule = null;
+    var firstMatch = null;
+    var allSameRule = true;
+    var maxUnreadable = 0;
+    for (var i = 0; i < sel.length; i++) {
+      var m = findWinningRuleForElement(sel[i], property);
+      if (m.unreadable && m.unreadable > maxUnreadable) maxUnreadable = m.unreadable;
+      if (!m || !m.rule || m.inline || m.none) {
+        allSameRule = false;
+        break;
+      }
+      if (i === 0) {
+        sharedRule = m.rule;
+        firstMatch = m;
+      } else if (m.rule !== sharedRule) {
+        // Strict CSSRule object identity — never selectorText.
+        allSameRule = false;
+        break;
+      }
+    }
+    if (allSameRule && sharedRule && firstMatch) {
+      return {
+        mode: 'apply',
+        rule: sharedRule,
+        sheet: firstMatch.sheet,
+        match: firstMatch
+      };
+    }
+    if (maxUnreadable > 0) {
+      return { mode: 'none', reason: 'cross-origin' };
+    }
+    var candRes = findCandidateRulesForSelection(property, sel);
+    if (candRes.unreadable > 0) {
+      return { mode: 'none', reason: 'cross-origin' };
+    }
+    if (candRes.candidates.length > 0) {
+      return {
+        mode: 'add',
+        candidates: candRes.candidates
+      };
+    }
+    return { mode: 'none', reason: 'no-candidates' };
+  }
+
+  function touchedPropertiesForRuleEdit(property, value) {
+    var out = [];
+    var known = SHORTHAND_LONGHANDS[property];
+    if (known && known.length) {
+      for (var i = 0; i < known.length; i++) {
+        if (out.indexOf(known[i]) === -1) out.push(known[i]);
+      }
+    }
+    try {
+      var scratch = getCssomScratchSheetStyle();
+      if (scratch) {
+        scratch.cssText = '';
+        scratch.setProperty(property, String(value || ''));
+        for (var j = 0; j < scratch.length; j++) {
+          var p = scratch[j];
+          if (p && out.indexOf(p) === -1) out.push(p);
+        }
+      }
+    } catch (e) { /* ignore */ }
+    if (out.length === 0) out.push(property);
+    return out;
+  }
+
+  function captureRuleProps(rule, propList) {
+    var saved = [];
+    if (!rule || !rule.style) return saved;
+    for (var i = 0; i < propList.length; i++) {
+      var p = propList[i];
+      saved.push({
+        property: p,
+        value: rule.style.getPropertyValue(p) || '',
+        priority: rule.style.getPropertyPriority(p) || ''
+      });
+    }
+    return saved;
+  }
+
+  // restoreRuleProps writes back ONLY the properties saved in savedProps,
+  // never touching rule.style.cssText so any app changes to other properties
+  // on the same rule survive undo and reset.
+  function restoreRuleProps(rule, savedProps, primaryProp) {
+    if (!rule || !rule.style || !savedProps) return;
+    var allEmpty = true;
+    for (var i = 0; i < savedProps.length; i++) {
+      var sp = savedProps[i];
+      if (sp.value) {
+        allEmpty = false;
+        rule.style.setProperty(sp.property, sp.value, sp.priority || '');
+      } else {
+        rule.style.removeProperty(sp.property);
+      }
+    }
+    if (allEmpty && primaryProp) {
+      try {
+        if (rule.style.getPropertyValue(primaryProp)) {
+          rule.style.removeProperty(primaryProp);
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  function readComputedForToggle(el, property) {
+    if (!el) return '';
+    try {
+      var cs = getComputedStyle(el);
+      var v = cs.getPropertyValue(property);
+      if (v !== undefined && v !== null && String(v).trim() !== '') {
+        return String(v).trim();
+      }
+      var lhs = SHORTHAND_LONGHANDS[property];
+      if (lhs && lhs.length) {
+        var parts = [];
+        for (var i = 0; i < lhs.length; i++) {
+          parts.push(String(cs.getPropertyValue(lhs[i]) || '').trim());
+        }
+        return parts.join('|');
+      }
+      return String(v || '').trim();
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // runToggleCheckOnRule tests whether the edited declaration on `rule`
+  // actually wins on each connected member by removing agnt's declaration for
+  // a moment in the same synchronous task and putting it back. A member counts
+  // as effective ONLY if removing the declaration changes its computed value.
+  function runToggleCheckOnRule(rule, property, value, priority, members, keepOverrideSet) {
+    var effective = [];
+    var losing = [];
+    if (!rule || !rule.style || !members || members.length === 0) {
+      return { effective: effective, losing: losing };
+    }
+    var live = [];
+    for (var i = 0; i < members.length; i++) {
+      if (members[i] && members[i].isConnected) live.push(members[i]);
+    }
+    if (live.length === 0) return { effective: effective, losing: losing };
+
+    var touched = touchedPropertiesForRuleEdit(property, value);
+
+    // If a member has a kept per-element agnt inline override on this property,
+    // temporarily lift that inline override during the synchronous toggle check
+    // so we measure whether the rule itself wins over other page rules.
+    var liftedInline = [];
+    if (keepOverrideSet && keepOverrideSet.length) {
+      for (var ki = 0; ki < live.length; ki++) {
+        var km = live[ki];
+        if (keepOverrideSet.indexOf(km) !== -1 && km.style) {
+          var kVal = km.style.getPropertyValue(property);
+          var kPrio = km.style.getPropertyPriority(property);
+          var kLongs = [];
+          for (var kl = 0; kl < touched.length; kl++) {
+            var lv = km.style.getPropertyValue(touched[kl]);
+            if (lv) kLongs.push({ prop: touched[kl], val: lv, prio: km.style.getPropertyPriority(touched[kl]) });
+          }
+          if (kVal || kLongs.length) {
+            liftedInline.push({ el: km, val: kVal, prio: kPrio, longs: kLongs });
+            clearInlineProperty(km, property);
+            for (var kl2 = 0; kl2 < touched.length; kl2++) {
+              km.style.removeProperty(touched[kl2]);
+            }
+          }
+        }
+      }
+    }
+
+    var afterVals = [];
+    for (var a = 0; a < live.length; a++) {
+      afterVals.push(readComputedForToggle(live[a], property));
+    }
+
+    // Temporarily remove agnt's declaration (property and any expanded longhands)
+    // without touching any other property on the rule.
+    var curSnap = captureRuleProps(rule, touched);
+    var curDirectVal = rule.style.getPropertyValue(property);
+    var curDirectPrio = rule.style.getPropertyPriority(property);
+
+    try {
+      rule.style.removeProperty(property);
+      for (var ti = 0; ti < touched.length; ti++) {
+        rule.style.removeProperty(touched[ti]);
+      }
+
+      for (var b = 0; b < live.length; b++) {
+        var withoutVal = readComputedForToggle(live[b], property);
+        if (withoutVal !== afterVals[b]) {
+          effective.push(live[b]);
+        } else {
+          losing.push(live[b]);
+        }
+      }
+    } finally {
+      // Put agnt's declaration back synchronously.
+      if (curDirectVal) {
+        rule.style.setProperty(property, curDirectVal, curDirectPrio || priority || '');
+      } else {
+        rule.style.setProperty(property, value, priority || '');
+      }
+      // If any longhand had distinct values, restore exact snapshot.
+      for (var rj = 0; rj < curSnap.length; rj++) {
+        if (curSnap[rj].value && !rule.style.getPropertyValue(curSnap[rj].property)) {
+          rule.style.setProperty(curSnap[rj].property, curSnap[rj].value, curSnap[rj].priority || '');
+        }
+      }
+      for (var li = 0; li < liftedInline.length; li++) {
+        var item = liftedInline[li];
+        if (item.val) {
+          item.el.style.setProperty(property, item.val, item.prio || '');
+        } else if (item.longs && item.longs.length) {
+          for (var lli = 0; lli < item.longs.length; lli++) {
+            item.el.style.setProperty(item.longs[lli].prop, item.longs[lli].val, item.longs[lli].prio || '');
+          }
+        }
+      }
+    }
+
+    return { effective: effective, losing: losing };
+  }
+
+  function checkUtilityConfirmNeeded(ruleMatch, sel) {
+    var selectorForQuery = ruleMatch.resolvedSelector || ruleMatch.selector;
+    var matched = queryPageElements(selectorForQuery);
+    var selTags = {};
+    for (var i = 0; i < sel.length; i++) {
+      if (sel[i] && sel[i].tagName) selTags[sel[i].tagName.toLowerCase()] = true;
+    }
+    var matchedTags = [];
+    var hasOtherTag = false;
+    for (var j = 0; j < matched.length; j++) {
+      var t = matched[j] && matched[j].tagName ? matched[j].tagName.toLowerCase() : '';
+      if (!t) continue;
+      if (matchedTags.indexOf(t) === -1) matchedTags.push(t);
+      if (!selTags[t]) hasOtherTag = true;
+    }
+    var tooMany = matched.length > sel.length * 3;
+    if (!tooMany && !hasOtherTag) {
+      return { needed: false, matchCount: matched.length, tags: matchedTags };
+    }
+    var tagList = matchedTags.length > 3
+      ? (matchedTags.slice(0, 3).join(', ') + ' \u2026')
+      : matchedTags.join(', ');
+    var message = ruleMatch.selector + ' styles ' + matched.length + ' elements on this page' +
+      (tagList ? (' (' + tagList + ')') : '') + '. Change all of them?';
+    return {
+      needed: true,
+      matchCount: matched.length,
+      tags: matchedTags,
+      message: message
+    };
+  }
+
+  function findOverlappingPerElementChanges(sel, property) {
+    var out = [];
+    for (var i = 0; i < sel.length; i++) {
+      var el = sel[i];
+      var ledger = getLedger(el, false);
+      if (!ledger || !ledger.changes) continue;
+      for (var j = 0; j < ledger.changes.length; j++) {
+        if (ledger.changes[j].property === property && ledger.changes[j].scope === 'inline') {
+          out.push({ element: el, ledger: ledger, change: ledger.changes[j] });
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  function isAnySelectionFrameLocked() {
+    if (!state.frameSession || !state.frameSession.active || !state.frameSession.element) return false;
+    return isInSelection(state.frameSession.element) || state.selectedElement === state.frameSession.element;
+  }
+
+  function pendingRuleEdits() {
+    var out = [];
+    for (var i = 0; i < state.ruleEdits.length; i++) {
+      var re = state.ruleEdits[i];
+      if (re && !re.attached && !re.converted) out.push(re);
+    }
+    return out;
+  }
+
+  function hasUnattachedRuleEdits() {
+    return pendingRuleEdits().length > 0;
+  }
+
+  function findActiveRuleEditForElement(el, property) {
+    if (!el || !property) return null;
+    for (var i = state.ruleEdits.length - 1; i >= 0; i--) {
+      var re = state.ruleEdits[i];
+      if (!re || re.converted || re.property !== property) continue;
+      if (re.attached) continue;
+      var sel = re.resolvedSelector || re.selector;
+      if (sel && matchesSelectorSafe(el, sel)) return re;
+    }
+    return null;
+  }
+
+  function needsImportantForPerElementOverride(el, property, ruleEdit) {
+    if (ruleEdit && ruleEdit.priority === 'important') return true;
+    return hasAnyImportantRuleForElement(el, property);
+  }
+
+  function getRuleEdits() {
+    return state.ruleEdits.slice();
+  }
+
+  function showRuleLosingBanner(property, newValue, losingMembers, totalSelected) {
+    var msg = 'This rule doesn\'t win on ' + losingMembers.length + ' of the ' + totalSelected + ' selected elements';
+    showNotice('warning', 'Rule overridden on some elements', msg);
+    if (!state.panel) return;
+    var existing = state.panel.querySelector('[data-rule-losing-banner]');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    var banner = document.createElement('div');
+    banner.setAttribute('data-rule-losing-banner', '1');
+    banner.style.cssText = [
+      'display: flex', 'align-items: center', 'justify-content: space-between', 'gap: 8px',
+      'padding: 6px 12px', 'background: #fef3c7', 'color: #92400e',
+      'border-bottom: 1px solid #fcd34d', 'font-size: 11px', 'flex-shrink: 0'
+    ].join(';');
+    var txt = document.createElement('span');
+    txt.setAttribute('data-rule-losing-message', '1');
+    txt.textContent = msg;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('data-rule-losing-per-element', '1');
+    btn.textContent = 'Edit ' + losingMembers.length + ' per element';
+    btn.style.cssText = [
+      'padding: 3px 8px', 'font-size: 11px', 'font-weight: 600',
+      'background: #92400e', 'color: #fff', 'border: none',
+      'border-radius: ' + TOKENS.radius.sm, 'cursor: pointer', 'flex-shrink: 0'
+    ].join(';');
+    btn.addEventListener('click', function() {
+      var vals = [];
+      for (var i = 0; i < losingMembers.length; i++) vals.push(newValue);
+      applyMultiStyleEdit(losingMembers, property, vals, undefined, undefined, { commitStep: true, forceQueue: true });
+      refreshRowForProperty(property);
+      if (banner.parentNode) banner.parentNode.removeChild(banner);
+    });
+    banner.appendChild(txt);
+    banner.appendChild(btn);
+    var content = state.panel.querySelector('#__devtool-style-content');
+    if (content && content.parentNode) {
+      content.parentNode.insertBefore(banner, content);
+    } else {
+      state.panel.appendChild(banner);
+    }
+  }
+
+  function clearRuleLosingBanner() {
+    if (!state.panel) return;
+    var existing = state.panel.querySelector('[data-rule-losing-banner]');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+  }
+
+  function buildRuleSourceSnapshot(ruleMatch, property, origVal, origPrio) {
+    var src = {
+      selector: ruleMatch.selector || ruleMatch.writtenSelector || '',
+      sheet: ruleMatch.sheetName || (ruleMatch.sheet ? sheetLabel(ruleMatch.sheet) : ''),
+      media: ruleMatch.media || ruleMatch.conditionText || '',
+      value: origVal || '',
+      important: origPrio === 'important'
+    };
+    if (ruleMatch.nestedIn) src.nestedIn = ruleMatch.nestedIn;
+    if (ruleMatch.via) src.via = ruleMatch.via;
+    return src;
+  }
+
+  // applyRuleEditCore performs the in-place CSSRule edit, runs the synchronous
+  // toggle check, records per-property undo state, and starts revalidation.
+  function applyRuleEditCore(ruleMatch, property, newValue, opts) {
+    opts = opts || {};
+    if (state.scope !== 'base') {
+      return { ok: false, reason: 'non-base' };
+    }
+    if (isAnySelectionFrameLocked()) {
+      showNotice('warning', 'Frame session open', 'Rule edits are disabled while editing in responsive mode.');
+      return { ok: false, reason: 'frame-locked' };
+    }
+    if (!ruleMatch || !ruleMatch.rule || !ruleMatch.rule.style) {
+      return { ok: false, reason: 'no-rule' };
+    }
+    if (hasUnattachedRuleEdits()) {
+      revalidateRuleEdits('edit');
+    }
+    var loc = isRuleInDocument(ruleMatch.rule);
+    if (!loc) {
+      return { ok: false, reason: 'rule-not-in-document' };
+    }
+    var sel = activeSelection();
+    if (sel.length === 0) return { ok: false, reason: 'no-selection' };
+
+    var rule = ruleMatch.rule;
+    var resolvedSel = ruleMatch.resolvedSelector || loc.resolvedSelector || rule.selectorText;
+    var writtenSel = ruleMatch.writtenSelector || rule.selectorText;
+    var condText = loc.conditionText || ruleMatch.conditionText || '';
+    var newValStr = String(newValue === null || newValue === undefined ? '' : newValue).trim();
+    if (!newValStr) return { ok: false, reason: 'empty-value' };
+
+    var existingRe = null;
+    for (var ei = 0; ei < state.ruleEdits.length; ei++) {
+      var candRe = state.ruleEdits[ei];
+      if (candRe && !candRe.attached && !candRe.converted && candRe.rule === rule && candRe.property === property) {
+        existingRe = candRe;
+        break;
+      }
+    }
+
+    var beforeDecl = readRuleDeclForProp(rule, property);
+    var beforeVal = beforeDecl ? beforeDecl.value : (rule.style.getPropertyValue(property) || '').trim();
+    var beforePrio = beforeDecl ? beforeDecl.priority : (rule.style.getPropertyPriority(property) || '');
+    var priority = opts.priority !== undefined ? String(opts.priority || '') : beforePrio;
+
+    // Handle overlapping per-element changes on selected elements.
+    var overlaps = findOverlappingPerElementChanges(sel, property);
+    var droppedSubs = [];
+    var keepOverrideEls = [];
+    if (overlaps.length > 0 && opts.overlapMode === 'drop') {
+      for (var oi = 0; oi < overlaps.length; oi++) {
+        var ov = overlaps[oi];
+        var el = ov.element;
+        var ledger = ov.ledger;
+        var snap = snapshotLedgerFor(ledger, [property], 'inline');
+        var prevInl = el.style ? el.style.getPropertyValue(property) : '';
+        var prevInlPrio = el.style ? el.style.getPropertyPriority(property) : '';
+        var key = property + '|inline';
+        var origRec = ledger.originalValues[key];
+        var restoreInline = origRec ? origRec.inline : '';
+        if (restoreInline) el.style.setProperty(property, restoreInline);
+        else clearInlineProperty(el, property);
+        delete ledger.originalValues[key];
+        for (var ci = ledger.changes.length - 1; ci >= 0; ci--) {
+          if (ledger.changes[ci].property === property && ledger.changes[ci].scope === 'inline') {
+            ledger.changes.splice(ci, 1);
+            break;
+          }
+        }
+        droppedSubs.push({
+          type: 'change',
+          elementRef: el,
+          property: property,
+          scope: 'inline',
+          before: prevInl || '',
+          beforePriority: prevInlPrio || '',
+          after: restoreInline || '',
+          ledgerSnap: snap
+        });
+      }
+    } else if (overlaps.length > 0 && opts.overlapMode === 'keep') {
+      for (var ki = 0; ki < overlaps.length; ki++) {
+        keepOverrideEls.push(overlaps[ki].element);
+      }
+    }
+
+    // Save ONLY the properties this step touches (and expanded longhands for shorthands).
+    var touched = touchedPropertiesForRuleEdit(property, newValStr);
+    var savedProps = captureRuleProps(rule, touched);
+
+    // If this longhand was originally authored via a shorthand, capture the
+    // shorthand's longhands once on the first step so row Reset can restore it.
+    var shorthandOrigin = null;
+    if (!existingRe && beforeDecl && beforeDecl.via) {
+      var shTouched = touchedPropertiesForRuleEdit(beforeDecl.via, beforeDecl.value);
+      shorthandOrigin = {
+        shorthand: beforeDecl.via,
+        props: captureRuleProps(rule, shTouched)
+      };
+    }
+
+    // Apply in place on the CSSRule itself (never a scoped copy rule).
+    rule.style.setProperty(property, newValStr, priority);
+
+    // Run synchronous toggle check on selected members.
+    var toggleRes = runToggleCheckOnRule(rule, property, newValStr, priority, sel, keepOverrideEls);
+    var effectiveMembers = toggleRes.effective;
+    var losingMembers = toggleRes.losing;
+
+    clearRuleLosingBanner();
+    if (losingMembers.length > 0) {
+      showRuleLosingBanner(property, newValStr, losingMembers, sel.length);
+    }
+
+    // If the rule doesn't win on ANY selected member, restore and refuse to queue.
+    if (effectiveMembers.length === 0) {
+      restoreRuleProps(rule, savedProps, property);
+      for (var di = droppedSubs.length - 1; di >= 0; di--) {
+        var ds = droppedSubs[di];
+        if (ds.elementRef && ds.elementRef.isConnected) {
+          if (ds.before) ds.elementRef.style.setProperty(ds.property, ds.before, ds.beforePriority || '');
+          else clearInlineProperty(ds.elementRef, ds.property);
+          restoreLedgerFor(getLedger(ds.elementRef, true), [ds.property], 'inline', ds.ledgerSnap);
+        }
+      }
+      updateAttachButton();
+      return { ok: false, reason: 'not-effective', losingMembers: losingMembers };
+    }
+
+    var allMatched = queryPageElements(resolvedSel);
+    var stepId = nextHistoryId();
+    var memberSnaps = [];
+    for (var mi = 0; mi < effectiveMembers.length; mi++) {
+      var mel = effectiveMembers[mi];
+      memberSnaps.push({
+        element: mel,
+        selector: safeGenerateSelector(mel),
+        desc: describeElementForGroup(mel, safeGenerateSelector(mel))
+      });
+    }
+
+    var re;
+    var prevReExisted = !!existingRe;
+    if (existingRe) {
+      re = existingRe;
+      re.current = newValStr;
+      re.priority = priority;
+      re.matches = allMatched.length;
+      re.members = effectiveMembers.slice();
+      re.effectiveMembers = effectiveMembers.slice();
+      re.losingMembers = losingMembers.slice();
+      re.memberSnapshots = memberSnaps;
+      re.steps.push({ historyStep: stepId, props: savedProps });
+    } else {
+      re = {
+        id: 're-' + (state.ruleEditSeq++),
+        rule: rule,
+        sheetFingerprint: fingerprintSheet(loc.sheet),
+        selector: writtenSel,
+        resolvedSelector: resolvedSel,
+        conditionText: condText,
+        property: property,
+        scope: '',
+        priority: priority,
+        original: beforeVal,
+        current: newValStr,
+        source: buildRuleSourceSnapshot(ruleMatch, property, beforeVal, beforePrio),
+        shorthandOrigin: shorthandOrigin,
+        matches: allMatched.length,
+        members: effectiveMembers.slice(),
+        effectiveMembers: effectiveMembers.slice(),
+        losingMembers: losingMembers.slice(),
+        memberSnapshots: memberSnaps,
+        attached: false,
+        converted: false,
+        steps: [{ historyStep: stepId, props: savedProps }]
+      };
+      state.ruleEdits.push(re);
+    }
+
+    // If overlapping per-element changes were kept, mark overridesRuleEdit and
+    // ensure their inline preview wins (including !important when needed).
+    if (overlaps.length > 0 && opts.overlapMode === 'keep') {
+      for (var k2 = 0; k2 < overlaps.length; k2++) {
+        var kov = overlaps[k2];
+        kov.change.overridesRuleEdit = re.id;
+        kov.change.overridesRuleSelector = re.selector;
+        if (needsImportantForPerElementOverride(kov.element, property, re)) {
+          kov.element.style.setProperty(property, kov.change.current, 'important');
+        }
+      }
+    }
+
+    var subs = [];
+    for (var sdi = 0; sdi < droppedSubs.length; sdi++) {
+      subs.push(droppedSubs[sdi]);
+    }
+    subs.push({
+      type: 'ruleEdit',
+      ruleEditId: re.id,
+      rule: rule,
+      selector: re.selector,
+      resolvedSelector: re.resolvedSelector,
+      conditionText: re.conditionText,
+      property: property,
+      before: beforeVal,
+      beforePriority: beforePrio,
+      after: newValStr,
+      afterPriority: priority,
+      savedProps: savedProps,
+      prevReExisted: prevReExisted,
+      ruleMatchSnap: {
+        rule: rule,
+        sheet: loc.sheet,
+        sheetName: sheetLabel(loc.sheet),
+        selector: ruleMatch.selector || writtenSel,
+        writtenSelector: writtenSel,
+        resolvedSelector: resolvedSel,
+        nestedIn: ruleMatch.nestedIn || '',
+        media: ruleMatch.media || condText,
+        conditionText: condText,
+        via: ruleMatch.via || ''
+      },
+      overlapMode: opts.overlapMode || ''
+    });
+
+    if (!state.undoing) {
+      if (!state.redoing) state.redo = [];
+      state.history.push({
+        id: stepId,
+        kind: 'rule-edit',
+        isRuleEdit: true,
+        ruleEditId: re.id,
+        property: property,
+        selector: re.selector,
+        element: effectiveMembers[0] || sel[0],
+        subs: subs,
+        at: Date.now()
+      });
+      if (state.history.length > 200) state.history.shift();
+    }
+
+    startRuleEditRevalidation();
+    syncPrimaryLedger();
+    updateAttachButton();
+    refreshRowForProperty(property);
+    if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+    updateSelectionOutlines();
+    return {
+      ok: true,
+      ruleEdit: re,
+      effectiveMembers: effectiveMembers,
+      losingMembers: losingMembers
+    };
+  }
+
+  // Revalidation: MutationObserver (with <link> load/error wait), 500 ms poll
+  // while any rule edit is unattached, visibilitychange, edit, and Attach.
+  function startRuleEditRevalidation() {
+    if (!hasUnattachedRuleEdits()) {
+      stopRuleEditRevalidation();
+      return;
+    }
+    if (!state.ruleEditObserver && typeof window.MutationObserver === 'function' && document.documentElement) {
+      var watchedLinks = typeof WeakSet === 'function' ? new WeakSet() : null;
+      var watchLink = function(linkNode) {
+        if (!linkNode || linkNode.tagName !== 'LINK') return;
+        var rel = String(linkNode.getAttribute('rel') || '').toLowerCase();
+        if (rel.indexOf('stylesheet') === -1) return;
+        if (watchedLinks && watchedLinks.has(linkNode)) return;
+        if (watchedLinks) watchedLinks.add(linkNode);
+        var onDone = function() {
+          linkNode.removeEventListener('load', onDone);
+          linkNode.removeEventListener('error', onDone);
+          if (hasUnattachedRuleEdits()) revalidateRuleEdits('link-load');
+        };
+        linkNode.addEventListener('load', onDone);
+        linkNode.addEventListener('error', onDone);
+      };
+      state.ruleEditObserver = new window.MutationObserver(function(mutations) {
+        if (!hasUnattachedRuleEdits()) return;
+        var needImmediate = false;
+        for (var i = 0; i < mutations.length; i++) {
+          var m = mutations[i];
+          if (m.type === 'characterData') {
+            var p = m.target && m.target.parentNode;
+            if (p && p.tagName === 'STYLE' && !isAgntDOMNode(p)) needImmediate = true;
+            continue;
+          }
+          if (m.type === 'attributes') {
+            var t = m.target;
+            if (t && t.tagName === 'STYLE' && !isAgntDOMNode(t)) needImmediate = true;
+            else if (t && t.tagName === 'LINK') {
+              if (t.sheet) needImmediate = true;
+              watchLink(t);
+            }
+            continue;
+          }
+          if (m.type === 'childList') {
+            if (m.target && m.target.tagName === 'STYLE' && !isAgntDOMNode(m.target)) {
+              needImmediate = true;
+            }
+            for (var r = 0; r < m.removedNodes.length; r++) {
+              var rn = m.removedNodes[r];
+              if (rn && rn.nodeType === 1 && (rn.tagName === 'STYLE' || rn.tagName === 'LINK') && !isAgntDOMNode(rn)) {
+                needImmediate = true;
+              }
+            }
+            for (var a = 0; a < m.addedNodes.length; a++) {
+              var an = m.addedNodes[a];
+              if (!an || an.nodeType !== 1 || isAgntDOMNode(an)) continue;
+              if (an.tagName === 'STYLE') {
+                needImmediate = true;
+              } else if (an.tagName === 'LINK') {
+                if (an.sheet) needImmediate = true;
+                else watchLink(an);
+              }
+            }
+          }
+        }
+        if (needImmediate) revalidateRuleEdits('mutation');
+      });
+      try {
+        state.ruleEditObserver.observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['href', 'rel', 'media', 'disabled'],
+          characterData: true
+        });
+      } catch (e) { /* ignore */ }
+    }
+    if (!state.ruleEditPollTimer) {
+      state.ruleEditPollTimer = setInterval(function() {
+        if (!hasUnattachedRuleEdits()) {
+          stopRuleEditRevalidation();
+          return;
+        }
+        revalidateRuleEdits('poll');
+      }, 500);
+    }
+    if (!state.ruleEditVisibilityHandler) {
+      state.ruleEditVisibilityHandler = function() {
+        if (!document.hidden && hasUnattachedRuleEdits()) {
+          revalidateRuleEdits('visibility');
+        }
+      };
+      document.addEventListener('visibilitychange', state.ruleEditVisibilityHandler);
+    }
+  }
+
+  function stopRuleEditRevalidation() {
+    if (state.ruleEditObserver) {
+      try { state.ruleEditObserver.disconnect(); } catch (e) { /* ignore */ }
+      state.ruleEditObserver = null;
+    }
+    if (state.ruleEditPollTimer) {
+      clearInterval(state.ruleEditPollTimer);
+      state.ruleEditPollTimer = null;
+    }
+    if (state.ruleEditVisibilityHandler) {
+      document.removeEventListener('visibilitychange', state.ruleEditVisibilityHandler);
+      state.ruleEditVisibilityHandler = null;
+    }
+  }
+
+  function isRuleEditStillValid(re) {
+    if (!re || !re.rule || !re.rule.style) return false;
+    var loc = isRuleInDocument(re.rule);
+    if (!loc) return false;
+    var curSel = normSelectorText(re.rule.selectorText);
+    if (curSel !== normSelectorText(re.selector)) return false;
+    if ((loc.conditionText || '') !== (re.conditionText || '')) return false;
+    // Read cssText + edited property value and priority on each tick.
+    var _cssText = re.rule.style.cssText;
+    if (_cssText === undefined) return false;
+    var actualVal = re.rule.style.getPropertyValue(re.property);
+    var actualPrio = re.rule.style.getPropertyPriority(re.property) || '';
+    var expectedPrio = re.priority || '';
+    if (actualPrio !== expectedPrio) return false;
+
+    var expectedNorm = normaliseCssValueViaSheet(re.property, re.current);
+    var actualNorm = actualVal ? normaliseCssValueViaSheet(re.property, actualVal) : '';
+    if (!actualNorm && SHORTHAND_LONGHANDS[re.property]) {
+      var lhs = SHORTHAND_LONGHANDS[re.property];
+      var parts = [];
+      for (var i = 0; i < lhs.length; i++) {
+        parts.push(re.rule.style.getPropertyValue(lhs[i]).trim());
+      }
+      var joined = parts.join('|');
+      if (joined.replace(/\|/g, '')) actualNorm = joined;
+    }
+    if (actualNorm !== expectedNorm) return false;
+    return true;
+  }
+
+  // convertRuleEditToPerElement converts a rule edit whose sheet/rule changed
+  // before Attach into previewed per-element changes on the winning members
+  // only. Gone members are named in the notice and kept with elementGone.
+  function convertRuleEditToPerElement(re) {
+    if (!re || re.attached || re.converted) return false;
+    re.converted = true;
+
+    var snaps = re.memberSnapshots || [];
+    var convertedEntries = [];
+    var goneEntries = [];
+    var goneNames = [];
+
+    for (var i = 0; i < snaps.length; i++) {
+      var sn = snaps[i];
+      var el = sn.element;
+      var isLive = !!(el && el.isConnected);
+      var ledger = getLedger(el, true);
+      if (!ledger) continue;
+      if (!ledger.selector && sn.selector) ledger.selector = sn.selector;
+      var snapBefore = snapshotLedgerFor(ledger, [re.property], 'inline');
+      var key = re.property + '|inline';
+
+      if (isLive) {
+        var beforeInline = el.style ? el.style.getPropertyValue(re.property) : '';
+        var beforePrio = el.style ? el.style.getPropertyPriority(re.property) : '';
+        var usePrio = (re.priority === 'important' || hasAnyImportantRuleForElement(el, re.property)) ? 'important' : '';
+        el.style.setProperty(re.property, re.current, usePrio);
+        var rec0 = writtenRecord(el, re.property);
+        var origInl = rec0 ? rec0.origInline : (beforeInline ? beforeInline.trim() : '');
+        if (!ledger.originalValues[key]) {
+          ledger.originalValues[key] = {
+            value: re.original || getComputedStyle(el).getPropertyValue(re.property).trim(),
+            scopeElement: el,
+            inline: origInl,
+            source: re.source
+          };
+          rememberWritten(el, re.property, origInl, re.source);
+        }
+        var updated = false;
+        for (var ci = 0; ci < ledger.changes.length; ci++) {
+          if (ledger.changes[ci].property === re.property && ledger.changes[ci].scope === 'inline') {
+            ledger.changes[ci].current = re.current;
+            ledger.changes[ci].token = tokenFor(el, re.current, re.property);
+            delete ledger.changes[ci].overridesRuleEdit;
+            delete ledger.changes[ci].overridesRuleSelector;
+            updated = true;
+            break;
+          }
+        }
+        if (!updated) {
+          ledger.changes.push({
+            property: re.property,
+            scope: 'inline',
+            original: re.original || ledger.originalValues[key].value,
+            current: re.current,
+            token: tokenFor(el, re.current, re.property),
+            source: re.source
+          });
+        }
+        convertedEntries.push({
+          elementRef: el,
+          property: re.property,
+          beforeInline: beforeInline || '',
+          beforePrio: beforePrio || '',
+          ledgerSnap: snapBefore
+        });
+      } else {
+        // Gone member: keep in ledger with elementGone metadata so it is never
+        // dropped silently, and name it in the notice.
+        ledger.elementGone = true;
+        ledger.goneElementDesc = sn.desc || describeElementForGroup(el, sn.selector);
+        if (!ledger.originalValues[key]) {
+          ledger.originalValues[key] = {
+            value: re.original || '',
+            scopeElement: el,
+            inline: '',
+            source: re.source
+          };
+        }
+        var foundGone = false;
+        for (var gi = 0; gi < ledger.changes.length; gi++) {
+          if (ledger.changes[gi].property === re.property && ledger.changes[gi].scope === 'inline') {
+            ledger.changes[gi].current = re.current;
+            foundGone = true;
+            break;
+          }
+        }
+        if (!foundGone) {
+          ledger.changes.push({
+            property: re.property,
+            scope: 'inline',
+            original: re.original || '',
+            current: re.current,
+            token: '',
+            source: re.source
+          });
+        }
+        var gName = sn.selector || (sn.desc && sn.desc.id ? '#' + sn.desc.id : (sn.desc && sn.desc.tag ? sn.desc.tag : 'element'));
+        goneNames.push(gName);
+        goneEntries.push({
+          elementRef: el,
+          ledger: ledger,
+          property: re.property,
+          ledgerSnap: snapBefore,
+          name: gName
+        });
+      }
+    }
+
+    // Record the conversion mapping directly on the rule edit's history step(s)
+    // so Undo reverts all per-element changes it became in one step.
+    var attachedToHistory = false;
+    for (var hi = state.history.length - 1; hi >= 0; hi--) {
+      var he = state.history[hi];
+      if (he && he.isRuleEdit && he.ruleEditId === re.id && !he.attached) {
+        he.subs.push({
+          type: 'convert',
+          ruleEditId: re.id,
+          convertedEntries: convertedEntries,
+          goneEntries: goneEntries,
+          before: re.original,
+          after: re.current
+        });
+        attachedToHistory = true;
+        break;
+      }
+    }
+    if (!attachedToHistory) {
+      state.history.push({
+        id: nextHistoryId(),
+        kind: 'convert',
+        isRuleEdit: true,
+        ruleEditId: re.id,
+        property: re.property,
+        selector: re.selector,
+        subs: [{
+          type: 'convert',
+          ruleEditId: re.id,
+          convertedEntries: convertedEntries,
+          goneEntries: goneEntries,
+          before: re.original,
+          after: re.current
+        }],
+        at: Date.now()
+      });
+    }
+
+    var totalMembers = snaps.length;
+    var noticeMsg = 'The stylesheet was reloaded; the change now applies to the ' +
+      totalMembers + ' element' + (totalMembers === 1 ? '' : 's') + ' selected when you made it';
+    if (goneNames.length > 0) {
+      noticeMsg += ' (removed from page: ' + goneNames.join(', ') + ' — kept with elementGone)';
+    }
+    showNotice('warning', 'Stylesheet reloaded', noticeMsg);
+
+    syncPrimaryLedger();
+    updateAttachButton();
+    refreshRowForProperty(re.property);
+    if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+    return true;
+  }
+
+  function revalidateRuleEdits(reason) {
+    var convertedAny = false;
+    for (var i = 0; i < state.ruleEdits.length; i++) {
+      var re = state.ruleEdits[i];
+      if (!re || re.attached || re.converted) continue;
+      if (!isRuleEditStillValid(re)) {
+        if (convertRuleEditToPerElement(re)) convertedAny = true;
+      }
+    }
+    if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+    return convertedAny;
+  }
+
+  // Row UI dialogs for Utility Confirm, Keep/Drop overlap, Value input, Add to a rule menu.
+  function closeRuleEditDialog(dialogEl) {
+    if (dialogEl && dialogEl.parentNode) dialogEl.parentNode.removeChild(dialogEl);
+  }
+
+  function mountRuleEditDialog(dialogEl, anchorEl) {
+    if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
+    var parent = state.panel || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body);
+    if (!parent) return;
+    parent.appendChild(dialogEl);
+    var closer = function() {
+      closeRuleEditDialog(dialogEl);
+      if (state.activeMenuCloser === closer) state.activeMenuCloser = null;
+    };
+    state.activeMenuCloser = closer;
+    if (anchorEl && typeof placeMenu === 'function') {
+      try { placeMenu(dialogEl, anchorEl); } catch (e) { /* ignore */ }
+    }
+    return closer;
+  }
+
+  function openRuleUtilityConfirmDialog(anchorEl, utilInfo, onAccept) {
+    var dlg = document.createElement('div');
+    dlg.setAttribute('data-rule-utility-confirm', '1');
+    dlg.setAttribute('role', 'dialog');
+    dlg.style.cssText = [
+      'position: fixed', 'z-index: ' + (SE_Z.panel + 3),
+      'background: ' + TOKENS.colors.surface, 'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.md, 'box-shadow: 0 8px 24px rgba(0,0,0,0.18)',
+      'padding: 10px 12px', 'max-width: 300px', 'font-size: 12px',
+      'color: ' + TOKENS.colors.text, 'display: flex', 'flex-direction: column', 'gap: 8px'
+    ].join(';');
+    var msg = document.createElement('div');
+    msg.setAttribute('data-rule-utility-message', '1');
+    msg.textContent = utilInfo.message;
+    var row = document.createElement('div');
+    row.style.cssText = 'display: flex; justify-content: flex-end; gap: 6px;';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.setAttribute('data-rule-utility-cancel', '1');
+    cancel.textContent = 'Cancel';
+    cancel.style.cssText = 'padding: 4px 10px; font-size: 11px; background: transparent; color: ' + TOKENS.colors.textMuted + '; border: 1px solid ' + TOKENS.colors.border + '; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer;';
+    var accept = document.createElement('button');
+    accept.type = 'button';
+    accept.setAttribute('data-rule-utility-accept', '1');
+    accept.textContent = 'Change all';
+    accept.style.cssText = 'padding: 4px 10px; font-size: 11px; background: ' + TOKENS.colors.primary + '; color: ' + TOKENS.colors.textInverse + '; border: none; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer; font-weight: 600;';
+    row.appendChild(cancel);
+    row.appendChild(accept);
+    dlg.appendChild(msg);
+    dlg.appendChild(row);
+    var closer = mountRuleEditDialog(dlg, anchorEl);
+    cancel.addEventListener('click', function() { if (closer) closer(); });
+    accept.addEventListener('click', function() {
+      if (closer) closer();
+      onAccept();
+    });
+    return dlg;
+  }
+
+  function openRuleOverlapDialog(anchorEl, property, ruleSelector, onPick) {
+    var dlg = document.createElement('div');
+    dlg.setAttribute('data-rule-overlap-dialog', '1');
+    dlg.setAttribute('role', 'dialog');
+    dlg.style.cssText = [
+      'position: fixed', 'z-index: ' + (SE_Z.panel + 3),
+      'background: ' + TOKENS.colors.surface, 'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.md, 'box-shadow: 0 8px 24px rgba(0,0,0,0.18)',
+      'padding: 10px 12px', 'max-width: 320px', 'font-size: 12px',
+      'color: ' + TOKENS.colors.text, 'display: flex', 'flex-direction: column', 'gap: 8px'
+    ].join(';');
+    var msg = document.createElement('div');
+    msg.textContent = 'Selected elements already have per-element changes to ' + property + '. For ' + ruleSelector + ':';
+    var actions = document.createElement('div');
+    actions.style.cssText = 'display: flex; flex-direction: column; gap: 6px;';
+    var keepBtn = document.createElement('button');
+    keepBtn.type = 'button';
+    keepBtn.setAttribute('data-rule-overlap-keep', '1');
+    keepBtn.textContent = 'Keep their own values';
+    keepBtn.style.cssText = 'padding: 5px 10px; font-size: 11px; text-align: left; background: ' + TOKENS.colors.surfaceAlt + '; color: ' + TOKENS.colors.text + '; border: 1px solid ' + TOKENS.colors.border + '; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer;';
+    var dropBtn = document.createElement('button');
+    dropBtn.type = 'button';
+    dropBtn.setAttribute('data-rule-overlap-drop', '1');
+    dropBtn.textContent = 'Drop them so the rule shows';
+    dropBtn.style.cssText = 'padding: 5px 10px; font-size: 11px; text-align: left; background: ' + TOKENS.colors.primary + '; color: ' + TOKENS.colors.textInverse + '; border: none; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer; font-weight: 600;';
+    actions.appendChild(keepBtn);
+    actions.appendChild(dropBtn);
+    dlg.appendChild(msg);
+    dlg.appendChild(actions);
+    var closer = mountRuleEditDialog(dlg, anchorEl);
+    keepBtn.addEventListener('click', function() {
+      if (closer) closer();
+      onPick('keep');
+    });
+    dropBtn.addEventListener('click', function() {
+      if (closer) closer();
+      onPick('drop');
+    });
+    return dlg;
+  }
+
+  function openRuleValuePromptDialog(anchorEl, property, ruleSelector, initialVal, onCommit) {
+    var dlg = document.createElement('div');
+    dlg.setAttribute('data-rule-value-dialog', '1');
+    dlg.setAttribute('role', 'dialog');
+    dlg.style.cssText = [
+      'position: fixed', 'z-index: ' + (SE_Z.panel + 3),
+      'background: ' + TOKENS.colors.surface, 'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.md, 'box-shadow: 0 8px 24px rgba(0,0,0,0.18)',
+      'padding: 10px 12px', 'min-width: 220px', 'font-size: 12px',
+      'color: ' + TOKENS.colors.text, 'display: flex', 'flex-direction: column', 'gap: 6px'
+    ].join(';');
+    var title = document.createElement('div');
+    title.style.cssText = 'font-weight: 600; font-size: 11px;';
+    title.textContent = 'Set ' + property + ' on ' + ruleSelector;
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.setAttribute('data-rule-value-input', '1');
+    input.value = initialVal || '';
+    input.style.cssText = 'padding: 4px 6px; font-size: 12px; font-family: ui-monospace, monospace; border: 1px solid ' + TOKENS.colors.border + '; border-radius: ' + TOKENS.radius.sm + ';';
+    var actions = document.createElement('div');
+    actions.style.cssText = 'display: flex; justify-content: flex-end; gap: 6px;';
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.style.cssText = 'padding: 3px 8px; font-size: 11px; background: transparent; color: ' + TOKENS.colors.textMuted + '; border: 1px solid ' + TOKENS.colors.border + '; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer;';
+    var applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.setAttribute('data-rule-value-apply', '1');
+    applyBtn.textContent = 'Apply';
+    applyBtn.style.cssText = 'padding: 3px 8px; font-size: 11px; background: ' + TOKENS.colors.primary + '; color: ' + TOKENS.colors.textInverse + '; border: none; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer; font-weight: 600;';
+    actions.appendChild(cancelBtn);
+    actions.appendChild(applyBtn);
+    dlg.appendChild(title);
+    dlg.appendChild(input);
+    dlg.appendChild(actions);
+    var closer = mountRuleEditDialog(dlg, anchorEl);
+    var submit = function() {
+      var val = input.value.trim();
+      if (!val) return;
+      if (closer) closer();
+      onCommit(val);
+    };
+    cancelBtn.addEventListener('click', function() { if (closer) closer(); });
+    applyBtn.addEventListener('click', submit);
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); if (closer) closer(); }
+    });
+    return dlg;
+  }
+
+  function openAddToRuleMenu(anchorEl, property, candidates) {
+    var menu = document.createElement('div');
+    menu.setAttribute('data-add-to-rule-menu', '1');
+    menu.setAttribute('role', 'menu');
+    menu.style.cssText = [
+      'position: fixed', 'z-index: ' + (SE_Z.panel + 3),
+      'background: ' + TOKENS.colors.surface, 'border: 1px solid ' + TOKENS.colors.border,
+      'border-radius: ' + TOKENS.radius.md, 'box-shadow: 0 8px 24px rgba(0,0,0,0.18)',
+      'padding: 6px', 'min-width: 220px', 'max-width: 320px', 'max-height: 220px',
+      'overflow-y: auto', 'display: flex', 'flex-direction: column', 'gap: 4px',
+      'font-size: 11px', 'color: ' + TOKENS.colors.text
+    ].join(';');
+    var hdr = document.createElement('div');
+    hdr.style.cssText = 'font-weight: 600; padding: 2px 4px; color: ' + TOKENS.colors.textMuted + ';';
+    hdr.textContent = 'Add ' + property + ' to a rule';
+    menu.appendChild(hdr);
+    var closer = mountRuleEditDialog(menu, anchorEl);
+    for (var i = 0; i < candidates.length; i++) {
+      (function(cand) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('data-add-rule-option', '1');
+        btn.setAttribute('data-rule-selector', cand.selector);
+        btn.setAttribute('data-extra-matches', String(cand.extraMatches));
+        btn.style.cssText = 'display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 6px; text-align: left; background: transparent; border: 1px solid transparent; border-radius: ' + TOKENS.radius.sm + '; cursor: pointer; color: ' + TOKENS.colors.text + ';';
+        var sSpan = document.createElement('span');
+        sSpan.style.cssText = 'font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+        sSpan.textContent = cand.selector;
+        var cSpan = document.createElement('span');
+        cSpan.style.cssText = 'color: ' + TOKENS.colors.textMuted + '; flex-shrink: 0;';
+        cSpan.textContent = '+' + cand.extraMatches + ' extra';
+        btn.appendChild(sSpan);
+        btn.appendChild(cSpan);
+        btn.addEventListener('click', function() {
+          if (closer) closer();
+          triggerRuleEditFlow(anchorEl, property, cand, { isAdd: true });
+        });
+        menu.appendChild(btn);
+      })(candidates[i]);
+    }
+    return menu;
+  }
+
+  function triggerRuleEditFlow(anchorEl, property, ruleMatch, opts) {
+    opts = opts || {};
+    if (state.scope !== 'base' || isAnySelectionFrameLocked()) return false;
+    var sel = activeSelection();
+    if (sel.length === 0) return false;
+
+    var overlaps = findOverlappingPerElementChanges(sel, property);
+    var targetValue = opts.value;
+    if (targetValue === undefined || targetValue === null) {
+      if (overlaps.length > 0) {
+        targetValue = overlaps[0].change.current;
+      } else if (!opts.isAdd) {
+        // Check if the row input currently holds a different value.
+        var rowInput = state.panel ? state.panel.querySelector('[data-property-control="' + property + '"] input') : null;
+        var inputVal = rowInput ? String(rowInput.value || '').trim() : '';
+        if (inputVal && inputVal !== 'Mixed' && ruleMatch.value && inputVal !== ruleMatch.value) {
+          targetValue = inputVal;
+        }
+      }
+    }
+
+    var proceedWithValue = function(valStr) {
+      var utilInfo = checkUtilityConfirmNeeded(ruleMatch, sel);
+      var afterUtil = function() {
+        var curOverlaps = findOverlappingPerElementChanges(sel, property);
+        if (curOverlaps.length > 0 && !opts.overlapMode) {
+          openRuleOverlapDialog(anchorEl, property, ruleMatch.selector, function(mode) {
+            applyRuleEditCore(ruleMatch, property, valStr, {
+              overlapMode: mode,
+              priority: opts.priority,
+              confirmedUtility: true
+            });
+          });
+          return;
+        }
+        applyRuleEditCore(ruleMatch, property, valStr, {
+          overlapMode: opts.overlapMode || '',
+          priority: opts.priority,
+          confirmedUtility: true
+        });
+      };
+      if (utilInfo.needed && !opts.confirmedUtility) {
+        openRuleUtilityConfirmDialog(anchorEl, utilInfo, afterUtil);
+        return;
+      }
+      afterUtil();
+    };
+
+    if (targetValue === undefined || targetValue === null || String(targetValue).trim() === '') {
+      var initial = ruleMatch.value || readElementPropertyForMulti(sel[0], property);
+      openRuleValuePromptDialog(anchorEl, property, ruleMatch.selector, initial, proceedWithValue);
+      return true;
+    }
+
+    proceedWithValue(String(targetValue).trim());
+    return true;
+  }
+
+  // Public helper for scripted callers & tests: applies `value` to the shared
+  // rule for `property` (or prompts via UI dialogs unless opts confirm them).
+  function applyToRule(property, value, opts) {
+    opts = opts || {};
+    var act = resolveRuleEditAction(property);
+    if (act.mode !== 'apply') return { ok: false, reason: act.reason || 'no-shared-rule' };
+    var sel = activeSelection();
+    if (!opts.confirmedUtility) {
+      var util = checkUtilityConfirmNeeded(act.match, sel);
+      if (util.needed) {
+        openRuleUtilityConfirmDialog(state.panel, util, function() {
+          var nextOpts = { confirmedUtility: true, overlapMode: opts.overlapMode, priority: opts.priority };
+          var ovs = findOverlappingPerElementChanges(sel, property);
+          if (ovs.length > 0 && !nextOpts.overlapMode) {
+            openRuleOverlapDialog(state.panel, property, act.match.selector, function(mode) {
+              nextOpts.overlapMode = mode;
+              applyRuleEditCore(act.match, property, value, nextOpts);
+            });
+          } else {
+            applyRuleEditCore(act.match, property, value, nextOpts);
+          }
+        });
+        return { ok: false, pending: 'utility-confirm', message: util.message };
+      }
+    }
+    var overlaps = findOverlappingPerElementChanges(sel, property);
+    if (overlaps.length > 0 && !opts.overlapMode) {
+      openRuleOverlapDialog(state.panel, property, act.match.selector, function(mode) {
+        applyRuleEditCore(act.match, property, value, {
+          overlapMode: mode,
+          priority: opts.priority,
+          confirmedUtility: true
+        });
+      });
+      return { ok: false, pending: 'overlap-confirm' };
+    }
+    return applyRuleEditCore(act.match, property, value, opts);
+  }
+
+  // Public helper to add `property: value` to a chosen candidate CSSRule.
+  function addToRule(rule, property, value, opts) {
+    opts = opts || {};
+    if (state.scope !== 'base') return { ok: false, reason: 'non-base' };
+    var candRes = findCandidateRulesForSelection(property);
+    if (candRes.unreadable > 0) return { ok: false, reason: 'cross-origin' };
+    var chosen = null;
+    for (var i = 0; i < candRes.candidates.length; i++) {
+      if (candRes.candidates[i].rule === rule) { chosen = candRes.candidates[i]; break; }
+    }
+    if (!chosen) return { ok: false, reason: 'rule-not-candidate' };
+    return applyRuleEditCore(chosen, property, value, opts);
+  }
+
+  function renderRuleEditSlot(property) {
+    var slot = document.createElement('span');
+    slot.setAttribute('data-rule-edit-slot', property);
+    slot.setAttribute('data-row-aux', '1');
+    slot.style.cssText = 'display: inline-flex; align-items: center; flex-shrink: 0;';
+    populateRuleEditSlot(slot, property);
+    return slot;
+  }
+
+  function populateRuleEditSlot(slot, property) {
+    if (!slot) return;
+    slot.innerHTML = '';
+    var action = resolveRuleEditAction(property);
+    if (action.mode === 'apply') {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('data-apply-to-rule', '1');
+      btn.setAttribute('data-rule-property', property);
+      btn.setAttribute('data-rule-selector', action.match.selector || '');
+      btn.textContent = 'Apply to the rule';
+      btn.title = 'Edit ' + (action.match.selector || 'the rule') + ' in place';
+      btn.disabled = isAnySelectionFrameLocked();
+      btn.style.cssText = [
+        'padding: 1px 5px', 'font-size: 10px', 'line-height: 1.3',
+        'background: transparent', 'color: ' + TOKENS.colors.primary,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'cursor: ' + (btn.disabled ? 'not-allowed' : 'pointer'),
+        'white-space: nowrap', 'flex-shrink: 0',
+        btn.disabled ? 'opacity: 0.5' : ''
+      ].join(';');
+      btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        if (btn.disabled) return;
+        var liveAct = resolveRuleEditAction(property);
+        if (liveAct.mode === 'apply') {
+          triggerRuleEditFlow(btn, property, liveAct.match, {});
+        }
+      });
+      slot.appendChild(btn);
+    } else if (action.mode === 'add') {
+      var addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.setAttribute('data-add-to-rule', '1');
+      addBtn.setAttribute('data-rule-property', property);
+      addBtn.textContent = 'Add to a rule';
+      addBtn.title = 'Add ' + property + ' to a matching rule';
+      addBtn.disabled = isAnySelectionFrameLocked();
+      addBtn.style.cssText = [
+        'padding: 1px 5px', 'font-size: 10px', 'line-height: 1.3',
+        'background: transparent', 'color: ' + TOKENS.colors.textMuted,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.sm,
+        'cursor: ' + (addBtn.disabled ? 'not-allowed' : 'pointer'),
+        'white-space: nowrap', 'flex-shrink: 0',
+        addBtn.disabled ? 'opacity: 0.5' : ''
+      ].join(';');
+      addBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        if (addBtn.disabled) return;
+        var liveAct = resolveRuleEditAction(property);
+        if (liveAct.mode === 'add' && liveAct.candidates.length > 0) {
+          openAddToRuleMenu(addBtn, property, liveAct.candidates);
+        }
+      });
+      slot.appendChild(addBtn);
+    }
+  }
+
+  function refreshAllRuleEditSlots() {
+    if (!state.panel) return;
+    var slots = state.panel.querySelectorAll('[data-rule-edit-slot]');
+    for (var i = 0; i < slots.length; i++) {
+      var prop = slots[i].getAttribute('data-rule-edit-slot');
+      if (prop) populateRuleEditSlot(slots[i], prop);
+    }
+  }
+
   var SCOPED_STYLE_ID = '__devtool_scoped_edits';
   var SCOPE_OID_ATTR = 'data-devtool-oid';
   var FORCE_STATE_ATTR = 'data-agnt-force-state';
@@ -3849,6 +5623,7 @@
         (state.scope.charAt(0) === ':' ? 'Shown as if ' + state.scope.slice(1) + '. Rows show the base values.' :
           'Applies in ' + editScopeLabel() + '. It shows when the page is that wide; resize the window or use responsive mode to see it.');
     }
+    refreshAllRuleEditSlots();
   }
 
   function createScopeBar() {
@@ -4006,7 +5781,8 @@
       // Base (inline) scope
       var key = property + '|inline';
       var inlineNow = inlineBefore !== undefined ? String(inlineBefore) : el.style.getPropertyValue(property);
-      if (!ledger.originalValues[key] && before === undefined && inlineBefore === undefined && !hasShadowMeta) {
+      var forceQueue = !!(opts && opts.forceQueue);
+      if (!forceQueue && !ledger.originalValues[key] && before === undefined && inlineBefore === undefined && !hasShadowMeta) {
         var shownNow = getComputedStyle(el).getPropertyValue(property).trim();
         if (String(newValue).trim() === shownNow || String(newValue).trim() === inlineNow.trim()) {
           continue;
@@ -4040,7 +5816,9 @@
         rememberWritten(el, property, prevInlineOrig, src0);
       }
 
-      el.style.setProperty(property, newValue);
+      var matchingRuleEdit = findActiveRuleEditForElement(el, property);
+      var inlinePrio = matchingRuleEdit && needsImportantForPerElementOverride(el, property, matchingRuleEdit) ? 'important' : '';
+      el.style.setProperty(property, newValue, inlinePrio);
       if (opts && opts.shadowModel !== undefined) {
         setSavedShadowModel(el, property, 'inline', opts.shadowModel);
       }
@@ -4060,12 +5838,16 @@
       for (var ci = 0; ci < ledger.changes.length; ci++) {
         if (ledger.changes[ci].property === property && ledger.changes[ci].scope === 'inline') {
           found = true;
-          if (String(newValue).trim() === ledger.changes[ci].original && !nextLayersOff) {
+          if (String(newValue).trim() === ledger.changes[ci].original && !nextLayersOff && !matchingRuleEdit) {
             ledger.changes.splice(ci, 1);
             break;
           }
           ledger.changes[ci].current = newValue;
           ledger.changes[ci].token = token;
+          if (matchingRuleEdit) {
+            ledger.changes[ci].overridesRuleEdit = matchingRuleEdit.id;
+            ledger.changes[ci].overridesRuleSelector = matchingRuleEdit.selector;
+          }
           if (fontNote) ledger.changes[ci].fontNote = fontNote;
           else if (property === 'font-family') delete ledger.changes[ci].fontNote;
           if (tracksNote) ledger.changes[ci].tracksNote = tracksNote;
@@ -4076,7 +5858,7 @@
         }
       }
       if (!found) {
-        if (String(newValue).trim() !== ledger.originalValues[key].value || nextLayersOff) {
+        if (forceQueue || String(newValue).trim() !== ledger.originalValues[key].value || nextLayersOff || matchingRuleEdit) {
           var entryObj = {
             property: property,
             scope: 'inline',
@@ -4085,6 +5867,10 @@
             token: token,
             source: ledger.originalValues[key].source
           };
+          if (matchingRuleEdit) {
+            entryObj.overridesRuleEdit = matchingRuleEdit.id;
+            entryObj.overridesRuleSelector = matchingRuleEdit.selector;
+          }
           if (fontNote) entryObj.fontNote = fontNote;
           if (tracksNote) entryObj.tracksNote = tracksNote;
           if (nextLayersOff) entryObj.layersOff = nextLayersOff;
@@ -4229,7 +6015,9 @@
       rememberWritten(element, property, prevInline, src0);
     }
 
-    element.style.setProperty(property, newValue);
+    var matchingSingleRuleEdit = findActiveRuleEditForElement(element, property);
+    var singleInlinePrio = matchingSingleRuleEdit && needsImportantForPerElementOverride(element, property, matchingSingleRuleEdit) ? 'important' : '';
+    element.style.setProperty(property, newValue, singleInlinePrio);
     if (opts && opts.shadowModel !== undefined) {
       setSavedShadowModel(element, property, 'inline', opts.shadowModel);
     }
@@ -4255,13 +6043,17 @@
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === 'inline') {
         found = true;
-        if (String(newValue).trim() === state.changes[i].original && !nextLayersOff) {
+        if (String(newValue).trim() === state.changes[i].original && !nextLayersOff && !matchingSingleRuleEdit) {
           // Back where it started: no longer a change.
           state.changes.splice(i, 1);
           break;
         }
         state.changes[i].current = newValue;
         state.changes[i].token = token;
+        if (matchingSingleRuleEdit) {
+          state.changes[i].overridesRuleEdit = matchingSingleRuleEdit.id;
+          state.changes[i].overridesRuleSelector = matchingSingleRuleEdit.selector;
+        }
         if (fontNote) state.changes[i].fontNote = fontNote;
         else if (property === 'font-family') delete state.changes[i].fontNote;
         if (tracksNote) state.changes[i].tracksNote = tracksNote;
@@ -4272,7 +6064,7 @@
       }
     }
     if (!found) {
-      if (String(newValue).trim() !== state.originalValues[key].value || nextLayersOff) {
+      if (String(newValue).trim() !== state.originalValues[key].value || nextLayersOff || matchingSingleRuleEdit) {
         var entryObj = {
           property: property,
           scope: 'inline',
@@ -4281,6 +6073,10 @@
           token: token,
           source: state.originalValues[key].source
         };
+        if (matchingSingleRuleEdit) {
+          entryObj.overridesRuleEdit = matchingSingleRuleEdit.id;
+          entryObj.overridesRuleSelector = matchingSingleRuleEdit.selector;
+        }
         if (fontNote) entryObj.fontNote = fontNote;
         if (tracksNote) entryObj.tracksNote = tracksNote;
         if (nextLayersOff) entryObj.layersOff = nextLayersOff;
@@ -4432,6 +6228,100 @@
     }
     var entry = state.history.pop();
     if (!entry) return false;
+    if (entry.isRuleEdit && entry.subs && entry.subs.length > 0) {
+      var hadConvert = false;
+      var ruleWasGone = false;
+      for (var hc = 0; hc < entry.subs.length; hc++) {
+        if (entry.subs[hc] && entry.subs[hc].type === 'convert') { hadConvert = true; break; }
+      }
+      var againRule = !hadConvert ? redoRecordFor(entry) : null;
+      state.undoing = true;
+      try {
+        for (var rei = entry.subs.length - 1; rei >= 0; rei--) {
+          var rsub = entry.subs[rei];
+          if (!rsub) continue;
+          if (rsub.type === 'convert') {
+            var cList = rsub.convertedEntries || [];
+            for (var ci = 0; ci < cList.length; ci++) {
+              var ce = cList[ci];
+              if (ce.elementRef && ce.elementRef.isConnected) {
+                if (ce.beforeInline) ce.elementRef.style.setProperty(ce.property, ce.beforeInline, ce.beforePrio || '');
+                else clearInlineProperty(ce.elementRef, ce.property);
+              }
+              if (!entry.attached && ce.elementRef) {
+                var cLedger = getLedger(ce.elementRef, false);
+                if (cLedger && ce.ledgerSnap) {
+                  restoreLedgerFor(cLedger, [ce.property], 'inline', ce.ledgerSnap);
+                }
+              }
+            }
+            var gList = rsub.goneEntries || [];
+            for (var gi = 0; gi < gList.length; gi++) {
+              var ge = gList[gi];
+              if (!entry.attached && ge.ledger && ge.ledgerSnap) {
+                restoreLedgerFor(ge.ledger, [ge.property], 'inline', ge.ledgerSnap);
+                if (ge.ledger.changes.length === 0) {
+                  delete ge.ledger.elementGone;
+                  delete ge.ledger.goneElementDesc;
+                }
+              }
+            }
+          } else if (rsub.type === 'ruleEdit') {
+            if (!hadConvert) {
+              if (isRuleInDocument(rsub.rule)) {
+                restoreRuleProps(rsub.rule, rsub.savedProps, rsub.property);
+              } else {
+                ruleWasGone = true;
+              }
+            }
+            if (!entry.attached) {
+              for (var ridx = state.ruleEdits.length - 1; ridx >= 0; ridx--) {
+                var reObj = state.ruleEdits[ridx];
+                if (reObj && reObj.id === rsub.ruleEditId) {
+                  if (reObj.steps && reObj.steps.length > 0) reObj.steps.pop();
+                  if (!reObj.steps || reObj.steps.length === 0 || reObj.converted) {
+                    state.ruleEdits.splice(ridx, 1);
+                  } else {
+                    reObj.current = rsub.before;
+                    reObj.priority = rsub.beforePriority || '';
+                  }
+                  break;
+                }
+              }
+            }
+          } else if (rsub.type === 'change') {
+            var chEl = rsub.elementRef;
+            if (chEl && chEl.isConnected) {
+              if (rsub.before) chEl.style.setProperty(rsub.property, rsub.before, rsub.beforePriority || '');
+              else clearInlineProperty(chEl, rsub.property);
+            }
+            if (!entry.attached && chEl && rsub.ledgerSnap) {
+              restoreLedgerFor(getLedger(chEl, true), [rsub.property], rsub.scope || 'inline', rsub.ledgerSnap);
+            }
+          }
+        }
+        if (againRule && !ruleWasGone && !hadConvert) {
+          state.redo.push(againRule);
+          if (state.redo.length > 200) state.redo.shift();
+        }
+        if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+        syncPrimaryLedger();
+        updateAttachButton();
+        if (entry.property) refreshRowForProperty(entry.property);
+        if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+        updateSelectionOutlines();
+        if (entry.attached) {
+          if (ruleWasGone) {
+            showNotice('warning', 'Stylesheet reloaded', 'the stylesheet was reloaded; the attachment still carries this change');
+          } else {
+            warnUndoneOnPageOnly((entry.selector ? entry.selector + ' ' : '') + entry.property);
+          }
+        }
+      } finally {
+        state.undoing = false;
+      }
+      return true;
+    }
     if (entry.narrowOnly) {
       var narrowEntry = state.narrowOnly && state.narrowOnly[entry.narrowKey];
       state.redo.push({
@@ -4726,6 +6616,22 @@
 
   // redoRecordFor reads what an undo step is about to take back.
   function redoRecordFor(entry) {
+    if (entry.isRuleEdit && entry.subs && entry.subs.length > 0) {
+      var ruleSub = null;
+      for (var rsi = 0; rsi < entry.subs.length; rsi++) {
+        if (entry.subs[rsi] && entry.subs[rsi].type === 'ruleEdit') { ruleSub = entry.subs[rsi]; break; }
+      }
+      if (!ruleSub) return null;
+      return {
+        kind: 'rule-edit',
+        rule: ruleSub.rule,
+        ruleMatchSnap: ruleSub.ruleMatchSnap,
+        property: ruleSub.property,
+        value: ruleSub.after,
+        priority: ruleSub.afterPriority || '',
+        overlapMode: ruleSub.overlapMode || ''
+      };
+    }
     if (entry.multi && entry.subs && entry.subs.length > 0) {
       if (entry.resize && entry.queued) {
         var rItems = [];
@@ -4827,6 +6733,26 @@
     }
     var r = state.redo.pop();
     if (!r) return false;
+    if (r.kind === 'rule-edit') {
+      var rWhy = '';
+      if (state.scope !== 'base') rWhy = 'Edit is set to ' + editScopeLabel() + ', not the base style';
+      else if (!isRuleInDocument(r.rule)) rWhy = 'the stylesheet rule is no longer in the page';
+      if (rWhy) {
+        showNotice('warning', 'Nothing redone', 'Redo skipped: ' + rWhy + '.');
+        return true;
+      }
+      state.redoing = true;
+      try {
+        applyRuleEditCore(r.ruleMatchSnap, r.property, r.value, {
+          priority: r.priority,
+          overlapMode: r.overlapMode,
+          confirmedUtility: true
+        });
+      } finally {
+        state.redoing = false;
+      }
+      return true;
+    }
     if (r.kind === 'narrowOnly') {
       state.redoing = true;
       try {
@@ -5017,6 +6943,12 @@
 
   // Check whether an inline style property has been edited on any selected element.
   function isInlineStyleEdited(property) {
+    if (state.scope === 'base') {
+      for (var ri = 0; ri < state.ruleEdits.length; ri++) {
+        var re = state.ruleEdits[ri];
+        if (re && !re.attached && !re.converted && re.property === property) return true;
+      }
+    }
     var sel = activeSelection();
     for (var s = 0; s < sel.length; s++) {
       var ledger = getLedger(sel[s], false);
@@ -5043,6 +6975,41 @@
 
     // In a state or width scope the row's reset undoes that scoped edit.
     var scope = editScopeLabel();
+    if (scope === 'inline') {
+      for (var rei = state.ruleEdits.length - 1; rei >= 0; rei--) {
+        var re = state.ruleEdits[rei];
+        if (!re || re.attached || re.converted || re.property !== property) continue;
+        if (isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
+          var firstProps = re.steps[0].props;
+          if (re.shorthandOrigin && re.shorthandOrigin.shorthand) {
+            var sharedShorthand = false;
+            for (var oj = 0; oj < state.ruleEdits.length; oj++) {
+              var other = state.ruleEdits[oj];
+              if (!other || other === re || other.attached || other.converted) continue;
+              if (other.rule === re.rule && other.shorthandOrigin && other.shorthandOrigin.shorthand === re.shorthandOrigin.shorthand) {
+                sharedShorthand = true;
+                break;
+              }
+            }
+            if (!sharedShorthand) {
+              restoreRuleProps(re.rule, re.shorthandOrigin.props, re.shorthandOrigin.shorthand);
+            } else {
+              restoreRuleProps(re.rule, firstProps, re.property);
+              showNotice('info', 'Reset as longhand', re.property + ' was written back as a longhand because another edited property shares ' + re.shorthandOrigin.shorthand + '.');
+            }
+          } else {
+            restoreRuleProps(re.rule, firstProps, re.property);
+          }
+        }
+        for (var hi = state.history.length - 1; hi >= 0; hi--) {
+          if (state.history[hi] && state.history[hi].isRuleEdit && state.history[hi].ruleEditId === re.id && !state.history[hi].attached) {
+            state.history.splice(hi, 1);
+          }
+        }
+        state.ruleEdits.splice(rei, 1);
+      }
+      if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+    }
     for (var ti = 0; ti < targets.length; ti++) {
       var element = targets[ti];
       var ledger = getLedger(element, true);
@@ -5400,6 +7367,9 @@
           });
           if (tokSel) row.appendChild(tokSel);
 
+          var ruleEditSlot = renderRuleEditSlot(entry.property);
+          row.appendChild(ruleEditSlot);
+
           resetBtn.addEventListener('click', function(e) {
             e.stopPropagation();
             resetInlineStyleEdit(entry.property);
@@ -5423,7 +7393,7 @@
           });
           row.appendChild(resetBtn);
 
-          rowControls.push({ row: row, dot: dot, resetBtn: resetBtn, controlContainer: controlContainer, property: entry.property });
+          rowControls.push({ row: row, dot: dot, resetBtn: resetBtn, controlContainer: controlContainer, ruleEditSlot: ruleEditSlot, property: entry.property });
           return row;
         }
 
@@ -5485,6 +7455,7 @@
             var edited = isInlineStyleEdited(ctrl.property);
             ctrl.dot.style.display = edited ? 'inline-block' : 'none';
             ctrl.resetBtn.style.display = edited ? 'inline-block' : 'none';
+            if (ctrl.ruleEditSlot) populateRuleEditSlot(ctrl.ruleEditSlot, ctrl.property);
             if (!edited && state.selectedElement) {
               // Re-render control with restored computed value
               var liveValue = getComputedStyle(state.selectedElement).getPropertyValue(ctrl.property);
@@ -16182,6 +18153,17 @@
       if (state.selectedElement) notifyTransformMoved(state.selectedElement);
     } catch (e) { console.error('[StyleEditor] Reset All could not restore the resize preview', e); }
     syncPrimaryLedger();
+    // Restore any unattached in-place rule edits (per-property, never cssText).
+    for (var rei = state.ruleEdits.length - 1; rei >= 0; rei--) {
+      var re = state.ruleEdits[rei];
+      if (!re || re.attached) continue;
+      if (!re.converted && isRuleInDocument(re.rule) && re.steps && re.steps.length > 0) {
+        restoreRuleProps(re.rule, re.steps[0].props, re.property);
+      }
+      state.ruleEdits.splice(rei, 1);
+    }
+    if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+    clearRuleLosingBanner();
     state.narrowOnly = {};
     state.shadowModels = [];
     bumpAllFrameRevisions();
@@ -16859,6 +18841,8 @@
     state.selectedElement = null;
     state.selection = [];
     state.ledgers = [];
+    state.ruleEdits = [];
+    stopRuleEditRevalidation();
     state.narrowOnly = {};
     state.selector = null;
     state.xpath = null;
@@ -17000,6 +18984,8 @@
       ch.fontNote || '',
       ch.tracksNote || '',
       ch.seenAt ? String(ch.seenAt) : '',
+      ch.overridesRuleEdit || '',
+      ch.overridesRuleSelector || '',
       layersKey
     ].join('\x1e');
   }
@@ -17060,15 +19046,16 @@
       var cCount = b.changes.length;
       if (b.ledgers.length === 1) {
         var single = b.ledgers[0];
-        var isGone = forcedGone === true || (single.element && !single.element.isConnected);
+        var isGone = forcedGone === true || !!single.elementGone || (single.element && !single.element.isConnected);
         var afterScreenshotId = isGone ? null : captureElementScreenshot(single.element);
         var selLabel = single.selector || 'element';
+        var singleElDesc = (isGone && single.goneElementDesc) ? single.goneElementDesc : elementContext(single.element);
         out.push({
           label: selLabel + ': ' + cCount + ' change' + (cCount !== 1 ? 's' : ''),
           summary: selLabel + ': ' + cCount + ' style change' + (cCount !== 1 ? 's' : ''),
           selector: single.selector,
-          element: elementContext(single.element),
-          reactProps: reactContext(single.element),
+          element: singleElDesc,
+          reactProps: isGone ? undefined : reactContext(single.element),
           changes: b.changes.slice(),
           elementGone: isGone ? true : undefined,
           screenshots: { before: single.beforeScreenshotId, after: afterScreenshotId }
@@ -17078,8 +19065,9 @@
         var anyGone = forcedGone === true;
         for (var ei = 0; ei < b.ledgers.length; ei++) {
           var lg = b.ledgers[ei];
-          if (lg.element && !lg.element.isConnected) anyGone = true;
-          elDescs.push(describeElementForGroup(lg.element, lg.selector));
+          var lgGone = !!lg.elementGone || (lg.element && !lg.element.isConnected);
+          if (lgGone) anyGone = true;
+          elDescs.push((lgGone && lg.goneElementDesc) ? lg.goneElementDesc : describeElementForGroup(lg.element, lg.selector));
         }
         var groupSel = (b.ledgers[0].selector || displayName(b.ledgers[0].element, '')) +
           ' (+' + (b.ledgers.length - 1) + ' more)';
@@ -17117,14 +19105,120 @@
     return out;
   }
 
-  // Build and return a style-edit attachment from current changes
+  // buildRuleEditAttachments runs the Attach-time toggle check on each pending
+  // rule edit and groups pending edits on the same CSSRule object (===) into
+  // one style-rule-edit attachment each.
+  function buildRuleEditAttachments(runToggleAtAttach) {
+    var pending = pendingRuleEdits();
+    if (pending.length === 0) return { attachments: [], includedRuleEdits: [] };
+    var groups = [];
+    var included = [];
+
+    for (var i = 0; i < pending.length; i++) {
+      var re = pending[i];
+      var effectiveSnaps = re.memberSnapshots || [];
+      if (runToggleAtAttach) {
+        var liveMembers = [];
+        var keepSet = [];
+        for (var mi = 0; mi < effectiveSnaps.length; mi++) {
+          var mel = effectiveSnaps[mi].element;
+          if (mel && mel.isConnected) {
+            liveMembers.push(mel);
+            var mLedger = getLedger(mel, false);
+            if (mLedger && mLedger.changes) {
+              for (var mc = 0; mc < mLedger.changes.length; mc++) {
+                if (mLedger.changes[mc].property === re.property && mLedger.changes[mc].overridesRuleEdit === re.id) {
+                  keepSet.push(mel);
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (liveMembers.length > 0) {
+          var tRes = runToggleCheckOnRule(re.rule, re.property, re.current, re.priority, liveMembers, keepSet);
+          if (tRes.losing.length > 0) {
+            showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length);
+            var nextSnaps = [];
+            for (var si = 0; si < effectiveSnaps.length; si++) {
+              if (tRes.effective.indexOf(effectiveSnaps[si].element) !== -1) {
+                nextSnaps.push(effectiveSnaps[si]);
+              }
+            }
+            effectiveSnaps = nextSnaps;
+            re.effectiveMembers = tRes.effective.slice();
+            re.losingMembers = tRes.losing.slice();
+            re.memberSnapshots = nextSnaps;
+          }
+          if (tRes.effective.length === 0) continue;
+        }
+      }
+
+      var grp = null;
+      for (var gi = 0; gi < groups.length; gi++) {
+        if (groups[gi].rule === re.rule) { grp = groups[gi]; break; }
+      }
+      if (!grp) {
+        var allMatched = queryPageElements(re.resolvedSelector || re.selector);
+        grp = {
+          rule: re.rule,
+          selector: re.selector,
+          source: re.source,
+          matches: allMatched.length || re.matches || effectiveSnaps.length,
+          memberSnaps: [],
+          memberEls: [],
+          changes: []
+        };
+        groups.push(grp);
+      }
+      for (var ms = 0; ms < effectiveSnaps.length; ms++) {
+        if (grp.memberEls.indexOf(effectiveSnaps[ms].element) === -1) {
+          grp.memberEls.push(effectiveSnaps[ms].element);
+          grp.memberSnaps.push(effectiveSnaps[ms].desc || describeElementForGroup(effectiveSnaps[ms].element, effectiveSnaps[ms].selector));
+        }
+      }
+      var tokEl = grp.memberEls.length > 0 && grp.memberEls[0] && grp.memberEls[0].isConnected ? grp.memberEls[0] : null;
+      grp.changes.push({
+        property: re.property,
+        scope: '',
+        original: re.original,
+        current: re.current,
+        token: tokEl ? tokenFor(tokEl, re.current, re.property) : '',
+        source: re.source
+      });
+      included.push(re);
+    }
+
+    var atts = [];
+    for (var ai = 0; ai < groups.length; ai++) {
+      var g = groups[ai];
+      var cc = g.changes.length;
+      atts.push({
+        type: 'style-rule-edit',
+        label: g.selector + ': ' + cc + ' rule change' + (cc !== 1 ? 's' : ''),
+        summary: g.selector + ' (styles ' + g.matches + ' element' + (g.matches === 1 ? '' : 's') + ')',
+        selector: g.selector,
+        source: g.source,
+        matches: g.matches,
+        members: g.memberSnaps,
+        changes: g.changes
+      });
+    }
+    return { attachments: atts, includedRuleEdits: included };
+  }
+
+  // Build and return a style-edit (or style-rule-edit) attachment from current changes
   function attachChanges() {
     if (totalPendingChanges() === 0) {
       return null;
     }
 
     var blocks = buildGroupedAttachments(false);
-    if (blocks.length === 0) return null;
+    if (blocks.length === 0) {
+      var rRes = buildRuleEditAttachments(false);
+      if (rRes.attachments.length > 0) return rRes.attachments[0];
+      return null;
+    }
     if (blocks.length === 1) {
       var first = blocks[0];
       return {
@@ -17153,9 +19247,15 @@
       return;
     }
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
+    // Revalidate pending rule edits at Attach; any invalidated rule converts
+    // immediately to per-element changes and is included below.
+    if (hasUnattachedRuleEdits()) {
+      revalidateRuleEdits('attach');
+    }
     var pendingLedgers = allLedgersWithChanges();
     var pendingNarrows = narrowOnlyWithChanges();
-    if (pendingLedgers.length === 0 && pendingNarrows.length === 0) return;
+    var pendingRules = pendingRuleEdits();
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0) return;
 
     var totalChanges = totalPendingChanges();
     var indicator = window.__devtool_indicator;
@@ -17170,9 +19270,23 @@
       indicator.addAttachment('style-edit', blocks[bi]);
     }
 
+    // Attach style-rule-edit blocks after style-edit blocks so "overrides the
+    // rule edit for .card below" points directly to the rule edit below.
+    var ruleRes = buildRuleEditAttachments(true);
+    for (var rbi = 0; rbi < ruleRes.attachments.length; rbi++) {
+      indicator.addAttachment('style-rule-edit', ruleRes.attachments[rbi]);
+    }
+    var attachedRuleIds = {};
+    for (var ari = 0; ari < ruleRes.includedRuleEdits.length; ari++) {
+      ruleRes.includedRuleEdits[ari].attached = true;
+      attachedRuleIds[ruleRes.includedRuleEdits[ari].id] = true;
+    }
+    // After Attach, revalidation stops for attached rule edits.
+    if (!hasUnattachedRuleEdits()) stopRuleEditRevalidation();
+
     // Undoing one of these later changes the page but not the attachment.
     // That covers multi-element steps, queued resizes and moves, state and
-    // width edits, and token edits.
+    // width edits, rule edits, and token edits.
     var attachedEls = [];
     for (var li = 0; li < pendingLedgers.length; li++) {
       attachedEls.push(pendingLedgers[li].element);
@@ -17183,7 +19297,9 @@
     }
     for (var hi = 0; hi < state.history.length; hi++) {
       var he = state.history[hi];
-      if (he.narrowOnly && attachedNarrowKeys[he.narrowKey]) {
+      if (he.isRuleEdit && (attachedRuleIds[he.ruleEditId] || (he.subs && he.subs.some(function(s) { return s.type === 'convert'; })))) {
+        he.attached = true;
+      } else if (he.narrowOnly && attachedNarrowKeys[he.narrowKey]) {
         he.attached = true;
       } else if (he.variable) {
         he.attached = true;
@@ -17204,6 +19320,8 @@
     for (var cl = 0; cl < state.ledgers.length; cl++) {
       state.ledgers[cl].changes = [];
       state.ledgers[cl].originalValues = {};
+      delete state.ledgers[cl].elementGone;
+      delete state.ledgers[cl].goneElementDesc;
     }
     for (var nck in state.narrowOnly) {
       if (Object.prototype.hasOwnProperty.call(state.narrowOnly, nck) && state.narrowOnly[nck]) {
@@ -17244,7 +19362,8 @@
   function attachPending() {
     var pendingLedgers = allLedgersWithChanges();
     var pendingNarrows = narrowOnlyWithChanges();
-    if (pendingLedgers.length === 0 && pendingNarrows.length === 0) return;
+    var pendingRules = pendingRuleEdits();
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0) return;
     var goneCount = 0;
     var n = totalPendingChanges();
     for (var i = 0; i < pendingLedgers.length; i++) {
@@ -17402,11 +19521,19 @@
   var frameNavHookInstalled = false;
   var frameWindowMsgListenerInstalled = false;
 
-  // §1 stub (E7b will replace this when in-place rule edits exist):
-  // returns true if any unattached rule edit's selector matches element.
+  // §1: returns true if any unattached rule edit's selector matches element
+  // (whether or not element is selected). A test hook override is kept for
+  // isolated frame-sync tests.
   function hasUnattachedRuleEditMatching(element) {
     if (typeof ruleEditMatcherOverride === 'function') {
       return !!ruleEditMatcherOverride(element);
+    }
+    if (!element || element.nodeType !== 1) return false;
+    for (var i = 0; i < state.ruleEdits.length; i++) {
+      var re = state.ruleEdits[i];
+      if (!re || re.attached || re.converted) continue;
+      var sel = re.resolvedSelector || re.selector;
+      if (sel && matchesSelectorSafe(element, sel)) return true;
     }
     return false;
   }
@@ -17770,6 +19897,7 @@
         }
       }
     }
+    refreshAllRuleEditSlots();
   }
 
   function getMainRevision(session, key, elKey) {
@@ -19239,6 +21367,12 @@
     toggle: toggle,
     getState: getState,
     getChanges: getChanges,
+    getRuleEdits: getRuleEdits,
+    applyToRule: applyToRule,
+    addToRule: addToRule,
+    findSharedRule: resolveRuleEditAction,
+    findCandidateRules: findCandidateRulesForSelection,
+    revalidateRuleEdits: revalidateRuleEdits,
     getSelection: getSelection,
     setSelection: setSelection,
     addToSelection: addToSelection,

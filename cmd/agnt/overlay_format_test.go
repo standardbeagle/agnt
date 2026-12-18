@@ -1221,3 +1221,89 @@ func TestFormatStyleEdit_SeenAtWithoutNarrowOnly(t *testing.T) {
 	}
 	assertContains(t, got, "    seen at: 766px in responsive mode\n")
 }
+
+// TestFormatStyleRuleEdit_Golden compares the Go formatter against the
+// shared golden fixture (also read line for line by the indicator jsdom test).
+func TestFormatStyleRuleEdit_Golden(t *testing.T) {
+	jsonPath := filepath.Join("testdata", "style-edit", "rule-edit.json")
+	txtPath := filepath.Join("testdata", "style-edit", "rule-edit.txt")
+
+	rawJSON, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", jsonPath, err)
+	}
+	wantBytes, err := os.ReadFile(txtPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", txtPath, err)
+	}
+
+	var data map[string]interface{}
+	if err := json.Unmarshal(rawJSON, &data); err != nil {
+		t.Fatalf("unmarshal %s: %v", jsonPath, err)
+	}
+	info := attachmentInfo{
+		Type:     getStr(data, "type"),
+		Selector: getStr(data, "selector"),
+	}
+	extractStyleRuleEditData(&info, data)
+
+	if info.StyleRuleEdit == nil {
+		t.Fatalf("expected StyleRuleEdit to be populated")
+	}
+	if info.StyleRuleEdit.Selector != ".card" {
+		t.Fatalf("expected Selector == .card, got %q", info.StyleRuleEdit.Selector)
+	}
+	if info.StyleRuleEdit.Matches != 12 {
+		t.Fatalf("expected Matches == 12, got %d", info.StyleRuleEdit.Matches)
+	}
+	if len(info.StyleRuleEdit.Members) != 3 {
+		t.Fatalf("expected 3 Members, got %d", len(info.StyleRuleEdit.Members))
+	}
+	if len(info.StyleRuleEdit.Changes) != 1 || info.StyleRuleEdit.Changes[0].Property != "padding" {
+		t.Fatalf("expected 1 padding Change, got %+v", info.StyleRuleEdit.Changes)
+	}
+	if info.StyleRuleEdit.Source == nil || info.StyleRuleEdit.Source.Sheet != "/styles.css" {
+		t.Fatalf("expected Source sheet /styles.css, got %+v", info.StyleRuleEdit.Source)
+	}
+
+	got := formatStyleRuleEditAttachment(info)
+	want := string(wantBytes)
+	if got != want {
+		t.Errorf("rule-edit golden mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+
+	// Also verify end-to-end panel_message dispatch handles style-rule-edit.
+	event := makeEvent("panel_message", "p1", map[string]interface{}{
+		"message": "Update card rule",
+		"url":     "http://localhost/",
+		"attachments": []interface{}{
+			map[string]interface{}{
+				"type":     "style-rule-edit",
+				"selector": ".card",
+				"data":     data,
+			},
+		},
+	})
+	full := formatProxyEventText(event, nil)
+	assertContains(t, full, want)
+}
+
+func TestFormatStyleEdit_OverridesRuleEditNote(t *testing.T) {
+	data := map[string]interface{}{
+		"element": map[string]interface{}{"tag": "div", "id": "c1", "classes": []interface{}{"card"}, "text": "One"},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property":              "padding",
+				"scope":                 "inline",
+				"original":              "4px",
+				"current":               "32px",
+				"overridesRuleEdit":     "re-1",
+				"overridesRuleSelector": ".card",
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "#c1"}
+	extractStyleEditData(&info, data)
+	got := formatStyleEditAttachment(info)
+	assertContains(t, got, "    note: this element also overrides the rule edit for .card below\n")
+}

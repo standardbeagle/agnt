@@ -1,0 +1,970 @@
+// @vitest-environment node
+// E7b: In-place rule edits (base scope only) for Inspect multi-select.
+// Covers CSSRule object identity, in-place preview, toggle check, per-property
+// and shorthand longhand restoration, two edits on one rule, app mutation
+// survival, revalidation (MutationObserver + <link> load + 500 ms poll +
+// CSSOM normalisation + stop after Attach), conversion on reload (winning
+// members only + gone members named with elementGone + undo), utility confirm,
+// Keep/Drop overlapping per-element edits, frame session lock/refusal,
+// Add to a rule ordering/filtering, and style-rule-edit golden parity.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadModules, moduleOrder } from './load-bundle.js';
+
+vi.setConfig({ testTimeout: 30000 });
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+
+let rt = null;
+const rafTimers = new Set();
+const rafShim = (fn) => { const id = setTimeout(() => { rafTimers.delete(id); fn(0); }, 0); rafTimers.add(id); return id; };
+const cancelRafShim = (id) => { rafTimers.delete(id); clearTimeout(id); };
+
+afterEach(() => {
+  for (const id of rafTimers) clearTimeout(id);
+  rafTimers.clear();
+  if (rt) {
+    try { if (rt.window && rt.window.__devtool_style_editor) rt.window.__devtool_style_editor.close(); } catch (e) { /* ignore */ }
+    rt.close();
+    rt = null;
+  }
+});
+
+const PAGE = `<!doctype html><html><head><style id="main-sheet">
+  :root { --space-5: 20px; }
+  div { box-sizing: border-box; }
+  .card {
+    padding: 4px;
+    color: rgb(0, 0, 0);
+  }
+  .featured { border-width: 1px; }
+  #c6 { padding: 10px; }
+  .p-4 { margin: 4px; }
+  .mixed-tag { margin-top: 8px; }
+  @media (min-width: 9999px) {
+    .card { letter-spacing: 2px; }
+  }
+</style></head><body>
+  <div class="card featured" id="c1">Card one</div>
+  <div class="card featured" id="c2">Card two</div>
+  <div class="card" id="c3">Card three</div>
+  <div class="card" id="c4">Card four</div>
+  <div class="card" id="c5">Card five</div>
+  <div class="card" id="c6">Card six</div>
+  <div class="mixed-tag" id="mt1">Mixed div</div>
+  <section class="mixed-tag" id="mt2">Mixed section</section>
+  <div class="p-4" id="u1">u1</div>
+  <div class="p-4" id="u2">u2</div>
+  <div class="p-4" id="u3">u3</div>
+  <div class="p-4" id="u4">u4</div>
+  <div class="p-4" id="u5">u5</div>
+  <div class="p-4" id="u6">u6</div>
+  <div class="p-4" id="u7">u7</div>
+  <div class="p-4" id="u8">u8</div>
+  <div class="p-4" id="u9">u9</div>
+  <div class="p-4" id="u10">u10</div>
+</body></html>`;
+
+const MODULES = new Set([
+  'frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
+  'palette', 'style-editor', 'override-store', 'transform',
+]);
+
+const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+
+// jsdom parses <style> into a static internal cascade snapshot and does NOT
+// recompute getComputedStyle() after CSSStyleRule.style.setProperty /
+// removeProperty. This helper makes getComputedStyle() read the live CSSOM
+// cascade (specificity, !important, source order, inline styles), matching
+// real browser behavior so the synchronous toggle check runs genuinely.
+function installLiveCssomComputedStyle(win) {
+  const origGCS = win.getComputedStyle.bind(win);
+  const spec = (sel) => {
+    const s = String(sel).replace(/"[^"]*"|'[^']*'/g, '');
+    const ids = (s.match(/#[\w-]+/g) || []).length;
+    const cls = (s.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) || []).length;
+    const types = (s.replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|:[\w-]+(\([^)]*\))?/g, ' ')
+      .match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) || []).length;
+    return ids * 10000 + cls * 100 + types;
+  };
+  win.getComputedStyle = (el, pseudo) => {
+    const base = origGCS(el, pseudo);
+    if (pseudo || !el || el.nodeType !== 1) return base;
+    return new Proxy(base, {
+      get(target, prop) {
+        if (prop === 'getPropertyValue') {
+          return (p) => {
+            if (!p || p.indexOf('--') === 0) return target.getPropertyValue(p);
+            const inlVal = el.style ? el.style.getPropertyValue(p) : '';
+            const inlImp = el.style ? el.style.getPropertyPriority(p) === 'important' : false;
+            if (inlVal && inlImp) return inlVal;
+            let best = null;
+            let order = 0;
+            const visit = (rules) => {
+              for (let i = 0; i < rules.length; i++) {
+                const r = rules[i];
+                order++;
+                if (r.cssRules && !r.selectorText) {
+                  if (r.media && r.conditionText && !win.matchMedia(r.conditionText).matches) continue;
+                  visit(r.cssRules);
+                  continue;
+                }
+                if (!r.selectorText || !r.style) continue;
+                const val = r.style.getPropertyValue(p);
+                if (!val) continue;
+                const imp = r.style.getPropertyPriority(p) === 'important';
+                for (const part of r.selectorText.split(',')) {
+                  const pt = part.trim();
+                  if (!pt || /:(hover|focus|active)/.test(pt)) continue;
+                  let ok = false;
+                  try { ok = el.matches(pt); } catch (e) { ok = false; }
+                  if (!ok) continue;
+                  const sp = spec(pt);
+                  if (!best || (imp !== best.imp ? imp : (sp !== best.sp ? sp > best.sp : order >= best.order))) {
+                    best = { val, imp, sp, order };
+                  }
+                }
+              }
+            };
+            const sheets = [...(win.document.styleSheets || []), ...(win.document.adoptedStyleSheets || [])];
+            for (const sh of sheets) {
+              if (!sh || sh.disabled) continue;
+              if (sh.ownerNode && sh.ownerNode.isConnected === false) continue;
+              let rules = null;
+              try { rules = sh.cssRules; } catch (e) { continue; }
+              if (rules) visit(rules);
+            }
+            if (best && best.imp) return best.val;
+            if (inlVal) return inlVal;
+            if (best) return best.val;
+            if (/^(padding|margin|border-radius|margin-top)/.test(p)) return '0px';
+            if (p === 'color') return 'rgb(0, 0, 0)';
+            return target.getPropertyValue(p);
+          };
+        }
+        const v = target[prop];
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+  };
+}
+
+async function boot(html = PAGE) {
+  rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+    html,
+    before: (win) => {
+      for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+      win.requestAnimationFrame = rafShim;
+      win.cancelAnimationFrame = cancelRafShim;
+      if (typeof win.matchMedia !== 'function') {
+        win.matchMedia = (q) => ({
+          media: q,
+          matches: !/min-width:\s*9999px/i.test(String(q || '')),
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        });
+      }
+    },
+  });
+  expect(rt.errors).toEqual({});
+  const win = rt.window;
+  if (win.document.readyState === 'loading') {
+    await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
+  }
+  installLiveCssomComputedStyle(win);
+  for (const s of rt.sockets) s.open();
+
+  const root = win.__devtoolGetMountRoot();
+  const attached = [];
+  win.__devtool_indicator = { addAttachment: (type, data) => attached.push({ type, data }) };
+
+  return {
+    win,
+    root,
+    attached,
+    se: win.__devtool_style_editor,
+    el: (id) => win.document.getElementById(id),
+    panel: () => root.querySelector('#__devtool-style-panel'),
+  };
+}
+
+async function loadIndicator() {
+  const mods = moduleOrder().filter((n) => n !== 'bootstrap');
+  const inst = loadModules(mods, {
+    html: '<!doctype html><html><body><div class="card" id="c1">A</div></body></html>',
+    before: (win) => {
+      for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+      win.requestAnimationFrame = rafShim;
+      win.cancelAnimationFrame = cancelRafShim;
+    },
+  });
+  expect(inst.errors).toEqual({});
+  const win = inst.window;
+  if (win.document.readyState === 'loading') {
+    await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
+  }
+  return {
+    win,
+    root: win.__devtoolGetMountRoot(),
+    ind: win.__devtool_indicator,
+    sockets: inst.sockets,
+    close: () => inst.close(),
+  };
+}
+
+function press(win, el) {
+  el.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true, composed: true, cancelable: true }));
+  el.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true, composed: true }));
+  el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+}
+
+const toasts = (t) => [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
+const key = (t, k, mods = {}) => t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
+const undo = (t) => key(t, 'z', { ctrlKey: true });
+const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+const resetAll = (t) => press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
+
+function palEdit(t, id, value) {
+  const input = t.root.querySelector(`#__devtool-palette [data-palette-ctl="${id}"] input`);
+  input.value = value;
+  input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+}
+
+function findCardRule(win, sheetIdx = 0) {
+  const sheet = win.document.styleSheets[sheetIdx];
+  return [...sheet.cssRules].find((r) => r.selectorText === '.card');
+}
+
+describe('E7b: In-place rule edits (base scope only)', () => {
+  it('per-element is the default with shared:, and Apply to the rule edits the CSSRule in place without a scoped copy rule', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick();
+
+    const cardRule = findCardRule(t.win);
+    expect(cardRule.style.getPropertyValue('padding')).toBe('4px');
+
+    // Default edit goes per-element, never mutating the stylesheet rule.
+    palEdit(t, 'padding', '20');
+    await tick();
+    expect(cardRule.style.getPropertyValue('padding')).toBe('4px');
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('20px');
+    expect(t.el('c2').style.getPropertyValue('padding')).toBe('20px');
+    expect(t.el('c3').style.getPropertyValue('padding')).toBe('20px');
+    expect(t.el('c4').style.getPropertyValue('padding')).toBe('');
+    expect(t.se.getRuleEdits()).toHaveLength(0);
+    expect(t.se.getChanges(t.el('c1')).find((c) => c.property === 'padding').source.shared).toBe(5);
+
+    // Row offers "Apply to the rule" for padding in base scope.
+    const applyBtn = t.panel().querySelector('[data-property-row="padding"] [data-apply-to-rule]');
+    expect(applyBtn).not.toBeNull();
+    expect(applyBtn.textContent).toBe('Apply to the rule');
+
+    const sheetsBefore = t.win.document.styleSheets.length;
+    // Click Apply to the rule -> overlap dialog (since c1..c3 have per-element edits) -> Drop so rule shows.
+    press(t.win, applyBtn);
+    await tick();
+    const dropBtn = t.panel().querySelector('[data-rule-overlap-drop]');
+    expect(dropBtn).not.toBeNull();
+    press(t.win, dropBtn);
+    await tick();
+
+    // Edited directly on the CSSRule in place — no scoped copy rule or extra <style>.
+    expect(cardRule.style.getPropertyValue('padding')).toBe('20px');
+    expect((t.win.document.getElementById('__devtool_scoped_edits') || {}).textContent || '').toBe('');
+    expect(t.win.document.styleSheets.length).toBe(sheetsBefore);
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('');
+    expect(t.win.getComputedStyle(t.el('c4')).getPropertyValue('padding')).toBe('20px');
+    // More specific #c6 rule still wins on the page.
+    expect(t.win.getComputedStyle(t.el('c6')).getPropertyValue('padding')).toBe('10px');
+
+    attach(t);
+    expect(t.attached).toHaveLength(1);
+    expect(t.attached[0].type).toBe('style-rule-edit');
+    expect(t.attached[0].data.selector).toBe('.card');
+    expect(t.attached[0].data.matches).toBe(6);
+    expect(t.attached[0].data.members.map((m) => m.id)).toEqual(['c1', 'c2', 'c3']);
+    expect(t.attached[0].data.changes[0].property).toBe('padding');
+    expect(t.attached[0].data.changes[0].current).toBe('20px');
+  });
+
+  it('rule identity holds by CSSRule object across two identical .card rules in two sheets and in @layer blocks', async () => {
+    const html = `<!doctype html><html><head>
+      <style id="s1">.card { padding: 4px; }</style>
+      <style id="s2">.card { padding: 8px; }</style>
+    </head><body>
+      <div class="card" id="c1">One</div>
+      <div class="card" id="c2">Two</div>
+    </body></html>`;
+    const t = await boot(html);
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    const rule1 = t.win.document.styleSheets[0].cssRules[0];
+    const rule2 = t.win.document.styleSheets[1].cssRules[0];
+    expect(rule1.selectorText).toBe('.card');
+    expect(rule2.selectorText).toBe('.card');
+    expect(rule1).not.toBe(rule2);
+
+    const res = t.se.applyToRule('padding', '24px', { confirmedUtility: true });
+    expect(res.ok).toBe(true);
+    // Winning rule (sheet 2) edited in place; sheet 1 untouched.
+    expect(rule2.style.getPropertyValue('padding')).toBe('24px');
+    expect(rule1.style.getPropertyValue('padding')).toBe('4px');
+
+    // Removing sheet 2 invalidates the rule edit even though sheet 1 has an
+    // identical ".card" selectorText. Identity by selector text would miss this!
+    t.win.document.getElementById('s2').remove();
+    await tick(20);
+    t.se.revalidateRuleEdits('test');
+
+    expect(t.se.getRuleEdits().filter((r) => !r.attached && !r.converted)).toHaveLength(0);
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('24px');
+    expect(t.el('c2').style.getPropertyValue('padding')).toBe('24px');
+    expect(rule1.style.getPropertyValue('padding')).toBe('4px');
+
+    // Also verify CSSRule object identity across two @layer blocks with identical ".card" selectors.
+    t.se.close();
+    const mkDecl = (init) => {
+      const map = { ...init };
+      return {
+        get cssText() { return Object.entries(map).map(([k, v]) => `${k}: ${v};`).join(' '); },
+        getPropertyValue: (p) => map[p] || '',
+        getPropertyPriority: () => '',
+        setProperty: (p, v) => { map[p] = v; },
+        removeProperty: (p) => { delete map[p]; },
+      };
+    };
+    const layerRuleA = { selectorText: '.card', style: mkDecl({ color: 'rgb(1, 2, 3)' }) };
+    const layerRuleB = { selectorText: '.card', style: mkDecl({ color: 'rgb(4, 5, 6)' }) };
+    const layerA = { name: 'base', cssRules: [layerRuleA], cssText: '@layer base { .card { color: rgb(1, 2, 3); } }' };
+    const layerB = { name: 'theme', cssRules: [layerRuleB], cssText: '@layer theme { .card { color: rgb(4, 5, 6); } }' };
+    const fakeSheet = { href: null, ownerNode: { id: 'layered', isConnected: true, hasAttribute: () => false }, cssRules: [layerA, layerB] };
+    Object.defineProperty(t.win.document, 'styleSheets', { configurable: true, get: () => [fakeSheet] });
+    t.win.getComputedStyle = () => ({
+      getPropertyValue: (p) => (p === 'color' ? (layerRuleB.style.getPropertyValue('color') || layerRuleA.style.getPropertyValue('color')) : ''),
+    });
+
+    t.se.open(t.el('c1'));
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    const layerRes = t.se.applyToRule('color', 'rgb(9, 8, 7)', { confirmedUtility: true });
+    expect(layerRes.ok).toBe(true);
+    expect(layerRuleB.style.getPropertyValue('color')).toBe('rgb(9, 8, 7)');
+    expect(layerRuleA.style.getPropertyValue('color')).toBe('rgb(1, 2, 3)');
+
+    // Drop layerB while layerA still has ".card" -> must invalidate immediately.
+    fakeSheet.cssRules = [layerA];
+    t.se.revalidateRuleEdits('layer-drop');
+    expect(t.se.getRuleEdits().filter((r) => !r.attached && !r.converted)).toHaveLength(0);
+    expect(t.el('c1').style.getPropertyValue('color')).toBe('rgb(9, 8, 7)');
+  });
+
+  it('toggle check marks a member where a stronger rule gives the same value as not effective and offers per-element edits there', async () => {
+    const t = await boot();
+    const cardRule = findCardRule(t.win);
+    // Make #c6's stronger rule produce the EXACT same value (20px) we will set on .card.
+    const c6Rule = [...t.win.document.styleSheets[0].cssRules].find((r) => r.selectorText === '#c6');
+    c6Rule.style.setProperty('padding', '20px');
+
+    // Stub getComputedStyle so it reflects live rule cascade cleanly in jsdom.
+    const origGCS = t.win.getComputedStyle.bind(t.win);
+    t.win.getComputedStyle = (el) => {
+      const base = origGCS(el);
+      return new Proxy(base, {
+        get(target, prop) {
+          if (prop === 'getPropertyValue') {
+            return (p) => {
+              if (p === 'padding') {
+                if (el.style.getPropertyValue('padding')) return el.style.getPropertyValue('padding');
+                if (el.id === 'c6') return c6Rule.style.getPropertyValue('padding') || cardRule.style.getPropertyValue('padding') || '0px';
+                if (el.classList && el.classList.contains('card')) return cardRule.style.getPropertyValue('padding') || '0px';
+              }
+              return target.getPropertyValue(p);
+            };
+          }
+          const v = target[prop];
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      });
+    };
+
+    t.se.open(t.el('c1'));
+    await tick();
+    // Apply to c1, c2, c6 using c1's shared rule via explicit rule edit (since #c6 has a stronger rule,
+    // test toggle check directly by applying to the .card rule while c1, c2, c6 are selected).
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c6')]);
+    await tick();
+
+    // Add to rule or apply directly against .card rule (c6's #c6 rule gives 20px, same value).
+    const res = t.se.addToRule(cardRule, 'padding', '20px', { confirmedUtility: true });
+    expect(res.ok).toBe(true);
+    expect(res.effectiveMembers.map((e) => e.id)).toEqual(['c1', 'c2']);
+    expect(res.losingMembers.map((e) => e.id)).toEqual(['c6']);
+
+    // Panel reports losing count and offers per-element edits for the losing member.
+    const banner = t.panel().querySelector('[data-rule-losing-banner]');
+    expect(banner).not.toBeNull();
+    expect(banner.textContent).toContain("This rule doesn't win on 1 of the 3 selected elements");
+
+    // Nothing queued in the rule edit for losing member c6.
+    const re = t.se.getRuleEdits()[0];
+    expect(re.members.map((e) => e.id)).toEqual(['c1', 'c2']);
+
+    // Clicking the offered button queues a per-element edit on c6 only.
+    const perElBtn = banner.querySelector('[data-rule-losing-per-element]');
+    expect(perElBtn).not.toBeNull();
+    press(t.win, perElBtn);
+    await tick();
+    expect(t.se.getChanges(t.el('c6')).find((c) => c.property === 'padding')?.current).toBe('20px');
+    expect(t.el('c6').style.getPropertyValue('padding')).toBe('20px');
+  });
+
+  it('two edits on one rule: undo of the second keeps the first in both orders', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    const cardRule = findCardRule(t.win);
+
+    // Order A: padding then color.
+    expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true }).ok).toBe(true);
+    expect(t.se.applyToRule('color', 'rgb(255, 0, 0)', { confirmedUtility: true }).ok).toBe(true);
+    expect(cardRule.style.getPropertyValue('padding')).toBe('20px');
+    expect(cardRule.style.getPropertyValue('color')).toBe('rgb(255, 0, 0)');
+
+    undo(t);
+    expect(cardRule.style.getPropertyValue('color')).toBe('rgb(0, 0, 0)');
+    expect(cardRule.style.getPropertyValue('padding')).toBe('20px');
+    expect(t.se.getRuleEdits().map((r) => r.property)).toEqual(['padding']);
+
+    undo(t);
+    expect(cardRule.style.getPropertyValue('padding')).toBe('4px');
+    expect(t.se.getRuleEdits()).toHaveLength(0);
+
+    // Order B: color then padding.
+    expect(t.se.applyToRule('color', 'rgb(0, 128, 0)', { confirmedUtility: true }).ok).toBe(true);
+    expect(t.se.applyToRule('padding', '32px', { confirmedUtility: true }).ok).toBe(true);
+    undo(t);
+    expect(cardRule.style.getPropertyValue('padding')).toBe('4px');
+    expect(cardRule.style.getPropertyValue('color')).toBe('rgb(0, 128, 0)');
+    undo(t);
+    expect(cardRule.style.getPropertyValue('color')).toBe('rgb(0, 0, 0)');
+  });
+
+  it('an app change to another property of the same rule survives undo, row reset, and Reset All', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    const cardRule = findCardRule(t.win);
+    expect(t.se.applyToRule('padding', '24px', { confirmedUtility: true }).ok).toBe(true);
+
+    // Application mutates another property on the SAME CSSRule while our edit is queued.
+    cardRule.style.setProperty('opacity', '0.5');
+
+    // Undo restores padding without clobbering opacity.
+    undo(t);
+    expect(cardRule.style.getPropertyValue('padding')).toBe('4px');
+    expect(cardRule.style.getPropertyValue('opacity')).toBe('0.5');
+
+    // Row reset restores padding without clobbering another app property.
+    expect(t.se.applyToRule('padding', '28px', { confirmedUtility: true }).ok).toBe(true);
+    cardRule.style.setProperty('z-index', '42');
+    const rowReset = t.panel().querySelector('[data-property-row="padding"] button[title="Reset to original"]');
+    expect(rowReset).not.toBeNull();
+    press(t.win, rowReset);
+    await tick();
+    expect(cardRule.style.getPropertyValue('padding')).toBe('4px');
+    expect(cardRule.style.getPropertyValue('z-index')).toBe('42');
+    expect(cardRule.style.getPropertyValue('opacity')).toBe('0.5');
+
+    // Reset All also preserves app properties on the rule.
+    expect(t.se.applyToRule('padding', '36px', { confirmedUtility: true }).ok).toBe(true);
+    cardRule.style.setProperty('letter-spacing', '1px');
+    resetAll(t);
+    await tick();
+    expect(cardRule.style.getPropertyValue('padding')).toBe('4px');
+    expect(cardRule.style.getPropertyValue('letter-spacing')).toBe('1px');
+  });
+
+  it('shorthand longhands are restored accurately on undo and reset', async () => {
+    const html = `<!doctype html><html><head><style>
+      .card { padding: 4px 8px 12px 16px; color: rgb(1, 2, 3); }
+    </style></head><body>
+      <div class="card" id="c1">One</div>
+      <div class="card" id="c2">Two</div>
+    </body></html>`;
+    const t = await boot(html);
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    const cardRule = findCardRule(t.win);
+    expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true }).ok).toBe(true);
+    expect(cardRule.style.getPropertyValue('padding-top')).toBe('20px');
+    expect(cardRule.style.getPropertyValue('padding-left')).toBe('20px');
+
+    undo(t);
+    expect(cardRule.style.getPropertyValue('padding-top')).toBe('4px');
+    expect(cardRule.style.getPropertyValue('padding-right')).toBe('8px');
+    expect(cardRule.style.getPropertyValue('padding-bottom')).toBe('12px');
+    expect(cardRule.style.getPropertyValue('padding-left')).toBe('16px');
+    expect(cardRule.style.getPropertyValue('color')).toBe('rgb(1, 2, 3)');
+  });
+
+  it('a replaced sheet converts the rule edit at once on winning members only, with notice, and undo reverts the conversion', async () => {
+    const t = await boot();
+    const cardRule = findCardRule(t.win);
+    const c6Rule = [...t.win.document.styleSheets[0].cssRules].find((r) => r.selectorText === '#c6');
+    const origGCS = t.win.getComputedStyle.bind(t.win);
+    t.win.getComputedStyle = (el) => {
+      const base = origGCS(el);
+      return new Proxy(base, {
+        get(target, prop) {
+          if (prop === 'getPropertyValue') {
+            return (p) => {
+              if (p === 'padding') {
+                if (el.style.getPropertyValue('padding')) return el.style.getPropertyValue('padding');
+                if (el.id === 'c6') return c6Rule.style.getPropertyValue('padding') || '10px';
+                if (el.classList && el.classList.contains('card')) return cardRule.style.getPropertyValue('padding') || '0px';
+              }
+              return target.getPropertyValue(p);
+            };
+          }
+          const v = target[prop];
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      });
+    };
+
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c6')]);
+    await tick();
+
+    const res = t.se.addToRule(cardRule, 'padding', '20px', { confirmedUtility: true });
+    expect(res.ok).toBe(true);
+    expect(res.effectiveMembers.map((e) => e.id)).toEqual(['c1', 'c2']);
+    expect(res.losingMembers.map((e) => e.id)).toEqual(['c6']);
+
+    // Replace the <style> sheet (simulating HMR). MutationObserver triggers immediately.
+    t.win.document.getElementById('main-sheet').remove();
+    const freshStyle = t.win.document.createElement('style');
+    freshStyle.textContent = '.card { padding: 4px; } #c6 { padding: 10px; }';
+    t.win.document.head.appendChild(freshStyle);
+    await tick(30);
+
+    // Winning members (c1, c2) converted to previewed per-element changes.
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('20px');
+    expect(t.el('c2').style.getPropertyValue('padding')).toBe('20px');
+    expect(t.se.getChanges(t.el('c1')).find((c) => c.property === 'padding')?.current).toBe('20px');
+    expect(t.se.getChanges(t.el('c2')).find((c) => c.property === 'padding')?.current).toBe('20px');
+
+    // Losing member (c6) left completely untouched.
+    expect(t.el('c6').style.getPropertyValue('padding')).toBe('');
+    expect(t.se.getChanges(t.el('c6'))).toHaveLength(0);
+
+    expect(toasts(t)).toContain('The stylesheet was reloaded; the change now applies to the 2 elements selected when you made it');
+
+    // Undo reverts the conversion cleanly.
+    undo(t);
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('');
+    expect(t.el('c2').style.getPropertyValue('padding')).toBe('');
+    expect(t.se.getChanges(t.el('c1'))).toHaveLength(0);
+    expect(t.se.getChanges(t.el('c2'))).toHaveLength(0);
+  });
+
+  it('MutationObserver waits for a new <link rel="stylesheet"> load event before revalidating', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true }).ok).toBe(true);
+    // Append a new <link rel="stylesheet"> with no .sheet yet (not loaded yet).
+    const link = t.win.document.createElement('link');
+    link.setAttribute('rel', 'stylesheet');
+    link.setAttribute('href', '/reloaded.css');
+    t.win.document.head.appendChild(link);
+    await tick(20);
+    // Still valid until the sheet actually replaces/loads.
+    expect(t.se.getRuleEdits().filter((r) => !r.attached && !r.converted)).toHaveLength(1);
+
+    // Simulate the old sheet being dropped right as the new <link> finishes loading.
+    const oldSheet = t.win.document.styleSheets[0];
+    Object.defineProperty(oldSheet, 'disabled', { configurable: true, value: true });
+    link.dispatchEvent(new t.win.Event('load'));
+    await tick(10);
+    expect(t.se.getRuleEdits().filter((r) => !r.attached && !r.converted)).toHaveLength(0);
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('20px');
+  });
+
+  it('gone members are named in the reload notice and kept in the attachment with elementGone', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2'), t.el('c3')]);
+    await tick();
+
+    expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true }).ok).toBe(true);
+
+    // c2 leaves the DOM before the sheet is replaced.
+    t.el('c2').remove();
+    t.win.document.getElementById('main-sheet').remove();
+    await tick(30);
+
+    const msg = toasts(t);
+    expect(msg).toContain('The stylesheet was reloaded');
+    expect(msg).toContain('#c2');
+
+    attach(t);
+    expect(t.attached.length).toBeGreaterThanOrEqual(1);
+    const hasGoneAttachment = t.attached.some((a) => a.data.elementGone === true && (
+      (a.data.elements && a.data.elements.some((e) => e.id === 'c2')) ||
+      (a.data.element && a.data.element.id === 'c2')
+    ));
+    expect(hasGoneAttachment).toBe(true);
+  });
+
+  it('the 500 ms poll catches direct rule.style.setProperty and replaceSync, and CSSOM-normalised values stay valid', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    const cardRule = findCardRule(t.win);
+    // Write hex #fff which CSSOM normalises to rgb(255, 255, 255) — must NOT false-fail revalidation.
+    expect(t.se.applyToRule('color', '#fff', { confirmedUtility: true }).ok).toBe(true);
+    expect(t.se.revalidateRuleEdits('norm-check')).toBe(false);
+    expect(t.se.getRuleEdits().filter((r) => !r.attached && !r.converted)).toHaveLength(1);
+
+    // Direct rule.style.setProperty by page script — no DOM mutation, caught by the 500 ms poll.
+    cardRule.style.setProperty('color', 'rgb(12, 34, 56)');
+    await tick(620);
+
+    expect(t.se.getRuleEdits().filter((r) => !r.attached && !r.converted)).toHaveLength(0);
+    expect(t.el('c1').style.getPropertyValue('color')).not.toBe('');
+    expect(toasts(t)).toContain('The stylesheet was reloaded');
+
+    // Also verify replaceSync on an adoptedStyleSheet is caught by the 500 ms poll.
+    t.se.close();
+    const mkDecl = (init) => {
+      const map = { ...init };
+      return {
+        get cssText() { return Object.entries(map).map(([k, v]) => `${k}: ${v};`).join(' '); },
+        getPropertyValue: (p) => map[p] || '',
+        getPropertyPriority: () => '',
+        setProperty: (p, v) => { map[p] = v; },
+        removeProperty: (p) => { delete map[p]; },
+      };
+    };
+    const adoptedRule = { selectorText: '.card', style: mkDecl({ 'border-radius': '4px' }) };
+    const adoptedSheet = {
+      href: null,
+      cssRules: [adoptedRule],
+      replaceSync(text) {
+        this.cssRules = [{ selectorText: '.card', style: mkDecl({ 'border-radius': '4px' }), cssText: text }];
+      },
+    };
+    Object.defineProperty(t.win.document, 'adoptedStyleSheets', { configurable: true, get: () => [adoptedSheet] });
+    t.se.open(t.el('c1'));
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    expect(t.se.applyToRule('border-radius', '12px', { confirmedUtility: true }).ok).toBe(true);
+    adoptedSheet.replaceSync('.card { border-radius: 4px; }');
+    await tick(620);
+    expect(t.se.getRuleEdits().filter((r) => !r.attached && !r.converted)).toHaveLength(0);
+    expect(t.el('c1').style.getPropertyValue('border-radius')).toBe('12px');
+  });
+
+  it('after Attach, revalidation stops and undo on a reloaded rule touches only agnt previews', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    const cardRule = findCardRule(t.win);
+    expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true }).ok).toBe(true);
+    attach(t);
+    expect(t.attached).toHaveLength(1);
+    expect(t.attached[0].type).toBe('style-rule-edit');
+
+    // Simulate AI edit reloading the stylesheet after Attach.
+    const setSpy = vi.spyOn(cardRule.style, 'setProperty');
+    const rmSpy = vi.spyOn(cardRule.style, 'removeProperty');
+    t.win.document.getElementById('main-sheet').remove();
+    const reloaded = t.win.document.createElement('style');
+    reloaded.textContent = '.card { padding: 20px; }';
+    t.win.document.head.appendChild(reloaded);
+
+    await tick(620);
+    // Must NOT convert an attached rule edit.
+    expect(t.se.getChanges(t.el('c1'))).toHaveLength(0);
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('');
+
+    // Undo after reload writes NOTHING to the orphaned rule and shows the reload notice.
+    undo(t);
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(rmSpy).not.toHaveBeenCalled();
+    expect(toasts(t)).toContain('the stylesheet was reloaded; the attachment still carries this change');
+  });
+
+  it('utility confirm appears for rules matching >3x selection or other tags', async () => {
+    const t = await boot();
+    t.se.open(t.el('u1'));
+    await tick();
+    // 2 selected, 10 matching .p-4 (10 > 2 * 3) -> utility confirm required.
+    t.se.setSelection([t.el('u1'), t.el('u2')]);
+    await tick();
+
+    const p4Rule = [...t.win.document.styleSheets[0].cssRules].find((r) => r.selectorText === '.p-4');
+    const pending = t.se.applyToRule('margin', '16px');
+    expect(pending.ok).toBe(false);
+    expect(pending.pending).toBe('utility-confirm');
+
+    const dlg = t.panel().querySelector('[data-rule-utility-confirm]');
+    expect(dlg).not.toBeNull();
+    expect(dlg.textContent).toContain('.p-4 styles 10 elements on this page');
+    expect(p4Rule.style.getPropertyValue('margin')).toBe('4px');
+
+    // Cancel leaves rule untouched.
+    press(t.win, dlg.querySelector('[data-rule-utility-cancel]'));
+    await tick();
+    expect(p4Rule.style.getPropertyValue('margin')).toBe('4px');
+
+    // Re-trigger and accept -> rule changes in place.
+    t.se.applyToRule('margin', '16px');
+    await tick();
+    press(t.win, t.panel().querySelector('[data-rule-utility-accept]'));
+    await tick();
+    expect(p4Rule.style.getPropertyValue('margin')).toBe('16px');
+
+    // Other-tag trigger: mt1 (div) selected, .mixed-tag also matches mt2 (section).
+    t.se.setSelection([t.el('mt1')]);
+    await tick();
+    const tagPending = t.se.applyToRule('margin-top', '24px');
+    expect(tagPending.pending).toBe('utility-confirm');
+    const tagDlg = t.panel().querySelector('[data-rule-utility-confirm]');
+    expect(tagDlg.textContent).toContain('div, section');
+  });
+
+  it('Keep and Drop for overlapping per-element changes (including !important override and single-step undo)', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    const cardRule = findCardRule(t.win);
+    // Make .card padding !important to verify Keep writes !important on the element preview.
+    cardRule.style.setProperty('padding', '4px', 'important');
+
+    // Per-element edit on c1 only.
+    t.se.setSelection([t.el('c1')]);
+    palEdit(t, 'padding', '32');
+    await tick();
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('32px');
+
+    // Select c1, c2 and Apply to the rule -> overlap dialog offers Keep and Drop.
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+    const res = t.se.applyToRule('padding', '20px', { confirmedUtility: true });
+    expect(res.pending).toBe('overlap-confirm');
+
+    const ovDlg = t.panel().querySelector('[data-rule-overlap-dialog]');
+    expect(ovDlg).not.toBeNull();
+    expect(ovDlg.querySelector('[data-rule-overlap-keep]').textContent).toBe('Keep their own values');
+    expect(ovDlg.querySelector('[data-rule-overlap-drop]').textContent).toBe('Drop them so the rule shows');
+
+    // Choose Keep: c1 keeps 32px with !important, overridesRuleEdit set, both attached.
+    press(t.win, ovDlg.querySelector('[data-rule-overlap-keep]'));
+    await tick();
+    expect(cardRule.style.getPropertyValue('padding')).toBe('20px');
+    expect(t.el('c1').style.getPropertyValue('padding')).toBe('32px');
+    expect(t.el('c1').style.getPropertyPriority('padding')).toBe('important');
+    const c1Ch = t.se.getChanges(t.el('c1')).find((c) => c.property === 'padding');
+    expect(c1Ch.overridesRuleEdit).toBeTruthy();
+    expect(c1Ch.overridesRuleSelector).toBe('.card');
+
+    attach(t);
+    expect(t.attached.map((a) => a.type)).toEqual(['style-edit', 'style-rule-edit']);
+    expect(t.attached[0].data.changes[0].overridesRuleSelector).toBe('.card');
+
+    // Now test Drop in a fresh edit: dropping is part of the same history step.
+    t.se.setSelection([t.el('c2')]);
+    await tick();
+    const colorInput = t.panel().querySelector('[data-property-row="color"] input[type="text"]');
+    expect(colorInput).not.toBeNull();
+    colorInput.value = 'rgb(10, 20, 30)';
+    colorInput.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    colorInput.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick(25);
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+    t.se.applyToRule('color', 'rgb(200, 100, 50)', { confirmedUtility: true });
+    await tick();
+    press(t.win, t.panel().querySelector('[data-rule-overlap-drop]'));
+    await tick();
+
+    expect(cardRule.style.getPropertyValue('color')).toBe('rgb(200, 100, 50)');
+    expect(t.el('c2').style.getPropertyValue('color')).toBe('');
+    expect(t.se.getChanges(t.el('c2'))).toHaveLength(0);
+
+    // One undo reverts BOTH the rule edit and restores c2's dropped per-element change.
+    undo(t);
+    expect(cardRule.style.getPropertyValue('color')).toBe('rgb(0, 0, 0)');
+    expect(t.el('c2').style.getPropertyValue('color')).toBe('rgb(10, 20, 30)');
+    expect(t.se.getChanges(t.el('c2')).find((c) => c.property === 'color')?.current).toBe('rgb(10, 20, 30)');
+  });
+
+  it('Add to a rule orders by fewest extra matches, filters inactive/@container, and hides both in non-base scopes or cross-origin sheets', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    // letter-spacing is not declared by any active shared rule (the @media min-width: 9999px one is inactive).
+    const candRes = t.se.findCandidateRules('letter-spacing');
+    // .featured matches 2 (0 extra) < .card matches 6 (4 extra) < div matches many.
+    expect(candRes.candidates.length).toBeGreaterThanOrEqual(3);
+    expect(candRes.candidates[0].selector).toBe('.featured');
+    expect(candRes.candidates[0].extraMatches).toBe(0);
+    expect(candRes.candidates[1].selector).toBe('.card');
+    expect(candRes.candidates[1].extraMatches).toBe(4);
+    expect(candRes.candidates.some((c) => c.media && c.media.includes('9999px'))).toBe(false);
+
+    // UI button appears in base scope (display is in computed styles, declared by no shared rule).
+    const addBtn = t.panel().querySelector('[data-property-row="display"] [data-add-to-rule]');
+    expect(addBtn).not.toBeNull();
+    expect(addBtn.textContent).toBe('Add to a rule');
+    press(t.win, addBtn);
+    await tick();
+    const opts = [...t.panel().querySelectorAll('[data-add-to-rule-menu] [data-add-rule-option]')];
+    expect(opts[0].getAttribute('data-rule-selector')).toBe('.featured');
+    expect(opts[1].getAttribute('data-rule-selector')).toBe('.card');
+
+    // Non-base scopes hide both buttons.
+    t.se.setScope(':hover');
+    expect(t.panel().querySelector('[data-apply-to-rule]')).toBeNull();
+    expect(t.panel().querySelector('[data-add-to-rule]')).toBeNull();
+
+    t.win.innerWidth = 768;
+    t.se.setScope('max');
+    expect(t.panel().querySelector('[data-apply-to-rule]')).toBeNull();
+    expect(t.panel().querySelector('[data-add-to-rule]')).toBeNull();
+
+    // Cross-origin stylesheet hides both buttons.
+    t.se.setScope('base');
+    const xoSheet = {
+      href: 'https://cdn.example.com/styles.css',
+      ownerNode: { id: 'xo', isConnected: true, hasAttribute: () => false },
+      get cssRules() { throw new Error('SecurityError: cross-origin'); },
+    };
+    Object.defineProperty(t.win.document, 'styleSheets', { configurable: true, get: () => [xoSheet] });
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+    expect(t.panel().querySelector('[data-apply-to-rule]')).toBeNull();
+    expect(t.panel().querySelector('[data-add-to-rule]')).toBeNull();
+  });
+
+  it('a frame session is refused for an element an unattached rule edit matches, and rule buttons disable while a frame session is open', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    await tick();
+
+    expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true }).ok).toBe(true);
+
+    // c4 is NOT selected, but matches .card -> frame session must be refused.
+    expect(t.se._frameSync.hasUnattachedRuleEditMatching(t.el('c4'))).toBe(true);
+    t.se.setSelection([t.el('c4')]);
+    t.win.innerWidth = 768;
+    t.se.setScope('max');
+    expect(t.se.showAtThisWidth({})).toBe(false);
+    expect(toasts(t)).toContain('Attach or undo the rule edit first');
+
+    // After Attach, the rule edit is attached so frame session is allowed again.
+    t.se.setScope('base');
+    attach(t);
+    expect(t.se._frameSync.hasUnattachedRuleEditMatching(t.el('c4'))).toBe(false);
+
+    // While a frame session is open for c1, Apply/Add to rule are disabled for selections including c1.
+    const ch = new MessageChannel();
+    try {
+      t.se.setSelection([t.el('c1')]);
+      t.se._frameSync.openSessionWithPort(t.el('c1'), 766, 'max', '@media (max-width: 767px)', '(max-width: 767px)', ch.port1);
+      await tick();
+      t.se.setScope('base');
+      const applyBtn = t.panel().querySelector('[data-property-row="padding"] [data-apply-to-rule]');
+      expect(applyBtn).not.toBeNull();
+      expect(applyBtn.disabled).toBe(true);
+      expect(t.se.applyToRule('padding', '28px', { confirmedUtility: true }).reason).toBe('frame-locked');
+      t.se._frameSync.endMainSession({ closeResponsive: false });
+    } finally {
+      ch.port1.close();
+      ch.port2.close();
+    }
+  });
+
+  it('indicator style-rule-edit formatter matches cmd/agnt/testdata/style-edit/rule-edit.txt line for line', async () => {
+    const jsonPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/rule-edit.json');
+    const txtPath = path.join(REPO_ROOT, 'cmd/agnt/testdata/style-edit/rule-edit.txt');
+    const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+    const expected = fs.readFileSync(txtPath, 'utf8').trimEnd();
+
+    const indRt = await loadIndicator();
+    rt = indRt;
+    const { win, ind, root, sockets } = indRt;
+    for (const s of sockets) s.open();
+
+    // Direct formatter parity check.
+    expect(ind.formatStyleRuleEdit(fixture)).toBe(expected);
+
+    // End-to-end handleSend check.
+    ind.togglePanel(true);
+    ind.addAttachment('style-rule-edit', fixture);
+    ind.setMessage('Apply rule edit');
+    press(win, root.querySelector('.__devtool-send'));
+
+    const sent = sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'panel_message');
+    expect(sent).toHaveLength(1);
+    const last = sent[0];
+    const msg = (last.payload && last.payload.payload && last.payload.payload.message)
+      || (last.payload && last.payload.message)
+      || (last.data && last.data.payload && last.data.payload.message)
+      || '';
+    expect(msg).toContain(expected);
+
+    // Also verify overridesRuleEdit note line in style-edit formatter.
+    const overrideText = ind.formatStyleEdit({
+      selector: '#c1',
+      element: { tag: 'div', id: 'c1', classes: ['card'], text: 'Card one' },
+      changes: [{
+        property: 'padding',
+        scope: 'inline',
+        original: '4px',
+        current: '32px',
+        overridesRuleEdit: 're-1',
+        overridesRuleSelector: '.card',
+      }],
+    });
+    expect(overrideText).toContain('    note: this element also overrides the rule edit for .card below');
+  });
+});

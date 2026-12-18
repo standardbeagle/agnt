@@ -3710,12 +3710,12 @@
         elements.length + ' element' + (elements.length !== 1 ? 's' : '') + '\n' +
         escapeHtml(attachment.summary || '');
       popup.appendChild(sketchInfo);
-    } else if (attachment.type === 'style-edit' && attachment.data) {
-      // Style-edit preview - show diff of original -> current values
+    } else if ((attachment.type === 'style-edit' || attachment.type === 'style-rule-edit') && attachment.data) {
+      // Style-edit / style-rule-edit preview - show diff of original -> current values
       var styleInfo = document.createElement('div');
       styleInfo.style.cssText = STYLES.attachmentPreviewElement;
       var changes = attachment.data.changes || [];
-      var lines = ['<strong>' + escapeHtml(attachment.data.selector || 'style-edit') + '</strong>'];
+      var lines = ['<strong>' + escapeHtml(attachment.data.selector || attachment.type) + '</strong>'];
       for (var ci = 0; ci < changes.length; ci++) {
         var c = changes[ci];
         lines.push(escapeHtml(c.property) + ': ' + escapeHtml(c.original) + ' \u2192 ' + escapeHtml(c.current));
@@ -3786,7 +3786,7 @@
     if (attachment.type === 'screenshot') iconSvg = ICONS.screenshot;
     else if (attachment.type === 'sketch') iconSvg = ICONS.sketch;
     else if (attachment.type === 'audit') iconSvg = ICONS.audit;
-    else if (attachment.type === 'style-edit') iconSvg = ICONS.styleEdit;
+    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit') iconSvg = ICONS.styleEdit;
     icon.innerHTML = iconSvg;
     chip.appendChild(icon);
 
@@ -4008,6 +4008,10 @@
       if (typeof sc.seenAt === 'number' && sc.seenAt > 0) {
         lines.push('    seen at: ' + Math.round(sc.seenAt) + 'px in responsive mode');
       }
+      if (sc.overridesRuleEdit || sc.overridesRuleSelector) {
+        var ovSel = sc.overridesRuleSelector || sc.overridesRuleEdit;
+        lines.push('    note: this element also overrides the rule edit for ' + ovSel + ' below');
+      }
       if (sc.source) {
         if (sc.source.selector) {
           lines.push('    rule: ' + sc.source.selector +
@@ -4034,6 +4038,66 @@
     if (d.screenshots) {
       if (d.screenshots.before) lines.push('  before: ' + d.screenshots.before);
       if (d.screenshots.after) lines.push('  after: ' + d.screenshots.after);
+    }
+    return lines.join('\n');
+  }
+
+  // formatStyleRuleEditBlock formats a style-rule-edit attachment identically
+  // to cmd/agnt/overlay_format.go's formatStyleRuleEditAttachment (invariant I4).
+  function formatStyleRuleEditBlock(data) {
+    var d = data || {};
+    var lines = [];
+    var selector = d.selector || '';
+    var matches = typeof d.matches === 'number' ? Math.round(d.matches) : 0;
+    var elemWord = matches === 1 ? 'element' : 'elements';
+    lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
+    if (d.source && d.source.selector) {
+      var topWhere = d.source.selector +
+        (d.source.nestedIn ? ' (nested inside ' + d.source.nestedIn + ')' : '') +
+        (d.source.sheet ? ' in ' + d.source.sheet : '') +
+        (d.source.media ? ' (inside ' + d.source.media + ')' : '');
+      lines.push('  rule: ' + topWhere);
+    }
+    if (d.members && d.members.length > 0) {
+      lines.push('  members (' + d.members.length + '):');
+      for (var mi = 0; mi < d.members.length; mi++) {
+        lines.push('    ' + describeGroupedStyleElementJS(d.members[mi]));
+      }
+    }
+    var changes = d.changes || [];
+    for (var ci = 0; ci < changes.length; ci++) {
+      var sc = changes[ci];
+      lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
+      if (sc.token) {
+        lines.push('    token: the new value equals var(' + sc.token + '), a token named for this kind of property; write the token');
+      }
+      if (sc.tracksNote) {
+        lines.push('    tracks: ' + sc.tracksNote);
+      }
+      if (sc.layersOff && sc.layersOff.length) {
+        for (var loi = 0; loi < sc.layersOff.length; loi++) {
+          if (sc.layersOff[loi] && sc.layersOff[loi].css) {
+            lines.push('    layers: off: ' + sc.layersOff[loi].css + ' (the user turned it off; remove it from the rule)');
+          }
+        }
+      }
+      if (sc.fontNote) {
+        lines.push('    font: ' + sc.fontNote);
+      }
+      if (sc.source && sc.source.selector) {
+        var where = sc.source.selector +
+          (sc.source.nestedIn ? ' (nested inside ' + sc.source.nestedIn + ')' : '') +
+          (sc.source.sheet ? ' in ' + sc.source.sheet : '') +
+          (sc.source.media ? ' (inside ' + sc.source.media + ')' : '');
+        if (sc.source.value) {
+          lines.push('    rule: ' + where +
+            ' sets ' + (sc.source.via || sc.property) + ': ' + sc.source.value +
+            (sc.source.important ? ' !important' : '') +
+            (sc.source.via ? ' (' + sc.property + ' is set through the ' + sc.source.via + ' shorthand)' : ''));
+        } else {
+          lines.push('    rule: ' + where + ' (added ' + sc.property + ')');
+        }
+      }
     }
     return lines.join('\n');
   }
@@ -4079,6 +4143,8 @@
           parts.push('- Sketch `' + att.id + '`: ' + att.summary);
         } else if (att.type === 'style-edit') {
           parts.push(formatStyleEditBlock(att.data));
+        } else if (att.type === 'style-rule-edit') {
+          parts.push(formatStyleRuleEditBlock(att.data));
         } else if (att.type === 'audit') {
           // Format audit result as actionable markdown summary
           parts.push('');
@@ -5560,6 +5626,7 @@
     footprint: footprint,
     addAttachment: addAttachment,
     formatStyleEdit: formatStyleEditBlock,
+    formatStyleRuleEdit: formatStyleRuleEditBlock,
     showMicroToast: showMicroToast,
     logHistoryEvent: logHistoryEvent,
     // Move the bug's home (the spot placement returns to) and the bug with it,

@@ -1,0 +1,88 @@
+//go:build chromee2e
+
+package proxy
+
+// Screenshots of the Inspect editors for design review. Skipped unless
+// AGNT_INSPECT_SHOTS names a directory to write PNGs into.
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	cdp "github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/require"
+)
+
+const shotsPage = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Editors</title><style>
+body { margin: 0; padding: 32px; font-family: Georgia, serif; background: #f8fafc; }
+.card { width: 220px; padding: 16px; margin: 12px; display: inline-block; background: #fff; border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(15,23,42,.12), 0 1px 2px rgba(15,23,42,.08); }
+.hero { height: 140px; background-image: linear-gradient(135deg, #6366f1, #ec4899 60%, #f59e0b); border-radius: 16px; }
+.grid { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 2fr); gap: 16px; margin-top: 24px; }
+.grid > div { background: #e0e7ff; height: 60px; }
+h1 { font-family: Georgia, serif; text-shadow: 0 2px 4px rgba(0,0,0,.2); }
+</style></head><body><h1 id="title">Design on the live page</h1><div class="hero" id="hero"></div>
+<div class="card" id="c1">Card one</div><div class="card" id="c2">Card two</div><div class="card" id="c3">Card three</div>
+<div class="grid" id="grid"><div></div><div></div><div></div></div></body></html>`
+
+func TestE2E_Inspect_EditorShots(t *testing.T) {
+	dir := os.Getenv("AGNT_INSPECT_SHOTS")
+	if dir == "" {
+		t.Skip("set AGNT_INSPECT_SHOTS to a directory to write editor screenshots")
+	}
+	skipIfNoBrowser(t)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(rw, shotsPage)
+	}))
+	t.Cleanup(backend.Close)
+	ps := startWrapProxy(t, backend)
+	allocCtx, allocCancel := cdp.NewExecAllocator(context.Background(),
+		append(cdp.DefaultExecAllocatorOptions[:], cdp.Flag("headless", true), cdp.Flag("no-sandbox", true),
+			cdp.Flag("disable-gpu", true), cdp.WindowSize(1440, 900))...)
+	t.Cleanup(allocCancel)
+	ctx, cancel := cdp.NewContext(allocCtx)
+	t.Cleanup(cancel)
+	ctx, tcancel := context.WithTimeout(ctx, 180*time.Second)
+	t.Cleanup(tcancel)
+	var ignored any
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900), cdp.Navigate("http://"+ps.ListenAddr+"/"),
+		cdp.Poll(`(function(){ var f=document.querySelector('iframe'), c=f&&f.contentWindow; return !!(c && c.__devtool_style_editor && c.document.getElementById('grid')); })()`,
+			nil, cdp.WithPollingTimeout(30*time.Second)),
+		cdp.Evaluate(inspectJS, &ignored)))
+	shot := func(name string) {
+		var buf []byte
+		require.NoError(t, cdp.Run(ctx, cdp.Sleep(500*time.Millisecond), cdp.FullScreenshot(&buf, 90)))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".png"), buf, 0o644))
+	}
+	open := func(id, prop, btn string) {
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
+		  var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
+		  se.open(cw.document.getElementById(%q));
+		  setTimeout(function(){ var p = __i.panel(), row = p.querySelector('[data-property-row="%s"]');
+		    if (row) { row.scrollIntoView({block: 'center'}); var b = row.querySelector('%s'); if (b) b.click(); } }, 300);
+		})()`, id, prop, btn), &ignored), cdp.Sleep(900*time.Millisecond)))
+	}
+	open("c1", "padding", "[data-unit-button]")
+	shot("01-panel-unit-menu")
+	open("title", "font-family", "[data-font-button]")
+	shot("02-font-picker")
+	open("c1", "box-shadow", "[data-shadow-button]")
+	shot("03-shadow-editor")
+	open("hero", "background-image", "[data-gradient-button]")
+	shot("04-gradient-editor")
+	open("grid", "grid-template-columns", "[data-grid-button]")
+	shot("05-grid-editor")
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
+	  se.open(cw.document.getElementById('c1'));
+	  setTimeout(function(){ ['c2','c3'].forEach(function(id){ if (se.addToSelection) se.addToSelection(cw.document.getElementById(id)); }); }, 300); })()`, &ignored),
+		cdp.Sleep(900*time.Millisecond)))
+	shot("06-multi-select")
+}

@@ -129,6 +129,8 @@ func processAttachments(attachments []struct {
 					}
 					if att.Type == "style-edit" {
 						extractStyleEditData(&info, dataFields)
+					} else if att.Type == "style-rule-edit" {
+						extractStyleRuleEditData(&info, dataFields)
 					}
 				}
 			}
@@ -239,6 +241,9 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 
 		case "style-edit":
 			b.WriteString("\n" + formatStyleEditAttachment(att))
+
+		case "style-rule-edit":
+			b.WriteString("\n" + formatStyleRuleEditAttachment(att))
 
 		case "error":
 			b.WriteString("\nerror: " + att.Summary + "\n")
@@ -1199,6 +1204,13 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.SeenAt > 0 {
 			b.WriteString(fmt.Sprintf("    seen at: %dpx in responsive mode\n", ch.SeenAt))
 		}
+		if ch.OverridesRuleEdit != "" || ch.OverridesRuleSelector != "" {
+			ruleSel := ch.OverridesRuleSelector
+			if ruleSel == "" {
+				ruleSel = ch.OverridesRuleEdit
+			}
+			b.WriteString(fmt.Sprintf("    note: this element also overrides the rule edit for %s below\n", ruleSel))
+		}
 		if src := ch.Source; src != nil {
 			switch {
 			case src.Selector != "":
@@ -1249,6 +1261,98 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 	}
 	if att.ScreenshotAfter != "" {
 		b.WriteString("  after: " + att.ScreenshotAfter + "\n")
+	}
+	return b.String()
+}
+
+// formatStyleRuleEditAttachment renders a style-rule-edit attachment identically
+// to indicator.js's formatStyleRuleEditBlock (invariant I4).
+func formatStyleRuleEditAttachment(att attachmentInfo) string {
+	var b strings.Builder
+	re := att.StyleRuleEdit
+	selector := att.Selector
+	matches := 0
+	var source *styleSource
+	var members []styleElement
+	var changes []styleChange
+	if re != nil {
+		if re.Selector != "" {
+			selector = re.Selector
+		}
+		matches = re.Matches
+		source = re.Source
+		members = re.Members
+		changes = re.Changes
+	} else {
+		changes = att.StyleChanges
+	}
+	elemWord := "elements"
+	if matches == 1 {
+		elemWord = "element"
+	}
+	b.WriteString(fmt.Sprintf("style-rule-edit: %s (styles %d %s; the user chose to change the rule)\n", selector, matches, elemWord))
+	if source != nil && source.Selector != "" {
+		where := source.Selector
+		if source.NestedIn != "" {
+			where += " (nested inside " + source.NestedIn + ")"
+		}
+		if source.Sheet != "" {
+			where += " in " + source.Sheet
+		}
+		if source.Media != "" {
+			where += " (inside " + source.Media + ")"
+		}
+		b.WriteString("  rule: " + where + "\n")
+	}
+	if len(members) > 0 {
+		b.WriteString(fmt.Sprintf("  members (%d):\n", len(members)))
+		for i := range members {
+			b.WriteString("    " + describeGroupedStyleElement(&members[i]) + "\n")
+		}
+	}
+	for _, ch := range changes {
+		b.WriteString(fmt.Sprintf("  %s: %s → %s\n", ch.Property, ch.Original, ch.Current))
+		if ch.Token != "" {
+			b.WriteString(fmt.Sprintf("    token: the new value equals var(%s), a token named for this kind of property; write the token\n", ch.Token))
+		}
+		if ch.TracksNote != "" {
+			b.WriteString(fmt.Sprintf("    tracks: %s\n", ch.TracksNote))
+		}
+		for _, ol := range ch.LayersOff {
+			if ol.CSS != "" {
+				b.WriteString(fmt.Sprintf("    layers: off: %s (the user turned it off; remove it from the rule)\n", ol.CSS))
+			}
+		}
+		if ch.FontNote != "" {
+			b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
+		}
+		if src := ch.Source; src != nil && src.Selector != "" {
+			where := src.Selector
+			if src.NestedIn != "" {
+				where += " (nested inside " + src.NestedIn + ")"
+			}
+			if src.Sheet != "" {
+				where += " in " + src.Sheet
+			}
+			if src.Media != "" {
+				where += " (inside " + src.Media + ")"
+			}
+			imp := ""
+			if src.Important {
+				imp = " !important"
+			}
+			prop := ch.Property
+			via := ""
+			if src.Via != "" {
+				prop = src.Via
+				via = fmt.Sprintf(" (%s is set through the %s shorthand)", ch.Property, src.Via)
+			}
+			if src.Value != "" {
+				b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s\n", where, prop, src.Value, imp, via))
+			} else {
+				b.WriteString(fmt.Sprintf("    rule: %s (added %s)\n", where, ch.Property))
+			}
+		}
 	}
 	return b.String()
 }

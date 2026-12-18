@@ -44,6 +44,34 @@ async function boot() {
   if (win.document.readyState === 'loading') {
     await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
   }
+  // Keep getComputedStyle in sync with live CSSRule.style mutations in jsdom
+  // so in-place rule edits and their toggle check run genuinely.
+  const origGCS = win.getComputedStyle.bind(win);
+  win.getComputedStyle = (el, pseudo) => {
+    const base = origGCS(el, pseudo);
+    if (pseudo || !el || el.nodeType !== 1) return base;
+    return new Proxy(base, {
+      get(target, prop) {
+        if (prop === 'getPropertyValue') {
+          return (p) => {
+            if (p === 'padding' && !el.style.getPropertyValue('padding') && el.classList && el.classList.contains('card')) {
+              const sheet = win.document.styleSheets && win.document.styleSheets[0];
+              if (sheet && sheet.cssRules) {
+                for (let i = 0; i < sheet.cssRules.length; i++) {
+                  if (sheet.cssRules[i].selectorText === '.card') {
+                    return sheet.cssRules[i].style.getPropertyValue('padding') || '0px';
+                  }
+                }
+              }
+            }
+            return target.getPropertyValue(p);
+          };
+        }
+        const v = target[prop];
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+  };
   for (const s of rt.sockets) s.open();
   const rects = {
     a: { left: 20, top: 20, width: 200, height: 80 },
@@ -264,9 +292,29 @@ const KINDS = [
     showsFor: (t, id) => t.el(id).style.getPropertyValue('padding') === '20px',
     shows: (t) => ['a', 'b', 'c'].every((id) => t.el(id).style.getPropertyValue('padding') === '20px'),
   },
+  {
+    name: 'multi (rule edit)',
+    isRuleEdit: true,
+    targets: ['a', 'b', 'c'],
+    setup: (t) => t.se.setSelection([t.el('a'), t.el('b'), t.el('c')]),
+    make: (t) => { t.se.applyToRule('padding', '20px', { confirmedUtility: true }); },
+    prop: 'padding', scope: '', value: '20px',
+    showsFor: (t, id) => {
+      const rule = [...t.win.document.styleSheets[0].cssRules].find((r) => r.selectorText === '.card');
+      return !!rule && rule.style.getPropertyValue('padding') === '20px' &&
+        t.el(id).style.getPropertyValue('padding') === '';
+    },
+    shows: (t) => {
+      const rule = [...t.win.document.styleSheets[0].cssRules].find((r) => r.selectorText === '.card');
+      return !!rule && rule.style.getPropertyValue('padding') === '20px';
+    },
+  },
 ];
 
 function queued(t, k, el) {
+  if (k.isRuleEdit) {
+    return t.se.getRuleEdits().find((r) => !r.attached && !r.converted && r.property === k.prop);
+  }
   const list = el ? t.se.getChanges(el) : t.se.getChanges();
   return list.find((c) => c.property === k.prop && c.scope === k.scope);
 }
@@ -280,7 +328,7 @@ function attachedChange(t, k) {
 function attachedBlockFor(t, k) {
   for (const a of t.attached) {
     const c = (a.data.changes || []).find((x) => x.property === k.prop && x.scope === k.scope);
-    if (c) return { change: c, data: a.data };
+    if (c) return { type: a.type, change: c, data: a.data };
   }
   return null;
 }
@@ -310,7 +358,7 @@ function agree(t, k, want, step) {
         expect(shown, `${label} (#${id}): the page shows it`).toBe(true);
         expect(qEl, `${label} (#${id}): out of the queue`).toBeUndefined();
         expect(blk && blk.change.current, `${label} (#${id}): the attachment carries it`).toBe(k.value);
-        const ids = (blk && blk.data.elements || []).map((e) => e.id);
+        const ids = (blk && (k.isRuleEdit ? blk.data.members : blk.data.elements) || []).map((e) => e.id);
         expect(ids, `${label} (#${id}): listed in grouped attachment`).toContain(id);
       }
     }
