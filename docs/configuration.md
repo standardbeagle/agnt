@@ -1026,6 +1026,21 @@ crawl {
   `reset` must name a declared script. Verification resets only the mocks.
 - After editing the config, approve it again and restart managed backends
   so their launch records reflect the approved variables and tokens.
+- `static-assets "on"` (default) or `"off"`. In the guarded link walk (the
+  design library crawl), stylesheets, fonts and images that the page loads
+  from other `https` origins, such as a CDN, are fetched by agnt's guarded
+  fetcher and handed to the browser, so their CSS is read. That fetcher:
+  - fetches only URLs the page itself requested;
+  - refuses private, loopback, link-local and metadata addresses on every
+    redirect hop;
+  - sends no cookies or credentials;
+  - caps size and count.
+
+  Chrome follows redirects so relative CSS references use the final
+  stylesheet URL. The crawl report lists fetches and refusals. `"off"`
+  disables external asset fetching. In either setting, the browser loads
+  static GETs to the app's backend through the dev proxy. Requests already
+  addressed to the proxy pass through unchanged.
 
 agnt cannot verify
 

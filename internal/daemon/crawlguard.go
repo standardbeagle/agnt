@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,10 +30,13 @@ import (
 )
 
 type crawlGuard struct {
+	ctx             context.Context
+	assets          *crawlAssets
 	mode            crawlsafe.State
 	nonce           string // registered proxy pin for a verified browser run
 	origins         map[string]bool
 	proxyOrigin     string
+	targetOrigin    string
 	blocked         func(string)
 	stop            func(string)
 	documentRefused func()
@@ -321,23 +325,34 @@ func staleDisposition(code int, message string) bool {
 }
 
 func (g *crawlGuard) serveSession(ctx context.Context, ws guardSocket, root target.ID, ready chan struct{}) error {
+	g.ctx = ctx
 	// Cancellation must also interrupt an idle ReadJSON.
 	stopClose := context.AfterFunc(ctx, func() { ws.Close() })
 	defer stopClose()
 	return g.serve(ws, root, ready)
 }
 
-// A single reader/writer owns command IDs. Advance each target's setup
-// only on success, so no child can resume ahead of its own Fetch guard.
+// Advance each target's setup only on success, so no child can resume
+// ahead of its own Fetch guard.
 func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) error {
+	ctx := g.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	defer func() { cancel(); workers.Wait() }()
 	type command struct {
 		method string
 		setup  *target.Info
 		then   func() error
 	}
+	var mu sync.Mutex // serializes command IDs, pending replies and socket writes
 	next := 0
 	pending := map[int]command{}
 	send := func(session, method string, params any, setup *target.Info, then func() error) error {
+		mu.Lock()
+		defer mu.Unlock()
 		next++
 		pending[next] = command{method, setup, then}
 		msg := map[string]any{"id": next, "method": method, "params": params}
@@ -357,11 +372,13 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 		if err := ws.ReadJSON(&e); err != nil {
 			return err
 		}
+		mu.Lock()
 		cmd := pending[e.ID]
 		delete(pending, e.ID)
+		mu.Unlock()
 		if e.Error != nil {
 			code := e.Error.Code
-			disposition := cmd.method == "Fetch.continueRequest" || cmd.method == "Fetch.failRequest"
+			disposition := cmd.method == "Fetch.continueRequest" || cmd.method == "Fetch.failRequest" || cmd.method == "Fetch.fulfillRequest"
 			child := cmd.setup != nil && cmd.setup.TargetID != root
 			childGone := child && (code == -32000 || code == -32001)
 			if (disposition || childGone) && staleDisposition(code, e.Error.Message) {
@@ -449,7 +466,47 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			if req.Request == nil {
 				return errors.New("missing paused request")
 			}
-			if allowed, reason := g.allow(req.Request.URL, req.Request.Method, req.ResourceType == network.ResourceTypeDocument); allowed {
+			raw, rt := req.Request.URL, req.ResourceType
+			origin := crawlOrigin(raw)
+			external := g.mode == crawlsafe.Guarded && origin != "" && !g.origins[origin]
+			if external && origin == g.targetOrigin && req.Request.Method == "GET" && staticResource(rt) {
+				// Keep the authored URL visible to Chrome for relative CSS references.
+				u, _ := url.Parse(raw)
+				override := g.proxyOrigin + u.RequestURI()
+				err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID).WithURL(override), nil, nil)
+				break
+			}
+			if external && g.assets != nil && g.assets.eligible(req.Request.Method, rt, raw) {
+				workers.Add(1)
+				go func(session string, id fetch.RequestID) {
+					defer workers.Done()
+					asset, fetchErr := g.assets.get(ctx, raw, rt)
+					var sendErr error
+					if fetchErr != nil {
+						sendErr = send(session, "Fetch.failRequest", fetch.FailRequest(id, network.ErrorReasonBlockedByClient), nil, nil)
+					} else {
+						reply := fetch.FulfillRequest(id, int64(asset.Status))
+						var headers []*fetch.HeaderEntry
+						if asset.Status >= 300 && asset.Status < 400 {
+							headers = []*fetch.HeaderEntry{{Name: "Location", Value: asset.Location}}
+						} else {
+							headers = []*fetch.HeaderEntry{{Name: "Content-Type", Value: asset.ContentType}}
+							reply = reply.WithBody(base64.StdEncoding.EncodeToString(asset.Body))
+						}
+						if asset.AllowOrigin != "" {
+							headers = append(headers, &fetch.HeaderEntry{Name: "Access-Control-Allow-Origin", Value: asset.AllowOrigin})
+						}
+						reply = reply.WithResponseHeaders(headers)
+						sendErr = send(session, "Fetch.fulfillRequest", reply, nil, nil)
+					}
+					if sendErr != nil {
+						// Interrupt the reader so a broken guard connection stops the crawl.
+						ws.Close()
+					}
+				}(e.Session, req.RequestID)
+				continue
+			}
+			if allowed, reason := g.allow(raw, req.Request.Method, rt == network.ResourceTypeDocument); allowed {
 				err = send(e.Session, "Fetch.continueRequest", fetch.ContinueRequest(req.RequestID), nil, nil)
 			} else {
 				err = send(e.Session, "Fetch.failRequest", fetch.FailRequest(req.RequestID, network.ErrorReasonBlockedByClient), nil, nil)

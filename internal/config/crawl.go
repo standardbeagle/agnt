@@ -33,6 +33,7 @@ import (
 //	    reset "db-reset" // declared script, required when breakable
 //	}
 type CrawlConfig struct {
+	StaticAssets  string              `kdl:"static-assets"`
 	Breakable     bool                `kdl:"breakable"`
 	Providers     []string            `kdl:"providers"`
 	IssuerEnv     string              `kdl:"issuer-env"`
@@ -91,6 +92,13 @@ func validateCrawl(cfg *AgntConfig, names []string) error {
 	c := cfg.Crawl
 	if c == nil {
 		return nil
+	}
+	switch c.StaticAssets {
+	case "":
+		c.StaticAssets = "on"
+	case "on", "off":
+	default:
+		return fmt.Errorf("crawl.static-assets must be on or off")
 	}
 	for _, name := range c.Providers {
 		if !slices.Contains(names, name) {

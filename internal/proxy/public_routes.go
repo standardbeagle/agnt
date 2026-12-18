@@ -1277,9 +1277,10 @@ func newNonce() string {
 // handed exactly that address — so the pin itself is what gets verified, rather
 // than being bypassed.
 type guardedUpstreamFetcher struct {
-	resolve   publish.Resolver
-	dial      func(ctx context.Context, network, addr string) (net.Conn, error)
-	tlsConfig *tls.Config
+	disableCompression bool // static assets must reject encoded responses before decoding
+	resolve            publish.Resolver
+	dial               func(ctx context.Context, network, addr string) (net.Conn, error)
+	tlsConfig          *tls.Config
 
 	// admitHop charges the outbound rate budget for a redirect hop and reports
 	// whether the walk may follow it. The caller charges the URL it asked for;
@@ -1346,30 +1347,9 @@ func (f *guardedUpstreamFetcher) walk(ctx context.Context, rawURL, accept string
 		if hop > 0 && f.admitHop != nil && !f.admitHop(current) {
 			return nil, "", "", &outboundRateError{url: current}
 		}
-		// INV-13 on EVERY hop, not just the origin. A chain whose final hop lands
-		// on 169.254.169.254 is refused at that hop.
-		addrs, err := publish.CheckUpstreamOrigin(ctx, current, f.resolver())
+		resp, err := f.getHop(ctx, current, accept)
 		if err != nil {
-			return nil, "", "", fmt.Errorf("upstream refused: %w", err)
-		}
-		// Try the validated addresses in order until one answers. Every address
-		// in addrs passed the guard above, and each attempt dials exactly the one
-		// it names, so falling back is still pin-and-dial — never a re-resolution.
-		var resp *http.Response
-		for i, addr := range addrs {
-			if i >= maxUpstreamAddrAttempts {
-				break
-			}
-			resp, err = f.get(ctx, current, addr, accept)
-			if _, limited := err.(*outboundRateError); limited {
-				return nil, "", "", err
-			}
-			if err == nil || ctx.Err() != nil {
-				break
-			}
-		}
-		if err != nil {
-			return nil, "", "", fmt.Errorf("upstream fetch failed: %w", err)
+			return nil, "", "", err
 		}
 
 		if isRedirectStatus(resp.StatusCode) {
@@ -1395,6 +1375,36 @@ func (f *guardedUpstreamFetcher) walk(ctx context.Context, rawURL, accept string
 	}
 }
 
+// getHop validates and pins one request. The caller owns the response body.
+func (f *guardedUpstreamFetcher) getHop(ctx context.Context, rawURL, accept string) (*http.Response, error) {
+	// INV-13 on EVERY hop, not just the origin. A chain whose final hop lands
+	// on 169.254.169.254 is refused at that hop.
+	addrs, err := publish.CheckUpstreamOrigin(ctx, rawURL, f.resolver())
+	if err != nil {
+		return nil, fmt.Errorf("upstream refused: %w", err)
+	}
+	// Try the validated addresses in order until one answers. Every address
+	// in addrs passed the guard above, and each attempt dials exactly the one
+	// it names, so falling back is still pin-and-dial — never a re-resolution.
+	var resp *http.Response
+	for i, addr := range addrs {
+		if i >= maxUpstreamAddrAttempts {
+			break
+		}
+		resp, err = f.get(ctx, rawURL, addr, accept)
+		if _, limited := err.(*outboundRateError); limited {
+			return nil, err
+		}
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("upstream fetch failed: %w", err)
+	}
+	return resp, nil
+}
+
 // get performs one guarded request. addr is the guard-validated address and is
 // the ONLY address dialed; the URL's hostname is still what TLS verifies against,
 // so pinning the address does not weaken certificate validation.
@@ -1414,6 +1424,7 @@ func (f *guardedUpstreamFetcher) get(ctx context.Context, rawURL string, addr ne
 
 	dial := f.dialer()
 	transport := &http.Transport{
+		DisableCompression: f.disableCompression,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			// The address the transport derived from the URL host is DISCARDED in
 			// favour of the validated one. This is the pin.

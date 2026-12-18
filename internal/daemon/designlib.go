@@ -475,6 +475,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 		}
 	}
 	base := strings.TrimRight(px.URL(), "/")
+	targetOrigin := crawlOrigin(px.TargetURL.String())
 	if base == "" {
 		return nil, fmt.Errorf("proxy %s is not listening", px.ID)
 	}
@@ -508,7 +509,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 	run := func() {
 		defer cancel()
 		// The design-library link walk is guarded and has no verified receipt.
-		d.runDesignCrawl(ctx, c, st, nil, project, base, start, budget, !q.NoShots)
+		d.runDesignCrawl(ctx, c, st, nil, project, base, targetOrigin, start, budget, !q.NoShots)
 	}
 	if !d.goTracked(run) {
 		cancel()
@@ -549,13 +550,17 @@ func newCrawlBrowser(profile string, pins map[string]string) *chromedp.Automatio
 	})
 }
 
-func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, project, base string, start []string, budget crawl.Budget, shots bool) {
+func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, project, base, targetOrigin string, start []string, budget crawl.Budget, shots bool) {
 	started := time.Now()
 	st.BeginCrawl(start, !shots)
 	var v *designVisitor
+	var guard *crawlGuard
 	finish := func(res crawl.Result, errText string) {
 		rec := designlib.Crawl{StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
+		if guard != nil && guard.assets != nil {
+			rec.StaticAssets, rec.AssetsFetched, rec.AssetsRefused, rec.AssetBytes = guard.assets.report()
+		}
 		if v != nil {
 			rec.Notes = v.stateNotes
 			rec.ShotsSkipped = v.shotsMissing()
@@ -596,7 +601,8 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	v = &designVisitor{base: base, store: st, shots: shots, state: c}
-	guard := guardedCrawl(base, v.blockedNav, func(reason string) { cancel(errors.New(reason)) })
+	guard = guardedCrawl(base, v.blockedNav, func(reason string) { cancel(errors.New(reason)) })
+	guard.targetOrigin = targetOrigin
 	browserPins, err := guard.browserPins(ctx, pins)
 	if err != nil {
 		finish(crawl.Result{Stopped: "error"}, err.Error())
@@ -610,7 +616,10 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	}
 	defer sess.Stop(context.Background())
 	// The states reader enables CSS on the started session.
-	v.configureStates(ctx, d, project)
+	cfg := v.configureStates(ctx, d, project)
+	if cfg == nil || cfg.Crawl == nil || cfg.Crawl.StaticAssets != "off" {
+		guard.assets = newCrawlAssets(newAssetFetcher())
+	}
 
 	guard.documentRefused = func() { v.mu.Lock(); v.blockedDocuments++; v.mu.Unlock() }
 	if err := guard.install(sess); err != nil {

@@ -4,18 +4,23 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,6 +30,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -527,4 +533,256 @@ func TestDesignLib_StatesIgnorePageOverrides_RealChrome(t *testing.T) {
 		}
 	}
 	require.True(t, found, "missing .btn:hover in %+v", sum)
+}
+
+const cdnSheet = "https://cdn.test/remote.css"
+const cdnLink = `<link rel="stylesheet" href="` + cdnSheet + `">`
+
+func crawlCDNPage(t *testing.T, head string, enabled bool) (designlib.StatesSummary, []string, *crawlAssets) {
+	t.Helper()
+	fixture := &assetPage{}
+	if enabled {
+		fixture.cdn = func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != "cdn.test" || r.URL.Path != "/remote.css" || r.Method != "GET" {
+				t.Errorf("unexpected CDN request %s %s%s", r.Method, r.Host, r.URL.Path)
+			}
+			w.Header().Set("Content-Type", "text/css")
+			io.WriteString(w, ".btn:hover{background:blue}")
+		}
+	}
+	return fixture.crawl(t, head)
+}
+
+type assetPage struct {
+	cdn, app http.HandlerFunc
+	fetcher  assetFetcher
+	paths    sync.Map
+	color    string
+}
+
+func (fixture *assetPage) crawl(t *testing.T, head string) (designlib.StatesSummary, []string, *crawlAssets) {
+	t.Helper()
+	designSkipIfNoBrowser(t)
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	d, c := designDaemon(t, &lib, &site)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fixture.app != nil && r.URL.Path != "/" {
+			fixture.app(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<!doctype html><html><head>%s</head><body><button class="btn">Save</button></body></html>`, head)
+	}))
+	t.Cleanup(backend.Close)
+	dir := normalizePath(t.TempDir())
+	attachProjectSession(t, c, dir)
+	_, err := c.ProxyStart("cdn-states", backend.URL, 0, 0, dir)
+	require.NoError(t, err)
+	proxies := d.proxym.ListScoped(scope.Project(dir))
+	require.Len(t, proxies, 1)
+	base := strings.TrimRight(proxies[0].URL(), "/")
+	store, err := d.designStore(dir)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	v := &designVisitor{base: base, store: store, state: &designCrawlState{}}
+	guard := guardedCrawl(base, v.blockedNav, func(string) { cancel() })
+	guard.targetOrigin = crawlOrigin(proxies[0].TargetURL.String())
+	if fixture.fetcher != nil {
+		guard.assets = newCrawlAssets(fixture.fetcher)
+	}
+	if fixture.cdn != nil {
+		cdn := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fixture.paths.Store(r.URL.Path, true)
+			fixture.cdn(w, r)
+		}))
+		t.Cleanup(cdn.Close)
+		tlsCfg := cdn.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		tlsCfg.ServerName = "example.com" // httptest certificate name
+		guard.assets = newCrawlAssets(proxy.NewStaticAssetFetcher(proxy.StaticAssetFetcherConfig{
+			TLSConfig: tlsCfg,
+			Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {
+				if host != "cdn.test" {
+					return nil, fmt.Errorf("unexpected host %s", host)
+				}
+				// TEST-NET ranges are denied. Use the public_routes test pin.
+				return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+			},
+			Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if addr != "93.184.216.34:443" {
+					return nil, fmt.Errorf("unexpected pin %s", addr)
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, cdn.Listener.Addr().String())
+			},
+		}))
+	}
+	pins, err := guard.browserPins(ctx, nil)
+	require.NoError(t, err)
+	// Chrome can still be flushing its profile after Stop returns, which
+	// fails t.TempDir's strict cleanup; remove the profile with retries.
+	profile, err := os.MkdirTemp("", "agnt-cdn-crawl-*")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		for i := 0; i < 50 && os.RemoveAll(profile) != nil; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	sess := newCrawlBrowser(profile, pins)
+	v.sess = sess
+	require.NoError(t, sess.Start(ctx))
+	defer sess.Stop(context.Background())
+	v.configureStates(ctx, d, dir)
+	require.NoError(t, guard.install(sess))
+	result := crawl.Run(ctx, []string{"/"}, crawl.Budget{MaxPages: 1}, v, nil)
+	require.Len(t, result.Visits, 1)
+	require.Empty(t, result.Visits[0].Error)
+	require.NoError(t, cdp.Run(sess.Context(), cdp.Evaluate(`(()=>{const doc=document.querySelector("#__devtool_content_frame").contentDocument;return doc.defaultView.getComputedStyle(doc.querySelector(".btn")).color})()`, &fixture.color)))
+	v.mu.Lock()
+	blocked := append([]string(nil), v.blocked...)
+	v.mu.Unlock()
+	return store.States(), blocked, guard.assets
+}
+
+func TestDesignLib_FetchesCDNStylesheetThroughGuard_RealChrome(t *testing.T) {
+	sum, blocked, assets := crawlCDNPage(t, cdnLink, true)
+	log, fetched, _, _ := assets.report()
+	require.Positive(t, fetched, "%+v", log)
+	require.Contains(t, log, designlib.AssetFetch{Status: 200, URL: cdnSheet, Type: "stylesheet", Bytes: len(".btn:hover{background:blue}")})
+	require.NotContains(t, strings.Join(blocked, " "), "cdn.test")
+	require.Contains(t, sum.Sheets.ViaText, cdnSheet)
+	requireButtonHover(t, sum)
+}
+
+func requireButtonHover(t *testing.T, sum designlib.StatesSummary) {
+	t.Helper()
+	for _, family := range sum.Families {
+		for _, dim := range family.Dims {
+			if dim.ID == "self.pseudo.hover" && dim.BaseClass == "btn" {
+				return
+			}
+		}
+	}
+	t.Fatalf("missing .btn:hover in %+v", sum)
+}
+
+func TestDesignLib_StaticAssetsOff_RefusesCDN_RealChrome(t *testing.T) {
+	sum, blocked, _ := crawlCDNPage(t, cdnLink, false)
+	require.Contains(t, blocked, cdnSheet)
+	require.NotContains(t, sum.Sheets.ViaText, cdnSheet)
+}
+
+func TestDesignLib_CDNPostStillRefused_RealChrome(t *testing.T) {
+	_, blocked, assets := crawlCDNPage(t, `<script>fetch('https://cdn.test/x', {method:'POST'}).catch(()=>{})</script>`, true)
+	require.Contains(t, blocked, "https://cdn.test/x")
+	log, _, _, _ := assets.report()
+	require.Empty(t, log)
+}
+
+func (fixture *assetPage) requirePaths(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		_, seen := fixture.paths.Load(path)
+		require.True(t, seen, "missing CDN request %s", path)
+	}
+}
+
+func TestDesignLib_CDNImportChainResolvesAgainstSheet_RealChrome(t *testing.T) {
+	fixture := &assetPage{cdn: func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		switch r.URL.Path {
+		case "/css/main.css":
+			io.WriteString(w, `@import "parts/b.css";`)
+		case "/css/parts/b.css":
+			io.WriteString(w, `@font-face{font-family:F;src:url(../../fonts/f.woff2)} .btn{font-family:F} .btn:hover{color:red}`)
+		case "/fonts/f.woff2":
+			w.Header().Set("Content-Type", "font/woff2")
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			io.WriteString(w, "fixture")
+		default:
+			http.NotFound(w, r)
+		}
+	}}
+	sum, _, _ := fixture.crawl(t, `<link rel="stylesheet" href="https://cdn.test/css/main.css">`)
+	fixture.requirePaths(t, "/css/main.css", "/css/parts/b.css", "/fonts/f.woff2")
+	requireButtonHover(t, sum)
+	require.Contains(t, sum.Sheets.Refs, designlib.SheetRef{Sheet: "https://cdn.test/css/parts/b.css", Authored: "../../fonts/f.woff2", Resolved: "https://cdn.test/fonts/f.woff2"})
+}
+
+func TestDesignLib_CDNRedirectHandedToBrowser_RealChrome(t *testing.T) {
+	fixture := &assetPage{cdn: func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old.css":
+			http.Redirect(w, r, "https://cdn.test/new/main.css", http.StatusMovedPermanently)
+		case "/new/main.css":
+			w.Header().Set("Content-Type", "text/css")
+			io.WriteString(w, `.btn{background:url(icon.png)}`)
+		case "/new/icon.png":
+			w.Header().Set("Content-Type", "image/png")
+			png.Encode(w, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+		default:
+			http.NotFound(w, r)
+		}
+	}}
+	_, _, assets := fixture.crawl(t, `<link rel="stylesheet" href="https://cdn.test/old.css">`)
+	fixture.requirePaths(t, "/old.css", "/new/main.css", "/new/icon.png")
+	log, _, _, _ := assets.report()
+	require.GreaterOrEqual(t, len(log), 2)
+	require.Equal(t, "https://cdn.test/old.css", log[0].URL)
+	require.Equal(t, 301, log[0].Status)
+	require.Equal(t, "https://cdn.test/new/main.css", log[1].URL)
+	require.Equal(t, 200, log[1].Status)
+}
+
+type unexpectedAssetFetcher struct{ t *testing.T }
+
+func (f unexpectedAssetFetcher) Fetch(_ context.Context, raw string) (proxy.StaticAsset, error) {
+	f.t.Errorf("unexpected static asset fetch %s", raw)
+	return proxy.StaticAsset{}, fmt.Errorf("unexpected static asset fetch")
+}
+
+func TestDesignLib_SameOriginProxiedAssetUntouched_RealChrome(t *testing.T) {
+	fixture := &assetPage{fetcher: unexpectedAssetFetcher{t}, app: func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cdn/proxied.css" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css")
+		io.WriteString(w, `.btn:hover{color:red}`)
+	}}
+	sum, _, _ := fixture.crawl(t, `<link rel="stylesheet" href="/cdn/proxied.css">`)
+	requireButtonHover(t, sum)
+}
+
+func TestDesignLib_SRISheetStillLoads_RealChrome(t *testing.T) {
+	const sheet = "/* café */\r\n.btn{color:rgb(12,34,56)}\r\n"
+	hash := sha512.Sum384([]byte(sheet))
+	fixture := &assetPage{cdn: func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		io.WriteString(w, sheet)
+	}}
+	fixture.crawl(t, fmt.Sprintf(`<link rel="stylesheet" href="%s" integrity="sha384-%s" crossorigin>`, cdnSheet, base64.StdEncoding.EncodeToString(hash[:])))
+	require.Equal(t, "rgb(12, 34, 56)", fixture.color)
+}
+
+func TestDesignLib_TargetOriginAssetRoutedThroughProxy_RealChrome(t *testing.T) {
+	var proxied atomic.Bool
+	fixture := &assetPage{fetcher: unexpectedAssetFetcher{t}, app: func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/site.css":
+			w.Header().Set("Content-Type", "text/css")
+			fmt.Fprintf(w, `.btn{background:url(http://%s/img/dot.png)}`, r.Host)
+		case "/img/dot.png":
+			proxied.Store(r.Header.Get("X-Forwarded-Host") != "")
+			w.Header().Set("Content-Type", "image/png")
+			png.Encode(w, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+		default:
+			http.NotFound(w, r)
+		}
+	}}
+	_, blocked, _ := fixture.crawl(t, `<link rel="stylesheet" href="/site.css">`)
+	require.Empty(t, blocked)
+	require.True(t, proxied.Load(), "backend did not receive /img/dot.png through the proxy")
 }

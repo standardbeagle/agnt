@@ -78,10 +78,21 @@ type StateSelector struct {
 	Part     string `json:"part"`
 }
 
+const MaxSheetRefs = 200
+
+type SheetRef struct {
+	Sheet      string `json:"sheet"`
+	Authored   string `json:"authored"`
+	Resolved   string `json:"resolved"`
+	SameOrigin bool   `json:"same_origin"`
+}
+
 type StateSheets struct {
-	Read    int      `json:"read"`
-	Unread  []string `json:"unread"`
-	ViaText []string `json:"viaText"`
+	Refs    []SheetRef `json:"refs,omitempty"`
+	RefsCut int        `json:"refs_cut,omitempty"`
+	Read    int        `json:"read"`
+	Unread  []string   `json:"unread"`
+	ViaText []string   `json:"viaText"`
 }
 
 // StatesPage is one route's CSS observation, versioned independently of PageObs.
@@ -513,6 +524,9 @@ func (s *Store) States() StatesSummary {
 		}
 		out.Counts["rules"] += rules.Add(p)
 		out.Sheets.Read += p.Sheets.Read
+		n := min(MaxSheetRefs-len(out.Sheets.Refs), len(p.Sheets.Refs))
+		out.Sheets.Refs = append(out.Sheets.Refs, p.Sheets.Refs[:n]...)
+		out.Sheets.RefsCut += p.Sheets.RefsCut + len(p.Sheets.Refs) - n
 		for _, u := range p.Sheets.ViaText {
 			viaText[u] = true
 		}

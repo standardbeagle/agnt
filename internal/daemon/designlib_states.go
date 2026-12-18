@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 
 	protocol "github.com/chromedp/cdproto/cdp"
@@ -17,6 +18,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 )
 
@@ -27,6 +29,7 @@ const maxStatesResultBytes = 2 << 20
 type stateCrawl struct {
 	rules    designlib.StateRuleIndex
 	notesCut int
+	refs     int
 }
 
 var stateCrawls sync.Map // *designVisitor -> *stateCrawl
@@ -50,7 +53,7 @@ func (v *designVisitor) stateNote(path string, err error) {
 	}
 }
 
-func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project string) {
+func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project string) *config.AgntConfig {
 	cfg, err := d.loadExecutionConfig(ctx, project)
 	v.stateNote("config", err)
 	var groups [][]string
@@ -67,6 +70,7 @@ func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project 
 		v.cssEnabled = err == nil
 		v.stateNote("enable CSS", err)
 	}
+	return cfg
 }
 
 // Start listening before each navigation, with CSS enabled for the session.
@@ -163,10 +167,62 @@ func (w stateWorld) evaluate(script string, result any) cdp.EvaluateAction {
 	})
 }
 
-// replaceSync discards imports. Follow only URLs with a header in this frame.
-var stateImport = regexp.MustCompile(`(?i)@import\s*(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^\s);]+))`)
+// Match comments and ordinary strings too, so url(...) in either is ignored.
+// Consume @import url(...) as one reference.
+const cssQuotedRef = `"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`
 
-func (v *designVisitor) sheetTexts(ctx context.Context, h *stateSheets, world stateWorld, path string) map[string]string {
+var sheetReference = regexp.MustCompile(`(?is)/\*.*?\*/|` + cssQuotedRef +
+	`|(@import\b\s*)?(?:\burl\(\s*(` + cssQuotedRef + `|(?:\\.|[^\s()"'\\])+)\s*\))` +
+	`|@import\b\s*(` + cssQuotedRef + `|[^\s;]+)`)
+
+func resolveSheetRefs(sheetURL, pageOrigin, text string) []designlib.SheetRef {
+	var refs []designlib.SheetRef
+	walkSheetRefs(sheetURL, pageOrigin, text, func(ref designlib.SheetRef, _ bool) {
+		refs = append(refs, ref)
+	})
+	return refs
+}
+
+// Stream references so a large sheet cannot fill the crawl's memory after
+// the reporting cap. Imports still need to be followed beyond that cap.
+func walkSheetRefs(sheetURL, pageOrigin, text string, visit func(designlib.SheetRef, bool)) {
+	base, err := url.Parse(sheetURL)
+	if err != nil || !base.IsAbs() {
+		return
+	}
+	origin := crawlOrigin(pageOrigin)
+	for {
+		m := sheetReference.FindStringSubmatchIndex(text)
+		if m == nil {
+			return
+		}
+		match := text
+		text = text[m[1]:]
+		start, end := m[4], m[5]
+		if start < 0 {
+			start, end = m[6], m[7]
+		}
+		if start < 0 {
+			continue
+		}
+		authored := match[start:end]
+		if len(authored) >= 2 && (authored[0] == '"' || authored[0] == '\'') {
+			authored = authored[1 : len(authored)-1]
+		}
+		raw := strings.TrimSpace(authored)
+		if raw == "" || strings.HasPrefix(raw, "#") {
+			continue
+		}
+		child, err := base.Parse(raw)
+		if err != nil || child.Scheme == "data" {
+			continue
+		}
+		resolved := child.String()
+		visit(designlib.SheetRef{Sheet: sheetURL, Authored: strings.Clone(authored), Resolved: resolved, SameOrigin: origin != "" && crawlOrigin(resolved) == origin}, m[2] >= 0 || m[6] >= 0)
+	}
+}
+
+func (v *designVisitor) sheetTexts(ctx context.Context, h *stateSheets, world stateWorld, path string, sheets *designlib.StateSheets, limit int) map[string]string {
 	var lookup struct {
 		URLs []string
 		Cut  int
@@ -216,13 +272,17 @@ func (v *designVisitor) sheetTexts(ctx context.Context, h *stateSheets, world st
 			if len(text) <= remaining {
 				texts[href] = text
 				remaining -= len(text)
-				if base, err := url.Parse(href); err == nil {
-					for _, m := range stateImport.FindAllStringSubmatch(text, -1) {
-						if child, err := base.Parse(m[1] + m[2] + m[3]); err == nil && byURL[child.String()] != nil {
-							lookup.URLs = append(lookup.URLs, child.String())
-						}
+				walkSheetRefs(header.SourceURL, v.base, text, func(ref designlib.SheetRef, imported bool) {
+					if len(sheets.Refs) < limit {
+						sheets.Refs = append(sheets.Refs, ref)
+					} else {
+						sheets.RefsCut++
 					}
-				}
+					// replaceSync discards imports. Follow only headers in this frame.
+					if imported && byURL[ref.Resolved] != nil {
+						lookup.URLs = append(lookup.URLs, ref.Resolved)
+					}
+				})
 			} else {
 				omitted++
 			}
@@ -261,17 +321,19 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 	if !ok {
 		return nil
 	} // The crawl was cancelled.
-	rules := state.(*stateCrawl).rules
+	crawlState := state.(*stateCrawl)
+	rules := crawlState.rules
 	remaining := max(0, designlib.MaxStateRules-v.indexedRules)
 	var world stateWorld
 	if err := cdp.Run(ctx, cdp.ActionFunc(world.create)); err != nil {
 		v.stateNote(obs.URL, err)
 		return nil
 	}
+	var sheets designlib.StateSheets
 	opts, err := json.Marshal(map[string]any{
 		"variants": variants, "maxRules": remaining,
 		"knownRules": slices.Collect(maps.Keys(rules)),
-		"texts":      v.sheetTexts(ctx, headers, world, obs.URL),
+		"texts":      v.sheetTexts(ctx, headers, world, obs.URL, &sheets, designlib.MaxSheetRefs-crawlState.refs),
 	})
 	if err != nil {
 		v.stateNote(obs.URL, err)
@@ -322,5 +384,7 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 		v.stateNote(obs.URL, fmt.Errorf("inconsistent CSS rule index (%d keys, %d rules)", len(p.RuleKeys), p.Counts["rules"]))
 		return nil
 	}
+	p.Sheets.Refs, p.Sheets.RefsCut = sheets.Refs, sheets.RefsCut
+	crawlState.refs += len(sheets.Refs)
 	return p
 }

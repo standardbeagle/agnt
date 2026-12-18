@@ -314,3 +314,14 @@ func TestStates_OperatorPromotionAcrossPages(t *testing.T) {
 		}
 	}
 }
+
+func TestStatesSheetRefsBoundedAcrossPages(t *testing.T) {
+	st := stateStore(t)
+	for _, path := range []string{"/first", "/second"} {
+		addStatePage(t, st, path, StatesPage{Variants: []VariantStates{}, Sheets: StateSheets{Refs: make([]SheetRef, 110), RefsCut: 3}})
+	}
+	sheets := st.States().Sheets
+	if len(sheets.Refs) != 200 || sheets.RefsCut != 26 {
+		t.Fatalf("got %d refs, %d cut", len(sheets.Refs), sheets.RefsCut)
+	}
+}

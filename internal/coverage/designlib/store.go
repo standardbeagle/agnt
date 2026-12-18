@@ -41,6 +41,16 @@ type Page struct {
 	States *StatesPage `json:"states,omitempty"`
 }
 
+// AssetFetch records one cross-origin static request without its query or fragment.
+type AssetFetch struct {
+	Status  int    `json:"status,omitempty"`
+	URL     string `json:"url"`
+	Type    string `json:"type"`
+	Bytes   int    `json:"bytes,omitempty"`
+	Refused string `json:"refused,omitempty"`
+	Cached  bool   `json:"cached,omitempty"`
+}
+
 // Crawl records the last crawl's outcome for the view and status.
 type Crawl struct {
 	StartedAt time.Time      `json:"started_at"`
@@ -70,7 +80,11 @@ type Crawl struct {
 	Redirects []string `json:"redirects,omitempty"`
 	// Blocked are navigations the browser refused because they left the
 	// app's origin or looked state-changing (a redirect to /logout), up to 20.
-	Blocked []string `json:"blocked,omitempty"`
+	Blocked       []string     `json:"blocked,omitempty"`
+	StaticAssets  []AssetFetch `json:"static_assets,omitempty"`
+	AssetsFetched int          `json:"assets_fetched,omitempty"`
+	AssetsRefused int          `json:"assets_refused,omitempty"`
+	AssetBytes    int64        `json:"asset_bytes,omitempty"`
 }
 
 type file struct {

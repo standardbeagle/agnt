@@ -95,3 +95,16 @@ func TestCrawlEnvFilesAndCanaryTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestCrawlConfig_StaticAssetsOnOffValidation(t *testing.T) {
+	for input, want := range map[string]string{"": "on", `static-assets ""`: "on", `static-assets "on"`: "on", `static-assets "off"`: "off"} {
+		cfg, err := ParseAgntConfig("crawl {\n breakable false\n" + input + "\n}")
+		if err != nil || cfg.Crawl == nil || cfg.Crawl.StaticAssets != want {
+			t.Fatalf("%q: want %s, got %+v, %v", input, want, cfg, err)
+		}
+	}
+	_, err := ParseAgntConfig("crawl {\n static-assets \"yes\"\n}")
+	if err == nil || !strings.Contains(err.Error(), "crawl.static-assets must be on or off") {
+		t.Fatalf("unexpected error %v", err)
+	}
+}
