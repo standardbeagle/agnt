@@ -685,3 +685,29 @@ it.each(['flex','grid'])('refuses %s order when a neighbour matches a structural
   expect(root.querySelector('[data-layout-notice]').textContent).toContain('depend on element order (e.g. main > div:last-child)');
   expect(se.getChanges()).toHaveLength(0);
 });
+
+it('rebuilds the sanitized copy once per frame and ends a newly unsafe preview', async () => {
+  const {win,root,se,layout,a,parent} = await open();
+  a.innerHTML = '<span id="child">old</span>';
+  layout.move(a,parent,null);
+  const frame = () => new Promise(resolve => win.requestAnimationFrame(resolve));
+  const copy = () => parent.querySelector('[data-devtool-move-copy]');
+  a.firstChild.firstChild.data = 'new';
+  await Promise.resolve();
+  expect(copy().textContent).toBe('old');
+  await frame();
+  expect(copy().textContent).toBe('new');
+  expect(layout.visualTarget(a)).toBe(copy());
+  a.firstChild.setAttribute('title','changed');
+  await frame();
+  expect(copy().querySelector('[data-devtool-id="child"]').title).toBe('changed');
+  a.insertAdjacentHTML('beforeend','<input name="x" id="field">');
+  await frame();
+  expect(copy().querySelector('input[disabled]:not([name]):not([id])')).toBeTruthy();
+  expect(copy().matches('[inert][aria-hidden="true"]:not([data-devtool-move-source])')).toBe(true);
+  a.appendChild(win.document.createElement('my-widget'));
+  await frame();
+  expect(copy()).toBeNull();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('still queued but no longer previewed');
+  expect(se.getChanges()[0].preview).toBe('copy');
+});

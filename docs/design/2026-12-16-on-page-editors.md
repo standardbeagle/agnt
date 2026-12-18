@@ -703,7 +703,7 @@ Children so the final row can scroll fully into view.
 
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
-**Panel height.** The panel is at most 70vh tall and never taller than the room under its top (8 px margin), so its footer (Attach) stays in the window wherever it is placed. Its top is kept at least 240 px above the window's bottom.
+**Panel height.** Normally the panel is limited to 70vh and the room below its top, leaving 8px below the footer. Its top stays at least 240px above the bottom of the window. An editor sheet may grow the panel upward beyond 70vh to give the sheet about 320px of content space, subject to the available window height. Closing the sheet restores the previous position and height limit unless the user moved the panel.
 
 **Sliders.** A row's range slider that shows only on hover or focus is hidden with `visibility`, not `display`. It keeps its space, so the number field and unit button never move under the pointer. With `display: none`, a slider appearing on hover pushed the unit button about 130 px to the right, and a click aimed at it landed on the slider.
 
@@ -854,7 +854,7 @@ The grip minimises overlap with siblings and text-bearing elements sampled at th
 4. Before cloning, refuse any element with a hyphen in its tag name, including the moved root. Show “This element contains `<my-widget>`, whose own code would run for a preview copy; nothing was queued.” This check applies only to copies.
 5. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
 
-The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror changes to the original's inline style, styling oid and forced state onto the copy. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
+The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror the original's inline style, styling oid and forced state immediately. Watch the original subtree for text, attribute and child changes. Recheck the copy restrictions and rebuild the sanitized copy at most once per animation frame. If a change makes the copy unsafe, end the preview with the same notice as a list re-render. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
 
 A copy preview reserves both its source and destination lists. Refuse a second move of that element or any move into, out of or within either list with “Undo the previous move in this list (or close Inspect after attaching it) to move another element here” Release both lists when the preview ends. Consecutive CSS `order` moves use the current preview order to describe both positions.
 
@@ -971,22 +971,30 @@ descendant, nested and functional pseudo-class selectors. Report the first
 conflict and how many more there are. Removing the class would change those
 rules too. Before adding a class in a swap or an add, run the same check
 on the target. Include attribute selectors on `class` with equality, word,
-hyphen, prefix, suffix or substring tests. Compare each entire attribute-based selector on each node in the preview check. A conflict requires a node to gain or lose the match. For example, `[class*="col-"]` matching both before and after the swap is safe.
+hyphen, prefix, suffix or substring tests. Compare each attribute-based selector on each node in the preview check, stripping a trailing pseudo-element to test its host. A conflict requires a node to gain or lose the match. For example, `[class*="col-"]` matching both before and after the swap is safe.
 
 **Preview check for swaps and additions.** Skip an inactive media query
-with `unmapped: this width is not active here`. For a state, use the editor's
+with `unmapped: this width is not active here`. Check each container query
+on the element too. If inactive, report “this container condition is not active
+here; the swap cannot be checked on the page”. For a state, use the editor's
 forced-state attribute and refresh its matching rules after changing classes.
 Snapshot every computed property on the edited element, its parent, up to
 50 previous and 50 next element siblings, and the subtrees of the edited
 element and those siblings. Above 200 nodes total, report the count as
-unmapped and skip the toggle. Mark each compared node with a temporary
-attribute and apply `transition: none !important` through an agnt stylesheet
-for both snapshots. Flush restored styles before removing the sheet and
-restoring the attributes in the same task.
-Remove only the edited property's inline or scoped preview, keeping other
-edits. Toggle the class attribute for one synchronous task, read all computed
-properties again and restore the exact class and style attribute strings and
-scoped preview before paint. Page MutationObservers see the class change.
+unmapped and skip the toggle. Include `::before` and `::after` on every node.
+If any compared node has a running transition or animation, skip the probe
+and report “the page is animating here; edit again when it settles”.
+Otherwise pause only `transition-property` on nodes whose transition list
+covers a declaration in the candidate rules or its longhands. Flush restored
+styles before restoring those inline declarations exactly.
+
+Keep individual checks for live hints. For hints and Attach, check all proposed
+class changes on each element together. Remove their inline and scoped
+previews while keeping other edits. Apply all the classes in one synchronous
+task, read computed properties again and restore the exact class and style
+attribute strings and scoped previews before paint. Page MutationObservers
+see the class changes. A joint mismatch marks every proposal for that element
+unmapped and names the first differing node and property.
 Require identical computed styles. Report the first difference and the winning
 selector when the CSSOM identifies it, for example
 `unmapped: swapping p-4 → p-6 would not reproduce the preview (padding-top would be 8px; .p-2 wins)`.
@@ -1160,8 +1168,9 @@ One cell per axis is the minimum. If an axis outgrows a fixed track list
 (including numeric repeats), **Add a track** appends one `1fr` track through
 the grid editor as a separate step. Track sizes remain in the grid editor.
 
-The header has **Close** or, in sheet mode, **Back**. The fixed footer
-holds **Assign children** and the **CSS** field on one line.
+The **Areas** tab keeps **CSS** in the footer. The **Children** tab keeps
+**Assign children** in the footer. Short sheets put both tabs in the
+header row beside **Close**.
 
 Each element child shows its computed `grid-area`. Choose names in the
 selects and press **Assign children** to commit the selected placements

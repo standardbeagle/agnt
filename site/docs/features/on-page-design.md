@@ -121,6 +121,10 @@ an excerpt and its source.
   Hover over a label to see the full CSS property name. Number fields grow
   with their value. Choose units from the `px ▾` menu and use Up/Down to
   step a value (Shift for ten).
+  The panel normally uses at most 70vh and fits below its top edge with
+  8px to spare at the bottom of the window. An editor sheet can expand the
+  panel upward to make room for about 320px of content. Closing the sheet
+  restores the previous size and position unless you moved the panel.
   The unit menu opens against its button. Other popovers span the panel's content width. A fade at the bottom means
   there's more to scroll. When a popover fills the area above the footer,
   use **← Back** to return to the panel.
@@ -197,10 +201,11 @@ one rectangle. Red outlines show what to fix before the page updates.
 
 Add or remove cells along any edge. Edit track sizes in the grid editor.
 When the map outgrows the track list, **Add a track** extends it in a
-separate undo step. To place children, choose their areas and click
-**Assign children**. The footer keeps this button and the **CSS** field in
-view while you scroll. Use **Close** in the header or **Back** in sheet
-mode. A fade above the footer means more rows are below. One undo restores all those placements.
+separate undo step. The **Areas** tab keeps **CSS** in the footer.
+Switch to **Children**, choose each child's area and click **Assign children**
+in the footer. One undo restores all those placements. Short sheets put the
+tabs in the header row beside **Close**. A fade above the footer means more
+rows are below.
 
 ### Filters
 
@@ -300,8 +305,10 @@ a move. If anything has shifted, choose the position again. Your AI
 assistant gets instructions to change the document order in the source.
 For a framework list rendered from data, the request suggests reordering the data.
 
-If the page adds, removes or reorders children in either list, Inspect
-clears the copy preview and keeps the move queued. Open **CHANGED** and
+The copy follows changes to text, attributes and children inside the moved
+element. If a change makes the copy unsafe or the page adds, removes or
+reorders items in either list, Inspect clears the preview and keeps the move
+queued. Open **CHANGED** and
 choose **Undo** beside a move to remove just that request. Later edits stay
 in place.
 
@@ -397,12 +404,15 @@ Before suggesting a swap or addition, Inspect compares every computed style
 on the element, its parent, up to 50 siblings on either side and the
 descendants of the element and those siblings. Above 200 nodes total,
 Inspect reports the count and skips the class suggestion.
-It pauses transitions on those nodes during the check so it can see the
-final values. It removes only that property's
-preview, toggles the class attribute for one synchronous task, then restores
-the exact class and style attributes and any scoped preview before paint.
-Page MutationObservers see the class change. Inspect forces the chosen state
-for this check. At an inactive breakpoint it reports “this width is not active here”.
+The check includes each node’s `::before` and `::after`. Inspect skips the
+suggestion while any of those nodes is animating or a required media or
+container query is inactive. Otherwise it temporarily disables transitions
+only on nodes whose transition list covers a property the classes can change.
+Inspect tries all proposed classes for the element together, removing
+their previews and forcing the chosen state. It restores the exact class
+and style attributes and scoped previews before paint. Page MutationObservers
+see the class changes. If the combination changes the result, the hint
+names the affected node and property.
 If another class wins, the hint names the first differing property and the
 winning selector when readable. For example, replacing `p-4` with `p-6`
 can leave `p-2` winning with 8px of padding.

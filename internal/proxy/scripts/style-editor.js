@@ -470,7 +470,7 @@
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
       scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
       // Hover replay reuses forced-state selectors and the scoped rule map.
-      flushScoped: flushScoped, hoverCss: pageStateCss, forceAttribute: FORCE_STATE_ATTR, oidAttribute: SCOPE_OID_ATTR,
+      flushScoped: flushScoped, containerMatches: containerMatches, hoverCss: pageStateCss, forceAttribute: FORCE_STATE_ATTR, oidAttribute: SCOPE_OID_ATTR,
       hasHover: function(el) {
         var rules = scopedRules[el.getAttribute(SCOPE_OID_ATTR)];
         return !!(rules && rules[':hover'] && Object.keys(rules[':hover']).length);
@@ -6273,9 +6273,9 @@
     return oid;
   }
 
-  // A source probe can omit one preview without reordering declarations
+  // A source probe can omit several previews without reordering declarations
   // or changing the editor's ledger.
-  function flushScoped(skipOid, skipScope, skipProp) {
+  function flushScoped(skipOid, omitted) {
     var el = document.getElementById(SCOPED_STYLE_ID);
     if (!el) {
       el = document.createElement('style');
@@ -6288,7 +6288,7 @@
       for (var label in byScope) {
         var body = '';
         for (var prop in byScope[label]) {
-          if (oid === skipOid && label === skipScope && prop === skipProp) continue;
+          if (oid === skipOid && omitted.some(function(ch) { return label === ch.scope && prop === ch.property; })) continue;
           body += prop + ': ' + byScope[label][prop] + ' !important; ';
         }
         if (!body) continue;
@@ -20014,7 +20014,7 @@
 
   // Each pass owns fresh placeholders. A slow queue lookup can never overwrite
   // a later edit, a new Attach pass, or a timed-out attachment.
-  function mapPendingSources() {
+  function mapPendingSources(attaching) {
     if (!extensions.source && !extensionLoads.source && !(window.__devtool_style_editor_ext_src || {}).source) return;
     var pending = [], closed = false, mapper;
     function mapOne(ch, el) {
@@ -20028,8 +20028,8 @@
         resolve({ kind: 'unmapped', reason: err.message || 'source mapping failed' });
       }
       function run(api) {
-        if (!mapper) mapper = api.batch();
-        return mapper(ch, el);
+        if (!mapper) mapper = api.batch(attaching);
+        return mapper(ch, el, slot);
       }
       try {
         if (!extensions.source && !extensionLoads.source) {
@@ -20045,6 +20045,7 @@
       ledger.changes.forEach(function(ch) { mapOne(ch, ledger.element); });
     });
     pendingRuleEdits().forEach(function(re) { mapOne(re, null); });
+    if (!pending.length && mapper) mapper.prove();
     refreshSourceRows();
     if (!pending.length) return;
     var stop;
@@ -20054,6 +20055,7 @@
         if (closed) return;
         closed = true;
         clearTimeout(timer);
+        if (mapper) mapper.prove();
         refreshSourceRows();
         done();
       }
@@ -20602,7 +20604,7 @@
 
     // Snapshot and drain synchronously, including when close() discards
     // the editor state or a frame immediately sends another operation.
-    var wait = mapPendingSources();
+    var wait = mapPendingSources(true);
     var blocks = buildGroupedAttachments(gone);
     var ruleRes = buildRuleEditAttachments(true);
     var attachedRuleIds = {};

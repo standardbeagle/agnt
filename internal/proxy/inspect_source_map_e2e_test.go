@@ -74,11 +74,15 @@ div { width:200px; height:40px }
 		se.editProperty('padding','24px');
 		var swap = se.attachChanges().changes[0].sourceMap;
 		se.close();
-		var el = __i.page('conflict');
-		se.open(el);
+		se.open(__i.page('conflict'));
+		se.editProperty('padding','24px');
+		return swap;`, &got.Swap)
+	// The preview itself starts a transition. Retry the edit after it settles.
+	require.NoError(t, cdp.Run(ctx, cdp.Poll("__i.page('conflict').getAnimations().length === 0", nil)))
+	evalJSON(ctx, t, `var se = __i.cw().__devtool_style_editor, el = __i.page('conflict');
 		se.editProperty('padding','24px');
 		var conflict = se.attachChanges().changes[0].sourceMap;
-		return {Swap:swap, Conflict:conflict, Classes:el.className, Padding:__i.cw().getComputedStyle(el).paddingTop};`, &got)
+		return {Conflict:conflict, Classes:el.className, Padding:__i.cw().getComputedStyle(el).paddingTop};`, &got)
 	require.Equal(t, "class-swap", got.Swap.Kind)
 	require.Equal(t, "p-4", got.Swap.From)
 	require.Equal(t, "p-6", got.Swap.To)
@@ -87,4 +91,47 @@ div { width:200px; height:40px }
 	require.Contains(t, got.Conflict.Reason, ".p-2 wins")
 	require.Equal(t, "p-2  p-4", got.Classes)
 	require.Equal(t, "24px", got.Padding)
+}
+
+func TestE2E_InspectSourceMapCombinedAndGeneratedContent(t *testing.T) {
+	page := `<!doctype html><html><head>
+<style>/*! tailwindcss */.p-4{padding:16px}.p-6{padding:24px}.m-4{margin:16px}.m-6{margin:24px}</style>
+<style>
+[class~="p-6"][class~="m-6"] { opacity: .5 }
+#generated[class~="p-6"]::before { content: "x" }
+</style></head><body>
+<div id="joint" class="p-4 m-4">Joint</div>
+<div id="generated" class="p-4">Generated</div></body></html>`
+	ctx := startInspectFixture(t, 1280, 900, page, "joint")
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`(function(){
+			var se = __i.cw().__devtool_style_editor;
+			se.open(__i.page('joint'));
+			se._loadExtension('source').then(function(){window.sourceReady = true;});
+		})()`, nil),
+		cdp.Poll("window.sourceReady === true", nil)))
+	type mapping struct{ Kind, Reason string }
+	var got struct {
+		Single, Generated mapping
+		Joint             []mapping
+	}
+	evalJSON(ctx, t, `var se = __i.cw().__devtool_style_editor;
+		se.editProperty('padding','24px');
+		var single = se.attachChanges().changes[0].sourceMap;
+		se.editProperty('margin','24px');
+		var joint = se.attachChanges().changes.map(function(ch){return ch.sourceMap;});
+		se.close();
+		se.open(__i.page('generated'));
+		se.editProperty('padding','24px');
+		return {Single:single, Joint:joint, Generated:se.attachChanges().changes[0].sourceMap};`, &got)
+	require.Equal(t, "class-swap", got.Single.Kind)
+	require.Len(t, got.Joint, 2)
+	for _, m := range got.Joint {
+		require.Equal(t, "unmapped", m.Kind)
+		require.Contains(t, m.Reason, "the class changes for this element together would not reproduce the preview")
+		require.Contains(t, m.Reason, "opacity")
+		require.Contains(t, m.Reason, "#joint")
+	}
+	require.Equal(t, "unmapped", got.Generated.Kind)
+	require.Contains(t, got.Generated.Reason, "::before")
 }

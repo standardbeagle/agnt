@@ -273,10 +273,19 @@ it('never adds an unscoped class for a container edit', async () => {
 
 it('matches the exact named, unnamed and combined container scope', async () => {
   const named = '@container card (width > 10px)', unnamed = '@container (width > 10px)', media = '@media (width > 20px)';
-  const {map} = await boot('/*! tailwindcss */.base{padding:24px}'+named+'{.named{padding:24px}}'+
+  const {map,win} = await boot('/*! tailwindcss */.base{padding:24px}'+named+'{.named{padding:24px}}'+
     unnamed+'{.unnamed{padding:24px}}'+media+'{'+named+'{.combined{padding:24px}}}');
+  // jsdom has no container layout. Emulate the browser matching both
+  // queries by returning the sentinel written inside the probe rule.
+  const read = win.getComputedStyle;
+  win.getComputedStyle = (node, pseudo) => {
+    const probe = win.document.getElementById('__devtool_container_probe');
+    if (probe) return {getPropertyValue: () => probe.textContent.match(/--__devtool-query-match: (\S+)/)[1]};
+    return read(node,pseudo);
+  };
   for (const [scope,add] of [['inline','base'],[named,'named'],[unnamed,'unnamed'],[media+' '+named,'combined']]) {
-    expect(map('padding','24px',scope)).toMatchObject({kind:'class-add',add});
+    const result = map('padding','24px',scope);
+    expect(result,result.reason).toMatchObject({kind:'class-add',add});
   }
 });
 
@@ -520,8 +529,9 @@ it('requires Tailwind evidence in a utilities layer', async () => {
 
 it('pauses transitions during a losing padding swap and cleans up', async () => {
   const {win,el,map} = await boot('/*! tailwindcss */.p-6{padding:24px}.p-2{padding:8px}.p-4{padding:16px}', 'p-2 p-4');
-  el.style.transition = 'padding 200ms';
+  el.style.cssText = 'transition-property: padding-top !important; transition-duration: 200ms';
   el.insertAdjacentHTML('afterend','<aside><i></i></aside>');
+  el.nextElementSibling.style.transitionProperty = 'opacity';
   const before = win.document.documentElement.outerHTML;
   const original = win.getComputedStyle;
   // jsdom has no transitions. Return the start snapshot until CSS disables them.
@@ -531,11 +541,9 @@ it('pauses transitions during a losing padding swap and cleans up', async () => 
     if (node === el) {
       if (el.classList.contains('p-4')) start = style;
       else {
-        const sheet = win.document.querySelector('style#__devtool_class_probe');
-        const rule = sheet && sheet.sheet.cssRules[0];
-        paused = rule && rule.style.getPropertyValue('transition') === 'none' &&
-          rule.style.getPropertyPriority('transition') === 'important' &&
-          [el,el.parentElement,el.nextElementSibling,el.nextElementSibling.firstChild].every(n => n.matches(rule.selectorText));
+        paused = el.style.transitionProperty === 'none' &&
+          el.style.getPropertyPriority('transition-property') === 'important' &&
+          el.style.transitionDuration === '200ms' && el.nextElementSibling.style.transitionProperty === 'opacity';
         if (!paused) return start;
       }
     }
@@ -577,4 +585,76 @@ it('checks the pseudo box itself before suggesting a utility swap', async () => 
   });
   expect(el.className).toBe('small');
   expect(el.hasAttribute('data-agnt-force-state')).toBe(false);
+});
+
+it('checks both swaps together for live hints and Attach', async () => {
+  const {se,el,attached} = await boot('/*! tailwindcss */'+pair+'.m-4{margin:16px}.m-6{margin:24px}</style><style>'+
+    '[class~="p-6"][class~="m-6"]{opacity:0.5}', 'p-4 m-4');
+  se.open(el);
+  se.editProperty('padding','24px');
+  expect(se.attachChanges().changes[0].sourceMap.to).toBe('p-6');
+  se.editProperty('margin','24px');
+  const before = el.outerHTML;
+  function check(changes) {
+    expect(changes).toHaveLength(2);
+    for (const ch of changes) expect(ch.sourceMap).toEqual({kind:'unmapped',
+      reason:expect.stringMatching(/the class changes for this element together would not reproduce the preview .*#a.*opacity/)});
+  }
+  check(se.attachChanges().changes);
+  await se.attachStyleEdits();
+  check(attached[0].changes);
+  expect(el.outerHTML).toBe(before);
+});
+
+it('checks pseudo-element attribute selectors against the host', async () => {
+  const {map} = await boot(layer+'</style><style>[class~="p-6"]::before{content:"x"}','p-4');
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('[class~="p-6"]::before')});
+});
+
+it.each(['::before','::after'])('checks generated %s styles on descendants', async pseudo => {
+  const {map,win,el} = await boot(layer,'p-4');
+  el.innerHTML = '<b></b>';
+  const read = win.getComputedStyle;
+  win.getComputedStyle = (node, box) => {
+    if (node !== el.firstChild || box !== pseudo) return read(node,box);
+    const style = win.document.createElement('span').style;
+    style.content = '"x"';
+    style.opacity = el.className === 'p-6' ? '0' : '1';
+    return style;
+  };
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining(pseudo+' opacity')});
+});
+
+it('declines an inactive container even when both snapshots would match', async () => {
+  const scope = '@container card (width > 10px)';
+  const {map,win} = await boot('/*! tailwindcss */'+scope+'{'+pair+'}', 'p-4');
+  win.CSS = {...win.CSS, supports:()=>true};
+  expect(map('padding','24px',scope)).toEqual({kind:'unmapped',
+    reason:'this container condition is not active here; the swap cannot be checked on the page'});
+});
+
+it('leaves a running animation in a neighbouring subtree alone', async () => {
+  const {map,win,el} = await boot(layer,'p-4');
+  el.insertAdjacentHTML('afterend','<aside><b></b></aside>');
+  el.nextSibling.firstChild.getAnimations = () => [{playState:'running'}];
+  const observer = new win.MutationObserver(() => {});
+  observer.observe(el.parentNode,{subtree:true,attributes:true,attributeFilter:['class','data-devtool-class-probe']});
+  expect(map()).toEqual({kind:'unmapped',reason:'the page is animating here; edit again when it settles'});
+  expect(observer.takeRecords()).toHaveLength(0);
+  observer.disconnect();
+});
+
+it('probes one swap and one addition in a single Attach toggle', async () => {
+  const {win,el,se,attached} = await boot('/*! tailwindcss */'+pair+'.m-6{margin:24px}', 'p-4');
+  se.open(el);
+  se.editProperty('padding','24px');
+  se.editProperty('margin','24px');
+  const toggles = [];
+  const observer = new win.MutationObserver(records => toggles.push(...records.map(r => r.oldValue)));
+  observer.observe(el,{attributeFilter:['class'],attributeOldValue:true});
+  await se.attachStyleEdits();
+  observer.disconnect();
+  expect(toggles).toEqual(['p-4','p-6','p-6 m-6']);
+  expect(el.className).toBe('p-4');
+  expect(attached[0].changes.map(ch => ch.sourceMap.kind)).toEqual(['class-swap','class-add']);
 });

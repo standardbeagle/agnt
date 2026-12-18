@@ -99,11 +99,12 @@
 
     var structural = /:(?:(?:nth(?:-last)?|first|last|only)-(?:child|of-type)|empty)(?![\w-])|:has\(|[+~]/i;
 
-    function canPreview(el, parent, order) {
+    function canPreview(el, parent, order, rechecking) {
+      function reject(message) { return rechecking ? false : refuse(message); }
       var nodes = order ? [] : [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
       for (var i = 0; i < nodes.length; i++) {
         var tag = nodes[i].localName;
-        if (tag.indexOf('-') !== -1) return refuse('This element contains <' + tag +
+        if (tag.indexOf('-') !== -1) return reject('This element contains <' + tag +
           '>, whose own code would run for a preview copy; nothing was queued.');
       }
       var ids = new Set(), selectors = new Set();
@@ -116,7 +117,7 @@
         var ref = node.getAttribute('href') || node.getAttribute('xlink:href');
         return ref && ref.charAt(0) === '#' && ids.has('#' + host.escapeIdent(ref.slice(1)));
       });
-      if (localSVG) return refuse('This SVG uses local IDs that the preview copy cannot carry; nothing was queued.');
+      if (localSVG) return reject('This SVG uses local IDs that the preview copy cannot carry; nothing was queued.');
 
       var hasControls = nodes.some(function(node) { return node.matches(controls + ',option,optgroup'); });
       var structuralMatch;
@@ -145,11 +146,11 @@
           })) selectors.add(sel);
         });
       });
-      if (structuralMatch) return refuse('Styles in this list depend on element order (e.g. ' +
+      if (structuralMatch) return reject('Styles in this list depend on element order (e.g. ' +
         structuralMatch + '); the preview cannot show them correctly, so nothing was queued.');
       if (!selectors.size) return true;
       var first = selectors.values().next().value;
-      return refuse('This element is styled through ' + first +
+      return reject('This element is styled through ' + first +
         (selectors.size > 1 ? ' (and ' + (selectors.size - 1) + ' more)' : '') +
         ', which the preview copy cannot carry; nothing was queued.');
     }
@@ -199,6 +200,7 @@
       }
       sanitize(copy);
       Array.prototype.forEach.call(copy.querySelectorAll('*'), sanitize);
+      copy.removeAttribute(sourceAttr);
       copy.setAttribute('data-devtool-move-copy', '');
       copy.setAttribute('aria-hidden', 'true');
       copy.setAttribute('inert', '');
@@ -301,7 +303,7 @@
         excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'copy',
         original: summary(from), current: summary(to), source: null, fixedNote: note
       };
-      var preview, copy, observer, active;
+      var preview, copy, observer, active, rebuildFrame;
       function endPreview() {
         host.endCopyPreview(change);
       }
@@ -312,6 +314,8 @@
         if (!order) {
           if (!copy) return;
           observer.disconnect();
+          if (rebuildFrame != null) window.cancelAnimationFrame(rebuildFrame);
+          rebuildFrame = null;
           copies.splice(copies.indexOf(active), 1);
           active = null;
           window.removeEventListener('pagehide', endPreview);
@@ -330,7 +334,7 @@
         copy = standIn(el);
         active = { source: el, copy: copy, old: old, parent: parent };
         copies.push(active);
-        // Only mirror styling inputs. Keep the sanitized identity and inert
+        // Mirror editor styling inputs immediately. Keep the sanitized identity and inert
         // controls intact, including when a first resize assigns an oid.
         function mirror(name) {
           var value = el.getAttribute(name);
@@ -338,40 +342,54 @@
           if (value === null) copy.removeAttribute(name);
           else copy.setAttribute(name, value);
         }
-        // A media placeholder was built from scratch instead of cloned.
-        mirror('data-devtool-oid');
-        mirror(host.forceAttribute);
-        observer = new MutationObserver(function(records) {
-          var listChanged = records.some(function(record) {
-            return record.type === 'childList' && (record.target === old || record.target === parent);
-          });
-          if (!listChanged && el.isConnected && el.parentNode === old && copy.isConnected && copy.parentNode === parent) {
-            var edited = false;
-            records.forEach(function(record) {
-              if (record.type !== 'attributes') return;
-              mirror(record.attributeName);
-              edited = true;
-            });
-            if (edited) host.previewChanged(el);
-            return;
-          }
+        function stale() {
           endPreview();
           host.showNotice(content || host.panel(),
             'The page re-rendered this list; the move is still queued but no longer previewed.');
+        }
+        function rebuild() {
+          rebuildFrame = null;
+          if (!canPreview(el, parent, false, true)) return stale();
+          var fresh = standIn(el);
+          // Our replacement must not invalidate the destination list.
+          observer.disconnect();
+          parent.replaceChild(fresh, copy);
+          active.copy = copy = fresh;
+          observe();
+          host.previewChanged(el);
+        }
+        observer = new MutationObserver(function(records) {
+          if (!el.isConnected || el.parentNode !== old || !copy.isConnected || copy.parentNode !== parent) return stale();
+          var edited = false;
+          for (var i = 0; i < records.length; i++) {
+            var record = records[i], name = record.attributeName;
+            if (record.target === old || record.target === parent) return stale();
+            if (!el.contains(record.target)) continue;
+            if (record.target === el && (name === 'style' || name === 'data-devtool-oid' || name === host.forceAttribute)) {
+              mirror(name);
+              edited = true;
+            } else if (rebuildFrame == null) {
+              rebuildFrame = window.requestAnimationFrame(rebuild);
+            }
+          }
+          if (edited) host.previewChanged(el);
         });
-        // Watch direct children only, including the path to each parent so
-        // replacing an entire list also invalidates the preview.
         function watch(node) {
           for (; node; node = node.parentNode) observer.observe(node, { childList: true });
         }
-        observer.observe(el, { attributeFilter: ['style', 'data-devtool-oid', host.forceAttribute] });
-        // Our insert precedes observation and restore disconnects before removal.
+        function observe() {
+          // A media placeholder was built from scratch instead of cloned.
+          mirror('data-devtool-oid');
+          mirror(host.forceAttribute);
+          observer.observe(el, { attributes: true, characterData: true, childList: true, subtree: true });
+          watch(old);
+          if (old !== parent) watch(parent);
+        }
         parent.insertBefore(copy, anchor);
-        watch(old);
-        if (old !== parent) watch(parent);
         preview = sheet('copy');
         preview.textContent = '[' + sourceAttr + ']{display:none !important}';
         el.setAttribute(sourceAttr, '');
+        observe();
         if (getComputedStyle(el).display !== 'none') {
           restore();
           return refuse('The page overrides the copy preview. Nothing was queued.');
