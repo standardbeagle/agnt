@@ -1,6 +1,6 @@
 # Changelog - agnt
 
-## [Unreleased]
+## [0.18.0] - 2026-12-17
 
 ### Added
 - Paddle adds `subscription-webhooks-replayed` and `pause-resume`, checks upgrade entitlements, recovery and refund amounts, and fixes deferred credits, refund limits, scheduling and overdue resumes.
