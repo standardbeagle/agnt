@@ -78,7 +78,7 @@ body { font-family: 'Local Face', sans-serif; padding: 40px; }
 		cdp.EmulateViewport(1280, 800),
 		cdp.Navigate("http://"+ps.ListenAddr+"/"),
 		cdp.Poll(`(function(){ var f=document.querySelector('iframe'), c=f&&f.contentWindow;
-		  return !!(c && c.__devtool_style_editor && c.document.getElementById('t') && c.document.fonts.status === 'loaded'); })()`,
+		  return !!(c && c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded())) && c.document.getElementById('t') && c.document.fonts.status === 'loaded'); })()`,
 			nil, cdp.WithPollingTimeout(30*time.Second)),
 		cdp.Evaluate(inspectJS, &ignored),
 		cdp.Sleep(500*time.Millisecond)))

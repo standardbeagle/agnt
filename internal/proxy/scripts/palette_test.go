@@ -263,11 +263,13 @@ func TestPaletteDismissAndReshow(t *testing.T) {
 	// context-aware controls). The teardown is silent — teardown(false), not
 	// hide() — because a re-selection is not a deselect: a deselect closes
 	// nothing in the editor, but it takes the resize handles away.
-	if !strings.Contains(paletteJS, "function show(element)") {
+	// show(element, selection): the selection is the whole multi-selection,
+	// which the palette keeps clear of.
+	if !strings.Contains(paletteJS, "function show(element, selection)") {
 		t.Fatal("palette show() function not found")
 	}
 	// The first call inside show() (after the element guard) is the teardown.
-	showStart := strings.Index(paletteJS, "function show(element)")
+	showStart := strings.Index(paletteJS, "function show(element, selection)")
 	if showStart < 0 {
 		t.Fatal("show() function start index not found")
 	}
@@ -291,12 +293,34 @@ func TestPaletteAdditiveNotReplacement(t *testing.T) {
 		"__devtool-style-highlight", // style-editor highlight id
 		"__devtool-design-overlay",  // design selection overlay id
 		"__devtool-design-controls", // design controls id
-		"window.__devtool_style",    // style-editor public API namespace
 	}
 	for _, bad := range forbidden {
 		if strings.Contains(paletteJS, bad) {
 			t.Errorf("palette must not reference %q — palette is additive, not a replacement for inspect/design panels", bad)
 		}
+	}
+
+	// Two sanctioned uses of the style editor's API, each read-or-queue only:
+	// Delete queues the removal (the user's decision, 2026-12-17) so the AI is
+	// told, and placement reads the multi-selection to keep clear of it.
+	// Anything else from that namespace is a takeover.
+	for i, rest := 0, paletteJS; ; i++ {
+		at := strings.Index(rest, "window.__devtool_style_editor")
+		if at < 0 {
+			break
+		}
+		end := at + 400
+		if end > len(rest) {
+			end = len(rest)
+		}
+		use := rest[at:end]
+		if !strings.Contains(use, "queueRemove") && !strings.Contains(use, "getSelection") {
+			t.Errorf("palette use %d of window.__devtool_style_editor is neither Delete's queueRemove nor a selection read:\n%s", i+1, use)
+		}
+		rest = rest[at+1:]
+	}
+	if !strings.Contains(paletteJS, "queueRemove(") {
+		t.Error("palette Delete must queue the removal through the style editor's queueRemove")
 	}
 
 	// And the palette's own DOM id must not collide with existing modules.
@@ -320,8 +344,10 @@ func TestPaletteLiveMutationViaInlineStyle(t *testing.T) {
 	if !strings.Contains(paletteJS, "function applyAction(action)") {
 		t.Error("palette delete control must route through applyAction()")
 	}
-	if !strings.Contains(paletteJS, "parent.removeChild(state.selectedElement)") {
-		t.Error("palette delete action must call parent.removeChild(selectedElement)")
+	// Delete is a queued change the AI is told about, previewed without
+	// removing the node (so undo is exact): it never removes the element.
+	if strings.Contains(paletteJS, "removeChild(state.selectedElement)") {
+		t.Error("palette delete must queue a removal, not remove the element from the DOM")
 	}
 }
 

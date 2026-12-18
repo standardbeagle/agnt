@@ -54,7 +54,7 @@ func TestE2E_Inspect_EditorShots(t *testing.T) {
 	t.Cleanup(tcancel)
 	var ignored any
 	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900), cdp.Navigate("http://"+ps.ListenAddr+"/"),
-		cdp.Poll(`(function(){ var f=document.querySelector('iframe'), c=f&&f.contentWindow; return !!(c && c.__devtool_style_editor && c.document.getElementById('grid')); })()`,
+		cdp.Poll(`(function(){ var f=document.querySelector('iframe'), c=f&&f.contentWindow; return !!(c && c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded())) && c.document.getElementById('grid')); })()`,
 			nil, cdp.WithPollingTimeout(30*time.Second)),
 		cdp.Evaluate(inspectJS, &ignored)))
 	shot := func(name string) {
@@ -108,7 +108,7 @@ func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 	t.Cleanup(tcancel)
 	var ignored any
 	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900), cdp.Navigate("http://"+ps.ListenAddr+"/"),
-		cdp.Poll(`(function(){ var f=document.querySelector('iframe'), c=f&&f.contentWindow; return !!(c && c.__devtool_style_editor && c.document.getElementById('grid')); })()`,
+		cdp.Poll(`(function(){ var f=document.querySelector('iframe'), c=f&&f.contentWindow; return !!(c && c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded())) && c.document.getElementById('grid')); })()`,
 			nil, cdp.WithPollingTimeout(30*time.Second)),
 		cdp.Evaluate(inspectJS, &ignored)))
 	for _, pw := range []int{320, 360} {

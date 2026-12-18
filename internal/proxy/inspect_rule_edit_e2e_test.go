@@ -58,7 +58,7 @@ func startRuleEditInspectPage(t *testing.T, w, h int64) context.Context {
 		cdp.Navigate("http://"+ps.ListenAddr+"/"),
 		cdp.Poll(`(function(){
 		  var f=document.querySelector('iframe'), c=f&&f.contentWindow, host=document.getElementById('__devtool-root');
-		  return !!(c && c.__devtool_style_editor && c.__devtool_palette &&
+		  return !!(c && c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded())) && c.__devtool_palette &&
 		    c.document.getElementById('c6') && host && host.shadowRoot &&
 		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
 		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),

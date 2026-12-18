@@ -93,6 +93,18 @@ type inspectState struct {
 
 func startInspectPage(t *testing.T, w, h int64, zoom string) context.Context {
 	t.Helper()
+	return startInspectPageOpts(t, w, h, zoom, true)
+}
+
+// startInspectPageOpts opens the Inspect test page. With preload, it also
+// loads the on-demand style editor before returning, so a test can drive its
+// API synchronously; without, the editor is still the loader's stand-in.
+func startInspectPageOpts(t *testing.T, w, h int64, zoom string, preload bool) context.Context {
+	t.Helper()
+	editorReady := "c.__devtool_style_editor"
+	if preload {
+		editorReady = "c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded()))"
+	}
 	skipIfNoBrowser(t)
 	backend := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -115,7 +127,7 @@ func startInspectPage(t *testing.T, w, h int64, zoom string) context.Context {
 		cdp.Navigate("http://"+ps.ListenAddr+"/"),
 		cdp.Poll(`(function(){
 		  var f=document.querySelector('iframe'), c=f&&f.contentWindow, host=document.getElementById('__devtool-root');
-		  return !!(c && c.__devtool_style_editor && c.__devtool_transform && c.__devtool_palette &&
+		  return !!(c && `+editorReady+` && c.__devtool_transform && c.__devtool_palette &&
 		    c.document.getElementById('box-c') && host && host.shadowRoot &&
 		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
 		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
