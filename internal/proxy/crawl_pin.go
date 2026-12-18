@@ -14,6 +14,10 @@ type crawlRouter struct {
 	shared http.RoundTripper
 }
 
+// Unwrap is the shared transport every non-crawl request goes through: the
+// TLS fallback for an HTTPS target, else the swappable base pool.
+func (r crawlRouter) Unwrap() http.RoundTripper { return r.shared }
+
 func (r crawlRouter) RoundTrip(req *http.Request) (*http.Response, error) {
 	if nonce := req.Header.Get("X-Agnt-Crawl-Run"); nonce != "" {
 		if p, ok := r.server.crawlPins.Load(nonce); ok {

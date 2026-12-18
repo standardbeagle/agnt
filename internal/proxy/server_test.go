@@ -96,6 +96,10 @@ func extractHTTPTransport(t *testing.T, ps *ProxyServer) *http.Transport {
 	require.True(t, ok, "expected ChaosTransport wrapper, got %T", ps.proxy.Transport)
 
 	underlying := chaosTransport.underlying
+	// Ordinary requests pass through the crawl router to the shared chain.
+	if r, ok := underlying.(crawlRouter); ok {
+		underlying = r.Unwrap()
+	}
 	// For HTTPS targets, a TLSFallbackTransport may sit between Chaos and
 	// the raw *http.Transport — unwrap it too.
 	if fb, ok := underlying.(*TLSFallbackTransport); ok {
@@ -130,10 +134,7 @@ func TestNewProxyServer_TLSBypassEmitsAgentVisibleDiagnostic(t *testing.T) {
 	ps, err := NewProxyServer(config)
 	require.NoError(t, err)
 
-	chaos, ok := ps.proxy.Transport.(*ChaosTransport)
-	require.True(t, ok, "expected ChaosTransport wrapper, got %T", ps.proxy.Transport)
-	fb, ok := chaos.underlying.(*TLSFallbackTransport)
-	require.True(t, ok, "HTTPS target should wire a TLSFallbackTransport")
+	fb := servingFallback(t, ps)
 	require.NotNil(t, fb.onSkipped, "fallback transport must carry an onSkipped callback")
 
 	// Simulate the cert-verification fallback firing once.
@@ -711,4 +712,18 @@ func TestRestartBackoff_StatsIncludesBackoffInfo(t *testing.T) {
 	ps.advanceBackoff()
 	stats = ps.Stats()
 	assert.Equal(t, 4*time.Second, stats.BackoffDelay, "should show 4s base backoff (3 advances)")
+}
+
+// servingFallback is the TLS fallback the proxy's serving chain (chaos, then
+// the crawl router) actually sends ordinary requests through.
+func servingFallback(t *testing.T, ps *ProxyServer) *TLSFallbackTransport {
+	t.Helper()
+	chaos, ok := ps.proxy.Transport.(*ChaosTransport)
+	require.True(t, ok, "expected ChaosTransport wrapper, got %T", ps.proxy.Transport)
+	router, ok := chaos.underlying.(crawlRouter)
+	require.True(t, ok, "expected the crawl router under chaos, got %T", chaos.underlying)
+	fb, ok := router.Unwrap().(*TLSFallbackTransport)
+	require.True(t, ok, "HTTPS target should route ordinary requests through a TLSFallbackTransport, got %T", router.Unwrap())
+	require.Same(t, ps.tlsFallback, fb, "FlushConnections flushes ps.tlsFallback; it must be the one requests use")
+	return fb
 }

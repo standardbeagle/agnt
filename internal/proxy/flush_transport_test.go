@@ -42,10 +42,7 @@ func TestFlushConnections_KeepsTLSFallbackForSelfSignedBackend(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { ps.pageTracker.Stop(); ps.StopChaos() })
 
-	chaos, ok := ps.proxy.Transport.(*ChaosTransport)
-	require.True(t, ok)
-	before, ok := chaos.underlying.(*TLSFallbackTransport)
-	require.True(t, ok, "HTTPS target should wire a TLSFallbackTransport")
+	before := servingFallback(t, ps)
 
 	// The backend's certificate is self-signed: this only succeeds through
 	// the fallback, which is allowed here because the target is loopback.
@@ -55,8 +52,7 @@ func TestFlushConnections_KeepsTLSFallbackForSelfSignedBackend(t *testing.T) {
 
 	ps.FlushConnections()
 
-	after, ok := chaos.underlying.(*TLSFallbackTransport)
-	require.True(t, ok, "flush replaced the TLS fallback wrapper with %T", chaos.underlying)
+	after := servingFallback(t, ps)
 	assert.Same(t, before, after, "the wrapper itself must survive a flush")
 	assert.True(t, after.skipped.Load(), "skipped state must survive a flush")
 	assert.NotSame(t, securePool, after.secure.cur.Load(), "the connection pool should have been replaced")
