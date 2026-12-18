@@ -1161,3 +1161,63 @@ func TestFormatPanelMessageBody_GroupedSelectionSubsetAndAutoFixed(t *testing.T)
 	assertContains(t, result, "    #c2 <div id=\"c2\" class=\"card\"> \"B\"\n")
 	assertContains(t, result, "  width: auto → 240px (inline), resized with the handles\n    was auto; now a fixed 240px\n")
 }
+
+func TestFormatPanelMessageBody_StyleEditSeenAtAndNarrowOnly(t *testing.T) {
+	data := map[string]interface{}{
+		"narrowOnly": true,
+		"element":    map[string]interface{}{"tag": "nav", "id": "mobile-nav", "classes": []interface{}{"drawer"}, "text": "Menu"},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property": "padding",
+				"scope":    "@media (max-width: 767px)",
+				"original": "8px",
+				"current":  "16px",
+				"seenAt":   float64(766),
+				"source":   map[string]interface{}{"selector": ".drawer", "sheet": "/styles.css", "value": "8px"},
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "#mobile-nav"}
+	extractStyleEditData(&info, data)
+
+	if !info.NarrowOnly {
+		t.Fatalf("expected NarrowOnly to be extracted as true")
+	}
+	if len(info.StyleChanges) != 1 || info.StyleChanges[0].SeenAt != 766 {
+		t.Fatalf("expected SeenAt == 766, got %+v", info.StyleChanges)
+	}
+
+	result := formatPanelMessageBody("p1", "http://localhost/", "Update mobile nav", nil, []attachmentInfo{info})
+	assertContains(t, result, "style-edit: #mobile-nav\n  note: only on the page below 768px\n  element: <nav id=\"mobile-nav\" class=\"drawer\"> \"Menu\"\n")
+	assertContains(t, result,
+		"  padding: 8px → 16px (@media (max-width: 767px))\n"+
+			"    applies: only @media (max-width: 767px); write it in a @media (max-width: 767px) rule for this element, leaving the base rule alone\n"+
+			"    seen at: 766px in responsive mode\n"+
+			"    rule: .drawer in /styles.css sets padding: 8px\n")
+}
+
+func TestFormatStyleEdit_SeenAtWithoutNarrowOnly(t *testing.T) {
+	data := map[string]interface{}{
+		"element": map[string]interface{}{"tag": "div", "id": "card", "classes": []interface{}{"card"}, "text": "Card"},
+		"changes": []interface{}{
+			map[string]interface{}{
+				"property": "color",
+				"scope":    "@media (max-width: 767px)",
+				"original": "rgb(0, 0, 0)",
+				"current":  "rgb(255, 0, 0)",
+				"seenAt":   float64(766),
+			},
+		},
+	}
+	info := attachmentInfo{Type: "style-edit", Selector: "#card"}
+	extractStyleEditData(&info, data)
+
+	if info.NarrowOnly {
+		t.Fatalf("expected NarrowOnly to be false")
+	}
+	got := formatStyleEditAttachment(info)
+	if strings.Contains(got, "only on the page") {
+		t.Fatalf("did not expect narrow-only note when NarrowOnly is false:\n%s", got)
+	}
+	assertContains(t, got, "    seen at: 766px in responsive mode\n")
+}

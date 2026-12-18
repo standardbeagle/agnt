@@ -124,7 +124,17 @@
     shadowModels: [],
     activeShadowRefresh: null,
     activeGradientRefresh: null,
-    activeGridRefresh: null
+    activeGridRefresh: null,
+    // §4 Narrow-only elements keyed by xpath+fingerprint:
+    // { [key]: { key, xpath, fingerprint, selector, text, changes: [], originalValues: {} } }
+    narrowOnly: {},
+    // §4 Main-window owner session when "Show at this width" is active.
+    frameSession: null,
+    // §4 Frame-side client session when running inside the responsive iframe.
+    frameClient: null,
+    // Internal flags while applying frame ops / previews.
+    applyingFrameOp: false,
+    applyingFramePreview: false
   };
 
   var cssomScratchEl = null;
@@ -231,10 +241,25 @@
     return out;
   }
 
+  function narrowOnlyWithChanges() {
+    var out = [];
+    var map = state.narrowOnly || {};
+    for (var k in map) {
+      if (Object.prototype.hasOwnProperty.call(map, k) && map[k] && map[k].changes && map[k].changes.length > 0) {
+        out.push(map[k]);
+      }
+    }
+    return out;
+  }
+
   function totalPendingChanges() {
     var total = 0;
     for (var i = 0; i < state.ledgers.length; i++) {
       if (state.ledgers[i].changes) total += state.ledgers[i].changes.length;
+    }
+    var narrows = narrowOnlyWithChanges();
+    for (var ni = 0; ni < narrows.length; ni++) {
+      total += narrows[ni].changes.length;
     }
     return total;
   }
@@ -366,6 +391,7 @@
     if (reactSection) {
       content.appendChild(reactSection);
     }
+    updateFrameLockUI();
   }
 
   function refreshSelectionUI(opts) {
@@ -377,6 +403,7 @@
     if (state.panel && state.selectedElement) {
       populatePanelContent(state.panel, state.selectedElement);
     }
+    updateFrameLockUI();
     if (state.selectedElement && !(opts && opts.skipPalette)) {
       dispatchPaletteShow(state.selectedElement);
     }
@@ -458,20 +485,27 @@
     return true;
   }
 
-  function showAtThisWidth() {
+  function showAtThisWidth(opts) {
     if (!state.isOpen || !state.selectedElement) return false;
-    var narrowed = false;
+    var label = editScopeLabel();
+    var condition = mediaConditionFromScope(state.scope, label);
+    if (!condition) return false;
     if (state.selection.length > 1) {
       var prevCount = state.selection.length;
-      var primary = state.selection[0];
+      var primary0 = state.selection[0];
       var msg = 'Narrowed selection from ' + prevCount + ' elements to primary (' +
-        displayName(primary, state.selector) + ') for Show at this width.';
+        displayName(primary0, state.selector) + ') for Show at this width.';
       narrowSelectionToPrimary(msg);
       var note = state.panel ? state.panel.querySelector('#__devtool-style-scope-note') : null;
       if (note) note.textContent = msg;
-      narrowed = true;
     }
-    return narrowed;
+    var primary = state.selectedElement;
+    if (!primary) return false;
+    if (hasUnattachedRuleEditMatching(primary)) {
+      showNotice('warning', 'Rule edit active', 'Attach or undo the rule edit first');
+      return false;
+    }
+    return openShowAtWidthSession(primary, state.scope, label, condition, opts || {});
   }
 
   function getSelection() {
@@ -1435,6 +1469,25 @@
 
     panel.appendChild(titleBar);
     panel.appendChild(createScopeBar());
+
+    // Frame-session lock banner (shown when this element is being edited in responsive frame)
+    var frameLockBanner = document.createElement('div');
+    frameLockBanner.id = '__devtool-style-frame-lock';
+    frameLockBanner.setAttribute('data-frame-locked', '1');
+    frameLockBanner.style.cssText = [
+      'display: none',
+      'align-items: center',
+      'justify-content: space-between',
+      'gap: 8px',
+      'padding: 6px 12px',
+      'background: ' + TOKENS.colors.surfaceAlt,
+      'border-bottom: 1px solid ' + TOKENS.colors.border,
+      'font-size: 12px',
+      'font-weight: 600',
+      'color: ' + TOKENS.colors.primary,
+      'flex-shrink: 0'
+    ].join(';');
+    panel.appendChild(frameLockBanner);
 
     // Scrollable content area
     var content = document.createElement('div');
@@ -4097,8 +4150,16 @@
   // edit, when the caller already wrote it (the palette writes the inline
   // style first, so reading computed here would see the new value).
   function applyInlineStyleEdit(property, newValue, before, inlineBefore, opts) {
+    if (state.frameClient && state.frameClient.active && !state.applyingFramePreview) {
+      commitFrameEdit(property, newValue, {
+        scope: state.scope !== 'base' ? editScopeLabel() : 'inline',
+        original: before
+      });
+      return;
+    }
     var element = state.selectedElement;
     if (!element) return;
+    if (!state.applyingFrameOp && isElementLockedByFrame(element)) return;
     if (state.selection.length > 1) {
       var vals = [];
       for (var mi = 0; mi < state.selection.length; mi++) vals.push(newValue);
@@ -4243,6 +4304,15 @@
   // An edit mirrored from the palette has already been written inline; it
   // moves into the scoped rule and the inline value is put back.
   function applyScopedEdit(element, property, newValue, before, inlineBefore, opts) {
+    if (state.frameClient && state.frameClient.active && !state.applyingFramePreview) {
+      commitFrameEdit(property, newValue, {
+        element: element,
+        scope: editScopeLabel(),
+        original: before
+      });
+      return;
+    }
+    if (!state.applyingFrameOp && isElementLockedByFrame(element)) return;
     var label = editScopeLabel();
     if (inlineBefore !== undefined) {
       if (inlineBefore) element.style.setProperty(property, inlineBefore);
@@ -4357,8 +4427,43 @@
   // before the first edit leaves the ledger). An edit on another element
   // that was already attached is reverted on the page only, and says so.
   function undo() {
+    if (state.frameClient && state.frameClient.active) {
+      return !!sendFrameBarrier('undo');
+    }
     var entry = state.history.pop();
     if (!entry) return false;
+    if (entry.narrowOnly) {
+      var narrowEntry = state.narrowOnly && state.narrowOnly[entry.narrowKey];
+      state.redo.push({
+        kind: 'narrowOnly',
+        narrowOnly: true,
+        narrowKey: entry.narrowKey,
+        elementRef: entry.elementRef,
+        property: entry.property,
+        scope: entry.scope,
+        value: entry.newValue,
+        seenAt: entry.seenAt
+      });
+      if (state.redo.length > 200) state.redo.shift();
+      if (narrowEntry && !entry.attached) {
+        var nKey = entry.property + '|' + entry.scope;
+        for (var ni = narrowEntry.changes.length - 1; ni >= 0; ni--) {
+          if (narrowEntry.changes[ni].property === entry.property && narrowEntry.changes[ni].scope === entry.scope) {
+            if (!entry.prevHadChange) {
+              narrowEntry.changes.splice(ni, 1);
+              delete narrowEntry.originalValues[nKey];
+            } else {
+              narrowEntry.changes[ni].current = entry.prevCurrent;
+              if (entry.prevSeenAt) narrowEntry.changes[ni].seenAt = entry.prevSeenAt;
+            }
+            break;
+          }
+        }
+      }
+      bumpFrameRevisionsForKey(entry.narrowKey, entry.property, entry.scope);
+      updateAttachButton();
+      return true;
+    }
     if (entry.multi && entry.subs && entry.subs.length > 0) {
       var againMulti = redoRecordFor(entry);
       if (againMulti) { state.redo.push(againMulti); if (state.redo.length > 200) state.redo.shift(); }
@@ -4500,16 +4605,17 @@
         if (entry.prevShadowModel !== undefined) {
           setSavedShadowModel(el, entry.property, entry.scope, entry.prevShadowModel);
         }
-        if (el === state.selectedElement) {
+        var scLedger = getLedger(el, false);
+        if (scLedger) {
           var prevScopedHasOff = !!(entry.prevLayersOff && entry.prevLayersOff.length);
           var foundScoped = false;
-          for (var si = 0; si < state.changes.length; si++) {
-            var sch = state.changes[si];
+          for (var si = 0; si < scLedger.changes.length; si++) {
+            var sch = scLedger.changes[si];
             if (sch.property !== entry.property || sch.scope !== entry.scope) continue;
             foundScoped = true;
             if (!entry.prevScoped && !prevScopedHasOff) {
-              state.changes.splice(si, 1);
-              delete state.originalValues[entry.property + '|' + entry.scope];
+              scLedger.changes.splice(si, 1);
+              delete scLedger.originalValues[entry.property + '|' + entry.scope];
             } else {
               sch.current = entry.prevScoped;
               if (entry.prevFontNote) sch.fontNote = entry.prevFontNote;
@@ -4522,7 +4628,7 @@
             break;
           }
           if (!foundScoped && !entry.attached && (entry.prevScoped || prevScopedHasOff)) {
-            var sOrig = state.originalValues[entry.property + '|' + entry.scope];
+            var sOrig = scLedger.originalValues[entry.property + '|' + entry.scope];
             if (sOrig) {
               var reScoped = {
                 property: entry.property,
@@ -4535,16 +4641,22 @@
               if (entry.prevFontNote) reScoped.fontNote = entry.prevFontNote;
               if (entry.prevTracksNote) reScoped.tracksNote = entry.prevTracksNote;
               if (prevScopedHasOff) reScoped.layersOff = cloneLayersOff(entry.prevLayersOff);
-              state.changes.push(reScoped);
+              if (entry.prevSeenAt) reScoped.seenAt = entry.prevSeenAt;
+              scLedger.changes.push(reScoped);
             }
           }
-          updateAttachButton();
-          refreshRowForProperty(entry.property);
-          if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
-          if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
-          if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
+          if (el === state.selectedElement) {
+            updateAttachButton();
+            refreshRowForProperty(entry.property);
+            if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
+            if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
+            if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
+          } else {
+            updateAttachButton();
+          }
         }
-        if (entry.attached || el !== state.selectedElement) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')');
+        bumpFrameRevisionsForElement(el, entry.property, entry.scope);
+        if (entry.attached || (el !== state.selectedElement && !state.applyingFrameOp)) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')');
         return true;
       }
       if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
@@ -4552,18 +4664,19 @@
       if (entry.prevShadowModel !== undefined) {
         setSavedShadowModel(el, entry.property, 'inline', entry.prevShadowModel);
       }
-      if (el === state.selectedElement) {
+      var inLedger = getLedger(el, false);
+      if (inLedger) {
         var key = entry.property + '|inline';
-        var orig = state.originalValues[key];
+        var orig = inLedger.originalValues[key];
         var prevHasOff = !!(entry.prevLayersOff && entry.prevLayersOff.length);
         var foundInline = false;
-        for (var i = 0; i < state.changes.length; i++) {
-          var ch = state.changes[i];
+        for (var i = 0; i < inLedger.changes.length; i++) {
+          var ch = inLedger.changes[i];
           if (ch.property !== entry.property || ch.scope !== 'inline') continue;
           foundInline = true;
           if (orig && (entry.prevInline || '') === orig.inline && !prevHasOff) {
-            state.changes.splice(i, 1);
-            delete state.originalValues[key];
+            inLedger.changes.splice(i, 1);
+            delete inLedger.originalValues[key];
           } else {
             ch.current = entry.prevInline || getComputedStyle(el).getPropertyValue(entry.property).trim();
             if (entry.prevFontNote) ch.fontNote = entry.prevFontNote;
@@ -4588,17 +4701,23 @@
           if (entry.prevFontNote) reInline.fontNote = entry.prevFontNote;
           if (entry.prevTracksNote) reInline.tracksNote = entry.prevTracksNote;
           if (prevHasOff) reInline.layersOff = cloneLayersOff(entry.prevLayersOff);
-          state.changes.push(reInline);
+          if (entry.prevSeenAt) reInline.seenAt = entry.prevSeenAt;
+          inLedger.changes.push(reInline);
         }
-        updateAttachButton();
-        refreshRowForProperty(entry.property);
-        if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
-        if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
-        if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
-        if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
-        dispatchDesignStateEdit(entry.property, entry.prevInline || '');
+        if (el === state.selectedElement) {
+          updateAttachButton();
+          refreshRowForProperty(entry.property);
+          if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
+          if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
+          if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
+          if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+          dispatchDesignStateEdit(entry.property, entry.prevInline || '');
+        } else {
+          updateAttachButton();
+        }
       }
-      if (el !== state.selectedElement || entry.attached) warnUndoneOnPageOnly(entry.property);
+      bumpFrameRevisionsForElement(el, entry.property, 'inline');
+      if ((el !== state.selectedElement && !state.applyingFrameOp) || entry.attached) warnUndoneOnPageOnly(entry.property);
     } finally {
       state.undoing = false;
     }
@@ -4703,8 +4822,26 @@
   // for an element that is no longer selected (or a scope no longer being
   // edited) cannot be applied the same way: it is dropped, and says so.
   function redo() {
+    if (state.frameClient && state.frameClient.active) {
+      return !!sendFrameBarrier('redo');
+    }
     var r = state.redo.pop();
     if (!r) return false;
+    if (r.kind === 'narrowOnly') {
+      state.redoing = true;
+      try {
+        applyMainFrameNarrowEdit(r.elementRef, {
+          property: r.property,
+          scope: r.scope,
+          value: r.value,
+          original: ''
+        }, r.seenAt || 0);
+        bumpFrameRevisionsForKey(r.narrowKey, r.property, r.scope);
+      } finally {
+        state.redoing = false;
+      }
+      return true;
+    }
     if (r.multi) {
       var mWhy = '';
       var mScope = r.scope || 'inline';
@@ -4809,6 +4946,7 @@
         notifyTransformMoved(el);
       }
       if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
+      bumpFrameRevisionsForElement(el, r.property, r.scope || 'inline');
     } finally {
       state.redoing = false;
     }
@@ -4895,8 +5033,13 @@
   // Reset a single inline style edit across all selected elements: removes
   // the override and removes the entry from each element's ledger.
   function resetInlineStyleEdit(property) {
+    if (state.frameClient && state.frameClient.active) {
+      sendFrameBarrier('reset');
+      return;
+    }
     var targets = activeSelection();
     if (targets.length === 0) return;
+    if (!state.applyingFrameOp && targets.length === 1 && isElementLockedByFrame(targets[0])) return;
 
     // In a state or width scope the row's reset undoes that scoped edit.
     var scope = editScopeLabel();
@@ -4951,6 +5094,9 @@
     }
 
     updateAttachButton();
+    for (var bri = 0; bri < targets.length; bri++) {
+      bumpFrameRevisionsForElement(targets[bri], property, scope);
+    }
     if (state.boxModelContainer && state.boxModelContainer.refresh) {
       state.boxModelContainer.refresh();
     }
@@ -15872,6 +16018,7 @@
   // Apply a CSS variable edit: sets the property on the scope element,
   // captures the original value on first edit, and updates the changes array.
   function applyVariableEdit(name, newValue, scopeElement, scopeSelector) {
+    if (!state.applyingFrameOp && isElementLockedByFrame(scopeElement)) return;
     var key = name + '|' + scopeSelector;
     if (!state.undoing) {
       var now = Date.now();
@@ -15943,6 +16090,10 @@
   // Reset all CSS variable and style edits across every ledger: removes all
   // unattached overrides and clears every ledger.
   function resetAllVariables() {
+    if (state.frameClient && state.frameClient.active) {
+      sendFrameBarrier('reset');
+      return;
+    }
     var ledgersToReset = state.ledgers.length > 0 ? state.ledgers : [{
       element: state.selectedElement,
       changes: state.changes,
@@ -16027,7 +16178,9 @@
       if (state.selectedElement) notifyTransformMoved(state.selectedElement);
     } catch (e) { console.error('[StyleEditor] Reset All could not restore the resize preview', e); }
     syncPrimaryLedger();
+    state.narrowOnly = {};
     state.shadowModels = [];
+    bumpAllFrameRevisions();
     updateAttachButton();
     updateSelectionOutlines();
   }
@@ -16692,6 +16845,9 @@
   // Close the style editor and clean up
   function close() {
     if (!state.isOpen) return;
+    if (state.frameSession && state.frameSession.active) {
+      endMainFrameSession({ closeResponsive: true });
+    }
     attachPending();
     var hadSelection = !!state.selectedElement;
     state.isOpen = false;
@@ -16699,6 +16855,7 @@
     state.selectedElement = null;
     state.selection = [];
     state.ledgers = [];
+    state.narrowOnly = {};
     state.selector = null;
     state.xpath = null;
     state.beforeScreenshotId = null;
@@ -16838,6 +16995,7 @@
       ch.token || '',
       ch.fontNote || '',
       ch.tracksNote || '',
+      ch.seenAt ? String(ch.seenAt) : '',
       layersKey
     ].join('\x1e');
   }
@@ -16846,7 +17004,8 @@
   // CSSOM normalisation) across all ledgers into minimal style-edit blocks.
   function buildGroupedAttachments(forcedGone) {
     var ledgers = allLedgersWithChanges();
-    if (ledgers.length === 0) return [];
+    var narrows = narrowOnlyWithChanges();
+    if (ledgers.length === 0 && narrows.length === 0) return [];
 
     // 1. Group identical changes across elements.
     var changeGroups = [];
@@ -16931,12 +17090,32 @@
         });
       }
     }
+    for (var ni = 0; ni < narrows.length; ni++) {
+      var ne = narrows[ni];
+      var ncCount = ne.changes.length;
+      var nSel = ne.selector || ne.xpath || 'element';
+      var nFp = ne.fingerprint || { tag: '', id: '', classes: [] };
+      out.push({
+        label: nSel + ': ' + ncCount + ' change' + (ncCount !== 1 ? 's' : ''),
+        summary: nSel + ': ' + ncCount + ' style change' + (ncCount !== 1 ? 's' : ''),
+        selector: nSel,
+        element: {
+          tag: nFp.tag || '',
+          id: nFp.id || '',
+          classes: (nFp.classes || []).slice(),
+          text: ne.text || ''
+        },
+        changes: ne.changes.slice(),
+        narrowOnly: true,
+        screenshots: { before: null, after: null }
+      });
+    }
     return out;
   }
 
   // Build and return a style-edit attachment from current changes
   function attachChanges() {
-    if (!state.selectedElement || totalPendingChanges() === 0) {
+    if (totalPendingChanges() === 0) {
       return null;
     }
 
@@ -16947,9 +17126,11 @@
       return {
         type: 'style-edit',
         selector: first.selector,
+        element: first.element,
         elements: first.elements,
         selection: first.selection,
         changes: first.changes,
+        narrowOnly: first.narrowOnly,
         screenshots: first.screenshots || { before: state.beforeScreenshotId, after: null }
       };
     }
@@ -16963,9 +17144,14 @@
 
   // Capture an "after" screenshot and add style-edit attachment(s) to the indicator
   function attachStyleEdits(gone) {
+    if (state.frameClient && state.frameClient.active) {
+      sendFrameBarrier('attach');
+      return;
+    }
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
     var pendingLedgers = allLedgersWithChanges();
-    if (pendingLedgers.length === 0) return;
+    var pendingNarrows = narrowOnlyWithChanges();
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0) return;
 
     var totalChanges = totalPendingChanges();
     var indicator = window.__devtool_indicator;
@@ -16987,9 +17173,15 @@
     for (var li = 0; li < pendingLedgers.length; li++) {
       attachedEls.push(pendingLedgers[li].element);
     }
+    var attachedNarrowKeys = {};
+    for (var ani = 0; ani < pendingNarrows.length; ani++) {
+      attachedNarrowKeys[pendingNarrows[ani].key] = true;
+    }
     for (var hi = 0; hi < state.history.length; hi++) {
       var he = state.history[hi];
-      if (he.variable) {
+      if (he.narrowOnly && attachedNarrowKeys[he.narrowKey]) {
+        he.attached = true;
+      } else if (he.variable) {
         he.attached = true;
       } else if (he.multi && he.subs) {
         for (var si = 0; si < he.subs.length; si++) {
@@ -17008,6 +17200,12 @@
     for (var cl = 0; cl < state.ledgers.length; cl++) {
       state.ledgers[cl].changes = [];
       state.ledgers[cl].originalValues = {};
+    }
+    for (var nck in state.narrowOnly) {
+      if (Object.prototype.hasOwnProperty.call(state.narrowOnly, nck) && state.narrowOnly[nck]) {
+        state.narrowOnly[nck].changes = [];
+        state.narrowOnly[nck].originalValues = {};
+      }
     }
     syncPrimaryLedger();
     updateAttachButton();
@@ -17041,7 +17239,8 @@
   // the element is gone, and a toast says what happened.
   function attachPending() {
     var pendingLedgers = allLedgersWithChanges();
-    if (pendingLedgers.length === 0) return;
+    var pendingNarrows = narrowOnlyWithChanges();
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0) return;
     var goneCount = 0;
     var n = totalPendingChanges();
     for (var i = 0; i < pendingLedgers.length; i++) {
@@ -17179,6 +17378,1856 @@
     return null;
   }
 
+  // =========================================================================
+  // §4 "Show at this width" — Main-owned queue over a private MessageChannel
+  // =========================================================================
+
+  var FRAME_MIN_WIDTH = 320;
+  var FRAME_MAX_WIDTH = 1920;
+  var FRAME_RESEND_DELAYS = [1000, 2000, 4000];
+  var FRAME_PAUSE_AFTER_LAST_MS = 1000;
+  var FRAME_SESSION_END_AFTER_PAUSE_MS = 30000;
+  var FRAME_WATCHDOG_MS = 10000;
+  var FRAME_VERIFY_REFUSAL = 'This condition is not true at any width agnt can set (orientation: portrait?); edit it at the page\'s own width';
+  var FRAME_PAUSED_MSG = 'Connection to the page lost: edits paused';
+  var FRAME_OTHER_EL_UNDO_MSG = 'The last change is on another element; undo it in the main window';
+  var FRAME_STOPPED_MSG = 'Inspect stopped in the frame; your edits are kept';
+  var FRAME_FINGERPRINT_MISMATCH_MSG = 'Element fingerprint does not match in the frame; cannot edit it here';
+
+  var ruleEditMatcherOverride = null;
+  var frameNavHookInstalled = false;
+  var frameWindowMsgListenerInstalled = false;
+
+  // §1 stub (E7b will replace this when in-place rule edits exist):
+  // returns true if any unattached rule edit's selector matches element.
+  function hasUnattachedRuleEditMatching(element) {
+    if (typeof ruleEditMatcherOverride === 'function') {
+      return !!ruleEditMatcherOverride(element);
+    }
+    return false;
+  }
+
+  function nextFrameEpoch() {
+    var rnd = Math.floor(Math.random() * 1e9).toString(36);
+    var rnd2 = Math.floor(Math.random() * 1e9).toString(36);
+    return 'ep-' + Date.now().toString(36) + '-' + rnd + '-' + rnd2;
+  }
+
+  function clampFrameWidth(w) {
+    var n = Math.round(Number(w));
+    if (isNaN(n)) n = 768;
+    if (n < FRAME_MIN_WIDTH) n = FRAME_MIN_WIDTH;
+    if (n > FRAME_MAX_WIDTH) n = FRAME_MAX_WIDTH;
+    return n;
+  }
+
+  function rootFontSizePx() {
+    try {
+      var fs = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      if (fs > 0 && !isNaN(fs)) return fs;
+    } catch (e) { /* default */ }
+    return 16;
+  }
+
+  function mediaLengthToPx(numStr, unit) {
+    var n = parseFloat(numStr);
+    if (isNaN(n)) return 0;
+    if (unit === 'rem' || unit === 'em') return n * rootFontSizePx();
+    return n;
+  }
+
+  function mediaConditionFromScope(scope, scopeLabel) {
+    if (scopeLabel && scopeLabel.indexOf('@media ') === 0) {
+      return scopeLabel.slice(7).trim();
+    }
+    if (scope && scope.indexOf('mq:') === 0) {
+      return scope.slice(3).trim();
+    }
+    var m = /^(max|min):([\d.]+)$/.exec(scope || '');
+    if (m) return '(' + m[1] + '-width: ' + m[2] + 'px)';
+    if (scope === 'max') return '(max-width: ' + (state.scopeWidth - 1) + 'px)';
+    if (scope === 'min') return '(min-width: ' + state.scopeWidth + 'px)';
+    return '';
+  }
+
+  // widthCandidatesForCondition computes [firstGuess, otherSide, midpoint]
+  // per §4 "Choosing the width".
+  function widthCandidatesForCondition(condition, currentWidth) {
+    var cond = String(condition || '');
+    var cur = typeof currentWidth === 'number' && !isNaN(currentWidth) ? currentWidth : (window.innerWidth || 1024);
+    var lower = null;
+    var upper = null;
+    var m;
+
+    // Classic (min-width: X) / (max-width: X)
+    var reClassic = /\(\s*(min|max)-width\s*:\s*([\d.]+)(px|rem|em)\s*\)/gi;
+    while ((m = reClassic.exec(cond))) {
+      var px = mediaLengthToPx(m[2], m[3].toLowerCase());
+      if (m[1].toLowerCase() === 'min') {
+        if (lower === null || px > lower) lower = px;
+      } else {
+        if (upper === null || px < upper) upper = px;
+      }
+    }
+
+    // Two-sided range: (600px <= width <= 900px) or (900px >= width >= 600px)
+    var reTwo = /\(\s*([\d.]+)(px|rem|em)\s*(<=|<|>=|>)\s*width\s*(<=|<|>=|>)\s*([\d.]+)(px|rem|em)\s*\)/gi;
+    while ((m = reTwo.exec(cond))) {
+      var leftPx = mediaLengthToPx(m[1], m[2].toLowerCase());
+      var op1 = m[3];
+      var op2 = m[4];
+      var rightPx = mediaLengthToPx(m[5], m[6].toLowerCase());
+      if (op1 === '<=' || op1 === '<') {
+        var loVal = op1 === '<' ? leftPx + 1 : leftPx;
+        if (lower === null || loVal > lower) lower = loVal;
+      } else {
+        var hiVal1 = op1 === '>' ? leftPx - 1 : leftPx;
+        if (upper === null || hiVal1 < upper) upper = hiVal1;
+      }
+      if (op2 === '<=' || op2 === '<') {
+        var hiVal2 = op2 === '<' ? rightPx - 1 : rightPx;
+        if (upper === null || hiVal2 < upper) upper = hiVal2;
+      } else {
+        var loVal2 = op2 === '>' ? rightPx + 1 : rightPx;
+        if (lower === null || loVal2 > lower) lower = loVal2;
+      }
+    }
+
+    // Single-sided range: (width <= X) / (width < X) / (width >= X) / (width > X)
+    var reRange = /\(\s*width\s*(<=|<|>=|>)\s*([\d.]+)(px|rem|em)\s*\)/gi;
+    while ((m = reRange.exec(cond))) {
+      var rpx = mediaLengthToPx(m[2], m[3].toLowerCase());
+      var op = m[1];
+      if (op === '<=') {
+        if (upper === null || rpx < upper) upper = rpx;
+      } else if (op === '<') {
+        if (upper === null || (rpx - 1) < upper) upper = rpx - 1;
+      } else if (op === '>=') {
+        if (lower === null || rpx > lower) lower = rpx;
+      } else if (op === '>') {
+        if (lower === null || (rpx + 1) > lower) lower = rpx + 1;
+      }
+    }
+
+    var raw = [];
+    function pushUnique(w) {
+      var cw = clampFrameWidth(w);
+      if (raw.indexOf(cw) === -1) raw.push(cw);
+    }
+
+    if (lower !== null && upper !== null) {
+      var loEdge = clampFrameWidth(Math.round(lower));
+      var hiEdge = clampFrameWidth(Math.round(upper) - 1);
+      if (hiEdge < loEdge) hiEdge = clampFrameWidth(Math.round(upper));
+      var mid = clampFrameWidth(Math.round((loEdge + hiEdge) / 2));
+      if (Math.abs(cur - loEdge) <= Math.abs(cur - hiEdge)) {
+        pushUnique(loEdge);
+        pushUnique(hiEdge);
+      } else {
+        pushUnique(hiEdge);
+        pushUnique(loEdge);
+      }
+      pushUnique(mid);
+    } else if (upper !== null) {
+      // max-width: X -> first guess X - 1, then other side of edge, then midpoint
+      pushUnique(Math.round(upper) - 1);
+      pushUnique(Math.round(upper) + 1);
+      pushUnique(Math.round((FRAME_MIN_WIDTH + upper) / 2));
+    } else if (lower !== null) {
+      // min-width: X -> first guess X, then other side of edge, then midpoint
+      pushUnique(Math.round(lower));
+      pushUnique(Math.round(lower) - 1);
+      pushUnique(Math.round((lower + FRAME_MAX_WIDTH) / 2));
+    } else {
+      pushUnique(cur);
+      pushUnique(375);
+      pushUnique(768);
+      pushUnique(1024);
+    }
+    return raw;
+  }
+
+  // verifyConditionInWindow tries candidates in order inside targetWin using matchMedia.
+  function verifyConditionInWindow(condition, targetWin, candidates, setWidthFn) {
+    var list = candidates && candidates.length ? candidates : widthCandidatesForCondition(condition);
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      if (typeof setWidthFn === 'function') {
+        try { setWidthFn(w); } catch (e) { /* ignore */ }
+      }
+      var matched = false;
+      try {
+        if (targetWin && typeof targetWin.matchMedia === 'function') {
+          var mq = targetWin.matchMedia(condition);
+          matched = !!(mq && mq.matches);
+        }
+      } catch (e2) {
+        matched = false;
+      }
+      if (matched) {
+        return { ok: true, width: w, condition: condition };
+      }
+    }
+    return { ok: false, reason: FRAME_VERIFY_REFUSAL, condition: condition };
+  }
+
+  // Element fingerprint: tag, id, sorted classes (excluding __devtool*), data-testid.
+  function makeElementFingerprint(el) {
+    if (!el || el.nodeType !== 1) return { tag: '', id: '', classes: [], testid: '' };
+    var cls = Array.prototype.slice.call(el.classList || []).filter(function(c) {
+      return c && c.indexOf('__devtool') !== 0;
+    }).sort();
+    return {
+      tag: el.tagName ? el.tagName.toLowerCase() : '',
+      id: el.id || '',
+      classes: cls,
+      testid: el.getAttribute ? (el.getAttribute('data-testid') || '') : ''
+    };
+  }
+
+  function fingerprintKey(fp) {
+    if (!fp) return '';
+    var cls = (fp.classes || []).slice().sort().join('.');
+    return (fp.tag || '') + '#' + (fp.id || '') + '.' + cls + '@' + (fp.testid || '');
+  }
+
+  function fingerprintMatches(el, fp) {
+    if (!el || el.nodeType !== 1 || !fp) return false;
+    var actual = makeElementFingerprint(el);
+    if (actual.tag !== (fp.tag || '')) return false;
+    if (actual.id !== (fp.id || '')) return false;
+    if (actual.testid !== (fp.testid || '')) return false;
+    var expectedCls = (fp.classes || []).slice().sort();
+    if (actual.classes.length !== expectedCls.length) return false;
+    for (var i = 0; i < actual.classes.length; i++) {
+      if (actual.classes[i] !== expectedCls[i]) return false;
+    }
+    return true;
+  }
+
+  function serializeElementRef(el) {
+    if (!el || el.nodeType !== 1) return null;
+    var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return {
+      xpath: generateXPath(el),
+      fingerprint: makeElementFingerprint(el),
+      selector: safeGenerateSelector(el),
+      text: text.length > 80 ? text.slice(0, 77) + '...' : text
+    };
+  }
+
+  function elementRefKey(ref) {
+    if (!ref) return '';
+    return (ref.xpath || '') + '|' + fingerprintKey(ref.fingerprint);
+  }
+
+  function evaluateXPathInDoc(xpath, doc) {
+    if (!xpath || !doc) return null;
+    var idMatch = /^\/\/\*\[@id="([^"]+)"\]$/.exec(xpath);
+    if (idMatch) {
+      return doc.getElementById(idMatch[1]);
+    }
+    try {
+      if (typeof doc.evaluate === 'function') {
+        var r = doc.evaluate(xpath, doc, null, 9 /* FIRST_ORDERED_NODE_TYPE */, null);
+        if (r && r.singleNodeValue && r.singleNodeValue.nodeType === 1) {
+          return r.singleNodeValue;
+        }
+      }
+    } catch (e) { /* fallback to manual walk */ }
+    if (xpath.charAt(0) !== '/') return null;
+    var parts = xpath.split('/').filter(function(p) { return p.length > 0; });
+    var cur = doc;
+    for (var i = 0; i < parts.length; i++) {
+      var seg = /^([a-z0-9_-]+)(?:\[(\d+)\])?$/i.exec(parts[i]);
+      if (!seg) return null;
+      var wantTag = seg[1].toLowerCase();
+      var wantIdx = seg[2] ? parseInt(seg[2], 10) : 1;
+      var count = 0;
+      var found = null;
+      var kids = cur.childNodes || [];
+      for (var k = 0; k < kids.length; k++) {
+        if (kids[k].nodeType === 1 && kids[k].nodeName.toLowerCase() === wantTag) {
+          count++;
+          if (count === wantIdx) { found = kids[k]; break; }
+        }
+      }
+      if (!found) return null;
+      cur = found;
+    }
+    return cur && cur.nodeType === 1 ? cur : null;
+  }
+
+  // resolveElementRef matches an element by XPath + fingerprint (tag, id, classes,
+  // data-testid). Text only breaks a tie between multiple fingerprint candidates
+  // and never causes a refusal.
+  function resolveElementRef(ref, doc) {
+    if (!ref || !ref.fingerprint || !doc) return { status: 'not_found', element: null };
+    var byXPath = evaluateXPathInDoc(ref.xpath, doc);
+    if (byXPath) {
+      if (fingerprintMatches(byXPath, ref.fingerprint)) {
+        return { status: 'matched', element: byXPath };
+      }
+      return { status: 'mismatch', element: null };
+    }
+    if (ref.fingerprint.id) {
+      var byId = doc.getElementById(ref.fingerprint.id);
+      if (byId) {
+        if (fingerprintMatches(byId, ref.fingerprint)) {
+          return { status: 'matched', element: byId };
+        }
+        return { status: 'mismatch', element: null };
+      }
+    }
+    var tag = ref.fingerprint.tag || '*';
+    var all = [];
+    try { all = doc.getElementsByTagName(tag); } catch (e) { all = []; }
+    var cands = [];
+    for (var i = 0; i < all.length; i++) {
+      var node = all[i];
+      if (isAgntDOMNode(node)) continue;
+      if (fingerprintMatches(node, ref.fingerprint)) cands.push(node);
+    }
+    if (cands.length === 0) return { status: 'not_found', element: null };
+    if (cands.length === 1) return { status: 'matched', element: cands[0] };
+    // Multiple fingerprint matches: text breaks a tie only, never refuses.
+    var wantText = (ref.text || '').replace(/\s+/g, ' ').trim();
+    if (wantText) {
+      for (var ci = 0; ci < cands.length; ci++) {
+        var ct = (cands[ci].textContent || '').replace(/\s+/g, ' ').trim();
+        if (ct.length > 80) ct = ct.slice(0, 77) + '...';
+        if (ct === wantText) return { status: 'matched', element: cands[ci] };
+      }
+    }
+    return { status: 'matched', element: cands[0] };
+  }
+
+  function clonePlainMap(obj) {
+    var out = {};
+    if (!obj) return out;
+    for (var k in obj) {
+      if (Object.prototype.hasOwnProperty.call(obj, k)) out[k] = obj[k];
+    }
+    return out;
+  }
+
+  function cloneChangesList(list, elementRef) {
+    var out = [];
+    if (!list) return out;
+    for (var i = 0; i < list.length; i++) {
+      var c = JSON.parse(JSON.stringify(list[i]));
+      if (elementRef) c.elementRef = elementRef;
+      out.push(c);
+    }
+    return out;
+  }
+
+  // ---- Main-window lock & revision helpers ----
+
+  function isElementLockedByFrame(el) {
+    return !!(el && state.frameSession && state.frameSession.active && state.frameSession.element === el);
+  }
+
+  function updateFrameLockUI() {
+    if (!state.panel) return;
+    var lockBanner = state.panel.querySelector('#__devtool-style-frame-lock');
+    var content = state.panel.querySelector('#__devtool-style-content');
+    var locked = isElementLockedByFrame(state.selectedElement);
+    if (locked) {
+      if (lockBanner) {
+        lockBanner.textContent = 'Editing at ' + state.frameSession.width + 'px';
+        lockBanner.style.display = 'flex';
+      }
+      state.panel.setAttribute('data-frame-readonly', '1');
+      if (content) {
+        content.style.pointerEvents = 'none';
+        content.style.opacity = '0.6';
+        var controls = content.querySelectorAll('input, select, textarea, button');
+        for (var i = 0; i < controls.length; i++) {
+          if (!controls[i].disabled) {
+            controls[i].disabled = true;
+            controls[i].setAttribute('data-frame-disabled', '1');
+          }
+        }
+      }
+    } else {
+      if (lockBanner) {
+        lockBanner.textContent = '';
+        lockBanner.style.display = 'none';
+      }
+      state.panel.removeAttribute('data-frame-readonly');
+      if (content) {
+        content.style.pointerEvents = '';
+        content.style.opacity = '';
+        var reControls = content.querySelectorAll('[data-frame-disabled="1"]');
+        for (var j = 0; j < reControls.length; j++) {
+          reControls[j].disabled = false;
+          reControls[j].removeAttribute('data-frame-disabled');
+        }
+      }
+    }
+  }
+
+  function getMainRevision(session, key, elKey) {
+    var kRev = session.revisions[key] || 0;
+    var floor = (elKey && session.elementResetFloor[elKey]) || 0;
+    return kRev > floor ? kRev : floor;
+  }
+
+  function bumpMainElementFloor(session, elKey) {
+    if (!session || !elKey) return;
+    var next = (session.elementResetFloor[elKey] || 0) + 1;
+    // Ensure floor is strictly greater than any existing revision on this element
+    var prefix = elKey + '|';
+    for (var k in session.revisions) {
+      if (Object.prototype.hasOwnProperty.call(session.revisions, k) && k.indexOf(prefix) === 0) {
+        if (session.revisions[k] >= next) next = session.revisions[k] + 1;
+      }
+    }
+    session.elementResetFloor[elKey] = next;
+    for (var k2 in session.revisions) {
+      if (Object.prototype.hasOwnProperty.call(session.revisions, k2) && k2.indexOf(prefix) === 0) {
+        session.revisions[k2] = next;
+      }
+    }
+  }
+
+  function bumpFrameRevisionsForKey(elKey, property, scope) {
+    var session = state.frameSession;
+    if (!session || !session.active || !elKey) return;
+    var key = elKey + '|' + property + '|' + (scope || 'inline');
+    session.revisions[key] = getMainRevision(session, key, elKey) + 1;
+  }
+
+  function bumpFrameRevisionsForElement(el, property, scope) {
+    var session = state.frameSession;
+    if (!session || !session.active || !el) return;
+    var elRef = (el === session.element && session.elementRef) ? session.elementRef : serializeElementRef(el);
+    if (!elRef) return;
+    bumpFrameRevisionsForKey(elementRefKey(elRef), property, scope);
+  }
+
+  function bumpAllFrameRevisions() {
+    var session = state.frameSession;
+    if (!session || !session.active) return;
+    if (session.elementRef) {
+      bumpMainElementFloor(session, elementRefKey(session.elementRef));
+    }
+    var seenElKeys = {};
+    for (var k in session.revisions) {
+      if (!Object.prototype.hasOwnProperty.call(session.revisions, k)) continue;
+      var parts = k.split('|');
+      var elKey = parts.slice(0, 2).join('|');
+      if (!seenElKeys[elKey]) {
+        seenElKeys[elKey] = true;
+        bumpMainElementFloor(session, elKey);
+      }
+    }
+    for (var fk in session.elementResetFloor) {
+      if (Object.prototype.hasOwnProperty.call(session.elementResetFloor, fk) && !seenElKeys[fk]) {
+        bumpMainElementFloor(session, fk);
+      }
+    }
+  }
+
+  // ---- Main-window owner session ----
+
+  function clearMainWatchdog(session) {
+    if (session && session.watchdogTimer) {
+      clearTimeout(session.watchdogTimer);
+      session.watchdogTimer = null;
+    }
+  }
+
+  function armMainWatchdog(session) {
+    clearMainWatchdog(session);
+    if (!session || !session.active || !session.watchdogMs) return;
+    var expectedEpoch = session.epoch;
+    session.watchdogTimer = setTimeout(function() {
+      session.watchdogTimer = null;
+      if (!state.frameSession || state.frameSession !== session || !session.active) return;
+      if (session.epoch !== expectedEpoch || session.answered) return;
+      endMainFrameSession({ closeResponsive: false });
+      showNotice('warning', 'Frame disconnected', FRAME_STOPPED_MSG);
+    }, session.watchdogMs);
+  }
+
+  function collectSyncPayload(session, targetElRef) {
+    var ref = targetElRef || (session.element && session.element.isConnected ? serializeElementRef(session.element) : session.elementRef);
+    var changes = [];
+    if (session.element && session.element.isConnected) {
+      var primaryLedger = getLedger(session.element, false);
+      if (primaryLedger && primaryLedger.changes.length > 0) {
+        changes = changes.concat(cloneChangesList(primaryLedger.changes, serializeElementRef(session.element)));
+      }
+    }
+    // Include changes for any other normal ledger edited from frame or narrow-only entries
+    if (ref && (!session.element || elementRefKey(ref) !== elementRefKey(session.elementRef))) {
+      var res = resolveElementRef(ref, document);
+      if (res.status === 'matched' && res.element !== session.element) {
+        var otherLedger = getLedger(res.element, false);
+        if (otherLedger && otherLedger.changes.length > 0) {
+          changes = changes.concat(cloneChangesList(otherLedger.changes, ref));
+        }
+      }
+    }
+    for (var nk in state.narrowOnly) {
+      if (Object.prototype.hasOwnProperty.call(state.narrowOnly, nk) && state.narrowOnly[nk] && state.narrowOnly[nk].changes.length > 0) {
+        var ne = state.narrowOnly[nk];
+        changes = changes.concat(cloneChangesList(ne.changes, {
+          xpath: ne.xpath,
+          fingerprint: ne.fingerprint,
+          selector: ne.selector,
+          text: ne.text
+        }));
+      }
+    }
+    var elementGone = !!(session.element && !session.element.isConnected);
+    return {
+      t: 'sync',
+      epoch: session.epoch,
+      width: session.width,
+      scope: session.scope,
+      scopeLabel: session.scopeLabel,
+      element: ref,
+      elementGone: elementGone,
+      changes: changes,
+      revisions: clonePlainMap(session.revisions),
+      elementFloors: clonePlainMap(session.elementResetFloor),
+      nextSeq: session.expectedSeq
+    };
+  }
+
+  function applyMainFrameNormalEdit(targetEl, change, seenAtWidth) {
+    var property = change.property;
+    var scope = change.scope || 'inline';
+    var newValue = change.value;
+    var ledger = getLedger(targetEl, true);
+    var key = property + '|' + scope;
+    var now = Date.now();
+
+    if (scope !== 'inline') {
+      if (!ledger.originalValues[key]) {
+        var origScoped = change.original !== undefined && change.original !== ''
+          ? String(change.original).trim()
+          : getComputedStyle(targetEl).getPropertyValue(property).trim();
+        var sSrc = authoredSource(targetEl, property, '', scope);
+        if (sSrc && sSrc.selector && !sSrc.base && sSrc.value) origScoped = sSrc.value;
+        ledger.originalValues[key] = {
+          value: origScoped,
+          scopeElement: targetEl,
+          inline: '',
+          source: sSrc
+        };
+      }
+      var prevSeenAt = 0;
+      for (var sfi = 0; sfi < ledger.changes.length; sfi++) {
+        if (ledger.changes[sfi].property === property && ledger.changes[sfi].scope === scope) {
+          prevSeenAt = ledger.changes[sfi].seenAt || 0;
+          break;
+        }
+      }
+      var prevScoped = setScopedValue(targetEl, scope, property, newValue);
+      // Committed frame edits are NEVER merged: always push a distinct history step.
+      if (!state.redoing) state.redo = [];
+      var hScoped = {
+        id: nextHistoryId(),
+        element: targetEl,
+        property: property,
+        scope: scope,
+        prevScoped: prevScoped,
+        prevSeenAt: prevSeenAt,
+        seenAt: seenAtWidth,
+        at: now
+      };
+      state.history.push(hScoped);
+      if (state.history.length > 200) state.history.shift();
+
+      var sTok = tokenFor(targetEl, newValue, property);
+      var sFound = false;
+      for (var si = 0; si < ledger.changes.length; si++) {
+        if (ledger.changes[si].property === property && ledger.changes[si].scope === scope) {
+          ledger.changes[si].current = newValue;
+          ledger.changes[si].token = sTok;
+          if (seenAtWidth) ledger.changes[si].seenAt = seenAtWidth;
+          sFound = true;
+          break;
+        }
+      }
+      if (!sFound) {
+        var sEntry = {
+          property: property,
+          scope: scope,
+          original: ledger.originalValues[key].value,
+          current: newValue,
+          token: sTok,
+          source: ledger.originalValues[key].source
+        };
+        if (seenAtWidth) sEntry.seenAt = seenAtWidth;
+        ledger.changes.push(sEntry);
+      }
+    } else {
+      var prevInline = targetEl.style ? targetEl.style.getPropertyValue(property) : '';
+      if (!ledger.originalValues[key]) {
+        var rec0 = writtenRecord(targetEl, property);
+        var origInl = rec0 ? rec0.origInline : (prevInline ? String(prevInline).trim() : '');
+        var src0 = rec0 ? rec0.source : authoredSource(targetEl, property, origInl);
+        ledger.originalValues[key] = {
+          value: change.original !== undefined && change.original !== ''
+            ? String(change.original).trim()
+            : getComputedStyle(targetEl).getPropertyValue(property).trim(),
+          scopeElement: targetEl,
+          inline: origInl,
+          source: src0
+        };
+        rememberWritten(targetEl, property, origInl, src0);
+      }
+      var prevInlSeenAt = 0;
+      for (var ifi = 0; ifi < ledger.changes.length; ifi++) {
+        if (ledger.changes[ifi].property === property && ledger.changes[ifi].scope === 'inline') {
+          prevInlSeenAt = ledger.changes[ifi].seenAt || 0;
+          break;
+        }
+      }
+      targetEl.style.setProperty(property, newValue);
+      // Committed frame edits are NEVER merged: always push a distinct history step.
+      if (!state.redoing) state.redo = [];
+      state.history.push({
+        id: nextHistoryId(),
+        element: targetEl,
+        property: property,
+        prevInline: prevInline || '',
+        prevSeenAt: prevInlSeenAt,
+        seenAt: seenAtWidth,
+        at: now
+      });
+      if (state.history.length > 200) state.history.shift();
+
+      var iTok = tokenFor(targetEl, newValue, property);
+      var iFound = false;
+      for (var ii = 0; ii < ledger.changes.length; ii++) {
+        if (ledger.changes[ii].property === property && ledger.changes[ii].scope === 'inline') {
+          iFound = true;
+          if (String(newValue).trim() === ledger.changes[ii].original) {
+            ledger.changes.splice(ii, 1);
+          } else {
+            ledger.changes[ii].current = newValue;
+            ledger.changes[ii].token = iTok;
+            if (seenAtWidth) ledger.changes[ii].seenAt = seenAtWidth;
+          }
+          break;
+        }
+      }
+      if (!iFound && String(newValue).trim() !== ledger.originalValues[key].value) {
+        var iEntry = {
+          property: property,
+          scope: 'inline',
+          original: ledger.originalValues[key].value,
+          current: newValue,
+          token: iTok,
+          source: ledger.originalValues[key].source
+        };
+        if (seenAtWidth) iEntry.seenAt = seenAtWidth;
+        ledger.changes.push(iEntry);
+      }
+    }
+    if (targetEl === state.selectedElement) {
+      syncPrimaryLedger();
+      refreshRowForProperty(property);
+    }
+    updateAttachButton();
+  }
+
+  function applyMainFrameNarrowEdit(elRef, change, seenAtWidth) {
+    var elKey = elementRefKey(elRef);
+    var entry = state.narrowOnly[elKey];
+    if (!entry) {
+      entry = {
+        key: elKey,
+        xpath: elRef.xpath || '',
+        fingerprint: elRef.fingerprint || { tag: '', id: '', classes: [], testid: '' },
+        selector: elRef.selector || elRef.xpath || '',
+        text: elRef.text || '',
+        changes: [],
+        originalValues: {}
+      };
+      state.narrowOnly[elKey] = entry;
+    }
+    var property = change.property;
+    var scope = change.scope || 'inline';
+    var newValue = change.value;
+    var oKey = property + '|' + scope;
+    if (!entry.originalValues[oKey]) {
+      entry.originalValues[oKey] = {
+        value: change.original !== undefined ? String(change.original).trim() : ''
+      };
+    }
+    var prevHadChange = false;
+    var prevCurrent = '';
+    var prevSeenAt = 0;
+    var foundIdx = -1;
+    for (var i = 0; i < entry.changes.length; i++) {
+      if (entry.changes[i].property === property && entry.changes[i].scope === scope) {
+        prevHadChange = true;
+        prevCurrent = entry.changes[i].current;
+        prevSeenAt = entry.changes[i].seenAt || 0;
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx !== -1) {
+      entry.changes[foundIdx].current = newValue;
+      if (seenAtWidth) entry.changes[foundIdx].seenAt = seenAtWidth;
+    } else {
+      var chObj = {
+        property: property,
+        scope: scope,
+        original: entry.originalValues[oKey].value,
+        current: newValue
+      };
+      if (seenAtWidth) chObj.seenAt = seenAtWidth;
+      entry.changes.push(chObj);
+    }
+    if (!state.redoing) state.redo = [];
+    state.history.push({
+      id: nextHistoryId(),
+      narrowOnly: true,
+      narrowKey: elKey,
+      elementRef: elRef,
+      property: property,
+      scope: scope,
+      prevHadChange: prevHadChange,
+      prevCurrent: prevCurrent,
+      prevSeenAt: prevSeenAt,
+      newValue: newValue,
+      seenAt: seenAtWidth,
+      at: Date.now()
+    });
+    if (state.history.length > 200) state.history.shift();
+    updateAttachButton();
+  }
+
+  function currentValueForMainKey(targetEl, narrowKey, property, scope) {
+    if (narrowKey && state.narrowOnly[narrowKey]) {
+      var nch = state.narrowOnly[narrowKey].changes;
+      for (var ni = 0; ni < nch.length; ni++) {
+        if (nch[ni].property === property && nch[ni].scope === scope) return nch[ni].current;
+      }
+      return '';
+    }
+    if (!targetEl) return '';
+    var ledger = getLedger(targetEl, false);
+    if (ledger) {
+      for (var i = 0; i < ledger.changes.length; i++) {
+        if (ledger.changes[i].property === property && ledger.changes[i].scope === scope) {
+          return ledger.changes[i].current;
+        }
+      }
+    }
+    if (scope && scope !== 'inline') {
+      return getScopedValue(targetEl, scope, property) || '';
+    }
+    return targetEl.style ? targetEl.style.getPropertyValue(property).trim() : '';
+  }
+
+  function resolveMainTarget(session, elRef) {
+    if (!elRef) {
+      return { status: 'matched', element: session.element, narrowKey: null, elKey: elementRefKey(session.elementRef) };
+    }
+    var elKey = elementRefKey(elRef);
+    if (session.element && session.element.isConnected && session.elementRef && elKey === elementRefKey(session.elementRef)) {
+      return { status: 'matched', element: session.element, narrowKey: null, elKey: elKey };
+    }
+    var res = resolveElementRef(elRef, document);
+    if (res.status === 'matched') {
+      return { status: 'matched', element: res.element, narrowKey: null, elKey: elKey };
+    }
+    if (res.status === 'mismatch') {
+      return { status: 'mismatch', element: null, narrowKey: null, elKey: elKey };
+    }
+    return { status: 'narrow', element: null, narrowKey: elKey, elKey: elKey };
+  }
+
+  function processMainOp(session, msg) {
+    var target = resolveMainTarget(session, msg.element);
+    var elKey = target.elKey;
+    var key = msg.key || (elKey + '|' + msg.change.property + '|' + (msg.change.scope || 'inline'));
+    var curRev = getMainRevision(session, key, elKey);
+
+    if (target.status === 'mismatch') {
+      return {
+        t: 'ack',
+        epoch: session.epoch,
+        opId: msg.opId,
+        key: key,
+        result: 'refused',
+        reason: FRAME_FINGERPRINT_MISMATCH_MSG,
+        current: '',
+        revision: curRev
+      };
+    }
+
+    // Stale-base check: base must equal current revision.
+    if (msg.base !== curRev) {
+      var curVal = currentValueForMainKey(target.element, target.narrowKey, msg.change.property, msg.change.scope || 'inline');
+      return {
+        t: 'ack',
+        epoch: session.epoch,
+        opId: msg.opId,
+        key: key,
+        result: 'stale',
+        current: curVal,
+        revision: curRev
+      };
+    }
+
+    state.applyingFrameOp = true;
+    try {
+      if (target.status === 'narrow') {
+        applyMainFrameNarrowEdit(msg.element, msg.change, session.width);
+      } else {
+        applyMainFrameNormalEdit(target.element, msg.change, session.width);
+      }
+    } finally {
+      state.applyingFrameOp = false;
+    }
+
+    var nextRev = curRev + 1;
+    session.revisions[key] = nextRev;
+    return {
+      t: 'ack',
+      epoch: session.epoch,
+      opId: msg.opId,
+      key: key,
+      result: 'applied',
+      current: msg.change.value,
+      revision: nextRev
+    };
+  }
+
+  function historyEntryBelongsToElement(entry, targetEl, narrowKey) {
+    if (!entry) return false;
+    if (narrowKey) {
+      return !!(entry.narrowOnly && entry.narrowKey === narrowKey);
+    }
+    if (entry.narrowOnly) return false;
+    if (entry.multi && entry.subs && entry.subs.length > 0) {
+      return entry.subs.length === 1 && entry.subs[0].elementRef === targetEl;
+    }
+    return entry.element === targetEl;
+  }
+
+  function redoEntryBelongsToElement(entry, targetEl, narrowKey) {
+    if (!entry) return false;
+    if (narrowKey) {
+      return !!(entry.kind === 'narrowOnly' && entry.narrowKey === narrowKey);
+    }
+    if (entry.kind === 'narrowOnly') return false;
+    if (entry.multi && entry.subs && entry.subs.length > 0) {
+      return entry.subs.length === 1 && entry.subs[0].elementRef === targetEl;
+    }
+    return entry.element === targetEl;
+  }
+
+  // resetSingleElement resets only one element (normal or narrow-only),
+  // leaving other elements' edits untouched (§4: "Reset in the frame resets only that element").
+  function resetSingleElement(targetEl, narrowKey) {
+    if (narrowKey) {
+      if (state.narrowOnly[narrowKey]) {
+        state.narrowOnly[narrowKey].changes = [];
+        state.narrowOnly[narrowKey].originalValues = {};
+      }
+      for (var nhi = state.history.length - 1; nhi >= 0; nhi--) {
+        var nhe = state.history[nhi];
+        if (!nhe.attached && nhe.narrowOnly && nhe.narrowKey === narrowKey) {
+          state.history.splice(nhi, 1);
+        }
+      }
+      for (var nri = state.redo.length - 1; nri >= 0; nri--) {
+        if (state.redo[nri].narrowKey === narrowKey) state.redo.splice(nri, 1);
+      }
+      updateAttachButton();
+      return;
+    }
+    if (!targetEl) return;
+    var ledger = getLedger(targetEl, false);
+    if (ledger) {
+      var keys = Object.keys(ledger.originalValues || {});
+      for (var i = 0; i < keys.length; i++) {
+        var orig = ledger.originalValues[keys[i]];
+        var parts = keys[i].split('|');
+        var name = parts[0], scope = parts.slice(1).join('|');
+        if (scope === 'inline' || scope.charAt(0) === '-' || scope === '') {
+          if (orig.inline) orig.scopeElement.style.setProperty(name, orig.inline);
+          else clearInlineProperty(orig.scopeElement, name);
+        } else if ((scope.charAt(0) === ':' && name.indexOf('--') !== 0 && /^:(hover|focus-visible|active)$/.test(scope)) || scope.indexOf('@media') === 0) {
+          setScopedValue(orig.scopeElement, scope, name, '');
+        } else {
+          orig.scopeElement.style.removeProperty(name);
+        }
+      }
+      ledger.originalValues = {};
+      ledger.changes = [];
+    }
+    for (var hi = state.history.length - 1; hi >= 0; hi--) {
+      var he = state.history[hi];
+      if (!he.attached && !he.narrowOnly && !he.multi && he.element === targetEl) {
+        state.history.splice(hi, 1);
+      }
+    }
+    for (var ri = state.redo.length - 1; ri >= 0; ri--) {
+      if (!state.redo[ri].narrowOnly && !state.redo[ri].multi && state.redo[ri].element === targetEl) {
+        state.redo.splice(ri, 1);
+      }
+    }
+    if (targetEl === state.selectedElement) syncPrimaryLedger();
+    updateAttachButton();
+  }
+
+  function processMainBarrier(session, msg) {
+    var target = resolveMainTarget(session, msg.element);
+    var action = msg.action;
+    var result = 'applied';
+    var reason = '';
+
+    state.applyingFrameOp = true;
+    try {
+      if (action === 'undo') {
+        var topH = state.history.length > 0 ? state.history[state.history.length - 1] : null;
+        if (!topH) {
+          result = 'noop';
+        } else if (!historyEntryBelongsToElement(topH, target.element, target.narrowKey)) {
+          result = 'refused';
+          reason = FRAME_OTHER_EL_UNDO_MSG;
+        } else {
+          undo();
+        }
+      } else if (action === 'redo') {
+        var topR = state.redo.length > 0 ? state.redo[state.redo.length - 1] : null;
+        if (!topR) {
+          result = 'noop';
+        } else if (!redoEntryBelongsToElement(topR, target.element, target.narrowKey)) {
+          result = 'refused';
+          reason = 'The last undone change is on another element; redo it in the main window';
+        } else {
+          // Temporarily align selectedElement/scope if needed for redo of this element
+          var prevSel = state.selectedElement;
+          var prevScope = state.scope;
+          var prevScopeW = state.scopeWidth;
+          if (!topR.narrowOnly && target.element && topR.element === target.element) {
+            state.selectedElement = target.element;
+            if (topR.scope && topR.scope !== 'inline') {
+              state.scope = session.scope;
+            }
+          }
+          try {
+            redo();
+          } finally {
+            state.selectedElement = prevSel;
+            state.scope = prevScope;
+            state.scopeWidth = prevScopeW;
+            syncPrimaryLedger();
+          }
+        }
+      } else if (action === 'reset') {
+        resetSingleElement(target.element, target.narrowKey);
+        bumpMainElementFloor(session, target.elKey);
+      } else if (action === 'attach') {
+        attachStyleEdits(false);
+        bumpMainElementFloor(session, target.elKey);
+      } else {
+        result = 'refused';
+        reason = 'Unknown barrier action: ' + action;
+      }
+    } finally {
+      state.applyingFrameOp = false;
+    }
+
+    var syncPayload = collectSyncPayload(session, msg.element);
+    // Advance expectedSeq by 1 in the sync payload since this barrier itself is
+    // about to increment session.expectedSeq right after returning.
+    syncPayload.nextSeq = session.expectedSeq + 1;
+    var ans = {
+      t: 'barrier-ack',
+      epoch: session.epoch,
+      opId: msg.opId,
+      result: result,
+      sync: syncPayload
+    };
+    if (reason) ans.reason = reason;
+    return ans;
+  }
+
+  function enqueueMainSeqMessage(session, msg) {
+    // Recorded answers: a resent opId gets the recorded answer and is never applied twice.
+    if (msg.opId && Object.prototype.hasOwnProperty.call(session.recordedAnswers, msg.opId)) {
+      try { session.port.postMessage(session.recordedAnswers[msg.opId]); } catch (e) { /* ignore */ }
+      return;
+    }
+    var seq = typeof msg.seq === 'number' ? msg.seq : session.expectedSeq;
+    if (seq < session.expectedSeq) {
+      // Stale/duplicate sequence already processed
+      return;
+    }
+    if (seq > session.expectedSeq) {
+      // Hold until the earlier seq gap fills
+      session.holdBuffer[seq] = msg;
+      return;
+    }
+    // seq === session.expectedSeq: process this message and drain any contiguous held messages
+    var cur = msg;
+    while (cur) {
+      if (cur.opId && Object.prototype.hasOwnProperty.call(session.recordedAnswers, cur.opId)) {
+        try { session.port.postMessage(session.recordedAnswers[cur.opId]); } catch (e0) { /* ignore */ }
+      } else {
+        var ans = cur.t === 'barrier' ? processMainBarrier(session, cur) : processMainOp(session, cur);
+        if (cur.opId) session.recordedAnswers[cur.opId] = ans;
+        try { session.port.postMessage(ans); } catch (e1) { /* ignore */ }
+      }
+      session.expectedSeq++;
+      var next = session.holdBuffer[session.expectedSeq];
+      if (next) {
+        delete session.holdBuffer[session.expectedSeq];
+        cur = next;
+      } else {
+        cur = null;
+      }
+    }
+  }
+
+  function restartMainEpoch(reason, newPort) {
+    var session = state.frameSession;
+    if (!session || !session.active) return null;
+    var newEpoch = nextFrameEpoch();
+    session.epoch = newEpoch;
+    session.expectedSeq = 1;
+    session.holdBuffer = {};
+    session.answered = false;
+
+    if (newPort) {
+      if (session.port) {
+        try { session.port.onmessage = null; } catch (e0) { /* ignore */ }
+      }
+      session.port = newPort;
+      bindMainPort(session);
+    }
+
+    // If element left DOM in main window after navigation/re-render, take elementGone path
+    if (session.element && !session.element.isConnected) {
+      attachPending();
+    }
+
+    if (typeof session.onNewEpoch === 'function') {
+      session.onNewEpoch(newEpoch, reason);
+    } else if (!newPort && session.port) {
+      // Same port (e.g. SPA pushState/replaceState/popstate): notify frame of new epoch
+      try {
+        session.port.postMessage({
+          t: 'epoch',
+          epoch: newEpoch,
+          width: session.width,
+          scope: session.scope,
+          scopeLabel: session.scopeLabel,
+          element: session.element && session.element.isConnected ? serializeElementRef(session.element) : session.elementRef
+        });
+      } catch (e1) { /* ignore */ }
+    }
+    armMainWatchdog(session);
+    return newEpoch;
+  }
+
+  function onMainPortMessage(ev) {
+    var msg = ev && ev.data;
+    var session = state.frameSession;
+    if (!msg || !session || !session.active) return;
+    // Ignore messages from any earlier/other epoch.
+    if (msg.epoch !== session.epoch) return;
+
+    session.answered = true;
+    clearMainWatchdog(session);
+
+    if (msg.t === 'hello') {
+      // Clear any orphaned holdBuffer on resync so frame & main realign cleanly
+      session.holdBuffer = {};
+      var syncMsg = collectSyncPayload(session);
+      try { session.port.postMessage(syncMsg); } catch (e) { /* ignore */ }
+      return;
+    }
+    if (msg.t === 'op' || msg.t === 'barrier') {
+      enqueueMainSeqMessage(session, msg);
+      return;
+    }
+    if (msg.t === 'nav') {
+      restartMainEpoch('nav');
+      return;
+    }
+    if (msg.t === 'done') {
+      endMainFrameSession({ closeResponsive: true });
+      return;
+    }
+    if (msg.t === 'verify-failed') {
+      endMainFrameSession({ closeResponsive: true });
+      showNotice('warning', 'Cannot preview width', msg.reason || FRAME_VERIFY_REFUSAL);
+    }
+  }
+
+  function bindMainPort(session) {
+    if (!session || !session.port) return;
+    session.port.onmessage = onMainPortMessage;
+    if (typeof session.port.start === 'function') {
+      try { session.port.start(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function openFrameSessionWithPort(element, width, scope, scopeLabel, condition, port, opts) {
+    opts = opts || {};
+    if (state.frameSession && state.frameSession.active) {
+      endMainFrameSession({ closeResponsive: false });
+    }
+    var epoch = opts.epoch || nextFrameEpoch();
+    var session = {
+      active: true,
+      epoch: epoch,
+      width: clampFrameWidth(width),
+      scope: scope || state.scope,
+      scopeLabel: scopeLabel || editScopeLabel(),
+      condition: condition || '',
+      element: element,
+      elementRef: serializeElementRef(element),
+      port: port,
+      expectedSeq: 1,
+      holdBuffer: {},
+      revisions: {},
+      elementResetFloor: {},
+      recordedAnswers: {},
+      watchdogTimer: null,
+      watchdogMs: typeof opts.watchdogMs === 'number' ? opts.watchdogMs : FRAME_WATCHDOG_MS,
+      answered: false,
+      viaResponsive: !!opts.viaResponsive,
+      onNewEpoch: typeof opts.onNewEpoch === 'function' ? opts.onNewEpoch : null
+    };
+    state.frameSession = session;
+    bindMainPort(session);
+    updateFrameLockUI();
+    armMainWatchdog(session);
+    return session;
+  }
+
+  function endMainFrameSession(opts) {
+    opts = opts || {};
+    var session = state.frameSession;
+    if (!session) return;
+    session.active = false;
+    clearMainWatchdog(session);
+    if (session.port) {
+      try { session.port.onmessage = null; } catch (e) { /* ignore */ }
+      if (typeof session.port.close === 'function') {
+        try { session.port.close(); } catch (e2) { /* ignore */ }
+      }
+    }
+    var wasResponsive = session.viaResponsive;
+    state.frameSession = null;
+    updateFrameLockUI();
+    if (opts.closeResponsive && wasResponsive && window.__devtool_responsive && typeof window.__devtool_responsive.close === 'function') {
+      try { window.__devtool_responsive.close(); } catch (e3) { /* ignore */ }
+    }
+  }
+
+  function openShowAtWidthSession(element, scope, scopeLabel, condition, opts) {
+    opts = opts || {};
+    var candidates = widthCandidatesForCondition(condition, window.innerWidth);
+    var firstWidth = candidates[0];
+
+    // If caller supplied a verifyWindow (or test matchMedia harness), verify
+    // the condition across candidates before opening any session.
+    if (opts.verifyWindow) {
+      var vres = verifyConditionInWindow(condition, opts.verifyWindow, candidates, opts.setWidth);
+      if (!vres.ok) {
+        showNotice('warning', 'Cannot preview width', vres.reason);
+        return false;
+      }
+      firstWidth = vres.width;
+    }
+
+    // Direct MessagePort path (used by two-runtime tests or custom harnesses)
+    if (opts.port) {
+      openFrameSessionWithPort(element, firstWidth, scope, scopeLabel, condition, opts.port, opts);
+      return true;
+    }
+
+    // Real browser path: reuse responsive-mode.js to open the iframe at width
+    // and hand it port2 restricted to window.location.origin.
+    var resp = window.__devtool_responsive;
+    if (!resp || typeof resp.openAtWidth !== 'function') {
+      showNotice('warning', 'Responsive mode unavailable', 'Responsive mode is not loaded.');
+      return false;
+    }
+
+    var epoch = nextFrameEpoch();
+    var ch = new MessageChannel();
+    var initMsg = {
+      __devtool_inspect_channel: true,
+      epoch: epoch,
+      width: firstWidth,
+      scope: scope,
+      scopeLabel: scopeLabel,
+      condition: condition,
+      candidates: candidates,
+      element: serializeElementRef(element)
+    };
+
+    var opened = resp.openAtWidth(firstWidth, {
+      port: ch.port2,
+      message: initMsg,
+      origin: window.location.origin,
+      onLoad: function(fWin) {
+        var curSession = state.frameSession;
+        if (!curSession || !curSession.active) return;
+        // Frame reloaded: create fresh channel + new epoch and hand port2
+        var nextCh = new MessageChannel();
+        var nextEp = restartMainEpoch('reload', nextCh.port1);
+        if (nextEp) {
+          resp.handPort(nextCh.port2, {
+            __devtool_inspect_channel: true,
+            epoch: nextEp,
+            width: curSession.width,
+            scope: curSession.scope,
+            scopeLabel: curSession.scopeLabel,
+            condition: curSession.condition,
+            element: curSession.element && curSession.element.isConnected ? serializeElementRef(curSession.element) : curSession.elementRef
+          }, window.location.origin);
+        }
+      },
+      onClose: function() {
+        if (state.frameSession && state.frameSession.active) {
+          endMainFrameSession({ closeResponsive: false });
+        }
+      }
+    });
+
+    if (!opened || opened.open === false) {
+      try { ch.port1.close(); ch.port2.close(); } catch (e) { /* ignore */ }
+      return false;
+    }
+
+    // If frame window is already readable, verify matchMedia immediately.
+    var fWin0 = typeof resp.getFrameWindow === 'function' ? resp.getFrameWindow() : null;
+    if (fWin0 && fWin0.document && fWin0.document.readyState === 'complete' && fWin0.location && fWin0.location.href !== 'about:blank') {
+      var vr0 = verifyConditionInWindow(condition, fWin0, candidates, function(w) { resp.setWidth(w); });
+      if (!vr0.ok) {
+        try { ch.port1.close(); ch.port2.close(); } catch (e2) { /* ignore */ }
+        resp.close();
+        showNotice('warning', 'Cannot preview width', vr0.reason);
+        return false;
+      }
+      firstWidth = vr0.width;
+    }
+
+    openFrameSessionWithPort(element, firstWidth, scope, scopeLabel, condition, ch.port1, {
+      epoch: epoch,
+      viaResponsive: true,
+      onNewEpoch: function(nextEp, reason) {
+        if (reason === 'nav' && state.frameSession && state.frameSession.port) {
+          var s = state.frameSession;
+          try {
+            s.port.postMessage({
+              t: 'epoch',
+              epoch: nextEp,
+              width: s.width,
+              scope: s.scope,
+              scopeLabel: s.scopeLabel,
+              element: s.element && s.element.isConnected ? serializeElementRef(s.element) : s.elementRef
+            });
+          } catch (e3) { /* ignore */ }
+        }
+      }
+    });
+    return true;
+  }
+
+  // ---- Frame-side client session ----
+
+  function clearFrameClientTimers(fc) {
+    if (!fc) return;
+    for (var i = 0; i < fc.inFlight.length; i++) {
+      if (fc.inFlight[i].timer) {
+        clearTimeout(fc.inFlight[i].timer);
+        fc.inFlight[i].timer = null;
+      }
+    }
+    if (fc.pendingBarrier && fc.pendingBarrier.timer) {
+      clearTimeout(fc.pendingBarrier.timer);
+      fc.pendingBarrier.timer = null;
+    }
+    if (fc.pauseEndTimer) {
+      clearTimeout(fc.pauseEndTimer);
+      fc.pauseEndTimer = null;
+    }
+  }
+
+  function renderFrameBanner(fc) {
+    if (!fc || !fc.active) return;
+    if (!fc.bannerEl || !fc.bannerEl.isConnected) {
+      var banner = document.createElement('div');
+      banner.id = '__devtool-frame-banner';
+      banner.setAttribute('data-frame-banner', '1');
+      banner.style.cssText = [
+        'position: fixed',
+        'top: 8px',
+        'right: 8px',
+        'z-index: ' + SE_Z.critical,
+        'display: flex',
+        'align-items: center',
+        'gap: 8px',
+        'padding: 6px 10px',
+        'background: ' + TOKENS.colors.surface,
+        'color: ' + TOKENS.colors.text,
+        'border: 1px solid ' + TOKENS.colors.border,
+        'border-radius: ' + TOKENS.radius.md,
+        'box-shadow: ' + TOKENS.shadow.lg,
+        'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        'font-size: 12px',
+        'font-weight: 600'
+      ].join(';');
+      var label = document.createElement('span');
+      label.setAttribute('data-frame-banner-text', '1');
+      banner.appendChild(label);
+
+      var doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.setAttribute('data-frame-done', '1');
+      doneBtn.textContent = 'Done';
+      doneBtn.style.cssText = [
+        'padding: 2px 8px',
+        'font-size: 11px',
+        'font-weight: 600',
+        'background: ' + TOKENS.colors.primary,
+        'color: ' + TOKENS.colors.textInverse,
+        'border: none',
+        'border-radius: ' + TOKENS.radius.sm,
+        'cursor: pointer'
+      ].join(';');
+      doneBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        if (state.frameClient && state.frameClient.port) {
+          try { state.frameClient.port.postMessage({ t: 'done', epoch: state.frameClient.epoch }); } catch (err) { /* ignore */ }
+        }
+        endFrameClientSession();
+      });
+      banner.appendChild(doneBtn);
+
+      var mount = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+      if (mount) mount.appendChild(banner);
+      fc.bannerEl = banner;
+    }
+    var txtEl = fc.bannerEl.querySelector('[data-frame-banner-text]');
+    if (txtEl) {
+      if (fc.paused) {
+        txtEl.textContent = FRAME_PAUSED_MSG;
+        fc.bannerEl.setAttribute('data-frame-paused', '1');
+      } else {
+        txtEl.textContent = 'Editing at ' + fc.width + 'px';
+        fc.bannerEl.removeAttribute('data-frame-paused');
+      }
+    }
+  }
+
+  function removeFrameBanner(fc) {
+    if (fc && fc.bannerEl && fc.bannerEl.parentNode) {
+      fc.bannerEl.parentNode.removeChild(fc.bannerEl);
+    }
+    if (fc) fc.bannerEl = null;
+  }
+
+  function clearFramePreviews(fc) {
+    if (!fc || !fc.previewApplied) return;
+    state.applyingFramePreview = true;
+    try {
+      for (var i = fc.previewApplied.length - 1; i >= 0; i--) {
+        var p = fc.previewApplied[i];
+        if (!p.element) continue;
+        if (p.scope && p.scope !== 'inline') {
+          setScopedValue(p.element, p.scope, p.property, '');
+        } else if (p.prevInline) {
+          p.element.style.setProperty(p.property, p.prevInline);
+        } else {
+          clearInlineProperty(p.element, p.property);
+        }
+      }
+      fc.previewApplied = [];
+    } finally {
+      state.applyingFramePreview = false;
+    }
+  }
+
+  function writeFramePreview(fc, el, property, scope, value) {
+    if (!fc || !el || !property) return;
+    state.applyingFramePreview = true;
+    try {
+      var found = null;
+      for (var i = 0; i < fc.previewApplied.length; i++) {
+        var p = fc.previewApplied[i];
+        if (p.element === el && p.property === property && p.scope === scope) {
+          found = p;
+          break;
+        }
+      }
+      if (!found) {
+        var prevInline = (scope === 'inline' && el.style) ? el.style.getPropertyValue(property) : '';
+        fc.previewApplied.push({ element: el, property: property, scope: scope, prevInline: prevInline });
+      }
+      if (scope && scope !== 'inline') {
+        setScopedValue(el, scope, property, value);
+      } else if (value) {
+        el.style.setProperty(property, value);
+      } else {
+        clearInlineProperty(el, property);
+      }
+    } finally {
+      state.applyingFramePreview = false;
+    }
+  }
+
+  function applyFrameSyncedPreviews(fc, changes) {
+    clearFramePreviews(fc);
+    fc.syncedChanges = cloneChangesList(changes || []);
+    for (var i = 0; i < fc.syncedChanges.length; i++) {
+      var ch = fc.syncedChanges[i];
+      var targetEl = fc.element;
+      if (ch.elementRef) {
+        var r = resolveElementRef(ch.elementRef, document);
+        if (r.status === 'matched') targetEl = r.element;
+        else targetEl = null;
+      }
+      if (targetEl) {
+        writeFramePreview(fc, targetEl, ch.property, ch.scope || 'inline', ch.current);
+      }
+    }
+  }
+
+  function pauseFrameSession(fc) {
+    if (!fc || !fc.active || fc.paused) return;
+    clearFrameClientTimers(fc);
+    fc.paused = true;
+    // Never roll back on its own: keep existing previews until resync or session end.
+    renderFrameBanner(fc);
+    showNotice('warning', 'Connection lost', FRAME_PAUSED_MSG);
+    fc.pauseEndTimer = setTimeout(function() {
+      fc.pauseEndTimer = null;
+      if (state.frameClient === fc && fc.active && fc.paused) {
+        endFrameClientSession();
+      }
+    }, FRAME_SESSION_END_AFTER_PAUSE_MS);
+  }
+
+  function scheduleFrameResend(fc, item) {
+    if (!fc || !fc.active || fc.paused) return;
+    if (item.timer) {
+      clearTimeout(item.timer);
+      item.timer = null;
+    }
+    var expectedEpoch = fc.epoch;
+    if (item.attempts < FRAME_RESEND_DELAYS.length) {
+      var delay = FRAME_RESEND_DELAYS[item.attempts];
+      item.timer = setTimeout(function() {
+        item.timer = null;
+        if (!state.frameClient || state.frameClient !== fc || !fc.active || fc.epoch !== expectedEpoch || fc.paused) return;
+        item.attempts++;
+        try { fc.port.postMessage(item.msg); } catch (e) { /* ignore */ }
+        scheduleFrameResend(fc, item);
+      }, delay);
+    } else {
+      // Final wait after the 4s (last) resend before pausing edits
+      item.timer = setTimeout(function() {
+        item.timer = null;
+        if (!state.frameClient || state.frameClient !== fc || !fc.active || fc.epoch !== expectedEpoch || fc.paused) return;
+        pauseFrameSession(fc);
+      }, FRAME_PAUSE_AFTER_LAST_MS);
+    }
+  }
+
+  function maybeFlushPendingBarrier(fc) {
+    if (!fc || !fc.active || fc.paused || !fc.pendingBarrier || fc.pendingBarrier.sent) return;
+    var pb = fc.pendingBarrier;
+    for (var i = 0; i < fc.inFlight.length; i++) {
+      if (fc.inFlight[i].elementKey === pb.elementKey) {
+        return; // still waiting for earlier in-flight ops on this element
+      }
+    }
+    pb.seq = fc.nextSeq++;
+    pb.opId = 'bar-' + fc.epoch + '-' + pb.seq + '-' + (fc.opSeq++);
+    pb.sent = true;
+    pb.attempts = 0;
+    pb.msg = {
+      t: 'barrier',
+      epoch: fc.epoch,
+      opId: pb.opId,
+      seq: pb.seq,
+      action: pb.action,
+      element: pb.elementRef
+    };
+    try { fc.port.postMessage(pb.msg); } catch (e) { /* ignore */ }
+    scheduleFrameResend(fc, pb);
+  }
+
+  function requestFrameResync() {
+    var fc = state.frameClient;
+    if (!fc || !fc.active || !fc.port) return false;
+    try {
+      fc.port.postMessage({ t: 'hello', epoch: fc.epoch });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function applySyncMessageToFrame(fc, msg) {
+    clearFrameClientTimers(fc);
+    fc.inFlight = [];
+    fc.pendingBarrier = null;
+    fc.paused = false;
+    if (msg.width) fc.width = msg.width;
+    if (msg.scope) fc.scope = msg.scope;
+    if (msg.scopeLabel) fc.scopeLabel = msg.scopeLabel;
+    fc.revisions = clonePlainMap(msg.revisions || {});
+    fc.elementFloors = clonePlainMap(msg.elementFloors || {});
+    if (typeof msg.nextSeq === 'number') {
+      fc.nextSeq = msg.nextSeq;
+    }
+    if (msg.element) {
+      var res = resolveElementRef(msg.element, document);
+      if (res.status === 'mismatch') {
+        fc.fingerprintMismatch = true;
+        fc.element = null;
+        fc.elementRef = null;
+        clearFramePreviews(fc);
+        showNotice('warning', 'Element mismatch', FRAME_FINGERPRINT_MISMATCH_MSG);
+        renderFrameBanner(fc);
+        return;
+      }
+      if (res.status === 'matched') {
+        fc.fingerprintMismatch = false;
+        fc.element = res.element;
+        fc.elementRef = serializeElementRef(res.element);
+      } else {
+        fc.fingerprintMismatch = false;
+        fc.element = null;
+        fc.elementRef = msg.element;
+      }
+    }
+    applyFrameSyncedPreviews(fc, msg.changes || []);
+    renderFrameBanner(fc);
+  }
+
+  function onFramePortMessage(ev) {
+    var msg = ev && ev.data;
+    var fc = state.frameClient;
+    if (!msg || !fc || !fc.active) return;
+
+    // New epoch initiated by main window (e.g. after pushState/replaceState/popstate)
+    if (msg.t === 'epoch' && msg.epoch && msg.epoch !== fc.epoch) {
+      clearFrameClientTimers(fc);
+      fc.epoch = msg.epoch;
+      fc.nextSeq = 1;
+      fc.inFlight = [];
+      fc.pendingBarrier = null;
+      fc.paused = false;
+      if (msg.width) fc.width = msg.width;
+      if (msg.scope) fc.scope = msg.scope;
+      if (msg.scopeLabel) fc.scopeLabel = msg.scopeLabel;
+      renderFrameBanner(fc);
+      try { fc.port.postMessage({ t: 'hello', epoch: fc.epoch }); } catch (e) { /* ignore */ }
+      return;
+    }
+
+    // Ignore any message from an earlier/other epoch.
+    if (msg.epoch !== fc.epoch) return;
+
+    if (msg.t === 'sync') {
+      applySyncMessageToFrame(fc, msg);
+      return;
+    }
+
+    // If the frame was paused and the channel answers again, resync from main editor.
+    if (fc.paused) {
+      requestFrameResync();
+      return;
+    }
+
+    if (msg.t === 'ack') {
+      var idx = -1;
+      for (var i = 0; i < fc.inFlight.length; i++) {
+        if (fc.inFlight[i].opId === msg.opId) { idx = i; break; }
+      }
+      if (idx !== -1) {
+        var item = fc.inFlight[idx];
+        if (item.timer) { clearTimeout(item.timer); item.timer = null; }
+        fc.inFlight.splice(idx, 1);
+        if (typeof msg.revision === 'number') {
+          var prevR = fc.revisions[item.key] || 0;
+          if (msg.revision > prevR) fc.revisions[item.key] = msg.revision;
+        }
+        if (msg.result === 'stale' || msg.result === 'refused') {
+          var elRes = item.msg && item.msg.element ? resolveElementRef(item.msg.element, document) : { status: 'matched', element: fc.element };
+          if (elRes.status === 'matched' && elRes.element) {
+            writeFramePreview(fc, elRes.element, item.msg.change.property, item.msg.change.scope || 'inline', msg.current || '');
+          }
+          if (msg.result === 'refused' && msg.reason) {
+            showNotice('warning', 'Edit refused', msg.reason);
+          }
+        } else if (msg.result === 'applied') {
+          var elOk = item.msg && item.msg.element ? resolveElementRef(item.msg.element, document) : { status: 'matched', element: fc.element };
+          if (elOk.status === 'matched' && elOk.element) {
+            writeFramePreview(fc, elOk.element, item.msg.change.property, item.msg.change.scope || 'inline', msg.current);
+          }
+        }
+        if (fc.lastAcks) fc.lastAcks.push(msg);
+      }
+      maybeFlushPendingBarrier(fc);
+      return;
+    }
+
+    if (msg.t === 'barrier-ack') {
+      var pb = fc.pendingBarrier;
+      if (pb && pb.opId === msg.opId) {
+        if (pb.timer) { clearTimeout(pb.timer); pb.timer = null; }
+        fc.pendingBarrier = null;
+      }
+      if (fc.lastBarrierAcks) fc.lastBarrierAcks.push(msg);
+      if (msg.result === 'refused' && msg.reason) {
+        showNotice('warning', 'Undo refused', msg.reason);
+      }
+      if (msg.sync) {
+        fc.revisions = clonePlainMap(msg.sync.revisions || {});
+        fc.elementFloors = clonePlainMap(msg.sync.elementFloors || {});
+        if (typeof msg.sync.nextSeq === 'number' && msg.sync.nextSeq > fc.nextSeq) {
+          fc.nextSeq = msg.sync.nextSeq;
+        }
+        applyFrameSyncedPreviews(fc, msg.sync.changes || []);
+      }
+    }
+  }
+
+  function installFrameNavHooks() {
+    if (frameNavHookInstalled) return;
+    frameNavHookInstalled = true;
+
+    function onFrameRouteChange() {
+      var fc = state.frameClient;
+      if (!fc || !fc.active || !fc.port) return;
+      var oldEpoch = fc.epoch;
+      clearFrameClientTimers(fc);
+      fc.inFlight = [];
+      fc.pendingBarrier = null;
+      try { fc.port.postMessage({ t: 'nav', epoch: oldEpoch }); } catch (e) { /* ignore */ }
+    }
+
+    if (window.history) {
+      if (typeof window.history.pushState === 'function') {
+        var origPush = window.history.pushState;
+        window.history.pushState = function() {
+          var r = origPush.apply(this, arguments);
+          onFrameRouteChange();
+          return r;
+        };
+      }
+      if (typeof window.history.replaceState === 'function') {
+        var origReplace = window.history.replaceState;
+        window.history.replaceState = function() {
+          var r = origReplace.apply(this, arguments);
+          onFrameRouteChange();
+          return r;
+        };
+      }
+    }
+    window.addEventListener('popstate', onFrameRouteChange);
+  }
+
+  function acceptFramePort(port, initData) {
+    initData = initData || {};
+    if (state.frameClient && state.frameClient.active) {
+      endFrameClientSession();
+    }
+    if (!port) return null;
+
+    // If condition and candidates were provided, verify matchMedia in this frame.
+    if (initData.condition && initData.verifyInFrame) {
+      var vr = verifyConditionInWindow(initData.condition, window, initData.candidates || widthCandidatesForCondition(initData.condition));
+      if (!vr.ok) {
+        try { port.postMessage({ t: 'verify-failed', epoch: initData.epoch, reason: vr.reason }); } catch (e) { /* ignore */ }
+        showNotice('warning', 'Cannot preview width', vr.reason);
+        return null;
+      }
+    }
+
+    installFrameNavHooks();
+    var fc = {
+      active: true,
+      epoch: initData.epoch || nextFrameEpoch(),
+      width: clampFrameWidth(initData.width || window.innerWidth || 766),
+      scope: initData.scope || 'max',
+      scopeLabel: initData.scopeLabel || '@media (max-width: ' + (clampFrameWidth(initData.width || 766) + 1) + 'px)',
+      condition: initData.condition || '',
+      port: port,
+      element: null,
+      elementRef: initData.element || null,
+      fingerprintMismatch: false,
+      nextSeq: 1,
+      opSeq: 1,
+      revisions: {},
+      elementFloors: {},
+      inFlight: [],
+      pendingBarrier: null,
+      paused: false,
+      pauseEndTimer: null,
+      bannerEl: null,
+      syncedChanges: [],
+      previewApplied: [],
+      lastAcks: [],
+      lastBarrierAcks: []
+    };
+    state.frameClient = fc;
+    port.onmessage = onFramePortMessage;
+    if (typeof port.start === 'function') {
+      try { port.start(); } catch (e2) { /* ignore */ }
+    }
+    renderFrameBanner(fc);
+    try { port.postMessage({ t: 'hello', epoch: fc.epoch }); } catch (e3) { /* ignore */ }
+    return fc;
+  }
+
+  function endFrameClientSession() {
+    var fc = state.frameClient;
+    if (!fc) return;
+    fc.active = false;
+    clearFrameClientTimers(fc);
+    clearFramePreviews(fc);
+    removeFrameBanner(fc);
+    if (fc.port) {
+      try { fc.port.onmessage = null; } catch (e) { /* ignore */ }
+      if (typeof fc.port.close === 'function') {
+        try { fc.port.close(); } catch (e2) { /* ignore */ }
+      }
+    }
+    state.frameClient = null;
+  }
+
+  function selectFrameElement(el) {
+    var fc = state.frameClient;
+    if (!fc || !fc.active || !el || el.nodeType !== 1) return false;
+    fc.element = el;
+    fc.elementRef = serializeElementRef(el);
+    fc.fingerprintMismatch = false;
+    return true;
+  }
+
+  function commitFrameEdit(property, value, opts) {
+    opts = opts || {};
+    var fc = state.frameClient;
+    if (!fc || !fc.active) return null;
+    if (fc.paused) return null;
+    if (fc.fingerprintMismatch) return null;
+    if (fc.pendingBarrier) return null;
+
+    var el = opts.element || fc.element || state.selectedElement;
+    if (!el || el.nodeType !== 1) return null;
+    if (el !== fc.element) {
+      fc.element = el;
+      fc.elementRef = serializeElementRef(el);
+    }
+
+    var scope = opts.scope || fc.scopeLabel || 'inline';
+    var elRef = serializeElementRef(el);
+    var elKey = elementRefKey(elRef);
+    var key = elKey + '|' + property + '|' + scope;
+
+    // base = last heard revision + count of earlier in-flight ops on the same key
+    var heardRev = fc.revisions[key] || 0;
+    var floor = fc.elementFloors[elKey] || 0;
+    if (floor > heardRev) heardRev = floor;
+    var earlierOnKey = 0;
+    for (var i = 0; i < fc.inFlight.length; i++) {
+      if (fc.inFlight[i].key === key) earlierOnKey++;
+    }
+    var base = heardRev + earlierOnKey;
+    var seq = fc.nextSeq++;
+    var opId = 'op-' + fc.epoch + '-' + seq + '-' + (fc.opSeq++);
+
+    var orig = opts.original;
+    if (orig === undefined) {
+      try { orig = getComputedStyle(el).getPropertyValue(property).trim(); } catch (e) { orig = ''; }
+    }
+
+    var msg = {
+      t: 'op',
+      epoch: fc.epoch,
+      opId: opId,
+      seq: seq,
+      key: key,
+      base: base,
+      element: elRef,
+      change: {
+        property: property,
+        scope: scope,
+        value: value,
+        original: orig
+      }
+    };
+
+    // Preview in frame DOM; queue & history are owned strictly by the main window.
+    writeFramePreview(fc, el, property, scope, value);
+
+    var item = {
+      opId: opId,
+      seq: seq,
+      key: key,
+      base: base,
+      elementKey: elKey,
+      msg: msg,
+      attempts: 0,
+      timer: null
+    };
+    fc.inFlight.push(item);
+    try { fc.port.postMessage(msg); } catch (e2) { /* ignore */ }
+    scheduleFrameResend(fc, item);
+    return { opId: opId, seq: seq, base: base, key: key };
+  }
+
+  function sendFrameBarrier(action, opts) {
+    opts = opts || {};
+    var fc = state.frameClient;
+    if (!fc || !fc.active || fc.paused || fc.fingerprintMismatch || fc.pendingBarrier) return false;
+    var elRef = opts.element ? serializeElementRef(opts.element) : fc.elementRef;
+    if (!elRef) return false;
+    fc.pendingBarrier = {
+      action: action,
+      elementRef: elRef,
+      elementKey: elementRefKey(elRef),
+      opId: null,
+      seq: null,
+      sent: false,
+      attempts: 0,
+      timer: null,
+      msg: null
+    };
+    maybeFlushPendingBarrier(fc);
+    return true;
+  }
+
+  // Receive the private MessageChannel port from the main window, strictly
+  // restricted to the proxy's own origin.
+  function installFrameWindowMessageListener() {
+    if (frameWindowMsgListenerInstalled) return;
+    frameWindowMsgListenerInstalled = true;
+    window.addEventListener('message', function(e) {
+      if (!e || e.origin !== window.location.origin) return;
+      if (!e.data || e.data.__devtool_inspect_channel !== true) return;
+      if (!e.ports || !e.ports[0]) return;
+      acceptFramePort(e.ports[0], e.data);
+    });
+  }
+  installFrameWindowMessageListener();
+
   // Export public API
   window.__devtool_style_editor = {
     open: open,
@@ -17232,7 +19281,30 @@
     _placeMenu: placeMenu,
     _normaliseCssValue: normaliseCssValue,
     _historyLength: function() { return state.history.length; },
-    _css: cssApi
+    _css: cssApi,
+    _frameSync: {
+      chooseWidthCandidates: widthCandidatesForCondition,
+      verifyCondition: verifyConditionInWindow,
+      hasUnattachedRuleEditMatching: hasUnattachedRuleEditMatching,
+      setRuleEditMatcher: function(fn) { ruleEditMatcherOverride = fn || null; },
+      makeFingerprint: makeElementFingerprint,
+      fingerprintMatches: fingerprintMatches,
+      serializeElementRef: serializeElementRef,
+      resolveElementRef: resolveElementRef,
+      openSessionWithPort: openFrameSessionWithPort,
+      acceptPort: acceptFramePort,
+      commitEdit: commitFrameEdit,
+      sendBarrier: sendFrameBarrier,
+      selectElement: selectFrameElement,
+      restartEpoch: restartMainEpoch,
+      endMainSession: endMainFrameSession,
+      endFrameClient: endFrameClientSession,
+      requestResync: requestFrameResync,
+      getMainSession: function() { return state.frameSession; },
+      getFrameClient: function() { return state.frameClient; },
+      getNarrowOnly: function() { return state.narrowOnly; },
+      getHistory: function() { return state.history.slice(); }
+    }
   };
 
   // Attach the cross-surface design-state listener at module load. Idempotent

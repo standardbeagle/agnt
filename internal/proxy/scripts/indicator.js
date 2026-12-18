@@ -3931,6 +3931,24 @@
     return tag;
   }
 
+  function narrowOnlyNoteJS(changes) {
+    var list = changes || [];
+    var seenAt = 0;
+    for (var i = 0; i < list.length; i++) {
+      var sc = list[i] || {};
+      var scope = String(sc.scope || '');
+      var m = /max-width\s*:\s*(\d+(?:\.\d+)?)\s*px/i.exec(scope);
+      if (m) return 'only on the page below ' + (Math.floor(parseFloat(m[1])) + 1) + 'px';
+      m = /\(\s*width\s*<=\s*(\d+(?:\.\d+)?)\s*px\s*\)/i.exec(scope);
+      if (m) return 'only on the page below ' + (Math.floor(parseFloat(m[1])) + 1) + 'px';
+      m = /\(\s*width\s*<\s*(\d+(?:\.\d+)?)\s*px\s*\)/i.exec(scope);
+      if (m) return 'only on the page below ' + Math.round(parseFloat(m[1])) + 'px';
+      if (!seenAt && typeof sc.seenAt === 'number' && sc.seenAt > 0) seenAt = Math.round(sc.seenAt);
+    }
+    if (seenAt > 0) return 'only on the page at ' + seenAt + 'px';
+    return 'only on the page at narrow width';
+  }
+
   // formatStyleEditBlock formats a style-edit attachment identically to
   // cmd/agnt/overlay_format.go's formatStyleEditAttachment (invariant I4).
   function formatStyleEditBlock(data) {
@@ -3939,6 +3957,9 @@
     lines.push('style-edit: ' + (d.selector || ''));
     if (d.elementGone) {
       lines.push('  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below');
+    }
+    if (d.narrowOnly) {
+      lines.push('  note: ' + narrowOnlyNoteJS(d.changes));
     }
     if (d.elements && d.elements.length > 0) {
       var selCount = d.selection && typeof d.selection.selected === 'number' ? d.selection.selected : 0;
@@ -3983,6 +4004,9 @@
       }
       if (sc.fontNote) {
         lines.push('    font: ' + sc.fontNote);
+      }
+      if (typeof sc.seenAt === 'number' && sc.seenAt > 0) {
+        lines.push('    seen at: ' + Math.round(sc.seenAt) + 'px in responsive mode');
       }
       if (sc.source) {
         if (sc.source.selector) {

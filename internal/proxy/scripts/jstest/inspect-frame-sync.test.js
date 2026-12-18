@@ -1,0 +1,788 @@
+// @vitest-environment node
+// Task E6: "Show at this width" — two independent JSDOM runtimes (main window
+// and responsive frame) loaded via loadModules and joined by a real Node
+// MessageChannel. Covers §4 ordering, seq, base, stale-base rejection,
+// idempotent recorded answers, 1s/2s/4s resends + pause + resync, epochs on
+// reload and SPA navigation, element-scoped barriers, fingerprint mismatch,
+// narrow-only attachments with seenAt, and matchMedia verification fallback.
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MessageChannel } from 'node:worker_threads';
+import { loadIndicator, loadModules, moduleOrder } from './load-bundle.js';
+
+const MODULES = new Set([
+  'frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom',
+  'toast', 'palette', 'style-editor', 'override-store', 'transform',
+]);
+
+const MAIN_HTML = `<!doctype html><html><head><style>
+  .card { padding: 8px; width: 200px; color: rgb(0, 0, 0); }
+  @media (max-width: 767px) { .card { padding: 4px; } }
+</style></head><body>
+  <div id="a" class="card" data-testid="hero">Hero card desktop text</div>
+  <div id="b" class="card" data-testid="second">Second card</div>
+</body></html>`;
+
+const FRAME_HTML = `<!doctype html><html><head><style>
+  .card { padding: 8px; width: 200px; color: rgb(0, 0, 0); }
+  @media (max-width: 767px) { .card { padding: 4px; } }
+  .drawer { padding: 8px; }
+</style></head><body>
+  <div id="a" class="card" data-testid="hero">Hero short</div>
+  <div id="b" class="card" data-testid="second">Second card</div>
+  <nav id="mobile-nav" class="drawer" data-testid="mobile-nav">Menu</nav>
+</body></html>`;
+
+const cleanups = [];
+afterEach(() => {
+  vi.useRealTimers();
+  while (cleanups.length) {
+    const fn = cleanups.pop();
+    try { fn(); } catch (_) { /* ignore */ }
+  }
+});
+
+function flush(ms = 15) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function bootRuntime(html, opts = {}) {
+  const rt = loadModules(moduleOrder().filter((n) => MODULES.has(n)), {
+    html,
+    url: opts.url || 'http://proxy.test/page',
+    before: (win) => {
+      for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
+      win.requestAnimationFrame = (fn) => setTimeout(() => fn(0), 0);
+      win.cancelAnimationFrame = (id) => clearTimeout(id);
+      win.MessageChannel = MessageChannel;
+      if (opts.innerWidth) {
+        Object.defineProperty(win, 'innerWidth', { configurable: true, writable: true, value: opts.innerWidth });
+      }
+      if (opts.before) opts.before(win);
+    },
+  });
+  expect(rt.errors).toEqual({});
+  cleanups.push(() => rt.close());
+  const win = rt.window;
+  const attached = [];
+  const origInd = win.__devtool_indicator;
+  win.__devtool_indicator = {
+    ...(origInd || {}),
+    addAttachment: (type, data) => attached.push({ type, data }),
+  };
+  const root = win.__devtoolGetMountRoot();
+  return {
+    rt,
+    win,
+    root,
+    attached,
+    se: win.__devtool_style_editor,
+    fs: win.__devtool_style_editor._frameSync,
+    el: (id) => win.document.getElementById(id),
+    panel: () => root.querySelector('#__devtool-style-panel'),
+    toasts: () => [...root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n'),
+    scopedCss: () => (win.document.getElementById('__devtool_scoped_edits') || {}).textContent || '',
+  };
+}
+
+// createBridgedChannels joins mainPort and framePort through two real Node
+// MessageChannels so tests can observe, delay, reorder, or drop any packet.
+function createBridgedChannels(hooks = {}) {
+  const mainCh = new MessageChannel();
+  const frameCh = new MessageChannel();
+  cleanups.push(() => {
+    try { mainCh.port1.close(); } catch (_) {}
+    try { mainCh.port2.close(); } catch (_) {}
+    try { frameCh.port1.close(); } catch (_) {}
+    try { frameCh.port2.close(); } catch (_) {}
+  });
+
+  const log = { f2m: [], m2f: [] };
+
+  frameCh.port1.onmessage = (ev) => {
+    const msg = ev.data;
+    log.f2m.push(msg);
+    const forward = (override) => mainCh.port2.postMessage(override || msg);
+    if (typeof hooks.onFrameToMain === 'function') {
+      hooks.onFrameToMain(msg, forward);
+    } else {
+      forward();
+    }
+  };
+  mainCh.port2.onmessage = (ev) => {
+    const msg = ev.data;
+    log.m2f.push(msg);
+    const forward = (override) => frameCh.port1.postMessage(override || msg);
+    if (typeof hooks.onMainToFrame === 'function') {
+      hooks.onMainToFrame(msg, forward);
+    } else {
+      forward();
+    }
+  };
+  frameCh.port1.start();
+  mainCh.port2.start();
+
+  return {
+    mainPort: mainCh.port1,
+    framePort: frameCh.port2,
+    injectToMain: (msg) => mainCh.port2.postMessage(msg),
+    injectToFrame: (msg) => frameCh.port1.postMessage(msg),
+    log,
+  };
+}
+
+async function setupPair(opts = {}) {
+  const main = bootRuntime(opts.mainHtml || MAIN_HTML, { innerWidth: 768 });
+  const frame = bootRuntime(opts.frameHtml || FRAME_HTML, { innerWidth: 766 });
+
+  main.se.open(main.el('a'));
+  main.se.setScope(opts.scope || 'max');
+
+  const hooks = opts.hooks || {};
+  const bridge = createBridgedChannels(hooks);
+  const ok = main.se.showAtThisWidth({ port: bridge.mainPort, watchdogMs: opts.watchdogMs ?? 0 });
+  expect(ok).toBe(true);
+  const session = main.fs.getMainSession();
+
+  frame.fs.acceptPort(bridge.framePort, {
+    epoch: session.epoch,
+    width: session.width,
+    scope: session.scope,
+    scopeLabel: session.scopeLabel,
+    element: session.elementRef,
+  });
+
+  await flush(30);
+  return { main, frame, bridge, session };
+}
+
+describe('Inspect E6: Show at this width (two-runtime MessageChannel)', () => {
+  it('shows the button only for width scopes, locks main panel read-only, shows frame banner with Done, and enforces origin + rule-edit stub', async () => {
+    const main = bootRuntime(MAIN_HTML, { innerWidth: 768 });
+    const frame = bootRuntime(FRAME_HTML, { innerWidth: 766 });
+    main.se.open(main.el('a'));
+
+    const btn = main.panel().querySelector('[data-show-at-width]');
+    expect(btn).toBeTruthy();
+    expect(btn.textContent).toBe('Show at this width');
+    expect(btn.style.display).toBe('none');
+
+    main.se.setScope(':hover');
+    expect(btn.style.display).toBe('none');
+
+    main.se.setScope('max');
+    expect(btn.style.display).toBe('inline-block');
+
+    // §1 stub: default false, and when true refuses to open with notice.
+    expect(main.fs.hasUnattachedRuleEditMatching(main.el('a'))).toBe(false);
+    main.fs.setRuleEditMatcher(() => true);
+    expect(main.se.showAtThisWidth({})).toBe(false);
+    expect(main.toasts()).toContain('Attach or undo the rule edit first');
+    expect(main.fs.getMainSession()).toBeNull();
+    main.fs.setRuleEditMatcher(null);
+
+    // Cross-origin postMessage is rejected by frame listener.
+    const badCh = new MessageChannel();
+    cleanups.push(() => { badCh.port1.close(); badCh.port2.close(); });
+    frame.win.dispatchEvent(new frame.win.MessageEvent('message', {
+      origin: 'http://evil.test',
+      data: { __devtool_inspect_channel: true, epoch: 'ep-evil', width: 766 },
+      ports: [badCh.port2],
+    }));
+    expect(frame.fs.getFrameClient()).toBeNull();
+
+    // Real MessageChannel connection directly between main and frame.
+    const ch = new MessageChannel();
+    cleanups.push(() => { ch.port1.close(); ch.port2.close(); });
+    expect(main.se.showAtThisWidth({ port: ch.port1, watchdogMs: 0 })).toBe(true);
+    const session = main.fs.getMainSession();
+    expect(session.width).toBe(766);
+
+    // Main panel shows "Editing at 766px" and is read-only for the locked element.
+    const lockBanner = main.panel().querySelector('[data-frame-locked]');
+    expect(lockBanner.textContent).toBe('Editing at 766px');
+    expect(main.panel().getAttribute('data-frame-readonly')).toBe('1');
+
+    // Deliver port2 over same-origin MessageEvent on frame window.
+    frame.win.dispatchEvent(new frame.win.MessageEvent('message', {
+      origin: 'http://proxy.test',
+      data: {
+        __devtool_inspect_channel: true,
+        epoch: session.epoch,
+        width: session.width,
+        scope: session.scope,
+        scopeLabel: session.scopeLabel,
+        element: session.elementRef,
+      },
+      ports: [ch.port2],
+    }));
+    await flush(30);
+
+    // Frame shows small banner "Editing at 766px" with Done.
+    const banner = frame.root.querySelector('[data-frame-banner]');
+    expect(banner).toBeTruthy();
+    expect(banner.textContent).toContain('Editing at 766px');
+    const doneBtn = banner.querySelector('[data-frame-done]');
+    expect(doneBtn).toBeTruthy();
+    expect(doneBtn.textContent).toBe('Done');
+
+    // Clicking Done ends both frame client and main session, unlocking main panel.
+    doneBtn.click();
+    await flush(30);
+    expect(frame.fs.getFrameClient()).toBeNull();
+    expect(main.fs.getMainSession()).toBeNull();
+    expect(main.panel().getAttribute('data-frame-readonly')).toBeNull();
+  });
+
+  it('two committed edits to one key in quick succession give two ops and two history steps, in commit order, with no stale rejection', async () => {
+    const { main, frame, bridge } = await setupPair();
+
+    // Commit two edits on the same key back-to-back before any ack arrives.
+    const op1 = frame.fs.commitEdit('padding', '12px');
+    const op2 = frame.fs.commitEdit('padding', '24px');
+
+    expect(op1.seq).toBe(1);
+    expect(op1.base).toBe(0);
+    expect(op2.seq).toBe(2);
+    expect(op2.base).toBe(1);
+    expect(op1.opId).not.toBe(op2.opId);
+
+    await flush(40);
+
+    const acks = bridge.log.m2f.filter((m) => m.t === 'ack');
+    expect(acks).toHaveLength(2);
+    expect(acks[0]).toMatchObject({ opId: op1.opId, result: 'applied', current: '12px', revision: 1 });
+    expect(acks[1]).toMatchObject({ opId: op2.opId, result: 'applied', current: '24px', revision: 2 });
+
+    // Main window owns the queue and has 2 distinct history steps (never merged).
+    const changes = main.se.getChanges(main.el('a'));
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      property: 'padding',
+      scope: '@media (max-width: 767px)',
+      current: '24px',
+      seenAt: 766,
+    });
+    expect(main.se._historyLength()).toBe(2);
+
+    // Frame does NOT own its own ledger/history.
+    expect(frame.se.getChanges()).toHaveLength(0);
+    expect(frame.se._historyLength()).toBe(0);
+
+    // Undoing once reverts only the second edit (24px -> 12px); undoing again reverts 12px.
+    frame.fs.sendBarrier('undo');
+    await flush(40);
+    expect(main.se.getChanges(main.el('a'))[0].current).toBe('12px');
+    expect(main.se._historyLength()).toBe(1);
+
+    frame.fs.sendBarrier('undo');
+    await flush(40);
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(0);
+    expect(main.se._historyLength()).toBe(0);
+  });
+
+  it('a lost op holds every later op, on any key, until it is resent; history order equals commit order', async () => {
+    let droppedSeq1Once = false;
+    const { main, frame, bridge } = await setupPair({
+      hooks: {
+        onFrameToMain: (msg, forward) => {
+          if (msg.t === 'op' && msg.seq === 1 && !droppedSeq1Once) {
+            droppedSeq1Once = true;
+            return; // drop first transmission of seq 1
+          }
+          forward();
+        },
+      },
+    });
+
+    // Enable fake timers for resend scheduling (after initial handshake settled).
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const op1 = frame.fs.commitEdit('width', '240px');
+    const op2 = frame.fs.commitEdit('width', '300px');
+    const op3 = frame.fs.commitEdit('color', 'rgb(255, 0, 0)');
+    expect([op1.seq, op2.seq, op3.seq]).toEqual([1, 2, 3]);
+
+    // Let seq 2 and seq 3 arrive over real MessageChannel while seq 1 is missing.
+    await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+
+    // Main MUST hold seq 2 and seq 3 (even though seq 3 is on a different key 'color').
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(0);
+    expect(main.se._historyLength()).toBe(0);
+    expect(Object.keys(main.fs.getMainSession().holdBuffer)).toEqual(['2', '3']);
+
+    // Advance 1s: frame resends seq 1 with the same opId and seq.
+    vi.advanceTimersByTime(1000);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+
+    const hist = main.fs.getHistory();
+    expect(hist).toHaveLength(3);
+    expect(hist.map((h) => h.property)).toEqual(['width', 'width', 'color']);
+    expect(main.se.getChanges(main.el('a')).map((c) => `${c.property}:${c.current}`)).toEqual([
+      'width:300px',
+      'color:rgb(255, 0, 0)',
+    ]);
+
+    // Undo reverts color C first (the last commit).
+    frame.fs.sendBarrier('undo');
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+
+    expect(main.se.getChanges(main.el('a')).map((c) => `${c.property}:${c.current}`)).toEqual([
+      'width:300px',
+    ]);
+    expect(main.fs.getHistory().map((h) => h.property)).toEqual(['width', 'width']);
+    expect(bridge.log.f2m.filter((m) => m.t === 'op' && m.opId === op1.opId)).toHaveLength(2);
+  });
+
+  it('a resent opId is applied once', async () => {
+    let dropAckOnce = true;
+    const { main, frame, bridge } = await setupPair({
+      hooks: {
+        onMainToFrame: (msg, forward) => {
+          if (msg.t === 'ack' && dropAckOnce) {
+            dropAckOnce = false;
+            return; // drop first ack so frame resends the same opId
+          }
+          forward();
+        },
+      },
+    });
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const op1 = frame.fs.commitEdit('padding', '18px');
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+
+    // Main applied it once, but frame did not receive the ack.
+    expect(main.se._historyLength()).toBe(1);
+    expect(frame.fs.getFrameClient().inFlight).toHaveLength(1);
+
+    // 1s resend arrives at main with identical opId.
+    vi.advanceTimersByTime(1000);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+
+    // Recorded answer returned; NOT applied a second time.
+    expect(main.se._historyLength()).toBe(1);
+    expect(frame.fs.getFrameClient().inFlight).toHaveLength(0);
+    const acks = bridge.log.m2f.filter((m) => m.t === 'ack' && m.opId === op1.opId);
+    expect(acks).toHaveLength(2);
+    expect(acks[0].revision).toBe(1);
+    expect(acks[1].revision).toBe(1);
+    // The resend gets the recorded answer, not a fresh stale rejection.
+    expect(acks[1].result).toBe('applied');
+    expect(acks[1]).toEqual(acks[0]);
+  });
+
+  it('a stale base is rejected after a Reset in the main window', async () => {
+    let holdOp = null;
+    let holdNext = false;
+    const { main, frame, bridge } = await setupPair({
+      hooks: {
+        onFrameToMain: (msg, forward) => {
+          if (msg.t === 'op' && holdNext) {
+            holdNext = false;
+            holdOp = () => forward();
+            return;
+          }
+          forward();
+        },
+      },
+    });
+
+    frame.fs.commitEdit('padding', '16px');
+    await flush(30);
+    expect(main.se.getChanges(main.el('a'))[0].current).toBe('16px');
+
+    // Frame commits a second edit (base = 1), held in flight before reaching main.
+    holdNext = true;
+    const delayed = frame.fs.commitEdit('padding', '32px');
+    expect(delayed.base).toBe(1);
+    await flush(20);
+
+    // Main window performs Reset All — clears changes and bumps revisions.
+    main.se.resetAllVariables ? main.se.resetAllVariables() : null;
+    const resetBtn = [...main.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All');
+    resetBtn.click();
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(0);
+
+    // Now the delayed op with stale base=1 arrives at main.
+    expect(holdOp).toBeTruthy();
+    holdOp();
+    await flush(30);
+
+    const staleAck = bridge.log.m2f.find((m) => m.t === 'ack' && m.opId === delayed.opId);
+    expect(staleAck).toBeTruthy();
+    expect(staleAck.result).toBe('stale');
+    // Main did NOT revive the edit.
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(0);
+  });
+
+  it('a lost answer shows as applied after resync, and an op that never arrived shows as not applied', async () => {
+    let dropAllAnswers = false;
+    let dropAllOps = false;
+    const { main, frame } = await setupPair({
+      hooks: {
+        onFrameToMain: (msg, forward) => {
+          if (dropAllOps && msg.t === 'op') return;
+          forward();
+        },
+        onMainToFrame: (msg, forward) => {
+          if (dropAllAnswers && msg.t === 'ack') return;
+          forward();
+        },
+      },
+    });
+
+    // Op 1 reaches main and applies, but its answer is lost.
+    dropAllAnswers = true;
+    frame.fs.commitEdit('padding', '22px');
+    await flush(30);
+    expect(main.se.getChanges(main.el('a'))[0].current).toBe('22px');
+    expect(frame.fs.getFrameClient().inFlight).toHaveLength(1);
+
+    // Op 2 never arrives at main at all.
+    dropAllOps = true;
+    frame.fs.commitEdit('color', 'rgb(0, 128, 0)');
+    await flush(30);
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(1); // only padding
+    // Frame still has temporary local preview before resync (never rolls back on its own).
+    expect(frame.scopedCss()).toContain('color: rgb(0, 128, 0)');
+
+    // Channel recovers and frame resyncs from main editor.
+    dropAllAnswers = false;
+    dropAllOps = false;
+    frame.fs.requestResync();
+    await flush(30);
+
+    const synced = frame.fs.getFrameClient().syncedChanges;
+    expect(synced.map((c) => `${c.property}:${c.current}`)).toEqual(['padding:22px']);
+    // Lost-answer op shows as applied; never-arrived op shows as not applied.
+    expect(frame.scopedCss()).toContain('padding: 22px');
+    expect(frame.scopedCss()).not.toContain('color: rgb(0, 128, 0)');
+  });
+
+  it('resends at 1s, 2s and 4s with the same opId, then pauses edits without rolling back', async () => {
+    let blackhole = false;
+    const { frame, bridge } = await setupPair({
+      hooks: {
+        onFrameToMain: (msg, forward) => {
+          if (blackhole) return;
+          forward();
+        },
+      },
+    });
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    blackhole = true;
+
+    const op = frame.fs.commitEdit('padding', '28px');
+    await new Promise((r) => setImmediate(r));
+
+    const sentCount = () => bridge.log.f2m.filter((m) => m.t === 'op' && m.opId === op.opId).length;
+    expect(sentCount()).toBe(1);
+    expect(frame.fs.getFrameClient().paused).toBe(false);
+
+    // 1s resend
+    vi.advanceTimersByTime(1000);
+    await new Promise((r) => setImmediate(r));
+    expect(sentCount()).toBe(2);
+    expect(frame.fs.getFrameClient().paused).toBe(false);
+
+    // 2s resend
+    vi.advanceTimersByTime(2000);
+    await new Promise((r) => setImmediate(r));
+    expect(sentCount()).toBe(3);
+    expect(frame.fs.getFrameClient().paused).toBe(false);
+
+    // 4s (last) resend
+    vi.advanceTimersByTime(4000);
+    await new Promise((r) => setImmediate(r));
+    expect(sentCount()).toBe(4);
+
+    // After the last resend times out -> paused, no self-rollback, refuses new edits.
+    vi.advanceTimersByTime(1000);
+    await new Promise((r) => setImmediate(r));
+    expect(frame.fs.getFrameClient().paused).toBe(true);
+    expect(frame.root.querySelector('[data-frame-banner]').textContent).toContain('Connection to the page lost: edits paused');
+    expect(frame.scopedCss()).toContain('padding: 28px'); // did not roll back on its own
+    expect(frame.fs.commitEdit('color', 'rgb(1, 2, 3)')).toBeNull();
+  });
+
+  it('after a reload, a new epoch starts and resyncs, and messages from the old epoch are ignored', async () => {
+    const { main, frame, session } = await setupPair();
+    const epoch1 = session.epoch;
+
+    frame.fs.commitEdit('padding', '14px');
+    await flush(30);
+    expect(main.se.getChanges(main.el('a'))[0].current).toBe('14px');
+
+    // Simulate frame reload: brand-new runtime + brand-new MessageChannel.
+    const frame2 = bootRuntime(FRAME_HTML, { innerWidth: 766 });
+    const bridge2 = createBridgedChannels();
+    const epoch2 = main.fs.restartEpoch('reload', bridge2.mainPort);
+    expect(epoch2).toBeTruthy();
+    expect(epoch2).not.toBe(epoch1);
+
+    frame2.fs.acceptPort(bridge2.framePort, {
+      epoch: epoch2,
+      width: session.width,
+      scope: session.scope,
+      scopeLabel: session.scopeLabel,
+      element: session.elementRef,
+    });
+    await flush(30);
+
+    // Reloaded frame resynced the prior edit from main.
+    expect(frame2.fs.getFrameClient().epoch).toBe(epoch2);
+    expect(frame2.scopedCss()).toContain('padding: 14px');
+
+    // Old-epoch op injected into main is ignored.
+    bridge2.injectToMain({
+      t: 'op',
+      epoch: epoch1,
+      opId: 'op-old-1',
+      seq: 1,
+      key: `${main.fs.serializeElementRef(main.el('a')).xpath}|color|@media (max-width: 767px)`,
+      base: 0,
+      element: session.elementRef,
+      change: { property: 'color', scope: '@media (max-width: 767px)', value: 'rgb(255, 0, 255)', original: 'rgb(0, 0, 0)' },
+    });
+    await flush(30);
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(1);
+    expect(main.se.getChanges(main.el('a'))[0].property).toBe('padding');
+
+    // Old-epoch sync injected into frame2 is ignored.
+    bridge2.injectToFrame({
+      t: 'sync',
+      epoch: epoch1,
+      width: 766,
+      element: session.elementRef,
+      changes: [],
+      revisions: {},
+    });
+    await flush(30);
+    expect(frame2.scopedCss()).toContain('padding: 14px');
+  });
+
+  it('pushState, replaceState and popstate in the frame each start a new epoch and resync', async () => {
+    const { main, frame, bridge } = await setupPair();
+    const ep1 = main.fs.getMainSession().epoch;
+
+    frame.fs.commitEdit('padding', '15px');
+    await flush(30);
+
+    // pushState -> new epoch + resync
+    frame.win.history.pushState({}, '', '/step-2');
+    await flush(40);
+    const ep2 = main.fs.getMainSession().epoch;
+    expect(ep2).not.toBe(ep1);
+    expect(frame.fs.getFrameClient().epoch).toBe(ep2);
+    expect(frame.scopedCss()).toContain('padding: 15px');
+
+    // replaceState -> new epoch + resync
+    frame.win.history.replaceState({}, '', '/step-3');
+    await flush(40);
+    const ep3 = main.fs.getMainSession().epoch;
+    expect(ep3).not.toBe(ep2);
+    expect(frame.fs.getFrameClient().epoch).toBe(ep3);
+
+    // popstate -> new epoch + resync
+    frame.win.dispatchEvent(new frame.win.PopStateEvent('popstate'));
+    await flush(40);
+    const ep4 = main.fs.getMainSession().epoch;
+    expect(ep4).not.toBe(ep3);
+    expect(frame.fs.getFrameClient().epoch).toBe(ep4);
+
+    // Old epoch op is ignored after SPA navigation.
+    bridge.injectToMain({
+      t: 'op',
+      epoch: ep1,
+      opId: 'op-stale-epoch',
+      seq: 1,
+      key: 'x',
+      base: 0,
+      element: main.fs.getMainSession().elementRef,
+      change: { property: 'color', scope: '@media (max-width: 767px)', value: 'rgb(1, 1, 1)', original: '' },
+    });
+    await flush(30);
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(1);
+  });
+
+  it('an undo barrier sent right after an edit waits for the edit and reverts that edit', async () => {
+    let releaseOp1 = null;
+    let holdFirstOp = true;
+    const { main, frame, bridge } = await setupPair({
+      hooks: {
+        onFrameToMain: (msg, forward) => {
+          if (msg.t === 'op' && holdFirstOp) {
+            holdFirstOp = false;
+            releaseOp1 = () => forward();
+            return;
+          }
+          forward();
+        },
+      },
+    });
+
+    const op1 = frame.fs.commitEdit('padding', '36px');
+    // Immediately issue Undo barrier while op1 is still in flight.
+    expect(frame.fs.sendBarrier('undo')).toBe(true);
+    // While barrier is pending, frame takes no new edits for the element.
+    expect(frame.fs.commitEdit('color', 'rgb(10, 20, 30)')).toBeNull();
+
+    await flush(20);
+    // Barrier has NOT been sent before op1 is answered.
+    expect(bridge.log.f2m.filter((m) => m.t === 'barrier')).toHaveLength(0);
+
+    // Release op1: main applies op1, acks it, frame sends barrier (seq=2), main undoes op1.
+    releaseOp1();
+    await flush(50);
+
+    const barriers = bridge.log.f2m.filter((m) => m.t === 'barrier');
+    expect(barriers).toHaveLength(1);
+    expect(barriers[0].seq).toBe(op1.seq + 1);
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(0);
+    expect(frame.scopedCss()).not.toContain('padding: 36px');
+  });
+
+  it('a forwarded undo is refused when the newest step is on another element', async () => {
+    const { main, frame } = await setupPair();
+
+    // Edit element #a in the frame (step 1).
+    frame.fs.commitEdit('padding', '19px');
+    await flush(30);
+    expect(main.se._historyLength()).toBe(1);
+
+    // Edit element #b in the main window (step 2 — newest step belongs to #b).
+    main.se.setSelection([main.el('b')]);
+    main.se.setScope('base');
+    // Trigger an inline style edit on #b via palette/style-editor path.
+    main.win.document.dispatchEvent(new main.win.CustomEvent('devtool:design-state', {
+      detail: { source: 'palette', kind: 'edit', element: main.el('b'), change: { property: 'padding', value: '40px', before: '8px', inlineBefore: '' } },
+    }));
+    expect(main.se._historyLength()).toBe(2);
+    expect(main.se.getChanges(main.el('b'))[0].current).toBe('40px');
+
+    // Frame forwards Undo for #a -> refused because newest step is on #b.
+    frame.fs.sendBarrier('undo');
+    await flush(40);
+
+    const barAcks = frame.fs.getFrameClient().lastBarrierAcks;
+    expect(barAcks).toHaveLength(1);
+    expect(barAcks[0].result).toBe('refused');
+    expect(barAcks[0].reason).toBe('The last change is on another element; undo it in the main window');
+    expect(frame.toasts()).toContain('The last change is on another element; undo it in the main window');
+    // Neither #b nor #a was undone.
+    expect(main.se.getChanges(main.el('b'))[0].current).toBe('40px');
+    expect(main.se.getChanges(main.el('a'))[0].current).toBe('19px');
+  });
+
+  it('a fingerprint mismatch is refused, while text differences alone still match', async () => {
+    // Notice MAIN_HTML has "Hero card desktop text" and FRAME_HTML has "Hero short" —
+    // setupPair already matched them despite different text! Now test mismatch.
+    const MISMATCH_FRAME = `<!doctype html><html><body>
+      <div id="a" class="different-class" data-testid="wrong">Hero card desktop text</div>
+    </body></html>`;
+
+    const { main, frame } = await setupPair({ frameHtml: MISMATCH_FRAME });
+
+    expect(frame.fs.getFrameClient().fingerprintMismatch).toBe(true);
+    expect(frame.toasts()).toContain('fingerprint');
+    // Frame refuses edits when fingerprint mismatched.
+    expect(frame.fs.commitEdit('padding', '20px')).toBeNull();
+    expect(main.se.getChanges(main.el('a'))).toHaveLength(0);
+  });
+
+  it('a narrow-only element is attached with seenAt and its narrow-only note', async () => {
+    const { main, frame } = await setupPair();
+
+    // Pick #mobile-nav inside the frame — it does not exist in MAIN_HTML.
+    expect(main.el('mobile-nav')).toBeNull();
+    expect(frame.el('mobile-nav')).toBeTruthy();
+
+    frame.fs.selectElement(frame.el('mobile-nav'));
+    frame.fs.commitEdit('padding', '16px');
+    await flush(40);
+
+    const narrowMap = main.fs.getNarrowOnly();
+    const keys = Object.keys(narrowMap);
+    expect(keys).toHaveLength(1);
+    expect(narrowMap[keys[0]].changes[0]).toMatchObject({
+      property: 'padding',
+      scope: '@media (max-width: 767px)',
+      current: '16px',
+      seenAt: 766,
+    });
+
+    // Attach via barrier from frame.
+    frame.fs.sendBarrier('attach');
+    await flush(40);
+
+    expect(main.attached).toHaveLength(1);
+    const att = main.attached[0];
+    expect(att.type).toBe('style-edit');
+    expect(att.data.narrowOnly).toBe(true);
+    expect(att.data.changes[0].seenAt).toBe(766);
+
+    // Format with indicator.js formatter and verify both lines match §4.
+    const indRt = await loadIndicator();
+    cleanups.push(() => indRt.close());
+    const formatted = indRt.ind.formatStyleEdit(att.data);
+    expect(formatted).toContain('  note: only on the page below 768px');
+    expect(formatted).toContain('    seen at: 766px in responsive mode');
+  });
+
+  it('matchMedia verification tries first guess, other side, and midpoint, then falls through to refusal with no session started', async () => {
+    const main = bootRuntime(MAIN_HTML, { innerWidth: 1024 });
+    const frame = bootRuntime(FRAME_HTML, { innerWidth: 766 });
+    main.se.open(main.el('a'));
+
+    // Compound condition: first guess is nearest edge, then other side, then midpoint.
+    const tried = [];
+    frame.win.matchMedia = () => ({ matches: false });
+
+    main.se.setScope('mq:(min-width: 600px) and (max-width: 900px) and (orientation: portrait)');
+    const ch = new MessageChannel();
+    cleanups.push(() => { ch.port1.close(); ch.port2.close(); });
+
+    const opened = main.se.showAtThisWidth({
+      port: ch.port1,
+      verifyWindow: frame.win,
+      setWidth: (w) => tried.push(w),
+    });
+
+    expect(opened).toBe(false);
+    // Nearest edge to 1024 is 899, then other side 600, then midpoint 750.
+    expect(tried).toEqual([899, 600, 750]);
+    expect(main.fs.getMainSession()).toBeNull();
+    expect(main.toasts()).toContain(
+      "This condition is not true at any width agnt can set (orientation: portrait?); edit it at the page's own width"
+    );
+
+    // Now make the midpoint succeed: session opens at midpoint width.
+    const tried2 = [];
+    let currentW = 0;
+    frame.win.matchMedia = () => ({ matches: currentW === 750 });
+    const ch2 = new MessageChannel();
+    cleanups.push(() => { ch2.port1.close(); ch2.port2.close(); });
+
+    const opened2 = main.se.showAtThisWidth({
+      port: ch2.port1,
+      verifyWindow: frame.win,
+      setWidth: (w) => { currentW = w; tried2.push(w); },
+      watchdogMs: 0,
+    });
+    expect(opened2).toBe(true);
+    expect(tried2).toEqual([899, 600, 750]);
+    expect(main.fs.getMainSession().width).toBe(750);
+  });
+});

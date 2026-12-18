@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1098,6 +1101,40 @@ func valueOr(s, fallback string) string {
 	return s
 }
 
+var (
+	reMaxWidthPx = regexp.MustCompile(`(?i)max-width\s*:\s*(\d+(?:\.\d+)?)\s*px`)
+	reWidthLtePx = regexp.MustCompile(`(?i)\(\s*width\s*<=\s*(\d+(?:\.\d+)?)\s*px\s*\)`)
+	reWidthLtPx  = regexp.MustCompile(`(?i)\(\s*width\s*<\s*(\d+(?:\.\d+)?)\s*px\s*\)`)
+)
+
+func narrowOnlyNote(changes []styleChange) string {
+	seenAt := 0
+	for _, ch := range changes {
+		if m := reMaxWidthPx.FindStringSubmatch(ch.Scope); len(m) == 2 {
+			if n, err := strconv.ParseFloat(m[1], 64); err == nil {
+				return fmt.Sprintf("only on the page below %dpx", int(math.Floor(n))+1)
+			}
+		}
+		if m := reWidthLtePx.FindStringSubmatch(ch.Scope); len(m) == 2 {
+			if n, err := strconv.ParseFloat(m[1], 64); err == nil {
+				return fmt.Sprintf("only on the page below %dpx", int(math.Floor(n))+1)
+			}
+		}
+		if m := reWidthLtPx.FindStringSubmatch(ch.Scope); len(m) == 2 {
+			if n, err := strconv.ParseFloat(m[1], 64); err == nil {
+				return fmt.Sprintf("only on the page below %dpx", int(math.Round(n)))
+			}
+		}
+		if seenAt == 0 && ch.SeenAt > 0 {
+			seenAt = ch.SeenAt
+		}
+	}
+	if seenAt > 0 {
+		return fmt.Sprintf("only on the page at %dpx", seenAt)
+	}
+	return "only on the page at narrow width"
+}
+
 // formatStyleEditAttachment renders a style-edit attachment identically to
 // indicator.js's formatStyleEditBlock (invariant I4: both formatters agree
 // line for line).
@@ -1106,6 +1143,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 	b.WriteString("style-edit: " + att.Selector + "\n")
 	if att.StyleElementGone {
 		b.WriteString("  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below\n")
+	}
+	if att.NarrowOnly {
+		b.WriteString("  note: " + narrowOnlyNote(att.StyleChanges) + "\n")
 	}
 	if len(att.StyleElements) > 0 {
 		if att.StyleSelection.Selected > len(att.StyleElements) {
@@ -1155,6 +1195,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		if ch.FontNote != "" {
 			b.WriteString(fmt.Sprintf("    font: %s\n", ch.FontNote))
+		}
+		if ch.SeenAt > 0 {
+			b.WriteString(fmt.Sprintf("    seen at: %dpx in responsive mode\n", ch.SeenAt))
 		}
 		if src := ch.Source; src != nil {
 			switch {

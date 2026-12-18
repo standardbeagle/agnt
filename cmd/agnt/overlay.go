@@ -693,6 +693,8 @@ type styleChange struct {
 	// FixedNote records when a resize turned a fluid axis (auto, %, fr) into a
 	// fixed px length, e.g. "was auto; now a fixed 240px".
 	FixedNote string `json:"fixedNote"`
+	// SeenAt is the px width the edit was made at in the responsive frame (§4).
+	SeenAt int `json:"seenAt,omitempty"`
 }
 
 // styleSource is where a value was authored: the rule's selector, the
@@ -755,6 +757,8 @@ type attachmentInfo struct {
 	// StyleElementGone: the element left the page after the edits (a
 	// navigation or re-render) and the changes were attached anyway.
 	StyleElementGone bool
+	// NarrowOnly marks an element found only at the narrow viewport width (§4).
+	NarrowOnly       bool
 	ReactComponent   string // e.g. "Button"
 	ReactSource      string // e.g. "src/Button.tsx:42"
 	ScreenshotBefore string
@@ -787,6 +791,11 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 				FontNote:   getStr(cm, "fontNote"),
 				Resize:     getStr(cm, "resize"),
 				FixedNote:  getStr(cm, "fixedNote"),
+			}
+			if n, ok := cm["seenAt"].(float64); ok && n > 0 {
+				sc.SeenAt = int(n)
+			} else if n, ok := cm["seenAt"].(int); ok && n > 0 {
+				sc.SeenAt = n
 			}
 			if loRaw, ok := cm["layersOff"].([]interface{}); ok {
 				for _, item := range loRaw {
@@ -830,6 +839,7 @@ func extractStyleEditData(info *attachmentInfo, data map[string]interface{}) {
 		}
 	}
 	info.StyleElementGone, _ = data["elementGone"].(bool)
+	info.NarrowOnly, _ = data["narrowOnly"].(bool)
 	if el, ok := data["element"].(map[string]interface{}); ok {
 		se := parseStyleElement(el)
 		if se.Tag != "" {

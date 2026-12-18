@@ -150,7 +150,8 @@
       themeOff: null,
       spillW: 0,
       spillAnimUntil: 0,     // the spill retracts (animates) only until then
-      enter: false           // settled annotations fade/slide in on this render
+      enter: false,          // settled annotations fade/slide in on this render
+      inspectHook: null      // { onLoad, onClose, pendingPort } for Inspect "Show at this width"
     };
   }
 
@@ -2549,6 +2550,15 @@
       renderSpill();
       renderHeadline();
       scheduleCapture();
+      if (state.inspectHook) {
+        if (state.inspectHook.pendingPort) {
+          var pp = state.inspectHook.pendingPort;
+          state.inspectHook.pendingPort = null;
+          postPortToFrame(state.iframe, pp.port, pp.message, pp.origin);
+        } else if (typeof state.inspectHook.onLoad === 'function') {
+          try { state.inspectHook.onLoad(frameWin(), state.iframe); } catch (e) { /* ignore */ }
+        }
+      }
     };
     cf.addEventListener('load', state.loadHandler);
     window.addEventListener('resize', layoutStage, true);
@@ -2582,6 +2592,8 @@
 
   function teardown() {
     if (!state.open && !state.panel) { return; }
+    var inspectCloseCb = state.inspectHook && typeof state.inspectHook.onClose === 'function' ? state.inspectHook.onClose : null;
+    state.inspectHook = null;
     onDragEnd();
     unbindScrollTracking();
     clearPreview();
@@ -2614,6 +2626,67 @@
     state.overlayMode = keep.overlayMode;
     state.lastVisibleMode = keep.lastVisibleMode;
     state.health = keep.health;
+    if (inspectCloseCb) {
+      try { inspectCloseCb(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function postPortToFrame(iframe, port, message, origin) {
+    if (!iframe || !port) { return false; }
+    var targetOrigin = origin || window.location.origin;
+    if (!targetOrigin || targetOrigin === 'null') { return false; }
+    try {
+      var win = iframe.contentWindow;
+      if (!win || typeof win.postMessage !== 'function') { return false; }
+      win.postMessage(message, targetOrigin, [port]);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isFrameDocumentReady(iframe) {
+    try {
+      var win = iframe && iframe.contentWindow;
+      var doc = iframe && iframe.contentDocument;
+      return !!(win && doc && doc.readyState === 'complete' && win.location && win.location.href !== 'about:blank');
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function handPort(port, message, origin) {
+    if (!state.open || !state.iframe || !port) { return false; }
+    var targetOrigin = origin || window.location.origin;
+    if (isFrameDocumentReady(state.iframe)) {
+      return postPortToFrame(state.iframe, port, message, targetOrigin);
+    }
+    if (!state.inspectHook) { state.inspectHook = { onLoad: null, onClose: null, pendingPort: null }; }
+    state.inspectHook.pendingPort = { port: port, message: message, origin: targetOrigin };
+    return true;
+  }
+
+  // openAtWidth opens responsive mode at a chosen width and hands the frame a
+  // MessagePort restricted to the proxy origin (Inspect "Show at this width").
+  function openAtWidth(width, opts) {
+    opts = opts || {};
+    var targetW = clampWidth(width);
+    if (!state.open) {
+      state.width = targetW;
+      var opened = open();
+      if (!state.open) { return opened; }
+    } else {
+      applyWidth(targetW);
+    }
+    state.inspectHook = {
+      onLoad: typeof opts.onLoad === 'function' ? opts.onLoad : null,
+      onClose: typeof opts.onClose === 'function' ? opts.onClose : null,
+      pendingPort: null
+    };
+    if (opts.port) {
+      handPort(opts.port, opts.message, opts.origin || window.location.origin);
+    }
+    return { open: state.open, width: state.width, iframe: state.iframe };
   }
 
   function toggle() {
@@ -2689,5 +2762,8 @@
   ns.resetPreview = function() { clearPreview(); captureShifts(); return getState(); };
   ns.compare = function(on) { return toggleCompare(on); };
   ns.sweep = runAutoSweep;
+  ns.openAtWidth = openAtWidth;
+  ns.handPort = handPort;
+  ns.getFrameWindow = frameWin;
   ns._geometry = { computeStageLayout: computeStageLayout, dragWidthFor: dragWidthFor, snapWidth: snapWidth, spillGeometry: spillGeometry };
 })();
