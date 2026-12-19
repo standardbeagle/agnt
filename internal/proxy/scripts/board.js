@@ -544,7 +544,7 @@
   }
 
   // Wireframe lettering: sketch mode's embedded hand face ('agnt-hand',
-  // registered by sketch's loadHandFont when a board opens) for headings,
+  // registered by sketch's loadHandFont for wireframes) for headings,
   // buttons and the logo; a plain UI sans for body text, so a board reads as
   // UI. Neither stack ends in a bare `cursive`, which is a serif on most Linux
   // desktops; the exported page has no webfont and uses the fallbacks.
@@ -1429,6 +1429,7 @@
     '.insp .row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }',
     '.insp .chip { border: 1px solid #cbd2dd; background: #f9fafb; border-radius: 999px; padding: 3px 8px; font: 11px system-ui; cursor: pointer; }',
     '.insp .chip:hover { background: #eef2ff; border-color: #a5b4fc; }',
+    '.insp [data-board-tool][aria-pressed=true] { background: #e0e7ff; border-color: #818cf8; color: #312e81; font-weight: 600; }',
     '.insp .note { font-size: 11px; color: #6b7280; margin-top: 6px; }',
     '.insp .bp { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; }',
     '.insp .tree { font: 12px system-ui; margin-top: 16px; border-top: 1px solid #e5e7eb; padding-top: 8px; }',
@@ -1535,14 +1536,6 @@
       bp: 'base', showAll: false, fit: true, selected: null, history: [], future: [], dirty: !!opts.dirty,
       modified: opts.modified || 0
     };
-    var sk = window.__devtool_sketch;
-    var fontWait = sk && typeof sk.loadHandFont === 'function' ? sk.loadHandFont() : null;
-    if (fontWait && typeof fontWait.then === 'function') {
-      var board = ed;
-      // The hand font affects wireframes only. Repainting a hi-fi snapshot
-      // here would dismiss an editor opened while the font was loading.
-      fontWait.then(function() { if (ed === board && ed.doc.fidelity === 'wireframe') paint(); });
-    }
     ed.onPage = !opts.full && !!target && (!!opts.wait || trySpot(target));
     buildView();
     commit(true);
@@ -1594,6 +1587,8 @@
     if (ed.editing) ed.editing(false, true);
     dismissBoardTool();
     var was = ed;
+    if (reason === 'discard') ed.dirty = false;
+    if (ed.handFont) ed.handFont.releaseHandFont(ed);
     storeDraft(true);
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('keyup', onKeyUp, true);
@@ -2261,6 +2256,16 @@
 
   function paint() {
     if (ed.editing) return;
+    var sk = window.__devtool_sketch;
+    if (ed.doc.fidelity !== 'wireframe' && ed.handFont) {
+      ed.handFont.releaseHandFont(ed);
+      ed.handFont = null;
+    } else if (ed.doc.fidelity === 'wireframe' && !ed.handFont && sk && sk.loadHandFont) {
+      var board = ed;
+      ed.handFont = sk;
+      var fontWait = sk.loadHandFont(board);
+      if (fontWait) fontWait.then(function() { if (ed === board && board.handFont) paint(); });
+    }
     var s = ed.shadow;
     ed.nameInput.value = ed.doc.name;
     if (ed.onPage && ed.fit) ed.bp = layoutAt(ed.spot.width()).id;
@@ -3016,7 +3021,7 @@
     var board = ed;
     var slot = panel.appendChild(el('div', { 'data-board-inspect': '' }));
     slot.appendChild(el('strong', { text: 'Editing the redesign board' }));
-    slot.appendChild(el('div', { class: 'note', text: 'Live stylesheets and rule edits are disabled.' }));
+    slot.appendChild(el('div', { class: 'note', text: 'Send to AI maps CSS to known sources.' }));
     if (board.multi && board.multi.length) {
       slot.appendChild(el('div', { class: 'note', text: 'Select one board node to inspect its styles.' }));
       return;
@@ -3914,7 +3919,7 @@
     // persistence
     list: list, load: load, save: save,
     // editor
-    open: open, close: function() { close(); },
+    open: open, close: function(opts) { close(opts && opts.discard === true ? 'discard' : undefined); },
     isOpen: function() { return !!ed; },
     // on the page
     startOnPage: startOnPage, newPageHere: newPageHere, pickComponent: pickComponent, designBeside: designBeside,

@@ -120,6 +120,48 @@ it('keeps a failed capture notice off a new selection', async () => {
   expect(root.querySelector('[data-layout-notice]')).toBeNull();
 });
 
+it('discards synthetic snapshots explicitly while normal close keeps the draft and notice', async () => {
+  const {B,w,capture} = boot();
+  const doc = await capture();
+  const info = vi.fn();
+  w.__devtool_toast = {info};
+  B.open({doc,dirty:true});
+  B.close();
+  expect(info).toHaveBeenCalledWith(expect.stringContaining('unsaved changes'), 'Design board');
+  expect(w.sessionStorage.getItem('__devtool_board_draft')).toBeTruthy();
+  B.open({doc,dirty:true});
+  B.close({discard:true});
+  expect(info).toHaveBeenCalledTimes(1);
+  expect(w.sessionStorage.getItem('__devtool_board_draft')).toBeNull();
+});
+
+it('shares the wireframe face only while in use, even if loading finishes after close', async () => {
+  const {B,w,d} = boot();
+  const fonts = new Set();
+  Object.defineProperty(d,'fonts',{value:fonts});
+  let finish;
+  w.FontFace = class { load() { return new Promise(resolve => { finish = resolve; }); } };
+  B.open();
+  expect(fonts.size).toBe(1);
+  B.close();
+  finish();
+  await tick();
+  expect(fonts.size).toBe(0);
+  B.open();
+  expect(fonts.size).toBe(1);
+  const panel = d.querySelector('[data-agnt-board]').shadowRoot;
+  panel.querySelector('[data-fid=hifi]').click();
+  expect(fonts.size).toBe(0);
+  panel.querySelector('[data-fid=wireframe]').click();
+  expect(fonts.size).toBe(1);
+  const owner = {};
+  w.__devtool_sketch.loadHandFont(owner);
+  B.close();
+  expect(fonts.size).toBe(1);
+  w.__devtool_sketch.releaseHandFont(owner);
+  expect(fonts.size).toBe(0);
+});
+
 it('Inspect opens an editable board, holds the baseline across undo and reload and restores the page', {timeout:20000}, async () => {
   const {B, w, d, card, main} = boot('<b>One</b><i>Two</i>');
   const before = main.innerHTML;
@@ -322,7 +364,7 @@ it('routes Inspect by board id and breakpoint with board-only history and no liv
   await tick();
   const panel = root.querySelector('[data-board-inspect]');
   expect(panel.textContent).toContain('Editing the redesign board');
-  expect(panel.textContent).toContain('Live stylesheets and rule edits are disabled');
+  expect(panel.textContent).toContain('Send to AI maps CSS to known sources');
   expect(panel.querySelector('[data-ui-kit=field]')).toBeTruthy();
   expect([...panel.querySelectorAll('button')].map(b=>b.textContent)).toEqual(['block','flex','grid']);
   for (const [prop, value] of [['font-size','19px'],['border-radius','6px'],['padding-left','4px'],
@@ -1048,8 +1090,18 @@ async function boardTool(prop, html = '<div>First</div><div>Second</div>', css =
     parent.firstElementChild.style.gridColumn = 'auto';
     parent.firstElementChild.style.gridRow = 'auto';
   }
-  tools.querySelector('[data-board-tool="'+prop+'"]').click();
+  const primary = {perspective:'transform-style', 'background-blend-mode':'mix-blend-mode', isolation:'mix-blend-mode'}[prop] || prop;
+  const choice = tools.querySelector('[data-board-tool="'+primary+'"]');
+  if (prop === 'grid-column' || prop.startsWith('grid-template-')) expect(choice.closest('details')).toBe(tools);
+  choice.closest('details').open = true;
+  choice.click();
   await toolTick();
+  if (primary !== prop) {
+    const picker = tools.querySelector('[data-board-editor] > select');
+    picker.value = prop;
+    picker.dispatchEvent(new w.Event('change'));
+    await toolTick();
+  }
   const get = selector => {
     const el = root.querySelector(selector);
     expect(el, selector+' '+(root.querySelector('.toast')?.textContent||'')+' '+tools.textContent.slice(-140)).toBeTruthy();
@@ -1057,6 +1109,43 @@ async function boardTool(prop, html = '<div>First</div><div>Second</div>', css =
   };
   return {...env,get,tools};
 }
+
+it('shows the grid family and keeps unrelated tools under More tools', async () => {
+  const {tools} = await boardTool('grid-template-columns');
+  const more = tools.querySelector('details');
+  expect(more.open).toBe(false);
+  expect(more.querySelector('summary').textContent).toBe('More tools');
+  expect([...more.querySelectorAll('[data-board-family]')].map(g=>g.dataset.boardFamily))
+    .toEqual(['Motion','Shape','Effects','Transform']);
+  const rows = [...tools.querySelectorAll('[data-board-family]')].map(g =>
+    [...g.querySelectorAll('[data-board-tool]')].map(b=>b.textContent));
+  expect(rows).toEqual([['Columns','Rows','Areas','Placement'],['Background'],
+    ['Keyframes','Transition','Animation'],['Clip','Mask'],['Filter','Backdrop filter','Blend'],['Transform','Origin','3D']]);
+});
+
+it('shows existing effects, shape, motion and transform without expanding More tools', async () => {
+  const {tools} = await boardTool('background-image','Card',
+    '.card{filter:blur(2px);clip-path:circle(40%);transition:opacity 1s;transition-duration:1s;transform:rotate(3deg)}');
+  const more = tools.querySelector('details');
+  expect([...more.querySelectorAll('[data-board-family]')].map(g=>g.dataset.boardFamily)).toEqual(['Grid']);
+});
+
+it('switches properties within a single 3D or Transform tool', async () => {
+  const {tools,w} = await boardTool('transform-style','Card','.card{perspective:600px}');
+  const more = tools.querySelector('details');
+  expect(more.querySelector('[data-board-family=Grid]')).toBeTruthy();
+  for (const [primary, props] of [['transform-style',['transform-style','perspective','perspective-origin','backface-visibility']],
+    ['transform',['transform','translate','rotate','scale']]]) {
+    tools.querySelector('[data-board-tool="'+primary+'"]').click();
+    for (const prop of props) {
+      const picker = tools.querySelector('[data-board-editor] > select');
+      picker.value = prop;
+      picker.dispatchEvent(new w.Event('change'));
+      await toolTick();
+      expect(tools.querySelector('[aria-label="'+prop+' CSS"]')).toBeTruthy();
+    }
+  }
+});
 
 it.each([
   ['grid-template-columns', '[data-grid-add]', 'grid-template-columns'],
@@ -1283,8 +1372,7 @@ it.each([
   ['transform', '[data-transform-add]']
 ])('opens %s in Redesign on the captured node', async (prop, ready) => {
   const {w, B, card, d} = boot('<div>One</div>', '.card{display:grid;grid-template-columns:100px 100px}');
-  let finishFont;
-  w.__devtool_sketch.loadHandFont = () => new Promise(resolve => { finishFont = resolve; });
+  const loadFont = vi.spyOn(w.__devtool_sketch, 'loadHandFont');
   await focusInspectRows(w, [prop]);
   w.Element.prototype.getClientRects = function() { return [this.getBoundingClientRect()]; };
   for (const name of ['board-inspect','board-tools','clip','effects','transform3d']) rt.runScript('style-editor-ext-'+name);
@@ -1297,9 +1385,10 @@ it.each([
     const shadow = d.querySelector('[data-agnt-board]')?.shadowRoot;
     expect(shadow?.querySelector('[data-board-tools] '+ready), shadow?.querySelector('[data-board-tools]')?.textContent).toBeTruthy();
   });
-  finishFont();
-  await toolTick();
-  expect(d.querySelector('[data-agnt-board]').shadowRoot.querySelector('[data-board-tools] '+ready)).toBeTruthy();
+  expect(loadFont).not.toHaveBeenCalled();
+  const editor = d.querySelector('[data-agnt-board]').shadowRoot.querySelector('[data-board-editor]');
+  expect(editor.closest('details').open).toBe(true);
+  expect(editor.parentElement.querySelector('[aria-pressed=true]').dataset.boardTool).toBe(prop);
   expect(B.current().redesign.provenance[B.current().root.id].selector).toBe('#card');
   expect(w.__devtool_style_editor.isOpen()).toBe(false);
 });

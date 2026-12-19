@@ -80,7 +80,7 @@ func TestE2E_Inspect_EditorShots(t *testing.T) {
 	shot("04-gradient-editor")
 	openRedesignRow(t, ctx, "grid", "grid-template-columns", "[data-grid-editor]")
 	shot("05-grid-editor")
-	require.NoError(t, cdp.Run(ctx, cdp.Evaluate("__i.cw().__devtool_board.close()", nil)))
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate("__i.cw().__devtool_board.close({discard:true})", nil)))
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
 	  se.open(cw.document.getElementById('c1'));
 	  setTimeout(function(){ ['c2','c3'].forEach(function(id){ if (se.addToSelection) se.addToSelection(cw.document.getElementById(id)); }); }, 300); })()`, &ignored),
@@ -163,7 +163,7 @@ func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string)
 	t.Helper()
 	err := cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(() => {
 	  const w = __i.cw(), se = w.__devtool_style_editor;
-	  w.__devtool_board.close();
+	  w.__devtool_board.close({discard:true});
 	  if (se.isOpen()) se.close();
 	  se.open(__i.page(%q));
 	  const action = __i.panel().querySelector('[data-redesign-property="%s"]');
@@ -179,7 +179,8 @@ func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string)
 	  }
 	  const canvas = where?.onPage ? __i.page('__devtool-board-spot')?.shadowRoot : panel;
 	  const item = canvas?.querySelector('[data-b].sel');
-	  return !!item && !w.__devtool_style_editor.isOpen() &&
+	  const active = panel?.querySelector('[data-board-tool][aria-pressed=true]');
+	  return !!item && !!active?.offsetWidth && !w.__devtool_style_editor.isOpen() &&
 	    doc.redesign.provenance[item.dataset.b].selector === %q &&
 	    !!panel?.querySelector('[data-board-tools][open] %s')?.offsetWidth;
 	})()`, "#"+id, editor), nil, cdp.WithPollingTimeout(25*time.Second)))
@@ -210,6 +211,8 @@ func TestE2E_Inspect_DesignToolsOnBoard(t *testing.T) {
 		{"hero", "transition", "[data-motion-editor]"},
 		{"hero", "filter", "[data-filter-editor]"},
 		{"c1", "mix-blend-mode", "[data-blend-editor]"},
+		{"c1", "perspective-origin", `[aria-label="perspective-origin CSS"]`},
+		{"c1", "rotate", `[aria-label="rotate CSS"]`},
 		{"c2", "mask-image", "[aria-label=mask-size]"},
 	} {
 		t.Run(tc.prop, func(t *testing.T) { openRedesignRow(t, ctx, tc.id, tc.prop, tc.ready) })

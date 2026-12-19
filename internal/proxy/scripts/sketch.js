@@ -238,9 +238,17 @@
   var HAND_FAMILY = '"agnt-hand", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
   var SANS_FAMILY = (T && T.font && T.font.sans) || 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   var MONO_FAMILY = (T && T.font && T.font.mono) || 'ui-monospace, Menlo, Consolas, monospace';
-  var handFont = { state: 'idle', promise: null };
+  var handFont = { state: 'idle', promise: null, face: null, owners: new Set() };
 
-  function loadHandFont() {
+  // Cache the face, but keep it out of the page's font list between uses.
+  function releaseHandFont(owner) {
+    handFont.owners.delete(owner);
+    if (!handFont.owners.size && handFont.face) document.fonts.delete(handFont.face);
+  }
+
+  function loadHandFont(owner) {
+    handFont.owners.add(owner);
+    if (handFont.face) document.fonts.add(handFont.face);
     if (handFont.state !== 'idle') return handFont.promise;
     if (typeof FontFace !== 'function' || !document.fonts || typeof document.fonts.add !== 'function') {
       handFont.state = 'unavailable';
@@ -250,6 +258,7 @@
     try {
       var face = new FontFace('agnt-hand', 'url(data:font/woff2;base64,' + HAND_WOFF2 + ')', { weight: '600', style: 'normal' });
       document.fonts.add(face);
+      handFont.face = face;
       handFont.state = 'loading';
       handFont.promise = face.load().then(function() {
         handFont.state = 'ready';
@@ -501,7 +510,7 @@
       sketchState.blankPage = null;
     }
     if (!sketchState.sketchId) sketchState.sketchId = 'sk_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    loadHandFont();
+    loadHandFont(sketchState);
     hideGhost(true);
     initSketchUI();
     // Warm html2canvas now: attaching composites the page under the sketch,
@@ -4410,7 +4419,7 @@
     ghostState.el = wrap;
     ghostState.record = rec;
     // Notes are drawn in the hand face; after a reload it is not loaded yet.
-    var fontWait = loadHandFont();
+    var fontWait = loadHandFont(wrap);
 
     var paint = function() {
       var dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
@@ -4483,7 +4492,7 @@
     var el = ghostState.el;
     ghostState.el = null;
     if (!el) return;
-    var remove = function() { if (el.parentNode) el.parentNode.removeChild(el); };
+    var remove = function() { releaseHandFont(el); if (el.parentNode) el.parentNode.removeChild(el); };
     var reduce = T && T.motion && T.motion().reduce;
     if (immediate || reduce) remove();
     else { el.setAttribute('data-leaving', ''); setTimeout(remove, (T && T.dur && T.dur.deliberate) || 360); }
@@ -4830,6 +4839,7 @@
     sketchState.currentElement = null;
     sketchState.snapCache = null;
     sketchState.isActive = false;
+    releaseHandFont(sketchState);
     if (reason === 'escape' || reason === 'button') {
       // Discarded on purpose: the next open starts clean.
       sketchState.elements = [];
@@ -4854,6 +4864,7 @@
     toggle: toggle,
     toJSON: toJSON,
     fromJSON: fromJSON,
+    releaseHandFont: releaseHandFont,
     loadHandFont: loadHandFont, // the 'agnt-hand' face, shared with boards
     toDataURL: toDataURL,
     saveAndSend: saveAndSend,

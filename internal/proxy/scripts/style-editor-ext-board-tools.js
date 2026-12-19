@@ -207,11 +207,64 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
   }
 
   function mount(slot, kit, adapter) {
-    var choices = slot.appendChild(document.createElement('div'));
-    choices.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;margin:8px 0';
-    var panel = slot.appendChild(document.createElement('div')), generation = 0;
-    function tool(label, kind, prop, dependencies) {
-      var anchor = button(choices,label,function() {
+    var groups = slot.appendChild(document.createElement('div'));
+    var more = slot.appendChild(document.createElement('details'));
+    var summary = more.appendChild(document.createElement('summary'));
+    summary.textContent = 'More tools';
+    summary.style.cursor = 'pointer';
+    var editor = document.createElement('div'), generation = 0, active, initial;
+    editor.dataset.boardEditor = '';
+    var panel = document.createElement('div');
+    function family(name, applies) {
+      var group = (applies ? groups : more).appendChild(document.createElement('div'));
+      group.dataset.boardFamily = name;
+      group.style.margin = '8px 0';
+      if (name) {
+        var heading = group.appendChild(ui.caption(name));
+        heading.style.fontWeight = '600';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', name);
+      }
+      var row = group.appendChild(document.createElement('div'));
+      row.style.cssText = 'display:flex;gap:2px;margin-top:3px';
+      return row;
+    }
+    function tool(row, label, kind, primary, dependencies, variants) {
+      var group = row.parentNode;
+      var anchor = button(row,label,function() { open(primary); });
+      anchor.dataset.boardTool = primary;
+      anchor.style.cssText = 'flex:1 1 auto;min-width:0;padding:4px 2px;white-space:nowrap;border-radius:5px';
+      if (kit.initialTool === primary || (variants && Object.prototype.hasOwnProperty.call(variants,kit.initialTool))) {
+        initial = function() { open(kit.initialTool); };
+      }
+      function open(prop) {
+        var focused = anchor.getRootNode().activeElement === anchor;
+        if (active) active.setAttribute('aria-pressed','false');
+        active = anchor;
+        anchor.setAttribute('aria-pressed','true');
+        // Put the selected family and editor together, ahead of other tools.
+        if (groups.firstChild !== group) groups.insertBefore(group, groups.firstChild);
+        more.hidden = more.childElementCount === 1;
+        group.appendChild(editor);
+        editor.textContent = '';
+        if (variants) {
+          var picker = editor.appendChild(document.createElement('select'));
+          picker.setAttribute('aria-label', label + ' property');
+          picker.style.marginTop = '6px';
+          Object.keys(variants).forEach(function(key) {
+            var option = picker.appendChild(document.createElement('option'));
+            option.value = key;
+            option.textContent = variants[key];
+          });
+          picker.value = prop;
+          picker.onchange = function() { render(picker.value); };
+        }
+        editor.appendChild(panel);
+        if (focused) anchor.focus();
+        if (anchor.scrollIntoView) anchor.scrollIntoView({block:'nearest'});
+        render(prop);
+      }
+      function render(prop) {
         kit.dismiss();
         panel.textContent = '';
         var request = ++generation;
@@ -249,29 +302,48 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           api.open(kind,prop,anchor,input,function(value) { bound.commit(prop,value); },kit.warn,
             kind === 'transform' ? host.bindExtension('transform3d',bound) : null);
         }).catch(function(error) { if (kit.resolve()) kit.warn(label + ': ' + error.message); });
-      });
-      anchor.dataset.boardTool = prop;
-      if (kit.initialTool === prop) {
-        anchor.click();
-        if (anchor.scrollIntoView) anchor.scrollIntoView({block:'nearest'});
       }
       return anchor;
     }
-    tool('Columns','tracks','grid-template-columns',[]);
-    tool('Rows','tracks','grid-template-rows',[]);
-    tool('Areas','areas','grid-template-areas',['grid-areas']);
-    tool('Placement','placement',/^grid-(row|area)$/.test(kit.initialTool) ? kit.initialTool : 'grid-column',['grid-place']);
-    var keyframes = tool('Keyframes','frames','keyframes',[]);
-    tool('Transition','motion','transition',['effects']);
-    tool('Animation','motion','animation',['effects']);
-    tool('Clip','clip','clip-path',['clip']);
-    tool('Mask','image','mask-image',['clip']);
-    tool('Background','image','background-image',[]);
-    ['filter','backdrop-filter'].forEach(function(p) { tool(p,'filter',p,['effects']); });
-    ['transform','transform-origin','transform-style','translate','rotate','scale','perspective','perspective-origin','backface-visibility'].forEach(function(p) {
-      tool(p,'transform',p,['effects','transform3d']);
+
+    function has(props) { return props.split(' ').some(function(p) { return !!adapter.read(p); }); }
+    var parent = kit.element && kit.nodeFor(kit.element.parentElement);
+    var grid = family('Grid', /^(inline-)?grid$/.test(adapter.read('display')) ||
+      (parent && /^(inline-)?grid$/.test(kit.read(parent).display)));
+    tool(grid,'Columns','tracks','grid-template-columns',[]);
+    tool(grid,'Rows','tracks','grid-template-rows',[]);
+    tool(grid,'Areas','areas','grid-template-areas',['grid-areas']);
+    tool(grid,'Placement','placement',/^grid-(row|area)$/.test(kit.initialTool) ? kit.initialTool : 'grid-column',['grid-place']);
+
+    var motion = family('Motion', kit.resolve().keyframes || has('animation animation-name transition transition-duration'));
+    var keyframes = tool(motion,'Keyframes','frames','keyframes',[]);
+    tool(motion,'Transition','motion','transition',['effects']);
+    tool(motion,'Animation','motion','animation',['effects']);
+
+    var shape = family('Shape', has('clip-path mask-image'));
+    tool(shape,'Clip','clip','clip-path',['clip']);
+    tool(shape,'Mask','image','mask-image',['clip']);
+
+    var effects = family('Effects', has('filter backdrop-filter mix-blend-mode background-blend-mode isolation'));
+    tool(effects,'Filter','filter','filter',['effects']);
+    tool(effects,'Backdrop filter','filter','backdrop-filter',['effects']);
+    tool(effects,'Blend','blend','mix-blend-mode',['clip'],{
+      'mix-blend-mode':'Layer blend', 'background-blend-mode':'Background blend', isolation:'Isolation'
     });
-    ['mix-blend-mode','background-blend-mode','isolation'].forEach(function(p) { tool(p,'blend',p,['clip']); });
+
+    var transform = family('Transform', has('transform transform-origin translate rotate scale transform-style perspective perspective-origin backface-visibility'));
+    var spatial = ['effects','transform3d'];
+    tool(transform,'Transform','transform','transform',spatial,{
+      transform:'Transform', translate:'Translate', rotate:'Rotate', scale:'Scale'
+    });
+    tool(transform,'Origin','transform','transform-origin',spatial);
+    tool(transform,'3D','transform','transform-style',spatial,{
+      'transform-style':'Transform style', perspective:'Perspective',
+      'perspective-origin':'Perspective origin', 'backface-visibility':'Backface visibility'
+    });
+    tool(family('',true),'Background','image','background-image',[]);
+    more.hidden = more.childElementCount === 1;
+    if (initial) initial();
   }
 
   return {mount:mount};

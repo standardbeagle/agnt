@@ -88,8 +88,12 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
 	t.Helper()
 	open := fmt.Sprintf(`(function(){
   var cw = __i.cw(), se = cw.__devtool_style_editor, id = %q;
-  cw.__devtool_board.close();
+  cw.__devtool_board.close({discard:true});
   se.close();
+  if (Array.from(cw.document.fonts).some(face => face.family === 'agnt-hand'))
+    throw new Error('Board font leaked into Inspect');
+  if (__i.croot().querySelector('#__devtool-toast-container')?.textContent.includes('Board closed with unsaved changes'))
+    throw new Error('Board draft notice leaked into Inspect');
   cw.localStorage.removeItem('__devtool_palette_more');
   __i.page('cover').style.display = id === 'cover' ? 'block' : 'none';
   cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:cw.innerWidth-%d-20, y:10, w:%d}));

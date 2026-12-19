@@ -77,14 +77,17 @@ Inspect needs a unique ID, item key, link or image source to recognize the origi
 
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The capture notice gives the original window and component widths. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
 
-Select one item and look for **Editing the redesign board** in Properties. Expand a group to edit colour, typography, spacing, borders, size, flex or grid. The fields show the board values at the current breakpoint. Clear a field to remove its declaration at that width. Undo and redo work on the board. Live stylesheets and rule edits are disabled here.
+Select one item and look for **Editing the redesign board** in Properties. Expand a group to edit colour, typography, spacing, borders, size, flex or grid. The fields show the board values at the current breakpoint. Clear a field to remove its declaration at that width. Undo and redo work on the board. For CSS-only changes, **Send to AI** includes verified source locations where available.
 
-Open **Properties › Design tools** for the selected item. Each tool loads when you open it.
+Open **Properties › Design tools**. The board shows the families used by the selected item. Choose **More tools** to add a new effect or animation. **Open in Redesign** takes you straight to the requested editor, even if the item has no settings for it yet.
 
-- Select a grid and choose **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child and choose **Placement** to drag it between grid lines. Auto-fill and auto-fit change the line count with width, so use the CSS field for placement on those grids.
-- Choose **Clip** to drag shape points on the copy. If zoom or a transform prevents accurate positioning, use 100% zoom or the CSS field. **Mask** and **Background** accept gradients and uploaded board images. External image URLs are refused.
-- Open **Transform**, **Filter**, a blend mode or a perspective control to change how the item is drawn. Use **Layers** to select nested items and **Arrange** to move them.
-- Use **Transition** or **Animation** for timing. In **Keyframes**, name the animation, edit the stops and choose **Apply keyframes**. Each item has one definition shared across widths. If Inspect cannot identify a single readable animation, the board explains what it skipped. You can create a new animation on the copy.
+- **Grid** appears for a grid or its direct children. Select the grid for **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child for **Placement**. Auto-fill and auto-fit change line counts with width, so use the CSS field for placement on those grids.
+- **Motion** includes **Transition**, **Animation** and **Keyframes**. Name the animation, edit stops and choose **Apply keyframes**. Each item has one definition across widths. If Inspect cannot identify one readable animation, the board explains what it skipped.
+- **Shape** includes **Clip** for dragging shape points and **Mask** for gradients or uploaded images. If zoom or a transform prevents accurate positioning, use 100% zoom or the CSS field.
+- **Effects** includes **Filter**, **Backdrop filter** and **Blend**. In **Blend**, choose layer blending, background blending or isolation.
+- **Transform** groups **Transform**, **Origin** and **3D**. In **Transform**, choose the transform list or individual translate, rotate and scale values. **3D** offers transform style, perspective, perspective origin and backface visibility.
+
+**Background** is always available. Like **Mask**, it accepts gradients and uploaded board images. External image URLs are refused. Use **Layers** to select nested items and **Arrange** to move them.
 
 Each applied change is one board undo step. The original component stays untouched.
 
@@ -226,9 +229,9 @@ properties or choose a compatible selection.
 
 Double-click text on the [redesign board](#redesign-a-component) for rich text. Select an image to replace it. Use **Arrange** to [move a layer](on-page-design/move.md).
 
-For a clip, open **clip-path** in Redesign. Drag shape points on the copy. **Mask** accepts gradients and uploaded images. Use **mix-blend-mode** to blend an item with its backdrop. To isolate a parent, include it in the snapshot.
+For a clip, open **clip-path** in Redesign. Drag shape points on the copy. **Mask** accepts gradients and uploaded images. Use **Effects › Blend** to blend an item with its backdrop. To isolate a parent, include it in the snapshot.
 
-Open **transform** for rotation, translation and 3D controls. **Filter** changes the item and **backdrop-filter** changes what shows through it. Use **Transition** and **Animation** for durations and easing. The **animation-name** row opens **Keyframes**. Edits affect only the board copy.
+Choose **Transform** for rotation and translation or **3D** for perspective. **Filter** changes the item and **Backdrop filter** changes what shows through it. Use **Transition** and **Animation** for durations and easing. The **animation-name** row opens **Keyframes**. Edits affect only the board copy.
 
 ## Send to your AI
 

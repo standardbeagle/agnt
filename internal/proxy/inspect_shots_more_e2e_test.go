@@ -218,13 +218,13 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	shot("02-font-picker")
 	boardShot := func(name, id, prop, ready string) {
 		t.Run(name, func(t *testing.T) {
-			defer run(`__i.cw().__devtool_board.close();`)
+			defer run(`__i.cw().__devtool_board.close({discard:true});`)
 			openRedesignRow(t, ctx, id, prop, ready)
 			// Frame the active fields below the tool chooser, even on narrow boards.
 			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(() => {
 			  const w = __i.cw(), panel = w.document.querySelector('[data-agnt-board]').shadowRoot;
 			  w.__devtool_toast?.dismissAll?.();
-			  panel.querySelector('[data-board-tools]').lastElementChild.scrollIntoView({block:'start'});
+			  panel.querySelector('[data-board-editor]').scrollIntoView({block:'start'});
 			})()`, nil)))
 			viewShot(t, name)
 		})
@@ -246,7 +246,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	shot("13-layout-arrange")
 	run(`arrangeDown().click(); delete window.arrangeDown;`)
 	shot("14-layout-move-dropped")
-	run(`__i.cw().__devtool_board.close();`)
+	run(`__i.cw().__devtool_board.close({discard:true});`)
 
 	// A hover-scope rule edit on the cards: the row names the rule and scope.
 	reopen("c1")
@@ -467,7 +467,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	run(`const w = __i.cw(); __i.page('__devtool-board-spot').shadowRoot.querySelector('h1').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true,composed:true}));`)
 	require.NoError(t, cdp.Run(ctx, cdp.Poll(properties+`?.querySelector('[aria-label="Edit text"]')?.offsetWidth > 0`, nil)))
 	viewShot(t, "30-text-edit")
-	run(`__i.cw().__devtool_board.close();`)
+	run(`__i.cw().__devtool_board.close({discard:true});`)
 	boardShot("31-auto-repeat", "editions", "grid-template-columns", "[data-grid-track-min-value]")
 
 	// Release even if a poll or capture fails so the next review can run.
@@ -598,7 +598,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	  w.scrollTo(0,0);`)
 	review("40-redesign-open", "coast", func(t *testing.T) {
 		t.Cleanup(func() {
-			do(t, `ind.togglePanel(false); w.__devtool_board.close();`)
+			do(t, `ind.togglePanel(false); w.__devtool_board.close({discard:true});`)
 		})
 		const spot = `__i.page('__devtool-board-spot')?.shadowRoot`
 		const props = `w.document.querySelector('[data-agnt-board]')?.shadowRoot`

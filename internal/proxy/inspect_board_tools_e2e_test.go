@@ -29,7 +29,11 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 			s.wait(`return !!props().querySelector('[data-board-tools]');`)
 			s.check(`props().querySelector('[data-board-tools]').open=true;return true;`)
 			s.wait(`return !!props().querySelector('[data-board-tool="` + tool + `"]');`)
-			s.check(`props().querySelector('[data-board-tool="` + tool + `"]').click();return true;`)
+			s.check(`var button=props().querySelector('[data-board-tool="` + tool + `"]');
+			  var more=props().querySelector('[data-board-tools] details');
+			  if (more.contains(button)) more.open=true;
+			  if (!button.offsetWidth) return false;
+			  button.click();return true;`)
 			if tool == "keyframes" {
 				s.wait(`return !!props().querySelector('[aria-label="Animation name"]');`)
 				s.check(`var p=props();p.querySelector('[aria-label="Animation name"]').value='appear';
