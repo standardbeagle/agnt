@@ -3978,7 +3978,6 @@
       if (c.attrs || c.href || c.richClass || c.link) counts.attribute++;
       if (c.added || c.removed || c.moved || c.kind || c.tag || c.html || c.items || c.variant || c.boxed) counts.structure++;
       if (c.styles || c.keyframes) counts.style++;
-      if (c.keyframes) baseCSS = true;
       (c.styles || []).forEach(function(s) {
         if (s.breakpoint) breakpointCSS = true;
         else baseCSS = true;
@@ -3991,14 +3990,15 @@
       (kinds.length ? ' (' + kinds.map(function(k) { return counts[k] + ' ' + k; }).join(', ') +
         (kinds.reduce(function(sum, k) { return sum + counts[k]; }, 0) > diff.changes.length ? '; a node can count twice' : '') + ')' : '') + '.';
     var scope = meta.inspectScope, guidance = [];
-    if (scope && !/^(inline|base|base style)$/i.test(scope)) {
+    var scoped = scope && !/^(inline|base|base style)$/i.test(scope);
+    if (scoped) {
       guidance.push('Intended Inspect scope: ' + quote(scope) + '.');
       var subject = meta.inspectTarget;
       if (subject && /(^| · ):/.test(scope) && diff.changes.some(function(c) {
         return (c.styles || c.keyframes) && c.id !== subject.id;
       })) guidance.push('The scope was chosen on ' + quote(subject.selector) +
         '. For other elements, express it as a state of that element (for example .x:hover .child) or ask.');
-      if (baseCSS) guidance.push('Apply base CSS changes only in this scope.');
+      if (baseCSS) guidance.push('CSS changes marked "in scope" belong only in this scope. Their old values and rules are the at-rest ones: leave those rules alone.');
       if (breakpointCSS) guidance.push('Apply breakpoint CSS changes only when both this scope and the container width match.');
       var globalKinds = kinds.filter(function(k) { return k !== 'style'; });
       if (!counts.style) guidance.push('No change is limited to this scope.');
@@ -4095,7 +4095,7 @@
           (rule.module ? ' CSS module ' : ' original selector ') + quote(rule.originalSelector) : '') +
         (rule.nestedLine ? ' nested rule ' + quote(rule.nestedLine.trim()) : '');
     }
-    var sizes = [];
+    var sizes = [], base = scoped ? 'in scope' : 'base';
     diff.changes.forEach(function(c) {
       var original = c.added ? 'new node' : evidence(c.id);
       var parts = [];
@@ -4104,7 +4104,7 @@
       if (c.moved) parts.push('moved ' + position(c.moved.old) + ' → ' + position(c.moved.new));
       (c.styles || []).forEach(function(s) {
         if (c.added) {
-          parts.push((s.breakpoint || 'base') + ' ' + s.property + ' ' + cssValue(s.new));
+          parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + cssValue(s.new));
           return;
         }
         var source = sourceFor(c.id, s.property);
@@ -4117,8 +4117,8 @@
               !/unreadable|not readable|not checked against this element/i.test(meta.summary);
           if (noDeclaration) origin += '; no declaration found on this element';
         }
-        parts.push((s.breakpoint || 'base') + ' ' + s.property + ' ' + delta(s, false, origin) +
-          (noDeclaration ? '' : (/^unmapped:/.test(source) ? ' (source ' : ' (captured from ') + source + ')'));
+        parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + delta(s, false, origin) +
+          (noDeclaration ? '' : (/^unmapped:/.test(source) ? ' (source ' : scoped ? ' (at-rest rule: ' : ' (captured from ') + source + ')'));
       });
       Object.keys(c).forEach(function(k) {
         if (k === 'moved' || !c[k] || c[k].old === undefined) return;

@@ -682,7 +682,10 @@
           button.textContent = 'Mapping styles ' + done + ' of ' + total;
         }, focus, { scope: scope, attached: count, element: chosen });
       }).then(function(doc) {
-        if (state.selectedElement !== chosen || !panel.isConnected || !button.isConnected) return;
+        if (state.selectedElement !== chosen || !panel.isConnected || !button.isConnected) {
+          if (state.isOpen) applyForcedState(); // capture turned the preview off
+          return;
+        }
         if (editScopeLabel() !== scope || totalPendingChanges() !== count || edits() !== pending) throw new Error('Inspect changed during capture. Open Redesign again.');
         if (focus && (!focus.id || !root.isConnected || (placement && chosen.parentElement !== root))) throw new Error('The selected element moved or was omitted from the snapshot.');
         if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');

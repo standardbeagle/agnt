@@ -133,6 +133,27 @@ it('restores the forced preview if an at-rest capture fails', async () => {
   expect(se.getChanges()).toHaveLength(1);
 });
 
+it('restores the forced preview when the panel redraws during capture', async () => {
+  const {w,card,B,api} = boot('One');
+  await focusInspectRows(w,[]);
+  const se = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
+  se.open(card);
+  se.setScope(':hover');
+  const button = root.querySelector('#__devtool-style-redesign-btn');
+  const snapshot = api['board-snapshot'], capture = snapshot.capture;
+  let captured;
+  snapshot.capture = async (...args) => {
+    const result = await capture(...args);
+    captured = card.hasAttribute('data-agnt-force-state');
+    button.remove();
+    return result;
+  };
+  button.click();
+  await vi.waitFor(() => expect(captured).toBe(false));
+  await vi.waitFor(() => expect(card.hasAttribute('data-agnt-force-state')).toBe(true));
+  expect(B.isOpen()).toBe(false);
+});
+
 it.each(['box','limit','replacement'])('leaves pending edits intact after a %s refusal', async mode => {
   const {w,card,B,api} = boot('One');
   await focusInspectRows(w,[]);
@@ -559,7 +580,7 @@ it('reports added CSS, folded wrappers and the chosen state subject', async () =
   const changes = B.redesignDiff(doc).changes;
   expect(changes.find(c=>c.id==='wrap').styles[0]).toMatchObject({old:null,new:'red'});
   expect(changes.find(c=>c.id==='fresh')).toMatchObject({keyframes:{old:null,new:frames},styles:[{old:null,new:'2px'},{old:null,new:'0.8'}]});
-  expect(message()).toContain('base color "red"');
+  expect(message()).toContain('in scope color "red"');
   expect(message()).toContain('tablet opacity "0.8"');
   expect(message()).toContain('both this scope and the container width match');
   doc.root.style.maskImage = 'url('+src+')';
@@ -602,12 +623,14 @@ it('limits only changed CSS to Inspect scope and qualifies capture evidence', as
   expect(message()).not.toContain('CSS changes');
   p.at = {tablet:{opacity:'0.5'}};
   expect(message()).toContain('both this scope and the container width match');
-  expect(message()).not.toContain('base CSS changes');
+  expect(message()).not.toContain('"in scope"');
   const prov = meta.provenance[p.id];
   delete meta.baseline.children[0].style.color;
   prov.computed.color = 'red';
   p.style.color = 'blue';
-  expect(message()).toContain('Apply base CSS changes only in this scope.');
+  expect(message()).toContain('CSS changes marked "in scope" belong only in this scope.');
+  expect(message()).toContain('in scope color (computed at capture');
+  expect(message()).not.toContain('base color');
   expect(message()).toContain('Changes to text are not limited');
   p.attrs = {title:'Two'};
   p.tag = 'h2';
@@ -623,6 +646,7 @@ it('limits only changed CSS to Inspect scope and qualifies capture evidence', as
   expect(message()).toContain('computed at capture: "red"');
   meta.inspectScope = 'inline';
   expect(message()).not.toContain('Inspect scope');
+  expect(message()).toContain('base color');
 });
 
 it('compares stable ids, surviving sibling order, text, asset and declaration scopes', async () => {
