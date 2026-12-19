@@ -142,6 +142,17 @@ func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 				c.prop, c.btn, c.pop, c.pop), &got)
 			require.True(t, got.Found, "%s row and editor button at panel %d", c.prop, pw)
 			require.True(t, got.Opened, "%s editor opened at panel %d", c.prop, pw)
+			// Placement settles within a frame or two after the panel re-places
+			// itself around the selection; judge the settled geometry.
+			for i := 0; i < 20 && got.Where != ""; i++ {
+				require.NoError(t, cdp.Run(ctx, cdp.Sleep(100*time.Millisecond)))
+				evalJSON(ctx, t, fmt.Sprintf(`var p = __i.panel(), pop = __i.croot().querySelector('%s') || p.querySelector('%s');
+				  var r = pop.getBoundingClientRect(), q = p.getBoundingClientRect(), cw = __i.cw();
+				  var c = p.querySelector('#__devtool-style-content').getBoundingClientRect();
+				  var ok = r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= 0 && r.right <= cw.innerWidth &&
+				    r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5 && r.bottom <= cw.innerHeight + 0.5;
+				  return {found: true, opened: true, where: ok ? '' : JSON.stringify({l: r.left, r: r.right, t: r.top, b: r.bottom, pl: q.left, pr: q.right, ct: c.top, cb: c.bottom})};`, c.pop, c.pop), &got)
+			}
 			require.Empty(t, got.Where, "%s editor stays inside the panel's content box and the viewport at panel %d", c.prop, pw)
 		}
 	}
