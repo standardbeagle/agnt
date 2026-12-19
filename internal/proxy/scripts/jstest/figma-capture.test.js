@@ -61,6 +61,21 @@ it('hidden content left out', async () => {
   expect(result.snapshot.root.children).toHaveLength(2);
   expect(result.snapshot.limits.filter((l) => l.property === 'display')).toHaveLength(1);
 });
+it('a closed details and content-visibility hide their contents', async () => {
+  const { capture } = boot(
+    '<details>private<summary>More</summary><p>private</p></details><details open><summary>Less</summary><p>shown</p></details>'
+  );
+  const { snapshot } = await capture();
+  expect(JSON.stringify(snapshot)).not.toContain('private');
+  expect(JSON.stringify(snapshot)).toContain('shown');
+  expect(JSON.stringify(snapshot)).toContain('More');
+  expect(snapshot.limits.filter((l) => l.property === 'content-visibility')).toHaveLength(1);
+});
+it('pre-line keeps line breaks and collapses the rest', async () => {
+  const { capture } = boot('<p style="white-space:pre-line">One   two  \n   three</p>');
+  const { snapshot } = await capture();
+  expect(snapshot.root.children[0].children[0].text).toBe('One two\nthree');
+});
 it('svg sanitised', async () => {
   const { capture } = boot(
     '<svg viewBox="0 0 10 10"><style>.x{fill:red}</style><foreignObject>private</foreignObject><script>private</script><circle id="dot" onclick="private()"/><use href="#dot"/><use href="https://private"/><text>Hi</text></svg>'
@@ -160,6 +175,8 @@ it('an unreadable sheet cannot supply provenance', async () => {
   });
   const { snapshot } = await capture();
   expect(snapshot.root.declared.color).toBeUndefined();
+  expect(snapshot.unreadable).toBe(true);
+  expect(snapshot.limits).toContainEqual(expect.objectContaining({ property: 'stylesheet' }));
 });
 it('refuses a disconnected root and agnt UI', async () => {
   const { root, capture } = boot('Sample');

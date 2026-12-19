@@ -194,7 +194,7 @@ it('scope collisions keep distinct variable identities', () => {
   expect(p.vars.every((t) => !/[.{}]/.test(t.name) && t.description === '--a in .chip')).toBe(true);
 });
 it('keeps root sizing and drops outside placement', () => {
-  const p = plan(row([el()], { position: 'absolute', 'margin-left': '9px', top: '14px' }));
+  const p = plan(row([el()], { 'align-items': 'center', position: 'absolute', 'margin-left': '9px', top: '14px' }));
   expect(p.root).toMatchObject({ x: 0, y: 0, sizingH: 'FIXED', sizingV: 'HUG' });
   expect(p.limits).toHaveLength(0);
 });
@@ -308,7 +308,7 @@ for (let i = 0; i < twins.length; i += 2)
   it('twins stay distinct: ' + twins[i], () => {
     expect(check(twins[i])).not.toBe(check(twins[i + 1]));
   });
-for (const name of ['pricing', 'features', 'signup', 'extras'])
+for (const name of ['pricing', 'features', 'signup', 'extras', 'team'])
   it('matches the recorded markup for ' + name, () => check(name));
 it('every name a browser gives an edge aligns the same way', () => {
   for (const end of ['end', 'flex-end', 'flow-end', 'self-end', 'safe flex-end', 'right'])
@@ -359,4 +359,50 @@ it('centres text beside other layers, and a button vertically', () => {
   });
   const button = plan(el({ 'text-align': 'center' }, [text('Save')], { tag: 'button' })).root;
   expect(button.layout).toMatchObject({ primaryAxisAlignItems: 'CENTER', counterAxisAlignItems: 'CENTER' });
+});
+it('a reversed flex row packs to the edge the page packs it to', () => {
+  const at = (x) => el({}, [], { box: { x, y: 0, w: 10, h: 10 } });
+  const make = (direction, justify) =>
+    plan(row([at(90), at(80)], { 'flex-direction': direction, 'justify-content': justify })).root;
+  expect(make('row', 'normal').layout.primaryAxisAlignItems).toBe('MIN');
+  for (const v of ['normal', 'flex-start', 'flow-start', 'right', 'end'])
+    expect(make('row-reverse', v).layout.primaryAxisAlignItems, v).toBe('MAX');
+  for (const v of ['flex-end', 'flow-end', 'left', 'start'])
+    expect(make('row-reverse', v).layout.primaryAxisAlignItems, v).toBe('MIN');
+  expect(make('row-reverse', 'normal').children.map((c) => c.x)).toEqual([80, 90]);
+  const around = plan(row([at(70), at(20)], { 'flex-direction': 'row-reverse', 'justify-content': 'space-around' }));
+  expect(around.root.layout).toMatchObject({ itemSpacing: 40, paddingLeft: 20 });
+});
+it('a dashed outline stays dashed and a dotted one says it is not', () => {
+  const ring = (style) =>
+    plan(row([el({ 'outline-style': style, 'outline-width': '4px', 'outline-color': '#f00' })], { 'align-items': 'center' }));
+  expect(ring('solid').limits.map((l) => l.property)).toEqual(['outline']);
+  expect(ring('dashed').root.children[0].dashPattern).toEqual([8, 4]);
+  expect(ring('dotted').limits).toContainEqual(expect.objectContaining({ property: 'outline-style', css: 'dotted' }));
+});
+it('a grid whose stylesheet cannot be read keeps measured tracks', () => {
+  const css = { display: 'grid', 'grid-template-columns': '40px 60px' };
+  const types = (extra) => plan(el(css, [el()]), extra).root.layout.cols;
+  expect(types({ unreadable: true })).toEqual([
+    { type: 'FIXED', value: 40 },
+    { type: 'FIXED', value: 60 }
+  ]);
+  expect(types({})[0].type).not.toBe('FIXED');
+});
+it('a root row whose children stretch keeps its measured height', () => {
+  const p = plan(row([el(), el()]));
+  expect(p.root.children.every((c) => c.sizingV === 'FILL')).toBe(true);
+  expect(p.root.sizingV).toBe('FIXED');
+  expect(p.limits).toContainEqual(expect.objectContaining({ planNode: 's1', property: 'height' }));
+});
+it('a color variable set on a container is judged on the text that uses it', () => {
+  const declared = { color: { value: 'var(--ink)', varDecl: 'd1', declId: 'd9' } };
+  const inner = el({ color: '#123456' }, [text('Hi')], {
+    declared: { color: { ...declared.color, inheritedFrom: 'n0' } }
+  });
+  const root = el({ color: '#123456' }, [inner], { declared });
+  const customProps = [{ declId: 'd1', name: '--ink', kind: 'color', value: '#123456', resolved: '#123456', selector: ':root' }];
+  const p = plan(root, { customProps });
+  expect(layers(p.root).find((n) => n.text).fills[0].var).toBe('d1');
+  expect(p.limits.filter((l) => l.property === 'color')).toEqual([]);
 });

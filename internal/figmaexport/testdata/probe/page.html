@@ -87,6 +87,16 @@ section { margin-bottom: 32px; }
 .stack__chip:nth-child(1) { background: #ef4444; z-index: 3; }
 .stack__chip:nth-child(2) { background: #10b981; z-index: 2; }
 .stack__chip:nth-child(3) { background: #3b82f6; z-index: 1; margin-right: 0; }
+  /* More than 50 layers and two images, so a build takes two steps. */
+  .team { width: 560px; display: flex; flex-direction: column; gap: 8px; padding: 20px; background: #fff; }
+  .team__row { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid #e5e7eb; border-radius: 8px; }
+  .team__photo { width: 24px; height: 24px; border-radius: 4px; }
+  .team__who { flex: 1 1 0; }
+  .team__name { margin: 0; font: 600 14px/20px Inter, sans-serif; }
+  .team__does { margin: 0; font: 400 12px/16px Inter, sans-serif; color: #6b7280; }
+  .team__open { font: 500 12px/16px Inter, sans-serif; padding: 4px 10px; border: 0; border-radius: 6px; background: linear-gradient(oklch(0.95 0.03 230), oklch(0.9 0.05 230)); color: #075985; transition: background 120ms; }
+  .team__foot { display: flex; flex-direction: row-reverse; gap: 8px; }
+  .team__tag { padding: 2px 8px; border-radius: 4px; outline: 2px dashed #0ea5e9; font: 400 12px/16px Inter, sans-serif; }
 </style>
 </head>
 <body>
@@ -140,6 +150,14 @@ section { margin-bottom: 32px; }
 <section class="extras" id="extras">
   <div class="banner">Two backgrounds</div>
   <div class="stack"><div class="stack__chip"></div><div class="stack__chip"></div><div class="stack__chip"></div></div>
+</section>
+<section class="team" id="team">
+  <div class="team__row"><img class="team__photo" alt="Sample pattern 1" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAcklEQVR42q3M2QmAMBAFwFRg/w3YhAUFLEIwYPCImz3eW5jvKVs9lnXnlRalXD3irycir0/EXGMEX0KEXXIEXNMoemlR6DIi/2VHzssVeS5vZF6BSL9ikXKFo9mFROIFRv8Lj4aLit4XG91XQnRdOVFzAqgGzGkOVCgNAAAAAElFTkSuQmCC"><div class="team__who"><p class="team__name">Crew member 1</p><p class="team__does">Paints the sets</p></div><button class="team__open" type="button">Open</button></div>
+  <div class="team__row"><img class="team__photo" alt="Sample pattern 2" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAALklEQVR42mP48/wzGvpStA0NEaOGYdQgOhpEnjZMNaMG0dOg0ZQ9mtdGDaKLQQAPXZCMPHJZPAAAAABJRU5ErkJggg=="><div class="team__who"><p class="team__name">Crew member 2</p><p class="team__does">Cuts the sound</p></div><button class="team__open" type="button">Open</button></div>
+  <div class="team__row"><img class="team__photo" alt="Sample pattern 1" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAcklEQVR42q3M2QmAMBAFwFRg/w3YhAUFLEIwYPCImz3eW5jvKVs9lnXnlRalXD3irycir0/EXGMEX0KEXXIEXNMoemlR6DIi/2VHzssVeS5vZF6BSL9ikXKFo9mFROIFRv8Lj4aLit4XG91XQnRdOVFzAqgGzGkOVCgNAAAAAElFTkSuQmCC"><div class="team__who"><p class="team__name">Crew member 3</p><p class="team__does">Hangs the lights</p></div><button class="team__open" type="button">Open</button></div>
+  <div class="team__row"><img class="team__photo" alt="Sample pattern 2" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAALklEQVR42mP48/wzGvpStA0NEaOGYdQgOhpEnjZMNaMG0dOg0ZQ9mtdGDaKLQQAPXZCMPHJZPAAAAABJRU5ErkJggg=="><div class="team__who"><p class="team__name">Crew member 4</p><p class="team__does">Runs the <strong>front</strong> desk</p></div><button class="team__open" type="button">Open</button></div>
+  <div class="team__row"><img class="team__photo" alt="Sample pattern 2" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAALklEQVR42mP48/wzGvpStA0NEaOGYdQgOhpEnjZMNaMG0dOg0ZQ9mtdGDaKLQQAPXZCMPHJZPAAAAABJRU5ErkJggg=="><div class="team__who"><p class="team__name">Crew member 5</p><p class="team__does">Calls the cues</p></div><button class="team__open" type="button">Open</button></div>
+  <div class="team__foot"><span class="team__tag">Last</span><span class="team__tag">First</span></div>
 </section>
 </body>
 </html>

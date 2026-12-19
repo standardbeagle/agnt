@@ -30,9 +30,9 @@ async function open(error, reachable = true) {
   const long = 'Text'.repeat(1500);
   const snapshot = { name: 'A"\nB', path: '/page', customProps: [] };
   const plan = {
-    root: { children: [{ text: { chars: long } }, { id: 's3', name: 'field', children: [{ text: { chars: 'Last' } }] }] },
+    root: { children: [{ text: { chars: long } }, { id: 's3', name: 'field', children: [{ text: { chars: 'Last' } }, { id: 's4', name: 'box' }, { id: 's5', name: 'box' }] }] },
     stats: { nodes: 3 },
-    limits: [{ planNode: 's3', layer: 'field', property: 'width', did: 'Kept.', why: 'Because.', tier: 'approximates' }]
+    limits: [{ planNode: 's3', layer: 'field', property: 'width', did: 'Kept.', why: 'Because.', tier: 'approximates' }, { planNode: 's4', layer: 'box', property: 'mask', css: 'url(a)', did: 'Left out.', why: 'Because.', tier: 'does not map' }]
   };
   const host = {
     TOKENS: { colors: {} },
@@ -65,7 +65,10 @@ it('dialog lists all text and nothing is sent before the button', async () => {
 });
 it('a loss names its layer by the text it shows', async () => {
   const { dialog } = await open();
-  expect(dialog.querySelector('summary').textContent).toBe('field "Last" (1)');
+  expect(dialog.querySelector('summary').textContent).toBe('field "Last" · 1');
+  const other = dialog.querySelectorAll('details')[1];
+  expect(other.querySelector('summary').textContent).toBe('box near "Last" (1 of 2) · 1');
+  expect(other.textContent).toContain('mask: url(a)');
 });
 it('error stays in the dialog', async () => {
   const { prepare, dialog } = await open('Bad link');

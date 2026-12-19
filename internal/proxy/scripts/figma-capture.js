@@ -411,7 +411,11 @@
                 declared[k] = Object.assign({}, prev, { inheritedFrom: prev.inheritedFrom || parent.id });
             });
           Object.keys(css).forEach(function (key) {
-            if (/color$/.test(key) && /^(?:okl|lab|lch|color\()/.test(css[key])) {
+            if (!/(?:color|shadow|background-image)$/.test(key)) return;
+            var srgb = css[key].replace(/\b(?:oklab|oklch|lab|lch|color)\([^()]*\)/g, function (v) {
+              return color(v) || v;
+            });
+            if (srgb !== css[key]) {
               if (/^n/.test(id))
                 note(
                   id,
@@ -421,7 +425,7 @@
                   'Converted the color to sRGB.',
                   'approximates'
                 );
-              css[key] = color(css[key]) || css[key];
+              css[key] = srgb;
             }
           });
           if (!pseudo) css.content = redact(css.content);
@@ -676,9 +680,10 @@
             )
               tops.push(r.top);
           });
-          var text = /^(pre|break-spaces)/.test(state.css['white-space'])
-            ? child.data
-            : child.data.replace(/[ \t\r\n\f]+/g, ' ');
+          var space = state.css['white-space'],
+            text = child.data;
+          if (space === 'pre-line') text = text.replace(/[ \t]*\n[ \t]*/g, '\n').replace(/[ \t]+/g, ' ');
+          else if (!/^(pre|break-spaces)/.test(space)) text = text.replace(/[ \t\r\n\f]+/g, ' ');
           return { text: text, box: box(range.getBoundingClientRect()), lines: tops.length };
         }
 
@@ -825,8 +830,15 @@
             n.before = generated(element, state, 'before');
             n.after = generated(element, state, 'after');
           }
-          var dest = contents ? children : n.children;
-          Array.from(element.childNodes).forEach(function (child) {
+          var dest = contents ? children : n.children,
+            kids = Array.from(element.childNodes);
+          // Neither of these gives its hidden contents display: none.
+          if (style.contentVisibility === 'hidden' || (tag === 'details' && !element.open)) {
+            var summary = tag === 'details' && style.contentVisibility !== 'hidden' && element.querySelector(':scope > summary');
+            note(contents ? parent.id : id, 'content-visibility', 'Hidden content was left out.');
+            kids = summary ? [summary] : [];
+          }
+          kids.forEach(function (child) {
             if (child.nodeType === 1) visit(child, state, dest);
             if (child.nodeType === 3) dest.push(textNode(child, state));
           });
@@ -852,12 +864,24 @@
             ancestors.unshift(ancestor);
           ancestors.forEach(function (a, i) {
             var style = getComputedStyle(a);
-            if (style.opacity === '0' || style.visibility === 'hidden') hiddenAncestor = true;
+            if (style.opacity === '0' || style.visibility === 'hidden' || style.contentVisibility === 'hidden')
+              hiddenAncestor = true;
             parent = cascade(a, 'a' + i, parent, '', style);
           });
           visit(el, parent, roots);
           if (!roots.length) throw Error('The component has no measurable box.');
           snap.root = roots[0];
+          if (scan.unreadable) {
+            snap.unreadable = true;
+            note(
+              snap.root.id,
+              'stylesheet',
+              'A stylesheet from another site cannot be read, so agnt cannot tell which sizes it sets.',
+              '',
+              'Used the measured sizes for grid tracks, and no variables.',
+              'approximates'
+            );
+          }
           snap.name =
             (snap.root.attrs['data-component'] || el.id || el.classList[0] || el.localName)
               .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')

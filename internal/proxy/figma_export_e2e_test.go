@@ -129,7 +129,7 @@ func TestE2E_Figma_TwinsStayDistinct(t *testing.T) {
 }
 
 func TestE2E_Figma_CaptureFixtures(t *testing.T) {
-	names := []string{"pricing", "features", "signup", "extras"}
+	names := []string{"pricing", "features", "signup", "extras", "team"}
 	for _, tc := range figmaTwins {
 		names = append(names, tc.name)
 	}
@@ -155,7 +155,7 @@ func TestE2E_Figma_CaptureFixtures(t *testing.T) {
 
 func TestE2E_Figma_SendDialog(t *testing.T) {
 	project := t.TempDir()
-	ctx := startInspectPageIn(t, 1280, 800, "1", true, `<!doctype html><main id="card"><p>Sign up</p><input placeholder="Name"><input type="password" placeholder="Password"></main>`, "card", 120*time.Second, project)
+	ctx := startInspectPageIn(t, 1280, 800, "1", true, `<!doctype html><main id="card"><p>Sign up</p><input placeholder="Name"><input type="password" placeholder="Password"><div style="content-visibility:hidden">not-on-screen</div><p style="background-image:linear-gradient(oklch(0.95 0.03 230),oklch(0.9 0.05 230))">Wide</p></main>`, "card", 120*time.Second, project)
 	var message string
 	require.NoError(t, cdp.Run(ctx,
 		cdp.Evaluate(`(function(){
@@ -177,7 +177,10 @@ func TestE2E_Figma_SendDialog(t *testing.T) {
 	match := regexp.MustCompile(`slug:"([a-z0-9-]+)"`).FindStringSubmatch(message)
 	require.Len(t, match, 2)
 	dir := filepath.Join(project, ".agnt", "figma")
-	require.FileExists(t, filepath.Join(dir, match[1], "plan.json"))
+	plan, err := os.ReadFile(filepath.Join(dir, match[1], "plan.json"))
+	require.NoError(t, err)
+	require.NotContains(t, string(plan), "not-on-screen")
+	require.Contains(t, string(plan), "GRADIENT_LINEAR", "a gradient of oklch colors stays a gradient")
 	limits, err := os.ReadFile(filepath.Join(dir, match[1], "limits.json"))
 	require.NoError(t, err)
 	// The browser hides a placeholder and clips it by itself. Neither is a loss.
@@ -201,7 +204,7 @@ func TestE2E_Figma_GateExports(t *testing.T) {
 	if out == "" || file == "" {
 		t.Skip("SKIP: set AGNT_FIGMA_GATE and AGNT_FIGMA_FILE to prepare exports for a live Figma check")
 	}
-	for _, name := range []string{"pricing", "signup", "features", "extras", "header-a-flex-gap", "header-b-grid-margins"} {
+	for _, name := range []string{"pricing", "signup", "features", "extras", "team", "header-a-flex-gap", "header-b-grid-margins"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, r := figmaFixture(t, name)
 			dir := filepath.Join(out, name)

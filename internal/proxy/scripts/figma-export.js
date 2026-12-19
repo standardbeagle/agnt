@@ -58,13 +58,18 @@
       return el;
     }
 
+    function firstText(layer) {
+      if (layer.text) return layer.text.chars.trim();
+      return (layer.children || []).map(firstText).find(Boolean) || '';
+    }
+
     function review(body, result, plan) {
       var snap = result.snapshot,
         texts = [],
         labels = {},
         vectors = 0;
 
-      function walk(layer) {
+      function walk(layer, around) {
         if (layer.text) texts.push(layer.text.chars);
         if (layer.svg) {
           vectors++;
@@ -73,14 +78,27 @@
             texts.push(t.textContent);
           });
         }
-        // The first text a layer shows tells two layers of one name apart.
-        var start = texts.length - (layer.text ? 1 : 0);
-        (layer.children || []).forEach(walk);
-        var shown = texts[start];
+        // The text a layer shows, or the text around it, tells two layers of one name apart.
+        var shown = firstText(layer),
+          name = shown || around;
         labels[layer.id] =
-          layer.name + (shown && shown !== layer.name ? ' "' + shown.replace(/\s+/g, ' ').slice(0, 40) + '"' : '');
+          layer.name +
+          (name && name !== layer.name ? (shown ? ' "' : ' near "') + name.replace(/\s+/g, ' ').slice(0, 40) + '"' : '');
+        (layer.children || []).forEach(function (child) {
+          walk(child, name);
+        });
       }
-      walk(plan.root);
+      walk(plan.root, '');
+      var same = {};
+      Object.keys(labels).forEach(function (id) {
+        (same[labels[id]] = same[labels[id]] || []).push(id);
+      });
+      Object.values(same).forEach(function (ids) {
+        if (ids.length < 2) return;
+        ids.forEach(function (id, i) {
+          labels[id] += ' (' + (i + 1) + ' of ' + ids.length + ')';
+        });
+      });
       add(
         body,
         'p',
@@ -128,9 +146,9 @@
       add(body, 'p', approx + ' approximations · ' + (plan.limits.length - approx) + ' omissions');
       groups.forEach(function (entries) {
         var details = add(body, 'details');
-        add(details, 'summary', labels[entries[0].planNode] + ' (' + entries.length + ')', 'cursor:pointer');
+        add(details, 'summary', labels[entries[0].planNode] + ' · ' + entries.length, 'cursor:pointer');
         entries.forEach(function (l) {
-          add(details, 'p', l.property + ' — ' + l.did + ' ' + l.why);
+          add(details, 'p', l.property + (l.css ? ': ' + l.css : '') + ' — ' + l.did + ' ' + l.why);
         });
       });
     }
@@ -167,6 +185,7 @@
       title.id = '__devtool-figma-title';
       var body = add(dialog, 'section', null, 'max-height:42vh;overflow:auto;margin:8px 0');
       var form = add(dialog, 'form');
+      form.noValidate = true;
       var error = add(dialog, 'div', null, 'color:' + colors.error);
       error.setAttribute('role', 'alert');
       error.id = '__devtool-figma-error';

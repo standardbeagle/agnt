@@ -327,6 +327,19 @@
       });
     }
 
+    function pattern(n, p, key, w) {
+      var style = n.css[key];
+      if (!style || style === 'solid') return;
+      if (style === 'dashed') p.dashPattern = w < 3 ? [3 * w, 2 * w] : [2 * w, w]; // Blink's dash and gap ratios
+      limit(
+        n,
+        key,
+        p.dashPattern ? 'Used uniform dashes' : 'Used a solid line',
+        'Figma draws this pattern differently',
+        style
+      );
+    }
+
     function paint(n, p) {
       var c = n.css,
         bg = 'background-color',
@@ -408,23 +421,13 @@
           })
         )
           limit(n, 'border-color', 'Used the widest side color', 'Figma shares one color across the border');
-        var pattern = c[sideKey + 'style'];
         if (
           weights.some(function (x, i) {
-            return x && c['border-' + sides[i] + '-style'] !== pattern;
+            return x && c['border-' + sides[i] + '-style'] !== c[sideKey + 'style'];
           })
         )
           limit(n, 'border-style', 'Used the widest side pattern', 'Figma shares one pattern across the border');
-        if (pattern === 'dashed') p.dashPattern = w < 3 ? [3 * w, 2 * w] : [2 * w, w]; // Blink's dash and gap ratios
-        if (pattern && pattern !== 'solid')
-          limit(
-            n,
-            sideKey + 'style',
-            p.dashPattern ? 'Used uniform dashes' : 'Used a solid line',
-            'Figma draws this pattern differently',
-            pattern,
-            'approximates'
-          );
+        pattern(n, p, sideKey + 'style', w);
       }
       var elliptic = '';
       var radii = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(function (k) {
@@ -706,6 +709,10 @@
       var used = clean(n.css[k]).map(px),
         specs = [];
       var raw = authored(n, k) || '';
+      if (snap.unreadable && !raw && used.length)
+        return used.map(function (size) {
+          return { type: 'FIXED', value: size };
+        });
       var parts = clean(raw);
       for (var index = 0; index < parts.length; index++) {
         var s = parts[index];
@@ -937,13 +944,15 @@
       p.x = m[3];
       p.y = m[0];
       if (kind === 'margin') spacing(n, q, 'margin', m);
-      else
+      else {
         Object.assign(q, {
           strokes: [solid(n, 'outline-color')],
           strokeAlign: 'OUTSIDE',
           strokeWeight: px(n.css['outline-width']),
           radii: p.radii
         });
+        pattern(n, q, 'outline-style', q.strokeWeight);
+      }
       limit(
         n,
         kind,
@@ -1154,7 +1163,10 @@
         .replace(/^(?:flex|flow|self)-(?=start$|end$)/, '')
         .replace(/^-webkit-/, '');
     }
-    function align(v) {
+    function align(v, reverse) {
+      // A reversed row starts at its far edge. Plain start and end, left and right do not follow it.
+      if (reverse && /^(?:|normal|stretch|(?:flex|flow)-start)$/.test((v || '').replace(/^(?:safe|unsafe) /, ''))) return 'MAX';
+      if (reverse && /(?:flex|flow)-end$/.test(v)) return 'MIN';
       return (
         { center: 'CENTER', end: 'MAX', right: 'MAX', 'space-between': 'SPACE_BETWEEN', baseline: 'BASELINE' }[
           edgeName(v)
@@ -1292,12 +1304,15 @@
               return order(a) - order(b);
             });
             if (reverse) all.reverse();
+            flow = all.filter(function (x) {
+              return flow.includes(x);
+            });
             limit(
               n,
               reverse ? 'flex-direction' : 'order',
               'Reordered the layers',
               'The page displays these elements in a different order',
-              reverse ? c['flex-direction'] : flow.map(order)
+              reverse ? c['flex-direction'] : flow.map(order).join(', ')
             );
           }
         }
@@ -1312,7 +1327,7 @@
               'does not map'
             );
           gap('itemSpacing', row ? 'column-gap' : 'row-gap');
-          layout.primaryAxisAlignItems = align(c['justify-content']);
+          layout.primaryAxisAlignItems = align(c['justify-content'], reverse);
           layout.counterAxisAlignItems = align(c['align-items']);
           if ((c['flex-wrap'] || '').startsWith('wrap')) {
             layout.layoutWrap = 'WRAP';
@@ -1412,7 +1427,6 @@
         });
         ['sizingH', 'sizingV'].forEach(function (field) {
           if (
-            p !== root &&
             p[field] === 'HUG' &&
             flow.length &&
             flow.every(function (q) {
@@ -1589,8 +1603,9 @@
         // An icon painted with currentColor loses the variable behind that color.
         var painted = kind === 'vector' && k === 'color' && n.svg.includes(c.color);
         if (!painted && noEffect(n, k, values[k], kind)) return;
+        // The text that uses the color is on layers of its own, which report it themselves.
         if (
-          d.inheritedFrom &&
+          !painted &&
           k === 'color' &&
           !inline &&
           !(p.children || []).some(function (q) {
