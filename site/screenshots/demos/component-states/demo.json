@@ -30,7 +30,7 @@
       "id": "hook",
       "type": "coldopen",
       "from": "app",
-      "at": "mark:beat:hover+0.4",
+      "at": "mark:beat:hover-0.7",
       "dur": 2.6,
       "text": "Did your AI check the hover?",
       "push": 1.05,
@@ -64,14 +64,15 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.3,
+      "dur": 5,
       "kicker": "agnt \u00b7 design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
       "sub": "Component states, rendered from your real CSS. Findings name the rule to fix.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
-        "url": "github.com/standardbeagle/agnt"
+        "url": "github.com/standardbeagle/agnt",
+        "typed": false
       },
       "drift": true
     }
@@ -96,23 +97,35 @@
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Claude asks agnt to crawl the app, and render every state of every component."
+        "text": "agnt gives your AI coding tools a live view of your browser. Claude asks it to crawl the app, and render every state of every component."
       },
       {
         "id": "n4",
-        "text": "agnt reads the states each component has in its CSS, then renders them in a sealed, throwaway browser: 125 across the library. No stories to write."
+        "text": "It reads each component's states from its CSS, then renders them in a sealed, throwaway browser: 125 in all. No stories to write."
       },
       {
         "id": "n5",
         "text": "Here is the button: every variant, against every core state, each one rendered for real."
       },
       {
-        "id": "n6",
-        "text": "Three findings. Keyboard focus leaves no visible ring on any button. The ghost button's hover text drops to a contrast of one point eight to one. And a hover rule for links inside cards was never tested: no card has one."
+        "id": "n6a",
+        "text": "Three findings. Keyboard focus leaves no visible ring on any button."
       },
       {
-        "id": "n7",
-        "text": "Each finding names the rule to change. Claude adds a focus-visible ring, darkens the ghost hover text, and asks agnt to recheck just those two findings."
+        "id": "n6b",
+        "text": "The ghost button's hover text drops to a contrast of one point eight to one."
+      },
+      {
+        "id": "n6c",
+        "text": "And a hover rule for links inside cards was never tested: no card has one."
+      },
+      {
+        "id": "n7a",
+        "text": "Each finding names the rule to change. Claude adds a focus-visible ring, and darkens the ghost hover text."
+      },
+      {
+        "id": "n7b",
+        "text": "Then it asks agnt to recheck just those two findings."
       },
       {
         "id": "n8",

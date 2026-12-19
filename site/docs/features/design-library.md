@@ -78,8 +78,8 @@ and can reach your app. The captured examples then render in a disposable
 browser with no network access. Each component gets up to 64 checks, with
 600 across the crawl.
 
-Allow about a second per check plus page loads. The example library with
-3 pages and 125 checks took 2 to 6 minutes. A crawl that renders states
+Allow about two seconds per check plus page loads. The example library
+with 3 pages and 125 checks took 2 to 6 minutes. A crawl that renders states
 stops after 900 seconds by default, and other crawls and rechecks after 300.
 Set `timeout_seconds` to change that (maximum 1800). With `no_shots: true`
 the checks still run but save no previews, and a crawl removes stored ones.

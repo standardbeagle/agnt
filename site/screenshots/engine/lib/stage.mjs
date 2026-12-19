@@ -233,7 +233,7 @@ export function installStage(z) {
     // <html> in screen space. All coordinates are viewport px at camera 1.
     // The tag goes on the side with free room (above, below, right, left):
     // clear of the frame edge, the lane, and the other labels' tags.
-    label(r, text, tone, only, side) {
+    label(r, text, tone, only, side, spot) {
       const c = tone === 'good' ? '#22c55e' : tone === 'warn' ? '#f59e0b' : tone === 'info' ? '#4f8cff' : '#ef4444';
       if (only) this.clearLabels();
       let layer = document.getElementById('__agnt_stage_labels');
@@ -253,7 +253,7 @@ export function installStage(z) {
       const L = layer.getBoundingClientRect();
       const lx = (vx) => (vx * cam.s + cam.tx - L.left) / (cam.s * z), ly = (vy) => (vy * cam.s + cam.ty - L.top) / (cam.s * z);
       box.style.cssText = `position:absolute;left:${lx(r.x - 4)}px;top:${ly(r.y - 4)}px;width:${(r.width + 8) / z}px;` +
-        `height:${(r.height + 8) / z}px;border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;` +
+        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(8,10,16,.62);' : `border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;`}` +
         'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;';
       layer.appendChild(box);
       if (text) {

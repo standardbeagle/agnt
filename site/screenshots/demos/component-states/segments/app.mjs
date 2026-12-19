@@ -31,21 +31,24 @@ async function film(d) {
 
   // ── It looks finished — until the hover: open on the Export button losing its text.
   const vo1 = d.say('n1', {wait: false});
-  // Both cards, whole, at the left of the frame: nothing on screen is cut.
-  const top = await d.box('.card__title >> nth=0'), last = await d.box('.btn:disabled');
-  await d.focus({x: top.x, y: top.y, width: 760, height: last.y + last.height - top.y}, {pad: 44, ms: 900});
-  await d.sleep(1400);
+  // Close on the first card's buttons; the hover lands as the voice says it.
+  const top = await d.box('.card__title >> nth=0'), row = await d.box('.btn--ghost'), last = await d.box('.btn:disabled');
+  const t0 = Date.now(), until = (ms) => d.sleep(Math.max(0, t0 + ms - Date.now()));
+  await d.focus({x: top.x, y: top.y, width: 620, height: row.y + row.height - top.y}, {pad: 40, ms: 900});
+  await until(d.sayDurs.n1 * 1000 - 1900);
   await d.moveTo('.btn--ghost');                    // a real hover, on camera: the text all but vanishes
   d.beat('hover');
   await d.label('.btn--ghost', 'hover', {tone: 'bad'});
   await vo1;
+  await d.sleep(700);                              // the faded text, held
 
   // ── A button isn't one look.
   await d.clearLabels();
   const vo2 = d.say('n2', {wait: false});
   await d.moveTo('.card >> nth=1', {ms: 500});     // off the button; then out of the picture
   await d.hideCursor();
-  await d.sleep(500);
+  // Both cards, whole, at the left of the frame: nothing on screen is cut.
+  await d.focus({x: top.x, y: top.y, width: 760, height: last.y + last.height - top.y}, {pad: 44, ms: 700});
   await d.label('.btn:disabled', 'disabled', {tone: 'warn'});
   await vo2;
 
