@@ -304,10 +304,11 @@ it('refuses unsafe destinations even on React lists', async () => {
   expect(se._historyLength()).toBe(0);
 });
 
-it('attaches the instruction, warns on undo and offers an exact revert', async () => {
+it('attaches the instruction, warns on undo and queues an exact revert', async () => {
   const { win, root, attached, se, layout, a, parent, next } = await open();
   layout.move(a, parent, null);
   root.querySelector('#__devtool-style-attach-btn').click();
+  root.querySelector('[data-review-send]').click();
   expect(attached[0].changes[0]).toMatchObject({ kind: 'move', property: 'dom-position', preview: 'copy',
     from: { index: 0, before: '#b' }, to: { index: 1, after: '#b' }, fixedNote: expect.stringContaining('change of document order') });
   win.__devtool_toast = { show: vi.fn() };
@@ -315,7 +316,6 @@ it('attaches the instruction, warns on undo and offers an exact revert', async (
   expect(a.nextSibling).toBe(next);
   const warning = win.__devtool_toast.show.mock.calls.at(-1)[0];
   expect(warning.message).toContain('already attached');
-  warning.actions[0].onClick();
   expect(se.getChanges()[0].fixedNote).toContain('Revert the move of #a: put it back inside #list');
 });
 
@@ -716,6 +716,8 @@ it.each(['main div + div', 'main div ~ div', 'main > :not([hidden]) ~ :not([hidd
     expect(change.preview).toBe('none');
     if (selector === 'main div + div') {
       root.querySelector('#__devtool-style-attach-btn').click();
+      expect(root.querySelector('[aria-label="Review changes"]').textContent).toContain(notice);
+      root.querySelector('[data-review-send]').click();
       expect(attached[0].changes[0].fixedNote).toContain(notice);
       return;
     }
@@ -973,4 +975,55 @@ it.each(['ancestor','resize','rebuild'])('retires a newly exposed source on %s',
   await Promise.resolve();
   expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
   expect(root.querySelector('[data-layout-notice]').textContent).toContain('original');
+});
+
+it('reviews a stale move without draining it, then drops again against replacement nodes', async () => {
+  const { root, se, layout, parent, a, b, attached } = await open();
+  layout.move(a, parent, null);
+  const review = () => root.querySelector('#__devtool-style-attach-btn').click();
+  const send = () => root.querySelector('[data-review-send]').click();
+  review();
+  b.replaceWith(b.cloneNode(true));
+  send();
+  expect(root.querySelector('[aria-label="Review changes"]').textContent).toContain('stale, excluded');
+  root.querySelector('[data-review-cancel]').click();
+  expect(se.getChanges()).toHaveLength(1);
+  review();
+  send();
+  expect(attached).toHaveLength(0);
+  const fresh = parent.cloneNode(true);
+  parent.replaceWith(fresh);
+  root.querySelector('[data-drop-again]').click();
+  expect(root.querySelector('[data-drop-again]')).toBeNull();
+  expect(se.getChanges(fresh.firstElementChild)[0].to.after).toBe('#b');
+  review();
+  send();
+  expect(attached).toHaveLength(1);
+});
+
+it.each(['duplicate','changed text','different list','missing source','missing list'])('explains a refused re-drop with %s', async which => {
+  const { root, se, layout, parent, a, b, el } = await open();
+  layout.move(a, parent, null);
+  parent.appendChild(parent.ownerDocument.createElement('span'));
+  await se.attachStyleEdits();
+  if (which === 'different list') el('target').append(b);
+  if (which === 'missing source') a.remove();
+  if (which === 'missing list') parent.remove();
+  if (which === 'duplicate') b.replaceWith(b.cloneNode(true), b.cloneNode(true));
+  if (which === 'changed text') b.replaceWith(b.cloneNode(false));
+  root.querySelector('[data-drop-again]').click();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('Cannot drop again');
+  expect(se.getChanges()).toEqual([]);
+  expect(root.querySelector('[data-drop-again]')).toBeTruthy();
+});
+
+it('reports why an empty target cannot be inferred after a render', async () => {
+  const { root, se, layout, a, el } = await open();
+  const target = el('target');
+  layout.move(a, target, null);
+  target.appendChild(target.ownerDocument.createElement('div'));
+  await se.attachStyleEdits();
+  root.querySelector('[data-drop-again]').click();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('empty target now has children');
+  expect(se.getChanges()).toEqual([]);
 });

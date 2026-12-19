@@ -16,7 +16,14 @@ import { loadModules, shipped, moduleOrder, withLazyEditor} from './load-bundle.
 vi.setConfig({ testTimeout: 30000 });
 
 let rt = null;
-afterEach(() => { if (rt) { rt.close(); rt = null; } });
+afterEach(() => {
+  if (!rt) return;
+  // jsdom.close() removes the document without dispatching pagehide.
+  // Let any attached copy release its observer while the page still exists.
+  rt.window.dispatchEvent(new rt.window.Event('pagehide'));
+  rt.close();
+  rt = null;
+});
 
 const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { filter: blur(2px); transform: rotate(2deg); transition: opacity 1s; margin-left: 0px; padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; grid-template-rows: 80px; grid-template-areas: ". ."; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
@@ -129,7 +136,10 @@ const key = (t, k, mods = {}) => t.win.document.dispatchEvent(new t.win.Keyboard
   { key: k, bubbles: true, cancelable: true, ...mods }));
 const undo = (t) => key(t, 'z', { ctrlKey: true });
 const redo = (t) => key(t, 'z', { ctrlKey: true, shiftKey: true });
-const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+const attach = (t) => {
+  press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+  press(t.win, t.panel().querySelector('[data-review-send]'));
+};
 const resetAll = (t) => press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
 
 function mouse(t, type, x, y) {
@@ -745,7 +755,7 @@ const KINDS = [
 function queued(t, k, el) {
   if (k.keyframes) {
     const block = t.se.attachChanges();
-    if (block) return { current: block.diff[0] };
+    if (block && block.type === 'style-keyframes-edit') return { current: block.diff[0] };
     return undefined;
   }
   if (k.isRuleEdit) {
@@ -754,7 +764,7 @@ function queued(t, k, el) {
   // Re-select changes the primary element. Inspect the original ledger.
   const target = k.child ? t.el(k.child) : el || t.el(k.target || 'a');
   const list = t.se.getChanges(target);
-  return list.find((c) => c.property === k.prop && c.scope === k.scope);
+  return list.find((c) => c.kind !== 'revert' && c.property === k.prop && c.scope === k.scope);
 }
 function attachedChange(t, k) {
   if (k.keyframes) {
@@ -827,7 +837,7 @@ function agree(t, k, want, step) {
   }
 }
 
-const STEPS = ['edit', 'undo', 'redo', 'Attach', 'undo after Attach', 'Reset All', 'row reset', 'Re-select', 'leaving the page'];
+const STEPS = ['edit', 'undo', 'redo', 'Attach', 'undo after Attach', 'queued revert', 'Reset All', 'row reset', 'Re-select', 'leaving the page'];
 const MATRIX = KINDS.map(kind => ({
   kind,
   steps: STEPS.filter(step => step !== 'row reset' || !kind.noRow),
@@ -905,7 +915,8 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       }
       expect(sentEdits()).toHaveLength(0);
       expect(toasts(t), `${k.name}: and says the attachment still carries it`).toContain('already attached');
-      expect(toasts(t)).toContain('Revert the change you sent');
+      expect(t.panel().querySelector('[data-undo-revert]').parentNode.textContent).toContain('revert: put back');
+      ran.add('queued revert');
       ran.add('undo after Attach');
     });
 
@@ -947,7 +958,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     });
   }
 
-  it('undo after Attach offers a queued revert with its own undo, redo and attachment', async () => {
+  it('undo after Attach queues a revert with its own undo, redo and attachment', async () => {
     const t = await boot(true);
     t.se.open(t.el('a'));
     await tick(10);
@@ -956,15 +967,13 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     attach(t);
     undo(t);
     expect(t.el('a').style.padding).toBe('');
-    expect(t.se.getChanges()).toEqual([]);
     expect(toasts(t)).toContain('already attached');
-    press(t.win, t.root.querySelector('[data-agnt-toast-action="Revert the change you sent"]'));
     expect(t.se.getChanges()).toMatchObject([{ kind: 'revert', property: 'padding', original: '20px', current: '4px' }]);
     expect(t.attached).toHaveLength(1);
-    undo(t);
-    expect(t.se.getChanges()).toEqual([]);
-    expect(t.el('a').style.padding).toBe('');
     redo(t);
+    expect(t.se.getChanges()).toEqual([]);
+    expect(t.el('a').style.padding).toBe('20px');
+    undo(t);
     expect(t.se.getChanges()[0].kind).toBe('revert');
     attach(t);
     expect(t.se.getChanges()).toEqual([]);
@@ -985,7 +994,6 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     attach(t);
     undo(t);
     expect(t.el('a').style.padding).toBe('20px');
-    press(t.win, t.root.querySelector('[data-agnt-toast-action="Revert the change you sent"]'));
     expect(t.se.getChanges()).toMatchObject([{ kind: 'revert', original: '24px', current: '20px' }]);
     expect(t.attached).toHaveLength(2);
     expect(sentEdits()).toHaveLength(0);
@@ -1343,4 +1351,28 @@ it('toggles compound states in one picker and attributes only the exact subject'
   t.se.editProperty('opacity','0.4');
   expect(scoped(t)).toContain('[data-agnt-force-state="hover:focus-visible::after"]::after');
   expect(t.root.querySelector('#__devtool-palette').style.display).toBe('none');
+});
+
+it('review groups by scope, Cancel keeps edits, and row Undo dismisses only the revert', async () => {
+  const t = await boot();
+  t.se.open(t.el('a'));
+  t.se.editProperty('padding','20px');
+  t.se.getChanges()[0].sourceMap = {kind:'unmapped', reason:'no source file'};
+  t.se.setScope(':hover');
+  t.se.editProperty('color','red');
+  t.panel().querySelector('#__devtool-style-attach-btn').click();
+  const dialog = t.panel().querySelector('[aria-label="Review changes"]');
+  expect(dialog.dataset.menuMode).toBe('sheet');
+  expect(dialog.textContent).toContain('unmapped (no source file)');
+  expect(dialog.querySelectorAll('strong')).toHaveLength(2);
+  expect(dialog.textContent).toMatch(/#a · base.*padding.*20px.*#a · :hover.*color/);
+  dialog.querySelector('[data-review-cancel]').click();
+  expect(t.attached).toEqual([]);
+  expect(t.se.getChanges()).toHaveLength(2);
+  attach(t);
+  undo(t);
+  t.panel().querySelector('[data-undo-revert]').click();
+  expect(t.se.getChanges()).toEqual([]);
+  expect(t.el('a').style.padding).toBe('20px');
+  expect(t.el('a').style.color).toBe('');
 });

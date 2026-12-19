@@ -707,3 +707,31 @@ func TestPanelMessage_AckReportsDelivery(t *testing.T) {
 		})
 	}
 }
+
+type panelBlockRefusal struct{}
+
+func (panelBlockRefusal) RoundTrip(req *http.Request) (*http.Response, error) {
+	req.Body.Close()
+	response := httptest.NewRecorder()
+	response.Header().Set("Agnt-Panel-Error", "block-size")
+	response.WriteHeader(http.StatusRequestEntityTooLarge)
+	return response.Result(), nil
+}
+
+func TestPanelMessageBlockSizeAck(t *testing.T) {
+	ps := newGateProxy(t)
+	ps.overlayNotifier.client = &http.Client{Transport: panelBlockRefusal{}}
+	ps.overlayNotifier.enabled = true
+	c, stub := newGateConn(t, ps, true)
+	c.handlePanelMessage(&wsMessage{Type: "panel_message", Data: map[string]interface{}{
+		"payload": map[string]interface{}{"client_id": "oversize", "message": "Apply"},
+	}})
+	require.Eventually(t, func() bool {
+		for _, frame := range stub.frames(t) {
+			if frame["type"] == "panel_ack" && frame["client_id"] == "oversize" {
+				return frame["status"] == panelFailed && strings.Contains(getStringField(frame, "error"), "64 KB")
+			}
+		}
+		return false
+	}, 2*time.Second, 5*time.Millisecond)
+}

@@ -154,7 +154,7 @@ func TestE2E_Inspect_RuleEditInPlace(t *testing.T) {
 
 	// Attach and verify there is one style-rule-edit attachment.
 	require.NoError(t, cdp.Run(ctx,
-		cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click()`, &ignored),
+		cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click(); __i.panel().querySelector('[data-review-send]').click()`, &ignored),
 		cdp.Poll(`window.__devtool_indicator.state.attachments && window.__devtool_indicator.state.attachments.length > 0`, nil, cdp.WithPollingTimeout(5*time.Second))))
 
 	var attachRes struct {

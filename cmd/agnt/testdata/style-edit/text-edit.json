@@ -2,5 +2,6 @@
   "type": "style-edit",
   "selector": "#a",
   "element": {"tag": "div", "id": "a", "text": "Old \"A\" & B"},
-  "changes": [{"kind":"text","property":"text","scope":"inline","original":"Old \"A\" & B\n","current":"New"}]
+  "changes": [{"kind":"text","property":"text","scope":"inline","original":"Old \"A\" & B\n","current":"New"},
+    {"kind":"revert","property":"text","scope":"inline","original":"New","current":"Old"}]
 }

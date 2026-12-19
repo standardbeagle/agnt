@@ -424,6 +424,9 @@ type AttributeChange struct {
 
 // PanelMessage represents a message from the floating indicator panel.
 type PanelMessage struct {
+	// Prompt omits the formatted context already present in Attachments.
+	// Older clients send only Message.
+	Prompt              *string           `json:"prompt,omitempty"`
 	ID                  string            `json:"id"`
 	Timestamp           time.Time         `json:"timestamp"`
 	Message             string            `json:"message"`

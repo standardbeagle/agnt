@@ -62,11 +62,60 @@ func formatProxyEventText(event ProxyEvent, summarizer *overlay.AuditSummarizer)
 	}
 }
 
+// Keep the structured boundaries. Text and CSS can themselves contain
+// blank lines or strings resembling attachment headers.
+func formatProxyEventParts(event ProxyEvent, summarizer *overlay.AuditSummarizer) ([]string, error) {
+	if event.Type != "panel_message" {
+		text := formatProxyEventText(event, summarizer)
+		if text == "" {
+			return nil, nil
+		}
+		return []string{text}, nil
+	}
+	return splitPanelBlocks(panelMessageBlocks(event, summarizer))
+}
+
+const panelMessageLimit = 64 * 1024
+
+func splitPanelBlocks(blocks []string) ([]string, error) {
+	if len(blocks) == 0 {
+		return nil, nil
+	}
+	// Repack when the total changes so the actual numbered prefixes fit.
+	for total := 1; ; {
+		var parts []string
+		for i := 0; i < len(blocks); {
+			var part strings.Builder
+			if total > 1 {
+				fmt.Fprintf(&part, "part %d of %d\n", len(parts)+1, total)
+			}
+			start := i
+			for i < len(blocks) && part.Len()+len(blocks[i]) <= panelMessageLimit {
+				part.WriteString(blocks[i])
+				i++
+			}
+			if i == start {
+				return nil, fmt.Errorf("message block %d exceeds the 64 KB limit", i+1)
+			}
+			parts = append(parts, part.String())
+		}
+		if len(parts) == total {
+			return parts, nil
+		}
+		total = len(parts)
+	}
+}
+
 // formatPanelMessageText formats a panel_message event into text for the AI agent.
 func formatPanelMessageText(event ProxyEvent, summarizer *overlay.AuditSummarizer) string {
+	return strings.Join(panelMessageBlocks(event, summarizer), "")
+}
+
+func panelMessageBlocks(event ProxyEvent, summarizer *overlay.AuditSummarizer) []string {
 	var data struct {
-		Message     string `json:"message"`
-		URL         string `json:"url"`
+		Prompt      *string `json:"prompt"`
+		Message     string  `json:"message"`
+		URL         string  `json:"url"`
 		Attachments []struct {
 			Type     string          `json:"type"`
 			ID       string          `json:"id"`
@@ -81,11 +130,14 @@ func formatPanelMessageText(event ProxyEvent, summarizer *overlay.AuditSummarize
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		debug.Warn("overlay", "failed to parse panel_message: %v", err)
-		return ""
+		return nil
+	}
+	if data.Prompt != nil {
+		data.Message = *data.Prompt
 	}
 
 	auditReports, nonAuditAttachments := processAttachments(data.Attachments, data.Message, summarizer)
-	return formatPanelMessageBody(event.ProxyID, data.URL, data.Message, auditReports, nonAuditAttachments)
+	return panelBodyBlocks(event.ProxyID, data.URL, data.Message, auditReports, nonAuditAttachments)
 }
 
 // processAttachments separates audit attachments (with LLM summarization) from regular attachments.
@@ -191,6 +243,10 @@ func processAuditAttachment(data json.RawMessage, userMessage string, summarizer
 // Each section uses a labeled heading (proxy:, page:, screenshot:, element:, etc.)
 // so the AI agent can parse values directly into MCP tool parameters.
 func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []string, attachments []attachmentInfo) string {
+	return strings.Join(panelBodyBlocks(proxyID, pageURL, message, auditReports, attachments), "")
+}
+
+func panelBodyBlocks(proxyID, pageURL, message string, auditReports []string, attachments []attachmentInfo) []string {
 	userMessage := message
 	if userMessage == "" && len(auditReports) > 0 {
 		userMessage = "Review and fix the issues found in this audit report."
@@ -206,7 +262,9 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 		b.WriteString("page: " + pageURL + "\n")
 	}
 
+	blocks := []string{b.String()}
 	for _, att := range attachments {
+		b.Reset()
 		switch att.Type {
 		case "screenshot":
 			b.WriteString("\nscreenshot: ")
@@ -270,17 +328,20 @@ func formatPanelMessageBody(proxyID, pageURL, message string, auditReports []str
 				b.WriteString("  file: " + att.FilePath + "\n")
 			}
 		}
+		blocks = append(blocks, b.String())
 	}
 
 	for _, report := range auditReports {
+		b.Reset()
 		b.WriteString("\naudit:\n" + report + "\n")
+		blocks = append(blocks, b.String())
 	}
 
 	if len(auditReports) > 0 {
-		b.WriteString("\nall audit data: .agnt/audit/SUMMARY.md\n")
+		blocks[len(blocks)-1] += "\nall audit data: .agnt/audit/SUMMARY.md\n"
 	}
 
-	return b.String()
+	return blocks
 }
 
 // formatElementMeta writes heuristically selected metadata lines for an element.
@@ -1418,7 +1479,10 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				_ = enc.Encode(value)
 				return strings.TrimSuffix(buf.String(), "\n")
 			}
-			fmt.Fprintf(&b, "  text: %s → %s\n    Find %s in the source for this element.\n    rule: text node in the markup\n", quote(ch.Original), quote(ch.Current), quote(ch.Original))
+			if ch.Kind == "revert" {
+				how = " — revert the earlier change"
+			}
+			fmt.Fprintf(&b, "  text: %s → %s%s\n    Find %s in the source for this element.\n    rule: text node in the markup\n", quote(ch.Original), quote(ch.Current), how, quote(ch.Original))
 			continue
 		}
 		switch ch.Resize {

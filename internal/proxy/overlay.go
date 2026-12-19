@@ -114,6 +114,8 @@ func (n *OverlayNotifier) IsEnabled() bool {
 // that must be delivered was sent.
 var ErrOverlayUnbound = errors.New("no overlay bound")
 
+var errPanelBlockSize = errors.New("a formatted message block exceeds the 64 KB limit")
+
 // NotifyPanelMessage sends a panel message to the overlay. Unlike the other
 // notifications it reports an unbound notifier as ErrOverlayUnbound, checked
 // under the same lock as the send, because its caller acks the sender with
@@ -347,6 +349,9 @@ func (n *OverlayNotifier) sendTo(event OverlayEvent, requireBound bool) error {
 
 	// A reply that is not a success means the overlay did not take the event;
 	// reporting it as delivered would swallow the failure.
+	if resp.StatusCode == http.StatusRequestEntityTooLarge && resp.Header.Get("Agnt-Panel-Error") == "block-size" {
+		return errPanelBlockSize
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("overlay rejected %s event: HTTP %d", event.Type, resp.StatusCode)
 	}

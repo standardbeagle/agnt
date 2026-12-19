@@ -37,19 +37,54 @@ func TestE2E_Inspect_UndoAttachedRevert(t *testing.T) {
 	s.attach()
 	first := s.attachments(1)[0]
 	require.Contains(t, first, "padding: 4px → 20px")
-	s.check(`return se.undo() && padding('alpha') === '4px' && !se.getChanges().length;`)
+	s.check(`return se.undo() && padding('alpha') === '4px' && visible('[data-changed-strip]', 'revert: put back');`)
 	s.wait(`return visible('#__devtool-toast-container','already attached');`)
 	const revert = `function queued(){
 	  var changes = se.getChanges();
 	  return changes.length === 1 && changes[0].kind === 'revert' && padding('alpha') === '4px';
 	}`
-	s.check(revert + `root.querySelector('[data-agnt-toast-action="Revert the change you sent"]').click();
-	  return queued() && ind.state.attachments.length === 1;`)
-	s.check(`return se.undo() && !se.getChanges().length && padding('alpha') === '4px';`)
-	s.check(revert + `return se.redo() && queued();`)
+	s.check(revert + `return queued() && ind.state.attachments.length === 1;`)
+	s.check(`return se.redo() && !se.getChanges().length && padding('alpha') === '20px';`)
+	s.check(revert + `return se.undo() && queued();`)
 	s.attach()
 	blocks := s.attachments(2)
 	require.Equal(t, first, blocks[0])
 	require.Contains(t, blocks[1], "Revert the change you sent for #alpha: put padding back from 20px to 4px.")
 	require.Contains(t, blocks[1], "rule: .card")
+}
+
+func TestE2E_InspectReviewAndDropAgain(t *testing.T) {
+	page := `<!doctype html><style>main{margin:60px;width:200px}main div{height:60px}</style><main id="list"><div id="alpha">A</div><div id="beta">B</div></main>`
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, page, "beta")}
+	s.check(`se.open(el('alpha'));
+      se._loadExtension('layout').then(function(layout){layout.move(el('alpha'),el('list'),null);});
+      return true;`)
+	s.wait(`return !!root.querySelector('[data-undo-move]');`)
+	s.check(`el('beta').replaceWith(el('beta').cloneNode(true));
+      root.querySelector('#__devtool-style-attach-btn').click();
+      return visible('[aria-label="Review changes"]','stale, excluded');`)
+	s.check(`root.querySelector('[data-review-cancel]').click();
+      return se.getChanges().length === 1 && !ind.state.attachments.length;`)
+	s.attach()
+	s.check(`root.querySelector('[data-drop-again]').click();
+      return !root.querySelector('[data-drop-again]') && se.getChanges()[0].to.after === '#beta';`)
+	s.attach()
+	require.Contains(t, s.attachments(1)[0], "Move #alpha")
+}
+
+func TestE2E_InspectSplitMessages(t *testing.T) {
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, historyPage, "beta")}
+	s.check(`ind.togglePanel(true); ind.switchTab('compose'); return true;`)
+	s.wait(`return !!__i.root().querySelector('.__devtool-send');`)
+	s.check(`var core=window.__devtool_core, original=core.send, parts=[];
+      core.send=function(type,data){ if(type==='panel_message'){parts.push(data.payload);return true;} return original.apply(core,arguments); };
+      try {
+        for(var i=0;i<3;i++) ind.addAttachment('style-edit',{selector:'#card'+i,changes:[{property:'content',original:'none',current:'界'.repeat(12000)}]});
+        ind.setMessage('Apply');
+        __i.root().querySelector('.__devtool-send').click();
+        return parts.length===3 && parts.every(function(p,i){
+          return p.message.startsWith('part '+(i+1)+' of 3') && new Blob([p.message]).size<=65536 &&
+            p.attachments.length===1 && p.attachments[0].selector==='#card'+i;
+        });
+      } finally { core.send=original; }`)
 }

@@ -174,7 +174,11 @@ func (a *AIOverlay) handleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.processProxyEvent(event)
+	if err := a.processProxyEvent(event); err != nil {
+		w.Header().Set("Agnt-Panel-Error", "block-size")
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
@@ -184,10 +188,15 @@ func (a *AIOverlay) handleEvent(w http.ResponseWriter, r *http.Request) {
 // design request) as protected. Browser and HTTP errors format to nothing: they
 // arrive as the daemon's incident digest through /inject, filtered by the
 // `alerts` block and held by a forwarding pause there.
-func (a *AIOverlay) processProxyEvent(event ProxyEvent) {
-	if text := formatProxyEventText(event, a.auditSummarizer); text != "" {
+func (a *AIOverlay) processProxyEvent(event ProxyEvent) error {
+	parts, err := formatProxyEventParts(event, a.auditSummarizer)
+	if err != nil {
+		return err
+	}
+	for _, text := range parts {
 		a.enqueue(aiOverlayMessage{text: text, protected: true})
 	}
+	return nil
 }
 
 // enqueue adds a message to the channel without blocking the HTTP handler. A

@@ -585,6 +585,7 @@ describe('Inspect font picker (E5)', () => {
 
     // Attach carries fontNote onto the attachment's changes
     press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    press(t.win, t.panel().querySelector('[data-review-send]'));
     expect(t.attached).toHaveLength(1);
     expect(t.attached[0].type).toBe('style-edit');
     expect(t.attached[0].data.changes[0].fontNote).toBe('Fraunces is declared in /fonts.css and was loaded for this preview');

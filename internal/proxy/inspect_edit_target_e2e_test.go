@@ -34,14 +34,14 @@ func TestE2EInspectEditTarget(t *testing.T) {
 	require.Equal(t, []string{"20px", "20px", "20px", "20px", "20px", "12px"}, values)
 	require.NoError(t, cdp.Run(ctx,
 		cdp.Poll(`!!__i.croot().querySelector('[data-target-overridden="#c6"]')`, nil),
-		cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click()`, &ignored),
+		cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click(); __i.panel().querySelector('[data-review-send]').click()`, &ignored),
 		cdp.Poll(`window.__devtool_indicator.state.attachments.some(function(a){
    return a.type==='style-rule-edit' && a.data.selector==='.card' && a.data.changes[0].overriddenBy[0].selector==='#c6';
  })`, nil),
 		cdp.Evaluate(`editPadding('.card.featured','30px')`, &values)))
 	require.Equal(t, []string{"30px", "30px", "20px", "20px", "20px", "12px"}, values)
 	require.NoError(t, cdp.Run(ctx,
-		cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click()`, &ignored),
+		cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click(); __i.panel().querySelector('[data-review-send]').click()`, &ignored),
 		cdp.Poll(`window.__devtool_indicator.state.attachments.some(function(a){
    return a.type==='style-new-rule' && a.data.selector==='.card.featured' && a.data.matches===2;
  })`, nil)))

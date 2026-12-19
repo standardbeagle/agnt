@@ -298,12 +298,14 @@ describe('Inspect: the change ledger follows the element', () => {
     edit(t, 'padding', '20');
     await tick(10);
     press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    press(t.win, t.panel().querySelector('[data-review-send]'));
     expect(attached).toHaveLength(1);
     expect(attached[0].data.changes.map((c) => c.property)).toEqual(['padding']);
     expect(t.se.getChanges()).toEqual([]);
     edit(t, 'padding', '24');
     await tick(10);
     press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    press(t.win, t.panel().querySelector('[data-review-send]'));
     expect(attached).toHaveLength(2);
     expect(attached[1].data.changes).toHaveLength(1);
     expect(attached[1].data.changes[0].current).toBe('24px');
@@ -377,6 +379,7 @@ describe('Inspect: each change says where it was authored', () => {
     edit(t, 'padding', '20');
     await tick(10);
     press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    press(t.win, t.panel().querySelector('[data-review-send]'));
     expect(attached[0].element).toEqual({ tag: 'div', id: 'a', classes: ['card'], text: 'A' });
   });
 });
@@ -843,7 +846,10 @@ describe('Inspect: round-3 fixes', () => {
     input.value = value;
     input.dispatchEvent(new t.win.Event('input', { bubbles: true }));
   };
-  const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+  const attach = (t) => {
+    press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+    press(t.win, t.panel().querySelector('[data-review-send]'));
+  };
   const ctrlZ = (t) => t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
   const toasts = (t) => [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
 

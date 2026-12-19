@@ -155,7 +155,10 @@ const key = (t, k, mods = {}, target = null) =>
   (target || t.win.document).dispatchEvent(new t.win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
 const undo = (t) => key(t, 'z', { ctrlKey: true });
 const redo = (t) => key(t, 'z', { ctrlKey: true, shiftKey: true });
-const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+const attach = (t) => {
+  press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+  press(t.win, t.panel().querySelector('[data-review-send]'));
+};
 
 function mouse(t, type, x, y, extra = {}) {
   return new t.win.MouseEvent(type, { bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, ...extra });
@@ -546,7 +549,7 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     expect(actualBlock.split('\n')).toEqual(expected.split('\n'));
   });
 
-  it('refuses a whole message over 64 KB before sending, with the reason, keeping attachments', { timeout: 30_000 }, async () => {
+  it('splits over 64 KB by whole blocks and refuses one oversized block before sending', { timeout: 30_000 }, async () => {
     const indRt = await loadIndicator();
     rt = indRt;
     const { win, ind, root, sockets } = indRt;
@@ -578,8 +581,21 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     press(win, root.querySelector('.__devtool-send'));
 
     const sent = sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'panel_message');
-    expect(sent).toHaveLength(0);
-    expect(ind.state.attachments).toHaveLength(4);
+    expect(sent.length).toBeGreaterThan(1);
+    const payloads = sent.map(m => m.payload?.payload || m.data?.payload || m.payload);
+    expect(payloads.flatMap(p => p.attachments.map(a => a.data.label))).toEqual(['block-0','block-1','block-2','block-3']);
+    payloads.forEach((p, i) => {
+      expect(p.message.startsWith('part ' + (i+1) + ' of ' + payloads.length + '\n')).toBe(true);
+      expect(Buffer.byteLength(p.message)).toBeLessThanOrEqual(65536);
+      expect(p.message.match(/style-edit: /g)).toHaveLength(p.attachments.length);
+      for (const a of p.attachments) expect(p.message).toContain(ind.formatStyleEdit(a.data));
+    });
+    expect(ind.state.attachments).toHaveLength(0);
+    ind.addAttachment('style-edit', {selector:'#ok', changes:[]});
+    ind.addAttachment('style-edit', {selector:'#big', changes:[{property:'content', original:'', current:'界'.repeat(23000)}]});
+    press(win, root.querySelector('.__devtool-send'));
+    expect(sockets.flatMap(s => s.sent).filter(m => m?.type === 'panel_message')).toHaveLength(sent.length);
+    expect(ind.state.attachments).toHaveLength(2);
     expect(ind.state.lastSendError).toContain('64 KB');
     const toastText = [...root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
     expect(toastText).toContain('64 KB');

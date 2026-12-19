@@ -3,3 +3,6 @@ style-edit: #a
   text: "Old \"A\" & B\n" → "New"
     Find "Old \"A\" & B\n" in the source for this element.
     rule: text node in the markup
+  text: "New" → "Old" — revert the earlier change
+    Find "New" in the source for this element.
+    rule: text node in the markup

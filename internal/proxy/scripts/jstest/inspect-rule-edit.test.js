@@ -228,7 +228,10 @@ function press(win, el) {
 const toasts = (t) => [...t.root.querySelectorAll('#__devtool-toast-container > *')].map((n) => n.textContent).join('\n');
 const key = (t, k, mods = {}) => t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
 const undo = (t) => key(t, 'z', { ctrlKey: true });
-const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+const attach = (t) => {
+  press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+  press(t.win, t.panel().querySelector('[data-review-send]'));
+};
 const resetAll = (t) => press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
 
 function palEdit(t, id, value) {
@@ -1391,6 +1394,7 @@ describe('Scope picker', () => {
     expect(sheet.querySelector('[data-popover-scroll]').textContent).toContain('#c6 wins');
     expect(sheet.querySelector('[data-target-kind=rule][aria-current=true]').textContent).toContain('✓ .card');
     t.panel().querySelector('#__devtool-style-attach-btn').click();
+    t.panel().querySelector('[data-review-send]').click();
     expect(t.attached[0]).toMatchObject({type:'style-rule-edit',data:{selector:'.card',matches:6,
       changes:[{property:'padding',overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}]}});
   });
@@ -1411,6 +1415,7 @@ describe('Scope picker', () => {
     expect(rules).toHaveLength(0);
     t.se.redo();
     t.panel().querySelector('#__devtool-style-attach-btn').click();
+    t.panel().querySelector('[data-review-send]').click();
     expect(t.attached[0]).toMatchObject({type:'style-new-rule',data:{matches:2,
       declarations:[{property:'padding',current:'20px',token:'--space-5'}],placement:expect.stringContaining('after .card ')}});
   });
@@ -1424,6 +1429,7 @@ describe('Scope picker', () => {
     expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(200);
     t.se.editProperty('padding', '16px');
     t.panel().querySelector('#__devtool-style-attach-btn').click();
+    t.panel().querySelector('[data-review-send]').click();
     expect(t.attached[0].data.members).toHaveLength(20);
     expect(t.attached[0].data.placement).toContain('no readable stylesheet');
   });

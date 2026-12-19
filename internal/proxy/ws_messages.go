@@ -898,6 +898,8 @@ func (c *wsConnState) deliverPanelMessage(panelMsg PanelMessage) {
 	// the message is only in the proxy log, where a channel-mode or watching
 	// agent reads it; the ack tells the sender which of the two happened.
 	switch err := c.ps.overlayNotifier.NotifyPanelMessage(c.ps.ID, &panelMsg); {
+	case errors.Is(err, errPanelBlockSize):
+		c.sendPanelAck(clientID, panelFailed, errPanelBlockSize.Error())
 	case errors.Is(err, ErrOverlayUnbound):
 		debug.Log("proxy", "panel_message logged only: no overlay bound to proxy %s", c.ps.ID)
 		c.sendPanelAck(clientID, panelLogged, "")

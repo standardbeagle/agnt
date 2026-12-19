@@ -3896,7 +3896,7 @@
       var cp = s.charCodeAt(i);
       if (cp < 0x80) bytes += 1;
       else if (cp < 0x800) bytes += 2;
-      else if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
+      else if (cp >= 0xd800 && cp <= 0xdbff && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) <= 0xdfff) {
         bytes += 4;
         i++;
       } else bytes += 3;
@@ -4132,7 +4132,7 @@
     for (var sci = 0; sci < seChanges.length; sci++) {
       var sc = seChanges[sci];
       if (sc.kind === 'text' || sc.property === 'text' && sc.kind === 'revert') {
-        lines.push('  text: ' + quoteText(sc.original) + ' → ' + quoteText(sc.current));
+        lines.push('  text: ' + quoteText(sc.original) + ' → ' + quoteText(sc.current) + (sc.kind === 'revert' ? ' — revert the earlier change' : ''));
         lines.push('    Find ' + quoteText(sc.original) + ' in the source for this element.');
         lines.push("    rule: text node in the markup");
         continue;
@@ -4287,6 +4287,38 @@
     return lines.join('\n');
   }
 
+  // Pack rendered blocks before sending anything. Repack if numbering
+  // increases the number of parts (including a new digit in the total).
+  function panelParts(prompt, blocks) {
+    var context = '\n---\n**Context from page:** ' + window.location.href + '\n\n';
+    var footer = '\n\n*Use `proxy exec` to inspect or interact with the page.*';
+    var overhead = utf8ByteLength(context + footer);
+    var sizes = blocks.map(utf8ByteLength);
+    var total = 1, result;
+    do {
+      result = [];
+      var end = 0;
+      do {
+        var start = end;
+        var label = total === 1 ? '' : 'part ' + (result.length + 1) + ' of ' + total + '\n';
+        var text = result.length ? '' : prompt;
+        var used = utf8ByteLength(label + text);
+        if (used > MAX_MESSAGE_BYTES) return null;
+        while (end < blocks.length) {
+          var extra = sizes[end] + (end === start ? overhead + (text ? 1 : 0) : 1);
+          if (used + extra > MAX_MESSAGE_BYTES) break;
+          used += extra;
+          end++;
+        }
+        if (start === end && !text) return null;
+        var body = end === start ? '' : (text ? '\n' : '') + context + blocks.slice(start, end).join('\n') + footer;
+        result.push({ start: start, end: end, prompt: label + text, message: label + text + body });
+      } while (end < blocks.length);
+      if (result.length === total) return result;
+      total = result.length;
+    } while (true);
+  }
+
   // Send message - assembles everything into a structured message
   var waitingForStyles = false;
   function handleSend() {
@@ -4303,59 +4335,39 @@
 
     if (!userMessage && state.attachments.length === 0) return;
 
-    // Build the structured message
-    var parts = [];
-
-    // User's message first
-    if (userMessage) {
-      parts.push(userMessage);
-    }
-
-    // Add context section if there are attachments
-    if (state.attachments.length > 0) {
-      parts.push('');
-      parts.push('---');
-      parts.push('**Context from page:** ' + window.location.href);
-      parts.push('');
-
-      state.attachments.forEach(function(att) {
-        if (att.type === 'screenshot') {
-          var desc = '- Screenshot `' + att.id + '`';
-          if (att.filePath) {
-            desc += ' (`' + att.filePath + '`)';
-          }
-          desc += ': ' + att.summary;
-          parts.push(desc);
-        } else if (att.type === 'element') {
-          parts.push('- Element `' + att.id + '`: `' + att.data.selector + '` (' + att.data.tag + ')');
-          var ps = window.__devtool_page_structure;
-          if (att.data.context && ps && ps.formatElementContext) {
-            var ctxText = ps.formatElementContext(att.data.context, '  ');
-            if (ctxText) parts.push(ctxText);
-          }
-        } else if (att.type === 'sketch') {
-          parts.push('- Sketch `' + att.id + '`: ' + att.summary);
-        } else if (att.type === 'style-edit') {
-          parts.push(formatStyleEditBlock(att.data));
-        } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule' || att.type === 'style-keyframes-edit') {
-          parts.push(formatStyleRuleEditBlock(att.data));
-        } else if (att.type === 'audit') {
-          // Format audit result as actionable markdown summary
-          parts.push('');
-          parts.push(formatAuditForAgent(att.data.auditType, att.data.label, att.data.result));
+    var blocks = state.attachments.map(function(att) {
+      var parts = [];
+      if (att.type === 'screenshot') {
+        var desc = '- Screenshot `' + att.id + '`';
+        if (att.filePath) {
+          desc += ' (`' + att.filePath + '`)';
         }
-      });
+        desc += ': ' + att.summary;
+        parts.push(desc);
+      } else if (att.type === 'element') {
+        parts.push('- Element `' + att.id + '`: `' + att.data.selector + '` (' + att.data.tag + ')');
+        var ps = window.__devtool_page_structure;
+        if (att.data.context && ps && ps.formatElementContext) {
+          var ctxText = ps.formatElementContext(att.data.context, '  ');
+          if (ctxText) parts.push(ctxText);
+        }
+      } else if (att.type === 'sketch') {
+        parts.push('- Sketch `' + att.id + '`: ' + att.summary);
+      } else if (att.type === 'style-edit') {
+        parts.push(formatStyleEditBlock(att.data));
+      } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule' || att.type === 'style-keyframes-edit') {
+        parts.push(formatStyleRuleEditBlock(att.data));
+      } else if (att.type === 'audit') {
+        // Format audit result as actionable markdown summary
+        parts.push('');
+        parts.push(formatAuditForAgent(att.data.auditType, att.data.label, att.data.result));
+      }
+      return parts.join('\n');
+    });
 
-      parts.push('');
-      parts.push('*Use `proxy exec` to inspect or interact with the page.*');
-    }
-
-    var fullMessage = parts.join('\n');
-
-    var messageBytes = utf8ByteLength(fullMessage);
-    if (messageBytes > MAX_MESSAGE_BYTES) {
-      var kb = Math.ceil(messageBytes / 1024);
-      var sizeReason = 'Message is ' + kb + ' KB, over the 64 KB limit. Remove some attachments and send them in separate messages.';
+    var messages = panelParts(userMessage, blocks);
+    if (!messages) {
+      var sizeReason = 'One message or attachment block exceeds the 64 KB limit. Shorten it before sending.';
       state.lastSendError = sizeReason;
       var toast = window.__devtool_toast;
       if (toast && typeof toast.show === 'function') {
@@ -4371,42 +4383,54 @@
     // Send via panel_message. core.send returns false when the socket is not
     // open (e.g. reconnecting); the message did not go out, so keep the text,
     // the attachments and the panel for a retry instead of clearing them.
-    var clientId = thread.addUserMessage(userMessage || '(attachments only)', state.attachments.length,
-      state.attachments.map(function(a) { return I.describeAttachment(a).label; }));
-    var sent = core.send('panel_message', {
-      timestamp: Date.now(),
-      payload: {
-        client_id: clientId,
-        message: fullMessage,
-        attachments: state.attachments.map(function(a) {
-          // For screenshots, omit binary area data — already sent via screenshot_capture event.
-          // For other types (audit, element, sketch), include data payload used by the overlay.
-          var area = a.data && a.data.area;
-          var att = {
-            id: a.id,
-            type: a.type,
-            selector: a.data && a.data.selector,
-            tag: a.data && a.data.tag,
-            text: a.data && a.data.text,
-            summary: a.summary,
-            filePath: a.filePath || null
-          };
-          if (a.type === 'screenshot') {
-            att.area = area ? { x: area.x, y: area.y, width: area.width, height: area.height } : null;
-          } else {
-            att.area = area || null;
-            att.data = a.data;
-          }
-          return att;
-        }),
-        url: window.location.href,
-        request_notification: state.requestNotification
-      }
-    });
+    for (var i = 0; i < messages.length; i++) {
+      var part = messages[i];
+      var attachments = state.attachments.slice(part.start, part.end);
+      var clientId = thread.addUserMessage(part.prompt || '(attachments only)', attachments.length,
+        attachments.map(function(a) { return I.describeAttachment(a).label; }));
+      var sent = core.send('panel_message', {
+        timestamp: Date.now(),
+        payload: {
+          client_id: clientId,
+          message: part.message,
+          prompt: part.prompt,
+          attachments: attachments.map(function(a) {
+            // For screenshots, omit binary area data — already sent via screenshot_capture event.
+            // For other types (audit, element, sketch), include data payload used by the overlay.
+            var area = a.data && a.data.area;
+            var att = {
+              id: a.id,
+              type: a.type,
+              selector: a.data && a.data.selector,
+              tag: a.data && a.data.tag,
+              text: a.data && a.data.text,
+              summary: a.summary,
+              filePath: a.filePath || null
+            };
+            if (a.type === 'screenshot') {
+              att.area = area ? { x: area.x, y: area.y, width: area.width, height: area.height } : null;
+            } else {
+              att.area = area || null;
+              att.data = a.data;
+            }
+            return att;
+          }),
+          url: window.location.href,
+          request_notification: state.requestNotification
+        }
+      });
 
-    if (!sent) {
-      thread.handleAck({ client_id: clientId, status: 'failed', error: 'not connected to the proxy, try again' });
-      return;
+      if (!sent) {
+        thread.handleAck({ client_id: clientId, status: 'failed', error: 'not connected to the proxy, try again' });
+        if (i) {
+          state.lastSendError = 'Sent ' + i + ' of ' + messages.length + ' parts. The remaining attachments are still in the panel.';
+          showMicroToast(state.lastSendError);
+          if (textarea) textarea.value = '';
+          store.message.val = '';
+          state.attachments.slice(0, part.start).forEach(function(a) { removeAttachment(a.id); });
+        }
+        return false;
+      }
     }
 
     flySent(textarea, userMessage);

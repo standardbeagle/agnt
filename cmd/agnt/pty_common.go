@@ -640,10 +640,6 @@ func setupAlertScanner(projectPath, sessionCode string, netOverlay *Overlay, dae
 	scannerCfg := overlay.AlertScannerConfig{
 		ActivityState: actState,
 		OnAlert: func(batch *overlay.AlertBatch) {
-			formatted := batch.Format()
-			if formatted == "" {
-				return
-			}
 			// Forwarding pause gates only the PUSH (PTY injection) of
 			// auto-generated alerts. The AlertReport below still runs, so
 			// errors stay pullable via get_incidents while the
@@ -651,23 +647,12 @@ func setupAlertScanner(projectPath, sessionCode string, netOverlay *Overlay, dae
 			// never dropped: a paused session still receives the protected
 			// subset of the batch.
 			if netOverlay != nil {
-				text := formatted
-				if netOverlay.IsForwardingPaused() {
-					text = ""
-					if p := batch.ProtectedOnly(); p != nil {
-						text = p.Format()
-					}
-				}
-				if text != "" {
-					netOverlay.typeText(TypeMessage{
-						Text:    text,
-						Enter:   true,
-						Instant: true,
-					})
+				deliverAlertText(batch, netOverlay.IsForwardingPaused(), func(text string, count int) {
+					netOverlay.typeText(TypeMessage{Text: text, Enter: true, Instant: true})
 					if onDelivered != nil {
-						onDelivered(text, len(batch.Matches))
+						onDelivered(text, count)
 					}
-				}
+				})
 			}
 			// Push alert matches to daemon store for get_incidents queries.
 			// Protected (explicit user action) matches are not errors — skip
@@ -2256,4 +2241,35 @@ func overlaySessionSocketPath(sessionCode string) string {
 	dir := filepath.Dir(defaultPath)
 	safeCode := pathutil.SafePathComponent(sessionCode)
 	return filepath.Join(dir, fmt.Sprintf("devtool-overlay-%s.sock", safeCode))
+}
+
+// The scanner groups by proxy while it waits for an idle terminal. Preserve
+// each preflighted panel message as one injection, even in a mixed batch.
+func deliverAlertText(batch *overlay.AlertBatch, paused bool, send func(string, int)) {
+	if paused {
+		batch = batch.ProtectedOnly()
+		if batch == nil {
+			return
+		}
+	}
+	rest := *batch
+	flush := func(matches []*overlay.AlertMatch) {
+		rest.Matches = matches
+		if text := rest.Format(); text != "" {
+			send(text, len(matches))
+			rest.Suppressed = 0
+		}
+	}
+	start := 0
+	for i, m := range batch.Matches {
+		if m.Protected && m.Pattern != nil && m.Pattern.ID == "user:panel_message" {
+			flush(batch.Matches[start:i])
+			send(m.RenderedText, 1)
+			start = i + 1
+		}
+	}
+	flush(batch.Matches[start:])
+	if rest.Suppressed > 0 {
+		send(fmt.Sprintf("%d alerts suppressed while busy.\n", rest.Suppressed), 0)
+	}
 }

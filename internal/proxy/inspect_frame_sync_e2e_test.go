@@ -53,7 +53,7 @@ func TestE2E_Inspect_ShowAtThisWidth(t *testing.T) {
 	wait(changes + `.length === 0 && !` + editor + `._frameSync.getFrameClient().pendingBarrier`)
 
 	edit()
-	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click()`, nil)))
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click(); __i.panel().querySelector('[data-review-send]').click()`, nil)))
 	wait(`window.__devtool_indicator.state.attachments.some(function(a) {
 	  return a.type === 'style-edit' && a.data.changes.some(function(c) {
 	    return c.property === 'padding' && c.current === '24px' && c.seenAt === 390 &&

@@ -481,7 +481,10 @@ func (s inspectScenario) attach() {
 	s.t.Helper()
 	s.check(`var btn = __i.panel().querySelector('#__devtool-style-attach-btn');
 	  if (!btn || btn.disabled) return false;
-	  btn.click(); return true;`)
+      btn.click();
+      var send = root.querySelector('[data-review-send]');
+      if (!send) return false;
+      send.click(); return true;`)
 }
 
 func (s inspectScenario) attachments(count int) []string {

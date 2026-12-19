@@ -597,17 +597,24 @@ func (o *Overlay) handleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	o.processProxyEvent(event)
+	if err := o.processProxyEvent(event); err != nil {
+		w.Header().Set("Agnt-Panel-Error", "block-size")
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
-func (o *Overlay) processProxyEvent(event ProxyEvent) {
+func (o *Overlay) processProxyEvent(event ProxyEvent) error {
+	parts, err := formatProxyEventParts(event, o.auditSummarizer)
+	if err != nil {
+		return err
+	}
 	debug.Log("overlay", "received proxy event: type=%s proxy_id=%s data_len=%d", event.Type, event.ProxyID, len(event.Data))
 
-	text := formatProxyEventText(event, o.auditSummarizer)
-	if text != "" {
+	for _, text := range parts {
 		// These are explicit user actions (panel message, sketch, design
 		// interaction). Route them through the canonical queue as Protected so
 		// they share activity-deferral (never injected mid-response) but are
@@ -624,10 +631,9 @@ func (o *Overlay) processProxyEvent(event ProxyEvent) {
 			RenderedText: text,
 			Protected:    true,
 		})
-	} else {
-		debug.Log("overlay", "formatProxyEventText returned empty for type=%s", event.Type)
 	}
 	o.Broadcast("proxy_event", event)
+	return nil
 }
 
 // injectOrFallback routes a match through the canonical alert queue (dedup,

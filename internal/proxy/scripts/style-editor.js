@@ -618,7 +618,8 @@
       select: function(el) {
         reselectElement(el, safeGenerateSelector(el), generateXPath(el), captureElementScreenshot(el));
       },
-      queueMove: function(element, change, apply, restore, valid) {
+      queueMove: function(element, change, apply, restore, valid, repeat) {
+        repeatDrops.set(change, repeat);
         moveChecks.set(change, valid);
         return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
       },
@@ -2763,7 +2764,7 @@
       'transition: background 0.15s ease'
     ].join(';');
     attachBtn.textContent = 'Attach Changes (0)';
-    attachBtn.onclick = function() { attachStyleEdits(); };
+    attachBtn.onclick = function() { reviewChanges(attachBtn); };
     attachBtn.onmouseenter = function() { attachBtn.style.background = TOKENS.colors.primaryDark; };
     attachBtn.onmouseleave = function() { attachBtn.style.background = TOKENS.colors.primary; };
     bottomBar.appendChild(attachBtn);
@@ -7731,30 +7732,48 @@
   // Unwind across ledgers in reverse drop order, including attached moves.
   var activeMoves = [];
   var moveChecks = new WeakMap();
+  var repeatDrops = new WeakMap();
+  var excludedMoves = [];
+
+  function retireExcluded(change) {
+    excludedMoves = excludedMoves.filter(function(ch) { return ch !== change; });
+    state.history = state.history.filter(function(step) {
+      return !step.stale || step.requests[0].change !== change;
+    });
+    var notice = state.panel && state.panel.querySelector('[data-layout-notice]');
+    if (!excludedMoves.length && notice && /Drop it again|Cannot drop again/.test(notice.textContent)) notice.remove();
+    updateAttachButton();
+  }
+
+  function staleRequests(ledger) {
+    var expected = ledger.element.firstChild;
+    var text = expected && expected.data;
+    var stale = [];
+    for (var i = ledger.requests.length - 1; i >= 0; i--) {
+      var change = ledger.requests[i];
+      if (change.kind === 'text') {
+        if (extensions.text.matches(ledger.element, change, text)) text = change.original;
+        else stale.push(change);
+      } else if (change.kind === 'move') {
+        var valid = moveChecks.get(change);
+        if (!valid || !valid()) stale.push(change);
+      }
+    }
+    return stale;
+  }
 
   function excludeStaleRequests() {
     var stale = [], staleText = [];
     state.ledgers.forEach(function(ledger) {
-      var expected = ledger.element.firstChild;
-      var text = expected && expected.data;
-      for (var i = ledger.requests.length - 1; i >= 0; i--) {
-        var change = ledger.requests[i];
-        if (change.kind === 'text') {
-          if (extensions.text.matches(ledger.element, change, text)) {
-            text = change.original;
-          } else {
-            ledger.requests.splice(i, 1);
-            staleText.push(change);
-          }
-          continue;
+      staleRequests(ledger).forEach(function(change) {
+        ledger.requests.splice(ledger.requests.indexOf(change), 1);
+        if (change.kind === 'text') staleText.push(change);
+        else {
+          stale.push(change);
+          excludedMoves.push(change);
+          endMovePreview(change);
         }
-        if (change.kind !== 'move') continue;
-        var valid = moveChecks.get(change);
-        if (valid && valid()) continue;
-        ledger.requests.splice(i, 1);
-        stale.push(change);
-        endMovePreview(change);
-      }
+      });
     });
     if (staleText.length) {
       state.history = state.history.filter(function(entry) {
@@ -7880,10 +7899,20 @@
       items.push({ element: el, selector: change.selector || (ledger && ledger.selector) || safeGenerateSelector(el),
         change: change });
     }
-    if (entry.isRuleEdit) {
+    if (entry.narrowOnly) {
+      var narrow = state.narrowOnly[entry.narrowKey];
+      narrow.changes.forEach(function(ch) {
+        if (ch.property === entry.property && ch.scope === entry.scope && ch.kind !== 'revert') {
+          items.push({ narrow: narrow, selector: narrow.selector, change: ch });
+        }
+      });
+    } else if (entry.isRuleEdit) {
       for (var r = 0; r < state.ruleEdits.length; r++) {
         var rule = state.ruleEdits[r];
-        if (rule.id === entry.ruleEditId) add(entry.element, rule);
+        if (rule.id === entry.ruleEditId) add(entry.element, {
+          selector: ruleLabel(rule), property: rule.property, scope: rule.scope, source: rule.source,
+          original: rule.original, current: rule.current, seenAt: rule.seenAt
+        });
       }
     } else {
       var parts = entry.multi ? entry.subs : [entry];
@@ -7901,38 +7930,53 @@
     return items;
   }
 
-  function warnUndoneOnPageOnly(what, entry) {
-    var toast = window.__devtool_toast;
+  function queueAttachedRevert(what, entry) {
     var msg = what + ' was already attached. Your AI still has that change.';
-    var actions = [];
     if (entry.sent && entry.sent.length) {
-      actions.push({ label: 'Revert the change you sent', onClick: function() {
-        var items = entry.sent.map(function(item) {
-          var ch = item.change;
-          var selector = item.selector || ch.selector;
-          var original = ch.original;
-          if (!ch.resize && !ch.kind && !entry.prevInline && !entry.prevScoped && ch.source && ch.source.value && !ch.source.via) {
-            original = ch.source.value;
-          }
-          return { element: item.element, change: {
-            kind: 'revert', selector: selector, property: ch.property, scope: ch.scope || 'inline',
-            original: ch.current, current: original, source: ch.source,
-            fixedNote: ch.forkName ? 'Revert the keyframes fork on ' + selector + ': restore animation-name ' +
-              ch.name + ' in place of ' + ch.forkName + ' and remove @keyframes ' + ch.forkName + ' if unused.' :
-              ch.kind === 'move' ? 'Revert the move of ' + selector + ': put it back ' + ch.original + '.' :
-              ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
-              'Revert the change you sent for ' + selector + ': put ' + ch.property +
-              ' back from ' + ch.current + ' to ' + original + '.'
-          } };
-        });
-        if (!queueRequests(items)) showNotice('warning', 'Revert not queued', 'Open Inspect to queue a revert.');
-      } });
-    }
-    if (toast && typeof toast.show === 'function') {
-      toast.show({ type: 'warning', title: 'Undone on the page only', message: msg, actions: actions });
+      var items = entry.sent.map(function(item) {
+        var ch = item.change;
+        var selector = item.selector || ch.selector;
+        var original = entry.prevInline || entry.prevScoped || entry.prevCurrent || ch.original;
+        if (entry.multi && !entry.resize) {
+          entry.subs.forEach(function(sub) {
+            if (sub.elementRef === item.element && sub.property === ch.property && sub.before) original = sub.before;
+          });
+        }
+        if (!entry.multi && !entry.isRuleEdit && !ch.resize && !ch.kind && !entry.prevInline && !entry.prevScoped && ch.source && ch.source.value && !ch.source.via) {
+          original = ch.source.value;
+        }
+        if (entry.isRuleEdit && !original) original = 'remove the added declaration';
+        return { ledger: item.narrow || getLedger(item.element, true), sent: item, change: {
+          kind: 'revert', selector: selector, seenAt: ch.seenAt, property: ch.property, scope: ch.scope || 'inline',
+          original: ch.current, current: original, source: ch.source,
+          fixedNote: ch.forkName ? 'Revert the keyframes fork on ' + selector + ': restore animation-name ' +
+            ch.name + ' in place of ' + ch.forkName + ' and remove @keyframes ' + ch.forkName + ' if unused.' :
+            ch.kind === 'move' ? 'Revert the move of ' + selector + ': put it back ' + ch.original + '.' :
+            ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
+            'Revert the change you sent for ' + selector + ': put ' + ch.property +
+            ' back from ' + ch.current + ' to ' + original + '.'
+        } };
+      });
+      // The row can be dismissed independently. Keep Ctrl+Shift+Z bound
+      // to the original step, even across several consecutive undos.
+      var again = state.redo[state.redo.length - 1];
+      if (again && (!entry.isRuleEdit || again.kind === 'rule-edit' && again.property === entry.property)) {
+        again.reverts = items;
+      }
+      items.forEach(function(item) { (item.ledger.requests || item.ledger.changes).push(item.change); });
+      updateAttachButton();
+      msg += ' Revert queued in CHANGED.';
     } else {
-      console.warn('[StyleEditor] Undone on the page only: ' + msg);
+      msg += ' No exact previous value is available to queue.';
     }
+    showNotice('warning', 'Already attached', msg);
+  }
+
+  function dismissRevert(ledger, change) {
+    var requests = ledger.requests || ledger.changes;
+    var index = requests.indexOf(change);
+    if (index >= 0) requests.splice(index, 1);
+    updateAttachButton();
   }
 
   // pageStateCss copies the declarations of the page's rules for `pseudo`
@@ -8611,7 +8655,7 @@
     var hasShadowMeta = !!(opts && (opts.layersOff !== undefined || opts.shadowModel !== undefined));
     // An "edit" that sets the value already shown (a blur, a click on a
     // label) is no edit: nothing enters the ledger or the history.
-    if (!state.originalValues[key] && before === undefined && inlineBefore === undefined && !hasShadowMeta) {
+    if (!state.redoing && !state.originalValues[key] && before === undefined && inlineBefore === undefined && !hasShadowMeta) {
       var shownNow = getComputedStyle(element).getPropertyValue(property).trim();
       if (String(newValue).trim() === shownNow || String(newValue).trim() === inlineNow.trim()) return;
     }
@@ -8871,18 +8915,19 @@
   // undo reverts the last style edit made through Inspect. On the selected
   // element the change ledger follows (a property back at its value from
   // before the first edit leaves the ledger). An edit on another element
-  // that was already attached is reverted on the page only, and says so.
+  // that was already attached also queues a separate revert request.
   function undo() {
     if (state.frameClient && state.frameClient.active) {
       return !!sendFrameBarrier('undo');
     }
     var entry = state.history.pop();
     if (!entry) return false;
+    if (entry.stale) { retireExcluded(entry.requests[0].change); return true; }
     if (entry.keyframes) {
       if (!entry.keyframes.restore(false)) { state.history.push(entry); return false; }
       state.redo.push(entry);
       updateAttachButton();
-      if (entry.attached) warnUndoneOnPageOnly('The keyframes edit', entry);
+      if (entry.attached) queueAttachedRevert('The keyframes edit', entry);
       return true;
     }
     if (entry.kind === 'text' && !extensions.text.write(entry.element, entry.requests[0].change, true)) {
@@ -8909,7 +8954,7 @@
       state.redo.push(entry);
       updateAttachButton();
       updateSelectionOutlines();
-      if (entry.attached) warnUndoneOnPageOnly('The ' + entry.kind + ' request', entry);
+      if (entry.attached) queueAttachedRevert('The ' + entry.kind + ' request', entry);
       return true;
     }
     if (entry.isRuleEdit && entry.subs && entry.subs.length > 0) {
@@ -9006,9 +9051,8 @@
         if (entry.attached) {
           if (ruleWasGone) {
             showNotice('warning', 'Stylesheet reloaded', 'the stylesheet was reloaded; the attachment still carries this change');
-          } else {
-            warnUndoneOnPageOnly((entry.selector ? entry.selector + ' ' : '') + entry.property, entry);
           }
+          queueAttachedRevert((entry.selector ? entry.selector + ' ' : '') + entry.property, entry);
         }
       } finally {
         state.undoing = false;
@@ -9043,6 +9087,7 @@
           }
         }
       }
+      if (entry.attached) queueAttachedRevert(entry.property, entry);
       bumpFrameRevisionsForKey(entry.narrowKey, entry.property, entry.scope);
       updateAttachButton();
       return true;
@@ -9121,7 +9166,7 @@
         }
         if (state.selectedElement) notifyTransformMoved(state.selectedElement);
         if (entry.attached) {
-          warnUndoneOnPageOnly(entry.resize
+          queueAttachedRevert(entry.resize
             ? ('The ' + (entry.kind === 'move' ? 'move' : 'resize'))
             : (entry.property + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : '')), entry);
         }
@@ -9157,7 +9202,7 @@
         for (var ss = 0; ss < state.sections.length; ss++) {
           if (typeof state.sections[ss].refreshRows === 'function') state.sections[ss].refreshRows();
         }
-        if (entry.attached) warnUndoneOnPageOnly('The token ' + entry.property, entry);
+        if (entry.attached) queueAttachedRevert('The token ' + entry.property, entry);
         return true;
       }
       if (entry.resize && entry.queued) {
@@ -9182,7 +9227,7 @@
         notifyTransformMoved(el);
         if (entry.props.transform && state.activeShadowRefresh) state.activeShadowRefresh('transform');
         if (entry.attached || el !== state.selectedElement) {
-          warnUndoneOnPageOnly('The ' + (entry.kind === 'move' ? 'move' : 'resize') + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : ''), entry);
+          queueAttachedRevert('The ' + (entry.kind === 'move' ? 'move' : 'resize') + (entry.scope && entry.scope !== 'inline' ? ' (' + entry.scope + ')' : ''), entry);
         }
         return true;
       }
@@ -9248,7 +9293,7 @@
           }
         }
         bumpFrameRevisionsForElement(el, entry.property, entry.scope);
-        if (entry.attached || (el !== state.selectedElement && !state.applyingFrameOp)) warnUndoneOnPageOnly(entry.property + ' (' + entry.scope + ')', entry);
+        if (entry.attached || (el !== state.selectedElement && !state.applyingFrameOp)) queueAttachedRevert(entry.property + ' (' + entry.scope + ')', entry);
         return true;
       }
       if (entry.prevInline) el.style.setProperty(entry.property, entry.prevInline);
@@ -9309,7 +9354,7 @@
         }
       }
       bumpFrameRevisionsForElement(el, entry.property, 'inline');
-      if ((el !== state.selectedElement && !state.applyingFrameOp) || entry.attached) warnUndoneOnPageOnly(entry.property, entry);
+      if ((el !== state.selectedElement && !state.applyingFrameOp) || entry.attached) queueAttachedRevert(entry.property, entry);
     } finally {
       state.undoing = false;
     }
@@ -9442,6 +9487,39 @@
     }
     var r = state.redo.pop();
     if (!r) return false;
+    if (!r.reverts) return replay(r);
+    // Only retire the revert after a successful replay. A rejected redo
+    // (selection/scope changed) must leave the request intact.
+    var pending = r.reverts.some(function(item) {
+      return (item.ledger.requests || item.ledger.changes).indexOf(item.change) >= 0;
+    });
+    var previous = state.history[state.history.length - 1];
+    var result = replay(r);
+    var step = state.history[state.history.length - 1];
+    if (!pending || !step || step === previous) return result;
+    step.attached = true;
+    step.sent = r.reverts.map(function(item) { return item.sent; });
+    r.reverts.forEach(function(item) {
+      var ledger = item.ledger;
+      var sent = item.sent.change;
+      if (ledger.requests) ledger.requests = ledger.requests.filter(function(ch) { return ch !== item.change && ch !== sent; });
+      if (step.requests || step.keyframes || step.isRuleEdit) return;
+      if (step.variable) ledger = getLedger(state.selectedElement, true);
+      delete ledger.originalValues[sent.property + '|' + sent.scope];
+      ledger.changes = ledger.changes.filter(function(ch) {
+        if (ch.kind === 'revert') return ch !== item.change;
+        return ch.property !== sent.property || ch.scope !== sent.scope;
+      });
+    });
+    pendingRuleEdits().forEach(function(re) {
+      if (re.id === step.ruleEditId) re.attached = true;
+    });
+    syncPrimaryLedger();
+    updateAttachButton();
+    return result;
+  }
+
+  function replay(r) {
     if (r.keyframes) {
       if (!r.keyframes.restore(true)) { state.redo.push(r); return false; }
       state.history.push(r);
@@ -9921,8 +9999,21 @@
     function renderMoves() {
       moves.textContent = '';
       var count = 0;
-      state.ledgers.forEach(function(ledger) {
-        ledger.requests.forEach(function(change) {
+      state.ledgers.concat(narrowOnlyWithChanges()).forEach(function(ledger) {
+        (ledger.requests || ledger.changes).forEach(function(change) {
+          if (change.kind === 'revert') {
+            count++;
+            var revert = moves.appendChild(document.createElement('div'));
+            revert.style.cssText = 'display:flex;align-items:center;gap:6px;overflow-wrap:anywhere';
+            var description = revert.appendChild(document.createElement('span'));
+            description.style.cssText = 'min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
+            description.title = description.textContent = 'revert: put back ' + change.property + ' on ' + change.selector +
+              (change.scope === 'inline' ? '' : ' · ' + change.scope) + ' → ' + change.current;
+            var dismiss = revert.appendChild(ui.button('Undo', function() { dismissRevert(ledger, change); }));
+            dismiss.dataset.undoRevert = '';
+            dismiss.style.marginLeft = 'auto';
+            return;
+          }
           if (change.kind !== 'move') return;
           count++;
           var row = document.createElement('div');
@@ -9938,6 +10029,17 @@
           row.appendChild(button);
           moves.appendChild(row);
         });
+      });
+      excludedMoves.forEach(function(change) {
+        count++;
+        var row = moves.appendChild(document.createElement('div'));
+        row.style.cssText = 'overflow-wrap:anywhere;padding:4px 0';
+        row.textContent = change.moveLabel + ' · stale, excluded ';
+        var retry = row.appendChild(ui.button('Drop again', function() {
+          if (repeatDrops.get(change)()) retireExcluded(change);
+        }));
+        retry.dataset.dropAgain = '';
+        row.appendChild(ui.button('Undo', function() { retireExcluded(change); }));
       });
       return count;
     }
@@ -21167,6 +21269,7 @@
     }
     if (extensions.keyframes) extensions.keyframes.resetAll();
     restoreMoves();
+    excludedMoves = [];
     state.history = state.history.filter(function(entry) { return !(entry.requests && (entry.kind === 'move' || entry.kind === 'text' && !entry.attached)); });
     var ledgersToReset = state.ledgers.length > 0 ? state.ledgers : [{
       element: state.selectedElement,
@@ -21955,7 +22058,7 @@
       } catch (e) { reject(e); }
     }
     allLedgersWithChanges().concat(narrowOnlyWithChanges()).forEach(function(ledger) {
-      ledger.changes.forEach(function(ch) { mapOne(ch, ledger.element); });
+      ledger.changes.forEach(function(ch) { if (ch.kind !== 'revert') mapOne(ch, ledger.element); });
     });
     pendingRuleEdits().forEach(function(re) { mapOne(re, null); });
     pendingKeyframes().forEach(function(record) { mapOne(record, null); });
@@ -22187,6 +22290,7 @@
     state.changes = [];
     state.originalValues = {};
     state.shadowModels = [];
+    excludedMoves = [];
     state.history = [];
     state.redo = [];
     state.pinned = false;
@@ -22366,7 +22470,7 @@
         }
         // Repeated moves can have identical endpoints with a different
         // intervening move. Keep every drop in the attachment.
-        var key = ch.kind === 'move' || ch.kind === 'text' ? 'request:' + li + ':' + ci : changeGroupKey(ch);
+        var key = ch.kind === 'move' || ch.kind === 'text' || ch.kind === 'revert' ? 'request:' + li + ':' + ci : changeGroupKey(ch);
         // Unresolved mappings may differ even for identical computed values.
         if (ch.sourceMap && ch.sourceMap.reason === loadingReason) key += ':' + li;
         var grp = groupByKey[key];
@@ -22472,7 +22576,7 @@
   // buildRuleEditAttachments runs the Attach-time toggle check on each pending
   // rule edit and groups pending edits on the same CSSRule object (===) into
   // one style-rule-edit attachment each.
-  function buildRuleEditAttachments(runToggleAtAttach) {
+  function buildRuleEditAttachments(runToggleAtAttach, reviewOnly) {
     var pending = pendingRuleEdits();
     if (pending.length === 0) return { attachments: [], includedRuleEdits: [] };
     var groups = [];
@@ -22481,14 +22585,14 @@
     for (var i = 0; i < pending.length; i++) {
       var re = pending[i];
       var effectiveSnaps = re.memberSnapshots || [];
-      if (runToggleAtAttach && re.targeted) {
+      if (runToggleAtAttach && re.targeted && !reviewOnly) {
         var matches = queryPageElements(re.resolvedSelector);
         if (matches.length) {
           var checked = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, matches, []);
           re.losingMembers = checked.losing;
           effectiveSnaps = checked.effective.map(function(el) { return { element: el, selector: safeGenerateSelector(el) }; });
         }
-      } else if (runToggleAtAttach) {
+      } else if (runToggleAtAttach && !re.targeted) {
         var liveMembers = [];
         var keepSet = [];
         for (var mi = 0; mi < effectiveSnaps.length; mi++) {
@@ -22508,7 +22612,7 @@
         }
         if (liveMembers.length > 0) {
           var tRes = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, liveMembers, keepSet);
-          if (tRes.losing.length > 0) {
+          if (!reviewOnly && tRes.losing.length > 0) {
             showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length);
             var nextSnaps = [];
             for (var si = 0; si < effectiveSnaps.length; si++) {
@@ -22525,6 +22629,7 @@
         }
       }
 
+      if (reviewOnly) { included.push(re); continue; }
       var grp = null;
       for (var gi = 0; gi < groups.length; gi++) {
         if (groups[gi].rule === re.rule && groups[gi].scope === re.scope) { grp = groups[gi]; break; }
@@ -22639,6 +22744,82 @@
       changes: state.changes.slice(),
       screenshots: { before: state.beforeScreenshotId, after: null }
     };
+  }
+
+  // Review is read-only. Send checks the snapshot again before draining.
+  function reviewGroups() {
+    var groups = [], byHeading = Object.create(null);
+    function add(selector, ch, stale, gone, excluded) {
+      var scope = ch.scope || 'inline';
+      var heading = selector + ' · ' + (scope === 'inline' ? 'base' : scope);
+      var group = byHeading[heading];
+      if (!group) {
+        group = byHeading[heading] = { heading: heading, rows: [] };
+        groups.push(group);
+      }
+      var label = ch.moveLabel || (ch.kind === 'revert' ? 'revert: put back ' : ch.kind === 'remove' ? 'remove element · ' : '') +
+        ch.property + ' ' + (ch.original === undefined ? '' : ch.original + ' → ') + ch.current;
+      if (stale) label += ' · stale, excluded';
+      else if (excluded) label += ' · excluded (overridden on every match)';
+      else if (gone) label += ' · element left the page';
+      if (ch.sourceMap && ch.sourceMap.kind === 'unmapped') {
+        label += ' · unmapped' + (ch.sourceMap.reason ? ' (' + ch.sourceMap.reason + ')' : '');
+      }
+      var ended = ch.kind === 'move' && !activeMoves.some(function(m) { return m.change === ch; });
+      if ((ch.preview === 'none' || ended) && label.indexOf('not previewed') < 0) label += ' · not previewed';
+      group.rows.push(label);
+    }
+    if (state.frameClient) {
+      state.frameClient.syncedChanges.forEach(function(ch) { add(ch.selector || (ch.elementRef && ch.elementRef.selector) || state.selector, ch); });
+      return groups;
+    }
+    allLedgersWithChanges().concat(narrowOnlyWithChanges()).forEach(function(l) {
+      var stale = l.requests ? staleRequests(l) : [];
+      l.changes.concat(l.requests || []).forEach(function(ch) {
+        add(ch.selector || l.selector || l.xpath, ch, stale.indexOf(ch) >= 0, l.element && !l.element.isConnected);
+      });
+    });
+    var eligible = buildRuleEditAttachments(true, true).includedRuleEdits;
+    pendingRuleEdits().forEach(function(re) {
+      add(ruleLabel(re) + ' (' + re.matches + ' matches)', re, false, false, eligible.indexOf(re) < 0);
+    });
+    pendingKeyframes().forEach(function(record) {
+      var block = extensions.keyframes.block(record);
+      add(block.selector, { property: '@keyframes ' + block.name, original: block.choice,
+        current: block.diff.concat(block.notes).join(', '), sourceMap: block.sourceMap });
+    });
+    excludedMoves.forEach(function(ch) { add(ch.selector, ch, true); });
+    return groups;
+  }
+
+  function reviewChanges(button, changed) {
+    if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
+    if (hasUnattachedRuleEdits()) revalidateRuleEdits('attach');
+    var groups = reviewGroups();
+    var pop = document.createElement('div');
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Review changes');
+    function cancel() { pop._closeMenu(); button.focus(); }
+    var actions = ui.popover(pop, 'Review changes', cancel);
+    var body = ui.body(pop);
+    if (changed) body.appendChild(ui.caption('The changes have updated. Check them again before sending.'));
+    if (!groups.length) body.appendChild(ui.caption('No pending changes.'));
+    groups.forEach(function(group) {
+      body.appendChild(document.createElement('strong')).textContent = group.heading;
+      group.rows.forEach(function(row) { body.appendChild(document.createElement('div')).textContent = row; });
+    });
+    var back = actions.appendChild(ui.button('Cancel', cancel));
+    back.dataset.reviewCancel = '';
+    var send = actions.appendChild(ui.button('Send', function() {
+      if (hasUnattachedRuleEdits()) revalidateRuleEdits('attach');
+      if (JSON.stringify(groups) !== JSON.stringify(reviewGroups())) return reviewChanges(button, true);
+      cancel();
+      attachStyleEdits();
+    }));
+    send.dataset.reviewSend = '';
+    send.disabled = !totalPendingChanges();
+    mountRuleEditDialog(pop, button);
+    back.focus();
   }
 
   // Capture an "after" screenshot and add style-edit attachment(s) to the indicator
@@ -23433,7 +23614,9 @@
     var elements = session.elements.map(function(el) {
       var ref = serializeElementRef(el);
       var ledger = getLedger(el, false);
-      if (ledger) changes = changes.concat(cloneChangesList(ledger.changes, ref));
+      if (ledger) changes = changes.concat(cloneChangesList(ledger.changes.concat(ledger.requests.filter(function(ch) {
+        return ch.kind === 'revert';
+      })), ref));
       return ref;
     });
     state.ruleEdits.forEach(function(re) {
@@ -23650,7 +23833,7 @@
     var prevSeenAt = 0;
     var foundIdx = -1;
     for (var i = 0; i < entry.changes.length; i++) {
-      if (entry.changes[i].property === property && entry.changes[i].scope === scope) {
+      if (entry.changes[i].kind !== 'revert' && entry.changes[i].property === property && entry.changes[i].scope === scope) {
         prevHadChange = true;
         prevCurrent = entry.changes[i].current;
         prevSeenAt = entry.changes[i].seenAt || 0;
@@ -24551,6 +24734,7 @@
     fc.syncedChanges = cloneChangesList(changes || []);
     for (var i = 0; i < fc.syncedChanges.length; i++) {
       var ch = fc.syncedChanges[i];
+      if (ch.kind === 'revert') continue;
       if (ch.rulePreview) {
         previewFrameRule(fc, ch);
         continue;

@@ -808,6 +808,12 @@ describe('Inspect E6: Show at this width (two-runtime MessageChannel)', () => {
     const formatted = indRt.ind.formatStyleEdit(att.data);
     expect(formatted).toContain('  note: only on the page below 768px');
     expect(formatted).toContain('    seen at: 766px in responsive mode');
+    frame.fs.sendBarrier('undo');
+    await flush(40);
+    expect(narrowMap[keys[0]].changes).toMatchObject([{ kind: 'revert', original: '16px', seenAt: 766 }]);
+    frame.fs.sendBarrier('redo');
+    await flush(40);
+    expect(narrowMap[keys[0]].changes).toEqual([]);
   });
 
   it('matchMedia verification tries first guess, other side, and midpoint, then falls through to refusal with no session started', async () => {

@@ -604,7 +604,52 @@
         return unchanged(old, sourceNodes) && (old === parent || unchanged(parent, targetNodes)) &&
           (anchor ? nodes.indexOf(anchor) : nodes.length) === position;
       }
-      return host.queueMove(el, change, apply, restore, valid);
+      // Keep identity evidence out of the serialised change. A position
+      // in the old list is never evidence of identity in the new one.
+      function remember(node) {
+        if (!node) return null;
+        return { node: node, selector: selector(node).replace(/:nth-(?:child|of-type)\(\d+\)/g, ''),
+          text: node.textContent, tag: node.localName };
+      }
+      var sourceList = remember(old), targetList = old === parent ? sourceList : remember(parent);
+      var source = remember(el), neighbour = remember(before || list[index - 1]);
+      function resolve(saved, within, role) {
+        if (saved.node.isConnected) {
+          if (!within || saved.node.parentElement === within) return saved.node;
+          return refuse('Cannot drop again. The ' + role + ' moved to another list.');
+        }
+        var matches;
+        try { matches = document.querySelectorAll(saved.selector); }
+        catch (err) { return refuse('Cannot drop again. The ' + role + ' selector is invalid.'); }
+        var found = Array.prototype.filter.call(matches, function(node) {
+          return (!within || node.parentElement === within) && node.localName === saved.tag &&
+            node.textContent === saved.text && !own(node);
+        });
+        if (found.length !== 1) return refuse('Cannot drop again. ' + (found.length ? 'Multiple matches' : 'No match') +
+          ' for the ' + role + ' by selector and text.');
+        return found[0];
+      }
+      function repeat() {
+        var fromList = resolve(sourceList, null, 'original list');
+        if (!fromList) return false;
+        var dest = targetList === sourceList ? fromList : resolve(targetList, null, 'target list');
+        if (!dest) return false;
+        var item = resolve(source, fromList, 'element');
+        if (!item) return false;
+        var current = children(dest).filter(function(n) { return n !== item; });
+        var next = null;
+        if (neighbour) {
+          var ref = resolve(neighbour, dest, 'drop neighbour');
+          if (!ref) return false;
+          var pos = current.indexOf(ref);
+          if (pos < 0) return refuse('Cannot drop again. The neighbour is no longer a list item.');
+          next = before ? ref : current[pos + 1] || null;
+        } else if (current.length) return refuse('Cannot drop again. The empty target now has children.');
+        if (dest === fromList && children(dest).indexOf(item) === (next ? current.indexOf(next) : current.length))
+          return refuse('The element is already in that position.');
+        return move(item, dest, next, dropAcross);
+      }
+      return host.queueMove(el, change, apply, restore, valid, repeat);
     }
 
     function showAll() {

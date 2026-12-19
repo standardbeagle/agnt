@@ -354,6 +354,7 @@ it('describes original text in text edits and subsequent grouped attachments', a
   box.textContent = 'Preview';
   box.dispatchEvent(new t.win.Event('blur'));
   find('#__devtool-style-attach-btn').click();
+  find('[data-review-send]').click();
   const edit = t.attached[0];
   expect(edit.element.text).toBe('A');
   expect(edit.changes[0].current).toBe('Preview');

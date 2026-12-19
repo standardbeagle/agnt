@@ -183,6 +183,7 @@ it('assigns two children in a single undo and redo and attaches both changes', a
   undo(true);
   expect(values()).toEqual(['b','a']);
   find('#__devtool-style-attach-btn').click();
+  find('[data-review-send]').click();
   expect(rt.attached.map(a => [a.selector, a.changes[0].property, a.changes[0].current]))
     .toEqual([['#one', 'grid-area', 'b'], ['#two', 'grid-area', 'a']]);
 });

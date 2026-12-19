@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -283,6 +284,9 @@ func parsePanelMessage(data map[string]interface{}, id string, timestamp time.Ti
 	// Parse payload
 	if payload, ok := data["payload"].(map[string]interface{}); ok {
 		msg.Message = getStringField(payload, "message")
+		if prompt, ok := payload["prompt"].(string); ok && strings.HasPrefix(msg.Message, prompt) {
+			msg.Prompt = &prompt
+		}
 		msg.RequestNotification = getBoolField(payload, "request_notification")
 
 		// Parse attachments - check both "attachments" and "references" (JS uses "references")

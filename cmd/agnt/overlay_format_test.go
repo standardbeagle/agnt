@@ -2,11 +2,16 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/standardbeagle/agnt/internal/overlay"
 )
 
 // Tests for formatProxyEventText and all sub-formatters.
@@ -1387,5 +1392,88 @@ func TestFormatStyleRuleEditScopedGolden(t *testing.T) {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestFormatPanelParts(t *testing.T) {
+	text := strings.Repeat("界", 12000)
+	var attachments []map[string]any
+	for _, sel := range []string{"#one", "#two", "#three"} {
+		attachments = append(attachments, map[string]any{"type": "style-edit", "selector": sel, "data": map[string]any{
+			"selector": sel, "changes": []map[string]string{{"property": "content", "original": "none", "current": text + "\nstyle-edit: embedded"}},
+		}})
+	}
+	event := makeEvent("panel_message", "dev", map[string]any{"message": "Apply\nformatted context", "prompt": "Apply", "attachments": attachments})
+	parts, err := formatProxyEventParts(event, nil)
+	if err != nil || len(parts) != 3 {
+		t.Fatalf("parts=%d err=%v", len(parts), err)
+	}
+	for i, part := range parts {
+		if len(part) > panelMessageLimit || !strings.HasPrefix(part, fmt.Sprintf("part %d of 3\n", i+1)) ||
+			strings.Count(part, text) != 1 || !strings.Contains(part, "style-edit: "+attachments[i]["selector"].(string)) ||
+			strings.Contains(part, "formatted context") {
+			t.Fatalf("bad part %d (%d bytes)", i, len(part))
+		}
+	}
+	a := newTestAIOverlay(4)
+	if err := a.processProxyEvent(event); err != nil {
+		t.Fatal(err)
+	}
+	queued := drainAI(a)
+	if len(queued) != len(parts) {
+		t.Fatal("lost a message part")
+	}
+	for i, m := range queued {
+		if m.text != parts[i] || !m.protected {
+			t.Fatalf("wrong queued part %d", i)
+		}
+	}
+	exact := strings.Repeat("x", panelMessageLimit)
+	if parts, err := splitPanelBlocks([]string{exact}); err != nil || len(parts) != 1 || parts[0] != exact {
+		t.Fatal("exact fit")
+	}
+	for _, last := range []string{exact, exact + "x"} {
+		if parts, err := splitPanelBlocks([]string{"small", last}); err == nil || !strings.Contains(err.Error(), "64 KB") || parts != nil {
+			t.Fatal("oversized block must refuse the whole send")
+		}
+	}
+}
+
+func TestFormatPanelBatchDoesNotRejoinParts(t *testing.T) {
+	b := &overlay.AlertBatch{}
+	for _, text := range []string{"part 1 of 2", "part 2 of 2"} {
+		b.Matches = append(b.Matches, &overlay.AlertMatch{Protected: true, Pattern: &overlay.AlertPattern{ID: "user:panel_message"}, RenderedText: text})
+	}
+	b.Matches = append(b.Matches, &overlay.AlertMatch{RenderedText: "later"})
+	for _, paused := range []bool{false, true} {
+		var got []string
+		deliverAlertText(b, paused, func(text string, count int) { got = append(got, text) })
+		want := "part 1 of 2|part 2 of 2"
+		if !paused {
+			want += "|later\n"
+		}
+		if strings.Join(got, "|") != want {
+			t.Fatalf("paused=%v got %q", paused, got)
+		}
+	}
+}
+
+func TestFormatOversizedPanelRefusal(t *testing.T) {
+	event := makeEvent("panel_message", "dev", map[string]any{"message": strings.Repeat("x", panelMessageLimit+1)})
+	body, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newTestAIOverlay(1)
+	o := &Overlay{}
+	for _, handler := range []http.HandlerFunc{o.handleEvent, a.handleEvent} {
+		response := httptest.NewRecorder()
+		handler(response, httptest.NewRequest("POST", "/event", strings.NewReader(string(body))))
+		if response.Code != 413 || response.Header().Get("Agnt-Panel-Error") != "block-size" || !strings.Contains(response.Body.String(), "64 KB") {
+			t.Fatalf("unexpected refusal %v", response)
+		}
+	}
+	if len(drainAI(a)) > 0 {
+		t.Fatal("queued oversized message")
 	}
 }

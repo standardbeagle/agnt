@@ -65,10 +65,11 @@ or scroll the page to make space.
 - **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
   editor, the palette or the handles, one step at a time, across
   re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
-  page and the queue together. After you attach a change, undo affects only
-  the page. The attachment still carries the change.
-  Choose **Revert the change you sent** to queue a message asking your
-  assistant to put the previous value back. Inspect skips redo and explains
+  page and the queue together. After Attach, Undo restores the page and
+  queues a request to put the previous value back. The original attachment
+  stays intact. In **CHANGED**, use **Undo** beside **revert: put back …**
+  to dismiss the request alone. Redo restores your edit and removes its
+  pending revert. Inspect skips redo and explains
   why if you switched elements, states or widths. In a text field, Ctrl+Z
   undoes your typing instead.
 
@@ -442,27 +443,31 @@ queued. The copy reuses the original media sizes. Adding new media ends
 the preview. At **Attach**, Inspect checks both lists and the drop position.
 Replacing list items counts as a change even when the new items look
 identical. If either list or the drop position changed, Inspect skips the
-move and asks you to drop again.
+move. Choose **Drop again** in **CHANGED** to retry on the current list.
+Inspect checks the item, list and neighbour. If it cannot identify them
+uniquely, it explains why and leaves the move out.
 You can still undo that step. Open **CHANGED** and
 choose **Undo** beside a move to remove just that request. Later edits stay
 in place.
 
 Each drop takes one undo step. **Reset All** and closing Inspect restore
 the layout. If you already attached the move, undo leaves the attachment
-intact. Choose **Revert the change you sent** to ask your AI assistant
-to put the element back.
+intact and queues a request to put the element back.
 
 ## Send to your AI
 
-- **Attach Changes** in the editor adds the element's changes to agnt's
-  message panel and starts a fresh list for the next edits. Changes you have
+- **Attach Changes** opens a review grouped by element and scope. Check
+  which changes are excluded, unmapped or missing a preview. **Cancel**
+  keeps your edits. **Send** adds the included changes to the message
+  panel, where you can add instructions before sending to your AI. Changes you have
   not attached are attached for you when you pick another element, close the
   editor, or leave or reload the page. Inspect excludes stale layout moves
   with a notice. The button shows progress such as **Mapping 3 of 5…**.
   **Send** waits for attachments in progress. After 15 seconds, the AI
   receives every edit, with `unmapped: mapping did not finish within 15s`
-  on each unfinished lookup. Messages over 64 KB are refused.
-  Send their attachments one at a time.
+  on each unfinished lookup. Messages over 64 KB split automatically
+  into numbered parts. Each element block stays together. If one block
+  is too large, shorten it or edit fewer elements together.
   If the element left the page first (a client-side navigation
   re-rendered it), its changes are still attached, marked as such, and a
   warning says so. Without agnt's shell around the page, the browser asks
@@ -651,7 +656,7 @@ why. Your AI gets the same explanation with the edit.
 - Caps fail loudly, with a count: a selection holds at most 200 elements,
   the font picker reads at most 2,000 elements, the Layers tree shows at
   most 200 rows, the grid overlay draws at most 48 tracks per axis, a
-  message over 64 KB is refused (send its attachments one at a time), and
+  single block over 64 KB is refused, and
   source mapping stops fetching a stylesheet over 10 MB or a map over 5 MB.
 
 ## Watch it

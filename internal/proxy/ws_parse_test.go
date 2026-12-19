@@ -852,3 +852,16 @@ func TestParseDesignEdit_Sources(t *testing.T) {
 		t.Errorf("width source = %+v", got)
 	}
 }
+
+func TestParsePanelMessagePrompt(t *testing.T) {
+	for _, prompt := range []string{"part 1 of 2", "", "different"} {
+		data := map[string]interface{}{"payload": map[string]interface{}{"message": "part 1 of 2\ncontext", "prompt": prompt}}
+		msg := parsePanelMessage(data, "id", testTS, testURL)
+		assert.Equal(t, "part 1 of 2\ncontext", msg.Message)
+		if prompt == "different" {
+			assert.Nil(t, msg.Prompt)
+		} else {
+			assert.Equal(t, &prompt, msg.Prompt)
+		}
+	}
+}

@@ -128,7 +128,10 @@ const key = (t, k, mods = {}) => t.win.document.dispatchEvent(new t.win.Keyboard
   { key: k, bubbles: true, cancelable: true, ...mods }));
 const undo = (t) => key(t, 'z', { ctrlKey: true });
 const redo = (t) => key(t, 'z', { ctrlKey: true, shiftKey: true });
-const attach = (t) => press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+const attach = (t) => {
+  press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
+  press(t.win, t.panel().querySelector('[data-review-send]'));
+};
 
 function stubBarRect(bar, rect = { left: 100, top: 200, width: 200, height: 18 }) {
   const box = { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height, x: rect.left, y: rect.top };

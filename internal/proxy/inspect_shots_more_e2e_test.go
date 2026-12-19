@@ -315,7 +315,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	// ledgers for the 3D example. Source mapping may delay their arrival.
 	attach := func(t *testing.T, match string, count int, dst *string) {
 		t.Helper()
-		do(t, `q('#__devtool-style-attach-btn').click();`)
+		do(t, `q('#__devtool-style-attach-btn').click(); q('[data-review-send]').click();`)
 		blocks := "ind.state.attachments.filter(a => " + match + ")"
 		wait(t, fmt.Sprintf("%s.length === %d", blocks, count))
 		evalJSON(ctx, t, helpers+"return "+blocks+`.map(a => a.type === 'style-edit' ?
