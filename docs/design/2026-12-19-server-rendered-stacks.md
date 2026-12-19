@@ -187,7 +187,7 @@ WordPress redirects to the port in `home_url()` when a request's port differs
 (source, [canonical.php](https://github.com/WordPress/WordPress/blob/master/wp-includes/canonical.php)).
 The proxy sends the target's own `Host`, so WordPress sees its own port, and
 it rewrites the `Location` of any redirect that still happens. The fixture
-proves both (§ 10, Phase 2).
+proves both (§ 10, Phase 1c).
 
 **Markup, natively (no plugin).**
 
@@ -336,7 +336,7 @@ only:
   [is_main_query](https://developer.wordpress.org/reference/functions/is_main_query/))
   on a front-end HTML request, as `BEGIN db:post/<get_the_ID()>`, the post
   WordPress reports as current, which inside a nested secondary loop is that
-  loop's post (Phase 2b tests both). The span proves the markup is the output
+  loop's post (Phase 2 tests both). The span proves the markup is the output
   of that post's `the_content` filtering, which includes dynamic blocks and
   plugin filters; the message says so. Anywhere else the plugin writes
   nothing, and the content claim falls back to the native rules.
@@ -742,7 +742,7 @@ Every daemon read for provenance goes through one reader with one contract:
 | Bundle, import, REST fetches | origins above | `text/css`, `application/json` | 10 MB stylesheet, 5 MB map (the on-page editors § 11 limits), 256 KB JSON | 5 s |
 
 The security boundary review (`security-boundary-review` skill) covers this
-contract in Phase 0b.
+contract in Phase 1b.
 
 ## 4. Markup → template: mechanisms
 
@@ -864,8 +864,8 @@ extension points only, each emitting the § 4.1 format:
 
 | Stack | Package | Extension points | Gives |
 |---|---|---|---|
-| WordPress ≥ 6.1 | mu-plugin (Phase 2b) | `wp_before_load_template` / `wp_after_load_template`, `template_include` at `PHP_INT_MAX` (recorded, unchanged), `render_block` for `core/template-part`, `the_content` in the main loop | classic headers, footers and parts `mapped`; main template recorded (classic: `mapped`; block: `template-canvas.php`, so the block template stays `inferred`); template parts and main-loop post content `mapped` (theme file or `db:`) |
-| ASP.NET MVC / Razor Pages | NuGet, Development only (Phase 6, probe-gated) | `DiagnosticListener` for `BeforeViewPage` / `AfterViewPage`, writing to the page's `ViewContext.Writer`; skips `_ViewStart.cshtml` | views, partials, layouts `mapped`; not Blazor components. If the probe fails, the package is dropped and ASP.NET stays at scope-based mapping |
+| WordPress ≥ 6.1 | mu-plugin (Phase 2) | `wp_before_load_template` / `wp_after_load_template`, `template_include` at `PHP_INT_MAX` (recorded, unchanged), `render_block` for `core/template-part`, `the_content` in the main loop | classic headers, footers and parts `mapped`; main template recorded (classic: `mapped`; block: `template-canvas.php`, so the block template stays `inferred`); template parts and main-loop post content `mapped` (theme file or `db:`) |
+| ASP.NET MVC / Razor Pages | NuGet, Development only (Phase 7, probe-gated) | `DiagnosticListener` for `BeforeViewPage` / `AfterViewPage`, writing to the page's `ViewContext.Writer`; skips `_ViewStart.cshtml` | views, partials, layouts `mapped`; not Blazor components. If the probe fails, the package is dropped and ASP.NET stays at scope-based mapping |
 | Django | none (D4) | | |
 | Laravel | none (D3) | | |
 
@@ -889,7 +889,7 @@ attribute when a theme loads a template part there; the § 4.1 reader detects
 it at runtime and reports the file, and the fixtures include such a case.
 Comment nodes generate no boxes and `:empty` ignores them (Selectors 3), and
 the annotators write no text outside the comment. A comment can still change
-script behaviour that walks `childNodes`, so the Phase 2b and Phase 6 tests
+script behaviour that walks `childNodes`, so the Phase 2 and Phase 7 tests
 compare `document.title`, the attribute values of the fixture's
 template-made elements, and the framework's own DOM updates with and without
 the annotator, beside the pixel diff.
@@ -1003,7 +1003,7 @@ For the snapshot this record is the `markup` member of the per-node
 provenance. The snapshot path owns node ids and message shape (snapshot to
 Figma § 11, Q1 and Q2); this spec adds one member and changes nothing else.
 A JSON Schema for the record (`markup.schema.json`) and a shared golden
-(`markup-snapshot.json`, three nodes) are Phase 0a deliverables; the contract
+(`markup-snapshot.json`, three nodes) are Phase 1a deliverables; the contract
 test validates every formatter fixture against the schema and checks the
 golden against whichever form the snapshot path chooses (inline member or
 side table keyed by node id), so the two pieces of work cannot drift without
@@ -1030,11 +1030,13 @@ markup: no Rails view annotations on this page; to add them, put config.action_v
 
 agnt never edits project files. When a `hint` is present, the Inspect panel
 shows one muted row per page, "Map elements to templates: <setting> in
-<file>", with **Copy** and **Dismiss** (remembered per project). The same hint
-appears once in the AI message. If the user asks the AI to make the change,
-the AI does it through its normal, user-approved edit; agnt has no apply
-button (D6 asks whether to add **Ask AI to add it**, which would only draft
-that request).
+<file>", with **Copy**, **Dismiss** (remembered per project) and **Ask AI to
+add it**. The row is generic: it renders any record's `hint`. On WordPress
+the first hint is the dev plugin's install line (Phase 2); in Phase 1 the row
+is exercised by fixture hints. The same hint
+appears once in the AI message. **Ask AI to add it** (D6) drafts that
+request for the AI; the AI makes the change through its normal,
+user-approved edit. agnt has no apply button and edits nothing itself.
 
 The `currentpage` tool reports the page's provenance sources so the AI can
 plan before the user selects anything:
@@ -1068,10 +1070,10 @@ and bounded:
   selection or snapshot cancels outstanding work for an older one.
 - **Measured, not assumed:** `BenchmarkSnapshotProvenance` runs on a
   synthetic project of 5,000 template files and 500 stylesheets (generated,
-  no real app data) with a 1,000-node snapshot, cold and warm. Phase 0b is
+  no real app data) with a 1,000-node snapshot, cold and warm. Phase 1b is
   done only when the warm run resolves every node within the budget on a
   fleet runner and the cold run resolves at least 90% of them; the numbers go
-  in the phase report. After Phase 0b the benchmark runs in the nightly stack
+  in the phase report. After Phase 1b the benchmark runs in the nightly stack
   E2E job (`make bench-provenance`) and fails on a regression past those
   thresholds.
 
@@ -1116,7 +1118,7 @@ every dependency. Same shape everywhere:
 | Stack | Contents | Runs with | Licence |
 |---|---|---|---|
 | Rails | ERB layout/view/partial, one ViewComponent, Propshaft, tailwindcss-rails; matrix: 7.1 generated (annotations commented out), 7.2, 8.0 and 8.1 (BEGIN-comment newline) | `ruby:3.4` image, `bin/rails server` | fixture Apache-2.0; Rails MIT |
-| WordPress | a block theme (templates, parts, `theme.json` with `settings.custom`, one style variation), a classic child theme of a classic parent, a custom post type shown in REST and one not, posts of lorem ipsum; the mu-plugin for Phase 2b | Playground CLI `server` with explicit `--mount` of each theme (and the mu-plugin) under `wp-content`, pinned `--wp` and `--php` versions (PHP in WebAssembly, SQLite); a second job on the official `wordpress` + `mariadb` images with the same mounts for the Apache path. Both jobs run the child-theme cases | theme GPL-2.0-or-later in its own directory (D5); WordPress GPL |
+| WordPress | a block theme (templates, parts, `theme.json` with `settings.custom`, one style variation), a classic child theme of a classic parent, a custom post type shown in REST and one not, posts of lorem ipsum; the mu-plugin for Phase 2 | Playground CLI `server` with explicit `--mount` of each theme (and the mu-plugin) under `wp-content`, pinned `--wp` and `--php` versions (PHP in WebAssembly, SQLite); a second job on the official `wordpress` + `mariadb` images with the same mounts for the Apache path. Both jobs run the child-theme cases | theme GPL-2.0-or-later in its own directory (D5); WordPress GPL |
 | ASP.NET | a solution with a Razor Pages app (an MVC area, a Blazor component page) and a Razor class library with its own scoped component and `wwwroot`; `.cshtml.css` and `.razor.css` with `::deep`, a pseudo-element, a selector list, `@media` and `@keyframes`; a shared and a custom `CssScope`; one view with no scoped CSS; a `@section`; Bootstrap in `wwwroot/lib`; `MapStaticAssets` on | `mcr.microsoft.com/dotnet/sdk:10.0`, `dotnet run --no-launch-profile` with `ASPNETCORE_ENVIRONMENT=Development` on http | fixture Apache-2.0; ASP.NET MIT; Bootstrap MIT |
 | Laravel | Blade layout/view/component, a Livewire 3 and a Livewire 4 variant, Vite + Tailwind v4 with both CSS delivery paths | `php:8.4-cli` + Composer + Node; `php artisan serve` and `npm run dev` as two processes (no `pcntl` dependency) | fixture Apache-2.0; Laravel and Livewire MIT |
 | Django | DTL templates with `extends`, an overridden `block`, `include`; one Jinja2 template; a project `static/` and an app `static/` with a same-named file; a collected copy with admin static | `python:3.13` image, `manage.py runserver` | fixture Apache-2.0; Django BSD-3 |
@@ -1173,44 +1175,49 @@ All tests use the § 8 fixtures; done-when criteria mean "matches
 expects candidates, a shared scope expects candidates). Every guard is
 mutation-checked once (break it, see a behavioural assertion fail, restore).
 
-Order by value and effort:
+Order (user decision D1, 2026-12-19): **WordPress first**, then its dev
+plugin, then ASP.NET, Laravel and Django; **Rails last**. The shared pipeline
+is proven on WordPress rather than on Rails, the cheapest stack, because
+WordPress is the most valuable: "WordPress is used by 57.3% of all the
+websites whose content management system we know. This is 37.6% of all
+websites" ([W3Techs](https://w3techs.com/technologies/details/cm-wordpress), 2026-12-19).
+Rails moves forward only if the shared pipeline needs proving on a stack with
+native annotations before the WordPress plugin lands.
 
-- **Rails** is cheapest (annotations exist, on by default since 7.2) and
-  proves the whole pipe end to end.
-- **WordPress** is the most valuable: "WordPress is used by 57.3% of all the
-  websites whose content management system we know. This is 37.6% of all
-  websites" ([W3Techs](https://w3techs.com/technologies/details/cm-wordpress), 2026-12-19).
-  It needs new detection, REST lookups and inference: medium effort.
-- **ASP.NET** gets `mapped` results with no setup wherever scoped CSS is
-  used: low-to-medium effort.
-- **Laravel** and **Django** have no documented per-element signal and no
-  recommended annotator; they get candidates (plus Livewire names), so they
-  come last.
+| Phase | Content | Depends on |
+|---|---|---|
+| 1 | Shared pipeline (1a record, 1b reader and searches) and WordPress native | nothing |
+| 2 | WordPress dev plugin, with the comment walk | 1 |
+| 3 | ASP.NET | 1 |
+| 4 | Laravel | 1 |
+| 5 | Django | 1 |
+| 6 | Rails | 1, and the comment walk from 2 |
+| 7 | ASP.NET annotator: only if its probe passes and a user asks for it | 3 |
 
-### Phase 0a: record and Rails reader
+### Phase 1a: shared record, proven on WordPress
 
-The record and its JSON Schema (§ 6.1), `markup-snapshot.json`, the comment
-walk (§ 4.1), the `markup:` message line, the hint row, `currentpage`
-sources, and the fixture harness, run against **checked-in golden HTML only**
-(the live Rails container comes in Phase 1). It starts with a
+The record and its JSON Schema (§ 6.1), `markup-snapshot.json`, the
+`markup:` message line, the hint row with **Copy**, **Dismiss** and **Ask AI
+to add it** (D6), `currentpage` sources, and the fixture harness, run against
+**checked-in WordPress golden HTML**. The record is standalone: agnt attaches
+it to an element in the AI message now, and to the snapshot's per-node record
+when the snapshot path takes it (§ 6.1). It starts with a
 **contract-and-counterexample gate**: the schema, the golden, `expected.json`
-for the Rails goldens, and a shared negative-outcome table (unbalanced spans,
-named-yield layouts, partial searches, semantically different CSS that
-canonicalises closely, conflicting signals) are written and reviewed first.
-No later phase ships while any row of that table yields a `mapped` claim.
+for the WordPress goldens, and a shared negative-outcome table (partial
+searches, semantically different CSS that canonicalises closely, conflicting
+theme signals, REST unavailable) are written and reviewed first. No later
+phase ships while any row of that table yields a `mapped` claim.
 
-Tests: `markup-annotations.test.js` (balanced, nested, unbalanced END with
-both paths in the reason, pre-doctype BEGIN, literal annotation text in
-`<title>`, Turbo Frame subtree replacement marks the walk stale, node and
-time budgets, named-yield layout → `content-for-search`); schema validation
-of every `markup-*` formatter fixture; the `markup-snapshot.json` contract
-test; `TestNegativeOutcomes_NoFalseMapped`.
+Tests: schema validation of every `markup-*` formatter fixture; the
+`markup-snapshot.json` contract test; `TestNegativeOutcomes_NoFalseMapped`;
+`markup-hint.test.js` (Copy, Dismiss remembered per project, Ask AI drafts
+a request and edits nothing).
 
-Done when: Rails golden pages give every claim status in both formatters,
-all fixtures validate against the schema, and the negative table yields no
-`mapped` claim.
+Done when: WordPress golden pages give every claim status the native
+mechanisms produce in both formatters, all fixtures validate against the
+schema, and the negative table yields no `mapped` claim.
 
-### Phase 0b: reader, indexes and searches
+### Phase 1b: reader, indexes and searches
 
 The access contract (§ 3.3), the indexes and rule search (§ 3.2, § 6.4), the
 text matcher (§ 4.7).
@@ -1226,24 +1233,9 @@ Done when: the reader refuses every case above; the benchmark meets § 6.4's
 numbers on a fleet runner; the security boundary review is recorded;
 `make test-js` and the touched packages pass with `-race`.
 
-Phase 1 can start once 0a is done; it needs 0b only for its CSS tests.
 
-### Phase 1: Rails
 
-Tests: `TestRails_AnnotationGoldens` (7.2, 8.0, 8.1), `rails-chain.test.js`
-(layout → view → partial, partial used twice, `content_for` element →
-candidates from `content-for-search`, database text does not demote the
-file), `TestRails_NoAnnotationsHint` (generated 7.1 file with the
-commented-out line → hint; uncommented `true` with no annotations → "an
-assignment exists" and no hint), `TestRails_PropshaftDigestRuleSearch`,
-`TestRails_SprocketsRequireTree` (on a Sprockets variant of the fixture),
-`TestRails_BuildsLabelledGenerated`, `TestRails_TailwindRailsNoMapHint`,
-stacke2e `TestStack_Rails`.
-
-Done when: every fixture element matches `expected.json` on all four Rails
-versions, and a plain stylesheet rule maps to `file:line`.
-
-### Phase 2: WordPress (native)
+### Phase 1c: WordPress (native)
 
 Tests: `TestDetect_WordPress{FullInstall,Bedrock,ThemeRepo,ChildThemeRepo,PluginRepo,ClassicThemeWithThemeJSON}`,
 `TestDetect_WPLocalStacks` (wp-env with and without `port`, DDEV, Lando,
@@ -1262,7 +1254,14 @@ Done when: a theme repo opened in agnt starts or attaches to WordPress
 through the proxy without a port redirect, and every fixture element on both
 themes matches `expected.json`.
 
-### Phase 2b: WordPress mu-plugin (after D2)
+### Phase 2: WordPress dev plugin (D2)
+
+This phase also builds the comment walk (§ 4.1), which the plugin's spans
+need and Rails reuses in Phase 6. Walk tests: `markup-annotations.test.js`
+(balanced, nested, unbalanced END with both paths in the reason,
+pre-doctype BEGIN, literal annotation text in `<title>`, subtree
+replacement marks the walk stale, node and time budgets).
+
 
 Tests: `TestWPPlugin_LogicalPaths` (theme, parent theme, plugin, core;
 container paths in both jobs), `TestWPPlugin_LoadTemplateSpansBalanced`,
@@ -1281,7 +1280,7 @@ plugin, `document.title` and template-made attribute values unchanged,
 block-editor preview still loads.
 
 Done when: every element the plugin covers (§ 4.6) is `mapped` per
-`expected.json`, other elements keep their Phase 2 status, and the pixel diff
+`expected.json`, other elements keep their Phase 1c status, and the pixel diff
 is zero.
 
 ### Phase 3: ASP.NET
@@ -1326,7 +1325,7 @@ public BSD-licensed repositories, so no private app data), recording how
 many sampled elements get a candidate and how many static rules are
 `inferred` versus `candidates`. If text match yields a usable top candidate
 for fewer than half the sampled elements, the phase ships the host-safe tier
-and Phase 0b's generic behaviour only, and the container E2E job is deferred.
+and Phase 1b's generic behaviour only, and the container E2E job is deferred.
 
 Tests: `TestDjango_StaticDuplicatesPrecedenceUnknown`,
 `TestDjango_PossibleCollectedCopy` (manifest indicator, admin-copy indicator,
@@ -1339,7 +1338,22 @@ Done when: every fixture element matches `expected.json`; authoring
 candidates are always kept beside possible collected copies; duplicates say
 precedence is unknown.
 
-### Phase 6: ASP.NET annotator (after D2, probe-gated)
+### Phase 6: Rails
+
+Tests: `TestRails_AnnotationGoldens` (7.2, 8.0, 8.1), `rails-chain.test.js`
+(on the Phase 2 comment walk: layout → view → partial, partial used twice, `content_for` element →
+candidates from `content-for-search`, database text does not demote the
+file), `TestRails_NoAnnotationsHint` (generated 7.1 file with the
+commented-out line → hint; uncommented `true` with no annotations → "an
+assignment exists" and no hint), `TestRails_PropshaftDigestRuleSearch`,
+`TestRails_SprocketsRequireTree` (on a Sprockets variant of the fixture),
+`TestRails_BuildsLabelledGenerated`, `TestRails_TailwindRailsNoMapHint`,
+stacke2e `TestStack_Rails`.
+
+Done when: every fixture element matches `expected.json` on all four Rails
+versions, and a plain stylesheet rule maps to `file:line`.
+
+### Phase 7: ASP.NET annotator (probe-gated, on request)
 
 Probe first: comments land around views, partials and layouts and never
 inside Tag Helper output; `_ViewStart` is skipped; the content-type question
@@ -1366,31 +1380,25 @@ is zero.
 | Snapshot provenance is slow on large projects | shared index, deduplication, node and time budgets with loud `not_found` |
 | Brownfield apps with several stacks (a Django API and a WordPress front end) | detection lists every stack found; each page reports the stack whose markers it carries |
 
-## 12. Decisions for the user
+## 12. Decisions (user, 2026-12-19)
 
-1. **D1, order.** Recommended: Rails → WordPress → ASP.NET → Laravel → Django
-   (§ 10). The alternative is WordPress first for its reach, at the cost of
-   proving the shared pipe on the harder stack.
-2. **D2, annotators.** Build agnt-owned dev packages that run inside the
-   user's app (a WordPress mu-plugin and a NuGet package to publish and
-   maintain), or stay with what the frameworks give. Recommended: the
-   WordPress mu-plugin as Phase 2b, right after Phase 2, because it turns
-   classic-theme inference into `mapped`; the NuGet package only on demand,
-   and only if its probe passes.
-3. **D3, Laravel annotator** would depend on `Blade::precompiler`, public but
-   not in Laravel's docs, and has the inheritance problems in § 2.4.
-   Recommended: no; Laravel stays at Livewire names and candidates.
-4. **D4, Django annotator.** Recommended: no, for the reasons in § 2.5.
-5. **D5, WordPress fixture licence.** Keep the fixture theme in this
-   Apache-2.0 repository under GPL-2.0-or-later in its own directory with its
-   own `LICENSE` (test data, never built into agnt), or generate it at test
-   time.
-6. **D6, hint action.** Copy and Dismiss only, or also **Ask AI to add it**,
-   which drafts the request (agnt still edits nothing).
-7. **D7, free or Pro.** Recommended: all free; it is part of Inspect and the
-   AI message, like CSS source mapping.
-8. **D8, CI cost.** Stack E2E nightly and on relevant changes, plus the
-   weekly newest-release job (recommended), or on every push.
+1. **D1, order.** WordPress first, then ASP.NET, Laravel and Django. Rails
+   only if the shared pipeline needs proving first; otherwise last (§ 10).
+2. **D2, annotators.** The WordPress dev plugin: yes, right after the
+   WordPress phase (Phase 2). The ASP.NET helper only if its feasibility
+   probe passes and someone asks for it (Phase 7).
+3. **D3, Laravel annotator:** no. Laravel stays at Livewire names and
+   candidates.
+4. **D4, Django annotator:** no.
+5. **D5, WordPress test theme:** kept in this repository with its own
+   GPL-2.0-or-later `LICENSE` file, in its own directory; test data, never
+   built into agnt.
+6. **D6, hint actions:** **Copy**, **Dismiss** and **Ask AI to add it**,
+   which drafts the request for the AI. agnt edits nothing itself.
+7. **D7:** all of this is free.
+8. **D8, container tests:** nightly (and on changes to the fixtures or the
+   provenance code), plus a weekly run against the newest framework
+   releases.
 
 ## Non-goals
 
