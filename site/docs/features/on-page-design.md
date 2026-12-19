@@ -84,13 +84,20 @@ Inspect needs a unique ID, item key, link or image source to recognize the origi
 
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. **Layers** appears when the snapshot has more than one node. A frame with a single text child shares its row, such as **li · First step**. Selecting the text reveals its own row. Edits refresh the label and long labels end at a word boundary with an ellipsis. The **Name** field belongs to ordinary boards. With no tool open, **Capture notes** lists the original window and component widths and snapshot limits. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check it for skipped content and unresolved images.
 
-Select one item and expand a group in **Properties** to edit colour, typography, spacing, borders, size, flex or grid. Edits start in the base style unless the Inspect scope matches a minimum-width override. Without overrides, **Full screen** starts at the captured component width on Base. Mobile, Tablet and Desktop still select their saved widths. Select a breakpoint explicitly to edit an override. Breakpoints use the component container’s width. Clear a field to remove its declaration at that width. Undo and redo work on the board. For each CSS change, **Send to AI** includes verified source locations where available.
+Select one item and expand a group in **Properties** to edit colour, typography, spacing, borders, size, flex or grid. Edits start in the base style unless the Inspect scope matches a minimum-width override. Without overrides, **Full screen** starts at the captured component width on Base. Mobile, Tablet and Desktop still select their saved widths. Select a breakpoint explicitly to edit an override. Breakpoints use the component container’s width. Clear a field to remove its declaration at that width. Undo and redo work on the board.
+
+The pickers from Inspect work here too. They change the board, never the page:
+
+- **Colour**, **background** and **border colour** have a swatch. **Mix** opens the colour mixer with a contrast readout.
+- **Font** (**Aa**) lists the page’s font tokens, the fonts the page declares and the installed fonts it names. A note appears if the board may show a fallback.
+- **Box shadow** and **text shadow** open the layer editor. A layer you turn off is remembered until you close the board.
+- **Tokens** appear in a menu beside colours, sizes, spacing and radii when the page defines a match. The board keeps the token, such as `var(--brand)`, and your AI is told to use the token and not its value. Tokens are read at capture. If a stylesheet cannot be read, the capture notes say that the list may be incomplete.
 
 Open **Properties › Design tools**. The board shows the families used by the selected item. Choose **More tools** to add a new effect or animation. Choose **‹ Tools** or press **Esc** to return to the tool button. Expand **CSS** below a visual editor to edit its declaration directly. **All properties** keeps Arrange, style groups and other tools available while you edit. **Open in Redesign** takes you straight to the requested editor, even if the item has no settings for it yet.
 
 - **Grid** appears for a grid or its direct children. Select the grid for **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child for **Placement**. Column numbers run along the bottom and row numbers down the right. The corner and drag handles stay clear. Each label also carries the negative equivalent in its title and accessible name. With auto-fill or auto-fit you can still edit tracks. Placement cannot verify the lines, so the handles and line pickers are unavailable. Expand **CSS** to type the placement directly, or edit `grid-column`, `grid-row` or `grid-area` under **All properties › Grid** or in Inspect.
 - **Motion** includes **Transition**, **Animation** and **Keyframes**. Name the animation, edit stops at offsets such as 0%, 50% and 100%, then choose **Apply keyframes**. Each item has one definition across widths. If Inspect cannot identify one readable animation, the board explains what it skipped.
-- **Shape** includes **Clip** for dragging shape points and **Mask** for gradients or uploaded images. Edit stops, size and position directly. **More mask options** opens automatically when repeat, mode or composite differs from its default. If zoom or a transform prevents accurate positioning, use 100% zoom or the CSS field.
+- **Shape** includes **Clip** for dragging shape points and **Mask** for gradients or uploaded images. Edit stops, size and position directly. **More mask options** opens automatically when repeat, mode or composite differs from its default. Under a transform or CSS zoom the canvas handles are hidden and the fields still work.
 - **Effects** includes **Filter**, **Backdrop filter** and **Blend**. Filter sliders show the amount, angle or radius. In **Blend**, choose layer blending, background blending or isolation.
 - **Transform** groups **Transform**, **Origin** and **3D**. In **Transform**, choose **Function list** or individual translate, rotate and scale values. **3D** offers transform style, perspective, perspective origin and backface visibility.
 
@@ -110,9 +117,26 @@ Double-click text in the copy or select it and press **Enter**. Select words and
 
 On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also finishes the edit. Undo restores the whole session in one step. If a block contains images or other sections, choose the text itself.
 
-Select an image to edit **Alt text**. **Colour** starts closed for images. Choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
+Select an image to edit **Alt text**. **Colour** starts closed for images. Choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. **Save**, **Share** and **Send to AI** wait for uploads and stop if one fails.
 
-**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. The first line names the component and page and counts changed nodes by kind. A heading with new text and colour counts once overall and once in each category. The details include moves, breakpoint overrides and the unchanged count. Added nodes include text, image paths, base styles, breakpoint styles and keyframes where present. Uploaded image paths start at `.agnt/designs/assets/`. Only container rules matching the component, a descendant or an ancestor count as unchecked, plus selectors the browser cannot parse. Inline formatting appears with the block’s text. Separate edits such as a nested span’s keyframe stops stay visible. **Computed at capture** gives the value the browser showed. Finding no declaration on the element alone cannot prove inheritance. Inspect looks up file and line only for rules that win a captured property among the readable styles. Even when the same node moves or its content changes, each edited property shows its old and new values and the original winning rule, or a reason the source could not be verified. Moves and content edits stay together as design changes. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
+Choose **Send to AI** when the design is ready. A review opens first, on the board:
+
+- **Before and After** show the captured component and your version side by side, at the same scale. If you edited several widths, a menu switches between them.
+- **The list** names each changed element and what changed. Point at a line, or move to it with Tab, to outline that element in both pictures.
+- **Notes** say what could not be captured or drawn faithfully, such as a placeholder or a missing token.
+- **Also sends from the panel** lists attachments already waiting in the agnt panel. They go with the message.
+
+Add a note if you want one. Press **Enter** or **Send to AI** to save and send, or **Esc** or **Back** to keep editing. A draft you typed in the panel stays there. If the board, its file or the attachments change while the review is open, it shows the update and asks you to send again.
+
+Your AI receives the saved HTML, a board JSON file with the original snapshot, and a message that lists:
+
+- the component, the page and the number of changed nodes by kind
+- each edit with its old value, new value and width. A base value comes first, then its overrides from the narrowest width up
+- the file and line of the winning rule where Inspect could verify it. **Unmapped** means it could not. **Computed at capture** gives the value the browser showed when no declaration was found on the element itself
+- text with its inline formatting, moves, links and attributes. Uploaded images appear as paths under `.agnt/designs/assets/`
+- what the snapshot could not include
+
+If you came from a state such as `:hover`, the message keeps CSS changes to that state and asks the AI to leave the at-rest rules alone. Text, images, attributes and structure apply everywhere. The JSON contains page content, so review it before sharing.
 
 **Publishing a board** includes uploaded and embedded images. Replace any image loaded from the preview with an upload before publishing. Otherwise viewers see “Image unavailable”. The publish result tells you how many images and absolute web links were removed. Board files and their folders must be real files and directories. A symlink stops the operation and the error identifies it.
 
