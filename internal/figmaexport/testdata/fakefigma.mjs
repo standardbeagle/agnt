@@ -130,6 +130,9 @@ if (input.change === 'delete') remove(target.id)
 if (input.change === 'duplicate') {
   const copy = create(target.type, lookup(target.parent))
   nodes[copy.id].data = { ...target.data }
+  // Before the original: a search that keeps the last match would miss it.
+  const order = nodes[target.parent].children
+  order.unshift(order.pop())
 }
 if (input.change === 'partial') {
   const anchor = Object.values(nodes).find(n => n.data.p === 'notes')
