@@ -515,7 +515,9 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | track `Npx` | FIXED | maps |
 | track `1fr` (all fr tracks equal) | FLEX | maps (confirmed in Phase 0) |
 | unequal `fr` weights (`1fr 2fr`) | FLEX with `value` as the weight (`{type: 'FLEX', value: 2}`) | maps (Phase 0: 1:2 tracks measured 384 and 768 px, as in Chrome) |
-| `auto`, `min-content`, `max-content` | HUG (the track type exists) | approximates (CSS intrinsic sizing differs) |
+| `auto` that stretches: no `fr` track, default `justify-content` or `align-content` | FLEX; several share the space in their current proportions | maps for one track, approximates for several |
+| `auto` beside an `fr` track, or packed | HUG | maps |
+| `min-content`, `max-content` | HUG | approximates (CSS intrinsic sizing differs) |
 | `minmax(a, b)` tracks | the computed size, FIXED | approximates |
 | `repeat(auto-fit / auto-fill, minmax(…))` | the **computed** track count at the snapshot width, FLEX tracks; for `auto-fit`, not counting the empty tracks Chrome reports at 0 px | approximates: the count is frozen at that width; the limit says "reflows to N columns in CSS; fixed at 3 here" |
 | `grid-column` / `grid-row` spans and lines | anchor index + span; spanning children set to Fill (Figma requires it) | maps (confirmed in Phase 0) |
