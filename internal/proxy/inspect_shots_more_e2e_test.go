@@ -903,7 +903,7 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
 	require.True(t, optimal, "grid panel should minimize overlap")
 	var visible []string
 	evalJSON(ctx, t, `return Array.from(__i.croot().querySelectorAll(
-      '[data-palette-home],#__devtool-palette,[data-transform-handle],[data-layout-move-grip]'))
+      '[data-quick-toggle],[data-palette-home],#__devtool-palette,[data-transform-handle],[data-layout-move-grip]'))
       .filter(n => n.getClientRects().length).map(n => n.id || n.outerHTML.slice(0, 80));`, &visible)
 	require.Empty(t, visible, "the sheet should hide the quick row and handles")
 	for step, left := range []bool{false, true, false} {
@@ -928,9 +928,14 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
 		}
 	}
 
-	require.NoError(t, cdp.Run(ctx,
-		cdp.Evaluate(`__i.panel().querySelector('[data-grid-areas-editor] [data-popover-close]').click()`, nil),
-		cdp.Poll(`__i.panel().querySelector('[data-palette-home] #__devtool-palette').getClientRects().length > 0`, nil)))
+	realClick(ctx, t, pointOf(ctx, t, `__i.panel().querySelector('[data-grid-areas-editor] [data-popover-close]')`, "Close"))
+	// Restoring a low saved placement can leave only the Quick disclosure.
+	var collapsed bool
+	evalJSON(ctx, t, `return !!__i.panel().querySelector('[data-quick-toggle][aria-expanded=false]')?.offsetHeight;`, &collapsed)
+	if collapsed {
+		realClick(ctx, t, pointOf(ctx, t, `__i.panel().querySelector('[data-quick-toggle]')`, "Quick"))
+	}
+	require.NoError(t, cdp.Run(ctx, cdp.Poll(`__i.panel().querySelector('[data-palette-home] #__devtool-palette').getClientRects().length > 0`, nil)))
 
 	// A low, saved left placement clears the heading, so avoiding the
 	// selection alone cannot protect the launcher here.

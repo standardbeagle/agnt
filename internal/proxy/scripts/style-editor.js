@@ -896,6 +896,7 @@
   function populatePanelContent(panel, element) {
     var content = panel ? panel.querySelector('#__devtool-style-content') : null;
     if (!content) return;
+    if (panel._menuObserver && state.boxModelContainer) panel._menuObserver.unobserve(state.boxModelContainer);
     content.innerHTML = '';
     state.sections = [];
     if (!element) return;
@@ -905,6 +906,8 @@
     }
     state.boxModelContainer = renderBoxModel(element, scrollToBoxModelInput);
     content.appendChild(state.boxModelContainer);
+    // Folding the diagram moves property rows even if the scrollport stays the same size.
+    if (panel._menuObserver) panel._menuObserver.observe(state.boxModelContainer);
 
     var variables = discoverCSSVariables(element);
     var varUsage = buildVariableUsageMap(element, variables);
@@ -2775,6 +2778,9 @@
       var compact = header.scrollHeight + 144 > room;
       panel.toggleAttribute('data-compact-box', compact);
       header.style.maxHeight = Math.max(32, room - (compact ? 33 : 0)) + 'px';
+      // Rules caps the content height. A shorter header can move the
+      // scrollport without resizing it, so its observer alone misses this.
+      panel._syncMenus();
     }
     if (window.ResizeObserver) {
       panel._headerObserver = new ResizeObserver(fitHeader);
@@ -2840,12 +2846,17 @@
     // Fit the outer sheet first, then any menu anchored inside it.
     panel._syncMenus = function() {
       Array.prototype.forEach.call(panel.querySelectorAll('[data-menu-mode]'), function(menu) {
-        if (menu.dataset.uiKit === 'popover' && menu.dataset.menuMode === 'sheet') fitSheet(menu, content.getBoundingClientRect());
-        else if (menu._anchorEl && panel.contains(menu._anchorEl)) placeMenu(menu._anchorEl, menu, panel);
+        if (menu.dataset.uiKit === 'popover' && menu.dataset.menuMode === 'sheet') {
+          fitSheet(menu, content.getBoundingClientRect());
+          if (content.contains(menu._anchorEl)) revealInPanel(menu._anchorEl, panel);
+        } else if (menu._anchorEl && panel.contains(menu._anchorEl)) placeMenu(menu._anchorEl, menu, panel);
         else if (menu._closeMenu) menu._closeMenu();
       });
     };
-    if (window.ResizeObserver) new ResizeObserver(panel._syncMenus).observe(content);
+    if (window.ResizeObserver) {
+      panel._menuObserver = new ResizeObserver(panel._syncMenus);
+      panel._menuObserver.observe(content);
+    }
     new MutationObserver(panel._syncMenus).observe(panel, { attributes: true, attributeFilter: ['style'] });
 
     // Bottom bar
@@ -3816,6 +3827,7 @@
     window.removeEventListener('resize', resizePanel);
     if (state.panel && state.panel._launcherObserver) state.panel._launcherObserver.disconnect();
     if (state.panel && state.panel._headerObserver) state.panel._headerObserver.disconnect();
+    if (state.panel && state.panel._menuObserver) state.panel._menuObserver.disconnect();
     layersOpen = false;
     if (extensions.layout) extensions.layout.hide();
     if (typeof state.activeMenuCloser === 'function') {

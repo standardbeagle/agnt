@@ -103,6 +103,14 @@ out.menu = rect(m); out.content = rect(content); out.panel = rect(p);
 out.header = content.getBoundingClientRect().top;
 var mr = out.menu, cr = out.content, pr = out.panel, e = 0.5;
 var problems = [];
+// A sheet intentionally covers its trigger, but the row must remain in
+// the scrollport as Quick and the box model change size underneath it.
+var trigger = p.querySelector(%q);
+if (content.contains(trigger)) {
+  var row = rect(trigger.closest('[data-property-row]') || trigger);
+  if (row.b <= row.t || row.t < cr.t - e || row.b > cr.b + e)
+    problems.push('anchor row outside content ' + JSON.stringify(row));
+}
 Array.prototype.forEach.call(m.querySelectorAll('button'), function(button) {
   if (!button.getClientRects().length || button.hasAttribute('data-cascade-rule')) return;
   if (button.querySelector('[data-font-sample]')) {
@@ -287,7 +295,7 @@ func TestE2E_Inspect_PopoversStayInThePanel(t *testing.T) {
 						require.NoError(t, cdp.Run(ctx, cdp.Sleep(250*time.Millisecond)))
 						name := pin.name + "/" + spot
 						var got popoverRect
-						evalJSON(ctx, t, fmt.Sprintf(popoverMeasureJS, k.popover, k.popover, k.kind, name), &got)
+						evalJSON(ctx, t, fmt.Sprintf(popoverMeasureJS, k.popover, k.popover, k.kind, name, k.button), &got)
 						if !got.Opened {
 							failures = append(failures, fmt.Sprintf("%s %s: did not open", k.kind, name))
 							continue

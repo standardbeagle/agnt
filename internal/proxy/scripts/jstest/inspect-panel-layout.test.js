@@ -401,6 +401,33 @@ describe('Inspect panel layout: placeMenu', () => {
     expect(content.scrollTop).toBe(0);
   });
 
+  it('refits Rules and reveals its row when only the header or diagram resizes', async () => {
+    const t = await boot();
+    const resize = new Map();
+    t.win.ResizeObserver = class {
+      constructor(callback) { this.callback = callback; }
+      observe(node) { resize.set(node, this.callback); }
+      unobserve(node) { resize.delete(node); }
+      disconnect() {}
+    };
+    t.se.open(t.el('a'));
+    const panel = t.panel();
+    Object.defineProperty(panel, 'clientHeight', {value: 420});
+    const content = panel.querySelector('#__devtool-style-content');
+    const button = panel.querySelector('[data-cascade-button="width"]');
+    const row = button.closest('[data-property-row]');
+    stubRect(content, {left:20, top:100, width:360, height:169});
+    button.click();
+    const sheet = panel.querySelector('[data-cascade-popover]');
+    expect(sheet.style.top).toBe('100px');
+    stubRect(content, {left:20, top:96, width:360, height:169});
+    resize.get(panel.querySelector('[data-inspect-header]'))();
+    expect(sheet.style.top).toBe('96px');
+    row.scrollIntoView = vi.fn();
+    resize.get(panel.querySelector('[data-box-toggle]').parentElement)();
+    expect(row.scrollIntoView).toHaveBeenCalledWith({block: 'nearest'});
+  });
+
   it('returns below when menu fits below anchor, and aligns with the content box', async () => {
     const t = await boot();
     const doc = t.win.document;
