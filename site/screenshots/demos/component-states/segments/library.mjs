@@ -132,7 +132,7 @@ async function film(d) {
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   const rc = await designlib(d, 'STATES', {family: 'button', finding: fixed});
-  if (rc.recheck?.status !== 'resolved' || (rc.recheck.results || []).some((r) => r.status !== 'resolved')) throw new Error('recheck did not resolve both findings: ' + JSON.stringify(rc.recheck));
+  if (rc.recheck?.status !== 'resolved' || (rc.recheck.results || []).some((r) => r.status !== 'resolved')) throw new Error('recheck did not resolve both findings: ' + JSON.stringify({recheck: rc.recheck, status: await designlib(d, 'STATUS')}).slice(0, 2500));
   const s1 = await buttonStates(d);
   // The recheck's own before/after measurement for the hover text.
   const cm = (rc.recheck.results || []).find((r) => r.finding === contrast.id)?.measurements?.[0];
