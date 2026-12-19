@@ -79,6 +79,7 @@
     'transition': true, 'animation': true, 'animation-name': true,
     'box-shadow': true,
     'text-shadow': true,
+    'mix-blend-mode': true, 'background-blend-mode': true, 'isolation': true,
     'background-image': true, 'clip-path': true, 'mask-image': true,
     'grid-template-columns': true,
     'grid-template-rows': true,
@@ -501,6 +502,15 @@
     }, function() { /* loadExtension already displayed the error */ });
   }
 
+  function commitParentStyle(parent, property, value) {
+    if (state.scope !== 'base' || state.editTarget || getSelection().length !== 1 ||
+        state.selectedElement.parentElement !== parent || isElementLockedByFrame(parent) ||
+        (state.frameClient && state.frameClient.active)) return false;
+    applyMultiStyleEdit([parent], property, [value], undefined, undefined,
+      { commitStep: true, parentEditChild: state.selectedElement });
+    return true;
+  }
+
   function extensionHost() {
     return {
       overlayZ: SE_Z.panel - 1, sheetLabel: sheetLabel, parseColor: parseColor, formatColor: formatRgbOrRgba,
@@ -542,14 +552,15 @@
       savedOff: function(prop) {
         return getSavedShadowModel(state.selectedElement, prop, editScopeLabel()) || [];
       },
+      canGroupMask: function() {
+        return !state.editTarget && getSelection().length === 1 && !(state.frameClient && state.frameClient.active);
+      },
       commitProperties: commitExtensionProperties,
+      commitIsolation: function(parent, value) {
+        return commitParentStyle(parent, 'isolation', value);
+      },
       commitPerspective: function(parent) {
-        if (state.scope !== 'base' || state.editTarget || getSelection().length !== 1 ||
-            state.selectedElement.parentElement !== parent || isElementLockedByFrame(parent) ||
-            (state.frameClient && state.frameClient.active)) return false;
-        applyMultiStyleEdit([parent], 'perspective', ['800px'], undefined, undefined,
-          { commitStep: true, perspectiveChild: state.selectedElement });
-        return true;
+        return commitParentStyle(parent, 'perspective', '800px');
       },
       commitMove: queueResize,
       watchMenu: function(close, refresh) {
@@ -660,8 +671,9 @@
       var single = state.editTarget || (edits.length === 1 && !edit.tracksNote) || (state.frameClient && state.frameClient.active);
       var options = single ? { commitStep: true } : { collect: subs };
       if (edit.tracksNote) options.tracksNote = edit.tracksNote;
-      if (edit.off) {
-        options.shadowModel = edit.off;
+      // Redo supplies the saved layer model on the history subentry.
+      if (edit.off || edit.shadowModel) {
+        options.shadowModel = edit.off || edit.shadowModel;
         options.prevShadowModel = getSavedShadowModel(state.selectedElement, edit.property, editScopeLabel()) || [];
       }
       if (single) {
@@ -3973,7 +3985,7 @@
       'opacity', 'box-shadow', 'transform', 'perspective', 'backface-visibility', 'transition', 'filter',
       'transform-origin', 'transform-style', 'perspective-origin',
       'clip-path', 'mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-mode',
-      'backdrop-filter', 'translate', 'rotate', 'scale', 'animation', 'animation-name', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode'
+      'backdrop-filter', 'translate', 'rotate', 'scale', 'animation', 'animation-name', 'cursor', 'pointer-events', 'visibility', 'mix-blend-mode', 'background-blend-mode', 'isolation', 'mask-composite'
     ]
   };
 
@@ -4045,7 +4057,7 @@
       'align-items','grid-template-columns','grid-template-rows','grid-template-areas','opacity',
       'transform','transform-origin','translate','rotate','scale','perspective','perspective-origin',
       'backface-visibility','transform-style',
-      'transition','animation','animation-name','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode'].forEach(function(prop) {
+      'transition','animation','animation-name','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode','mask-composite','mix-blend-mode','background-blend-mode','isolation'].forEach(function(prop) {
       add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
         /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
     });
@@ -8090,7 +8102,7 @@
           kind: isScoped ? 'multi-scoped' : 'multi-inline',
           seenAt: opts && opts.seenAt,
           gridParent: opts && opts.gridParent,
-          perspectiveChild: opts && opts.perspectiveChild,
+          parentEditChild: opts && opts.parentEditChild,
           multi: true,
           property: property,
           scope: label,
@@ -8107,7 +8119,7 @@
       state.boxModelContainer.refresh();
     }
     updateSelectionOutlines();
-    if (!isScoped) dispatchDesignStateEdit(property, primaryValue, opts && opts.perspectiveChild && targets[0]);
+    if (!isScoped) dispatchDesignStateEdit(property, primaryValue, opts && opts.parentEditChild && targets[0]);
   }
 
   // before/inlineBefore: the element's computed and inline values before this
@@ -8654,7 +8666,7 @@
         updateSelectionOutlines();
         if (entry.property && !entry.resize && (!entry.scope || entry.scope === 'inline')) {
           var primSub = entry.subs[0];
-          dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '', entry.perspectiveChild && primSub.elementRef);
+          dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '', entry.parentEditChild && primSub.elementRef);
         }
         if (state.selectedElement) notifyTransformMoved(state.selectedElement);
         if (entry.attached) {
@@ -8925,7 +8937,7 @@
         kind: mScope !== 'inline' ? 'multi-scoped' : 'multi-inline',
         seenAt: entry.seenAt,
         gridParent: entry.gridParent,
-        perspectiveChild: entry.perspectiveChild,
+        parentEditChild: entry.parentEditChild,
         longhands: entry.longhands,
         property: entry.property,
         scope: mScope,
@@ -9047,8 +9059,8 @@
         for (var i1 = 0; i1 < r.subs.length; i1++) {
           var subEl = r.subs[i1].elementRef;
           if (!subEl || !subEl.isConnected) { mWhy = 'an element has left the page'; break; }
-          var selected = r.perspectiveChild
-            ? state.selectedElement === r.perspectiveChild && r.perspectiveChild.parentElement === subEl
+          var selected = r.parentEditChild
+            ? state.selectedElement === r.parentEditChild && r.parentEditChild.parentElement === subEl
             : r.gridParent
             ? state.selectedElement === r.gridParent && subEl.parentElement === r.gridParent
             : isInSelection(subEl);
@@ -9082,10 +9094,11 @@
             var edits = r.subs.filter(function(sub) { return sub.elementRef === r.element; });
             commitExtensionProperties(r.property, edits);
             if (state.activeShadowRefresh) state.activeShadowRefresh(r.property);
+            if (state.activeGradientRefresh) state.activeGradientRefresh(r.property);
           } else {
             applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined,
-              { commitStep: true, gridParent: r.gridParent, perspectiveChild: r.perspectiveChild, seenAt: r.seenAt });
-            if (r.perspectiveChild && state.activeShadowRefresh) state.activeShadowRefresh(r.property);
+              { commitStep: true, gridParent: r.gridParent, parentEditChild: r.parentEditChild, seenAt: r.seenAt });
+            if (r.parentEditChild && state.activeShadowRefresh) state.activeShadowRefresh(r.property);
           }
           refreshRowForProperty(r.property);
           if (state.activeGridRefresh) state.activeGridRefresh(r.property);
@@ -14492,8 +14505,9 @@
           interpolation: l.interpolation || '',
           stops: stopsCopy
         });
-        if (l.off) res[res.length - 1].off = true;
       }
+      if (l.off) res[res.length - 1].off = true;
+      if (l.settings) res[res.length - 1].settings = JSON.parse(JSON.stringify(l.settings));
     }
     return res;
   }
@@ -17094,16 +17108,17 @@
     }
     function loadImage(parsed) {
       var saved = getSavedShadowModel(state.selectedElement, property, editScopeLabel());
-      return saved && saved.kind === 'image' && gradientModelsEqual(activeImage(saved.layers), parsed)
+      var loaded = saved && saved.kind === 'image' && gradientModelsEqual(activeImage(saved.layers), parsed)
         ? saved.layers : cloneBackgroundLayers(parsed.layers);
+      return mask ? maskConfig.load(loaded) : loaded;
     }
 
     function ensureSelectedIndices() {
       if (selectedLayerIdx < 0 || selectedLayerIdx >= currentLayers.length ||
-          currentLayers[selectedLayerIdx].kind !== 'gradient' || currentLayers[selectedLayerIdx].off) {
+          (!mask && currentLayers[selectedLayerIdx].kind !== 'gradient') || currentLayers[selectedLayerIdx].off) {
         selectedLayerIdx = -1;
         for (var i = 0; i < currentLayers.length; i++) {
-          if (currentLayers[i].kind !== 'gradient') continue;
+          if (!mask && currentLayers[i].kind !== 'gradient') continue;
           selectedLayerIdx = i;
           if (!currentLayers[i].off) break;
         }
@@ -17119,7 +17134,7 @@
     }
 
     function refreshOpenPopover(prop) {
-      if (prop && prop !== property) return;
+      if (prop && prop !== property && !(mask && /^mask-/.test(prop))) return;
       if (!openPopover || !state.selectedElement) return;
       var s0 = readVisualSourceValue(state.selectedElement, property);
       var parsed = guardOpts.parse(s0);
@@ -17278,6 +17293,12 @@
           else showPopoverNotice('');
         }
 
+        var parallel = mask && maskConfig.edits(nextLayers);
+        if (parallel && parallel.error) {
+          showPopoverNotice(parallel.error);
+          renderBody();
+          return false;
+        }
         currentLayers = cloneBackgroundLayers(nextLayers);
         ensureSelectedIndices();
         lastApplied = out;
@@ -17291,8 +17312,14 @@
             options.shadowModel = { kind: 'image', layers: nextLayers };
             options.prevShadowModel = { kind: 'image', layers: prevLayersSnapshot };
           }
-          onChange(out, options);
+          if (parallel && parallel.edits.length) {
+            if (out !== cssApi.serialiseBackgroundImage(activeImage(prevLayersSnapshot)) || options.shadowModel) {
+              parallel.edits.unshift({property:property,value:out,off:options.shadowModel});
+            }
+            commitExtensionProperties(property,parallel.edits);
+          } else onChange(out, options);
         }
+        if (mask) maskConfig.load(currentLayers);
         renderBody();
         return true;
       }
@@ -17584,9 +17611,9 @@
       function renderBody() {
         bodyEl.innerHTML = '';
 
-        // Reorder only gradient slots. URL and opaque layers never move.
+        // Background URLs stay fixed. Mask URLs move with their settings.
         var slots = [], editorBox;
-        currentLayers.forEach(function(l, idx) { if (l.kind === 'gradient') slots.push(idx); });
+        currentLayers.forEach(function(l, idx) { if (mask || l.kind === 'gradient') slots.push(idx); });
         function moveLayer(from, to) {
           closeCrosshair();
           var next = cloneBackgroundLayers(currentLayers);
@@ -17601,7 +17628,7 @@
         tabs.style.cssText = ui.stack + 'flex:none';
         if (currentLayers.length) bodyEl.appendChild(tabs);
         currentLayers.forEach(function(l, idx) {
-          if (l.kind !== 'gradient') {
+          if (!mask && l.kind !== 'gradient') {
             var chip = tabs.appendChild(ui.caption(l.raw || l.url || 'other'));
             chip.setAttribute('data-gradient-chip', idx);
             chip.setAttribute('data-gradient-chip-kind', l.kind);
@@ -17612,8 +17639,8 @@
           var n = slots.indexOf(idx), selected = selectedLayerIdx === idx;
           var gradient = serialiseGradientLayer(l);
           var card = tabs.appendChild(ui.layerCard({
-            title: gradientSummary(l),
-            color: gradient,
+            title: l.kind === 'url' ? l.url : gradientSummary(l),
+            color: l.kind === 'url' ? '' : gradient,
             expanded: selected,
             grip: { index: n, count: slots.length, move: moveLayer },
             select: function() {
@@ -17639,8 +17666,9 @@
               commitLayers(next, currentLayers);
             }
           }));
+          if (mask && l.kind === 'url') maskConfig.thumbnail(card,l);
           card.label.setAttribute('aria-label', card.label.textContent);
-          updateGradientLabel(card.label);
+          if (l.kind === 'gradient') updateGradientLabel(card.label);
           card.label.style.removeProperty('text-overflow');
           card.label.setAttribute('data-gradient-tab', idx);
           card.label.setAttribute('data-gradient-tab-active', String(selected));
@@ -17655,6 +17683,36 @@
           }
         });
 
+        if (mask && selectedLayerIdx >= 0) {
+          var chosen = currentLayers[selectedLayerIdx];
+          if (chosen.off) return;
+          maskConfig.fields(editorBox,chosen,function(updated) {
+            var next = cloneBackgroundLayers(currentLayers);
+            next[selectedLayerIdx] = updated;
+            commitLayers(next,currentLayers);
+          },showPopoverNotice,function(key,value) {
+            if (activeDragCancel) activeDragCancel();
+            if (!key) return;
+            var next = cloneBackgroundLayers(currentLayers);
+            next[selectedLayerIdx].settings[key] = value;
+            var result = maskConfig.edits(next);
+            showPopoverNotice(result.error || '');
+            if (result.error || !result.edits.length) return;
+            var edit = result.edits[0], prop = edit.property, scope = editScopeLabel();
+            var target = state.selectedElement, style = visualTarget(target).style;
+            var scoped = scope !== 'inline';
+            var before = scoped ? getScopedValue(target,scope,prop) : style.getPropertyValue(prop);
+            var priority = style.getPropertyPriority(prop);
+            if (scoped) setScopedValue(target,scope,prop,edit.value);
+            else style.setProperty(prop,edit.value);
+            activeDragCancel = function() {
+              activeDragCancel = null;
+              if (scoped) setScopedValue(target,scope,prop,before);
+              else style.setProperty(prop,before,priority);
+            };
+          });
+          if (chosen.kind === 'url') return;
+        }
         // Empty state when no gradient layer exists
         if (selectedLayerIdx < 0 || !currentLayers[selectedLayerIdx] || currentLayers[selectedLayerIdx].kind !== 'gradient') {
           var empty = document.createElement('div');
@@ -19921,7 +19979,7 @@
           api.open(kind, property, button, input, onChange, fallback, geometry);
         }
       }
-      var effects = loadExtension(kind === 'clip' ? 'clip' : 'effects');
+      var effects = loadExtension(kind === 'clip' || kind === 'blend' ? 'clip' : 'effects');
       if (kind === 'transform') {
         Promise.all([effects, loadExtension('transform3d')]).then(function(apis) {
           showEditor(apis[0], apis[1]);
@@ -19933,6 +19991,7 @@
 
   // Detect the appropriate control type for a CSS property and value.
   function detectControlType(property, value) {
+    if (/^(mix-blend-mode|background-blend-mode|isolation)$/.test(property)) return { type: 'blend' };
     if (property === 'clip-path') return { type: 'clip' };
     if (/^(backdrop-)?filter$/.test(property)) return { type: 'filter' };
     if (/^(transform(-origin|-style)?|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(property)) return { type: 'transform' };
@@ -20036,7 +20095,7 @@
         edit.setAttribute('data-keyframes-button', '');
         edit.onclick = function() { openKeyframes(edit); };
         return wrap;
-      case 'clip': case 'filter': case 'transform': case 'motion':
+      case 'blend': case 'clip': case 'filter': case 'transform': case 'motion':
         return EffectControl(property, value, onChange, detected.type);
       case 'font':
         return FontPicker(value, onChange);

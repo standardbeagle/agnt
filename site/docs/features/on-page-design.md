@@ -307,7 +307,29 @@ stop and adjust **Alpha** to set its opacity. Use
 A mask leaves invisible areas clickable. Use a clip path to exclude those
 areas from pointer hits.
 
-Masks using `url()` and clip paths using `path()` or `shape()` open read-only.
+For `path()` and supported `shape()` clips, drag an anchor or a curve
+control on the page. Hold Shift to snap anchors to whole pixels or control
+directions to 15° increments. Alt-click a segment to insert a line point.
+Press Delete on an anchor to remove it. Each subpath keeps its starting
+point. Use the fields for exact coordinates and arc radii. The browser
+must support `shape()` to edit it. Expressions and unsupported commands
+stay read-only.
+
+Image masks can share the stack with gradients. Open a layer to set its
+size, pick a position or enter X and Y, and choose how it repeats, reveals
+the element and combines with the layer below. Drag the grip to reorder
+layers or use Alt + Up or Down. Use the switch to hide a layer temporarily.
+**Replace image** takes a same-origin URL or an image data URL. External
+images appear as URL text without a thumbnail.
+
+### Blending
+
+Under **Effects**, open **mix-blend-mode** to blend an element with its
+backdrop. Hover a tile to preview it, move away to cancel, or click to keep
+it. **Isolate parent** limits blending to the parent’s stacking context.
+Use it with one element selected in base style. The **isolation** row
+controls the selected element itself. For **background-blend-mode**,
+choose a tile separately for each background layer.
 
 ### Filters
 
@@ -646,8 +668,6 @@ why. Your AI gets the same explanation with the edit.
 - Layout moves work on one element at a time, in the base style.
 - You can edit 3D transforms visually. For matrices, edit the numbers in
   the **CSS** field or choose **Decompose** to check for equivalent functions.
-- Type `mix-blend-mode` values in the text field. Edit `path()` and `shape()`
-  clip paths and `url()` masks in your stylesheet.
 - A value the visual editor cannot read exactly stays a text row, with a
   note saying why.
 - Values from a stylesheet the page’s scripts cannot read (another

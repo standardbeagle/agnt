@@ -47,3 +47,36 @@ func TestE2E_Inspect_ClipAndMask(t *testing.T) {
 	require.NotEqual(t, before, after)
 	require.Contains(t, after, "linear-gradient(45deg")
 }
+
+func TestE2E_Inspect_PathControl(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, `<!doctype html><style>
+ #card { margin:100px; width:220px; height:160px; background:teal;
+ clip-path:path("M10 10 C40 100 120 110 200 10 Z") }
+ </style><div id="card">Card</div>`, "card")
+	const handle = `__i.croot().querySelector('[data-clip-handle="Control 2.1"]')`
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('card'));
+ __i.panel().querySelector('[data-clip-button]').click()`, nil),
+		cdp.Poll("!!"+handle, nil, cdp.WithPollingTimeout(10*time.Second))))
+	p := pointOf(ctx, t, handle, "first cubic control")
+	var clip string
+	require.NoError(t, cdp.Run(ctx,
+		input.DispatchMouseEvent(input.MousePressed, p.X, p.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1),
+		input.DispatchMouseEvent(input.MouseMoved, p.X+20, p.Y+10).WithButton(input.Left).WithButtons(1),
+		input.DispatchMouseEvent(input.MouseReleased, p.X+20, p.Y+10).WithButton(input.Left).WithClickCount(1),
+		cdp.Evaluate(`__i.cw().getComputedStyle(__i.page('card')).clipPath`, &clip)))
+	require.Regexp(t, `C\s*60[ ,]+110[ ,]+120[ ,]+110`, clip)
+}
+
+func TestE2E_Inspect_BlendPicker(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, `<!doctype html><div id="card" style="background:teal">Card</div>`, "card")
+	const tile = `__i.panel().querySelector('[data-blend-mode="multiply"]')`
+	var mode string
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('card'));
+ __i.panel().querySelector('[data-compound-summary="mix-blend-mode"]').click()`, nil),
+		cdp.Poll("!!"+tile, nil, cdp.WithPollingTimeout(10*time.Second)),
+		cdp.Evaluate(tile+".click()", nil),
+		cdp.Evaluate(`__i.cw().getComputedStyle(__i.page('card')).mixBlendMode`, &mode)))
+	require.Equal(t, "multiply", mode)
+}

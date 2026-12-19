@@ -521,11 +521,64 @@ const KINDS = [
     shows: (t) => t.el('a').style.getPropertyValue('text-shadow') === '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
   },
   ...[
+    ['SVG path anchor', 'path("M0 0 L10 20 Z")', 'path("M0 0 L30 20 Z")'],
+    ['shape anchor', 'shape(from 0 0, line to 10px 20%, close)', 'shape(from 0 0, line to 30px 20%, close)'],
+  ].map(([name, original, value]) => ({
+    name, prop: 'clip-path', scope: 'inline', value,
+    beforeOpen(t) {
+      t.el('a').style.transform = 'none';
+      t.el('a').style.clipPath = original;
+      if (name === 'shape anchor') {
+        const supports = t.win.CSS.supports.bind(t.win.CSS);
+        t.win.CSS.supports = (p, v) => p === 'clip-path' || supports(p, v);
+      }
+    },
+    async setup(t) {
+      t.win.eval(shipped('style-editor-ext-clip.js'));
+      press(t.win, t.panel().querySelector('[data-clip-button]'));
+      await tick();
+    },
+    make(t) {
+      const field = t.root.querySelector('[aria-label="Anchor X 2"]');
+      field.value = '30';
+      field.dispatchEvent(new t.win.Event('change'));
+    },
+    shows: t => t.el('a').style.clipPath === value,
+  })),
+  {
+    name: 'parent isolation', prop: 'isolation', child: 'stage', scope: 'inline', value: 'isolate',
+    noRow: 'The parent has its own ledger and no row on the child',
+    beforeOpen(t) {
+      t.win.document.body.id = 'stage';
+      t.el('stage').getClientRects = () => [t.el('a').getBoundingClientRect()];
+    },
+    async setup(t) {
+      t.win.eval(shipped('style-editor-ext-clip.js'));
+      press(t.win, t.panel().querySelector('[data-blend-button="mix-blend-mode"]'));
+      await tick();
+    },
+    make: t => press(t.win, t.root.querySelector('[data-blend-editor] [role=switch]')),
+    shows: t => t.el('stage').style.isolation === 'isolate',
+  },
+  {
+    name: 'URL mask position', prop: 'mask-position', scope: 'inline', value: '50% 100%',
+    beforeOpen: t => { t.el('a').style.maskImage = 'url("/mask.svg")'; },
+    async setup(t) {
+      t.win.eval(shipped('style-editor-ext-clip.js'));
+      press(t.win, t.panel().querySelector('[data-compound-summary="mask-image"]'));
+      await tick();
+    },
+    make: t => press(t.win, t.root.querySelector('[aria-label="Position 50% 100%"]')),
+    shows: t => t.el('a').style.maskPosition === '50% 100%',
+  },
+  ...[
     ['clip-path', 'clip', '[data-clip-preset="Triangle"]', 'polygon(50% 0%, 100% 100%, 0% 100%)'],
+    ['mix-blend-mode', 'blend', '[data-blend-mode="multiply"]', 'multiply'],
+    ['background-blend-mode', 'blend', '[data-blend-mode="screen"]', 'screen'],
     ['mask-image', 'gradient', '[data-gradient-add]', 'linear-gradient(180deg, white, transparent)'],
   ].map(([prop, kind, control, value]) => ({
     name: prop + ' editor',
-    beforeOpen: t => t.el('a').style.setProperty(prop, 'none'),
+    beforeOpen: t => t.el('a').style.setProperty(prop, kind === 'blend' ? 'normal' : 'none'),
     setup: async t => {
       t.win.eval(shipped('style-editor-ext-clip.js'));
       press(t.win, t.panel().querySelector(`[data-property-control="${prop}"] [data-${kind}-button]`));

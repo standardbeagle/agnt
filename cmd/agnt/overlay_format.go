@@ -1277,7 +1277,7 @@ func sourceLine(ch styleChange, count int) string {
 	}
 }
 
-var clipShape = regexp.MustCompile(`^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon)\(`)
+var clipShape = regexp.MustCompile(`^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon|path|shape)\(`)
 var maskGradient = regexp.MustCompile(`^(?:repeating-)?(linear|radial)-gradient\(`)
 
 func appendClipDescription(b *strings.Builder, property, current string) {
@@ -1292,9 +1292,31 @@ func appendClipDescription(b *strings.Builder, property, current string) {
 			}
 			fmt.Fprintf(b, "    clip: limit painting and pointer hits to the %s\n", name)
 		}
+	case "mix-blend-mode":
+		b.WriteString("    blend: combine the element with its backdrop\n")
+	case "background-blend-mode":
+		b.WriteString("    blend: combine background layers in painting order\n")
+	case "isolation":
+		b.WriteString("    blend: set the boundary for descendant blending\n")
+	case "mask-size":
+		b.WriteString("    mask: size the mask layers\n")
+	case "mask-position":
+		b.WriteString("    mask: position the mask layers\n")
+	case "mask-repeat":
+		b.WriteString("    mask: set how the mask layers tile\n")
+	case "mask-mode":
+		b.WriteString("    mask: choose how image values determine visibility\n")
+	case "mask-composite":
+		b.WriteString("    mask: combine mask layers\n")
+	case "mask-origin":
+		b.WriteString("    mask: set the positioning box for each mask layer\n")
+	case "mask-clip":
+		b.WriteString("    mask: set the painting area for each mask layer\n")
 	case "mask-image":
 		if current == "none" {
 			b.WriteString("    mask: remove the mask image\n")
+		} else if strings.Contains(current, "url(") {
+			b.WriteString("    mask: use image layers to control visibility without changing pointer hits\n")
 		} else if gradient := maskGradient.FindStringSubmatch(current); gradient != nil {
 			fmt.Fprintf(b, "    mask: use a %s gradient to control visibility without changing pointer hits\n", gradient[1])
 		}

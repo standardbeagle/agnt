@@ -4039,13 +4039,34 @@
   function appendClipDescription(lines, change) {
     var css = change.current || '';
     if (change.property === 'clip-path') {
-      var shape = /^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon)\(/.exec(css);
+      var shape = /^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon|path|shape)\(/.exec(css);
       if (css === 'none') lines.push('    clip: remove the clipping region');
       else if (shape) lines.push('    clip: limit painting and pointer hits to the ' +
         (shape[1] === 'inset' ? 'inset rectangle' : shape[1]));
+    } else if (change.property === 'mix-blend-mode') {
+      lines.push('    blend: combine the element with its backdrop');
+    } else if (change.property === 'background-blend-mode') {
+      lines.push('    blend: combine background layers in painting order');
+    } else if (change.property === 'isolation') {
+      lines.push('    blend: set the boundary for descendant blending');
+    } else if (change.property === 'mask-size') {
+      lines.push('    mask: size the mask layers');
+    } else if (change.property === 'mask-position') {
+      lines.push('    mask: position the mask layers');
+    } else if (change.property === 'mask-repeat') {
+      lines.push('    mask: set how the mask layers tile');
+    } else if (change.property === 'mask-mode') {
+      lines.push('    mask: choose how image values determine visibility');
+    } else if (change.property === 'mask-composite') {
+      lines.push('    mask: combine mask layers');
+    } else if (change.property === 'mask-origin') {
+      lines.push('    mask: set the positioning box for each mask layer');
+    } else if (change.property === 'mask-clip') {
+      lines.push('    mask: set the painting area for each mask layer');
     } else if (change.property === 'mask-image') {
       var gradient = /^(?:repeating-)?(linear|radial)-gradient\(/.exec(css);
       if (css === 'none') lines.push('    mask: remove the mask image');
+      else if (css.indexOf('url(') >= 0) lines.push('    mask: use image layers to control visibility without changing pointer hits');
       else if (gradient) lines.push('    mask: use a ' + gradient[1] + ' gradient to control visibility without changing pointer hits');
     }
   }

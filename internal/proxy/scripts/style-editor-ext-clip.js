@@ -7,11 +7,11 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     check: checkSelection,
     types: ['Linear', 'Radial'],
     hint: 'In alpha mode, opaque stops reveal the element and transparent stops hide it.',
-    notice: 'Read-only mask. Only linear and radial gradients can be edited here.',
+    notice: 'Read-only mask. Use URL, linear or radial gradient layers.',
     parse: function(text) {
       var image = host.css.parseBackgroundImage(text);
       return image && image.layers.every(function(l) {
-        return l.kind === 'gradient' && /^(linear|radial)$/.test(l.type);
+        return l.kind === 'url' || l.kind === 'gradient' && /^(linear|radial)$/.test(l.type);
       }) ? image : null;
     },
     alphaField: function(parent, color, change) {
@@ -44,6 +44,161 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
   };
 
+  var defaults = { size:'auto', position:'0% 0%', repeat:'repeat', mode:'match-source', composite:'add', origin:'border-box', clip:'border-box' };
+  function localImage(url) {
+    try {
+      var u = new URL(url,document.baseURI);
+      return /^data:image\//i.test(u.href) || (/^https?:$/.test(u.protocol) &&
+        u.origin === location.origin && !u.username && !u.password) ? u.href : '';
+    } catch (e) { return ''; }
+  }
+  function listFor(key) {
+    return (host.readValue(host.selectedElement(),'mask-'+key) || defaults[key]).split(/\s*,\s*/);
+  }
+  // CSS repeats shorter lists. Remember the expanded values with each layer
+  // (including disabled layers), but only write lists whose meaning changed.
+  mask.load = function(layers) {
+    var active = layers.filter(function(l) { return !l.off; });
+    active.forEach(function(l,i) { l.settings = {}; l.settings.index = i; });
+    Object.keys(defaults).forEach(function(key) {
+      var list = listFor(key);
+      active.forEach(function(l,i) { l.settings[key] = list[i%list.length]; });
+    });
+    return layers;
+  };
+  mask.edits = function(layers) {
+    var active = layers.filter(function(l) { return !l.off; }), edits = [], error;
+    Object.keys(defaults).forEach(function(key) {
+      var list = listFor(key), name = 'mask-'+key;
+      var values = active.map(function(l,i) { return l.settings ? l.settings[key] : list[i%list.length]; });
+      var changed = values.some(function(v,i) { return v !== list[i%list.length]; });
+      var moved = active.some(function(l,i) { return l.settings && l.settings.index !== i; });
+      if (!changed && !moved) return;
+      if (list.some(function(v) { return /[()]|^(inherit|initial|unset|revert|revert-layer)$/.test(v); })) {
+        error = 'Cannot reorder unresolved '+name+' values.';
+        return;
+      }
+      if (!changed) return;
+      var out = values.concat(list.slice(values.length)).join(', ');
+      var options = {
+        parse:function(v) { return v; },
+        equals:function(a,b) {
+          function canonicalList(s) {
+            return s.split(/\s*,\s*/).map(function(v) {
+              var style = document.createElement('div').style;
+              style.setProperty(name,v);
+              return style.getPropertyValue(name);
+            }).join(', ');
+          }
+          return canonicalList(a) === canonicalList(b);
+        },
+        rejectNotice:'The browser rejected '+name+'.'
+      };
+      // A CSS-wide initial value can compute to the current value.
+      options.pickSentinel = function(v) {
+        var alternate = {size:'cover', position:'50% 50%', repeat:'no-repeat', mode:'alpha',
+          composite:'exclude', origin:'content-box', clip:'content-box'}[key];
+        return v.split(',')[0] === alternate ? defaults[key] : alternate;
+      };
+      var checked = checkSelection(name,out,out,options);
+      if (!checked.ok) error = checked.notice;
+      edits.push({property:name,value:out});
+    });
+    if (edits.length && !host.canGroupMask()) error = 'Edit parallel mask lists on a single element outside a shared rule or frame.';
+    return { edits:edits, error:error };
+  };
+  mask.thumbnail = function(card,l) {
+    var src = localImage(l.url);
+    if (!src) return;
+    var img = document.createElement('img');
+    img.alt = '';
+    img.style.cssText = 'width:24px;height:24px;object-fit:contain;background:#94a3b8';
+    img.src = src;
+    card.label.parentNode.insertBefore(img,card.label);
+  };
+  mask.fields = function(body,l,change,notice,preview) {
+    function set(key,v) {
+      var next = copy(l);
+      next.settings[key] = v;
+      change(next);
+    }
+    function field(parent,label,value,apply) {
+      var f = parent.appendChild(ui.field({text:true,label:label,value:value}));
+      f.style.flexBasis = 'auto';
+      f.input.onkeydown = function(e) { if (e.key === 'Enter') f.input.blur(); };
+      if (label !== 'Replace image') {
+        f.input.oninput = function() {
+          preview();
+          apply(f.input.value.trim(),true);
+        };
+        f.input.onblur = function() { preview(); };
+      }
+      f.input.onchange = function() {
+        preview();
+        if (apply(f.input.value.trim()) === false) f.input.value = value;
+      };
+    }
+    if (l.kind === 'url') {
+      body.appendChild(ui.caption('Replace image'));
+      field(body,'Replace image',l.url,function(v) {
+        if (!v || !localImage(v) || /["\\\x00-\x1f]/.test(v)) {
+          notice('Use a same-origin URL or a data:image URL without quotes or escapes.');
+          return false;
+        }
+        var next = copy(l);
+        next.url = v;
+        next.raw = 'url("'+v+'")';
+        change(next);
+      });
+    }
+    var s = l.settings;
+    function segments(key,items) {
+      body.appendChild(ui.caption('Mask '+key));
+      var track = body.appendChild(ui.segmented(items,s[key],function(v) { set(key,v); }));
+      track.style.cssText += ';flex-wrap:wrap;min-width:0;height:auto';
+    }
+    segments('size',['auto','cover','contain']);
+    field(body,'Mask size',s.size,function(v,live) {
+      var dims = v.split(/\s+/);
+      if (dims.length>2 || !dims.every(function(n) { return n==='auto' || length(n) && parseFloat(n)>=0; })) {
+        notice('Enter one or two nonnegative lengths, percentages or auto.');
+        return false;
+      }
+      if (live) preview('size',v);
+      else set('size',v);
+    });
+    body.appendChild(ui.caption('Mask position'));
+    var row = body.appendChild(document.createElement('div'));
+    row.style.cssText = ui.row;
+    var grid = row.appendChild(document.createElement('div'));
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(3,24px);gap:1px';
+    var pos = s.position.split(/\s+/);
+    if (pos.length<=2 && (/^(top|bottom)$/.test(pos[0]) || /^(left|right)$/.test(pos[1]))) pos = [pos[1],pos[0]];
+    var pair = [axis(pos[0],'left','right'),axis(pos[1],'top','bottom')];
+    for (var y=0; y<3; y++) for (var x=0; x<3; x++) {
+      var value = x*50+'% '+y*50+'%';
+      var btn = grid.appendChild(ui.button(value === pair.join(' ') ? '●' : '·'));
+      btn.style.cssText += ';min-width:0;padding:0;height:24px';
+      btn.title = value;
+      btn.setAttribute('aria-label','Position '+value);
+      btn.onclick = function() { set('position',this.title); };
+    }
+    if (pos.length<=2 && pair.every(length)) {
+      pair.forEach(function(v,i) {
+        field(row,i ? 'Mask Y' : 'Mask X',v,function(n,live) {
+          if (!length(n)) { notice('Enter a length or percentage.'); return false; }
+          var next = pair.slice();
+          next[i] = n;
+          if (live) preview('position',next.join(' '));
+          else set('position',next.join(' '));
+        });
+      });
+    } else body.appendChild(ui.caption('Cannot split this position into two lengths: '+s.position));
+    segments('repeat',['repeat','no-repeat','repeat-x','repeat-y','space','round']);
+    segments('mode',['match-source','alpha','luminance']);
+    segments('composite',['add','subtract','intersect','exclude']);
+  };
+
   function copy(m) { return JSON.parse(JSON.stringify(m)); }
   function unit(v) { return (v.match(/[a-z%]+$/i) || [''])[0]; }
   function length(v) {
@@ -55,7 +210,188 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
   function axis(v, start, end) {
     return !v || v === 'center' ? '50%' : v === start ? '0%' : v === end ? '100%' : v;
   }
+  // Keep the source operands separate from the absolute pixel projection.
+  // In particular a "by" offset can have a different unit from its origin.
+  var arity = { M:2, L:2, H:1, V:1, C:6, S:4, Q:4, T:2, A:7, Z:0 };
+  function svgCommands(data) {
+    var list = [], cmd, rest = data.trim();
+    while (rest) {
+      var explicit = /^[MmLlHhVvCcSsQqTtAaZz]/.test(rest);
+      if (explicit) {
+        cmd = rest.charAt(0);
+        rest = rest.slice(1).trim();
+      } else if (!cmd || /z/i.test(cmd)) return null;
+      var k = cmd.toUpperCase(), a = [];
+      if (!list.length && k !== 'M') return null;
+      for (var i = 0; i < arity[k]; i++) {
+        if ((i || !explicit) && rest.charAt(0) === ',') rest = rest.slice(1).trim();
+        var flag = k === 'A' && (i === 3 || i === 4);
+        var n = (flag ? /^[01]/ : /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?/).exec(rest);
+        if (!n || !isFinite(+n[0]) || (k === 'A' && i < 2 && +n[0] < 0)) return null;
+        a.push(n[0]);
+        rest = rest.slice(n[0].length).trim();
+      }
+      list.push({ cmd: cmd, a: a });
+      if (k === 'M') cmd = cmd === 'M' ? 'L' : 'l';
+    }
+    return list.length ? list : null;
+  }
+
+  var verbs = { M:'move', L:'line', H:'hline', V:'vline', C:'curve', Q:'curve', S:'smooth', T:'smooth', A:'arc' };
+  function shapeDim(v) { return length(v) && /^(px|%|)$/.test(unit(v)); }
+  function shapeCommand(s, first) {
+    if (!first && s === 'close') return { cmd:'Z', a:[] };
+    var m = /^(move|line|hline|vline|curve|smooth|arc) (to|by) (.+)$/.exec(first ? 'move to ' + s : s);
+    if (!m) return null;
+    var words = m[3].split(' '), k = {move:'M',line:'L',hline:'H',vline:'V',curve:'Q',smooth:'T',arc:'A'}[m[1]];
+    var end = words.splice(0, /[HV]/.test(k) ? 1 : 2), a = end, extra = '';
+    if (end.length !== (/[HV]/.test(k) ? 1 : 2)) return null;
+    if (k === 'A') {
+      if (words.shift() !== 'of' || !words.length) return null;
+      var radii = words.splice(0, words.length > 1 && shapeDim(words[1]) ? 2 : 1);
+      if (radii.some(function(r) { return parseFloat(r) < 0; })) return null;
+      var flags = {};
+      while (words.length) {
+        var f = words.shift(), group = /^(cw|ccw)$/.test(f) ? 'dir' : /^(small|large)$/.test(f) ? 'size' : f === 'rotate' ? 'angle' : '';
+        if (!group || flags[group]) return null;
+        flags[group] = f;
+        if (group === 'angle') {
+          flags.angle = words.shift();
+          if (!/^[+-]?(?:\d*\.)?\d+deg$/.test(flags.angle)) return null;
+        }
+      }
+      extra = (flags.size === 'large' ? ' large' : '') + (flags.dir === 'cw' ? ' cw' : '') +
+        (parseFloat(flags.angle) ? ' rotate ' + flags.angle : '');
+      a = radii.concat(end);
+    } else if (words.length) {
+      if (!/[QT]/.test(k) || words.shift() !== 'with') return null;
+      if (words.length === 5 && k === 'Q' && words[2] === '/') {
+        k = 'C';
+        words.splice(2, 1);
+      } else if (words.length !== 2) return null;
+      else if (k === 'T') k = 'S';
+      a = words.concat(end);
+    } else if (k === 'Q') return null;
+    if (!a.every(shapeDim)) return null;
+    return { cmd:m[2] === 'by' ? k.toLowerCase() : k, a:a, extra:extra };
+  }
+  function parsePath(text) {
+    var path = /^path\(\s*(?:(evenodd|nonzero)\s*,\s*)?(["'])([^"'\r\n]*)\2\s*\)$/i.exec(text);
+    var shape = /^shape\(\s*(?:(evenodd|nonzero)\s+)?from\s+(.+)\)$/i.exec(text.toLowerCase().replace(/\s+/g,' '));
+    if (!path && !shape) return null;
+    var commands = path ? svgCommands(path[3]) : shape[2].trim().split(/\s*,\s*/).map(function(s,i) {
+      return shapeCommand(s, !i);
+    });
+    if (!commands || commands.some(function(c) { return !c; }) || (shape && commands.length < 2)) return null;
+    return { type:path ? 'path' : 'shape', rule:((path || shape)[1] || '').toLowerCase(), commands:commands, box:'', coords:[] };
+  }
+  function writePath(m) {
+    var rule = m.rule || '';
+    if (m.type === 'path') return 'path(' + (rule ? rule + ', ' : '') + '"' + m.commands.map(function(c) {
+      return c.cmd + c.a.join(' ');
+    }).join(' ') + '")';
+    return 'shape(' + (rule ? rule + ' ' : '') + m.commands.map(function(c,i) {
+      var k = c.cmd.toUpperCase(), a = c.a;
+      if (!i) return 'from ' + a.join(' ');
+      if (k === 'Z') return 'close';
+      var s = verbs[k] + (k === c.cmd ? ' to ' : ' by ') + a.slice(-2).join(' ');
+      if (k === 'A') return s + ' of ' + a.slice(0,-2).join(' ') + c.extra;
+      if (a.length > 2) s += ' with ' + a.slice(0,2).join(' ');
+      if (a.length === 6) s += ' / ' + a.slice(2,4).join(' ');
+      return s;
+    }).join(', ') + ')';
+  }
+
+  function project(m, b) {
+    var prev = [0,0], start, last, family;
+    return m.commands.map(function(c) {
+      var k = c.cmd.toUpperCase(), rel = k !== c.cmd, a = c.a;
+      function px(i,d) { return parseFloat(a[i]) * scale(unit(a[i]), d ? b.h : b.w, b); }
+      function point(i) {
+        return [0,1].map(function(d) {
+          if (k === 'H' && d || k === 'V' && !d) return prev[d];
+          return px(i + (k === 'V' ? 0 : d), d) + (rel ? prev[d] : 0);
+        });
+      }
+      var end = k === 'Z' ? start : point(Math.max(0,a.length-2));
+      if (k === 'M') start = end;
+      var controls = [], kind = /[CS]/.test(k) ? 'C' : /[QT]/.test(k) ? 'Q' : k;
+      if (/[ST]/.test(k)) controls.push(kind === family ? [2*prev[0]-last[0],2*prev[1]-last[1]] : prev);
+      if (/[CQS]/.test(k)) controls.push(point(0));
+      if (k === 'C') controls.push(point(2));
+      var args = [];
+      if (k === 'A') {
+        if (m.type === 'path') args = a.slice(0,5);
+        else {
+          var r = a.length === 3 && unit(a[0]) === '%' ?
+            parseFloat(a[0]) * Math.sqrt((b.w*b.w + b.h*b.h)/2) / 100 : px(0,0);
+          args = [r, a.length === 3 ? r : px(1,1), parseFloat(c.extra.split('rotate ')[1]) || 0,
+            +/ large/.test(c.extra), +/ cw/.test(c.extra)];
+        }
+      }
+      var seg = { k:k, from:prev, end:end, controls:controls, d:'M' + prev.join(' ') + ' ' +
+        (/[HVZ]/.test(k) ? 'L' : kind) + args.concat(controls[0] || [],controls[1] || [],end).join(' ') };
+      family = kind;
+      last = controls[controls.length-1];
+      prev = end;
+      return seg;
+    });
+  }
+
+  // Keep the next SVG endpoint and explicit controls fixed in absolute
+  // space when the preceding point moves. H/V constrain one axis only.
+  function rebaseSVG(next, i, oldOrigin, newOrigin) {
+    for (; i < next.commands.length; i++) {
+      var c = next.commands[i], k = c.cmd.toUpperCase();
+      if (k === 'Z') break;
+      if (c.cmd !== k) {
+        for (var j = k === 'A' ? 5 : 0; j < c.a.length; j++) {
+          var d = k === 'V' ? 1 : k === 'A' ? j-5 : j%2;
+          if (oldOrigin[d] !== newOrigin[d]) c.a[j] = String(+c.a[j] + (oldOrigin[d] - newOrigin[d]));
+        }
+      }
+      if (!/[HV]/.test(k)) break;
+      var axis = k === 'H' ? 0 : 1;
+      newOrigin = newOrigin.slice();
+      newOrigin[axis] = oldOrigin[axis];
+    }
+  }
+
+  function movePath(m, ref, dx, dy, b, snap) {
+    var next = copy(m), c = next.commands[ref.index], k = c.cmd.toUpperCase(), a = c.a;
+    var seg = project(m,b)[ref.index];
+    // Changing the reflected control breaks smoothness. Only this edited
+    // command becomes explicit, preserving its relative/absolute convention.
+    if (ref.implicit) {
+      if (!dx && !dy) return next;
+      var expanded = k === 'S' ? 'C' : 'Q';
+      c.cmd = k === c.cmd ? expanded : expanded.toLowerCase();
+      k = expanded;
+      a = c.a = (m.type === 'shape' ? ['0px','0px'] : ['0','0']).concat(a);
+    }
+    var base = ref.control ? seg.controls[k === 'S' ? 1 : ref.offset/2] : seg.end;
+    var x = base[0]+dx, y = base[1]+dy;
+    if (snap && ref.control) {
+      var origin = /[CS]/.test(k) && ref.offset === a.length-4 ? seg.end : seg.from;
+      var angle = Math.round(Math.atan2(y-origin[1], x-origin[0])*12/Math.PI)*Math.PI/12;
+      var radius = Math.sqrt(Math.pow(x-origin[0],2)+Math.pow(y-origin[1],2));
+      x = origin[0]+radius*Math.cos(angle);
+      y = origin[1]+radius*Math.sin(angle);
+    } else if (snap) { x = Math.round(x); y = Math.round(y); }
+    [x,y].forEach(function(v,d) {
+      if (k === 'H' && d || k === 'V' && !d || (!ref.implicit && base[d] === v)) return;
+      var i = ref.offset + (k === 'V' ? 0 : d), u = unit(a[i]);
+      var n = (v - (c.cmd === k ? 0 : seg.from[d])) / scale(u,d ? b.h : b.w,b);
+      a[i] = String(+n.toPrecision(6)) + (m.type === 'path' ? '' : u || 'px');
+    });
+    if (m.type === 'path' && !ref.control) {
+      rebaseSVG(next,ref.index+1,seg.end,project(next,b)[ref.index].end);
+    }
+    return next;
+  }
+
   function parse(text) {
+    if (/^(path|shape)\(/i.test(String(text).trim())) return parsePath(text.trim());
     text = String(text || '').trim().toLowerCase();
     var m = { type: 'none', box: '', coords: [], rule: '', round: '' };
     if (!text || text === 'none') return m;
@@ -109,6 +445,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
   }
 
   function serialise(m) {
+    if (m.commands) return writePath(m);
     if (m.type === 'none') return 'none';
     var a = m.coords, args;
     if (m.type === 'polygon') {
@@ -134,6 +471,9 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
   // CSSOM compresses quads and drops explicit defaults.
   function canonical(m) {
     function dim(v) { return side(v) ? v : parseFloat(v) + (unit(v) || 'px'); }
+    if (m.commands) return JSON.stringify([m.type,m.rule || 'nonzero',m.commands.map(function(c) {
+      return [c.cmd === 'z' ? 'Z' : c.cmd,c.a.map(dim),c.extra || ''];
+    })]);
     return [m.type, m.box || 'border-box', m.rule || 'nonzero', dim(m.round || '0')].concat(m.coords.map(dim)).join(' ');
   }
   var guard = {
@@ -160,6 +500,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
   function copyToSelection(prop, gradientOptions, change) {
     var options = guard;
     if (prop === 'mask-image') {
+      if (/url\(/i.test(host.readValue(host.selectedElement(),prop))) return {ok:false,notice:'Edit URL masks on one element at a time.'};
       options = gradientOptions;
       options.parse = mask.parse;
     }
@@ -252,8 +593,193 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     return next;
   }
 
+  var modes = 'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity'.split(' ');
+  function openBlend(prop,anchor,input,change) {
+    var el = host.selectedElement(), parent = el.parentElement, panel = host.panel(), scope = host.scopeLabel();
+    var bg = prop === 'background-blend-mode', isolation = prop === 'isolation';
+    var options = isolation ? ['auto','isolate'] : modes;
+    var stack = window.__devtoolOverlayStack, id = 'style-editor-blend', restore, release;
+    var pop = document.createElement('div');
+    pop.setAttribute('role','dialog');
+    pop.setAttribute('aria-label',prop);
+    pop.setAttribute('data-blend-editor',prop);
+    var toolbar = ui.popover(pop,prop,close);
+    toolbar.appendChild(ui.caption(isolation ? 'Contain descendant blending' : 'Hover to preview. Click to apply.'));
+    var status = pop.appendChild(ui.caption(''));
+    status.setAttribute('role','status');
+    var body = ui.body(pop);
+    function reset() {
+      if (restore) restore();
+      restore = null;
+    }
+    function close(focus) {
+      reset();
+      window.removeEventListener('blur',reset);
+      document.removeEventListener('mousedown',outside,true);
+      document.removeEventListener('keydown',escape,true);
+      if (stack) stack.pop(id);
+      anchor.setAttribute('aria-expanded','false');
+      pop.remove();
+      release();
+      if (focus) anchor.focus();
+    }
+    function outside(e) {
+      var path = e.composedPath();
+      if (path.indexOf(pop)<0 && path.indexOf(anchor)<0) close(false);
+    }
+    function escape(e) {
+      if (!e || e.key === 'Escape') close(true);
+    }
+    function render() {
+      reset();
+      if (!anchor.isConnected) {
+        var current = panel.querySelector('[data-blend-button="'+prop+'"]');
+        if (!current) return close(false);
+        anchor = current;
+        input = anchor.cssInput;
+        anchor.setAttribute('aria-expanded','true');
+      }
+      body.textContent = '';
+      status.textContent = '';
+      var raw = host.readValue(el,prop) || options[0], values = raw.split(/\s*,\s*/);
+      input.setCommittedValue(raw);
+      anchor.refreshSummary();
+      var images = bg && host.css.parseBackgroundImage(host.readValue(el,'background-image'));
+      if ((bg && !images) || (!bg && values.length !== 1) ||
+          values.some(function(v) { return options.indexOf(v)<0; })) {
+        status.textContent = 'Read-only picker. Cannot resolve the image layers or blend keywords.';
+        return;
+      }
+      var count = bg ? Math.max(1,images.layers.length) : 1;
+      var period = values.length;
+      while (values.length<count) values.push(values[values.length%period]);
+      function apply(i,v,preview) {
+        reset();
+        var next = values.slice();
+        next[i] = v;
+        var out = next.join(', ');
+        var probe = {
+          rejectNotice:'The browser rejected '+prop+'.',
+          parse:function(t) { return t.split(/\s*,\s*/).join(', '); },
+          equals:function(a,b) { return a === b; },
+          pickSentinel:function(t) { return t.split(',')[0] === options[0] ? options[1] : options[0]; }
+        };
+        var undos = host.selection().map(function(item) {
+          if (scope !== 'inline') {
+            var before = host.getScoped(item,scope,prop);
+            return function() {
+              if (host.getScoped(item,scope,prop) === out) host.setScoped(item,scope,prop,before);
+            };
+          }
+          var style = host.visualTarget(item).style, old = style.getPropertyValue(prop), priority = style.getPropertyPriority(prop);
+
+          return function() {
+            if (style.getPropertyValue(prop) === out) style.setProperty(prop,old,priority);
+          };
+        });
+        var checked = checkSelection(prop,out,out,probe);
+        status.textContent = checked.notice || '';
+        if (!checked.ok) return;
+        if (!preview) {
+          if (v !== values[i]) change(out,{commitStep:true});
+          render();
+          return;
+        }
+        host.selection().forEach(function(item) {
+          if (scope !== 'inline') host.setScoped(item,scope,prop,out);
+          else host.visualTarget(item).style.setProperty(prop,out);
+        });
+        restore = function() { undos.forEach(function(fn) { fn(); }); };
+      }
+      if (isolation) {
+        body.appendChild(ui.segmented(options,raw,function(v) { apply(0,v,false); }));
+      } else {
+        if (!bg) {
+          body.appendChild(ui.caption('Isolate the parent to keep blending inside its stacking context.'));
+          if (parent) {
+            var isolated = getComputedStyle(parent).getPropertyValue('isolation') === 'isolate';
+            var toggle = body.appendChild(ui.button('Isolate parent'));
+            toggle.setAttribute('role','switch');
+            toggle.setAttribute('aria-checked',String(isolated));
+            toggle.textContent += isolated ? ' · On' : ' · Off';
+            toggle.onclick = function() {
+              reset();
+              var value = isolated ? 'auto' : 'isolate';
+              if (scope === 'inline' && el.parentElement === parent) {
+                var result = host.emitGuard(parent,'isolation',value,value,{
+                  parse:function(v) { return v; },
+                  equals:function(a,b) { return a === b; },
+                  pickSentinel:function(v) { return v === 'isolate' ? 'auto' : 'isolate'; },
+                  rejectNotice:'The browser rejected parent isolation.'
+                });
+                if (!result.ok) {
+                  status.textContent = result.notice;
+                  return;
+                }
+              }
+              if (!host.commitIsolation(parent,value)) {
+                status.textContent = 'Choose one element in base style with an editable parent.';
+              } else render();
+            };
+          }
+        }
+        values.slice(0,count).forEach(function(mode,i) {
+          var card = body.appendChild(ui.layerCard({title:bg ? 'Background '+(i+1) : 'Element'}));
+          var grid = card.body;
+          grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:4px';
+          modes.forEach(function(v) {
+            var btn = grid.appendChild(ui.button(v));
+            btn.style.cssText += ';height:56px;padding:3px;font-size:11px;white-space:normal;' + (v===mode ? 'border-color:'+host.TOKENS.colors.primary : '');
+            btn.setAttribute('data-blend-mode',v);
+            btn.setAttribute('aria-pressed',String(v===mode));
+            var sample = btn.insertBefore(document.createElement('span'),btn.firstChild);
+            sample.style.cssText = 'display:block;height:26px;border-radius:3px;background:radial-gradient(circle at 60% 50%,#ff8354 0 30%,transparent 32%),linear-gradient(110deg,#132e78,#65e1d4);background-blend-mode:'+v;
+            btn.onmouseenter = function() { apply(i,v,true); };
+            btn.onmouseleave = reset;
+            btn.onclick = function() { apply(i,v,false); };
+          });
+        });
+      }
+      host.placeMenu(anchor,pop,panel);
+    }
+    release = host.watchMenu(close,render);
+    panel.appendChild(pop);
+    anchor.setAttribute('aria-expanded','true');
+    document.addEventListener('mousedown',outside,true);
+    window.addEventListener('blur',reset);
+    if (stack) stack.push(id,escape);
+    else document.addEventListener('keydown',escape,true);
+    host.placeMenu(anchor,pop,panel);
+    render();
+  }
+
   function open(kind, prop, anchor, input, onChange, fallback) {
     var el = host.selectedElement(), panel = host.panel(), scope = host.scopeLabel();
+    if (kind === 'blend') return openBlend(prop,anchor,input,onChange);
+    var source = host.readValue(el,prop);
+    if (/^shape\(/i.test(source) && !(window.CSS && CSS.supports && CSS.supports('clip-path','shape(from 0 0, line to 10px 0, close)'))) {
+      input.setCommittedValue(source);
+      return fallback('Read-only clip path. This browser does not support shape().');
+    }
+    if (/^(path|shape)\(/i.test(source)) {
+      input.setCommittedValue(source);
+      var target = host.visualTarget(el);
+      if (target.namespaceURI !== 'http://www.w3.org/1999/xhtml' || target.getClientRects().length > 1) {
+        return fallback('Read-only clip path. Handles need a single HTML border box.');
+      }
+      for (var node = target; node; node = node.parentElement) {
+        var style = getComputedStyle(node);
+        if ([style.transform,style.rotate,style.scale,style.translate].some(function(v) { return v && v !== 'none'; }) ||
+            (style.zoom && style.zoom !== 'normal' && +style.zoom !== 1)) {
+          return fallback('Read-only clip path. A transform or zoom prevents mapping the border box to page pixels.');
+        }
+      }
+      if (!parse(source)) {
+        return fallback(/^path\(/i.test(source) ?
+          'Read-only clip path. Expected SVG commands starting with M, complete coordinates and 0 or 1 arc flags.' :
+          'Read-only shape. Use pixel or percentage coordinates, default control origins and arc rotation in degrees.');
+      }
+    }
     var result = host.openGuard(el, prop, guard);
     if (!result.ok) {
       input.setCommittedValue(host.readValue(el, prop));
@@ -325,11 +851,136 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       }
       render();
     }
+    function deletePoint(i) {
+      var next = copy(model);
+      if (!i || model.commands[i].cmd.toUpperCase() === 'M') {
+        notice.textContent = 'Keep the starting point of each subpath.';
+        return;
+      }
+      var removed = project(model,box())[i];
+      next.commands.splice(i,1);
+      if (model.type === 'path') rebaseSVG(next,i,removed.end,removed.from);
+      if (next.type === 'shape' && next.commands.length < 2) {
+        notice.textContent = 'A shape needs at least one command after from.';
+        return;
+      }
+      commit(next);
+    }
+    function insertPoint(i, x, y) {
+      var next = copy(model), c = next.commands[i], b = box();
+      var from = project(model,b)[i].from;
+      var point = { cmd:'L', a:[String(x),String(y)] };
+      if (next.type === 'path') {
+        rebaseSVG(next,i,from,[x,y]);
+      } else {
+        // Insert a relative line before a relative segment. Subtract its
+        // offsets in the same units so the endpoint stays fixed on resize.
+        var relative = c.cmd !== c.cmd.toUpperCase();
+        var k = c.cmd.toUpperCase(), start = k === 'A' ? c.a.length-2 : 0;
+        var units = [], delta = [];
+        point.cmd = relative ? 'l' : 'L';
+        for (var j = start; j < c.a.length; j++) {
+          var d = k === 'V' ? 1 : (j-start)%2;
+          var u = unit(c.a[j]) || 'px';
+          if (relative && units[d] && units[d] !== u) {
+            notice.textContent = 'This relative curve mixes pixels and percentages on one axis. Inserting a point would require calc().';
+            return;
+          }
+          units[d] = u;
+        }
+        [x,y].forEach(function(v,d) {
+          var u = units[d] || 'px';
+          if (k === 'V' && !d || k === 'H' && d) v = from[d];
+          delta[d] = +((v - (relative ? from[d] : 0)) / scale(u,d ? b.h : b.w,b)).toFixed(6);
+          point.a[d] = delta[d] + u;
+        });
+        if (relative) {
+          for (var n = start; n < c.a.length; n++) {
+            var axis = k === 'V' ? 1 : (n-start)%2;
+            c.a[n] = String(parseFloat(c.a[n])-delta[axis]) + units[axis];
+          }
+        }
+      }
+      next.commands.splice(i,0,point);
+      commit(next);
+    }
+    function pathFields() {
+      body.appendChild(ui.caption('Drag anchors or controls. Shift snaps to pixels or 15°. Alt-click a segment to insert a line point. Delete removes a focused anchor.'));
+      body.appendChild(ui.segmented(['nonzero','evenodd'],model.rule || 'nonzero',function(rule) {
+        var next = copy(model);
+        next.rule = rule;
+        commit(next);
+      }));
+      var absolute = project(model,box());
+      model.commands.forEach(function(c,i) {
+        var k = c.cmd.toUpperCase();
+        var relative = model.type === 'shape' && k !== c.cmd;
+        var card = body.appendChild(ui.layerCard({ title:(i+1) + ' · ' + c.cmd + (relative ? ' (relative)' : '') }));
+        if (k === 'Z') return;
+        function pair(name,start,count) {
+          card.body.appendChild(ui.caption(name));
+          var line = card.body.appendChild(document.createElement('div'));
+          line.style.cssText = ui.row;
+          c.a.slice(start,start+count).forEach(function(v,j) {
+            var label = (k === 'V' || j ? 'Y' : 'X');
+            line.appendChild(ui.caption(label));
+            var offset = model.type === 'path' && k !== c.cmd && name !== 'Radius' ? absolute[i].from[label === 'X' ? 0 : 1] : 0;
+            var initial = parseFloat(v) + offset;
+            var f = line.appendChild(ui.field({ label:name+' '+label+' '+(i+1), value:initial, unit:unit(v)||'px' }));
+            f.input.onkeydown = function(e) { if (e.key === 'Enter') f.input.blur(); };
+            function update(preview) {
+              var n = f.input.value;
+              if (cancel) cancel(true);
+              if (!n || !isFinite(+n) || (name === 'Radius' && +n < 0)) {
+                notice.textContent = 'Enter a finite coordinate. Arc radii must be nonnegative.';
+                if (!preview) f.input.value = initial;
+                return;
+              }
+              var next = copy(model);
+              next.commands[i].a[start+j] = model.type === 'shape' ? n + (unit(v)||'px') : String(+n-offset);
+              if (model.type === 'path' && name === 'Anchor') {
+                rebaseSVG(next,i+1,absolute[i].end,project(next,box())[i].end);
+              }
+              if (!preview) return commit(next);
+              if (!check(next)) return;
+              var scoped = scope !== 'inline', style = host.visualTarget(el).style;
+              var before = scoped ? host.getScoped(el,scope,prop) : style.getPropertyValue(prop);
+              var priority = style.getPropertyPriority(prop);
+              if (scoped) host.setScoped(el,scope,prop,serialise(next));
+              else style.setProperty(prop,serialise(next));
+              input.setCommittedValue(serialise(next));
+              draw(next);
+              cancel = function(keepInput) {
+                cancel = null;
+                if (scoped) host.setScoped(el,scope,prop,before);
+                else style.setProperty(prop,before,priority);
+                input.setCommittedValue(serialise(model));
+                if (!keepInput) f.input.value = initial;
+                redraw();
+              };
+            }
+            f.input.oninput = function() { update(true); };
+            f.input.onchange = function() { update(false); };
+            f.input.onblur = function() { if (cancel) cancel(); };
+          });
+        }
+        pair('Anchor',Math.max(0,c.a.length-2),2);
+        if (/[CQS]/.test(k)) pair('Control 1',0,2);
+        if (k === 'C') pair('Control 2',2,2);
+        if (k === 'A') pair('Radius',0,Math.min(2,c.a.length-2));
+      });
+    }
+
+    var captured;
     function startDrag(e, indices) {
       if (e.button !== 0 || cancel) return;
       e.preventDefault();
       e.stopPropagation();
       e.currentTarget.focus();
+      if (model.commands && e.currentTarget.setPointerCapture && e.pointerId !== undefined) {
+        captured = e.currentTarget;
+        captured.setPointerCapture(e.pointerId);
+      }
       var b = box(), target = host.visualTarget(el), next, pointer = e.pointerId;
       var scoped = scope !== 'inline';
       var before = scoped ? host.getScoped(el, scope, prop) : target.style.getPropertyValue(prop);
@@ -346,7 +997,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       function move(ev) {
         if (ev.pointerId !== pointer) return;
         restore();
-        var candidate = drag(model, indices, ev.clientX - e.clientX, ev.clientY - e.clientY, b);
+        var candidate = model.commands ? movePath(model,indices,ev.clientX-e.clientX,ev.clientY-e.clientY,b,ev.shiftKey) : drag(model, indices, ev.clientX - e.clientX, ev.clientY - e.clientY, b);
         if (check(candidate)) {
           next = candidate;
           write(serialise(next));
@@ -365,6 +1016,8 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         document.removeEventListener('pointerup', up, true);
         document.removeEventListener('pointercancel', cancel, true);
         window.removeEventListener('blur', cancel);
+        if (captured && captured.hasPointerCapture(pointer)) captured.releasePointerCapture(pointer);
+        captured = null;
         cancel = null;
         restore();
         redraw();
@@ -394,7 +1047,9 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       var b = box(), p = pixels(m, b), c = host.TOKENS.colors.primary;
       var focused = layer.getRootNode().activeElement;
       var key = focused && focused.getAttribute('data-clip-handle');
-      layer.textContent = '';
+      Array.prototype.slice.call(layer.children).forEach(function(node) {
+        if (node !== captured) node.remove();
+      });
       if (m.type === 'none' || b.w <= 0 || b.h <= 0) return;
       function svg(parent, tag, attrs) {
         var node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -404,15 +1059,24 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       var outline = svg(layer, 'svg', { width: b.w, height: b.h, fill: 'none', stroke: c, 'stroke-width': 2 });
       outline.style.cssText = 'position:absolute;overflow:visible;filter:drop-shadow(0 0 1px white);left:' + b.x + 'px;top:' + b.y + 'px';
       function handle(name, x, y, indices) {
-        var h = layer.appendChild(ui.button(''));
+        var h = captured && captured.title === name ? captured : layer.appendChild(ui.button(''));
         h.setAttribute('data-clip-handle', name);
         h.setAttribute('aria-label', name);
         h.title = name;
         h.style.cssText = 'position:absolute;pointer-events:auto;cursor:move;touch-action:none;padding:0;width:24px;height:24px;' +
           'border:5px solid transparent;border-radius:50%;background:radial-gradient(white 35%,' + c + ' 40%) padding-box;' +
           'box-sizing:border-box;left:' + (b.x + x - 12) + 'px;top:' + (b.y + y - 12) + 'px';
+        if (indices.control) {
+          h.style.borderRadius = '6px';
+          h.style.background = c + ' padding-box';
+        }
         h.onpointerdown = function(e) { startDrag(e, indices); };
         h.onkeydown = function(e) {
+          if (m.commands && !indices.control && e.key === 'Delete') {
+            e.stopPropagation();
+            e.preventDefault();
+            deletePoint(indices.index);
+          }
           if (m.type === 'polygon' && e.key === 'Delete') {
             e.stopPropagation();
             e.preventDefault();
@@ -420,6 +1084,34 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
           }
         };
         if (key === name) h.focus({ preventScroll: true });
+      }
+      if (m.commands) {
+        project(m,b).forEach(function(seg,i) {
+          var c = m.commands[i], k = seg.k;
+          if (k !== 'M') {
+            svg(outline,'path',{d:seg.d});
+            var edge = svg(outline,'path',{d:seg.d,stroke:'transparent','stroke-width':18,'data-clip-edge':i});
+            edge.style.cssText = 'pointer-events:stroke;cursor:copy';
+            edge.onclick = function(e) {
+              if (e.altKey) insertPoint(i,e.clientX-b.x,e.clientY-b.y);
+            };
+          }
+          if (k === 'Z') return;
+          seg.controls.forEach(function(p,j) {
+            var origin = j ? seg.end : seg.from;
+            svg(outline,'line',{x1:origin[0],y1:origin[1],x2:p[0],y2:p[1],'stroke-dasharray':'3 3'});
+            if (!j && /[ST]/.test(k)) {
+              if (p[0] !== origin[0] || p[1] !== origin[1]) {
+                handle('Reflected control '+(i+1),p[0],p[1],{index:i,offset:0,control:true,implicit:true});
+              }
+              return;
+            }
+            var offset = k === 'S' ? 0 : j*2;
+            handle('Control '+(i+1)+'.'+(offset/2+1),p[0],p[1],{index:i,offset:offset,control:true});
+          });
+          handle('Anchor '+(i+1),seg.end[0],seg.end[1],{index:i,offset:Math.max(0,c.a.length-2)});
+        });
+        return;
       }
       if (m.type === 'polygon') {
         p.forEach(function(x, i) {
@@ -509,6 +1201,13 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         var line = body.appendChild(document.createElement('div'));
         line.style.cssText = ui.row + 'flex-wrap:wrap';
         return line;
+      }
+      if (model.commands) {
+        select.disabled = true;
+        pathFields();
+        redraw();
+        host.placeMenu(anchor,pop,panel);
+        return;
       }
       body.appendChild(ui.caption('Choose a shape'));
       var choices = row();
