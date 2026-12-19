@@ -21396,7 +21396,7 @@
       ' (nested rule; the selector in source is written relative to its parent) ' + m.nestedLine :
       m.reason || m.file || hint.textContent;
     if (extensions.source && m.reason === extensions.source.noMap) {
-      hint.textContent = (width ? width + ' · ' : '') + extensions.source.mapHint(m.tool);
+      hint.textContent = extensions.source.mapHint(m.tool);
     }
     hint.dataset.previousWrap = row.style.flexWrap;
     row.style.flexWrap = 'wrap';
