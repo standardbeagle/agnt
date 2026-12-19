@@ -444,10 +444,15 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 				continue
 			}
 			fmt.Fprintf(&css.b, ".shot-%d{width:%dpx;aspect-ratio:%d/%d;max-width:min(100%%,%.2fpx)}#matrix .shot-%d img{position:absolute;width:%.5f%%;left:-%.5f%%;top:-%.5f%%}", i+1, w, w, h, 100*float64(w)/float64(h), i+1, 100*float64(r.W)/float64(w), 100*float64(x)/float64(w), 100*float64(y)/float64(h))
-			// Shade only the remaining margin, including asymmetric clips.
-			fmt.Fprintf(&css.b, ".shot-%d:after{inset:%.5f%% %.5f%% %.5f%% %.5f%%}", i+1,
+			// Hide page padding on dark frames, but preserve painted focus
+			// indicators outside the subject. The original stays available.
+			inset := fmt.Sprintf("%.5f%% %.5f%% %.5f%% %.5f%%",
 				100*float64(b.Y-y)/float64(h), 100*float64(w+x-b.X-b.W)/float64(w),
 				100*float64(h+y-b.Y-b.H)/float64(h), 100*float64(b.X-x)/float64(w))
+			fmt.Fprintf(&css.b, ".shot-%d:after{inset:%s}", i+1, inset)
+			if e.Measurement == nil || !e.Measurement.FocusPaintChanged {
+				fmt.Fprintf(&css.b, ".shot-%d{--crop:%s}", i+1, inset)
+			}
 		}
 	}
 	d.Highlights = topFindings(d.Highlights)
@@ -510,10 +515,11 @@ body:not(:has(:target)) .side a:first-child,body:has(#components :target) .side 
 }
 .side .n{color:var(--muted)}
 .side .warn{color:var(--bad);font-weight:600}
-section{padding-top:28px;scroll-margin-top:60px}
+section{padding-top:28px;scroll-margin-top:53px}
 h2{font-size:20px;margin:0 0 4px}
 .lede{color:var(--muted);margin:0 0 16px;max-width:72ch}
 .plan{display:grid;grid-template-columns:minmax(90px,12%) 1fr;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.plan .mx-accounting{margin-left:12px}.plan .mx-accounting[open]{margin-left:0}
 .state-links{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .wrap main>details summary,#states summary{color:var(--accent);cursor:pointer;font-weight:600;padding:4px 0}
 .state-links a{padding:7px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--soft)}
@@ -573,7 +579,7 @@ h2{font-size:20px;margin:0 0 4px}
 .aa,.pill,.flag{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .aa.review{color:#854410;background:#fff1d4}
 .kv summary{color:var(--accent);cursor:pointer}
-.comp{scroll-margin-top:70px}
+.comp{scroll-margin-top:53px}
 .aa.ok{color:var(--ok);background:var(--okbg)}.aa.no{color:var(--bad);background:var(--badbg)}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -635,8 +641,8 @@ const viewHTML = `<!DOCTYPE html>
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
 {{with .Total}}<p><strong>{{.Findings}} {{plural .Findings "finding" "findings"}} · {{.Pure}} {{plural .Pure "state" "states"}} checked in isolation</strong>{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
 <div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}<a href="?matrix={{.Family}}#matrix" {{if $c.Findings}}class="has-findings"{{end}}><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{else if $c.Pure}} · No findings{{end}}{{if not $c.Pure}} · {{$c.ReasonsText}}{{end}} →</a>{{end}}</div>
-<p class="dim">{{spaceExplanation}}</p>
-{{range $.Components}}{{if .Plan.Core}}<div class="plan"><strong>{{.Name}}</strong><div>{{.Plan.Core}} · {{.Plan.Omissions}} · {{.Plan.Model}}{{if .Plan.SpaceChange}}<br>{{.Plan.SpaceChange}}{{end}}{{if .Plan.Categories}}<br><span class="dim">{{.Plan.Categories}}</span>{{end}}</div></div>{{end}}{{end}}
+{{range $.Components}}{{if .Plan.Core}}<div class="plan"><strong>{{.Name}}</strong><div>{{.Plan.Core}}
+<details class="mx-accounting"><summary>{{.Plan.Disclosure}}</summary>{{template "counts" .Plan}}</details></div></div>{{end}}{{end}}
 <details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
 </details></section>{{end}}
 <details><summary>DESIGN.md export</summary><p>Colours · {{.S.ColorTokens}}</p><p>Spacing · {{len .Spacing}} observed values</p></details>

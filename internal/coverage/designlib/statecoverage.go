@@ -365,12 +365,12 @@ func coreSummary(component Component, n *StateCounts, records []Evidence) string
 	total := len(component.Variants)
 	if all && total > 0 && count == total {
 		if total == 1 {
-			return "One real variant · every applicable core state"
+			return "One real variant · every applicable core state checked"
 		}
 		if total == 2 {
-			return "Both real variants · every applicable core state"
+			return "Both real variants · every applicable core state checked"
 		}
-		return fmt.Sprintf("All %d real variants · every applicable core state", total)
+		return fmt.Sprintf("All %d real variants · every applicable core state checked", total)
 	}
 	return fmt.Sprintf("%d of %d real %s checked at rest", count, total, plural(total, "variant", "variants"))
 }
@@ -379,6 +379,8 @@ const SpaceExplanation = "The model multiplies real examples by class, state and
 
 type PlanOverview struct {
 	Core, Model, Omissions, Categories, SpaceChange string
+	Disclosure                                      string
+	Isolated                                        int
 	SyntheticByCategory                             map[string]string
 	ForcedPairs                                     map[string]int
 }
@@ -396,7 +398,8 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 	if p.Core == "" {
 		p.Core = "No checks planned"
 	}
-	p.Core += fmt.Sprintf(" · %d isolated", n.RenderedPure)
+	p.Isolated = n.RenderedPure
+	p.Disclosure = "How we counted"
 	p.Model = grouped(n.Possible()) + " modelled " + countNoun(n.Possible(), "state")
 	if n.SyntheticOmitted == "" {
 		p.Omissions = grouped(n.NotPlanned) + " unplanned"
@@ -415,6 +418,7 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 		gaps = append(gaps, gap)
 	}
 	if n.SyntheticOmitted != "0" {
+		p.Disclosure = grouped(n.SyntheticOmitted) + " untested " + countNoun(n.SyntheticOmitted, "combination") + " — why?"
 		gaps = append(gaps, grouped(n.SyntheticOmitted)+" untested synthetic "+countNoun(n.SyntheticOmitted, "combination"))
 	}
 	if other := n.OtherOmitted(); other != "0" {

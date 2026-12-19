@@ -114,7 +114,7 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 		card.Severity, card.Title = "High", "No visible keyboard focus"
 		card.Description = "No change was visible around the control. Check for a scripted indicator or one outside the preview."
 	case "no_match":
-		card.Title = "Selector didn’t match"
+		card.Title = "Rule didn't match"
 	case "forced_colours":
 		card.Severity, card.Title = "High", "Focus disappears in forced colours"
 	case "disabled_looks_enabled":

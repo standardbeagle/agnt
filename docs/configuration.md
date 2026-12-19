@@ -963,8 +963,9 @@ and [Kiln timing example](mcp-tools.md#kiln-timing-and-coverage).
 
 The project’s `.agnt/design-library/` stores observations, short button
 and link labels, matched CSS and source locations, measurements, check
-outcomes, findings and PNG previews. `no_shots: true` removes stored
-screenshots and keeps measurements. Use `design_library {action: "clear"}`
+outcomes, findings and PNG previews. Pass `no_shots: true` to the MCP
+`design_library` crawl to remove stored screenshots and keep measurements.
+It is not a `.agnt.kdl` key. Use `design_library {action: "clear"}`
 to forget the library. See the [state rendering quickstart](mcp-tools.md#quickstart).
 
 Each group needs at least two distinct names. A name in two groups is a

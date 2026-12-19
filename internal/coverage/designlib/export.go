@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -139,6 +140,30 @@ func (c TokenCounts) String() string {
 	return text
 }
 
+var simpleName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
+
+// An example is a locator for readers. Keep the precise DOM path in evidence.
+func exampleSelector(v Variant) string {
+	sel := v.Example.Sel
+	leaf := sel[strings.LastIndex(sel, ">")+1:]
+	leaf = strings.TrimSpace(leaf)
+	if _, id, ok := strings.Cut(leaf, "#"); ok && simpleName.MatchString(id) {
+		return "#" + id
+	}
+	if strings.HasPrefix(leaf, ".") && simpleName.MatchString(leaf[1:]) {
+		return leaf
+	}
+	for _, name := range v.Classes {
+		if simpleName.MatchString(name) {
+			return "." + name
+		}
+	}
+	if strings.Contains(sel, ">") && simpleName.MatchString(leaf) {
+		return leaf
+	}
+	return sel
+}
+
 // DesignMD renders the library as a DESIGN.md in the google-labs-code format
 // (https://github.com/google-labs-code/design.md): YAML front matter with the
 // tokens, then the ordered sections. name titles the system.
@@ -149,7 +174,15 @@ func DesignMD(s *Summary, name string) []byte {
 	for _, c := range colors {
 		ref[c.Value] = "{colors." + c.Name + "}"
 	}
-	radii := suggestedScale(s.Radii)
+	// Fully rounded corners are shape choices, outside the linear scale.
+	var corners []Token
+	for _, t := range s.Radii {
+		if px(t.Value) >= 999 || strings.HasSuffix(t.Value, "%") {
+			continue
+		}
+		corners = append(corners, t)
+	}
+	radii := suggestedScale(corners)
 	rref := map[string]string{}
 	for _, r := range radii {
 		rref[r.Value] = "{rounded." + r.Name + "}"
@@ -309,7 +342,7 @@ func DesignMD(s *Summary, name string) []byte {
 	b.WriteString("- ")
 	scaleNote("spacing", s.Spacing, spacing)
 	b.WriteString("\n- ")
-	scaleNote("radius", s.Radii, radii)
+	scaleNote("radius", corners, radii)
 	b.WriteString("\n\n")
 	if notes := exportCuts(s, colors, styles); len(notes) > 0 {
 		b.WriteString("Only the most used values are tokens here: " + strings.Join(notes, "; ") + ". The agnt `design_library` tool lists the rest.\n\n")
@@ -335,7 +368,7 @@ func DesignMD(s *Summary, name string) []byte {
 		fmt.Fprintf(&b, "- **%s:** %s %s/%s, weight %s; used %d× on %d %s.\n", md(t.Name), md(t.Family), t.Size, t.LineHeight, t.Weight, t.Uses, t.Pages, plural(t.Pages, "page", "pages"))
 	}
 	b.WriteString("\n## Layout\n\n")
-	observations := func(label string, values, steps []Token) {
+	observations := func(label string, values, steps, measured []Token) {
 		var raw, scale []string
 		for _, t := range sortedByPx(values) {
 			raw = append(raw, fmt.Sprintf("%s (%d×)", code(t.Value), t.Uses))
@@ -349,11 +382,11 @@ func DesignMD(s *Summary, name string) []byte {
 			scale = append(scale, code(t.Value))
 		}
 		if len(scale) > 0 {
-			g := grid(values)
+			g := grid(measured)
 			fmt.Fprintf(&b, "Suggested %dpx scale · %s. %g%% of uses above 2px follow this grid.\n\n", g.Base, strings.Join(scale, ", "), math.Floor(g.OnGrid*1000)/10)
 		}
 	}
-	observations("spacing", s.Spacing, spacing)
+	observations("spacing", s.Spacing, spacing, s.Spacing)
 	if sh := system(s.Shadows, 6); len(sh) > 0 {
 		b.WriteString("## Elevation & Depth\n\n")
 		for _, x := range sh {
@@ -363,7 +396,7 @@ func DesignMD(s *Summary, name string) []byte {
 	}
 	if len(s.Radii) > 0 {
 		b.WriteString("## Shapes\n\n")
-		observations("corner radii", s.Radii, radii)
+		observations("corner radii", s.Radii, radii, corners)
 	}
 	b.WriteString("## Components\n\n")
 	inYAML := map[string]Component{}
@@ -376,7 +409,7 @@ func DesignMD(s *Summary, name string) []byte {
 			for _, v := range exported.Variants {
 				names = append(names, code(v.Name))
 			}
-			fmt.Fprintf(&b, "- **%s** (%s) · family used %d× on %d %s. YAML variants include %s. Example %s on %s.\n", code(c.Name), c.Kind, c.Uses, c.Pages, plural(c.Pages, "page", "pages"), strings.Join(names, ", "), code(exported.Variants[0].Example.Sel), code(exported.Variants[0].Example.Path))
+			fmt.Fprintf(&b, "- **%s** (%s) · family used %d× on %d %s. YAML variants include %s. Example %s on %s.\n", code(c.Name), c.Kind, c.Uses, c.Pages, plural(c.Pages, "page", "pages"), strings.Join(names, ", "), code(exampleSelector(exported.Variants[0])), code(exported.Variants[0].Example.Path))
 			var once, drift []string
 			for _, v := range c.Variants {
 				if v.Uses < 2 {

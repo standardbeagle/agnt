@@ -247,6 +247,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	findings := []findingRow{}
 	var reviews []reviewRow
 	var records []recordRow
+	openEvidence := map[string]bool{}
 	var gaps []refusal
 	edges := []edgeRow{}
 	bases := designlib.Bases(graph.Evidence)
@@ -262,9 +263,6 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows, links := graph.FamilyEvidence(id)
 		roles, ruleStatus := map[string]string{}, map[string]string{}
 		for _, f := range graph.Findings[id] {
-			if query.RecheckOnly && !slices.Contains(targets, f.ID) {
-				continue
-			}
 			f.Status = designlib.OpenStatus(f.Status)
 			base, states, affected := f.References(rows)
 			url := ""
@@ -282,11 +280,13 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 				continue
 			}
 			for _, ref := range base {
+				openEvidence[ref] = true
 				if roles[ref] == "" {
 					roles[ref] = "baseline"
 				}
 			}
 			for _, ref := range states {
+				openEvidence[ref] = true
 				roles[ref] = "state"
 				if f.Kind == "no_match" {
 					ruleStatus[ref] = "no_match"
@@ -304,7 +304,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			refs := designlib.EvidenceIDs(rows, r.Evidence)
 			reviews = append(reviews, reviewRow{Review: r, Family: id, FamilyName: names[id], EvidenceIDs: refs})
 			for _, ref := range refs {
-				roles[ref] = "state"
+				if !openEvidence[ref] {
+					roles[ref] = "state"
+				}
 			}
 		}
 		if len(targets) > 0 {
@@ -402,9 +404,11 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	}
 	result["findings"] = findings[start:end]
 	if query.RecheckOnly {
-		// Never present inventory totals or unrelated open findings as
-		// measurements from this narrow verification.
+		// Only recheck and evidence cover the requested IDs. Keep the
+		// selected families' backlog visible even when the target passes.
 		result["scope"] = "targeted recheck"
+		result["findings_scope"] = "open findings across the selected families"
+		result["open_findings_remaining"] = len(findings)
 		delete(result, "summary")
 	}
 	if len(reviews) > 0 {
@@ -433,6 +437,12 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		}
 	}
 	slices.SortStableFunc(records, func(a, b recordRow) int {
+		if openEvidence[a.ID] != openEvidence[b.ID] {
+			if openEvidence[a.ID] {
+				return -1
+			}
+			return 1
+		}
 		if (a.Role == "") == (b.Role == "") {
 			return 0
 		}
@@ -481,7 +491,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows := []map[string]any{}
 		for _, r := range records[start:end] {
 			e := r.Evidence
-			row := map[string]any{"id": r.ID, "family": e.Example.Family, "family_name": r.FamilyName, "variant": components[e.Example.Family].VariantName(e), "example": e.Name(), "state": e.Assignment, "status": r.Status}
+			row := map[string]any{"id": r.ID, "family": e.Example.Family, "family_name": r.FamilyName, "variant": components[e.Example.Family].VariantName(e), "example": e.Name(), "selector": e.Example.Selector, "state": e.Assignment, "status": r.Status}
 			if r.Role != "" {
 				row["role"] = r.Role
 			}

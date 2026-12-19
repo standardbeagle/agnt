@@ -31,17 +31,22 @@ const matrixHTML = `
 </div></div>{{end}}</article>
 {{end}}
 
+{{define "counts"}}
+<div class="mx-space">{{.Isolated}} isolated · {{.Omissions}} · {{.Model}}<br>{{spaceExplanation}}</div>
+{{if .SpaceChange}}<strong>{{.SpaceChange}}</strong>{{end}}
+{{if .Categories}}<div class="mx-categories"><b>Untested by category</b> · {{.Categories}}</div>{{end}}
+{{end}}
+
 {{define "matrix"}}
-<main id="matrix">
+<main id="matrix"{{if not .DefaultGrid}} class="comparing"{{end}}>
 <a class="mx-skip" href="#records">Skip to evidence</a>
 <header><div class="mx-title"><a href="./#component-{{.Family}}">← Variants</a><h1>{{.Name}}</h1></div>
 <nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Transitions</a></nav></header>
-<div class="mx-report">{{with .Plan}}{{if .Core}}<p class="mx-summary">{{.Core}}</p>
-<div class="mx-space">{{.Omissions}} · {{.Model}}<br>{{spaceExplanation}}</div>
-{{if .SpaceChange}}<strong>{{.SpaceChange}}</strong>{{end}}
-{{if .Categories}}<div class="mx-categories"><b>Untested by category</b> · {{.Categories}}</div>{{end}}{{end}}{{end}}
+<div class="mx-report">
+{{if .Plan.Core}}<p class="mx-summary">{{.Plan.Core}}</p>{{end}}
 {{if or .Coverage.Planned .Findings}}<p class="mx-total">{{if .Findings}}<a href="#findings">{{.High}} high · {{.Review}} review</a>{{else}}No findings{{end}}{{if .Coverage.Impure}} · {{.Coverage.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
-<details class="mx-accounting"><summary>{{if .NotRendered}}Why {{.NotRendered}} didn’t render and how we counted{{else}}How we counted{{end}}</summary>
+<details class="mx-accounting"><summary>{{if .Plan.Disclosure}}{{.Plan.Disclosure}}{{else}}How we counted{{end}}</summary>
+{{if .Plan.Core}}{{template "counts" .Plan}}{{end}}
 {{with .Counts}}{{if .StateCoverage}}<div>{{.Checked}} reached measurement · budget {{.Budget}} per component{{if .Exhausted}} · budget reached{{end}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}</div>{{end}}{{end}}
 {{with .Plan.ForcedPairs}}<h3>Unplanned pairs with forced colours</h3>{{range $axis,$count:=.}}<div><code>{{$axis}}</code> · {{$count}} {{plural $count "example" "examples"}}</div>{{end}}{{end}}
 <p>{{.Coverage.Breakdown}} · {{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</p>
@@ -64,7 +69,9 @@ const matrixHTML = `
 <p>{{.Limits}}</p></details>
 {{if .Suggestions}}<details><summary>Suggested exclusive groups from BEM names</summary>Only add a group to <code>design-library</code> in <code>.agnt.kdl</code> if its modifiers can never coexist. Review the file, run <code>agnt allow</code> and crawl again.{{range .Suggestions}}<div><code>{{.}}</code></div>{{end}}</details>{{end}}
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
-{{if .Message}}<p>{{.Message}}</p>{{end}}</div>
+{{if .Message}}<p>{{.Message}}</p>{{end}}
+{{if .Findings}}<ul class="mx-jumps" aria-label="Jump to a finding">{{range $i,$f := .Findings}}{{if lt $i 3}}
+<li><span class="mx-pill" data-status="{{.Severity}}">{{.Severity}}</span> <a href="#finding-{{.ID}}">{{if eq .Kind "no_match"}}{{.Measured}}{{else}}{{.Title}}{{end}}</a></li>{{end}}{{end}}</ul>{{end}}</div>
 <section id="compare" aria-label="State matrix">
 <header class="mx-grid-title"><h2>{{if .DefaultGrid}}Matrix <small>Variant × state</small>{{else}}Compare <small>{{.GridTitle}}</small>{{end}}</h2>
 {{with .IssueFilter.Href}}<a href="{{.}}">{{$.IssueFilter.Label}}</a>{{end}}
@@ -80,17 +87,18 @@ const matrixHTML = `
 {{if .Findings}}<section aria-labelledby="findings"><h2 id="findings">Findings <small>{{len .Findings}}</small></h2>
 {{range .Findings}}{{template "card" .}}{{end}}</section>{{end}}
 <section id="records" tabindex="-1" aria-labelledby="evidence"><h2 id="evidence">Evidence <small>{{len .Rows}}</small></h2>
-<p class="dim">Isolated (pure) checks can still reveal problems. Captures come from the page crawl.{{if .HasOpacity}} ◇ Contrast unavailable due to opacity.{{end}}<br>Variant tags show class changes to the named example. Keyboard focus forces both <code>:focus</code> and <code>:focus-visible</code>. Plain <code>:focus</code> tests only the first.</p>
+<p class="dim">Checks ran in isolation unless marked otherwise. Captures come from the page crawl.{{if .HasOpacity}} ◇ Contrast unavailable due to opacity.{{end}}<br>Synthetic tags show class changes to the named example. Keyboard focus forces both <code>:focus</code> and <code>:focus-visible</code>. Plain <code>:focus</code> tests only the first.</p>
 {{template "chips" (index .Filters 0)}}
 <details {{if or (index .Filters 0 0).Active (index .Filters 0 1).Active}}{{else}}open{{end}}><summary>Filter by variant, state or media</summary>
 <div class="mx-axes">{{with index .Filters 1}}<div><b>Variant</b>{{template "chips" .}}</div>{{end}}
 {{with index .Filters 2}}<div><b>State</b>{{template "chips" .}}</div>{{end}}
 {{with index .Filters 3}}<div><b>Media</b>{{template "chips" .}}</div>{{end}}</div></details>
-<div class="mx-scroll" role="region" aria-label="State records" tabindex="0"><table aria-label="Evidence by state"><thead><tr><th><div class="mx-row"><span>State · Node detail</span><span>Preview</span><span>Render</span><span>Text contrast</span><span>Findings</span></div></th></tr></thead>
+<div class="mx-scroll" role="region" aria-label="State records" tabindex="0"><table aria-label="Evidence by state"><thead><tr><th><div class="mx-row"><span>State · Node detail</span><span>Preview</span><span>CSS changes from base</span><span>Text contrast</span><span>Findings</span></div></th></tr></thead>
 <tbody>{{range .Rows}}<tr id="{{.ID}}">
-<td><details><summary class="mx-row" title="{{join .Assignment}}"><span>{{range .Tags}}<span class="mx-tag"><small>{{.Group}}</small> {{.Label}}</span>{{else}}{{.Label}}{{end}}<br>{{.Variant}}{{if .Evidence.Label}} · {{.Evidence.Label}}{{end}}{{if ne .Example.Route "/"}} <span class="dim">({{.Example.Route}})</span>{{end}}</span>
+<td><details><summary class="mx-row" title="{{join .Assignment}}"><span>{{range .Tags}}<span class="mx-tag"><small>{{.Group}}</small> {{.Label}}</span>{{else}}{{.Label}}{{end}}<br>{{.Variant}}{{if .Evidence.Label}} · {{.Evidence.Label}}{{end}}{{if ne .Example.Route "/"}} <span class="dim">({{.Example.Route}})</span>{{end}}
+{{if ne .Status "Isolated"}}<br><span class="mx-pill" data-status="{{.Status}}">{{.Status}}</span>{{if and .Reason (ne .Reason .Status)}} {{.Reason}}{{end}}{{end}}</span>
 {{template "preview" .Preview}}
-<span><span class="mx-pill" data-status="{{.Status}}">{{.Status}}</span>{{if and .Reason (ne .Reason .Status)}}<br>{{.Reason}}{{end}}</span>
+<span class="mx-diff">{{if .Assignment}}{{with .InlineDiff}}<code title="{{.}}">{{.}}</code>{{else}}—{{end}}{{else}}—{{end}}</span>
 <span>{{with .Measurement}}{{if .Ratio}}{{printf "%.2f" .Ratio}}:1{{else if eq .ContrastReason "opacity below 1"}}{{template "opacity"}}{{else}}<span class="dim">Not measured: {{.ContrastReason}}</span>{{end}}{{else}}—{{end}}</span>
 <span>{{range .Findings}}<span class="mx-related">{{if .Baseline}}Baseline for {{end}}{{.Title}}</span>{{else}}—{{end}}</span></summary>
 <div class="mx-detail"><strong>{{.Evidence.Name}}</strong> · <code>#{{.ID}}</code>{{if .ShotURL}} · <a href="{{.ShotURL}}">Open original screenshot</a>{{end}}{{if .Clamped}} · Padding clamped at document edge ({{join .Clamped}}){{end}}
@@ -128,7 +136,19 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 #matrix h1{margin:0;font-size:24px}
 .mx-title{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 #matrix>header{position:sticky;top:0;z-index:4;background:Canvas;display:flex;flex-wrap:wrap;align-items:center;gap:0 32px;border-bottom:1px solid var(--line)}
-#matrix :is(section,tr,article,aside,#findings){scroll-margin-top:92px}
+#matrix{--bar:44px}
+#matrix>header{min-height:var(--bar)}
+#matrix :is(section,tr,article,aside,#findings){scroll-margin-top:var(--bar)}
+/* Fragment navigation also works for direct links to individual records.
+   Browsers without :has retain the complete anchor-based document. */
+@supports selector(:has(:target)){
+#matrix:not(:has(#records:target,#records tr:target)) #records,
+#matrix:not(:has(#graph:target)) #graph,
+#matrix:has(#records:target,#records tr:target,#graph:target)>:is(.mx-report,#compare,.mx-review,section[aria-labelledby="findings"]),
+#matrix.comparing:not(:has(#findings:target,.mx-card:target))>:is(.mx-report,.mx-review,section[aria-labelledby="findings"]){display:none}
+}
+@media(max-width:660px){#matrix{--bar:64px}#matrix>header{display:grid;align-content:center}}
+@media(max-width:340px){#matrix{--bar:96px}}
 #matrix .mx-space,.mx-categories{font-size:13px;color:var(--muted);margin-bottom:4px}
 .mx-axes>div{display:flex;align-items:baseline;gap:10px}
 .mx-axes b,.mx-tag small{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
@@ -139,11 +159,12 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 .mx-marker{font-size:16px;font-weight:400;color:var(--muted)}
 #graph article[data-severity=High]{border-left:4px solid #d85f48}
 #graph article[data-severity=Review]{border-left:4px solid #c18113}
-#matrix .mx-pill[data-status=Isolated]{font-weight:400;background:transparent;padding-inline:0}
+#matrix .mx-accounting>summary,#states .mx-accounting>summary{color:var(--muted);font-size:13px;font-weight:400;text-decoration:underline;text-underline-offset:3px}
 .mx-diagnosis{margin:8px 0}
 .mx-highlights .mx-pill{white-space:nowrap;justify-self:start}
 #matrix .mx-total{display:inline;margin:0 18px 0 0}
 .mx-accounting:not([open]){display:inline-block}
+#matrix .mx-accounting[open]{margin-top:8px}
 #matrix h1::first-letter,.mx-pair figcaption::first-letter{text-transform:uppercase}
 #matrix h2 small{color:var(--muted);font-size:14px}
 #matrix h3{font-size:14px;margin:12px 0 4px}
@@ -206,7 +227,7 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 .mx-rechecked .mx-frame{height:100%}
 .mx-refs{display:flex;gap:4px 12px;flex-wrap:wrap;font:12px/1.6 ui-monospace,monospace}
 .mx-frame{display:grid;place-items:center;min-height:60px;width:100%;overflow:hidden}
-.mx-shot:after{content:"";position:absolute;box-shadow:0 0 0 5px light-dark(rgb(35 40 50 / 5%),rgb(28 32 42 / 58%));pointer-events:none}
+.mx-shot:after{content:"";position:absolute;box-shadow:0 0 0 5px rgb(35 40 50 / 5%);pointer-events:none}
 .mx-shot{position:relative;display:block;overflow:hidden;max-width:100%;border-radius:3px}
 #matrix .mx-shot img{display:block;width:auto;height:auto;max-width:none}
 .mx-variant{overflow-wrap:normal;word-break:keep-all;white-space:nowrap}
@@ -231,7 +252,8 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 .mx-skip:focus{transform:none}
 #matrix a,#matrix summary{scroll-margin-block:90px}
 .mx-omitted{margin-top:4px}
-.mx-mobile-heading{display:none}
+#matrix section[aria-labelledby="findings"]{min-height:calc(100vh - var(--bar) - 60px)}
+.mx-mobile-heading,.mx-jumps{display:none}
 #matrix .mx-row .dim{font-size:12px}
 .mx-pair figure{grid-row:span 2;grid-template-rows:subgrid;align-items:center}
 .mx-pair figcaption{text-align:center;text-wrap:balance;align-self:end}
@@ -240,12 +262,15 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 #compare .mx-label .dim{font-weight:500}
 #compare .mx-frame{height:60px}
 #records .mx-chips{margin:4px 0 8px}
-#matrix .mx-row{display:grid;grid-template-columns:1.3fr 194px 1fr 1fr 1fr;gap:16px;align-items:center;min-width:0}
+#matrix .mx-row{display:grid;grid-template-columns:1.25fr 174px minmax(0,1.6fr) .75fr 1fr;gap:16px;align-items:center;min-width:0}
+.mx-diff{min-width:0}
+.mx-diff code{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}
 .mx-related{display:block}
 .mx-related+.mx-related{margin-top:5px}
 #matrix .mx-row>span:not(:first-child){color:var(--ink);font-weight:400}
 #matrix summary.mx-row>span:first-child:before{content:"▸ ";color:var(--accent)}
 #matrix details[open] summary.mx-row>span:first-child:before{content:"▾ "}
+#records table{table-layout:fixed}
 #records td,#records th{max-width:none}
 #compare .mx-scroll{margin-top:6px}
 #compare tbody th{position:sticky;left:0;z-index:1}
@@ -254,12 +279,14 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 #compare td a:hover{text-decoration:underline}
 #compare .mx-issue{background:light-dark(#fff1ed,#48272b);box-shadow:inset 0 -3px #d85f48}
 #compare .mx-issue a{color:light-dark(#9c2518,#ffbbae);font-weight:700}
-@container (width < 840px){#matrix .mx-row{grid-template-columns:minmax(85px,1fr) 174px;gap:8px}#records thead{display:none}.mx-row>span:last-child{grid-column:1/-1}}
+@container (width < 840px){#matrix .mx-row{grid-template-columns:minmax(85px,1fr) 174px;gap:8px}#records thead{display:none}.mx-row .mx-diff,.mx-row>span:last-child{grid-column:1/-1}}
 @container (width < 840px){.mx-card{grid-template-columns:1fr}.mx-scroll td,.mx-scroll th{padding:8px}.mx-pair{max-width:440px}}
 #compare .mx-issue[data-severity="Review"]{background:light-dark(#fff7de,#433319);box-shadow:inset 0 -3px #c18113}
 #compare .mx-issue[data-severity="Review"] a{color:light-dark(#814208,#ffda99)}
 @media(prefers-color-scheme:dark){
-.mx-shot{outline:1px solid #666c79;outline-offset:-1px;background:var(--soft)}
+.mx-frame{background:repeating-conic-gradient(#252833 0 25%,#2d313d 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:6px}
+.mx-shot:after{box-shadow:none}
+.mx-shot{clip-path:inset(var(--crop,0) round 4px)}
 
 }
 @media(forced-colors:active){#compare .mx-issue{border:2px solid Highlight}#matrix :focus-visible{outline-color:Highlight}}
@@ -277,7 +304,10 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 #matrix nav a{padding:5px 3px}
 #matrix h1{font-size:19px}
 #matrix .mx-report{line-height:1.35;font-size:13px}
+.mx-jumps{display:grid;gap:4px;list-style:none;margin:6px 0 0;padding:0}
+.mx-jumps li{display:grid;grid-template-columns:62px 1fr;align-items:baseline;gap:6px}
+.mx-jumps .mx-pill{text-align:center;padding:3px}
 #matrix .mx-space,.mx-categories{font-size:12px}
 #compare caption{font-size:12px;line-height:1.3;padding:6px 8px}
-.mx-card{padding:12px}.mx-pair{gap:6px}.mx-pair figure{padding:4px}#matrix .mx-summary{font-size:15px;text-wrap:balance}#matrix .mx-grid-title small{display:none}#matrix .mx-grid-title{font-size:13px;gap:4px 10px}.mx-report{padding:8px 10px}.mx-highlights{margin:4px 0 12px}}
+.mx-card{padding:12px}.mx-pair{gap:6px}.mx-pair figure{padding:4px}#matrix .mx-summary{font-size:clamp(12px,3.35cqw,15px)}#matrix .mx-grid-title small{display:none}#matrix .mx-grid-title{font-size:13px;gap:4px 10px}.mx-report{padding:8px 10px}.mx-highlights{margin:4px 0 12px}}
 `

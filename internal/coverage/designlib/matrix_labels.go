@@ -111,12 +111,16 @@ func axisGroup(id string) string {
 
 type axisTag struct{ Group, Label string }
 
-func axisTags(a Assignment) []axisTag {
+func axisTags(a Assignment, rendered bool) []axisTag {
 	var tags []axisTag
 	for _, part := range a {
 		id, value, _ := strings.Cut(part, "=")
 		if value != "unknown" {
-			tags = append(tags, axisTag{axisGroup(id), matrixValue(id, value)})
+			group := axisGroup(id)
+			if rendered && group == "Variant" {
+				group = "Synthetic"
+			}
+			tags = append(tags, axisTag{group, matrixValue(id, value)})
 		}
 	}
 	return tags

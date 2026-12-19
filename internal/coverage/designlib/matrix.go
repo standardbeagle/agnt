@@ -209,12 +209,18 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 			}
 		}
 		view.HasOpacity = view.HasOpacity || row.Preview.Missing == "opacity below 1"
-		row.Tags = axisTags(record.Assignment)
+		row.Tags = axisTags(record.Assignment, record.Origin == "rendered")
 		row.Status, row.Reason = renderLabel(record)
 		row.Diff = styleChanges(bases[record.Example], record)
 		view.Rows = append(view.Rows, row)
 	}
 	slices.SortStableFunc(view.Rows, func(a, b matrixRow) int {
+		if len(a.Findings) == 0 && len(b.Findings) != 0 {
+			return 1
+		}
+		if len(b.Findings) == 0 && len(a.Findings) != 0 {
+			return -1
+		}
 		return order[a.Example.BaseFP] - order[b.Example.BaseFP]
 	})
 	view.graph(component, dims, edges, query)
@@ -356,6 +362,15 @@ func (view *matrixView) compare(horizontal, vertical Dimension, records []Eviden
 		}
 		view.Grid = append(view.Grid, line)
 	}
+}
+
+// Prefer an actual CSS change over the derived contrast measurement.
+func (row matrixRow) InlineDiff() string {
+	lines := row.Diff
+	if len(lines) > 0 && strings.HasPrefix(lines[0], "Text contrast ") {
+		lines = lines[1:]
+	}
+	return strings.Join(lines, " · ")
 }
 
 func styleChanges(base, e Evidence) []string {

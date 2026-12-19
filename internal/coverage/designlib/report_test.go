@@ -305,7 +305,7 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
 	require.NoError(t, err)
 	doc := string(html)
-	for _, s := range []string{"1 of 1 real variant checked at rest", "9 modelled states", "1 high · 0 review", "How we counted", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
+	for _, s := range []string{"1 of 1 real variant checked at rest", "1 high · 0 review", `<details class="mx-accounting"><summary>How we counted</summary>`, "9 modelled states", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
 		_, rest, ok := strings.Cut(doc, s)
 		require.True(t, ok, s)
 		doc = rest
@@ -469,6 +469,19 @@ func TestDesignMD_ObservedScaleAndSnapshot(t *testing.T) {
 	require.Equal(t, 3, s.SpacingTokens().Exported)
 }
 
+func TestDesignMD_PillRadiiAndExampleSelectors(t *testing.T) {
+	s := &Summary{Radii: []Token{{Value: "4px", Uses: 3}, {Value: "8px", Uses: 3}, {Value: "12px", Uses: 3}, {Value: "999px", Uses: 100}, {Value: "1000px", Uses: 100}, {Value: "50%", Uses: 100}}}
+	doc := string(DesignMD(s, "Demo"))
+	require.Contains(t, doc, "The radius scale has 3 steps")
+	require.Contains(t, doc, "`999px` (100×)")
+	require.Contains(t, doc, "`50%` (100×)")
+	require.NotContains(t, doc, "Off-grid")
+	v := Variant{Classes: []string{"btn"}, Example: Example{Sel: "html > body > button:nth-of-type(1)"}}
+	require.Equal(t, ".btn", exampleSelector(v))
+	v.Example.Sel = "html > body > button#save"
+	require.Equal(t, "#save", exampleSelector(v))
+}
+
 func TestDesignMD_ScaleReasonsNamesAndGuidance(t *testing.T) {
 	g := NewStateGraph()
 	g.Add(graphEvidence())
@@ -542,6 +555,7 @@ func TestStates_SyntheticOmissionsByCategory(t *testing.T) {
 	for _, matrix := range []*matrixView{nil, buildMatrix(c, StatesSummary{}, g, nil)} {
 		html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "Example", "nonce", matrix)
 		require.NoError(t, err)
+		require.Contains(t, string(html), `<details class="mx-accounting"><summary>7 untested combinations — why?</summary>`)
 		require.Contains(t, string(html), "7 untested synthetic combinations")
 		require.Contains(t, string(html), "2 variant &#43; media")
 		require.NotContains(t, string(html), "3 of 12")

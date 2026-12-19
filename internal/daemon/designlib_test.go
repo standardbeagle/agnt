@@ -268,6 +268,7 @@ func TestStates_ReportByNameAndEvidenceRoles(t *testing.T) {
 			require.NotContains(t, affected, "truncated")
 			require.Equal(t, "http://localhost:4953/css/kiln.css", finding["source_url"])
 		} else {
+			require.Equal(t, "#Save", data["evidence"].([]any)[0].(map[string]any)["selector"])
 			require.Len(t, affected["names"], 3)
 			require.Equal(t, true, affected["truncated"])
 			require.NotContains(t, finding, "source_url")

@@ -41,7 +41,9 @@ func TestStates_MatrixView(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(overview), "?matrix="+family+"#matrix")
 	html := render(nil)
-	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 isolated", "What is this?", `title="self.pseudo.hover=on"`, `data-status="Isolated"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", `id="` + hover.StableID() + `"`} {
+	require.NotContains(t, html, `data-status="Isolated"`)
+	require.Contains(t, html, `<span class="mx-diff"><code title="color   red → blue">`)
+	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 isolated", "What is this?", `title="self.pseudo.hover=on"`, `<span>CSS changes from base</span>`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", `id="` + hover.StableID() + `"`} {
 		require.Contains(t, html, expected)
 	}
 	require.NotContains(t, render(url.Values{"filter": {"0-1"}}), `id="`+base.StableID()+`"`)
@@ -213,8 +215,14 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 	require.Equal(t, "btn--link", focused.Grid[0].Label)
 	require.Equal(t, "All states", focused.IssueFilter.Label)
 	v = buildMatrix(c, StatesSummary{}, g, nil)
-	require.Equal(t, "btn", v.Rows[0].Variant)
-	require.Equal(t, "btn--link", v.Rows[5].Variant)
+	// The three open evidence records come first, including the focus
+	// baseline. The remaining rows retain component order.
+	for i, index := range []int{0, 1, 4} {
+		require.Equal(t, g.Evidence[index].StableID(), v.Rows[i].ID)
+		require.NotEmpty(t, v.Rows[i].Findings)
+	}
+	require.Equal(t, "btn", v.Rows[3].Variant)
+	require.Equal(t, "btn--link", v.Rows[8].Variant)
 	s := &Summary{Pages: 1, Components: []Component{c}, Graph: g}
 	for _, view := range []*matrixView{nil, v} {
 		body, err := renderLibrary(s, "Test", "nonce", view)

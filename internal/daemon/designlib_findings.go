@@ -436,12 +436,12 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 			msg = "The " + state + " state rendered. " + msg
 		}
 		msg += a.contexts.describe(relation, selector)
-		next := "If this appearance is intended, check an example " + context + ". Otherwise the rule may be unused on these pages."
+		example := a.records[gr.tested[0]].Name()
+		next := "Render " + example + " " + context + " and check the " + state + " state."
 		if untested.Count > 0 {
 			msg += " Untested in that context · " + untested.String() + "."
-			next = "Check the untested examples before deciding whether the rule is needed."
 		}
-		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "No match", Required: selector + " " + relation, Next: next, Evidence: gr.tested, Message: msg, Contract: contract})
+		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "Rule not tested " + context, Required: selector + " " + relation, Next: next, Evidence: gr.tested, Message: msg, Contract: contract})
 	}
 }
 

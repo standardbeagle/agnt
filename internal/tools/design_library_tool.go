@@ -52,12 +52,12 @@ const designLibraryDescription = `Build and read the app's design library: the c
 Use it before restyling or adding UI, to reuse what exists instead of inventing values, and to find drift: "off-system" values that are almost a system value (#2463eb beside #2563eb, 15px beside 16px), each with the pages and selectors that use them.
 
 Actions:
-  crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. Waits up to wait_seconds, then reports progress. For state checks allow wait_seconds: 600 or poll status.
+  crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. Both timeout_seconds and wait_seconds default to 300. Poll status if the crawl is still running.
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
   states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "fix" for fixes or "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
-  recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck for this run and use states for the full backlog.
+  recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck.results for this run and open_findings_remaining for the selected families. Use states to page through the backlog.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
   clear:   Forget the library
