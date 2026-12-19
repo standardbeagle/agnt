@@ -1,6 +1,6 @@
 # On-page editors
 
-Built through §22 (2026-12-18). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 17–19 cover browser checks, automatic grid repeats, colour models, style transfer, in-place text and visual regression tests.
+Built through §23 (2026-12-19). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 17–19 cover browser checks, automatic grid repeats, colour models, style transfer, in-place text and visual regression tests.
 
 It extends Inspect:
 - the style editor, `internal/proxy/scripts/style-editor.js`;
