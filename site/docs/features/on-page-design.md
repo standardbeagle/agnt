@@ -6,7 +6,7 @@ description: Change type, colour, spacing, layout and size on your running app, 
 
 # On-page design
 
-**Design on the real page, not a copy of it.** agnt puts design tools on your
+**Design on the real page.** agnt puts design tools on your
 running app: pick any element, change its type, colour, spacing, layout or
 size, and see it live. When it looks right, send it. Your AI coding assistant
 gets each change with the element, the old and new value, and the stylesheet
@@ -72,6 +72,14 @@ or scroll the page to make space.
   pending revert. Inspect skips redo and explains
   why if you switched elements, states or widths. In a text field, Ctrl+Z
   undoes your typing instead.
+
+## Redesign a component
+
+Select a card or section in Inspect and choose **Redesign** next to **Design here**. Redesign opens an editable hi-fi copy in the same space. Design here starts a new component beside or inside the selection.
+
+Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The copy shows one window width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
+
+Choose **Full screen** or close the board to reveal the original. **Save** keeps the design in your project. **Send to AI** prepares a request to update the existing component while keeping its behaviour. Review the captured content before sharing it.
 
 ## Property controls
 

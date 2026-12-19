@@ -6,12 +6,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
 
 func TestEmbeddedEditorExtensions(t *testing.T) {
 	files, err := filepath.Glob("style-editor-ext-*.js")
+	// The board importer shares Inspect's lazy transport.
+	files = append(files, "board-snapshot.js")
+	sort.Slice(files, func(i, j int) bool {
+		return strings.TrimPrefix(files[i], "style-editor-ext-") < strings.TrimPrefix(files[j], "style-editor-ext-")
+	})
 	if err != nil || len(files) == 0 || len(files) != len(StyleEditorExtNames()) {
 		t.Fatalf("extensions: %v %v", files, err)
 	}

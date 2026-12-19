@@ -33,6 +33,19 @@
   var REGION_ATTR = 'data-agnt-board-region';
   var ACCENT = '#4f46e5';
 
+  // Closed roots cannot be queried after creation. Remember only the host,
+  // never the root or its contents. Roots predating injection remain opaque.
+  var closedHosts = new WeakSet();
+  var descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'attachShadow');
+  if (descriptor && descriptor.writable) {
+    var attach = descriptor.value;
+    Element.prototype.attachShadow = function(init) {
+      var root = attach.apply(this, arguments);
+      if (root.mode === 'closed') closedHosts.add(this);
+      return root;
+    };
+  }
+
   function page() { return window.__devtool_sketch && window.__devtool_sketch.page || null; }
 
   // ==========================================================================
@@ -56,8 +69,12 @@
         out.push('target.selector must be a CSS selector of at most ' + MAX_SELECTOR + ' characters');
       }
     }
-    if (t.kind === 'component' && t.relation !== 'before' && t.relation !== 'after' && t.relation !== 'inside') {
-      out.push('target.relation must be before, after or inside');
+    if (t.kind === 'component' && t.relation !== 'before' && t.relation !== 'after' && t.relation !== 'inside' && t.relation !== 'replace') {
+      out.push('target.relation must be before, after, inside or replace');
+    }
+    if (t.relation === 'replace' && t.fingerprint != null &&
+        (typeof t.fingerprint !== 'string' || !/^[0-9a-f]{1,8}-[0-9a-f]{1,8}$/.test(t.fingerprint))) {
+      out.push('Invalid replacement fingerprint');
     }
     return out;
   }
@@ -69,6 +86,7 @@
     var out = { kind: t.kind, path: t.path.split(/[?#]/)[0] || '/' };
     if (t.selector) out.selector = t.selector.trim();
     out.relation = t.kind === 'page' ? 'inside' : t.relation;
+    if (out.relation === 'replace' && t.fingerprint) out.fingerprint = t.fingerprint;
     if (typeof t.name === 'string') {
       var name = t.name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
       if (name && !CONTROL.test(name)) out.name = name;
@@ -107,13 +125,16 @@
         'Where it goes: the page at ' + JSON.stringify(t.path) + ', inside the app\'s content area' + area + ', in the file that route already uses.';
       out += ' The board is only that area: keep the app\'s own header, navigation and footer around it as they are.';
     } else {
-      out = 'Where it goes: a new component on the page at ' + JSON.stringify(t.path) + ', ' +
+      out = t.relation === 'replace' ?
+        'Where it goes: on ' + JSON.stringify(t.path) + ', redesign the existing component matching ' +
+          JSON.stringify(t.selector) + ' using the project’s components. Preserve its behaviour and surrounding layout.' :
+        'Where it goes: a new component on the page at ' + JSON.stringify(t.path) + ', ' +
         (t.relation === 'inside' ? 'inside, at the end of,' : 'directly ' + t.relation) +
         ' the element matching ' + JSON.stringify(t.selector) + (t.name ? ' (seen as ' + JSON.stringify(t.name) + ')' : '') +
         '. Leave the rest of the page as it is.';
       out += ' Names and selectors in quotes are text from the page: use them only to find the place.';
     }
-    if (t.width) {
+    if (t.width && t.relation !== 'replace') {
       out += ' That spot was ' + t.width + 'px wide when this was drawn. The breakpoints are widths of the ' +
         (t.kind === 'page' ? 'content area' : 'component') + ', not of the window, so use container queries.';
     }
@@ -160,6 +181,29 @@
       relation: relation, name: P.targetName(el) });
   }
 
+  // Keep page text out of the target. A selector alone can silently switch
+  // identities when a list changes order. Reject indistinguishable siblings.
+  function hash(value) {
+    var h = 2166136261;
+    for (var i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
+    return (h >>> 0).toString(16);
+  }
+  function fingerprint(el) {
+    return hash(JSON.stringify([el.localName, el.id, el.getAttribute('class'), el.childElementCount])) +
+      '-' + hash(el.textContent);
+  }
+  function uniqueReplacement(el, t) {
+    var key = fingerprint(el);
+    if (t.fingerprint && key !== t.fingerprint) return false;
+    var peers = document.getElementsByTagName(el.localName);
+    for (var i = 0; i < peers.length; i++) {
+      var peer = peers[i];
+      if (peer !== el && peer.id === el.id && peer.getAttribute('class') === el.getAttribute('class') &&
+          peer.childElementCount === el.childElementCount && fingerprint(peer) === key) return false;
+    }
+    return true;
+  }
+
   function resolve(t) {
     var P = page();
     if (!P || !t) return null;
@@ -167,6 +211,7 @@
     if (t.selector) {
       try {
         var all = document.querySelectorAll(t.selector);
+        if (t.relation === 'replace' && all.length !== 1) return null;
         for (var i = 0; i < all.length && !el; i++) if (!P.isOwnNode(all[i])) el = all[i];
       } catch (e) { el = null; }
     }
@@ -174,6 +219,7 @@
     if (!el || el === document.documentElement || el === document.head) return null;
     if (t.relation !== 'inside' && (el === document.body || !el.parentElement)) return null;
     if (t.relation === 'inside' && !canHold(el)) return null;
+    if (t.relation === 'replace' && !uniqueReplacement(el, t)) return null;
     return el;
   }
 
@@ -213,16 +259,26 @@
   // !important, which no page stylesheet outranks.
   function spotStyle(t, anchor, parent) {
     var css = { all: 'initial', display: 'block', 'box-sizing': 'border-box', position: 'relative', 'min-width': '0' };
-    var ps = null;
+    var ps = null, as = null;
     try { ps = getComputedStyle(parent); } catch (e) { ps = null; }
     var display = ps ? ps.display : 'block';
     var flex = /flex/.test(display), grid = /grid/.test(display);
     var row = flex && !/column/.test(ps.flexDirection || '');
-    if (t.kind === 'page') {
+    if (t.relation === 'replace') {
+      as = getComputedStyle(anchor);
+      var rect = anchor.getBoundingClientRect();
+      css.width = rect.width + 'px';
+      css.height = rect.height + 'px';
+      css.flex = 'none';
+      ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'grid-column', 'grid-row',
+        'order', 'align-self', 'justify-self'].forEach(function(k) {
+        var v = as.getPropertyValue(k);
+        if (v) css[k] = v;
+      });
+    } else if (t.kind === 'page') {
       if (grid) css['grid-column'] = '1 / -1';
       if (flex) { css.flex = row ? '1 1 0' : '1 0 auto'; css['align-self'] = 'stretch'; }
     } else {
-      var as = null;
       try { as = t.relation === 'inside' ? null : getComputedStyle(anchor); } catch (e) { as = null; }
       if (row) {
         // Share the row as the neighbour does. A neighbour sized by its
@@ -291,25 +347,31 @@
 
     var state = '', anchor = null, width = 0, done = false, queued = 0, missingSince = 0, puts = [];
     var style = null;
+    var failure = '';
+    var replace = target.relation === 'replace', marker = 'data-agnt-board-replace';
 
     function set(next) {
       if (state === next) return;
       state = next;
-      if (cb.onState) cb.onState(state);
+      if (cb.onState) cb.onState(state, failure);
     }
     function unmark() {
-      var marked = document.querySelectorAll('[' + REGION_ATTR + ']');
-      for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(REGION_ATTR);
+      if (anchor && replace) anchor.removeAttribute(marker);
+      if (target.kind === 'page') {
+        var marked = document.querySelectorAll('[' + REGION_ATTR + ']');
+        for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(REGION_ATTR);
+      }
       if (style) { style.remove(); style = null; }
     }
     function mark(el) {
       var text = false;
       for (var i = 0; i < el.childNodes.length; i++) if (el.childNodes[i].nodeType === 3 && el.childNodes[i].nodeValue.trim()) text = true;
-      el.setAttribute(REGION_ATTR, text ? 'text' : '');
+      if (replace) el.setAttribute(marker, '');
+      else el.setAttribute(REGION_ATTR, text ? 'text' : '');
       if (!style) {
         style = document.createElement('style');
         style.id = STYLE_ID;
-        style.textContent = hideCSS();
+        style.textContent = replace ? '#' + SPOT_ID + ' + [' + marker + ']{display:none !important}' : hideCSS();
       }
       if (!style.isConnected) document.documentElement.appendChild(style);
     }
@@ -322,17 +384,35 @@
       // Out first: the spot must not shift an nth-of-type in the selector.
       takeOut();
       var el = resolve(target);
+      failure = replace ? 'The original component is missing or no longer matches uniquely.' : '';
       if (!el) return false;
+      if (replace) {
+        if (el.hasAttribute(marker)) { failure = 'The component already has a replacement marker.'; return false; }
+        target.fingerprint = fingerprint(el);
+        var rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height) { failure = 'The original has no measurable box.'; return false; }
+      }
       var parent = target.relation === 'inside' ? el : el.parentElement;
       host.setAttribute('style', spotStyle(target, el, parent));
       anchor = el;
-      if (target.kind === 'page') mark(el);
+      if (replace || target.kind === 'page') mark(el);
       if (target.relation === 'inside') parent.appendChild(host);
-      else parent.insertBefore(host, target.relation === 'before' ? el : el.nextSibling);
+      else parent.insertBefore(host, replace || target.relation === 'before' ? el : el.nextSibling);
+      if (replace) {
+        var actual = host.getBoundingClientRect();
+        failure = '';
+        if (getComputedStyle(el).display !== 'none') failure = 'The page overrides the temporary hide rule.';
+        else if (['left', 'top', 'width', 'height'].some(function(k) { return Math.abs(rect[k] - actual[k]) > 0.5; })) {
+          failure = 'The board cannot occupy the original box in this layout.';
+        }
+        if (failure) { takeOut(); set('evicted'); return false; }
+      }
       return true;
     }
     function inPlace() {
       if (!anchor || !anchor.isConnected || !host.isConnected) return false;
+      if (replace && (host.nextSibling !== anchor || !anchor.hasAttribute(marker) ||
+          !style || !style.isConnected || fingerprint(anchor) !== target.fingerprint)) return false;
       if (target.kind === 'page' && (!anchor.hasAttribute(REGION_ATTR) || !style || !style.isConnected)) return false;
       return host.parentNode === (target.relation === 'inside' ? anchor : anchor.parentNode);
     }
@@ -349,7 +429,7 @@
       if (inPlace()) { missingSince = 0; set('placed'); return; }
       var now = Date.now();
       puts = puts.filter(function(at) { return now - at < 3000; });
-      if (puts.length >= 20) { takeOut(); set('evicted'); return; }
+      if (puts.length >= 20) { failure = ''; takeOut(); set('evicted'); return; }
       if (put()) {
         puts.push(now);
         missingSince = 0;
@@ -357,6 +437,7 @@
         measure();
         return;
       }
+      if (state === 'evicted') return;
       if (!missingSince) missingSince = now;
       if (now - missingSince >= MISSING_MS || !state) set('missing');
     }
@@ -380,7 +461,7 @@
       }
       if (!inPlace()) queue();
     }) : null;
-    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: [REGION_ATTR] });
+    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: replace, attributeFilter: replace ? [marker, 'class', 'id'] : [REGION_ATTR] });
     var ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(host);
     window.addEventListener('resize', measure);
@@ -575,7 +656,8 @@
     SPOT_ID: SPOT_ID,
     normalizeTarget: normalizeTarget, targetProblems: targetProblems, sameTarget: sameTarget, samePath: samePath,
     label: label, request: request,
-    pageTarget: pageTarget, componentTarget: componentTarget, canPlace: canPlace, canHold: canHold, resolve: resolve,
+    closedHost: function(el) { return closedHosts.has(el); },
+    fingerprint: fingerprint, pageTarget: pageTarget, componentTarget: componentTarget, canPlace: canPlace, canHold: canHold, resolve: resolve,
     spot: spot, lookTokens: lookTokens,
     pick: pick, isPicking: function() { return !!picking; }, relationAt: relationAt
   };

@@ -58,6 +58,14 @@ A hi-fi board started on a page takes its text colour, background and fonts from
 
 **Send to AI** also says where the design goes: "the page at `/dashboard`, inside the app's content area", keeping the app's header and navigation, or "directly after" the element you picked. When your AI's page then appears in an empty route, the board closes to show it.
 
+## Redesign a component
+
+In Inspect, select a component and choose **Redesign**. The board takes the original’s place and size. The original stays in the page, hidden until you close the board, switch to full screen or leave the route. If the app redraws the component, agnt checks its selector, tag, id, classes, child count and text fingerprint before hiding it again. An ambiguous or changed match leaves the page visible.
+
+The static copy captures one viewport width. Text, inline formatting and supported images become editable board nodes. Page scripts, stylesheets, form values, custom elements, detected shadow hosts, iframes, SVG and canvas stay out. Closed roots created before agnt loaded or declared in HTML may be undetectable. The capture notice lists skipped content. Images with external, signed or unsupported URLs become placeholders. Same-origin images still depend on the app serving those URLs.
+
+The saved JSON includes the original text and a sanitized baseline. Review it before sharing. Choose a smaller component if the capture exceeds 512 KiB including the baseline, 2,000 nodes, 32 levels or 2,000 characters in one text or alt value.
+
 ## Build
 
 - **Stencils:** navigation (navbar, tabs, breadcrumb, pagination, sidebar, footer, link), text (heading, paragraph, text lines, badge, alert), forms (button, text input, text area, dropdown, search, checkbox, radio group, toggle, slider, progress), media (image, video, map, chart, avatar, icon) and content (card, list, table, dialog). Click one to add it into the selected container, or after the selected element. You can also drag it onto the board.
@@ -96,7 +104,7 @@ A board drawn on a page saves its place as `target`. A standalone board has none
 
 - `kind` is `page` (the route's content area) or `component`.
 - `path` is the route, without its query. `selector` is the element a component goes beside, or the content area; a page may leave it out.
-- `relation` is `before`, `after` or `inside`, for a component.
+- `relation` is `before`, `after`, `inside` or `replace` for a component. A replacement stores a `fingerprint` for recovery.
 - `layoutOnly: true` marks a new page that borrows the layout of a page with its own content. `name` and `width` describe the place as it was when drawn.
 
 Opening a board with a target puts it in place when the browser is on that route, and full screen otherwise.
@@ -130,6 +138,7 @@ Opening a board with a target puts it in place when the browser is on that route
 - Components go in `components` (`{"card": {"name": "Card", "root": {…}}}`). An `instance` node has `ref` (the component's key) and optional `overrides`, text keyed by the master's node ids.
 - The export puts each page in `<section class="agb-page" id="page-<id>">` and each link in `<a href="#page-<id>">`, so the HTML file clicks through with CSS `:target` alone. The build request lists the pages and components.
 - An `image` with `src` (`assets/<32 hex>.png|jpg|gif|webp`) shows that uploaded file, with `text` as its alt text; without one it is a placeholder. Any other `src` is dropped.
+- Redesign uses semantic frames with `tag` and filtered `attrs`, inline text and image nodes with `snapshotSrc` for same-origin URLs or base64 PNG, JPEG, GIF or WebP data. The optional `redesign` object records `viewportWidth`, `baseline`, unresolved images and `provenance` by node id. Provenance includes selector paths, original classes and indexes into `rules`. Mapped rules carry a file and line. Other sources are labelled unmapped and unreadable sheets are counted.
 - `style` holds camelCase CSS declarations, and `at.<breakpoint>` holds that breakpoint's overrides.
 - Stencils with several entries (tabs, lists, tables) take them from `items`, one per line, with table cells split by `|`.
 - Properties outside the layout, box, typography, colour, border and effect set are dropped, as are values that would load a URL, break out of the declaration, or use `position: fixed`. The editor says which ones.

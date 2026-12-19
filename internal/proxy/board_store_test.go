@@ -91,6 +91,7 @@ func TestBoardStore_Target(t *testing.T) {
 	for _, ok := range []string{
 		`null`,
 		`{"kind":"page","path":"/dashboard","layoutOnly":true,"width":944}`,
+		`{"kind":"component","path":"/","selector":".card","relation":"replace"}`,
 		`{"kind":"component","path":"/","selector":"section.stats > div:nth-of-type(2)","relation":"after","name":"div \"Revenue\""}`,
 	} {
 		_, err := s.save("ok", doc(ok), "", "")
@@ -235,4 +236,15 @@ func TestBoardStore_Assets(t *testing.T) {
 		_, err := s.getAsset(p)
 		assert.Error(t, err, "path %q", p)
 	}
+}
+
+func TestBoardStore_ReplaceNearLimit(t *testing.T) {
+	s := boardStore{root: t.TempDir()}
+	raw := `{"version":1,"target":{"path":"/","kind":"component","selector":"article","relation":"replace"},"root":{"kind":"frame"},"redesign":{"baseline":{"kind":"image","snapshotSrc":"`
+	raw += strings.Repeat("A", maxBoardDocBytes-len(raw)-4) + `"}}}`
+	_, err := s.save("card", json.RawMessage(raw), "", "")
+	require.NoError(t, err)
+	got, err := s.get("card")
+	require.NoError(t, err)
+	require.JSONEq(t, raw, string(got))
 }

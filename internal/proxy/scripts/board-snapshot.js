@@ -1,0 +1,168 @@
+// On-demand, read-only import into the normal board document. No live DOM
+// objects, author markup or rule bodies cross the document boundary.
+(function() {
+  'use strict';
+  window.__devtool_style_editor_ext_register('board-snapshot', function(host) {
+    var board = window.__devtool_board, place = window.__devtool_board_place;
+    var policy = board.snapshot;
+    var inherited = ('color fontFamily fontSize fontStyle fontWeight lineHeight letterSpacing textAlign ' +
+      'textTransform whiteSpace').split(' ');
+    var defaults = {
+      display: 'block', boxSizing: 'content-box', position: 'static', top: 'auto', bottom: 'auto', left: 'auto', right: 'auto',
+      width: 'auto', height: 'auto', minWidth: 'auto', minHeight: 'auto', maxWidth: 'none', maxHeight: 'none',
+      marginTop: '0px', marginBottom: '0px', marginLeft: '0px', marginRight: '0px',
+      paddingTop: '0px', paddingBottom: '0px', paddingLeft: '0px', paddingRight: '0px',
+      backgroundColor: 'rgba(0, 0, 0, 0)', opacity: '1', boxShadow: 'none', borderRadius: '0px',
+      overflowX: 'visible', overflowY: 'visible', objectFit: 'fill',
+      flexDirection: 'row', flexWrap: 'nowrap', flexGrow: '0', flexShrink: '1', flexBasis: 'auto',
+      alignItems: 'normal', alignSelf: 'auto', alignContent: 'normal', justifyContent: 'normal',
+      justifyItems: 'legacy', justifySelf: 'auto', rowGap: 'normal', columnGap: 'normal', order: '0',
+      gridTemplateRows: 'none', gridTemplateColumns: 'none', gridColumnStart: 'auto', gridColumnEnd: 'auto',
+      gridRowStart: 'auto', gridRowEnd: 'auto'
+    };
+
+    function styles(css, parent, note) {
+      var values = {};
+      inherited.forEach(function(k) {
+        if (css[k] && (!parent || css[k] !== parent[k])) values[k] = css[k];
+      });
+      Object.keys(defaults).forEach(function(k) {
+        // Outer margins belong to the host in the surrounding page layout.
+        if (!parent && /^margin/.test(k)) return;
+        if (css[k] && css[k] !== defaults[k]) values[k] = css[k];
+      });
+      ['Top', 'Bottom', 'Right', 'Left'].forEach(function(side) {
+        var key = 'border' + side;
+        if (css[key + 'Style'] && css[key + 'Style'] !== 'none') values[key] = css[key];
+      });
+      if (css.textDecorationLine && css.textDecorationLine !== 'none') values.textDecoration = css.textDecorationLine;
+      if (css.backgroundImage && css.backgroundImage !== 'none') note('background image');
+      var clean = board.sanitizeStyle(values);
+      clean.dropped.forEach(note);
+      return clean.style;
+    }
+
+    function capture(el, source) {
+      var notes = Object.create(null), count = 0, pending = [], matched = new Map();
+      var meta = { viewportWidth: window.innerWidth, provenance: {}, rules: [], unresolved: [] };
+      var target = place.componentTarget(el, 'replace');
+      function note(reason) { notes[reason] = (notes[reason] || 0) + 1; }
+      function checkTarget() {
+        if (!target || !place.samePath(target) || place.resolve(target) !== el) {
+          throw new Error('Cannot identify this component uniquely. It moved, changed or matches another item.');
+        }
+        if (window.innerWidth !== meta.viewportWidth) throw new Error('The window width changed. Start Redesign again.');
+      }
+      function unsupported(element) {
+        if (element.shadowRoot || place.closedHost(element) || element.localName.indexOf('-') >= 0) return 'shadow host or custom element';
+        if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+            !(policy.tag.test(element.localName) || element.localName === 'img')) return element.localName;
+        return '';
+      }
+      var reason = unsupported(el);
+      if (reason) throw new Error('Cannot redesign a ' + reason + '. Select an ordinary light DOM component.');
+      checkTarget();
+      var rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) throw new Error('The component has no measurable box.');
+      target.fingerprint = place.fingerprint(el);
+      target.width = Math.round(rect.width);
+      target.name = el.localName;
+      var scan = host.scanUtilities();
+      meta.unreadableSheets = scan.unreadable;
+      var locate = source && source.batch(false, null, null, scan).locationFor;
+
+      function ruleIndex(ctx) {
+        if (matched.has(ctx)) return matched.get(ctx);
+        var rule = { selector: ctx.resolvedSelector, conditions: ctx.conditionText, source: 'unmapped' };
+        var index = meta.rules.push(rule) - 1;
+        matched.set(ctx, index);
+        if (locate) pending.push(Promise.resolve().then(function() { return locate(ctx); }).then(function(hit) {
+          if (hit && hit.file && hit.line) {
+            rule.source = hit.file;
+            rule.line = hit.line;
+            rule.column = hit.column;
+          }
+        }).catch(function() { /* Explicitly unmapped above. */ }));
+        return index;
+      }
+
+      function visit(element, parent, depth) {
+        if (element.nodeType !== 1 && element.nodeType !== 3) return null;
+        if (element.nodeType === 1) {
+          var skip = unsupported(element);
+          if (skip) { note(skip); return null; }
+        }
+        if (++count > policy.maxNodes) throw new Error('The snapshot exceeds ' + policy.maxNodes + ' nodes.');
+        if (depth > policy.maxDepth) throw new Error('The snapshot exceeds ' + policy.maxDepth + ' levels.');
+        var n = { id: 's' + count, style: {} };
+        if (element.nodeType === 3) {
+          n.kind = 'text';
+          n.inline = true;
+          n.text = element.nodeValue;
+          meta.provenance[n.id] = { selector: parent.selector, childIndex:
+            Array.prototype.indexOf.call(element.parentNode.childNodes, element), classes: [], rules: [] };
+        } else {
+          var css = getComputedStyle(element);
+          ['::before', '::after'].forEach(function(pseudo) {
+            var content = getComputedStyle(element, pseudo).content;
+            if (content && content !== 'none' && content !== 'normal') note(pseudo);
+          });
+          var path = host.safeGenerateSelector(element);
+          if (!path) throw new Error('Cannot record a selector for ' + element.localName + '.');
+          var prov = meta.provenance[n.id] = { selector: path, classes: Array.prototype.slice.call(element.classList), rules: [] };
+          scan.rules.forEach(function(ctx) {
+            if (!ctx.conditionsActive) return;
+            if (ctx.inContainer) { note('unverified container rule'); return; }
+            try {
+              if (element.matches(ctx.resolvedSelector)) prov.rules.push(ruleIndex(ctx));
+            } catch (e) { note('unreadable selector'); }
+          });
+          n.staticNode = true;
+          n.style = styles(css, parent && parent.css, note);
+          if (element.localName === 'img') {
+            n.kind = 'image';
+            n.text = element.alt;
+            var src = policy.image(element.currentSrc || (element.getAttribute('src') && element.src));
+            if (src) n.snapshotSrc = src;
+            else {
+              meta.unresolved.push({ id: n.id, reason: 'Missing or unsupported image URL' });
+              note('unresolved image');
+            }
+          } else {
+            n.kind = 'frame';
+            n.tag = n.name = element.localName;
+            var attrs = Object.create(null);
+            Array.prototype.forEach.call(element.attributes, function(a) { attrs[a.name] = a.value; });
+            n.attrs = policy.attrs(attrs);
+            n.children = [];
+            Array.prototype.forEach.call(element.childNodes, function(child) {
+              var c = visit(child, { css: css, selector: path }, depth + 1);
+              if (c) n.children.push(c);
+            });
+          }
+        }
+        if (n.text && n.text.length > policy.maxText) throw new Error('A text or alt value exceeds ' + policy.maxText + ' characters.');
+        return n;
+      }
+
+      var doc = board.create({ name: 'Redesign ' + el.localName, fidelity: 'hifi', root: visit(el, null, 0) });
+      doc.target = target;
+      doc.redesign = meta;
+      meta.baseline = doc.root;
+      return Promise.all(pending).then(function() {
+        checkTarget();
+        var skipped = Object.keys(notes).map(function(k) { return notes[k] + ' × ' + k; });
+        meta.summary = 'Static snapshot at ' + meta.viewportWidth + 'px.' +
+          (skipped.length ? ' Skipped ' + skipped.join(', ') + '.' : '') +
+          (meta.unreadableSheets ? ' Unreadable stylesheets: ' + meta.unreadableSheets + '.' : '') +
+          (meta.rules.some(function(r) { return !r.line; }) ? ' Some rule sources are unmapped.' : '');
+        var result = board.normalize(doc);
+        if (new Blob([JSON.stringify(result)]).size > 512 * 1024) {
+          throw new Error('The snapshot including its baseline exceeds 512 KiB. Select a smaller component.');
+        }
+        return result;
+      });
+    }
+    return { capture: capture };
+  });
+})();

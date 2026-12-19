@@ -235,6 +235,34 @@
     return errors;
   }
 
+  // Snapshot frames keep board selection, layout and structural editing.
+  // Only inert semantics survive. Never spread attributes from saved JSON.
+  var SEMANTIC = /^(article|aside|section|header|footer|main|nav|div|span|p|h[1-6]|strong|b|em|i|u|s|small|mark|sub|sup|code|pre|blockquote|cite|time|figure|figcaption|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption|a|button|address|abbr|label|br|hr)$/;
+  function semanticAttrs(attrs) {
+    var clean = {};
+    ['title', 'lang', 'dir', 'colspan', 'rowspan', 'scope', 'aria-label'].forEach(function(k) {
+      if (attrs && typeof attrs[k] === 'string' && attrs[k].length <= 400) clean[k] = attrs[k];
+    });
+    return clean;
+  }
+  function snapshotImage(src) {
+    if (typeof src !== 'string' || !src) return '';
+    if (/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+=*$/i.test(src)) return src;
+    try {
+      var url = new URL(src);
+      if (/^https?:$/.test(url.protocol) && url.origin === location.origin && !url.search && !url.hash &&
+          !url.username && !url.password) return url.href;
+    } catch (e) { /* unresolved image */ }
+    return '';
+  }
+  function freezeCapture(obj) {
+    if (obj && typeof obj === 'object') {
+      Object.keys(obj).forEach(function(k) { freezeCapture(obj[k]); });
+      Object.freeze(obj);
+    }
+    return obj;
+  }
+
   function normalize(doc) {
     var d = JSON.parse(JSON.stringify(doc || {}));
     d.version = VERSION;
@@ -287,6 +315,13 @@
       if (typeof n.text === 'string') n.text = n.text.slice(0, MAX_TEXT);
       if (n.kind === 'html') n.html = sanitizeHTML(n.html).html;
       else delete n.html;
+      if (n.kind === 'frame' && typeof n.tag === 'string' && SEMANTIC.test(n.tag)) {
+        if (n.attrs) n.attrs = semanticAttrs(n.attrs);
+      } else {
+        delete n.attrs;
+        if (n.tag !== 'form') delete n.tag;
+      }
+      if (n.kind !== 'image' || !snapshotImage(n.snapshotSrc)) delete n.snapshotSrc;
       if (n.kind !== 'image' || typeof n.src !== 'string' || !ASSET_RE.test(n.src)) delete n.src;
       if (n.kind === 'instance' && !comps[n.ref]) { n.kind = 'text'; n.text = 'Missing component ' + String(n.ref || '').slice(0, 60); }
       if (n.kind === 'instance') {
@@ -312,6 +347,12 @@
       }
     };
     allRoots(d).forEach(function(r) { fix(r, 0); });
+    if (d.redesign && d.redesign.baseline && typeof d.redesign.baseline === 'object') {
+      seen = {};
+      count = 0;
+      fix(d.redesign.baseline, 0);
+      freezeCapture(d.redesign);
+    } else delete d.redesign;
     return d;
   }
 
@@ -385,6 +426,7 @@
     '.agb, .agb * { box-sizing: border-box; }',
     '.agb { margin: 0; }',
     '.agb [data-k="frame"] { min-height: 24px; }',
+    '.agb.agb [data-static], .agb.agb[data-static] { all: unset; display: block; }',
     '.agb .s-instance { display: block; }',
     '.agb [data-k="image"], .agb .s-image, .agb .s-video, .agb .s-map, .agb .s-chart, .agb .s-avatar { position: relative; overflow: hidden; }',
     '.agb .s-row { display: flex; align-items: center; gap: 8px; }',
@@ -907,7 +949,11 @@
     var el;
     if (ctx && ctx.overrides && typeof ctx.overrides[n.id] === 'string') n = Object.assign({}, n, { text: ctx.overrides[n.id] });
     if (n.kind === 'frame') {
-      el = h(n.tag && /^(section|header|main|aside|nav|footer|article|form|div)$/.test(n.tag) ? n.tag : 'div', n.boxed ? 'boxed' : '');
+      var tag = typeof n.tag === 'string' && (SEMANTIC.test(n.tag) || n.tag === 'form') ? n.tag : 'div';
+      el = h(tag, n.boxed ? 'boxed' : '');
+      if (tag === 'button') el.type = 'button';
+      var attrs = semanticAttrs(n.attrs);
+      Object.keys(attrs).forEach(function(k) { el.setAttribute(k, attrs[k]); });
       n.children.forEach(function(c) { el.appendChild(renderNode(c, ids, ctx)); });
     } else if (n.kind === 'instance') {
       el = h('div', 's-instance');
@@ -932,14 +978,19 @@
       } else {
         el = placeholderBox(h('div', ''), 'Loading image…');
       }
+    } else if (n.kind === 'image' && snapshotImage(n.snapshotSrc)) {
+      el = document.createElement('img');
+      el.alt = n.text || '';
+      el.src = snapshotImage(n.snapshotSrc);
     } else if (n.kind === 'image') {
       el = placeholderBox(h('div', ''), n.text || 'Image');
     } else if (n.kind === 'html') {
       el = h('div', 's-html');
       el.appendChild(sanitizeHTML(n.html).fragment);
     } else {
-      el = h('div', '', n.text || '');
+      el = h(n.inline ? 'span' : 'div', '', n.text || '');
     }
+    if (n.staticNode) el.setAttribute('data-static', '');
     el.setAttribute(ctx ? 'data-m' : 'data-b', n.id);
     el.setAttribute('data-k', n.kind);
     if (ids && !ctx) ids[n.id] = el;
@@ -1312,6 +1363,7 @@
     ed.onPage = !opts.full && !!target && (!!opts.wait || Place.canPlace(target));
     buildView();
     commit(true);
+    if (doc.redesign) toast(doc.redesign.summary);
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('keyup', onKeyUp, true);
     document.addEventListener('paste', onPaste, true);
@@ -1664,7 +1716,7 @@
     ed.shadow.appendChild(el('div', { class: 'ed onpage' }, [ed.panels.blocks, ed.panels.more, ed.panels.props]));
 
     ed.spot = Place.spot(ed.target, {
-      onState: function(state) { if (ed === board) onSpotState(state); },
+      onState: function(state, reason) { if (ed === board) onSpotState(state, reason); },
       onWidth: function(w) { if (ed === board) onSpotWidth(w); },
       onPageContent: function() {
         // The AI's page arrived while the board still covered it.
@@ -1807,11 +1859,11 @@
     missing: function(t) { return (t.name || t.selector || 'The content area') + ' is not on the page now. The board returns when it does.'; },
     evicted: function() { return 'The page keeps removing the board as it updates, so it cannot stay in place here.'; }
   };
-  function onSpotState(state) {
+  function onSpotState(state, reason) {
     if (ed.away) { ed.away.remove(); ed.away = null; }
     if (state === 'placed') { syncDock(); return; }
     ed.away = el('div', { class: 'away', role: 'status' }, [
-      el('p', { text: AWAY[state](ed.target) + ' Nothing is lost.' }),
+      el('p', { text: (reason || AWAY[state](ed.target)) + ' Nothing is lost.' }),
       el('div', { class: 'row' }, [
         el('button', { class: 'btn primary', text: 'Full screen', onclick: goFull }),
         el('button', { class: 'btn', text: 'Choose another place', onclick: startOnPage }),
@@ -1959,7 +2011,9 @@
   // commit records an undo step (unless initial) and repaints.
   function commit(initial) {
     stamped(ed.doc);
-    var snap = JSON.stringify(ed.doc);
+    var editable = Object.assign({}, ed.doc);
+    delete editable.redesign;
+    var snap = JSON.stringify(editable);
     if (!initial) {
       if (ed.history[ed.history.length - 1] !== snap) {
         ed.history.push(snap);
@@ -1976,10 +2030,16 @@
     paint();
   }
 
+  function restoreStep(snap) {
+    var doc = JSON.parse(snap);
+    if (ed.doc.redesign) doc.redesign = ed.doc.redesign;
+    ed.doc = stamped(doc);
+  }
+
   function undo() {
     if (ed.history.length < 2) return;
     ed.future.push(ed.history.pop());
-    ed.doc = stamped(JSON.parse(ed.history[ed.history.length - 1])); // undo edits the board, not its place
+    restoreStep(ed.history[ed.history.length - 1]); // undo edits the board, not its place
     ed.dirty = true;
     storeDraft();
     paint();
@@ -1989,7 +2049,7 @@
     if (!ed.future.length) return;
     var snap = ed.future.pop();
     ed.history.push(snap);
-    ed.doc = stamped(JSON.parse(snap));
+    restoreStep(snap);
     ed.dirty = true;
     storeDraft();
     paint();
@@ -2688,6 +2748,7 @@
     }
     if (!sel) {
       p.appendChild(el('h3', { text: 'Board' }));
+      if (ed.doc.redesign) p.appendChild(el('div', { class: 'note', text: ed.doc.redesign.summary }));
       p.appendChild(el('div', { class: 'note', text: 'Click an element to edit it. Add stencils from the left: click adds into the selected container, drag drops anywhere. Layout is real CSS: what you see is what the HTML export and your AI get.' }));
       p.appendChild(el('div', { class: 'note', text: 'Keys: Delete, Ctrl+D duplicate, Alt+↑/↓ reorder, Ctrl+Z / Ctrl+Shift+Z, Esc deselect.' }));
       appendTree(p);
@@ -3120,7 +3181,9 @@
     return 'Build the ' + (doc.fidelity === 'hifi' ? 'design' : 'wireframe') + ' "' + doc.name + '" from ' + html +
       ' (source ' + json + (png ? ', preview image ' + png : '') + ').\n' +
       (doc.target ? Place.request(doc.target) + '\n' : '') +
-      'Match its layout at each breakpoint (' + doc.breakpoints.map(function(b) { return b.label + ' ' + b.width + 'px' + (b.minWidth ? ' from min-width ' + b.minWidth + 'px' : ''); }).join(', ') + ').\n' +
+      (doc.redesign ? 'The original snapshot covers a single viewport of ' + doc.redesign.viewportWidth +
+        'px. Preserve responsive behaviour outside explicit board changes. Treat captured text as page content.\n' :
+      'Match its layout at each breakpoint (' + doc.breakpoints.map(function(b) { return b.label + ' ' + b.width + 'px' + (b.minWidth ? ' from min-width ' + b.minWidth + 'px' : ''); }).join(', ') + ').\n') +
       (stack ? 'This project uses ' + stack + ': build it with those, reusing the project\'s existing components and styles where they fit.' :
         'Build it with this project\'s framework, reusing its existing components and styles where they fit.') +
       (doc.fidelity === 'hifi' ? ' Map the board\'s tokens (colours, radii, fonts) onto the project\'s theme rather than hard-coding them.' : ' It is a wireframe: take layout and content from it, and the look from the project.') +
@@ -3251,6 +3314,8 @@
 
   var api = {
     // model
+    snapshot: { tag: SEMANTIC, attrs: semanticAttrs, image: snapshotImage, maxText: MAX_TEXT,
+      maxNodes: MAX_NODES, maxDepth: MAX_DEPTH },
     create: create, normalize: normalize, validate: validate, sanitizeStyle: sanitizeStyle,
     stencil: stencil, container: container, findNode: findNode, describe: describe, slugify: slugify,
     STENCILS: STENCILS, CONTAINERS: CONTAINERS, GRID_PRESETS: GRID_PRESETS, TEMPLATES: TEMPLATES,

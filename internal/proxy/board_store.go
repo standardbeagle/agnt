@@ -151,7 +151,7 @@ type BoardTarget struct {
 	Kind     string `json:"kind"`               // page or component
 	Path     string `json:"path"`               // the route, such as /dashboard
 	Selector string `json:"selector,omitempty"` // the content area, or the element a component goes beside
-	Relation string `json:"relation,omitempty"` // before, after or inside
+	Relation string `json:"relation,omitempty"` // before, after, inside or replace
 }
 
 // Check refuses a target that does not name a place. The path and the
@@ -169,8 +169,8 @@ func (t BoardTarget) Check() error {
 			return fmt.Errorf("board target selector %.80q is not a CSS selector of at most %d characters", t.Selector, maxBoardTargetSelector)
 		}
 	}
-	if t.Kind == "component" && t.Relation != "before" && t.Relation != "after" && t.Relation != "inside" {
-		return fmt.Errorf("board target relation %q is not before, after or inside", t.Relation)
+	if t.Kind == "component" && t.Relation != "before" && t.Relation != "after" && t.Relation != "inside" && t.Relation != "replace" {
+		return fmt.Errorf("board target relation %q is not before, after, inside or replace", t.Relation)
 	}
 	return nil
 }
@@ -325,7 +325,13 @@ func (s boardStore) save(slug string, doc json.RawMessage, html, pngDataURL stri
 		saved.Files = append(saved.Files, rel+"/"+name)
 		return nil
 	}
-	if err := write(slug+".json", pretty.Bytes()); err != nil {
+	// Indentation can push a valid snapshot over the read limit. Keep
+	// the already validated input in that case so the board can reopen.
+	data := pretty.Bytes()
+	if len(data) > maxBoardDocBytes {
+		data = doc
+	}
+	if err := write(slug+".json", data); err != nil {
 		return BoardSaved{}, err
 	}
 	if html != "" {

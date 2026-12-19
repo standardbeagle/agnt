@@ -1,6 +1,6 @@
 # On-page editors
 
-Built through §21 (2026-12-18). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 17–19 cover browser checks, automatic grid repeats, colour models, style transfer, in-place text and visual regression tests.
+Built through §22 (2026-12-18). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 17–19 cover browser checks, automatic grid repeats, colour models, style transfer, in-place text and visual regression tests.
 
 It extends Inspect:
 - the style editor, `internal/proxy/scripts/style-editor.js`;
@@ -8,6 +8,12 @@ It extends Inspect:
 - the resize handles, `transform.js`.
 
 The bar is a designer choosing this over Figma or Webflow for edits on a live page, and it shipping without emergency patches after launch.
+
+## Two edit paths
+
+**Exact edits** change CSS values, rule scopes, classes or placement. Preview the change live, verify its effect and map it to the source line where the evidence allows. **Design edits** change content, structure, assets or composition on a sanitized static snapshot. Open it as a hi-fi board in the component’s place, save the design and ask the AI to integrate it with the project’s own components. Page JavaScript and interactions stay outside the snapshot.
+
+Every feature chooses a path. When an edit cannot round-trip exactly, offer the design path and explain the limitation. Never invent a source edit.
 
 ## Decisions (user, 2026-12-17)
 
@@ -1695,3 +1701,13 @@ Number split messages “part 1 of 3” and keep each part’s structured
 attachments with its text. The proxy log retains the formatted context.
 The terminal uses the separate prompt when supplied and formats each
 attachment once. The terminal keeps separate parts separate even when the alert queue batches them during a busy period. A block that cannot fit stops the batch before delivery.
+
+## 22. Redesign a component
+
+**Redesign** sits beside **Design here**. The action uses the shared button kit and loads `board-snapshot.js` through §10’s extension registry. It produces a board document. It adds no Inspect queue kind, scope, history entry or style-edit attachment. The board owns the subsequent edits, drafts, export and Send to AI.
+
+**Placement.** A component target with `relation: "replace"` requires a unique selector. Measure its border box before writing. Put the shadow host immediately before it, mark the original and check both the hide rule and the resulting geometry. Remove the marker from the actual node, including detached nodes, on recovery, route departure, eviction, full screen and close. Persist a fingerprint of tag, id, classes, child count and text hash. Recheck it before hiding a replacement and refuse indistinguishable candidates. A fingerprint describes observable markup. It cannot identify an application record if the page swaps in identical markup.
+
+**Capture.** Read the light DOM and computed styles at one viewport width. Semantic elements become tagged frames, mixed text becomes inline text nodes, and images keep typed image identity. Use positive tag, attribute, image and style lists at capture and rendering. Keep class names only as provenance. Report exclusions, including form state, scripts, styles, frames, custom elements, known shadow hosts, canvas and SVG. Closed roots created through attachShadow after injection are tracked by host alone. Earlier or declarative closed roots are opaque and cannot reliably be identified by page JavaScript.
+
+**Evidence and limits.** Index selector matches by stable node id using Inspect’s readable-rule scan and source-map batch. Matches are evidence of selectors, without claims about cascade winners. Count unreadable sheets and mark missing source locations unmapped. Preserve a frozen sanitized baseline and provenance outside the board’s undo snapshots. Refuse captures exceeding 2,000 nodes, depth 32, 2,000 characters in one text or alt value, or 512 KiB of UTF-8 JSON including metadata. Captured sizes describe one layout. Responsive intent, editing rich text in place, asset replacement and structured diffs remain separate work.

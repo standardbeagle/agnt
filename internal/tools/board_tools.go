@@ -26,7 +26,7 @@ type BoardInput struct {
 	Fidelity string `json:"fidelity,omitempty" jsonschema:"For create: wireframe (default) or hifi"`
 	Path     string `json:"path,omitempty" jsonschema:"For create: the route the board is for, such as /dashboard. It then opens on that page, in the content area, instead of full screen"`
 	Selector string `json:"selector,omitempty" jsonschema:"For create with path: CSS selector of the element a component goes beside (with relation), or of the page's content area (without)"`
-	Relation string `json:"relation,omitempty" jsonschema:"For create with path and selector: before, after or inside. Makes the board a component rather than a page"`
+	Relation string `json:"relation,omitempty" jsonschema:"For create with path and selector: before, after, inside or replace. Makes the board a component rather than a page"`
 }
 
 // BoardOutput defines output for the board tool.
@@ -56,7 +56,7 @@ Use this tool only when the user asks for a board, wireframe, mockup or design, 
 Actions:
 - list:      the project's boards (name, fidelity, pages, components, last change); no proxy needed
 - templates: the starting layouts create accepts
-- create:    a new board from a template (or blank), saved under slug. With path it belongs to that route's content area; with path, selector and relation it is a component before, after or inside that element
+- create:    a new board from a template (or blank), saved under slug. With path it belongs to that route's content area; with path, selector and relation it is a component placed before, after, inside or in place of that element (replace)
 - validate:  check .agnt/designs/<slug>.json after you edit it: unknown stencils, unsupported styles, missing components or pages
 - export:    rewrite the board's .html after you edit its .json (the JSON is normalized and saved back: anything validate reported is repaired or dropped)
 - open:      open the board in the user's browser, in the editor: on the page when it has a place and the browser is on that route, else full screen. The reply says which

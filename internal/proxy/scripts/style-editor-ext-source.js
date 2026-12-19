@@ -709,9 +709,9 @@
 
     var unprovenLayer = 'the utilities layer alone does not identify the generator';
 
-    function batch(attaching, stopped, progress) {
+    function batch(attaching, stopped, progress, snapshotScan) {
       var groups = new Map();
-      var scan = host.scanUtilities();
+      var scan = snapshotScan || host.scanUtilities();
       var rules = scan.rules, byRule = scan.byRule, sheets = scan.sheets, locations = new Map();
 
       // Read each sheet once per batch. Only look up mappings for the
@@ -915,6 +915,8 @@
           return result && result.then ? result.catch(failed) : result;
         } catch (err) { return failed(err); }
       }
+      // Snapshot provenance uses the same rule objects and sheet cache.
+      if (snapshotScan) mapper.locationFor = locationFor;
       mapper.prove = function() {
         function prove(edits) {
           try {

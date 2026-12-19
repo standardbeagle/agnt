@@ -169,6 +169,9 @@ var (
 	//go:embed board-place.js
 	boardPlaceJS string
 
+	//go:embed board-snapshot.js
+	boardSnapshotJS string
+
 	//go:embed board.js
 	boardJS string
 
@@ -974,19 +977,20 @@ func GetScriptNames() []string {
 const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
 
 var styleEditorExtensions = map[string]string{
-	"clip":        styleEditorClipJS,
-	"effects":     styleEditorEffectsJS,
-	"grid-areas":  styleEditorGridAreasJS,
-	"text":        styleEditorTextJS,
-	"clipboard":   styleEditorClipboardJS,
-	"colour":      styleEditorColourJS,
-	"autorepeat":  styleEditorAutorepeatJS,
-	"grid-place":  styleEditorGridPlaceJS,
-	"keyframes":   styleEditorKeyframesJS,
-	"layout":      styleEditorLayoutJS,
-	"source":      styleEditorSourceJS,
-	"transform3d": styleEditorTransform3DJS,
-	"widths":      styleEditorWidthsJS,
+	"board-snapshot": boardSnapshotJS,
+	"clip":           styleEditorClipJS,
+	"effects":        styleEditorEffectsJS,
+	"grid-areas":     styleEditorGridAreasJS,
+	"text":           styleEditorTextJS,
+	"clipboard":      styleEditorClipboardJS,
+	"colour":         styleEditorColourJS,
+	"autorepeat":     styleEditorAutorepeatJS,
+	"grid-place":     styleEditorGridPlaceJS,
+	"keyframes":      styleEditorKeyframesJS,
+	"layout":         styleEditorLayoutJS,
+	"source":         styleEditorSourceJS,
+	"transform3d":    styleEditorTransform3DJS,
+	"widths":         styleEditorWidthsJS,
 }
 
 // StyleEditorExtNames returns a fresh sorted list of registered editors.

@@ -2792,6 +2792,25 @@
         window.__devtool_board.designBeside(chosen);
       });
       bottomBar.appendChild(besideBtn);
+      var redesign = ui.button('Redesign', function() {
+        var chosen = state.selectedElement;
+        if (!chosen || redesign.disabled) return;
+        redesign.disabled = true;
+        Promise.all([loadExtension('board-snapshot'), loadExtension('source').catch(function() { return null; })])
+          .then(function(parts) { return parts[0].capture(chosen, parts[1]); })
+          .then(function(doc) {
+            if (state.selectedElement !== chosen || !panel.isConnected) return;
+            if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
+            close();
+            window.__devtool_board.open({ doc: doc, dirty: true });
+          }).catch(function(err) {
+            showNotice('warning', 'Redesign', err.message);
+            extensionHost().showNotice(panel, err.message, true);
+          }).then(function() { redesign.disabled = false; });
+      });
+      redesign.id = '__devtool-style-redesign-btn';
+      redesign.title = 'Edit a static hi-fi copy in place at this window width';
+      bottomBar.appendChild(redesign);
     }
 
     // Reset All button
@@ -5521,7 +5540,7 @@
   // Rule actions need the same synchronous evidence even before source loads.
   function scanUtilities() {
     var rules = [], byRule = new Map(), sheets = new Map();
-    walkReadableRules(function(ctx) {
+    var infoRead = walkReadableRules(function(ctx) {
       rules.push(ctx);
       byRule.set(ctx.rule, ctx);
       var info = sheets.get(ctx.sheet);
@@ -5538,7 +5557,7 @@
       }
     });
 
-    return { rules: rules, byRule: byRule, sheets: sheets };
+    return { rules: rules, byRule: byRule, sheets: sheets, unreadable: infoRead.unreadable };
   }
 
   function isReset(match) {
