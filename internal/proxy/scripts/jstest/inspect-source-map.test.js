@@ -812,17 +812,14 @@ it('reads UTF-8 source content and rejects malformed bytes', async () => {
   expect(map().reason).toContain('UTF-8');
 });
 
-it('compares percentages like for like without retiring a copy preview', async () => {
+it('compares percentages like for like without changing the list', async () => {
   const {map,el,win,se} = await boot('/*! tailwindcss */.p-4{padding:16px}.half{padding:50%}', 'p-4');
-  win.eval(shipped('style-editor-ext-layout.js'));
   const list = win.document.createElement('main');
   el.parentNode.appendChild(list);
   list.appendChild(el);
   list.appendChild(win.document.createElement('div'));
   se.open(el);
-  const layout = await se._loadExtension('layout');
   stubMoveRects(win);
-  expect(layout.move(el,list,null)).toBe(true);
   const observer = new win.MutationObserver(() => {});
   observer.observe(list,{childList:true});
   expect(map('padding','50%')).toMatchObject({kind:'class-swap',to:'half'});
@@ -830,7 +827,7 @@ it('compares percentages like for like without retiring a copy preview', async (
   expect(observer.takeRecords()).toHaveLength(0);
   observer.disconnect();
   await Promise.resolve();
-  expect(list.querySelector('[data-devtool-move-copy]')).toBeTruthy();
+  expect(list.firstElementChild).toBe(el);
   se.close();
 });
 

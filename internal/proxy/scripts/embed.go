@@ -225,9 +225,6 @@ var (
 	//go:embed style-editor-ext-transform3d.js
 	styleEditorTransform3DJS string
 
-	//go:embed style-editor-ext-layout.js
-	styleEditorLayoutJS string
-
 	//go:embed style-editor-ext-widths.js
 	styleEditorWidthsJS string
 
@@ -238,9 +235,6 @@ var (
 
 	//go:embed style-editor-ext-grid-place.js
 	styleEditorGridPlaceJS string
-
-	//go:embed style-editor-ext-text.js
-	styleEditorTextJS string
 
 	//go:embed style-editor-ext-clipboard.js
 	styleEditorClipboardJS string
@@ -1003,13 +997,11 @@ var styleEditorExtensions = map[string]string{
 	"clip":           styleEditorClipJS,
 	"effects":        styleEditorEffectsJS,
 	"grid-areas":     styleEditorGridAreasJS,
-	"text":           styleEditorTextJS,
 	"clipboard":      styleEditorClipboardJS,
 	"colour":         styleEditorColourJS,
 	"autorepeat":     styleEditorAutorepeatJS,
 	"grid-place":     styleEditorGridPlaceJS,
 	"keyframes":      styleEditorKeyframesJS,
-	"layout":         styleEditorLayoutJS,
 	"source":         styleEditorSourceJS,
 	"transform3d":    styleEditorTransform3DJS,
 	"widths":         styleEditorWidthsJS,

@@ -93,10 +93,6 @@
       out.kind = 'Audit';
       out.label = d.label || d.auditType || att.label || 'Audit';
       out.glyph = '✓';
-    } else if (att.type === 'style-keyframes-edit') {
-      out.kind = 'Keyframes · ' + d.choice;
-      out.label = '@keyframes ' + d.name;
-      out.glyph = 'CSS';
     } else if (att.type === 'style-edit') {
       var n = Array.isArray(d.changes) ? d.changes.length : 0;
       out.kind = 'Style edit · ' + n + (n === 1 ? ' change' : ' changes');

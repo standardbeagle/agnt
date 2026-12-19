@@ -506,7 +506,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     var targets = host.selection(), result;
     if (!targets.length) targets = [host.selectedElement()];
     for (var i = 0; i < targets.length; i++) {
-      if (!host.visualTarget(targets[i]).getClientRects().length) {
+      if (!targets[i].getClientRects().length) {
         return { ok: false, notice: 'A selected element is no longer rendered.' };
       }
       result = host.emitGuard(targets[i], prop, model, out, options);
@@ -514,21 +514,6 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     return result;
   }
-  function copyToSelection(prop, gradientOptions, change) {
-    var options = guard;
-    if (prop === 'mask-image') {
-      if (/url\(/i.test(host.readValue(host.selectedElement(),prop))) return {ok:false,notice:'Edit URL masks on one element at a time.'};
-      options = gradientOptions;
-      options.parse = mask.parse;
-    }
-    var current = host.openGuard(host.selectedElement(), prop, options);
-    if (!current.ok) return current;
-    var out = options.serialise(current.parsed);
-    var checked = checkSelection(prop, current.parsed, out, options);
-    if (checked.ok) change(out, { commitStep: true });
-    return checked;
-  }
-
   function bounds(el, box) {
     var r = el.getBoundingClientRect(), css = getComputedStyle(el);
     function edge(side) {
@@ -612,7 +597,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
 
   var modes = 'normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity'.split(' ');
   function openBlend(prop,anchor,input,change) {
-    var el = host.selectedElement(), parent = el.parentElement, panel = host.panel(), scope = host.scopeLabel();
+    var el = host.selectedElement(), parent = el.parentElement, panel = host.panel();
     var bg = prop === 'background-blend-mode', isolation = prop === 'isolation';
     var options = isolation ? ['auto','isolate'] : modes;
     var stack = window.__devtoolOverlayStack, id = 'style-editor-blend', restore, release;
@@ -649,13 +634,6 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function render() {
       reset();
-      if (!anchor.isConnected) {
-        var current = panel.querySelector('[data-blend-button="'+prop+'"]');
-        if (!current) return close(false);
-        anchor = current;
-        input = anchor.cssInput;
-        anchor.setAttribute('aria-expanded','true');
-      }
       body.textContent = '';
       status.textContent = '';
       var raw = host.readValue(el,prop) || options[0], values = raw.split(/\s*,\s*/);
@@ -682,13 +660,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
           pickSentinel:function(t) { return t.split(',')[0] === options[0] ? options[1] : options[0]; }
         };
         var undos = host.selection().map(function(item) {
-          if (scope !== 'inline') {
-            var before = host.getScoped(item,scope,prop);
-            return function() {
-              if (host.getScoped(item,scope,prop) === out) host.setScoped(item,scope,prop,before);
-            };
-          }
-          var style = host.visualTarget(item).style, old = style.getPropertyValue(prop), priority = style.getPropertyPriority(prop);
+          var style = item.style, old = style.getPropertyValue(prop), priority = style.getPropertyPriority(prop);
 
           return function() {
             if (style.getPropertyValue(prop) === out) style.setProperty(prop,old,priority);
@@ -703,8 +675,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
           return;
         }
         host.selection().forEach(function(item) {
-          if (scope !== 'inline') host.setScoped(item,scope,prop,out);
-          else host.visualTarget(item).style.setProperty(prop,out);
+          item.style.setProperty(prop,out);
         });
         restore = function() { undos.forEach(function(fn) { fn(); }); };
       }
@@ -722,7 +693,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
             toggle.onclick = function() {
               reset();
               var value = isolated ? 'auto' : 'isolate';
-              if (scope === 'inline' && el.parentElement === parent) {
+              if (el.parentElement === parent) {
                 var result = host.emitGuard(parent,'isolation',value,value,{
                   parse:function(v) { return v; },
                   equals:function(a,b) { return a === b; },
@@ -771,7 +742,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
   }
 
   function open(kind, prop, anchor, input, onChange, fallback) {
-    var el = host.selectedElement(), panel = host.panel(), scope = host.scopeLabel();
+    var el = host.selectedElement(), panel = host.panel();
     if (kind === 'blend') return openBlend(prop,anchor,input,onChange);
     var source = host.readValue(el,prop);
     if (/^shape\(/i.test(source) && !(window.CSS && CSS.supports && CSS.supports('clip-path','shape(from 0 0, line to 10px 0, close)'))) {
@@ -780,7 +751,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     if (/^(path|shape)\(/i.test(source)) {
       input.setCommittedValue(source);
-      var target = host.visualTarget(el);
+      var target = el;
       if (target.namespaceURI !== 'http://www.w3.org/1999/xhtml' || target.getClientRects().length > 1) {
         return fallback('Read-only clip path. Handles need a single HTML border box.');
       }
@@ -816,7 +787,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     layer.setAttribute('data-clip-overlay', '');
     layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:' + host.overlayZ;
     var observer;
-    function box() { return bounds(host.visualTarget(el), model.box); }
+    function box() { return bounds(el, model.box); }
     function close(focus) {
       if (cancel) cancel();
       if (observer) observer.disconnect();
@@ -826,7 +797,6 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       if (stack) stack.pop(id);
       else document.removeEventListener('keydown', escape, true);
       anchor.setAttribute('aria-expanded', 'false');
-      restoreHandles();
       layer.remove();
       pop.remove();
       release();
@@ -960,17 +930,15 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
               }
               if (!preview) return commit(next);
               if (!check(next)) return;
-              var scoped = scope !== 'inline', style = host.visualTarget(el).style;
-              var before = scoped ? host.getScoped(el,scope,prop) : style.getPropertyValue(prop);
+              var style = el.style;
+              var before = style.getPropertyValue(prop);
               var priority = style.getPropertyPriority(prop);
-              if (scoped) host.setScoped(el,scope,prop,serialise(next));
-              else style.setProperty(prop,serialise(next));
+              style.setProperty(prop,serialise(next));
               input.setCommittedValue(serialise(next));
               draw(next);
               cancel = function(keepInput) {
                 cancel = null;
-                if (scoped) host.setScoped(el,scope,prop,before);
-                else style.setProperty(prop,before,priority);
+                style.setProperty(prop,before,priority);
                 input.setCommittedValue(serialise(model));
                 if (!keepInput) f.input.value = initial;
                 redraw();
@@ -998,13 +966,11 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         captured = e.currentTarget;
         captured.setPointerCapture(e.pointerId);
       }
-      var b = box(), target = host.visualTarget(el), next, pointer = e.pointerId;
-      var scoped = scope !== 'inline';
-      var before = scoped ? host.getScoped(el, scope, prop) : target.style.getPropertyValue(prop);
+      var b = box(), target = el, next, pointer = e.pointerId;
+      var before = target.style.getPropertyValue(prop);
       var priority = target.style.getPropertyPriority(prop);
       function write(value, prio) {
-        if (scoped) host.setScoped(el, scope, prop, value);
-        else target.style.setProperty(prop, value, prio || '');
+        target.style.setProperty(prop, value, prio || '');
       }
       function restore() {
         if (next) write(before, priority);
@@ -1194,13 +1160,6 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       };
     }
     function render() {
-      if (!anchor.isConnected) {
-        var current = panel.querySelector('[data-clip-button]');
-        if (!current) return close(false);
-        anchor = current;
-        input = anchor.cssInput;
-        anchor.setAttribute('aria-expanded', 'true');
-      }
       input.setCommittedValue(serialise(model));
       anchor.refreshSummary();
       body.textContent = '';
@@ -1251,7 +1210,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         if (active) choice.style.background = '#eef2ff';
       });
       if (model.type === 'polygon') {
-        body.appendChild(ui.caption('Drag points on the page. Alt-click an edge to insert a point. Delete removes the focused point.'));
+        body.appendChild(ui.caption('Drag points on the board. Alt-click an edge to insert a point. Delete removes the focused point.'));
         var fill = row();
         fill.appendChild(ui.caption('Fill rule'));
         fill.appendChild(ui.segmented(['nonzero', 'evenodd'], model.rule || 'nonzero', function(rule) {
@@ -1288,7 +1247,6 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
 
     release = host.watchMenu(close, refresh);
-    var restoreHandles = host.claimHandles(el);
     pop._closeMenu = function() { close(true); };
     anchor.setAttribute('aria-expanded', 'true');
     panel.appendChild(pop);
@@ -1298,12 +1256,12 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     window.addEventListener('resize', redraw);
     if (window.ResizeObserver) {
       observer = new ResizeObserver(redraw);
-      observer.observe(host.visualTarget(el));
+      observer.observe(el);
     }
     if (stack) stack.push(id, escape);
     else document.addEventListener('keydown', escape, true);
     render();
   }
 
-  return { open: open, copyToSelection: copyToSelection, parse: parse, serialise: serialise, drag: drag, mask: mask };
+  return { open: open, parse: parse, serialise: serialise, drag: drag, mask: mask };
 });

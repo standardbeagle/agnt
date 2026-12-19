@@ -73,7 +73,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
   // A shorthand probe can erase a lone inline longhand even when the
   // original shorthand was empty. Restore the exact declaration block.
   function probe(el, prop, model) {
-    var target = host.visualTarget(el), saved = target.getAttribute('style');
+    var target = el, saved = target.getAttribute('style');
     var affected = prop === area ? axes : [prop];
     var running = target.getAnimations && target.getAnimations().some(function(animation) {
       if (animation.playState && animation.playState !== 'running') return false;
@@ -389,7 +389,6 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     if (ident(initialArea) && areaMap(getComputedStyle(parent).gridTemplateAreas || '').boxes[initialArea]) property = area;
     var index = property === axes[1] ? 1 : 0, allow = false, drag, overlay, ctx, ms, box, others, geo;
     grid.menu(close, refresh);
-    var restoreHandles = host.claimHandles(el);
     var pop = node(panel, 'div');
     pop.setAttribute('data-grid-place-editor', '');
     pop.setAttribute('role', 'dialog');
@@ -419,7 +418,6 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       window.removeEventListener('blur', cancel);
       if (stack) stack.pop('grid-place');
       if (overlay) overlay.remove();
-      restoreHandles();
       if (pop._releaseGrid) pop._releaseGrid();
       pop.remove();
       pop = null;
@@ -696,7 +694,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
           e.preventDefault();
           e.stopPropagation();
           drag = { edge: edge, named: ctx.boxes[grid.source(el, area)], origin: visibleBox(), start: [e.clientX, e.clientY], id: e.pointerId };
-          drag.strip = host.dragStrip(host.visualTarget(el), property + ' ' + grid.source(el, property), cancel);
+          drag.strip = host.dragStrip(el, property + ' ' + grid.source(el, property), cancel);
           drag.strip.value.dataset.gridPlaceBadge = '';
           if (h.setPointerCapture && e.pointerId != null) h.setPointerCapture(e.pointerId);
         };

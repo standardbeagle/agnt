@@ -1300,23 +1300,19 @@ it('hides a floating palette throughout a sheet and restores it', async () => {
   expect(pal.style.display).toBe('');
 });
 
-it.each(['track-size','grid-place-line'])('moves the offset grip clear of %s', async attr => {
+it('keeps the offset and resize handles clear of the live drag strip', async () => {
   const t = await boot();
   t.se.open(t.el('b'));
   await tick(20);
-  const overlay = t.win.document.createElement('div');
-  overlay.dataset.gridOverlay = '1';
-  t.root.appendChild(overlay);
-  await tick(20);
-  const badge = overlay.appendChild(t.win.document.createElement('span'));
-  badge.setAttribute('data-' + attr, '');
-  badge.getBoundingClientRect = () => new t.win.DOMRect(350,180,40,20);
+  const strip = t.root.appendChild(t.win.document.createElement('div'));
+  strip.dataset.dragStrip = '1';
+  strip.getBoundingClientRect = () => new t.win.DOMRect(350,180,40,20);
   await tick(30);
   expect(t.handle('n').style.display).toBe('none');
   expect(t.handle('move').style.display).toBe('block');
   const top = parseFloat(t.handle('move').style.top);
   expect(top + 18 <= 180 || top >= 200).toBe(true);
-  overlay.remove();
+  strip.remove();
   await tick(30);
   expect(t.handle('move').style.top).toBe('172px');
   expect(t.handle('n').style.display).toBe('block');

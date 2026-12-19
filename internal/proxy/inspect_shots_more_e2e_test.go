@@ -212,40 +212,31 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	    .map(function(i){ return i.title + ' ' + i.scrollWidth + ' > ' + i.clientWidth; });`, &clipped)
 	require.Empty(t, clipped, "palette values fit")
 	shot("02-font-picker")
-	openRow("hero", "filter", "[data-filter-button]", "[data-filter-editor]")
-	shot("07-filter-editor")
-	openRow("hero", "transform", "[data-transform-button]", "[data-transform-editor]")
-	shot("08-transform-editor")
-	openRow("hero", "transition", "[data-motion-button]", "[data-motion-editor]")
-	shot("09-transition-editor")
-	openRow("badge", "animation", "[data-motion-button]", "[data-motion-editor]")
-	shot("10-animation-editor")
-	openRow("layout", "grid-template-areas", "[data-grid-areas-button]", "[data-grid-areas-editor]")
-	shot("11-grid-areas-editor")
-
-	// Layers: the tree around a list item.
-	reopen("l2")
-	run(`__i.panel().querySelector('[data-layers-button]').click();`)
-	require.NoError(t, cdp.Run(ctx, cdp.Poll(`!!__i.panel().querySelector('[data-layers-tree] [role=treeitem]')`, nil,
-		cdp.WithPollingTimeout(15*time.Second))))
+	boardShot := func(name, id, prop, ready string) {
+		t.Run(name, func(t *testing.T) {
+			defer run(`__i.cw().__devtool_board.close();`)
+			openRedesignRow(t, ctx, id, prop, ready)
+			viewShot(t, name)
+		})
+	}
+	boardShot("07-filter-editor", "hero", "filter", "[data-filter-editor]")
+	boardShot("08-transform-editor", "hero", "transform", "[data-transform-editor]")
+	boardShot("09-transition-editor", "hero", "transition", "[data-motion-editor]")
+	boardShot("10-animation-editor", "badge", "animation", "[data-motion-editor]")
+	boardShot("11-grid-areas-editor", "layout", "grid-template-areas", "[data-grid-areas-editor]")
+	reopen("list")
+	run(`__i.panel().querySelector('#__devtool-style-redesign-btn').click();`)
+	const properties = `__i.cw().document.querySelector('[data-agnt-board]')?.shadowRoot`
+	require.NoError(t, cdp.Run(ctx, cdp.Poll(`!!__i.page('__devtool-board-spot')`, nil)))
+	run(`const b = __i.cw().__devtool_board; b.select(b.current().root.children[0].id);`)
+	run(properties + `.querySelector('.tree').scrollIntoView({block:'nearest'});`)
 	shot("12-layers")
-	run(`__i.panel().querySelector('[data-layers-button]').click();`)
-
-	// Layout move, mid-drag: the insertion line between list items.
-	reopen("l1")
-	grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip")
-	var drop hitPoint
-	evalJSON(ctx, t, `return __i.at(__i.page('l3'), 0.5, 0.8);`, &drop)
-	require.NoError(t, cdp.Run(ctx,
-		input.DispatchMouseEvent(input.MousePressed, grip.X, grip.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1),
-		input.DispatchMouseEvent(input.MouseMoved, (grip.X+drop.X)/2, (grip.Y+drop.Y)/2).WithButton(input.Left).WithButtons(1),
-		input.DispatchMouseEvent(input.MouseMoved, drop.X, drop.Y).WithButton(input.Left).WithButtons(1),
-		cdp.Poll(`!!__i.croot().querySelector('[data-layout-insertion]') && !!__i.croot().querySelector('[data-drag-strip]')`, nil, cdp.WithPollingTimeout(15*time.Second))))
-	shot("13-layout-move-drag")
-	require.NoError(t, cdp.Run(ctx,
-		input.DispatchMouseEvent(input.MouseReleased, drop.X, drop.Y).WithButton(input.Left).WithClickCount(1),
-		cdp.Sleep(300*time.Millisecond)))
+	run(`window.arrangeDown = () => [...` + properties + `.querySelectorAll('button')].find(b => b.textContent === '↓ Down');
+	  arrangeDown().scrollIntoView({block:'center'}); arrangeDown().focus();`)
+	shot("13-layout-arrange")
+	run(`arrangeDown().click(); delete window.arrangeDown;`)
 	shot("14-layout-move-dropped")
+	run(`__i.cw().__devtool_board.close();`)
 
 	// A hover-scope rule edit on the cards: the row names the rule and scope.
 	reopen("c1")
@@ -258,10 +249,10 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 
 	// Collect the original attachment examples before changing the fixture.
 	var texts struct {
-		Utility, Module, Rule                                                string
-		NewRule, Keyframes, Grid, Clip, Rotation, Widths                     string
-		Combined, Path, Blend, Colour, Paste, Text, Repeat, Move, Unreadable string
-		Revert, Compound, Redesign, Split                                    string
+		Utility, Module, Rule               string
+		NewRule, Widths                     string
+		Combined, Colour, Paste, Unreadable string
+		Revert, Compound, Redesign, Split   string
 	}
 	run(`var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
 	  se.open(cw.document.getElementById('c2')); se._loadExtension('source').then(function(){ window.__srcReady = true; });`)
@@ -324,8 +315,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 			show(t)
 		})
 	}
-	// Read the actual posted blocks, including separate child and parent
-	// ledgers for the 3D example. Source mapping may delay their arrival.
+	// Wait for source and template mapping before reading the posted blocks.
 	attach := func(t *testing.T, match string, count int, dst *string) {
 		t.Helper()
 		do(t, `q('#__devtool-style-attach-btn').click(); q('[data-review-send]').click();`)
@@ -353,67 +343,13 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	// explicit lines here so it can be resized outside its named area.
 	run(`__i.page('layout').style.maxWidth = __i.page('hero').style.maxWidth = '810px';
 	  __i.page('head').style.cssText = 'grid-column: 1 / 3; grid-row: 1 / 2';`)
-	review("17-grid-placement", "head", func(t *testing.T) {
-		const handle = `__i.croot().querySelector('[data-grid-place-handle="left"]')`
-		wait(t, `q('[data-grid-place-button="grid-column"]')`)
-		do(t, `q('[data-grid-place-button="grid-column"]').click();`)
-		wait(t, `q('[data-grid-place-editor]') && root.querySelector('[data-grid-place-line]')?.textContent.includes('1 / -3') && `+handle)
-		start := pointOf(ctx, t, handle, "header left edge")
-		var end hitPoint
-		evalJSON(ctx, t, `const r = __i.page('layout').children[2].getBoundingClientRect(); return __i.toShell(r.left, r.top);`, &end)
-		end.Y = start.Y
-		require.NoError(t, cdp.Run(ctx,
-			input.DispatchMouseEvent(input.MouseMoved, start.X, start.Y),
-			input.DispatchMouseEvent(input.MousePressed, start.X, start.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1)))
-		release := input.DispatchMouseEvent(input.MouseReleased, end.X, end.Y).WithButton(input.Left).WithClickCount(1)
-		func() {
-			defer func() { require.NoError(t, cdp.Run(ctx, release)) }()
-			require.NoError(t, cdp.Run(ctx, input.DispatchMouseEvent(input.MouseMoved, end.X, end.Y).WithButton(input.Left).WithButtons(1)))
-			wait(t, `root.querySelector('[data-drag-strip] [data-grid-place-badge]')?.textContent.includes('grid-column: 2 / 3')`)
-			viewShot(t, "17-grid-placement")
-		}()
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'grid-column')`, 1, &texts.Grid)
-	})
-	review("18-clip-path", "hero", func(t *testing.T) {
-		wait(t, `q('[data-clip-button]')`)
-		do(t, `se.editProperty('clip-path','polygon(4% 0%, 96% 0%, 100% 68%, 76% 100%, 0% 82%)');
-	      q('[data-clip-button]').click();`)
-		wait(t, `q('[data-clip-editor]') && root.querySelectorAll('[data-clip-handle]').length === 5`)
-		saveShot(t, "18-clip-path")
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'clip-path')`, 1, &texts.Clip)
-	})
-	// The panel caps its height at 70vh. Give the timeline and the easing
-	// curve enough vertical space to appear together without scrolling.
-	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1440)))
-	review("19-keyframes", "badge", func(t *testing.T) {
-		wait(t, `q('[data-keyframes-button]')`)
-		do(t, `q('[data-keyframes-button]').click();`)
-		wait(t, `q('[data-keyframes-editor="pulse"]')?.querySelectorAll('[data-stop]').length === 3`)
-		do(t, `q('[data-stop="50"]').click();
-	      const opacity = q('[data-keyframes-editor] [aria-label=opacity]');
-	      opacity.value = '0.65';
-	      opacity.dispatchEvent(new w.Event('change'));
-	      const head = q('[data-keyframes-editor] input[type=range]');
-	      head.value = 50;
-	      head.dispatchEvent(new w.Event('input'));`)
-		wait(t, `inSheet(q('[data-keyframes-editor] [data-motion-curve]')) && inSheet(q('[data-stop="50"]')) &&
-	      q('[data-keyframes-editor] input[type=range]').value === '50' && q('[data-stop="50"]').textContent === '◆'`)
-		saveShot(t, "19-keyframes")
-		attach(t, `a.type === 'style-keyframes-edit' && a.data.name === 'pulse'`, 1, &texts.Keyframes)
-	})
-	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900)))
-	review("20-3d-gizmo", "c2", func(t *testing.T) {
-		wait(t, `q('[data-property-control="transform"] [data-transform-button]')`)
-		do(t, `se.editProperty('transform','rotateY(28deg)');
-	      q('[data-property-control="transform"] [data-transform-button]').click();`)
-		wait(t, `q('[data-parent-perspective]')`)
-		do(t, `q('[data-parent-perspective]').click();`)
-		wait(t, `q('[data-transform-editor]') && root.querySelectorAll('[data-rotation-ring]').length === 3 &&
-	      w.getComputedStyle(el('cards')).perspective === '800px' && w.getComputedStyle(el('c2')).transform.startsWith('matrix3d(')`)
-		saveShot(t, "20-3d-gizmo")
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => ['transform','perspective'].includes(c.property))`, 2, &texts.Rotation)
-		require.Contains(t, texts.Rotation, "added perspective: 800px")
-	})
+	boardShot("17-grid-placement", "head", "grid-column", "[data-grid-place-editor]")
+	run(`__i.page('hero').style.transform = 'none';
+	  __i.page('hero').style.clipPath = 'polygon(4% 0%,96% 0%,100% 68%,76% 100%,0% 82%)';`)
+	boardShot("18-clip-path", "hero", "clip-path", "[data-clip-editor]")
+	boardShot("19-keyframes", "badge", "animation-name", "[data-stop-declaration]")
+	run(`__i.page('c2').style.transform = 'rotateY(28deg)';`)
+	boardShot("20-3d-gizmo", "c2", "transform", "[data-transform-editor]")
 	review("21-breakpoint-ladder", "c1", func(t *testing.T) {
 		do(t, `se.addToSelection(el('c2'));
 	      q('[data-property-row="font-size"]').dispatchEvent(new w.FocusEvent('focusin',{bubbles:true}));`)
@@ -479,38 +415,11 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		do(t, `q('[data-target-popover] [data-popover-close]').click();`)
 		attach(t, `a.type === 'style-rule-edit' && a.data.scope === '@media (min-width: 1024px) · :hover'`, 1, &texts.Combined)
 	})
-	review("25-path-clip", "wave", func(t *testing.T) {
-		do(t, `se.editProperty('clip-path','path("M 12 54 C 90 4 210 95 336 20 L 336 144 L 12 144 Z")');
-		  q('[data-clip-button]').click();`)
-		wait(t, `q('[data-clip-editor]') && root.querySelector('[data-clip-handle="Anchor 1"]')?.offsetWidth &&
-		  root.querySelector('[data-clip-handle="Control 2.1"]')?.offsetWidth &&
-		  root.querySelector('[data-clip-handle="Control 2.2"]')?.offsetWidth`)
-		saveShot(t, "25-path-clip")
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'clip-path' && c.current.startsWith('path('))`, 1, &texts.Path)
-	})
-	review("26-blend-picker", "sun", func(t *testing.T) {
-		do(t, `q('[data-compound-summary="mix-blend-mode"]').click();`)
-		wait(t, `q('[data-blend-editor]')?.querySelectorAll('[data-blend-mode]').length === 16 &&
-		  Array.from(q('[data-blend-editor]').querySelectorAll('[data-blend-mode]')).every(inSheet)`)
-		tile := pointOf(ctx, t, `__i.panel().querySelector('[data-blend-mode="multiply"]')`, "multiply swatch")
-		require.NoError(t, cdp.Run(ctx, input.DispatchMouseEvent(input.MouseMoved, tile.X, tile.Y)))
-		wait(t, `q('[data-blend-mode="multiply"]:hover') && w.getComputedStyle(el('sun')).mixBlendMode === 'multiply' && !se.getChanges().length`)
-		saveShot(t, "26-blend-picker")
-		require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(tile.X, tile.Y)))
-		wait(t, `se.getChanges().some(c => c.property === 'mix-blend-mode' && c.current === 'multiply')`)
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'mix-blend-mode')`, 1, &texts.Blend)
-	})
-	review("27-mask-url", "sun", func(t *testing.T) {
-		do(t, `const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><ellipse cx="100" cy="50" rx="100" ry="50" fill="white"/></svg>';
-		  se.editProperty('mask-image','url("data:image/svg+xml;base64,'+btoa(svg)+'")');
-		  se.editProperty('mask-size','90% 90%');
-		  se.editProperty('mask-position','50% 50%');
-		  se.editProperty('mask-repeat','no-repeat');
-		  q('[data-compound-summary="mask-image"]').click();`)
-		wait(t, `q('[data-gradient-editor] img')?.naturalWidth && inSheet(q('[data-gradient-editor] img')) &&
-		  q('[aria-label="Replace image"]')?.value.startsWith('data:image/') && inSheet(q('[aria-label="Mask size"]'))`)
-		saveShot(t, "27-mask-url")
-	})
+	run(`__i.page('wave').style.clipPath = 'path("M 12 54 C 90 4 210 95 336 20 L 336 144 L 12 144 Z")';`)
+	boardShot("25-path-clip", "wave", "clip-path", "[data-clip-editor]")
+	boardShot("26-blend-picker", "sun", "mix-blend-mode", "[data-blend-editor]")
+	run(`__i.page('sun').style.maskImage = 'linear-gradient(black, transparent)';`)
+	boardShot("27-mask-gradient", "sun", "mask-image", "[aria-label=mask-size]")
 	review("28-oklch-colour", "dawn", func(t *testing.T) {
 		do(t, `q('[data-property-control=color] [data-colour-models]').click();`)
 		wait(t, `q('input[type=range][aria-label="OKLCH L"]')`)
@@ -539,43 +448,14 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		wait(t, `el('night').style.borderRadius === '18px' && se.getChanges().length === 3`)
 		attach(t, `a.type === 'style-edit' && JSON.stringify(a.data).includes('night') && a.data.changes.some(c => c.property === 'font-weight')`, 1, &texts.Paste)
 	})
-	review("30-text-edit", "headline", func(t *testing.T) {
-		// Enter queues the edit and closes the textbox. Reopen the queued
-		// wording so both the selection and Attach Changes count are visible.
-		edit := func() {
-			t.Helper()
-			p := pointOf(ctx, t, `__i.page('headline')`, "collection heading")
-			require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(p.X, p.Y), cdp.MouseClickXY(p.X, p.Y, cdp.ClickCount(2))))
-			wait(t, `root.querySelector('[data-text-editor]')?.offsetWidth`)
-		}
-		edit()
-		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent("Summer prints in colour"), cdp.KeyEvent(kb.Enter)))
-		wait(t, `se.getChanges().some(c => c.kind === 'text' && c.current === 'Summer prints in colour')`)
-		edit()
-		wait(t, `root.querySelector('[data-text-editor]')?.textContent === 'Summer prints in colour' &&
-		  q('#__devtool-style-attach-btn').innerText === 'Attach Changes (1)'`)
-		saveShot(t, "30-text-edit")
-		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent(kb.Enter)))
-		wait(t, `!root.querySelector('[data-text-editor]')`)
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'text')`, 1, &texts.Text)
-	})
-	review("31-auto-repeat", "editions", func(t *testing.T) {
-		do(t, `q('[data-property-control=grid-template-columns] [data-grid-button]').click();`)
-		wait(t, `q('[data-auto-repeat] [data-grid-track-min-value]')`)
-		do(t, `const min = q('[data-auto-repeat] [data-grid-track-min-value]');
-		  min.value = '210';
-		  min.dispatchEvent(new w.Event('input'));
-		  min.dispatchEvent(new w.Event('change'));`)
-		do(t, `q('[data-auto-repeat]').scrollIntoView({block:'center'});`)
-		wait(t, `inSheet(q('[data-auto-repeat] [data-grid-track-min-value]')) &&
-		  inSheet(q('[data-auto-repeat] [data-grid-track-max-value]')) &&
-		  root.querySelector('[data-grid-overlay-notice]')?.innerText.includes('auto-fill · 3 tracks at this width') &&
-		  root.querySelector('[data-grid-overlay-notice]').title.includes('auto-repeat') &&
-		  !root.querySelector('[data-grid-overlay] [data-grid-place-button]') &&
-		  se.getChanges().some(c => c.current === 'repeat(auto-fill, minmax(210px, 1fr))')`)
-		saveShot(t, "31-auto-repeat")
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'grid-template-columns' && c.current.includes('auto-fill'))`, 1, &texts.Repeat)
-	})
+	reopen("headline")
+	run(`__i.panel().querySelector('#__devtool-style-redesign-btn').click();`)
+	require.NoError(t, cdp.Run(ctx, cdp.Poll(`!!__i.page('__devtool-board-spot')?.shadowRoot.querySelector('h1')`, nil)))
+	run(`const w = __i.cw(); __i.page('__devtool-board-spot').shadowRoot.querySelector('h1').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true,composed:true}));`)
+	require.NoError(t, cdp.Run(ctx, cdp.Poll(properties+`?.querySelector('[aria-label="Edit text"]')?.offsetWidth > 0`, nil)))
+	viewShot(t, "30-text-edit")
+	run(`__i.cw().__devtool_board.close();`)
+	boardShot("31-auto-repeat", "editions", "grid-template-columns", "[data-grid-track-min-value]")
 
 	// Release even if a poll or capture fails so the next review can run.
 	drag := func(t *testing.T, from, to hitPoint, during func()) {
@@ -601,29 +481,6 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		})
 		wait(t, `!root.querySelector('[data-drag-strip]')`)
 	})
-	movePaper := func(t *testing.T) {
-		t.Helper()
-		wait(t, `root.querySelector('[data-layout-move-grip]')?.offsetWidth`)
-		start := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "paper grip")
-		var end hitPoint
-		evalJSON(ctx, t, `return __i.at(__i.page('size'), 0.8, 0.8);`, &end)
-		require.True(t, end.Hit && end.Inside, "drop after print size: %+v", end)
-		drag(t, start, end, func() { wait(t, `root.querySelector('[data-layout-insertion]')`) })
-		wait(t, `q('[data-undo-move]')?.parentElement.innerText.includes('not previewed') &&
-		  se.getChanges().some(c => c.kind === 'move' && c.preview === 'none')`)
-	}
-	review("33-unpreviewed-move", "paper", func(t *testing.T) {
-		movePaper(t)
-		do(t, `q('[data-undo-move]').scrollIntoView({block:'nearest'});`)
-		wait(t, `(() => {
-		  const undo = q('[data-undo-move]'), style = w.getComputedStyle(undo);
-		  return undo.scrollWidth <= undo.clientWidth && undo.scrollHeight <= undo.clientHeight &&
-		    undo.offsetHeight === parseFloat(style.lineHeight) + 2 && style.whiteSpace === 'nowrap';
-		})()`)
-		saveShot(t, "33-unpreviewed-move")
-		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'move' && c.preview === 'none')`, 1, &texts.Move)
-		require.Contains(t, texts.Move, "not previewed")
-	})
 	review("34-sourcemap-hint", "headline", func(t *testing.T) {
 		do(t, `se.editProperty('letter-spacing','0.03em');`)
 		const hint = `q('[data-property-row="letter-spacing"] [data-source-hint]')`
@@ -634,7 +491,6 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	})
 
 	review("35-review-sheet", "paper", func(t *testing.T) {
-		movePaper(t)
 		do(t, `se.setSelection([el('headline')]);
 		  se.editProperty('letter-spacing','0.05em');
 		  se.setSelection([el('noon')]);
@@ -643,7 +499,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		wait(t, `se.getChanges(el('headline')).some(c => c.sourceMap?.kind === 'unmapped' &&
 		  c.sourceMap.reason !== 'the source map was still loading')`)
 		do(t, `q('#__devtool-style-attach-btn').click();`)
-		wait(t, `['#headline · base','#noon · :hover','unmapped','not previewed'].every(
+		wait(t, `['#headline · base','#noon · :hover','unmapped'].every(
 		  text => q('[aria-label="Review changes"]')?.innerText.includes(text))`)
 		wait(t, `!q('[data-layout-notice]') && q('[data-review-send]').innerText === 'Attach'`)
 		saveShot(t, "35-review-sheet")
@@ -660,18 +516,6 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'revert' && c.property === 'letter-spacing')`, 1, &texts.Revert)
 		require.Contains(t, texts.Revert, "revert the earlier change")
 	})
-	review("37-drop-again", "paper", func(t *testing.T) {
-		movePaper(t)
-		// A list re-render invalidates the original drop anchor.
-		do(t, `el('size').replaceWith(el('size').cloneNode(true));
-		  q('#__devtool-style-attach-btn').click();
-		  q('[data-review-send]').click();`)
-		wait(t, `q('[data-drop-again]')?.parentElement.innerText.includes('stale, excluded')`)
-		do(t, `q('[data-drop-again]').scrollIntoView({block:'nearest'});`)
-		saveShot(t, "37-drop-again")
-	})
-	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1440)))
-	do(t, `el('noon').tabIndex = 0;`)
 	review("38-compound-state", "noon", func(t *testing.T) {
 		do(t, `se.setScope('mq:(min-width: 1024px) · :hover:focus-visible');
 		  se.editProperty('color','#4338ca');
@@ -860,19 +704,10 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 			"\n# CSS module through the stylesheet's source map\n"+texts.Module+
 			"\n# Hover rule edit on three cards\n"+texts.Rule+
 			"\n# Typed selector for featured cards\n"+texts.NewRule+
-			"\n# Pulse animation\n"+texts.Keyframes+
-			"\n# Grid placement\n"+texts.Grid+
-			"\n# Polygon clip path\n"+texts.Clip+
-			"\n# Card rotation and parent perspective\n"+texts.Rotation+
 			"\n# Responsive typography on two cards\n"+texts.Widths+
 			"\n# Desktop hover rule\n"+texts.Combined+
-			"\n# Curved path clip\n"+texts.Path+
-			"\n# Blend mode\n"+texts.Blend+
 			"\n# OKLCH colour\n"+texts.Colour+
 			"\n# Pasted styles\n"+texts.Paste+
-			"\n# Heading text\n"+texts.Text+
-			"\n# Auto-fill tracks\n"+texts.Repeat+
-			"\n# Move without preview\n"+texts.Move+
 			"\n# Cross-origin stylesheet\n"+texts.Unreadable+
 			"\n# Automatic revert after Attach\n"+texts.Revert+
 			"\n# Desktop hover and keyboard focus\n"+texts.Compound+
@@ -886,8 +721,7 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
 	  var cw = __i.cw();
 	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:20, y:262, w:380}));
 	  cw.__devtool_style_editor.open(__i.page('layout'));
-	  __i.panel().querySelector('[data-property-row="grid-template-areas"] [data-grid-areas-button]').click();
-	})()`, nil), cdp.Poll(`!!__i.panel().querySelector('[data-grid-areas-editor] [data-grid-move-panel]:not([hidden])')`, nil)))
+	})()`, nil)))
 	checkFooter := func() {
 		t.Helper()
 		var clear bool
@@ -899,45 +733,7 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
 		    (b.x <= bug.left || a.x >= bug.right || b.y <= bug.top - 8 || a.y >= bug.bottom + 8);`, &clear)
 		require.True(t, clear, "launcher must stay clear of the footer")
 	}
-	// The best of four corners at the minimum usable sheet height bounds
-	// the area the panel can obscure on the wide grid.
-	var optimal bool
-	evalJSON(ctx, t, `const p = __i.panel(), b = p.getBoundingClientRect(), g = __i.page('layout').getBoundingClientRect();
-      const h = b.height - p.querySelector('#__devtool-style-content').getBoundingClientRect().height + 240;
-      const area = (x,y,height) => Math.max(0,Math.min(g.right,x+b.width)-Math.max(g.left,x)) *
-        Math.max(0,Math.min(g.bottom,y+height)-Math.max(g.top,y));
-      const w = __i.cw();
-      return area(b.left,b.top,b.height) <= Math.min(area(0,0,h),area(w.innerWidth-b.width,0,h),
-        area(w.innerWidth-b.width,w.innerHeight-8-h,h)) + b.width;`, &optimal)
-	require.True(t, optimal, "grid panel should minimize overlap")
-	var visible []string
-	evalJSON(ctx, t, `return Array.from(__i.croot().querySelectorAll(
-      '[data-quick-toggle],[data-palette-home],#__devtool-palette,[data-transform-handle],[data-layout-move-grip]'))
-      .filter(n => n.getClientRects().length).map(n => n.id || n.outerHTML.slice(0, 80));`, &visible)
-	require.Empty(t, visible, "the sheet should hide the quick row and handles")
-	for step, left := range []bool{false, true, false} {
-		var issues []string
-		evalJSON(ctx, t, fmt.Sprintf(`var panel = __i.panel(), p = panel.getBoundingClientRect(), errors = [];
-		  var side = __i.page('layout').children[1].getBoundingClientRect();
-		  if (!panel.querySelector('[data-grid-move-panel]').textContent.includes(p.left < 720 ? 'right' : 'left')) errors.push('wrong direction');
-          if ((p.left < 720) !== %t) errors.push('wrong side');
-		  if (!%t && side.left >= p.left && side.right <= p.right && side.top >= p.top && side.bottom <= p.bottom)
-		    errors.push('side is hidden');
-		  var labels = __i.croot().querySelectorAll('[data-grid-area-label]');
-		  if (labels.length !== 4) errors.push('missing labels');
-		  labels.forEach(function(label) {
-		    var b = label.getBoundingClientRect();
-		    if (b.left < p.right && b.right > p.left && b.top < p.bottom && b.bottom > p.top) errors.push(label.textContent);
-		  });
-		  return errors;`, left, left), &issues)
-		require.Empty(t, issues)
-		checkFooter()
-		if step < 2 {
-			realClick(ctx, t, pointOf(ctx, t, `__i.panel().querySelector('[data-grid-move-panel]')`, "Move panel"))
-		}
-	}
-
-	realClick(ctx, t, pointOf(ctx, t, `__i.panel().querySelector('[data-grid-areas-editor] [data-popover-close]')`, "Close"))
+	checkFooter()
 	// Restoring a low saved placement can leave only the Quick disclosure.
 	var collapsed bool
 	evalJSON(ctx, t, `return !!__i.panel().querySelector('[data-quick-toggle][aria-expanded=false]')?.offsetHeight;`, &collapsed)
@@ -976,16 +772,6 @@ func TestE2E_Inspect_SmallHandlesAndPanelFades(t *testing.T) {
             return r.width === 6 && r.height === 6 && (r.right <= b.left-3.9 || r.left >= b.right+3.9);
           }) && list.scrollHeight > list.clientHeight && fade.height === '20px' && fade.pointerEvents === 'none';
         })()`, nil),
-		cdp.Evaluate(`(() => {
-          __i.panel().querySelector('#__devtool-style-content').style.maxHeight = '';
-          __i.panel().querySelector('[data-keyframes-button]').click();
-        })()`, nil),
-		cdp.Poll(`!!__i.panel().querySelector('[data-stop]') &&
-          ![...__i.croot().querySelectorAll('[data-transform-handle],[data-layout-move-grip]')].some(h => h.getClientRects().length)`, nil),
-		cdp.Evaluate(`(() => {const se = __i.cw().__devtool_style_editor;se.close();se.open(__i.page('l2'));})()`, nil),
-		cdp.Poll(`(() => {
-           const li = __i.page('l2').getBoundingClientRect();
-           const grip = __i.croot().querySelector('[data-layout-move-grip]')?.getBoundingClientRect();
-           return grip && grip.width === 14 && grip.right <= li.left-26;
-        })()`, nil)))
+		cdp.Poll(`!!__i.panel().querySelector('[data-redesign-property=animation-name]') &&
+		  !__i.croot().querySelector('[data-layout-move-grip]')`, nil)))
 }

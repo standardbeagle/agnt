@@ -40,7 +40,7 @@ func TestE2E_InspectScreenshots(t *testing.T) {
 		{"unit-menu", "c1", `[data-property-row="padding"] [data-unit-button]`, "[data-unit-menu]"},
 		{"shadow", "c1", `[data-property-row="box-shadow"] [data-shadow-button]`, "[data-shadow-editor][data-menu-mode=sheet]"},
 		{"gradient", "hero", `[data-property-row="background-image"] [data-gradient-button]`, "[data-gradient-editor][data-menu-mode=sheet]"},
-		{"grid-tracks", "grid", `[data-property-row="grid-template-columns"] [data-grid-button]`, "[data-grid-editor][data-menu-mode=sheet]"},
+		{"grid-tracks", "grid", `[data-redesign-property="grid-template-columns"]`, "[data-grid-editor]"},
 		{"font-picker", "title", `[data-property-row="font-family"] [data-font-button]`, "[data-font-picker]"},
 		{"edit-target", "c1", "[data-edit-target]", "[data-target-popover]"},
 		{"palette-floating", "grid", "[data-palette-float]", "#__devtool-palette:not([data-palette-home] #__devtool-palette)"},
@@ -88,6 +88,7 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
 	t.Helper()
 	open := fmt.Sprintf(`(function(){
   var cw = __i.cw(), se = cw.__devtool_style_editor, id = %q;
+  cw.__devtool_board.close();
   se.close();
   cw.localStorage.removeItem('__devtool_palette_more');
   __i.page('cover').style.display = id === 'cover' ? 'block' : 'none';
@@ -112,7 +113,13 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
 	var clip page.Viewport
 	require.NoError(t, cdp.Run(ctx, cdp.PollFunction(`function(selector, width) {
   var el = __i.croot().querySelector(selector), cw = __i.cw();
-  if (!el || !__i.panel() || cw.getComputedStyle(el).visibility !== 'visible' ||
+  if (selector === '[data-grid-editor]') {
+    var board = cw.document.querySelector('[data-agnt-board]');
+    var grid = board && board.shadowRoot.querySelector(selector);
+    if (!grid) return false;
+    el = grid.closest('.fp');
+    if (!el || !el.offsetWidth) return false;
+  } else if (!el || !__i.panel() || cw.getComputedStyle(el).visibility !== 'visible' ||
       __i.panel().getBoundingClientRect().width !== width) return false;
   var r = el.getBoundingClientRect();
   if (!r.width || !r.height) return false;
@@ -123,7 +130,7 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
   var key = JSON.stringify(rect);
   if (el.__shotKey !== key) { el.__shotKey = key; el.__shotSince = performance.now(); }
   return performance.now() - el.__shotSince >= 200 && rect;
-}`, &clip, cdp.WithPollingArgs(state.surface, width), cdp.WithPollingTimeout(5*time.Second))),
+}`, &clip, cdp.WithPollingArgs(state.surface, width), cdp.WithPollingTimeout(25*time.Second))),
 		"expected visible, stable %s at panel width %d", state.surface, width)
 	var data []byte
 	require.NoError(t, cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {

@@ -10,7 +10,7 @@ function boot(style = '') {
   stubMoveRects(t.win);
   messages = [];
   t.win.__devtool_toast.show = m => messages.push(m.message);
-  for (const name of ['text', 'clipboard', 'colour', 'autorepeat']) t.win.eval(shipped('style-editor-ext-' + name + '.js'));
+  for (const name of ['clipboard', 'colour', 'autorepeat']) t.win.eval(shipped('style-editor-ext-' + name + '.js'));
   a = t.el('a');
   b = t.el('b');
   const gcs = t.win.getComputedStyle.bind(t.win);
@@ -19,50 +19,10 @@ function boot(style = '') {
 }
 const find = sel => t.root.querySelector(sel);
 const tick = () => new Promise(resolve => setTimeout(resolve, 1));
-async function dbl(el) {
-  el.dispatchEvent(new t.win.MouseEvent('dblclick', { bubbles: true }));
-  await tick();
-  return find('[data-text-editor]');
-}
 async function shortcut(code) {
   t.win.dispatchEvent(new t.win.KeyboardEvent('keydown', { code, altKey: true, metaKey: true }));
   await tick();
 }
-it('preserves the text node, cancels Escape, commits blur and refuses stale nodes', async () => {
-  boot();
-  const old = a.firstChild;
-  let box = await dbl(a);
-  box.textContent = 'lost';
-  box.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  expect(a.textContent).toBe(' A ');
-  expect(t.se.getChanges()).toEqual([]);
-  box = await dbl(a);
-  box.textContent = '<new>';
-  box.dispatchEvent(new t.win.Event('blur'));
-  expect(a.firstChild).toBe(old);
-  expect(t.se.getChanges()[0]).toMatchObject({ kind: 'text', original: ' A ', current: '<new>' });
-  a.textContent = '<new>';
-  t.se.undo();
-  expect(messages.at(-1)).toContain('replaced');
-  expect(a.textContent).toBe('<new>');
-  expect(t.se.attachChanges()).toBeNull();
-  expect(messages.at(-1)).toContain('replaced');
-});
-it('explains generated, mixed, input and scoped refusals', async () => {
-  boot();
-  b.dataset.generated = '"prefix"';
-  expect(await dbl(b)).toBeNull();
-  expect(messages.at(-1)).toContain('::before');
-  delete b.dataset.generated;
-  b.appendChild(t.win.document.createElement('i'));
-  expect(await dbl(b)).toBeNull();
-  expect(messages.at(-1)).toContain('one text node');
-  expect(await dbl(t.el('field'))).toBeNull();
-  expect(messages.at(-1)).toContain('Form fields');
-  t.se.setScope(':hover');
-  expect(await dbl(a)).toBeNull();
-  expect(messages.at(-1)).toContain('base');
-});
 it('copies changed properties, pastes into hover on several targets and undoes in one step', async () => {
   boot();
   t.se.editProperty('padding', '10px');
@@ -204,52 +164,6 @@ it('keeps Hex/RGB edits pending until an out-of-gamut OKLCH is clamped', async (
   click('Clamp to sRGB');
   expect(t.se.getChanges()[0].current).toMatch(/^#/);
 });
-it('refuses shadow content, incomplete Unicode and replay outside base scope', async () => {
-  boot();
-  b.attachShadow({mode:'open'});
-  expect(await dbl(b)).toBeNull();
-  expect(messages.at(-1)).toContain('shadow root');
-  const box = await dbl(a);
-  box.textContent = '\ud800';
-  box.dispatchEvent(new t.win.Event('blur'));
-  expect(messages.at(-1)).toContain('Unicode');
-  for (const s of ['B', ' A ', 'B']) {
-    const input = await dbl(a);
-    input.textContent = s;
-    input.dispatchEvent(new t.win.Event('blur'));
-  }
-  expect(t.se.attachChanges().changes.map(c => c.current)).toEqual(['B', ' A ', 'B']);
-  t.se.undo();
-  t.se.setScope(':hover');
-  t.se.redo();
-  expect(messages.at(-1)).toContain('base element scope');
-  expect(a.textContent).toBe(' A ');
-});
-it('explains automatic line numbers and keeps the placement untouched', async () => {
-  boot('display:grid;grid-template-columns:80px;grid-template-rows:80px');
-  t.win.eval(shipped('style-editor-ext-grid-place.js'));
-  a.appendChild(b);
-  t.se.setSelection([b]);
-  // Auto-repeat suppresses Place. Exercise the guard if the page changes
-  // the tracks after the button was rendered.
-  a.style.gridTemplateColumns = 'repeat(auto-fit, minmax(40px, 1fr))';
-  find('[data-grid-place-button=grid-column]').click();
-  await tick();
-  const sheet = find('[data-grid-place-editor]');
-  expect(sheet.textContent).toContain('line numbers width-dependent');
-  expect(sheet.querySelector('[data-editor-css] input').disabled).toBe(true);
-  expect(t.se.getChanges()).toEqual([]);
-});
-it('adds an auto repeat and restores the original tracks on undo', async () => {
-  boot('display:grid;grid-template-columns:100px');
-  find('[data-property-control=grid-template-columns] [data-grid-button]').click();
-  find('[data-grid-auto-add]').click();
-  await tick();
-  expect(t.se.getChanges()[0].current).toBe('100px repeat(auto-fill, minmax(100px, 1fr))');
-  expect(find('[data-grid-auto-add]').disabled).toBe(true);
-  t.se.undo();
-  expect(a.style.gridTemplateColumns).toBe('100px');
-});
 it('preserves exact auto-repeat tokens and refuses flexible siblings', async () => {
   boot('display:grid;grid-template-columns:1fr');
   const api = await t.se._loadExtension('autorepeat');
@@ -260,12 +174,6 @@ it('preserves exact auto-repeat tokens and refuses flexible siblings', async () 
   expect(api.emit(model, raw)).toBe(raw.replace('fill', 'fit'));
   model.items.push({kind:'track', names:[], track:{type:'fr', value:1, unit:'fr'}});
   expect(api.reason(model)).toContain('beside');
-  find('[data-property-control=grid-template-columns] [data-grid-button]').click();
-  const select = find('[data-grid-track-type]');
-  select.value = 'Auto repeat';
-  select.dispatchEvent(new t.win.Event('change'));
-  await tick();
-  expect(t.se.getChanges()[0].current).toBe('repeat(auto-fill, minmax(100px, 1fr))');
 });
 it('rejects an empty clipboard, multiple sources and stale copy sheets', async () => {
   boot('opacity:0.5');
@@ -304,21 +212,6 @@ it('rejects impossible RGB inputs and withholds contrast through opacity', async
   expect(find('[data-contrast]').textContent).toBe('unknown background');
   expect(t.se.getChanges()[0].current).toBe('rgb(50, 0, 0)');
 });
-it('rejects formatted text and a node changed while the editor was open', async () => {
-  boot();
-  const box = await dbl(a);
-  const span = box.appendChild(t.win.document.createElement('span'));
-  span.textContent = 'marked';
-  box.dispatchEvent(new t.win.Event('blur'));
-  expect(messages.at(-1)).toContain('formatted content');
-  const next = await dbl(a);
-  next.textContent = 'changed';
-  a.firstChild.data = 'page update';
-  next.dispatchEvent(new t.win.Event('blur'));
-  expect(messages.at(-1)).toContain('page replaced or changed');
-  expect(a.textContent).toBe('page update');
-  expect(t.se.getChanges()).toEqual([]);
-});
 it('preserves the alpha channel and HSLA function', async () => {
   boot('color:hsla(90, 50%, 40%, 0.5);background:white');
   await mix();
@@ -351,22 +244,6 @@ it('keeps colour rows compact and contrast in the scrolling stack in every model
     expect(body.style.gap).toBe('8px');
     expect(rows[3].nextElementSibling).toBe(sheet.querySelector('[data-contrast]'));
   }
-});
-
-it('describes original text in text edits and subsequent grouped attachments', async () => {
-  boot();
-  const box = await dbl(a);
-  box.textContent = 'Preview';
-  box.dispatchEvent(new t.win.Event('blur'));
-  find('#__devtool-style-attach-btn').click();
-  find('[data-review-send]').click();
-  const edit = t.attached[0];
-  expect(edit.element.text).toBe('A');
-  expect(edit.changes[0].current).toBe('Preview');
-  expect(a.textContent).toBe('Preview');
-  t.se.setSelection([a, b]);
-  t.se.editProperty('opacity', '0.5');
-  expect(t.se.attachChanges().elements.map(e => e.text)).toEqual(['A', 'B']);
 });
 
 it('compares authored values with the pre-preview rendering and retains media differences', () => {

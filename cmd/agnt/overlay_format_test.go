@@ -1127,15 +1127,6 @@ func TestFormatStyleEdit_ResponsiveGolden(t *testing.T) {
 	testStyleEditGolden(t, "responsive")
 }
 
-func TestFormatStyleEdit_MoveGolden(t *testing.T) {
-	testStyleEditGolden(t, "move")
-	testStyleEditGolden(t, "move-unpreviewed")
-}
-
-func TestFormatStyleEdit_TextGolden(t *testing.T) {
-	testStyleEditGolden(t, "text-edit")
-}
-
 func TestFormatStyleEditRuleLineForEveryChange(t *testing.T) {
 	for _, src := range []*styleSource{nil, {}, {None: true}, {Unreadable: 1}, {Selector: "the element's style attribute", Value: "8px"}} {
 		ch := styleChange{Property: "padding", Original: "8px", Current: "12px", Source: src}
@@ -1365,7 +1356,7 @@ func TestFormatStyleEdit_OverridesRuleEditNote(t *testing.T) {
 }
 
 func TestFormatStyleRuleEditScopedGolden(t *testing.T) {
-	for _, name := range []string{"keyframes", "keyframes-unmapped", "new-rule", "rule-edit-scoped", "rule-edit-scoped-container", "rule-edit-scoped-state", "style-edit-container", "style-edit-pseudo", "combined-scope"} {
+	for _, name := range []string{"new-rule", "rule-edit-scoped", "rule-edit-scoped-container", "rule-edit-scoped-state", "style-edit-container", "style-edit-pseudo", "combined-scope"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join("testdata", "style-edit", name)
 			raw, err := os.ReadFile(path + ".json")

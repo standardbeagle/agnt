@@ -1539,12 +1539,19 @@
     var fontWait = sk && typeof sk.loadHandFont === 'function' ? sk.loadHandFont() : null;
     if (fontWait && typeof fontWait.then === 'function') {
       var board = ed;
-      fontWait.then(function() { if (ed === board) paint(); });
+      // The hand font affects wireframes only. Repainting a hi-fi snapshot
+      // here would dismiss an editor opened while the font was loading.
+      fontWait.then(function() { if (ed === board && ed.doc.fidelity === 'wireframe') paint(); });
     }
     ed.onPage = !opts.full && !!target && (!!opts.wait || trySpot(target));
     buildView();
     commit(true);
     if (doc.redesign) toast(doc.redesign.summary);
+    if (doc.redesign && opts.focus) {
+      ed.initialTool = opts.focus;
+      select(opts.focus.id);
+      if (ed.onPage) togglePanel(ed.panels.props, true);
+    }
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('keyup', onKeyUp, true);
     document.addEventListener('paste', onPaste, true);
@@ -3021,7 +3028,10 @@
       if (!resolve()) return;
       var frame = board.frames.find(function(f) { return f.bp === bp; });
       var element = frame && frame.ids[id];
+      var initial = board.initialTool;
+      board.initialTool = null;
       api.mount(slot, {
+        initialTool: initial && initial.id === id && initial.tool,
         element: element, computed: element && getComputedStyle(element),
         upload: function(file) {
           if (board.uploading) return Promise.reject(new Error('Wait for the current image upload to finish.'));

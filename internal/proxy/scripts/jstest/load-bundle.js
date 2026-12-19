@@ -115,22 +115,22 @@ export function loadModules(names, opts = {}) {
   // page-dom loaded first, as the bundle's moduleOrder guarantees. A subset
   // that names such a module without page-dom gets it inserted before it.
   names = withPageDom(names);
+  function runScript(name) {
+    const filename = name + '.js';
+    if (!opts.scripts) return win.eval(shipped(filename));
+    // Cache only compiled code. Each execution still creates its globals,
+    // listeners and closures in this test's own jsdom realm.
+    if (!opts.scripts.has(name)) opts.scripts.set(name, new Script(shipped(filename), { filename }));
+    return opts.scripts.get(name).runInContext(dom.getInternalVMContext());
+  }
   for (const name of names) {
     try {
-      if (opts.scripts) {
-        // Cache only compiled code. Each execution still creates its globals,
-        // listeners and closures in this test's own jsdom realm.
-        const filename = name + '.js';
-        if (!opts.scripts.has(name)) opts.scripts.set(name, new Script(shipped(filename), { filename }));
-        opts.scripts.get(name).runInContext(dom.getInternalVMContext());
-      } else {
-        win.eval(shipped(`${name}.js`));
-      }
+      runScript(name);
     } catch (e) {
       errors[name] = e;
     }
   }
-  return { window: win, sockets, errors, close: () => win.close() };
+  return { window: win, sockets, errors, runScript, close: () => win.close() };
 }
 
 let focusedWindows = 0;
@@ -188,13 +188,13 @@ export async function loadIndicator(opts = {}) {
 
 // Exercise registration through the real loader, substituting the shipped
 // extension text for the network response jsdom does not fetch.
-export function bootLayout(html, load = true) {
+export function bootLayout(html, load = true, scripts) {
   const rt = loadModules(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom',
-    'toast', 'style-editor-loader', 'style-editor'], { html });
+    'toast', 'style-editor-loader', 'style-editor'], { html, scripts });
   const win = rt.window;
-  win.__devtool_style_editor_ext_src = { layout: '/__devtool/style-editor-ext.layout.test.js' };
+  win.__devtool_style_editor_ext_src = { colour: '/__devtool/style-editor-ext.colour.test.js' };
   const se = win.__devtool_style_editor;
-  if (load) win.eval(shipped('style-editor-ext-layout.js'));
+  if (load) win.eval(shipped('style-editor-ext-colour.js'));
   const attached = [];
   win.__devtool_indicator = { addAttachment: (type, data) => attached.push(data) };
   const root = win.__devtoolGetMountRoot();

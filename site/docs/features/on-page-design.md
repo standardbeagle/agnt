@@ -13,11 +13,7 @@ gets the element and the old and new values. Inspect includes the stylesheet
 rule when it can read and identify it, and the original file and line when
 it can verify the mapping. Your assistant writes the changes into your source.
 
-Nothing is written to your code until your assistant does it. On the page, an
-edit previews a style, a layout change or the replacement text. Inspect
-refuses edits it cannot preview except for [list moves](#move-previews)
-affected by sibling selectors (`+` or `~`). Those moves are queued and
-labelled **not previewed**.
+Inspect previews quick style changes on the live page. For grid design, effects, motion, content or rearranging, work on a copy in [Redesign](#redesign-a-component). Your source changes only when you or your AI edit it.
 
 ## Start: Inspect
 
@@ -73,7 +69,9 @@ or scroll the page to make space.
 
 ## Redesign a component
 
-Select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
+Choose **Open in Redesign** beside a grid, clip, mask, blend, filter, transform or motion value. Inspect attaches pending changes and opens the tool on the matching copy. Choose one element first. For placement, select a direct grid child. The snapshot includes its grid and siblings. To edit a parent too, start with the parent and select the child in **Layers** on the board.
+
+For a whole component, select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
 
 Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the identity, position among similar items or content no longer matches, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original identity in page memory. After a reload, capture the component again to replace it on the page.
 
@@ -133,14 +131,12 @@ pseudo-element. Inspect tells you if it has no box.
 1. **Resize the panel.** Drag the edge facing the page. Inspect remembers
    the width from 320 to 560px. Below 400px, token and reset controls move
    to a second line. Hover over a shortened name for the full CSS property.
-2. **Keep the grid visible.** Inspect shifts the panel when you edit grid
-   tracks, areas or placement. Choose **Move left** or **Move right** to
-   switch sides. Use **+ Line names** to name a track boundary.
+2. **Open a design tool.** Choose **Open in Redesign** beside its value. The board has its own history and **Send to AI**.
 3. **Set a value.** Choose a unit from **px ▾**. Press Up or Down to step
    by one, or hold Shift to step by ten. A keyword such as `auto` stays
    until you enter a number, which enables the slider.
 4. **Navigate a sheet.** A faded edge means more content in that direction.
-   Select a layer summary to switch transitions or animations. Choose
+   Choose
    **← Back** to leave a full-panel unit menu.
 5. **Return to the panel.** Choose **×** in the sheet header. If the panel
    grew to fit the sheet, it returns to its previous position and size
@@ -170,20 +166,8 @@ pseudo-element. Inspect tells you if it has no box.
   value written with the `background` shorthand is changed as
   `background-image` only.
 
-### Grid tracks and resizing
+### Resizing a selection
 
-- **Grid tracks**: the summary on `grid-template-columns` and `-rows`
-  lists the tracks (lengths, `fr`, `minmax()`, `repeat()`, line names), and
-  the element shows its track lines: drag a line to resize the tracks beside
-  it, drag inside a gap to change the gap. Two `fr` tracks share their total
-  in quarter steps; a track sized by its content is locked with a padlock.
-  Choose **Auto repeat** in the toolbar to add a `minmax()` track, or
-  choose it in a track’s type menu to convert that track. Set the minimum
-  and maximum with their units. **auto-fill** keeps empty tracks and
-  **auto-fit** collapses them. Resize the window to see the resolved count,
-  for example **auto-fill · 4 tracks at this width**. Edit the bounds on
-  the card. The overlay lines are read-only. Use CSS for internal line
-  names, multiple repeated sizes or a spelling the card cannot preserve.
 - **Several elements**: Shift+click while picking adds or removes elements,
   and **Select matching** (or Ctrl+A in the panel) selects by tag and
   classes, with live counts. The selection count stays visible beside
@@ -196,48 +180,11 @@ pseudo-element. Inspect tells you if it has no box.
   no clear reference size or a font size that changed during the drag.
   Undo restores all the resized elements in one step.
 
-### Grid areas
+### Grid design in Redesign
 
-Select a grid and click the `grid-template-areas` summary or choose **Areas**
-in the grid track editor. Choose a name or create one with **New area**, then
-click or drag across cells. Choose `.` to clear cells. Each name must fill
-one rectangle. Red outlines show what to fix before the page updates.
+Choose **Open in Redesign** on a template row. **Columns** and **Rows** let you drag track boundaries, adjust gaps and edit line names. **Auto repeat** adds a repeated minmax track. Auto-fill keeps empty tracks and auto-fit collapses them. Use the fields to change their bounds.
 
-Add or remove cells along any edge. Edit track sizes in the grid editor.
-When the map outgrows the track list, **Add a track** extends it in a
-separate undo step. The **Areas** tab keeps **CSS** in the footer.
-Switch to **Children**, choose each child's area and click **Assign children**
-in the footer. One undo restores all those placements. Short sheets put the
-tabs in the header row beside **Close**. A fade above the footer means more
-rows are below.
-
-### Grid placement
-
-Select a grid item and click **Place** beside `grid-column`, `grid-row` or
-`grid-area`. In the grid track overlay, click the small **⌖** button in a clear
-corner. It hides during drags. If text fills the corners, use the row button.
-On grids with `auto-fill` or `auto-fit`, line numbers can change with the
-available space. Hover the grid badge for details and edit placement as CSS.
-
-Choose **Auto**, **Span**, **Lines**, **Named lines** or **Named
-area**. The names come from the parent grid. `col 2` selects the second
-line named `col` and `col -1` selects the last. A span such as `span col 2`
-counts matching lines from the opposite edge. Inspect refuses a placement
-it cannot resolve. For a named span or a numbered occurrence of a name,
-use the placement fields. Dragging would lose the named placement.
-
-Drag an edge to resize the item or drag its middle to move it. The strip
-shows the CSS you'll get on release. Press Escape to cancel. One undo
-restores the whole drag. At the final line, keep the number or choose
-**To the end (-1)** to follow the grid if it grows. If the item fills a
-named area, you can use that name instead.
-
-Inspect shows which extra track a placement would create. Turn on **Allow
-implicit track** and repeat the edit to accept it. Red outlines mark
-overlapping placements. The AI receives the parent tracks, any accepted
-extra track and the overlapping items. Inspect refuses visual placement
-by line number when subgrid or auto repeat prevents it from verifying the
-explicit lines. The current pixel widths alone cannot establish them.
+Choose **Areas** to paint a rectangular region. A dot clears a cell. Under **Children**, choose each child’s area and click **Assign children**. To place a single item, select it in **Layers** and choose **Placement**. Use the CSS field when the board cannot verify the grid lines.
 
 ### Colour and contrast
 
@@ -275,218 +222,13 @@ finish and paste again. A relative length can fail this check when
 the elements use different font sizes. Copy again without those
 properties or choose a compatible selection.
 
-### Edit page text
+### Text, images and effects
 
-With Inspect open in base scope, double-click the text on the page. Press
-Enter or click away to save, or Escape to cancel. Inspect can edit one
-plain text node. For a paragraph with nested markup, choose a child that
-contains only text. Form fields and generated `::before` or `::after`
-content cannot be edited this way.
+Double-click text on the [redesign board](#redesign-a-component) for rich text. Select an image to replace it. Use **Arrange** to [move a layer](on-page-design/move.md).
 
-Undo and Redo update the preview. **Attach** includes the element, the
-old and new text and the exact string for the AI to find in the source.
+For a clip, open **clip-path** in Redesign. Drag shape points on the copy. **Mask** accepts gradients and uploaded images. Use **mix-blend-mode** to blend an item with its backdrop. To isolate a parent, include it in the snapshot.
 
-### Masks and clipping
-
-Open **Effects** and choose **clip-path**. Start with a triangle, hexagon,
-star, chevron, rounded inset, circle or ellipse. Choose the reference box
-to set where measurements start. Drag the outline’s handles to change
-the shape, or type exact lengths in the fields. A drag counts as one undo.
-
-For polygons, Alt-click an edge to add a point. Focus a point and press
-Delete to remove it. Keep at least three points. Choose **evenodd** to cut
-holes where a polygon crosses itself.
-
-Choose **mask-image** to add a linear or radial fade. In **alpha** mode,
-opaque stops show the element and transparent stops hide it. Expand a
-stop and adjust **Alpha** to set its opacity. Use
-**mask-size**, **mask-position** and **mask-repeat** to place the fade.
-A mask leaves invisible areas clickable. Use a clip path to exclude those
-areas from pointer hits.
-
-For `path()` and supported `shape()` clips, drag an anchor or a curve
-control on the page. Hold Shift to snap anchors to whole pixels or control
-directions to 15° increments. Alt-click a segment to insert a line point.
-Press Delete on an anchor to remove it. Each subpath keeps its starting
-point. Use the fields for exact coordinates and arc radii. The browser
-must support `shape()` to edit it. Expressions and unsupported commands
-stay read-only.
-
-Image masks can share the stack with gradients. Open a layer to set its
-size, pick a position or enter X and Y, and choose how it repeats, reveals
-the element and combines with the layer below. Drag the grip to reorder
-layers or use Alt + Up or Down. Use the switch to hide a layer temporarily.
-**Replace image** takes a same-origin URL or an image data URL. Cards show a local file name or the embedded image type and size when available. Hover the label for the full CSS value. External images have no thumbnail.
-
-### Blending
-
-Under **Effects**, open **mix-blend-mode** to blend an element with its
-backdrop. Hover a tile to preview it, move away to cancel, or click to keep
-it. **Isolate parent** limits blending to the parent’s stacking context.
-Use it with one element selected in base style. The **isolation** row
-controls the selected element itself. For **background-blend-mode**,
-choose a tile separately for each background layer.
-
-### Filters
-
-Click the **filter** or **backdrop-filter** summary. Add a function,
-drag its grip to change the order, or switch it off to compare the result.
-Use the slider or type a number. For a drop shadow, edit its offsets, blur
-and colour. Inspect keeps URL references and unfamiliar functions as written.
-Use the **CSS** field to change them.
-
-### Transforms
-
-Click the **transform** summary to translate, rotate, scale or skew.
-Drag functions into a different order or turn one off. Your units stay in
-place, including percentages, rem, turns and radians. A move you made with
-the handle appears here too. Use **transform-origin** to pick one of nine
-positions or type coordinates. The Z coordinate takes a length such as
-`10px`. Picking another position keeps that depth.
-
-For a 3D turn, select one element and open **transform** or **rotate**.
-Drag the X, Y or Z ring over the element. Hold Shift to snap to 15°.
-Escape cancels a drag. Each release is one undo step. Inspect updates
-the matching rotation layer or adds one. If the page uses the individual
-**rotate** property, the rings edit that property.
-
-**Add 800px** applies perspective to the direct parent, which may be
-`<body>` or `<html>`. If fixed or absolutely positioned descendants would
-change their containing block, the panel says how many and the button
-becomes **Confirm**; click it again to apply. Leave it unclicked to keep the
-parent unchanged.
-You can undo that change separately. Select the parent to fine-tune
-**perspective**, pick a **perspective-origin**, or set **transform-style**
-to **preserve-3d**. Use **backface-visibility** on a turning card to
-hide its reverse side. The **perspective()** layer applies to the selected
-element itself. Its position in the function list matters.
-
-For a matrix, choose **Decompose** to check for equivalent functions.
-Inspect offers **Apply functions** only when the browser computes exactly
-the same matrix on the element. Otherwise it explains why and leaves the
-matrix intact.
-
-### Transitions and animations
-
-Click the **transition** or **animation** summary to adjust layers,
-durations, delays and easing. In **timing**, pick a preset or choose
-**cubic-bezier…** to drag two points on the curve. Choose **steps…** or
-**linear()…** to edit the function as text. For animations you can also choose
-a keyframe name, repeats, direction, fill mode and play state. Inspect keeps
-unknown names.
-
-**Preview** restarts an animation. For a transition, start in the base style
-to preview the element's hover state and return. The editor tells you when
-there's no hover state or a reduced-motion rule applies. Preview leaves your
-change queue alone. When the page uses separate properties, the AI sees
-which ones you changed.
-
-### Keyframes
-
-Select one visible element in the base style. Choose **Edit keyframes** on
-its **animation-name** row or inside an **animation** layer. If several
-rules define that name, Inspect identifies the last matching rule and its
-stylesheet. A sheet the browser cannot read can prevent Inspect from
-verifying the rule. In that case the editor explains why it is read-only.
-
-Select a diamond to jump to its stop. Drag it or type an offset to move it.
-Click the track to add a stop, or scrub to a time and choose **+ Add stop**.
-**Duplicate** copies all the selected stop's declarations. Use the remove
-button on the stop or beside a single property to delete it. Type a CSS
-property and value to add another. **Outgoing easing** controls the segment
-starting at this stop. Choose a preset, drag the cubic Bézier handles, or
-edit a `steps()` or `linear()` function as text.
-
-Scrub, play or loop one forward cycle at quarter, half or normal speed.
-The preview uses a temporary name on the selected element. Closing the
-editor restores its playback and keeps your edits ready to attach.
-
-Review **Used by** before sending. With multiple users, Inspect suggests
-**Fork** so the AI gives this element a separate animation. **Edit in place**
-asks the AI to update the shared rule. **Apply to the rule** also changes
-that rule on the live page for everyone using it. Undo reverses that step.
-The attachment includes the CSS, changes by stop and any warnings about
-transform lists that could interpolate unexpectedly.
-
-### Layers
-
-Choose **Layers** beside **Re-select** to see the path from the page body to
-your selection, its siblings and its children. Expand a triangle to look
-deeper. The tree shows up to 200 rows and counts any children left out.
-
-Click a row or press Enter to select it. The palette and handles follow.
-Use Up and Down to move between rows and Right and Left to expand and
-collapse. Drag a row or press Alt+Up or Alt+Down to reorder siblings.
-
-The eye is a view aid. The row says **hidden while you edit, not sent**.
-The element keeps its space. Hiding is never queued or attached.
-Click the eye again, choose **Show all**, close Layers or close Inspect
-to restore visibility.
-
-### Move previews
-
-See [Move an element](on-page-design/move.md) for the two handles and keyboard controls.
-
-Within the same flex or grid container, Inspect previews the move with CSS
-`order`. For every other move it hides the original in place and shows a
-copy at the destination. This protects lists that page scripts manage,
-even when Inspect can’t identify the framework. The copy has disabled
-controls without form names or associations, so submitting the form still
-sends each value once. Empty outlines stand in for media and embedded
-content to avoid loading or playing them twice. Inspect allows up to one
-pixel of size difference on each axis. If a destination style hides the copy,
-Inspect removes the preview and explains why.
-
-#### Why a move cannot be previewed
-
-Inspect leaves the queue unchanged except for the sibling rule case below.
-
-| What blocks the preview | What happens or what to edit |
-| --- | --- |
-| A flex or grid child has nonzero `order` | Edit the order values. They still apply after a source move. |
-| A grid item has an explicit position | Edit **Grid areas**, **grid-column** or **grid-row**. |
-| A position selector, `:empty` or `:has()` matches | CSS still counts the original children, including hidden ones. |
-| A sibling selector uses `+` or `~` | Inspect queues the move as **not previewed**. You can undo, redo or attach it. |
-| Styles depend on IDs or form states | The copy loses IDs and disables controls. Inspect names the first affected selector. |
-| Local SVG definitions or references depend on IDs | The copy cannot preserve links such as `<use href="#icon">`. |
-| The item stays put, disappears or lands outside its neighbours | Inspect restores the original, including on redo. |
-| A media placeholder changes size or layout | Inspect rolls back the preview. |
-
-If a later edit breaks a preview, Inspect keeps the move queued and tells
-you the preview ended.
-
-The outline, grip, quick palette, resize handles and box model follow the
-copy. Keep editing the selected element to see your changes at its new
-position. A copy preview allows one move at a time in each affected list,
-including both lists when you change parents. Undo the move to free the
-lists immediately. After attaching, close Inspect to clear the preview.
-Within a flex or grid container, you can keep reordering items using the
-order you see on the page.
-
-Inspect checks both lists and the insertion point when applying or redoing
-a move. If anything has shifted, choose the position again. Your AI
-assistant gets instructions to change the document order in the source.
-For a framework list rendered from data, the request suggests reordering the data.
-
-The copy follows changes to text, attributes and children inside the moved
-element. If a change makes the copy unsafe or the page adds, removes or
-reorders items in either list, Inspect clears the preview and keeps the move
-queued. The copy reuses the original media sizes. Adding new media ends
-the preview. At **Attach**, Inspect checks both lists and the drop position.
-Replacing list items counts as a change even when the new items look
-identical. On Attach and Redo, Inspect also checks the item and its drop
-neighbour for changes to their keys, links or original text. This catches
-lists that reuse elements. If the item, list or drop position changed,
-Inspect skips the move. Choose **Drop again** in **CHANGED** to retry on the current list.
-Inspect checks the item, list and neighbour. If it cannot identify them
-uniquely, it explains why and leaves the move out.
-You can still undo that step. Open **CHANGED** and
-choose **Undo** beside a move to remove just that request. Later edits stay
-in place.
-
-Each drop takes one undo step. **Reset All** and closing Inspect restore
-the layout. If you already attached the move, undo leaves the attachment
-intact and queues a request to put the element back.
+Open **transform** for rotation, translation and 3D controls. **Filter** changes the item and **backdrop-filter** changes what shows through it. Use **Transition** and **Animation** for durations and easing. The **animation-name** row opens **Keyframes**. Edits affect only the board copy.
 
 ## Send to your AI
 
@@ -496,8 +238,7 @@ intact and queues a request to put the element back.
   keeps your edits. **Attach** adds the included changes to the message
   panel, where you can add instructions before sending to your AI. Changes you have
   not attached are attached for you when you pick another element, close the
-  editor, or leave or reload the page. Inspect excludes stale layout moves
-  with a notice. The button shows progress such as **Mapping 3 of 5…**.
+  editor, or leave or reload the page. The button shows progress such as **Mapping 3 of 5…**.
   **Send** waits for attachments in progress. After 15 seconds, the AI
   receives every edit, with `unmapped: mapping did not finish within 15s`
   on each unfinished lookup. Messages over 64 KB split automatically
@@ -508,11 +249,10 @@ intact and queues a request to put the element back.
   warning says so. Without agnt's shell around the page, the browser asks
   before a reload discards changes. Then add a line in the panel and
   **Send**.
-- **Resizes and moves wait in the same queue.** Letting go of a handle adds
+- **Resizes and offsets wait in the same queue.** Letting go of a handle adds
   the new size (or offset) to the element's changes, next to the typed ones,
   for the state or width you are editing. Inspect groups changes by element
-  and combines identical style edits across elements. Moves and text edits
-  keep their order. Each resize is marked `resized with the handles`.
+  and combines identical style edits across elements. Each resize is marked `resized with the handles`.
   The **box** line tells your AI how to read the size. A `border-box` width
   includes padding and borders. A `content-box` width excludes both.
 
@@ -571,6 +311,7 @@ style-edit: html > body > main > section > h1
 - When the value was written through a shorthand (`background: var(--x)`),
   the rule line names the shorthand. A hover or focus edit names the page's
   `:hover` rule, or says there is none yet. A property no rule sets says so.
+- When template evidence is available, Inspect adds it to the attachment. A hint under the box model explains how to enable template mapping for your project.
 - With a React dev build, the component and its source file are included.
 - A state, width or container edit carries its scope. For example,
   `@container card (min-width: 400px)` tells your AI which query to edit
@@ -684,18 +425,11 @@ why. Your AI gets the same explanation with the edit.
   If they interact, the explanation names the elements checked. The combined
   check covers up to 1,000 distinct nodes. Larger comparisons stay unmapped.
 - Selectors that repeat in the same context in a generated stylesheet stay unmapped.
-- Inspect refuses copy previews for custom elements, including any inside
-  the moved element. Creating a copy could run their code.
 - If an editor fails to load, try again. Reload the page if it keeps failing.
 - Inspect can change a rule in place only if the browser allows it to
   read the stylesheet. Attach or undo pending rule edits before opening
   **Show at this width** for an element they affect.
-- Two different handles move an element. The round handle above or below the
-  element offsets it and previews as a `transform`; your assistant is told
-  to place it in the layout (margin, inset, grid or flex placement). The
-  square grip (see [Move an element](on-page-design/move.md)) changes its place in the
-  document order instead.
-- Layout moves work on one element at a time, in the base style.
+- The round handle previews an offset. To change document order, use [Arrange on the board](on-page-design/move.md).
 - You can edit 3D transforms visually. For matrices, edit the numbers in
   the **CSS** field or choose **Decompose** to check for equivalent functions.
 - A value the visual editor cannot read exactly stays a text row, with a
@@ -706,8 +440,7 @@ why. Your AI gets the same explanation with the edit.
   then is sent as unmapped, with that reason. Class swaps are offered for
   Tailwind only.
 - Caps fail loudly, with a count: a selection holds at most 200 elements,
-  the font picker reads at most 2,000 elements, the Layers tree shows at
-  most 200 rows, the grid overlay draws at most 48 tracks per axis, a
+  the font picker reads at most 2,000 elements, the grid overlay draws at most 48 tracks per axis, a
   single block over 64 KB is refused, and
   source mapping stops fetching a stylesheet over 10 MB or a map over 5 MB.
 

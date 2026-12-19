@@ -3,7 +3,7 @@
 package proxy
 
 // Real-browser bounds of every style-editor popover: the font picker, the
-// unit menu, and the shadow, gradient and grid editors open inside the
+// unit menu, and the shadow and gradient editors open inside the
 // panel's content box, never over the panel's title bar or Edit menu and
 // never outside the panel or the viewport. Each is opened with a real mouse
 // click (mousedown focus, scrollIntoView and any re-render run as they do
@@ -184,38 +184,6 @@ if (m.hasAttribute('data-cascade-popover')) {
   if (rules.textContent !== 'Rules' || r.b-r.t !== 24 || r.t >= value.b || r.b <= value.t)
     problems.push('Rules must share the value line at 24px');
 }
-if (m.hasAttribute('data-grid-areas-editor')) {
-  var footer = m.querySelector('[data-area-footer]');
-  var css = footer.querySelector('[data-editor-css]');
-  if (!css || !css.firstChild || !css.querySelector('input') || footer.querySelector('[data-area-assign]'))
-    problems.push('expected CSS only on Areas');
-  else {
-    var range = css.ownerDocument.createRange();
-    range.selectNodeContents(css.firstChild);
-    if (range.getClientRects().length !== 1 || rect(css.querySelector('input')).r > rect(footer).r + e)
-      problems.push('CSS caption wraps or field overflows');
-  }
-  m.querySelector('[data-area-tab="Children"]').click();
-  var children = m.querySelectorAll('[data-area-child-row]');
-  if (children.length !== 4) problems.push('expected four children');
-  var visible = rect(body);
-  if (visible.b > rect(footer).t + e) problems.push('scroll body extends under the footer');
-  Array.prototype.forEach.call(children, function(row, i) {
-    body.scrollTop += rect(row).t - visible.t - 12;
-    if (i === children.length - 1) body.scrollTop = body.scrollHeight;
-    var child = rect(row);
-    if (child.b <= child.t || child.t < visible.t - e || child.b > visible.b + e ||
-        child.l < visible.l - e || child.r > visible.r + e)
-      problems.push('child ' + i + ' clipped: ' + JSON.stringify({row: child, body: visible}));
-  });
-  var assign = footer.querySelector('[data-area-assign]');
-  if (!assign || footer.querySelector('[data-editor-css]')) problems.push('expected Assign only on Children');
-  else {
-    var b = rect(assign);
-    if (b.b <= b.t || b.r <= b.l || b.t < cr.t - e || b.b > cr.b + e || b.l < cr.l - e || b.r > cr.r + e)
-      problems.push('Assign children outside the content box: ' + JSON.stringify(b));
-  }
-}
 if (mr.t < cr.t - e) problems.push('top ' + mr.t.toFixed(1) + ' above the content box ' + cr.t.toFixed(1) + ' (over the title bar / Edit menu)');
 if (mr.b > cr.b + e) problems.push('bottom ' + mr.b.toFixed(1) + ' below the content box ' + cr.b.toFixed(1));
 if (m.hasAttribute('data-unit-menu')) {
@@ -235,12 +203,7 @@ func TestE2E_Inspect_PopoversStayInThePanel(t *testing.T) {
 		{"cascade", `[data-cascade-button="font-size"]`, `[data-cascade-popover]`},
 		{"shadow editor", `[data-shadow-button]`, `[data-shadow-editor]`},
 		{"gradient editor", `[data-gradient-button]`, `[data-gradient-editor]`},
-		{"grid editor", `[data-grid-button]`, `[data-grid-editor]`},
-		{"grid areas", `[data-grid-areas-button]`, `[data-grid-areas-editor]`},
 		{"select matching", `[data-select-matching]`, `[data-select-matching-chooser]`},
-		{"filter editor", `[data-property-control="filter"] [data-filter-button]`, `[data-filter-editor]`},
-		{"transform editor", `[data-property-control="transform"] [data-transform-button]`, `[data-transform-editor]`},
-		{"motion editor", `[data-property-control="transition"] [data-motion-button]`, `[data-motion-editor]`},
 	}
 	for _, vp := range []struct {
 		name string
@@ -372,8 +335,6 @@ func TestE2E_Inspect_EditorsOpenOnTransitionedProperties(t *testing.T) {
 	ctx := startInspectFixture(t, 1280, 800, page, "card")
 	for _, c := range []struct{ prop, button, popover string }{
 		{"box-shadow", "[data-shadow-button]", "[data-shadow-editor]"},
-		{"transform", "[data-transform-button]", "[data-transform-editor]"},
-		{"filter", "[data-filter-button]", "[data-filter-editor]"},
 	} {
 		var ignored any
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
@@ -396,13 +357,9 @@ func TestE2E_Inspect_EditorsOpenOnTransitionedProperties(t *testing.T) {
 // native editor's shadow root so both measurements use rendered glyphs.
 func TestE2E_Inspect_FilterUnitBaselines(t *testing.T) {
 	ctx := startInspectFixture(t, 1280, 800, popoverBoundsPage, "grid")
-	const fields = `__i.panel().querySelectorAll('[data-filter-editor] [data-filter-field]')`
-	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){
-	  var cw = __i.cw(), se = cw.__devtool_style_editor;
-	  if (se.isOpen()) se.close();
-	  se.open(cw.document.getElementById('grid'));
-	  __i.panel().querySelector('[data-property-control="filter"] [data-filter-button]').click();
-	  })()`, nil), cdp.Poll(fields+".length === 3", nil, cdp.WithPollingTimeout(10*time.Second))))
+	openRedesignRow(t, ctx, "grid", "filter", "[data-filter-editor]")
+	const fields = `__i.cw().document.querySelector('[data-agnt-board]').shadowRoot.querySelectorAll('[data-filter-editor] [data-filter-field]')`
+	require.NoError(t, cdp.Run(ctx, cdp.Poll(fields+".length === 3", nil)))
 	for i, unit := range []string{"px", "%", "deg"} {
 		// Inactive layer cards collapse to a summary: open this one first.
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
@@ -580,87 +537,4 @@ func TestE2E_Inspect_UnitMenuAfterResize(t *testing.T) {
 			    Math.min(Math.abs(menu.top - button.bottom), Math.abs(menu.bottom - button.top)) <= 3;
 			})()`, width), nil)))
 	}
-}
-
-func TestE2E_Inspect_ExclusiveHandles(t *testing.T) {
-	const page = `<!doctype html><style>
-	#layout { margin:60px; width:360px; display:grid; grid-template-columns:180px 180px; grid-template-rows:140px }
-	#item { grid-column:1 / 3; grid-row:1 / 2; background:teal }
-	</style><div id="layout"><div id="item">Item</div></div>`
-	ctx := startInspectFixture(t, 1280, 800, page, "item")
-	const generic = `(function() {
-	  const root = __i.croot(), visible = n => n && n.getClientRects().length;
-	  if (!visible(root.querySelector('[data-selection-outline]'))) return -1;
-	  return [...root.querySelectorAll('[data-transform-handle],[data-layout-move-grip]')].filter(visible).length;
-	})()`
-	for _, tc := range []struct{ name, style, trigger, special string }{
-		{"placement", "", "[data-grid-place-button=grid-column]", "[data-grid-place-handle]"},
-		{"clip", "clip-path:polygon(0% 0%,50% 0%,100% 20%,100% 80%,80% 100%,20% 100%,0% 80%,0% 20%)", "[data-clip-button]", "[data-clip-handle]"},
-		{"rotation", "transform:rotateY(28deg)", "[data-property-control=transform] [data-transform-button]", "[data-rotation-ring]"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.NoError(t, cdp.Run(ctx,
-				cdp.Evaluate(fmt.Sprintf(`(function(){
-				  const w = __i.cw(), se = w.__devtool_style_editor, el = w.document.getElementById('item');
-				  if (se.isOpen()) se.close();
-				  el.style.cssText = %q;
-				  se.open(el);
-				})()`, tc.style), nil),
-				cdp.Poll(generic+" === 10", nil),
-				cdp.Evaluate(fmt.Sprintf(`__i.panel().querySelector(%q).click()`, tc.trigger), nil),
-				cdp.Poll(fmt.Sprintf(`!!__i.croot().querySelector(%q) && %s === 0`, tc.special, generic), nil)))
-			if tc.name == "placement" {
-				require.NoError(t, cdp.Run(ctx, cdp.Poll(`(function(){
-				  const grid = __i.cw().document.getElementById('layout').getBoundingClientRect();
-				  const labels = [...__i.croot().querySelectorAll('[data-grid-place-line]')];
-				  const item = __i.page('item').getBoundingClientRect();
-                  const h = __i.croot().querySelector('[data-grid-place-handle=left]').getBoundingClientRect();
-                  const start = __i.panel().querySelector('[aria-label=Start]').getBoundingClientRect();
-                  const end = __i.panel().querySelector('[aria-label=End]').getBoundingClientRect();
-                  return h.width === 6 && h.height === 20 && h.right === item.left - 4 &&
-                    start.top === end.top && start.right < end.left && labels.length >= 5 && labels.every(label => {
-				    const r = label.getBoundingClientRect();
-				    return r.right <= grid.left || r.bottom <= grid.top || r.left >= grid.right || r.top >= grid.bottom;
-				  });
-				})()`, nil)))
-			}
-			if tc.name == "clip" {
-				require.NoError(t, cdp.Run(ctx, cdp.Poll(`(function(){
-				  const sheet = __i.panel().querySelector('[data-clip-editor]');
-				  const body = sheet.querySelector('[data-popover-scroll]');
-				  const fade = sheet.querySelector('[data-fade-edge=bottom]');
-				  return body.scrollHeight > body.clientHeight && fade.getBoundingClientRect().height === 20 &&
-				    __i.cw().getComputedStyle(fade).backgroundImage.includes('linear-gradient');
-				})()`, nil)))
-			}
-			require.NoError(t, cdp.Run(ctx,
-				cdp.Evaluate(`__i.panel().querySelector('[data-popover-close]').click()`, nil),
-				cdp.Poll(fmt.Sprintf(`!__i.croot().querySelector(%q) && %s === 10`, tc.special, generic), nil)))
-		})
-	}
-}
-
-func TestE2E_InspectGridPlaceClearOfText(t *testing.T) {
-	ctx := startInspectFixture(t, 1280, 800, popoverBoundsPage, "grid")
-	var result string
-	evalJSON(ctx, t, `
-var w = __i.cw(), grid = __i.page('grid'), root = w.__devtoolGetMountRoot();
-w.__devtool_style_editor.open(grid);
-__i.panel().querySelector('[data-property-control="grid-template-columns"] [data-grid-button]').click();
-var chips = root.querySelectorAll('[data-grid-overlay] [data-grid-place-button]');
-if (chips.length !== grid.children.length) return 'missing placement controls: ' + chips.length;
-var range = w.document.createRange();
-for (var chip of chips) {
-  var b = chip.getBoundingClientRect();
-  if (!b.width || !b.height || b.width > 20 || b.height > 20) return 'bad chip bounds';
-  for (var child of grid.children) {
-    range.selectNodeContents(child);
-    for (var r of range.getClientRects()) {
-      if (b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top)
-        return chip.title + ' covers ' + child.textContent;
-    }
-  }
-}
-return '';`, &result)
-	require.Empty(t, result)
 }

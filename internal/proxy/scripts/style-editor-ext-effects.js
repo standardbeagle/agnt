@@ -1,4 +1,4 @@
-// On-demand Inspect editors. Keep the original token spans for untouched
+// On-demand board editors. Keep the original token spans for untouched
 // functions and shorthand fields, including the spelling of their units.
 window.__devtool_style_editor_ext_register('effects', function(host) {
   'use strict';
@@ -210,33 +210,10 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
 
   // Temporary writes always unwind before a guard, a history step or dismissal.
   function preview(el, prop, value) {
-    var scope = host.scopeLabel();
-    if (scope !== 'inline') {
-      var prev = host.getScoped(el, scope, prop);
-      host.setScoped(el, scope, prop, value);
-      return function() { host.setScoped(el, scope, prop, prev); };
-    }
     var old = el.style.getPropertyValue(prop), priority = el.style.getPropertyPriority(prop);
     el.style.setProperty(prop, value);
     return function() { el.style.setProperty(prop, old, priority); };
   }
-  function moveRule(el, prop) {
-    if (prop !== 'transform' || host.scopeLabel() !== 'inline') return null;
-    var store = window.__devtool_override_store, oid = el.getAttribute('data-devtool-oid');
-    var rule = store && oid && store.read(oid);
-    return rule && rule.transform ? { store: store, oid: oid, rule: rule } : null;
-  }
-  function probe(el, prop, fn) {
-    var move = moveRule(el, prop);
-    if (!move) return fn();
-    // An existing move is !important. Mirror its value inline while the
-    // shared guards run, then restore the exact override before yielding.
-    var restore = preview(el, prop, move.rule.transform);
-    move.store.pop(move.oid);
-    try { return fn(); }
-    finally { restore(); move.store.upsert(move.oid, move.rule); }
-  }
-
   function drawCurve(parent, points, setTiming, drag, invalid) {
     // Inset the unit square vertically to show overshoot. Captured drags
     // can continue beyond the drawing area.
@@ -309,8 +286,8 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
   }
 
   function open(kind, prop, anchor, input, onChange, fallback, geometry) {
-    var el = host.selectedElement(), panel = host.panel(), scope = host.scopeLabel();
-    var rings, items, longhands, cancelDrag, restoreLive, restoreReplay, release;
+    var el = host.selectedElement(), panel = host.panel();
+    var rings, items, longhands, cancelDrag, restoreLive, release;
     var stack = window.__devtoolOverlayStack, stackId = 'style-editor-effects';
     var pop = document.createElement('div');
     pop.setAttribute('data-' + kind + '-editor', '');
@@ -326,8 +303,6 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     function restore() {
       if (restoreLive) restoreLive();
       restoreLive = null;
-      if (restoreReplay) restoreReplay();
-      restoreReplay = null;
     }
     function close(focus) {
       if (pop._closeUnitMenu) pop._closeUnitMenu(false);
@@ -362,19 +337,18 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       fallback(text || 'This value cannot be read. Edit it in the text row.');
     }
     function check(p) {
-      return probe(el, p, function() { return host.openGuard(el, p, guardOptions(p)); });
+      return host.openGuard(el, p, guardOptions(p));
     }
     function usesShorthand() {
       // A shorthand probe on top of a partial inline declaration would
       // erase those longhands on restore. Keep each declaration independent.
-      if (scope === 'inline' && el.style.getPropertyValue(prop)) return true;
+      if (el.style.getPropertyValue(prop)) return true;
       var keys = Object.keys(defaults[prop]);
       for (var i = 0; i < keys.length; i++) {
         var name = prop + '-' + keys[i];
-        if (host.change(name) || host.getScoped(el, scope, name) ||
-            (scope === 'inline' && el.style.getPropertyValue(name))) return false;
+        if (host.change(name) || (el.style.getPropertyValue(name))) return false;
       }
-      var source = host.authoredSourceFor(el, prop, scope === 'inline' ? '' : scope);
+      var source = host.authoredSourceFor(el, prop, '');
       return !!(source && source.value);
     }
     function read() {
@@ -382,7 +356,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       notice.textContent = '';
       var change = host.change(prop);
       longhands = null;
-      if (kind === 'motion' && !change && !host.getScoped(el, scope, prop) && !usesShorthand()) {
+      if (kind === 'motion' && !change && !usesShorthand()) {
         longhands = {};
         var keys = Object.keys(defaults[prop]), n = 1;
         for (var k = 0; k < keys.length; k++) {
@@ -390,7 +364,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           // Some engines return an empty computed string for an unset
           // longhand. Only supply its CSS initial value if there is no rule.
           if (result.reason === 'unparseable' && !host.readValue(el, p) &&
-              host.authoredSourceFor(el, p, scope === 'inline' ? '' : scope).none) {
+              host.authoredSourceFor(el, p, '').none) {
             result = { ok: true, sourceValue: defaults[prop][key] };
           }
           if (!result.ok) return fail(result.notice);
@@ -407,26 +381,12 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           });
           items.push({ fields: fields });
         }
-        var primary = prop === 'animation' ? 'name' : 'property';
-        var saved = host.savedOff(prop + '-' + primary);
-        if (saved.length && saved[0].active === longhands[primary].join(', ')) {
-          if (saved[0].empty) items = [];
-          saved.forEach(function(item) { items.splice(item.index, 0, item); });
-        }
       } else {
         var res = check(prop);
         if (!res.ok) return fail(res.notice);
         if (res.notice) notice.textContent = res.notice;
         items = res.parsed;
         input.setCommittedValue(res.sourceValue);
-        var disabled = change ? change.layersOff || [] : host.savedOff(prop);
-        if (kind === 'motion' && disabled.length && res.sourceValue === 'none') items = [];
-        disabled.forEach(function(off) {
-          var layer = parse(prop, off.css)[0];
-          layer.off = true;
-          layer.id = off.id;
-          items.splice(off.index, 0, layer);
-        });
       }
       render();
       return true;
@@ -438,7 +398,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     }
     function write(next, live, key) {
       restore();
-      if (!el.isConnected || host.selectedElement() !== el || scope !== host.scopeLabel()) return close(false);
+      if (!el.isConnected || host.selectedElement() !== el) return close(false);
       var p = prop, out;
       if (longhands) {
         // CSS cycles shorter lists. Materialise repetitions only for a
@@ -461,18 +421,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
             notice.textContent = checked.notice;
             return render();
           }
-          var edit = { property: p, value: out };
-          // Keep disabled rows with the column that determines the layer
-          // count. Other columns still commit independently as before.
-          if (column === primary) {
-            var disabled = [];
-            next.forEach(function(item, index) {
-              if (item.off) disabled.push({ id: item.id, off: true, index: index, fields: item.fields,
-                active: out, empty: !active.length });
-            });
-            if (disabled.length || host.savedOff(p).length) edit.off = disabled;
-          }
-          edits.push(edit);
+          edits.push({ property: p, value: out });
         }
         if (live) restoreLive = preview(el, p, out);
         else {
@@ -482,35 +431,13 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         return;
       }
       out = serialise(prop, next);
-      var move = moveRule(el, p);
-      if (live) {
-        if (move) {
-          move.store.upsert(move.oid, { transform: out });
-          restoreLive = function() { move.store.upsert(move.oid, move.rule); };
-        } else restoreLive = preview(el, p, out);
-        return;
-      }
-      var result = probe(el, p, function() { return host.emitGuard(el, p, next, out, guardOptions(p)); });
+      if (live) { restoreLive = preview(el, p, out); return; }
+      var result = host.emitGuard(el, p, next, out, guardOptions(p));
       notice.textContent = result.notice || '';
       if (!result.ok) return render();
-      var off = [];
-      next.forEach(function(item, i) {
-        if (item.off) off.push({ id: item.id, css: item.raw, index: i });
-      });
-      if (move) {
-        move.store.upsert(move.oid, { transform: out });
-        host.commitMove({ element: el, oid: move.oid, kind: 'move', props: { transform: out },
-          prevRule: move.rule, before: move.rule, layersOff: off });
-        return;
-      }
       input.setCommittedValue(out);
-      var options = { commitStep: true };
-      if (!own(spatial, prop) && (kind !== 'motion' || off.length || items.some(function(item) { return item.off; }))) {
-        options.layersOff = options.shadowModel = off;
-        options.prevShadowModel = host.savedOff(prop);
-      }
       items = next;
-      onChange(out, options);
+      onChange(out);
       render();
     }
 
@@ -541,15 +468,6 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (rings) rings.place();
       tools.style.display = tools.childElementCount ? 'flex' : 'none';
       if (pop.isConnected) {
-        // Undo and multi-selection refresh rebuild the panel row.
-        if (!anchor.isConnected) {
-          var current = panel.querySelector('[data-property-control="' + prop + '"] [data-' + kind + '-button]');
-          if (!current) return close(false);
-          anchor = current;
-          anchor.setAttribute('aria-expanded', 'true');
-          input = anchor.cssInput || anchor.parentNode.querySelector('input');
-          if (!longhands) input.setCommittedValue(serialise(prop, items));
-        }
         host.placeMenu(anchor, pop, panel);
       }
     }
@@ -635,15 +553,26 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           notice.textContent = 'Select one rendered element to verify this matrix.';
           return false;
         }
-        // The page oracle is still C0. Compare the first parse with our
-        // source list and the browser's re-parse with the proposed list.
+        // The board guard checks CSS syntax. Also require exact equality
+        // of all matrix components before substituting this function list.
+        try {
+          var before = new window.DOMMatrix(items[i].raw).toFloat64Array();
+          var after = new window.DOMMatrix(candidate.css).toFloat64Array();
+          if (!before.every(function(n, index) { return n === after[index]; })) {
+            notice.textContent = 'The proposed functions do not reproduce the matrix exactly.';
+            return false;
+          }
+        } catch (error) {
+          notice.textContent = 'This browser cannot verify the matrix and proposed functions.';
+          return false;
+        }
         var opts = guardOptions(prop), equal = opts.equals;
         opts.serialise = function() { return out; };
         opts.equals = function(before, after) { return equal(before, items) && equal(next, after); };
-        var checked = probe(el, prop, function() { return host.openGuard(el, prop, opts); });
+        var checked = host.openGuard(el, prop, opts);
         if (!checked.ok || checked.uncheckedPage) {
           notice.textContent = checked.reason === 'roundtrip' ? 'The proposed functions do not reproduce the computed matrix exactly.' :
-            checked.notice || 'Cannot verify this matrix on the page.';
+            checked.notice || 'Cannot verify this matrix on the board.';
           return false;
         }
         return true;
@@ -659,9 +588,9 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     function renderRings() {
       if (host.selection().length !== 1) return;
       if (!rings) rings = geometry.gizmo(el, startRing);
-      body.appendChild(ui.caption('Drag X, Y or Z on the page. Shift snaps to 15°.'));
+      body.appendChild(ui.caption('Drag X, Y or Z on the board. Shift snaps to 15°.'));
       var parent = el.parentElement;
-      if (!parent || scope !== 'inline') return;
+      if (!parent) return;
       var perspective = getComputedStyle(parent).getPropertyValue('perspective');
       if (perspective && perspective !== 'none') return;
       var hint = row(body);
@@ -686,7 +615,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           return;
         }
         if (!host.commitPerspective(parent)) {
-          notice.textContent = 'Select the parent in the main page to edit its perspective.';
+          notice.textContent = 'Include the parent in the snapshot to edit its perspective.';
           return;
         }
         render();
@@ -695,14 +624,14 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
 
     function startRing(axis, cancel) {
       restore();
-      var source = host.authoredSourceFor(el, 'rotate', scope === 'inline' ? '' : scope);
+      var source = host.authoredSourceFor(el, 'rotate', '');
       var separate = prop === 'rotate' || host.change('rotate') || el.style.getPropertyValue('rotate') ||
-        host.getScoped(el, scope, 'rotate') || (source && source.value);
+        (source && source.value);
       var p = separate ? 'rotate' : 'transform';
       var checked = check(p);
       if (!checked.ok || checked.uncheckedPage) { notice.textContent = checked.notice; return; }
       var base = p === prop ? items : checked.parsed;
-      if (serialise(p, base) !== checked.sourceValue || (separate && host.savedOff('rotate').length)) {
+      if (serialise(p, base) !== checked.sourceValue) {
         notice.textContent = 'Reopen the current rotation or enable it before dragging.';
         return;
       }
@@ -719,7 +648,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         restore();
         if (!live) cancelDrag = null;
         if (!delta || (index < 0 && snap && Math.round(delta/15) === 0)) return;
-        if (!el.isConnected || host.selectedElement() !== el || scope !== host.scopeLabel()) return close(false);
+        if (!el.isConnected || host.selectedElement() !== el) return close(false);
         if (!live && (host.readValue(el, p) || 'none') !== checked.sourceValue) {
           notice.textContent = 'The rotation changed during the drag. Reopen the editor.';
           return;
@@ -889,42 +818,15 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
 
     function renderMotion() {
       var anim = prop === 'animation', primary = anim ? 'name' : 'property';
-      var page = host.boardMotion ? host.boardMotion() : pageMotion(el);
+      var page = host.boardMotion();
       var bar = tools;
-      button(bar, 'Preview', 'Preview ' + prop, 'motion-preview', function() {
+      if (anim) button(bar, 'Preview', 'Preview ' + prop, 'motion-preview', function() {
         restore();
         notice.textContent = '';
-        if (anim) {
-          var restoreName = preview(el, 'animation-name', 'none');
-          // Force a style flush between removal and restoration.
-          getComputedStyle(el).getPropertyValue('animation-name');
-          restoreName();
-        } else {
-          var css = scope === 'inline' && host.hoverCss(el, ':hover');
-          if (!css && !(scope === 'inline' && host.hasHover(el))) {
-            notice.textContent = 'nothing to transition between';
-            return;
-          }
-          var sheet = document.createElement('style');
-          sheet.setAttribute('data-devtool', '');
-          sheet.textContent = css || '';
-          var scoped = document.getElementById('__devtool_scoped_edits');
-          if (scoped) scoped.parentNode.insertBefore(sheet, scoped);
-          else document.head.appendChild(sheet);
-          var attr = host.forceAttribute, before = el.getAttribute(attr);
-          el.setAttribute(attr, 'hover');
-          var duration = 0;
-          items.forEach(function(item) {
-            duration = Math.max(duration, millis(item.fields.duration) + millis(item.fields.delay));
-          });
-          var timer = window.setTimeout(function() { restore(); }, Math.max(300, Math.min(2147483647, duration)));
-          restoreReplay = function() {
-            window.clearTimeout(timer);
-            if (before === null) el.removeAttribute(attr);
-            else el.setAttribute(attr, before);
-            sheet.remove();
-          };
-        }
+        var restoreName = preview(el, 'animation-name', 'none');
+        // Force a style flush between removal and restoration.
+        getComputedStyle(el).getPropertyValue('animation-name');
+        restoreName();
       });
       button(bar, '+ Add', 'Add ' + prop, 'motion-add', function() {
         var layer = motionLayer(prop, anim ? 'none 1s' : 'opacity 200ms');
@@ -1042,28 +944,6 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     if (key === 'iteration-count') return /^(infinite|(?:\d*\.)?\d+)$/.test(v);
     if (key === 'timing-function') return presets.indexOf(v) >= 0 || /^(linear|steps|cubic-bezier)\(.+\)$/.test(v);
     return true;
-  }
-  function pageMotion(el) {
-    var page = { names: ['none'], reduced: false };
-    function visit(rules, reduce) {
-      for (var i = 0; i < rules.length; i++) {
-        var rule = rules[i];
-        if (rule.type === 7 && page.names.indexOf(rule.name) < 0) page.names.push(rule.name);
-        if (rule.cssRules && rule.cssRules.length) {
-          var condition = rule.conditionText || '';
-          var matches = /prefers-reduced-motion\s*:\s*reduce/i.test(condition) &&
-            window.matchMedia && window.matchMedia(condition).matches;
-          visit(rule.cssRules, reduce || matches);
-        }
-        if (reduce && rule.selectorText) {
-          try { if (el.matches(rule.selectorText)) page.reduced = true; } catch (e) { /* unsupported selector */ }
-        }
-      }
-    }
-    for (var i = 0; i < document.styleSheets.length; i++) {
-      try { visit(document.styleSheets[i].cssRules, false); } catch (e) { /* unreadable sheet */ }
-    }
-    return page;
   }
   return { drawCurve: drawCurve, open: open, parse: parse, serialise: serialise };
 });

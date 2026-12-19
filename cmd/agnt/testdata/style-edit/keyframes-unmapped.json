@@ -1,6 +1,0 @@
-{
-  "type":"style-keyframes-edit","name":"pulse","sheet":"/app.css","choice":"in place",
-  "sourceMap":{"kind":"unmapped","reason":"no source map for this stylesheet"},
-  "users":["#ball"],"selectors":[],"diff":[],"notes":[],
-  "css":"@keyframes pulse { to { opacity: 0; } }"
-}

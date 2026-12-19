@@ -1,6 +1,6 @@
 # On-page editors
 
-Built through §23 (2026-12-19). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 17–19 cover browser checks, automatic grid repeats, colour models, style transfer, in-place text and visual regression tests.
+Built through §23 (2026-12-19). Inspect handles exact live changes. Redesign owns composition and the visual design tools (§22).
 
 It extends Inspect:
 - the style editor, `internal/proxy/scripts/style-editor.js`;
@@ -11,7 +11,9 @@ The bar is a designer choosing this over Figma or Webflow for edits on a live pa
 
 ## Two edit paths
 
-**Exact edits** change CSS values, rule scopes, classes or placement. Preview the change live, verify its effect and map it to the source line where the evidence allows. **Design edits** change content, structure, assets or composition on a sanitized static snapshot. Open it as a hi-fi board in the component’s place, save the design and ask the AI to integrate it with the project’s own components. Page JavaScript and interactions stay outside the snapshot.
+**Inspect** keeps the box model, spacing, size, colours, type, shadows and gradients. The palette, resize and offset handles, multi-selection, selector targeting, rule and scope picker (including compound states and combined queries), CHANGED, Review and Attach all use the live queue.
+
+**Redesign** edits a static hi-fi copy. **Open in Redesign** appears beside grid tracks, areas and placement, clip paths, masks, blend modes, filters, transforms, perspective and motion. It opens the matching tool under Properties on the captured node. For Layers, Arrange, rich text and image replacement, use Design ▾ on the containing component. The board owns history and Send to AI. Page scripts and interactions stay outside the snapshot.
 
 Every feature chooses a path. When an edit cannot round-trip exactly, offer the design path and explain the limitation. Never invent a source edit.
 
@@ -35,7 +37,7 @@ including shorthand and priority. Redesign requests carry one line of
 snapshot limits with unchecked queries, omissions and the unmapped rule
 count. Describe inline assets by type and size. Keep the payload in JSON.
 
-**Attach.** Inspect groups identical changes across elements into `style-edit` blocks. Moves and text edits keep their order. Shared rules, new rules and keyframes have separate attachment types. Both `indicator.js` and `cmd/agnt/overlay_format.go` format the same attachments for the AI.
+**Attach.** Inspect groups identical changes across elements into `style-edit` blocks. Shared rules and new rules have separate attachment types. Both `indicator.js` and `cmd/agnt/overlay_format.go` format the same attachments for the AI.
 
 **Scopes.** A per-element scope is one of the following.
 
@@ -52,7 +54,7 @@ Scoped previews go in `#__devtool_scoped_edits`. Base resizes go in the override
 - `@media` and `@container` queries;
 - `shared`, the count of other elements the rule styles.
 
-**Rows.** Shadows, background gradients, grid tracks and areas, and fonts have dedicated editors. Rows retain CSS text for direct entry and unsupported forms. Section 10 describes how extensions load.
+**Rows.** Shadows, background gradients and fonts have dedicated editors. Rows retain CSS text for direct entry and unsupported forms. Section 10 describes how extensions load.
 
 **Panel.** The original panel was fixed at 360 px. The panel in §5 resizes from 320 to 560 px.
 
@@ -77,8 +79,8 @@ The sweep in `jstest/inspect-queue.test.js` must cover every one of these for ea
 
   This holds after Attach too. Undo after Attach restores the page, including a turned-off shadow layer, and queues a revert while preserving the original attachment.
 - **I3. No silent rewrite.**
-  - An editor emits only values it produced on purpose. A later page mutation can invalidate a copy preview. Keep the request and tell the user (§9).
-  - A change that cannot be previewed on the page is refused with a notice and never queued, with one labelled exception: a list move affected only by `+` or `~` sibling rules is queued as "not previewed" (§9).
+  - An editor emits only values it produced on purpose.
+  - A change that cannot be previewed on the page is refused with a notice and never queued.
   - A change whose rule cannot be named (a cross-origin sheet) is previewed and queued, and its `rule:` line says the rule could not be read.
 - **I4. Both formatters agree.** Give one instruction per change. Every new AI line goes into both formatters. Shared golden fixtures (`cmd/agnt/testdata/style-edit/*.json` with their expected text) are read by both the Go test in `cmd/agnt/overlay_format_test.go` and the indicator jsdom test, so the two outputs are compared line for line, not tested separately. Go fields are named per section.
 - **I5. Correctness over speed.** Nothing caches computed values across edits. Any cap is a refusal with a count, never a silent cut. The capped things are fonts listed, grid tracks overlaid, selection size and message size.
@@ -95,8 +97,7 @@ scripts are reused. The sweep filters computed rows after extraction. Each
 kind opens its editor from the `prop` row by default. Set `control` to a
 different row when needed, or to `null` for a direct API edit. Rule edits
 and edits made through a `tool` (palette or transform handles) already skip
-the input row. Row resets always include `prop`. For example, a gap reset
-opens the grid editor from `grid-template-columns` and resets `column-gap`.
+the input row. Row resets always include `prop`.
 Full panel and disclosure tests keep the complete list.
 
 ### Invariant sweep coverage
@@ -105,11 +106,6 @@ Generated by `UPDATE_SWEEP=1 npx vitest run inspect-queue` in `internal/proxy/sc
 
 | Edit kind | edit | undo | redo | Attach | undo after Attach | queued revert | Reset All | row reset | Re-select | leaving the page |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| text | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | n/a — in-place editor | ✓ | ✓ |
-| keyframes in place | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| keyframes fork | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| layout move with CSS order | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| layout move with a copy | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | typed property (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | style in ::before | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | style in ::after | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -126,12 +122,6 @@ Generated by `UPDATE_SWEEP=1 npx vitest run inspect-queue` in `internal/proxy/sc
 | token | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | remove | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | n/a — Removal is a palette action with no removal row | ✓ | ✓ |
 | multi-resize | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| transition longhand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| animation longhand | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| grid-column placement | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| grid-row placement | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| grid-area placement | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| child grid-area assignment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | n/a — Assignments edit a child from the parent grid without a child reset row | ✓ | ✓ |
 | variable | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | resize (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | resize in :hover | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -139,35 +129,9 @@ Generated by `UPDATE_SWEEP=1 npx vitest run inspect-queue` in `internal/proxy/sc
 | font family (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | font family in :hover | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | move by handle | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| filter editor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| transform editor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| transition editor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| matrix decomposition | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 3D rotation ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| individual rotation ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 3D transform layer | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| parent perspective | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | n/a — The parent has its own ledger and no row on the child | ✓ | ✓ |
-| perspective distance | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| perspective origin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| transform depth origin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| transform style | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| backface visibility | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| individual translate Z | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| individual scale Z | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | box-shadow (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | text-shadow (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| SVG path anchor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| shape anchor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| parent isolation | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | n/a — The parent has its own ledger and no row on the child | ✓ | ✓ |
-| URL mask position | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| clip-path editor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| mix-blend-mode editor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| background-blend-mode editor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| mask-image editor | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | gradient (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| grid areas (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| grid track (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| gap (base) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | multi-select in a breakpoint | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | multi-select per element | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | rule target | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -202,9 +166,7 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 
 **Ordered requests.** Each entry in `ledger.requests` carries `kind`, `property`, `scope`, `original` and `current`. Attach includes these alongside CSS changes. DOM nodes and preview callbacks stay local.
 
-- `text` uses property `text` and scope `inline`. Preserve both strings including whitespace.
 - `remove` uses `display` and `inline`, with `selector`, `excerpt` and source when known.
-- `move` uses `dom-position` and `inline`, with `selector`, `excerpt`, `from`, `to`, `moveLabel`, `fixedNote` and `preview`. The preview is `order`, `copy` or `none`. An unpreviewed move stays queued with the reason in `fixedNote`. A handle move instead records a CSS change with `resize: 'move'`.
 - `revert` names the selector, property and scope of a sent change. It records the sent value as `original`, the requested restoration as `current`, plus `source` and `fixedNote`. `restorePrevious` marks a prior inline or scoped value to restore even if no stylesheet rule sets it.
 
 **`state.ruleEdits` entry (§1):**
@@ -226,7 +188,7 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 { id, kind, subs: [{type: 'change'|'ruleEdit'|'convert', elementRef?, ruleEditId?, before, after}] }
 ```
 
-Undo walks `subs` in reverse. Request steps store `requests`. Keyframe steps store `keyframes` and produce `style-keyframes-edit` blocks (§16).
+Undo walks `subs` in reverse. Request steps store `requests`.
 
 **Narrow-only elements (§4)** live in `state.narrowOnly`, a map from `xpath+fingerprint` to `{fingerprint, xpath, changes: [...]}`. They are attached with the same block shape as a ledger, plus `narrowOnly: true` and `seenAt`.
 
@@ -551,6 +513,8 @@ The background row and each layer header pair a swatch with a short summary such
 
 ### 2c. Grid tracks and gap
 
+**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+
 **Properties.** The editor handles `grid-template-columns` and `grid-template-rows` with the same model and overlay, and `column-gap` and `row-gap` each on their own. Editing a gap authored through the `gap` shorthand emits the longhand and names the shorthand, as gradients do.
 
 **Model.** The authored track list:
@@ -828,7 +792,7 @@ main window’s rule queue and a corresponding rule preview in the frame.
 
 ## 5. Panel layout
 
-Keep the offset grip clear of grid badges and line numbers as overlays mount and redraw. Reserve 12px beyond the grid edges for placement handles before positioning line labels.
+Reserve 12px beyond board grid edges for placement handles before positioning line labels.
 
 **Property disclosure.** Below the box model, the collapsible CHANGED strip appears for pending edits on the selection in the current scope. It opens when edits or moves arrive and brings the live modified rows and their individual reset controls together. Sections with zero authored properties start closed. Reset there affects those properties. Closing the strip returns the controls to their sections.
 
@@ -860,7 +824,7 @@ Highlight the current width and show the original and edited values for the corr
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
 **Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. On opening tracks, areas or placement over a grid, compare both sides above and below the grid, minimising intersection while retaining 240px of sheet height when possible. **Move left** and **Move right** let the user override placement. Shift overlay labels clear of the panel.
-**Handle drags.** Keep the panel and open editor sheet mounted but hidden. On the docked edge show a strip up to 56 CSS pixels wide, clear of the dragged box. Show the live preview value for resize, offset, grid tracks, gaps, areas, placement, clip points and 3D rotation, or the destination for a layout move. Undo in the strip cancels the current preview. Release commits through the existing editor. Pointer cancellation, Escape and window blur roll back the preview. Restore position, size, scroll and the same open sheet in either case. If neither end of the dock can fit the values and Undo clear of the element, cancel the preview and explain how to make space. These gestures use the existing edit kinds and scope keys.
+**Handle drags.** Keep the panel and open editor sheet mounted but hidden. On the docked edge show a strip up to 56 CSS pixels wide, clear of the dragged box. Show the live preview value for resize and offset. Undo in the strip cancels the current preview. Release commits through the existing editor. Pointer cancellation, Escape and window blur roll back the preview. Restore position, size, scroll and the same open sheet in either case. If neither end of the dock can fit the values and Undo clear of the element, cancel the preview and explain how to make space. These gestures use the existing edit kinds and scope keys.
 
 **Launcher.** Map the live launcher rectangle into the page viewport. When the panel spans its horizontal position, reserve 8px above the launcher, including during sheet growth, moves and resizing.
 
@@ -881,9 +845,9 @@ Highlight the current width and show the original and edited values for the corr
 
 **Font picker.** Weight buttons use 12px text and measure at least 24 × 24px. The caption in §3 names the rendered family and explains any fallback. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
 
-**On-page handles.** Grid placement, Grid areas, Keyframes, clip points and 3D rotation keep the selection outline and hide the selected element’s resize, offset and layout controls. Closing the editor or changing selection restores the applicable controls. Grid line numbers sit outside the grid. Placement handles start 4px beyond the item. Small boxes and list items use four 6px corners and a 14px layout grip. The rotation radius is 45% of the shorter side, clamped to 44–76px.
+**On-page handles.** Inspect provides resize and offset. Design tools draw inside the board frame. Closing a tool or changing selection removes its overlay.
 
-**Editor sheets.** Scope, shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and the font picker fill the panel content box. Cascade fits its contents up to that limit. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. Panel and sheet bodies use thin scrollbars and a 20px fade at each edge with more than 1px left to scroll. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
+**Editor sheets.** Scope, shadow, gradient and the font picker fill the panel content box. Cascade fits its contents up to that limit. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. Panel and sheet bodies use thin scrollbars and a 20px fade at each edge with more than 1px left to scroll. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
 
 Grid areas has two tabs. **Areas** contains names, the matrix and edge controls, with **CSS** in the footer. **Children** contains the assignment list, with **Assign children** in the footer.
 
@@ -988,66 +952,14 @@ Section 18 covers copying and pasting styles.
 
 ## 9. Layers and layout moves
 
-**Layers** replaces the panel content with a tree. Opening it and changing selection rebuild the tree from the page.
-
-- Show the path from `body`, the selected element and its siblings, and one level of its children. Expand a branch to see its children.
-- Show the tag, id, up to two classes and a short excerpt for text-only nodes. Skip agnt's own nodes.
-- Cap the view at 200 rows including the count row, “N more children not shown”.
-- Click or press Enter to select through Re-select. The palette and handles follow. Up and Down move focus. Right and Left expand and collapse.
-- The eye is a view aid. Its label says “hidden while you edit, not sent”. A preview stylesheet applies `visibility: hidden` to `[data-devtool-layer-hidden]`. Nothing is queued or attached. Click the eye again, use **Show all**, close Layers or close Inspect to restore visibility.
-- Drag a row among siblings or use Alt+Up or Alt+Down. A line marks the insertion point on the page.
-
-**Drag to move in the layout** appears on a grip outside a single selection in base scope. Try the left gutter at the top, above the left and right corners, then below the left corner. Keep clear of the panel, palette, resize handles and round offset handle. Use an inside corner only if every outside position is blocked. The existing offset handle still uses a transform.
-
-The grip minimises overlap with siblings and text-bearing elements sampled at the corners and centre. The quick palette uses the strict clear-space checks and dock in §5.
-
-- Once the grip or a Layers row travels 3 px, show the drag strip and fade the quick palette to 0.15 opacity with pointer events disabled. Restore both on drop or cancellation. The strip names the destination, such as `before li#l3`, `after li#l2 (last)` or `into ul#list`.
-- A 2 px line marks the near or far edge of the sibling under the pointer. Use the horizontal midpoint for a flex row or side-by-side items and the vertical midpoint for stacked items. Escape cancels.
-- A different parent must be a container in the same document, outside the moved subtree. Refuse void and replaced elements, SVG, form controls such as select and textarea, and agnt UI.
-
-**I3 for layout moves.** Refuse changes that cannot be previewed, with one explicit exception. A list move affected by `+` or `~` alone may be queued without a preview. Label it on the move row, in one notice and in the attachment. Keep Undo on one line within the 56px drag strip.
-
-**Preview safety**, in order:
-
-1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Before each preview, temporarily suspend earlier order previews on that list. If any element child has a nonzero computed `order`, refuse the move and suggest editing the order values. A source move would leave those values in force. Refuse if any grid item has a non-auto row or column start or end, including named areas. Direct the user to Grid areas or the placement rows. After applying order, check that the item moved relative to the neighbour it passed. Restore the stylesheet state and queue nothing if it did not. Ask for document order in the source and name the preview technique.
-2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask to “move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data)”. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
-3. Before either an order or a copy preview, walk readable CSS rules. CSS order leaves the DOM sequence intact and a hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty` and `:has()`. When sibling combinators `+` or `~` match without those positional restrictions, queue the move without a preview. Mark the row, notice and shared instruction “not previewed (the list's sibling rules would style the preview wrongly)”. Keep the same destination checks, Undo, Redo and Attach. For a copy, also refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
-4. Before cloning, refuse any element with a hyphen in its tag name, including the moved root. Show “This element contains `<my-widget>`, whose own code would run for a preview copy; nothing was queued.” This check applies only to copies.
-5. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace images, iframes, video, audio, objects, embeds and canvases with empty, dashed placeholders of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched. Recheck the original after attribute changes and copy rebuilds. If the page makes it visible, retire the copy and explain that the request remains queued.
-
-6. On insertion, rebuild and redo, require a non-empty client rectangle. Reject hidden or collapsed visibility, zero opacity and display none on the preview or any ancestor. Check the recorded document neighbours for copies and the visual slot between adjacent boxes for both preview techniques. Compare items on the same flex line in main-axis order. Only wrap-reverse flips the order of rows. Preserve media display, margins, box sizing, alignment, flex factors, grid placement and order from before hiding the original. Verify computed values and dimensions after insertion. On failure restore the page and explain the first failed check. A failed rebuild retires the preview and keeps the queued request.
-
-The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror the original's inline style, styling oid and forced state immediately. Watch the original subtree for text, attribute and child changes. Cache media sizes by original node before hiding it. Reuse those sizes on rebuild and end the preview if an unmeasured media node appears. Recheck the copy restrictions and rebuild the sanitized copy at most once per animation frame. If a change makes the copy unsafe, end the preview with the same notice as a list re-render. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
-
-A copy preview reserves both its source and destination lists. Refuse a second move of that element or any move into, out of or within either list with “Undo the previous move in this list (or close Inspect after attaching it) to move another element here” Release both lists when the preview ends. Consecutive CSS `order` moves use the current preview order to describe both positions.
-
-At drop time record both parents' child sequences and the insertion anchor's position. Check them again on apply and redo. At Attach compare both DOM sequences and anchor position without the preview copy. Exclude changed moves, retain the stale history step for Undo and ask the user to drop again. If either list or the anchor changed, refuse with “The list changed. Choose the new position again.”
-
-Watch both parents with a MutationObserver after inserting the copy. Disconnect before removing it. Any child-list mutation of either parent invalidates the preview, even if the original and copy stay connected or the sequence returns to its original state. Also check for removal of a whole list. Restore the page, keep the request and history step, and show “The page re-rendered this list; the move is still queued but no longer previewed.”
-
-**CHANGED** lists each pending move, such as `li#l1 moved after li#l3`. Its **Undo** button uses normal undo for the latest step, including redo. For an older move it works like a row reset, restoring just that preview and removing its ledger request and history step. Later edits remain undoable. The row remains available if the preview goes stale.
-
-**Request.** Each drop is one history step. Both formatters print `fixedNote` verbatim. It names both positions, asks for a source change in document order, rules out positioning and transforms, and names known React components, source files and component crossings.
-
-```js
-{ kind: 'move', property: 'dom-position', scope: 'inline', selector,
-  excerpt, // first 200 characters of outerHTML
-  from: { parentSelector, index, before, after },
-  to:   { parentSelector, index, before, after },
-  preview: 'order' | 'copy' | 'none', original, current, source, fixedNote }
-```
-
-- Indexes are zero-based. `before` names the next element, `after` the previous one. An empty string marks a boundary. `original` and `current` describe the two positions.
-- Undo removes the order stylesheet or clears the copy preview. Redo reapplies the move. Reset All and closing Inspect unwind previews in reverse order.
-- Restoring a copy disconnects its observer and removes the copy, source marker and preview sheet. Clearing the selection or leaving the page also restores copies.
-- Attach and Re-select to another element keep the preview. Undo after Attach queues a separate request to put the element back.
+Select a common container and use Redesign. Layers walks its board tree in document order. Selecting a nested node exposes Arrange in Properties. Moves change the board tree, preserve ids, and participate in board undo and structural diff (§22). Inspect has no copy, CSS order preview, recovery on re-render or ordered move request. The round offset handle still queues a CSS change with `resize: 'move'`.
 
 ## 10. On-demand editor extensions
 
 - Embed each `style-editor-ext-<name>.js` separately. The development bundles carry a JSON map of names to URLs in `window.__devtool_style_editor_ext_src`. Neither the bundle nor the style editor contains the extension code.
 - Serve `/__devtool/style-editor-ext.<name>.<hash>.js`. The hash is the first eight SHA-256 bytes in hex. Cache the current URL immutably. Serve current bytes with `no-store` for an old hash. Unknown names get 404.
-- The first Layers click or layout grip press loads `layout`. Concurrent opens share a promise. The script calls `window.__devtool_style_editor_ext_register(name, factory)`. The factory receives selection readers, panel helpers, source lookup, selection and move queueing. Registration resolves the promise and caches the API.
-- A failed load logs an error, shows the toast “Layout could not load. Try again; reload the page if it keeps failing.” (with the editor name) and rejects the promise. The next attempt retries.
+- Open Design tools to load `board-tools`. It requests each dependency on first use and binds a fresh visual host to the rendered node. Concurrent loads share a promise. Registration through `window.__devtool_style_editor_ext_register(name, factory)` resolves the promise. Failures show the editor name and allow retry.
+- The board reads keyframe definitions through the snapshot extension. It never installs a preview animation on the page.
 
 ## 11. Mapping edits to source
 
@@ -1262,21 +1174,14 @@ define the exact wording.
 
 ## 12. Filter, transform and motion editors
 
-Clicking an effects summary opens the editor and loads the shared `effects`
-extension (§10) on first use. The summary is the row’s only control. F2
-focuses the CSS field inside the editor. Filter and transform show one
-expanded function at a time. Select a summary to expand it, or add a
-function to open its controls. All three dialogs use the panel content
-bounds, the §2.0 guards and the §0 read order. A failed guard leaves a notice.
-The editor preserves untouched functions and units from the specified CSS
-available to Inspect. The browser may have normalised that CSS already.
+**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+
+The board loads `effects` on first use. Filter and transform show one expanded function at a time. Select a summary to expand it, or add a function to open its controls. A failed guard leaves a notice. Preserve untouched functions and units from the captured CSS. The browser may already have normalised that CSS.
 
 A slider or curve drag previews between pointer movements. Release restores
 the pre-drag declaration before validating and committing one undo step.
 Escape cancels the drag. A field, add, removal, move or toggle is one step.
-Off functions use the shadow editor's `layersOff` attachment data, including
-their position, and are omitted from the page value. An empty list emits
-`none`.
+Off functions are omitted from the board value. An empty list emits `none`. Board undo restores the prior list.
 
 ### Filter
 
@@ -1306,38 +1211,17 @@ Pointer angles are measured in the ellipse's local coordinates around a
 fixed centre for the drag. Shift snaps to 15°. Update the first enabled
 matching axis function or append one. An authored individual rotate takes
 precedence. A different axis composes with the existing rotation.
-A missing parent perspective in base style offers **Add 800px**. Guard
-and queue it against the parent with its own source and undo step. Redo
-checks the parent-child relationship again. Name the direct parent, including
-`<body>` or `<html>`. When fixed or absolute descendants would change
-containing block, report how many in the panel and require a second click
-(**Confirm**) before applying; never use a native dialog. With none, apply
-directly.
+When the parent belongs to the snapshot and has no perspective, **Add 800px** writes to that parent in one undo step. Capture the parent to edit both nodes. Require a second click (**Confirm**) when fixed or absolute descendants would change containing block and report their count.
+
 A positioned ancestor shields absolute descendants. A containing block
 for fixed positioning shields both kinds.
 
-Matrix layers stay read-only. **Decompose** factors numeric matrices into
-a candidate list. Probe the full replacement with the §2.0 open guard
-before showing it and again on **Apply functions**. Require exact equality
-of the computed transform and CSSOM acceptance of the proposed list.
-Refuse unsupported projections, singular axes, Z shear, inactive widths
-and any mismatch with a notice. Applying the proposal is one step.
-
-At Attach, before grouping changes, Inspect derives `threeDNote` from
-the parent and its pending perspective change. Both formatters print
-`3d: parent .stage has no perspective; added perspective: 800px on .stage`
-for the shared `transform3d` fixture. The parent declaration travels in
-its own element block. Undoing it removes the addition from the next note.
-
-A queued handle translation supplies the starting transform. When it lives
-in the base override store, the editor continues in that store with a move
-history snapshot, preserving the move note and the previous override.
+Matrix layers stay read-only. **Decompose** factors numeric matrices into a candidate list. Compare all 16 components of the browser’s DOMMatrix for the original function and the replacement, before offering it and again on **Apply functions**. Require exact equality and round-trip the full list through the board guard. Refuse unsupported projections, singular axes, Z shear, an unavailable browser check or a mismatch. Applying the proposal is one step.
 
 ### Motion
 
 Transition layers have a property field with common suggestions, duration,
-timing function and delay. Animation layers use keyframe names from readable
-stylesheets, plus none and the current name, with duration, timing function,
+timing function and delay. Animation layers use the node’s own keyframe name, none and the current name, with duration, timing function,
 delay, iteration count, direction, fill mode and play state. One timing selector offers presets and function editors.
 A preset needs no other field. Choosing `steps…` or `linear()…` reveals
 the function as editable text. Choosing `cubic-bezier…` shows four
@@ -1349,16 +1233,13 @@ The editor uses a shorthand when the source exposes that shorthand. Otherwise
 it reads each longhand separately. Property or name determines the layer count.
 Shorter lists repeat as in CSS. A field changes only its own column. Removing
 a layer adjusts the parallel lists whose values would otherwise shift, with
-one undo step. The attachment's property names identify the form used.
+one undo step.
 
-In base scope, transition **Preview** temporarily forces the page's hover
-rules and queued hover edits, then restores the prior state. Without a hover
-target the dialog explains why there is nothing to transition between.
-Animation **Preview** temporarily sets animation-name to none, flushes style
-and restores it. Neither action queues an edit or changes classes.
-The dialog reports matching reduced-motion rules in readable sheets.
+Animation **Preview** temporarily sets animation-name to none on the board node, flushes style and restores it. The snapshot has no page hover rules to replay for transitions.
 
 ## 13. Grid template areas
+
+**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
 
 On a grid or inline grid, click the `grid-template-areas` summary or choose
 **Areas** in the grid track editor to open the same panel popover. The first
@@ -1393,27 +1274,17 @@ header row beside **Close**.
 Each element child shows its computed `grid-area`. Choose names in the
 selects and press **Assign children** to commit the selected placements
 in one multi-element history step. Undo and redo keep the grid selected.
-Attach groups the children's own changes in the usual way. Close responsive
-editing before assigning children.
+The board diff records placement changes on each child.
 
-Unedited CSS retains its original bytes. Edited maps use one double-quoted
-string per row, single spaces between cells, right padding for column
-alignment and `.` for empty cells. Both AI formatters keep the exact value
-and derive an additional line from it, for example
-`    areas: "head head" / "side main" (2 rows × 2 columns)`.
+Unedited CSS retains the captured spelling. Edited maps use one double-quoted string per row, single spaces between cells, right padding for column alignment and `.` for empty cells.
 
 ## 14. Grid placement
 
-The track overlay measures text ranges and tries an 18 px placement button
-in each item’s clear corners. Hide the buttons during track and gap drags.
-If no corner fits, placement remains available from the property row.
+**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
 
-**Place** on a grid child's `grid-column`, `grid-row` or `grid-area` row loads
-`grid-place` through §10. The same button over a child in the track editor
-selects that item and opens the placement sheet. Edit one item at a time
-outside the responsive frame. The CSS input remains available on the row.
+**Open in Redesign** on a grid child's `grid-column`, `grid-row` or `grid-area` row captures its grid and loads `grid-place` through §10. Edit one item at a time. The CSS field remains available in Properties.
 
-Read the child's value in I6 order. Auto, Span, Lines and Named lines keep
+Use the board node’s captured placement. Auto, Span, Lines and Named lines keep
 the authored arguments, including a span on either side of the slash and
 negative indices. Count repeated names from the start or, for negative
 indices, the end. Count named spans from the opposite line in the direction
@@ -1423,10 +1294,7 @@ Named area chooses a rectangle from the parent's
 track lists (including numeric repeats) and the area map. Resolved pixel
 tracks include implicit tracks, so use them only for geometry. Refuse
 unknown track counts, including auto-repeat and subgrid, with a notice.
-For auto-repeat on either axis, omit Place in the overlay and item rows.
-Explain the variable line count on hover over the grid badge. Keep the
-offset grip clear of overlay badges and hide a resize handle while its
-anchor overlaps one. The overlay limit is 48 tracks per axis.
+The overlay limit is 48 tracks per axis.
 
 The overlay labels lines in both directions and shows authored names.
 Drag an edge to snap it to a line or the body to move the rectangle with
@@ -1440,11 +1308,11 @@ same undo step.
 An out-of-bounds preview identifies the extra track. **Allow implicit
 track** starts off. Turn it on and repeat the adjustment to accept it.
 Overlapping explicitly placed siblings and the item get red outlines.
-Both §11 formatters use the placement change's `tracksNote` for the
-`parent grid:` line with track definitions, the accepted implicit track
-and any overlapping selectors. The shared fixture is `grid-place`.
+The board diff records the changed axes or area on the child.
 
 ## 15. Masks, clipping and blending
+
+**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
 
 The Effects summaries for `clip-path` and `mask-image` load the `clip` extension
 on first use (§10). Both read the authored value and run the open and emit
@@ -1465,8 +1333,7 @@ radii are read-only.
 
 The fixed overlay draws the outline and 24px handles. Dragging a point,
 centre, radius or inset edge snaps to whole percentages or pixels. Other
-lengths convert back to the field's unit. A drag previews through inline
-or scoped CSS. Release restores the prior declaration before committing
+lengths convert back to the field's unit. A drag previews on the board node. Release restores the prior declaration before committing
 one history step. Cancel or Escape restores it without committing.
 Alt-click inserts a vertex on an edge. Delete removes a focused vertex
 down to a minimum of three. The fields also offer add and remove buttons.
@@ -1497,18 +1364,7 @@ subpath origins. Handles require a single untransformed HTML border box.
 
 ### Masks
 
-The shared gradient controls use the host image parser, serialiser, stop
-editor and history. URL layers share cards, ordering and disabled state
-with linear and radial gradients. Only same-origin HTTP(S) and image data URLs qualify for a
-thumbnail or replacement. Label cards “Image” with the same-origin file
-name or embedded image type and decoded size when known. Keep the full
-CSS value in the title, including for remote references.
-Adding a mask starts with opaque white fading to transparent. In alpha
-mode the stop opacity controls visibility. Layer controls expand repeating
-size, position, repeat, mode and composite lists. Reordering also carries
-origin and clip. Only changed lists are written.
-The existing longhand history entry groups them with the mask image when
-needed. Refuse unresolved lists or a target that cannot group the changes.
+The mask tool uses the board image parser, serializer and layer cards. Add linear or radial gradients, upload an image, or adjust stops. Keep size, position, repeat, mode, composite, origin and clip aligned with reordered layers. Write only changed lists in the same board step. Refuse unresolved lists or a target that cannot group the changes.
 
 ### Blending
 
@@ -1519,49 +1375,11 @@ the previous declaration and priority before any commit. The parent
 isolation switch uses the parent style history path in base style. The
 isolation row edits the selection itself.
 
-The shared `clip` fixture checks that neither formatter explains CSS values
-that speak for themselves. Keep consequences such as unchanged pointer hits
-for masks and the effect of perspective on children. Source mapping follows §11.
+Clipping and masking can change appearance without changing the pointer target. Review the result on the board.
 
 ## 16. Keyframes
 
-The animation-name row and the selected motion layer open the on-demand
-`keyframes` extension. It reuses the motion curve editor. The target is one
-rendered element in the base style with a uniquely named, time-based CSS
-animation. Inspect walks readable active sheets, including imports, shows
-the last matching definition and reports how many it found. An unreadable
-sheet, ambiguous animation, unsupported timeline or failed probe gives a
-read-only notice.
-
-Place **Ask AI to** directly below the title and playback controls, above
-the timeline, so the choice between editing in place and forking is visible
-when the sheet opens.
-
-CSSOM supplies every declaration at each percentage. Expand grouped
-selectors and from/to into independent stops. Merge repeated offsets in
-source order. The outgoing animation-timing-function belongs to the
-starting stop. Preserve existing declarations even at 100%. Warn about
-different transform lists without changing them.
-
-The §2.0 probe uses the animation name as the sentinel. Round-trip the
-model through a detached stylesheet, append a fresh named copy and a
-scoped animation-name list to the preview sheet, then verify the computed
-list, parsed stops and live CSSAnimation. On open compare its WAAPI frames
-with the original before changing timing. Show one forward cycle with both
-endpoints, mapping the percentage to milliseconds using the effect duration.
-Closing restores the original list, time, rate and playback state. The
-requested block stays queued. Only **Apply to the rule** enables live
-shared writes. Check rule identity, winning position and CSS text before
-each write and restore the previous frame rules on failure.
-
-Each field, easing choice, released drag, stop operation, sharing choice
-or Apply records a snapshot in Inspect history. Reset restores the last
-attached baseline. Attach drains one `style-keyframes-edit` per element
-and animation. The block carries `name`, `selector`, `sheet`, `ruleCount`,
-`sourceMap`, `choice`, `forkName`, `users`, `selectors`, `css`, `diff` and
-`notes`. Fork defaults on when another element uses the name. The source
-extension maps the at-rule prelude. Both formatters use the shared
-`keyframes` and `keyframes-unmapped` fixtures. Show the mapping or the setup hint on the animation-name row.
+The animation-name row opens Keyframes in Redesign (§22.6). Capture requires one readable definition and one matching animation on the document timeline. Record an omission otherwise. Apply edits only to the captured node. The board namespaces the name on export. No live playback, shared rule mutation, fork or keyframe attachment remains.
 
 ## 17. Browser checks for queued edits
 
@@ -1570,15 +1388,14 @@ The `chromee2e` tests in `internal/proxy` read the page and the message panel’
 - `inspect_hmr_e2e_test.go` rewrites a style node. Changed CSS preserves the preview only for selected elements where the rule won. An identical rewrite keeps the shared rule.
 - `inspect_frame_retry_e2e_test.go` drops one acknowledgement on the live port. The retry receives the recorded answer. A fresh frame document and epoch restore both previews with one history step and one grouped change.
 - `inspect_history_e2e_test.go` covers automatic Attach on Re-select, undo on the previous element, the visible refusal to redo on another element, and automatic reverts that disappear on redo.
-- `inspect_rerender_e2e_test.go` replaces list children with identical markup. The stale move stays queued until Attach, which excludes it while sending an independent edit.
 
 ## 18. Auto repeat, colour models, style transfer and text
 
-These four actions register separate extensions through §10. Only text adds
-a request kind. Grid, colour and pasted properties use the ordinary CSS
-ledger and its source lookup, scope, grouping and attachment paths.
+Colour and paste use the Inspect ledger. Auto repeat and rich text use board history.
 
 ### Auto repeat
+
+**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
 
 The track sheet requests `autorepeat` on opening an automatic repeat or
 choosing **Auto repeat** to add or convert a track. A card represents one `minmax()` track, with
@@ -1620,21 +1437,12 @@ Rule and responsive frame targets are excluded.
 
 ### Text
 
-`text` mounts a temporary plaintext editing surface over a single HTML
-text node in base scope. Enter or blur queues one request with kind and
-property `text`, scope `inline`, and untrimmed original and current strings.
-Escape discards the surface. Reject generated content, form fields,
-editable regions and mixed children. Keep node identity outside the wire
-object. On every write compare identity and expected text before assigning
-`Text.data`. Preserve request order even when a transition repeats.
-Both formatters quote the exact strings and repeat the old string in a
-source search hint. Reset All restores pending writes in reverse order.
-After Attach, undo restores the text on the page and queues a revert.
+Double-click or press Enter on a board node to edit rich text (§22.1). Inspect never replaces live text.
 
 ## 19. Inspect visual regression checks
 
 `TestE2E_InspectScreenshots` captures the default panel, unit menu, shadow,
-gradient and grid track sheets, font and edit target pickers, and floating
+gradient, the board Properties panel showing grid tracks, font and edit target pickers, and floating
 and docked quick palette. Each state runs at panel widths of 320, 360 and
 560 CSS pixels and shell zooms of 1.0 and 1.5 in a 1920 × 1080 viewport.
 The docked capture shows the panel row after a blocked Float request. The test waits for
@@ -1726,15 +1534,9 @@ just that request. Redo of the original edit cancels its pending revert.
 A refused redo leaves the request alone. The sweep checks this queue entry
 for each kind. Both formatters use the existing revert label and fixed note.
 
-### 21.2. Drop again
+### 21.2. Layout changes
 
-An excluded move stays in CHANGED outside the attachment queue. Keep references
-to the original lists, item and insertion neighbour, with their selectors
-and text captured before preview. For replaced nodes require one matching
-selector and exact text in the correct list. Never identify a replacement
-by index. Recompute the position relative to the neighbour and run normal
-move validation again. Explain refusals and retain the excluded row.
-Undo dismisses it. Reset All and closing Inspect clear excluded moves.
+Arrange and undo on the board replace the former live drop retry (§9).
 
 ### 21.3. Review changes
 
@@ -1742,13 +1544,7 @@ Disable and mute the footer Attach button at zero changes. Hide it during
 review so only the sheet offers Attach. Give each selector and scope a
 heading, with one line per change and coloured text badges for status.
 Focusing a row reveals the full value and any reasons. Include
-requests, rule edits, width-only changes and keyframes. Mark stale exclusions,
-missing mappings and moves without previews. Cancel keeps the queue.
-**Attach** checks for changes during review and asks for another look if
-needed. It adds eligible blocks to the composer. Only the message panel's
-**Send** delivers them. Undo must never imply delivery. Clear inline move
-notices on selection or scope changes, undo and review. Keep preview
-status with its move in CHANGED and Review. Keep Undo on one line in
+requests, rule edits and width-only changes. Mark missing mappings and excluded rules. Cancel keeps the queue. Attach checks for changes during review. Only Send delivers the message. Keep Undo on one line in
 both CHANGED and the drag strip. Automatic attachment on navigation,
 re-selection and close still runs synchronously before the queue is discarded.
 
@@ -1805,7 +1601,7 @@ The saved HTML has no trusted proxy origin. Publish embedded raster images and i
 
 ### 22.6 Design tools on snapshot nodes
 
-In this slice the live controls remain available. Expand **Design tools** in Properties to load `board-tools` through §10. Each tool loads its dependencies on first use. Bind a fresh instance of each visual control to the active board frame. Its source is the effective board declaration, its preview target is the rendered node, and its overlays belong to the canvas shadow root. The shared fields and buttons come from `host.ui`. Keep the existing Layers tree and Arrange controls so there is one selection and one history for moves, content, images and styles. No Inspect queue kind, scope, attachment or formatter change is involved.
+Expand **Design tools** in Properties to load `board-tools` through §10. Each tool loads its dependencies on first use. Bind a fresh instance of each visual control to the active board frame. Its source is the effective board declaration, its preview target is the rendered node, and its overlays belong to the canvas shadow root. The shared fields and buttons come from `host.ui`. Keep the existing Layers tree and Arrange controls so there is one selection and one history for moves, content, images and styles. No Inspect queue kind, scope, attachment or formatter change is involved.
 
 Resolve the node and breakpoint again after loading and before committing. Validate all declarations and targets before applying a group, including assignments to children and changes to the parent. A commit replaces the frame. Dismiss the sheet and release its handles when selection changes, during repaint and on close. Refuse handle geometry under transforms or zoom when it cannot be mapped. As in §18, auto-fill and auto-fit remain editable as tracks. Do not infer explicit placement lines from resolved auto-repeat pixels.
 
@@ -1815,12 +1611,20 @@ A node can own one `keyframes` definition with a name and an array of stops. Eac
 
 For each captured property, `provenance[id].sources` records the winning rule index, inline origin or an uncertainty reason. A shorthand requires agreement across its longhands. A CSS-only node line names each old and new value and identifies that property's original rule and file:line when proven. Otherwise state why it is unmapped. The source describes the captured viewport. A board override does not prove that the original stylesheet has a corresponding breakpoint. Structural and content changes keep the design handoff in §22.3.
 
+### 22.7 Inspect handoff and review baselines
+
+Capture the selected element. For grid placement capture its immediate grid parent and locate the child by object identity during traversal. Never infer an id from a selector or a child index. Pass only the captured id and tool to board.open. Refuse multiple targets, pseudo-elements, selector targets, a missing grid parent or an omitted child. Discard a result for a replaced panel or selection. On success close Inspect through its usual Attach path. Resolve the board selection and breakpoint again after lazy loading.
+
+The review shots for heavy editors use board Properties and the selected snapshot node. The grid-tracks diff now crops Properties. Refresh all widths at both zoom levels on build3, including header and palette changes after removing Layers and the move grip. Arrange replaces the drag shot. The mask example uses a gradient. The unpreviewed move and Drop again shots are retired.
+
 ## 23. Evidence at Attach
+
+Resolve template hints after the box diagram mounts. Discard replies for an obsolete diagram or selection. Look up markup once per live element at Attach and wait alongside style mapping. Only identical evidence can describe an entire group or rule. A missing live element supplies no template evidence. Snapshot element nodes store markup in `redesign.provenance[id].markup`. The shared 15-second mapping deadline records `markupOmission` for unfinished lookups and ignores late replies.
+
 
 - Each live rule check records the effective count as `verifiedCount`. Add `overriddenCount` to get the number checked for that property. Selector counts and the group’s combined member list cannot supply this denominator. Separate unreadable source declarations from observed results. Omit the count when the check did not run.
 - Both formatters put removal at the arrow’s destination for an added declaration or class. Restore an earlier edit only when the queue identifies it. Keep a hidden base edit limited to the selection and preserve breakpoint precedence.
 - Recheck a scoped edit’s recorded base source before looking for an additive utility in the exact edited scope. Require the existing generated-class proof and live comparison. Never swap out the base.
 - Probe the entire style paste with relevant transitions paused. Refuse probes that interrupt an animation. Check the computed endpoint and a sentinel through the same write path, then restore the batch before committing.
-- For moves retain local identity evidence for the element and drop neighbour (tag, id, data-key, data-id, href and exact text before text previews). Check it at Attach, Redo and Drop again alongside list identity and order. Reused nodes fail closed. Recheck copy visibility and slot geometry on destination and ancestor attribute mutations. Accept at most one CSS pixel of drift per media dimension.
 
 These changes use the existing queue kinds and scopes in §0.

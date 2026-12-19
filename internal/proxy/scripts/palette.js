@@ -274,11 +274,6 @@
     return best;
   }
 
-  function visualTarget(el) {
-    var se = window.__devtool_style_editor;
-    return se && se.visualTarget ? se.visualTarget(el) : el;
-  }
-
   function getSelectedElements() {
     var se = window.__devtool_style_editor;
     if (se && typeof se.isOpen === 'function' && se.isOpen() && typeof se.getSelection === 'function') {
@@ -1049,7 +1044,6 @@
     var home = mount.querySelector('[data-palette-home]');
     var toggle = mount.querySelector('[data-palette-float]');
     function place(away) {
-      palette.retryFloat = null;
       if (toggle) {
         toggle.textContent = away ? '↙' : '↗';
         toggle.setAttribute('aria-pressed', String(away));
@@ -1072,11 +1066,6 @@
       // callback marks the header short after we've already docked.
       var quick = mount.querySelector('[data-quick-toggle][aria-expanded=false]');
       if (quick) quick.click();
-      // A layout move can replace a blocked source with a visible copy.
-      var blocked = visualTarget(element);
-      palette.retryFloat = function() {
-        if (floating && visualTarget(element) !== blocked) place(true);
-      };
       if (toggle) toggle.title = 'No clear space beside the selection. Try floating again after moving the panel.';
     };
     palette.toggleFloat = function() {
@@ -1184,10 +1173,9 @@
     var palette = state.paletteEl;
     if (!palette || !palette.isConnected || !pageDom.doc() || !state.selectedElement || state.userMoved || state.dragging) return;
     if (palette.syncSheet && palette.syncSheet()) return;
-    if (palette.retryFloat) palette.retryFloat();
     if (palette.parentElement && palette.parentElement.hasAttribute('data-palette-home')) return;
     var bank = palette.querySelector('[data-palette-bank]');
-    var targets = getSelectedElements().filter(function(el) { return el && el.isConnected; }).map(visualTarget);
+    var targets = getSelectedElements().filter(function(el) { return el && el.isConnected; });
     var rects = targets.map(function(el) { return el.getBoundingClientRect(); });
     var root = pageDom.agntRoot();
     var panel = root.querySelector('#__devtool-style-panel');

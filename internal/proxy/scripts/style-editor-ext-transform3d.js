@@ -95,7 +95,7 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     var cx, cy, stop;
     function place() {
       if (stop) return;
-      var r = host.visualTarget(el).getBoundingClientRect();
+      var r = el.getBoundingClientRect();
       cx = r.left + r.width/2;
       cy = r.top + r.height/2;
       var half = Math.max(44, Math.min(76, Math.min(r.width, r.height) * 0.45)) * 92 / 82;
@@ -133,7 +133,7 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
         e.stopPropagation();
         var apply = begin(axis, cancel);
         if (!apply) return;
-        var strip = host.dragStrip(host.visualTarget(el), 'rotate' + axis, cancel);
+        var strip = host.dragStrip(el, 'rotate' + axis, cancel);
         strip.value.dataset.rotationAngle = '';
         ring.setAttribute('stroke-width', 5);
         function angle(ev) { return Math.atan2((ev.clientY-cy)/ry, (ev.clientX-cx)/rx)*degrees; }
@@ -175,7 +175,6 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
       };
     });
     (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(svg);
-    var restoreHandles = host.claimHandles(el);
     place();
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
@@ -183,7 +182,6 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
       if (stop) stop();
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
-      restoreHandles();
       svg.remove();
     } };
   }
@@ -221,25 +219,5 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
       ' would change containing block (' + fixed + ' fixed, ' + absolute + ' absolute)' : '' };
   }
 
-  function note(el, change, ledgerFor) {
-    var p = change.property, value = change.current;
-    if (!el || !el.parentElement || !value) return '';
-    if (/^perspective(-origin)?$/.test(p)) return p + ' on ' + host.safeGenerateSelector(el) + ' applies to its children';
-    if (!(
-      (p === 'transform' && /(?:perspective|rotate[xyz]|(?:matrix|rotate|translate|scale)3d|translateZ|scaleZ)\(/i.test(value)) ||
-      (p === 'rotate' && /\s/.test(value)) ||
-      (/^(translate|scale|transform-origin)$/.test(p) && (host.groups(host.css.tokenize(value || '')) || []).length === 3) ||
-      /^(transform-style|backface-visibility)$/.test(p))) return '';
-    var parent = el.parentElement, selector = host.safeGenerateSelector(parent);
-    var ledger = ledgerFor(parent, false);
-    var perspective = ledger && ledger.changes.filter(function(c) {
-      return c.property === 'perspective' && c.scope === 'inline';
-    })[0];
-    var actual = getComputedStyle(parent).getPropertyValue('perspective') || 'none';
-    if (perspective && perspective.current !== 'none' && (!perspective.original || perspective.original === 'none')) {
-      return 'parent ' + selector + ' has no perspective; added perspective: ' + perspective.current + ' on ' + selector;
-    }
-    return 'parent ' + selector + (actual === 'none' ? ' has no perspective' : ' has perspective: ' + actual);
-  }
-  return { confirmPerspective:confirmPerspective, decompose:decompose, rotation:rotation, gizmo:gizmo, note:note };
+  return { confirmPerspective:confirmPerspective, decompose:decompose, rotation:rotation, gizmo:gizmo };
 });

@@ -19,6 +19,7 @@ title: Edit one element
 
 - Choose **Show N default properties** to reveal unset values. Positioning
   an element reveals offsets. Flex and grid expose their layout controls.
+- For grid tracks, placement, filters, transforms, motion, clipping, masks and blending, choose **Open in Redesign** beside the value. The tool opens on a static copy.
 - Open a summary such as **2 shadows** to edit layers. Focus it and press
   **F2** to edit the CSS directly.
 - Choose a token to use `var(--token)`. Editing the variable itself under
@@ -53,4 +54,4 @@ A plain wheel scrolls the panel. Line height keeps its unit. Colour fields
 accept a hex value, a token such as `var(--accent)` or the picker.
 
 See [property controls](../on-page-design.md#property-controls) for units,
-fonts, gradients and grid tracks.
+fonts and gradients.

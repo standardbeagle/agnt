@@ -313,7 +313,7 @@ func panelBodyBlocks(proxyID, pageURL, message string, auditReports []string, at
 		case "style-edit":
 			b.WriteString("\n" + formatStyleEditAttachment(att))
 
-		case "style-rule-edit", "style-new-rule", "style-keyframes-edit":
+		case "style-rule-edit", "style-new-rule":
 			b.WriteString("\n" + formatStyleRuleEditAttachment(att))
 
 		case "error":
@@ -1491,20 +1491,6 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			scope = "inline"
 		}
 		how := ""
-		if ch.Kind == "text" || ch.Kind == "revert" && ch.Property == "text" {
-			quote := func(value string) string {
-				var buf strings.Builder
-				enc := json.NewEncoder(&buf)
-				enc.SetEscapeHTML(false)
-				_ = enc.Encode(value)
-				return strings.TrimSuffix(buf.String(), "\n")
-			}
-			if ch.Kind == "revert" {
-				how = " — revert the earlier change"
-			}
-			fmt.Fprintf(&b, "  text: %s → %s%s\n    Find %s in the source for this element.\n    rule: text node in the markup\n", quote(ch.Original), quote(ch.Current), how, quote(ch.Original))
-			continue
-		}
 		switch ch.Resize {
 		case "move":
 			how = ", moved with the drag handle"
@@ -1513,9 +1499,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			how = ", resized with the handles"
 		}
 		suffix := " (" + scope + ")"
-		if ch.Property == "dom-position" {
-			suffix = ""
-		} else if scope == "inline" {
+		if scope == "inline" {
 			suffix = " (base style)"
 		}
 		if ch.Kind == "revert" {
@@ -1616,8 +1600,6 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			b.WriteString("    rule: no base rule sets it; add one for " + target + "\n")
 		case src != nil && src.None && !classEdit:
 			b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for " + target + "\n")
-		case ch.Property == "dom-position":
-			b.WriteString("    rule: document order in the markup\n")
 		default:
 			b.WriteString("    rule: no stylesheet rule identified\n")
 		}
@@ -1657,60 +1639,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 	return b.String()
 }
 
-func formatKeyframesEdit(data map[string]interface{}) string {
-	var edit struct {
-		Name, Selector, Sheet, Choice, ForkName, CSS string
-		RuleCount                                    int
-		SourceMap                                    struct {
-			File, Reason string
-			Line, Column int
-		}
-		Users, Selectors, Diff, Notes []string
-	}
-	raw, err := json.Marshal(data)
-	if err != nil || json.Unmarshal(raw, &edit) != nil {
-		return "style-keyframes-edit: unreadable attachment\n"
-	}
-	instruction := "change the shared rule in place"
-	if edit.Choice == "fork" {
-		instruction = "fork as " + edit.ForkName + " and update animation-name only on " + edit.Selector
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "style-keyframes-edit: @keyframes %s — %s\n  rule: %s", edit.Name, instruction, edit.Sheet)
-	if edit.RuleCount > 1 {
-		fmt.Fprintf(&b, " (last of %d)", edit.RuleCount)
-	}
-	if m := edit.SourceMap; m.File != "" && m.Line > 0 {
-		fmt.Fprintf(&b, "\n  source: %s:%d", m.File, m.Line)
-		if m.Column > 0 {
-			fmt.Fprintf(&b, ":%d", m.Column)
-		}
-	} else {
-		reason := m.Reason
-		if reason == "" {
-			reason = "no source mapping was supplied for this keyframes rule"
-		}
-		b.WriteString("\n  source: unmapped: " + reason)
-	}
-	b.WriteString("\n  users: " + strings.Join(edit.Users, ", "))
-	if len(edit.Selectors) > 0 {
-		b.WriteString("\n  selectors: " + strings.Join(edit.Selectors, ", "))
-	}
-	for _, line := range edit.Diff {
-		b.WriteString("\n  " + line)
-	}
-	for _, note := range edit.Notes {
-		b.WriteString("\n  note: " + note)
-	}
-	return b.String() + "\n" + edit.CSS + "\n"
-}
-
 // formatStyleRuleEditAttachment renders a style-rule-edit attachment identically
 // to indicator.js's formatStyleRuleEditBlock (invariant I4).
 func formatStyleRuleEditAttachment(att attachmentInfo) string {
-	if getStr(att.RawData, "type") == "style-keyframes-edit" || att.Type == "style-keyframes-edit" {
-		return formatKeyframesEdit(att.RawData)
-	}
 	var b strings.Builder
 	re := att.StyleRuleEdit
 	selector := att.Selector

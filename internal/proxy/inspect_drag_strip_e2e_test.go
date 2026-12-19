@@ -35,8 +35,6 @@ func TestE2E_Inspect_DragStrip(t *testing.T) {
 	for _, tc := range []struct{ name, handle, property string }{
 		{"resize", "[data-transform-handle=e]", "width"},
 		{"offset", "[data-transform-handle=move]", "transform"},
-		{"gap", "[data-grid-gap-handle]", "column-gap"},
-		{"tracks", "[data-grid-boundary-locked='0']", "grid-template-columns"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := startInspectFixture(t, 1200, 600, page, "grid")
@@ -46,19 +44,15 @@ func TestE2E_Inspect_DragStrip(t *testing.T) {
                 w.localStorage.setItem('__devtool_style_editor_pos',JSON.stringify({x:850,y:40,w:320}));
                 se.open(__i.page('grid'));
             })()`, nil), cdp.Poll(`__i.panel()?.getBoundingClientRect().width === 320`, nil)))
-			if tc.name == "tracks" || tc.name == "gap" {
-				require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.panel().querySelector('[data-property-row="grid-template-columns"] [data-grid-button]').click()`, nil)))
-			}
 			require.NoError(t, cdp.Run(ctx, cdp.Poll(fmt.Sprintf(`!!__i.croot().querySelector(%q)?.getClientRects().length`, tc.handle), nil)))
-			// The gap control sits across the middle of the track boundary.
 			var a hitPoint
 			evalJSON(ctx, t, fmt.Sprintf(`return __i.at(__i.croot().querySelector(%q), 0.5, 0.25);`, tc.handle), &a)
 			require.True(t, a.Hit && a.Inside, "%s takes a press: %+v", tc.name, a)
-			const snapshot = `const panel=__i.panel(), r=panel.getBoundingClientRect(), sheet=panel.querySelector('[data-grid-editor]');
-              const content=panel.querySelector('#__devtool-style-content'), scroll=sheet?.querySelector('[data-popover-scroll]');
-              const read=()=>[r.left,r.top,r.width,r.height,content.scrollTop,scroll?.scrollTop,sheet?.dataset.gridProperty];`
+			const snapshot = `const panel=__i.panel(), r=panel.getBoundingClientRect();
+              const content=panel.querySelector('#__devtool-style-content');
+              const read=()=>[r.left,r.top,r.width,r.height,content.scrollTop];`
 			var before, after []any
-			evalJSON(ctx, t, snapshot+`content.scrollTop=32; if(scroll) scroll.scrollTop=18; return read();`, &before)
+			evalJSON(ctx, t, snapshot+`content.scrollTop=32; return read();`, &before)
 			require.NoError(t, cdp.Run(ctx,
 				input.DispatchMouseEvent(input.MousePressed, a.X, a.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1),
 				input.DispatchMouseEvent(input.MouseMoved, a.X+28, a.Y).WithButton(input.Left).WithButtons(1),

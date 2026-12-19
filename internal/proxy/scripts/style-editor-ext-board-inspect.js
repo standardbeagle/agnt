@@ -66,6 +66,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
         if (kit.resolve() && tools.childElementCount === 1) api.mount(tools, kit, adapter);
       }).catch(function(error) { if (kit.resolve()) kit.warn(error.message); });
     };
+    if (kit.initialTool) tools.open = true;
     Object.keys(sections).forEach(function(name) {
       var group = slot.appendChild(document.createElement('details'));
       group.style.marginTop = '10px';
@@ -103,5 +104,5 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
     });
   }
 
-  return { mount: mount };
+  return { mount: mount, sections: sections };
 });

@@ -475,8 +475,9 @@ func TestEmbeddedGridRegistration(t *testing.T) {
 		if !ok || !strings.Contains(body, "__devtool_style_editor_ext_register('"+name+"',") {
 			t.Errorf("%s must register under its loader name", name)
 		}
-		if !strings.Contains(GetStyleEditor(), "loadExtension('"+name+"')") {
-			t.Errorf("%s trigger missing from the style editor", name)
+		tools, _ := GetStyleEditorExt("board-tools")
+		if !strings.Contains(tools, "['"+name+"']") || strings.Contains(GetStyleEditor(), "loadExtension('"+name+"')") {
+			t.Errorf("%s must load only from Redesign", name)
 		}
 	}
 }

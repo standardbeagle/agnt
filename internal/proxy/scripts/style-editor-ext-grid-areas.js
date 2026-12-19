@@ -122,30 +122,11 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     return n;
   }
 
-  // A partial inline placement (e.g. just grid-column-start) has an empty
-  // shorthand. Preserve its individual declarations across probes and undo.
-  var placements = new WeakMap();
-  function rememberPlacement(el) {
-    if (host.scope() !== 'base' || el.style.getPropertyValue('grid-area')) return;
-    var saved = [];
-    ['grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end'].forEach(function(prop) {
-      var value = el.style.getPropertyValue(prop);
-      if (value) saved.push([prop, value, el.style.getPropertyPriority(prop)]);
-    });
-    placements.set(el, saved);
-  }
-
-  function restorePlacement(el) {
-    var saved = placements.get(el);
-    if (saved) saved.forEach(function(item) { el.style.setProperty(item[0], item[1], item[2]); });
-  }
-
   function open(anchor) {
     var target = host.selectedElement(), panel = host.panel();
     var rows, committed, overlay, drag, brush = '.', pending = new WeakMap(), names = [];
     var line = ui.row + 'flex-wrap:wrap;gap:4px;flex:none';
     grid.menu(close, refresh);
-    var restoreHandles = host.claimHandles(target);
     var pop = node(panel, 'div');
     pop.setAttribute('data-grid-areas-editor', '1');
     pop.setAttribute('role', 'dialog');
@@ -226,7 +207,6 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       window.removeEventListener('resize', drawPage);
       if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('grid-areas');
       if (overlay) overlay.remove();
-      restoreHandles();
       if (pop._releaseGrid) pop._releaseGrid();
       pop.remove();
       pop = null;
@@ -239,7 +219,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     }
 
     function sizes(axis) {
-      return grid.sizes(getComputedStyle(host.visualTarget(target)).getPropertyValue('grid-template-' + axis));
+      return grid.sizes(getComputedStyle(target).getPropertyValue('grid-template-' + axis));
     }
 
     function refresh(prop) {
@@ -282,7 +262,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       if (!rows || !target.isConnected) return;
       var r = sizes('rows'), c = sizes('columns'), limit = grid.limit;
       if (!r || !c || !r.length || !c.length) return;
-      var visible = host.visualTarget(target);
+      var visible = target;
       var cs = getComputedStyle(visible), rect = visible.getBoundingClientRect();
       overlay = grid.overlay(property, true, cs.direction === 'rtl', r.length > limit || c.length > limit);
       overlay.setAttribute('data-grid-areas-overlay', '1');
@@ -425,13 +405,11 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         for (var i = 0; i < selects.length; i++) {
           var item = selects[i], value = item.select.value;
           if (!value) continue;
-          rememberPlacement(item.child);
           var check = grid.emitGuard(item.child, 'grid-area', value, value, {
             parse: function(v) { return v; }, equals: function(a, b) { return a === b; },
             pickSentinel: function(c) { return c === 'probe' ? 'other' : 'probe'; },
             rejectNotice: 'The browser rejected this placement.'
           });
-          if (host.scope() === 'base' && !item.child.style.getPropertyValue('grid-area')) restorePlacement(item.child);
           if (!check.ok || item.child.parentElement !== target) {
             message.textContent = check.notice || 'The grid children changed. Reopen Areas.';
             return;
@@ -536,7 +514,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
             if (cell.hasPointerCapture && cell.hasPointerCapture(e.pointerId)) cell.releasePointerCapture(e.pointerId);
             drag = { before: copy(rows), x: x, y: y };
             // Keep the original cell hit regions while the page overlay shows the brush.
-            drag.strip = host.dragStrip(host.visualTarget(target), property, cancel);
+            drag.strip = host.dragStrip(target, property, cancel);
             matrix.style.visibility = 'visible';
             matrix.style.opacity = '0';
             paint(y, x);
@@ -583,5 +561,5 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     grid.panel(pop, function() { return overlay; });
   }
 
-  return { open: open, restorePlacement: restorePlacement, parse: parse, serialise: serialise, analyse: analyse };
+  return { open: open, parse: parse, serialise: serialise, analyse: analyse };
 });

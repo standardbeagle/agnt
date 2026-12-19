@@ -36,12 +36,6 @@ it.each([
   ['box-shadow', 'shadow', '0 2px 4px black'],
   ['text-shadow', 'shadow', '1px 2px 3px red'],
   ['background-image', 'gradient', 'linear-gradient(90deg, red, blue)'],
-  ['grid-template-columns', 'grid', '100px 1fr'],
-  ['grid-template-areas', 'grid-areas', '"a b"', 'grid-areas'],
-  ['filter', 'filter', 'blur(2px) saturate(125%) hue-rotate(90deg)', 'effects'],
-  ['transform', 'transform', 'rotate(15deg)', 'effects'],
-  ['transition', 'motion', 'opacity 2s ease', 'effects'],
-  ['animation', 'motion', 'pulse 1s infinite', 'effects'],
   ['font-size', 'unit', '16px'],
 ])('%s uses shared popover controls', async (property, kind, value, extension) => {
   const q = await openEditor(property, kind, value, extension);
@@ -113,8 +107,6 @@ it.each([
 it.each([
   ['box-shadow', 'shadow', '0 2px 4px black, 0 8px 24px red', '0px 8px 24px · red'],
   ['background-image', 'gradient', 'linear-gradient(red, blue), radial-gradient(white, black)', 'radial · 2'],
-  ['filter', 'filter', 'blur(2px) saturate(125%)', 'saturate(125%)', 'effects'],
-  ['transform', 'transform', 'rotate(15deg) scale(2)', 'scale(2)', 'effects']
 ])('%s expands one card and selects additions', async (prop, kind, value, summary, ext) => {
   const q = await openEditor(prop, kind, value, ext);
   const pop = q('[data-' + kind + '-editor]');

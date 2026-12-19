@@ -128,11 +128,6 @@
 
   // ── Selection wiring ───────────────────────────────────────────────────────
 
-  function visualTarget(el) {
-    var se = window.__devtool_style_editor;
-    return se && se.visualTarget ? se.visualTarget(el) : el;
-  }
-
   function onPaletteShow(e) {
     var el = e && e.detail && e.detail.element;
     if (!el) return;
@@ -214,16 +209,13 @@
 
     var root = getMountRoot();
     root.appendChild(container);
-    // Badges can appear inside an existing overlay without resizing the selection.
+    // Keep offset and resize handles clear of the drag strip.
     if (window.MutationObserver) {
       new MutationObserver(function(records) {
         if (!state.element) return;
-        function grid(n) {
-          return n.nodeType === 1 && (n.matches(badgeSelector) ||
-            n.matches('[data-grid-overlay],[data-grid-place-overlay],[data-grid-areas-overlay]'));
-        }
+        function strip(n) { return n.nodeType === 1 && n.matches('[data-drag-strip]'); }
         if (records.some(function(r) {
-          return Array.prototype.some.call(r.addedNodes, grid) || Array.prototype.some.call(r.removedNodes, grid);
+          return Array.prototype.some.call(r.addedNodes, strip) || Array.prototype.some.call(r.removedNodes, strip);
         })) scheduleReposition();
       }).observe(root, {childList:true, subtree:true});
     }
@@ -272,9 +264,6 @@
   }
 
   function showHandles() {
-    var display = state.suppressed === state.element ? 'none' : 'block';
-    eachHandle(function(h) { h.style.display = display; });
-    if (state.moveGrip) state.moveGrip.style.display = display;
     if (state.frame) state.frame.style.display = 'block';
     reposition();
     watchMoves();
@@ -289,7 +278,7 @@
     state.moveTimer = setInterval(function() {
       if (!state.element) { clearInterval(state.moveTimer); state.moveTimer = null; return; }
       if (state.dragging) return;
-      var r = visualTarget(state.element).getBoundingClientRect();
+      var r = state.element.getBoundingClientRect();
       var key = r.left + ',' + r.top + ',' + r.width + ',' + r.height;
       if (key !== last) { last = key; scheduleReposition(); }
     }, 200);
@@ -314,9 +303,6 @@
     }
   }
 
-  var badgeSelector = '[data-track-size],[data-grid-place-line],[data-grid-area-label],[data-grid-place-badge],' +
-    '[data-grid-overlay-notice],[data-grid-padlock],[data-grid-overlay] [data-grid-place-button],[data-drag-strip]';
-
   // reposition places every handle on the element's current viewport rect.
   function reposition() {
     if (!state.element) return;
@@ -325,7 +311,7 @@
       hide();
       return;
     }
-    var target = visualTarget(state.element);
+    var target = state.element;
     observeSize(target);
     var rect = target.getBoundingClientRect();
     if (state.frame) {
@@ -335,10 +321,10 @@
       state.frame.style.height = rect.height + 'px';
     }
     var small = rect.width < 48 || rect.height < 32 || getComputedStyle(target).display === 'list-item';
-    var obstacles = Array.prototype.map.call(getMountRoot().querySelectorAll(badgeSelector), function(label) {
+    var obstacles = Array.prototype.map.call(getMountRoot().querySelectorAll('[data-drag-strip]'), function(label) {
       return label.getBoundingClientRect();
     });
-    function overlapsBadge(x, y, size) {
+    function overlapsStrip(x, y, size) {
       return obstacles.some(function(b) {
         return b.left < x + size && b.right > x && b.top < y + size && b.bottom > y;
       });
@@ -350,7 +336,7 @@
       var gap = small ? 4 + size / 2 : 0;
       var x = rect.left + rect.width * def.ax + (2 * def.ax - 1) * gap - size / 2;
       var y = rect.top + rect.height * def.ay + (2 * def.ay - 1) * gap - size / 2;
-      h.style.display = state.suppressed === state.element || overlapsBadge(x, y, size) ||
+      h.style.display = overlapsStrip(x, y, size) ||
         (small && (def.ax === 0.5 || def.ay === 0.5)) ? 'none' : 'block';
       h.style.width = h.style.height = size + 'px';
       h.style.left = x + 'px';
@@ -369,13 +355,13 @@
       if (obstacles.length) {
         var positions = [gy, rect.top - 50, rect.bottom + 10, rect.bottom + 32, rect.top + 10];
         var clear = positions.some(function(y) {
-          if (y < 0 || y + 18 > window.innerHeight || overlapsBadge(mid - 9, y, 18)) return false;
+          if (y < 0 || y + 18 > window.innerHeight || overlapsStrip(mid - 9, y, 18)) return false;
           gy = y;
           return true;
         });
         if (!clear) { state.moveGrip.style.display = 'none'; return; }
       }
-      state.moveGrip.style.display = state.suppressed === state.element ? 'none' : 'block';
+      state.moveGrip.style.display = 'block';
       state.moveGrip.style.left = (mid - 9) + 'px';
       state.moveGrip.style.top = gy + 'px';
     }
@@ -440,7 +426,7 @@
     var raw = item.before[axis];
     var match = /^(?:\d*\.)?\d+(px|em|rem|%)$/i.exec(raw);
     if (!match) return { error: axis + ' is ' + raw + ', not a simple length or percentage' };
-    var unit = match[1].toLowerCase(), box = visualTarget(item.el), node = box, factor = 1;
+    var unit = match[1].toLowerCase(), box = item.el, node = box, factor = 1;
     if (unit === '%') {
       node = box.parentElement;
       var parent = node && getComputedStyle(node);
@@ -541,7 +527,7 @@
       return;
     }
 
-    var target = visualTarget(state.element);
+    var target = state.element;
     var rect = target.getBoundingClientRect();
     var cs = getComputedStyle(target);
     var st = getStore();
@@ -551,7 +537,7 @@
       for (var i = 0; i < selectedEls.length; i++) {
         var el = selectedEls[i];
         if (!el || !el.isConnected) continue;
-        var box = visualTarget(el);
+        var box = el;
         var er = box.getBoundingClientRect();
         var ecs = getComputedStyle(box);
         var eoid = el.getAttribute('data-devtool-oid');
@@ -1001,7 +987,7 @@
     var store = getStore();
     var oid = state.element.getAttribute(store.OID_ATTR);
     var deltas = store.read(oid) || d.props;
-    var cs = getComputedStyle(visualTarget(state.element));
+    var cs = getComputedStyle(state.element);
     var clientId = newClientId();
     var label = describeEdit(state.selector, cs);
 
@@ -1056,7 +1042,7 @@
     }
     scheduleReposition();
     if (!core || !core.send) return true;
-    var cs = getComputedStyle(visualTarget(element));
+    var cs = getComputedStyle(element);
     var clientId = newClientId();
     var sel = safeSelector(element);
     var sent = core.send('design_edit', {
@@ -1214,7 +1200,7 @@
       classes: Array.prototype.slice.call(element.classList),
       attributes: captureAttributes(element),
       text: (element.textContent || '').trim().substring(0, 100),
-      rect: { width: visualTarget(element).offsetWidth, height: visualTarget(element).offsetHeight }
+      rect: { width: element.offsetWidth, height: element.offsetHeight }
     };
   }
 
@@ -1269,15 +1255,11 @@
 
   window.__devtool_transform = {
     select: select,
-    suppressHandles: function(element) {
-      state.suppressed = element;
-      if (state.element) showHandles();
-    },
     hide: hide,
     revert: revert,
     restorePreview: restorePreview,
     // isVisible: handles are on screen for an element.
-    isVisible: function() { return !!state.element && state.suppressed !== state.element; },
+    isVisible: function() { return !!state.element; },
     // Pure snap helpers exposed for standalone unit testing.
     snapValue: snapValue,
     gridCandidates: gridCandidates

@@ -1,8 +1,0 @@
-{
-  "type":"style-keyframes-edit","name":"bounce","selector":"#ball","sheet":"/app.css","ruleCount":2,
-  "sourceMap":{"file":"src/motion.scss","line":23,"column":1},
-  "choice":"fork","forkName":"bounce-copy","users":["#ball","#other"],"selectors":[".ball"],
-  "diff":["40%: transform translateY(-8px) → translateY(-12px)"],
-  "notes":["Transform function lists differ across stops. Check interpolation. No automatic normalization was applied."],
-  "css":"@keyframes bounce-copy {\n  0% { transform: scale(1); }\n  40% { transform: translateY(-12px); }\n}"
-}

@@ -4,23 +4,13 @@ title: Move an element
 
 # Move an element
 
-1. In **Inspect**, select one element and choose **Base style** in **Scope**.
-2. Drag the **square grip** near the top-left corner to reorder siblings
-   or move into another container. For a visual offset that keeps the same
-   document order, drag the **round handle** instead.
-3. Watch the insertion line and destination label, such as `before li#l3`.
-   The panel becomes a strip with the live change and **Undo**. Release to
-   drop or press **Escape** to cancel.
-4. Check the preview and review **CHANGED**. Choose **Undo** beside the move
-   to remove just that request, or **Attach Changes** to include it for your AI.
+For a visual offset, drag the round handle in **Inspect**. Review the change in **CHANGED** and choose **Attach Changes**. The page keeps its document order.
 
-## Reorder with the keyboard
+## Reorder items on the board
 
-Open **Layers** beside **Re-select**. Use Up and Down to find a row,
-Right and Left to expand or collapse, and **Alt+Up** or **Alt+Down** to
-reorder siblings. You can also drag a row.
+1. In **Inspect**, select the container that holds the items. For a move between containers, select their common parent.
+2. Choose **Design ▾ › Redesign this element**.
+3. In **Properties**, find **Layers** and select the item. Use **Arrange › Up** or **Down** to change sibling order. You can also drag items on the board.
+4. Check the copy. Use board undo to reverse a move. Choose **Send to AI** to share the design and its changes.
 
-Within a flex or grid container, Inspect previews a reorder with CSS
-`order`. Other moves use a copy at the destination. Inspect explains
-when a preview is unsafe. See [move previews](../on-page-design.md#move-previews)
-for the limits.
+For placement within a grid, select a direct grid child in Inspect and choose **Open in Redesign** beside **grid-column**, **grid-row** or **grid-area**. The board selects that child and includes its grid.

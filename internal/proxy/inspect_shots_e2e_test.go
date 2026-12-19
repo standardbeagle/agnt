@@ -78,8 +78,9 @@ func TestE2E_Inspect_EditorShots(t *testing.T) {
 	shot("03-shadow-editor")
 	open("hero", "background-image", "[data-gradient-button]")
 	shot("04-gradient-editor")
-	open("grid", "grid-template-columns", "[data-grid-button]")
+	openRedesignRow(t, ctx, "grid", "grid-template-columns", "[data-grid-editor]")
 	shot("05-grid-editor")
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate("__i.cw().__devtool_board.close()", nil)))
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
 	  se.open(cw.document.getElementById('c1'));
 	  setTimeout(function(){ ['c2','c3'].forEach(function(id){ if (se.addToSelection) se.addToSelection(cw.document.getElementById(id)); }); }, 300); })()`, &ignored),
@@ -87,8 +88,8 @@ func TestE2E_Inspect_EditorShots(t *testing.T) {
 	shot("06-multi-select")
 }
 
-// TestE2E_Inspect_EditorPopoversStayInPanel opens the font, shadow, gradient
-// and grid editors at panel widths 320 and 360, and requires each popover
+// TestE2E_Inspect_EditorPopoversStayInPanel opens the font, shadow
+// and gradient editors at panel widths 320 and 360, and requires each popover
 // inside the panel's content box (below the title bar and Scope row) and the
 // viewport (§5).
 func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
@@ -117,7 +118,6 @@ func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 			{"title", "font-family", "[data-font-button]", "[data-font-picker]"},
 			{"c1", "box-shadow", "[data-shadow-button]", "[data-shadow-editor]"},
 			{"hero", "background-image", "[data-gradient-button]", "[data-gradient-editor]"},
-			{"grid", "grid-template-columns", "[data-grid-button]", "[data-grid-editor]"},
 		} {
 			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(function(){
 			  var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
@@ -155,5 +155,48 @@ func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 			}
 			require.Empty(t, got.Where, "%s editor stays inside the panel's content box and the viewport at panel %d", c.prop, pw)
 		}
+	}
+}
+
+// Exercise the same lazy path as the review shots even without AGNT_INSPECT_SHOTS.
+func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string) {
+	t.Helper()
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(() => {
+	  const w = __i.cw(), se = w.__devtool_style_editor;
+	  w.__devtool_board.close();
+	  if (se.isOpen()) se.close();
+	  se.open(__i.page(%q));
+	  const action = __i.panel().querySelector('[data-redesign-property="%s"]');
+	  if (action.textContent !== 'Open in Redesign') throw Error('Missing redesign action');
+	  action.click();
+	})()`, id, prop), nil), cdp.Poll(fmt.Sprintf(`(() => {
+	  const w = __i.cw(), doc = w.__devtool_board.current();
+	  const panel = w.document.querySelector('[data-agnt-board]')?.shadowRoot;
+	  const item = __i.page('__devtool-board-spot')?.shadowRoot.querySelector('[data-b].sel');
+	  return !!item && !w.__devtool_style_editor.isOpen() &&
+	    doc.redesign.provenance[item.dataset.b].selector === %q &&
+	    !!panel?.querySelector('[data-board-tools][open] %s')?.offsetWidth;
+	})()`, "#"+id, editor), nil, cdp.WithPollingTimeout(25*time.Second))))
+}
+
+func TestE2E_Inspect_OpenInRedesign(t *testing.T) {
+	ctx := startInspectFixture(t, 1440, 900, shotsPage, "grid")
+	openRedesignRow(t, ctx, "grid", "grid-template-columns", "[data-grid-add]")
+	openRedesignRow(t, ctx, "hero", "clip-path", "[data-clip-preset=Triangle]")
+	openRedesignRow(t, ctx, "c1", "transform", "[data-transform-add]")
+}
+
+func TestE2E_Inspect_DesignToolsOnBoard(t *testing.T) {
+	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "layout")
+	for _, tc := range []struct{ id, prop, ready string }{
+		{"layout", "grid-template-areas", "[data-grid-areas-editor]"},
+		{"head", "grid-row", "[data-grid-place-editor]"},
+		{"badge", "animation-name", "[data-stop-declaration]"},
+		{"hero", "transition", "[data-motion-editor]"},
+		{"hero", "filter", "[data-filter-editor]"},
+		{"c1", "mix-blend-mode", "[data-blend-editor]"},
+		{"c2", "mask-image", "[aria-label=mask-size]"},
+	} {
+		t.Run(tc.prop, func(t *testing.T) { openRedesignRow(t, ctx, tc.id, tc.prop, tc.ready) })
 	}
 }

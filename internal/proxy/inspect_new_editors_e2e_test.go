@@ -9,7 +9,6 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
-	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,16 +33,8 @@ func newEditorFixture(t *testing.T) (context.Context, func(string), func(string)
 }
 
 func TestE2E_Inspect_AutoRepeat(t *testing.T) {
-	_, run, wait := newEditorFixture(t)
-	run(`se.open(grid); find('[data-property-control=grid-template-columns] [data-grid-button]').click(); return true;`)
-	wait(`!!__i.croot().querySelector('[data-auto-repeat]')`)
-	run(`return find('[data-grid-overlay-notice]').textContent.includes('auto-fill · 4 tracks at this width')`)
-	run(`var input=find('[data-grid-track-min-value]'); input.value='125'; input.dispatchEvent(new w.Event('input'));
-    if (se.getChanges().length || !grid.style.gridTemplateColumns.includes('125px')) return false;
-    input.dispatchEvent(new w.Event('change'));
-    return se.getChanges()[0].current==='repeat(auto-fill, minmax(125px, 1fr))' &&
-      find('[data-grid-overlay-notice]').textContent.includes('3 tracks');`)
-	run(`se.undo(); return grid.style.gridTemplateColumns==='repeat(auto-fill, minmax(100px, 1fr))';`)
+	ctx, _, _ := newEditorFixture(t)
+	openRedesignRow(t, ctx, "grid", "grid-template-columns", "[data-grid-track-min-value]")
 }
 
 func TestE2E_Inspect_ColourModels(t *testing.T) {
@@ -71,17 +62,4 @@ func TestE2E_Inspect_StyleClipboard(t *testing.T) {
 	wait(`__i.page('dest').style.opacity==='0.6'`)
 	run(`if (dest.style.padding!=='10px') return false; se.undo(); if(dest.style.padding || dest.style.opacity) return false;
     se.redo(); return dest.style.padding==='10px' && dest.style.opacity==='0.6';`)
-}
-
-func TestE2E_Inspect_EditText(t *testing.T) {
-	ctx, run, wait := newEditorFixture(t)
-	run(`se.open(el); return true;`)
-	var pt hitPoint
-	evalJSON(ctx, t, `return __i.at(__i.page('copy'));`, &pt)
-	require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(pt.X, pt.Y), cdp.MouseClickXY(pt.X, pt.Y, cdp.ClickCount(2))))
-	wait(`!!__i.croot().querySelector('[data-text-editor]')`)
-	require.NoError(t, cdp.Run(ctx, cdp.KeyEvent("After"), cdp.KeyEvent(kb.Enter)))
-	run(`if (el.textContent!=='After'||se.getChanges()[0].kind!=='text') return false;
-   se.undo(); if (el.textContent!=='Before') return false;
-   se.redo(); return el.textContent==='After' && se.attachChanges().changes[0].original==='Before';`)
 }

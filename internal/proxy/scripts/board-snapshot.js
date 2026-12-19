@@ -143,9 +143,21 @@
       return indices;
     }
 
-    function capture(el, source, progress) {
+    function capture(el, source, progress, focus) {
       var notes = Object.create(null), count = 0, pending = [], matched = new Map();
-      var unfinished = new Set(), animations = [];
+      var unfinished = new Set(), animations = [], markup = new Set();
+      var api = window.__devtool_provenance;
+      function recordMarkup(element, prov) {
+        if (!api) return;
+        markup.add(prov);
+        pending.push(Promise.resolve().then(function() {
+          return api.forElement(element);
+        }).then(function(result) {
+          if (markup.delete(prov)) prov.markup = result;
+        }, function(error) {
+          if (markup.delete(prov)) prov.markupOmission = error.message || 'Template lookup failed';
+        }));
+      }
       function captureAnimation(element, node, css) {
         var name = css.animationName;
         if (!name || name === 'none') return;
@@ -222,7 +234,7 @@
               rule.line = hit.line;
               rule.column = hit.column;
             }
-            if (progress) progress(pending.length - unfinished.size, pending.length);
+            if (progress) progress(ruleCount - unfinished.size, ruleCount);
           }));
         }
         return index;
@@ -252,6 +264,8 @@
           var path = host.safeGenerateSelector(element);
           if (!path) throw new Error('Cannot record a selector for ' + element.localName + '.');
           var prov = meta.provenance[n.id] = { selector: path, classes: Array.prototype.slice.call(element.classList), rules: [] };
+          if (focus && focus.element === element) focus.id = n.id;
+          recordMarkup(element, prov);
           n.staticNode = true;
           n.style = styles(css, parent && parent.css, note, prov);
           captureAnimation(element,n,css);
@@ -287,13 +301,15 @@
       doc.target = target;
       doc.redesign = meta;
       meta.baseline = doc.root;
-      var timer, mapped = Promise.all(pending);
+      var ruleCount = unfinished.size, timer, mapped = Promise.all(pending);
       if (pending.length) {
-        if (progress) progress(0, pending.length);
+        if (progress && ruleCount) progress(0, ruleCount);
         mapped = Promise.race([mapped, new Promise(function(resolve) {
           timer = window.setTimeout(function() {
             unfinished.forEach(function(rule) { rule.source = 'unmapped: did not finish within 15s'; });
             unfinished.clear();
+            markup.forEach(function(prov) { prov.markupOmission = 'Template lookup did not finish within 15s'; });
+            markup.clear();
             resolve();
           }, 15000);
         })]);

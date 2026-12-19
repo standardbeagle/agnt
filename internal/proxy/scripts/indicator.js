@@ -3727,25 +3727,18 @@
         elements.length + ' element' + (elements.length !== 1 ? 's' : '') + '\n' +
         escapeHtml(attachment.summary || '');
       popup.appendChild(sketchInfo);
-    } else if ((attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule' || attachment.type === 'style-keyframes-edit') && attachment.data) {
-      if (attachment.type === 'style-keyframes-edit') {
-        var preview = document.createElement('div');
-        preview.style.cssText = STYLES.attachmentPreviewElement;
-        preview.textContent = formatStyleRuleEditBlock(attachment.data);
-        popup.appendChild(preview);
-      } else {
-        // Style-edit / style-rule-edit preview - show diff of original -> current values
-        var styleInfo = document.createElement('div');
-        styleInfo.style.cssText = STYLES.attachmentPreviewElement;
-        var changes = attachment.data.changes || attachment.data.declarations || [];
-        var lines = ['<strong>' + escapeHtml(attachment.data.selector || attachment.type) + '</strong>'];
-        for (var ci = 0; ci < changes.length; ci++) {
-          var c = changes[ci];
-          lines.push(escapeHtml(c.property) + ': ' + (c.original ? escapeHtml(c.original) + ' \u2192 ' : '') + escapeHtml(c.current));
-        }
-        styleInfo.innerHTML = lines.join('\n');
-        popup.appendChild(styleInfo);
+    } else if ((attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule') && attachment.data) {
+      // Style-edit / style-rule-edit preview - show diff of original -> current values
+      var styleInfo = document.createElement('div');
+      styleInfo.style.cssText = STYLES.attachmentPreviewElement;
+      var changes = attachment.data.changes || attachment.data.declarations || [];
+      var lines = ['<strong>' + escapeHtml(attachment.data.selector || attachment.type) + '</strong>'];
+      for (var ci = 0; ci < changes.length; ci++) {
+        var c = changes[ci];
+        lines.push(escapeHtml(c.property) + ': ' + (c.original ? escapeHtml(c.original) + ' \u2192 ' : '') + escapeHtml(c.current));
       }
+      styleInfo.innerHTML = lines.join('\n');
+      popup.appendChild(styleInfo);
     } else if (attachment.type === 'audit' && attachment.data) {
       // Audit preview - show summary
       var auditInfo = document.createElement('div');
@@ -3810,7 +3803,7 @@
     if (attachment.type === 'screenshot') iconSvg = ICONS.screenshot;
     else if (attachment.type === 'sketch') iconSvg = ICONS.sketch;
     else if (attachment.type === 'audit') iconSvg = ICONS.audit;
-    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule' || attachment.type === 'style-keyframes-edit') iconSvg = ICONS.styleEdit;
+    else if (attachment.type === 'style-edit' || attachment.type === 'style-rule-edit' || attachment.type === 'style-new-rule') iconSvg = ICONS.styleEdit;
     icon.innerHTML = iconSvg;
     chip.appendChild(icon);
 
@@ -4116,21 +4109,12 @@
     var widths = widthLines(lines);
     var n = d.elements && d.elements.length || 1;
     var subject = n > 1 ? 'these ' + n + ' elements' : 'this element';
-    function quoteText(value) {
-      return JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    }
     var seChanges = d.changes || [];
     for (var sci = 0; sci < seChanges.length; sci++) {
       var sc = seChanges[sci];
-      if (sc.kind === 'text' || sc.property === 'text' && sc.kind === 'revert') {
-        lines.push('  text: ' + quoteText(sc.original) + ' → ' + quoteText(sc.current) + (sc.kind === 'revert' ? ' — revert the earlier change' : ''));
-        lines.push('    Find ' + quoteText(sc.original) + ' in the source for this element.');
-        lines.push("    rule: text node in the markup");
-        continue;
-      }
       var scope = sc.scope || 'inline';
       var how = sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '');
-      var suffix = sc.property === 'dom-position' ? '' : ' (' + (scope === 'inline' ? 'base style' : scope) + ')';
+      var suffix = ' (' + (scope === 'inline' ? 'base style' : scope) + ')';
       if (sc.kind === 'revert') suffix += ' — revert the earlier change';
       var src = sc.source;
       var parts = scope.split(' · ');
@@ -4190,8 +4174,6 @@
         lines.push('    rule: no base rule sets it; add one for ' + subject);
       } else if (src && src.none && !classEdit) {
         lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for ' + subject);
-      } else if (sc.property === 'dom-position') {
-        lines.push('    rule: document order in the markup');
       } else {
         lines.push('    rule: no stylesheet rule identified');
       }
@@ -4223,20 +4205,6 @@
   function formatStyleRuleEditBlock(data) {
     var d = data || {};
     var lines = [];
-    if (d.type === 'style-keyframes-edit') {
-      var map = d.sourceMap || {};
-      var instruction = d.choice === 'fork' ? 'fork as ' + d.forkName + ' and update animation-name only on ' + d.selector : 'change the shared rule in place';
-      lines.push('style-keyframes-edit: @keyframes ' + d.name + ' — ' + instruction);
-      lines.push('  rule: ' + d.sheet + (d.ruleCount > 1 ? ' (last of ' + d.ruleCount + ')' : ''));
-      if (map.file && map.line > 0) lines.push('  source: ' + map.file + ':' + map.line + (map.column > 0 ? ':' + map.column : ''));
-      else lines.push('  source: unmapped: ' + (map.reason || 'no source mapping was supplied for this keyframes rule'));
-      lines.push('  users: ' + d.users.join(', '));
-      if (d.selectors.length) lines.push('  selectors: ' + d.selectors.join(', '));
-      d.diff.forEach(function(line) { lines.push('  ' + line); });
-      d.notes.forEach(function(line) { lines.push('  note: ' + line); });
-      lines.push(d.css);
-      return lines.join('\n');
-    }
     var selector = d.selector || '';
     var matches = typeof d.matches === 'number' ? Math.round(d.matches) : 0;
     var elemWord = matches === 1 ? 'element' : 'elements';
@@ -4424,7 +4392,7 @@
         parts.push('- Sketch: ' + att.summary);
       } else if (att.type === 'style-edit') {
         parts.push(formatStyleEditBlock(att.data));
-      } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule' || att.type === 'style-keyframes-edit') {
+      } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule') {
         parts.push(formatStyleRuleEditBlock(att.data));
       } else if (att.type === 'audit') {
         // Format audit result as actionable markdown summary

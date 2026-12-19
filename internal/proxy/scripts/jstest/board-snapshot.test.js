@@ -1,15 +1,20 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder, shipped, withLazyEditor } from './load-bundle.js';
+import { loadModules, focusInspectRows, moduleOrder, withLazyEditor } from './load-bundle.js';
 
-let rt;
+const scripts = new Map();
+const modules = withLazyEditor(moduleOrder()).filter(n =>
+  /^(frames|core|ui-tokens|shadow-root|ui-kit|utils|page-dom|toast|sketch|board|board-place|style-editor-loader|style-editor|markup-walk|provenance|override-store|indicator.*|persona-chip|framework-detector|api-tracker|design|voice)$/.test(n));
+let runs = 0, rt;
 afterEach(() => {
   rt.window.__devtool_board.close();
   rt.close();
 });
 const tick = () => new Promise(resolve => setTimeout(resolve, 55));
 function boot(html = 'One', css = '') {
-  rt = loadModules(withLazyEditor(moduleOrder()), {
+  if (++runs % 12 === 0) globalThis.gc?.();
+  rt = loadModules(modules, {
+    scripts,
     html: '<!doctype html><style>' + css + '</style><main><article id="card" class="card">' + html + '</article></main>',
     before(w) {
       w.fetch = vi.fn(() => new Promise(() => {}));
@@ -20,9 +25,9 @@ function boot(html = 'One', css = '') {
   const w = rt.window, d = w.document, card = d.querySelector('#card'), main = card.parentNode;
   const api = {}, register = w.__devtool_style_editor_ext_register;
   w.__devtool_style_editor_ext_register = (name, factory) => register(name, host => (api[name] = factory(host)));
-  w.eval(shipped('style-editor-ext-source.js'));
-  w.eval(shipped('board-snapshot.js'));
-  return {w, d, card, main, B: w.__devtool_board, P: w.__devtool_board_place,
+  rt.runScript('style-editor-ext-source');
+  rt.runScript('board-snapshot');
+  return {w, d, card, main, api, B: w.__devtool_board, P: w.__devtool_board_place,
     capture: async (source = api.source, progress) => api['board-snapshot'].capture(card, source, progress)};
 }
 
@@ -106,6 +111,7 @@ it('keeps a failed capture notice off a new selection', async () => {
   const editor = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
   const warnings = [];
   w.__devtool_toast = {show: o => warnings.push(o.message)};
+  await focusInspectRows(w, []);
   editor.open(card);
   root.querySelector('#__devtool-style-redesign-btn').click();
   editor.setSelection([main]);
@@ -117,6 +123,7 @@ it('keeps a failed capture notice off a new selection', async () => {
 it('Inspect opens an editable board, holds the baseline across undo and reload and restores the page', {timeout:20000}, async () => {
   const {B, w, d, card, main} = boot('<b>One</b><i>Two</i>');
   const before = main.innerHTML;
+  await focusInspectRows(w, []);
   w.__devtool_style_editor.open(card);
   w.__devtoolGetMountRoot().querySelector('#__devtool-style-redesign-btn').click();
   await tick();
@@ -302,7 +309,7 @@ it('round-trips the frozen baseline and stable ids through board save and load',
 
 it('routes Inspect by board id and breakpoint with board-only history and no live operations', async () => {
   const {B, w, root, original, card} = await editingBoard();
-  w.eval(shipped('style-editor-ext-board-inspect.js'));
+  rt.runScript('style-editor-ext-board-inspect');
   const live = card.outerHTML;
   const heading = original.root.children[0];
   const field = prop => root.querySelector('[data-board-inspect] input[aria-label="' + prop + '"]');
@@ -364,7 +371,7 @@ it('routes Inspect by board id and breakpoint with board-only history and no liv
 
 it('ignores a superseded lazy load and preserves a rejected declaration in the board writer', async () => {
   const {B, w, root, original} = await editingBoard();
-  w.eval(shipped('style-editor-ext-board-inspect.js'));
+  rt.runScript('style-editor-ext-board-inspect');
   const api = await w.__devtool_style_editor._loadExtension('board-inspect');
   const mount = vi.spyOn(api, 'mount');
   B.select(original.root.id);
@@ -379,7 +386,7 @@ it('ignores a superseded lazy load and preserves a rejected declaration in the b
 
 it.each([false,true])('hands off the exact saved revision, concurrent edit = %s', async changed => {
   const {B, w, root, original} = await editingBoard();
-  w.eval(shipped('style-editor-ext-board-inspect.js'));
+  rt.runScript('style-editor-ext-board-inspect');
   w.__devtool_ensureHtml2canvas = () => Promise.reject(Error('no canvas'));
   const send = vi.fn();
   w.__devtool_indicator.setMessage = send;
@@ -494,7 +501,7 @@ it('formats the redesign prompt with quoted page content and only changed node e
 
 it('keeps inherited colour as a placeholder and folds rich text into the heading', async () => {
   const {w,B,root,start} = await editingBoard('<h2>Morning tide</h2>', '.card { color: rgb(15, 23, 42) }');
-  w.eval(shipped('style-editor-ext-board-inspect.js'));
+  rt.runScript('style-editor-ext-board-inspect');
   const field = await start();
   field.innerHTML = '<span><strong onclick="bad()">Evening</strong></span> tide';
   field.blur();
@@ -518,7 +525,7 @@ it('keeps inherited colour as a placeholder and folds rich text into the heading
 async function editingBoard(html = '<h2>Original</h2><img src="/old.png" alt="Orders">', css = '') {
   const env = boot(html, css);
   const { w, d, B, capture } = env;
-  w.eval(shipped('style-editor-ext-board-content.js'));
+  rt.runScript('style-editor-ext-board-content');
   const doc = await capture();
   B.open({doc, full:true});
   const root = d.querySelector('[data-agnt-board]').shadowRoot;
@@ -1018,18 +1025,22 @@ it('restores the original if its selector becomes ambiguous while placed', async
   expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('selector matches no component');
 });
 
+const toolTick = () => new Promise(resolve => setTimeout(resolve, 0));
 async function boardTool(prop, html = '<div>First</div><div>Second</div>', css = '.card{display:grid;grid-template-columns:100px 100px;grid-template-rows:100px;grid-template-areas:"a b"}') {
   const env = await editingBoard(html,css);
   const {w,B,root,original} = env;
   w.Element.prototype.getClientRects = function() { return [this.getBoundingClientRect()]; };
   for (const name of ['board-inspect','board-tools','grid-place','grid-areas','clip','effects','transform3d','autorepeat','keyframes']) {
-    w.eval(shipped('style-editor-ext-'+name+'.js'));
+    rt.runScript('style-editor-ext-'+name);
   }
+  // These cases exercise the Design tools, not the general CSS fields.
+  const groups = env.api['board-inspect'].sections;
+  for (const name of Object.keys(groups)) delete groups[name];
   B.select(prop === 'grid-column' ? original.root.children[0].id : original.root.id);
-  await tick();
+  await toolTick();
   const tools = root.querySelector('[data-board-tools]');
   tools.open = true;
-  await tick();
+  await toolTick();
   // jsdom does not apply a shadow stylesheet to computed layout.
   if (prop === 'grid-column') {
     const parent = root.querySelector('[data-b="'+original.root.id+'"]');
@@ -1038,7 +1049,7 @@ async function boardTool(prop, html = '<div>First</div><div>Second</div>', css =
     parent.firstElementChild.style.gridRow = 'auto';
   }
   tools.querySelector('[data-board-tool="'+prop+'"]').click();
-  await tick();
+  await toolTick();
   const get = selector => {
     const el = root.querySelector(selector);
     expect(el, selector+' '+(root.querySelector('.toast')?.textContent||'')+' '+tools.textContent.slice(-140)).toBeTruthy();
@@ -1072,7 +1083,7 @@ it.each([
     input.value = text;
     input.dispatchEvent(new w.Event('change'));
   } else button.click();
-  await tick();
+  await toolTick();
   const msg = B.buildRequest(B.current(),['card.html','card.json']);
   expect(msg,root.querySelector('.toast')?.textContent).toContain('base '+changed+' ');
   expect(msg).toContain(' → ');
@@ -1129,7 +1140,7 @@ it('drags clip handles only in the canvas shadow root and invalidates them on un
   for (const [type,x] of [['pointerdown',160],['pointermove',191],['pointerup',191]]) {
     (type==='pointerdown' ? handle : w.document).dispatchEvent(new w.MouseEvent(type,{bubbles:true,composed:true,clientX:x,clientY:80}));
   }
-  await tick();
+  await toolTick();
   expect(B.current().root.style.clipPath).toContain('60%');
   expect(card.style.clipPath).toBe('');
   B.undo();
@@ -1152,7 +1163,7 @@ it('captures a single readable document animation, independent of the live keyfr
   const timeline = {};
   Object.defineProperty(d,'timeline',{value:timeline});
   card.getAnimations = () => [{animationName:'appear',effect:{},timeline}];
-  w.eval(shipped('style-editor-ext-keyframes.js'));
+  rt.runScript('style-editor-ext-keyframes');
   const doc = await capture();
   expect(doc.root.animationOmission).toBeUndefined();
   expect(B.compileCSS(doc)).toContain('@keyframes agb-s1-appear{0%{opacity:0;}100%{opacity:1;}}');
@@ -1188,7 +1199,7 @@ it.each(['transition','animation'])('commits a %s duration through the motion co
   const input = get('[data-motion-editor] [data-effect-field=duration]');
   input.value = '1s';
   input.dispatchEvent(new w.Event('change',{bubbles:true}));
-  await tick();
+  await toolTick();
   expect(B.buildRequest(B.current(),['card.html','card.json'])).toContain('base '+prop+'-duration ');
   B.undo();
   expect(B.current().root).toEqual(original.root);
@@ -1198,7 +1209,7 @@ it('keeps clip CSS editable when the geometry is transformed', async () => {
   const {tools,get,B,original} = await boardTool('clip-path','Shape','.card{clip-path:circle(40%)}');
   get('[data-b=s1]').style.transform = 'rotate(30deg)';
   get('[data-board-tool="clip-path"]').click();
-  await tick();
+  await toolTick();
   expect(tools.textContent).toContain('Cannot map handles');
   expect(get('[aria-label="clip-path CSS"]').value).toBe('circle(40%)');
   expect(B.current().root).toEqual(original.root);
@@ -1212,7 +1223,7 @@ it('edits the auto-fill minimum without flattening repeat or touching the origin
   input.dispatchEvent(new w.Event('input',{bubbles:true}));
   expect(card.style.gridTemplateColumns).toBe('');
   input.dispatchEvent(new w.Event('change',{bubbles:true}));
-  await tick();
+  await toolTick();
   expect(B.current().root.style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(140px, 1fr))');
   B.undo();
   expect(B.current().root).toEqual(original.root);
@@ -1229,12 +1240,12 @@ it.each([false,true])('mask upload uses a stored path and refuses a stale select
   [...tools.querySelectorAll('button')].find(b=>b.textContent==='Upload layer').click();
   B.saveCurrent();
   expect(root.querySelector('.toast').textContent).toMatch(/before saving/);
-  await tick();
+  await vi.waitFor(() => expect(socket.sent.some(f => (f.data || f).action === 'asset_put')).toBe(true));
   const data = socket.sent.map(f=>f.data||f).find(x=>x.action==='asset_put');
   const path = 'assets/'+'c'.repeat(32)+'.png';
   if (stale) B.select(original.root.children[0].id);
   socket.onmessage({data:JSON.stringify({type:'board_response',request_id:data.request_id,result:{path}})});
-  await tick();
+  await toolTick();
   if (!stale) {
     expect(B.current().root.style.maskImage).toBe('url("'+path+'")');
     expect(B.toHTML(B.current())).toContain('mask-image:url("'+path+'")');
@@ -1246,7 +1257,7 @@ it.each([false,true])('mask upload uses a stored path and refuses a stale select
 
 it('keeps an ambiguous animation out of the board and gives a reason', async () => {
   const {w,capture} = boot('Moving','@keyframes appear {to {opacity:1}} @keyframes appear {to {opacity:0}} .card {animation-name:appear}');
-  w.eval(shipped('style-editor-ext-keyframes.js'));
+  rt.runScript('style-editor-ext-keyframes');
   const doc = await capture();
   expect(doc.root.keyframes).toBeUndefined();
   expect(doc.root.style.animationName).toBeUndefined();
@@ -1264,4 +1275,245 @@ it('never infers a winning rule from the contributor list', async () => {
   expect(request()).toContain('→ "4px" (unmapped: no verified winning declaration)');
   delete doc.redesign.provenance.s1.sources;
   expect(request()).toContain('→ "blue" (unmapped: no verified winning declaration)');
+});
+
+it.each([
+  ['grid-template-columns', '[data-grid-add]'],
+  ['clip-path', '[data-clip-preset=Triangle]'],
+  ['transform', '[data-transform-add]']
+])('opens %s in Redesign on the captured node', async (prop, ready) => {
+  const {w, B, card, d} = boot('<div>One</div>', '.card{display:grid;grid-template-columns:100px 100px}');
+  let finishFont;
+  w.__devtool_sketch.loadHandFont = () => new Promise(resolve => { finishFont = resolve; });
+  await focusInspectRows(w, [prop]);
+  w.Element.prototype.getClientRects = function() { return [this.getBoundingClientRect()]; };
+  for (const name of ['board-inspect','board-tools','clip','effects','transform3d']) rt.runScript('style-editor-ext-'+name);
+  w.__devtool_style_editor.open(card);
+  const root = w.__devtoolGetMountRoot();
+  const action = root.querySelector('[data-redesign-property="'+prop+'"]');
+  expect(action.textContent).toBe('Open in Redesign');
+  action.click();
+  await vi.waitFor(() => {
+    const shadow = d.querySelector('[data-agnt-board]')?.shadowRoot;
+    expect(shadow?.querySelector('[data-board-tools] '+ready), shadow?.querySelector('[data-board-tools]')?.textContent).toBeTruthy();
+  });
+  finishFont();
+  await toolTick();
+  expect(d.querySelector('[data-agnt-board]').shadowRoot.querySelector('[data-board-tools] '+ready)).toBeTruthy();
+  expect(B.current().redesign.provenance[B.current().root.id].selector).toBe('#card');
+  expect(w.__devtool_style_editor.isOpen()).toBe(false);
+});
+
+it('records template evidence per node and seals omissions at the mapping deadline', async () => {
+  const {capture,w,card,P} = boot('<p>Hi</p>');
+  let finish, expire, seal;
+  // Keep the capture alive after expiry, before normalize clones provenance.
+  const original = P.seal;
+  P.seal = fp => new Promise(resolve => { seal = () => resolve(original(fp)); });
+  const timer = w.setTimeout;
+  w.setTimeout = (fn,ms) => ms === 15000 ? (expire = fn, 99) : timer(fn,ms);
+  w.__devtool_provenance.forElement = el => el === card ? Promise.resolve({file:'card.php'}) :
+    new Promise(resolve => { finish = resolve; });
+  const pending = capture();
+  await toolTick();
+  expire();
+  finish({file:'late.php'});
+  await toolTick();
+  seal();
+  const doc = await pending, map = doc.redesign.provenance, child = map[doc.root.children[0].id];
+  expect(map[doc.root.id].markup.file).toBe('card.php');
+  expect(child.markupOmission).toMatch(/15s/);
+  expect(child.markup).toBeUndefined();
+});
+
+it('rejects stale hints and waits for template evidence before attaching', async () => {
+  const {w,card,main} = boot();
+  const se = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
+  await focusInspectRows(w, ['width']);
+  const pending = [];
+  w.__devtool_provenance.forElement = el => new Promise(resolve => pending.push({el,resolve}));
+  w.__devtool_provenance.hintRow = vi.fn(m => w.document.createTextNode(m.file));
+  se.open(card);
+  se.setSelection([main]);
+  pending.shift().resolve({file:'old.php'});
+  pending.shift().resolve({file:'main.php'});
+  await toolTick();
+  expect(w.__devtool_provenance.hintRow).toHaveBeenCalledTimes(1);
+  expect(root.textContent).not.toContain('old.php');
+  expect(root.textContent).toContain('main.php');
+  const send = w.__devtool_indicator.addAttachment = vi.fn();
+  se.editProperty('width','120px');
+  se.attachStyleEdits();
+  await toolTick();
+  expect(send).not.toHaveBeenCalled();
+  pending.forEach(m => m.resolve({file:'main.php'}));
+  await vi.waitFor(() => expect(send).toHaveBeenCalledWith('style-edit',expect.objectContaining({markup:{file:'main.php'}})));
+});
+
+it.each([
+  ['perspective(50rem)', 'distance', '51', 'perspective(51rem)'],
+  ['rotateX(.5turn)', 'angle', '1', 'rotateX(1turn)'],
+  ['rotateY(2rad)', 'angle', '3', 'rotateY(3rad)'],
+  ['rotateZ(10grad)', 'angle', '15', 'rotateZ(15grad)'],
+  ['rotate3d(1, 2, 3, 45deg)', 'z', '4', 'rotate3d(1, 2, 4, 45deg)'],
+  ['translateZ(-2em)', 'z', '5', 'translateZ(5em)'],
+  ['translate3d(30%, 4vw, 1rem)', 'y', '6', 'translate3d(30%, 6vw, 1rem)'],
+  ['scaleZ(2)', 'z', '3', 'scaleZ(3)'],
+  ['scale3d(1, 2, 3)', 'y', '4', 'scale3d(1, 4, 3)'],
+])('round trips and edits %s', async (css, field, next, expected) => {
+
+  const {get, B, w, card} = await boardTool('transform', 'Card', '.card{transform:'+css+'}');
+  const input = get('[data-transform-field="'+field+'"]');
+  input.value = next;
+  input.dispatchEvent(new w.Event('change'));
+  await toolTick();
+  expect(B.current().root.style.transform).toBe(expected);
+  expect(w.getComputedStyle(card).transform).toBe(css);
+});
+
+it('focuses the exact grid child when opening placement from a row', async () => {
+  const {w,d,card,B} = boot('<div>First</div><div id="second">Second</div>', '.card{display:grid;grid-template-columns:100px 100px}');
+  await focusInspectRows(w,['grid-row']);
+  w.Element.prototype.getClientRects = function() { return [this.getBoundingClientRect()]; };
+  for (const name of ['board-inspect','board-tools','grid-place']) rt.runScript('style-editor-ext-'+name);
+  w.__devtool_style_editor.open(card.lastElementChild);
+  w.__devtoolGetMountRoot().querySelector('[data-redesign-property="grid-row"]').click();
+  await vi.waitFor(() => {
+    const panel = d.querySelector('[data-agnt-board]')?.shadowRoot;
+    expect(panel?.querySelector('[data-board-tools] [aria-label="grid-row CSS"]')).toBeTruthy();
+  });
+  const selected = d.getElementById('__devtool-board-spot').shadowRoot.querySelector('[data-b].sel');
+  expect(selected.dataset.b).toBe(B.current().root.children[1].id);
+  expect(B.current().redesign.provenance[selected.dataset.b].selector).toBe('#second');
+});
+
+it.each([
+  ['multiple', 'Select one page element'],
+  ['moved', 'omitted from the snapshot'],
+  ['parent', 'direct child of the same grid'],
+  ['omitted', 'omitted from the snapshot'],
+  ['open', 'Close the open board'],
+  ['stale', '']
+])('refuses a %s handoff', async (mode, reason) => {
+  const {w,card,main,B,api} = boot('<div>One</div><input>', '.card{display:grid;grid-template-columns:100px 100px}');
+  const child = mode === 'omitted' ? card.lastElementChild : card.firstElementChild;
+  const se = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
+  await focusInspectRows(w,['grid-row']);
+  se.open(child);
+  if (mode === 'multiple') se.setSelection([child,card.lastElementChild]);
+  const open = vi.spyOn(B,'open').mockImplementation(() => {});
+  if (mode === 'moved') {
+    const snapshot = api['board-snapshot'], capture = snapshot.capture;
+    snapshot.capture = async (...args) => {
+      const doc = await capture(...args);
+      main.appendChild(child);
+      return doc;
+    };
+  }
+  if (mode === 'open') vi.spyOn(B,'isOpen').mockReturnValue(true);
+  const action = root.querySelector('[data-redesign-property="grid-row"]');
+  action.click();
+  if (mode === 'parent') card.style.display = 'block';
+  if (mode === 'stale') se.setSelection([main]);
+  await vi.waitFor(() => expect(action.disabled).toBe(false));
+  if (reason) expect(root.textContent).toContain(reason);
+  expect(se.isOpen()).toBe(true);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('records template lookup errors without discarding the captured node', async () => {
+  const {w,capture} = boot();
+  w.__devtool_provenance.forElement = async () => { throw Error('Mapping unavailable'); };
+  const doc = await capture();
+  expect(doc.redesign.provenance[doc.root.id].markupOmission).toBe('Mapping unavailable');
+});
+
+it('previews filter slider inputs on the board and commits only on change', async () => {
+  const {w,B,get,original,card} = await boardTool('filter','Card','.card{filter:blur(3px)}');
+  const slider = get('[data-filter-slider=blur]');
+  const copy = get('[data-b="'+original.root.id+'"]');
+  for (const value of ['5','8']) {
+    slider.value = value;
+    slider.dispatchEvent(new w.Event('input'));
+    expect(copy.style.filter).toBe('blur('+value+'px)');
+    expect(card.style.filter).toBe('');
+    expect(B.current().root).toEqual(original.root);
+  }
+  slider.dispatchEvent(new w.Event('change'));
+  await toolTick();
+  expect(B.current().root.style.filter).toBe('blur(8px)');
+  B.undo();
+  expect(B.current().root).toEqual(original.root);
+});
+
+it('preserves timing functions and sibling transitions through a board duration edit', async () => {
+  const css = 'opacity 2s steps(3, end), color 1s linear(0, 1)';
+  const {w,B,get,original} = await boardTool('transition','Card','.card{transition:'+css+';transition-duration:2s,1s}');
+  const input = get('[data-motion-editor] [data-effect-field=duration]');
+  input.value = '40ms';
+  input.dispatchEvent(new w.Event('change'));
+  await toolTick();
+  expect(B.current().root.style.transition).toBe(css.replace('2s','40ms'));
+  B.undo();
+  expect(B.current().root).toEqual(original.root);
+});
+
+it('keeps the attachment immutable when navigation flushes a pending template lookup', async () => {
+  const {w,card} = boot();
+  const se = w.__devtool_style_editor;
+  await focusInspectRows(w,['width']);
+  se.open(card);
+  const send = w.__devtool_indicator.addAttachment = vi.fn();
+  let finish;
+  w.__devtool_provenance.forElement = () => new Promise(resolve => { finish = resolve; });
+  se.editProperty('width','120px');
+  const pending = se.attachStyleEdits();
+  w.dispatchEvent(new w.Event('beforeunload',{cancelable:true}));
+  expect(send).toHaveBeenCalledTimes(1);
+  finish({file:'late.php'});
+  await pending;
+  await toolTick();
+  expect(send.mock.calls[0][1].markup).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('omits template evidence for an element detached before Attach', async () => {
+  const {w,card} = boot();
+  const se = w.__devtool_style_editor;
+  await focusInspectRows(w,['width']);
+  se.open(card);
+  const send = w.__devtool_indicator.addAttachment = vi.fn();
+  const lookup = w.__devtool_provenance.forElement = vi.fn(async () => ({file:'gone.php'}));
+  se.editProperty('width','120px');
+  card.remove();
+  await se.attachStyleEdits();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(send.mock.calls[0][1].markup).toBeUndefined();
+});
+
+it('requires exact browser matrix equality again at Apply on the board', async () => {
+  const matrix = 'matrix(1,0,0,1,2,3)';
+  const {w,B,get,original,tools} = await boardTool('transform','Card','.card{transform:'+matrix+'}');
+  let exact = false;
+  // jsdom has no browser matrix resolver. Exercise a one-bit disagreement.
+  w.DOMMatrix = class {
+    constructor(css) { this.css = css; }
+    toFloat64Array() {
+      return Float64Array.of(this.css === matrix || exact ? 1 : 1 + Number.EPSILON);
+    }
+  };
+  const check = get('[data-transform-decompose]');
+  check.click();
+  expect(tools.textContent).toContain('do not reproduce the matrix exactly');
+  exact = true;
+  check.click();
+  const apply = get('[data-transform-apply]');
+  exact = false;
+  apply.click();
+  expect(B.current().root).toEqual(original.root);
+  exact = true;
+  apply.click();
+  await toolTick();
+  expect(B.current().root.style.transform).toBe('translate(2px, 3px)');
 });

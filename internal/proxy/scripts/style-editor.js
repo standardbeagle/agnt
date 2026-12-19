@@ -143,7 +143,6 @@
     shadowModels: [],
     activeShadowRefresh: null,
     activeGradientRefresh: null,
-    activeGridRefresh: null,
     // §4 Narrow-only elements keyed by xpath+fingerprint:
     // { [key]: { key, xpath, fingerprint, selector, text, changes: [], originalValues: {} } }
     narrowOnly: {},
@@ -175,7 +174,6 @@
     if (prop.indexOf('--') !== 0) {
       try { el.style[cssPropToCamel(prop)] = ''; } catch (e) { /* ignore */ }
     }
-    if (prop === 'grid-area' && extensions['grid-areas']) extensions['grid-areas'].restorePlacement(el);
     var lhs = SHORTHAND_LONGHANDS && SHORTHAND_LONGHANDS[prop];
     if (lhs && lhs.length) {
       for (var i = 0; i < lhs.length; i++) {
@@ -309,7 +307,7 @@
       var re = state.ruleEdits[ri];
       if (re && !re.attached && !re.converted) total++;
     }
-    return total + pendingKeyframes().length;
+    return total;
   }
 
   function activeSelection() {
@@ -335,26 +333,6 @@
       state.outlineContainer.parentNode.removeChild(state.outlineContainer);
     }
     state.outlineContainer = null;
-  }
-
-  // Only geometry and temporary visual probes follow the inert stand-in.
-  // Selection, source lookup and history always refer to the page node.
-  function visualTarget(el) {
-    return extensions.layout ? extensions.layout.visualTarget(el) : el;
-  }
-
-  // Keep the selection intact while an editor owns the on-page controls.
-  var handleOwner;
-  function claimHandles(el) {
-    function change(owner) {
-      handleOwner = owner;
-      var transform = window.__devtool_transform;
-      if (transform && transform.suppressHandles) transform.suppressHandles(owner && owner.element);
-      updateSelectionOutlines();
-    }
-    var claim = { element: el };
-    change(claim);
-    return function() { if (handleOwner === claim) change(null); };
   }
 
   function updateSelectionOutlines() {
@@ -385,7 +363,7 @@
     var container = state.outlineContainer;
     container.innerHTML = '';
     var bounds = sel.map(function(el) {
-      return el && el.isConnected && el.getBoundingClientRect && visualTarget(el).getBoundingClientRect();
+      return el && el.isConnected && el.getBoundingClientRect && el.getBoundingClientRect();
     });
     for (var i = 0; i < sel.length; i++) {
       var el = sel[i], rect = bounds[i];
@@ -419,58 +397,7 @@
         box.style.border = '2px dashed #d97706';
       }
       container.appendChild(box);
-      if ((!handleOwner || handleOwner.element !== el) && !state.editTarget && sel.length === 1 && state.scope === 'base') {
-        var grip = document.createElement('button');
-        grip.textContent = '⠿';
-        grip.title = 'Drag to move in the layout';
-        grip.setAttribute('aria-label', grip.title);
-        grip.setAttribute('data-layout-move-grip', '');
-        grip.style.cssText = 'position:fixed;box-sizing:border-box;padding:0;width:20px;height:20px;border:1px solid white;border-radius:4px;pointer-events:auto;touch-action:none;cursor:grab;color:white;background:' + TOKENS.colors.primary;
-        grip.addEventListener('pointerdown', startLayoutDrag);
-        box.appendChild(grip);
-        placeLayoutGrip(grip, rect, mount, visualTarget(el));
-      }
     }
-  }
-
-  // Keep the grip outside the content whenever the viewport and UI allow.
-  function placeLayoutGrip(grip, rect, mount, target) {
-    var list = getComputedStyle(target).display === 'list-item';
-    var size = list || rect.width < 48 || rect.height < 32 ? 14 : 20;
-    grip.style.width = grip.style.height = size + 'px';
-    grip.style.lineHeight = size - 2 + 'px';
-    var obstacles = [];
-    if (state.panel && state.panel.isConnected) obstacles.push(state.panel.getBoundingClientRect());
-    var pal = mount && mount.querySelector ? mount.querySelector('#__devtool-palette') : null;
-    if (!pal) pal = document.getElementById('__devtool-palette');
-    if (pal && pal.getClientRects && pal.getClientRects().length) obstacles.push(pal.getBoundingClientRect());
-    // Includes the round offset handle (data-transform-handle="move").
-    var handles = mount.querySelectorAll('[data-transform-handle]');
-    for (var h = 0; h < handles.length; h++) {
-      if (handles[h].getClientRects().length) obstacles.push(handles[h].getBoundingClientRect());
-    }
-    function pick(candidates, blocked) {
-      return window.__devtool_page.bestPlacement([target], candidates, size, size,
-        window.innerWidth, window.innerHeight, blocked);
-    }
-    var inside = { x: rect.left + 6, y: rect.top + 6 };
-    var prev = target.previousSibling;
-    var besideText = size === 14 && !list && prev && prev.nodeType === 3 && prev.textContent.trim();
-    var pos = pick([
-      { x: besideText ? rect.right + 10 : rect.left - (list ? 42 : 28), y: rect.top },
-      { x: rect.left, y: rect.top - 22 },
-      { x: rect.right - size, y: rect.top - 22 },
-      { x: rect.left, y: rect.top - 28 },
-      { x: rect.right - size, y: rect.top - 28 },
-      { x: rect.left, y: rect.bottom + 8 },
-      { x: besideText ? rect.left - 28 : rect.right + 10, y: rect.top }
-    ], obstacles.concat(rect)) || pick([
-      inside, { x: rect.right - size - 6, y: inside.y },
-      { x: inside.x, y: rect.bottom - size - 6 },
-      { x: rect.right - size - 6, y: rect.bottom - size - 6 }
-    ], obstacles) || inside;
-    grip.style.left = pos.x + 'px';
-    grip.style.top = pos.y + 'px';
   }
 
   function scheduleOutlineUpdate() {
@@ -505,38 +432,6 @@
   var extensions = Object.create(null);
   var extensionFactories = Object.create(null);
   var extensionLoads = Object.create(null);
-  var layersOpen = false;
-
-  // Extension boundary. Readers return live selection, scope and panel state.
-  // select follows Re-select. queueMove takes serializable change data plus
-  // local apply/restore callbacks which never enter the attachment. The rest
-  // are shared panel primitives, selector and source lookup, and notices.
-  // Effects share the CSS tokenizer, visual guards and scoped preview path.
-  // change reads a snapshot for the current scope. commitProperties groups sibling
-  // longhands in one history step. A move continues through the handle's override store
-  // and queueResize so undo restores the previous override and move note.
-  // savedOff keeps disabled functions available after Attach clears the queue.
-  // watchMenu owns dismissal and refresh after history navigation.
-  function pendingKeyframes() {
-    return extensions && extensions.keyframes ? extensions.keyframes.pending() : [];
-  }
-
-  function openKeyframes(anchor, name) {
-    var el = state.selectedElement;
-    Promise.all([loadExtension('keyframes'), loadExtension('effects')]).then(function(apis) {
-      if (anchor.isConnected && el === state.selectedElement) apis[0].open(anchor, name, apis[1]);
-    }, function() { /* loadExtension already displayed the error */ });
-  }
-
-  function commitParentStyle(parent, property, value) {
-    if (state.scope !== 'base' || state.editTarget || getSelection().length !== 1 ||
-        state.selectedElement.parentElement !== parent || isElementLockedByFrame(parent) ||
-        (state.frameClient && state.frameClient.active)) return false;
-    applyMultiStyleEdit([parent], property, [value], undefined, undefined,
-      { commitStep: true, parentEditChild: state.selectedElement });
-    return true;
-  }
-
   function extensionHost() {
     return {
       load: loadExtension,
@@ -548,31 +443,12 @@
       copiedChanges: function() {
         return state.changes.filter(function(c) { return c.scope === editScopeLabel(); });
       },
-      queueText: function(el, change) { return queueRequests([{ element: el, change: change }]); },
       editableSelection: function() {
         return !state.editTarget && !(state.frameClient && state.frameClient.active) &&
           !getSelection().some(isElementLockedByFrame);
       },
       overlayZ: SE_Z.panel - 1, sheetLabel: sheetLabel, parseColor: parseColor, formatColor: formatRgbOrRgba,
-      openKeyframes: openKeyframes, scopedOid: scopedOid,
-      keyframeNotice: function(text) { showNotice('warning', 'Keyframes', text); },
-      keyframeBlocked: function(el, property) {
-        return el.style.getPropertyPriority(property) === 'important' || hasAnyImportantRuleForElement(el, property);
-      },
-      keyframeAllowed: function() {
-        return !state.editTarget && activeSelection().length === 1 && editScopeLabel() === 'inline' &&
-          !(state.frameClient && state.frameClient.active) && !isElementLockedByFrame(state.selectedElement);
-      },
-      recordKeyframes: function(step) {
-        state.history.push({ id: nextHistoryId(), keyframes: step });
-        state.redo = [];
-        updateAttachButton();
-      },
-      resetKeyframes: function(record) {
-        state.history = state.history.filter(function(e) { return !e.keyframes || e.keyframes.record !== record || e.attached; });
-        state.redo = state.redo.filter(function(e) { return !e.keyframes || e.keyframes.record !== record; });
-        updateAttachButton();
-      },
+      scopedOid: scopedOid,
       wins: declarationWins, chooseWidth: chooseWidth,
       specificity: selectorSpecificity, declaration: readRuleDeclForProp,
       widthRules: function(el, prop, entries, visit) {
@@ -595,27 +471,13 @@
       scopeCondition: scopeCondition, scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
       // Hover replay reuses forced-state selectors and the scoped rule map.
       flushScoped: flushScoped, containerMatches: containerMatches, hoverCss: pageStateCss, forceAttribute: FORCE_STATE_ATTR, oidAttribute: SCOPE_OID_ATTR,
-      hasHover: function(el) {
-        var rules = scopedRules[el.getAttribute(SCOPE_OID_ATTR)];
-        return !!(rules && rules[':hover'] && Object.keys(rules[':hover']).length);
-      },
       change: function(prop) {
         return snapshotLedger([prop], editScopeLabel()).changes.map(function(c) { return c.change; })[0];
       },
-      savedOff: function(prop) {
-        return getSavedShadowModel(state.selectedElement, prop, editScopeLabel()) || [];
+      importantDeclaration: function(el, property) {
+        return el.style.getPropertyPriority(property) === 'important' || hasAnyImportantRuleForElement(el, property);
       },
-      canGroupMask: function() {
-        return !state.editTarget && getSelection().length === 1 && !(state.frameClient && state.frameClient.active);
-      },
-      commitProperties: commitExtensionProperties,
-      commitIsolation: function(parent, value) {
-        return commitParentStyle(parent, 'isolation', value);
-      },
-      commitPerspective: function(parent) {
-        return commitParentStyle(parent, 'perspective', '800px');
-      },
-      commitMove: queueResize,
+      commitPaste: commitPaste,
       watchMenu: function(close, refresh) {
         if (state.activeMenuCloser) state.activeMenuCloser(false);
         state.activeMenuCloser = close;
@@ -626,21 +488,11 @@
         };
       },
       selectedElement: function() { return state.selectedElement; },
-      visualTarget: visualTarget,
-      claimHandles: claimHandles,
       selection: getSelection, isOpen: isOpen, scope: function() { return state.scope; },
       panel: function() { return state.panel; },
       select: function(el) {
         reselectElement(el, safeGenerateSelector(el), generateXPath(el), captureElementScreenshot(el));
       },
-      queueMove: function(element, change, apply, restore, valid, repeat, sameItems) {
-        repeatDrops.set(change, repeat);
-        moveChecks.set(change, valid);
-        return queueRequests([{ element: element, change: change, apply: apply, restore: restore, sameItems: sameItems }]);
-      },
-      endCopyPreview: endMovePreview,
-      previewChanged: notifyTransformMoved,
-      setSurfacesPassThrough: setSurfacesPassThrough,
       popoverClose: popoverClose, styleIconButton: styleIconButton,
       placeMenu: placeMenu, TOKENS: TOKENS, SE_Z: SE_Z, createSection: createSection,
       safeGenerateSelector: safeGenerateSelector, authoredSourceFor: authoredSourceFor,
@@ -651,39 +503,9 @@
       grid: {
         source: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
         tracks: GridTracksControl, trackGuard: makeGridGuardOpts, addTrack: withGridTrack, sizes: parseResolvedTrackSizes, gap: readResolvedGapPx,
-        overlay: createGridOverlay, panel: gridPanel, limit: GRID_OVERLAY_MAX_TRACKS,
-        menu: function(close, refresh) {
-          if (close && state.activeMenuCloser) state.activeMenuCloser(false);
-          state.activeMenuCloser = close;
-          state.activeGridRefresh = refresh;
-        },
-        commit: function(property, value) {
-          applyInlineStyleEdit(property, value, undefined, undefined, { commitStep: true });
-          refreshRowForProperty(property);
-        },
-        locked: function(el) { return (state.frameClient && state.frameClient.active) || isElementLockedByFrame(el); },
-        assign: function(children, values) {
-          if ((state.frameClient && state.frameClient.active) || children.some(isElementLockedByFrame)) return false;
-          applyMultiStyleEdit(children, 'grid-area', values, undefined, undefined,
-            { commitStep: true, gridParent: state.selectedElement });
-          return true;
-        }
+        overlay: createGridOverlay, limit: GRID_OVERLAY_MAX_TRACKS
       },
-      detectReactComponent: detectReactComponent,
-      showNotice: function(root, text, inlineOnly, change, owner) {
-        if (owner && (owner !== state.selectedElement || (state.panel && state.panel.querySelector('[data-review-cancel]')))) root = null;
-        if (!inlineOnly || !root) showNotice('warning', 'Layout move', text);
-        if (!root) return;
-        var alert = root.querySelector('[data-layout-notice]') || document.createElement('div');
-        alert.noticeChange = change;
-        alert.setAttribute('data-layout-notice', '');
-        alert.setAttribute('role', 'alert');
-        alert.style.cssText = 'padding:6px;font-size:12px;flex-shrink:0';
-        alert.textContent = text;
-        var region = root.querySelector('[data-inspect-header]') || root;
-        region.insertBefore(alert, region.firstChild);
-        region.scrollTop = 0;
-      }
+      detectReactComponent: detectReactComponent
     };
   }
 
@@ -705,56 +527,18 @@
     if (list) list.forEach(function(item) { el.style.setProperty(item[0], item[1], item[2]); });
   }
 
-  // Replace conflicting placement previews without resetting a rule edit.
-  function takePlacement(name) {
-    var label = editScopeLabel(), el = state.selectedElement;
-    var snapshot = snapshotLedger([name], label);
-    var old = label === 'inline' ? el.style.getPropertyValue(name) : getScopedValue(el, label, name);
-    var orig = snapshot.originals[name + '|' + label];
-    if (label !== 'inline') setScopedValue(el, label, name, '');
-    else if (orig) {
-      el.style.setProperty(name, orig.inline || '');
-      restoreGridDeclarations(el, orig.gridDeclarations);
-    }
-    restoreLedger([name], label, { changes: [], originals: {} });
-    refreshRowForProperty(name);
-    return { property: name, before: old, ledgerSnap: snapshot };
-  }
-
-  // Removing a motion layer can shorten several parallel longhand lists.
-  // Reuse multi-edit snapshots for the affected (element, property) pairs.
-  function commitExtensionProperties(prop, edits) {
+  // A clipboard batch shares a single history entry across properties and targets.
+  function commitPaste(edits) {
     var subs = [], targets = getSelection();
     edits.forEach(function(edit) {
-      var single = state.editTarget || (prop !== 'paste' && edits.length === 1 && !edit.tracksNote) || (state.frameClient && state.frameClient.active);
-      var options = single ? { commitStep: true } : { collect: subs };
-      if (prop === 'paste') options.forceQueue = true;
-      if (edit.tracksNote) options.tracksNote = edit.tracksNote;
-      // Redo supplies the saved layer model on the history subentry.
-      if (edit.off || edit.shadowModel) {
-        options.shadowModel = edit.off || edit.shadowModel;
-        options.prevShadowModel = getSavedShadowModel(state.selectedElement, edit.property, editScopeLabel()) || [];
-      }
-      if (single) {
-        applyInlineStyleEdit(edit.property, edit.value, undefined, undefined, options);
-      } else {
-        var replaced = edit.replace && edit.replace.map(takePlacement);
-        var previousCount = subs.length;
-        if (replaced && replaced.length) options.forceQueue = true;
-        applyMultiStyleEdit(targets, edit.property, targets.map(function() { return edit.value; }),
-          undefined, undefined, options);
-        if (edit.tracksNote && subs.length > previousCount) {
-          var part = subs[subs.length - 1];
-          part.tracksNote = edit.tracksNote;
-          part.replaced = replaced;
-        }
-      }
+      applyMultiStyleEdit(targets, edit.property, targets.map(function() { return edit.value; }),
+        undefined, undefined, { collect: subs, forceQueue: true });
       refreshRowForProperty(edit.property);
     });
     if (!subs.length) return;
     if (!state.redoing) state.redo = [];
-    state.history.push({ id: nextHistoryId(), multi: true, longhands: true,
-      paste: prop === 'paste' ? { targets: targets, edits: edits } : null, property: prop, scope: editScopeLabel(),
+    state.history.push({ id: nextHistoryId(), multi: true,
+      paste: { targets: targets, edits: edits }, property: 'paste', scope: editScopeLabel(),
       element: state.selectedElement, subs: subs, at: Date.now() });
     if (state.history.length > 200) state.history.shift();
   }
@@ -813,63 +597,6 @@
     return pending.promise;
   }
 
-  function updateLayersButton(button) {
-    button.setAttribute('aria-pressed', String(layersOpen));
-    button.style.background = layersOpen ? TOKENS.colors.primary + '24' : 'none';
-  }
-
-  function toggleLayers() {
-    var button = this;
-    layersOpen = !layersOpen;
-    updateLayersButton(button);
-    if (!layersOpen) {
-      if (extensions.layout) extensions.layout.hide();
-      populatePanelContent(state.panel, state.selectedElement);
-      return;
-    }
-    loadExtension('layout').then(function() {
-      if (layersOpen && button.isConnected) populatePanelContent(state.panel, state.selectedElement);
-    }, function() {
-      if (button.isConnected) {
-        layersOpen = false;
-        updateLayersButton(button);
-      }
-    });
-  }
-
-  function startLayoutDrag(e) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    var el = state.selectedElement;
-    // Keep the first gesture even if the pointer outruns the asset fetch.
-    var last, release, cancelled;
-    function moved(ev) { last = ev; }
-    function ended(ev) { release = ev; detach(); }
-    function cancel(ev) {
-      if (ev.type === 'keydown' && ev.key !== 'Escape') return;
-      ev.stopPropagation();
-      cancelled = true;
-      detach();
-    }
-    function detach() {
-      window.removeEventListener('blur', cancel);
-      window.removeEventListener('pointermove', moved, true);
-      window.removeEventListener('pointerup', ended, true);
-      window.removeEventListener('pointercancel', cancel, true);
-      window.removeEventListener('keydown', cancel, true);
-    }
-    window.addEventListener('blur', cancel);
-    window.addEventListener('pointermove', moved, true);
-    window.addEventListener('pointerup', ended, true);
-    window.addEventListener('pointercancel', cancel, true);
-    window.addEventListener('keydown', cancel, true);
-    loadExtension('layout').then(function(layout) {
-      detach();
-      if (!cancelled && state.isOpen && state.selectedElement === el &&
-          state.scope === 'base' && state.selection.length === 1) layout.drag(el, e, last, release);
-    }, detach);
-  }
-
   function reselectElement(el, sel, xpath, screenshotId) {
     if (el !== state.selectedElement || state.selection.length > 1) {
       attachPending();
@@ -906,6 +633,60 @@
     dispatchPaletteShow(el);
   }
 
+  function redesignNotice(root, text) {
+    var alert = root.querySelector('[data-layout-notice]') || document.createElement('div');
+    alert.setAttribute('data-layout-notice', '');
+    alert.setAttribute('role', 'alert');
+    alert.style.cssText = 'padding:6px;font-size:12px;flex-shrink:0';
+    alert.textContent = text;
+    var region = root.querySelector('[data-inspect-header]') || root;
+    region.insertBefore(alert, region.firstChild);
+    region.scrollTop = 0;
+  }
+
+  function startRedesign(button, tool) {
+    var chosen = state.selectedElement, panel = state.panel, label = button.textContent;
+    if (!chosen || button.disabled) return;
+    var placement = /^grid-(column|row|area)$/.test(tool);
+    var root = placement ? chosen.parentElement : chosen;
+    var focus = tool && { element: chosen };
+    button.disabled = true;
+    Promise.all([loadExtension('board-snapshot'), loadExtension('source').catch(function() { return null; })])
+      .then(function(parts) {
+        if (tool && (state.selection.length !== 1 || state.editTarget || isPseudoElement(state.scope))) {
+          throw new Error('Select one page element without a selector target or pseudo-element to redesign it.');
+        }
+        if (placement && (!gridChild(chosen) || chosen.parentElement !== root)) {
+          throw new Error('Grid placement needs a direct child of the same grid container.');
+        }
+        return parts[0].capture(root, parts[1], function(done, total) {
+          button.textContent = 'Mapping styles ' + done + ' of ' + total;
+        }, focus);
+      }).then(function(doc) {
+        if (state.selectedElement !== chosen || !panel.isConnected || !button.isConnected) return;
+        if (focus && (!focus.id || !root.isConnected || (placement && chosen.parentElement !== root))) throw new Error('The selected element moved or was omitted from the snapshot.');
+        if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
+        close();
+        window.__devtool_board.open({ doc: doc, dirty: true, focus: focus && { id: focus.id, tool: tool } });
+      }).catch(function(err) {
+        showNotice('warning', 'Redesign', err.message);
+        if (state.selectedElement === chosen && panel.isConnected) redesignNotice(panel, err.message);
+      }).then(function() {
+        button.textContent = label;
+        button.disabled = false;
+      });
+  }
+
+  function templateHint(content, box, element) {
+    var api = window.__devtool_provenance;
+    if (!api) return;
+    api.forElement(element).then(function(markup) {
+      if (state.selectedElement !== element || box.parentNode !== content || !box.isConnected) return;
+      var hint = api.hintRow(markup);
+      if (hint) content.insertBefore(hint, box.nextSibling);
+    }).catch(function(error) { console.warn('[Inspect] Template hint unavailable', error.message); });
+  }
+
   function populatePanelContent(panel, element) {
     var content = panel ? panel.querySelector('#__devtool-style-content') : null;
     if (!content) return;
@@ -913,12 +694,9 @@
     content.innerHTML = '';
     state.sections = [];
     if (!element) return;
-    if (layersOpen && extensions.layout) {
-      extensions.layout.show(content);
-      return;
-    }
     state.boxModelContainer = renderBoxModel(element, scrollToBoxModelInput);
     content.appendChild(state.boxModelContainer);
+    templateHint(content, state.boxModelContainer, element);
     // Folding the diagram moves property rows even if the scrollport stays the same size.
     if (panel._menuObserver) panel._menuObserver.observe(state.boxModelContainer);
 
@@ -948,7 +726,6 @@
 
   function refreshSelectionUI(opts) {
     clearPanelNotice();
-    if (handleOwner && state.activeMenuCloser) state.activeMenuCloser(false);
     state.editTarget = null;
     syncPrimaryLedger();
     if (!scopeAvailable(state.scope, activeSelection())) setScope('base');
@@ -1981,7 +1758,7 @@
     if (!anchor) { refitPanel(); return; }
     var x = anchor.right ? window.innerWidth - state.panelWidth - anchor.inset : anchor.inset;
     var pos = clampPosition(x, anchor.y);
-    var target = visualTarget(state.selectedElement);
+    var target = state.selectedElement;
     if (target) {
       var r = target.getBoundingClientRect();
       var bottom = Math.min(panelBounds(pos.x).bottom, pos.y + Math.round(window.innerHeight * 0.7));
@@ -2028,7 +1805,7 @@
   // moving down never wins just by shrinking the editor to its minimum.
   function avoidElement(pos, element) {
     if (!element || typeof element.getBoundingClientRect !== 'function') return pos;
-    var target = visualTarget(element);
+    var target = element;
     var r = target.getBoundingClientRect();
     var cs = getComputedStyle(target);
     var columns = /grid$/.test(cs.display) && parseResolvedTrackSizes(cs.gridTemplateColumns);
@@ -2139,7 +1916,7 @@
     };
 
     if (element) {
-      var rect = visualTarget(element).getBoundingClientRect();
+      var rect = element.getBoundingClientRect();
       opts.x = rect.left + window.scrollX;
       opts.y = rect.top + window.scrollY;
       opts.width = rect.width;
@@ -2448,19 +2225,6 @@
 
       if (typeof onSelect === 'function') {
         onSelect(element, selector, xpath, screenshotId);
-        // The first click hit the picking overlay. Chrome may not emit
-        // dblclick when the second click lands on a different node.
-        var second = function(ev) {
-          window.removeEventListener('click', second, true);
-          if (state.isOpen && ev.target === element && ev.detail >= 1 &&
-              Math.abs(ev.clientX - e.clientX) <= 5 && Math.abs(ev.clientY - e.clientY) <= 5) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            beginText(element);
-          }
-        };
-        window.addEventListener('click', second, true);
-        setTimeout(function() { window.removeEventListener('click', second, true); }, 500);
       }
     });
 
@@ -2773,12 +2537,6 @@
     });
     titleBar.appendChild(pinBtn);
 
-    var layersBtn = createTitleButton('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>', 'Layers', toggleLayers);
-    layersBtn.setAttribute('data-layers-button', '');
-    layersBtn.onmouseleave = function() { updateLayersButton(layersBtn); };
-    updateLayersButton(layersBtn);
-    titleBar.appendChild(layersBtn);
-
     // Re-select button
     var reselectBtn = createTitleButton(ICONS.reselect, 'Re-select element', function() {
       if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
@@ -2976,27 +2734,7 @@
         window.__devtool_board.designBeside(chosen);
       });
       var redesign = ui.button('Redesign this element', function() {
-        var chosen = state.selectedElement;
-        if (!chosen || redesign.disabled) return;
-        redesign.disabled = true;
-        Promise.all([loadExtension('board-snapshot'), loadExtension('source').catch(function() { return null; })])
-          .then(function(parts) {
-            return parts[0].capture(chosen, parts[1], function(done, total) {
-              redesign.textContent = 'Mapping styles ' + done + ' of ' + total;
-            });
-          })
-          .then(function(doc) {
-            if (state.selectedElement !== chosen || !panel.isConnected) return;
-            if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
-            close();
-            window.__devtool_board.open({ doc: doc, dirty: true });
-          }).catch(function(err) {
-            showNotice('warning', 'Redesign', err.message);
-            if (state.selectedElement === chosen && panel.isConnected) extensionHost().showNotice(panel, err.message, true);
-          }).then(function() {
-            redesign.textContent = 'Redesign this element';
-            redesign.disabled = false;
-          });
+        startRedesign(redesign);
       });
       redesign.id = '__devtool-style-redesign-btn';
       redesign.title = 'Edit a static hi-fi copy in place at this window width';
@@ -3801,7 +3539,6 @@
     setTimeout(function() {
       state.outsideClickHandler = function(e) {
         if (state.pinned) return;
-        if (extensions.text && extensions.text.active()) return;
         if (!state.panel) return;
         if (state.selecting) return;
         // Use composedPath() for constant-time "is event inside panel" check
@@ -3847,20 +3584,6 @@
   }
 
   var outsideTimer;
-  function beginText(el) {
-    clearTimeout(outsideTimer);
-    var panel = state.panel, selected = state.selectedElement;
-    loadExtension('text').then(function(api) {
-      if (state.isOpen && panel === state.panel && selected === state.selectedElement) api.open(el);
-    }, function() {});
-  }
-  window.addEventListener('dblclick', function(e) {
-    if (!state.isOpen || !state.panel || state.selecting || isAgntUIEvent(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    beginText(e.target);
-  }, true);
-
   // Remove the panel from the DOM and clean up listeners
   function hidePanel() {
     clearTimeout(outsideTimer);
@@ -3868,8 +3591,6 @@
     if (state.panel && state.panel._launcherObserver) state.panel._launcherObserver.disconnect();
     if (state.panel && state.panel._headerObserver) state.panel._headerObserver.disconnect();
     if (state.panel && state.panel._menuObserver) state.panel._menuObserver.disconnect();
-    layersOpen = false;
-    if (extensions.layout) extensions.layout.hide();
     if (typeof state.activeMenuCloser === 'function') {
       state.activeMenuCloser(false);
     }
@@ -4311,7 +4032,7 @@
 
     // Read computed box model values from the element.
     function readValues() {
-      var cs = rowStyle(visualTarget(element));
+      var cs = rowStyle(element);
       var pseudo = isPseudoElement(state.scope) ? scopeState(state.scope) : '';
       var missing = pseudo && (!cs.content || /^(none|normal)$/.test(cs.content) || /^(none|contents)$/.test(cs.display));
       if (pseudo && !caption.parentNode) container.insertBefore(caption, diagram);
@@ -4574,7 +4295,7 @@
       'align-items','grid-template-columns','grid-template-rows','grid-template-areas','opacity',
       'transform','transform-origin','translate','rotate','scale','perspective','perspective-origin',
       'backface-visibility','transform-style',
-      'transition','animation','animation-name','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode','mask-composite','mix-blend-mode','background-blend-mode','isolation'].forEach(function(prop) {
+      'filter','backdrop-filter','transition','animation','animation-name','clip-path','mask-image','mask-size','mask-position','mask-repeat','mask-mode','mask-composite','mix-blend-mode','background-blend-mode','isolation'].forEach(function(prop) {
       add(prop, null, prop === 'position' ? 'static' : prop === 'opacity' ? '1' :
         /^(top|right|bottom|left)$/.test(prop) ? 'auto' : /^grid|transition|animation/.test(prop) ? 'none' : '');
     });
@@ -5266,7 +4987,7 @@
   }
 
   function sourceText(element) {
-    return extensions.text ? extensions.text.sourceText(element) : element.textContent || '';
+    return element.textContent || '';
   }
 
   // elementContext: what a coding assistant greps for to find the element.
@@ -7623,9 +7344,6 @@
       oid = 'oid-s' + (scopedOidSeq++);
       element.setAttribute(SCOPE_OID_ATTR, oid);
     }
-    // Scoped probes read the cascade synchronously, before observer delivery.
-    var target = visualTarget(element);
-    if (target !== element) target.setAttribute(SCOPE_OID_ATTR, oid);
     return oid;
   }
 
@@ -7658,7 +7376,6 @@
         css += wrapScope(label, selector + ' { ' + body + '}');
       }
     }
-    if (extensions.keyframes) css += extensions.keyframes.previewCSS();
     el.textContent = css;
   }
 
@@ -7697,8 +7414,6 @@
     if (sel.length > 0 && force) {
       for (var j = 0; j < sel.length; j++) {
         sel[j].setAttribute(FORCE_STATE_ATTR, forceToken(label));
-        var target = visualTarget(sel[j]);
-        if (target !== sel[j]) target.setAttribute(FORCE_STATE_ATTR, forceToken(label));
         forcedCss += pageStateCss(sel[j], label);
       }
     }
@@ -7752,7 +7467,7 @@
           scopedPrev: info.scopedPrev && info.scopedPrev[k] ? info.scopedPrev[k] : ''
         });
       }
-      var box = /^(width|height)$/.test(k) ? rowStyle(visualTarget(el)).boxSizing || 'unknown' : '';
+      var box = /^(width|height)$/.test(k) ? rowStyle(el).boxSizing || 'unknown' : '';
       var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : tokenFor(el, info.props[k], k, label));
       var fixedNote = info.fixedNotes && info.fixedNotes[k] ? String(info.fixedNotes[k]) : '';
       var found = false;
@@ -7993,122 +7708,12 @@
 
   // Requests share the element ledger and history, but must never coalesce
   // with a typed CSS value for the same property.
-  // Neither the 200-step history limit nor Attach ends a layout preview.
-  // Unwind across ledgers in reverse drop order, including attached moves.
-  var activeMoves = [];
-  var moveChecks = new WeakMap();
-  var repeatDrops = new WeakMap();
-  var excludedMoves = [];
-
-  function retireExcluded(change) {
-    excludedMoves = excludedMoves.filter(function(ch) { return ch !== change; });
-    state.history = state.history.filter(function(step) {
-      return !step.stale || step.requests[0].change !== change;
-    });
-    var notice = state.panel && state.panel.querySelector('[data-layout-notice]');
-    if (!excludedMoves.length && notice && /Drop it again|Cannot drop again/.test(notice.textContent)) notice.remove();
-    updateAttachButton();
-  }
-
-  function staleRequests(ledger) {
-    var expected = ledger.element.firstChild;
-    var text = expected && expected.data;
-    var stale = [];
-    for (var i = ledger.requests.length - 1; i >= 0; i--) {
-      var change = ledger.requests[i];
-      if (change.kind === 'text') {
-        if (extensions.text.matches(ledger.element, change, text)) text = change.original;
-        else stale.push(change);
-      } else if (change.kind === 'move') {
-        var valid = moveChecks.get(change);
-        if (!valid || !valid()) stale.push(change);
-      }
-    }
-    return stale;
-  }
-
-  function excludeStaleRequests() {
-    var stale = [], staleText = [];
-    state.ledgers.forEach(function(ledger) {
-      staleRequests(ledger).forEach(function(change) {
-        ledger.requests.splice(ledger.requests.indexOf(change), 1);
-        if (change.kind === 'text') staleText.push(change);
-        else {
-          stale.push(change);
-          excludedMoves.push(change);
-          endMovePreview(change);
-        }
-      });
-    });
-    if (staleText.length) {
-      state.history = state.history.filter(function(entry) {
-        return entry.kind !== 'text' || staleText.indexOf(entry.requests[0].change) < 0;
-      });
-      updateAttachButton();
-      showNotice('warning', 'Text not attached', 'The page changed the text or replaced the node. Edit the current text again.');
-    }
-    if (!stale.length) return;
-    state.history.forEach(function(entry) {
-      if (entry.requests && stale.indexOf(entry.requests[0].change) >= 0) entry.stale = true;
-    });
-    updateAttachButton();
-    extensionHost().showNotice(state.panel, 'The list changed. The move was not attached. Drop it again.');
-  }
-  function restoreMoves(element) {
-    for (var i = activeMoves.length - 1; i >= 0; i--) {
-      if (element && activeMoves[i].element !== element) continue;
-      activeMoves.splice(i, 1)[0].restore();
-    }
-    if (layersOpen && extensions.layout && state.isOpen) extensions.layout.refresh();
-  }
-
-  // Retire the preview independently of the pending request and history.
-  function endMovePreview(change) {
-    for (var i = 0; i < activeMoves.length; i++) {
-      if (activeMoves[i].change !== change) continue;
-      var item = activeMoves.splice(i, 1)[0];
-      item.restore();
-      notifyTransformMoved(item.element);
-      updateSelectionOutlines();
-      if (layersOpen) extensions.layout.refresh();
-      return;
-    }
-  }
-
-  function resetMove(ledger, change) {
-    var index = ledger.requests.indexOf(change);
-    if (index < 0) return;
-    // Like a property reset, retire just this request even after history eviction.
-    for (var i = state.history.length - 1; i >= 0; i--) {
-      var entry = state.history[i];
-      if (!entry.requests || entry.requests[0].change !== change) continue;
-      if (i === state.history.length - 1) return undo();
-      state.history.splice(i, 1);
-      break;
-    }
-    ledger.requests.splice(index, 1);
-    endMovePreview(change);
-    updateAttachButton();
-  }
-
   function queueRequests(items, redoing) {
     if (!state.isOpen || !items.length) return false;
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       var el = item.element;
       var ledger = getLedger(el, true);
-      if (item.change.kind === 'text' && !extensions.text.write(el, item.change, false)) return false;
-      if (item.change.kind === 'move') {
-        if (isElementLockedByFrame(el) || (state.frameClient && state.frameClient.active)) {
-          showNotice('warning', 'Layout move', 'Close responsive editing before moving this element.');
-          return false;
-        }
-        clearPanelNotice();
-        if (!item.apply()) return false;
-        activeMoves.push(item);
-        notifyTransformMoved(el);
-        if (layersOpen) extensions.layout.refresh(el);
-      }
       ledger.requests.push(item.change);
       if (item.change.kind === 'remove') {
         el.style.setProperty('display', 'none', 'important');
@@ -8149,9 +7754,7 @@
     if (!ledger.requests) return;
     for (var i = ledger.requests.length - 1; i >= 0; i--) {
       var change = ledger.requests[i];
-      if (change.kind === 'text') extensions.text.write(ledger.element, change, true);
       if (change.kind === 'remove') restoreRemoval(ledger.element, change);
-      if (change.kind === 'move' && activeMoves.length) restoreMoves(ledger.element);
     }
     ledger.requests = [];
   }
@@ -8217,10 +7820,7 @@
           kind: 'revert', selector: selector, seenAt: ch.seenAt, property: ch.property, scope: ch.scope || 'inline',
           original: ch.current, current: original, source: ch.source,
           restorePrevious: !!previous, sourceMap: ch.sourceMap,
-          fixedNote: ch.forkName ? 'Revert the keyframes fork on ' + selector + ': restore animation-name ' +
-            ch.name + ' in place of ' + ch.forkName + ' and remove @keyframes ' + ch.forkName + ' if unused.' :
-            ch.kind === 'move' ? 'Revert the move of ' + selector + ': put it back ' + ch.original + '.' :
-            ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
+          fixedNote: ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
             ''
         } };
       });
@@ -8860,8 +8460,6 @@
           id: nextHistoryId(),
           kind: isScoped ? 'multi-scoped' : 'multi-inline',
           seenAt: opts && opts.seenAt,
-          gridParent: opts && opts.gridParent,
-          parentEditChild: opts && opts.parentEditChild,
           multi: true,
           property: property,
           scope: label,
@@ -8878,7 +8476,7 @@
       state.boxModelContainer.refresh();
     }
     updateSelectionOutlines();
-    if (!isScoped) dispatchDesignStateEdit(property, primaryValue, opts && opts.parentEditChild && targets[0]);
+    if (!isScoped) dispatchDesignStateEdit(property, primaryValue, undefined);
   }
 
   // before/inlineBefore: the element's computed and inline values before this
@@ -9190,18 +8788,6 @@
     }
     var entry = state.history.pop();
     if (!entry) return false;
-    if (entry.stale) { retireExcluded(entry.requests[0].change); return true; }
-    if (entry.keyframes) {
-      if (!entry.keyframes.restore(false)) { state.history.push(entry); return false; }
-      state.redo.push(entry);
-      updateAttachButton();
-      if (entry.attached) queueAttachedRevert('The keyframes edit', entry);
-      return true;
-    }
-    if (entry.kind === 'text' && !extensions.text.write(entry.element, entry.requests[0].change, true)) {
-      state.history.push(entry);
-      return false;
-    }
     if (entry.requests) {
       for (var qi = 0; qi < entry.requests.length; qi++) {
         var item = entry.requests[qi];
@@ -9211,13 +8797,6 @@
           if (index !== -1) ledger.requests.splice(index, 1);
         }
         if (item.change.kind === 'remove') restoreRemoval(item.element, item.change);
-        if (item.change.kind === 'move') {
-          item.restore();
-          var moveIndex = activeMoves.indexOf(item);
-          if (moveIndex >= 0) activeMoves.splice(moveIndex, 1);
-          notifyTransformMoved(item.element);
-          if (layersOpen) extensions.layout.refresh(item.element);
-        }
       }
       state.redo.push(entry);
       updateAttachButton();
@@ -9405,12 +8984,6 @@
               restoreLedgerFor(sLedger, [sub.property], 'inline', sub.ledgerSnap);
             }
           }
-          if (sub.replaced) sub.replaced.forEach(function(old) {
-            if (entry.scope === 'inline') sel.style.setProperty(old.property, old.before);
-            else setScopedValue(sel, entry.scope, old.property, old.before);
-            if (!entry.attached) restoreLedgerFor(sLedger, [old.property], entry.scope, old.ledgerSnap);
-            refreshRowForProperty(old.property);
-          });
         }
         if (!anyLive) {
           state.undoing = false;
@@ -9424,13 +8997,12 @@
           refreshRowForProperty(entry.property);
           if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
           if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
-          if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
         }
         if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
         updateSelectionOutlines();
         if (entry.property && !entry.resize && (!entry.scope || entry.scope === 'inline')) {
           var primSub = entry.subs[0];
-          dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '', entry.parentEditChild && primSub.elementRef);
+          dispatchDesignStateEdit(entry.property, (primSub && primSub.before) || '', undefined);
         }
         if (state.selectedElement) notifyTransformMoved(state.selectedElement);
         if (entry.attached) {
@@ -9555,7 +9127,6 @@
             refreshRowForProperty(entry.property);
             if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
             if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
-            if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
           } else {
             updateAttachButton();
           }
@@ -9614,7 +9185,6 @@
           refreshRowForProperty(entry.property);
           if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(entry.property);
           if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(entry.property);
-          if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(entry.property);
           if (state.boxModelContainer && state.boxModelContainer.refresh) state.boxModelContainer.refresh();
           dispatchDesignStateEdit(entry.property, entry.prevInline || '');
         } else {
@@ -9692,7 +9262,6 @@
           property: msub.property,
           value: msub.tracksNote ? msub.after : mVal,
           tracksNote: msub.tracksNote,
-          replace: msub.replaced && msub.replaced.map(function(old) { return old.property; }),
           shadowModel: mel ? getSavedShadowModel(mel, msub.property, mScope) : null
         });
       }
@@ -9700,9 +9269,7 @@
         multi: true,
         kind: mScope !== 'inline' ? 'multi-scoped' : 'multi-inline',
         seenAt: entry.seenAt,
-        gridParent: entry.gridParent,
-        parentEditChild: entry.parentEditChild,
-        paste: entry.paste, longhands: entry.longhands,
+        paste: entry.paste,
         property: entry.property,
         scope: mScope,
         element: entry.element,
@@ -9771,7 +9338,7 @@
       var ledger = item.ledger;
       var sent = item.sent.change;
       if (ledger.requests) ledger.requests = ledger.requests.filter(function(ch) { return ch !== item.change && ch !== sent; });
-      if (step.requests || step.keyframes || step.isRuleEdit) return;
+      if (step.requests || step.isRuleEdit) return;
       if (step.variable) ledger = getLedger(state.selectedElement, true);
       delete ledger.originalValues[sent.property + '|' + sent.scope];
       ledger.changes = ledger.changes.filter(function(ch) {
@@ -9788,28 +9355,10 @@
   }
 
   function replay(r) {
-    if (r.keyframes) {
-      if (!r.keyframes.restore(true)) { state.redo.push(r); return false; }
-      state.history.push(r);
-      updateAttachButton();
-      return true;
-    }
     if (r.requests) {
       if (r.kind === 'remove' && (!r.element.isConnected || !isInSelection(r.element))) {
         showNotice('warning', 'Nothing redone', 'Redo skipped: the selection has changed.');
         return true;
-      }
-      if (r.kind === 'text' && (!isInSelection(r.element) || !extensions.text)) {
-        showNotice('warning', 'Nothing redone', 'Select the original text element first.');
-        return false;
-      }
-      if (r.kind === 'move' && !r.requests[0].sameItems()) {
-        excludedMoves.push(r.requests[0].change);
-        r.stale = true;
-        state.history.push(r);
-        updateAttachButton();
-        extensionHost().showNotice(state.panel, 'The list item changed. Move excluded. Drop again to confirm the position.');
-        return false;
       }
       if (queueRequests(r.requests, true)) return true;
       state.redo.push(r);
@@ -9870,11 +9419,7 @@
         for (var i1 = 0; i1 < r.subs.length; i1++) {
           var subEl = r.subs[i1].elementRef;
           if (!subEl || !subEl.isConnected) { mWhy = 'an element has left the page'; break; }
-          var selected = r.parentEditChild
-            ? state.selectedElement === r.parentEditChild && r.parentEditChild.parentElement === subEl
-            : r.gridParent
-            ? state.selectedElement === r.gridParent && subEl.parentElement === r.gridParent
-            : isInSelection(subEl);
+          var selected = isInSelection(subEl);
           if (!selected) { mWhy = 'the selection has changed'; break; }
           mTargets.push(subEl);
           mValues.push(r.subs[i1].value);
@@ -9908,18 +9453,11 @@
               return false;
             }
             extensions.clipboard.paste(r.paste.edits);
-          } else if (r.longhands) {
-            var edits = r.subs.filter(function(sub) { return sub.elementRef === r.element; });
-            commitExtensionProperties(r.property, edits);
-            if (state.activeShadowRefresh) state.activeShadowRefresh(r.property);
-            if (state.activeGradientRefresh) state.activeGradientRefresh(r.property);
           } else {
             applyMultiStyleEdit(mTargets, r.property, mValues, undefined, undefined,
-              { commitStep: true, gridParent: r.gridParent, parentEditChild: r.parentEditChild, seenAt: r.seenAt });
-            if (r.parentEditChild && state.activeShadowRefresh) state.activeShadowRefresh(r.property);
+              { commitStep: true, seenAt: r.seenAt });
           }
           refreshRowForProperty(r.property);
-          if (state.activeGridRefresh) state.activeGridRefresh(r.property);
         }
       } finally {
         state.redoing = false;
@@ -9952,7 +9490,6 @@
         refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
         if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
-        if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(r.property);
       } else if (r.kind === 'scope') {
         var rsOpts = { commitStep: true };
         if (r.fontNote) rsOpts.fontNote = r.fontNote;
@@ -9963,7 +9500,6 @@
         refreshRowForProperty(r.property);
         if (typeof state.activeShadowRefresh === 'function') state.activeShadowRefresh(r.property);
         if (typeof state.activeGradientRefresh === 'function') state.activeGradientRefresh(r.property);
-        if (typeof state.activeGridRefresh === 'function') state.activeGridRefresh(r.property);
       } else if (r.kind === 'variable') {
         applyVariableEdit(r.property, r.value, el, r.scopeSelector);
         for (var ss = 0; ss < state.sections.length; ss++) {
@@ -10289,32 +9825,7 @@
             dismiss.style.cssText += ';margin-left:auto;' + undoLine;
             return;
           }
-          if (change.kind !== 'move') return;
-          count++;
-          var row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 0;overflow-wrap:anywhere';
-          row.textContent = change.moveLabel;
-          var button = document.createElement('button');
-          button.type = 'button';
-          button.dataset.undoMove = '';
-          button.textContent = 'Undo';
-          button.setAttribute('aria-label', 'Undo move: ' + change.moveLabel);
-          button.style.cssText = 'margin-left:auto;cursor:pointer;' + undoLine;
-          button.onclick = function() { resetMove(ledger, change); };
-          row.appendChild(button);
-          moves.appendChild(row);
         });
-      });
-      excludedMoves.forEach(function(change) {
-        count++;
-        var row = moves.appendChild(document.createElement('div'));
-        row.style.cssText = 'overflow-wrap:anywhere;padding:4px 0';
-        row.textContent = change.moveLabel + ' · stale, excluded ';
-        var retry = row.appendChild(ui.button('Drop again', function() {
-          if (repeatDrops.get(change)()) retireExcluded(change);
-        }));
-        retry.dataset.dropAgain = '';
-        row.appendChild(ui.button('Undo', function() { retireExcluded(change); })).style.cssText += ';' + undoLine;
       });
       return count;
     }
@@ -10337,7 +9848,7 @@
     search.style.cssText = 'display:block;box-sizing:border-box;margin:6px 12px;width:calc(100% - 24px);height:28px;padding:0 8px;border:1px solid #79889c;border-radius:6px;font:12px system-ui;color:' + TOKENS.colors.text + ';background:' + TOKENS.colors.surface;
     function refresh() {
       if (!state.selectedElement) return;
-      var cs = rowStyle(visualTarget(state.selectedElement));
+      var cs = rowStyle(state.selectedElement);
       var grid = /grid$/.test(cs.display);
       if (wasGrid !== undefined && wasGrid !== grid) refreshRowForProperty('grid-template-areas');
       wasGrid = grid;
@@ -16421,8 +15932,7 @@
   }
 
   // Open guard per spec §2.0 (rev 7).
-  function runVisualOpenGuard(original, property, opts) {
-    var element = visualTarget(original);
+  function runVisualOpenGuard(element, property, opts) {
     var parser = opts.parse;
     var serialiser = opts.serialise;
     var equalsFn = opts.equals;
@@ -16438,7 +15948,7 @@
       return { ok: false, reason: 'animating', notice: 'animating; edit when it settles' };
     }
 
-    var S0 = readVisualSourceValue(original, property) || opts.initial || '';
+    var S0 = readVisualSourceValue(element, property) || opts.initial || '';
     var C0 = rowStyle(element).getPropertyValue(property).trim();
     var parsedS0 = parser(S0);
     if (!parsedS0) {
@@ -16470,7 +15980,7 @@
     var isScoped = scopeLabel !== 'inline';
     var origInlineVal = element.style.getPropertyValue(property);
     var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? getScopedValue(original, scopeLabel, property) : '';
+    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
 
     var sentinel = (opts && typeof opts.pickSentinel === 'function')
       ? opts.pickSentinel(C0, S0)
@@ -16481,7 +15991,7 @@
     try {
       // Step 2: Sentinel write through the same preview path and priority
       if (isScoped) {
-        setScopedValue(original, scopeLabel, property, sentinel);
+        setScopedValue(element, scopeLabel, property, sentinel);
       } else {
         element.style.setProperty(property, sentinel, '');
       }
@@ -16492,7 +16002,7 @@
         // Step 3: Write serialise(parse(S0)) and check C1 === C0 and re-parse of specified value
         var specifiedAfter = '';
         if (isScoped) {
-          setScopedValue(original, scopeLabel, property, roundTrip);
+          setScopedValue(element, scopeLabel, property, roundTrip);
           specifiedAfter = verifyCssomSpecified(property, roundTrip);
         } else {
           element.style.removeProperty(property);
@@ -16518,7 +16028,7 @@
     } finally {
       // Step 4: Restore inline (value AND priority) or scoped declaration exactly
       if (isScoped) {
-        setScopedValue(original, scopeLabel, property, origScopedVal);
+        setScopedValue(element, scopeLabel, property, origScopedVal);
       } else {
         if (origInlineVal) {
           element.style.setProperty(property, origInlineVal, origInlinePrio);
@@ -16579,8 +16089,7 @@
   }
 
   // Emit guard per spec §2.0.
-  function runVisualEmitGuard(original, property, model, out, opts) {
-    var element = visualTarget(original);
+  function runVisualEmitGuard(element, property, model, out, opts) {
     var parser = opts.parse;
     var equalsFn = opts.equals;
 
@@ -16603,7 +16112,7 @@
     var isScoped = scopeLabel !== 'inline';
     var origInlineVal = element.style.getPropertyValue(property);
     var origInlinePrio = element.style.getPropertyPriority(property);
-    var origScopedVal = isScoped ? getScopedValue(original, scopeLabel, property) : '';
+    var origScopedVal = isScoped ? getScopedValue(element, scopeLabel, property) : '';
 
     var transitions = transitionProperties(element);
     if (probeWouldInterruptAnimation(element, property, transitions)) {
@@ -16619,7 +16128,7 @@
     try {
       // 2. Re-run sentinel through the same preview path and priority
       if (isScoped) {
-        setScopedValue(original, scopeLabel, property, sentinel);
+        setScopedValue(element, scopeLabel, property, sentinel);
       } else {
         element.style.setProperty(property, sentinel, '');
       }
@@ -16630,7 +16139,7 @@
         // 3. Browser accepted `out`: clear then write `out`, verify specified is non-empty and re-parses to model
         var specifiedAfter = '';
         if (isScoped) {
-          setScopedValue(original, scopeLabel, property, out);
+          setScopedValue(element, scopeLabel, property, out);
           specifiedAfter = verifyCssomSpecified(property, out);
         } else {
           element.style.removeProperty(property);
@@ -16647,7 +16156,7 @@
       }
     } finally {
       if (isScoped) {
-        setScopedValue(original, scopeLabel, property, origScopedVal);
+        setScopedValue(element, scopeLabel, property, origScopedVal);
       } else {
         if (origInlineVal) {
           element.style.setProperty(property, origInlineVal, origInlinePrio);
@@ -17754,16 +17263,15 @@
   }
 
   function GradientControl(property, value, onChange) {
-    var mask = property === 'mask-image', maskConfig;
     var guardOpts = makeGradientGuardOpts();
     var el = state.selectedElement;
 
-    if (el && !mask) {
+    if (el) {
       var initialGuard = runVisualOpenGuard(el, property, guardOpts);
       if (!initialGuard.ok) {
         return buildGradientTextFallbackRow(value, initialGuard.notice, onChange);
       }
-    } else if (!mask && !cssApi.parseBackgroundImage(value)) {
+    } else if (!cssApi.parseBackgroundImage(value)) {
       return buildGradientTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
     }
 
@@ -17803,7 +17311,6 @@
 
     var gradBtn = document.createElement('button');
     gradBtn.type = 'button';
-    if (mask) input.readOnly = true;
     gradBtn.setAttribute('data-gradient-button', '1');
     gradBtn.setAttribute('aria-haspopup', 'dialog');
     gradBtn.setAttribute('aria-expanded', 'false');
@@ -17852,7 +17359,6 @@
     }
 
     function commitTypedGradient() {
-      if (mask) return;
       var v = String(input.value || '').trim();
       if (v === lastApplied) return;
       if (!v) {
@@ -17959,15 +17465,15 @@
       var saved = getSavedShadowModel(state.selectedElement, property, editScopeLabel());
       var loaded = saved && saved.kind === 'image' && gradientModelsEqual(activeImage(saved.layers), parsed)
         ? saved.layers : cloneBackgroundLayers(parsed.layers);
-      return mask ? maskConfig.load(loaded) : loaded;
+      return loaded;
     }
 
     function ensureSelectedIndices() {
       if (selectedLayerIdx < 0 || selectedLayerIdx >= currentLayers.length ||
-          (!mask && currentLayers[selectedLayerIdx].kind !== 'gradient') || currentLayers[selectedLayerIdx].off) {
+          (currentLayers[selectedLayerIdx].kind !== 'gradient') || currentLayers[selectedLayerIdx].off) {
         selectedLayerIdx = -1;
         for (var i = 0; i < currentLayers.length; i++) {
-          if (!mask && currentLayers[i].kind !== 'gradient') continue;
+          if (currentLayers[i].kind !== 'gradient') continue;
           selectedLayerIdx = i;
           if (!currentLayers[i].off) break;
         }
@@ -17983,7 +17489,7 @@
     }
 
     function refreshOpenPopover(prop) {
-      if (prop && prop !== property && !(mask && /^mask-/.test(prop))) return;
+      if (prop && prop !== property) return;
       if (!openPopover || !state.selectedElement) return;
       var s0 = readVisualSourceValue(state.selectedElement, property);
       var parsed = guardOpts.parse(s0);
@@ -18027,8 +17533,7 @@
       if (curEl) {
         var guard = runVisualOpenGuard(curEl, property, guardOpts);
         if (!guard.ok) {
-          if (mask) input.value = lastApplied = readVisualSourceValue(curEl, property);
-          downgradeToTextRow(mask && guard.reason === 'unparseable' ? maskConfig.notice : guard.notice);
+          downgradeToTextRow(guard.notice);
           return;
         }
         parsedInitial = guard.parsed;
@@ -18041,7 +17546,6 @@
         }
       }
 
-      if (mask) input.value = lastApplied = guardOpts.serialise(parsedInitial);
       currentLayers = loadImage(parsedInitial);
       selectedLayerIdx = -1;
       selectedStopIdx = -1;
@@ -18077,7 +17581,6 @@
       popover.appendChild(popoverNoticeEl);
 
       // Scrollable body
-      if (mask) popover.appendChild(ui.caption(maskConfig.hint));
       var bodyEl = ui.body(popover);
       bodyEl.setAttribute('data-gradient-body', '1');
 
@@ -18129,8 +17632,7 @@
         var out = cssApi.serialiseBackgroundImage(nextModel);
 
         if (target) {
-          var emitRes = mask ? maskConfig.check(property, nextModel, out, guardOpts) :
-            runVisualEmitGuard(target, property, nextModel, out, guardOpts);
+          var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
           if (!emitRes.ok) {
             showPopoverNotice(emitRes.notice);
             currentLayers = cloneBackgroundLayers(prevLayersSnapshot);
@@ -18142,12 +17644,6 @@
           else showPopoverNotice('');
         }
 
-        var parallel = mask && maskConfig.edits(nextLayers);
-        if (parallel && parallel.error) {
-          showPopoverNotice(parallel.error);
-          renderBody();
-          return false;
-        }
         currentLayers = cloneBackgroundLayers(nextLayers);
         ensureSelectedIndices();
         lastApplied = out;
@@ -18161,14 +17657,8 @@
             options.shadowModel = { kind: 'image', layers: nextLayers };
             options.prevShadowModel = { kind: 'image', layers: prevLayersSnapshot };
           }
-          if (parallel && parallel.edits.length) {
-            if (out !== cssApi.serialiseBackgroundImage(activeImage(prevLayersSnapshot)) || options.shadowModel) {
-              parallel.edits.unshift({property:property,value:out,off:options.shadowModel});
-            }
-            commitExtensionProperties(property,parallel.edits);
-          } else onChange(out, options);
+          onChange(out, options);
         }
-        if (mask) maskConfig.load(currentLayers);
         renderBody();
         return true;
       }
@@ -18177,7 +17667,7 @@
         ev.stopPropagation();
         var prev = cloneBackgroundLayers(currentLayers);
         var next = cloneBackgroundLayers(currentLayers);
-        next.push(mask ? maskConfig.create() : makeDefaultGradientLayer(state.selectedElement));
+        next.push(makeDefaultGradientLayer(state.selectedElement));
         selectedLayerIdx = next.length - 1;
         selectedStopIdx = -1;
         commitLayers(next, prev);
@@ -18244,7 +17734,7 @@
           closeCrosshair();
           return;
         }
-        var target = visualTarget(state.selectedElement);
+        var target = state.selectedElement;
         if (!target || !target.isConnected) return;
         var layer = currentLayers[layerIndex];
         if (!layer || layer.kind !== 'gradient') return;
@@ -18462,7 +17952,7 @@
 
         // Background URLs stay fixed. Mask URLs move with their settings.
         var slots = [], editorBox;
-        currentLayers.forEach(function(l, idx) { if (mask || l.kind === 'gradient') slots.push(idx); });
+        currentLayers.forEach(function(l, idx) { if (l.kind === 'gradient') slots.push(idx); });
         function moveLayer(from, to) {
           closeCrosshair();
           var next = cloneBackgroundLayers(currentLayers);
@@ -18477,7 +17967,7 @@
         tabs.style.cssText = ui.stack + 'flex:none';
         if (currentLayers.length) bodyEl.appendChild(tabs);
         currentLayers.forEach(function(l, idx) {
-          if (!mask && l.kind !== 'gradient') {
+          if (l.kind !== 'gradient') {
             var chip = tabs.appendChild(ui.caption(l.raw || l.url || 'other'));
             chip.setAttribute('data-gradient-chip', idx);
             chip.setAttribute('data-gradient-chip-kind', l.kind);
@@ -18488,7 +17978,7 @@
           var n = slots.indexOf(idx), selected = selectedLayerIdx === idx;
           var gradient = serialiseGradientLayer(l);
           var card = tabs.appendChild(ui.layerCard({
-            title: l.kind === 'url' ? maskConfig.imageLabel(l.url) : gradientSummary(l),
+            title: gradientSummary(l),
             color: l.kind === 'url' ? '' : gradient,
             expanded: selected,
             grip: { index: n, count: slots.length, move: moveLayer },
@@ -18515,10 +18005,6 @@
               commitLayers(next, currentLayers);
             }
           }));
-          if (mask && l.kind === 'url') {
-            card.label.title = l.raw;
-            maskConfig.thumbnail(card,l);
-          }
           card.label.setAttribute('aria-label', card.label.textContent);
           if (l.kind === 'gradient') updateGradientLabel(card.label);
           card.label.style.removeProperty('text-overflow');
@@ -18535,36 +18021,6 @@
           }
         });
 
-        if (mask && selectedLayerIdx >= 0) {
-          var chosen = currentLayers[selectedLayerIdx];
-          if (chosen.off) return;
-          maskConfig.fields(editorBox,chosen,function(updated) {
-            var next = cloneBackgroundLayers(currentLayers);
-            next[selectedLayerIdx] = updated;
-            commitLayers(next,currentLayers);
-          },showPopoverNotice,function(key,value) {
-            if (activeDragCancel) activeDragCancel();
-            if (!key) return;
-            var next = cloneBackgroundLayers(currentLayers);
-            next[selectedLayerIdx].settings[key] = value;
-            var result = maskConfig.edits(next);
-            showPopoverNotice(result.error || '');
-            if (result.error || !result.edits.length) return;
-            var edit = result.edits[0], prop = edit.property, scope = editScopeLabel();
-            var target = state.selectedElement, style = visualTarget(target).style;
-            var scoped = scope !== 'inline';
-            var before = scoped ? getScopedValue(target,scope,prop) : style.getPropertyValue(prop);
-            var priority = style.getPropertyPriority(prop);
-            if (scoped) setScopedValue(target,scope,prop,edit.value);
-            else style.setProperty(prop,edit.value);
-            activeDragCancel = function() {
-              activeDragCancel = null;
-              if (scoped) setScopedValue(target,scope,prop,before);
-              else style.setProperty(prop,before,priority);
-            };
-          });
-          if (chosen.kind === 'url') return;
-        }
         // Empty state when no gradient layer exists
         if (selectedLayerIdx < 0 || !currentLayers[selectedLayerIdx] || currentLayers[selectedLayerIdx].kind !== 'gradient') {
           var empty = document.createElement('div');
@@ -18582,7 +18038,7 @@
         if (layer.off) return;
         var layerBar = document.createElement('div');
         layerBar.style.cssText = ui.row + 'flex-wrap:wrap';
-        var typeSel = ui.segmented(mask ? maskConfig.types : ['Linear', 'Radial', 'Conic'], layer.type.charAt(0).toUpperCase() + layer.type.slice(1), function(v) {
+        var typeSel = ui.segmented(['Linear', 'Radial', 'Conic'], layer.type.charAt(0).toUpperCase() + layer.type.slice(1), function(v) {
           var nt = v.toLowerCase();
           if (nt === layer.type) return;
           closeCrosshair();
@@ -19166,9 +18622,6 @@
           var color = card.body.appendChild(ui.colorButton(stop.color, function(b) { openStopColorMenu(b, layerIdx, index); }));
           color.style.flex = 'none';
           color.setAttribute('data-gradient-color-btn', index);
-          if (mask) maskConfig.alphaField(card.body, stop.color, function(value) {
-            editStop(function(stops) { stops[index].color = value; });
-          });
           ['pos', 'pos2'].forEach(function(key) {
             if (key === 'pos2' && !stop.pos2) return;
             var pos = stop[key] || '';
@@ -19298,16 +18751,7 @@
 
     gradBtn.addEventListener('click', function(ev) {
       ev.stopPropagation();
-      if (!mask) return openGradientPopover();
-      var target = state.selectedElement, scope = editScopeLabel();
-      gradBtn.disabled = true;
-      loadExtension('clip').then(function(api) {
-        gradBtn.disabled = false;
-        if (!gradBtn.isConnected || target !== state.selectedElement || scope !== editScopeLabel()) return;
-        maskConfig = api.mask;
-        guardOpts.parse = maskConfig.parse;
-        openGradientPopover();
-      }, function() { gradBtn.disabled = false; });
+      openGradientPopover();
     });
 
     return outer;
@@ -19518,89 +18962,6 @@
     return next;
   }
 
-  // Both grid sheets share the same move action and drag lifetime. The
-  // overlay stays below the controls, with its labels beside the panel.
-  function gridPanel(menu, overlay, parent) {
-    var panel = state.panel, target = parent || visualTarget(state.selectedElement);
-    if (!panel || !target || !/grid$/.test(getComputedStyle(target).display)) return;
-    var header = menu.querySelector('[data-ui-kit=header]');
-    // Score both sides above and below the grid. Preserve enough room for
-    // the sheet header, controls and footer, even for a full-width grid.
-    var gridRect = target.getBoundingClientRect(), current = panel.getBoundingClientRect();
-    function covered(x, y, w, h) {
-      return Math.max(0, Math.min(x + w, gridRect.right) - Math.max(x, gridRect.left)) *
-        Math.max(0, Math.min(y + h, gridRect.bottom) - Math.max(y, gridRect.top));
-    }
-    var best = covered(current.left, current.top, current.width, current.height), choice;
-    var content = panel.querySelector('#__devtool-style-content');
-    var min = Math.min(current.height, Math.ceil(current.height - content.getBoundingClientRect().height + 240));
-    if (best) {
-      [window.innerWidth - current.width, 0].forEach(function(x) {
-        var bounds = panelBounds(x);
-        var top = bounds.top, bottom = bounds.bottom;
-        var cap = Math.min(current.height, bottom - top);
-        var height = Math.min(cap, Math.max(min, gridRect.top - top));
-        function consider(y, h) {
-          if (h < min) return;
-          var score = covered(x, y, current.width, h);
-          if (score < best || (choice && score === best && h > choice.height)) {
-            best = score;
-            choice = { x:x, y:y, height:h };
-          }
-        }
-        consider(top, height);
-        height = Math.min(cap, Math.max(min, bottom - gridRect.bottom));
-        consider(bottom - height, height);
-      });
-    }
-    var previous = state.panelPosition;
-    if (choice) {
-      state.panelPosition = { x:choice.x, y:choice.y };
-      refitPanel();
-      panel.style.maxHeight = choice.height + 'px';
-    }
-    var automatic = state.panelPosition;
-    var move = ui.button('Move panel', function() {
-      var right = window.innerWidth - state.panelWidth;
-      var inset = right > 40 ? 20 : 0;
-      state.panelPosition.x = state.panelPosition.x < right / 2 ? right - inset : inset;
-      refitPanel();
-      rememberPanelAnchor(panel, state.panelPosition);
-      sync();
-    });
-    move.setAttribute('data-grid-move-panel', '');
-    move.style.minWidth = '28px';
-    move.style.flex = 'none';
-    header.insertBefore(move, header.lastElementChild);
-    function sync() {
-      var p = panel.getBoundingClientRect(), r = target.getBoundingClientRect();
-      move.textContent = p.left + p.width / 2 > window.innerWidth / 2 ? '← Move left' : 'Move right →';
-      var ov = overlay();
-      if (!ov) return;
-      var labels = Array.prototype.slice.call(ov.querySelectorAll('[data-grid-area-label],[data-grid-overlay-notice],[data-grid-padlock]'));
-      labels.forEach(function(label) { label.style.transform = ''; });
-      var rects = labels.map(function(label) { return label.getBoundingClientRect(); });
-      labels.forEach(function(label, index) {
-        var b = rects[index];
-        if (b.right <= p.left || b.left >= p.right || b.bottom <= p.top || b.top >= p.bottom) return;
-        if (Math.max(p.left, window.innerWidth - p.right) >= b.right - b.left + 8) {
-          var dx = p.left > window.innerWidth - p.right ? p.left - b.right - 8 : p.right - b.left + 8;
-          label.style.transform = 'translateX(' + dx + 'px)';
-        } else {
-          var dy = p.top > window.innerHeight - p.bottom ? p.top - b.bottom - 8 : p.bottom - b.top + 8;
-          label.style.transform = 'translateY(' + dy + 'px)';
-        }
-      });
-    }
-    window.addEventListener('scroll', sync, true);
-    menu._syncGrid = sync;
-    menu._releaseGrid = function() {
-      if (choice && automatic === state.panelPosition) { state.panelPosition = previous; refitPanel(); }
-      window.removeEventListener('scroll', sync, true);
-    };
-    sync();
-  }
-
   function createGridOverlay(property, readOnly, isRtl, capped) {
     var ov = document.createElement('div');
     ov.setAttribute('data-grid-overlay', '1');
@@ -19626,61 +18987,12 @@
 
   var autoPlacementReason = 'Place is unavailable because auto-repeat changes grid line numbers with the available space.';
 
-  function hasAutoRepeat(grid) {
-    return ['grid-template-columns', 'grid-template-rows'].some(function(prop) {
-      var source = authoredSource(grid, prop, grid.style.getPropertyValue(prop));
-      var value = source.via && source._rule ? source._rule.style.getPropertyValue(prop) : source.value;
-      return /repeat\(\s*auto-(fill|fit)/i.test(value);
-    });
-  }
-
-  function gridPlaceButton(el, prop, fromOverlay) {
-    var button = ui.button('Place', function() {
-      loadExtension('grid-place').then(function(api) {
-        if (!button.isConnected || !el.isConnected) return;
-        if (fromOverlay) {
-          if (state.activeMenuCloser) state.activeMenuCloser(false);
-          extensionHost().select(el);
-        }
-        if (state.selectedElement === el) api.open(state.panel.querySelector('[data-grid-place-button="' + prop + '"]') || button, prop);
-      }, function() { /* loader reports errors */ });
-    });
-    button.setAttribute('data-grid-place-button', prop);
-    button.title = 'Place ' + safeGenerateSelector(el);
-    return button;
-  }
-
-  function gridAreasButton() {
-    var button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = 'Areas';
-    button.setAttribute('data-grid-areas-button', '1');
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.style.cssText = 'font-size:11px;padding:2px 5px;cursor:pointer;color:' + TOKENS.colors.text +
-      ';background:' + TOKENS.colors.surfaceAlt + ';border:1px solid ' + TOKENS.colors.border + ';border-radius:4px';
-    button.addEventListener('click', function(e) {
-      e.stopPropagation();
-      var target = state.selectedElement;
-      loadExtension('grid-areas').then(function(api) {
-        if (!button.isConnected || target !== state.selectedElement) return;
-        // The tracks toolbar also opens Areas. Use the areas row's CSS
-        // field there, never the track list's.
-        var summary = state.panel.querySelector('[data-compound-summary="grid-template-areas"]');
-        api.open(summary || button);
-      }, function() { /* loadExtension already reported the failure */ });
-    });
-    return button;
-  }
-
   function GridTracksControl(property, value, onChange, board) {
     // The board owns its frame and menu. Never borrow live Inspect's
     // selection, scope, placement shortcuts or pending changes.
-    var gridState = board ? { selectedElement: board.selectedElement(), panel: board.panel() } : state;
-    var targetFor = board ? board.visualTarget : visualTarget;
-    var openGuard = board ? board.openGuard : runVisualOpenGuard;
-    var emitGuard = board ? board.emitGuard : runVisualEmitGuard;
-    var source = board ? board.readValue : readVisualSourceValue;
-    var stripFor = board ? board.dragStrip : dragStrip;
+    var gridState = { selectedElement: board.selectedElement(), panel: board.panel() };
+    var openGuard = board.openGuard, emitGuard = board.emitGuard;
+    var source = board.readValue, stripFor = board.dragStrip;
     var releaseBoard;
     var isRows = property === 'grid-template-rows';
     var gapProp = isRows ? 'row-gap' : 'column-gap';
@@ -19817,8 +19129,6 @@
     var outsideDownHandler = null;
     var activeDragCancel = null;
     var currentModel = { kind: 'none', items: [], trailingNames: [] };
-    var renderBodyFn = null;
-    var renderOverlayFn = null;
     var popoverNoticeEl = null;
 
     function activeTracks(model) {
@@ -19829,15 +19139,13 @@
     }
 
     function loadTracks(parsed) {
-      var saved = !board && getSavedShadowModel(gridState.selectedElement, property, editScopeLabel());
-      return saved && saved.items && trackModelsEqual(activeTracks(saved), parsed) ? saved : cloneTrackModel(parsed);
+      return cloneTrackModel(parsed);
     }
 
     function removeGridOverlay() {
       if (!gridOverlay) return;
       var ov = gridOverlay;
       gridOverlay = null;
-      if (ov.releasePlaces) ov.releasePlaces();
       if (ov.parentNode) ov.parentNode.removeChild(ov);
     }
 
@@ -19875,29 +19183,9 @@
       if (gridState.activeMenuCloser === closeGridPopover) {
         gridState.activeMenuCloser = null;
       }
-      if (gridState.activeGridRefresh === refreshOpenPopover) {
-        gridState.activeGridRefresh = null;
-      }
       if (restoreFocus && typeof gridBtn.focus === 'function') {
         try { gridBtn.focus(); } catch (e) { /* ignore */ }
       }
-    }
-
-    function refreshOpenPopover(prop) {
-      if (!openPopover || !gridState.selectedElement) return;
-      if (prop && prop !== property && prop !== gapProp && prop !== 'gap') return;
-      var s0 = source(gridState.selectedElement, property);
-      var parsed = cssApi.parseTrackList(s0);
-      if (!parsed) {
-        closeGridPopover(false);
-        return;
-      }
-      currentModel = loadTracks(parsed);
-      lastApplied = s0;
-      input.value = lastApplied;
-      input.title = lastApplied;
-      if (typeof renderBodyFn === 'function') renderBodyFn();
-      if (typeof renderOverlayFn === 'function') renderOverlayFn();
     }
 
     function showPopoverNotice(msg) {
@@ -19905,13 +19193,7 @@
         popoverNoticeEl.textContent = msg || '';
         popoverNoticeEl.style.display = msg ? 'block' : 'none';
       }
-      if (msg) {
-        if (board) return board.warn(msg);
-        var toast = window.__devtool_toast;
-        if (toast && typeof toast.show === 'function') {
-          try { toast.show({ type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
-        }
-      }
+      if (msg) board.warn(msg);
     }
 
     function openGridPopover() {
@@ -19978,12 +19260,6 @@
       }));
       autoBtn.dataset.gridAutoAdd = '';
       addBtn.style.height = '24px';
-      if (!board && curEl && /grid$/.test(getComputedStyle(targetFor(curEl)).display)) {
-        var areas = gridAreasButton();
-        areas.style.cssText = ui.control + 'height:24px;cursor:pointer';
-        hdrActions.appendChild(areas);
-      }
-
       // Notice banner
       popoverNoticeEl = document.createElement('div');
       popoverNoticeEl.setAttribute('data-grid-editor-notice', '1');
@@ -20008,30 +19284,19 @@
 
       function capturePreviewStateFor(propName) {
         var target = gridState.selectedElement;
-        var scopeLabel = board ? 'inline' : editScopeLabel();
         var origInlineVal = target ? target.style.getPropertyValue(propName) : '';
         var origInlinePrio = target ? target.style.getPropertyPriority(propName) : '';
-        var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, propName) : '';
         return function restorePreview() {
           if (!target) return;
-          if (scopeLabel !== 'inline') {
-            setScopedValue(target, scopeLabel, propName, origScopedVal);
-          } else {
-            if (origInlineVal) target.style.setProperty(propName, origInlineVal, origInlinePrio);
-            else target.style.removeProperty(propName);
-          }
+          if (origInlineVal) target.style.setProperty(propName, origInlineVal, origInlinePrio);
+          else target.style.removeProperty(propName);
         };
       }
 
       function previewLiveProp(propName, outStr) {
         var target = gridState.selectedElement;
         if (!target || !target.isConnected) return;
-        var scopeLabel = board ? 'inline' : editScopeLabel();
-        if (scopeLabel !== 'inline') {
-          setScopedValue(target, scopeLabel, propName, outStr);
-        } else {
-          target.style.setProperty(propName, outStr);
-        }
+        target.style.setProperty(propName, outStr);
         if (propName === property) {
           input.value = outStr;
           input.title = outStr;
@@ -20043,7 +19308,6 @@
         if (target && !target.isConnected) {
           showPopoverNotice('the element left the page');
           closeGridPopover(false);
-          if (!board) attachPending();
           return false;
         }
 
@@ -20088,13 +19352,7 @@
         input.title = out;
 
         if (typeof onChange === 'function') {
-          var changeOpts = { commitStep: true };
-          if (active.items.length !== nextModel.items.length || (!board && getSavedShadowModel(target, property, editScopeLabel()))) {
-            changeOpts.shadowModel = nextModel;
-            changeOpts.prevShadowModel = prevModelSnapshot;
-          }
-          if (tracksNote) changeOpts.tracksNote = tracksNote;
-          onChange(out, changeOpts);
+          onChange(out);
         }
         renderBody();
         renderOverlay();
@@ -20466,47 +19724,9 @@
         bodyEl.appendChild(trailWrap);
       }
 
-      function hidePlaces(ov, hidden) {
-        Array.prototype.forEach.call(ov.querySelectorAll('[data-grid-place-button]'), function(button) {
-          button.style.visibility = hidden ? 'hidden' : '';
-        });
-      }
-
-      function addPlaces(ov, target) {
-        var range = document.createRange();
-        if (!range.getClientRects) return;
-        var walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
-        var occupied = [], text;
-        while ((text = walker.nextNode())) {
-          range.selectNodeContents(text);
-          Array.prototype.push.apply(occupied, range.getClientRects());
-        }
-        var size = 18;
-        Array.prototype.forEach.call(target.children, function(child) {
-          var box = child.getBoundingClientRect();
-          if (box.width < size || box.height < size) return;
-          var right = box.right - size, bottom = box.bottom - size;
-          var corners = [[right, box.top], [right, bottom], [box.left, box.top], [box.left, bottom]];
-          corners.some(function(point) {
-            var x = point[0], y = point[1];
-            if (occupied.some(function(r) {
-              return x < r.right && x + size > r.left && y < r.bottom && y + size > r.top;
-            })) return false;
-            var place = gridPlaceButton(child, 'grid-column', true);
-            place.setAttribute('aria-label', place.title);
-            place.textContent = '⌖';
-            place.style.cssText += ';pointer-events:auto;position:fixed;box-sizing:border-box;padding:0;min-width:0;min-height:0;' +
-              'width:' + size + 'px;height:' + size + 'px;left:' + x + 'px;top:' + y + 'px';
-            ov.appendChild(place);
-            occupied.push({ left: x, top: y, right: x + size, bottom: y + size });
-            return true;
-          });
-        });
-      }
-
       function renderOverlay() {
         removeGridOverlay();
-        var target = targetFor(gridState.selectedElement);
+        var target = gridState.selectedElement;
         if (!target || !target.isConnected) return;
 
         var cs = getComputedStyle(target);
@@ -20585,7 +19805,7 @@
         }
 
         var ov = createGridOverlay(property, readOnly, isRtl, capped);
-        var autoPlacementBlocked = expanded.reason === 'auto-repeat' || (!board && hasAutoRepeat(target));
+        var autoPlacementBlocked = expanded.reason === 'auto-repeat';
         if (autoPlacementBlocked && !overlayNotice) overlayNotice = 'Auto repeat';
 
         if (overlayNotice) {
@@ -20755,7 +19975,6 @@
                     document.removeEventListener('pointerup', onUp);
                     document.removeEventListener('pointercancel', onCancel);
                     strip.end();
-                    hidePlaces(ov, false);
                     if (activeDragCancel === onCancel) activeDragCancel = null;
                   }
 
@@ -20792,7 +20011,6 @@
                     input.title = lastApplied;
                   }
 
-                  hidePlaces(ov, true);
                   activeDragCancel = onCancel;
                   document.addEventListener('pointermove', onMove);
                   document.addEventListener('pointerup', onUp);
@@ -20850,7 +20068,6 @@
                   document.removeEventListener('pointermove', onGapMove);
                   document.removeEventListener('pointerup', onGapUp);
                   document.removeEventListener('pointercancel', onGapCancel);
-                  hidePlaces(ov, false);
                   if (activeDragCancel === onGapCancel) activeDragCancel = null;
                 }
 
@@ -20871,11 +20088,7 @@
                   restoreGap();
                   if (nextG === Math.round(startGap)) return;
                   // Always emit longhand (column-gap or row-gap); authoredSource names gap shorthand
-                  if (board) board.commit(gapProp, nextG + 'px');
-                  else {
-                    applyInlineStyleEdit(gapProp, nextG + 'px', undefined, undefined, { commitStep: true });
-                    refreshRowForProperty(gapProp);
-                  }
+                  board.commit(gapProp, nextG + 'px');
                   renderOverlay();
                 }
 
@@ -20884,7 +20097,6 @@
                   restoreGap();
                 }
 
-                hidePlaces(ov, true);
                 activeDragCancel = onGapCancel;
                 document.addEventListener('pointermove', onGapMove);
                 document.addEventListener('pointerup', onGapUp);
@@ -20896,29 +20108,11 @@
           }
         }
 
-        var mountRoot = board ? board.overlayRoot : window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
-        function refreshPlaces() {
-          if (activeDragCancel) return;
-          Array.prototype.forEach.call(ov.querySelectorAll('[data-grid-place-button]'), function(button) { button.remove(); });
-          if (!board && !autoPlacementBlocked) addPlaces(ov, target);
-        }
-        refreshPlaces();
-        window.addEventListener('scroll', refreshPlaces, true);
-        window.addEventListener('resize', refreshPlaces);
-        var changes = new MutationObserver(refreshPlaces);
-        changes.observe(target, { subtree: true, childList: true, characterData: true, attributes: true });
-        ov.releasePlaces = function() {
-          changes.disconnect();
-          window.removeEventListener('scroll', refreshPlaces, true);
-          window.removeEventListener('resize', refreshPlaces);
-        };
-        mountRoot.appendChild(ov);
+        board.overlayRoot.appendChild(ov);
         gridOverlay = ov;
         if (popover._syncGrid) popover._syncGrid();
       }
 
-      renderBodyFn = renderBody;
-      renderOverlayFn = renderOverlay;
       renderBody();
       renderOverlay();
 
@@ -20942,19 +20136,13 @@
 
       openPopover = popover;
       gridState.activeMenuCloser = closeGridPopover;
-      gridState.activeGridRefresh = refreshOpenPopover;
       gridBtn.setAttribute('aria-expanded', 'true');
 
-      if (board) {
-        releaseBoard = board.watchMenu(closeGridPopover);
-        board.placeMenu(gridBtn, popover);
-      } else {
-        placeMenu(gridBtn, popover, hostPanel || gridState.panel);
-        gridPanel(popover, function() { return gridOverlay; });
-      }
+      releaseBoard = board.watchMenu(closeGridPopover);
+      board.placeMenu(gridBtn, popover);
       if (curEl && window.ResizeObserver) {
         autoObserver = new ResizeObserver(function() { if (openPopover === popover) renderOverlay(); });
-        autoObserver.observe(targetFor(curEl));
+        autoObserver.observe(curEl);
       }
 
       if (window.__devtoolOverlayStack) {
@@ -21007,56 +20195,26 @@
   // Regex for numeric values with optional CSS unit.
   var NUMERIC_VALUE_RE = /^-?\d+\.?\d*(px|rem|em|%|vw|vh)?$/;
 
-  function EffectControl(property, value, onChange, kind) {
+  function redesignTool(prop) {
+    if (/^grid-(column|row|area)(-|$)/.test(prop)) return prop.split('-').slice(0, 2).join('-');
+    if (/^grid-template-(columns|rows|areas)$/.test(prop)) return prop;
+    if (/^mask(-|$)/.test(prop)) return 'mask-image';
+    if (prop === 'animation-name') return 'keyframes';
+    if (/^(animation|transition)(-|$)/.test(prop)) return prop.split('-')[0];
+    if (/^(clip-path|mix-blend-mode|background-blend-mode|isolation|(backdrop-)?filter|transform(-origin|-style)?|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(prop)) return prop;
+  }
+
+  function redesignControl(prop, value, tool) {
     var wrap = document.createElement('div');
-    wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;width:100%';
-    var input = TextInput(value, function(v) {
-      onChange(v, { commitStep: true, layersOff: [], shadowModel: null });
-    });
-    input.style.cssText += ';min-width:0;flex:1';
-    var button = document.createElement('button');
-    button.type = 'button';
-    button.title = 'Edit ' + property;
-    if (kind === 'clip') input.readOnly = true;
-    button.setAttribute('data-' + kind + '-button', property);
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.setAttribute('aria-expanded', 'false');
-    button.style.cssText = 'cursor:pointer;color:inherit;background:none;border:1px solid ' + TOKENS.colors.border + ';border-radius:4px';
-    button.textContent = 'Edit ▾';
-    wrap.appendChild(input);
-    wrap.appendChild(button);
-    function fallback(text) {
-      fallbackToCSS(button);
-      var notice = document.createElement('small');
-      notice.setAttribute('data-' + kind + '-notice', '');
-      notice.textContent = text;
-      notice.style.flexBasis = '100%';
-      wrap.appendChild(notice);
-    }
-    button.onclick = function(e) {
+    wrap.style.cssText = ui.row + 'flex-wrap:wrap;width:100%;min-width:0';
+    var text = wrap.appendChild(document.createElement('span'));
+    text.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 50px';
+    text.title = text.textContent = value || '—';
+    var open = wrap.appendChild(ui.button('Open in Redesign', function(e) {
       e.stopPropagation();
-      if (button.getAttribute('aria-expanded') === 'true') return state.activeMenuCloser(true);
-      var el = state.selectedElement, scope = editScopeLabel();
-      button.disabled = true;
-      button.textContent = 'Loading…';
-      function ready() {
-        button.disabled = false;
-        if (button.refreshSummary) button.refreshSummary();
-        else button.textContent = 'Edit ▾';
-      }
-      function showEditor(api, geometry) {
-        ready();
-        if (button.isConnected && state.selectedElement === el && editScopeLabel() === scope) {
-          api.open(kind, property, button, input, onChange, fallback, geometry);
-        }
-      }
-      var effects = loadExtension(kind === 'clip' || kind === 'blend' ? 'clip' : 'effects');
-      if (kind === 'transform') {
-        Promise.all([effects, loadExtension('transform3d')]).then(function(apis) {
-          showEditor(apis[0], apis[1]);
-        }, ready);
-      } else effects.then(showEditor, ready);
-    };
+      startRedesign(open, tool);
+    }));
+    open.dataset.redesignProperty = prop;
     return wrap;
   }
 
@@ -21139,44 +20297,14 @@
   // Create and return the correct DOM control element for a CSS property and value.
   // onChange receives the new value string when the user edits.
   function renderControl(property, value, onChange) {
-    if (property === 'grid-template-areas' && state.selectedElement && /grid$/.test(getComputedStyle(visualTarget(state.selectedElement)).display)) {
-      var wrap = document.createElement('div');
-      wrap.style.cssText = 'display:flex;gap:4px;min-width:0;width:100%';
-      var text = TextInput(value, onChange);
-      text.style.minWidth = '0';
-      wrap.appendChild(text);
-      wrap.appendChild(gridAreasButton());
-      return wrap;
-    }
-    if (/^grid-(column|row|area)$/.test(property) && gridChild(state.selectedElement)) {
-      var holder = document.createElement('div');
-      holder.style.cssText = ui.row + 'width:100%;min-width:0';
-      holder.appendChild(TextInput(value, onChange)).style.minWidth = '0';
-      if (hasAutoRepeat(state.selectedElement.parentElement)) holder.title = autoPlacementReason;
-      else holder.appendChild(gridPlaceButton(state.selectedElement, property));
-      return holder;
-    }
     var detected = detectControlType(property, value);
-
     switch (detected.type) {
-      case 'keyframes':
-        var wrap = document.createElement('div');
-        wrap.style.cssText = ui.row;
-        wrap.appendChild(TextInput(value, onChange)).style.minWidth = '0';
-        var edit = wrap.appendChild(ui.button('Edit keyframes'));
-        edit.setAttribute('data-keyframes-button', '');
-        edit.onclick = function() { openKeyframes(edit); };
-        return wrap;
-      case 'blend': case 'clip': case 'filter': case 'transform': case 'motion':
-        return EffectControl(property, value, onChange, detected.type);
       case 'font':
         return FontPicker(value, onChange);
       case 'shadow':
         return ShadowControl(property, value, onChange);
       case 'gradient':
         return GradientControl(property, value, onChange);
-      case 'tracks':
-        return GridTracksControl(property, value, onChange);
       case 'dropdown':
         return DropdownControl(property, value, onChange);
       case 'multivalue':
@@ -21350,6 +20478,8 @@
   // selected elements disagree on a property.
   function renderControlForRow(property, value, onChange, multiInfo) {
     if (state.editTarget && multiInfo && !multiInfo.mixed) value = multiInfo.primaryValue;
+    var tool = redesignTool(property);
+    if (tool) return redesignControl(property, multiInfo && multiInfo.mixed ? 'Mixed' : value, tool);
     if (!multiInfo || !multiInfo.mixed) {
       if (STRUCTURED_PROPERTIES[property] || /^(transform-origin|transform-style|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(property)) {
         return compoundControl(property, multiInfo && multiInfo.primaryValue || value, onChange);
@@ -21392,17 +20522,6 @@
         e.stopPropagation();
         var primary = state.selectedElement;
         if (!primary) return;
-        if (property === 'clip-path' || property === 'mask-image') {
-          var scope = editScopeLabel();
-          setAllBtn.disabled = true;
-          loadExtension('clip').then(function(api) {
-            setAllBtn.disabled = false;
-            if (!setAllBtn.isConnected || state.selectedElement !== primary || editScopeLabel() !== scope) return;
-            var checked = api.copyToSelection(property, makeGradientGuardOpts(), onChange);
-            if (checked.notice) showNotice('warning', property, checked.notice);
-          }, function() { setAllBtn.disabled = false; });
-          return;
-        }
         var primaryVal = readElementPropertyForMulti(primary, property);
         if (!primaryVal) primaryVal = getComputedStyle(primary).getPropertyValue(property).trim();
         if (typeof onChange === 'function') {
@@ -21581,10 +20700,6 @@
       sendFrameBarrier('reset');
       return;
     }
-    if (extensions.keyframes) extensions.keyframes.resetAll();
-    restoreMoves();
-    excludedMoves = [];
-    state.history = state.history.filter(function(entry) { return !(entry.requests && (entry.kind === 'move' || entry.kind === 'text' && !entry.attached)); });
     var ledgersToReset = state.ledgers.length > 0 ? state.ledgers : [{
       element: state.selectedElement,
       changes: state.changes,
@@ -22296,9 +21411,6 @@
     if (!changes.length) changes = pendingRuleEdits().filter(function(re) {
       return re.property === prop && (re.scope || 'inline') === scope && re.members.indexOf(state.selectedElement) >= 0;
     });
-    if (!changes.length && prop === 'animation-name' && scope === 'inline') {
-      changes = pendingKeyframes().filter(function(record) { return record.el === state.selectedElement; });
-    }
     var m = changes.length && changes[0].sourceMap;
     if (!m) return;
     var hint = document.createElement('small');
@@ -22337,13 +21449,15 @@
     if (btn && total) btn.textContent = 'Mapping ' + done + ' of ' + total + '…';
   }
 
-  function mapPendingSources(attaching) {
+  function mapPendingSources(attaching, build) {
     if (stopHints) { stopHints(); stopHints = null; }
-    if (!extensions.source && !extensionLoads.source && !(window.__devtool_style_editor_ext_src || {}).source) return;
+    var css = extensions.source || extensionLoads.source || (window.__devtool_style_editor_ext_src || {}).source;
+    if (!css && !build) return;
     var pending = [], slots = [], closed = false, mapper;
     var deadline = Date.now() + 15000;
     function stopped() { return closed || Date.now() >= deadline; }
     function mapOne(ch, el) {
+      if (!css) return;
       var slot = ch.sourceMap = { kind: 'unmapped', reason: loadingReason };
       slots.push(slot);
       function resolve(m) {
@@ -22375,9 +21489,26 @@
       ledger.changes.forEach(function(ch) { if (ch.kind !== 'revert') mapOne(ch, ledger.element); });
     });
     pendingRuleEdits().forEach(function(re) { mapOne(re, null); });
-    pendingKeyframes().forEach(function(record) { mapOne(record, null); });
     function prove() { if (mapper && !stopped()) return mapper.prove(); }
     var proof = pending.length ? Promise.all(pending).then(prove) : prove();
+    if (build) {
+      var api = window.__devtool_provenance, lookups = new Map(), evidence = [];
+      // A block can only carry one template. Never attribute a mixed group
+      // to the first member's file.
+      build(function(block, elements) {
+        if (!api || !elements.length || elements.some(function(el) { return !el || !el.isConnected; })) return;
+        var tasks = elements.map(function(el) {
+          if (!lookups.has(el)) lookups.set(el, api.forElement(el));
+          return lookups.get(el);
+        });
+        evidence.push(Promise.all(tasks).then(function(results) {
+          if (stopped()) return;
+          var first = JSON.stringify(results[0]);
+          if (results.every(function(result) { return JSON.stringify(result) === first; })) block.markup = results[0];
+        }, function(error) { console.warn('[Inspect] Template lookup failed', error.message); }));
+      });
+      if (evidence.length) proof = Promise.all(evidence.concat(proof));
+    }
     refreshSourceRows();
     if (!proof && !stopped()) return;
     var stop;
@@ -22495,10 +21626,6 @@
   }
 
   function updateAttachButton() {
-    var notice = state.panel && state.panel.querySelector('[data-layout-notice]');
-    if (notice && notice.noticeChange && !activeMoves.some(function(item) {
-      return item.change === notice.noticeChange;
-    })) notice.remove();
     annotateWidths();
     refreshWidths();
     var strip = state.panel && state.panel.querySelector('[data-changed-strip]');
@@ -22584,7 +21711,6 @@
     } catch (e) {
       // CustomEvent constructor unsupported in some legacy IE — degrade silently.
     }
-    // The palette is placed now: the layout grip picks a corner clear of it.
     scheduleOutlineUpdate();
   }
 
@@ -22597,9 +21723,6 @@
       endMainFrameSession({ closeResponsive: true });
     }
     attachPending();
-    if (extensions.keyframes) extensions.keyframes.dispose();
-    layersOpen = false;
-    restoreMoves();
     var hadSelection = !!state.selectedElement;
     state.isOpen = false;
     notifyInspectState();
@@ -22616,7 +21739,6 @@
     state.changes = [];
     state.originalValues = {};
     state.shadowModels = [];
-    excludedMoves = [];
     state.history = [];
     state.redo = [];
     state.pinned = false;
@@ -22772,7 +21894,7 @@
 
   // buildGroupedAttachments groups identical per-element changes (compared after
   // CSSOM normalisation) across all ledgers into minimal style-edit blocks.
-  function buildGroupedAttachments(forcedGone) {
+  function buildGroupedAttachments(forcedGone, mark) {
     annotateWidths();
     var ledgers = allLedgersWithChanges();
     var narrows = narrowOnlyWithChanges();
@@ -22786,17 +21908,7 @@
       var changes = ledger.changes.concat(ledger.requests);
       for (var ci = 0; ci < changes.length; ci++) {
         var ch = changes[ci];
-        if (extensions['grid-place'] && ch.tracksNote && /^grid-(area|column|row)$/.test(ch.property)) {
-          extensions['grid-place'].updateNote(ledger.element, ch);
-        }
-        if (extensions.transform3d) {
-          var note = extensions.transform3d.note(ledger.element, ch, getLedger);
-          if (note) ch.threeDNote = note;
-          else delete ch.threeDNote;
-        }
-        // Repeated moves can have identical endpoints with a different
-        // intervening move. Keep every drop in the attachment.
-        var key = ch.kind === 'move' || ch.kind === 'text' || ch.kind === 'revert' ? 'request:' + li + ':' + ci : changeGroupKey(ch);
+        var key = ch.kind === 'revert' ? 'request:' + li + ':' + ci : changeGroupKey(ch);
         // Unresolved mappings may differ even for identical computed values.
         if (ch.sourceMap && ch.sourceMap.reason === loadingReason) key += ':' + li;
         var grp = groupByKey[key];
@@ -22875,6 +21987,7 @@
           elementGone: anyGone ? true : undefined
         });
       }
+      if (mark && !forcedGone) mark(out[out.length - 1], b.ledgers.map(function(l) { return l.element; }));
     }
     for (var ni = 0; ni < narrows.length; ni++) {
       var ne = narrows[ni];
@@ -22902,7 +22015,7 @@
   // buildRuleEditAttachments runs the Attach-time toggle check on each pending
   // rule edit and groups pending edits on the same CSSRule object (===) into
   // one style-rule-edit attachment each.
-  function buildRuleEditAttachments(runToggleAtAttach, reviewOnly) {
+  function buildRuleEditAttachments(runToggleAtAttach, reviewOnly, mark) {
     var pending = pendingRuleEdits();
     if (pending.length === 0) return { attachments: [], includedRuleEdits: [] };
     var groups = [];
@@ -23041,6 +22154,7 @@
         // The mapper may still be loading when the queue is drained.
         if (g.evidence) placements.push({ block: block, evidence: g.evidence, map: g.changes[0].sourceMap });
       } else block.changes = g.changes;
+      if (mark) mark(block, g.memberEls);
       atts.push(block);
     }
     return { attachments: atts, includedRuleEdits: included, placements: placements };
@@ -23048,12 +22162,10 @@
 
   // Build and return a style-edit (or style-rule-edit) attachment from current changes
   function attachChanges() {
-    excludeStaleRequests();
     if (totalPendingChanges() === 0) {
       return null;
     }
 
-    if (pendingKeyframes().length) return extensions.keyframes.block(pendingKeyframes()[0]);
     var blocks = buildGroupedAttachments(false);
     if (blocks.length === 0) {
       var rRes = buildRuleEditAttachments(false);
@@ -23092,7 +22204,7 @@
         group = byHeading[heading] = { heading: heading, rows: [] };
         groups.push(group);
       }
-      var label = ch.kind === 'revert' ? revertLabel(ch) : ch.moveLabel || (ch.kind === 'remove' ? 'remove element · ' : '') +
+      var label = ch.kind === 'revert' ? revertLabel(ch) : (ch.kind === 'remove' ? 'remove element · ' : '') +
         ch.property + ' ' + (ch.original === undefined ? '' : ch.original + ' → ') + ch.current;
       var statuses = [];
       function status(kind, detail) {
@@ -23104,13 +22216,6 @@
       if (ch.sourceMap && ch.sourceMap.kind === 'unmapped') {
         status('unmapped', ch.sourceMap.reason ? ' (' + ch.sourceMap.reason + ')' : '');
       }
-      var ended = ch.kind === 'move' && !activeMoves.some(function(m) { return m.change === ch; });
-      if (ch.preview === 'none' || ended) {
-        var suffix = ' · not previewed';
-        var split = ch.preview === 'none' ? label.lastIndexOf(suffix) : -1;
-        status('not previewed', split < 0 ? '' : label.slice(split + suffix.length));
-        if (split >= 0) label = label.slice(0, split);
-      }
       group.rows.push({ label: label, statuses: statuses });
     }
     if (state.frameClient) {
@@ -23118,21 +22223,14 @@
       return groups;
     }
     allLedgersWithChanges().concat(narrowOnlyWithChanges()).forEach(function(l) {
-      var stale = l.requests ? staleRequests(l) : [];
       l.changes.concat(l.requests || []).forEach(function(ch) {
-        add(ch.selector || l.selector || l.xpath, ch, stale.indexOf(ch) >= 0, l.element && !l.element.isConnected);
+        add(ch.selector || l.selector || l.xpath, ch, false, l.element && !l.element.isConnected);
       });
     });
     var eligible = buildRuleEditAttachments(true, true).includedRuleEdits;
     pendingRuleEdits().forEach(function(re) {
       add(ruleLabel(re) + ' (' + re.matches + ' matches)', re, false, false, eligible.indexOf(re) < 0);
     });
-    pendingKeyframes().forEach(function(record) {
-      var block = extensions.keyframes.block(record);
-      add(block.selector, { property: '@keyframes ' + block.name, original: block.choice,
-        current: block.diff.concat(block.notes).join(', '), sourceMap: block.sourceMap });
-    });
-    excludedMoves.forEach(function(ch) { add(ch.selector, ch, true); });
     return groups;
   }
 
@@ -23196,7 +22294,6 @@
       return;
     }
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
-    excludeStaleRequests();
     // Revalidate pending rule edits at Attach; any invalidated rule converts
     // immediately to per-element changes and is included below.
     if (hasUnattachedRuleEdits()) {
@@ -23205,7 +22302,7 @@
     var pendingLedgers = allLedgersWithChanges();
     var pendingNarrows = narrowOnlyWithChanges();
     var pendingRules = pendingRuleEdits();
-    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0 && !pendingKeyframes().length) return;
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0) return;
 
     var totalChanges = totalPendingChanges();
     var indicator = window.__devtool_indicator;
@@ -23217,23 +22314,10 @@
 
     // Snapshot and drain synchronously, including when close() discards
     // the editor state or a frame immediately sends another operation.
-    var wait = mapPendingSources(true);
-    var blocks = buildGroupedAttachments(gone);
-    var ruleRes = buildRuleEditAttachments(true);
-    pendingKeyframes().forEach(function(record) {
-      var block = extensions.keyframes.block(record);
-      ruleRes.attachments.push(block);
-      state.history.forEach(function(entry) {
-        if (entry.keyframes && entry.keyframes.record === record && !entry.attached) {
-          entry.keyframes.attached = true;
-          entry.attached = true;
-          entry.sent = [{ element: record.el, selector: block.selector, change: {
-            property: '@keyframes ' + block.name, original: record.original, current: block.css,
-            forkName: block.forkName, name: block.name
-          } }];
-        }
-      });
-      record.attach();
+    var blocks, ruleRes;
+    var wait = mapPendingSources(true, function(mark) {
+      blocks = buildGroupedAttachments(gone, mark);
+      ruleRes = buildRuleEditAttachments(true, false, mark);
     });
     var attachedRuleIds = {};
     for (var ari = 0; ari < ruleRes.includedRuleEdits.length; ari++) {
@@ -23276,9 +22360,6 @@
       if (he.attached) he.sent = he.requests || attachedChangesFor(he);
     }
 
-    // Keep any exclusion notice raised while attaching.
-    var notice = state.panel && state.panel.querySelector('[data-layout-notice]');
-    if (notice && notice.noticeChange) notice.remove();
     for (var cl = 0; cl < state.ledgers.length; cl++) {
       state.ledgers[cl].changes = [];
       state.ledgers[cl].requests = [];
@@ -23343,7 +22424,7 @@
     var pendingLedgers = allLedgersWithChanges();
     var pendingNarrows = narrowOnlyWithChanges();
     var pendingRules = pendingRuleEdits();
-    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0 && !pendingKeyframes().length) return;
+    if (pendingLedgers.length === 0 && pendingNarrows.length === 0 && pendingRules.length === 0) return;
     var goneCount = 0;
     var n = totalPendingChanges();
     for (var i = 0; i < pendingLedgers.length; i++) {
@@ -25685,7 +24766,6 @@
     detectControlType: detectControlType,
     renderControl: renderControl,
     detectReactComponent: detectReactComponent,
-    visualTarget: visualTarget,
     renderBoxModel: renderBoxModel,
     serializeProps: serializeProps,
     captureContextHTML: captureContextHTML,

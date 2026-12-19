@@ -885,7 +885,7 @@ describe('Inspect disclosure', () => {
     expect(folded('grid-template-columns')).toBe(true);
     t.se.editProperty('display', 'grid');
     expect(folded('grid-template-columns')).toBe(false);
-    expect(row('grid-template-areas').querySelector('[data-grid-areas-button]')).not.toBeNull();
+    expect(row('grid-template-areas').querySelector('[data-redesign-property=grid-template-areas]')).not.toBeNull();
     expect(folded('flex-direction')).toBe(true);
   });
 
@@ -937,7 +937,8 @@ describe('Inspect disclosure', () => {
     el.style.boxShadow = '0 0 4px rgba(0,0,0,.2), 1px 2px 3px black';
     el.style.backgroundImage = 'linear-gradient(45deg, red, blue, green)';
     t.se.open(el);
-    for (const [prop, summary] of [['filter', 'blur 2px · saturate 120%'], ['box-shadow', '2 shadows'],
+    expect(t.panel().querySelector('[data-redesign-property=filter]').parentElement.textContent).toContain('blur(2px) saturate(120%)');
+    for (const [prop, summary] of [['box-shadow', '2 shadows'],
       ['background-image', 'linear 45° · 3']]) {
       const button = t.panel().querySelector(`[data-compound-summary="${prop}"]`);
       expect(button, prop).not.toBeNull();

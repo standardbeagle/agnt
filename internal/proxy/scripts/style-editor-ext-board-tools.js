@@ -70,18 +70,15 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       warn:kit.warn, ui:ui, css:host.css, TOKENS:host.TOKENS, SE_Z:host.SE_Z, groups:host.groups, segments:host.segments,
       overlayRoot:el.getRootNode(), overlayZ:host.SE_Z.overlay, grid:grid, dragStrip:dragStrip,
       panel:function() { return panel; }, selectedElement:function() { return el; },
-      selection:function() { return [el]; }, visualTarget:function(target) { return target; },
+      selection:function() { return [el]; },
       safeGenerateSelector:function(target) { return target.localName + ' ' + target.getAttribute('data-b'); },
-      claimHandles:function() { return function() {}; }, watchMenu:kit.watch,
+      watchMenu:kit.watch,
       placeMenu:function(anchor, pop) {
         pop.style.position = 'relative';
         pop.style.width = '100%';
         pop.style.maxHeight = 'min(65vh, 520px)';
       },
-      scope:function() { return 'board'; }, scopeLabel:function() { return 'inline'; },
       change:function(prop) { return adapter.read(prop) ? {current:adapter.read(prop)} : null; },
-      savedOff:function() { return []; }, getScoped:function() { return ''; },
-      hasHover:function() { return false; }, hoverCss:function() { return ''; },
       readValue:read, authored:source, authoredSourceFor:source, openGuard:open, emitGuard:emit,
       commitProperties:function(prop, edits) { return submit(edits); },
       commitPerspective:function(parent) { return change('perspective','800px',parent); },
@@ -254,13 +251,17 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         }).catch(function(error) { if (kit.resolve()) kit.warn(label + ': ' + error.message); });
       });
       anchor.dataset.boardTool = prop;
+      if (kit.initialTool === prop) {
+        anchor.click();
+        if (anchor.scrollIntoView) anchor.scrollIntoView({block:'nearest'});
+      }
       return anchor;
     }
     tool('Columns','tracks','grid-template-columns',[]);
     tool('Rows','tracks','grid-template-rows',[]);
     tool('Areas','areas','grid-template-areas',['grid-areas']);
-    tool('Placement','placement','grid-column',['grid-place']);
-    var keyframes = tool('Keyframes','frames','keyframes',['keyframes']);
+    tool('Placement','placement',/^grid-(row|area)$/.test(kit.initialTool) ? kit.initialTool : 'grid-column',['grid-place']);
+    var keyframes = tool('Keyframes','frames','keyframes',[]);
     tool('Transition','motion','transition',['effects']);
     tool('Animation','motion','animation',['effects']);
     tool('Clip','clip','clip-path',['clip']);

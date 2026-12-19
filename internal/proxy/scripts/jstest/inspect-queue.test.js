@@ -1,12 +1,11 @@
 // @vitest-environment node
 // The test owns its JSDOM window (load-bundle.js).
 // Inspect's one queue: style edits, state and width edits, token edits,
-// resizes and moves all wait for Attach, undo and redo through one history,
+// resizes and offsets all wait for Attach, undo and redo through one history,
 // and never leave the page, the queue and what the AI was told disagreeing.
 // The state-consistency sweep walks every edit kind through every step and
 // checks those three agree after each one.
 
-import { clockFor } from './keyframes-fixture.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { loadModules, shipped, moduleOrder, withLazyEditor, focusInspectRows } from './load-bundle.js';
@@ -154,6 +153,7 @@ const redo = (t) => key(t, 'z', { ctrlKey: true, shiftKey: true });
 const attach = (t) => {
   press(t.win, t.panel().querySelector('#__devtool-style-attach-btn'));
   press(t.win, t.panel().querySelector('[data-review-send]'));
+  return t.se.pendingAttachments();
 };
 const resetAll = (t) => press(t.win, [...t.panel().querySelectorAll('button')].find((b) => b.textContent === 'Reset All'));
 
@@ -185,76 +185,6 @@ async function reselectTo(t, id) {
 // Every edit kind: how to make it, the property and scope it lands in, the
 // value, and how to read whether the page shows it.
 const KINDS = [
-  {
-    name: 'text', prop: 'text', scope: 'inline', value: 'New copy', noRow: 'in-place editor',
-    async setup(t) {
-      t.win.eval(shipped('style-editor-ext-text.js'));
-      t.el('a').dispatchEvent(new t.win.MouseEvent('dblclick', { bubbles: true }));
-      await tick();
-    },
-    make(t) {
-      const box = t.root.querySelector('[data-text-editor]');
-      box.textContent = 'New copy';
-      box.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    },
-    shows: t => t.el('a').textContent === 'New copy',
-  },
-  ...[false, true].map(shared => ({
-    name: 'keyframes ' + (shared ? 'fork' : 'in place'), keyframes: true, control: 'animation-name', value: '0%: opacity 1 → 0.6',
-    beforeOpen(t) {
-      const style = t.win.document.createElement('style');
-      style.textContent = '@keyframes pulse { from { opacity: 1 } to { opacity: 0 } } ' +
-        (shared ? '.card' : '#a') + ' { animation-name:pulse }';
-      t.win.document.head.appendChild(style);
-      t.keyRule = style.sheet.cssRules[0];
-      clockFor(t.win, t.el('a'));
-    },
-    async setup(t) {
-      t.win.eval(shipped('style-editor-ext-effects.js'));
-      t.win.eval(shipped('style-editor-ext-keyframes.js'));
-      t.panel().querySelector('[data-keyframes-button]').click();
-      await tick();
-    },
-    make(t) {
-      const field = t.panel().querySelector('[data-keyframes-editor] [aria-label="opacity"]');
-      field.value = '0.6';
-      field.dispatchEvent(new t.win.Event('change'));
-    },
-    reset: t => t.panel().querySelector('[data-keyframes-reset]'),
-    shows(t) {
-      expect(t.keyRule.cssRules[0].style.opacity).toBe('1');
-      return scoped(t).includes('opacity: 0.6;');
-    },
-  })),
-  ...[false, true].map(copy => ({
-    reset: t => t.panel().querySelector('[data-changed-strip] [data-undo-move]'),
-    name: copy ? 'layout move with a copy' : 'layout move with CSS order',
-    setup: async (t) => {
-      t.win.eval(shipped('style-editor-ext-layout.js'));
-      if (copy) {
-        const proto = t.win.Element.prototype, original = proto.getBoundingClientRect;
-        proto.getBoundingClientRect = function() {
-          return this.hasAttribute("data-devtool-move-copy") ? new t.win.DOMRect(420,200,20,40) : original.call(this);
-        };
-        proto.getClientRects = function() { return [this.getBoundingClientRect()]; };
-      }
-      if (!copy) {
-        t.win.document.body.style.display = 'flex';
-        // jsdom computes order but has no flex layout.
-        for (const [i, id] of ['a', 'b', 'c'].entries()) {
-          const node = t.el(id);
-          node.getBoundingClientRect = () => new t.win.DOMRect(200 * Number(t.win.getComputedStyle(node).order || i), 20, 180, 80);
-        }
-      }
-      t.layout = await t.se._loadExtension('layout');
-    },
-    make: (t) => t.layout.move(t.el('a'), t.win.document.body, t.el('c')),
-    prop: 'dom-position', scope: 'inline', value: 'inside html > body after #b before #c',
-    shows: (t) => copy
-      ? t.win.getComputedStyle(t.el('a')).display === 'none' &&
-        t.el('b').nextElementSibling.matches('[data-devtool-move-copy][data-devtool-id="a"]')
-      : t.win.getComputedStyle(t.el('a')).order === '1',
-  })),
   {
     name: 'typed property (base)',
     control: null,
@@ -354,64 +284,6 @@ const KINDS = [
     showsFor: (t, id) => overrides(t).includes(`[data-devtool-oid="${t.el(id).dataset.devtoolOid}"] { width: 240px`),
     shows(t) { return this.targets.every(id => this.showsFor(t, id)); },
   },
-  ...['transition', 'animation'].map(kind => ({
-    name: kind + ' longhand',
-    beforeOpen(t) {
-      t.el('a').style.setProperty(kind === 'transition' ? 'transition-property' : 'animation-name', kind === 'transition' ? 'opacity' : 'slide');
-      t.el('a').style.setProperty(kind + '-duration', '2s');
-    },
-    setup: async t => {
-      t.win.eval(shipped('style-editor-ext-effects.js'));
-      press(t.win, t.panel().querySelector(`[data-property-control="${kind}"] [data-motion-button]`));
-      await tick();
-    },
-    make(t) {
-      const field = t.panel().querySelector('[data-effect-field="duration"]');
-      field.value = this.value;
-      field.dispatchEvent(new t.win.Event('change'));
-    },
-    control: kind, prop: kind + '-duration', scope: 'inline', value: '300ms',
-    shows: t => t.el('a').style.getPropertyValue(kind + '-duration') === '300ms',
-  })),
-  ...['grid-column', 'grid-row', 'grid-area'].map(prop => ({
-    name: prop + ' placement',
-    beforeOpen(t) {
-      const grid = t.el('g');
-      grid.style.gridTemplateRows = '80px 80px';
-      grid.style.gridTemplateAreas = '"Hero Hero" ". ."';
-      grid.appendChild(t.el('a'));
-    },
-    setup: async t => {
-      t.win.eval(shipped('style-editor-ext-grid-place.js'));
-      press(t.win, t.panel().querySelector(`[data-grid-place-button="${prop}"]`));
-      await tick();
-    },
-    make(t) {
-      const field = t.panel().querySelector('[data-grid-place-editor] select');
-      field.value = prop === 'grid-area' ? 'Hero' : 'Lines';
-      field.dispatchEvent(new t.win.Event('change'));
-    },
-    prop, scope: 'inline', value: prop === 'grid-area' ? 'Hero' : '1 / 2',
-    shows(t) { return t.el('a').style.getPropertyValue(prop) === this.value; },
-  })),
-  {
-    name: 'child grid-area assignment', control: 'grid-template-areas', target: 'g', child: 'child',
-    noRow: 'Assignments edit a child from the parent grid without a child reset row',
-    setup: async t => {
-      t.el('g').style.gridTemplateAreas = '"a ."';
-      t.el('g').innerHTML = '<div id="child"></div>';
-      t.win.eval(shipped('style-editor-ext-grid-areas.js'));
-      press(t.win, t.panel().querySelector('[data-grid-areas-button]'));
-      await tick();
-    },
-    make(t) {
-      press(t.win, t.panel().querySelector('[data-area-tab="Children"]'));
-      t.panel().querySelector('[data-area-child]').value = 'a';
-      press(t.win, [...t.panel().querySelectorAll('button')].find(b => b.textContent === 'Assign children'));
-    },
-    prop: 'grid-area', scope: 'inline', value: 'a',
-    shows: t => t.el('child').style.gridArea === 'a',
-  },
   {
     name: 'variable',
     beforeOpen: t => t.win.document.styleSheets[0].insertRule('.card { --card-pad: 3px; }', 0),
@@ -477,85 +349,6 @@ const KINDS = [
     prop: 'transform', scope: 'inline', value: 'translate(40px, 0px)',
     shows: (t) => /translate\(40px, 0px\)/.test(overrides(t)),
   },
-  ...[
-    ['filter', 'filter', 'blur(2px) brightness(100%)'],
-    ['transform', 'transform', 'rotate(2deg) translate(0px, 0px)'],
-    ['transition', 'motion', 'opacity 1s, opacity 200ms'],
-  ].map(([prop, kind, value]) => ({
-    name: prop + ' editor',
-    setup: async t => {
-      t.win.eval(shipped('style-editor-ext-transform3d.js'));
-      t.win.eval(shipped('style-editor-ext-effects.js'));
-      press(t.win, t.panel().querySelector(`[data-property-control="${prop}"] [data-${kind}-button]`));
-      await tick();
-    },
-    make: t => press(t.win, t.root.querySelector(`[data-${kind}-editor] [data-${kind}-add]`)),
-    prop, scope: 'inline', value,
-    shows: t => t.el('a').style.getPropertyValue(prop) === value,
-  })),
-  ...[
-    ['matrix decomposition', 'transform', 'translate(2px, 3px)'],
-    ['3D rotation ring', 'transform', 'rotate(2deg) rotateY(90deg)'],
-    ['individual rotation ring', 'rotate', 'y 100deg'],
-    ['3D transform layer', 'transform', 'rotate(2deg) translate3d(0px, 0px, 0px)'],
-    ['parent perspective', 'perspective', '800px'],
-    ['perspective distance', 'perspective', '900px'],
-    ['perspective origin', 'perspective-origin', '0% 0%'],
-    ['transform depth origin', 'transform-origin', '50% 50% 4px'],
-    ['transform style', 'transform-style', 'preserve-3d'],
-    ['backface visibility', 'backface-visibility', 'hidden'],
-    ['individual translate Z', 'translate', '2px 0px 0px'],
-    ['individual scale Z', 'scale', '2 2 1'],
-  ].map(([name, prop, value]) => ({
-    name, prop, value, scope: 'inline',
-    child: name === 'parent perspective' ? 'stage' : undefined,
-    control: name === 'parent perspective' || prop === 'rotate' ? 'transform' : prop,
-    noRow: name === 'parent perspective' ? 'The parent has its own ledger and no row on the child' : undefined,
-    beforeOpen(t) {
-      const stage = t.win.document.body;
-      stage.id = 'stage';
-      stage.getClientRects = () => [t.el('a').getBoundingClientRect()];
-      if (name === 'matrix decomposition') {
-        t.el('a').style.transform = t.el('a').dataset.matrix = 'matrix(1,0,0,1,2,3)';
-      }
-      if (prop === 'rotate') t.el('a').style.rotate = 'y 10deg';
-      if (prop === 'translate') t.el('a').style.translate = '2px';
-      if (prop === 'scale') t.el('a').style.scale = '2';
-    },
-    async setup(t) {
-      t.win.eval(shipped('style-editor-ext-transform3d.js'));
-      t.win.eval(shipped('style-editor-ext-effects.js'));
-      const row = this.control;
-      press(t.win, t.panel().querySelector(`[data-property-control="${row}"] [data-transform-button]`));
-      await tick();
-    },
-    make(t) {
-      const q = s => t.root.querySelector(s);
-      if (name.endsWith('ring')) {
-        q('[data-rotation-ring=Y]').dispatchEvent(mouse(t, 'pointerdown', 149, 60));
-        t.win.document.dispatchEvent(mouse(t, 'pointermove', 140, 90));
-        t.win.document.dispatchEvent(mouse(t, 'pointerup', 120, 122));
-      } else if (this.child) {
-        t.win.confirm = () => true;
-        q('[data-parent-perspective]').click();
-      } else if (name === 'matrix decomposition') {
-        q('[data-transform-decompose]').click();
-        q('[data-transform-apply]').click();
-      } else if (prop === 'transform') {
-        q('[data-effect-field=function]').value = 'translate3d';
-        q('[data-transform-add]').click();
-      } else if (prop === 'perspective-origin') q('[data-perspective-origin]').click();
-      else if (prop === 'scale' || prop === 'translate') q('[data-transform-z]').click();
-      else if (prop === 'transform-style' || prop === 'backface-visibility') {
-        [...q('[data-transform-editor]').querySelectorAll('button')].find(b => b.textContent === value).click();
-      } else {
-        const input = q(prop === 'perspective' ? '[data-effect-field=perspective]' : '[data-effect-field=z]');
-        input.value = prop === 'perspective' ? value : '4px';
-        input.dispatchEvent(new t.win.Event('change'));
-      }
-    },
-    shows(t) { return t.el(this.child || 'a').style.getPropertyValue(prop) === value; },
-  })),
   {
     name: 'box-shadow (base)',
     setup: () => {},
@@ -576,74 +369,6 @@ const KINDS = [
     prop: 'text-shadow', scope: 'inline', value: '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
     shows: (t) => t.el('a').style.getPropertyValue('text-shadow') === '0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.2)',
   },
-  ...[
-    ['SVG path anchor', 'path("M0 0 L10 20 Z")', 'path("M0 0 L30 20 Z")'],
-    ['shape anchor', 'shape(from 0 0, line to 10px 20%, close)', 'shape(from 0 0, line to 30px 20%, close)'],
-  ].map(([name, original, value]) => ({
-    name, prop: 'clip-path', scope: 'inline', value,
-    beforeOpen(t) {
-      t.el('a').style.transform = 'none';
-      t.el('a').style.clipPath = original;
-      if (name === 'shape anchor') {
-        const supports = t.win.CSS.supports.bind(t.win.CSS);
-        t.win.CSS.supports = (p, v) => p === 'clip-path' || supports(p, v);
-      }
-    },
-    async setup(t) {
-      t.win.eval(shipped('style-editor-ext-clip.js'));
-      press(t.win, t.panel().querySelector('[data-clip-button]'));
-      await tick();
-    },
-    make(t) {
-      const field = t.root.querySelector('[aria-label="Anchor X 2"]');
-      field.value = '30';
-      field.dispatchEvent(new t.win.Event('change'));
-    },
-    shows: t => t.el('a').style.clipPath === value,
-  })),
-  {
-    name: 'parent isolation', control: 'mix-blend-mode', prop: 'isolation', child: 'stage', scope: 'inline', value: 'isolate',
-    noRow: 'The parent has its own ledger and no row on the child',
-    beforeOpen(t) {
-      t.win.document.body.id = 'stage';
-      t.el('stage').getClientRects = () => [t.el('a').getBoundingClientRect()];
-    },
-    async setup(t) {
-      t.win.eval(shipped('style-editor-ext-clip.js'));
-      press(t.win, t.panel().querySelector('[data-blend-button="mix-blend-mode"]'));
-      await tick();
-    },
-    make: t => press(t.win, t.root.querySelector('[data-blend-editor] [role=switch]')),
-    shows: t => t.el('stage').style.isolation === 'isolate',
-  },
-  {
-    name: 'URL mask position', control: 'mask-image', prop: 'mask-position', scope: 'inline', value: '50% 100%',
-    beforeOpen: t => { t.el('a').style.maskImage = 'url("/mask.svg")'; },
-    async setup(t) {
-      t.win.eval(shipped('style-editor-ext-clip.js'));
-      press(t.win, t.panel().querySelector('[data-compound-summary="mask-image"]'));
-      await tick();
-    },
-    make: t => press(t.win, t.root.querySelector('[aria-label="Position 50% 100%"]')),
-    shows: t => t.el('a').style.maskPosition === '50% 100%',
-  },
-  ...[
-    ['clip-path', 'clip', '[data-clip-preset="Triangle"]', 'polygon(50% 0%, 100% 100%, 0% 100%)'],
-    ['mix-blend-mode', 'blend', '[data-blend-mode="multiply"]', 'multiply'],
-    ['background-blend-mode', 'blend', '[data-blend-mode="screen"]', 'screen'],
-    ['mask-image', 'gradient', '[data-gradient-add]', 'linear-gradient(180deg, white, transparent)'],
-  ].map(([prop, kind, control, value]) => ({
-    name: prop + ' editor',
-    beforeOpen: t => t.el('a').style.setProperty(prop, kind === 'blend' ? 'normal' : 'none'),
-    setup: async t => {
-      t.win.eval(shipped('style-editor-ext-clip.js'));
-      press(t.win, t.panel().querySelector(`[data-property-control="${prop}"] [data-${kind}-button]`));
-      await tick();
-    },
-    make: t => press(t.win, t.root.querySelector(control)),
-    prop, scope: 'inline', value,
-    shows: t => t.el('a').style.getPropertyValue(prop) === value,
-  })),
   {
     name: 'gradient (base)',
     setup: () => {},
@@ -654,51 +379,6 @@ const KINDS = [
     prop: 'background-image', scope: 'inline',
     value: 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
     shows: (t) => t.el('a').style.getPropertyValue('background-image') === 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)), linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.3))',
-  },
-  {
-    name: 'grid areas (base)',
-    target: 'g',
-    setup: async (t) => {
-      t.win.eval(shipped('style-editor-ext-grid-areas.js'));
-      press(t.win, t.panel().querySelector('[data-grid-areas-button]'));
-      await tick();
-    },
-    make: (t) => {
-      const editor = t.panel().querySelector('[data-grid-areas-editor]');
-      editor.querySelector('input').value = 'a';
-      press(t.win, [...editor.querySelectorAll('button')].find(b => b.textContent === 'New area'));
-      press(t.win, editor.querySelector('[data-area-cell="0:0"]'));
-    },
-    prop: 'grid-template-areas', scope: 'inline',
-    value: '"a ."',
-    shows: (t) => t.el('g').style.gridTemplateAreas === '"a ."',
-  },
-  {
-    name: 'grid track (base)',
-    target: 'g',
-    setup: () => {},
-    make: (t) => {
-      press(t.win, t.panel().querySelector('[data-property-control="grid-template-columns"] [data-grid-button]'));
-      press(t.win, t.root.querySelector('[data-grid-editor] [data-grid-add]'));
-    },
-    prop: 'grid-template-columns', scope: 'inline',
-    value: '100px 100px 1fr',
-    shows: (t) => t.el('g').style.getPropertyValue('grid-template-columns') === '100px 100px 1fr',
-  },
-  {
-    name: 'gap (base)', control: 'grid-template-columns',
-    target: 'g',
-    setup: () => {},
-    make: (t) => {
-      press(t.win, t.panel().querySelector('[data-property-control="grid-template-columns"] [data-grid-button]'));
-      const gh = t.root.querySelector('[data-grid-overlay] [data-grid-gap-handle="0"]');
-      gh.dispatchEvent(mouse(t, 'pointerdown', 128, 440));
-      t.win.document.dispatchEvent(mouse(t, 'pointermove', 136, 440));
-      t.win.document.dispatchEvent(mouse(t, 'pointerup', 136, 440));
-    },
-    prop: 'column-gap', scope: 'inline',
-    value: '24px',
-    shows: (t) => t.el('g').style.getPropertyValue('column-gap') === '24px',
   },
   {
     name: 'multi-select in a breakpoint', targets: ['a', 'b'],
@@ -784,11 +464,6 @@ const KINDS = [
 ];
 
 function queued(t, k, el) {
-  if (k.keyframes) {
-    const block = t.se.attachChanges();
-    if (block && block.type === 'style-keyframes-edit') return { current: block.diff[0] };
-    return undefined;
-  }
   if (k.isRuleEdit) {
     return t.se.getRuleEdits().find((r) => !r.attached && !r.converted && r.property === k.prop);
   }
@@ -798,13 +473,6 @@ function queued(t, k, el) {
   return list.find((c) => c.kind !== 'revert' && c.property === k.prop && c.scope === k.scope);
 }
 function attachedChange(t, k) {
-  if (k.keyframes) {
-    const a = t.attached.find(x => x.type === 'style-keyframes-edit');
-    if (!a) return null;
-    expect(a.data.choice).toBe(k.name.split(' ').slice(1).join(' '));
-    expect(a.data.css).toContain('opacity: 0.6;');
-    return { current: a.data.diff[0] };
-  }
   for (const a of t.attached) {
     const c = (a.data.changes || a.data.declarations || []).find((x) => x.property === k.prop && x.scope === k.scope);
     if (c) return c;
@@ -861,8 +529,7 @@ function agree(t, k, want, step) {
     expect(a, `${label}: nothing attached`).toBeNull();
   } else if (want === 'attached') {
     // Keyframe playback is session-only. Attach closes it and restores the original.
-    expect(k.shows(t), `${label}: expected page state`).toBe(!k.keyframes);
-    if (k.keyframes) expect(t.el('a').getAnimations()[0].animationName).toBe('pulse');
+    expect(k.shows(t), `${label}: expected page state`).toBe(true);
     expect(q, `${label}: out of the queue`).toBeUndefined();
     expect(a && a.current, `${label}: the attachment carries it`).toBe(k.value);
   }
@@ -893,7 +560,7 @@ it('keeps the spec invariant sweep coverage table in sync', () => {
   const sections = [...doc.matchAll(/^## (\d+)\./gm)];
   expect(doc.split('## 0.')[0]).toContain('Built through §' + sections.at(-1)[1]);
   const contract = doc.split('## 1.')[0];
-  for (const fixture of ['combined-scope', 'text-edit', 'move-unpreviewed']) {
+  for (const fixture of ['combined-scope']) {
     const path = new URL('../../../../cmd/agnt/testdata/style-edit/' + fixture + '.json', import.meta.url);
     const change = JSON.parse(readFileSync(path, 'utf8')).changes[0];
     const part = change.kind ? contract.split('**Ordered requests.**')[1].split('**`state.ruleEdits`')[0] : contract.split('### Invariants')[0];
@@ -935,7 +602,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       redo(t);
       agree(t, k, 'queued', 'redo');
       ran.add('redo');
-      attach(t);
+      await attach(t);
       agree(t, k, 'attached', 'attach');
       ran.add('Attach');
       undo(t);
@@ -993,11 +660,11 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     const t = await boot({ withIndicator: true });
     t.se.open(t.el('a'));
     t.se.editProperty('letter-spacing', '2px');
-    attach(t);
+    await attach(t);
     undo(t);
     const action = t.panel().querySelector('[data-undo-revert]').parentNode.querySelector('span').textContent;
     expect(action).toBe('revert: remove the letter-spacing declaration you added for #a');
-    attach(t);
+    await attach(t);
     expect(t.format(t.attached[1].data)).toContain(action.slice('revert: '.length).replace('#a','this element'));
   });
 
@@ -1007,7 +674,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     await tick(10);
     palEdit(t, 'padding', '20');
     await tick(10);
-    attach(t);
+    await attach(t);
     undo(t);
     expect(t.el('a').style.padding).toBe('');
     expect(toasts(t)).toContain('already attached');
@@ -1018,7 +685,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     expect(t.el('a').style.padding).toBe('20px');
     undo(t);
     expect(t.se.getChanges()[0].kind).toBe('revert');
-    attach(t);
+    await attach(t);
     expect(t.se.getChanges()).toEqual([]);
     expect(t.attached[0].data.changes[0].current).toBe('20px');
     const msg = t.format(t.attached[1].data);
@@ -1031,13 +698,13 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     t.se.open(t.el('a'));
     await tick(10);
     palEdit(t, 'padding', '20');
-    attach(t);
+    await attach(t);
     palEdit(t, 'padding', '24');
-    attach(t);
+    await attach(t);
     undo(t);
     expect(t.el('a').style.padding).toBe('20px');
     expect(t.se.getChanges()).toMatchObject([{ kind: 'revert', original: '24px', current: '20px' }]);
-    attach(t);
+    await attach(t);
     expect(t.format(t.attached[2].data)).toContain('rule: restore padding: 20px for this element');
     expect(sentEdits()).toHaveLength(0);
   });
@@ -1064,7 +731,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     redo(t);
     expect(el.style.display).toBe('none');
     expect(t.se.getChanges()[0].kind).toBe('remove');
-    attach(t);
+    await attach(t);
     expect(t.se.getChanges()).toEqual([]);
     const msg = t.format(t.attached[0].data);
     expect(msg).toMatch(/Remove this element .*#a/);
@@ -1133,7 +800,7 @@ describe('Inspect: one Attach for style edits and resizes', () => {
     await tick(10);
     dragHandle(t, 'se', [220, 100], [261, 119]);
     await tick(10);
-    attach(t);
+    await attach(t);
     expect(t.attached).toHaveLength(1);
     const ch = t.attached[0].data.changes;
     expect(ch.map((c) => c.property)).toEqual(['padding', 'width', 'height']);
@@ -1255,7 +922,7 @@ describe('Inspect: bug fixes', () => {
       await k.setup(t);
       k.make(t);
       await tick(10);
-      attach(t);
+      await attach(t);
       undo(t);
       expect(toasts(t), k.name).toContain('already attached');
     });
@@ -1423,3 +1090,19 @@ it('review groups by scope, Cancel keeps edits, and row Undo dismisses only the 
   expect(t.el('a').style.padding).toBe('20px');
   expect(t.el('a').style.color).toBe('');
 });
+
+it.each([[false,false],[false,true],[true,false],[true,true]])(
+  'checks shared markup for rule=%s mixed=%s before attaching', async (rule, mixed) => {
+    const t = await boot();
+    t.win.__devtool_provenance = {
+      hintRow: () => null,
+      forElement: async el => ({file: mixed && el.id === 'b' ? 'other.php' : 'card.php'})
+    };
+    t.se.open(t.el('a'));
+    t.se.setSelection(['a','b','c'].map(t.el));
+    if (rule) t.se.applyToRule('padding', '20px', {confirmedUtility:true});
+    else t.se.editProperty('padding', '20px');
+    await attach(t);
+    expect(t.attached).toHaveLength(1);
+    expect(t.attached[0].data.markup).toEqual(mixed ? undefined : {file:'card.php'});
+  });

@@ -93,7 +93,7 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     if (!active(el, scope)) return 'target query is inactive';
     if (host.probeWouldInterrupt(el, p)) return 'wait for the running animation or transition to finish';
     if (pseudo.indexOf('::') === 0 && /^(none|normal|)$/.test(host.rowStyle(el).content || '')) return 'target has no ' + pseudo;
-    if (scope === 'inline' && host.keyframeBlocked(el, p)) return 'important declaration';
+    if (scope === 'inline' && host.importantDeclaration(el, p)) return 'important declaration';
     if (scope === 'inline' && !el.style.getPropertyValue(p) && components.some(function(k) {
       return el.style.getPropertyValue(k);
     })) return 'partial inline shorthand cannot be restored';
@@ -198,7 +198,7 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
       }
     }
     if (problems.length) return host.warn('Nothing pasted. ' + problems.join(', '));
-    host.commitProperties('paste', list);
+    host.commitPaste(list);
   }
   return { choose: choose, paste: paste, copy: function() {
     if (!ready(true)) return;
