@@ -53,23 +53,19 @@ func TestE2E_Inspect_UndoAttachedRevert(t *testing.T) {
 	require.Contains(t, blocks[1], "rule: restore padding: 4px in .card")
 }
 
-func TestE2E_InspectReviewAndDropAgain(t *testing.T) {
-	page := `<!doctype html><style>main{margin:60px;width:200px}main div{height:60px}</style><main id="list"><div id="alpha">A</div><div id="beta">B</div></main>`
-	s := inspectScenario{t, startInspectFixture(t, 1280, 800, page, "beta")}
-	s.check(`se.open(el('alpha'));
-      se._loadExtension('layout').then(function(layout){layout.move(el('alpha'),el('list'),null);});
-      return true;`)
-	s.wait(`return !!root.querySelector('[data-undo-move]');`)
-	s.check(`el('beta').replaceWith(el('beta').cloneNode(true));
-      root.querySelector('#__devtool-style-attach-btn').click();
-      return visible('[aria-label="Review changes"]','stale, excluded');`)
+func TestE2E_InspectReviewCancelAndAttach(t *testing.T) {
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, historyPage, "beta")}
+	s.check(`se.open(el('alpha')); se.editProperty('padding','20px');
+	  root.querySelector('#__devtool-style-attach-btn').click();
+	  return visible('[aria-label="Review changes"]', '#alpha') && visible('[data-review-row]', 'padding 4px → 20px');`)
 	s.check(`root.querySelector('[data-review-cancel]').click();
-      return se.getChanges().length === 1 && !ind.state.attachments.length;`)
+	  return !root.querySelector('[data-review-send]') && se.getChanges().length === 1 &&
+	    padding('alpha') === '20px' && !ind.state.attachments.length;`)
 	s.attach()
-	s.check(`root.querySelector('[data-drop-again]').click();
-      return !root.querySelector('[data-drop-again]') && se.getChanges()[0].to.after === '#beta';`)
-	s.attach()
-	require.Contains(t, s.attachments(1)[0], "Move #alpha")
+	block := s.attachments(1)[0]
+	require.Contains(t, block, "style-edit: #alpha")
+	require.Contains(t, block, "padding: 4px → 20px")
+	s.check(`return !se.getChanges().length && ind.state.attachments.length === 1;`)
 }
 
 func TestE2E_InspectSplitMessages(t *testing.T) {

@@ -2055,7 +2055,11 @@
   };
   function onSpotState(state, reason) {
     if (ed.away) { ed.away.remove(); ed.away = null; }
-    if (state === 'placed') { syncDock(); return; }
+    if (state === 'placed') {
+      syncDock();
+      if (ed.initialTool) paintInspector();
+      return;
+    }
     ed.away = el('div', { class: 'away', role: 'status' }, [
       el('p', { text: (reason || AWAY[state](ed.target)) + ' Nothing is lost.' }),
       el('div', { class: 'row' }, [
@@ -3029,6 +3033,9 @@
       var frame = board.frames.find(function(f) { return f.bp === bp; });
       var element = frame && frame.ids[id];
       var initial = board.initialTool;
+      // Keep the handoff while placement is blocked. Full screen and a
+      // successful retry both remount Properties on a connected canvas.
+      if (initial && initial.id === id && board.onPage && !board.spot.host.isConnected) return;
       board.initialTool = null;
       api.mount(slot, {
         initialTool: initial && initial.id === id && initial.tool,

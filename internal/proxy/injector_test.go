@@ -607,13 +607,18 @@ func TestBuildShellDocument_DeviceWidthViewport(t *testing.T) {
 }
 
 func TestInstrumentationAssetEditorExtension(t *testing.T) {
-	body, _ := scripts.GetStyleEditorExt("layout")
+	const name = "board-tools"
+	body, ok := scripts.GetStyleEditorExt(name)
+	path := scripts.StyleEditorExtAssetPath(name)
+	if !ok || path == "" {
+		t.Fatalf("missing style editor extension %q", name)
+	}
 	for _, tc := range []struct {
 		path, cache string
 		status      int
 	}{
-		{scripts.StyleEditorExtAssetPath("layout"), "immutable", 200},
-		{scripts.StyleEditorExtAssetPrefix + "layout.0000000000000000.js", "no-store", 200},
+		{path, "immutable", 200},
+		{scripts.StyleEditorExtAssetPrefix + name + ".0000000000000000.js", "no-store", 200},
 		{scripts.StyleEditorExtAssetPrefix + "missing.0000000000000000.js", "", 404},
 	} {
 		w := httptest.NewRecorder()

@@ -42,7 +42,11 @@ body { margin: 0; padding: 28px; font-family: Georgia, serif; background: #f8faf
 .cards { display: flex; gap: 12px; margin-top: 20px; }
 .card { color: #334155; font-size: 16px; width: 200px; box-shadow: 0 8px 24px rgba(15,23,42,.12); }
 .card:hover { box-shadow: 0 12px 32px rgba(15,23,42,.18); }
+</style>
+<style id="card-container-query">
 @container card (min-width: 400px) { .card { width: 220px; } }
+</style>
+<style>
 #c3 { color: #92400e; padding: 20px; }
 #c3::before { content: "PRO"; display: inline-block; margin-right: 8px; padding: 4px 8px;
   font-size: 12px; font-weight: 700; color: #4338ca; background-color: #e0e7ff; border-radius: 6px; }
@@ -90,7 +94,7 @@ ul.list { margin-top: 16px; padding-left: 20px; max-width: 560px; }
 <div id="artwork"><div><div class="print" id="wave"></div></div><div><div class="print" id="sun"></div></div></div>
 <div id="editions" style="grid-template-columns:repeat(auto-fill, minmax(150px, 1fr))">
   <div class="edition" id="dawn" style="color:oklch(0.36 0.12 275)">First light</div>
-  <div class="edition" id="noon">High noon</div>
+  <div class="edition" id="noon" tabindex="0">High noon</div>
   <div class="edition" id="dusk">Afterglow</div>
   <div class="edition" id="night">Blue hour</div>
 </div>
@@ -216,6 +220,12 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			defer run(`__i.cw().__devtool_board.close();`)
 			openRedesignRow(t, ctx, id, prop, ready)
+			// Frame the active fields below the tool chooser, even on narrow boards.
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(() => {
+			  const w = __i.cw(), panel = w.document.querySelector('[data-agnt-board]').shadowRoot;
+			  w.__devtool_toast?.dismissAll?.();
+			  panel.querySelector('[data-board-tools]').lastElementChild.scrollIntoView({block:'start'});
+			})()`, nil)))
 			viewShot(t, name)
 		})
 	}
@@ -395,6 +405,9 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	// earlier reviews. Give the scope hints and layer controls room together.
 	do(t, `se.close();
 	  w.document.querySelectorAll('#title, #hero, .wrap, #layout, #list').forEach(n => n.style.display = 'none');
+	  // The card fixture's unchecked container query would make the
+	  // collection's authored auto-fill declaration unverifiable.
+	  el('card-container-query').remove();
 	  w.document.body.append(el('collection').content);
 	  w.scrollTo(0,0);`)
 	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1440)))
@@ -516,15 +529,20 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'revert' && c.property === 'letter-spacing')`, 1, &texts.Revert)
 		require.Contains(t, texts.Revert, "revert the earlier change")
 	})
+	// Leave room for the width note and all three pressed choices together.
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1800)))
 	review("38-compound-state", "noon", func(t *testing.T) {
 		do(t, `se.setScope('mq:(min-width: 1024px) · :hover:focus-visible');
 		  se.editProperty('color','#4338ca');
-		  q('[data-scope-picker]').click();
-		  q('[data-scope-choice=":hover"]').scrollIntoView({block:'start'});
-		  q('[data-target-popover] [data-popover-scroll]').scrollTop -= 32;`)
+		  q('[data-scope-picker]').click();`)
+		const choices = `[':hover', ':focus-visible', 'mq:(min-width: 1024px)'].map(value =>
+		  q('[data-scope-choice="' + value + '"][aria-pressed=true]'))`
 		wait(t, `q('[data-scope-picker]').innerText.includes('@media (min-width: 1024px) · :hover:focus-visible') &&
-		  [':hover', ':focus-visible', 'mq:(min-width: 1024px)'].every(value =>
-		    inSheet(q('[data-scope-choice="' + value + '"][aria-pressed=true]')))`)
+		  `+choices+`.every(Boolean)`)
+		do(t, `const pressed = `+choices+`, list = pressed[0].closest('[data-popover-scroll]');
+		  const top = pressed[0].getBoundingClientRect().top, bottom = pressed[2].getBoundingClientRect().bottom;
+		  list.scrollTop += (top + bottom - list.clientHeight) / 2 - list.getBoundingClientRect().top;`)
+		wait(t, choices+`.every(inSheet)`)
 		saveShot(t, "38-compound-state")
 		do(t, `q('[data-target-popover] [data-popover-close]').click();`)
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.scope === '@media (min-width: 1024px) · :hover:focus-visible')`, 1, &texts.Compound)

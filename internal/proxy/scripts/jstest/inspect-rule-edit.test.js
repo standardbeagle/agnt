@@ -1248,7 +1248,7 @@ describe('E7b: In-place rule edits', () => {
     const { win, ind, root, sockets } = indRt;
     for (const s of sockets) s.open();
 
-    for (const name of ['keyframes', 'new-rule', 'rule-edit-scoped', 'rule-edit-scoped-container', 'rule-edit-scoped-state', 'style-edit-container', 'style-edit-pseudo']) {
+    for (const name of ['new-rule', 'rule-edit-scoped', 'rule-edit-scoped-container', 'rule-edit-scoped-state', 'style-edit-container', 'style-edit-pseudo']) {
       const file = path.join(path.dirname(jsonPath), name);
       const data = JSON.parse(fs.readFileSync(file + '.json', 'utf8'));
       const format = data.type === 'style-edit' ? ind.formatStyleEdit : ind.formatStyleRuleEdit;

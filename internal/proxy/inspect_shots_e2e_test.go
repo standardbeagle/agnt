@@ -161,22 +161,37 @@ func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 // Exercise the same lazy path as the review shots even without AGNT_INSPECT_SHOTS.
 func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string) {
 	t.Helper()
-	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(() => {
+	err := cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(() => {
 	  const w = __i.cw(), se = w.__devtool_style_editor;
 	  w.__devtool_board.close();
 	  if (se.isOpen()) se.close();
 	  se.open(__i.page(%q));
 	  const action = __i.panel().querySelector('[data-redesign-property="%s"]');
-	  if (action.textContent !== 'Open in Redesign') throw Error('Missing redesign action');
+	  if (!action || action.textContent !== 'Open in Redesign') throw Error('Missing redesign action');
 	  action.click();
 	})()`, id, prop), nil), cdp.Poll(fmt.Sprintf(`(() => {
 	  const w = __i.cw(), doc = w.__devtool_board.current();
 	  const panel = w.document.querySelector('[data-agnt-board]')?.shadowRoot;
-	  const item = __i.page('__devtool-board-spot')?.shadowRoot.querySelector('[data-b].sel');
+	  const where = w.__devtool_board.where();
+	  if (where?.state === 'evicted' && panel?.querySelector('.away')?.textContent.includes('cannot occupy the original box')) {
+	    panel.querySelector('.away button.primary').click();
+	    return false;
+	  }
+	  const canvas = where?.onPage ? __i.page('__devtool-board-spot')?.shadowRoot : panel;
+	  const item = canvas?.querySelector('[data-b].sel');
 	  return !!item && !w.__devtool_style_editor.isOpen() &&
 	    doc.redesign.provenance[item.dataset.b].selector === %q &&
 	    !!panel?.querySelector('[data-board-tools][open] %s')?.offsetWidth;
-	})()`, "#"+id, editor), nil, cdp.WithPollingTimeout(25*time.Second))))
+	})()`, "#"+id, editor), nil, cdp.WithPollingTimeout(25*time.Second)))
+	if err != nil {
+		var why string
+		evalJSON(ctx, t, `const w=__i.cw(), p=w.document.querySelector('[data-agnt-board]')?.shadowRoot,
+		  item=(__i.page('__devtool-board-spot')?.shadowRoot || p)?.querySelector('[data-b].sel');
+		  return JSON.stringify({away:p?.querySelector(".away")?.innerText,selected:item?.dataset.b,selector:w.__devtool_board.current()?.redesign?.provenance[item?.dataset.b]?.selector,
+		  tools:p?.querySelector('[data-board-tools]')?.innerText, toast:p?.querySelector('.toast')?.innerText,
+		  panel:__i.panel()?.innerText.slice(0,300)});`, &why)
+		t.Fatalf("%s %s: %v %s", id, prop, err, why)
+	}
 }
 
 func TestE2E_Inspect_OpenInRedesign(t *testing.T) {

@@ -1304,6 +1304,23 @@ it.each([
   expect(w.__devtool_style_editor.isOpen()).toBe(false);
 });
 
+it.each(['Full screen', 'Try again'])('keeps the requested filter on %s after a placement refusal', async choice => {
+  const {w, B, card, d} = boot('Card', '.card{filter:blur(3px)}');
+  await focusInspectRows(w, ['filter']);
+  for (const name of ['board-inspect','board-tools','effects']) rt.runScript('style-editor-ext-'+name);
+  card.getBoundingClientRect = () => ({width:555,height:140,top:20,left:10});
+  w.__devtool_style_editor.open(card);
+  w.__devtoolGetMountRoot().querySelector('[data-redesign-property=filter]').click();
+  await vi.waitFor(() => expect(B.where()?.state).toBe('evicted'));
+  const panel = d.querySelector('[data-agnt-board]').shadowRoot;
+  expect(panel.querySelector('[data-board-tools][open]')).toBeNull();
+  delete card.getBoundingClientRect;
+  [...panel.querySelectorAll('.away button')].find(b => b.textContent === choice).click();
+  await vi.waitFor(() => expect(panel.querySelector('[data-board-tools][open] [data-filter-slider=blur]')?.value).toBe('3'));
+  const canvas = choice === 'Full screen' ? panel : d.getElementById('__devtool-board-spot').shadowRoot;
+  expect(canvas.querySelector('[data-b].sel').dataset.b).toBe(B.current().root.id);
+});
+
 it('records template evidence per node and seals omissions at the mapping deadline', async () => {
   const {capture,w,card,P} = boot('<p>Hi</p>');
   let finish, expire, seal;
