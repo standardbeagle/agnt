@@ -18,6 +18,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['*.test.js'],
     restoreMocks: true,
+    // Large jsdom fixtures can release closed realms between batches.
+    execArgv: ['--expose-gc'],
     // One worker per booked core under fleet-run (FLEET_RUN_CORES). Outside
     // fleet-run (a focused run on the hub or a laptop) one worker, unless
     // AGNT_JS_WORKERS asks for more: a jsdom worker holding the bundles needs

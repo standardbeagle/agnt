@@ -9,7 +9,7 @@
 import { clockFor } from './keyframes-fixture.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, shipped, moduleOrder, withLazyEditor} from './load-bundle.js';
+import { loadModules, shipped, moduleOrder, withLazyEditor, focusInspectRows } from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -25,7 +25,7 @@ afterEach(() => {
   rt = null;
 });
 
-const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card { filter: blur(2px); transform: rotate(2deg); transition: opacity 1s; margin-left: 0px; padding: 4px; box-sizing: border-box; --card-pad: 3px; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; grid-template-rows: 80px; grid-template-areas: ". ."; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
+const PAGE = `<!doctype html><html><head><style>.card { filter: blur(2px); transform: rotate(2deg); transition: opacity 1s; margin-left: 0px; padding: 4px; box-sizing: border-box; font-family: Arial, sans-serif; color: rgb(0, 0, 0); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); } .tile { width: 100px; } .tile:hover { width: 120px; } .grid-box { display: grid; grid-template-columns: 100px 100px; grid-template-rows: 80px; grid-template-areas: ". ."; column-gap: 16px; }.card:hover { margin-left: 3px; } @media (min-width: 9999px) { .card { margin-left: 5px; } }</style></head><body>
   <div class="card" id="a" style="width: 200px; height: 80px">A</div>
   <div class="card" id="b" style="width: 120px; height: 40px">B</div>
   <div class="card" id="c" style="width: 120px; height: 40px">C</div>
@@ -37,10 +37,18 @@ const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
   'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform']);
 
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+// The fixture schedules animation frames and outside-click registration on the next task.
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-async function boot(withIndicator = false) {
-  rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => withIndicator ? n !== 'bootstrap' : MODULES.has(n)), {
+const scripts = new Map();
+async function boot({ withIndicator, kind, resetRow } = {}) {
+  const names = withLazyEditor(moduleOrder()).filter(n => {
+    if (withIndicator) return n !== 'bootstrap';
+    if (kind && (n === 'palette' || n === 'transform')) return n === kind.tool;
+    return MODULES.has(n);
+  });
+  rt = loadModules(names, {
+    scripts,
     html: PAGE,
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
@@ -50,6 +58,13 @@ async function boot(withIndicator = false) {
   });
   expect(rt.errors).toEqual({});
   const win = rt.window;
+  // Palette, handle and API edits only visit the property row for a row reset.
+  if (kind) {
+    const { control = kind.tool || kind.isRuleEdit ? null : kind.prop } = kind;
+    await focusInspectRows(win, resetRow ? [control, kind.prop] : [control]);
+  } else {
+    await focusInspectRows(win, ['width', 'padding', 'color', 'opacity']);
+  }
   if (win.document.readyState === 'loading') {
     await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
   }
@@ -158,13 +173,13 @@ function palEdit(t, id, value) {
 async function reselectTo(t, id) {
   const reselect = [...t.panel().querySelectorAll('button')].find((b) => b.title === 'Re-select element');
   press(t.win, reselect);
-  await tick(10);
+  await tick();
   t.win.document.elementFromPoint = () => t.el(id);
   const overlay = t.root.querySelector('#__devtool-style-overlay');
   overlay.dispatchEvent(new t.win.MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 310, clientY: 210 }));
-  await tick(10);
+  await tick();
   press(t.win, overlay);
-  await tick(10);
+  await tick();
 }
 
 // Every edit kind: how to make it, the property and scope it lands in, the
@@ -185,7 +200,7 @@ const KINDS = [
     shows: t => t.el('a').textContent === 'New copy',
   },
   ...[false, true].map(shared => ({
-    name: 'keyframes ' + (shared ? 'fork' : 'in place'), keyframes: true, value: '0%: opacity 1 → 0.6',
+    name: 'keyframes ' + (shared ? 'fork' : 'in place'), keyframes: true, control: 'animation-name', value: '0%: opacity 1 → 0.6',
     beforeOpen(t) {
       const style = t.win.document.createElement('style');
       style.textContent = '@keyframes pulse { from { opacity: 1 } to { opacity: 0 } } ' +
@@ -242,6 +257,7 @@ const KINDS = [
   })),
   {
     name: 'typed property (base)',
+    control: null,
     setup: () => {},
     make: (t) => t.se.editProperty('padding', '20px'),
     prop: 'padding', scope: 'inline', value: '20px',
@@ -249,6 +265,7 @@ const KINDS = [
   },
   ...['::before', '::after', ':focus-within', ':checked', ':disabled', ':hover:focus-visible', '@media (max-width: 767px) · :focus-within:hover::before'].map(scope => ({
     name: 'style in ' + scope,
+    control: null,
     beforeOpen(t) {
       const el = t.el('a');
       if (scope.includes(':focus-visible')) el.tabIndex = 0;
@@ -276,6 +293,7 @@ const KINDS = [
   },
   ...[false, true].map(stateFirst => ({
     name: stateFirst ? 'hover then breakpoint' : 'breakpoint then hover',
+    control: null,
     setup(t) {
       t.win.innerWidth = 768;
       for (const value of stateFirst ? [':hover', 'max'] : ['max', ':hover']) {
@@ -289,6 +307,7 @@ const KINDS = [
   {
     name: 'style in :hover',
     setup: (t) => t.se.setScope(':hover'),
+    tool: 'palette',
     make: (t) => palEdit(t, 'padding', '30'),
     prop: 'padding', scope: ':hover', value: '30px',
     shows: (t) => /padding: 30px/.test(scoped(t)),
@@ -296,12 +315,14 @@ const KINDS = [
   {
     name: 'style in a breakpoint',
     setup: (t) => { t.win.innerWidth = 768; t.se.setScope('max'); },
+    tool: 'palette',
     make: (t) => palEdit(t, 'padding', '12'),
     prop: 'padding', scope: '@media (max-width: 767px)', value: '12px',
     shows: (t) => /@media \(max-width: 767px\)[\s\S]*padding: 12px/.test(scoped(t)),
   },
   {
     name: 'token',
+    beforeOpen: t => t.win.document.styleSheets[0].insertRule(':root { --space-5: 20px; }', 0),
     setup: () => {},
     make(t) {
       const menu = t.panel().querySelector('[data-token-for="padding"]');
@@ -313,6 +334,7 @@ const KINDS = [
   },
   {
     name: 'remove', noRow: 'Removal is a palette action with no removal row',
+    control: null,
     setup: () => {},
     make: t => t.se.queueRemove(t.el('a')),
     prop: 'display', scope: 'inline', value: 'none',
@@ -326,6 +348,7 @@ const KINDS = [
       t.se.setSelection([t.el('a'), t.el('b')]);
       await tick();
     },
+    tool: 'transform',
     make: t => dragHandle(t, 'e', [220, 60], [260, 60]),
     prop: 'width', scope: 'inline', value: '240px',
     showsFor: (t, id) => overrides(t).includes(`[data-devtool-oid="${t.el(id).dataset.devtoolOid}"] { width: 240px`),
@@ -347,7 +370,7 @@ const KINDS = [
       field.value = this.value;
       field.dispatchEvent(new t.win.Event('change'));
     },
-    prop: kind + '-duration', scope: 'inline', value: '300ms',
+    control: kind, prop: kind + '-duration', scope: 'inline', value: '300ms',
     shows: t => t.el('a').style.getPropertyValue(kind + '-duration') === '300ms',
   })),
   ...['grid-column', 'grid-row', 'grid-area'].map(prop => ({
@@ -372,7 +395,7 @@ const KINDS = [
     shows(t) { return t.el('a').style.getPropertyValue(prop) === this.value; },
   })),
   {
-    name: 'child grid-area assignment', target: 'g', child: 'child',
+    name: 'child grid-area assignment', control: 'grid-template-areas', target: 'g', child: 'child',
     noRow: 'Assignments edit a child from the parent grid without a child reset row',
     setup: async t => {
       t.el('g').style.gridTemplateAreas = '"a ."';
@@ -391,6 +414,7 @@ const KINDS = [
   },
   {
     name: 'variable',
+    beforeOpen: t => t.win.document.styleSheets[0].insertRule('.card { --card-pad: 3px; }', 0),
     reset: t => t.panel().querySelector('[title^="--card-pad (scope:"]').parentNode.querySelector('button'),
     setup: () => {},
     make: (t) => t.se.editVariable('--card-pad', '7px', t.el('a'), '#a'),
@@ -400,6 +424,7 @@ const KINDS = [
   {
     name: 'resize (base)',
     setup: () => {},
+    tool: 'transform',
     make: (t) => dragHandle(t, 'se', [220, 100], [261, 119]),
     prop: 'width', scope: 'inline', value: '240px',
     shows: (t) => /width: 240px/.test(overrides(t)),
@@ -407,6 +432,7 @@ const KINDS = [
   {
     name: 'resize in :hover',
     setup: (t) => t.se.setScope(':hover'),
+    tool: 'transform',
     make: (t) => dragHandle(t, 'se', [220, 100], [261, 119]),
     prop: 'width', scope: ':hover', value: '240px',
     shows: (t) => /width: 240px/.test(scoped(t)) && !/width: 240px/.test(overrides(t)),
@@ -414,6 +440,7 @@ const KINDS = [
   {
     name: 'resize in a breakpoint',
     setup: (t) => { t.win.innerWidth = 768; t.se.setScope('max'); },
+    tool: 'transform',
     make: (t) => dragHandle(t, 'se', [220, 100], [261, 119]),
     prop: 'width', scope: '@media (max-width: 767px)', value: '240px',
     shows: (t) => /@media \(max-width: 767px\)[\s\S]*width: 240px/.test(scoped(t)) && !/width: 240px/.test(overrides(t)),
@@ -445,6 +472,7 @@ const KINDS = [
   {
     name: 'move by handle',
     setup: () => {},
+    tool: 'transform',
     make: (t) => dragHandle(t, 'move', [120, 60], [160, 60]),
     prop: 'transform', scope: 'inline', value: 'translate(40px, 0px)',
     shows: (t) => /translate\(40px, 0px\)/.test(overrides(t)),
@@ -481,6 +509,7 @@ const KINDS = [
   ].map(([name, prop, value]) => ({
     name, prop, value, scope: 'inline',
     child: name === 'parent perspective' ? 'stage' : undefined,
+    control: name === 'parent perspective' || prop === 'rotate' ? 'transform' : prop,
     noRow: name === 'parent perspective' ? 'The parent has its own ledger and no row on the child' : undefined,
     beforeOpen(t) {
       const stage = t.win.document.body;
@@ -496,7 +525,7 @@ const KINDS = [
     async setup(t) {
       t.win.eval(shipped('style-editor-ext-transform3d.js'));
       t.win.eval(shipped('style-editor-ext-effects.js'));
-      const row = name === 'parent perspective' || prop === 'rotate' ? 'transform' : prop;
+      const row = this.control;
       press(t.win, t.panel().querySelector(`[data-property-control="${row}"] [data-transform-button]`));
       await tick();
     },
@@ -573,7 +602,7 @@ const KINDS = [
     shows: t => t.el('a').style.clipPath === value,
   })),
   {
-    name: 'parent isolation', prop: 'isolation', child: 'stage', scope: 'inline', value: 'isolate',
+    name: 'parent isolation', control: 'mix-blend-mode', prop: 'isolation', child: 'stage', scope: 'inline', value: 'isolate',
     noRow: 'The parent has its own ledger and no row on the child',
     beforeOpen(t) {
       t.win.document.body.id = 'stage';
@@ -588,7 +617,7 @@ const KINDS = [
     shows: t => t.el('stage').style.isolation === 'isolate',
   },
   {
-    name: 'URL mask position', prop: 'mask-position', scope: 'inline', value: '50% 100%',
+    name: 'URL mask position', control: 'mask-image', prop: 'mask-position', scope: 'inline', value: '50% 100%',
     beforeOpen: t => { t.el('a').style.maskImage = 'url("/mask.svg")'; },
     async setup(t) {
       t.win.eval(shipped('style-editor-ext-clip.js'));
@@ -657,7 +686,7 @@ const KINDS = [
     shows: (t) => t.el('g').style.getPropertyValue('grid-template-columns') === '100px 100px 1fr',
   },
   {
-    name: 'gap (base)',
+    name: 'gap (base)', control: 'grid-template-columns',
     target: 'g',
     setup: () => {},
     make: (t) => {
@@ -673,6 +702,7 @@ const KINDS = [
   },
   {
     name: 'multi-select in a breakpoint', targets: ['a', 'b'],
+    control: null,
     setup(t) { t.se.setSelection([t.el('a'), t.el('b')]); t.se.setScope('mq:(max-width: 767px)'); },
     make(t) { t.se.editProperty('padding', '12px'); },
     prop: 'padding', scope: '@media (max-width: 767px)', value: '12px',
@@ -685,6 +715,7 @@ const KINDS = [
     name: 'multi-select per element',
     targets: ['a', 'b', 'c'],
     setup: (t) => t.se.setSelection([t.el('a'), t.el('b'), t.el('c')]),
+    tool: 'palette',
     make: (t) => palEdit(t, 'padding', '20'),
     prop: 'padding', scope: 'inline', value: '20px',
     showsFor: (t, id) => t.el(id).style.getPropertyValue('padding') === '20px',
@@ -883,14 +914,14 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
 
   for (const { kind: k, ran } of MATRIX) {
     const targetId = k.target || 'a';
-    async function edit() {
-      const t = await boot();
+    async function edit({ resetRow } = {}) {
+      const t = await boot({ kind: k, resetRow });
       if (k.beforeOpen) k.beforeOpen(t);
       t.se.open(t.el(targetId));
-      await tick(10);
+      await tick();
       await k.setup(t);
       k.make(t);
-      await tick(10);
+      await tick();
       agree(t, k, 'queued', 'the edit');
       return t;
     }
@@ -933,7 +964,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     });
 
     if (!k.noRow) it(`${k.name}: row reset`, async () => {
-      const t = await edit();
+      const t = await edit({ resetRow: true });
       const reset = k.reset ? k.reset(t) : t.panel().querySelector(`[data-property-row="${k.prop}"] button[title="Reset to original"]`);
       expect(reset, k.name).toBeTruthy();
       reset.click();
@@ -959,7 +990,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
   }
 
   it('undo after Attach queues a revert with its own undo, redo and attachment', async () => {
-    const t = await boot(true);
+    const t = await boot({ withIndicator: true });
     t.se.open(t.el('a'));
     await tick(10);
     palEdit(t, 'padding', '20');
@@ -1000,7 +1031,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
   });
 
   it('confirmed delete previews removal, undoes exactly, redoes and attaches the excerpt', async () => {
-    const t = await boot(true);
+    const t = await boot({ withIndicator: true });
     const el = t.el('a');
     el.style.setProperty('display', 'flex', 'important');
     el.textContent = 'Card'.repeat(80);
@@ -1205,7 +1236,7 @@ describe('Inspect: bug fixes', () => {
 
   it.each(KINDS.filter(k => /hover|breakpoint|token/.test(k.name)))(
     '(d) undoing attached $name warns that the attachment still carries it', async k => {
-      const t = await boot();
+      const t = await boot({ kind: k });
       if (k.beforeOpen) k.beforeOpen(t);
       t.se.open(t.el('a'));
       await tick(10);

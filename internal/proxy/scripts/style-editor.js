@@ -906,7 +906,7 @@
       content.appendChild(varSection);
     }
 
-    var computedStyles = extractComputedStyles(element);
+    var computedStyles = publicApi.extractComputedStyles(element);
     var computedSections = renderComputedStylesSections(computedStyles);
     var tools = disclosure(computedSections);
     content.insertBefore(tools[0], state.boxModelContainer.nextSibling);

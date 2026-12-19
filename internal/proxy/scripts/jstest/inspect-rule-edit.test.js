@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder, shipped, withLazyEditor } from './load-bundle.js';
+import { loadModules, moduleOrder, shipped, withLazyEditor, focusInspectRows } from './load-bundle.js';
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -156,8 +156,10 @@ function installLiveCssomComputedStyle(win) {
   };
 }
 
+const scripts = new Map();
 async function boot(html = PAGE) {
   rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => MODULES.has(n)), {
+    scripts,
     html,
     before: (win) => {
       for (const level of ['log', 'warn', 'error']) win.console[level] = () => {};
@@ -175,6 +177,7 @@ async function boot(html = PAGE) {
   });
   expect(rt.errors).toEqual({});
   const win = rt.window;
+  await focusInspectRows(win, ['padding', 'margin', 'display', 'color', 'background-color']);
   if (win.document.readyState === 'loading') {
     await new Promise((r) => win.document.addEventListener('DOMContentLoaded', r));
   }

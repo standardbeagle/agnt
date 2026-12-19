@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Script } from 'node:vm';
 import { JSDOM } from 'jsdom';
 
 // AGNT_JSTEST_SCRIPTS_DIR points the loader at another copy of the scripts —
@@ -116,12 +117,34 @@ export function loadModules(names, opts = {}) {
   names = withPageDom(names);
   for (const name of names) {
     try {
-      win.eval(shipped(`${name}.js`));
+      if (opts.scripts) {
+        // Cache only compiled code. Each execution still creates its globals,
+        // listeners and closures in this test's own jsdom realm.
+        const filename = name + '.js';
+        if (!opts.scripts.has(name)) opts.scripts.set(name, new Script(shipped(filename), { filename }));
+        opts.scripts.get(name).runInContext(dom.getInternalVMContext());
+      } else {
+        win.eval(shipped(`${name}.js`));
+      }
     } catch (e) {
       errors[name] = e;
     }
   }
   return { window: win, sockets, errors, close: () => win.close() };
+}
+
+let focusedWindows = 0;
+
+// Keep the real extraction, ordering and control builders for the properties
+// under test. Building every unrelated row dominates jsdom queue tests.
+// The lazy loader copies API methods, so wrap the registered implementation.
+export async function focusInspectRows(win, properties) {
+  // V8 may accumulate hundreds of closed windows on a large default heap.
+  // Reclaim the previous batch before creating more controls.
+  if (++focusedWindows % 12 === 0) globalThis.gc?.();
+  const editor = await win.__devtool_style_editor.ensure();
+  const extract = editor.extractComputedStyles;
+  editor.extractComputedStyles = el => extract(el).filter(row => properties.includes(row.property));
 }
 
 function withPageDom(names) {
