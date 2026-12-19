@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // --- Race Condition Tests for AlertScanner ---
@@ -56,8 +58,7 @@ func TestAlertScanner_ConcurrentProcessLine(t *testing.T) {
 
 	wg.Wait()
 
-	// Wait for batch timer to fire
-	time.Sleep(100 * time.Millisecond)
+	wait.Until(t, "first concurrent alert batch", func() bool { return batchCount.Load() > 0 })
 
 	// Should have delivered at least one batch
 	assert.Greater(t, batchCount.Load(), int64(0))

@@ -14,6 +14,8 @@ import (
 
 	"go.uber.org/goleak"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // TestReconnector_ThreeDropSoak_DurableWorkAndNoResourceGrowth is deliberately
@@ -150,16 +152,12 @@ func openFDCount(t *testing.T) int {
 
 func waitForResourceBaseline(t *testing.T, wantFDs, wantGoroutines int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
+	var fds, goroutines int
+	wait.Until(t, "resources to return to baseline", func() bool {
 		runtime.GC()
-		fds, goroutines := openFDCount(t), runtime.NumGoroutine()
-		if fds <= wantFDs && goroutines <= wantGoroutines {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("resource growth after soak: fds %d -> %d, goroutines %d -> %d", wantFDs, fds, wantGoroutines, goroutines)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		fds, goroutines = openFDCount(t), runtime.NumGoroutine()
+		return fds <= wantFDs && goroutines <= wantGoroutines
+	}, wait.Within(3*time.Second), wait.Show(func() string {
+		return fmt.Sprintf("fds %d -> %d, goroutines %d -> %d", wantFDs, fds, wantGoroutines, goroutines)
+	}))
 }

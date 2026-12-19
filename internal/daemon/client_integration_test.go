@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestClient_PingPong(t *testing.T) {
@@ -327,7 +329,7 @@ func TestSessionBasedCleanup(t *testing.T) {
 	// listed. (go-cli-server v0.5.1 made StopProcess honor that window instead
 	// of cancelling the exec context immediately, which widened the race.)
 	deadline := time.Now().Add(30 * time.Second)
-	for {
+	wait.Until(t, "one process after cleanup", func() bool {
 		procs, err = client2.ProcList(protocol.DirectoryFilter{Global: true})
 		if err != nil {
 			t.Fatalf("Failed to list processes after cleanup: %v", err)
@@ -336,14 +338,8 @@ func TestSessionBasedCleanup(t *testing.T) {
 		if !ok {
 			t.Fatalf("Expected processes list after cleanup, got %T", procs["processes"])
 		}
-		if len(procsList) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("Expected 1 process after cleanup within 30s, still have %d", len(procsList))
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+		return len(procsList) == 1
+	}, wait.Within(30*time.Second), wait.Show(func() string { return fmt.Sprint(len(procsList)) }))
 
 	if len(procsList) > 0 {
 		proc := procsList[0].(map[string]interface{})
@@ -354,25 +350,18 @@ func TestSessionBasedCleanup(t *testing.T) {
 	}
 
 	// Verify session1 is unregistered. The process cleanup above can finish
-	// before the unregister does, so this waits on its own deadline.
-	for {
+	// before the unregister does, so check both within the cleanup deadline.
+	wait.Until(t, "session1 to unregister", func() bool {
 		sessionsResult, err := client2.SessionList(protocol.DirectoryFilter{Global: true})
 		if err != nil {
 			t.Fatalf("Failed to list sessions: %v", err)
 		}
 		sessionsList, _ := sessionsResult["sessions"].([]interface{})
-		still := false
 		for _, s := range sessionsList {
 			if s.(map[string]interface{})["code"] == "session1" {
-				still = true
+				return false
 			}
 		}
-		if !still {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("session1 should have been unregistered")
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+		return true
+	}, wait.Within(time.Until(deadline)))
 }

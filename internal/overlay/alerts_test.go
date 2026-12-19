@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestDefaultAlertPatterns(t *testing.T) {
@@ -100,6 +102,15 @@ func TestAlertPatternMatching(t *testing.T) {
 	}
 }
 
+func waitForAlertBatches(t *testing.T, mu *sync.Mutex, received *[]*AlertBatch, want int) {
+	t.Helper()
+	wait.Until(t, "alert batches", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(*received) >= want
+	})
+}
+
 func TestAlertScannerProcessLine(t *testing.T) {
 	var received []*AlertBatch
 	var mu sync.Mutex
@@ -118,8 +129,7 @@ func TestAlertScannerProcessLine(t *testing.T) {
 	scanner.ProcessLine("panic: runtime error", "dev")
 	scanner.ProcessLine("Build FAILED.", "dev")
 
-	// Wait for batch window to flush
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -269,7 +279,7 @@ func TestAlertScannerDisabledPatternCatchAll(t *testing.T) {
 	defer scanner.Stop()
 
 	scanner.ProcessLine("panic: runtime error", "dev")
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -309,7 +319,7 @@ func TestAlertScannerCustomPattern(t *testing.T) {
 	defer scanner.Stop()
 
 	scanner.ProcessLine("MY_APP_ERROR: something broke", "api")
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -343,7 +353,7 @@ func TestAlertScannerDisableAtRuntime(t *testing.T) {
 	// Re-enable
 	scanner.SetEnabled(true)
 	scanner.ProcessLine("panic: runtime error", "dev")
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -384,7 +394,7 @@ func TestAlertScannerActivityDeferral(t *testing.T) {
 
 	// Transition to idle - flush should happen on next retry
 	active.Store(false)
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -408,7 +418,7 @@ func TestAlertScannerMultipleScripts(t *testing.T) {
 	scanner.ProcessLine("panic: runtime error", "api")
 	scanner.ProcessLine("Build FAILED.", "frontend")
 
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 2)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -581,7 +591,7 @@ func TestAlertScannerAddAndDisablePattern(t *testing.T) {
 	})
 
 	scanner.ProcessLine("CUSTOM_ERR: something", "dev")
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	require.Len(t, received, 1)
@@ -938,7 +948,7 @@ func TestAlertScanner_Inject_RespectsActivityDefer(t *testing.T) {
 
 	// Go idle; deferred flush must deliver.
 	state.Store(int32(ActivityIdle))
-	time.Sleep(150 * time.Millisecond)
+	wait.Until(t, "deferred alert batch", func() bool { return atomic.LoadInt32(&batches) >= 1 })
 	assert.GreaterOrEqual(t, atomic.LoadInt32(&batches), int32(1), "idle must release deferred batch")
 }
 
@@ -1010,7 +1020,7 @@ func TestG1_DBAuthErrorSurfaced(t *testing.T) {
 	defer scanner.Stop()
 
 	scanner.ProcessLine(prismaAuthSignal, "api")
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -1050,7 +1060,7 @@ func TestG1_RED_MultiLineDBErrorSurfaces(t *testing.T) {
 	for _, line := range prismaAuthBlock {
 		scanner.ProcessLine(line, "api")
 	}
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -1084,7 +1094,7 @@ func TestG1_RED_UnclassifiedStderrSurfacedAsUnparsed(t *testing.T) {
 	defer scanner.Stop()
 
 	scanner.ProcessLine(prismaAuthSignal, "api")
-	time.Sleep(200 * time.Millisecond)
+	waitForAlertBatches(t, &mu, &received, 1)
 
 	mu.Lock()
 	defer mu.Unlock()

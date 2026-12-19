@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // currentGoroutineID parses this goroutine's id from its stack header.
@@ -52,10 +54,7 @@ func TestStoppedRouterReleasesItsProducer(t *testing.T) {
 	if runner == "" {
 		t.Fatal("could not read the runner goroutine id")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for producersOf(runner) == 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
+	wait.Until(t, "input producer to start", func() bool { return producersOf(runner) != 0 }, wait.Within(5*time.Second))
 
 	router.Stop()
 	select {
@@ -70,10 +69,7 @@ func TestStoppedRouterReleasesItsProducer(t *testing.T) {
 	}
 	_ = pw.Close()
 
-	deadline = time.Now().Add(5 * time.Second)
-	for producersOf(runner) != 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "input producers to exit", func() bool { return producersOf(runner) == 0 }, wait.Within(5*time.Second))
 	if n := producersOf(runner); n != 0 {
 		t.Fatalf("%d producer goroutine(s) still alive after Stop and EOF; the input send never gave up", n)
 	}

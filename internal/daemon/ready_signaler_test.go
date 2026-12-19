@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestReadySignaler_SignalBeforeWait(t *testing.T) {
@@ -18,6 +20,15 @@ func TestReadySignaler_SignalBeforeWait(t *testing.T) {
 
 	err := rs.WaitReady("proc1", 100*time.Millisecond)
 	assert.NoError(t, err, "WaitReady should return nil when already signaled")
+}
+
+func waitForReadyRegistration(t *testing.T, rs *ReadySignaler, id string) {
+	t.Helper()
+	wait.Until(t, "ready waiter for "+id, func() bool {
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		return rs.states[id] != nil
+	}, wait.Within(2*time.Second))
 }
 
 func TestReadySignaler_WaitThenSignal(t *testing.T) {
@@ -30,7 +41,7 @@ func TestReadySignaler_WaitThenSignal(t *testing.T) {
 	}()
 
 	// Give the goroutine time to enter WaitReady.
-	time.Sleep(50 * time.Millisecond)
+	waitForReadyRegistration(t, rs, "proc1")
 	rs.SignalReady("proc1")
 
 	select {

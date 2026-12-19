@@ -56,6 +56,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -390,16 +391,12 @@ func TestHookRing_SlowSink(t *testing.T) {
 	// Every sink must eventually see all `events` events. Because the drain
 	// serializes fan-out, the slow sink determines the wall clock — but
 	// once drain catches up, every sink has identical counts.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if fast1.received.Load() == events &&
+	wait.Until(t, "all four sinks to receive all events", func() bool {
+		return fast1.received.Load() == events &&
 			fast2.received.Load() == events &&
 			fast3.received.Load() == events &&
-			slow.received.Load() == events {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+			slow.received.Load() == events
+	}, wait.Within(5*time.Second))
 
 	assert.Equal(t, int64(events), fast1.received.Load(), "fast1 did not receive all events")
 	assert.Equal(t, int64(events), fast2.received.Load(), "fast2 did not receive all events")
@@ -439,13 +436,9 @@ func TestHookRing_PanickingSink(t *testing.T) {
 	}
 
 	// Wait for bystander to see all events — proves drain survived.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if bystander.received.Load() == events {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "bystander sink to receive all events", func() bool {
+		return bystander.received.Load() == events
+	}, wait.Within(5*time.Second))
 
 	assert.Equal(t, int64(events), bystander.received.Load(),
 		"bystander sink should receive every event; drain died at %d", bystander.received.Load())
@@ -499,19 +492,15 @@ func TestHookRing_FanOutToManyTypedSinks(t *testing.T) {
 	}
 
 	// Wait for every sink to reach the target count.
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "every sink to receive all events", func() bool {
 		minSeen := int64(events)
 		for _, s := range allSinks {
 			if c := s.received.Load(); c < minSeen {
 				minSeen = c
 			}
 		}
-		if minSeen >= events {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		return minSeen >= events
+	})
 
 	for i, s := range allSinks {
 		assert.Equal(t, int64(events), s.received.Load(),
@@ -532,19 +521,15 @@ func TestHookRing_FanOutToManyTypedSinks(t *testing.T) {
 		d.hookRing.Push(HookEvent{Event: fmt.Sprintf("more-%d", i)})
 	}
 
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "remaining sinks to receive all events", func() bool {
 		minKept := int64(events + moreEvents)
 		for i := 1; i < sinks; i += 2 {
 			if c := allSinks[i].received.Load(); c < minKept {
 				minKept = c
 			}
 		}
-		if minKept >= events+moreEvents {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		return minKept >= events+moreEvents
+	}, wait.Within(5*time.Second))
 
 	for i := 0; i < sinks; i += 2 {
 		assert.Equal(t, int64(events), allSinks[i].received.Load(),
@@ -641,13 +626,9 @@ func TestHookRing_NotificationToastFanOut(t *testing.T) {
 	// Typed HookEventSink is the lossless delivery proof. Every pushed
 	// event must drive one EmitHookEvent regardless of payload validity —
 	// the notification branch does NOT gate the typed fan-out on decode.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if typedSink.received.Load() >= events {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "typed sink to receive all events", func() bool {
+		return typedSink.received.Load() >= events
+	}, wait.Within(5*time.Second))
 	assert.Equal(t, int64(events), typedSink.received.Load(),
 		"every notification must reach the typed HookEventSink (lossless path)")
 

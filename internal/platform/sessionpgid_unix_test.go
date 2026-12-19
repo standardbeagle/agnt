@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // startLeader spawns `sh -c "sleep 30 & sleep 30 & sleep 30 & wait"` in its
@@ -27,19 +29,19 @@ func startLeader(t *testing.T) (int, *exec.Cmd, func()) {
 
 	// Give the shell a moment to fork its children before we read pgid
 	// members — otherwise membersOfPGID may see only the shell itself.
-	deadline := time.Now().Add(500 * time.Millisecond)
 	pgid := cmd.Process.Pid
-	for time.Now().Before(deadline) {
-		if n := len(membersOfPGID(pgid)); n >= 2 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-
 	cleanup := func() {
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		_ = cmd.Wait()
 	}
+	defer func() {
+		if t.Failed() {
+			cleanup()
+		}
+	}()
+	wait.Until(t, "child to join process group", func() bool {
+		return len(membersOfPGID(pgid)) >= 2
+	}, wait.Within(500*time.Millisecond))
 	return pgid, cmd, cleanup
 }
 
@@ -117,10 +119,9 @@ func TestKillSessionPGID_NohupEscape(t *testing.T) {
 	}()
 
 	// Wait for nohup's sleep child to actually join the pgid.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) && len(membersOfPGID(pgid)) < 2 {
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "nohup child to join process group", func() bool {
+		return len(membersOfPGID(pgid)) >= 2
+	}, wait.Within(500*time.Millisecond))
 
 	if err := KillSessionPGID(pgid, 0, 1*time.Second, false); err != nil {
 		t.Fatalf("KillSessionPGID: %v", err)

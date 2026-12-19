@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func (r *rig) pmBounceAfter(d time.Duration) {
@@ -42,7 +44,9 @@ func TestPostmarkBounceArrivesLater(t *testing.T) {
 	if h := r.pmHook("Bounce"); h["MessageID"] != first["MessageID"] && h["MessageID"] != second["MessageID"] {
 		t.Fatalf("the bounce is for one of the sends: %v", h)
 	}
-	time.Sleep(200 * time.Millisecond)
+	wait.Until(t, "first Postmark bounce", func() bool {
+		return slices.Contains(pmEventTypes(t, r, first["MessageID"]), "Bounced")
+	})
 	if ev := pmEventTypes(t, r, first["MessageID"]); !slices.Contains(ev, "Bounced") {
 		t.Fatalf("after the wait the message shows its bounce: %v", ev)
 	}

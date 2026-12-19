@@ -2,9 +2,12 @@ package mocks
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 const sqTok = "Bearer EAAAEagntmock"
@@ -155,17 +158,11 @@ func TestSquare(t *testing.T) {
 		if got := asMap(r.must(r.square("GET", "/v2/payments/"+id, ""), 200)["payment"]); dig(got, "refunded_money", "amount") != 400.0 {
 			t.Fatalf("refunded_money: %v", got["refunded_money"])
 		}
-		deadline := time.Now().Add(6 * time.Second) // a generous ceiling over the 2s settle
-		for {
-			got := asMap(r.must(r.square("GET", "/v2/refunds/"+str(rf["id"]), ""), 200)["refund"])
-			if got["status"] == "COMPLETED" {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("refund never settled: %v", got)
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+		var got map[string]any
+		wait.Until(t, "Square refund settlement", func() bool {
+			got = asMap(r.must(r.square("GET", "/v2/refunds/"+str(rf["id"]), ""), 200)["refund"])
+			return got["status"] == "COMPLETED"
+		}, wait.Within(6*time.Second), wait.Show(func() string { return fmt.Sprint(got) }))
 		if l := asList(r.must(r.square("GET", "/v2/refunds?status=COMPLETED", ""), 200)["refunds"]); len(l) != 1 {
 			t.Fatalf("refund list: %v", l)
 		}

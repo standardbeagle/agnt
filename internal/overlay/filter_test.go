@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestProtectedWriter_PassthroughNormalText(t *testing.T) {
@@ -203,10 +205,8 @@ func TestProtectedWriter_PeriodicRedraw(t *testing.T) {
 	// Mark redraw as needed
 	pw.RequestRedraw()
 
-	// Wait for periodic redraw
-	time.Sleep(100 * time.Millisecond)
-
-	pw.Stop()
+	defer pw.Stop()
+	wait.Until(t, "periodic redraw", func() bool { return redrawCount.Load() > 0 })
 
 	if redrawCount.Load() < 1 {
 		t.Errorf("expected at least 1 redraw, got %d", redrawCount.Load())

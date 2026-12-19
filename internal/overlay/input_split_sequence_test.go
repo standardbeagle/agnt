@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // A terminal does not promise to deliver an escape sequence in one read. Over
@@ -198,11 +200,11 @@ func TestCtrlLeftOnAgentScreenReachesTheAgent(t *testing.T) {
 	if _, err := pw.Write([]byte(seq)); err != nil {
 		t.Fatal(err)
 	}
-	rec.waitForWrites(1, 2*time.Second)
+	rec.waitForWrites(t, 1, 2*time.Second)
 	if _, err := pw.Write([]byte("hi")); err != nil {
 		t.Fatal(err)
 	}
-	rec.waitForWrites(2, 2*time.Second)
+	rec.waitForWrites(t, 2, 2*time.Second)
 
 	if got := string(childBytes(rec)); got != seq+"hi" {
 		t.Errorf("child received %q, want %q", got, seq+"hi")
@@ -237,10 +239,7 @@ func TestMouseFloodReachesTheChildOneWholeSequencePerWrite(t *testing.T) {
 		sent = append(sent, read...)
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
-	for len(childBytes(rec)) < len(sent) && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
+	wait.Until(t, "all bytes at child", func() bool { return len(childBytes(rec)) >= len(sent) }, wait.Within(2*time.Second))
 	if got := childBytes(rec); !bytes.Equal(got, sent) {
 		t.Fatalf("child received %d bytes, want the %d sent, in order", len(got), len(sent))
 	}

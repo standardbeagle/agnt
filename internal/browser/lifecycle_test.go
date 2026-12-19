@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // fakeBrowserEnv makes this test binary stand in for a browser: re-executed
@@ -169,14 +171,9 @@ func TestStop_DuringStartupIsHonoured(t *testing.T) {
 	b.afterSpawn = func() {
 		go func() { stopErr <- stop(t, b) }()
 		// Hold Start in the window until Stop has made its claim.
-		deadline := time.Now().Add(lifecycleCeiling)
-		for b.State() != StateStopping {
-			if time.Now().After(deadline) {
-				t.Error("Stop never claimed Starting→Stopping")
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
+		wait.Until(t, "Stop to claim Starting → Stopping", func() bool {
+			return b.State() == StateStopping
+		}, wait.Within(lifecycleCeiling))
 	}
 
 	err := b.Start(context.Background())

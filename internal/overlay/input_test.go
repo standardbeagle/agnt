@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // writeRecorder records each Write call's payload to verify batching.
@@ -39,18 +41,12 @@ func (w *writeRecorder) getWrites() [][]byte {
 	return cp
 }
 
-func (w *writeRecorder) waitForWrites(n int, timeout time.Duration) [][]byte {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		w.mu.Lock()
-		count := len(w.writes)
-		w.mu.Unlock()
-		if count >= n {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	return w.getWrites()
+func (w *writeRecorder) waitForWrites(t *testing.T, n int, timeout time.Duration) [][]byte {
+	t.Helper()
+	return wait.Value(t, fmt.Sprintf("%d writes", n), func() ([][]byte, bool) {
+		writes := w.getWrites()
+		return writes, len(writes) >= n
+	}, wait.Within(timeout))
 }
 
 // --- Unit tests (batching logic only) ---
@@ -61,6 +57,7 @@ func TestInputBatchingEscapeSequences(t *testing.T) {
 	rec := &writeRecorder{}
 	inputCh := make(chan byte, 16)
 	done := make(chan struct{})
+	defer close(done)
 
 	go func() {
 		for {
@@ -89,10 +86,7 @@ func TestInputBatchingEscapeSequences(t *testing.T) {
 	inputCh <- 0x1b
 	inputCh <- '['
 	inputCh <- 'A'
-	time.Sleep(50 * time.Millisecond)
-	close(done)
-
-	writes := rec.getWrites()
+	writes := rec.waitForWrites(t, 1, time.Second)
 	if len(writes) != 1 {
 		t.Fatalf("expected 1 write, got %d: %v", len(writes), writes)
 	}
@@ -107,6 +101,7 @@ func TestInputBatchingRegularBytes(t *testing.T) {
 	rec := &writeRecorder{}
 	inputCh := make(chan byte, 16)
 	done := make(chan struct{})
+	defer close(done)
 
 	go func() {
 		for {
@@ -133,10 +128,7 @@ func TestInputBatchingRegularBytes(t *testing.T) {
 	}()
 
 	inputCh <- 'a'
-	time.Sleep(10 * time.Millisecond)
-	close(done)
-
-	writes := rec.getWrites()
+	writes := rec.waitForWrites(t, 1, time.Second)
 	if len(writes) != 1 {
 		t.Fatalf("expected 1 write, got %d", len(writes))
 	}
@@ -151,6 +143,7 @@ func TestInputBatchingMultipleEscapeSequences(t *testing.T) {
 	rec := &writeRecorder{}
 	inputCh := make(chan byte, 16)
 	done := make(chan struct{})
+	defer close(done)
 
 	go func() {
 		for {
@@ -179,20 +172,12 @@ func TestInputBatchingMultipleEscapeSequences(t *testing.T) {
 	inputCh <- 0x1b
 	inputCh <- '['
 	inputCh <- 'A'
-	// 10ms was too tight under heavy concurrent test load: the goroutine
-	// might not have drained the first escape sequence before the second
-	// one starts arriving, causing the two writes to merge into one.
-	// 100ms gives the drain goroutine + the 1ms ESC sleep inside it enough
-	// slack even when the scheduler is oversubscribed by parallel tests.
-	time.Sleep(100 * time.Millisecond)
+	rec.waitForWrites(t, 1, time.Second)
 
 	inputCh <- 0x1b
 	inputCh <- '['
 	inputCh <- 'B'
-	time.Sleep(200 * time.Millisecond)
-	close(done)
-
-	writes := rec.getWrites()
+	writes := rec.waitForWrites(t, 2, time.Second)
 	if len(writes) != 2 {
 		t.Fatalf("expected 2 writes, got %d: %v", len(writes), writes)
 	}
@@ -334,7 +319,7 @@ func TestInputRouterArrowKeysIntegration(t *testing.T) {
 	// Write arrow-up as a single chunk (as a real terminal would)
 	pw.Write([]byte{0x1b, '[', 'A'})
 
-	writes := rec.waitForWrites(1, 200*time.Millisecond)
+	writes := rec.waitForWrites(t, 1, 200*time.Millisecond)
 	if len(writes) < 1 {
 		t.Fatal("expected at least 1 write to PTY, got 0")
 	}
@@ -363,9 +348,8 @@ func TestInputRouterAllArrowKeysIntegration(t *testing.T) {
 
 	for i, a := range arrows {
 		pw.Write(a.seq)
-		time.Sleep(20 * time.Millisecond) // gap between sequences
 
-		writes := rec.waitForWrites(i+1, 200*time.Millisecond)
+		writes := rec.waitForWrites(t, i+1, 200*time.Millisecond)
 		if len(writes) < i+1 {
 			t.Fatalf("after %s: expected %d writes, got %d", a.name, i+1, len(writes))
 		}
@@ -385,15 +369,14 @@ func TestInputRouterMixedInputIntegration(t *testing.T) {
 
 	// Type "a", then arrow-up, then "b"
 	pw.Write([]byte{'a'})
-	time.Sleep(20 * time.Millisecond)
+	rec.waitForWrites(t, 1, 200*time.Millisecond)
 
 	pw.Write([]byte{0x1b, '[', 'A'})
-	time.Sleep(20 * time.Millisecond)
+	rec.waitForWrites(t, 2, 200*time.Millisecond)
 
 	pw.Write([]byte{'b'})
-	time.Sleep(20 * time.Millisecond)
 
-	writes := rec.waitForWrites(3, 200*time.Millisecond)
+	writes := rec.waitForWrites(t, 3, 200*time.Millisecond)
 	if len(writes) < 3 {
 		t.Fatalf("expected 3 writes, got %d: %v", len(writes), writes)
 	}
@@ -421,7 +404,7 @@ func TestInputRouterRapidArrowKeysIntegration(t *testing.T) {
 	// Write two arrow keys in one chunk
 	pw.Write([]byte{0x1b, '[', 'A', 0x1b, '[', 'B'})
 
-	writes := rec.waitForWrites(1, 200*time.Millisecond)
+	writes := rec.waitForWrites(t, 1, 200*time.Millisecond)
 	if len(writes) < 1 {
 		t.Fatal("expected at least 1 write, got 0")
 	}
@@ -460,7 +443,7 @@ func TestInputRouterExtendedEscapeSequenceIntegration(t *testing.T) {
 	f5 := []byte{0x1b, '[', '1', '5', '~'}
 	pw.Write(f5)
 
-	writes := rec.waitForWrites(1, 200*time.Millisecond)
+	writes := rec.waitForWrites(t, 1, 200*time.Millisecond)
 	if len(writes) < 1 {
 		t.Fatal("expected at least 1 write, got 0")
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -243,6 +244,7 @@ func TestShimRunOneShot_ClientCancelStopsProcess(t *testing.T) {
 	// process in this daemon, so its registry id is matched by the shim- prefix.
 	sleepCmd, sleepArgs := stayAliveExec()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan *protocol.ShimExecResponse, 1)
 	go func() {
 		done <- d.shimRunOneShot(ctx, &protocol.ShimExecRequest{
@@ -251,23 +253,14 @@ func TestShimRunOneShot_ClientCancelStopsProcess(t *testing.T) {
 	}()
 
 	// Wait until the managed process exists, then kill the request context.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		started := false
+	wait.Until(t, "one-shot process in registry", func() bool {
 		for _, p := range d.hub.ProcessManager().List() {
 			if strings.HasPrefix(p.ID, "shim-") {
-				started = true
+				return true
 			}
 		}
-		if started {
-			break
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("one-shot process never appeared in the registry")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return false
+	})
 	cancel()
 
 	select {

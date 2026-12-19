@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/stretchr/testify/require"
@@ -50,14 +52,9 @@ func TestCleanupSessionResources_KillsSessionPGID(t *testing.T) {
 
 	// Wait for the shell's children to actually join the pgid. Without
 	// this the test can race and see only the shell itself.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		members := platform.MembersOfPGID(pgid)
-		if len(members) >= 2 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "shell and child in process group", func() bool {
+		return len(platform.MembersOfPGID(pgid)) >= 2
+	}, wait.Within(500*time.Millisecond))
 	require.GreaterOrEqual(t, len(platform.MembersOfPGID(pgid)), 2,
 		"fixture didn't stand up — pgid has fewer than 2 members")
 
@@ -82,17 +79,11 @@ func TestCleanupSessionResources_KillsSessionPGID(t *testing.T) {
 
 	// Wait for the leader process to be reaped. doCleanupExact uses a 2s
 	// graceful timeout; we give a bit more slack here for CI noise.
-	waitDeadline := time.Now().Add(4 * time.Second)
-	for time.Now().Before(waitDeadline) {
-		if len(platform.MembersOfPGID(pgid)) == 0 {
-			return // success
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	survivors := platform.MembersOfPGID(pgid)
-	t.Fatalf("session pgid %d still has %d members after cleanup: %v",
-		pgid, len(survivors), survivors)
+	wait.Until(t, fmt.Sprintf("pgid %d to empty", pgid), func() bool {
+		return len(platform.MembersOfPGID(pgid)) == 0
+	}, wait.Within(4*time.Second), wait.Show(func() string {
+		return fmt.Sprint(platform.MembersOfPGID(pgid))
+	}))
 }
 
 // TestSessionRegister_CarriesSessionPGID is an end-to-end guarantee that

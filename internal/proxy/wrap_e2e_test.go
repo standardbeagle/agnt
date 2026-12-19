@@ -67,14 +67,7 @@ func TestAlwaysWrap_EndToEnd(t *testing.T) {
 
 	// 5. Page session tracking: the shell's top-level request and the content
 	// frame's marked request coalesce into one session keyed on the clean URL.
-	var sessions []*PageSession
-	for i := 0; i < 50; i++ {
-		sessions = ps.PageTracker().GetActiveSessions()
-		if len(sessions) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	sessions := waitForPageSessions(t, ps)
 	// Find the /app session(s) (there may also be a /widget session). Shell +
 	// content document requests for /app must coalesce into exactly ONE session.
 	appCount := 0

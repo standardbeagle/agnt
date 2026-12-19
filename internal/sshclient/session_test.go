@@ -13,6 +13,8 @@ import (
 
 	hubproto "github.com/standardbeagle/go-cli-server/protocol"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestRemoteAttachCommand_ShellEscapesMetacharacters(t *testing.T) {
@@ -168,16 +170,11 @@ func TestOpenPTYSession_SendsPTYReqAndExecWithCorrectPayloads(t *testing.T) {
 	defer session.Close()
 
 	// Give the fixture goroutine a moment to record the requests.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "PTY and exec requests", func() bool {
 		capture.mu.Lock()
-		got := capture.ptyReq != nil && capture.execCommand != ""
-		capture.mu.Unlock()
-		if got {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		defer capture.mu.Unlock()
+		return capture.ptyReq != nil && capture.execCommand != ""
+	}, wait.Within(2*time.Second))
 
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
@@ -358,16 +355,11 @@ func TestPTYSession_ResizeSendsWindowChangeWithCorrectPayload(t *testing.T) {
 		t.Fatalf("Resize: %v", err)
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "window change", func() bool {
 		capture.mu.Lock()
-		n := len(capture.windowChange)
-		capture.mu.Unlock()
-		if n > 0 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		defer capture.mu.Unlock()
+		return len(capture.windowChange) > 0
+	}, wait.Within(2*time.Second))
 
 	capture.mu.Lock()
 	defer capture.mu.Unlock()

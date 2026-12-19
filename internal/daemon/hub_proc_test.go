@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/go-cli-server/script"
@@ -175,13 +176,10 @@ func TestStartScriptExplicit_SkipsIfAlreadyRunning(t *testing.T) {
 	// Wait until the entry reports StateStarting or StateRunning so the
 	// second call hits the skip branch (if we race ahead the entry is
 	// still Idle, the test accidentally re-runs startScriptWithRetry).
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if s := entry.State(); s == script.StateStarting || s == script.StateRunning {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "script starting or running", func() bool {
+		s := entry.State()
+		return s == script.StateStarting || s == script.StateRunning
+	}, wait.Within(2*time.Second))
 	if s := entry.State(); s != script.StateStarting && s != script.StateRunning {
 		t.Fatalf("entry state never reached starting/running: got %s", s)
 	}

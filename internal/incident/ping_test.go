@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // testPingConfig returns a config suitable for tests: very short delays,
@@ -342,19 +344,11 @@ func TestPing_EndToEnd_BurstIngestOnePing(t *testing.T) {
 	// Wait for the first ping to actually land, then let the burst settle. Sizing
 	// a sleep to the coalescer's Max delay races the AfterFunc it waits for: on a
 	// loaded machine the timer goroutine has not run yet and no ping exists.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	wait.Until(t, "first burst ping", func() bool {
 		mu.Lock()
-		emitted := len(pings)
-		mu.Unlock()
-		if emitted > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no pings emitted from burst")
-		}
-		time.Sleep(time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(pings) > 0
+	})
 	// Give any further coalesced pings their chance before counting.
 	time.Sleep(4 * cfg.Delays.Max)
 

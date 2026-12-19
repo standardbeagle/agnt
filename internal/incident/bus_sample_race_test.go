@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestBusDuplicateStormConcurrentQueryOwnsSampleSnapshot(t *testing.T) {
@@ -52,16 +54,14 @@ func TestBusDuplicateStormConcurrentQueryOwnsSampleSnapshot(t *testing.T) {
 		})
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		entries, _ := bus.QuerySession("race-session", QueryFilter{})
-		if len(entries) == 1 && entries[0].Count == duplicates {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	close(stopQuery)
-	queryWG.Wait()
+	func() {
+		defer queryWG.Wait()
+		defer close(stopQuery)
+		wait.Until(t, "all duplicates in inbox", func() bool {
+			entries, _ := bus.QuerySession("race-session", QueryFilter{})
+			return len(entries) == 1 && entries[0].Count == duplicates
+		}, wait.Within(3*time.Second))
+	}()
 	entries, _ := bus.QuerySession("race-session", QueryFilter{})
 	if len(entries) != 1 {
 		t.Fatalf("entries=%d, want one", len(entries))

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // These tests inspect events through the API and need no webhook listener.
@@ -59,17 +61,10 @@ func (r *clockRig) advance(to int64) {
 	if c["status"] != "advancing" || toInt(dig(c, "status_details", "advancing", "target_frozen_time")) != to {
 		r.t.Fatalf("advance answered %v %v", c["status"], c["status_details"])
 	}
-	end := time.Now().Add(10 * time.Second)
-	for {
+	wait.Until(r.t, "Stripe test clock ready", func() bool {
 		c = r.must(r.stripe("GET", "/v1/test_helpers/test_clocks/"+r.clock, ""), 200)
-		if c["status"] == "ready" {
-			break
-		}
-		if time.Now().After(end) {
-			r.t.Fatal("the clock never became ready")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return c["status"] == "ready"
+	})
 	if toInt(c["frozen_time"]) != to {
 		r.t.Fatalf("frozen_time %v, want %d", c["frozen_time"], to)
 	}

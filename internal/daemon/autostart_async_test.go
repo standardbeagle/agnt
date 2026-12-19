@@ -482,7 +482,7 @@ func TestReadySignaler_WaitReadyCtx(t *testing.T) {
 			done <- rs.WaitReadyCtx("proc1", context.Background())
 		}()
 
-		time.Sleep(50 * time.Millisecond)
+		waitForReadyRegistration(t, rs, "proc1")
 		rs.SignalReady("proc1")
 
 		select {

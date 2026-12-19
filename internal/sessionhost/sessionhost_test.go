@@ -21,6 +21,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func mustCreate(t *testing.T, cfg CreateConfig) *Session {
@@ -131,9 +133,7 @@ func TestSessionhostLeaderHelper(t *testing.T) {
 func TestAttach_ReplaysScrollbackThenLive(t *testing.T) {
 	s := mustCreate(t, CreateConfig{Command: "sh", Args: []string{"-c", "printf preexisting; sleep 5"}})
 
-	// Give the child a moment to print before attaching, so we exercise the
-	// "replay what already happened" path (spec §1.4 invariant 6).
-	time.Sleep(200 * time.Millisecond)
+	waitForScrollbackContains(t, s, "preexisting", 5*time.Second)
 
 	ch, attachID, isPrimary := s.Attach(16)
 	if !isPrimary {
@@ -249,18 +249,11 @@ func TestDetachReattach_ReplaysBoundaryThenDeliversLiveAndExit(t *testing.T) {
 
 func waitForScrollbackContains(t *testing.T, s *Session, want string, timeout time.Duration) {
 	t.Helper()
-	deadline := time.After(timeout)
-	for {
-		snapshot, _ := s.scrollback.Snapshot()
-		if strings.Contains(string(snapshot), want) {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("timed out waiting for detached output %q; scrollback=%q", want, snapshot)
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
+	var snapshot []byte
+	wait.Until(t, "scrollback containing "+want, func() bool {
+		snapshot, _ = s.scrollback.Snapshot()
+		return strings.Contains(string(snapshot), want)
+	}, wait.Within(timeout), wait.Show(func() string { return string(snapshot) }))
 }
 
 func readReplayThrough(t *testing.T, ch <-chan []byte, want string, timeout time.Duration) string {

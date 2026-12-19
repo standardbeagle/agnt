@@ -49,14 +49,7 @@ func TestResponsiveOverlay_Live(t *testing.T) {
 	defer ps.Stop(context.Background())
 
 	proxyURL := "http://" + ps.ListenAddr + "/"
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if resp, e := http.Get(proxyURL); e == nil {
-			resp.Body.Close()
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	waitForProxyHTTP(t, proxyURL)
 
 	execPath := os.Getenv("AGNT_CHROME")
 	if execPath == "" {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/platform"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,28 +32,22 @@ func TestHookTimeout_KillsChildProcessesWindows(t *testing.T) {
 	require.NoError(t, c.Start())
 
 	var childPID int
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "hook child PID", func() bool {
 		if data, err := os.ReadFile(pidFile); err == nil && len(strings.TrimSpace(string(data))) > 0 {
 			childPID, err = strconv.Atoi(strings.TrimSpace(string(data)))
 			require.NoError(t, err)
-			break
+			return true
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return false
+	}, wait.Within(30*time.Second))
 	require.NotZero(t, childPID, "hook never reported its child PID")
 	t.Cleanup(func() { _ = platform.KillPID(childPID, 0) })
 
 	cancel() // what the hook timeout does
 	_ = c.Wait()
 
-	gone := false
-	for i := 0; i < 40 && !gone; i++ {
-		if _, alive := hookProcessBirth(childPID); !alive {
-			gone = true
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	require.True(t, gone, "hook child %d survived the hook timeout", childPID)
+	wait.Until(t, "hook child exit", func() bool {
+		_, alive := hookProcessBirth(childPID)
+		return !alive
+	}, wait.Within(2*time.Second))
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // untrustedLabelLiteral is the label spelled out, so a change to the constant
@@ -113,18 +114,14 @@ func TestInbox_UntrustedReportDoesNotMergeWithTrusted(t *testing.T) {
 	publish(true)
 
 	var entries []InboxEntry
-	deadline := 200
-	for i := 0; i < deadline; i++ {
+	wait.Until(t, "three browser incidents", func() bool {
 		entries, _ = bus.QuerySession("s1", QueryFilter{})
 		total := 0
 		for _, e := range entries {
 			total += e.Count
 		}
-		if total == 3 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		return total == 3
+	}, wait.Within(time.Second))
 	if len(entries) != 2 {
 		t.Fatalf("got %d inbox entries, want 2 (trusted x2 merged, untrusted apart): %+v", len(entries), entries)
 	}

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // The Postmark mock against what Postmark did on a sandbox server
@@ -492,16 +494,11 @@ func TestPostmarkW5WebhookRetries(t *testing.T) {
 	t.Cleanup(web.Close)
 	set := openWith(t, ServiceConfig{Name: "postmark", Webhook: web.URL})
 	pmSendTo(t, set, "a@example.com")
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	wait.Until(t, "three webhook attempts", func() bool {
 		mu.Lock()
-		n := len(seen)
-		mu.Unlock()
-		if n >= 3 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(seen) >= 3
+	}, wait.Within(5*time.Second))
 	mu.Lock()
 	defer mu.Unlock()
 	if len(seen) != 3 {
@@ -776,16 +773,11 @@ func TestPostmarkRetryDoesNotBlockLaterEvents(t *testing.T) {
 	set := openWith(t, ServiceConfig{Name: "postmark", Webhook: web.URL})
 	pmSendTo(t, set, "first@example.com")
 	pmSendTo(t, set, "second@example.com")
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "both webhook deliveries", func() bool {
 		mu.Lock()
-		n := len(order)
-		mu.Unlock()
-		if n >= 2 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(order) >= 2
+	}, wait.Within(time.Second))
 	mu.Lock()
 	defer mu.Unlock()
 	if len(order) < 2 || order[1] != "second@example.com" {

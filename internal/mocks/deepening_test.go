@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // TestStripeDeepening covers the resources added after v1: coupons and
@@ -148,14 +150,9 @@ func TestStripeDeepening(t *testing.T) {
 			t.Fatalf("a bank debit should start as processing: %+v", pi)
 		}
 		id := str(pi["id"])
-		deadline := time.Now().Add(6 * time.Second)
-		for time.Now().Before(deadline) {
-			if r.must(r.stripe("GET", "/v1/payment_intents/"+id, ""), 200)["status"] == "succeeded" {
-				return
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		t.Error("the SEPA debit never settled")
+		wait.Until(t, "SEPA debit settlement", func() bool {
+			return r.must(r.stripe("GET", "/v1/payment_intents/"+id, ""), 200)["status"] == "succeeded"
+		}, wait.Within(6*time.Second))
 	})
 
 	t.Run("an unpublished IBAN is refused", func(t *testing.T) {

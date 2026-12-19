@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/overlay"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // chunkSource is a blocking io.Reader fed chunk by chunk from the test, like a
@@ -195,13 +196,9 @@ func TestRawStdinRelayModalCapture(t *testing.T) {
 
 	waitFor := func(want string) {
 		t.Helper()
-		deadline := time.Now().Add(pumpTestTimeout)
-		for pty.String() != want {
-			if time.Now().After(deadline) {
-				t.Fatalf("PTY received %q, want %q", pty.String(), want)
-			}
-			time.Sleep(time.Millisecond)
-		}
+		wait.Until(t, "PTY output "+want, func() bool {
+			return pty.String() == want
+		}, wait.Within(pumpTestTimeout), wait.Show(pty.String))
 	}
 
 	src.send("ls")

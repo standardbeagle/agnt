@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // Tests for the findings of the first independent review. Each failed before
@@ -434,19 +436,11 @@ func TestNoRetryAfterReset(t *testing.T) {
 	t.Cleanup(set.Close)
 	set.hooks.retry = []time.Duration{400 * time.Millisecond, 400 * time.Millisecond} // no worker runs yet
 	set.hooks.Emit(&Event{ID: "evt_1", Service: "stripe", Type: "x", URL: web.URL})
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	wait.Until(t, "first webhook attempt", func() bool {
 		mu.Lock()
-		n := tries
-		mu.Unlock()
-		if n == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the first attempt never came")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return tries == 1
+	})
 	set.Reset(0)
 	time.Sleep(1200 * time.Millisecond)
 	mu.Lock()

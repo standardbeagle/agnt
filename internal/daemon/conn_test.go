@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // Note: encoding/json is still used for mock server responses
@@ -194,8 +196,6 @@ func newMockDaemonServer(t *testing.T, handler func(net.Conn)) *mockDaemonServer
 
 	// Wait for server to be ready
 	<-server.ready
-	// Small additional delay to ensure Accept is blocking
-	time.Sleep(5 * time.Millisecond)
 
 	return server
 }
@@ -467,9 +467,6 @@ func TestConn_Sequential_Requests(t *testing.T) {
 	})
 	defer server.Close()
 
-	// Wait for server to be ready
-	time.Sleep(10 * time.Millisecond)
-
 	conn := NewConn(server.SocketPath())
 	defer conn.Close()
 
@@ -503,7 +500,8 @@ func TestConn_AutoReconnect(t *testing.T) {
 	}
 	defer listener.Close()
 
-	requestCount := 0
+	var requestCount atomic.Int32
+	firstClosed := make(chan struct{})
 	serverReady := make(chan struct{})
 	go func() {
 		close(serverReady)
@@ -520,16 +518,16 @@ func TestConn_AutoReconnect(t *testing.T) {
 				clientConn.Close()
 				continue
 			}
-			requestCount++
+			requestCount.Add(1)
 			writer.WriteOK("ok")
-			// Give client time to read response before closing
-			time.Sleep(10 * time.Millisecond)
-			clientConn.Close() // Close after each request to test reconnect
+			clientConn.Close()
+			if requestCount.Load() == 1 {
+				close(firstClosed)
+			}
 		}
 	}()
 
 	<-serverReady
-	time.Sleep(10 * time.Millisecond) // Ensure server is listening
 
 	conn := NewConn(socketPath)
 	defer conn.Close()
@@ -540,8 +538,7 @@ func TestConn_AutoReconnect(t *testing.T) {
 		t.Fatalf("First request failed: %v", err)
 	}
 
-	// Wait for server to close the connection
-	time.Sleep(20 * time.Millisecond)
+	wait.For(t, "first server connection to close", firstClosed)
 
 	// Second request - connection was closed by server, so client will get error
 	// on first attempt, but handleErrorLocked clears connection
@@ -555,8 +552,8 @@ func TestConn_AutoReconnect(t *testing.T) {
 		}
 	}
 
-	if requestCount < 2 {
-		t.Errorf("Expected at least 2 requests, got %d", requestCount)
+	if n := requestCount.Load(); n < 2 {
+		t.Errorf("Expected at least 2 requests, got %d", n)
 	}
 }
 
@@ -608,9 +605,6 @@ func TestConn_Disconnect_ThenReconnect(t *testing.T) {
 	})
 	defer server.Close()
 
-	// Wait for server to be ready
-	time.Sleep(10 * time.Millisecond)
-
 	conn := NewConn(server.SocketPath())
 	defer conn.Close()
 
@@ -629,9 +623,6 @@ func TestConn_Disconnect_ThenReconnect(t *testing.T) {
 	if conn.IsConnected() {
 		t.Error("IsConnected should be false after Disconnect")
 	}
-
-	// Wait for server to accept the closed connection and be ready for new one
-	time.Sleep(10 * time.Millisecond)
 
 	// Should be able to reconnect
 	err = conn.Request("INFO").OK()

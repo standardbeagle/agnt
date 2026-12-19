@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // safeWriter is a thread-safe wrapper around bytes.Buffer for concurrent tests.
@@ -34,7 +36,8 @@ func TestStartupSplashClearOnFirstOutput(t *testing.T) {
 
 	// Start splash and let it render
 	splash.Start()
-	time.Sleep(100 * time.Millisecond)
+	t.Cleanup(splash.Stop)
+	wait.Until(t, "first splash frame", func() bool { return strings.Contains(buf.String(), "test message") })
 
 	if splash.active.Load() != 1 {
 		t.Fatal("splash should be active after Start")
@@ -47,7 +50,6 @@ func TestStartupSplashClearOnFirstOutput(t *testing.T) {
 
 	// Simulate first output callback
 	splash.OnFirstActivity()()
-	time.Sleep(50 * time.Millisecond)
 
 	if splash.active.Load() != 0 {
 		t.Error("splash should be inactive after OnFirstActivity")
@@ -88,11 +90,12 @@ func TestStartupSplashAutoExpire(t *testing.T) {
 }
 
 func TestStartupSplashDoubleStop(t *testing.T) {
-	var buf bytes.Buffer
+	var buf splashSafeWriter
 	splash := NewStartupSplash(&buf, 80, 24)
 
 	splash.Start()
-	time.Sleep(50 * time.Millisecond)
+	t.Cleanup(splash.Stop)
+	wait.Until(t, "first splash frame", func() bool { return buf.String() != "" })
 
 	// Double stop should not panic
 	splash.Stop()
@@ -104,12 +107,13 @@ func TestStartupSplashDoubleStop(t *testing.T) {
 }
 
 func TestStartupSplashDoubleStart(t *testing.T) {
-	var buf bytes.Buffer
+	var buf splashSafeWriter
 	splash := NewStartupSplash(&buf, 80, 24)
 
 	splash.Start()
 	splash.Start() // Second start should be a no-op
-	time.Sleep(50 * time.Millisecond)
+	t.Cleanup(splash.Stop)
+	wait.Until(t, "first splash frame", func() bool { return buf.String() != "" })
 
 	splash.Stop()
 }
@@ -120,7 +124,8 @@ func TestStartupSplashCustomMessages(t *testing.T) {
 	splash.SetMessages([]string{"custom 1", "custom 2"})
 
 	splash.Start()
-	time.Sleep(100 * time.Millisecond)
+	t.Cleanup(splash.Stop)
+	wait.Until(t, "first splash frame", func() bool { return strings.Contains(buf.String(), "custom 1") })
 
 	output := buf.String()
 	if !strings.Contains(output, "custom 1") {
@@ -137,10 +142,8 @@ func TestStartupSplashMessageRotation(t *testing.T) {
 	splash.WithInterval(50 * time.Millisecond)
 
 	splash.Start()
-	// Wait for at least one rotation cycle
-	time.Sleep(200 * time.Millisecond)
-
-	// Stop before reading to avoid race on buffer
+	t.Cleanup(splash.Stop)
+	wait.Until(t, "next splash message", func() bool { return strings.Contains(buf.String(), "msg-b") })
 	splash.Stop()
 
 	output := buf.String()
@@ -153,12 +156,13 @@ func TestStartupSplashMessageRotation(t *testing.T) {
 }
 
 func TestStartupSplashNoLeakedGoroutines(t *testing.T) {
-	var buf bytes.Buffer
+	var buf splashSafeWriter
 	splash := NewStartupSplash(&buf, 80, 24)
 	splash.SetMessages([]string{"test"})
 
 	splash.Start()
-	time.Sleep(50 * time.Millisecond)
+	t.Cleanup(splash.Stop)
+	wait.Until(t, "first splash frame", func() bool { return buf.String() != "" })
 	splash.Stop()
 
 	// Stop should have waited for the goroutine to finish
@@ -169,12 +173,7 @@ func TestStartupSplashNoLeakedGoroutines(t *testing.T) {
 		close(done)
 	}()
 
-	select {
-	case <-done:
-		// Good - goroutine was cleaned up
-	case <-time.After(1 * time.Second):
-		t.Error("splash goroutine was not cleaned up after Stop")
-	}
+	wait.For(t, "splash goroutine exit", done, wait.Within(time.Second))
 }
 
 func TestStartupSplashConcurrentStartStop(t *testing.T) {

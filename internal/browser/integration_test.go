@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/testutil"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // TestBrowser_Integration_Lifecycle tests the full browser lifecycle.
@@ -52,8 +53,7 @@ func TestBrowser_Integration_Lifecycle(t *testing.T) {
 		t.Error("Expected non-zero PID after start")
 	}
 
-	// Wait for page load
-	time.Sleep(2 * time.Second)
+	wait.Until(t, "browser request to webapp", func() bool { return len(webapp.GetRequests()) > 0 })
 
 	// Verify request was made to webapp
 	requests := webapp.GetRequests()
@@ -107,8 +107,7 @@ func TestBrowser_Integration_WithProxy(t *testing.T) {
 	}
 	defer browser.Stop(ctx)
 
-	// Wait for page load
-	time.Sleep(2 * time.Second)
+	wait.Until(t, "browser request to webapp", func() bool { return len(webapp.GetRequests()) > 0 })
 
 	// Verify browser info
 	info := browser.Info()

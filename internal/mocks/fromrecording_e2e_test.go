@@ -12,6 +12,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/flowhistory"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // End to end: an API is called through agnt's proxy while a flow recording
@@ -72,14 +73,13 @@ func TestFromRecordingThroughTheProxy(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "proxy HTTP response", func() bool {
 		if resp, err := http.Get(base + "/api/rates"); err == nil {
 			resp.Body.Close()
-			break
+			return true
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return false
+	}, wait.Within(5*time.Second))
 	if err := ps.StartFlow("orders"); err != nil {
 		t.Fatal(err)
 	}

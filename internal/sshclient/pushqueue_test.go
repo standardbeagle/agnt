@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestServePushQueueShortBodyTimesOutWithoutQueueOrActivation(t *testing.T) {
@@ -298,12 +301,9 @@ func TestPushQueueFlushRaceWithReconnectDoesNotFailPoppedItem(t *testing.T) {
 
 func waitForPushQueueDepth(t *testing.T, q *PushQueue, want int) {
 	t.Helper()
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if q.Depth() == want {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatalf("queue depth = %d, want %d", q.Depth(), want)
+	wait.Until(t, fmt.Sprintf("queue depth %d", want), func() bool {
+		return q.Depth() == want
+	}, wait.Within(time.Second), wait.Show(func() string {
+		return fmt.Sprint(q.Depth())
+	}))
 }

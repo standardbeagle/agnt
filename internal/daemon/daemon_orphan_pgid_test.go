@@ -17,6 +17,7 @@
 package daemon
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/platform"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
@@ -53,20 +55,15 @@ func spawnOrphanPGIDFixture(t *testing.T) (int, func()) {
 	// Wait for the kernel to actually release the leader PID and the
 	// child to be reparented to init. Kernel bookkeeping is usually
 	// instant but CI noise can make it flaky otherwise.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if errProbe := syscall.Kill(pgid, 0); errProbe != nil {
-			// Leader gone. Need at least one member alive.
-			if len(platform.MembersOfPGID(pgid)) > 0 {
-				break
-			}
+	cleanup := func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) }
+	defer func() {
+		if t.Failed() {
+			cleanup()
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-
-	cleanup := func() {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	}
+	}()
+	wait.Until(t, "leader exit with surviving group members", func() bool {
+		return syscall.Kill(pgid, 0) != nil && len(platform.MembersOfPGID(pgid)) > 0
+	}, wait.Within(2*time.Second))
 	return pgid, cleanup
 }
 
@@ -178,17 +175,11 @@ func TestStartupOrphanPGIDScan_ReapsOwnedSession(t *testing.T) {
 
 	// Allow up to 3s for the graceful SIGTERM + optional SIGKILL to reap
 	// the sleep. Normally instant because sleep responds to SIGTERM.
-	waitDeadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(waitDeadline) {
-		if len(platform.MembersOfPGID(pgid)) == 0 {
-			return // success
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	survivors := platform.MembersOfPGID(pgid)
-	t.Fatalf("orphan pgid %d still has %d members after scan: %v",
-		pgid, len(survivors), survivors)
+	wait.Until(t, fmt.Sprintf("pgid %d to empty", pgid), func() bool {
+		return len(platform.MembersOfPGID(pgid)) == 0
+	}, wait.Within(3*time.Second), wait.Show(func() string {
+		return fmt.Sprint(platform.MembersOfPGID(pgid))
+	}))
 }
 
 // TestStartupOrphanPGIDScan_SkipsUnownedSession is the end-to-end fix

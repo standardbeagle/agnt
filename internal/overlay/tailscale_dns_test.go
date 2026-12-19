@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // resetTailscaleCache resets all tailscale DNS cache state for test isolation.
@@ -20,17 +22,16 @@ import (
 // the cause of TestGetTailscaleDNS_EmptyDetectResult flaking under load. Prior
 // tests always unblock their detect func in a defer, so the busy flag clears
 // promptly and this cannot hang; the bound is a belt-and-braces backstop.
-func resetTailscaleCache() {
-	for i := 0; i < 2000 && tailscaleDNSBusy.Load(); i++ {
-		time.Sleep(time.Millisecond)
-	}
+func resetTailscaleCache(t *testing.T) {
+	t.Helper()
+	wait.Until(t, "DNS refresh to finish", func() bool { return !tailscaleDNSBusy.Load() }, wait.Within(2*time.Second))
 	tailscaleDNSPtr.Store(nil)
 	tailscaleDNSTime.Store(0)
 	tailscaleDNSBusy.Store(false)
 }
 
 func TestGetTailscaleDNS_ReturnsEmptyOnFirstCall(t *testing.T) {
-	resetTailscaleCache()
+	resetTailscaleCache(t)
 
 	// Detect function blocks until we release it
 	blockCh := make(chan struct{})
@@ -56,7 +57,7 @@ func TestGetTailscaleDNS_ReturnsEmptyOnFirstCall(t *testing.T) {
 }
 
 func TestGetTailscaleDNS_ReturnsCachedValueWhileFresh(t *testing.T) {
-	resetTailscaleCache()
+	resetTailscaleCache(t)
 
 	var callCount atomic.Int32
 	tailscaleDetectFunc = func() string {
@@ -82,7 +83,7 @@ func TestGetTailscaleDNS_ReturnsCachedValueWhileFresh(t *testing.T) {
 }
 
 func TestGetTailscaleDNS_ConcurrentCallersNeverBlock(t *testing.T) {
-	resetTailscaleCache()
+	resetTailscaleCache(t)
 
 	// Detect function takes a long time
 	slowCh := make(chan struct{})
@@ -132,7 +133,7 @@ func TestGetTailscaleDNS_ConcurrentCallersNeverBlock(t *testing.T) {
 }
 
 func TestGetTailscaleDNS_StaleValueServedDuringRefresh(t *testing.T) {
-	resetTailscaleCache()
+	resetTailscaleCache(t)
 
 	var callCount atomic.Int32
 	refreshStarted := make(chan struct{}, 1)
@@ -181,7 +182,7 @@ func TestGetTailscaleDNS_StaleValueServedDuringRefresh(t *testing.T) {
 }
 
 func TestGetTailscaleDNS_OnlySingleRefreshAtOnce(t *testing.T) {
-	resetTailscaleCache()
+	resetTailscaleCache(t)
 
 	var concurrentCount atomic.Int32
 	var maxConcurrent atomic.Int32
@@ -223,7 +224,7 @@ func TestGetTailscaleDNS_OnlySingleRefreshAtOnce(t *testing.T) {
 }
 
 func TestGetTailscaleDNS_EmptyDetectResult(t *testing.T) {
-	resetTailscaleCache()
+	resetTailscaleCache(t)
 
 	tailscaleDetectFunc = func() string {
 		return ""

@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 type s0Params map[string]any
@@ -332,13 +334,7 @@ func (p s0Page) js(expr string) json.RawMessage {
 }
 
 func (p s0Page) waitEval(expr string, timeout time.Duration) {
-	until := time.Now().Add(timeout)
-	for string(p.js(expr)) != "true" {
-		if time.Now().After(until) {
-			p.t.Fatal("timeout waiting for", expr)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+	wait.Until(p.t, expr, func() bool { return string(p.js(expr)) == "true" }, wait.Within(timeout))
 }
 
 func s0Serve(t *testing.T, handler http.Handler) string {

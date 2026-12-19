@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestIdleExitFor_IsOnForIsolatedSocketsOnlyUnlessTheEnvSaysOtherwise(t *testing.T) {
@@ -86,10 +87,7 @@ func TestDaemon_AnIsolatedDaemonWithNoClientCallsOnIdleAndAConnectedClientHoldsI
 		t.Fatalf("dial: %v", err)
 	}
 	// Wait until the hub counts the client, then hold it past the idle time.
-	deadline := time.Now().Add(5 * time.Second)
-	for d.hub.ClientCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "hub to count client", func() bool { return d.hub.ClientCount() != 0 }, wait.Within(5*time.Second))
 	select {
 	case <-idle:
 		t.Fatal("went idle with a client connected")

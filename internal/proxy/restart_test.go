@@ -3,10 +3,13 @@ package proxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestProxyServer_AutoRestart(t *testing.T) {
@@ -263,17 +266,14 @@ func startCrashableProxy(t *testing.T, autoRestart bool, rebind func(network, ad
 // waitDiagnostic waits for an error-level diagnostic with the given event.
 func waitDiagnostic(t *testing.T, ps *ProxyServer, event string) *ProxyDiagnostic {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	return wait.Value(t, event+" diagnostic", func() (*ProxyDiagnostic, bool) {
 		for _, e := range ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeDiagnostic}, Limit: 1000}) {
 			if e.Diagnostic != nil && e.Diagnostic.Event == event {
-				return e.Diagnostic
+				return e.Diagnostic, true
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("no %q diagnostic; got %v", event, diagnosticEvents(ps))
-	return nil
+		return nil, false
+	}, wait.Show(func() string { return fmt.Sprint(diagnosticEvents(ps)) }))
 }
 
 // A proxy that stops serving for good must say so on the agent-visible path

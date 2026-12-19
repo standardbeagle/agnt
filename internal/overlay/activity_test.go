@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // safeWriter is a thread-safe wrapper around bytes.Buffer for concurrent tests.
@@ -378,7 +380,6 @@ func TestActivityMonitorStop(t *testing.T) {
 
 	// Trigger active state
 	am.Write([]byte("some data here\n"))
-	time.Sleep(10 * time.Millisecond)
 
 	// Stop should return quickly
 	done := make(chan struct{})
@@ -415,7 +416,7 @@ func TestActivityMonitorNilCallbacks(t *testing.T) {
 	// Should not panic
 	am.Write([]byte("test data\n"))
 	am.Write([]byte("more data here that is long enough\n"))
-	time.Sleep(100 * time.Millisecond) // Wait for idle timeout
+	wait.Until(t, "activity monitor to go idle", func() bool { return am.State() == ActivityIdle })
 }
 
 // TestActivityMonitorAnimationDetection tests that carriage-return redraws of a
@@ -756,8 +757,11 @@ func TestActivityMonitorOnOutputLine(t *testing.T) {
 	// Write lines with newlines
 	am.Write([]byte("first line\nsecond line\nthird\n"))
 
-	// Allow goroutines to run
-	time.Sleep(100 * time.Millisecond)
+	wait.Until(t, "three activity lines", func() bool {
+		linesMu.Lock()
+		defer linesMu.Unlock()
+		return len(lines) >= 3
+	})
 
 	linesMu.Lock()
 	defer linesMu.Unlock()
@@ -870,7 +874,11 @@ func TestActivityMonitorOnOutputLineStripsANSI(t *testing.T) {
 	// Write line with ANSI color codes
 	am.Write([]byte("\x1b[31mERROR:\x1b[0m something failed\n"))
 
-	time.Sleep(100 * time.Millisecond)
+	wait.Until(t, "ANSI activity line", func() bool {
+		linesMu.Lock()
+		defer linesMu.Unlock()
+		return len(lines) > 0
+	})
 
 	linesMu.Lock()
 	defer linesMu.Unlock()

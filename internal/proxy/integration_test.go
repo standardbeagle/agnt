@@ -11,7 +11,32 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
+
+func waitForPageSessions(t *testing.T, ps *ProxyServer) []*PageSession {
+	t.Helper()
+	return wait.Value(t, "active page session", func() ([]*PageSession, bool) {
+		sessions := ps.PageTracker().GetActiveSessions()
+		return sessions, len(sessions) > 0
+	}, wait.Within(500*time.Millisecond), wait.Show(func() string {
+		return fmt.Sprintf("%d HTTP log entries", len(ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}})))
+	}))
+}
+
+func waitForProxyHTTP(t *testing.T, url string) {
+	t.Helper()
+	client := http.Client{Timeout: 5 * time.Second}
+	wait.Until(t, "HTTP response from "+url, func() bool {
+		resp, err := client.Get(url)
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return true
+	}, wait.Within(5*time.Second))
+}
 
 func TestProxy_PageTracking_Integration(t *testing.T) {
 	// Create a backend server that serves HTML
@@ -81,14 +106,7 @@ func TestProxy_PageTracking_Integration(t *testing.T) {
 
 	// Poll for session creation — logging runs after ServeHTTP returns,
 	// which can race with the client reading the response under load.
-	var sessions []*PageSession
-	for i := 0; i < 50; i++ {
-		sessions = ps.PageTracker().GetActiveSessions()
-		if len(sessions) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	sessions := waitForPageSessions(t, ps)
 	t.Logf("Page sessions after HTML request: %d", len(sessions))
 
 	if len(sessions) != 1 {
@@ -190,18 +208,7 @@ func TestProxy_PageTracking_URLFormat(t *testing.T) {
 
 	// Poll for session creation — logging runs after ServeHTTP returns,
 	// which can race with the client reading the response under load.
-	var sessions []*PageSession
-	for i := 0; i < 50; i++ { // 50 * 10ms = 500ms max wait
-		sessions = ps.PageTracker().GetActiveSessions()
-		if len(sessions) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if len(sessions) == 0 {
-		entries := ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}, Limit: 10})
-		t.Fatalf("No sessions created after 500ms (found %d HTTP log entries)", len(entries))
-	}
+	sessions := waitForPageSessions(t, ps)
 
 	// Find the session for our test URL
 	var testSession *PageSession
@@ -277,17 +284,10 @@ func TestProxy_PageTracking_ResponseHeaders(t *testing.T) {
 	resp.Body.Close()
 
 	// Wait for HTTP log entry to appear (logging may be slightly async)
-	var entries []LogEntry
-	for i := 0; i < 50; i++ { // 50 * 10ms = 500ms max wait
-		entries = ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}, Limit: 1})
-		if len(entries) >= 1 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if len(entries) < 1 {
-		t.Fatalf("Expected at least 1 HTTP log entry after 500ms, got %d", len(entries))
-	}
+	entries := wait.Value(t, "HTTP log entry", func() ([]LogEntry, bool) {
+		entries := ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}, Limit: 1})
+		return entries, len(entries) > 0
+	}, wait.Within(500*time.Millisecond))
 
 	entry := entries[0].HTTP
 	if entry == nil {

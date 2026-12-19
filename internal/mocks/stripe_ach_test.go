@@ -1,26 +1,24 @@
 package mocks
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // waitPI polls an intent until its status is want.
 func (r *rig) waitPI(id, want string) map[string]any {
 	r.t.Helper()
-	end := time.Now().Add(8 * time.Second)
-	for {
+	var status any
+	return wait.Value(r.t, "intent "+id+" status "+want, func() (map[string]any, bool) {
 		pi := r.must(r.stripe("GET", "/v1/payment_intents/"+id, ""), 200)
-		if pi["status"] == want || time.Now().After(end) {
-			if pi["status"] != want {
-				r.t.Fatalf("intent %s is %v, want %s", id, pi["status"], want)
-			}
-			return pi
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		status = pi["status"]
+		return pi, status == want
+	}, wait.Within(8*time.Second), wait.Show(func() string { return fmt.Sprint(status) }))
 }
 
 const achPI = "amount=2000&currency=usd&allowed_payment_method_types[0]=us_bank_account"

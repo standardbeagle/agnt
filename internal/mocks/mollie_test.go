@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // A test key built from parts, so no key-shaped literal sits in the source.
@@ -125,16 +127,9 @@ func TestMollie(t *testing.T) {
 		if got := r.mollie("GET", "/v2/payments/"+id, "").JSON; dig(got, "amountRemaining", "value") != "15.00" || dig(got, "amountRefunded", "value") != "5.00" {
 			t.Fatalf("amounts: %v %v", got["amountRemaining"], got["amountRefunded"])
 		}
-		deadline := time.Now().Add(6 * time.Second) // a generous ceiling over the 2s settle
-		for {
-			if r.mollie("GET", "/v2/payments/"+id+"/refunds/"+str(a["id"]), "").JSON["status"] == "refunded" {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("refund never settled")
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+		wait.Until(t, "Mollie refund settlement", func() bool {
+			return r.mollie("GET", "/v2/payments/"+id+"/refunds/"+str(a["id"]), "").JSON["status"] == "refunded"
+		}, wait.Within(6*time.Second))
 		if got := r.molHook(); got != id {
 			t.Fatalf("refund webhook id %q", got)
 		}

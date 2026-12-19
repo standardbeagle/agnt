@@ -3,6 +3,8 @@ package incident
 import (
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func makeProcessEntry(fp, processID string, sev Severity, lastSeen time.Time) *InboxEntry {
@@ -63,18 +65,15 @@ func TestBus_ClearSessionBefore_OnlyTargetSession(t *testing.T) {
 	bus.Fire(&evB)
 
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && bus.FindFingerprintSession("sess-b", evB.Fingerprint) == nil {
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "session B incident", func() bool {
+		return bus.FindFingerprintSession("sess-b", evB.Fingerprint) != nil
+	}, wait.Within(2*time.Second))
 
 	bus.ClearSessionBefore("sess-a", time.Now())
 
-	for time.Now().Before(deadline) {
-		if bus.FindFingerprintSession("sess-a", evA.Fingerprint) == nil {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "session A sweep", func() bool {
+		return bus.FindFingerprintSession("sess-a", evA.Fingerprint) == nil
+	}, wait.Within(time.Until(deadline)))
 	if bus.FindFingerprintSession("sess-a", evA.Fingerprint) != nil {
 		t.Error("sess-a inbox should be swept")
 	}
@@ -100,15 +99,8 @@ func TestBus_ClearProcessBefore_FIFOWithEvents(t *testing.T) {
 	after := NewIncidentEvent(SourceProcessAlert, SeverityError, "go", "fresh error after build", Context{SessionID: "sess", ProcessID: "web"}, nil)
 	bus.Fire(&after)
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if bus.FindFingerprintSession("sess", after.Fingerprint) != nil &&
-			bus.FindFingerprintSession("sess", before.Fingerprint) == nil {
-			return // exactly the desired end state
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("stale cleared=%v fresh present=%v; want true/true",
-		bus.FindFingerprintSession("sess", before.Fingerprint) == nil,
-		bus.FindFingerprintSession("sess", after.Fingerprint) != nil)
+	wait.Until(t, "stale incident cleared and fresh incident present", func() bool {
+		return bus.FindFingerprintSession("sess", after.Fingerprint) != nil &&
+			bus.FindFingerprintSession("sess", before.Fingerprint) == nil
+	}, wait.Within(2*time.Second))
 }

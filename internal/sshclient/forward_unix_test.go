@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // The Forwarder tests below bind and dial unix-domain socket FILES on both
@@ -295,19 +296,11 @@ func TestForwarder_PauseBetweenLocalAndRemoteTrackDrainsRegistry(t *testing.T) {
 	if netErr, ok := readErr.(net.Error); ok && netErr.Timeout() {
 		t.Fatalf("connection timed out instead of being closed: %v", readErr)
 	}
-	deadline := time.Now().Add(time.Second)
-	for {
+	wait.Until(t, "tracked connections to drain", func() bool {
 		fwd.mu.RLock()
-		remaining := len(fwd.conns)
-		fwd.mu.RUnlock()
-		if remaining == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("tracked connections did not drain: %d", remaining)
-		}
-		time.Sleep(time.Millisecond)
-	}
+		defer fwd.mu.RUnlock()
+		return len(fwd.conns) == 0
+	}, wait.Within(time.Second))
 }
 
 func TestForwarder_StaleSocketFileFromCrashedRun_IsRebound(t *testing.T) {

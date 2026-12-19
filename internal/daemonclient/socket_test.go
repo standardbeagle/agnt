@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestDefaultSocketPath(t *testing.T) {
@@ -264,17 +265,7 @@ func TestIsRunning(t *testing.T) {
 	// this goroutine's own next dial attempt relative to when the listener's
 	// close actually lands. Poll for the real terminal state instead of
 	// asserting on a fixed instant — see .claude/rules/lessons-liveness-probes.md.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if !IsRunning(sockPath) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Error("IsRunning() returned true after socket closed (still true after 2s poll)")
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	wait.Until(t, "socket to stop responding", func() bool { return !IsRunning(sockPath) }, wait.Within(2*time.Second))
 }
 
 func TestSocketPermissions(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,6 +37,12 @@ func TestClient_CurrentPage_EndToEnd(t *testing.T) {
 		t.Fatalf("Failed to start proxy: %v", err)
 	}
 
+	defer func() {
+		if err := client.ProxyStop("test-proxy"); err != nil {
+			t.Logf("Failed to stop proxy: %v", err)
+		}
+	}()
+
 	listenAddr := result["listen_addr"].(string)
 	t.Logf("Proxy listening on: %s", listenAddr)
 
@@ -52,47 +59,29 @@ func TestClient_CurrentPage_EndToEnd(t *testing.T) {
 
 	t.Logf("Response status: %d, body length: %d", resp.StatusCode, len(body))
 
-	// Small delay to ensure tracking is complete
-	time.Sleep(100 * time.Millisecond)
-
-	// Check current page sessions
-	sessionsResult, err := client.CurrentPageList("test-proxy")
-	if err != nil {
-		t.Fatalf("Failed to get current page list: %v", err)
-	}
-
-	t.Logf("CurrentPageList result: %+v", sessionsResult)
-
-	count, ok := sessionsResult["count"].(float64)
-	if !ok {
-		t.Fatalf("Expected count field, got: %+v", sessionsResult)
-	}
-
-	if count < 1 {
-		t.Errorf("Expected at least 1 page session, got %v", count)
-
-		// Debug: check proxy logs
-		logResult, err := client.ProxyLogQuery("test-proxy", protocol.LogQueryFilter{
-			Types: []string{"http"},
-			Limit: 10,
-		})
+	sessionsResult := wait.Value(t, "at least one page session", func() (map[string]interface{}, bool) {
+		result, err := client.CurrentPageList("test-proxy")
 		if err != nil {
-			t.Logf("Failed to query logs: %v", err)
-		} else {
-			t.Logf("Proxy logs: %+v", logResult)
+			t.Fatalf("Failed to get current page list: %v", err)
 		}
-	}
-
+		count, ok := result["count"].(float64)
+		if !ok {
+			t.Fatalf("Expected count field, got: %+v", result)
+		}
+		return result, count >= 1
+	}, wait.Show(func() string {
+		logResult, err := client.ProxyLogQuery("test-proxy", protocol.LogQueryFilter{Types: []string{"http"}, Limit: 10})
+		if err != nil {
+			return err.Error()
+		}
+		return fmt.Sprintf("Proxy logs: %+v", logResult)
+	}))
+	t.Logf("CurrentPageList result: %+v", sessionsResult)
 	sessions, ok := sessionsResult["sessions"].([]interface{})
 	if ok && len(sessions) > 0 {
 		firstSession := sessions[0].(map[string]interface{})
 		t.Logf("First session URL: %s", firstSession["url"])
 		t.Logf("First session active: %v", firstSession["active"])
-	}
-
-	// Clean up
-	if err := client.ProxyStop("test-proxy"); err != nil {
-		t.Logf("Failed to stop proxy: %v", err)
 	}
 }
 

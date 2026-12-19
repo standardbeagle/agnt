@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
@@ -20,18 +21,11 @@ import (
 // waitForProcessState polls until the process reaches the expected state or times out.
 func waitForProcessState(t *testing.T, client *daemonclient.Client, processID, wantState string, timeout time.Duration) map[string]interface{} {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	return wait.Value(t, "process "+processID+" to reach "+wantState, func() (map[string]interface{}, bool) {
 		status, err := client.ProcStatus(processID)
-		if err == nil {
-			if state, ok := status["state"].(string); ok && state == wantState {
-				return status
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("process %q did not reach state %q within %v", processID, wantState, timeout)
-	return nil
+		state, ok := status["state"].(string)
+		return status, err == nil && ok && state == wantState
+	}, wait.Within(timeout))
 }
 
 // restartProcessWithRetry retries ProcRestart on transient startup failures

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 var btAuth = "Basic " + base64.StdEncoding.EncodeToString([]byte("pubkey:privkey"))
@@ -148,20 +150,13 @@ func TestBraintree(t *testing.T) {
 		if btErrClass(reply{JSON: early}) != "VALIDATION" {
 			t.Fatalf("refund before settlement: %v", early)
 		}
-		deadline := time.Now().Add(6 * time.Second) // a generous ceiling over the 2s settle
-		for {
+		wait.Until(t, "Braintree settlement", func() bool {
 			srv := r.set.Server("braintree")
 			srv.mu.Lock()
 			st := srv.prov.(*braintree).txns[id]["status"]
 			srv.mu.Unlock()
-			if st == "SETTLED" {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("never settled")
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+			return st == "SETTLED"
+		}, wait.Within(6*time.Second))
 		out := r.must(r.gql(`mutation { refundTransaction(input: {transactionId: "`+id+`", refund: {amount: "10.00"}}) { refund { status amount { value } refundedTransaction { id } } } }`, nil), 200)
 		if dig(out, "data", "refundTransaction", "refund", "amount", "value") != "10.00" || dig(out, "data", "refundTransaction", "refund", "refundedTransaction", "id") != id {
 			t.Fatalf("refund: %v", out)

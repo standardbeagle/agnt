@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // newFakeManager builds a manager whose sessions never spawn Chrome.
@@ -171,18 +173,11 @@ func TestSetMaxSessions_DrivesRuntime(t *testing.T) {
 
 func waitForActive(t *testing.T, m *SessionManager, want int) {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
-	for {
-		if m.ActiveCount() == want {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("timed out waiting for ActiveCount == %d (got %d)", want, m.ActiveCount())
-		default:
-			time.Sleep(time.Millisecond)
-		}
-	}
+	wait.Until(t, fmt.Sprintf("ActiveCount == %d", want), func() bool {
+		return m.ActiveCount() == want
+	}, wait.Within(2*time.Second), wait.Show(func() string {
+		return fmt.Sprint(m.ActiveCount())
+	}))
 }
 
 // TestProjectQuota_IsolatedFromOtherProjects is the regression for the

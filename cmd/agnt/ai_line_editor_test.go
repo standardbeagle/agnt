@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // syncBuffer is a goroutine-safe bytes.Buffer for editor output.
@@ -235,13 +237,7 @@ func TestLineEditorAsk(t *testing.T) {
 	}()
 
 	// Wait until Ask owns the editor (it draws its prompt when it does).
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(out.String(), "Choose: ") {
-		if time.Now().After(deadline) {
-			t.Fatal("Ask never drew its prompt")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	wait.Until(t, "Ask prompt", func() bool { return strings.Contains(out.String(), "Choose: ") }, wait.Within(5*time.Second))
 
 	feedBytes(le, []byte("2\r"))
 	select {
@@ -281,13 +277,7 @@ func TestLineEditorAskCancel(t *testing.T) {
 			_, ok := le.Ask(context.Background(), "Choose: ")
 			done <- ok
 		}()
-		deadline := time.Now().Add(5 * time.Second)
-		for !strings.Contains(out.String(), "Choose: ") {
-			if time.Now().After(deadline) {
-				t.Fatal("Ask never drew its prompt")
-			}
-			time.Sleep(time.Millisecond)
-		}
+		wait.Until(t, "Ask prompt", func() bool { return strings.Contains(out.String(), "Choose: ") }, wait.Within(5*time.Second))
 		le.Feed(0x03)
 		select {
 		case ok := <-done:

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/standardbeagle/agnt/internal/tunnel"
 )
 
@@ -95,13 +96,7 @@ func startNamedTunnelProxy(t *testing.T, allowUnauth bool) (ps *ProxyServer, f *
 	}
 	t.Cleanup(func() { ps.Stop(context.Background()) })
 
-	deadline := time.Now().Add(10 * time.Second)
-	for !ps.IsTunnelRunning() {
-		if time.Now().After(deadline) {
-			t.Fatal("named tunnel never reported connected")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	wait.Until(t, "named tunnel connected", func() bool { return ps.IsTunnelRunning() })
 	return ps, f, ingressURL(t, argvFile)
 }
 

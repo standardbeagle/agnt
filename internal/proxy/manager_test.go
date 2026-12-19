@@ -3,12 +3,12 @@ package proxy
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/standardbeagle/agnt/internal/scope"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestProxyManager_ShutdownRetiresCrashed(t *testing.T) {
@@ -105,8 +105,7 @@ func TestProxyManager_PortConflict(t *testing.T) {
 	}
 	defer pm.Stop(ctx, "proxy1")
 
-	// Give it a moment to start
-	time.Sleep(10 * time.Millisecond)
+	wait.Until(t, "first proxy running", proxy1.IsRunning)
 
 	if !proxy1.IsRunning() {
 		t.Fatal("First proxy should be running")

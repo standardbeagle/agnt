@@ -10,6 +10,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // TestResilientClient_WrapperMethods tests the ResilientClient wrapper methods with a running daemon.
@@ -149,7 +150,13 @@ func TestResilientClient_WrapperMethods(t *testing.T) {
 		}
 	})
 
-	time.Sleep(100 * time.Millisecond) // Let process finish
+	wait.Until(t, "echo process exit", func() bool {
+		status, err := rc.ProcStatus("resilient-test-echo")
+		if err != nil {
+			t.Fatalf("ProcStatus failed: %v", err)
+		}
+		return status["state"] == "stopped" || status["state"] == "failed"
+	})
 
 	// Test ProcStatus
 	t.Run("ProcStatus", func(t *testing.T) {

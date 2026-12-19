@@ -27,6 +27,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // synthStartFn returns an AutostartStartFunc that emits `events` progress
@@ -360,10 +362,7 @@ func TestAutostartManager_RemoveDuringRun(t *testing.T) {
 	h1 := mgr.GetOrCreate(pathN(0), startFn1)
 
 	// Wait for first to be running.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && !firstStarted.Load() {
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "first startFn to start", func() bool { return firstStarted.Load() }, wait.Within(2*time.Second))
 	require.True(t, firstStarted.Load(), "first startFn never started")
 
 	// Remove while still running. Per autostart_manager.go contract, Remove

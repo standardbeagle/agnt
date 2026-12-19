@@ -20,6 +20,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/publish"
 	"github.com/standardbeagle/agnt/internal/testutil"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // walkthroughJSON renders a minimal valid published walkthrough. upstream is the
@@ -303,17 +304,10 @@ func TestPublishServeIntegration(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "checkout.json")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	deadline = time.Now().Add(20 * time.Second)
-	for {
+	wait.Until(t, "deleted share to return 404", func() bool {
 		code, _ := h.get(t, checkout.URL(h.origin)+"/walkthrough.json")
-		if code == http.StatusNotFound {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("deleted file's token still verifies (output: %s)", h.out.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return code == http.StatusNotFound
+	}, wait.Within(20*time.Second), wait.Show(h.out.String))
 	// The surviving share is untouched by the delete.
 	if code, _ := h.get(t, onboarding.URL(h.origin)); code != http.StatusOK {
 		t.Fatalf("surviving share broke after a sibling was deleted: %d", code)

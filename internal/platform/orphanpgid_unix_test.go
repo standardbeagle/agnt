@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // startOrphanedLeader spawns a setsid shell that forks a child and exits
@@ -58,17 +60,15 @@ func startOrphanedLeader(t *testing.T) (int, func()) {
 	// Give the kernel a moment to actually release the leader PID and
 	// for the sleep child to be fully reparented to init. This also
 	// guards against the rare case where /proc has not caught up.
-	deadline := time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		if !isProcessAlive(pgid) && len(membersOfPGID(pgid)) > 0 {
-			break
+	cleanup := func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) }
+	defer func() {
+		if t.Failed() {
+			cleanup()
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-
-	cleanup := func() {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	}
+	}()
+	wait.Until(t, "leader exit with surviving group members", func() bool {
+		return !isProcessAlive(pgid) && len(membersOfPGID(pgid)) > 0
+	}, wait.Within(time.Second))
 	return pgid, cleanup
 }
 
@@ -109,13 +109,7 @@ func TestScanOrphanedPGIDs_FindsLeaderDeadPGID(t *testing.T) {
 	}
 
 	// Give the kernel a brief window to reap.
-	deadline := time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		if len(membersOfPGID(pgid)) == 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "process group reaped", func() bool { return len(membersOfPGID(pgid)) == 0 }, wait.Within(1*time.Second))
 	if n := len(membersOfPGID(pgid)); n != 0 {
 		t.Fatalf("pgid %d still has %d members after KillSessionPGID", pgid, n)
 	}

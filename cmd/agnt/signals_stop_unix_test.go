@@ -16,6 +16,8 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // TestChildStoppedObservesStopWithoutReaping pins the Ctrl+Z peek. The
@@ -37,13 +39,7 @@ func TestChildStoppedObservesStopWithoutReaping(t *testing.T) {
 	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
 		t.Fatalf("SIGSTOP: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !childStopped(pid) {
-		if time.Now().After(deadline) {
-			t.Fatal("stopped child never reported as stopped")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "child stop report", func() bool { return childStopped(pid) }, wait.Within(5*time.Second))
 	// The peek must not consume the stop report either: a second look still
 	// sees it.
 	if !childStopped(pid) {

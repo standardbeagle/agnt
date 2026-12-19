@@ -67,8 +67,7 @@ func TestSessionManagerIntegration(t *testing.T) {
 		t.Fatalf("Failed to stop session: %v", err)
 	}
 
-	// Wait for session to be removed
-	time.Sleep(200 * time.Millisecond)
+	waitForActive(t, manager, 0)
 
 	// Verify session is gone
 	if manager.ActiveCount() != 0 {

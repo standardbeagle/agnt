@@ -60,6 +60,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // ---- Test 1: HighThroughput --------------------------------------------
@@ -680,24 +682,18 @@ func TestTrafficLogger_ClearMidStream(t *testing.T) {
 		wantClears  = int64(3)
 		wantQueries = int64(10)
 	)
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		progressed := writeCount.Load() > wantWrites &&
-			clearCount.Load() > wantClears &&
-			queryCount.Load() > wantQueries
-		if progressed {
-			break
-		}
-		if time.Now().After(deadline) {
-			close(done)
-			wg.Wait()
-			t.Fatalf("no forward progress: writes=%d clears=%d queries=%d",
-				writeCount.Load(), clearCount.Load(), queryCount.Load())
-		}
-		time.Sleep(time.Millisecond)
-	}
-	close(done)
-	wg.Wait()
+	func() {
+		defer wg.Wait()
+		defer close(done)
+		wait.Until(t, "logger forward progress", func() bool {
+			progressed := writeCount.Load() > wantWrites &&
+				clearCount.Load() > wantClears &&
+				queryCount.Load() > wantQueries
+			return progressed
+		}, wait.Within(30*time.Second), wait.Show(func() string {
+			return fmt.Sprintf("writes=%d clears=%d queries=%d", writeCount.Load(), clearCount.Load(), queryCount.Load())
+		}))
+	}()
 
 	// (1) -race catches anything. (goleak in defer catches goroutines.)
 

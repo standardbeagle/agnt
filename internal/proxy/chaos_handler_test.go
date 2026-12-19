@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // newChaosTestProxy builds an unstarted proxy in front of a backend that
@@ -113,24 +115,17 @@ func TestHandleProxy_AbortedResponseIsStillLogged(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	found := wait.Value(t, "aborted response log", func() (*HTTPLogEntry, bool) {
 		var found *HTTPLogEntry
 		for _, e := range ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypeHTTP}}) {
 			if e.HTTP != nil && strings.Contains(e.HTTP.URL, "/aborted.json") {
 				found = e.HTTP
 			}
 		}
-		if found != nil {
-			if found.Error == "" {
-				t.Fatalf("aborted response logged without an error: %+v", found)
-			}
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the aborted request has no traffic-log entry")
-		}
-		time.Sleep(20 * time.Millisecond)
+		return found, found != nil
+	})
+	if found.Error == "" {
+		t.Fatalf("aborted response logged without an error: %+v", found)
 	}
 }
 

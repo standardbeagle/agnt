@@ -18,6 +18,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/daemon"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/standardbeagle/agnt/internal/tools"
 	"github.com/standardbeagle/go-sdk/jsonrpc"
 	"github.com/standardbeagle/go-sdk/mcp"
@@ -818,15 +819,13 @@ func TestWatchAutostartStall_ReportsAndStops(t *testing.T) {
 		watchAutostartStall(&buf, filepath.FromSlash("/proj/demo"), notice, done)
 	}()
 
-	// Let it tick more than once so the repeat behaviour is covered too.
-	time.Sleep(120 * time.Millisecond)
-	close(done)
-
-	select {
-	case <-watchDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("watchAutostartStall did not return after done was closed")
-	}
+	func() {
+		defer close(done)
+		wait.Until(t, "repeated stall notices", func() bool {
+			return strings.Count(buf.String(), "still running after") >= 2
+		})
+	}()
+	wait.For(t, "stall watcher exit", watchDone, wait.Within(2*time.Second))
 
 	out := buf.String()
 

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // The daemon delivers `agnt session send`, the browser's session send and the
@@ -207,16 +209,11 @@ func TestLatestSenderKeepsNewestAndOrder(t *testing.T) {
 		t.Fatal("Send blocked behind a slow send")
 	}
 	close(release)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	wait.Until(t, "both overlay writes", func() bool {
 		mu.Lock()
-		n := len(got)
-		mu.Unlock()
-		if n == 2 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(got) == 2
+	}, wait.Within(5*time.Second))
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) != 2 || got[0] != 0 || got[1] != 5 {

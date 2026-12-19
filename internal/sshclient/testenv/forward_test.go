@@ -22,6 +22,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/sshclient"
 	"github.com/standardbeagle/agnt/internal/sshclient/testenv"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"go.uber.org/goleak"
 	"golang.org/x/crypto/ssh"
 )
@@ -200,17 +201,14 @@ func forwardBackend(t *testing.T) *httptest.Server {
 
 func waitForwarded(t *testing.T, mgr *sshclient.PortForwardManager, proxyID string) sshclient.Mapping {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	return wait.Value(t, "forward mapping for "+proxyID, func() (sshclient.Mapping, bool) {
 		for _, m := range mgr.Status() {
 			if m.ProxyID == proxyID {
-				return m
+				return m, true
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("proxy %s was never forwarded within the deadline", proxyID)
-	return sshclient.Mapping{}
+		return sshclient.Mapping{}, false
+	}, wait.Within(3*time.Second))
 }
 
 // TestDynamicForward_Lifecycle drives the acceptance criterion end to end:
@@ -293,13 +291,7 @@ func TestDynamicForward_Lifecycle(t *testing.T) {
 	if err := dc.ProxyStop("lifecycle"); err != nil {
 		t.Fatalf("ProxyStop: %v", err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if len(mgr.Status()) == 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "forward mapping removal", func() bool { return len(mgr.Status()) == 0 }, wait.Within(3*time.Second))
 	if len(mgr.Status()) != 0 {
 		t.Fatal("forward mapping still present after ProxyStop")
 	}
@@ -393,10 +385,7 @@ func TestDynamicForward_ChurnUnderRace_NoGoroutineOrListenerLeak(t *testing.T) {
 			mgr := sshclient.NewPortForwardManager(client, dc, func(string) {})
 			mgr.Start(context.Background())
 
-			deadline := time.Now().Add(3 * time.Second)
-			for time.Now().Before(deadline) && len(mgr.Status()) != 1 {
-				time.Sleep(20 * time.Millisecond)
-			}
+			wait.Until(t, "active forward mapping", func() bool { return len(mgr.Status()) == 1 }, wait.Within(3*time.Second))
 			if len(mgr.Status()) != 1 {
 				t.Fatal("forward never became active before cycle teardown")
 			}

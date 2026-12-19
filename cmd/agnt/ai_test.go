@@ -15,6 +15,8 @@ import (
 	"time"
 
 	claude "github.com/standardbeagle/claude-go"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // startVerifyKill starts an `agnt ai claude` command in its own process group,
@@ -556,7 +558,8 @@ func TestRenderMessage_MultipleTextBlocks(t *testing.T) {
 
 // TestRenderMessage_ToolUse verifies ToolUseBlock prints tool name to stderr.
 func TestRenderMessage_ToolUse(t *testing.T) {
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
+	var stderr syncBuffer
 	var spin *stderrSpinner
 
 	msg := claude.AssistantMessage{
@@ -573,9 +576,9 @@ func TestRenderMessage_ToolUse(t *testing.T) {
 	if spin == nil {
 		t.Error("expected spinner to be started after tool use")
 	}
-	// Wait for spinner to write at least one frame
-	time.Sleep(150 * time.Millisecond)
 	if spin != nil {
+		t.Cleanup(spin.Stop)
+		wait.Until(t, "tool spinner", func() bool { return strings.Contains(stderr.String(), "[tool: Read]") })
 		spin.Stop()
 	}
 	stderrStr := stderr.String()
@@ -846,11 +849,11 @@ func TestParseMessage_AssistantNested(t *testing.T) {
 
 // TestSpinner_StartStop verifies spinner lifecycle.
 func TestSpinner_StartStop(t *testing.T) {
-	var buf bytes.Buffer
+	var buf syncBuffer
 	s := newStderrSpinner("Loading...", &buf)
+	t.Cleanup(s.Stop)
 
-	// Give spinner time to write at least one frame
-	time.Sleep(150 * time.Millisecond)
+	wait.Until(t, "loading frame", func() bool { return strings.Contains(buf.String(), "Loading...") })
 
 	s.Stop()
 
@@ -874,16 +877,18 @@ func TestSpinner_DoubleStop(t *testing.T) {
 
 // TestSpinner_ElapsedTime verifies spinner shows elapsed time after threshold.
 func TestSpinner_ElapsedTime(t *testing.T) {
-	var buf bytes.Buffer
+	var buf syncBuffer
 	s := newStderrSpinner("Working...", &buf)
+	t.Cleanup(s.Stop)
 
 	// Backdate start time to simulate 10s elapsed
 	s.mu.Lock()
 	s.startTime = time.Now().Add(-10 * time.Second)
 	s.mu.Unlock()
 
-	// Wait for at least one frame with elapsed time
-	time.Sleep(150 * time.Millisecond)
+	wait.Until(t, "elapsed time frame", func() bool {
+		return strings.Contains(buf.String(), "10s") || strings.Contains(buf.String(), "11s")
+	})
 
 	s.Stop()
 
@@ -898,11 +903,11 @@ func TestSpinner_ElapsedTime(t *testing.T) {
 
 // TestSpinner_AlwaysShowsElapsedTime verifies spinner always shows elapsed time.
 func TestSpinner_AlwaysShowsElapsedTime(t *testing.T) {
-	var buf bytes.Buffer
+	var buf syncBuffer
 	s := newStderrSpinner("Loading...", &buf)
+	t.Cleanup(s.Stop)
 
-	// Wait for a frame (startTime is now, so elapsed ~0s)
-	time.Sleep(150 * time.Millisecond)
+	wait.Until(t, "elapsed time frame", func() bool { return strings.Contains(buf.String(), "(") })
 	s.Stop()
 
 	output := buf.String()
@@ -913,12 +918,13 @@ func TestSpinner_AlwaysShowsElapsedTime(t *testing.T) {
 
 // TestSpinner_UpdateLabel verifies label can be changed while running.
 func TestSpinner_UpdateLabel(t *testing.T) {
-	var buf bytes.Buffer
+	var buf syncBuffer
 	s := newStderrSpinner("Initial...", &buf)
+	t.Cleanup(s.Stop)
 
-	time.Sleep(100 * time.Millisecond)
+	wait.Until(t, "initial label", func() bool { return strings.Contains(buf.String(), "Initial...") })
 	s.UpdateLabel("Updated...")
-	time.Sleep(100 * time.Millisecond)
+	wait.Until(t, "updated label", func() bool { return strings.Contains(buf.String(), "Updated...") })
 
 	s.Stop()
 

@@ -65,15 +65,7 @@ func TestContentToShellBridge_Live(t *testing.T) {
 	proxyURL := "http://" + ps.ListenAddr + "/"
 
 	// Wait for the proxy to serve.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, e := http.Get(proxyURL)
-		if e == nil {
-			resp.Body.Close()
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	waitForProxyHTTP(t, proxyURL)
 
 	// Launch Chrome.
 	execPath := os.Getenv("AGNT_CHROME")

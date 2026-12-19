@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/incident"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -211,15 +212,9 @@ func TestWatchProcessExit_EndToEnd(t *testing.T) {
 	}
 
 	// Give the watcher goroutine a moment to publish.
-	deadline := time.Now().Add(2 * time.Second)
-	var info *ProcessExitInfo
-	for time.Now().Before(deadline) {
-		if i, ok := d.processExitInfo.Get("test-exit-watch"); ok {
-			info = i
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	info := wait.Value(t, "process exit info", func() (*ProcessExitInfo, bool) {
+		return d.processExitInfo.Get("test-exit-watch")
+	}, wait.Within(2*time.Second))
 	require.NotNil(t, info, "ProcessExitInfo should be recorded")
 	assert.Equal(t, 42, info.ExitCode)
 	assert.Equal(t, "crash", info.Reason)
@@ -231,20 +226,14 @@ func TestWatchProcessExit_EndToEnd(t *testing.T) {
 	// processExitInfo (polled above) BEFORE it Adds the lifecycle alert, so the
 	// alert can trail the info we just observed — poll for it rather than
 	// asserting it the instant the info appears.
-	var found *AlertEntry
-	alertDeadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(alertDeadline) {
+	found := wait.Value(t, "process lifecycle alert", func() (*AlertEntry, bool) {
 		for _, a := range d.alertStore.Query(AlertStoreFilter{ProcessID: "test-exit-watch"}) {
 			if a.Category == CategoryProcessLifecycle {
-				found = a
-				break
+				return a, true
 			}
 		}
-		if found != nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return nil, false
+	}, wait.Within(2*time.Second))
 	require.NotNil(t, found, "alertStore should contain a process_lifecycle entry")
 	assert.Equal(t, "error", found.Severity)
 	assert.Contains(t, found.Description, "code 42")
@@ -310,13 +299,10 @@ func TestWatchProcessExit_NewWatcherClearsStaleInfo(t *testing.T) {
 	<-proc1.Done()
 
 	// Wait until the exit info has been Set by the old watcher.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, ok := d.processExitInfo.Get("race-test"); ok {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	wait.Until(t, "old watcher death record", func() bool {
+		_, ok := d.processExitInfo.Get("race-test")
+		return ok
+	}, wait.Within(2*time.Second))
 	_, oldPublished := d.processExitInfo.Get("race-test")
 	require.True(t, oldPublished, "old watcher should have published the death record")
 
@@ -489,15 +475,9 @@ func TestWatchProcessExit_CleanExit(t *testing.T) {
 		t.Fatal("process did not finish in time")
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
-	var info *ProcessExitInfo
-	for time.Now().Before(deadline) {
-		if i, ok := d.processExitInfo.Get("test-clean-exit"); ok {
-			info = i
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	info := wait.Value(t, "process exit info", func() (*ProcessExitInfo, bool) {
+		return d.processExitInfo.Get("test-clean-exit")
+	}, wait.Within(2*time.Second))
 	require.NotNil(t, info, "exit info is still recorded for clean exits")
 	assert.Equal(t, 0, info.ExitCode)
 	assert.Equal(t, "stopped", info.Reason)

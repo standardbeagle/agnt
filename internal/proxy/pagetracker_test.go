@@ -3,6 +3,8 @@ package proxy
 import (
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestIsDocumentRequest(t *testing.T) {
@@ -408,23 +410,13 @@ func TestPageTracker_SessionTimeout(t *testing.T) {
 	// oversubscribed host). Poll for the invariant with generous headroom instead
 	// of asserting on one nominal instant. See
 	// .claude/rules/testing-timing-assertion-flakes.md.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
+	wait.Until(t, "session to expire", func() bool {
 		sessions := pt.GetActiveSessions()
-		if len(sessions) == 0 {
-			return // timed-out session dropped from the active set — correct
-		}
-		if len(sessions) == 1 && !sessions[0].Active {
-			return // present but marked inactive — also correct
-		}
-		if len(sessions) != 1 {
+		if len(sessions) > 1 {
 			t.Fatalf("Expected 0 or 1 session, got %d", len(sessions))
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("session still active %v after a 1ms timeout", 2*time.Second)
-		}
-		time.Sleep(1 * time.Millisecond)
-	}
+		return len(sessions) == 0 || !sessions[0].Active
+	}, wait.Within(2*time.Second))
 }
 
 func TestPageTracker_Clear(t *testing.T) {

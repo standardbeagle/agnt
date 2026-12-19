@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/protocol"
@@ -2062,46 +2064,30 @@ func TestHubIntegration_FallbackPortCheck_EventLoopCreatesProxy(t *testing.T) {
 	// Wait for the event to be processed. Poll for the proxy's existence
 	// rather than sleeping a fixed duration.
 	expectedID := makeProcessID(tmpDir, proxyName)
-	deadline := time.Now().Add(2 * time.Second)
-	var err error
-	for time.Now().Before(deadline) {
-		_, err = daemon.proxym.Get(expectedID)
-		if err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err != nil {
-		t.Fatalf("Expected fallback proxy %q to exist after event dispatch, got err=%v", expectedID, err)
-	}
+	wait.Until(t, "fallback proxy "+expectedID, func() bool {
+		_, err := daemon.proxym.Get(expectedID)
+		return err == nil
+	}, wait.Within(2*time.Second))
 
 	// A startup_proxy_fallback_used entry must be recorded in the store —
 	// this is the "visible telemetry" contract from the task. The proxy becomes
 	// Gettable (the poll above) several steps BEFORE handleFallbackPortCheck
 	// writes this log entry, so poll for the entry itself rather than asserting
 	// it the instant the proxy appears (otherwise we race the log Add).
-	logDeadline := time.Now().Add(2 * time.Second)
-	found := false
-	var entries []*StartupLogEntry
-	for time.Now().Before(logDeadline) {
-		entries = daemon.startupErrorStore.Query(StartupLogFilter{})
-		for _, e := range entries {
+	wait.Until(t, "fallback used log for "+proxyName, func() bool {
+		for _, e := range daemon.startupErrorStore.Query(StartupLogFilter{}) {
 			if e.EventType == "startup_proxy_fallback_used" && e.ScriptName == proxyName {
-				found = true
-				break
+				return true
 			}
 		}
-		if found {
-			break
+		return false
+	}, wait.Within(2*time.Second), wait.Show(func() string {
+		var lines []string
+		for _, e := range daemon.startupErrorStore.Query(StartupLogFilter{}) {
+			lines = append(lines, fmt.Sprintf("level=%s event=%s script=%s msg=%s", e.Level, e.EventType, e.ScriptName, e.Message))
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !found {
-		t.Errorf("Expected startup_proxy_fallback_used entry for proxy %q, got %d entries", proxyName, len(entries))
-		for _, e := range entries {
-			t.Logf("  entry: level=%s event=%s script=%s msg=%s", e.Level, e.EventType, e.ScriptName, e.Message)
-		}
-	}
+		return fmt.Sprint(lines)
+	}))
 }
 
 // TestHubIntegration_FallbackPortCheck_URLDetectedWinsRace verifies that a
@@ -2148,24 +2134,15 @@ func TestHubIntegration_FallbackPortCheck_URLDetectedWinsRace(t *testing.T) {
 	}
 
 	// Wait for the skip entry to appear rather than sleeping a fixed time.
-	deadline := time.Now().Add(2 * time.Second)
-	skipped := false
-	for time.Now().Before(deadline) {
+	wait.Until(t, "fallback skipped log", func() bool {
 		entries := daemon.startupErrorStore.Query(StartupLogFilter{})
 		for _, e := range entries {
 			if e.EventType == "startup_proxy_fallback_skipped_already_running" {
-				skipped = true
-				break
+				return true
 			}
 		}
-		if skipped {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !skipped {
-		t.Fatalf("Expected startup_proxy_fallback_skipped_already_running entry within 2s")
-	}
+		return false
+	}, wait.Within(2*time.Second))
 
 	// The fallback-id proxy must NOT have been created.
 	fallbackID := makeProcessID(tmpDir, proxyName)

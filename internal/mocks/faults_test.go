@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 const pmSend = `{"From":"a@example.com","To":"b@example.com","Subject":"s","TextBody":"t"}`
@@ -74,17 +76,12 @@ func TestFaultLostResponseOnTheListener(t *testing.T) {
 	}
 	// The work is visible through the mock's own API (read under its lock);
 	// r.mail is written on the server's goroutine.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	var last string
+	wait.Until(t, "one outbound Postmark message", func() bool {
 		got := r.postmark("GET", "/messages/outbound?count=10&offset=0", "")
-		if got.JSON["TotalCount"] == float64(1) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the mock did not do the work once: %s", got.Raw)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		last = string(got.Raw)
+		return got.JSON["TotalCount"] == float64(1)
+	}, wait.Show(func() string { return last }))
 }
 
 func TestFaultRefusals(t *testing.T) {
@@ -199,13 +196,7 @@ func TestFaultLatencyAfterTheWork(t *testing.T) {
 	if _, err := sendOnListener(t, r, 300*time.Millisecond); err == nil {
 		t.Fatal("the caller got an answer inside the latency")
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for sentCount(r) != 1 {
-		if time.Now().After(deadline) {
-			t.Fatal("the send was not done although the caller timed out on a slow answer")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "send despite caller timeout", func() bool { return sentCount(r) == 1 })
 }
 
 // packet_loss: the request never reaches the provider, so nothing is done.
@@ -310,20 +301,16 @@ func TestFaultLostResponseLogsTheLostAnswer(t *testing.T) {
 		resp.Body.Close()
 		t.Fatal("lost_response answered")
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	wait.Until(t, "Postmark call log", func() bool {
 		if c := r.set.Calls("postmark", false, 1); len(c) == 1 {
 			full, _ := r.set.CallByID(c[0].ID)
 			if !strings.Contains(full.Fault, "would have been 401") || !strings.Contains(full.Response, "(not received)") || !strings.Contains(full.Response, `"ErrorCode":10`) {
 				t.Fatalf("call: fault %q response %q", full.Fault, full.Response)
 			}
-			return
+			return true
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("no call logged")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return false
+	})
 }
 
 // A service holds at most 20 faults.
@@ -432,13 +419,9 @@ func TestFaultLatencyDoesNotHoldTheIdempotencyKey(t *testing.T) {
 	began := time.Now()
 	go func() { code, _ := post(); first <- code }()
 	// Wait until the first call's work is done (its key is stored).
-	deadline := time.Now().Add(5 * time.Second)
-	for len(r.set.Server("stripe").idemKeys()) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the first call's work never finished")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	wait.Until(t, "Stripe idempotency key", func() bool {
+		return len(r.set.Server("stripe").idemKeys()) > 0
+	}, wait.Within(5*time.Second))
 	if code, err := post(); err != nil || code != 200 {
 		t.Fatalf("the retry while the first call waits: %d %v, want the stored 200", code, err)
 	}
@@ -466,18 +449,14 @@ func TestFaultCallerGivesUpDuringTheDelay(t *testing.T) {
 	if _, err := sendOnListener(t, r, 300*time.Millisecond); err == nil {
 		t.Fatal("answered inside the latency")
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	wait.Until(t, "abandoned Postmark call log", func() bool {
 		for _, c := range r.set.Calls("postmark", false, 5) {
 			if full, _ := r.set.CallByID(c.ID); strings.Contains(full.Fault, "gave up") && strings.Contains(full.Response, "(not received)") {
-				return
+				return true
 			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the call's log does not say the caller gave up, with the answer it missed")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return false
+	})
 }
 
 // A call still held by a fault when the mocks are reset is not logged into

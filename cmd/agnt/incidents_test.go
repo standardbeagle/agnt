@@ -5,13 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemon"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestDigestLineFor(t *testing.T) {
@@ -65,16 +65,10 @@ func TestHoldOwnedSession_RegistersAndUnregisters(t *testing.T) {
 
 	// UNREGISTER retires the session on a background goroutine.
 	stop()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := c.SessionGet(code); err != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("session %s still registered after stop", code)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "unregister session "+code, func() bool {
+		_, err := c.SessionGet(code)
+		return err != nil
+	})
 }
 
 // Two agents in one checkout: SESSION ATTACH binds by directory, so it can land

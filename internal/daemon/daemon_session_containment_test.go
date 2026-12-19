@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/platform"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 )
@@ -200,17 +201,15 @@ func spawnPortHolderInSession(t *testing.T, port int) int {
 
 	// Wait until the port is actually bound. This is the only reliable
 	// way to know the holder has finished its Listen() call.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, fmt.Sprintf("portholder to bind 127.0.0.1:%d", port), func() bool {
 		c, derr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 100*time.Millisecond)
-		if derr == nil {
-			_ = c.Close()
-			return pgid
+		if derr != nil {
+			return false
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("portholder never bound 127.0.0.1:%d", port)
-	return 0
+		_ = c.Close()
+		return true
+	}, wait.Within(3*time.Second))
+	return pgid
 }
 
 // portIsFree attempts a bind-and-release on 127.0.0.1:port. Returns true
@@ -270,20 +269,11 @@ func TestSessionContainment_PortReuseAfterCleanup(t *testing.T) {
 	// Step 3: the port must be free within the pgid kill grace window
 	// (2s SIGTERM wait + SIGKILL + kernel socket release). Give 3s of
 	// slack for CI noise.
-	freedDeadline := time.Now().Add(3 * time.Second)
-	var gotFree bool
-	for time.Now().Before(freedDeadline) {
-		if portIsFree(port) {
-			gotFree = true
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !gotFree {
-		survivors := platform.MembersOfPGID(pgid)
-		t.Fatalf("port %d still held after session cleanup (pgid=%d survivors=%v)",
-			port, pgid, survivors)
-	}
+	wait.Until(t, fmt.Sprintf("port %d to be freed after session cleanup", port), func() bool {
+		return portIsFree(port)
+	}, wait.Within(3*time.Second), wait.Show(func() string {
+		return fmt.Sprintf("pgid=%d survivors=%v", pgid, platform.MembersOfPGID(pgid))
+	}))
 
 	// Session B takes over. Re-bind on the same port must succeed —
 	// this is the exact assertion the parent task was chasing.
@@ -368,18 +358,15 @@ func TestSessionContainment_SetsidEscapes(t *testing.T) {
 	// Wait for both the escape to happen (pidfile written) AND the port
 	// to be bound by the escaped process.
 	var escapedPID int
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "setsid child PID and bound port", func() bool {
 		if data, readErr := os.ReadFile(pidFile); readErr == nil {
 			if pid, convErr := strconv.Atoi(string(bytesTrim(data))); convErr == nil && pid > 1 {
 				escapedPID = pid
-				if !portIsFree(port) {
-					break
-				}
+				return !portIsFree(port)
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return false
+	}, wait.Within(3*time.Second))
 	require.Greater(t, escapedPID, 1, "setsid child never reported its pid")
 	require.False(t, portIsFree(port), "setsid child never bound the port")
 

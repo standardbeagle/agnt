@@ -1,10 +1,13 @@
 package incident
 
 import (
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // testDelays are fast enough for test use: Initial=20ms, Max=160ms, ResetAfter=200ms.
@@ -19,13 +22,11 @@ var testDelays = PingDelays{
 // very AfterFunc it waits for, and loses whenever the machine is loaded.
 func awaitCount(t *testing.T, count *atomic.Int32, want int32, msg string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for count.Load() < want {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: got %d, want %d", msg, count.Load(), want)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	wait.Until(t, msg, func() bool {
+		return count.Load() >= want
+	}, wait.Show(func() string {
+		return fmt.Sprintf("got %d, want %d", count.Load(), want)
+	}))
 }
 
 func TestNextPingDelay_Sequence(t *testing.T) {
@@ -144,21 +145,17 @@ func TestCoalesce_SeverityEscalation_ForceFlushes(t *testing.T) {
 	// falling back to waiting out the 2s Initial delay above) would trip
 	// it, not ordinary scheduler jitter. Kept well under that 2s so a
 	// "the warning's own timer eventually fired" false pass can't sneak in.
-	deadline := time.Now().Add(500 * time.Millisecond)
 	var n int
 	var firstSev Severity
-	for {
+	wait.Until(t, "severity escalation ping", func() bool {
 		mu.Lock()
 		n = len(pings)
 		if n > 0 {
 			firstSev = pings[0].Severity
 		}
 		mu.Unlock()
-		if n > 0 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+		return n > 0
+	}, wait.Within(500*time.Millisecond))
 
 	if n < 1 {
 		t.Fatal("no ping fired after severity escalation")

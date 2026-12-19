@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
@@ -310,13 +311,7 @@ scripts {
 
 	// 5s is sufficient: makeAutostartStartFn emits PhaseInitiated immediately
 	// before any scanning so the first progress event arrives in microseconds.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if len(handle.Progress()) > 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	wait.Until(t, "first progress event", func() bool { return len(handle.Progress()) > 0 }, wait.Within(5*time.Second))
 	require.NotEmpty(t, handle.Progress(), "handle should have at least one progress event")
 
 	c2 := daemonclient.NewClient(daemonclient.WithSocketPath(sockPath))

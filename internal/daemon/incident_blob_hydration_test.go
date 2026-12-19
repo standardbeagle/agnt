@@ -7,6 +7,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/incident"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 func TestIncidentDetailFullHydratesSessionOwnedPayload(t *testing.T) {
@@ -22,17 +23,16 @@ func TestIncidentDetailFullHydratesSessionOwnedPayload(t *testing.T) {
 
 	var entries []incident.InboxEntry
 	var refHash string
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "session-owned payload", func() bool {
 		entries, _ = bus.QuerySession("owner", incident.QueryFilter{})
 		if len(entries) == 1 && entries[0].Sample != nil && entries[0].Sample.PayloadRef != nil {
 			refHash = entries[0].Sample.PayloadRef.Hash
 			if payload, _, err := bus.ReadSessionBlob("owner", refHash); err == nil && string(payload) == fullText {
-				break
+				return true
 			}
 		}
-		time.Sleep(time.Millisecond)
-	}
+		return false
+	}, wait.Within(2*time.Second))
 	if refHash == "" {
 		t.Fatal("production event never received a session-owned PayloadRef")
 	}

@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 const tailnetTestDomain = "node.tnet.ts.net"
@@ -250,13 +252,9 @@ func TestTailnetTLS_Renewal(t *testing.T) {
 		}
 		wg.Wait()
 		close(release)
-		deadline := time.Now().Add(5 * time.Second)
-		for st.cert.Load() != renewed {
-			if time.Now().After(deadline) {
-				t.Fatal("renewed certificate never installed")
-			}
-			time.Sleep(time.Millisecond)
-		}
+		wait.Until(t, "renewed certificate installation", func() bool {
+			return st.cert.Load() == renewed
+		}, wait.Within(5*time.Second))
 		if n := fetches.Load(); n != 1 {
 			t.Errorf("%d concurrent handshakes caused %d fetches, want 1", 20, n)
 		}
@@ -282,9 +280,7 @@ func TestTailnetTLS_Renewal(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("renewal failure never reported")
 		}
-		for st.renewing.Load() {
-			time.Sleep(time.Millisecond)
-		}
+		wait.Until(t, "renewal completion", func() bool { return !st.renewing.Load() })
 		for i := 0; i < 10; i++ {
 			if c, _ := st.getCertificate(nil); c != expiring {
 				t.Fatal("a failed renewal must keep serving the certificate it has")
