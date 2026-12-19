@@ -1,6 +1,7 @@
 package figmaexport
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -42,12 +43,14 @@ func checksum(s string) string {
 
 func ascii(v any) string {
 	// Only validated JSON values and finite numbers reach script generation.
-	b, err := json.Marshal(v)
-	if err != nil {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // keeps inline SVG readable in the script
+	if err := enc.Encode(v); err != nil {
 		panic(err)
 	}
 	var s strings.Builder
-	for _, c := range utf16.Encode([]rune(string(b))) {
+	for _, c := range utf16.Encode([]rune(strings.TrimSuffix(b.String(), "\n"))) {
 		if c < 127 {
 			s.WriteByte(byte(c))
 		} else {

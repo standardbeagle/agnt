@@ -113,7 +113,7 @@ func (e *Export) compare(group []*Node, rows [][]any) error {
 				}
 			}
 			f := e.Fonts[idx.fonts[ascii(first.Font)]]
-			if f.Family != family || f.Style != style || first.Size != size {
+			if f.Family != family || f.Style != style || math.Abs(first.Size-size) > 0.01 { // Figma keeps sizes as 32-bit floats
 				mismatch("font", fmt.Sprintf("%s %s %g", f.Family, f.Style, first.Size), fmt.Sprintf("%s %s %g", family, style, size))
 			}
 		}

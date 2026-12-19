@@ -296,6 +296,14 @@ for (let i = 0; i < twins.length; i += 2)
   });
 for (const name of ['pricing', 'features', 'signup', 'extras'])
   it('matches the recorded markup for ' + name, () => check(name));
+it('every name a browser gives an edge aligns the same way', () => {
+  for (const end of ['end', 'flex-end', 'flow-end', 'self-end', 'safe flex-end', 'right'])
+    expect(plan(row([el()], { 'align-items': end })).root.layout.counterAxisAlignItems, end).toBe('MAX');
+  for (const start of ['normal', 'flex-start', 'flow-start', 'stretch'])
+    expect(plan(row([el()], { 'align-items': start })).root.layout.counterAxisAlignItems, start).toBe('MIN');
+  const form = layers(build(fixture('signup')).root).find((n) => n.name === 'signup__row');
+  expect(form.layout.counterAxisAlignItems).toBe('MAX');
+});
 it('reports only what a designer would miss', () => {
   const properties = (name) =>
     build(fixture(name))

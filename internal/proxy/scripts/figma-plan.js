@@ -847,7 +847,7 @@
         var alignment = function (key) {
           var self = child.css[key + '-self'];
           var value = self && self !== 'auto' ? self : n.css[key + '-items'];
-          return { center: 'CENTER', start: 'MIN', end: 'MAX', 'flex-start': 'MIN', 'flex-end': 'MAX' }[value];
+          return { center: 'CENTER', start: 'MIN', end: 'MAX' }[edgeName(value)];
         };
         p.grid = { row: row, col: col, cs: cs, rs: rs, h: alignment('justify'), v: alignment('align') };
         if (cs > 1) p.sizingH = 'FILL';
@@ -980,7 +980,12 @@
         if (/%|vw|vh|content/.test(v) && !(v === '100%' && p[field] === 'FILL'))
           limit(n, key, p[field], 'The size depends on the page width or content');
       });
-      if (flex && c['align-self'] && !['auto', 'stretch'].includes(c['align-self']))
+      if (
+        flex &&
+        c['align-self'] &&
+        !['auto', 'stretch'].includes(c['align-self']) &&
+        edgeName(c['align-self']) !== edgeName(parent.css['align-items'])
+      )
         limit(n, 'align-self', 'Used the parent alignment', 'The layer cannot align independently');
     }
 
@@ -1107,13 +1112,20 @@
         m[i + 1][0] = !fold && !above ? Math.max(0, g) : 0;
       });
     }
-    var align = function (s) {
+    // Browsers name one edge several ways, and newer ones report flex-end as flow-end.
+    function edgeName(v) {
+      return (v || '')
+        .replace(/^(?:safe|unsafe|first|last|legacy) /, '')
+        .replace(/^(?:flex|flow|self)-(?=start$|end$)/, '')
+        .replace(/^-webkit-/, '');
+    }
+    function align(v) {
       return (
-        { center: 'CENTER', end: 'MAX', 'flex-end': 'MAX', 'space-between': 'SPACE_BETWEEN', baseline: 'BASELINE' }[
-          s
+        { center: 'CENTER', end: 'MAX', right: 'MAX', 'space-between': 'SPACE_BETWEEN', baseline: 'BASELINE' }[
+          edgeName(v)
         ] || 'MIN'
       );
-    };
+    }
 
     function positioned(n) {
       return /^(absolute|fixed|sticky)$/.test(n.css.position);

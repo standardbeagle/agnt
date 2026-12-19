@@ -100,6 +100,19 @@ func TestRecord_TextMismatchIsALimit(t *testing.T) {
 	require.Equal(t, "text content", e.Limits[0].Property)
 }
 
+// Figma stores a size as a 32-bit float, so 18.72 reads back as 18.719999313354492.
+func TestRecord_FontSizeRoundingIsNotALimit(t *testing.T) {
+	for size, want := range map[float64]int{float64(float32(18.72)): 0, 18.5: 1} {
+		p := withText()
+		n := p.Root.Children[0]
+		n.Text.Size = 18.72
+		e := Export{Plan: p, State: State{Fonts: []Resolved{{"Inter", "Regular", "exact"}}}}
+		row := []any{"s2", checksum(n.Text.Chars), "Inter", "Regular", size, 1., 0., 0., n.Box.W, n.Box.H}
+		require.NoError(t, e.compare(p.Root.Children, [][]any{row}))
+		require.Len(t, e.Limits, want)
+	}
+}
+
 func TestNotes_ListsEveryLimitOnce(t *testing.T) {
 	e := Export{Plan: fixture(4)}
 	for _, n := range e.Plan.Root.Children {
