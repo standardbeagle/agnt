@@ -6,7 +6,7 @@ import path from 'node:path';
 import {WORK} from '../upstream.mjs';
 import {designlib, buttonStates, storyKinds} from './designlib.mjs';
 
-const LANE = 780;                                  // the finding cards' text stays whole beside it
+const LANE = 760;                                  // the finding cards' text stays whole beside it
 
 export default async function run(d) {
   try { await film(d); } catch (e) { console.error('  FILM FAILED:', e && e.stack); throw e; }
@@ -44,7 +44,7 @@ async function film(d) {
   const all = (await designlib(d, 'STATES', {})).summary.planned;
   if (total !== all) throw new Error(`overview says ${total} states, STATES says ${all}`);
   // The findings list first; the count when the voice says it.
-  await d.push('main', {scale: 1.05, ms: 5000});
+  d.push('main', {scale: 1.05, ms: 5000});
   await d.sleep(5200);
   await d.label(coverage, `${total} states across all components`, {tone: 'info', side: 'right'});
   await d.sleep(1900);
@@ -83,15 +83,19 @@ async function film(d) {
     const isContrast = (await cards.nth(i).textContent()).includes(contrast.rule);
     // The whole card first (the rule, the measurement), then its own
     // before/after previews large, with the words on the failing state.
-    await d.label(cards.nth(i), '', {tone: i < 2 ? 'bad' : 'warn', only: true});
+    if (i === 2) {                                   // nothing to compare here: the words go under the card
+      await d.label(cards.nth(i), 'no link inside a card to test it on', {tone: 'warn', only: true, side: 'bottom'});
+      d.sfx('pop');
+      break;
+    }
+    await d.label(cards.nth(i), '', {tone: 'bad', only: true});
     await d.sleep(i ? 900 : 1500);
     await d.clearLabels();
     const pair = cards.nth(i).locator('.mx-pair');
     await d.focus(pair, {ms: 650, pad: 90});
-    await d.label(pair.locator('figure').last(), isContrast ? `${contrast.measured} · needs ${contrast.required}` : i ? 'card rule: no link to test it on' : 'focused: no ring',
-      {tone: i < 2 ? 'bad' : 'warn', side: 'bottom'});
-    d.sfx(i < 2 ? 'thud' : 'pop');
-    await d.sleep(i < 2 ? 1900 : 1200);
+    await d.label(pair.locator('figure').last(), isContrast ? `${contrast.measured} · needs ${contrast.required}` : 'focused: no ring', {tone: 'bad', side: 'bottom'});
+    d.sfx('thud');
+    await d.sleep(1900);
   }
   await vo6;
 
@@ -173,7 +177,7 @@ async function film(d) {
   await d.clearLabels();
   const vo9 = d.say('n9a', {wait: false, breathMs: 0});
   // A held final shot of the fixed matrix; the install command is on the card.
-  await d.push('#compare', {scale: 1.06, ms: 2600});
+  d.push('#compare', {scale: 1.06, ms: 2600});
   await vo9;
   d.mark('tagline');
   await d.sleep(600);
