@@ -116,10 +116,11 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     var cx, cy, stop;
     function place() {
       if (stop) return;
-      var r = el.getBoundingClientRect();
+      var r = host.canvas ? host.canvas.rect(el) : el.getBoundingClientRect();
       cx = r.left + r.width/2;
       cy = r.top + r.height/2;
       var half = Math.max(44, Math.min(76, Math.min(r.width, r.height) * 0.45)) * 92 / 82;
+      if (host.canvas) half = Math.min(half, r.width/2, r.height/2);
       svg.style.width = svg.style.height = (2 * half) + 'px';
       svg.style.left = (cx-half) + 'px';
       svg.style.top = (cy-half) + 'px';
@@ -157,7 +158,10 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
         var strip = host.dragStrip(el, 'rotate' + axis, cancel);
         strip.value.dataset.rotationAngle = '';
         ring.setAttribute('stroke-width', 5);
-        function angle(ev) { return Math.atan2((ev.clientY-cy)/ry, (ev.clientX-cx)/rx)*degrees; }
+        function angle(ev) {
+          var p = host.canvas ? host.canvas.point(ev) : [ev.clientX, ev.clientY];
+          return Math.atan2((p[1]-cy)/ry, (p[0]-cx)/rx)*degrees;
+        }
         var last = angle(e), delta = 0;
         function update(ev) {
           if (ev.pointerId !== e.pointerId) return;

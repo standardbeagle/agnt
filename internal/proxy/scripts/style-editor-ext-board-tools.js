@@ -15,8 +15,53 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     return b;
   }
 
+  // Paint containment makes the frame-local layer the containing block
+  // for fixed handles. The frame and stage do the scaling and clipping.
+  function canvasSpace(frame) {
+    var root = frame.querySelector('[data-board-overlays]');
+    if (!root) {
+      root = frame.appendChild(document.createElement('div'));
+      root.dataset.boardOverlays = '';
+    }
+    var scale = frame.agbScale || 1;
+    function point(event) {
+      var origin = root.getBoundingClientRect();
+      return [(event.clientX - origin.left) / scale, (event.clientY - origin.top) / scale];
+    }
+    function rect(target) {
+      var r = target.getBoundingClientRect(), origin = root.getBoundingClientRect();
+      return { left:(r.left-origin.left)/scale, top:(r.top-origin.top)/scale,
+        right:(r.right-origin.left)/scale, bottom:(r.bottom-origin.top)/scale,
+        width:r.width/scale, height:r.height/scale };
+    }
+    // A captured grid can have fixed pixel tracks wider than the frame.
+    // Crop the painted boxes, keeping labels centred on the visible part
+    // and leaving the actual tracks and drag distances unchanged.
+    function crop(overlay, target) {
+      var bounds = rect(target), width = root.clientWidth, height = root.clientHeight;
+      var nodes = [overlay].concat(Array.prototype.slice.call(overlay.children));
+      var boxes = nodes.map(function(node) {
+        var r = rect(node);
+        return { node:node, left:Math.max(0,bounds.left,r.left), top:Math.max(0,bounds.top,r.top),
+          right:Math.min(width,bounds.right,r.right), bottom:Math.min(height,bounds.bottom,r.bottom) };
+      });
+      boxes.forEach(function(b) {
+        if (b.right <= b.left || b.bottom <= b.top) return b.node.remove();
+        var s = b.node.style;
+        s.boxSizing = 'border-box';
+        s.position = 'fixed';
+        s.left = b.left + 'px';
+        s.top = b.top + 'px';
+        s.width = (b.right-b.left) + 'px';
+        s.height = (b.bottom-b.top) + 'px';
+        s.overflow = 'hidden';
+      });
+    }
+    return { root:root, point:point, rect:rect, crop:crop };
+  }
+
   function visualHost(kit, adapter, panel, keyframes) {
-    var el = kit.element;
+    var el = kit.element, canvas = canvasSpace(kit.frame);
     function source(target, prop) {
       var node = kit.nodeFor(target);
       var value = node && kit.read(node)[camel(prop)];
@@ -53,9 +98,15 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     }
     function change(prop, value, target) { return submit([{ property:prop, value:value, target:target }]); }
     function dragStrip(target, initial) {
-      var value = panel.appendChild(document.createElement('output'));
+      var value = canvas.root.appendChild(document.createElement('output'));
+      var r = canvas.rect(target);
+      value.dataset.boardDragStrip = '';
       value.textContent = initial;
-      value.style.cssText = 'position:fixed;top:12px;left:12px;padding:6px;background:#172033;color:white;z-index:2147483646';
+      value.style.cssText = 'position:absolute;box-sizing:border-box;padding:6px;background:#172033;color:white;' +
+        'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2147483646';
+      value.style.top = Math.max(0,r.top) + 'px';
+      value.style.left = Math.max(0,r.left) + 'px';
+      value.style.maxWidth = Math.max(0,Math.min(r.right,canvas.root.clientWidth)-Math.max(0,r.left)) + 'px';
       return { value:value, update:function(v) { value.textContent = v; }, end:function() { value.remove(); } };
     }
     var grid = Object.assign({}, host.grid, {
@@ -69,7 +120,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     return {
       parseColor:host.parseColor, formatColor:host.formatColor,
       warn:kit.warn, ui:ui, css:host.css, TOKENS:host.TOKENS, SE_Z:host.SE_Z, groups:host.groups, segments:host.segments,
-      overlayRoot:el.getRootNode(), overlayZ:host.SE_Z.overlay, grid:grid, dragStrip:dragStrip,
+      canvas:canvas, overlayRoot:canvas.root, overlayZ:host.SE_Z.overlay, grid:grid, dragStrip:dragStrip,
       panel:function() { return panel; }, selectedElement:function() { return el; },
       selection:function() { return [el]; },
       safeGenerateSelector:function(target) { return target.localName + ' ' + target.getAttribute('data-b'); },
@@ -343,7 +394,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           var bound = visualHost(kit,adapter,panel,function() { keyframes.click(); });
           if (kind === 'image') return imageEditor(panel,prop,kit,adapter,bound,raw);
           if (kind === 'clip' || kind === 'placement' || kind === 'areas' || kind === 'tracks') {
-            for (var node = kit.element; node; node = node.parentElement) {
+            for (var node = kit.element; node && node !== kit.frame; node = node.parentElement) {
               var css = getComputedStyle(node);
               if ((node.style.transform && node.style.transform !== 'none') || (css.transform && css.transform !== 'none') || (css.rotate && css.rotate !== 'none') ||
                   (css.scale && css.scale !== 'none') || (css.zoom && css.zoom !== 'normal' && +css.zoom !== 1)) {

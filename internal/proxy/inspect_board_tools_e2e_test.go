@@ -11,8 +11,18 @@ import (
 )
 
 func TestE2E_RedesignBoardTools(t *testing.T) {
-	for _, tool := range []string{"grid-column", "clip-path", "keyframes"} {
-		t.Run(tool, func(t *testing.T) {
+	for _, tc := range []struct {
+		tool string
+		zoom bool
+	}{
+		{"grid-column", false}, {"clip-path", false}, {"transform", false}, {"keyframes", false},
+		{"grid-column", true}, {"clip-path", true}, {"transform", true},
+	} {
+		tool, name := tc.tool, tc.tool
+		if tc.zoom {
+			name += "/zoom"
+		}
+		t.Run(name, func(t *testing.T) {
 			ctx := startInspectFixture(t, 1440, 900, `<!doctype html>
 <style>article{display:grid;width:300px;grid-template-columns:100px 100px 100px;grid-template-rows:100px;margin:180px auto}
 article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);background:orange}</style>
@@ -21,7 +31,7 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 			s.check(`se.open(el('card'));
 			  __i.panel().querySelector('#__devtool-style-redesign-btn').click();
 			  window.board=cw.__devtool_board;
-			  window.canvas=()=>cw.document.getElementById('__devtool-board-spot')?.shadowRoot;
+			  window.canvas=()=>!board.where()?.onPage ? props() : cw.document.getElementById('__devtool-board-spot')?.shadowRoot;
 			  window.props=()=>cw.document.querySelector('[data-agnt-board]')?.shadowRoot;
 			  return true;`)
 			s.wait(`return !!canvas()?.querySelector('article div');`)
@@ -48,14 +58,46 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 				if tool == "clip-path" {
 					handle, dx = "[data-clip-handle=Centre]", 10
 				}
+				if tool == "transform" {
+					handle = "[data-rotation-gizmo]"
+				}
+				s.check(`return board.where().onPage;`)
+				if tc.zoom {
+					s.check(`board.fullScreen(); return true;`)
+					s.wait(`return !!canvas().querySelector('` + handle + `');`)
+					s.check(`props().querySelector('[aria-label="Zoom in"]').click(); return true;`)
+					s.wait(`return !!canvas().querySelector('` + handle + `');`)
+					s.check(`const stage=props().querySelector('.stage');
+					  stage.scrollTop=20;
+					  return stage.scrollTop>0;`)
+					dx *= 1.25 // One zoom step above 100%.
+				}
 				s.wait(`return !!canvas().querySelector('` + handle + `');`)
+				s.check(`window.checkHandles=selector=>{
+				  const frame=canvas().querySelector('.frame').getBoundingClientRect();
+				  const item=canvas().querySelector('article div').getBoundingClientRect();
+				  const panel=props().querySelector('.insp').getBoundingClientRect();
+				  const marks=canvas().querySelectorAll(selector);
+				  return marks.length && Array.from(marks).every(mark=>{
+				    const m=mark.getBoundingClientRect();
+				    const hits=r=>m.left<r.right && m.right>r.left && m.top<r.bottom && m.bottom>r.top;
+				    return hits(item) && !hits(panel) && m.left>=frame.left-1 && m.top>=frame.top-1 &&
+				      m.right<=frame.right+1 && m.bottom<=frame.bottom+1;
+				  });
+				};
+				return checkHandles('[data-grid-place-overlay],[data-grid-place-handle],[data-clip-handle],[data-rotation-gizmo]');`)
+				if tool == "transform" {
+					return
+				}
 				var point struct{ X, Y float64 }
 				s.eval(`var r=canvas().querySelector('`+handle+`').getBoundingClientRect();
 				  return __i.toShell(r.left+r.width/2,r.top+r.height/2);`, &point)
 				require.NoError(t, cdp.Run(ctx,
 					cdp.MouseEvent(input.MouseMoved, point.X, point.Y),
 					cdp.MouseEvent(input.MousePressed, point.X, point.Y, cdp.ButtonLeft, cdp.ClickCount(1)),
-					cdp.MouseEvent(input.MouseMoved, point.X+dx, point.Y, cdp.ButtonLeft),
+					cdp.MouseEvent(input.MouseMoved, point.X+dx, point.Y, cdp.ButtonLeft)))
+				s.check(`return checkHandles('[data-board-drag-strip]');`)
+				require.NoError(t, cdp.Run(ctx,
 					cdp.MouseEvent(input.MouseReleased, point.X+dx, point.Y, cdp.ButtonLeft, cdp.ClickCount(1))))
 				if tool == "grid-column" {
 					s.wait(`return cw.getComputedStyle(canvas().querySelector('article div')).gridColumnEnd==='3';`)

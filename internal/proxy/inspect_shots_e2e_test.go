@@ -262,6 +262,13 @@ func TestE2E_Inspect_RedesignGridGeometry(t *testing.T) {
 			  const props = w.document.querySelector('[data-agnt-board]').shadowRoot.querySelector('.design-props').getBoundingClientRect();
 			  if (props.left < bounds.right && props.right > bounds.left && props.top < bounds.bottom && props.bottom > bounds.top)
 			    return 'Properties covers the grid';
+			  const marks = spot.shadowRoot.querySelectorAll('[data-grid-area-label],[data-grid-track-box],[data-grid-boundary],[data-grid-gap-handle]');
+			  if (!marks.length) return 'missing on-page grid overlays';
+			  for (const mark of marks) {
+			    const m = mark.getBoundingClientRect();
+			    if (m.left<bounds.left-1 || m.right>bounds.right+1 || m.top<bounds.top-1 || m.bottom>bounds.bottom+1)
+			      return 'on-page overlay outside grid '+JSON.stringify({m,bounds});
+			  }
 			  if (w.__devtool_board.where().breakpoint !== 'base') return 'implicit override';
 			  if (tracks.some((n,i)=> !n || n !== w.liveTracks[i])) return JSON.stringify({tracks,live:w.liveTracks});
 			  const limit = Math.min(spot.getBoundingClientRect().bottom,w.afterGrid.getBoundingClientRect().top);
@@ -307,6 +314,18 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 					      if (props.left < visibleCanvas.right && props.right > visibleCanvas.left &&
 					          props.top < visibleCanvas.bottom && props.bottom > visibleCanvas.top)
 					        return 'Properties covers the component';
+					      const frame = canvas.querySelector('.frame').getBoundingClientRect();
+					      const inside = (a,b) => a.left>=b.left-1 && a.right<=b.right+1 && a.top>=b.top-1 && a.bottom<=b.bottom+1;
+					      const overlaps = (a,b) => a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom;
+					      const marks = canvas.querySelectorAll('[data-grid-overlay], [data-grid-areas-overlay] > div, [data-grid-area-label], [data-grid-track-box], [data-grid-boundary], [data-grid-gap-handle], [data-track-size]');
+					      if (editor.querySelector('[data-grid-areas-editor]')) {
+					        if (canvas.querySelectorAll('[data-grid-area-label]').length !== 4) return 'missing area labels';
+					      } else if (canvas.querySelectorAll('[data-grid-track-box]').length !== 2) return 'missing tracks';
+					      for (const mark of marks) {
+					        const m = mark.getBoundingClientRect();
+					        if (!inside(m,frame) || !overlaps(m,item) || overlaps(m,props) || (stage && !inside(m,visibleCanvas)))
+					          return mark.outerHTML.slice(0,80)+JSON.stringify({m,frame,item,props,visibleCanvas});
+					      }
 					      if (root.querySelectorAll('.insp [data-capture-notes]').length !== 1) return 'missing or duplicate capture notes';
 					      for (const toast of root.querySelectorAll('.toast,.notice,.away')) {
 					        const t = toast.getBoundingClientRect();
@@ -318,6 +337,16 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 					        if (!bar) return 'missing toolbar';
 					        const close = bar.querySelector('[aria-label="Close board"]').getBoundingClientRect();
 					        if (close.right > w.innerWidth || close.right < w.innerWidth-20 || bar.scrollWidth > bar.clientWidth+1) return 'Close clipped';
+					        const send = bar.querySelector('.primary');
+					        if (!send?.offsetWidth || send.textContent !== 'Send to AI') return 'missing Send to AI';
+					        const buttons = [];
+					        for (const button of bar.querySelectorAll('button,summary')) {
+					          const b = button.getBoundingClientRect();
+					          if (!b.width || button.closest('.board-actions > div')) continue;
+					          if (button.scrollWidth > button.clientWidth || !inside(b,bar.getBoundingClientRect()) || buttons.some(other=>overlaps(b,other)))
+					            return 'toolbar button clipped or overlapping '+button.textContent+JSON.stringify(b);
+					          buttons.push(b);
+					        }
 					        for (const control of bar.children) {
 					          const b = control.getBoundingClientRect();
 					          if (b.height && Math.abs(b.top+b.height/2-close.top-close.height/2)>1) return 'toolbar wrapped';

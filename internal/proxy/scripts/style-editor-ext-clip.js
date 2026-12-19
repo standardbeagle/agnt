@@ -515,7 +515,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     return result;
   }
   function bounds(el, box) {
-    var r = el.getBoundingClientRect(), css = getComputedStyle(el);
+    var r = host.canvas ? host.canvas.rect(el) : el.getBoundingClientRect(), css = getComputedStyle(el);
     function edge(side) {
       function px(prop) { return parseFloat(css.getPropertyValue(prop)) || 0; }
       if (box === 'margin-box') return -px('margin-' + side);
@@ -788,6 +788,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:' + host.overlayZ;
     var observer;
     function box() { return bounds(el, model.box); }
+    function point(e) { return host.canvas ? host.canvas.point(e) : [e.clientX,e.clientY]; }
     function close(focus) {
       if (cancel) cancel();
       if (observer) observer.disconnect();
@@ -966,7 +967,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         captured = e.currentTarget;
         captured.setPointerCapture(e.pointerId);
       }
-      var b = box(), target = el, next, pointer = e.pointerId;
+      var b = box(), target = el, next, pointer = e.pointerId, start = point(e);
       var before = target.style.getPropertyValue(prop);
       var priority = target.style.getPropertyPriority(prop);
       function write(value, prio) {
@@ -980,7 +981,8 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       function move(ev) {
         if (ev.pointerId !== pointer) return;
         restore();
-        var candidate = model.commands ? movePath(model,indices,ev.clientX-e.clientX,ev.clientY-e.clientY,b,ev.shiftKey) : drag(model, indices, ev.clientX - e.clientX, ev.clientY - e.clientY, b);
+        var p = point(ev), dx = p[0]-start[0], dy = p[1]-start[1];
+        var candidate = model.commands ? movePath(model,indices,dx,dy,b,ev.shiftKey) : drag(model, indices, dx, dy, b);
         if (check(candidate)) {
           next = candidate;
           write(serialise(next));
@@ -1079,7 +1081,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
             var edge = svg(outline,'path',{d:seg.d,stroke:'transparent','stroke-width':18,'data-clip-edge':i});
             edge.style.cssText = 'pointer-events:stroke;cursor:copy';
             edge.onclick = function(e) {
-              if (e.altKey) insertPoint(i,e.clientX-b.x,e.clientY-b.y);
+              if (e.altKey) insertPoint(i,point(e)[0]-b.x,point(e)[1]-b.y);
             };
           }
           if (k === 'Z') return;
@@ -1111,7 +1113,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
           hit.setAttribute('data-clip-edge', i / 2);
           hit.style.cssText = 'pointer-events:stroke;cursor:copy';
           hit.onclick = function(e) {
-            if (e.altKey) insert(i, e.clientX - b.x, e.clientY - b.y);
+            if (e.altKey) insert(i, point(e)[0] - b.x, point(e)[1] - b.y);
           };
           handle('Point ' + (i / 2 + 1), x, y, [i, i + 1]);
         });

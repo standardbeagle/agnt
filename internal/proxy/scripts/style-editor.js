@@ -19774,7 +19774,8 @@
         var isRtl = !isRows && (String(cs.direction || '').toLowerCase() === 'rtl');
         var dirSign = isRtl ? -1 : 1;
 
-        var rect = target.getBoundingClientRect();
+        var rect = board.canvas.rect(target);
+        function axis(event) { return board.canvas.point(event)[isRows ? 1 : 0]; }
         function effBorder(side) {
           var bs = String(cs['border' + side + 'Style'] || '').toLowerCase();
           if (!bs || bs === 'none' || bs === 'hidden') return 0;
@@ -19854,7 +19855,8 @@
           ovNotice.style.cssText = [
             'position: fixed',
             'left: ' + contentLeft + 'px',
-            'top: ' + Math.max(0, contentTop - 22) + 'px',
+            'top: ' + contentTop + 'px',
+            'box-sizing: border-box',
             'padding: 2px 6px',
             'font-size: 11px',
             'background: #1e293b',
@@ -19906,7 +19908,7 @@
             if (!readOnly && expanded.tracks[i]) {
               var pill = tEl.appendChild(ui.caption(serialiseTrackSize(expanded.tracks[i].track)));
               pill.dataset.trackSize = '';
-              pill.style.cssText += ';position:absolute;bottom:100%;left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;background:#3730a3;color:white;border-radius:4px';
+              pill.style.cssText += ';position:absolute;top:0;left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;background:#3730a3;color:white;border-radius:4px';
             }
             ov.appendChild(tEl);
           }
@@ -20003,7 +20005,7 @@
                 bHandle.addEventListener('pointerdown', function(ev) {
                   ev.preventDefault();
                   ev.stopPropagation();
-                  var startPos = isRows ? ev.clientY : ev.clientX;
+                  var startPos = axis(ev);
                   var prevSnap = cloneTrackModel(currentModel);
                   var restorePreview = capturePreviewStateFor(property);
                   var latestDelta = 0;
@@ -20018,7 +20020,7 @@
                   }
 
                   function onMove(mv) {
-                    var curPos = isRows ? mv.clientY : mv.clientX;
+                    var curPos = axis(mv);
                     latestDelta = (curPos - startPos) * dirSign;
                     var res = buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
                     if (res) {
@@ -20030,7 +20032,7 @@
 
                   function onUp(up) {
                     cleanup();
-                    var curPos = isRows ? up.clientY : up.clientX;
+                    var curPos = axis(up);
                     var finalDelta = (curPos - startPos) * dirSign;
                     var res = buildBoundaryDragResult(prevSnap, bIdx, rule, finalDelta, containerAxisSize, target);
                     if (!res || trackModelsEqual(prevSnap, res.model)) {
@@ -20097,7 +20099,7 @@
               gHandle.addEventListener('pointerdown', function(ev) {
                 ev.preventDefault();
                 ev.stopPropagation();
-                var startPos = isRows ? ev.clientY : ev.clientX;
+                var startPos = axis(ev);
                 var startGap = readResolvedGapPx(target, gapProp);
                 var restoreGap = capturePreviewStateFor(gapProp);
                 var strip = stripFor(target, gapProp + ' ' + startGap + 'px', onGapCancel);
@@ -20116,14 +20118,14 @@
                 }
 
                 function onGapMove(mv) {
-                  var nextG = calcGap(isRows ? mv.clientY : mv.clientX);
+                  var nextG = calcGap(axis(mv));
                   previewLiveProp(gapProp, nextG + 'px');
                   strip.update(gapProp + ' ' + startGap + 'px → ' + nextG + 'px');
                 }
 
                 function onGapUp(up) {
                   cleanupGap();
-                  var nextG = calcGap(isRows ? up.clientY : up.clientX);
+                  var nextG = calcGap(axis(up));
                   restoreGap();
                   if (nextG === Math.round(startGap)) return;
                   // Always emit longhand (column-gap or row-gap); authoredSource names gap shorthand
@@ -20147,7 +20149,12 @@
           }
         }
 
+        ov.style.left = rect.left + 'px';
+        ov.style.top = rect.top + 'px';
+        ov.style.width = rect.width + 'px';
+        ov.style.height = rect.height + 'px';
         board.overlayRoot.appendChild(ov);
+        board.canvas.crop(ov, target);
         gridOverlay = ov;
         if (popover._syncGrid) popover._syncGrid();
       }

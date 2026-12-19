@@ -288,11 +288,14 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     return input;
   }
 
+  function canvasRect(el) { return host.canvas ? host.canvas.rect(el) : el.getBoundingClientRect(); }
+  function point(e) { return host.canvas ? host.canvas.point(e) : [e.clientX,e.clientY]; }
+
   // Keep CSS line numbers independent of the resolved list, which may
   // include implicit tracks on either side of the explicit grid.
   function geometry(parent, a, boxes) {
     if (!a.sizes || !a.sizes.length) return null;
-    var cs = getComputedStyle(parent), rect = parent.getBoundingClientRect(), row = a.index;
+    var cs = getComputedStyle(parent), rect = canvasRect(parent), row = a.index;
     var rtl = !row && cs.direction === 'rtl', sign = rtl ? -1 : 1;
     var scale = (row ? rect.height / parent.offsetHeight : rect.width / parent.offsetWidth) || 1;
     if (!isFinite(scale)) scale = 1;
@@ -620,7 +623,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     // Auto-placed items have no explicit coordinates in the CSSOM. Locate
     // the rendered cell only for direct manipulation and area suggestions.
     function visibleBox() {
-      var item = el.getBoundingClientRect();
+      var item = canvasRect(el);
       return box.map(function(pair, i) {
         if (pair) return pair.slice();
         var g = geo[i];
@@ -632,11 +635,12 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     }
 
     function draw() {
-      var rect = parent.getBoundingClientRect(), item = el.getBoundingClientRect();
+      var rect = canvasRect(parent), item = canvasRect(el);
       var all = others.map(function(s) { return s.box; }).concat([box]);
       geo = ctx.axes.map(function(a) { return geometry(parent, a, all); });
       overlay = grid.overlay(property, false, getComputedStyle(parent).direction === 'rtl', false);
       overlay.setAttribute('data-grid-place-overlay', '');
+      if (host.canvas) overlay.style.cssText += ';' + pixels(item.left,item.top,item.width,item.height);
       overlay.style.zIndex = host.SE_Z.panel - 1;
       (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(overlay);
       if (getComputedStyle(parent).writingMode && getComputedStyle(parent).writingMode !== 'horizontal-tb') {
@@ -668,6 +672,17 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             (i ? (above ? ';top:12px' : ';bottom:12px') + (left ? ';right:' : ';left:') + 'calc(100% + ' + rowGap + 'px)' :
               ';transform:translateX(-30%);' + (above ? 'bottom:' : 'top:') + 'calc(100% + ' + colGap + 'px)'), label);
           tag.setAttribute('data-grid-place-line', axes[i]);
+          if (host.canvas) {
+            // The page gutters are outside the board clip. Label each
+            // line just inside the grid instead.
+            tag.style.transform = 'none';
+            tag.style.right = tag.style.bottom = 'auto';
+            var x = Math.min(rect.right, host.canvas.root.clientWidth) - tag.offsetWidth;
+            var y = Math.min(rect.bottom, host.canvas.root.clientHeight) - tag.offsetHeight;
+            tag.style.left = (i ? 2 : Math.min(2,x-pos)) + 'px';
+            // Reserve the top strip for the column labels.
+            tag.style.top = (i ? Math.min(Math.max(2,rect.top+20-pos),y-pos) : 2) + 'px';
+          }
           var bounds = tag.getBoundingClientRect();
           if ((i ? bounds.top : bounds.left) < previousEdge) tag.hidden = true;
           else previousEdge = (i ? bounds.bottom : bounds.right) + 2;
@@ -677,7 +692,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       others.forEach(function(s) {
         if (overlap(box, s.box)) {
           collided = true;
-          outline(overlay, s.el.getBoundingClientRect(), colors.error).setAttribute('data-grid-overlap', '');
+          outline(overlay, canvasRect(s.el), colors.error).setAttribute('data-grid-overlap', '');
         }
       });
       var frame = outline(overlay, item, collided ? colors.error : colors.primary);
@@ -686,9 +701,12 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       function handle(edge, x, y, cursor) {
         var bodyHandle = edge === 'body';
         var vertical = edge === 'left' || edge === 'right';
+        // A board has no gutter outside the frame. Keep grips inside the
+        // item so the frame clip cannot remove its outer edges.
+        var inset = host.canvas ? 10 : 0;
         var h = bodyHandle ? frame : node(overlay, 'div', (vertical ?
-          pixels(x + (edge === 'left' ? -10 : 4), y - 10, 6, 20) :
-          pixels(x - 10, y + (edge === 'top' ? -10 : 4), 20, 6)) +
+          pixels(x + (edge === 'left' ? -10 + inset : 4 - inset), y - 10, 6, 20) :
+          pixels(x - 10, y + (edge === 'top' ? -10 + inset : 4 - inset), 20, 6)) +
           'border-radius:3px;border:1px solid white;background:' + colors.primary + ';box-shadow:' + ui.shadow);
         h.setAttribute('data-grid-place-handle', edge);
         h.style.cssText += ';pointer-events:auto;touch-action:none;cursor:' + cursor;
@@ -697,7 +715,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
           if (box.some(function(r) { return r && !isFinite(r[0]); })) return warn('Choose a defined line before dragging.');
           e.preventDefault();
           e.stopPropagation();
-          drag = { edge: edge, named: ctx.boxes[grid.source(el, area)], origin: visibleBox(), start: [e.clientX, e.clientY], id: e.pointerId };
+          drag = { edge: edge, named: ctx.boxes[grid.source(el, area)], origin: visibleBox(), start: point(e), id: e.pointerId };
           drag.strip = host.dragStrip(el, property + ' ' + grid.source(el, property), cancel);
           drag.strip.value.dataset.gridPlaceBadge = '';
           if (h.setPointerCapture && e.pointerId != null) h.setPointerCapture(e.pointerId);
@@ -714,7 +732,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     function preview(r, badge, color) {
       var previous = overlay.querySelector('[data-grid-place-ghost]');
       if (previous) previous.remove();
-      var rect = el.getBoundingClientRect();
+      var rect = canvasRect(el);
       var b = r.map(function(pair, i) {
         if (!pair || !geo[i]) return i ? [rect.top, rect.bottom] : [rect.left, rect.right];
         var x = geo[i].at(pair[0]), y = geo[i].at(pair[1]);
@@ -731,8 +749,9 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     function move(e) {
       if (!drag || drag.id !== e.pointerId) return;
       var edge = drag.edge, bodyMove = edge === 'body', values = {}, notes = [], error;
+      var pointer = point(e);
       var r = drag.origin.map(function(pair, i) {
-        var p = pair.slice(), g = geo[i], pixel = i ? e.clientY : e.clientX;
+        var p = pair.slice(), g = geo[i], pixel = pointer[i];
         if (bodyMove) {
           var d = g.nearest(g.at(p[0]) + pixel - drag.start[i]) - p[0];
           p = [p[0] + d, p[1] + d];

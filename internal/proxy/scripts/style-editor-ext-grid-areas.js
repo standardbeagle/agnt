@@ -263,7 +263,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       var r = sizes('rows'), c = sizes('columns'), limit = grid.limit;
       if (!r || !c || !r.length || !c.length) return;
       var visible = target;
-      var cs = getComputedStyle(visible), rect = visible.getBoundingClientRect();
+      var cs = getComputedStyle(visible), rect = host.canvas ? host.canvas.rect(visible) : visible.getBoundingClientRect();
       overlay = grid.overlay(property, true, cs.direction === 'rtl', r.length > limit || c.length > limit);
       overlay.setAttribute('data-grid-areas-overlay', '1');
       var s = overlay.style;
@@ -287,6 +287,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         rectangle(overlay, name, boxes[name], Math.min(limit, r.length), Math.min(limit, c.length), names);
       });
       (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(overlay);
+      if (host.canvas) host.canvas.crop(overlay, target);
       if (pop._syncGrid) pop._syncGrid();
     }
 

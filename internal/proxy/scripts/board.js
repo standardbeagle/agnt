@@ -1452,13 +1452,17 @@
     '.ed.redesign { grid-template-columns: minmax(0,1fr) min(420px, 52vw); }',
     '.redesign .bar { flex-wrap:nowrap; gap:6px; position:relative; z-index:1; }',
     '.redesign .stage { isolation:isolate; }',
+    '.redesign .frame { overflow:clip; }',
+    '.redesign .frame > .agb[data-static] { flex:none; }',
+    '[data-board-overlays] { position:absolute; inset:0; contain:paint; overflow:clip; pointer-events:none; z-index:2; }',
     '.redesign .bar input.name { min-width:0; flex:0 1 200px; }',
     '.redesign .seg { flex:none; }',
     '.redesign .seg button { padding:6px; }',
+    '.redesign .bar > .btn, .board-actions { flex:none; }',
     '.board-actions { position:relative; }',
     '.board-actions summary { list-style:none; font-weight:bold; }',
     '.board-actions > div { position:absolute; z-index:10; right:0; top:100%; background:white; padding:6px; border:1px solid #cbd2dd; border-radius:8px; box-shadow:0 6px 20px #0002; }',
-    '.board-actions .btn { width:100%; text-align:left; border:0; }',
+    '.board-actions > div .btn { width:100%; text-align:left; border:0; }',
     '@media(max-width:760px) { .redesign .bar .seg { min-width:0; flex:0 1 auto; overflow:auto; } }',
     '.redesign .insp { margin-bottom:80px; isolation:isolate; }',
     '.insp:has([data-board-editor]) > h3, .insp:has([data-board-editor]) [data-board-inspect] > :is(strong,.note) { display:none; }',
@@ -1563,11 +1567,7 @@
     var scope = doc.redesign && doc.redesign.inspectScope;
     var min = typeof scope === 'string' && /^@(?:media|container)(?: [\w-]+)?\s*\(\s*(?:min-width\s*:|width\s*>=)\s*([\d.]+)px\s*\)$/i.exec(scope.split(' · ')[0]);
     var override = min && doc.breakpoints.slice(1).find(function(bp) { return (bp.minWidth || bp.width) === +min[1]; });
-    if (override) {
-      ed.bp = override.id;
-      // Geometry tools need an unscaled frame to place their handles.
-      if (opts.focus && /^(grid-|clip-path)/.test(opts.focus.tool)) ed.zoom = 1;
-    }
+    if (override) ed.bp = override.id;
     ed.onPage = !override && !opts.full && !!target && (!!opts.wait || trySpot(target));
     buildView();
     commit(true);
@@ -1648,9 +1648,12 @@
   // ---- full screen and on the page --------------------------------------------
   // The same editor state in two views. Switching rebuilds only the view, so
   // undo, the selection and unsaved work carry over.
-  function buildView() {
+  function rememberTool() {
     var active = ed.selected && ed.shadow.querySelector('[data-board-tools][open] [data-board-editor]');
     if (active && active.dataset.boardEditor) ed.initialTool = { id: ed.selected, tool: active.dataset.boardEditor };
+  }
+  function buildView() {
+    rememberTool();
     dropView();
     ed.shadow.textContent = '';
     ed.shadow.appendChild(el('style', { text: EDITOR_CSS }));
@@ -2471,6 +2474,7 @@
   // setZoom: a number from 0.1 to 4, or null to fit wide frames to the stage.
   function setZoom(z) {
     if (ed.onPage) return; // the page's own zoom applies
+    rememberTool();
     ed.zoom = z == null ? null : Math.min(4, Math.max(0.1, z));
     paint();
   }
@@ -2611,6 +2615,7 @@
       if (t) startContent(t.getAttribute('data-b'), bp);
     });
     frame.addEventListener('click', function(e) {
+      if (e.target.closest('[data-board-overlays]')) return;
       if (ed.editing) {
         if (e.target.closest('a')) e.preventDefault();
         return;
@@ -3189,6 +3194,7 @@
       board.initialTool = null;
       api.mount(slot, {
         initialTool: initial && initial.id === id && initial.tool,
+        frame: frame && frame.frame,
         element: element, computed: element && getComputedStyle(element),
         upload: function(file) {
           if (board.uploading) return Promise.reject(new Error('Wait for the current image upload to finish.'));
