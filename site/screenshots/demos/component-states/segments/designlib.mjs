@@ -35,7 +35,8 @@ export const designlib = (d, verb, params = {}, timeoutMs = 30000) => new Promis
 // the wall-clock seconds it took.
 export const crawl = async (d) => {
   const t0 = Date.now();
-  await designlib(d, 'CRAWL', {proxy_id: d.env.PROXY_ID, states: true, max_pages: 10});
+  // The crawl's timeout also bounds state rendering; Kiln takes 2-5 minutes on a loaded runner.
+  await designlib(d, 'CRAWL', {proxy_id: d.env.PROXY_ID, states: true, max_pages: 10, timeout_seconds: 900});
   for (;;) {
     const st = await designlib(d, 'STATUS');
     if (!st.crawl || !st.crawl.running) return {st, secs: Math.round((Date.now() - t0) / 1000)};

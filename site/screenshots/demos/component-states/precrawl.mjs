@@ -29,6 +29,11 @@ try {
   const {secs} = await crawl(d);
   const s0 = await buttonStates(d);
   console.log(`precrawl: ${secs}s · button ${JSON.stringify(s0.summary)} · findings ${storyKinds(s0.findings)}`);
+  // The film narrates these; a crawl that rendered nothing must stop the take here, loudly.
+  if (!(s0.summary.planned > 0) || storyKinds(s0.findings) !== 'contrast,no_match,no_visible_focus') {
+    const st = await designlib(d, 'STATUS');
+    throw new Error('precrawl: the crawl did not render the story states: ' + JSON.stringify(st.last_crawl || st.crawl).slice(0, 600));
+  }
 } finally {
   await proxyStop(env.PROXY_ID, sock).catch(() => {});
   up.kill('SIGTERM');
