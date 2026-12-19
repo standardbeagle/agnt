@@ -2288,3 +2288,45 @@ func (v *variantIndex) finishWitnesses(counts map[string]int) {
 		v.Witnesses = append(v.Witnesses, w)
 	}
 }
+
+// ExclusiveSuggestions are hints only. A size and an appearance can coexist,
+// and a class already assigned to a project group cannot be reused.
+func (f FamilyStates) ExclusiveSuggestions(declared [][]string) []string {
+	used := map[string]bool{}
+	for _, group := range declared {
+		for _, class := range group {
+			used[class] = true
+		}
+	}
+	groups := map[string][]string{}
+	for _, d := range f.Dims {
+		class, ok := strings.CutPrefix(d.ID, "self.class.")
+		block := bemBlock(class)
+		if !ok || block == "" || used[class] || d.ProbablyExclusive != "naming" || !suggestibleClass.MatchString(class) {
+			continue
+		}
+		switch strings.TrimPrefix(class, block+"--") {
+		case "xs", "sm", "md", "lg", "xl", "xxl", "small", "medium", "large":
+			block += ":size"
+		}
+		groups[block] = append(groups[block], class)
+	}
+	var suggestions []string
+	for _, key := range slices.Sorted(maps.Keys(groups)) {
+		var group []string
+		for _, class := range groups[key] {
+			conflict := slices.ContainsFunc(f.Variants, func(v VariantStates) bool {
+				return v.ClassCounts[class] > 0 && slices.ContainsFunc(group, func(other string) bool { return v.ClassCounts[other] > 0 })
+			})
+			if !conflict {
+				group = append(group, class)
+			}
+		}
+		if len(group) > 1 {
+			suggestions = append(suggestions, `exclusive "`+strings.Join(group, `" "`)+`"`)
+		}
+	}
+	return suggestions
+}
+
+var suggestibleClass = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)

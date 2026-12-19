@@ -29,7 +29,7 @@ type DesignLibraryInput struct {
 	Detail      string   `json:"detail,omitempty" jsonschema:"For states: compact (default) or full for longhands, edges and diagnostics"`
 	Family      string   `json:"family,omitempty" jsonschema:"For states, a component name or family fingerprint. Omit for findings across families"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty" jsonschema:"For states, look up these evidence IDs from Matrix or findings"`
-	Finding     string   `json:"finding,omitempty" jsonschema:"Finding ID for states evidence or targeted recheck"`
+	Finding     any      `json:"finding,omitempty" jsonschema:"Finding ID or list of IDs for states evidence or targeted recheck"`
 	Status      string   `json:"status,omitempty" jsonschema:"For states, filter evidence by pure, impure or not_rendered"`
 	Offset      int      `json:"offset,omitempty" jsonschema:"For summary or states: zero-based starting position per list (default 0)"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"For summary or states: at most this many items per list (default 12 for compact family states, otherwise 40, maximum 500)"`
@@ -50,13 +50,13 @@ const designLibraryDescription = `Build and read the app's design library: the c
 Use it before restyling or adding UI, to reuse what exists instead of inventing values, and to find drift: "off-system" values that are almost a system value (#2463eb beside #2563eb, 15px beside 16px), each with the pages and selectors that use them.
 
 Actions:
-  crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. Waits up to wait_seconds, then reports
+  crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. Waits up to wait_seconds, then reports progress. For state checks allow wait_seconds: 600 or poll status.
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
   states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
-  recheck: After a CSS fix, pass finding to repeat just its checks and baselines on the affected routes. Returns the updated finding or verification after waiting.
-  export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite
+  recheck: After a CSS fix, pass one finding ID or a list to repeat their checks and baselines. Read recheck for this run and family_findings for remaining issues.
+  export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
   clear:   Forget the library
 
@@ -89,10 +89,13 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	if in.Family != "" && in.Action != "states" {
 		return errors.New("family applies only to states")
 	}
-	if in.Action == "recheck" && in.Finding == "" {
+	if _, err := designlib.FindingIDs(in.Finding); err != nil {
+		return err
+	}
+	if in.Action == "recheck" && in.Finding == nil {
 		return errors.New("recheck requires a finding ID from states")
 	}
-	if (len(in.EvidenceIDs) > 0 || in.Finding != "" && in.Action != "recheck" || in.Status != "") && in.Action != "states" {
+	if (len(in.EvidenceIDs) > 0 || in.Finding != nil && in.Action != "recheck" || in.Status != "") && in.Action != "states" {
 		return errors.New("evidence_ids and status apply to states, finding to states or recheck")
 	}
 	if err := designlib.ValidateStateFilters(in.Status, in.EvidenceIDs); err != nil {
@@ -173,13 +176,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			return formatDaemonError(err, "design_library "+in.Action), out, nil
 		}
 		if in.Action == "states" {
-			// The SDK normalizes structured maps alphabetically. Give text
-			// consumers the same page in diagnostic priority order.
-			body, err := designlib.StatesJSON(out.Result)
-			if err != nil {
-				return errorResult(err.Error()), out, nil
-			}
-			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}, out, nil
+			return designStatesOutput(out)
 		}
 		if in.Action != "crawl" && in.Action != "recheck" {
 			return nil, out, nil
@@ -206,7 +203,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 					if err != nil {
 						return formatDaemonError(err, "design_library recheck"), out, nil
 					}
-					return nil, out, nil
+					return designStatesOutput(out)
 				}
 				sum, err := client.DesignLibrary("SUMMARY", dt.scopeFilter(nil), map[string]interface{}{"section": "overview"})
 				if err == nil {
@@ -227,4 +224,14 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		}
 		return nil, out, nil
 	}
+}
+
+func designStatesOutput(out DesignLibraryOutput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
+	// The SDK normalizes structured maps alphabetically. Give text
+	// consumers the same page in diagnostic priority order.
+	body, err := designlib.StatesJSON(out.Result)
+	if err != nil {
+		return errorResult(err.Error()), out, nil
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}, out, nil
 }

@@ -370,8 +370,8 @@ func TestDesignMD_FrontMatterAndSections(t *testing.T) {
 		t.Fatalf("front matter start:\n%s", md[:120])
 	}
 	for _, want := range []string{
-		"colors:\n", "  \"primary\": \"#2563eb\"", "typography:\n", "fontFamily: \"Inter\"", "rounded:\n", "spacing:\n",
-		"components:\n", "backgroundColor: \"{colors.primary}\"", "rounded: \"{rounded.",
+		"colors:\n", "  \"primary\": \"#2563eb\"", "typography:\n", "fontFamily: \"Inter\"", "Observed corner radii", "Observed spacing",
+		"components:\n", "backgroundColor: \"{colors.primary}\"", "rounded: \"",
 		"## Overview", "## Colors", "## Typography", "## Layout", "## Shapes", "## Components", "## Do's and Don'ts",
 		"Don't (colour, high): #2463eb is a near-duplicate", GeneratedMarker,
 	} {
@@ -408,7 +408,7 @@ func TestDesignMD_ParsesAndResolves(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(md[4:end]), &fm); err != nil {
 		t.Fatalf("front matter is not YAML: %v\n%s", err, md[:end])
 	}
-	for _, sec := range []string{"colors", "typography", "rounded", "spacing", "components"} {
+	for _, sec := range []string{"colors", "typography", "components"} {
 		if _, ok := fm[sec].(map[string]any); !ok {
 			t.Errorf("section %s missing or not a map", sec)
 		}

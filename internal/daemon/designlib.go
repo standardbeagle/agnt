@@ -125,7 +125,7 @@ type designQuery struct {
 	recheck     bool
 	check       *designRecheck
 	EvidenceIDs []string `json:"evidence_ids"`
-	Finding     string   `json:"finding"`
+	Finding     any      `json:"finding"`
 	Status      string   `json:"status"`
 	ProxyID     string   `json:"proxy_id"`
 	Start       []string `json:"start"`
@@ -168,7 +168,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 		}),
 		"CRAWL": on(d.startDesignCrawl),
 		"RECHECK": on(func(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
-			if q.Finding == "" {
+			if q.Finding == nil {
 				return nil, errors.New("recheck requires a finding ID from states")
 			}
 			q.recheck = true

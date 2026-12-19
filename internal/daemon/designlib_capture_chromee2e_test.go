@@ -127,6 +127,13 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	require.Len(t, checked.Findings[family], 1)
 	require.Equal(t, "not rechecked", checked.Findings[family][0].Status)
 	save("15-recheck-after")
+	result, err := f.client.DesignLibrary("STATES", scope, map[string]any{"finding": []string{id}})
+	require.NoError(t, err)
+	require.Len(t, result["family_findings"], 1)
+	require.NotContains(t, result, "findings")
+	require.Len(t, result["evidence"], 4)
+	require.Len(t, checked.Recheck.EvidenceIDs, 4)
+	require.Len(t, checked.Recheck.BaselineIDs, 2)
 }
 
 // Save the full document and a video frame at the actual scroll position.
@@ -193,6 +200,17 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	shot("06-compare", "#compare")
 	run(chromedp.Navigate(matrixURL))
 	shot("07-graph", "#graph")
+	var aligned bool
+	run(chromedp.Evaluate(`(()=>{
+		const aligned = cells => {
+			const tops=[...cells].map(cell=>cell.getBoundingClientRect().top);
+			return !tops.length || Math.max(...tops)-Math.min(...tops)<1;
+		};
+		return [...document.querySelectorAll('#graph .mx-pair, #compare tbody tr')].every(row=>aligned(row.querySelectorAll('.mx-frame')))
+			&& document.querySelector('.mx-summary').textContent.includes('All 7 real variants')
+			&& document.querySelector('#compare').innerText.includes('Not measured: opacity');
+	})()`, &aligned))
+	require.True(t, aligned, "aligned previews, practical coverage and contrast markers")
 
 	run(chromedp.EmulateViewport(390, 900))
 	shot("03-matrix-390", "#matrix")

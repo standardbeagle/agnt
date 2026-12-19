@@ -10,29 +10,32 @@ import (
 )
 
 type matrixView struct {
-	High, Review                  int
-	Findings                      []matrixFinding
-	Coverage                      Coverage
-	Reviews                       []Review
-	Examples                      []matrixLink
-	Transitions                   []transition
-	Totals                        []string
-	IssueRows                     map[int]Finding
-	CompareURL                    string
-	Recheck                       *Recheck
-	GraphID, PreviousID           string
-	Frames                        []Evidence
-	DefaultGrid                   bool
-	Selected                      string
-	CrawlComplete                 bool
-	Limits                        string
-	Family, Name, Model, Message  string
-	LowShare, ThinShare           float64
-	Counts                        *StateCounts
-	NotRendered                   int
-	Gaps                          []string
-	Filters, Horizontal, Vertical []matrixLink
-	Rows                          []matrixRow
+	High, Review                          int
+	Findings                              []matrixFinding
+	Coverage                              Coverage
+	Reviews                               []Review
+	Examples                              []matrixLink
+	Transitions                           []transition
+	Totals                                []string
+	IssueRows                             map[int]Finding
+	CompareURL                            string
+	Recheck                               *Recheck
+	GraphID, PreviousID                   string
+	Frames                                []Evidence
+	DefaultGrid                           bool
+	Selected                              string
+	CrawlComplete                         bool
+	Limits                                string
+	Family, Name, Model, Message          string
+	LowShare, ThinShare                   float64
+	Counts                                *StateCounts
+	NotRendered                           int
+	Gaps                                  []string
+	Horizontal, Vertical, CompareExamples []matrixLink
+	Filters                               [4][]matrixLink
+	CoreSummary, CompareSelected          string
+	Suggestions                           []string
+	Rows                                  []matrixRow
 
 	Grid        []matrixLine
 	GridHeaders []string
@@ -70,7 +73,7 @@ type matrixCell struct {
 	ShotURL, Status, Href, Label, ID string
 	Number                           int
 	Issue                            bool
-	Severity, Warning                string
+	Severity, Warning, Missing       string
 }
 
 func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]byte, error) {
@@ -102,6 +105,7 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 			break
 		}
 	}
+	view.Suggestions = family.ExclusiveSuggestions(states.Exclusive)
 	dims := graph.FamilyDimensions(family)
 	records, edges := graph.FamilyEvidence(id)
 	bases := Bases(records)
@@ -110,11 +114,15 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 	view.IssueRows = map[int]Finding{}
 	if graph != nil {
 		view.Reviews = graph.Reviews[id]
-		view.GraphID, view.PreviousID, view.Recheck = graph.ID, graph.PreviousID, graph.Recheck
+		view.GraphID, view.PreviousID = graph.ID, graph.PreviousID
+		if r := graph.Recheck; r != nil && (len(r.Results) == 0 || slices.ContainsFunc(r.Results, func(result RecheckResult) bool { return result.Family == id })) {
+			view.Recheck = r
+		}
 	}
 
 	if graph != nil {
 		view.Counts = graph.Skipped[id]
+		view.CoreSummary = view.coreSummary(component)
 		for _, finding := range graph.Findings[id] {
 			if finding.Severity == "high" {
 				view.High++
@@ -154,7 +162,7 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		return "?" + params.Encode() + "#" + anchor
 	}
 	filter := query.Get("filter")
-	view.Filters = append(view.Filters, matrixLink{Label: "All", Href: link("filter", "", "records"), Active: filter == ""})
+	view.Filters[0] = append(view.Filters[0], matrixLink{Label: "All", Href: link("filter", "", "records"), Active: filter == ""})
 	selectedID, selectedValue := "", ""
 	for index, dimension := range dims {
 		for valueIndex, value := range dimension.Values {
@@ -165,7 +173,13 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 			if token == filter {
 				selectedID, selectedValue = dimension.ID, value
 			}
-			view.Filters = append(view.Filters, matrixLink{Label: matrixValue(dimension.ID, value), Raw: StatePair(dimension.ID, value), Href: link("filter", token, "records"), Active: token == filter})
+			group := 2
+			if strings.HasPrefix(dimension.ID, "self.class.") {
+				group = 1
+			} else if strings.HasPrefix(dimension.ID, "media.") {
+				group = 3
+			}
+			view.Filters[group] = append(view.Filters[group], matrixLink{Label: matrixValue(dimension.ID, value), Raw: StatePair(dimension.ID, value), Href: link("filter", token, "records"), Active: token == filter})
 		}
 	}
 	for index, record := range records {
@@ -221,29 +235,46 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		}
 	}
 	if !view.DefaultGrid {
-		view.compare(dims[horizontal], dims[vertical], records, states.Exclusive, query.Get("example"))
+		view.compare(dims[horizontal], dims[vertical], records, states.Exclusive, query.Get("example"), component, link)
 	}
 	return view
 }
 
-func (view *matrixView) compare(horizontal, vertical Dimension, records []Evidence, groups [][]string, example string) {
-	view.GridHeaders = horizontal.Values
+func (view *matrixView) compare(horizontal, vertical Dimension, records []Evidence, groups [][]string, example string, component Component, link func(string, string, string) string) {
+	header := func(d Dimension, value string) string {
+		if value == "base" && (slices.Contains(d.Values, "on") || d.ID == "media.forced-colors") {
+			value = "off"
+		}
+		return matrixAxis(d.ID) + ": " + strings.TrimPrefix(value, "=")
+	}
+	for _, value := range horizontal.Values {
+		view.GridHeaders = append(view.GridHeaders, header(horizontal, value))
+	}
 	view.GridTitle = matrixAxis(vertical.ID) + " × " + matrixAxis(horizontal.ID)
 	cells := map[string]matrixCell{}
 	if len(records) == 0 {
 		return
 	}
-	selected := records[0].Example
+	var selected ExampleIdentity
 	for _, e := range records {
 		if e.StableID() == example && e.Origin == "rendered" {
 			selected = e.Example
 			break
 		}
 	}
+	seen := map[ExampleIdentity]bool{}
 	for _, e := range records {
-		if e.Example == selected && e.Label != "" {
-			view.GridTitle += " · " + e.Label
-			break
+		if e.Origin != "rendered" || seen[e.Example] {
+			continue
+		}
+		seen[e.Example] = true
+		if selected.Family == "" {
+			selected = e.Example
+		}
+		label := component.VariantName(e) + " · " + e.Name()
+		view.CompareExamples = append(view.CompareExamples, matrixLink{Label: label, Href: link("example", e.StableID(), "compare"), Active: e.Example == selected})
+		if e.Example == selected {
+			view.CompareSelected = label
 		}
 	}
 	for index, record := range records {
@@ -254,7 +285,7 @@ func (view *matrixView) compare(horizontal, vertical Dimension, records []Eviden
 		cells[record.Assignment.Canonical()] = cell
 	}
 	for _, row := range vertical.Values {
-		line := matrixLine{Label: row}
+		line := matrixLine{Label: header(vertical, row)}
 		for _, column := range horizontal.Values {
 			var parts []string
 			if column != "base" {
@@ -322,6 +353,13 @@ func (v *matrixView) Cell(i int) matrixCell {
 		status += " · screenshot not saved"
 	}
 	c := matrixCell{Number: i + 1, Status: status, Label: matrixState(e.Assignment), ShotURL: shotURL(e), ID: e.StableID(), Href: fmt.Sprintf("?matrix=%s#%s", v.Family, e.StableID())}
+	if m := e.Measurement; m != nil && m.Ratio == 0 && m.ContrastReason != "" {
+		c.Missing = m.ContrastReason
+		if c.Missing == "opacity below 1" {
+			c.Missing = "opacity"
+		}
+		c.Status += " · Contrast not measured: " + m.ContrastReason
+	}
 	if f, ok := v.IssueRows[i]; ok {
 		c.Issue = true
 		c.Severity = "Review"
@@ -457,4 +495,51 @@ func (v *matrixView) graph(component Component, dimensions []Dimension, edges []
 	for _, k := range slices.Sorted(maps.Keys(counts)) {
 		v.Totals = append(v.Totals, fmt.Sprintf("%s %d", k, counts[k]))
 	}
+}
+
+// Only count isolated checks on the observed variants. A planned probe
+// that failed to render or suffered interference cannot support "all".
+func (v *matrixView) coreSummary(component Component) string {
+	n := v.Counts
+	if n == nil || n.StateCoverage == nil || n.Planned == 0 {
+		return ""
+	}
+	checked := map[string]map[string]bool{}
+	all := n.SinglesOmitted == 0 && n.Examples == len(component.Variants) && n.NotApplicable == 0 && n.SyntheticOmitted != ""
+	disabled := false
+	for _, e := range v.Frames {
+		if e.Origin != "rendered" || len(e.Assignment) > 1 {
+			continue
+		}
+		fp := e.Example.BaseFP
+		if checked[fp] == nil {
+			checked[fp] = map[string]bool{}
+		}
+		key := ""
+		if len(e.Assignment) == 1 {
+			key = e.Assignment[0]
+		}
+		checked[fp][key] = e.Render == "pure" && e.Measurement != nil
+		if key == "self.pseudo.disabled=on" {
+			disabled = true
+			all = all && checked[fp][key]
+		}
+	}
+	count := 0
+	for _, variant := range component.Variants {
+		row := checked[variant.FP]
+		if row[""] {
+			count++
+		}
+		all = all && row["self.pseudo.hover=on"] && row["self.keyboard-focus=on"] && row["self.attr.aria-disabled==true"] && row["media.forced-colors=active"]
+	}
+	total := len(component.Variants)
+	if all && total > 0 && count == total {
+		label := "ARIA disabled"
+		if disabled {
+			label = "disabled"
+		}
+		return fmt.Sprintf("All %d real %s · Every applicable core state checked — hover, keyboard focus, %s and forced colours", total, plural(total, "variant", "variants"), label)
+	}
+	return fmt.Sprintf("Checked at rest on %d of %d real %s", count, total, plural(total, "variant", "variants"))
 }

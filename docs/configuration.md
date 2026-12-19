@@ -968,7 +968,11 @@ screenshots and keeps measurements. Use `design_library {action: "clear"}`
 to forget the library. See the [state rendering quickstart](mcp-tools.md#quickstart).
 
 Each group needs at least two distinct names. A name in two groups is a
-configuration error. Similar BEM names alone only suggest exclusivity.
+configuration error. Matrix and the `exclusive_suggestions` field of
+`design_library {action: "states"}` suggest groups from BEM names.
+Only declare a group after confirming its modifiers cannot coexist.
+Declaring the two sizes above excludes synthetic states with both sizes
+while still allowing a small ghost button. See [possible states](mcp-tools.md#why-so-many-possible-states).
 
 ## Crawl safety (`crawl` in `.agnt.kdl`)
 

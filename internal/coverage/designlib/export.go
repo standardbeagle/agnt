@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/pathutil"
 )
@@ -70,6 +71,7 @@ type TokenCounts struct {
 	Exported int `json:"exported"`
 	Once     int `json:"used_once"`
 	Outliers int `json:"off_system"`
+	Unscaled int `json:"outside_suggested_scale,omitempty"`
 	Capped   int `json:"over_limit"`
 }
 
@@ -85,8 +87,40 @@ func tokenCounts(tokens []Token, limit int) TokenCounts {
 	c.Capped = c.Observed - c.Exported - c.Outliers - c.Once
 	return c
 }
-func (s *Summary) ColorTokens() TokenCounts   { return tokenCounts(s.Colors, exportColors) }
-func (s *Summary) SpacingTokens() TokenCounts { return tokenCounts(s.Spacing, exportScale) }
+func (s *Summary) ColorTokens() TokenCounts { return tokenCounts(s.Colors, exportColors) }
+func (s *Summary) SpacingTokens() TokenCounts {
+	c := tokenCounts(s.Spacing, exportScale)
+	steps := scaleSteps(s.Spacing)
+	c.Exported = min(len(steps), exportScale)
+	c.Unscaled = c.Observed - len(steps) - c.Once - c.Outliers
+	c.Capped = len(steps) - c.Exported
+	return c
+}
+
+// Require repeated steps on a detected grid before suggesting tokens.
+// A single common radius or an isolated padding value is just an observation.
+func suggestedScale(values []Token) []Token {
+	steps := scaleSteps(values)
+	return sortedByPx(steps[:min(len(steps), exportScale)])
+}
+
+func scaleSteps(values []Token) []Token {
+	g := grid(values)
+	if g.Base == 0 {
+		return nil
+	}
+	var steps []Token
+	for _, t := range values {
+		x := px(t.Value)
+		if !t.Outlier && t.Uses >= 2 && x > 0 && math.Mod(x, float64(g.Base)) == 0 {
+			steps = append(steps, t)
+		}
+	}
+	if len(steps) < 3 {
+		return nil
+	}
+	return steps
+}
 func (c TokenCounts) String() string {
 	text := fmt.Sprintf("%d observed, %d exported as tokens", c.Observed, c.Exported)
 	if c.Once > 0 {
@@ -94,6 +128,9 @@ func (c TokenCounts) String() string {
 	}
 	if c.Outliers > 0 {
 		text += fmt.Sprintf(" · %d off-system", c.Outliers)
+	}
+	if c.Unscaled > 0 {
+		text += fmt.Sprintf(" · %d outside the suggested scale", c.Unscaled)
 	}
 	if c.Capped > 0 {
 		text += fmt.Sprintf(" · %d above the export limit", c.Capped)
@@ -111,12 +148,12 @@ func DesignMD(s *Summary, name string) []byte {
 	for _, c := range colors {
 		ref[c.Value] = "{colors." + c.Name + "}"
 	}
-	radii := system(s.Radii, exportScale)
+	radii := suggestedScale(s.Radii)
 	rref := map[string]string{}
 	for _, r := range radii {
 		rref[r.Value] = "{rounded." + r.Name + "}"
 	}
-	spacing := system(s.Spacing, exportScale)
+	spacing := suggestedScale(s.Spacing)
 	var styles []TextStyle
 	for _, t := range s.TextStyles {
 		if t.Uses >= 2 && len(styles) < exportTextStyles {
@@ -232,15 +269,15 @@ func DesignMD(s *Summary, name string) []byte {
 		exported += len(c.Variants)
 	}
 	fmt.Fprintf(&b, "agnt observed %d components with %d visual variants on %d pages. The YAML includes %d repeated variants from %d of %d components. It excludes links, one-off variants and suspected drift.\n\n", len(s.Components), observed, s.Pages, exported, len(comps), len(s.Components))
-	fmt.Fprintf(&b, "The exported scale contains %d colours, %d text styles, %d spacing values and %d radii. ", len(colors), len(styles), len(spacing), len(radii))
+	fmt.Fprintf(&b, "The YAML includes %d colours and %d text styles. Suggested scales include %d spacing values and %d radii. ", len(colors), len(styles), len(spacing), len(radii))
 	if len(s.Outliers) == 1 {
 		b.WriteString("1 value is off-system. ")
 	} else {
 		fmt.Fprintf(&b, "%d values are off-system. ", len(s.Outliers))
 	}
 	b.WriteString("Token names come from the site's own CSS custom properties where one holds the value; the rest are named by role and scale.\n\n")
-	fmt.Fprintf(&b, "- Colours · %s\n- Spacing · %s\n\n", s.ColorTokens(), s.SpacingTokens())
-	if notes := exportCuts(s, colors, styles, radii, spacing); len(notes) > 0 {
+	fmt.Fprintf(&b, "- Colours · %s\n- Spacing · %d observed values\n\n", s.ColorTokens(), len(s.Spacing))
+	if notes := exportCuts(s, colors, styles); len(notes) > 0 {
 		b.WriteString("Only the most used values are tokens here: " + strings.Join(notes, "; ") + ". The agnt `design_library` tool lists the rest.\n\n")
 	}
 	if !s.Complete {
@@ -264,15 +301,25 @@ func DesignMD(s *Summary, name string) []byte {
 		fmt.Fprintf(&b, "- **%s:** %s %s/%s, weight %s; used %d× on %d pages.\n", md(t.Name), md(t.Family), t.Size, t.LineHeight, t.Weight, t.Uses, t.Pages)
 	}
 	b.WriteString("\n## Layout\n\n")
-	if g := s.SpacingGrid; g.Base > 0 {
-		fmt.Fprintf(&b, "Spacing keeps to a %dpx grid (%g%% of uses). ", g.Base, math.Floor(g.OnGrid*1000)/10)
+	observations := func(label string, values, steps []Token) {
+		var raw, scale []string
+		for _, t := range sortedByPx(values) {
+			raw = append(raw, fmt.Sprintf("%s (%d×)", code(t.Value), t.Uses))
+		}
+		if len(raw) == 0 {
+			b.WriteString("No values observed.\n\n")
+			return
+		}
+		fmt.Fprintf(&b, "Observed %s · %s.\n\n", label, strings.Join(raw, ", "))
+		for _, t := range steps {
+			scale = append(scale, code(t.Value))
+		}
+		if len(scale) > 0 {
+			g := grid(values)
+			fmt.Fprintf(&b, "Suggested %dpx scale · %s. %g%% of uses above 2px follow this grid.\n\n", g.Base, strings.Join(scale, ", "), math.Floor(g.OnGrid*1000)/10)
+		}
 	}
-	b.WriteString("The spacing scale, smallest first: ")
-	var sc []string
-	for _, sp := range sortedByPx(spacing) {
-		sc = append(sc, fmt.Sprintf("%s %s", md(sp.Name), sp.Value))
-	}
-	b.WriteString(strings.Join(sc, ", ") + ".\n\n")
+	observations("spacing", s.Spacing, spacing)
 	if sh := system(s.Shadows, 6); len(sh) > 0 {
 		b.WriteString("## Elevation & Depth\n\n")
 		for _, x := range sh {
@@ -280,24 +327,57 @@ func DesignMD(s *Summary, name string) []byte {
 		}
 		b.WriteString("\n")
 	}
-	if len(radii) > 0 {
+	if len(s.Radii) > 0 {
 		b.WriteString("## Shapes\n\n")
-		for _, r := range radii {
-			fmt.Fprintf(&b, "- **%s:** %s, used %d×.\n", md(r.Name), r.Value, r.Uses)
-		}
-		b.WriteString("\n")
+		observations("corner radii", s.Radii, radii)
 	}
 	b.WriteString("## Components\n\n")
+	inYAML := map[string]bool{}
+	for _, c := range comps {
+		inYAML[c.Family] = true
+	}
+	for _, c := range s.Components {
+		if inYAML[c.Family] {
+			continue
+		}
+		why := "each variant appeared once"
+		for _, v := range c.Variants {
+			if v.Uses >= 2 {
+				why = "repeated variants flagged for drift"
+				break
+			}
+		}
+		switch {
+		case c.Kind == "link":
+			why = "link"
+		case c.Uses < 2:
+			why = "observed once"
+		case len(comps) == exportComponents:
+			why = "YAML component limit"
+		}
+		fmt.Fprintf(&b, "- %s · %d %s · omitted from YAML (%s).\n", code(c.Name), c.Uses, plural(c.Uses, "use", "uses"), why)
+	}
 	for _, c := range comps {
 		var vn []string
 		for _, v := range c.Variants {
 			vn = append(vn, code(v.Name))
 		}
 		fmt.Fprintf(&b, "- **%s** (%s): %s; used %d× on %d pages; example %s on %s.\n",
-			md(c.Name), c.Kind, strings.Join(vn, ", "), c.Uses, c.Pages, code(c.Variants[0].Example.Sel), code(c.Variants[0].Example.Path))
+			code(c.Name), c.Kind, strings.Join(vn, ", "), c.Uses, c.Pages, code(c.Variants[0].Example.Sel), code(c.Variants[0].Example.Path))
 	}
 	if s.Graph != nil {
 		b.WriteString("\n## States\n\n")
+		fmt.Fprintf(&b, "Graph %s · %s", code(s.Graph.ID), code(s.Graph.Version))
+		if s.Graph.PreviousID != "" {
+			fmt.Fprintf(&b, " · previous %s", code(s.Graph.PreviousID))
+		}
+		if c := s.Crawl; c != nil && !c.StartedAt.IsZero() {
+			fmt.Fprintf(&b, " · Crawl started %s", c.StartedAt.UTC().Format(time.RFC3339))
+			if c.EndedAt.After(c.StartedAt) {
+				fmt.Fprintf(&b, " · took %s", c.EndedAt.Sub(c.StartedAt).Round(time.Millisecond))
+			}
+		}
+		b.WriteString("\n\n")
 		if r := s.Graph.Recheck; r != nil {
 			fmt.Fprintf(&b, "%s\n\n", md(r.Summary()))
 		}
@@ -333,7 +413,7 @@ func DesignMD(s *Summary, name string) []byte {
 					if status == "" {
 						status = "observed"
 					}
-					fmt.Fprintf(&b, "- **%s** · %s · %s · %s. %s", md(c.Name), code(f.Kind), code(f.ID), md(status), mdFinding(f.Message))
+					fmt.Fprintf(&b, "- **%s** · %s · %s · %s. %s", code(c.Name), code(f.Kind), code(f.ID), md(status), mdFinding(f.Message))
 					if f.Rule != "" {
 						fmt.Fprintf(&b, " %s", code(f.Rule))
 					}
@@ -376,7 +456,7 @@ func DesignMD(s *Summary, name string) []byte {
 				if r.Status == "resolved" {
 					status = "resolved since last crawl"
 				}
-				fmt.Fprintf(&b, "- **%s** · %s · %s · %s (%d of %d passed).", md(c.Name), md(r.Title()), code(r.ID), status, r.Rechecked, r.Previous)
+				fmt.Fprintf(&b, "- **%s** · %s · %s · %s (%d of %d passed).", code(c.Name), md(r.Title()), code(r.ID), status, r.Rechecked, r.Previous)
 				if len(r.Evidence) > 0 {
 					fmt.Fprintf(&b, " %s", refs(c.Family, r.Evidence))
 				}
@@ -386,7 +466,7 @@ func DesignMD(s *Summary, name string) []byte {
 		b.WriteString("\n### Coverage by component\n\n")
 		for _, c := range s.Components {
 			coverage := s.Graph.Coverage(c.Family)
-			fmt.Fprintf(&b, "#### %s\n\n%s. %s.", md(c.Name), coverage.Breakdown(), coverage.Records())
+			fmt.Fprintf(&b, "#### %s\n\n%s. %s.", code(c.Name), coverage.Breakdown(), coverage.Records())
 			if counts := s.Graph.Skipped[c.Family]; counts != nil && counts.StateCoverage != nil {
 				fmt.Fprintf(&b, " %s.", counts.PlanSummary())
 				if counts.NotApplicable > 0 {
@@ -440,7 +520,7 @@ func typographyRef(styles []TextStyle, font string) string {
 }
 
 // exportCuts says, per section, how many system values the export left out.
-func exportCuts(s *Summary, colors []Token, styles []TextStyle, radii, spacing []Token) []string {
+func exportCuts(s *Summary, colors []Token, styles []TextStyle) []string {
 	count := func(list []Token) int {
 		n := 0
 		for _, t := range list {
@@ -464,8 +544,6 @@ func exportCuts(s *Summary, colors []Token, styles []TextStyle, radii, spacing [
 		}
 	}
 	add("text styles", len(styles), ts)
-	add("radii", len(radii), count(s.Radii))
-	add("spacing values", len(spacing), count(s.Spacing))
 	return notes
 }
 

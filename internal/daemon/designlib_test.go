@@ -281,3 +281,26 @@ func TestStates_ReportByNameAndEvidenceRoles(t *testing.T) {
 	_, err = selectRecheck(st, "unknown")
 	require.ErrorContains(t, err, "no active finding")
 }
+
+func TestStates_ExclusiveSuggestionsAcrossSurfaces(t *testing.T) {
+	st, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	const family = "abcdef12"
+	obs := designlib.PageObs{V: 1, URL: "/", Components: []designlib.PageComponent{{Kind: "button", Name: "button", Family: family, FP: family, Sel: "#save", N: 1}}}
+	require.NoError(t, obs.Validate())
+	v := designlib.VariantStates{Family: family, FP: family, Examples: 1}
+	for _, name := range []string{"btn--lg", "btn--sm"} {
+		v.Dims = append(v.Dims, designlib.Dimension{ID: "self.class." + name, Anchor: "self", Kind: "class", Values: []string{"off", "on"}, Rules: 1, Row: 6, PrefixOnly: true})
+	}
+	st.AddWithStates(obs, time.Now(), &designlib.StatesPage{Version: designlib.StatesVersion, Variants: []designlib.VariantStates{v}})
+	result, err := designStates(st, designQuery{Family: family})
+	require.NoError(t, err)
+	require.Equal(t, []string{`exclusive "btn--lg" "btn--sm"`}, result.(map[string]any)["exclusive_suggestions"])
+	doc, err := designlib.RenderLibraryView(st, "demo", "nonce", map[string][]string{"matrix": {family}})
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "Suggested exclusive groups from BEM names")
+	st.SetExclusive([][]string{{"btn--lg", "btn--sm"}})
+	result, err = designStates(st, designQuery{Family: family})
+	require.NoError(t, err)
+	require.NotContains(t, result, "exclusive_suggestions")
+}

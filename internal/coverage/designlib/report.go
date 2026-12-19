@@ -397,7 +397,7 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 // daemon's IPC map round trip. The remaining keys sort deterministically.
 func StatesJSON(result map[string]any) ([]byte, error) {
 	keys := slices.Sorted(maps.Keys(result))
-	first := []string{"summary", "findings", "graph_id", "previous_graph_id", "graph_version", "recheck", "plan", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
+	first := []string{"recheck", "summary", "family_findings", "findings", "graph_id", "previous_graph_id", "graph_version", "plan", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
 	var data []byte
 	data = append(data, '{')
 	for i, key := range append(first, keys...) {

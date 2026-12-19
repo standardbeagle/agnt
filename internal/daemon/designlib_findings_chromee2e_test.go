@@ -476,6 +476,11 @@ func TestFinding_ContrastNativeText(t *testing.T) {
  .field__input[aria-invalid=true]{color:#b8c2d0}
  input:disabled,input[aria-disabled=true]{color:#5b6474}`
 	g := renderSite(t, css, `<input id="save" class="field__input" value="North Wing">`, nil).crawl(t)
+	if base := renderFind(t, g); base.Measurement.ContrastReason == "native text geometry unavailable" {
+		// The product correctly refuses to measure here; this Chrome lacks
+		// HTMLInputElement.createValueRange, so the positive path can't be tested.
+		t.Skip("SKIP (loud): this Chrome has no createValueRange; native input contrast is reported as undetermined")
+	}
 	for _, pair := range [][]string{nil, {"self.attr.aria-invalid==true"}, {"media.forced-colors=active"}} {
 		e := renderFind(t, g, pair...)
 		require.Equal(t, "pure", e.Render)
@@ -484,7 +489,7 @@ func TestFinding_ContrastNativeText(t *testing.T) {
 	require.InDelta(t, 1.8002, renderFind(t, g, "self.attr.aria-invalid==true").Measurement.Ratio, .00005)
 }
 
-func recheckFinding(t *testing.T, f renderFixture, id string) *designlib.StateGraph {
+func recheckFinding(t *testing.T, f renderFixture, id any) *designlib.StateGraph {
 	t.Helper()
 	scope := protocol.DirectoryFilter{Directory: f.dir}
 	_, err := f.client.DesignLibrary("RECHECK", scope, map[string]any{"finding": id})
@@ -545,4 +550,32 @@ func TestFinding_RecheckAffectedRoutes(t *testing.T) {
 		require.Zero(t, other.Load())
 		old = g
 	}
+}
+
+func TestFinding_RecheckListSharesBaseline(t *testing.T) {
+	fixture := renderSite(t, `.btn:focus{outline:none}.btn:hover{color:#b8c2d0}`, renderButton, nil)
+	old := fixture.crawl(t)
+	var ids []string
+	for _, list := range old.Findings {
+		for _, f := range list {
+			// Pairwise probes can independently fail contrast. Recheck
+			// only the standalone hover and keyboard focus findings.
+			if (f.Kind == "contrast" && f.Condition == "hover") || f.Kind == "no_visible_focus" {
+				ids = append(ids, f.ID)
+			}
+		}
+	}
+	require.Len(t, ids, 2)
+	g := recheckFinding(t, fixture, ids)
+	require.Equal(t, old.ID, g.PreviousID)
+	require.Len(t, g.Recheck.Results, 2)
+	require.Equal(t, "persistent", g.Recheck.Status)
+	require.Equal(t, 3, g.Recheck.StatesRendered)
+	require.Len(t, g.Recheck.BaselineIDs, 1)
+	scope := protocol.DirectoryFilter{Directory: fixture.dir}
+	result, err := fixture.client.DesignLibrary("STATES", scope, map[string]any{"finding": ids})
+	require.NoError(t, err)
+	require.Len(t, result["family_findings"], old.Total().Findings)
+	require.Equal(t, "family-wide", result["summary"].(map[string]any)["scope"])
+	require.Len(t, result["evidence"], 3)
 }

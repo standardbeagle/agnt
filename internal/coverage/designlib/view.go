@@ -479,12 +479,28 @@ a{color:var(--accent)}
 .side{position:sticky;top:58px;align-self:start;padding-top:24px}
 .side a{display:flex;justify-content:space-between;padding:6px 10px;border-radius:6px;color:var(--ink);text-decoration:none}
 .side a:hover{background:var(--soft)}
+.side{scroll-target-group:auto}
+.side a:target-current{background:light-dark(#eef2ff,#323553);color:var(--accent);box-shadow:inset 3px 0 var(--accent);font-weight:650}
+@supports not selector(:target-current){
+body:has(#overview:target) .side a[href="#overview"],
+body:has(#states:target) .side a[href="#states"],
+body:has(#colors:target) .side a[href="#colors"],
+body:has(#gradients:target) .side a[href="#gradients"],
+body:has(#type:target) .side a[href="#type"],
+body:has(#spacing:target) .side a[href="#spacing"],
+body:has(#shapes:target) .side a[href="#shapes"],
+body:has(#components:target) .side a[href="#components"],
+body:has(#offsystem:target) .side a[href="#offsystem"],
+body:has(#pages:target) .side a[href="#pages"],
+body:not(:has(:target)) .side a:first-child,body:has(#components :target) .side a[href="#components"],body:has(#offsystem :target) .side a[href="#offsystem"]{background:light-dark(#eef2ff,#323553);color:var(--accent);box-shadow:inset 3px 0 var(--accent);font-weight:650}
+}
 .side .n{color:var(--muted)}
 .side .warn{color:var(--bad);font-weight:600}
 section{padding-top:28px;scroll-margin-top:60px}
 h2{font-size:20px;margin:0 0 4px}
 .lede{color:var(--muted);margin:0 0 16px;max-width:72ch}
-.state-links{display:flex;gap:10px;flex-wrap:wrap}
+.state-links{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.wrap main>details summary,#states summary{color:var(--accent);cursor:pointer;font-weight:600;padding:4px 0}
 .state-links a{padding:7px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--soft)}
 .state-links a:hover{text-decoration:underline}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
@@ -552,10 +568,10 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 .complete{color:var(--ok);font-weight:600}
 .empty{padding:40px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
 @media(prefers-color-scheme:dark){
-:root{color-scheme:dark;--ink:#f4f5fa;--muted:#bdc3d0;--soft:#262937;--line:#414758;--accent:#b4b0ff;--ok:#ace5bf;--okbg:#173728;--bad:#ffbeb8;--badbg:#48262a}
+:root{color-scheme:dark;--ink:#f4f5fa;--muted:#bdc3d0;--soft:#262937;--line:#414758;--accent:#cbcaff;--ok:#ace5bf;--okbg:#173728;--bad:#ffbeb8;--badbg:#48262a}
 body,.top{background:#181a22}
-.stage{background:#e6e7ea;border-color:#c2c5cc}
-.recon{color:#414758}
+.stage{background:#717171;border-color:#919191}
+.recon{background:var(--soft);color:var(--ink);padding:2px 4px;border-radius:3px}
 }
 @media (max-width:800px){.wrap{grid-template-columns:minmax(0,1fr);padding:0 14px 40px}.side{display:none}.top{padding:10px 14px;flex-wrap:wrap;gap:2px 12px;position:static}.bars .row{grid-template-columns:80px 1fr 1fr}.bars .bar{max-width:100%}.wrap main{overflow-wrap:anywhere}.wrap table{display:block;overflow:auto}.type .row{grid-template-columns:1fr}}
 `
@@ -592,14 +608,18 @@ const viewHTML = `<!DOCTYPE html>
 <div class="stat"><div class="v">{{len .Spacing}}</div><div class="l">spacing values</div></div>
 <div class="stat{{if .OffSystem}} bad{{end}}"><div class="v">{{.OffSystem}}</div><div class="l">off-system values</div></div>
 </div>
-<div class="scale"><b>DESIGN.md</b> <span>Colours · {{.S.ColorTokens}}</span><span>Spacing · {{.S.SpacingTokens}}</span></div>
+
 {{if .Outliers}}<div class="drift">{{range .TopOutliers}}<a href="#o-{{.Anchor}}">{{if .Class}}<span class="pair"><span class="dot {{.Class}}"></span><span class="dot {{.NClass}}"></span></span>{{end}}<span class="conf {{.Confidence}}">{{.Confidence}}</span> <span>{{.Why}}</span></a>{{end}}</div>{{end}}
 </section>
 
 {{with .S.Graph}}<section id="states"><h2>Findings and state coverage</h2>
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
-{{with .Total}}<p><strong>{{.Breakdown}} · {{.Findings}} {{plural .Findings "finding" "findings"}}</strong></p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
-<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}{{if or $c.Findings (not $c.Pure)}}<a href="?matrix={{.Family}}#matrix"><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{end}}{{with index $.S.Graph.Skipped .Family}}{{if .StateCoverage}} · {{.Checked}} of {{.Possible}} possible states checked{{end}}{{end}}{{if not $c.Pure}} · 0 pure · {{$c.ReasonsText}}{{end}} →</a>{{end}}{{end}}</div></section>{{end}}
+{{with .Total}}<p><strong>{{.Findings}} {{plural .Findings "finding" "findings"}} · {{.Pure}} {{plural .Pure "state" "states"}} checked in isolation</strong>{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
+<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}<a href="?matrix={{.Family}}#matrix"><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{else if $c.Pure}} · No findings{{end}}{{if not $c.Pure}} · {{$c.ReasonsText}}{{end}} →</a>{{end}}</div>
+<details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
+{{range $.Components}}{{$name:=.Name}}{{with index $.S.Graph.Skipped .Family}}{{if .StateCoverage}}<div>{{$name}} · {{.PlanSummary}}</div>{{end}}{{end}}{{end}}
+</details></section>{{end}}
+<details><summary>DESIGN.md export</summary><p>Colours · {{.S.ColorTokens}}</p><p>Spacing · {{len .Spacing}} observed values</p></details>
 <section id="colors"><h2>Colours</h2>
 <p class="lede">Every colour the pages render, most used first, with where it is used. A red outline is a near-duplicate of a colour the site uses far more.</p>
 <div class="swatches">{{range .Colors}}
@@ -647,7 +667,7 @@ const viewHTML = `<!DOCTYPE html>
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
 {{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a>{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
-{{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{.Breakdown}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if not .Pure}} · {{.ReasonsText}}{{end}}</p>{{end}}{{end}}
+{{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{if .Pure}}{{.Pure}} {{plural .Pure "state" "states"}} checked in isolation{{else}}{{.ReasonsText}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}</div>

@@ -28,17 +28,17 @@ const matrixHTML = `
 <a class="mx-skip" href="#records">Skip to evidence</a>
 <header><a href="./#component-{{.Family}}">← Variants</a><h1>{{.Name}}</h1>
 <nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Graph</a></nav></header>
-<div class="mx-report"><p class="mx-summary">{{if .Findings}}<a href="#findings">{{.High}} high · {{.Review}} review</a>{{else}}No findings{{end}} · {{.Coverage.Planned}} {{plural .Coverage.Planned "check" "checks"}}{{if and .Coverage.Planned (eq .Coverage.Pure .Coverage.Planned)}}, all pure{{else}} · {{.Coverage.Pure}} pure{{if .Coverage.Impure}} · {{.Coverage.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}{{end}}</p>
-{{with .Counts}}{{if .StateCoverage}}<div>{{.PlanSummary}} · {{.Percentage}}{{if .Exhausted}} · Budget reached{{end}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}</div>
-{{if .SyntheticOmitted}}<div class="mx-omitted"><b>Not planned</b> · {{.SinglesOmitted}} core single states on real variants{{range $name,$n:=.OmittedByState}} ({{$n}} {{$name}}){{end}} · {{.SyntheticOmitted}} synthetic combinations{{if ne .OtherOmitted "0"}} · {{.OtherOmitted}} other single states or bases{{end}}</div>{{end}}
-{{if .SpaceChange}}<div>{{.SpaceChange}}</div>{{end}}{{end}}{{end}}
+<div class="mx-report">{{if .CoreSummary}}<p class="mx-summary">{{.CoreSummary}}</p>{{end}}
+{{if or .Coverage.Planned .Findings}}<p>{{if .Findings}}<a href="#findings">{{.High}} high · {{.Review}} review</a>{{else}}No findings{{end}}{{if .Coverage.Impure}} · {{.Coverage.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}{{with .Counts}}{{if .StateCoverage}}{{if .SinglesOmitted}} · {{.SinglesOmitted}} core checks omitted{{end}}{{end}}{{end}}</p>{{end}}
+{{if .Suggestions}}<details><summary>Suggested exclusive groups from BEM names</summary>Only add a group to <code>design-library</code> in <code>.agnt.kdl</code> if its modifiers can never coexist. Review the file, run <code>agnt allow</code> and crawl again.{{range .Suggestions}}<div><code>{{.}}</code></div>{{end}}</details>{{end}}
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
 {{if .Message}}<p>{{.Message}}</p>{{end}}</div>
 <section id="compare" aria-label="State matrix">
 <header class="mx-grid-title"><h2>{{if .DefaultGrid}}Matrix <small>Variant × state</small>{{else}}Compare <small>{{.GridTitle}}</small>{{end}}</h2>
 {{if .Horizontal}}<details {{if not .DefaultGrid}}open{{end}}><summary>Compare two conditions</summary><a href="?matrix={{.Family}}#compare">Reset to variants</a><h3>Columns</h3>{{template "chips" .Horizontal}}<h3>Rows</h3>{{template "chips" .Vertical}}</details>{{end}}</header>
-{{if .Grid}}<div class="mx-scroll" role="region" aria-label="Comparison grid" tabindex="0"><table><caption title="{{.Coverage.Gloss}}">{{if not .DefaultGrid}}Base example · {{.GridTitle}} · {{end}}Select a cell for evidence</caption><thead><tr><th scope="col">{{if .DefaultGrid}}Variant{{else}}Condition{{end}}</th>{{range .GridHeaders}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
-<tbody>{{range $row:=.Grid}}<tr><th scope="row" class="mx-variant">{{.Label}}</th>{{range $i,$cell:=.Cells}}<td {{if .Issue}}class="mx-issue" data-severity="{{.Severity}}"{{end}}><span class="mx-mobile-heading">{{index $.GridHeaders $i}}</span>{{if .Href}}<a href="{{.Href}}" title="{{.Label}} · {{.Status}} · #{{.ID}}" aria-label="{{$row.Label}} · {{.Label}} · {{.Status}} {{.Severity}} {{.Warning}}">{{if .ShotURL}}{{template "preview" .}}{{end}}{{if .Issue}}<span class="mx-warning">{{.Severity}} · {{.Warning}}</span>{{else if or (not .ShotURL) (ne .Status "pure")}}<span>{{.Status}}</span>{{end}}</a>{{else}}<span class="dim">{{.Status}}</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
+{{if .CompareExamples}}<details><summary>Change example · {{.CompareSelected}}</summary>{{template "chips" .CompareExamples}}</details>{{end}}
+{{if .Grid}}<div class="mx-scroll" role="region" aria-label="Comparison grid" tabindex="0"><table><caption title="{{.Coverage.Gloss}}">Select a cell for evidence · <span class="dim">“Not measured” means contrast was inconclusive</span></caption><thead><tr><th scope="col">{{if .DefaultGrid}}Variant{{else}}Condition{{end}}</th>{{range .GridHeaders}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range $row:=.Grid}}<tr><th scope="row" class="mx-variant">{{.Label}}</th>{{range $i,$cell:=.Cells}}<td {{if .Issue}}class="mx-issue" data-severity="{{.Severity}}"{{end}}><span class="mx-mobile-heading">{{index $.GridHeaders $i}}</span>{{if .Href}}<a href="{{.Href}}" title="{{.Label}} · {{.Status}} · #{{.ID}}" aria-label="{{$row.Label}} · {{.Label}} · {{.Status}} {{.Severity}} {{.Warning}}">{{template "preview" .}}<span class="mx-label">{{if .Issue}}<span class="mx-warning">{{.Severity}} · {{.Warning}}</span>{{else if or (not .ShotURL) (ne .Status "pure")}}{{if not .Missing}}{{.Status}}{{end}}{{end}}{{if .Missing}}<span class="dim">Not measured: {{.Missing}}</span>{{end}}</span></a>{{else}}<span class="dim">{{.Status}}</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
 {{else}}No planned comparisons for this family.{{end}}</section>
 {{range .Reviews}}<aside class="mx-review"><strong>{{if eq .Status "resolved"}}Resolved since previous graph{{else}}Not rechecked{{end}}</strong> · {{.Title}} <code>{{.Rule}}</code> · {{.Rechecked}} of {{.Previous}} previously failing checks passed
 {{if .Evidence}}<details><summary>Inspect rechecked examples</summary><div class="mx-rechecked">
@@ -47,6 +47,9 @@ const matrixHTML = `
 {{if .Findings}}<section aria-labelledby="findings"><h2 id="findings">Findings <small>{{len .Findings}}</small></h2>
 {{range .Findings}}{{template "card" .}}{{end}}</section>{{end}}
 <div class="mx-report"><details><summary>{{if .NotRendered}}Why {{.NotRendered}} didn’t render and how we counted{{else}}How we counted{{end}}</summary>
+{{with .Counts}}{{if .StateCoverage}}<div>{{.PlanSummary}} · {{.Percentage}}{{if .Exhausted}} · Budget reached{{end}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}</div>
+{{if .SyntheticOmitted}}<div class="mx-omitted"><b>Not planned</b> · {{.SinglesOmitted}} core single states on real variants{{range $name,$n:=.OmittedByState}} ({{$n}} {{$name}}){{end}} · {{.SyntheticOmitted}} synthetic combinations{{if ne .OtherOmitted "0"}} · {{.OtherOmitted}} other single states or bases{{end}}</div>{{end}}
+{{if .SpaceChange}}<div>{{.SpaceChange}}</div>{{end}}{{end}}{{end}}
 <p>{{.Coverage.Breakdown}} · {{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</p>
 <p>{{.Coverage.Records}} · Page crawl {{if .CrawlComplete}}complete{{else}}partial{{end}}</p>
 
@@ -56,7 +59,7 @@ const matrixHTML = `
 {{range $reason,$number:=.RenderedImpure}}<div>{{$number}} impure — {{$reason}}</div>{{end}}
 {{range $reason,$number:=.UnmeasuredImpure}}<div>{{$number}} impure before measurement — {{$reason}}</div>{{end}}
 {{if .StateCoverage}}
-<h3>Coverage</h3><p>{{.Priority}} Synthetic combinations include class changes and checks with more than one condition. Possible states count the combinations of observed CSS conditions and probes after class exclusions.</p>
+<h3>Coverage</h3><p>{{.Priority}} Possible states include synthetic combinations of modifiers, interactions and media, even combinations the app may never show. Each independent condition multiplies the possibilities. An <code>exclusive</code> group removes combinations that use two of its classes together.</p>
 <p>{{.Raw}} raw · {{.Infeasible}} infeasible · {{.NotPlanned}} not planned · {{.Captured}} captures{{if .CapturesCut}} · {{.CapturesCut}} captures omitted{{end}}{{if .InvalidWitnesses}} · {{.InvalidWitnesses}} invalid witnesses{{end}}{{if .UnplannedWitnesses}} · {{.UnplannedWitnesses}} unplanned witnesses{{end}}{{if .PlanningCut}} · planning time limit reached{{end}}</p>
 <p>{{.Pairs.Covered}} of {{.Pairs.Total}} pairs · {{len .RulesWithoutWitness}} rules without a witness</p>
 {{range .RulesWithoutWitness}}<div><code>{{.}}</code></div>{{end}}
@@ -67,7 +70,10 @@ const matrixHTML = `
 <p>{{.Limits}}</p></details></div>
 <section id="records" tabindex="-1" aria-labelledby="evidence"><h2 id="evidence">Evidence <small>{{len .Rows}}</small></h2>
 <p class="dim">{{.Coverage.Gloss}}</p><p class="dim">Open a row for matched rules, measurements and changes from base. Use its ID with the assistant.</p>
-{{template "chips" .Filters}}
+{{template "chips" (index .Filters 0)}}
+{{with index .Filters 1}}<h3>Variants</h3>{{template "chips" .}}{{end}}
+{{with index .Filters 2}}<h3>States</h3>{{template "chips" .}}{{end}}
+{{with index .Filters 3}}<h3>Media</h3>{{template "chips" .}}{{end}}
 <div class="mx-scroll" role="region" aria-label="State records" tabindex="0"><table aria-label="Evidence by state"><thead><tr><th><div class="mx-row"><span>State · Node detail</span><span>Preview</span><span>Render</span><span>Text contrast</span><span>Findings</span></div></th></tr></thead>
 <tbody>{{range .Rows}}<tr id="{{.ID}}">
 <td><details><summary class="mx-row" title="{{join .Assignment}}"><span>{{.Label}}<br>{{.Variant}}{{if .Evidence.Label}} · {{.Evidence.Label}}{{end}}{{if ne .Example.Route "/"}} <span class="dim">({{.Example.Route}})</span>{{end}}</span>
@@ -75,9 +81,9 @@ const matrixHTML = `
 <span><span class="mx-pill" data-status="{{.Status}}">{{.Status}}</span>{{if and .Reason (ne .Reason .Status)}}<br>{{.Reason}}{{end}}</span>
 <span>{{with .Measurement}}{{if .Ratio}}{{printf "%.2f" .Ratio}}:1{{else}}Undetermined<br><span class="dim">{{.ContrastReason}}</span>{{end}}{{else}}—{{end}}</span>
 <span>{{range .Findings}}<span class="mx-related">{{if .Baseline}}Baseline for {{end}}{{.Title}}</span>{{else}}—{{end}}</span></summary>
-<div class="mx-detail">Evidence <code>#{{.ID}}</code> · {{if .ShotURL}}<a href="{{.ShotURL}}">Open original screenshot</a> · {{end}}{{if .Clamped}}Padding clamped at document edge ({{join .Clamped}}) · {{end}}<strong>{{if .Evidence.Label}}{{.Evidence.Label}}{{else}}{{.Variant}}{{end}}</strong>
+<div class="mx-detail"><strong>{{.Evidence.Name}}</strong> · <code>#{{.ID}}</code>{{if .ShotURL}} · <a href="{{.ShotURL}}">Open original screenshot</a>{{end}}{{if .Clamped}} · Padding clamped at document edge ({{join .Clamped}}){{end}}
 <details><summary>Selector and assignment</summary><code>{{.Example.Selector}}</code>{{range .Assignment}}<div><code>{{.}}</code></div>{{end}}</details>
-<h3>Reachability</h3>{{if eq .Reachable "captured"}}Observed on the page.{{else if eq .Reachable "model"}}Allowed by the component model.{{else if eq .Reachable "not-in-model"}}Excluded by the component model.{{else}}The crawl didn’t establish whether users can reach this state.{{end}}
+<h3>Reachability</h3>{{if and .Measurement .Measurement.TabReachable}}<p>Tab-reachable · checked that the control was visible, enabled, focusable in the accessibility tree and had a nonnegative tabIndex.</p>{{end}}{{if eq .Reachable "captured"}}Observed on the page.{{else if eq .Reachable "model"}}Allowed by the component model.{{else if eq .Reachable "not-in-model"}}Excluded by the component model.{{else}}App-flow reachability unknown. The crawl did not follow a user journey to this state.{{end}}
 {{with .CapturedStyle}}<p>Captured style · {{.Color}} on {{.BG}} · {{.Border}} · {{.Font}} · {{.Padding}} · {{.Radius}} · {{.Shadow}} · {{.BGImage}}</p>{{end}}
 {{with .Witness}}<p>Witness <code>{{.Selector}}</code></p>{{end}}
 <h3>Matched rules</h3>{{range .MatchedRules}}<details><summary><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> <span class="dim" title="{{.SourceFile}}">{{.Location}}</span> {{.PseudoElement}}</summary>
@@ -98,7 +104,7 @@ const matrixHTML = `
 </main>{{end}}`
 
 const matrixCSS = `
-body:has(#matrix){color-scheme:light dark;color:CanvasText;background:Canvas;--ink:CanvasText;--muted:light-dark(#535968,#bcc3d1);--line:light-dark(#dde1ea,#424858);--soft:light-dark(#f6f7fb,#242733);--accent:light-dark(#4338ca,#b4b0ff)}
+body:has(#matrix){color-scheme:light dark;color:CanvasText;background:Canvas;--ink:CanvasText;--muted:light-dark(#535968,#bcc3d1);--line:light-dark(#dde1ea,#424858);--soft:light-dark(#f6f7fb,#242733);--accent:light-dark(#4338ca,#cbcaff)}
 body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 #matrix{container-type:inline-size;max-width:1240px;margin:0 auto;padding:20px 3% 60px;overflow-wrap:anywhere;scroll-margin-top:70px}
 #matrix h1{margin:6px 0;font-size:24px}
@@ -113,7 +119,7 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 #matrix :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 #matrix summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:24px}
 .mx-report{background:var(--soft);margin:16px 0 12px;padding:12px 18px;border-radius:10px}
-#matrix .mx-summary a{text-decoration-thickness:1px;text-underline-offset:3px}
+#matrix .mx-report a{text-decoration-thickness:1px;text-underline-offset:3px}
 #matrix #findings{scroll-margin-top:78px}
 #matrix .mx-summary{font-size:18px;font-weight:650;margin:0 0 4px}
 .mx-card{display:grid;grid-template-columns:1fr 410px;align-items:center;gap:16px;padding:16px 20px;border-radius:12px;border:1px solid var(--line);margin-top:12px}
@@ -122,7 +128,7 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 .mx-card code{display:inline-block;margin-top:6px;font-size:13px}
 .mx-actions{gap:4px 20px;font-size:13px}
 .mx-actions a{font-weight:600}
-.mx-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mx-pair{display:grid;grid-template-rows:auto 1fr;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .mx-pair figure{margin:0;display:grid;justify-items:center;align-content:start;gap:6px;padding:4px}
 .mx-pair figcaption{font-weight:600;font-size:13px;color:var(--muted)}
 .mx-pair img,.mx-scroll img{display:block}
@@ -138,7 +144,7 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 .mx-scroll th,.mx-scroll td{min-width:120px;max-width:240px;vertical-align:middle;padding:10px 14px}
 .mx-scroll th{background:var(--soft);font-size:13px}
 .mx-scroll td:first-child{min-width:180px}
-.mx-scroll td a:has(img){display:inline-block}
+
 #matrix tr,#matrix article{scroll-margin-top:70px}
 #matrix tr:target,#matrix tr:hover{background:var(--soft)}
 #matrix tr:target{box-shadow:inset 4px 0 var(--accent)}
@@ -163,7 +169,7 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 #compare thead th{position:sticky;top:0;z-index:2;text-align:center}
 #compare thead th:first-child{left:0;z-index:3;text-align:left}
 #compare .mx-scroll{max-height:80vh;scroll-padding:52px 8px 8px 200px}
-#compare caption{padding:8px 12px}
+#compare caption{padding:8px 12px;font-size:13px}
 #matrix #compare{padding-top:0}
 .mx-grid-title{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 20px}
 .mx-grid-title details[open]{flex-basis:100%;padding:12px;background:var(--soft);border-radius:10px}
@@ -175,7 +181,13 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 .mx-omitted{margin-top:4px}
 .mx-mobile-heading{display:none}
 #matrix .mx-row .dim{font-size:12px}
-.mx-pair figure{grid-template-rows:auto 1fr}
+.mx-pair figure{grid-row:span 2;grid-template-rows:subgrid;align-items:center}
+.mx-pair figcaption{text-align:center;text-wrap:balance;align-self:end}
+#compare td a{display:grid;grid-template-rows:70px 36px;align-items:center;justify-items:stretch}
+#compare .mx-label{display:grid;line-height:16px;height:36px;overflow:auto;align-content:safe center}
+#compare .mx-label .dim{font-weight:500}
+#compare .mx-frame{height:70px}
+#records .mx-chips{margin:4px 0 8px}
 #matrix .mx-row{display:grid;grid-template-columns:1.3fr 194px 1fr 1fr 1fr;gap:16px;align-items:center;min-width:0}
 .mx-related{display:block}
 .mx-related+.mx-related{margin-top:5px}
@@ -186,7 +198,7 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 #compare .mx-scroll{margin-top:6px}
 #compare tbody th{position:sticky;left:0;z-index:1}
 
-#compare td a{display:block;text-decoration:none;font-size:13px}
+#compare td a{text-decoration:none;font-size:13px}
 #compare td a:hover{text-decoration:underline}
 #compare .mx-issue{background:light-dark(#fff1ed,#48272b);box-shadow:inset 0 -3px #d85f48}
 #compare .mx-issue a{color:light-dark(#9c2518,#ffbbae);font-weight:700}
@@ -195,9 +207,9 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 #compare .mx-issue[data-severity="Review"]{background:light-dark(#fff7de,#433319);box-shadow:inset 0 -3px #c18113}
 #compare .mx-issue[data-severity="Review"] a{color:light-dark(#814208,#ffda99)}
 @media(prefers-color-scheme:dark){
-.mx-frame:has(img){background:#e6e7ea;border:1px solid #c2c5cc;border-radius:6px;padding:4px}
+.mx-frame:has(img){background:#717171;border:1px solid #919191;border-radius:6px;padding:4px}
 .mx-shot{box-shadow:0 0 0 1px #0001}
-.mx-warning{display:block;padding-top:4px}
+
 }
 @media(forced-colors:active){#compare .mx-issue{border:2px solid Highlight}#matrix :focus-visible{outline-color:Highlight}}
 @container (width < 740px){

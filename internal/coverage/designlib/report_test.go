@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -301,7 +302,7 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
 	require.NoError(t, err)
 	doc := string(html)
-	for _, s := range []string{"1 high · 0 review", "1 check,", "1 of 9 possible states checked (budget 64 per component)", "Variant × state", "id=\"findings\"", "How we counted", CoverageGloss, "Node detail"} {
+	for _, s := range []string{"Checked at rest", "1 high · 0 review", "Variant × state", "id=\"findings\"", "How we counted", "1 of 9 possible states checked (budget 64 per component)", CoverageGloss, "Node detail"} {
 		_, rest, ok := strings.Cut(doc, s)
 		require.True(t, ok, s)
 		doc = rest
@@ -437,4 +438,28 @@ func TestStates_RecheckMultipleMeasurementsForOneID(t *testing.T) {
 	require.Equal(t, "persistent", got.Recheck.Status)
 	require.Len(t, got.Findings[family], 2)
 	require.Equal(t, []int{3}, got.Findings[family][1].Evidence)
+}
+
+func TestDesignMD_ObservedScaleAndSnapshot(t *testing.T) {
+	start := time.Date(2026, 12, 1, 12, 34, 56, 0, time.UTC)
+	s := &Summary{Graph: NewStateGraph(), Crawl: &Crawl{StartedAt: start, EndedAt: start.Add(time.Minute)}, Components: []Component{
+		{Name: "nav__link", Kind: "link", Uses: 3}, {Name: "field__input", Kind: "input", Uses: 1}, {Name: "toggle", Uses: 1},
+	}, Radii: []Token{{Name: "radius", Value: "10px", Uses: 5}}}
+	for _, val := range []string{"1px", "3px", "9px", "14px"} {
+		s.Spacing = append(s.Spacing, Token{Name: "space-" + val, Value: val, Uses: 3})
+	}
+	doc := string(DesignMD(s, "Kiln"))
+	for _, want := range []string{s.Graph.ID, "2026-12-01T12:34:56Z", "took 1m0s", "Observed spacing", "Observed corner radii", "`nav__link`", "`field__input`", "`toggle`", "omitted from YAML (observed once)"} {
+		require.Contains(t, doc, want)
+	}
+	require.NotContains(t, doc, "\nspacing:\n")
+	require.NotContains(t, doc, "\nrounded:\n")
+	require.Zero(t, s.SpacingTokens().Exported)
+	for _, val := range []string{"4px", "8px", "12px"} {
+		s.Spacing = append(s.Spacing, Token{Name: "space-" + val, Value: val, Uses: 50})
+	}
+	doc = string(DesignMD(s, "Kiln"))
+	require.Contains(t, doc, "Suggested 4px scale")
+	require.NotContains(t, doc, "space-9px")
+	require.Equal(t, 3, s.SpacingTokens().Exported)
 }

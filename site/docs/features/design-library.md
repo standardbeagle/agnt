@@ -15,7 +15,7 @@ The design library reads what the app **actually renders**. agnt crawls your
 running app through its proxy in headless Chrome, reads every page the way the
 browser computed it, and builds one library across all of them:
 
-- **Tokens:** every colour by role (text, background, border), font family,
+- **Observed values** include every colour by role (text, background, border), font family,
   text style (family, size, line height and weight together), spacing value,
   radius and shadow, with how often and on which pages it is used. Names come
   from your own CSS custom properties where one holds the value (`--brand`
@@ -31,7 +31,8 @@ browser computed it, and builds one library across all of them:
   `review` when a person should confirm it. Values your CSS declares as custom
   properties are never called drift.
 
-It is part of agnt Pro.
+Use `agnt license status` to check your Pro licence for component extraction
+and whole-site crawling. Install Chrome or Chromium on the daemon host.
 
 ## Build it
 
@@ -43,10 +44,11 @@ It calls `design_library {action: "crawl"}`. The crawl starts at `/`, follows
 the app's own links, and reads one page per route: `/orders/17` stands for
 every order page. It skips links that look state-changing (sign out, delete,
 add to cart, unsubscribe, and links marked `data-method`, `data-turbo-method`,
-htmx write methods or `download`), and its browser refuses any page load,
-redirect included, that would leave your app or hit such a path,
-never leaves your app's origin, never adds an error page to the library, and stops at 40 pages unless you ask for more
-(up to 200). A 20-page app takes about a minute.
+htmx write methods or `download`). The browser blocks page loads and
+redirects that would reach those paths or leave your app’s origin. The
+crawler excludes error pages and stops at 40 pages unless you ask for
+more (up to 200). A 20-page inventory takes about a minute. Checking
+component states takes longer.
 
 ## Look at it
 
@@ -57,7 +59,7 @@ http://localhost:<proxy port>/__agnt/design-library/
 ```
 
 `design_library {action: "status"}` gives the exact address. It shows an
-overview, colour swatches, type specimens, the spacing scale, radii and
+overview, colour swatches, type specimens, observed spacing, radii and
 shadows, every component with screenshots of its variants, the off-system
 values with where they are, and the pages it read.
 
@@ -74,19 +76,49 @@ Ask it to fix the drift ("make the off-system values use the system ones") or
 to build something new from what exists ("add a settings page using our
 components and tokens").
 
+## Check component states
+
+```text
+design_library {action: "crawl", states: true, wait_seconds: 600, timeout_seconds: 900}
+design_library {action: "status"}
+design_library {action: "states", family: "button"}
+```
+
+State checks can exceed the default 120-second wait. Allow enough time or
+poll status until the crawl stops. Open **Components → Matrix** to see
+which core states were checked on real variants. Open **How we counted**
+for possible states. These include synthetic combinations of modifiers,
+interactions and media that may never occur together.
+
+For mutually exclusive BEM modifiers, Matrix and `exclusive_suggestions`
+can suggest lines like `exclusive "btn--sm" "btn--lg"`. Verify the classes
+cannot coexist before adding a line to `design-library` in `.agnt.kdl`.
+Review the file, run `agnt allow` and crawl again to exclude impossible
+combinations.
+
+After a fix, call `design_library {action: "recheck", finding: ["id1", "id2"]}`
+with the IDs from your findings. The `recheck` block describes the checks
+repeated. `family_findings` lists remaining issues in those families.
+
 ## Export DESIGN.md
 
 ```
 design_library {action: "export"}
 ```
 
-writes `DESIGN.md` at the project root in the
+This writes `DESIGN.md` at the project root in the
 [DESIGN.md format](https://github.com/google-labs-code/design.md): the tokens
 as YAML (only system values; components reference them, such as
 `{colors.brand}`), then sections for colours, typography, layout, shapes,
-components, and a Do's and Don'ts list of the off-system values. agnt's design
-mode tells your AI assistant to follow it when it proposes alternatives. agnt never
-replaces a DESIGN.md it did not write unless you pass `overwrite: true`.
+components, and a Do's and Don'ts list of the off-system values.
+Spacing and radii are observations. A suggested scale requires a detected
+grid with at least three repeated steps. For state checks, the graph ID
+and crawl time identify the snapshot behind the findings. The Components
+section explains why any family was left out of the YAML.
+
+In design mode, agnt tells your AI assistant to follow `DESIGN.md` when
+it proposes alternatives. agnt never replaces a `DESIGN.md` it did not
+write unless you pass `overwrite: true`.
 
 ## Limits
 

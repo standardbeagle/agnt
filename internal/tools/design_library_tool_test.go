@@ -47,6 +47,7 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 	yes := true
 	neg := -1
 	for _, in := range []DesignLibraryInput{
+		{Action: "recheck", Finding: []string{}}, {Action: "states", Finding: []any{"a", 1}}, {Action: "recheck", Finding: []string{"id", " "}},
 		{Action: "recheck"}, {Action: "recheck", Finding: "target", Family: "button"}, {Action: "nuke"}, {Action: "states", Detail: "invalid"}, {Action: "summary", Detail: "full"},
 		{Action: "status", States: &yes},
 		{Action: "summary", Offset: -1},
@@ -164,6 +165,13 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	require.Equal(t, graph.Version, output.Result["graph_version"])
 	require.NotContains(t, output.Result, "findings_next_offset")
 	require.Equal(t, "no model bound", output.Result["model"])
+	result, output, err = handler(t.Context(), nil, DesignLibraryInput{Action: "states", Finding: []string{"focus-id", "old-focus"}})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Len(t, output.Result["family_findings"], 2)
+	require.Len(t, output.Result["evidence"], 4)
+	require.NotContains(t, output.Result, "findings")
+	require.Len(t, output.Result["summary"].(map[string]any)["by_family"], 2)
 	for _, q := range []DesignLibraryInput{
 		{Action: "states", EvidenceIDs: []string{b, a}},
 		{Action: "states", Finding: "focus-id", Status: "pure"},

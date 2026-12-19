@@ -97,7 +97,7 @@ func (v *designVisitor) renderPlan(ctx context.Context, guard *crawlGuard, plann
 	}
 	v.store.Summary().StateOutliers(graph)
 	if check != nil {
-		return v.store.ApplyRecheck(check.previous, graph, check.id, len(check.paths))
+		return v.store.ApplyRecheck(check.previous, graph, check.ids[0], len(check.paths), check.ids[1:]...)
 	}
 	return v.store.SetStateGraph(graph)
 }

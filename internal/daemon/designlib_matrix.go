@@ -43,20 +43,64 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			query.Family = matches[0]
 		}
 	}
+	targets, err := designlib.FindingIDs(query.Finding)
+	if err != nil {
+		return nil, err
+	}
+	// An ID selects evidence, never the family's backlog. Resolve the scope
+	// even after the requested finding has moved into verification history.
+	selectedFamilies := map[string]bool{}
+	if len(targets) > 0 {
+		found := map[string]bool{}
+		selectID := func(family, id string) {
+			if (query.Family == "" || query.Family == family) && slices.Contains(targets, id) {
+				found[id] = true
+				selectedFamilies[family] = true
+			}
+		}
+		for family, list := range graph.Findings {
+			for _, f := range list {
+				selectID(family, f.ID)
+			}
+		}
+		for family, list := range graph.Reviews {
+			for _, r := range list {
+				selectID(family, r.ID)
+			}
+		}
+		if len(found) != len(targets) {
+			return nil, errors.New("unknown finding in this scope, read states for current IDs")
+		}
+		if len(selectedFamilies) == 1 {
+			for id := range selectedFamilies {
+				query.Family = id
+			}
+		}
+	}
+	scope := "library-wide"
+	if query.Family != "" {
+		scope = "family-wide"
+	}
 	coverage := graph.Coverage(query.Family)
 	result := map[string]any{
 		"summary": struct {
 			designlib.Coverage
+			Scope         string `json:"scope"`
 			CrawlComplete bool   `json:"crawl_complete"`
 			Gloss         string `json:"gloss"`
 			Accounting    string `json:"accounting"`
-		}{coverage, summary.Complete, designlib.CoverageGloss, coverage.Records()},
+		}{coverage, scope, summary.Complete, designlib.CoverageGloss, coverage.Records()},
 		"notice":   designLibNotice,
 		"graph_id": graph.ID, "previous_graph_id": graph.PreviousID, "graph_version": graph.Version,
 		"completeness": "crawl_complete and library_complete describe page coverage. complete describes CSS extraction. State checks are sampled. Follow each list’s next_offset until absent.",
 	}
-	if graph.Recheck != nil {
-		result["recheck"] = graph.Recheck
+	if r := graph.Recheck; r != nil {
+		matches := func(family, id string) bool {
+			return (query.Family == "" || family == query.Family) && (len(targets) == 0 || slices.Contains(targets, id))
+		}
+		if (len(r.Results) == 0 && matches(query.Family, r.Finding)) || slices.ContainsFunc(r.Results, func(v designlib.RecheckResult) bool { return matches(v.Family, v.Finding) }) {
+			result["recheck"] = r
+		}
 	}
 	if full {
 		for k, v := range map[string]any{
@@ -118,6 +162,18 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		}
 		result["family"], result["name"] = family, names[family]
 		ids = []string{family}
+	} else if len(selectedFamilies) > 1 {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !selectedFamilies[id] })
+		scopes := map[string]designlib.Coverage{}
+		for _, id := range ids {
+			scopes[id] = graph.Coverage(id)
+		}
+		result["summary"] = map[string]any{"scope": "family-wide", "by_family": scopes, "crawl_complete": summary.Complete, "gloss": designlib.CoverageGloss}
+	}
+	if family != "" {
+		if hints := families[family].ExclusiveSuggestions(states.Exclusive); len(hints) > 0 {
+			result["exclusive_suggestions"] = hints
+		}
 	}
 
 	// Storage retains family-local offsets for compact validation. All public
@@ -164,7 +220,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	var gaps []refusal
 	edges := []edgeRow{}
 	bases := designlib.Bases(graph.Evidence)
-	filtered := query.Finding != "" || len(query.EvidenceIDs) > 0 || query.Status != ""
+	filtered := len(targets) > 0 || len(query.EvidenceIDs) > 0 || query.Status != ""
 	requested := map[string]bool{}
 	for _, id := range query.EvidenceIDs {
 		requested[id] = true
@@ -174,12 +230,8 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			continue
 		}
 		rows, links := graph.FamilyEvidence(id)
-		related := map[string]bool{}
 		roles, ruleStatus := map[string]string{}, map[string]string{}
 		for _, f := range graph.Findings[id] {
-			if query.Finding != "" && f.ID != query.Finding {
-				continue
-			}
 			base, states, names := f.References(rows)
 			url := ""
 			if full {
@@ -190,14 +242,15 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			}
 			f.Source = designlib.SourcePath(f.Source)
 			findings = append(findings, findingRow{Finding: f, Family: id, BaselineIDs: base, StateIDs: states, SourceURL: url})
+			if len(targets) > 0 && !slices.Contains(targets, f.ID) {
+				continue
+			}
 			for _, ref := range base {
-				related[ref] = true
 				if roles[ref] == "" {
 					roles[ref] = "baseline"
 				}
 			}
 			for _, ref := range states {
-				related[ref] = true
 				roles[ref] = "state"
 				if f.Kind == "no_match" {
 					ruleStatus[ref] = "no_match"
@@ -205,14 +258,35 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			}
 		}
 		for _, r := range graph.Reviews[id] {
-			if query.Finding != "" && r.ID != query.Finding {
+			if len(targets) > 0 && !slices.Contains(targets, r.ID) {
 				continue
 			}
 			refs := designlib.EvidenceIDs(rows, r.Evidence)
 			reviews = append(reviews, reviewRow{Review: r, Family: id, EvidenceIDs: refs})
 			for _, ref := range refs {
-				related[ref] = true
 				roles[ref] = "state"
+			}
+		}
+		if len(targets) > 0 {
+			for _, e := range rows {
+				if roles[e.StableID()] != "" {
+					if base, ok := bases[e.Example]; ok {
+						ref := base.StableID()
+						if roles[ref] == "" {
+							roles[ref] = "baseline"
+						}
+					}
+				}
+			}
+			if r := graph.Recheck; r != nil && !r.Retained && r.Matches(targets) {
+				for _, ref := range r.EvidenceIDs {
+					if roles[ref] == "" {
+						roles[ref] = "state"
+						if slices.Contains(r.BaselineIDs, ref) {
+							roles[ref] = "baseline"
+						}
+					}
+				}
 			}
 		}
 		if family == "" && !filtered {
@@ -225,7 +299,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			if e.Origin == "captured" {
 				status, reason = "captured", ""
 			}
-			if query.Status != "" && status != query.Status || len(requested) > 0 && !requested[ref] || query.Finding != "" && !related[ref] {
+			if query.Status != "" && status != query.Status || len(requested) > 0 && !requested[ref] || len(targets) > 0 && roles[ref] == "" {
 				continue
 			}
 			selected[i] = ref
@@ -259,8 +333,14 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		}
 	}
 	slices.SortStableFunc(findings, func(a, b findingRow) int { return strings.Compare(a.Severity, b.Severity) })
-	start, end := bounds("findings", len(findings))
-	result["findings"] = findings[start:end]
+	key := "findings"
+	if len(targets) > 0 {
+		key = "family_findings"
+	}
+	start, end := bounds(key, len(findings))
+	if start < end || len(findings) == 0 || len(targets) == 0 {
+		result[key] = findings[start:end]
+	}
 	if len(reviews) > 0 {
 		start, end = bounds("since_last_crawl", len(reviews))
 		result["since_last_crawl"] = reviews[start:end]
@@ -272,6 +352,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			rec, links := graph.FamilyEvidence(id)
 			c := graph.Coverage(id)
 			row := map[string]any{"coverage": c, "family": id, "name": names[id], "dimensions": len(dimensions(id)), "evidence": len(rec), "edges": len(links), "planned": c.Planned, "findings": c.Findings}
+			if hints := families[id].ExclusiveSuggestions(states.Exclusive); len(hints) > 0 {
+				row["exclusive_suggestions"] = hints
+			}
 			if n := len(graph.Reviews[id]); n > 0 {
 				row["since_last_crawl_total"] = n
 			}

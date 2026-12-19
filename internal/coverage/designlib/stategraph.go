@@ -426,7 +426,7 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	if !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > 2*MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
 		return bad
 	}
-	if r := g.Recheck; r != nil && (r.Finding == "" || !boundedText(r.Finding, 64) || r.Routes < 1 || r.Routes > MaxFamilyEvidence || r.Planned < 1 || r.Planned > MaxFamilyEvidence || r.Pure < 0 || r.Pure > r.Planned || r.Status != "persistent" && r.Status != "resolved" && r.Status != "not rechecked") {
+	if r := g.Recheck; r != nil && !r.valid() {
 		return bad
 	}
 	check := NewStateGraph()

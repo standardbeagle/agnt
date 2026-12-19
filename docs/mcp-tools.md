@@ -31,7 +31,7 @@ for an explicit audit request, not routine debugging.
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
 | `crawl` | [Check crawl safety](#crawl-tool) for free or verify mock wiring with GET canaries (Pro `whole_site`) |
-| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colours, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro: `component_extract`; `crawl` and `recheck` also `whole_site`) — see [design_library](#design_library-tool) |
+| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colours, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro component extraction, plus whole-site crawling for `crawl` and `recheck`) — see [design_library](#design_library-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
 | `get_incidents` | The error/incident surface — cursor-based, priority-ordered, with remediation hints and retention actions |
@@ -843,9 +843,25 @@ during interaction, and export the results to `DESIGN.md`.
 
 ### Quickstart
 
-Start the app and its agnt proxy. This tool works in the current project.
-Every action requires Pro `component_extract`. Crawls and rechecks also
-require `whole_site`.
+#### Prerequisites
+
+Start the app and its agnt proxy in the current project. Install Chrome
+or Chromium where the agnt daemon runs. Check that it can launch headlessly.
+For contrast checks on native text inputs, use a browser that supports
+`HTMLInputElement.createValueRange()`. If Evidence says “native text
+geometry unavailable”, update the browser and crawl again.
+
+Run `agnt license status` to check your Pro licence. Reading and exporting
+the library need component extraction. Crawls and rechecks also require
+whole-site crawling.
+
+#### Run a state check
+
+Page setup loads resources through the guarded proxy. Each state change
+runs in a disposable browser context with the network sealed.
+Choose a `wait_seconds` long enough for the crawl. Even three pages with
+state checks can take longer than the 120-second default. The example
+waits up to ten minutes. The separate timeout limits the crawl itself.
 
 ```text
 design_library {action: "crawl", states: true, timeout_seconds: 900, wait_seconds: 600}
@@ -854,7 +870,13 @@ design_library {action: "states"}
 ```
 
 If `crawl.running` is true, poll `status` until it stops. Check `crawl.error`
-and `gaps`. Open the library URL from `view` in a trusted browser.
+and `gaps`. Open a library URL from `view` in a trusted browser.
+
+If routes are missing, check the signed-out view of your app. The crawler
+starts with a fresh profile and drops queries. For a single-page app,
+supply direct, same-origin paths such as `start: ["/", "/settings"]` for
+screens without ordinary links. Screens that require a login, a query
+parameter or an in-app action may still be missing.
 
 Start with findings across all components. Collect every page using
 `findings_next_offset` as the next `offset`. Then request a particular
@@ -863,19 +885,20 @@ finding to see its evidence. Each list has its own cursor.
 #### Walk through Kiln
 
 1. **Matrix**. Open **Components → button → Matrix**. The ghost buttons have
-   red hover cells. Select **High · Contrast 1.80:1** on Export. Expand the
+   red hover cells. Select **High · Contrast 1.80:1** on Filter. Expand the
    evidence row for the matched rule at `/kiln.css:21`. The base passes at
    15.52:1. Hover needs 4.5:1.
 2. **Compare**. Choose keyboard focus for columns and forced-colors for rows.
-   Compare the base row with the active row. In the original Kiln stylesheet
-   the keyboard-focused button looks just like its resting counterpart.
+   Choose Filter under **Change example**. Compare forced colours off and
+   active. In the original Kiln stylesheet the keyboard-focused button
+   looks just like its resting counterpart.
    Select the focus cell and inspect the `outline: none` reset at `/kiln.css:19`.
-3. **Graph**. Choose **Filter** or **Export** under **Change example**.
+3. **Graph**. Choose **Filter** under **Change example**.
    Follow the transition from base to hover. The text changes to `#b8c2d0`
    on white. Each end links to the measurement on the same example.
 
-Use your result’s IDs. This excerpt shows the contrast finding and one
-of its pairs on Kiln.
+Use your result’s IDs. This excerpt shows the contrast finding on Kiln.
+The evidence lookup selects Filter, the first pair. Export is the second.
 
 ```text
 design_library {action: "states", family: "button"}
@@ -903,6 +926,26 @@ Recheck the contrast finding. Check the result’s `graph_id` and
 design_library {action: "recheck", finding: "413a5af723e181549dcd796f"}
 design_library {action: "states", family: "button"}
 design_library {action: "export", name: "Kiln"}
+```
+
+Read the targeted result separately from the family totals. This shortened
+example shows a contrast recheck after an earlier full crawl already
+verified the focus fix. Four states were rendered again, including two
+baselines. The family still has one selector finding.
+
+```json
+{
+  "recheck": {
+    "finding": "413a5af723e181549dcd796f",
+    "status": "resolved",
+    "routes": 1,
+    "states_re_rendered": 4,
+    "baseline_ids": ["ee4ae1d02c8cc", "e7dff0befc264"],
+    "evidence_ids": ["ee4ae1d02c8cc", "eb0c4a500cecc", "e7dff0befc264", "e4cac04390ee6"]
+  },
+  "summary": {"scope": "family-wide", "planned": 64, "findings": 1},
+  "family_findings": [{"kind": "no_match", "status": "not rechecked"}]
+}
 ```
 
 A useful report says which checks passed and which remain open. For example,
@@ -935,6 +978,24 @@ the page inventory. In `states`, `summary.crawl_complete` and `library_complete`
 refer to that same inventory, while `complete` describes CSS extraction.
 `plan` describes the state sample. A complete page inventory can have
 thousands of unchecked combinations.
+
+#### Why so many possible states?
+
+One real variant can have dozens of possible states. Two independent
+on/off modifiers give four combinations. Add hover and there are eight.
+The total spans the real examples and synthetic combinations of classes,
+interaction states and media. Some may never occur in your app. Check
+the Matrix headline for actual core coverage, then expand **How we counted**
+for the budget and omissions.
+
+Matrix and `states` can suggest `exclusive` groups from BEM modifier names.
+Look for `exclusive_suggestions` on a family. Confirm the classes can never
+coexist before adding the suggested line to the `design-library` block in
+`.agnt.kdl`. For example, `exclusive "btn--sm" "btn--lg"` rules out both
+sizes at once, leaving three combinations instead of four. A small ghost
+button can still exist, so keep size and appearance in separate groups.
+Review the file, run `agnt allow` and crawl again. Suggestions alone never
+change the counts.
 
 #### Render budgets
 
@@ -988,11 +1049,13 @@ Names come from the app’s CSS custom properties when available. Other names
 for a colour appear in `aliases`. The reader converts colours to sRGB and
 reports conversion failures as gaps.
 
-`token_counts` in the overview reconciles observed colours and spacing
-with the exported scale. Off-system values are excluded first, then values
-used once, then values beyond the export limit. Kiln has 14 colours and
-15 spacing values. Seven colours and one spacing value appeared once,
-leaving seven colour tokens and 14 spacing tokens.
+`DESIGN.md` lists observed spacing and corner radii with use counts.
+It suggests a scale only when at least three repeated steps follow a
+detected grid. At least 85% of uses above 2px must align to 4px. An 8px
+grid requires nearly all those uses to align. `token_counts` separates
+observations outside the suggested scale from exported spacing tokens.
+The Components section names families omitted from YAML and explains why.
+Use the graph ID and crawl timestamp to match the export to a result.
 
 #### Off-system values
 
@@ -1020,7 +1083,7 @@ Check the outlier’s `confidence`, selectors and suggested `fix`.
 | Action | Parameters | Result |
 |---|---|---|
 | `crawl` | `states`, `start`, `max_pages`, `max_depth` and the options below | Crawl status and, on completion, the overview. |
-| `recheck` | `finding` (required) and the shared options below | Repeat only the affected checks and their baselines. Returns a filtered `states` result on completion. |
+| `recheck` | `finding` (required) and the shared options below | Pass a finding ID or list of IDs to repeat affected checks and baselines. See [Verification](#verification). |
 | `status` | | Progress, last outcome, library counts, skipped links and `view` URLs. |
 | `summary` | `section`, `name`, `limit`, `offset` | Inventory and paging fields. |
 | `states` | `family` (component name or fingerprint), `finding`, `evidence_ids`, `status`, `detail` (`compact` or `full`), `offset`, `limit` | Coverage and findings. Select a family or use a filter to include evidence. See the [field reference](#state-field-reference). |
@@ -1086,8 +1149,8 @@ findings need context. Each finding’s `contract` describes its exact test.
 | Field | How to read it |
 |---|---|
 | `graph_id`, `previous_graph_id`, `graph_version` | Current and preceding graph identifiers and the graph schema. An empty ID means no identified graph was available. |
-| `summary`, `families` | Unfiltered coverage for the selected family or whole library. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
-| `findings` | Stable `id`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url`. |
+| `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
+| `findings` or `family_findings` | Stable `id`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url`. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
 | `evidence` | Finding evidence comes first. `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
@@ -1102,14 +1165,26 @@ findings need context. Each finding’s `contract` describes its exact test.
 
 #### Verification
 
-`recheck` uses the affected routes and fresh browser contexts. It keeps
-the previous page inventory. `recheck.routes`, `planned` and `pure` describe
-the targeted run. Other findings retain their evidence and are marked
-`not rechecked`. If the example, base style or required conditions have
-changed, repeat the full crawl.
+Pass one ID or up to 64 IDs to `finding` on `states` or `recheck`.
+For example, to verify two fixes together, use your current IDs in
+`design_library {action: "recheck", finding: ["id1", "id2"], wait_seconds: 600}`.
+A recheck visits affected routes in fresh browser contexts, shares common
+baselines and keeps the previous page inventory.
 
-Compare the two graph IDs. Read recurring and new issues in `findings`
-and closed or inconclusive comparisons in `since_last_crawl`.
+- `recheck` describes the targeted run. Read `status`, `routes` (count),
+  `states_re_rendered`, `evidence_ids` and `baseline_ids`. For a batch,
+  read each finding’s status in `results`. A batch can have mixed results.
+  If `previous_evidence_retained` is true, the check was inconclusive and
+  the displayed evidence is from the preceding graph.
+- `family_findings` includes remaining issues in the selected families,
+  including those marked `not rechecked`. Follow `family_findings_next_offset`
+  for additional issues. The `finding` filter narrows the evidence and
+  verification history. Without this filter, read `findings`.
+- `summary` counts the entire selected scope. Use `since_last_crawl` for
+  comparisons with the preceding graph and compare the two graph IDs.
+
+If the example, base style or required conditions have changed, repeat
+the full crawl.
 
 | Status | Meaning relative to the preceding graph |
 |---|---|
@@ -1136,7 +1211,7 @@ missing screenshots and evictions. Counts describe only the pages read.
 A `no_shots` crawl removes stored screenshots.
 
 **What a crawl never does.** It skips links that look state-changing.
-The [path check](../internal/coverage/crawl/crawl.go) splits decoded paths on
+The crawler splits decoded paths on
 punctuation and camelCase boundaries. It skips words and phrases such as
 logout, sign out, delete, remove, cancel, add, approve, confirm, reset, pay
 and unsubscribe. See `unsafe_skipped` for these paths. The page reader

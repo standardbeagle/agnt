@@ -14,26 +14,32 @@ import (
 // A stored record selects work, never a browser action. Re-read the route
 // through the normal guard, then admit only freshly extracted interventions.
 type designRecheck struct {
-	id, family, kind string
-	removals         map[string]map[string]bool
-	previous         *designlib.StateGraph
-	paths            []string
-	wanted           map[designlib.ExampleIdentity]map[string]bool
+	ids      []string
+	families map[string]int
+	removals map[string]map[string]bool
+	previous *designlib.StateGraph
+	paths    []string
+	wanted   map[designlib.ExampleIdentity]map[string]bool
 }
 
-func selectRecheck(st *designlib.Store, id string) (*designRecheck, error) {
+func selectRecheck(st *designlib.Store, input any) (*designRecheck, error) {
 	g := st.StateGraph()
 	if g == nil {
 		return nil, errors.New("crawl with states enabled before rechecking")
 	}
-	check := &designRecheck{id: id, previous: g, wanted: map[designlib.ExampleIdentity]map[string]bool{}}
+	ids, err := designlib.FindingIDs(input)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]bool{}
+	check := &designRecheck{ids: ids, families: map[string]int{}, previous: g, wanted: map[designlib.ExampleIdentity]map[string]bool{}}
 	paths := map[string]bool{}
 	for family, list := range g.Findings {
 		for _, f := range list {
-			if f.ID != id || id == "" {
+			if !slices.Contains(ids, f.ID) || len(f.Evidence) == 0 {
 				continue
 			}
-			check.family, check.kind = family, f.Kind
+			found[f.ID] = true
 			if f.Kind == "declaration_no_effect" {
 				if check.removals == nil {
 					check.removals = map[string]map[string]bool{}
@@ -47,13 +53,14 @@ func selectRecheck(st *designlib.Store, id string) (*designRecheck, error) {
 			for _, i := range f.Evidence {
 				e := rows[i]
 				if check.wanted[e.Example] == nil {
+					check.families[family]++
 					check.wanted[e.Example] = map[string]bool{designlib.NewAssignment().Canonical(): true}
 				}
 				check.wanted[e.Example][e.Assignment.Canonical()] = true
 			}
 		}
 	}
-	if len(check.wanted) == 0 {
+	if len(check.wanted) == 0 || len(found) != len(ids) {
 		return nil, errors.New("no active finding with render evidence for this ID, read states for current findings")
 	}
 	for _, page := range st.Pages() {
@@ -83,26 +90,25 @@ func (check *designRecheck) run(ctx context.Context, v *designVisitor, guard *cr
 		v.state.mu.Unlock()
 	}
 	states, components := v.store.RenderInputs()
-	var extracted designlib.FamilyStates
+	extracted := map[string]designlib.FamilyStates{}
 	for _, f := range states.Families {
-		if f.Family == check.family {
-			extracted = f
-		}
+		extracted[f.Family] = f
 	}
+	plan := statePlan{}
+	remaining := designlib.MaxEvidence
 	for _, c := range components {
-		if c.Family != check.family {
+		if check.families[c.Family] == 0 {
 			continue
 		}
 		c.Variants = slices.DeleteFunc(c.Variants, func(variant designlib.Variant) bool {
 			x := variant.Example
 			return check.wanted[designlib.ExampleIdentity{Family: c.Family, BaseFP: variant.FP, Selector: x.Sel, Route: x.Route, Persona: x.Persona, Fixture: x.Fixture}] == nil
 		})
-		family := prepareFamily(c, extracted, states, nil)
-		if len(family.examples) != len(check.wanted) {
+		family := prepareFamily(c, extracted[c.Family], states, nil)
+		if len(family.examples) != check.families[c.Family] {
 			break
 		}
 		family.captures = nil
-		remaining := designlib.MaxFamilyEvidence
 		check.includeRemovalPartners(family)
 		for _, bundle := range family.mandatory {
 			// A witness bundle can contain an unrelated partner. Only replay
@@ -130,16 +136,19 @@ func (check *designRecheck) run(ctx context.Context, v *designVisitor, guard *cr
 				return errors.New("required CSS conditions changed, run a full crawl")
 			}
 		}
-		if check.kind != "declaration_no_effect" {
-			remaining = 0
-		}
-		v.store, v.shots = st, shots
-		if err := v.renderPlan(ctx, guard, statePlan{families: []*familyPlan{family}}, remaining, check); err != nil {
-			return err
-		}
-		return st.Save()
+		plan.families = append(plan.families, family)
 	}
-	return errors.New("affected examples or their base styles changed, run a full crawl")
+	if len(plan.families) != len(check.families) {
+		return errors.New("affected examples or their base styles changed, run a full crawl")
+	}
+	if len(check.removals) == 0 {
+		remaining = 0
+	}
+	v.store, v.shots = st, shots
+	if err := v.renderPlan(ctx, guard, plan, remaining, check); err != nil {
+		return err
+	}
+	return st.Save()
 }
 
 func (family *familyPlan) replayPair(index int, assignment designlib.Assignment, remaining *int) bool {

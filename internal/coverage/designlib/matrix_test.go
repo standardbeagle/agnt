@@ -56,7 +56,7 @@ func TestStates_MatrixView(t *testing.T) {
 	require.Contains(t, collapsed, "Transitions across variants")
 	require.Contains(t, collapsed, "hover · base → on")
 	require.NotContains(t, collapsed, "No comparable neighbor")
-	require.Contains(t, render(url.Values{"x": {"0"}}), "Base example · data-mode × hover")
+	require.Contains(t, render(url.Values{"x": {"0"}}), "hover: off")
 }
 
 func TestStates_MatrixCapturesWithoutRendering(t *testing.T) {
@@ -127,4 +127,57 @@ func TestStates_MatrixBaseContrastBadge(t *testing.T) {
 	html, err = RenderView(s, "Test", "nonce")
 	require.NoError(t, err)
 	require.Contains(t, string(html), "AA 21:1")
+}
+
+func TestStates_MatrixCoreChecksAndCompare(t *testing.T) {
+	g := NewStateGraph()
+	b := graphEvidence()
+	id := b.Example.Family
+	c := Component{Family: id, Name: "Button", Variants: []Variant{{FP: b.Example.BaseFP, Name: "Primary"}}}
+	for _, key := range []string{"", "self.keyboard-focus=on", "self.pseudo.hover=on", "self.pseudo.disabled=on", "self.attr.aria-disabled==true", "media.forced-colors=active"} {
+		e := b
+		if key != "" {
+			e = graphEvidence(key)
+		}
+		e.Label = "Export"
+		e.Measurement = &StateMeasurement{Width: 32, Height: 24, TabReachable: key == "self.keyboard-focus=on"}
+		if key == "self.pseudo.disabled=on" {
+			e.Measurement.ContrastReason = "opacity below 1"
+		}
+		g.Add(e)
+	}
+	n := g.Skipped[id]
+	n.StateCoverage = &StateCoverage{Examples: 1, SyntheticOmitted: "42", NotPlanned: "42"}
+	g.Dimensions = map[string][]Dimension{id: {{ID: "self.pseudo.hover", Values: []string{"base", "on"}}, {ID: "media.forced-colors", Values: []string{"base", "active"}}, {ID: "self.class.btn--lg", Values: []string{"base", "on"}}}}
+	v := buildMatrix(c, StatesSummary{}, g, nil)
+	require.Contains(t, v.CoreSummary, "Every applicable core state checked")
+	body, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "demo", "nonce", v)
+	require.NoError(t, err)
+	for _, want := range []string{"Not measured: opacity", "Contrast not measured: opacity below 1", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong> · <code>#", "<h3>Variants", "<h3>States", "<h3>Media"} {
+		require.Contains(t, string(body), want)
+	}
+	n.SinglesOmitted = 1
+	require.NotContains(t, v.coreSummary(c), "Every applicable")
+	n.SinglesOmitted = 0
+	v.Frames[1].Render = "impure: page mutated"
+	require.NotContains(t, v.coreSummary(c), "Every applicable")
+	v = buildMatrix(c, StatesSummary{}, g, url.Values{"x": {"0"}, "y": {"1"}})
+	require.Equal(t, []string{"hover: off", "hover: on"}, v.GridHeaders)
+	require.Equal(t, "forced-colors: active", v.Grid[1].Label)
+	require.Contains(t, v.CompareSelected, "Export (/)")
+	require.Contains(t, v.CompareExamples[0].Href, "x=0&y=1#compare")
+}
+
+func TestStates_ExclusiveSuggestions(t *testing.T) {
+	f := FamilyStates{Family: "abcdef12"}
+	for _, name := range []string{"btn--danger", "btn--ghost", "btn--lg", "btn--sm", "btn--bad\"", "btn--both"} {
+		f.Dims = append(f.Dims, Dimension{ID: "self.class." + name, ProbablyExclusive: "naming"})
+	}
+	f.Variants = []VariantStates{{ClassCounts: map[string]int{"btn--ghost": 1, "btn--both": 1}}}
+	want := []string{`exclusive "btn--danger" "btn--ghost"`, `exclusive "btn--lg" "btn--sm"`}
+	require.Equal(t, want, f.ExclusiveSuggestions(nil))
+	require.Equal(t, want[:1], f.ExclusiveSuggestions([][]string{{"btn--lg", "btn--sm"}}))
+	g := NewStateGraph()
+	v := buildMatrix(Component{Family: f.Family}, StatesSummary{Families: []FamilyStates{f}}, g, nil)
+	require.Equal(t, want, v.Suggestions)
 }
