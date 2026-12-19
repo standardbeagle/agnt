@@ -5,6 +5,7 @@ package proxy
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -13,18 +14,25 @@ func TestE2E_Inspect_FrameRetryReload(t *testing.T) {
 	const page = `<!doctype html><style>.card {padding:8px}
 	  @media (max-width: 501px) { .card {padding:4px} }</style>
 	  <div class="card" id="alpha">A</div><div class="card" id="beta">B</div>`
-	s := inspectScenario{t, startInspectFixture(t, 1280, 800, page, "beta")}
+	s := inspectScenario{t, startInspectPageWith(t, 1280, 800, "1", true, page, "beta", 10*time.Second)}
 	s.check(`se.open(el('alpha'));
 	  se.setSelection([el('alpha'),el('beta')]);
 	  se.setScope('mq:(max-width: 501px)');
 	  return se.showAtThisWidth();`)
+	// Poll from the stable shell. The preview WindowProxy survives reload,
+	// so wait for the replacement document before looking up its editor.
+	const documentReady = `
+	  var f = cw.__devtool_responsive.getFrameWindow();
+	  return !!(f && f.document !== __i.oldDocument && f.document.readyState === 'complete' &&
+	    f.document.getElementById('beta'));`
+	s.wait(documentReady)
 	const frame = `
 	  var f = cw.__devtool_responsive.getFrameWindow();
 	  var editor = f && f.__devtool_style_editor;
 	  var client = editor && editor._frameSync && editor._frameSync.getFrameClient();
 	  var session = se._frameSync.getMainSession();
 	  function ready() {
-	    return client && client.active && client.epoch === session.epoch &&
+	    return client && client.active && session && client.epoch === session.epoch &&
 	      f.innerWidth === 500 && editor.getSelection().length === 2;
 	  }
 	  function both(value) {
@@ -58,7 +66,10 @@ func TestE2E_Inspect_FrameRetryReload(t *testing.T) {
 	  if (__i.ops.length !== 2 || __i.ops[0] !== __i.ops[1] || __i.ops[0] !== a[0].opId ||
 	      !a[0].opId || a[0].result !== 'applied' || JSON.stringify(a[0]) !== JSON.stringify(a[1]) ||
 	      se._historyLength() !== 1) return false;
-	  f.location.reload(); return true;`)
+	  // Start navigation in a later shell task, after this evaluation returns.
+	  setTimeout(function() { f.location.reload(); }, 0);
+	  return true;`)
+	s.wait(documentReady)
 	s.wait(frame + `return !!(ready() && f.document !== __i.oldDocument && client.epoch !== __i.oldEpoch && both('24px'));`)
 	// An obsolete sync would erase both previews. Observe its actual delivery
 	// before asserting the new frame ignored it.

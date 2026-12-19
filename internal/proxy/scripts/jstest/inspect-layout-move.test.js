@@ -8,9 +8,9 @@ afterEach(() => {
   rt.close();
 });
 
-async function open() {
+async function open({ moveRects = true } = {}) {
   rt = bootLayout('<body><main id="list"><div id="a">A</div> <!-- gap --><div id="b">B</div></main><section id="target"></section><img id="void"></body>');
-  stubMoveRects(rt.win);
+  if (moveRects) stubMoveRects(rt.win);
   const { se, el } = rt;
   se.open(el('a'));
   const layout = await se._loadExtension('layout');
@@ -541,8 +541,10 @@ it('blocks both lists of a copy preview and releases them on undo', async () => 
   expect(layout.move(b, dest, null)).toBe(true);
 });
 
+// Supply only the obstacles under test. The move proof's stacked flow
+// would put #b at (0, 100) across the left-hand grip candidates.
 it('places the layout grip clear of both the round offset and resize handles', async () => {
-  const { root, win, se, a } = await open();
+  const { root, win, se, a } = await open({ moveRects: false });
   a.getBoundingClientRect = () => ({ left: 80, top: 100, right: 100, bottom: 116, width: 20, height: 16 });
   for (const [key, left, top] of [['move', 81, 70], ['w', 67, 101]]) {
     const h = win.document.createElement('div');
@@ -559,7 +561,7 @@ it('places the layout grip clear of both the round offset and resize handles', a
 });
 
 it('places a small badge grip away from preceding text and clears list markers', async () => {
-  const { root, win, se, a } = await open();
+  const { root, win, se, a } = await open({ moveRects: false });
   a.getBoundingClientRect = () => new win.DOMRect(100, 100, 36, 22);
   a.before('Card one ');
   se.setScope('base');
@@ -571,7 +573,7 @@ it('places a small badge grip away from preceding text and clears list markers',
 });
 
 it('scores grip overlap with sampled text and parent siblings', async () => {
-  const { win, el, root, se, a } = await open();
+  const { win, el, root, se, a } = await open({ moveRects: false });
   a.getBoundingClientRect = () => new win.DOMRect(80, 100, 200, 100);
   el('target').getBoundingClientRect = () => new win.DOMRect(50, 100, 30, 30);
   const text = el('target').appendChild(win.document.createElement('span'));

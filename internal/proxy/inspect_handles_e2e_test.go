@@ -110,17 +110,17 @@ func startInspectPage(t *testing.T, w, h int64, zoom string) context.Context {
 // API synchronously; without, the editor is still the loader's stand-in.
 func startInspectPageOpts(t *testing.T, w, h int64, zoom string, preload bool) context.Context {
 	t.Helper()
-	return startInspectPageWith(t, w, h, zoom, preload, inspectPage, "box-c")
+	return startInspectPageWith(t, w, h, zoom, preload, inspectPage, "box-c", 300*time.Second)
 }
 
 // startInspectFixture opens Inspect on a test's own page, with the editor
 // preloaded, at zoom 1. readyID names an element the page has once loaded.
 func startInspectFixture(t *testing.T, w, h int64, page, readyID string) context.Context {
 	t.Helper()
-	return startInspectPageWith(t, w, h, "1", true, page, readyID)
+	return startInspectPageWith(t, w, h, "1", true, page, readyID, 300*time.Second)
 }
 
-func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, page, readyID string) context.Context {
+func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, page, readyID string, timeout time.Duration) context.Context {
 	t.Helper()
 	editorReady := "c.__devtool_style_editor"
 	if preload {
@@ -140,7 +140,7 @@ func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, p
 	t.Cleanup(allocCancel)
 	ctx, cancel := cdp.NewContext(allocCtx)
 	t.Cleanup(cancel)
-	ctx, tcancel := context.WithTimeout(ctx, 300*time.Second)
+	ctx, tcancel := context.WithTimeout(ctx, timeout)
 	t.Cleanup(tcancel)
 	var ignored any
 	require.NoError(t, cdp.Run(ctx,
@@ -151,7 +151,7 @@ func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, p
 		  return !!(c && `+editorReady+` && c.__devtool_transform && c.__devtool_palette &&
 		    c.document.getElementById('`+readyID+`') && host && host.shadowRoot &&
 		    window.__devtool_indicator && window.__devtool_indicator.state.panel);
-		})()`, nil, cdp.WithPollingTimeout(30*time.Second)),
+		})()`, nil, cdp.WithPollingTimeout(min(timeout, 30*time.Second))),
 		cdp.Evaluate(inspectJS, &ignored),
 		cdp.Evaluate(`document.documentElement.style.zoom = '`+zoom+`'`, &ignored)))
 	return ctx
@@ -453,16 +453,27 @@ const inspectBindings = `
   }
 `
 
+// Bound the CDP round trip as well as the in-page timer. A blocked
+// renderer cannot run the timer or return a synchronous evaluation.
+func (s inspectScenario) eval(body string, out any) {
+	s.t.Helper()
+	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
+	defer cancel()
+	evalJSON(ctx, s.t, inspectBindings+body, out)
+}
+
 func (s inspectScenario) check(body string) {
 	s.t.Helper()
 	var ok bool
-	evalJSON(s.ctx, s.t, inspectBindings+body, &ok)
+	s.eval(body, &ok)
 	require.True(s.t, ok, body)
 }
 
 func (s inspectScenario) wait(body string) {
 	s.t.Helper()
-	require.NoError(s.t, cdp.Run(s.ctx, cdp.Poll("(function(){"+inspectBindings+body+"})()", nil,
+	ctx, cancel := context.WithTimeout(s.ctx, 6*time.Second)
+	defer cancel()
+	require.NoError(s.t, cdp.Run(ctx, cdp.Poll("(function(){"+inspectBindings+body+"})()", nil,
 		cdp.WithPollingTimeout(5*time.Second))), body)
 }
 
@@ -477,7 +488,7 @@ func (s inspectScenario) attachments(count int) []string {
 	s.t.Helper()
 	s.wait(fmt.Sprintf("return ind.state.attachments.length >= %d;", count))
 	var blocks []string
-	evalJSON(s.ctx, s.t, inspectBindings+`
+	s.eval(`
 	  return ind.state.attachments.map(function(a) {
 	    return a.type === 'style-edit' ? ind.formatStyleEdit(a.data) : ind.formatStyleRuleEdit(a.data);
 	  });`, &blocks)

@@ -569,6 +569,23 @@ describe('Inspect E6: Show at this width (two-runtime MessageChannel)', () => {
     expect(frame.fs.commitEdit('color', 'rgb(1, 2, 3)')).toBeNull();
   });
 
+  it('allows a preview reload without prompting for edits owned by the main editor', async () => {
+    const { main, frame } = await setupPair({ multi: true });
+    frame.se.editProperty('padding', '24px');
+    await flush(30);
+    const client = frame.fs.getFrameClient();
+    expect(client.inFlight).toHaveLength(0);
+    expect(client.syncedChanges).toContainEqual(expect.objectContaining({ property: 'padding', current: '24px' }));
+
+    const unload = new frame.win.Event('beforeunload', { cancelable: true });
+    frame.win.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+    expect(frame.attached).toEqual([]);
+    for (const id of ['a', 'b']) {
+      expect(main.se.getChanges(main.el(id))[0].current).toBe('24px');
+    }
+  });
+
   it('after a reload, a new epoch starts and resyncs, and messages from the old epoch are ignored', async () => {
     const { main, frame, session } = await setupPair();
     const epoch1 = session.epoch;

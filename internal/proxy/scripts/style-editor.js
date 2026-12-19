@@ -289,6 +289,10 @@
 
   function totalPendingChanges() {
     if (state.frameClient) return state.frameClient.syncedChanges.length;
+    return localPendingChanges();
+  }
+
+  function localPendingChanges() {
     var total = 0;
     for (var i = 0; i < state.ledgers.length; i++) {
       total += state.ledgers[i].changes.length + state.ledgers[i].requests.length;
@@ -21377,7 +21381,6 @@
     hint.textContent = m.file ? '→ ' + m.file.split('/').pop() + ':' + m.line :
       m.to || m.add ? '→ class ' + (m.to || m.add) : 'unmapped';
     if (hint.textContent === 'unmapped') hint.style.textDecoration = 'underline dotted';
-    if (width) hint.textContent = width + (changes[0].sourceMap ? ' · ' + hint.textContent : '');
     hint.title = m.nestedLine ? m.file + ':' + m.line +
       ' (nested rule; the selector in source is written relative to its parent) ' + m.nestedLine :
       m.reason || m.file || hint.textContent;
@@ -22276,7 +22279,9 @@
   // panel; when the panel itself unloads with the page (no agnt shell
   // around it), the browser is asked to confirm leaving.
   window.addEventListener('beforeunload', function(e) {
-    if (totalPendingChanges() === 0 && !mappingSends.length) return;
+    // The preview displays synced changes owned by the main editor. They
+    // survive a frame reload and must not trigger a leave-page prompt.
+    if (localPendingChanges() === 0 && !mappingSends.length) return;
     try {
       attachPending();
       mappingSends.slice().forEach(function(send) { send(); });
