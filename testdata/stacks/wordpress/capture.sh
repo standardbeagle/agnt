@@ -80,6 +80,11 @@ stack=${1:-Playground}
 mode=${2:---capture}
 case "$mode" in --capture|--test) ;; *) exit 2 ;; esac
 golden="$root/golden"
+test_stack=$stack
+if [[ $stack == PluginPlayground ]]; then
+    stack=Playground
+    golden+=-plugin
+fi
 case "$stack" in
     Playground) base=http://127.0.0.1:9480 ;;
     Apache)
@@ -94,7 +99,7 @@ case "$stack" in
             export WP_IMAGE_TAG
         fi
         ;;
-    *) echo "usage: $0 [Playground|Apache] [--capture|--test]" >&2; exit 2 ;;
+    *) echo "usage: $0 [Playground|PluginPlayground|Apache] [--capture|--test]" >&2; exit 2 ;;
 esac
 work=$(mktemp -d "$root/.capture.XXXXXXXX")
 pid=
@@ -121,11 +126,19 @@ playground() {
     local args=(server --port=9480 "--wp=$wp" "--blueprint=$work/blueprint.json")
     # latest is supported by preferredVersions, but --php takes numeric minors.
     if [[ $php != latest ]]; then args+=("--php=$php"); fi
-    python3 - "$root/blueprint.json" "$theme" "$wp" "$php" > "$work/blueprint.json" <<'PY'
-import json, sys
+    python3 - "$root/blueprint.json" "$theme" "$wp" "$php" "$test_stack" "$root/../../../internal/provenance/wpplugin/agnt-provenance.php" > "$work/blueprint.json" <<'PY'
+import json, pathlib, sys
 bp = json.load(open(sys.argv[1]))
 bp['steps'][0]['themeFolderName'] = sys.argv[2]
 bp['preferredVersions'] = dict(wp=sys.argv[3], php=sys.argv[4])
+if sys.argv[5] == 'PluginPlayground':
+    bp['steps'][:0] = [
+        dict(step='defineWpConfigConsts', consts=dict(WP_ENVIRONMENT_TYPE='development')),
+        dict(step='writeFile', path='/wordpress/wp-content/mu-plugins/agnt-provenance.php',
+             data=open(sys.argv[6]).read()),
+    ]
+    seed = pathlib.Path(sys.argv[1]).with_name('seed-plugin.php').read_text()
+    bp['steps'].append(dict(step='runPHP', code="<?php require '/wordpress/wp-load.php';" + seed.removeprefix('<?php')))
 json.dump(bp, sys.stdout)
 PY
     for dir in "$root"/themes/* "$root"/plugins/*; do
@@ -183,7 +196,7 @@ for theme in "${themes[@]}"; do
     grep -Fq "/themes/$theme/" "$work/front" || { echo "Expected $theme on $base" >&2; exit 1; }
     if [[ $mode == --test ]]; then
         AGNT_STACK_WP_URL="$base" AGNT_STACK_WP_THEME="$theme" \
-            go test -count=1 -tags stacke2e -run "^TestStack_WordPress${stack}$" ./internal/provenance/ || failed=1
+            go test -count=1 -tags stacke2e -run "^TestStack_WordPress${test_stack}$" ./internal/provenance/ || failed=1
     else
         out="$work/$theme"
         fetch

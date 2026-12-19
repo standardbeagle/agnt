@@ -47,7 +47,7 @@ it('matches the Go markup and token lines in element and style attachments', asy
   ind.togglePanel(true);
   let expected = '';
   for (const name of ['mapped','inferred','candidates','not-found','content','tokens',
-    'partial','partial-total','partial-miss','theme-assumed','content-enclosing','tokens-variations','tokens-error']) {
+    'partial','partial-total','partial-miss','theme-assumed','content-enclosing','tokens-variations','tokens-error','wordpress-plugin']) {
     const base = 'cmd/agnt/testdata/style-edit/markup-' + name;
     const data = JSON.parse(read(base + '.json'));
     expect(valid(data.markup), name).toBe(true);

@@ -1,0 +1,17 @@
+{
+  "type": "element",
+  "selector": ".fixture-card",
+  "tag": "article",
+  "markup": {
+    "enclosing": {
+      "status": "mapped",
+      "method": "agnt-annotation",
+      "chain": ["template-parts/content-card.php"]
+    },
+    "file": {
+      "status": "mapped",
+      "method": "agnt-annotation",
+      "path": "template-parts/content-card.php"
+    }
+  }
+}

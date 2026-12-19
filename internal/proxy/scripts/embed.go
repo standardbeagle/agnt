@@ -293,6 +293,9 @@ var (
 	//go:embed api.js
 	apiJS string
 
+	//go:embed markup-walk.js
+	markupWalkJS string
+
 	//go:embed provenance.js
 	provenanceJS string
 
@@ -440,7 +443,8 @@ var moduleOrder = []moduleEntry{
 	// Shared role: the content frame analyses and draws, the shell formats
 	// the text the AI gets.
 	{"page-structure", []string{"utils", "page-dom", "layout"}},
-	{"provenance", []string{"core"}},
+	{"markup-walk", nil},
+	{"provenance", []string{"core", "markup-walk"}},
 	{"interactive", []string{"utils"}},
 	{"capture", []string{"utils"}},
 	{"accessibility", []string{"utils", "page-dom"}},
@@ -600,7 +604,7 @@ var moduleOrder = []moduleEntry{
 	{"responsive-mode", []string{"responsive"}},
 	{"api", []string{
 		"core", "frames", "utils", "overlay", "inspection", "tree", "visual",
-		"layout", "page-structure", "provenance", "interactive", "capture", "accessibility",
+		"layout", "page-structure", "markup-walk", "provenance", "interactive", "capture", "accessibility",
 		"audit-quality", "audit-api", "audit-loading", "audit-animations", "audit-design", "audit-report", "interaction", "mutation",
 		"voice", "indicator", "sketch", "board", "design", "walkthrough", "palette",
 		"diagnostics", "session", "store", "content",
@@ -731,6 +735,7 @@ var moduleScript = map[string]string{
 	"visual":                visualJS,
 	"layout":                layoutJS,
 	"page-structure":        pageStructureJS,
+	"markup-walk":           markupWalkJS,
 	"provenance":            provenanceJS,
 	"interactive":           interactiveJS,
 	"capture":               captureJS,

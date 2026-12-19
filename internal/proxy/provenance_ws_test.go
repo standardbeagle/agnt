@@ -100,3 +100,22 @@ func TestProvenanceWordPressProxy(t *testing.T) {
 		})
 	}
 }
+
+func TestWordPressAnnotationAction(t *testing.T) {
+	ps := newGateProxy(t)
+	require.NoError(t, os.WriteFile(filepath.Join(ps.Path, "style.css"), []byte("Theme Name: Demo"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(ps.Path, "index.php"), nil, 0600))
+	c, stub := newGateConn(t, ps, true)
+	dispatch(c, &wsMessage{Type: "provenance_request", Data: map[string]any{
+		"action": "annotation", "request_id": "paths",
+		"params": map[string]any{"paths": []string{"theme:index.php", "theme:missing.php", "core:wp-load.php"}},
+	}})
+	require.Eventually(t, func() bool { return stub.count() == 1 }, 3*time.Second, time.Millisecond)
+	require.Equal(t, []any{
+		map[string]any{"status": "ok", "path": "index.php"},
+		map[string]any{"status": "not_found", "path": ""},
+		map[string]any{"status": "outside_project", "path": ""},
+	}, stub.frames(t)[0]["result"])
+	_, err := ps.provenanceResult("annotation", nil)
+	require.ErrorContains(t, err, "requires paths")
+}

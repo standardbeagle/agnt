@@ -1,6 +1,6 @@
 # Agnt Fixture WordPress
 
-This synthetic site exercises native WordPress provenance without an annotator.
+This synthetic site exercises native WordPress provenance with and without an annotator.
 The block theme uses template parts, a Query Loop, a custom page template and
 four CSS variables. The classic child inherits its parent's enqueue hook and
 specific templates. Its own index handles the posts page and missing page.
@@ -14,11 +14,12 @@ Go from go.mod, Bash, Python 3, curl, setsid, OpenSSL, diff and Docker Compose
 v2. Podman needs a compatible Compose provider and `ENGINE=podman` for direct
 Apache captures. Keep loopback ports 9480 and 9481 free.
 
-Generate both sets only when intentionally updating the baseline.
+Generate the baselines only when intentionally updating the baseline.
 
 ```bash
 testdata/stacks/wordpress/capture.sh Playground --capture
 testdata/stacks/wordpress/capture.sh Apache --capture
+testdata/stacks/wordpress/capture.sh PluginPlayground --capture
 ```
 
 Run the comparisons on new installations without updating the baseline.
@@ -28,7 +29,7 @@ make test-stacks
 ```
 
 For one runtime use `testdata/stacks/wordpress/capture.sh Playground --test`
-or replace Playground with Apache. Each invocation runs all three themes,
+or replace Playground with Apache or PluginPlayground. Each invocation runs all three themes,
 starting the server before invoking Go and stopping it afterwards. For an
 already seeded site, select the theme and matching test explicitly.
 
@@ -86,6 +87,17 @@ The assigned page uses slug `latum` so a slug match cannot select
 yielding `page-template-templatesfull-width-php`. REST retains the path
 `templates/full-width.php`. The scripts fetch the hidden note's canonical URL evidence
 without requesting a nonexistent note item endpoint.
+
+## PluginPlayground
+
+This mode sets `WP_ENVIRONMENT_TYPE` to `development` in the disposable
+blueprint and writes the shipped PHP file to the mu-plugins directory.
+The block footer is a Site Editor override (ID 901) with the file’s content.
+Each theme’s `plugin` expectations name the part spans, page record and
+ordered post IDs. `TestStack_WordPressPluginPlayground` compares the live
+output with `golden-plugin/` and checks that removing the annotation comments
+restores the original HTML bytes. In both classic themes, title-part markers
+are literal text in the DOM. The walk reports that visible change.
 
 ## Licence
 

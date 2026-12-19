@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +27,16 @@ type wpPageWant struct {
 	TemplateClass string
 }
 
+type wpPluginWant struct {
+	Header, Footer, Card, LiteralTitle string
+	Pages                              map[string]struct {
+		Template string
+		Posts    []int
+	}
+}
+
 type wpThemeWant struct {
+	Plugin      wpPluginWant
 	Theme, Rule Claim
 	Files       map[string]Claim
 	Pages       map[string]wpPageWant
@@ -38,6 +48,24 @@ type wpThemeWant struct {
 
 func TestStack_WordPressPlayground(t *testing.T) {
 	checkWPStack(t, "golden")
+}
+
+func TestStack_WordPressPluginPlayground(t *testing.T) {
+	checkWPStack(t, "golden-plugin")
+	base := strings.TrimRight(os.Getenv("AGNT_STACK_WP_URL"), "/")
+	for _, route := range []string{"/wp-json/wp/v2/posts/103?_fields=content", "/feed/", "/lorem/embed/", "/robots.txt"} {
+		t.Run(route, func(t *testing.T) {
+			body, err := exec.Command("curl", "-q", "--noproxy", "*", "-fsS", "--max-time", "30", base+route).Output()
+			if err != nil || len(body) == 0 {
+				t.Fatalf("empty response or request failed for %s: %v", route, err)
+			}
+			for _, marker := range []string{"agnt-template ", "BEGIN db:", "BEGIN theme:", "BEGIN parent-theme:", "BEGIN core:", "BEGIN plugin:"} {
+				if strings.Contains(string(body), marker) {
+					t.Errorf("unexpected %q on %s", marker, route)
+				}
+			}
+		})
+	}
 }
 
 func TestStack_WordPressApache(t *testing.T) {
@@ -110,6 +138,9 @@ func checkWPStack(t *testing.T, golden string) {
 	for page, expected := range want.Pages {
 		t.Run(theme+"/"+page, func(t *testing.T) {
 			checkWPPage(t, root, live, page, want, expected)
+			if golden == "golden-plugin" {
+				checkPluginOutput(t, root, live, theme, page, want)
+			}
 		})
 	}
 }
@@ -302,5 +333,74 @@ func checkWPPage(t *testing.T, root, live, page string, want wpThemeWant, expect
 		if declared != token.Declared {
 			t.Errorf("%s declared %q, want %q", name, declared, token.Declared)
 		}
+	}
+}
+
+// Check the raw output too. HTML parsers treat the title markers as text,
+// and move comments around the document boundary.
+func checkPluginOutput(t *testing.T, root, live, theme, page string, want wpThemeWant) {
+	t.Helper()
+	plugin := want.Plugin
+	expected := plugin.Pages[page]
+	raw := wpRead(t, live, page+".html")
+	plain := wpRead(t, filepath.Join(wpFixture, "golden", theme), page+".html")
+	marker := regexp.MustCompile(`<!-- (BEGIN|END|agnt-template) ([^ >]+) -->`)
+	if marker.ReplaceAllString(raw, "") != plain {
+		t.Error("plugin changed output outside annotation comments")
+	}
+	var stack, records, posts []string
+	counts := map[string]int{}
+	for _, m := range marker.FindAllStringSubmatch(raw, -1) {
+		path := m[2]
+		if strings.Contains(path, "--") {
+			t.Fatal("unsafe comment path", path)
+		}
+		switch m[1] {
+		case "agnt-template":
+			records = append(records, path)
+		case "BEGIN":
+			stack = append(stack, path)
+			counts[path]++
+			if strings.HasPrefix(path, "db:post/") {
+				posts = append(posts, path)
+			}
+		case "END":
+			if len(stack) == 0 || stack[len(stack)-1] != path {
+				t.Fatalf("END %s with stack %v", path, stack)
+			}
+			stack = stack[:len(stack)-1]
+		}
+	}
+	if len(stack) > 0 || !slices.Equal(records, []string{expected.Template}) {
+		t.Errorf("open spans %v, records %v, want %s", stack, records, expected.Template)
+	}
+	wanted := map[string]int{plugin.Header: 1, plugin.Footer: 1}
+	if n := want.Pages[page].Elements["card"]; n > 0 {
+		wanted[plugin.Card] = n
+	}
+	if title := plugin.LiteralTitle; title != "" {
+		wanted[title] = 1
+		if !strings.Contains(raw, "<title><!-- BEGIN "+title+" -->") {
+			t.Error("missing literal title annotation")
+		}
+	}
+	layout := Layout(root)
+	for logical := range wanted {
+		if strings.HasPrefix(logical, "db:") {
+			continue
+		}
+		got := layout.Annotations(want.Theme.Path, []string{logical})[0]
+		if got.Status != "ok" {
+			t.Errorf("live annotation %q: %s", logical, got.Status)
+		}
+	}
+	var ids []string
+	for _, id := range expected.Posts {
+		p := "db:post/" + strconv.Itoa(id)
+		ids = append(ids, p)
+		wanted[p]++
+	}
+	if !maps.Equal(counts, wanted) || !slices.Equal(posts, ids) {
+		t.Errorf("got spans %v posts %v, want %v posts %v", counts, posts, wanted, ids)
 	}
 }

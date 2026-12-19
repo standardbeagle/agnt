@@ -1,5 +1,21 @@
 {
   "agnt-fixture-block": {
+    "plugin": {
+      "header": "theme:parts/header.html",
+      "footer": "db:wp_template_part/901",
+      "card": "theme:parts/card.html",
+      "pages": {
+        "front": {"template": "core:wp-includes/template-canvas.php", "posts": [101]},
+        "posts": {"template": "core:wp-includes/template-canvas.php", "posts": [108, 103]},
+        "single": {"template": "core:wp-includes/template-canvas.php", "posts": [103]},
+        "page": {"template": "core:wp-includes/template-canvas.php", "posts": [104]},
+        "assigned": {"template": "core:wp-includes/template-canvas.php", "posts": [105]},
+        "book": {"template": "core:wp-includes/template-canvas.php", "posts": [106]},
+        "note": {"template": "core:wp-includes/template-canvas.php", "posts": [107]},
+        "category": {"template": "core:wp-includes/template-canvas.php", "posts": [108, 103]},
+        "404": {"template": "core:wp-includes/template-canvas.php", "posts": []}
+      }
+    },
     "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-block", "reason": "theme"},
     "sourceClaims": ["wp-body-class-template-pattern", "wp-locate-template-child-per-name", "wp-template-part-render", "wp-block-post-content"],
     "rule": {"status": "mapped", "method": "static-root", "path": "wp-content/themes/agnt-fixture-block/assets/css/extra.css", "line": 1},
@@ -65,6 +81,23 @@
     }
   },
   "agnt-fixture-classic": {
+    "plugin": {
+      "header": "theme:header.php",
+      "footer": "theme:footer.php",
+      "card": "theme:template-parts/content-card.php",
+      "literalTitle": "theme:template-parts/title.php",
+      "pages": {
+        "front": {"template": "theme:page.php", "posts": [101]},
+        "posts": {"template": "theme:index.php", "posts": [108, 103]},
+        "single": {"template": "theme:single-post.php", "posts": [103]},
+        "page": {"template": "theme:page.php", "posts": [104]},
+        "assigned": {"template": "theme:templates/full-width.php", "posts": [105]},
+        "book": {"template": "theme:single.php", "posts": [106]},
+        "note": {"template": "theme:single.php", "posts": [107]},
+        "category": {"template": "theme:archive.php", "posts": [108, 103]},
+        "404": {"template": "theme:index.php", "posts": []}
+      }
+    },
     "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-classic", "reason": "theme"},
     "sourceClaims": ["wp-body-class-template-pattern", "wp-locate-template-child-per-name"],
     "rule": {"status": "mapped", "method": "static-root", "path": "wp-content/themes/agnt-fixture-classic/style.css", "line": 5},
@@ -124,6 +157,23 @@
     }
   },
   "agnt-fixture-classic-child": {
+    "plugin": {
+      "header": "parent-theme:header.php",
+      "footer": "parent-theme:footer.php",
+      "card": "parent-theme:template-parts/content-card.php",
+      "literalTitle": "parent-theme:template-parts/title.php",
+      "pages": {
+        "front": {"template": "parent-theme:page.php", "posts": [101]},
+        "posts": {"template": "theme:index.php", "posts": [108, 103]},
+        "single": {"template": "parent-theme:single-post.php", "posts": [103]},
+        "page": {"template": "parent-theme:page.php", "posts": [104]},
+        "assigned": {"template": "parent-theme:templates/full-width.php", "posts": [105]},
+        "book": {"template": "parent-theme:single.php", "posts": [106]},
+        "note": {"template": "parent-theme:single.php", "posts": [107]},
+        "category": {"template": "parent-theme:archive.php", "posts": [108, 103]},
+        "404": {"template": "theme:index.php", "posts": []}
+      }
+    },
     "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-classic-child", "reason": "theme"},
     "sourceClaims": ["wp-body-class-template-pattern", "wp-locate-template-child-per-name"],
     "rule": {"status": "mapped", "method": "static-root", "path": "wp-content/themes/agnt-fixture-classic/style.css", "line": 5},

@@ -30,6 +30,7 @@ const (
 	assignedPHP
 	templateHeader
 	hierarchyPHP
+	annotation
 )
 
 type limits struct{ files, bytes, entries int }
@@ -102,7 +103,7 @@ func (r Reader) eligible(rel string, op Op) bool {
 			}
 		case assignedPHP:
 			return path.Ext(s) == ".php"
-		case Template:
+		case Template, annotation:
 			dir, ext := path.Dir(s), path.Ext(s)
 			if ext == ".php" && (dir == "." || strings.HasPrefix(s, "template-parts/") || strings.HasPrefix(s, "patterns/") || strings.HasPrefix(s, "templates/")) || ext == ".html" && slices.Contains([]string{"templates", "parts", "block-templates", "block-template-parts"}, dir) {
 				return true
@@ -112,7 +113,7 @@ func (r Reader) eligible(rel string, op Op) bool {
 		}
 	}
 	for _, dir := range l.Plugins {
-		if under(rel, dir) != "" && (op == CSS && cssExt(rel) || op == Template && (path.Ext(rel) == ".php" || path.Ext(rel) == ".html")) {
+		if under(rel, dir) != "" && (op == annotation && path.Ext(rel) == ".php" || op == CSS && cssExt(rel) || op == Template && (path.Ext(rel) == ".php" || path.Ext(rel) == ".html")) {
 			return true
 		}
 	}

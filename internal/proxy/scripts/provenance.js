@@ -52,7 +52,7 @@
     if (!current || current.url !== location.href || current.body !== document.body) {
       current = {
         url: location.href, body: document.body,
-        matches: new Map(), tokens: new Map()
+        matches: new Map(), annotations: new Map(), tokens: new Map()
       };
       current.context = cached(current, 'context');
     }
@@ -251,29 +251,86 @@
     return page.matches.get(key);
   }
 
+  // Page records describe the include, never an open span. For block
+  // themes the canvas is core plumbing, so keep the native HTML hierarchy.
+  async function annotation(page, walk, deadline) {
+    const method = 'agnt-annotation';
+    const span = walk.chain.length > 0;
+    const paths = span ? walk.chain : [walk.page];
+    const files = paths.filter(p => !/^db:(?:post|wp_template_part)\/[1-9]\d*$/.test(p));
+    const resolved = new Map();
+    if (files.length) {
+      const identity = await Promise.race([theme(page), deadline]);
+      const params = {theme_dir: identity.path || '', paths: files.map(p => decodeURIComponent(p))};
+      const key = JSON.stringify(params);
+      if (!page.annotations.has(key)) page.annotations.set(key, cached(page, 'annotation', params));
+      const results = await Promise.race([page.annotations.get(key), deadline]);
+      for (const [i, path] of files.entries()) {
+        const result = results[i];
+        if (result.status !== 'ok') {
+          const reason = result.status === 'outside_project' ? 'outside project' : 'not found';
+          const failure = miss(method, path + ': ' + reason);
+          return span ? {file: failure, enclosing: failure} : {enclosing: failure};
+        }
+        resolved.set(path, result.path);
+      }
+    }
+    const chain = paths.map(p => resolved.get(p) || p);
+    const enclosing = {status:'mapped', method, chain};
+    if (!span) {
+      if (walk.inferred) {
+        enclosing.status = 'inferred';
+        enclosing.reason = "value at agnt's template_include filter; a later filter at the same priority can change it";
+      }
+      return {enclosing};
+    }
+    return {enclosing, file:{status:'mapped', method, path:chain.at(-1)}};
+  }
+
   async function assemble(el, deadline) {
     const page = revision();
     const context = await Promise.race([page.context, deadline]);
-    if (context.stack !== 'wordpress') return context.hint ? {hint: context.hint} : {};
+    const walk = window.__devtool_markupWalk(el);
+    if (walk.reason) {
+      const failure = miss(context.stack === 'wordpress' ? 'agnt-annotation' : 'rails-annotation', walk.reason);
+      return {file:failure, enclosing:failure};
+    }
+    if (context.stack !== 'wordpress') {
+      const markup = context.hint ? {hint:context.hint} : {};
+      if (walk.notes.length) markup.notes = walk.notes;
+      return markup;
+    }
     const classes = Array.from(page.body.classList);
     const idClass = classes.find(c => /^(postid|page-id|attachmentid|attachment-id)-\d+$/.test(c));
     const id = idClass && Number(idClass.split('-').pop());
     page.id = Number.isSafeInteger(id) && id > 0 ? id : undefined;
-    const content = contentClaim(page, el);
-    if (!page.hierarchy) page.hierarchy = hierarchy(page, classes);
+    const post = walk.chain.findLast(p => /^db:post\/[1-9]\d*$/.test(p));
+    const content = post && Number.isSafeInteger(Number(post.slice(8))) ?
+      {status:'mapped', method:'agnt-annotation', source:{kind:'wp-post', id:Number(post.slice(8))}} : contentClaim(page, el);
+    const span = walk.chain.length > 0;
+    const annotated = span || (walk.page && walk.page !== 'core:wp-includes/template-canvas.php');
+    if (!annotated && !page.hierarchy) page.hierarchy = hierarchy(page, classes);
     const [identity, enclosing, file] = await Promise.allSettled([
-      theme(page), page.hierarchy, Promise.resolve().then(() => textMatch(page, el))
+      theme(page), annotated ? annotation(page, walk, deadline) : page.hierarchy,
+      span ? undefined : Promise.resolve().then(() => textMatch(page, el))
     ].map(work => Promise.race([work, deadline])));
     function claim(result, method) {
       return result.status === 'fulfilled' ? result.value : miss(method, result.reason?.message || 'lookup failed');
     }
     const markup = {theme: claim(identity, 'wp-theme-assets'), file: claim(file, 'text-match'), content};
-    if (identity.status === 'rejected' || markup.theme.path) {
+    if (annotated) {
+      if (enclosing.status === 'fulfilled') Object.assign(markup, enclosing.value);
+      else {
+        markup.enclosing = claim(enclosing, 'agnt-annotation');
+        if (span) markup.file = markup.enclosing;
+      }
+    } else if (identity.status === 'rejected' || markup.theme.path) {
       const {notes, ...template} = claim(enclosing, 'wp-hierarchy');
       markup.enclosing = template;
       if (notes) markup.notes = notes;
     }
-    if (context.hint) markup.hint = context.hint;
+    if (context.hint && !walk.page) markup.hint = context.hint;
+    if (walk.notes?.length) markup.notes = [...(markup.notes || []), ...walk.notes];
     if (content.source) markup.notes = [...(markup.notes || []), 'post-content output can include dynamic blocks and plugin filters'];
     return markup;
   }
@@ -402,6 +459,8 @@
       parts.push('Template search: ' + partialSearch(enclosing, reasonOnce(enclosing.reason)));
     } else if (enclosing && enclosing.method === 'wp-hierarchy' && enclosing.chain) {
       parts.push('template ' + enclosing.chain[0] + ', inferred from the template hierarchy; a plugin can change it through template_include');
+    } else if (enclosing?.method === 'agnt-annotation' && enclosing.chain && file?.method !== 'agnt-annotation') {
+      parts.push('template ' + enclosing.chain[0] + (enclosing.reason ? ', inferred: ' + enclosing.reason : ' (agnt annotation)'));
     } else if (enclosing && enclosing.items) {
       parts.push(candidates('template', enclosing));
     } else if (enclosing && enclosing.status === 'not_found') {
@@ -411,9 +470,10 @@
       else if (theme.items) parts.push(candidates('theme', theme));
       else addReason(theme.reason);
     }
-    if (hint) parts.push('to add template mapping, put ' + hint.setting + ' in ' + hint.file);
+    if (hint) parts.push('to add template mapping, put ' + hint.setting + ' in ' + hint.file + (hint.why ? '. ' + hint.why : ''));
     if (file && file.path) {
       const how = file.method === 'rails-annotation' ? "Rails view annotation: the element is in this file's output" :
+        file.method === 'agnt-annotation' ? "agnt annotation: the element is in this output" :
         file.status === 'inferred' && reasonOnce(file.reason) ? 'inferred: ' + file.reason : file.method;
       let description = file.path + ' (' + how + ')';
       if (line && line.search?.complete !== false && line.count === 1 && line.items[0].line) description += ', likely line ' + line.items[0].line + ' (text match, 1 match)';
@@ -459,7 +519,7 @@
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;padding:8px;font-size:12px;overflow-wrap:anywhere';
     if (ui) row.style.color = ui.TOKENS.colors.textMuted;
-    row.textContent = 'Map elements to templates: ' + setting + ' in ' + file;
+    row.textContent = 'Map elements to templates: ' + setting + ' in ' + file + (markup.hint.why ? '. ' + markup.hint.why : '');
     function action(label, click) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -481,7 +541,9 @@
       row.remove();
     });
     action('Ask AI to add it', () => {
-      const text = 'Please add `' + setting + '` to `' + file + '`. It is a development-only setting that lets agnt map page elements to templates. Change nothing else.';
+      const text = setting.startsWith('agnt wordpress plugin > ') ?
+        'Please install the development-only agnt mu-plugin in ' + file + ' using `' + setting + '`. ' + (markup.hint.why || '') :
+        'Please add `' + setting + '` to `' + file + '`. It is a development-only setting that lets agnt map page elements to templates. Change nothing else.';
       if (draft) draft(text);
       else {
         const indicator = window.__devtool_indicator;

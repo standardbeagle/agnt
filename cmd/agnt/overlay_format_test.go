@@ -1480,7 +1480,7 @@ func TestFormatOversizedPanelRefusal(t *testing.T) {
 
 func TestFormatMarkupGolden(t *testing.T) {
 	for _, name := range []string{"mapped", "inferred", "candidates", "not-found", "content", "tokens",
-		"partial", "partial-total", "partial-miss", "theme-assumed", "content-enclosing", "tokens-variations", "tokens-error", "new-rule"} {
+		"partial", "partial-total", "partial-miss", "theme-assumed", "content-enclosing", "tokens-variations", "tokens-error", "wordpress-plugin", "new-rule"} {
 		t.Run(name, func(t *testing.T) {
 			base := filepath.Join("testdata", "style-edit", "markup-"+name)
 			raw, err := os.ReadFile(base + ".json")

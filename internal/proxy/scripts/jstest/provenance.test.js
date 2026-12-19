@@ -50,7 +50,7 @@ function boot(page = 'single', theme = 'block', options = {}) {
     if (options.failure || type === 'note') return new Response(null, {status:404});
     return jsonResponse(JSON.parse(golden((route.includes('/types/') ? 'type-' + type : page) + '.json')));
   });
-  rt = loadModules(['shadow-root', 'provenance'], {
+  rt = loadModules(['shadow-root', 'markup-walk', 'provenance'], {
     html: golden(page + '.html'), url:'http://wp.test/',
     before(win) {
       win.fetch = fetch;

@@ -1945,6 +1945,12 @@ func formatMarkupLine(m provenance.Markup) string {
 		parts = append(parts, "Template search: "+markupPartialSearch(e, reasonOnce(e.Reason)))
 	case e != nil && e.Method == "wp-hierarchy" && len(e.Chain) > 0:
 		parts = append(parts, "template "+e.Chain[0]+", inferred from the template hierarchy; a plugin can change it through template_include")
+	case e != nil && e.Method == "agnt-annotation" && len(e.Chain) > 0 && (f == nil || f.Method != "agnt-annotation"):
+		suffix := " (agnt annotation)"
+		if e.Reason != "" {
+			suffix = ", inferred: " + e.Reason
+		}
+		parts = append(parts, "template "+e.Chain[0]+suffix)
 	case e != nil && len(e.Items) > 0:
 		parts = append(parts, candidates("template", e))
 	case e != nil && e.Status == provenance.NotFound:
@@ -1959,13 +1965,19 @@ func formatMarkupLine(m provenance.Markup) string {
 		}
 	}
 	if h := m.Hint; h != nil {
-		parts = append(parts, "to add template mapping, put "+h.Setting+" in "+h.File)
+		hint := "to add template mapping, put " + h.Setting + " in " + h.File
+		if h.Why != "" {
+			hint += ". " + h.Why
+		}
+		parts = append(parts, hint)
 	}
 	switch {
 	case f != nil && f.Path != "":
 		how := f.Method
 		if how == "rails-annotation" {
 			how = "Rails view annotation: the element is in this file's output"
+		} else if how == "agnt-annotation" {
+			how = "agnt annotation: the element is in this output"
 		} else if f.Status == provenance.Inferred && reasonOnce(f.Reason) != "" {
 			how = "inferred: " + f.Reason
 		}

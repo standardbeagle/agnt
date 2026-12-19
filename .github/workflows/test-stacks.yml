@@ -63,6 +63,11 @@ jobs:
         env:
           AGNT_WP_DRIFT: ${{ runner.temp }}/wp-drift
         run: testdata/stacks/wordpress/capture.sh Playground --test
+      - name: Capture and compare Playground with the dev plugin
+        if: success() || failure()
+        env:
+          AGNT_WP_DRIFT: ${{ runner.temp }}/wp-drift
+        run: testdata/stacks/wordpress/capture.sh PluginPlayground --test
       - name: Report weekly Playground drift
         if: failure() && github.event.schedule == '41 5 * * 0'
         env:

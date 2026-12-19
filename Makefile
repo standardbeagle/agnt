@@ -309,6 +309,7 @@ test-stacks:
 	@set -e; \
 	if command -v node >/dev/null && command -v npx >/dev/null; then \
 		testdata/stacks/wordpress/capture.sh Playground --test; \
+		testdata/stacks/wordpress/capture.sh PluginPlayground --test; \
 	else echo "SKIPPED WordPress Playground (requires Node and npx)"; fi; \
 	if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then \
 		ENGINE=docker testdata/stacks/wordpress/capture.sh Apache --test; \

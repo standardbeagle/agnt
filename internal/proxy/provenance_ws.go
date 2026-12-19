@@ -27,6 +27,7 @@ func (ps *ProxyServer) provenanceResult(action string, params map[string]any) (a
 		return nil, errors.New("proxy has no project directory")
 	}
 	var p struct {
+		Paths       []string                   `json:"paths"`
 		ContentBase string                     `json:"content_base"`
 		AssetURLs   []string                   `json:"asset_urls"`
 		ThemeDir    string                     `json:"theme_dir"`
@@ -44,6 +45,11 @@ func (ps *ProxyServer) provenanceResult(action string, params map[string]any) (a
 	switch action {
 	case "context":
 		return layout, nil
+	case "annotation":
+		if p.Paths == nil {
+			return nil, errors.New("annotation requires paths")
+		}
+		return layout.Annotations(p.ThemeDir, p.Paths), nil
 	case "theme":
 		if p.AssetURLs == nil {
 			return nil, errors.New("theme requires asset_urls, including an empty array when no assets loaded")
@@ -73,6 +79,6 @@ func (ps *ProxyServer) provenanceResult(action string, params map[string]any) (a
 	case "rule":
 		return layout.RuleSearch(p.RuleRequest), nil
 	default:
-		return nil, errors.New("unknown provenance action; use context, theme, hierarchy, text_match, rule or token")
+		return nil, errors.New("unknown provenance action; use annotation, context, theme, hierarchy, text_match, rule or token")
 	}
 }

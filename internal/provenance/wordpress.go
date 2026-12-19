@@ -17,6 +17,7 @@ import (
 )
 
 type ProjectLayout struct {
+	Hint    *Hint      `json:"hint,omitempty"`
 	Stack   string     `json:"stack"`
 	Kind    string     `json:"layout"`
 	Themes  []ThemeRef `json:"themes"`
@@ -192,7 +193,9 @@ func Layout(root string) ProjectLayout {
 			}
 		}
 	}
-	if data, err := r.ReadNamed(".wp-env.json"); err == nil {
+	data, envErr := r.ReadNamed(".wp-env.json")
+	l.Hint = pluginHint(l.Kind, envErr == nil)
+	if envErr == nil {
 		for _, mount := range wpMounts(data, filepath.Base(abs)) {
 			if time.Now().After(deadline) {
 				l.partial = true
