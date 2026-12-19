@@ -8,7 +8,7 @@ style-edit: .card
     applies: only :hover; write it in a :hover rule for these 2 elements, leaving the base rule alone
     rule: .card in /styles.css sets opacity: var(--visible); there is no :hover rule for it yet
   margin: 10px → 8px (base style) — revert the earlier change
-    rule: .card in /styles.css sets margin: 8px
+    rule: restore margin: 8px in .card in /styles.css
   background-color: white → #ede9fe (base style)
     rule: .card sets background-color: white
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) → repeat(auto-fill, minmax(210px, 1fr)) (base style)

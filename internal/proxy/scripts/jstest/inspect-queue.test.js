@@ -1010,13 +1010,12 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     expect(t.se.getChanges()).toEqual([]);
     expect(t.attached[0].data.changes[0].current).toBe('20px');
     const msg = t.format(t.attached[1].data);
-    expect(msg).toMatch(/Revert .*#a.*padding.*20px.*4px/);
-    expect(msg).toContain('rule: .card');
+    expect(msg).toContain('rule: restore padding: 4px in .card');
     expect(sentEdits()).toHaveLength(0);
   });
 
   it('reverting a second attachment restores the first attached value', async () => {
-    const t = await boot();
+    const t = await boot({ withIndicator: true });
     t.se.open(t.el('a'));
     await tick(10);
     palEdit(t, 'padding', '20');
@@ -1026,7 +1025,8 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
     undo(t);
     expect(t.el('a').style.padding).toBe('20px');
     expect(t.se.getChanges()).toMatchObject([{ kind: 'revert', original: '24px', current: '20px' }]);
-    expect(t.attached).toHaveLength(2);
+    attach(t);
+    expect(t.format(t.attached[2].data)).toContain('rule: restore padding: 20px for this element');
     expect(sentEdits()).toHaveLength(0);
   });
 

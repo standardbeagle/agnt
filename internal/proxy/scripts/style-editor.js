@@ -5796,14 +5796,14 @@
       }
       return String(v || '').trim();
     } catch (e) {
-      return '';
+      return null;
     }
   }
 
   // A dormant selector or condition cannot affect computed style. In that
   // case check the declaration against the other rules in the target scope.
-  function checkRuleInScope(scope, rule, property, value, priority, members, kept) {
-    if (!scope) return runToggleCheckOnRule(rule, property, value, priority, members, kept);
+  function checkRuleInScope(scope, rule, property, value, priority, members, kept, original) {
+    if (!scope) return runToggleCheckOnRule(rule, property, value, priority, members, kept, original);
     var live = [], effective = [], losing = [], lifted = [];
     var inactiveMedia = scope.indexOf('@media ') === 0 && typeof window.matchMedia === 'function' && !window.matchMedia(scopeCondition(scope).slice(7)).matches;
     members.forEach(function(el) {
@@ -5817,18 +5817,28 @@
       }
     });
     try {
-      var result = runToggleCheckOnRule(rule, property, value, priority, live, []);
+      var result = runToggleCheckOnRule(rule, property, value, priority, live, [], original);
       return { effective: effective.concat(result.effective), losing: losing.concat(result.losing) };
     } finally {
       lifted.forEach(function(item) { setScopedValue(item.el, scope, property, item.value); });
     }
   }
 
-  // runToggleCheckOnRule tests whether the edited declaration on `rule`
-  // actually wins on each connected member by removing agnt's declaration for
-  // a moment in the same synchronous task and putting it back. A member counts
-  // as effective ONLY if removing the declaration changes its computed value.
-  function runToggleCheckOnRule(rule, property, value, priority, members, keepOverrideSet) {
+  // Removing the declaration can reveal an identical, weaker fallback.
+  // Change its value in place at the same priority instead. Try a concrete
+  // sentinel as well as initial, since the edit may itself be the initial value.
+  function ruleSentinels(property, value) {
+    var test = document.createElement('div').style;
+    var candidates = ['17px', '23px', 'rgb(1, 2, 3)', '0.37', '1', 'block', 'hidden', 'solid', 'translateX(17px)'];
+    for (var i = 0; i < candidates.length; i++) {
+      test.setProperty(property, candidates[i]);
+      var accepted = test.getPropertyValue(property);
+      if (accepted && accepted !== value) return [accepted, 'initial'];
+    }
+    return ['initial'];
+  }
+
+  function runToggleCheckOnRule(rule, property, value, priority, members, keepOverrideSet, original) {
     var effective = [];
     var losing = [];
     if (!rule || !rule.style || !members || members.length === 0) {
@@ -5868,44 +5878,35 @@
       }
     }
 
-    var afterVals = [];
-    for (var a = 0; a < live.length; a++) {
-      afterVals.push(readComputedForToggle(live[a], property));
-    }
-
-    // Temporarily remove agnt's declaration (property and any expanded longhands)
-    // without touching any other property on the rule.
-    var curSnap = captureRuleProps(rule, touched);
-    var curDirectVal = rule.style.getPropertyValue(property);
-    var curDirectPrio = rule.style.getPropertyPriority(property);
-
+    var saved = rule.style.getPropertyValue(property) || value;
+    var savedPriority = rule.style.getPropertyPriority(property) || priority || '';
+    var resume = [];
     try {
-      rule.style.removeProperty(property);
-      for (var ti = 0; ti < touched.length; ti++) {
-        rule.style.removeProperty(touched[ti]);
-      }
-
-      for (var b = 0; b < live.length; b++) {
-        var withoutVal = readComputedForToggle(live[b], property);
-        if (withoutVal !== afterVals[b]) {
-          effective.push(live[b]);
-        } else {
-          losing.push(live[b]);
+      live.forEach(function(el) {
+        if (!/^transition(?:-|$)/.test(property)) {
+          resume.push(pauseTransitions(el, property, transitionProperties(el)));
         }
+      });
+      var afterVals = live.map(function(el) { return readComputedForToggle(el, property); });
+      var changed = [];
+      var probes = ruleSentinels(property, saved);
+      // A property-specific keyword may have no generic non-initial probe.
+      if (original && original !== saved) probes.unshift(original);
+      for (var p = 0; p < probes.length; p++) {
+        rule.style.setProperty(property, probes[p], savedPriority);
+        for (var b = 0; b < live.length; b++) {
+          if (changed[b]) continue;
+          var measured = readComputedForToggle(live[b], property);
+          changed[b] = afterVals[b] !== null && measured !== null && measured !== afterVals[b];
+        }
+        if (changed.every(Boolean)) break;
       }
+      live.forEach(function(el, index) {
+        (changed[index] ? effective : losing).push(el);
+      });
     } finally {
-      // Put agnt's declaration back synchronously.
-      if (curDirectVal) {
-        rule.style.setProperty(property, curDirectVal, curDirectPrio || priority || '');
-      } else {
-        rule.style.setProperty(property, value, priority || '');
-      }
-      // If any longhand had distinct values, restore exact snapshot.
-      for (var rj = 0; rj < curSnap.length; rj++) {
-        if (curSnap[rj].value && !rule.style.getPropertyValue(curSnap[rj].property)) {
-          rule.style.setProperty(curSnap[rj].property, curSnap[rj].value, curSnap[rj].priority || '');
-        }
-      }
+      rule.style.setProperty(property, saved, savedPriority);
+      resume.forEach(function(restore) { restore(); });
       for (var li = 0; li < liftedInline.length; li++) {
         var item = liftedInline[li];
         if (item.val) {
@@ -6017,7 +6018,7 @@
   }
 
   function showRuleLosingBanner(property, newValue, losingMembers, totalSelected) {
-    var msg = 'This rule doesn\'t win on ' + losingMembers.length + ' of the ' + totalSelected +
+    var msg = 'Could not verify that this rule wins on ' + losingMembers.length + ' of the ' + totalSelected +
       (state.editTarget ? ' matching' : ' selected') + (totalSelected === 1 ? ' element' : ' elements');
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
@@ -6198,7 +6199,7 @@
     rule.style.setProperty(property, newValStr, priority);
 
     // Run synchronous toggle check on selected members.
-    var toggleRes = checkRuleInScope(scope, rule, property, newValStr, priority, sel, keepOverrideEls);
+    var toggleRes = checkRuleInScope(scope, rule, property, newValStr, priority, sel, keepOverrideEls, beforeVal);
     var effectiveMembers = toggleRes.effective;
     var losingMembers = toggleRes.losing;
 
@@ -7986,25 +7987,26 @@
       var items = entry.sent.map(function(item) {
         var ch = item.change;
         var selector = item.selector || ch.selector;
-        var original = entry.prevInline || entry.prevScoped || entry.prevCurrent || ch.original;
+        var previous = entry.prevInline || entry.prevScoped || entry.prevCurrent;
         if (entry.multi && !entry.resize) {
           entry.subs.forEach(function(sub) {
-            if (sub.elementRef === item.element && sub.property === ch.property && sub.before) original = sub.before;
+            if (sub.elementRef === item.element && sub.property === ch.property && sub.before) previous = sub.before;
           });
         }
-        if (!entry.multi && !entry.isRuleEdit && !ch.resize && !ch.kind && !entry.prevInline && !entry.prevScoped && ch.source && ch.source.value && !ch.source.via) {
+        var original = previous || ch.original;
+        if (!previous && !entry.isRuleEdit && !ch.resize && !ch.kind && ch.source && !ch.source.base && ch.source.value && !ch.source.via) {
           original = ch.source.value;
         }
         if (entry.isRuleEdit && !original) original = 'remove the added declaration';
         return { ledger: item.narrow || getLedger(item.element, true), sent: item, change: {
           kind: 'revert', selector: selector, seenAt: ch.seenAt, property: ch.property, scope: ch.scope || 'inline',
           original: ch.current, current: original, source: ch.source,
+          restorePrevious: !!previous, sourceMap: ch.sourceMap,
           fixedNote: ch.forkName ? 'Revert the keyframes fork on ' + selector + ': restore animation-name ' +
             ch.name + ' in place of ' + ch.forkName + ' and remove @keyframes ' + ch.forkName + ' if unused.' :
             ch.kind === 'move' ? 'Revert the move of ' + selector + ': put it back ' + ch.original + '.' :
             ch.kind === 'remove' ? 'Revert the removal of ' + selector + '. Restore this element: ' + ch.excerpt :
-            'Revert the change you sent for ' + selector + ': put ' + ch.property +
-            ' back from ' + ch.current + ' to ' + original + '.'
+            ''
         } };
       });
       // The row can be dismissed independently. Keep Ctrl+Shift+Z bound
@@ -22638,7 +22640,7 @@
       if (runToggleAtAttach && re.targeted && !reviewOnly) {
         var matches = queryPageElements(re.resolvedSelector);
         if (matches.length) {
-          var checked = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, matches, []);
+          var checked = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, matches, [], re.original);
           re.losingMembers = checked.losing;
           effectiveSnaps = checked.effective.map(function(el) { return { element: el, selector: safeGenerateSelector(el) }; });
         }
@@ -22661,7 +22663,7 @@
           }
         }
         if (liveMembers.length > 0) {
-          var tRes = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, liveMembers, keepSet);
+          var tRes = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, liveMembers, keepSet, re.original);
           if (!reviewOnly && tRes.losing.length > 0) {
             showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length);
             var nextSnaps = [];

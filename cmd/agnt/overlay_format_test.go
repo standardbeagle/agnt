@@ -236,7 +236,7 @@ func TestFormatPanelMessageBody_ScreenshotFullPage(t *testing.T) {
 	assertNotContains(t, result, "file:")
 }
 
-func TestFormatPanelMessageBody_ScreenshotFallsBackToID(t *testing.T) {
+func TestFormatPanelMessageBody_ScreenshotOmitsInternalID(t *testing.T) {
 	attachments := []attachmentInfo{
 		{
 			Type: "screenshot",
@@ -247,7 +247,7 @@ func TestFormatPanelMessageBody_ScreenshotFallsBackToID(t *testing.T) {
 	}
 	result := formatPanelMessageBody("p1", "http://localhost/", "msg", nil, attachments)
 
-	assertContains(t, result, "id: ctx_fallback")
+	assertNotContains(t, result, "ctx_fallback")
 	assertNotContains(t, result, "file:")
 }
 

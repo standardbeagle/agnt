@@ -27,6 +27,14 @@ Every feature chooses a path. When an edit cannot round-trip exactly, offer the 
 
 **History.** Elements share `state.history` and `state.redo`.
 
+**AI handoff.** Keep selectors, paths and verified source locations. Omit
+internal screenshot and rule edit IDs. When no declaration exists, omit the
+redundant utility miss but keep ambiguity and unreadable-sheet warnings.
+A revert removes an added declaration or restores the prior declaration,
+including shorthand and priority. Redesign requests carry one line of
+snapshot limits with unchecked queries, omissions and the unmapped rule
+count. Describe inline assets by type and size. Keep the payload in JSON.
+
 **Attach.** Inspect groups identical changes across elements into `style-edit` blocks. Moves and text edits keep their order. Shared rules, new rules and keyframes have separate attachment types. Both `indicator.js` and `cmd/agnt/overlay_format.go` format the same attachments for the AI.
 
 **Scopes.** A per-element scope is one of the following.
@@ -197,7 +205,7 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 - `text` uses property `text` and scope `inline`. Preserve both strings including whitespace.
 - `remove` uses `display` and `inline`, with `selector`, `excerpt` and source when known.
 - `move` uses `dom-position` and `inline`, with `selector`, `excerpt`, `from`, `to`, `moveLabel`, `fixedNote` and `preview`. The preview is `order`, `copy` or `none`. An unpreviewed move stays queued with the reason in `fixedNote`. A handle move instead records a CSS change with `resize: 'move'`.
-- `revert` names the selector, property and scope of a sent change. It records the sent value as `original`, the requested restoration as `current`, plus `source` and `fixedNote`.
+- `revert` names the selector, property and scope of a sent change. It records the sent value as `original`, the requested restoration as `current`, plus `source` and `fixedNote`. `restorePrevious` marks a prior inline or scoped value to restore even if no stylesheet rule sets it.
 
 **`state.ruleEdits` entry (§1):**
 
@@ -272,7 +280,7 @@ Both AI formatters label the listed elements `selected (N)` for existing rules a
 **Rule edit, opt-in.**
 - **Apply to the rule** is offered when every selected element takes the property's value from the same rule.
 - **Add to a rule** is offered for a property no shared rule declares yet. It lists readable rules in the chosen scope that match every selected element. They are ordered by how few other elements each also matches, and the user picks one.
-- **Effective on every member.** For a live rule, agnt checks each member by removing the declaration briefly and restoring it in the same synchronous task. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. For forced states and inactive conditions, use the scoped declaration check below.
+- **Effective on every member.** For a live rule, agnt checks each member by briefly writing a sentinel to the same declaration at the same priority, then restoring the edit in the same synchronous task. Removing the declaration alone would hide a win over an equal fallback. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `Could not verify that this rule wins on 2 of the 5 selected elements` and offers per-element edits for those two instead. For forced states and inactive conditions, use the scoped declaration check below.
 - Rule identity is the `CSSRule` object held in the editor. A selector or index alone cannot identify a replacement. See the identical inline stylesheet case under Revalidation.
 - **Cross-origin sheets.** Only readable rules can be targets. A sheet the browser refuses to expose (for example, a font CDN) leaves Apply and Add available for readable matches. If no readable candidate remains, explain that the sheet cannot be read. Otherwise show a muted note alongside the action, for example `1 cross-origin stylesheet could not be read; the edit was checked on the page`. Use the same per-member checks at preview and Attach. A stronger declaration in an unreadable sheet can still win a live check.
 - The rule attachment carries the unreadable sheet count as `unreadable`. For a positive count both formatters print a note after the header, for example `  note: 2 cross-origin stylesheets could not be read; the change was verified on the page`. Count sheets once across selected elements.
@@ -1207,8 +1215,8 @@ original `selector` or selector list from the block at the mapped position
 in `sourcesContent`. Ignore comments and delimiters in strings. For a rule
 inside another style rule, including an implicit descendant, `&:hover` or
 a nested `@media`, keep the mapped location and the exact original line in
-`nestedLine`. Both formatters show `file:line` and “nested rule; the selector
-in source is written relative to its parent”. Never expand that selector.
+`nestedLine`. Both formatters show `file:line` and the trimmed source line
+in backticks, identifying it as a nested rule written inside its parent. Never expand that selector.
 Refuse a position outside a rule block. For a top-level rule,
 a different selector in a `.module.css`, `.module.scss`,
 `.module.sass` or `.module.less` file gives `module` with the generated selector
@@ -1500,9 +1508,9 @@ the previous declaration and priority before any commit. The parent
 isolation switch uses the parent style history path in base style. The
 isolation row edits the selection itself.
 
-Both AI formatters derive a `clip:`, `mask:` or `blend:` description from
-the committed CSS, including the effect on pointer hits. The shared
-`clip` fixture covers all three. Source mapping follows §11.
+The shared `clip` fixture checks that neither formatter explains CSS values
+that speak for themselves. Keep consequences such as unchanged pointer hits
+for masks and the effect of perspective on children. Source mapping follows §11.
 
 ## 16. Keyframes
 

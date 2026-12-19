@@ -376,6 +376,47 @@ describe('E7b: In-place rule edits', () => {
     expect(t.el('c1').style.getPropertyValue('color')).toBe('rgb(9, 8, 7)');
   });
 
+  it('distinguishes equal weaker and stronger declarations at preview and Attach', async () => {
+    const t = await boot(PAGE.replace('div {', 'div { padding:10px;'));
+    const rule = findCardRule(t.win);
+    t.se.open(t.el('c1'));
+    t.se.setSelection([t.el('c1'), t.el('c6')]);
+    await tick();
+    const result = t.se.addToRule(rule, 'padding', '10px', { confirmedUtility: true });
+    expect(result.ok).toBe(true);
+    expect(result.effectiveMembers.map(el => el.id)).toEqual(['c1']);
+    expect(result.losingMembers.map(el => el.id)).toEqual(['c6']);
+    expect(rule.style.getPropertyValue('padding')).toBe('10px');
+    attach(t);
+    expect(t.attached[0].data.members.map(el => el.id)).toEqual(['c1']);
+    expect(rule.style.getPropertyValue('padding')).toBe('10px');
+    expect(rule.style.getPropertyPriority('padding')).toBe('');
+  });
+
+  it('refuses a rule when computed style cannot be read during the probe', async () => {
+    const t = await boot();
+    const rule = findCardRule(t.win);
+    const el = t.el('c1');
+    t.se.open(el);
+    await tick();
+    const computed = t.win.getComputedStyle.bind(t.win);
+    t.win.getComputedStyle = (node, pseudo) => {
+      const style = computed(node, pseudo);
+      if (node !== el || !el.style.transitionProperty || rule.style.padding === '10px') return style;
+      return new Proxy(style, { get(target, key) {
+        if (key === 'getPropertyValue') return prop => {
+          if (prop === 'padding') throw Error('cannot read padding');
+          return target.getPropertyValue(prop);
+        };
+        return target[key];
+      }});
+    };
+    const result = t.se.addToRule(rule,'padding','10px',{confirmedUtility:true});
+    expect(result.ok).toBe(false);
+    expect(rule.style.padding).toBe('4px');
+    expect(t.panel().querySelector('[data-rule-losing-banner]').textContent).toContain('Could not verify');
+  });
+
   it('toggle check marks a member where a stronger rule gives the same value as not effective and offers per-element edits there', async () => {
     const t = await boot();
     const cardRule = findCardRule(t.win);
@@ -423,7 +464,7 @@ describe('E7b: In-place rule edits', () => {
     expect(banner).not.toBeNull();
     expect(banner.dataset.uiKit).toBe('toolbar');
     expect(banner.style.background).toBe(t.win.__devtoolTokens.theme().warningBg);
-    expect(banner.textContent).toContain("This rule doesn't win on 1 of the 3 selected elements");
+    expect(banner.textContent).toContain("Could not verify that this rule wins on 1 of the 3 selected elements");
 
     // Nothing queued in the rule edit for losing member c6.
     const re = t.se.getRuleEdits()[0];

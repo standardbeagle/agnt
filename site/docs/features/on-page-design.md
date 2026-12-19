@@ -1,7 +1,7 @@
 ---
 sidebar_position: 5
 title: On-page design
-description: Change type, colour, spacing, layout and size on your running app, for hover, focus and screen widths too, and send each change to your AI coding assistant with the rule it belongs in.
+description: Change type, colour, spacing, layout and size on your running app, for hover, focus and screen widths too, and send each change to your AI coding assistant with rule details when available.
 ---
 
 # On-page design
@@ -9,8 +9,9 @@ description: Change type, colour, spacing, layout and size on your running app, 
 **Design on the real page.** agnt puts design tools on your
 running app: pick any element, change its type, colour, spacing, layout or
 size, and see it live. When it looks right, send it. Your AI coding assistant
-gets each change with the element, the old and new value, and the stylesheet
-rule the value comes from, and writes it into your source.
+gets the element and the old and new values. Inspect includes the stylesheet
+rule when it can read and identify it, and the original file and line when
+it can verify the mapping. Your assistant writes the changes into your source.
 
 Nothing is written to your code until your assistant does it. On the page, an
 edit previews a style, a layout change or the replacement text. Inspect
@@ -95,7 +96,7 @@ On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also f
 
 Select an image and choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
 
-**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. A matched rule shows its file and line when available. **Unmapped** means the original location could not be verified. Review captured page content before sharing.
+**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. A matched rule shows its file and line when available. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
 
 The request asks your AI to use the HTML as a visual reference and update the existing components, keeping behaviour, translation keys, Link components and design tokens. Press **Send** when ready.
 
@@ -503,11 +504,11 @@ intact and queues a request to put the element back.
   **Send**.
 - **Resizes and moves wait in the same queue.** Letting go of a handle adds
   the new size (or offset) to the element's changes, next to the typed ones,
-  for the state or width you are editing. Nothing is sent until you attach;
-  your assistant receives the changes in the order you made them, each
-  resize marked `resized with the handles`. The **box** line tells your AI
-  how to read the size. A `border-box` width includes padding and borders.
-  A `content-box` width excludes both.
+  for the state or width you are editing. Inspect groups changes by element
+  and combines identical style edits across elements. Moves and text edits
+  keep their order. Each resize is marked `resized with the handles`.
+  The **box** line tells your AI how to read the size. A `border-box` width
+  includes padding and borders. A `content-box` width excludes both.
 
 What your assistant receives for each element:
 
@@ -534,7 +535,12 @@ style-edit: html > body > main > section > h1
   override the base value across every width range. Inspect lists only the
   ranges you haven't edited for that property. Editing every winning
   breakpoint clears the warning.
-- **revert** asks the AI to undo a change you sent earlier.
+- **revert** asks the AI to remove a declaration it added or restore its
+  previous value. For a utility class, it asks the AI to undo the class change.
+- **not applied on** names the elements where another declaration wins.
+  **unverified on** means Inspect could not confirm which declaration wins.
+  For a live rule, Inspect briefly changes its value to check whether the
+  browser follows it, even when another rule sets the same value.
 - With multiple inline stylesheets, Inspect numbers the page's `<style>`
   blocks in order. It also numbers repeated selectors within a block.
 - **selected (N)** lists selected elements for a rule edit. **matches (N)**

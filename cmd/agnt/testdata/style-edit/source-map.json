@@ -1,7 +1,17 @@
 {
   "type":"style-edit",
   "selector":"#button",
+  "screenshots":{"before":"ctx_first","after":"ctx_last"},
   "changes":[
+    {"kind":"revert","property":"margin","original":"16px","current":"0px","source":{"none":true},"sourceMap":{"kind":"class-add","add":"m-4"}},
+    {"kind":"revert","property":"padding","original":"16px","current":"8px","sourceMap":{"kind":"class-swap","from":"p-2","to":"p-4"}},
+    {"kind":"revert","property":"padding-left","original":"16px","current":"8px","source":{"selector":".card","via":"padding","value":"4px 8px","important":true}},
+    {"kind":"revert","property":"gap","original":"8px","current":"remove the added declaration","source":{"selector":".card","value":""}},
+    {"property":"clip-path","original":"none","current":"circle(50%)","source":{"none":true},"overridesRuleEdit":"re-1",
+     "sourceMap":{"kind":"unmapped","reason":"no generated utility sets clip-path: circle(50%)"}},
+    {"property":"padding","original":"4px","current":"0px","kind":"revert","source":{"none":true}},
+    {"property":"color","original":"blue","current":"red","scope":":hover","kind":"revert","source":{"base":true,"selector":".button","value":"red"}},
+    {"property":"margin","original":"12px","current":"6px","kind":"revert","restorePrevious":true,"source":{"none":true}},
     {"property":"padding","original":"24px","current":"32px","scope":":hover",
      "sourceMap":{"kind":"class-swap","framework":"tailwind","from":"hover:p-6","to":"hover:p-8","value":"2rem"}},
     {"property":"gap","original":"0px","current":"8px","scope":"@media (min-width: 768px)","source":{"none":true},
@@ -19,7 +29,7 @@
      "sourceMap":{"kind":"sourcemap","file":"src/cards.scss","line":8,"column":3,"selector":"&:hover","nestedLine":"  &:hover {"}},
     {"property":"height","original":"auto","current":"40px","source":{"unreadable":1,"unreadableHrefs":["https://cdn.example/app.css"]},
      "sourceMap":{"kind":"unmapped","reason":"the stylesheet is on another origin"}},
-    {"property":"gap","original":"0px","current":"8px",
+    {"property":"gap","original":"0px","current":"8px","source":{"none":true},
      "sourceMap":{"kind":"unmapped","reason":"2 utilities set that value (gap-2, gap-sm); pick one"}}
   ]
 }

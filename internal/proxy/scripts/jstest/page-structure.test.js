@@ -460,7 +460,7 @@ describe('the panel', { timeout: 30_000 }, () => {
     root.querySelector('#__devtool-message').value = 'why is this not over the page?';
     [...root.querySelectorAll('button')].find((b) => b.title === 'Send message (Ctrl+Enter)').click();
     const msg = rt.sockets[0].sent.find((m) => m.type === 'panel_message').data.payload;
-    expect(msg.message).toMatch(/- Element `[^`]+`: `#modal` \(div\)\n {2}is: /);
+    expect(msg.message).toMatch(/- Element: `#modal` \(div\)\n {2}is: /);
     expect(msg.message).toMatch(/\n {2}containing block: section\.trap `[^`]+` \(transform: /);
     expect(msg.message).toMatch(/\n {4}section\.trap .*CONTAINING BLOCK of this element/);
     expect(msg.attachments[0].data.context.containingBlock.label).toBe('section.trap');

@@ -6,8 +6,8 @@
   "declarations": [
     {
       "property": "padding", "current": "20px", "token": "--space-5",
-      "overriddenCount": 1,
-      "overriddenBy": [{"element": "#c6", "selector": "#c6", "sheet": "/styles.css"}]
+      "overriddenCount": 2,
+      "overriddenBy": [{"element": "#c1", "selector": "unknown rule", "sheet": "unavailable"}, {"element": "#c6", "selector": "#c6", "sheet": "/styles.css"}]
     },
     {
       "property": "margin", "current": "10px",

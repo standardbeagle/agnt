@@ -1,47 +1,34 @@
 style-edit: #card
   element: <div id="card">
   clip-path: none → polygon(50% 0%, 100% 100%, 0% 100%) (base style)
-    clip: limit painting and pointer hits to the polygon
     rule: no stylesheet rule identified
   mask-image: none → linear-gradient(180deg, white, transparent) (base style)
-    mask: use a linear gradient to control visibility without changing pointer hits
+    mask: pointer hits are unchanged
     rule: no stylesheet rule identified
   clip-path: none → path("M0 0 L10 10 Z") (base style)
-    clip: limit painting and pointer hits to the path
     rule: no stylesheet rule identified
   clip-path: none → shape(from 0 0, line to 10px 10px, close) (base style)
-    clip: limit painting and pointer hits to the shape
     rule: no stylesheet rule identified
   mask-image: none → url("/a.png") (base style)
-    mask: use image layers to control visibility without changing pointer hits
+    mask: pointer hits are unchanged
     rule: no stylesheet rule identified
   mix-blend-mode: normal → multiply (base style)
-    blend: combine each element with its backdrop
     rule: no stylesheet rule identified
   background-blend-mode: normal → screen, overlay (base style)
-    blend: combine background layers in painting order
     rule: no stylesheet rule identified
   isolation: auto → isolate (base style)
-    blend: set the boundary for descendant blending
     rule: no stylesheet rule identified
   mask-size: auto → cover (base style)
-    mask: size the mask layers
     rule: no stylesheet rule identified
   mask-position: 0% 0% → 50% 50% (base style)
-    mask: position the mask layers
     rule: no stylesheet rule identified
   mask-repeat: repeat → no-repeat (base style)
-    mask: set how the mask layers tile
     rule: no stylesheet rule identified
   mask-mode: match-source → alpha (base style)
-    mask: choose how image values determine visibility
     rule: no stylesheet rule identified
   mask-composite: add → exclude (base style)
-    mask: combine mask layers
     rule: no stylesheet rule identified
   mask-origin: border-box → content-box, border-box (base style)
-    mask: set the positioning box for each mask layer
     rule: no stylesheet rule identified
   mask-clip: border-box → content-box, border-box (base style)
-    mask: set the painting area for each mask layer
     rule: no stylesheet rule identified

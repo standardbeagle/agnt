@@ -1,4 +1,20 @@
 style-edit: #button
+  margin: 16px → 0px (base style) — revert the earlier change
+    rule: remove class m-4 from this element
+  padding: 16px → 8px (base style) — revert the earlier change
+    rule: swap class p-4 → p-2 on this element
+  padding-left: 16px → 8px (base style) — revert the earlier change
+    rule: restore padding: 4px 8px !important in .card
+  gap: 8px → remove the added declaration (base style) — revert the earlier change
+    rule: remove the gap declaration you added in .card
+  clip-path: none → circle(50%) (base style)
+    rule: no base rule sets it; add one for this element
+  padding: 4px → 0px (base style) — revert the earlier change
+    rule: remove the padding declaration you added for this element
+  color: blue → red (:hover) — revert the earlier change
+    rule: remove the color declaration you added for this element
+  margin: 12px → 6px (base style) — revert the earlier change
+    rule: restore margin: 6px for this element
   padding: 24px → 32px (:hover)
     applies: only :hover — the hover: variant class covers it
     rule: no stylesheet rule identified
@@ -23,10 +39,10 @@ style-edit: #button
   opacity: 1 → 0.5 (@media (min-width: 1024px) · :hover)
     applies: write it in a :hover rule inside @media (min-width: 1024px) for this element
     rule: .button:hover in /cards.css (inside @media (min-width: 1024px)) sets opacity: 1
-    source: src/cards.scss:8 (nested rule; the selector in source is written relative to its parent)   &:hover {
+    source: src/cards.scss:8 — nested rule written as `&:hover {` inside its parent
   height: auto → 40px (base style)
     rule: https://cdn.example/app.css — unverified (sheet not readable)
     source: unmapped: the stylesheet is on another origin
   gap: 0px → 8px (base style)
-    rule: no stylesheet rule identified
+    rule: no base rule sets it; add one for this element
     source: unmapped: 2 utilities set that value (gap-2, gap-sm); pick one

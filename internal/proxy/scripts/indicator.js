@@ -3987,7 +3987,7 @@
         ' sets ' + ch.property + ': ' + m.value + '). Edit the class in the markup, not the stylesheet';
     }
     if (m.nestedLine) return prefix + m.file + ':' + m.line +
-      ' (nested rule; the selector in source is written relative to its parent) ' + m.nestedLine;
+      ' — nested rule written as `' + m.nestedLine.trim() + '` inside its parent';
     return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line + ':' + m.column +
       (m.kind === 'module' ? ' (CSS module; generated class ' + m.generated + ')' : '') +
       ", from the stylesheet's source map";
@@ -3996,12 +3996,16 @@
   function appendChangeNotes(lines, sc) {
     var losses = sc.overriddenBy || [];
     losses.forEach(function(loss) {
+      if (loss.selector === 'unknown rule') {
+        lines.push('    unverified on: ' + loss.element + ' (could not confirm which declaration wins)');
+        return;
+      }
       lines.push('    not applied on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
     });
     if (sc.overriddenCount > losses.length) lines.push('    not applied on: ' + (sc.overriddenCount - losses.length) + ' more');
     appendToken(lines, sc.token);
     appendGridAreas(lines, sc);
-    appendClipDescription(lines, sc);
+    if (sc.property === 'mask-image' && sc.current !== 'none') lines.push('    mask: pointer hits are unchanged');
     if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote);
     if (sc.tracksNote) {
       lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
@@ -4035,39 +4039,18 @@
     }
   }
 
-  function appendClipDescription(lines, change) {
-    var css = change.current || '';
-    if (change.property === 'clip-path') {
-      var shape = /^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon|path|shape)\(/.exec(css);
-      if (css === 'none') lines.push('    clip: remove the clipping region');
-      else if (shape) lines.push('    clip: limit painting and pointer hits to the ' +
-        (shape[1] === 'inset' ? 'inset rectangle' : shape[1]));
-    } else if (change.property === 'mix-blend-mode') {
-      lines.push('    blend: combine each element with its backdrop');
-    } else if (change.property === 'background-blend-mode') {
-      lines.push('    blend: combine background layers in painting order');
-    } else if (change.property === 'isolation') {
-      lines.push('    blend: set the boundary for descendant blending');
-    } else if (change.property === 'mask-size') {
-      lines.push('    mask: size the mask layers');
-    } else if (change.property === 'mask-position') {
-      lines.push('    mask: position the mask layers');
-    } else if (change.property === 'mask-repeat') {
-      lines.push('    mask: set how the mask layers tile');
-    } else if (change.property === 'mask-mode') {
-      lines.push('    mask: choose how image values determine visibility');
-    } else if (change.property === 'mask-composite') {
-      lines.push('    mask: combine mask layers');
-    } else if (change.property === 'mask-origin') {
-      lines.push('    mask: set the positioning box for each mask layer');
-    } else if (change.property === 'mask-clip') {
-      lines.push('    mask: set the painting area for each mask layer');
-    } else if (change.property === 'mask-image') {
-      var gradient = /^(?:repeating-)?(linear|radial)-gradient\(/.exec(css);
-      if (css === 'none') lines.push('    mask: remove the mask image');
-      else if (css.indexOf('url(') >= 0) lines.push('    mask: use image layers to control visibility without changing pointer hits');
-      else if (gradient) lines.push('    mask: use a ' + gradient[1] + ' gradient to control visibility without changing pointer hits');
-    }
+  function revertRule(ch, target) {
+    var src = ch.source;
+    var m = ch.sourceMap;
+    if (m && m.kind === 'class-add') return 'remove class ' + m.add + ' from ' + target;
+    if (m && m.kind === 'class-swap') return 'swap class ' + m.to + ' → ' + m.from + ' on ' + target;
+    if (ch.restorePrevious) return 'restore ' + ch.property + ': ' + ch.current + ' for ' + target;
+    if (!src || (src.unreadable > 0 && !src.selector)) return '';
+    if (src.none || src.base) return 'remove the ' + ch.property + ' declaration you added for ' + target;
+    if (!src.selector) return '';
+    var where = styleRuleLocation(src);
+    if (!src.value) return 'remove the ' + ch.property + ' declaration you added in ' + where;
+    return 'restore ' + (src.via || ch.property) + ': ' + src.value + (src.important ? ' !important' : '') + ' in ' + where;
   }
 
   function appendGridAreas(lines, change) {
@@ -4159,7 +4142,13 @@
       }
       var mapping = sc.sourceMap;
       var classEdit = mapping && (mapping.kind === 'class-swap' || mapping.kind === 'class-add');
-      if (classEdit && scope !== 'inline') {
+      if (sc.kind === 'revert') {
+        var guidance = revertRule(sc, subject);
+        if (guidance) {
+          lines.push('    rule: ' + guidance);
+          continue;
+        }
+      } else if (classEdit && scope !== 'inline') {
         var target = mapping.kind === 'class-add' ? mapping.add : mapping.to;
         var variant = target.slice(0, target.lastIndexOf(':') + 1);
         lines.push('    applies: only ' + scope + ' — the ' + (variant ? variant + ' ' : '') + 'variant class covers it');
@@ -4174,9 +4163,8 @@
       }
       appendChangeNotes(lines, sc);
       widths(sc);
-      if (sc.overridesRuleEdit || sc.overridesRuleSelector) {
-        var ovSel = sc.overridesRuleSelector || sc.overridesRuleEdit;
-        lines.push('    note: ' + subject + (n > 1 ? ' also override' : ' also overrides') + ' the rule edit for ' + ovSel + ' below');
+      if (sc.overridesRuleSelector) {
+        lines.push('    note: ' + subject + (n > 1 ? ' also override' : ' also overrides') + ' the rule edit for ' + sc.overridesRuleSelector + ' below');
       }
       if (src && src.selector) {
         lines.push('    rule: ' + styleRuleLocation(src) +
@@ -4197,7 +4185,10 @@
       } else {
         lines.push('    rule: no stylesheet rule identified');
       }
-      if (sc.sourceMap) lines.push(sourceLine(sc, d.elements && d.elements.length));
+      if (mapping && !(src && src.none && !src.selector && !src.unreadable &&
+          mapping.kind === 'unmapped' && mapping.reason === 'no generated utility sets ' + sc.property + ': ' + sc.current)) {
+        lines.push(sourceLine(sc, n));
+      }
       if (!classEdit && sc.source && sc.source.selector) {
         var others = sc.source.shared + 1 - n;
         if (others > 0) {
@@ -4210,8 +4201,8 @@
       lines.push('  component: ' + d.reactProps.component + (d.reactProps.source ? ' (' + d.reactProps.source + ')' : ''));
     }
     if (d.screenshots) {
-      if (d.screenshots.before) lines.push('  before: ' + d.screenshots.before);
-      if (d.screenshots.after) lines.push('  after: ' + d.screenshots.after);
+      if (d.screenshots.before && !/^ctx_/.test(d.screenshots.before)) lines.push('  before: ' + d.screenshots.before);
+      if (d.screenshots.after && !/^ctx_/.test(d.screenshots.after)) lines.push('  after: ' + d.screenshots.after);
     }
     return lines.join('\n');
   }
@@ -4338,21 +4329,21 @@
     var blocks = state.attachments.map(function(att) {
       var parts = [];
       if (att.type === 'screenshot') {
-        var desc = '- Screenshot `' + att.id + '`';
+        var desc = '- Screenshot';
         if (att.filePath) {
           desc += ' (`' + att.filePath + '`)';
         }
         desc += ': ' + att.summary;
         parts.push(desc);
       } else if (att.type === 'element') {
-        parts.push('- Element `' + att.id + '`: `' + att.data.selector + '` (' + att.data.tag + ')');
+        parts.push('- Element: `' + att.data.selector + '` (' + att.data.tag + ')');
         var ps = window.__devtool_page_structure;
         if (att.data.context && ps && ps.formatElementContext) {
           var ctxText = ps.formatElementContext(att.data.context, '  ');
           if (ctxText) parts.push(ctxText);
         }
       } else if (att.type === 'sketch') {
-        parts.push('- Sketch `' + att.id + '`: ' + att.summary);
+        parts.push('- Sketch: ' + att.summary);
       } else if (att.type === 'style-edit') {
         parts.push(formatStyleEditBlock(att.data));
       } else if (att.type === 'style-rule-edit' || att.type === 'style-new-rule' || att.type === 'style-keyframes-edit') {

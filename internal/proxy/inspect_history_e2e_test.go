@@ -49,8 +49,8 @@ func TestE2E_Inspect_UndoAttachedRevert(t *testing.T) {
 	s.attach()
 	blocks := s.attachments(2)
 	require.Equal(t, first, blocks[0])
-	require.Contains(t, blocks[1], "Revert the change you sent for #alpha: put padding back from 20px to 4px.")
-	require.Contains(t, blocks[1], "rule: .card")
+	require.Contains(t, blocks[1], "padding: 20px → 4px (base style) — revert the earlier change")
+	require.Contains(t, blocks[1], "rule: restore padding: 4px in .card")
 }
 
 func TestE2E_InspectReviewAndDropAgain(t *testing.T) {

@@ -214,3 +214,24 @@ func TestE2E_Inspect_ScopedRuleEdits(t *testing.T) {
 	assert.Equal(t, "17px", result["margin"])
 	assert.Equal(t, "17px", result["sibling"])
 }
+
+func TestE2E_Inspect_EqualRuleFallback(t *testing.T) {
+	const page = `<!doctype html><style id="sheet">
+	  div { padding: 10px } .card { padding: 4px } #loser { padding: 10px }
+	  </style><div class="card" id="alpha">A</div><div class="card" id="loser">B</div>`
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, page, "alpha")}
+	s.check(`se.open(el('alpha'));
+	  se.setSelection([el('alpha'), el('loser')]);
+	  var rule = el('sheet').sheet.cssRules[1];
+	  var result = se.addToRule(rule, 'padding', '10px', {confirmedUtility:true});
+	  return result.ok && result.effectiveMembers.length === 1 &&
+	    result.effectiveMembers[0] === el('alpha') && result.losingMembers.length === 1 &&
+	    result.losingMembers[0] === el('loser') && rule.style.padding === '10px' &&
+	    !rule.style.getPropertyPriority('padding') && !el('alpha').hasAttribute('style');`)
+	s.attach()
+	block := s.attachments(1)[0]
+	require.Contains(t, block, "padding: 4px → 10px")
+	require.Contains(t, block, "#alpha")
+	require.Contains(t, block, "not applied on: #loser (#loser wins,")
+	require.NotContains(t, block, "not applied on: #alpha")
+}

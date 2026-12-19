@@ -279,8 +279,6 @@ func panelBodyBlocks(proxyID, pageURL, message string, auditReports []string, at
 			b.WriteString("\n")
 			if att.FilePath != "" {
 				b.WriteString("  file: " + att.FilePath + "\n")
-			} else if att.ID != "" {
-				b.WriteString("  id: " + att.ID + "\n")
 			}
 
 		case "element":
@@ -1242,6 +1240,10 @@ func styleClassSelector(name string) string {
 
 func appendChangeNotes(b *strings.Builder, ch styleChange) {
 	for _, loss := range ch.OverriddenBy {
+		if loss.Selector == "unknown rule" {
+			fmt.Fprintf(b, "    unverified on: %s (could not confirm which declaration wins)\n", loss.Element)
+			continue
+		}
 		fmt.Fprintf(b, "    not applied on: %s (%s wins, %s)\n", loss.Element, loss.Selector, loss.Sheet)
 	}
 	if n := ch.OverriddenCount - len(ch.OverriddenBy); n > 0 {
@@ -1249,7 +1251,9 @@ func appendChangeNotes(b *strings.Builder, ch styleChange) {
 	}
 	b.WriteString(tokenLine(ch))
 	appendGridAreas(b, ch.Property, ch.Current)
-	appendClipDescription(b, ch.Property, ch.Current)
+	if ch.Property == "mask-image" && ch.Current != "none" {
+		b.WriteString("    mask: pointer hits are unchanged\n")
+	}
 	if ch.ThreeDNote != "" {
 		b.WriteString(fmt.Sprintf("    3d: %s\n", ch.ThreeDNote))
 	}
@@ -1321,7 +1325,7 @@ func sourceLine(ch styleChange, count int) string {
 		return prefix + action + " on " + on + " (" + framework + "utility; " + styleClassSelector(target) + " sets " + ch.Property + ": " + m.Value + "). Edit the class in the markup, not the stylesheet\n"
 	default:
 		if m.NestedLine != "" {
-			return fmt.Sprintf("%s%s:%d (nested rule; the selector in source is written relative to its parent) %s\n", prefix, m.File, m.Line, m.NestedLine)
+			return fmt.Sprintf("%s%s:%d — nested rule written as `%s` inside its parent\n", prefix, m.File, m.Line, strings.TrimSpace(m.NestedLine))
 		}
 		selector := m.Selector
 		if selector == "" {
@@ -1335,50 +1339,41 @@ func sourceLine(ch styleChange, count int) string {
 	}
 }
 
-var clipShape = regexp.MustCompile(`^(?:[a-z]+-box\s+)?(circle|ellipse|inset|polygon|path|shape)\(`)
-var maskGradient = regexp.MustCompile(`^(?:repeating-)?(linear|radial)-gradient\(`)
-
-func appendClipDescription(b *strings.Builder, property, current string) {
-	switch property {
-	case "clip-path":
-		if current == "none" {
-			b.WriteString("    clip: remove the clipping region\n")
-		} else if shape := clipShape.FindStringSubmatch(current); shape != nil {
-			name := shape[1]
-			if name == "inset" {
-				name = "inset rectangle"
-			}
-			fmt.Fprintf(b, "    clip: limit painting and pointer hits to the %s\n", name)
-		}
-	case "mix-blend-mode":
-		b.WriteString("    blend: combine each element with its backdrop\n")
-	case "background-blend-mode":
-		b.WriteString("    blend: combine background layers in painting order\n")
-	case "isolation":
-		b.WriteString("    blend: set the boundary for descendant blending\n")
-	case "mask-size":
-		b.WriteString("    mask: size the mask layers\n")
-	case "mask-position":
-		b.WriteString("    mask: position the mask layers\n")
-	case "mask-repeat":
-		b.WriteString("    mask: set how the mask layers tile\n")
-	case "mask-mode":
-		b.WriteString("    mask: choose how image values determine visibility\n")
-	case "mask-composite":
-		b.WriteString("    mask: combine mask layers\n")
-	case "mask-origin":
-		b.WriteString("    mask: set the positioning box for each mask layer\n")
-	case "mask-clip":
-		b.WriteString("    mask: set the painting area for each mask layer\n")
-	case "mask-image":
-		if current == "none" {
-			b.WriteString("    mask: remove the mask image\n")
-		} else if strings.Contains(current, "url(") {
-			b.WriteString("    mask: use image layers to control visibility without changing pointer hits\n")
-		} else if gradient := maskGradient.FindStringSubmatch(current); gradient != nil {
-			fmt.Fprintf(b, "    mask: use a %s gradient to control visibility without changing pointer hits\n", gradient[1])
+func revertRule(ch styleChange, target string) string {
+	src := ch.Source
+	if m := ch.SourceMap; m != nil {
+		switch m.Kind {
+		case "class-add":
+			return "remove class " + m.Add + " from " + target
+		case "class-swap":
+			return "swap class " + m.To + " → " + m.From + " on " + target
 		}
 	}
+	if ch.RestorePrevious {
+		return fmt.Sprintf("restore %s: %s for %s", ch.Property, ch.Current, target)
+	}
+	if src == nil || src.Unreadable > 0 && src.Selector == "" {
+		return ""
+	}
+	if src.None || src.Base {
+		return "remove the " + ch.Property + " declaration you added for " + target
+	}
+	if src.Selector == "" {
+		return ""
+	}
+	where := styleRuleLocation(src)
+	if src.Value == "" {
+		return "remove the " + ch.Property + " declaration you added in " + where
+	}
+	prop := ch.Property
+	if src.Via != "" {
+		prop = src.Via
+	}
+	value := src.Value
+	if src.Important {
+		value += " !important"
+	}
+	return fmt.Sprintf("restore %s: %s in %s", prop, value, where)
 }
 
 var gridAreaRows = regexp.MustCompile(`"[^"]*"|'[^']*'`)
@@ -1533,7 +1528,12 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		mapping := ch.SourceMap
 		classEdit := mapping != nil && (mapping.Kind == "class-swap" || mapping.Kind == "class-add")
-		if classEdit && scope != "inline" {
+		if ch.Kind == "revert" {
+			if guidance := revertRule(ch, target); guidance != "" {
+				b.WriteString("    rule: " + guidance + "\n")
+				continue
+			}
+		} else if classEdit && scope != "inline" {
 			target := mapping.To
 			if mapping.Kind == "class-add" {
 				target = mapping.Add
@@ -1554,12 +1554,8 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		appendChangeNotes(&b, ch)
 		b.WriteString(widths(ch))
-		if ch.OverridesRuleEdit != "" || ch.OverridesRuleSelector != "" {
-			ruleSel := ch.OverridesRuleSelector
-			if ruleSel == "" {
-				ruleSel = ch.OverridesRuleEdit
-			}
-			b.WriteString(fmt.Sprintf("    note: %s the rule edit for %s below\n", override, ruleSel))
+		if ch.OverridesRuleSelector != "" {
+			fmt.Fprintf(&b, "    note: %s the rule edit for %s below\n", override, ch.OverridesRuleSelector)
 		}
 		src := ch.Source
 		switch {
@@ -1596,7 +1592,10 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		default:
 			b.WriteString("    rule: no stylesheet rule identified\n")
 		}
-		b.WriteString(sourceLine(ch, len(att.StyleElements)))
+		if !(src != nil && src.None && src.Selector == "" && src.Unreadable == 0 &&
+			mapping != nil && mapping.Kind == "unmapped" && mapping.Reason == "no generated utility sets "+ch.Property+": "+ch.Current) {
+			b.WriteString(sourceLine(ch, len(att.StyleElements)))
+		}
 		if src := ch.Source; !classEdit && src != nil && src.Selector != "" {
 			n := max(1, len(att.StyleElements))
 			if others := src.Shared + 1 - n; others > 0 {
@@ -1615,10 +1614,10 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		b.WriteString("\n")
 	}
-	if att.ScreenshotBefore != "" {
+	if att.ScreenshotBefore != "" && !strings.HasPrefix(att.ScreenshotBefore, "ctx_") {
 		b.WriteString("  before: " + att.ScreenshotBefore + "\n")
 	}
-	if att.ScreenshotAfter != "" {
+	if att.ScreenshotAfter != "" && !strings.HasPrefix(att.ScreenshotAfter, "ctx_") {
 		b.WriteString("  after: " + att.ScreenshotAfter + "\n")
 	}
 	return b.String()
