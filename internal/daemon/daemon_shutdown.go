@@ -411,12 +411,6 @@ func (d *Daemon) Stop(ctx context.Context) error {
 		d.daemonStartupLog("info", "update_checker_stopped", "update checker stopped")
 	}
 
-	// Stop duplicate process scanner
-	if d.dupScanner != nil {
-		d.dupScanner.Stop()
-		d.daemonStartupLog("info", "duplicate_scanner_stopped", "duplicate scanner stopped")
-	}
-
 	// Stop process auto-restarter first (before processes are stopped)
 	if d.autoRestarter != nil {
 		d.autoRestarter.Shutdown(ctx)

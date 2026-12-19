@@ -1,21 +1,18 @@
 package daemon
 
 import (
-	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/platform"
 )
 
 // devServerCommands lists executable basenames that are common dev servers.
-// When multiple instances of the same command run under the same project,
-// the oldest is kept and duplicates are killed.
+// Several instances of one of them under the same project are reported.
 var devServerCommands = map[string]string{
 	// Node.js
 	"node": "node", "npm": "npm", "npx": "npx", "vite": "vite",
@@ -43,159 +40,72 @@ type DuplicateGroup struct {
 	Procs   []platform.ProcInfo
 }
 
-// CleanupResult describes what happened during a cleanup pass.
-type CleanupResult struct {
-	Killed []KilledProcess
-}
-
-// KilledProcess records a single killed duplicate.
-type KilledProcess struct {
-	PID     int
-	Command string
-	Reason  string
-}
-
-// DuplicateScanner detects and kills duplicate dev server processes
-// that are not managed by the daemon.
+// DuplicateScanner reports several copies of the same dev command running in a
+// project that agnt did not start. It never signals a process: everything it
+// finds is by construction something agnt cannot prove it owns, and a command
+// name plus a working directory is no proof. It used to kill all but the
+// lowest PID, which took down unrelated daemons whenever a session's project
+// path was a home directory. agnt's own leftovers are reaped elsewhere, with
+// proof: the PID tracker (PID plus start identity) and session containment.
 type DuplicateScanner struct {
 	daemon *Daemon
-
-	// Notification callback — sends a message to the AI agent via PTY overlay.
-	// Set by the caller (pty_common.go integration point).
-	OnNotify func(message string)
-
-	// killPID terminates a duplicate. nil means platform.KillPID; tests inject
-	// a recorder so they never signal real PIDs.
-	killPID func(pid, gracefulTimeout int) error
-
-	mu         sync.Mutex
-	lastScanAt time.Time
-	ctx        context.Context
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
 }
 
 // NewDuplicateScanner creates a new scanner bound to a daemon instance.
 func NewDuplicateScanner(d *Daemon) *DuplicateScanner {
-	ctx, cancel := context.WithCancel(d.ctx)
-	return &DuplicateScanner{
-		daemon: d,
-		ctx:    ctx,
-		cancel: cancel,
-	}
+	return &DuplicateScanner{daemon: d}
 }
 
-// Start begins the periodic duplicate scan (every 30 seconds).
-func (s *DuplicateScanner) Start() {
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
+// ReportForProject logs the duplicates found under projectPath and returns
+// them. They are left running.
+func (s *DuplicateScanner) ReportForProject(projectPath string) []DuplicateGroup {
+	groups := s.scanDuplicates(projectPath)
+	if msg := duplicateMessage(groups); msg != "" && s.daemon != nil && s.daemon.startupErrorStore != nil {
+		s.daemon.daemonStartupLog("info", "duplicate_processes", msg)
+	}
+	return groups
+}
 
-		for {
-			select {
-			case <-s.ctx.Done():
-				return
-			case <-ticker.C:
-				result := s.ScanAndCleanup("")
-				if len(result.Killed) > 0 {
-					s.notify(result)
-				}
-			}
+// tooBroadToScan reports whether path covers more than one project: a
+// filesystem root, the user's home directory, or a parent of it.
+func tooBroadToScan(path string) bool {
+	resolve := func(p string) string {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
 		}
-	}()
-}
-
-// Stop cancels the periodic scan and waits for the goroutine to finish.
-func (s *DuplicateScanner) Stop() {
-	s.cancel()
-	s.wg.Wait()
-}
-
-// LastScanAt returns the timestamp of the most recent completed scan.
-func (s *DuplicateScanner) LastScanAt() time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.lastScanAt
-}
-
-// ScanForProject runs a scan for a specific project path.
-// Returns the cleanup result. The caller is responsible for notification.
-func (s *DuplicateScanner) ScanForProject(projectPath string) *CleanupResult {
-	return s.ScanAndCleanup(projectPath)
-}
-
-// ScanAndCleanup scans for duplicates and kills them.
-// If projectPath is non-empty, only processes under that path are considered.
-// If projectPath is empty, all active project paths are scanned.
-//
-// The lock is held only during the scan phase (process listing + duplicate
-// detection). Kills happen outside the lock to avoid blocking concurrent
-// callers during SIGTERM + grace period waits.
-func (s *DuplicateScanner) ScanAndCleanup(projectPath string) *CleanupResult {
-	// Phase 1: Scan under lock — collect process list and identify duplicates.
-	groups, managedPIDs := s.scanDuplicates(projectPath)
-	if len(groups) == 0 {
-		return &CleanupResult{}
+		return normalizePath(p)
 	}
-
-	// Phase 2: Kill outside lock — SIGTERM + wait happens without holding mu.
-	var result CleanupResult
-	for _, group := range groups {
-		killed := s.killDuplicates(group, managedPIDs)
-		result.Killed = append(result.Killed, killed...)
+	path = resolve(path)
+	if filepath.Dir(path) == path {
+		return true
 	}
-
-	// Phase 3: Update scan timestamp under lock.
-	s.mu.Lock()
-	s.lastScanAt = time.Now()
-	s.mu.Unlock()
-
-	return &result
+	home, err := os.UserHomeDir()
+	return err == nil && home != "" && pathMatches(path, resolve(home))
 }
 
-// scanDuplicates holds the lock while scanning processes and detecting
-// duplicates. Returns the duplicate groups and managed PID set for use
-// by the caller outside the lock.
-func (s *DuplicateScanner) scanDuplicates(projectPath string) ([]DuplicateGroup, map[int]bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	paths := s.resolveProjectPaths(projectPath)
-	if len(paths) == 0 {
-		return nil, nil
+// scanDuplicates returns the duplicate groups under projectPath, or nil when
+// the path is empty or too broad to mean one project.
+func (s *DuplicateScanner) scanDuplicates(projectPath string) []DuplicateGroup {
+	if projectPath == "" {
+		return nil
+	}
+	if tooBroadToScan(projectPath) {
+		debug.Log("dup-scanner", "not scanning %s: not a single project", projectPath)
+		return nil
 	}
 
 	// Gather all running processes
 	allProcs, err := platform.Scan()
 	if err != nil {
 		debug.Log("dup-scanner", "platform scan failed: %v", err)
-		return nil, nil
-	}
-
-	// If WSL, also scan Windows-side processes
-	if platform.IsWSL() {
-		winProcs, werr := platform.ScanWindows()
-		if werr != nil {
-			debug.Log("dup-scanner", "WSL Windows scan failed: %v", werr)
-		} else {
-			allProcs = append(allProcs, winProcs...)
-		}
+		return nil
 	}
 
 	managedPIDs := s.daemon.collectManagedPIDs()
 	for pid := range s.sessionTreePIDs(allProcs) {
 		managedPIDs[pid] = true
 	}
-	var groups []DuplicateGroup
-
-	for _, pp := range paths {
-		found := s.findDuplicates(allProcs, pp, managedPIDs)
-		groups = append(groups, found...)
-	}
-
-	return groups, managedPIDs
+	return s.findDuplicates(allProcs, normalizePath(projectPath), managedPIDs)
 }
 
 // sessionTreePIDs returns every process in an agnt session's tree: each
@@ -206,10 +116,7 @@ func (s *DuplicateScanner) scanDuplicates(projectPath string) ([]DuplicateGroup,
 // not protect them, yet they are exactly what a "same basename, same project"
 // heuristic matches: the agent itself (Claude Code runs as `node`), the MCP
 // servers it spawns (`node`, `npx`, `python`), and whatever it backgrounded.
-// Without this, a second session in a project killed every one of them but the
-// oldest — the other session's agent and its tools — on its autostart scan.
-// They belong to a live session; session containment reaps them when that
-// session ends, never the duplicate scanner.
+// They belong to a live session, so they are not reported as duplicates.
 func (s *DuplicateScanner) sessionTreePIDs(allProcs []platform.ProcInfo) map[int]bool {
 	roots := make(map[int]bool)
 	if s.daemon != nil && s.daemon.sessionRegistry != nil {
@@ -259,28 +166,8 @@ func processTreesOf(allProcs []platform.ProcInfo, roots map[int]bool) map[int]bo
 	return out
 }
 
-// resolveProjectPaths returns the set of project paths to scan.
-func (s *DuplicateScanner) resolveProjectPaths(projectPath string) []string {
-	if projectPath != "" {
-		return []string{normalizePath(projectPath)}
-	}
-
-	// Collect all active project paths from session registry
-	seen := make(map[string]bool)
-	var paths []string
-	for _, session := range s.daemon.SessionRegistry().List("", true) {
-		pp := normalizePath(session.ProjectPath)
-		if pp != "" && !seen[pp] {
-			seen[pp] = true
-			paths = append(paths, pp)
-		}
-	}
-	return paths
-}
-
-// findDuplicates groups processes by command basename under the given project path.
-// Processes that are daemon-managed are included in groups but not killed.
-// Returns groups where there are more than one process (managed + unmanaged).
+// findDuplicates groups the processes agnt does not own by command basename
+// under projectPath, and returns the groups with more than one process.
 func (s *DuplicateScanner) findDuplicates(procs []platform.ProcInfo, projectPath string, managedPIDs map[int]bool) []DuplicateGroup {
 	// Group by (command basename, project path)
 	groups := make(map[string][]platform.ProcInfo) // key = command
@@ -296,8 +183,7 @@ func (s *DuplicateScanner) findDuplicates(procs []platform.ProcInfo, projectPath
 			continue
 		}
 
-		// Skip our own daemon process
-		if p.PID == 0 || p.PID == 1 {
+		if p.PID <= 1 || managedPIDs[p.PID] {
 			continue
 		}
 
@@ -306,25 +192,9 @@ func (s *DuplicateScanner) findDuplicates(procs []platform.ProcInfo, projectPath
 
 	var duplicates []DuplicateGroup
 	for cmd, procs := range groups {
-		// Only care about groups with more than one process
 		if len(procs) < 2 {
 			continue
 		}
-
-		// Count unmanaged processes (managed ones are the ones we started)
-		unmanagedCount := 0
-		for _, p := range procs {
-			if !managedPIDs[p.PID] {
-				unmanagedCount++
-			}
-		}
-
-		// If all are managed, no action needed
-		if unmanagedCount == 0 {
-			continue
-		}
-
-		// Sort by PID ascending (lower PID = older process = keep)
 		sort.Slice(procs, func(i, j int) bool {
 			return procs[i].PID < procs[j].PID
 		})
@@ -336,87 +206,27 @@ func (s *DuplicateScanner) findDuplicates(procs []platform.ProcInfo, projectPath
 		})
 	}
 
+	sort.Slice(duplicates, func(i, j int) bool {
+		return duplicates[i].Command < duplicates[j].Command
+	})
 	return duplicates
 }
 
-// killDuplicates kills duplicate processes, keeping the oldest unmanaged one.
-// Daemon-managed processes (and their children) are never killed.
-func (s *DuplicateScanner) killDuplicates(group DuplicateGroup, managedPIDs map[int]bool) []KilledProcess {
-	var killed []KilledProcess
-	keptUnmanaged := false
-	kill := s.killPID
-	if kill == nil {
-		kill = platform.KillPID
+// duplicateMessage words the report, or returns "" when there is nothing to say.
+func duplicateMessage(groups []DuplicateGroup) string {
+	if len(groups) == 0 {
+		return ""
 	}
-
-	for _, p := range group.Procs {
-		// Never kill daemon-managed processes or their children
-		if managedPIDs[p.PID] {
-			continue
+	parts := make([]string, 0, len(groups))
+	for _, g := range groups {
+		pids := make([]string, len(g.Procs))
+		for i, p := range g.Procs {
+			pids[i] = fmt.Sprintf("PID %d", p.PID)
 		}
-
-		// Keep the first (oldest) unmanaged process
-		if !keptUnmanaged {
-			keptUnmanaged = true
-			continue
-		}
-
-		// Kill the duplicate
-		if err := kill(p.PID, 3); err != nil {
-			debug.Log("dup-scanner", "failed to kill PID %d (%s): %v", p.PID, group.Command, err)
-			continue
-		}
-
-		reason := fmt.Sprintf("duplicate %s (PID %d) was running alongside %s instance",
-			group.Command, p.PID, group.Command)
-
-		debug.Log("dup-scanner", "killed %s", reason)
-
-		killed = append(killed, KilledProcess{
-			PID:     p.PID,
-			Command: group.Command,
-			Reason:  reason,
-		})
+		parts = append(parts, fmt.Sprintf("%s (%s)", g.Command, strings.Join(pids, ", ")))
 	}
-
-	return killed
-}
-
-// notify sends a message about killed duplicates to the AI agent.
-func (s *DuplicateScanner) notify(result *CleanupResult) {
-	if len(result.Killed) == 0 {
-		return
-	}
-
-	// Group by command for a compact message
-	byCmd := make(map[string][]int)
-	for _, k := range result.Killed {
-		byCmd[k.Command] = append(byCmd[k.Command], k.PID)
-	}
-
-	var parts []string
-	for cmd, pids := range byCmd {
-		pidStrs := make([]string, len(pids))
-		for i, p := range pids {
-			pidStrs[i] = fmt.Sprintf("PID %d", p)
-		}
-		parts = append(parts, fmt.Sprintf("%s (%s)", cmd, strings.Join(pidStrs, ", ")))
-	}
-	sort.Strings(parts)
-
-	total := len(result.Killed)
-	msg := fmt.Sprintf("[agnt] cleaned up %d duplicate process(es): %s",
-		total, strings.Join(parts, ", "))
-
-	// Log to startup error store
-	if s.daemon != nil && s.daemon.startupErrorStore != nil {
-		s.daemon.daemonStartupLog("info", "duplicate_cleanup", msg)
-	}
-
-	// Send to PTY overlay if callback is registered
-	if s.OnNotify != nil {
-		s.OnNotify(msg)
-	}
+	return fmt.Sprintf("several copies of the same command are running in this project and agnt did not start them; left running: %s",
+		strings.Join(parts, "; "))
 }
 
 // pathMatches returns true if procCwd is within or equal to projectPath.

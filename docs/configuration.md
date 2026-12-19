@@ -161,7 +161,7 @@ as a `lifecycle_hook_failed` warning in the startup log.
 
 ## Autostart Cleanup Ordering (`internal/daemon/daemon_autostart.go`)
 
-1. **Duplicate scan** (sync, before autostart) — kills orphaned dev server processes using `collectManagedPIDs()` PPID chain walking to protect managed children
+1. **Duplicate scan** (sync, before autostart) — logs a `duplicate_processes` notice when several copies of the same dev command run in the project and agnt started none of them. It never stops a process, and does not scan when the project path is `/`, your home directory or a parent of it
 2. **Stale process cleanup** (sync, before autostart) — stops processes from previous sessions
 3. **Starting** — launches autostart scripts in dependency order
 4. **Started** — confirms all scripts launched

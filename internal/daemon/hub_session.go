@@ -421,13 +421,10 @@ func (d *Daemon) makeAutostartStartFn(normalizedPath, metadataPath, ownerSession
 		// has begun, even before the dup scan and config load.
 		emitProgress(progress, normalizedPath, AutostartProgress{Phase: PhaseInitiated})
 
-		// Duplicate scan runs synchronously BEFORE autostart so that orphaned
-		// processes are killed and ports freed before new ones start.
-		if d.dupScanner != nil && normalizedPath != "" {
-			result := d.dupScanner.ScanForProject(normalizedPath)
-			if len(result.Killed) > 0 {
-				d.dupScanner.notify(result)
-			}
+		// Before autostart, so the report cannot include what autostart is
+		// about to start. It reports only; it never signals a process.
+		if d.dupScanner != nil {
+			d.dupScanner.ReportForProject(normalizedPath)
 		}
 
 		// Run autostart, writing progress directly to the manager's channel.

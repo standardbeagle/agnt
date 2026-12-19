@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **agnt no longer stops processes it did not start when a session opens.** The
+  duplicate scan stopped every `node`, `dotnet`, `python` (and similar) process
+  in the project but the oldest, so a session opened in a home directory could
+  stop unrelated programs. It now only logs what it found, and skips `/`, the
+  home directory and its parents.
+
 ## [0.18.0] - 2026-12-17
 
 ### Added

@@ -49,7 +49,7 @@ What exists today:
 4. **Doctor** — developer-initiated full reconciliation (MCP + overlay), returns a report with offered actions.
 5. **Config reconcile** — `AUTOSTART RECONCILE` (`reconcile_apply.go`) applies an edited `.agnt.kdl` to running scripts and proxies.
 
-There is no periodic process/proxy/port reconciliation loop. A proxy that dies without its script exiting, or a port that changes hands, is noticed only by doctor or the next session connect. `DuplicateScanner` has a 30s loop that `Start()` deliberately never launches (it raced managed child trees).
+There is no periodic process/proxy/port reconciliation loop. A proxy that dies without its script exiting, or a port that changes hands, is noticed only by doctor or the next session connect. `DuplicateScanner` runs once per autostart and only reports. Never make it signal a process: command name plus working directory is not proof that agnt owns it.
 
 ## Control-Plane Responsiveness
 

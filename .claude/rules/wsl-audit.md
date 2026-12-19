@@ -22,7 +22,7 @@ Any `runtime.GOOS == "windows"` branch needs the WSL question asked. `== "linux"
 
 | Capability | Where | Mechanism |
 |---|---|---|
-| Windows process scan | `platform.ScanWindows`, `duplicate_scanner.go` | `tasklist.exe` |
+| Windows process scan | `platform.ScanWindows` | `tasklist.exe` |
 | Port → PID | `config.FindPIDsByPort` | `netstat.exe -ano` fallback only when the `/proc` scan is empty |
 | PID → name | `config.ProcessNameByPID(s)` | batched `tasklist.exe` for `/proc` misses |
 | Kill Windows PID | `platform.KillWindowsPID` (port preflight, shutdown) | `taskkill.exe /PID /T /F` |

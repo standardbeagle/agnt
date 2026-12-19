@@ -1,9 +1,9 @@
 package daemon
 
 import (
-	"sync"
+	"os"
+	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/standardbeagle/agnt/internal/platform"
 	"github.com/stretchr/testify/assert"
@@ -54,41 +54,29 @@ func TestDevServerCommandsList(t *testing.T) {
 	}
 }
 
-func TestDuplicateScannerNotify(t *testing.T) {
+func TestDuplicateMessage(t *testing.T) {
 	t.Parallel()
-	// Test that the notification message is formatted correctly
-	scanner := &DuplicateScanner{}
+	assert.Empty(t, duplicateMessage(nil))
 
-	var capturedMsg string
-	scanner.OnNotify = func(msg string) {
-		capturedMsg = msg
-	}
-
-	result := &CleanupResult{
-		Killed: []KilledProcess{
-			{PID: 12345, Command: "node", Reason: "duplicate node"},
-			{PID: 12346, Command: "node", Reason: "duplicate node"},
-			{PID: 12350, Command: "dotnet", Reason: "duplicate dotnet"},
-		},
-	}
-
-	scanner.notify(result)
-
-	assert.Contains(t, capturedMsg, "[agnt] cleaned up 3 duplicate process(es)")
-	assert.Contains(t, capturedMsg, "dotnet (PID 12350)")
-	assert.Contains(t, capturedMsg, "node (PID 12345, PID 12346)")
+	msg := duplicateMessage([]DuplicateGroup{
+		{Command: "dotnet", Procs: []platform.ProcInfo{{PID: 12350}, {PID: 12351}}},
+		{Command: "node", Procs: []platform.ProcInfo{{PID: 12345}, {PID: 12346}}},
+	})
+	assert.Contains(t, msg, "dotnet (PID 12350, PID 12351); node (PID 12345, PID 12346)")
+	assert.Contains(t, msg, "left running")
 }
 
-func TestDuplicateScannerNotifyEmpty(t *testing.T) {
-	t.Parallel()
-	scanner := &DuplicateScanner{}
-	called := false
-	scanner.OnNotify = func(msg string) {
-		called = true
-	}
+func TestTooBroadToScan(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "users", "me")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, "work", "app"), 0o755))
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
-	scanner.notify(&CleanupResult{})
-	assert.False(t, called, "notify should not be called for empty result")
+	assert.True(t, tooBroadToScan(home), "home")
+	assert.True(t, tooBroadToScan(filepath.Dir(home)), "parent of home")
+	assert.True(t, tooBroadToScan(filepath.VolumeName(home)+string(filepath.Separator)), "root")
+	assert.False(t, tooBroadToScan(filepath.Join(home, "work", "app")), "a project under home")
+	assert.False(t, tooBroadToScan(t.TempDir()), "a project outside home")
 }
 
 func TestFindDuplicates_GroupsByCommand(t *testing.T) {
@@ -142,40 +130,8 @@ func TestFindDuplicates_SortsByPIDAscending(t *testing.T) {
 	assert.Equal(t, 500, groups[0].Procs[2].PID)
 }
 
-func TestKillDuplicates_KeepsOldestUnmanaged(t *testing.T) {
-	t.Parallel()
-	scanner, signalled := recordingScanner()
-	group := DuplicateGroup{
-		Command: "node",
-		Path:    "/home/user/project",
-		Procs: []platform.ProcInfo{
-			{PID: 100, Command: "node"}, // oldest unmanaged — keep
-			{PID: 200, Command: "node"}, // duplicate — kill
-			{PID: 300, Command: "node"}, // duplicate — kill
-		},
-	}
-	managed := map[int]bool{}
-
-	scanner.killDuplicates(group, managed)
-
-	assert.Equal(t, []int{200, 300}, *signalled, "oldest unmanaged process should be kept, the rest killed")
-}
-
-// recordingScanner returns a scanner whose kills are recorded instead of
-// sent: these tests use made-up PIDs, which may well be real processes.
-func recordingScanner() (*DuplicateScanner, *[]int) {
-	var signalled []int
-	return &DuplicateScanner{killPID: func(pid, _ int) error {
-		signalled = append(signalled, pid)
-		return nil
-	}}, &signalled
-}
-
-// TestDuplicateScan_SparesSessionProcessTrees is the regression for the
-// autostart duplicate scan killing a live session's processes. A second agnt
-// session in a project triggers the scan; the first session's agent (Claude
-// Code runs as `node`) and its MCP servers (`node`) are unmanaged, same
-// basename, same project, so all but the oldest were killed.
+// A live session's agent (Claude Code runs as `node`) and its MCP servers
+// (`node`) are not in the ProcessManager, but they are not strays either.
 func TestDuplicateScan_SparesSessionProcessTrees(t *testing.T) {
 	t.Parallel()
 	registry := NewSessionRegistry(0)
@@ -187,17 +143,16 @@ func TestDuplicateScan_SparesSessionProcessTrees(t *testing.T) {
 		Code: "claude-bbbb", ProjectPath: "/home/user/project",
 		OwnerPID: 700, SessionPGID: 800, Status: SessionStatusActive,
 	}))
-	scanner, signalled := recordingScanner()
-	scanner.daemon = &Daemon{sessionRegistry: registry}
+	scanner := &DuplicateScanner{daemon: &Daemon{sessionRegistry: registry}}
 
 	procs := []platform.ProcInfo{
-		{PID: 300, PPID: 1, Command: "node", Cwd: "/home/user/project"},   // stray dev server — the one kept
+		{PID: 300, PPID: 1, Command: "node", Cwd: "/home/user/project"},   // a stray
 		{PID: 400, PPID: 10, Command: "agnt", Cwd: "/home/user/project"},  // session A: agnt run
 		{PID: 500, PPID: 400, Command: "node", Cwd: "/home/user/project"}, // session A: the agent
 		{PID: 510, PPID: 500, Command: "node", Cwd: "/home/user/project"}, // session A: an MCP server
 		{PID: 520, PPID: 510, Command: "npx", Cwd: "/home/user/project"},  // grandchild
 		{PID: 800, PPID: 700, Command: "node", Cwd: "/home/user/project"}, // session B: the agent
-		{PID: 900, PPID: 1, Command: "node", Cwd: "/home/user/project"},   // second stray — a real duplicate
+		{PID: 900, PPID: 1, Command: "node", Cwd: "/home/user/project"},   // a second stray
 	}
 
 	protected := scanner.sessionTreePIDs(procs)
@@ -207,99 +162,11 @@ func TestDuplicateScan_SparesSessionProcessTrees(t *testing.T) {
 	assert.False(t, protected[300])
 	assert.False(t, protected[900])
 
-	for _, g := range scanner.findDuplicates(procs, "/home/user/project", protected) {
-		scanner.killDuplicates(g, protected)
-	}
-	assert.Equal(t, []int{900}, *signalled, "only the unowned duplicate may be killed")
-}
-
-func TestKillDuplicates_NeverKillsManaged(t *testing.T) {
-	t.Parallel()
-	scanner, signalled := recordingScanner()
-	group := DuplicateGroup{
-		Command: "node",
-		Path:    "/home/user/project",
-		Procs: []platform.ProcInfo{
-			{PID: 50, Command: "node"},  // managed — never kill
-			{PID: 100, Command: "node"}, // oldest unmanaged — keep
-			{PID: 200, Command: "node"}, // duplicate — kill
-		},
-	}
-	managed := map[int]bool{50: true}
-
-	scanner.killDuplicates(group, managed)
-
-	assert.Equal(t, []int{200}, *signalled, "managed and oldest unmanaged processes must survive")
-}
-
-func TestKillDuplicates_IsLockFree(t *testing.T) {
-	t.Parallel()
-	// Verify killDuplicates can run while another goroutine holds the lock.
-	// This confirms the scan/kill split works — kills don't need the mutex.
-	scanner, _ := recordingScanner()
-
-	// Hold the lock in a goroutine
-	scanner.mu.Lock()
-	lockHeld := make(chan struct{})
-	done := make(chan struct{})
-
-	go func() {
-		defer close(done)
-		close(lockHeld)
-		// killDuplicates should not block on the lock
-		group := DuplicateGroup{
-			Command: "node",
-			Path:    "/home/user/project",
-			Procs: []platform.ProcInfo{
-				{PID: 100, Command: "node"},
-				{PID: 200, Command: "node"},
-			},
-		}
-		scanner.killDuplicates(group, map[int]bool{})
-	}()
-
-	<-lockHeld
-
-	// If killDuplicates needed the lock, this would deadlock.
-	// Give it a generous timeout to be safe.
-	select {
-	case <-done:
-		// killDuplicates completed without the lock — correct behavior
-	case <-time.After(5 * time.Second):
-		t.Fatal("killDuplicates blocked — it should not require the mutex")
-	}
-
-	scanner.mu.Unlock()
-}
-
-func TestLastScanAt_ZeroBeforeFirstScan(t *testing.T) {
-	t.Parallel()
-	scanner := &DuplicateScanner{}
-	assert.True(t, scanner.LastScanAt().IsZero(), "lastScanAt should be zero before any scan")
-}
-
-func TestConcurrentLastScanAt_NoRace(t *testing.T) {
-	t.Parallel()
-	// Verify concurrent reads of LastScanAt don't race with writes.
-	scanner := &DuplicateScanner{}
-
-	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			// Simulate the Phase 3 timestamp update from ScanAndCleanup
-			scanner.mu.Lock()
-			scanner.lastScanAt = time.Now()
-			scanner.mu.Unlock()
-		}()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_ = scanner.LastScanAt()
-		}()
-	}
-	wg.Wait()
+	groups := scanner.findDuplicates(procs, "/home/user/project", protected)
+	require.Len(t, groups, 1)
+	require.Len(t, groups[0].Procs, 2)
+	assert.Equal(t, 300, groups[0].Procs[0].PID)
+	assert.Equal(t, 900, groups[0].Procs[1].PID)
 }
 
 func TestFindDuplicates_FiltersNonDevCommands(t *testing.T) {

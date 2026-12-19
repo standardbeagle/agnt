@@ -1211,13 +1211,6 @@ func (d *Daemon) Start() error {
 		d.updateChecker.Start()
 	}
 
-	// Periodic duplicate process scanner is intentionally NOT started.
-	// The pre-autostart scan in makeAutostartStartFn handles orphans from
-	// previous sessions; running a periodic scan during normal operation
-	// races against managed dotnet/node child process trees and kills
-	// legitimate descendants. dupScanner is still constructed because
-	// makeAutostartStartFn calls ScanForProject directly.
-
 	if after := d.config.IdleExit; after > 0 {
 		d.goTracked(func() { d.watchIdle(after, idleCheckInterval(after)) })
 	}
