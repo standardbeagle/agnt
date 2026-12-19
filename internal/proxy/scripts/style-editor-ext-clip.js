@@ -1154,7 +1154,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     function field(parent, name, index) {
       var label = parent.appendChild(document.createElement('label'));
       label.style.cssText = ui.stack + 'flex:1;gap:2px';
-      label.appendChild(ui.caption(name));
+      if (model.type !== 'polygon') label.appendChild(ui.caption(name));
       var value = index === 'round' ? model.round || '0px' : model.coords[index];
       var f = label.appendChild(ui.field({ label: name, text: true, value: value }));
       f.style.flex = 'none';
@@ -1212,18 +1212,29 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       body.appendChild(ui.caption('Choose a shape'));
       var choices = row();
       Object.keys(presets).forEach(function(name) {
-        button(choices, name, function() {
+        var choice = button(choices, name, function() {
           var b = box();
           if (model.type !== 'none' && (b.w <= 0 || b.h <= 0)) {
             notice.textContent = 'Choose a reference box with a positive width and height.';
             return;
           }
           commit(preset(name, model, b));
-        }).setAttribute('data-clip-preset', name);
+        });
+        choice.setAttribute('data-clip-preset', name);
+        var icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        icon.setAttribute('width', 12);
+        icon.setAttribute('height', 12);
+        icon.style.cssText = 'vertical-align:middle;margin-right:4px;background:currentColor;clip-path:' + presets[name];
+        choice.insertBefore(icon, choice.firstChild);
+        var active = serialise(model) === serialise(parse(presets[name]));
+        choice.setAttribute('aria-pressed', String(active));
+        if (active) choice.style.background = '#eef2ff';
       });
       if (model.type === 'polygon') {
         body.appendChild(ui.caption('Drag points on the page. Alt-click an edge to insert a point. Delete removes the focused point.'));
-        body.appendChild(ui.segmented(['nonzero', 'evenodd'], model.rule || 'nonzero', function(rule) {
+        var fill = row();
+        fill.appendChild(ui.caption('Fill rule'));
+        fill.appendChild(ui.segmented(['nonzero', 'evenodd'], model.rule || 'nonzero', function(rule) {
           var next = copy(model);
           next.rule = rule;
           commit(next);
@@ -1231,6 +1242,8 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         model.coords.forEach(function(v, i) {
           if (i % 2) return;
           var line = row(), n = i / 2 + 1;
+          line.style.cssText += ';height:32px;flex-wrap:nowrap;gap:4px';
+          line.appendChild(ui.caption(String(n)));
           field(line, 'X' + n, i);
           field(line, 'Y' + n, i + 1);
           button(line, '+', function() {

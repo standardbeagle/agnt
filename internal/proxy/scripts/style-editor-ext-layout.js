@@ -651,6 +651,12 @@
         (invisible ? '<path d="M3 3l18 18M9 5.5Q17 3 22 12l-3 4M6 6Q3 9 2 12q5 9 15 6M10 10a3 3 0 0 0 4 4"/>' :
           '<path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/>') + '</svg>';
       eye.tabIndex = -1;
+      var grip = row.appendChild(document.createElement('span'));
+      grip.dataset.layerGrip = '';
+      grip.setAttribute('aria-hidden', 'true');
+      grip.textContent = '⋮⋮';
+      grip.style.cssText = 'visibility:hidden;color:#94a3b8;cursor:grab';
+      eye.style.color = invisible ? '#334155' : '#94a3b8';
       row.appendChild(eye);
       row.onclick = function() { host.select(el); refresh(el); };
       row.onkeydown = function(e) {
@@ -830,11 +836,13 @@
 
     function drag(el, start, last, release, row) {
       if (cancelDrag) cancelDrag();
-      var line, point, hint;
+      var line, point, hint, dim;
       function update(e) {
         if (!line && Math.abs(e.clientX - start.clientX) + Math.abs(e.clientY - start.clientY) < 3) return;
         if (!line) {
           host.setSurfacesPassThrough(true, '0.15');
+          // A transient animation leaves the authored inline style untouched.
+          if (el.animate) dim = el.animate([{ opacity:0.4 }, { opacity:0.4 }], { duration:1000, iterations:Infinity });
           line = document.createElement('div');
           line.setAttribute('data-layout-insertion', '');
           line.style.cssText = 'position:fixed;pointer-events:none;z-index:' + host.SE_Z.overlay + ';background:' + colors.primary;
@@ -871,6 +879,7 @@
         if (e && e.type === 'keydown' && e.key !== 'Escape') return;
         if (e) e.stopPropagation();
         if (line) {
+          if (dim) dim.cancel();
           line.remove();
           hint.remove();
           host.setSurfacesPassThrough(false);

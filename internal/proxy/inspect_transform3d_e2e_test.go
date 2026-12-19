@@ -23,12 +23,18 @@ func TestE2E_Inspect_Transform3DRing(t *testing.T) {
 		  __i.panel().querySelector('[data-property-control="transform"] [data-transform-button]').click();
 		})()`, &ignored),
 		cdp.Poll("!!"+grip, nil, cdp.WithPollingTimeout(10*time.Second)),
+		cdp.Poll(`(() => {
+          const r = __i.page('card').getBoundingClientRect();
+          const ring = __i.croot().querySelector('[data-rotation-ring=Z]').getBoundingClientRect();
+          return Math.abs(ring.width/2-Math.max(44,Math.min(76,Math.min(r.width,r.height)*.45))) < 0.5;
+        })()`, nil),
 		cdp.Evaluate(computed, &before)))
 	h := pointOf(ctx, t, grip, "Y ring")
 	require.NoError(t, cdp.Run(ctx,
 		cdp.MouseEvent(input.MouseMoved, h.X, h.Y),
 		cdp.MouseEvent(input.MousePressed, h.X, h.Y, cdp.ButtonLeft, cdp.ClickCount(1)),
 		cdp.MouseEvent(input.MouseMoved, h.X-4, h.Y+24, cdp.ButtonLeft),
+		cdp.Poll(`__i.croot().querySelector('[data-rotation-angle]')?.textContent.startsWith('rotateY: ')`, nil),
 		cdp.MouseEvent(input.MouseReleased, h.X-4, h.Y+24, cdp.ButtonLeft, cdp.ClickCount(1)),
 		cdp.Evaluate(computed, &after)))
 	require.NotEqual(t, before, after)

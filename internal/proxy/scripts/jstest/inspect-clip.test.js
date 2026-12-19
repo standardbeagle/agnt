@@ -417,3 +417,13 @@ it('inserts relative points in the original units and refuses mixed curve offset
   insert(3);
   expect(get('[data-clip-editor] [role=status]').textContent).toContain('mixes pixels');
 });
+
+it('marks the matching preset and keeps polygon coordinates on compact rows', async () => {
+  const {get} = await edit('clip-path', 'polygon(50% 0%, 100% 100%, 0% 100%)');
+  const triangle = get('[data-clip-preset=Triangle]');
+  expect(triangle.getAttribute('aria-pressed')).toBe('true');
+  expect(triangle.querySelector('svg').getAttribute('width')).toBe('12');
+  const x = get('[data-clip-field=X1]');
+  expect(x.style.textAlign).toBe('left');
+  expect(x.closest('label').parentNode.style.height).toBe('32px');
+});

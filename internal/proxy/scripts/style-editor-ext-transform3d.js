@@ -91,14 +91,20 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('data-rotation-gizmo', '');
     svg.style.cssText = 'position:fixed;width:184px;height:184px;pointer-events:none;overflow:visible;z-index:' + host.SE_Z.annotation;
+    svg.setAttribute('viewBox', '0 0 184 184');
+    var badge = document.createElement('span');
+    badge.dataset.rotationAngle = '';
+    badge.style.cssText = 'position:fixed;pointer-events:none;padding:3px 6px;border-radius:10px;background:#1e293b;color:white;font:12px monospace;z-index:' + host.SE_Z.annotation;
     var cx, cy, stop;
     function place() {
       if (stop) return;
       var r = host.visualTarget(el).getBoundingClientRect();
       cx = r.left + r.width/2;
       cy = r.top + r.height/2;
-      svg.style.left = (cx-92) + 'px';
-      svg.style.top = (cy-92) + 'px';
+      var half = Math.max(44, Math.min(76, Math.min(r.width, r.height) * 0.45)) * 92 / 82;
+      svg.style.width = svg.style.height = (2 * half) + 'px';
+      svg.style.left = (cx-half) + 'px';
+      svg.style.top = (cy-half) + 'px';
     }
     function shape(tag, attrs) {
       var node = svg.appendChild(document.createElementNS(svg.namespaceURI, tag));
@@ -108,11 +114,13 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     axes.forEach(function(axis,i) {
       var color = ['#db3355','#00865f','#2563eb'][i];
       var rx = [62,29,82][i], ry = [29,62,82][i];
+      shape('ellipse', { cx:92, cy:92, rx:rx, ry:ry, stroke:'white', 'stroke-width':7, 'vector-effect':'non-scaling-stroke', fill:'none' });
       var ring = shape('ellipse', { cx:92, cy:92, rx:rx, ry:ry, stroke:color, 'stroke-width':3, fill:'none' });
+      ring.setAttribute('vector-effect', 'non-scaling-stroke');
       var hit = shape('ellipse', { cx:92, cy:92, rx:rx, ry:ry, stroke:'transparent', 'stroke-width':24, fill:'none' });
       hit.setAttribute('data-rotation-ring', axis);
       var x = 92 + (i === 1 ? rx : 0), y = 92 + (i === 1 ? 0 : i === 0 ? -ry : ry);
-      var grip = shape('circle', { cx:x, cy:y, r:12, fill:color });
+      var grip = shape('circle', { cx:x, cy:y, r:12, fill:color, stroke:'white', 'stroke-width':2, 'vector-effect':'non-scaling-stroke' });
       grip.setAttribute('data-rotation-grip', axis);
       var label = shape('text', { x:x, y:y+4, 'text-anchor':'middle', fill:'white' });
       label.style.font = 'bold 12px system-ui';
@@ -139,7 +147,16 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
           last = a;
           var live = ev.type === 'pointermove';
           if (!live) stop();
-          apply(delta, ev.shiftKey, live);
+          var value = apply(delta, ev.shiftKey, live);
+          badge.remove();
+          if (live && value) {
+            var turn = /^([+-]?[\d.]+)(deg|rad|grad|turn)$/i.exec(value.replace(/^[xyz] /i, ''));
+            badge.textContent = turn ? 'rotate' + axis + ': ' + clean(+turn[1] * 360 / host.ui.turns[turn[2].toLowerCase()]) + '°' :
+              'rotate: ' + value;
+            badge.style.left = ev.clientX + 14 + 'px';
+            badge.style.top = ev.clientY - 26 + 'px';
+            svg.parentNode.appendChild(badge);
+          }
           if (!live) place();
         }
         function cancel() {
@@ -149,6 +166,7 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
         }
         stop = function() {
           stop = null;
+          badge.remove();
           ring.setAttribute('stroke-width', 3);
           document.removeEventListener('pointermove', update, true);
           document.removeEventListener('pointerup', update, true);

@@ -213,8 +213,13 @@ describe('Inspect font picker (E5)', () => {
     press(t.win, t.fontBtn());
     expect(t.picker().querySelector('[data-font-weight-family]').textContent).toBe('Georgia unavailable · renders as Times New Roman');
     const close = t.picker().querySelector('[data-popover-close]');
-    expect(close.hidden).toBe(true);
-    expect(close.style.width).toBe('24px');
+    expect(close.hidden).toBe(false);
+    expect(close.style.width).toBe('28px');
+    expect(close.parentNode.querySelector('[aria-label=Back]')).toBeTruthy();
+    const active = t.picker().querySelector('[aria-selected=true]');
+    expect(active.textContent).toContain('Times New Roman');
+    expect(active.textContent).toContain('system✓');
+    expect(active.querySelector('[data-font-sample]').textContent).toBe('Aa 123');
     close.click();
     expect(t.picker()).toBeNull();
   });

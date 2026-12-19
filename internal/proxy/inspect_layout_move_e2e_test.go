@@ -149,11 +149,11 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	evalJSON(ctx, t, `var p = __i.panel().getBoundingClientRect(), q = __i.croot().querySelector('#__devtool-palette');
 	  if (!q) return 'no palette';
 	  var r = q.getBoundingClientRect();
-	  if (q.dataset.docked === 'inside' && r.height === 32 && r.left >= p.left && r.right <= p.right &&
+	  if (q.dataset.docked === 'inside' && r.height === 28 && r.width === 62 && r.left >= p.left && r.right <= p.right &&
 	      r.top >= p.top && r.bottom <= __i.panel().querySelector('#__devtool-style-content').getBoundingClientRect().top) return '';
 	  return (r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top) ?
 	    JSON.stringify({palette: [r.left, r.top, r.right, r.bottom], panel: [p.left, p.top, p.right, p.bottom]}) : '';`, &paletteOverPanel)
-	require.Empty(t, paletteOverPanel, "only the compact pill may dock under the header")
+	require.Empty(t, paletteOverPanel, "only the compact trigger may dock in the header")
 	grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip clear of the panel")
 	var overlaps bool
 	evalJSON(ctx, t, `var g = __i.croot().querySelector('[data-layout-move-grip]').getBoundingClientRect(),

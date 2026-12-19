@@ -1166,3 +1166,21 @@ it.each([['border-box','240px'],['content-box','206px']])('sends the CSS width a
   t.win.document.dispatchEvent(ev('pointerup',261));
   expect(t.se.attachChanges().changes[0]).toMatchObject({property:'width',current:width,box});
 });
+
+it('uses exterior corners on small boxes and flips the offset away from the banner', async () => {
+  const t = await boot();
+  const a = t.el('a'), b = t.el('b');
+  a.getBoundingClientRect = () => new t.win.DOMRect(0,0,400,80);
+  b.getBoundingClientRect = () => new t.win.DOMRect(100,100,40,24);
+  t.se.open(b);
+  t.transform.select(b);
+  expect(t.handle('w').style.display).toBe('none');
+  expect(t.handle('nw').style.width).toBe('6px');
+  expect(t.handle('nw').style.left).toBe('90px');
+  expect(t.handle('move').style.top).toBe('134px');
+  b.style.display = 'list-item';
+  b.getBoundingClientRect = () => new t.win.DOMRect(100,200,120,60);
+  t.transform.select(b);
+  expect(t.handle('nw').style.width).toBe('6px');
+  expect(t.handle('move').style.top).toBe('172px');
+});

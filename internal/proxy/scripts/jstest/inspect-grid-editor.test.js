@@ -716,6 +716,9 @@ describe('E4: single-step history, exact undo/redo, and list editor operations',
     expect(s1).toBe('200px 1fr 1fr');
 
     // Step 2: Edit line name on track 0 (case preserved) -> '[MainStart] 200px 1fr 1fr'
+    const track = pop.querySelector('[data-grid-track-row="0"]');
+    expect(track.querySelector('[data-grid-line-names]')).toBeNull();
+    press(t.win, [...track.querySelectorAll('button')].find(b => b.textContent === '+ Line names'));
     const ln0 = pop.querySelector('[data-grid-line-names="0"]');
     ln0.value = 'MainStart';
     ln0.dispatchEvent(new t.win.Event('change', { bubbles: true }));
@@ -731,6 +734,7 @@ describe('E4: single-step history, exact undo/redo, and list editor operations',
     expect(s3).toBe('[MainStart] 200px minmax(0, 1fr) 1fr');
 
     // Step 4: Edit trailing line names -> '[MainStart] 200px minmax(0, 1fr) 1fr [GridEnd]'
+    press(t.win, [...pop.querySelectorAll('button')].filter(b => b.textContent === '+ Line names').pop());
     const trail = pop.querySelector('[data-grid-trailing-names]');
     trail.value = 'GridEnd';
     trail.dispatchEvent(new t.win.Event('change', { bubbles: true }));
@@ -1011,6 +1015,8 @@ it('moves a covering sheet and passes through only during the covered portion of
   press(t.win, t.gridBtn());
   const move = t.popover().querySelector('[data-grid-move-panel]');
   expect(move.hidden).toBe(false);
+  expect([...t.overlay().querySelectorAll('[data-track-size]')].map(n => n.textContent)).toEqual(['200px','1fr']);
+  expect(t.popover().querySelector('[data-grid-track-row="1"] [data-ui-kit=suffix]')).toBeNull();
   move.click();
   expect(panel.style.left).toBe('20px');
   move.click();

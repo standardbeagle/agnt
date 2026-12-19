@@ -1344,6 +1344,7 @@ describe('Edit target', () => {
     expect([...sheet.querySelectorAll('h3')].map(h => h.textContent)).toEqual(
       ['Selected elements', 'A selector', 'A rule', 'Overridden on']);
     expect(sheet.querySelector('[data-popover-scroll]').textContent).toContain('#c6 wins');
+    expect(sheet.querySelector('[data-target-kind=rule][aria-current=true]').textContent).toContain('✓ .card');
     t.panel().querySelector('#__devtool-style-attach-btn').click();
     expect(t.attached[0]).toMatchObject({type:'style-rule-edit',data:{selector:'.card',matches:6,
       changes:[{property:'padding',overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}]}});
@@ -1420,6 +1421,7 @@ describe('Target resolution', () => {
       {element:'#c3',selector:'inline style'}, {element:'#c6',selector:'#c6'}
     ]);
     t.panel().querySelector('[data-edit-target]').click();
+    expect(t.panel().querySelector('[data-target-kind=rule][aria-current]').textContent).toContain('✓ .card');
     t.panel().querySelector('[data-target-kind="elements"]').click();
     t.se.editProperty('margin', '10px');
     expect(t.el('c6').style.margin).toBe('10px');
@@ -1639,4 +1641,31 @@ it('setScope replaces hover with a standalone container after a rule edit', asyn
   expect(hover.ruleEdit.rule.style.letterSpacing).toBe('6px');
   expect(initial).toBe('3px');
   expect([margin('c1'), margin('c2')]).toEqual(['17px', '17px']);
+});
+
+it('badges generated reset and utility rules without blocking authored rules', async () => {
+  const t = await boot('<!doctype html><style>*,::before,::after{--tw-ring-offset-width:0px}.p-4{padding:1rem}</style><style>#c1{padding:24px}</style><div id="c1" class="p-4"></div>');
+  t.se.open(t.el('c1'));
+  t.panel().querySelector('[data-edit-target]').click();
+  const dialog = t.panel().querySelector('[data-target-popover]');
+  expect(dialog.querySelector('[data-popover-scroll]').scrollTop).toBe(0);
+  expect([...dialog.querySelectorAll('[data-target-kind=rule]:disabled')].map(b => b.textContent).join(' ')).toMatch(/reset.*utility|utility.*reset/);
+  expect(dialog.querySelector('[data-target-kind=rule]:enabled').textContent).toContain('#c1');
+  expect([...dialog.querySelectorAll('[data-target-kind=selector]')].map(n => n.textContent)).not.toContain('.p-4');
+  const selector = dialog.querySelector('[data-target-selector]');
+  selector.value = '.p-4';
+  selector.dispatchEvent(new t.win.KeyboardEvent('keydown', {key:'Enter'}));
+  expect(dialog.querySelector('[role=alert]').textContent).toContain('Tailwind utility');
+  dialog.querySelector('[data-popover-close]').click();
+  t.panel().querySelector('[data-cascade-button=padding]').click();
+  expect(t.panel().querySelector('[data-cascade-rule=".p-4"]').textContent).toContain('utility');
+  expect(t.panel().querySelector('[data-cascade-popover]').textContent).toContain('Click an editable rule');
+});
+
+it('keeps an authored universal rule editable alongside generated classes', async () => {
+  const t = await boot('<!doctype html><style>*,::before,::after{box-sizing:border-box}.p-4{--tw-x:1}</style><div id="c1" class="p-4"></div>');
+  t.se.open(t.el('c1'));
+  t.panel().querySelector('[data-edit-target]').click();
+  const buttons = [...t.panel().querySelectorAll('[data-target-kind=rule]')];
+  expect(buttons.find(b => b.textContent.includes('before')).disabled).toBe(false);
 });

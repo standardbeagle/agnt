@@ -182,3 +182,14 @@ it('controls only the preview clock and restores a replaced CSSAnimation', async
   t.q('[data-popover-close]').click();
   expect(replacement).toMatchObject({ currentTime: 380, playState: 'running', playbackRate: 0.5 });
 });
+
+it('gives the timeline exclusive handles and separates live application from AI intent', async () => {
+  const {q,pop,click} = await boot();
+  click('Edit in place');
+  expect(q('[data-layout-move-grip]')).toBeNull();
+  expect(pop.textContent).toContain('Changes the live stylesheet');
+  expect(pop.querySelectorAll('input[aria-label=Playhead]')).toHaveLength(1);
+  expect(pop.querySelector('select[aria-label=Stop]').previousSibling.textContent).toBe('Stop');
+  pop.querySelector('[data-popover-close]').click();
+  expect(q('[data-layout-move-grip]')).toBeTruthy();
+});

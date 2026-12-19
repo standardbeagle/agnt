@@ -174,7 +174,7 @@ describe('Inspect panel layout: narrow mode & long text', () => {
     expect(styleEl).not.toBeNull();
     expect(styleEl.textContent).toContain('[data-narrow]');
     expect(styleEl.textContent).toContain('flex-wrap: wrap');
-    expect(styleEl.textContent).toContain('margin-left: auto');
+    expect(styleEl.textContent).toContain('margin-left: min(106px, 31%)');
 
     // Existing data attributes kept and aux markers present
     const padRow = panel.querySelector('[data-property-row="padding-top"]') ||
@@ -572,8 +572,8 @@ describe('Inspect panel layout: placeMenu never leaves the content box', () => {
       expect((b + 0.05) / (a + 0.05)).toBeGreaterThanOrEqual(4.5);
     }
     for (const btn of panel.querySelector('[data-selector-display]').parentElement.querySelectorAll('button')) {
-      expect(btn.style.minWidth).toBe('24px');
-      expect(btn.style.minHeight).toBe('24px');
+      expect(btn.style.width).toBe('28px');
+      expect(btn.style.height).toBe('28px');
     }
     expect(panel.querySelector('[data-panel-layout]').textContent).toMatch(
       /\[data-property-row\] button, .*\[data-token-for\] \{ min-width: 24px .*min-height: 24px/);
@@ -816,12 +816,14 @@ describe('Inspect disclosure', () => {
     const panel = t.panel();
     const strip = panel.querySelector('[data-changed-strip]');
     expect(strip.style.display).toBe('none');
+    expect(panel.querySelector('[data-panel-layout]').textContent).toContain('accent-color:#6366f1');
+    expect(panel.querySelector('[data-panel-layout]').textContent).toContain('[data-numeric-slider] { order:1');
     expect([...panel.querySelectorAll('[data-section]')].filter(s => s.contentEl.style.display !== 'none')
       .map(s => s.dataset.section)).toEqual(['Layout', 'Spacing']);
     t.se.editProperty('opacity', '0.45');
     expect(strip.style.display).toBe('block');
     expect(panel.querySelector('[data-section="Effects"]').contentEl.style.display).toBe('block');
-    strip.firstChild.click();
+    expect(strip.firstChild.getAttribute('aria-expanded')).toBe('true');
     expect([...strip.querySelectorAll('[data-property-row]')].map(r => r.dataset.propertyRow)).toEqual(['opacity']);
     expect(strip.querySelector('input[type=number]').value).toBe('0.45');
     strip.querySelector('[title="Reset to original"]').click();
@@ -896,7 +898,7 @@ describe('Inspect disclosure', () => {
       expect(panel.style.width).toBe(width + 'px');
       const expected = width < 400 ? 'linear 135° · 3' : 'linear 135° · 3 stops';
       expect(summary.lastElementChild.textContent).toBe(expected);
-      expect(tab.textContent).toBe(expected);
+      expect(tab.textContent).toBe('linear 135° · 3 stops');
     }
   });
 
@@ -938,9 +940,11 @@ describe('Inspect disclosure', () => {
     t.se.open(t.el('a'));
     const pal = t.root.querySelector('[data-palette-bank]');
     const label = pal.querySelector('[data-palette-ctl="padding"] span');
-    expect(label.style.fontSize).toBe('12px');
+    expect(label.style.fontSize).toBe('11px');
     expect(label.style.fontFamily).toContain('system-ui');
-    expect(pal.style.padding).toBe('8px');
+    expect(pal.style.paddingLeft).toBe('20px');
+    expect(pal.querySelector('.__devtool-palette-handle').style.width).toBe('16px');
+    expect(pal.querySelector('[data-palette-ctl=delete]').style.paddingLeft).toBe('10px');
     expect(pal.querySelector('input').style.height).toBe('28px');
   });
 });
@@ -1086,6 +1090,8 @@ it('hides the host palette controls while editing generated content', async () =
   expect(groups.length).toBeGreaterThan(0);
   for (const pseudo of ['::before','::after']) {
     t.se.setScope(pseudo);
+    expect(bank.parentNode.style.display).toBe('none');
+    expect(t.panel().querySelector('#__devtool-style-content').firstChild.placeholder).toBe('Find a property');
     expect(bank.querySelector('[data-palette-scope]').textContent).toBe('Edit '+pseudo+' in the panel');
     expect(chip.hidden).toBe(true);
     expect(groups.every(g => g.inert && g.style.display === 'none')).toBe(true);
@@ -1093,4 +1099,14 @@ it('hides the host palette controls while editing generated content', async () =
   t.se.setScope('base');
   expect(chip.hidden).toBe(false);
   expect(groups.every(g => !g.inert && g.style.display === 'flex')).toBe(true);
+});
+
+it('starts sections with zero authored properties closed', async () => {
+  const t = await boot();
+  const el = t.win.document.body.appendChild(t.win.document.createElement('p'));
+  el.textContent = 'Text';
+  t.se.open(el);
+  const empty = [...t.panel().querySelectorAll('[data-section]')].filter(s => /0\//.test(s.firstChild.textContent));
+  expect(empty.length).toBeGreaterThan(0);
+  expect(empty.every(s => s.contentEl.style.display === 'none')).toBe(true);
 });

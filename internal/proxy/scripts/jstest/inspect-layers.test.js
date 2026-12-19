@@ -23,6 +23,8 @@ async function open(extra = '') {
 
 it('lists context only, expands, navigates and rebuilds on selection', async () => {
   await open();
+  expect(row('a').querySelector('[data-layer-eye]').style.color).toBe('rgb(148, 163, 184)');
+  expect(row('a').querySelector('[data-layer-grip]').style.visibility).toBe('hidden');
   expect(rows().map(n => n.querySelector('span').textContent)).toEqual(['body', 'main', 'div#a.one.two', 'p#b', 'div#d Hello']);
   expect(row('a').getAttribute('aria-selected')).toBe('true');
   expect(row('a').tabIndex).toBe(0);

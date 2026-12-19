@@ -27,10 +27,10 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Inspect looks for clear space within 160px of the selection. If nearby text, cards, controls or media would be covered, a compact pill docks above the panel or under its header. Hover, focus or click the pill to open the palette over the panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
-| Resize handles | Around the element | Drag a corner or an edge. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
+| Quick palette | Inspect looks for clear space within 160px of the selection. If nearby text, cards, controls or media would be covered, a **Quick** button docks above the panel or in its title bar. It hides while a sheet is open. Hover, focus or click the button to open the palette over the panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
+| Resize handles | Around the element | Drag a corner or an edge. Small elements and list items show just the corners. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
-**Re-select** (the arrows in the editor's title bar) picks another element.
+**Re-select** (the pointer in a box in the title bar) picks another element.
 While you pick, the editor and the palette fade and let the pointer through, so
 an element under them can be picked.
 
@@ -53,11 +53,11 @@ an excerpt and its source.
   Type one number for all sides or two to four numbers in CSS shorthand
   order. For example, `8 12` sets top and bottom to 8px and both sides to
   12px. Four numbers run clockwise from the top.
-- **CHANGED** appears beneath the box model after an edit. Expand it to
+- **CHANGED** opens beneath the box model after an edit. Use it to
   review modified rows and pending moves. Reset one property or the group
   of properties, or choose **Undo** beside a move.
   Inspect opens up to two sections for the selection, plus sections with
-  edits. The counts show set properties out of the total.
+  edits. Sections with no authored values start closed. The counts show set properties out of the total.
 - Each section starts with authored values and edits. Positioning an element
   reveals its offsets. Choosing flex or grid reveals the relevant controls.
   Use **Show N default properties** or search by property name for the rest.
@@ -100,12 +100,12 @@ an excerpt and its source.
   Choose `::before` or `::after` to edit generated content. If the box is
   missing, **Add ::before** or **Add ::after** queues `content: ""` first.
   You can undo that step like any other edit. Edit pseudo-elements in the
-  panel. The quick palette controls and breakpoint bar are hidden.
+  panel. The quick palette and breakpoint bar are hidden. **Find a property** stays at the top.
   Focus a property with width queries to see which rule supplies its value on the
   first selected element at each width. The bar below **Edit** marks the
   current width. Click a range to choose its page query or base style and
   resize an open responsive preview. Check **Edit** for the full condition.
-  A query can cover several ranges. Changed rows and **CHANGED** show
+  A query can cover several ranges. The highlighted range shows the original and edited values. **CHANGED** shows
   widths such as “below 640px” or “768px and up”. Your AI also sees where
   a readable breakpoint rule wins. For em and rem, Inspect measures the
   browser’s initial font size and skips the width summary if it cannot
@@ -133,8 +133,9 @@ an excerpt and its source.
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
   wide. It remembers the width and leaves space for the agnt launcher.
   On wide selections the panel favours keeping the left edge visible.
-  When it covers part of a grid, use **Move panel** in the tracks or areas
-  editor to switch sides. Dragging a handle across the covered region fades
+  When you open grid tracks, areas or placement, Inspect adjusts the panel to
+  cover less of the grid. Use **Move left** or **Move right** to switch sides.
+  Choose **+ Line names** to name a track boundary. Dragging a handle across the covered region fades
   the panel and lets the pointer pass through. Grid labels move clear.
   Below 400px each row puts its token menu and
   reset on a second line. Short labels such as `radius bottom-left` keep
@@ -148,9 +149,9 @@ an excerpt and its source.
   panel upward to make room for about 320px of content. Closing the sheet
   restores the previous size and position unless you moved the panel.
   Use **×** in the sheet header to return to the panel. A fade at the top
-  or bottom means there’s more to scroll in that direction. The unit menu
-  and font picker open beside their buttons when space allows. If they
-  need the full panel content height, use **← Back** to close them.
+  or bottom means there’s more to scroll in that direction. The unit menu opens beside its button when space allows. Use **← Back**
+  when it takes the full panel. Transition and animation show one layer at a
+  time. Select a summary to open another layer.
 - **Fonts**: the family summary on `font-family` lists the page's
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
@@ -660,7 +661,7 @@ why. Your AI gets the same explanation with the edit.
 - Inspect can change a rule in place only if the browser allows it to
   read the stylesheet. Attach or undo pending rule edits before opening
   **Show at this width** for an element they affect.
-- Two different handles move an element. The round handle above the
+- Two different handles move an element. The round handle above or below the
   element offsets it and previews as a `transform`; your assistant is told
   to place it in the layout (margin, inset, grid or flex placement). The
   square grip (see **Move in the layout**) changes its place in the

@@ -653,7 +653,7 @@
     var label = document.createElement('span');
     label.textContent = descriptor.label;
     wrap.title = CONTROL_TITLES[descriptor.id] || descriptor.id;
-    label.style.cssText = 'color:' + (paletteTheme.textSecondary || paletteTheme.textMuted) + ';font:500 12px system-ui,sans-serif';
+    label.style.cssText = 'color:' + (paletteTheme.textSecondary || paletteTheme.textMuted) + ';font:500 11px system-ui,sans-serif';
     wrap.appendChild(label);
 
     var input;
@@ -764,7 +764,6 @@
 
       case 'alignpad':
         input = buildAlignPad(element);
-        wrap.removeChild(label);
         wrap.appendChild(input.trigger);
         wrap.appendChild(input);
         break;
@@ -876,7 +875,7 @@
       'background: ' + paletteTheme.surface,
       'border: 1px solid #79889c',
       'border-radius: 10px',
-      'padding: 8px',
+      'padding: 8px 8px 8px 20px',
       'box-shadow: 0 4px 16px rgba(0,0,0,0.12)',
       'z-index: ' + (window.__devtoolTokens ? window.__devtoolTokens.z.panel : 2147483644),
       'display: flex',
@@ -899,7 +898,7 @@
     handle.style.cssText = [
       'cursor: grab',
       'color: ' + paletteTheme.textMuted,
-      'font-size: 14px', 'width:24px', 'height:28px', 'line-height:28px',
+      'font-size:12px;position:absolute;inset:0 auto 0 0;width:16px;display:grid;place-items:center',
       'text-align: center',
       'user-select: none',
       'flex-shrink: 0'
@@ -924,6 +923,7 @@
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', name);
       group.style.cssText = 'display:flex;align-items:flex-end;gap:6px;flex:none;min-width:0';
+      if (name === 'Type' || name === 'Opacity') group.style.gap = '10px';
       groups[name].forEach(function(id) {
         var descriptor = controls.filter(function(d) { return d.id === id; })[0];
         if (!descriptor) return;
@@ -933,12 +933,19 @@
           // The open pad needs a full line of its own.
           group.style.flexWrap = 'wrap';
           var pad = ctl.lastChild;
+          ctl.style.cssText += ';flex-direction:column;align-items:flex-start;gap:2px';
+          var column = document.createElement('div');
+          column.style.cssText = 'display:flex;flex-direction:column;gap:2px';
+          column.appendChild(ctl.firstChild);
+          column.appendChild(ctl.firstChild);
           ctl.style.display = 'contents';
+          ctl.insertBefore(column, pad);
           pad.style.order = '1';
           pad.style.flexBasis = '100%';
           pad.style.justifyContent = 'center';
         } else if (id === 'opacity') {
-          ctl.style.cssText += ';flex:1;min-width:0';
+          ctl.style.cssText += ';flex:1;min-width:0;display:grid;grid-template-columns:auto 1fr;gap:2px 6px';
+          ctl.firstChild.style.gridColumn = '1 / -1';
           var slider = document.createElement('input');
           slider.type = 'range';
           slider.min = field.min;
@@ -946,7 +953,7 @@
           slider.step = field.step;
           slider.value = field.value;
           slider.setAttribute('aria-label', 'Opacity slider');
-          slider.style.cssText = 'flex:1;min-width:0;width:0;height:28px;margin:0;accent-color:' + paletteTheme.primary;
+          slider.style.cssText = 'min-width:0;width:100%;height:28px;margin:0;accent-color:' + paletteTheme.primary;
           slider.oninput = function() {
             field.value = slider.value;
             field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -954,7 +961,8 @@
           field.addEventListener('input', function() { slider.value = field.value; });
           ctl.appendChild(slider);
         } else if (id === 'delete') {
-          ctl.style.alignSelf = 'center';
+          ctl.style.paddingLeft = '10px';
+          ctl.style.borderLeft = '1px solid #cbd5e1';
         } else if (field) {
           ctl.style.cssText += ';flex-direction:column;align-items:flex-start;gap:2px';
           if (descriptor.kind !== 'swatch') {
@@ -965,7 +973,7 @@
         }
       });
       if (!group.childElementCount) return;
-      if (!bank.childElementCount) group.insertBefore(handle, group.firstChild);
+      if (!bank.childElementCount) bank.appendChild(handle);
       else group.style.cssText += ';padding-top:6px;border-top:1px solid ' + paletteTheme.border;
       bank.appendChild(group);
     });
@@ -1048,10 +1056,10 @@
     pill.type = 'button';
     pill.dataset.palettePill = '';
     pill.title = 'Quick style palette';
-    pill.style.cssText = 'display:none;align-items:center;gap:6px;width:180px;height:32px;box-sizing:border-box;padding:0 10px;border-radius:99px;cursor:pointer;font:500 12px system-ui,sans-serif;box-shadow:0 4px 12px #0002;border:1px solid #79889c;color:' + paletteTheme.text + ';background:' + paletteTheme.surface;
+    pill.style.cssText = 'display:none;align-items:center;gap:6px;width:62px;height:28px;box-sizing:border-box;padding:0 6px;border-radius:99px;cursor:pointer;font:500 12px system-ui,sans-serif;box-shadow:0 4px 12px #0002;border:1px solid #79889c;color:' + paletteTheme.text + ';background:' + paletteTheme.surface;
     var label = document.createElement('span');
     label.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-    label.textContent = getSelectedElements().length > 1 ? getSelectedElements().length + ' selected' : currentSelector() || element.localName;
+    label.textContent = 'Quick';
     var chip = document.createElement('span');
     chip.dataset.paletteBackground = '';
     chip.style.cssText = 'width:16px;height:16px;border-radius:3px;border:1px solid #79889c';
@@ -1065,10 +1073,8 @@
       chip.style.backgroundSize = transparent && (!image || image === 'none') ? '8px 8px' : 'cover';
     };
     palette.refreshBackground();
-    var dot = document.createElement('span');
-    dot.style.cssText = 'flex:none;width:6px;height:6px;border-radius:50%;background:' + paletteTheme.primary;
-    pill.appendChild(dot);
     pill.appendChild(label);
+    chip.style.display = 'none';
     pill.appendChild(chip);
     pill.appendChild(document.createTextNode('▾'));
     palette.insertBefore(pill, bank);
@@ -1108,11 +1114,15 @@
     };
     palette.dock = function(panel, p, map, guards) {
       slot = panel && panel.querySelector('[data-palette-slot]');
-      var x = p ? p.right - 188 : 64, y = p ? p.top - 40 : window.innerHeight - 48;
-      var above = { left:x, top:y, right:x + 180, bottom:y + 32 };
+      var x = p ? p.right - 70 : 64, y = p ? p.top - 40 : window.innerHeight - 48;
+      var above = { left:x, top:y, right:x + 62, bottom:y + 28 };
       var inside = p && (p.top < 56 || map.full || map.content.concat(guards).some(function(r) { return intersects(above, r); }));
       if (slot) slot.style.display = inside ? 'block' : 'none';
-      if (inside) y = (slot && slot.getBoundingClientRect().top || p.top + 36) + 2;
+      if (inside && slot) {
+        var box = slot.getBoundingClientRect();
+        if (box.width) x = box.left;
+        y = box.top || p.top + 6;
+      }
       palette.dataset.docked = inside ? 'inside' : p ? 'above' : 'corner';
       palette.style.left = x + 'px';
       palette.style.top = y + 'px';
@@ -1120,8 +1130,9 @@
       palette.refreshBackground();
       bank.style.position = 'absolute';
       bank.style.left = p ? 'auto' : '0';
-      bank.style.right = p ? '0' : 'auto';
+      bank.style.right = p ? (inside ? x + 62 - p.right + 8 : 0) + 'px' : 'auto';
       bank.style.top = (p ? (inside ? 34 : 48) : -bank.offsetHeight) + 'px';
+      if (palette.syncSheet && palette.syncSheet()) return;
       if (p) {
         bank.style.maxHeight = Math.max(0, p.bottom - y - parseFloat(bank.style.top) - 8) + 'px';
         bank.style.overflowY = 'auto';
@@ -1132,7 +1143,20 @@
     };
     var panel = pageDom.agntRoot().querySelector('#__devtool-style-panel');
     if (panel && window.MutationObserver) {
-      palette.panelObserver = new MutationObserver(scheduleReposition);
+      palette.syncSheet = function() {
+        var sheet = panel.querySelector('[data-menu-mode=sheet]');
+        var pseudo = state.scopeLabel === '::before' || state.scopeLabel === '::after';
+        var hide = pseudo || (sheet && (palette.hasAttribute('data-docked') || sheet.hasAttribute('data-grid-areas-editor')));
+        palette.style.display = hide ? 'none' : '';
+        if (hide) {
+          expand(false);
+          if (slot) slot.style.display = 'none';
+        }
+        return hide;
+      };
+      palette.panelObserver = new MutationObserver(function() {
+        if (!palette.syncSheet()) scheduleReposition();
+      });
       palette.panelObserver.observe(panel, { attributes:true, attributeFilter:['style'], childList:true });
     }
     if (window.ResizeObserver) {
@@ -1145,6 +1169,7 @@
   function repositionToElement() {
     var palette = state.paletteEl;
     if (!palette || !palette.isConnected || !pageDom.doc() || !state.selectedElement || state.userMoved || state.dragging) return;
+    if (palette.syncSheet && palette.syncSheet()) return;
     var bank = palette.querySelector('[data-palette-bank]');
     var targets = getSelectedElements().filter(function(el) { return el && el.isConnected; }).map(visualTarget);
     var rects = targets.map(function(el) { return el.getBoundingClientRect(); });
@@ -1413,6 +1438,8 @@
   function showScopeBadge() {
     if (!state.paletteEl) return;
     var pseudo = /(?:^| · )::(?:before|after)$/.test(state.scopeLabel);
+    state.paletteEl.style.display = pseudo ? 'none' : '';
+    if (state.paletteEl.syncSheet) state.paletteEl.syncSheet();
     Array.prototype.forEach.call(state.paletteEl.querySelectorAll('[data-palette-group]'), function(group) {
       group.style.display = pseudo ? 'none' : 'flex';
       group.inert = pseudo;

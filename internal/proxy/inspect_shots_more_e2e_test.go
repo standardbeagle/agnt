@@ -239,8 +239,9 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	  function inSheet(node) {
 	    if (!node) return false;
 	    const r = node.getBoundingClientRect(), body = node.closest('[data-popover-scroll]').getBoundingClientRect();
-	    // Clear of the 12px edge fades (whole-pixel scroll offsets leave 1px of slack).
-	    return r.height > 0 && r.top >= body.top + 11 && r.bottom <= body.bottom - 11;
+	    const list = node.closest('[data-popover-scroll]');
+	    return r.height > 0 && r.top >= body.top + (list.scrollTop > 1 ? 19 : 0) &&
+	      r.bottom <= body.bottom - (list.scrollHeight - list.scrollTop > list.clientHeight + 1 ? 19 : 0);
 	  }
 	  function target(selector) {
 	    q('[data-edit-target]').click();
@@ -290,6 +291,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		wait(t, `q('[data-target-popover]')?.textContent.includes('#c3 wins')`)
 		do(t, `q('[data-target-popover] [data-popover-scroll]').lastElementChild.scrollIntoView({block:'nearest'});`)
 		wait(t, `inSheet(q('[data-target-popover] [data-popover-scroll]').lastElementChild)`)
+		do(t, `q('[data-target-popover] [data-popover-scroll]').scrollTop = 0;`)
+		wait(t, `inSheet(q('[data-target-selector]')) && q('[data-target-popover] [aria-current=true]')`)
 		saveShot(t, "16-edit-target")
 	})
 
@@ -384,8 +387,11 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		saveShot(t, "22-cascade-rules")
 	})
 	review("23-before-scope", "c3", func(t *testing.T) {
-		do(t, `se.setScope('::before'); __i.weightField();`)
+		do(t, `se.setScope('::before');
+          const typography = q('[data-section="Typography"]').firstElementChild;
+          if (typography.getAttribute('aria-expanded') === 'false') typography.click();`)
 		wait(t, `q('#__devtool-style-scope').value === '::before' &&
+          q('#__devtool-style-content').scrollTop === 0 && q('#__devtool-style-content').firstChild.placeholder === 'Find a property' &&
 	      q('[data-property-control="font-weight"] input[type=number]')?.value === '700'`)
 		saveShot(t, "23-before-scope")
 	})
@@ -425,11 +431,25 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
 		    (b.x <= bug.left || a.x >= bug.right || b.y <= bug.top - 8 || a.y >= bug.bottom + 8);`, &clear)
 		require.True(t, clear, "launcher must stay clear of the footer")
 	}
+	// The best of four corners at the minimum usable sheet height bounds
+	// the area the panel can obscure on the wide grid.
+	var optimal bool
+	evalJSON(ctx, t, `const p = __i.panel(), b = p.getBoundingClientRect(), g = __i.page('layout').getBoundingClientRect();
+      const h = b.height - p.querySelector('#__devtool-style-content').getBoundingClientRect().height + 240;
+      const area = (x,y,height) => Math.max(0,Math.min(g.right,x+b.width)-Math.max(g.left,x)) *
+        Math.max(0,Math.min(g.bottom,y+height)-Math.max(g.top,y));
+      const w = __i.cw();
+      return area(b.left,b.top,b.height) <= Math.min(area(0,0,h),area(w.innerWidth-b.width,0,h),
+        area(w.innerWidth-b.width,w.innerHeight-8-h,h)) + b.width &&
+        !__i.croot().querySelector('#__devtool-palette').getClientRects().length &&
+        ![...__i.croot().querySelectorAll('[data-transform-handle],[data-layout-move-grip]')].some(n => n.getClientRects().length);`, &optimal)
+	require.True(t, optimal)
 	for step, left := range []bool{false, true, false} {
 		var issues []string
 		evalJSON(ctx, t, fmt.Sprintf(`var panel = __i.panel(), p = panel.getBoundingClientRect(), errors = [];
 		  var side = __i.page('layout').children[1].getBoundingClientRect();
-		  if ((p.left < 720) !== %t) errors.push('wrong side');
+		  if (!panel.querySelector('[data-grid-move-panel]').textContent.includes(p.left < 720 ? 'right' : 'left')) errors.push('wrong direction');
+          if ((p.left < 720) !== %t) errors.push('wrong side');
 		  if (!%t && side.left >= p.left && side.right <= p.right && side.top >= p.top && side.bottom <= p.bottom)
 		    errors.push('side is hidden');
 		  var labels = __i.croot().querySelectorAll('[data-grid-area-label]');
@@ -457,4 +477,35 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
 	  return p.left === 20 && p.top >= 400;`, &lowLeft)
 	require.True(t, lowLeft, "premise: low left placement")
 	checkFooter()
+}
+
+func TestE2E_Inspect_SmallHandlesAndPanelFades(t *testing.T) {
+	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "list")
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`(() => {
+          __i.cw().__devtool_style_editor.open(__i.page('badge'));
+          __i.panel().querySelector('#__devtool-style-content').style.maxHeight = '280px';
+        })()`, nil),
+		cdp.Poll(`(() => {
+          const root = __i.croot(), b = __i.page('badge').getBoundingClientRect();
+          const handles = [...root.querySelectorAll('[data-transform-handle]')].filter(h => h.getClientRects().length);
+          const list = __i.panel().querySelector('#__devtool-style-content');
+          const fade = __i.cw().getComputedStyle(list,'::after');
+          return handles.length === 5 && handles.filter(h => h.dataset.transformHandle !== 'move').every(h => {
+            const r = h.getBoundingClientRect();
+            return r.width === 6 && r.height === 6 && (r.right <= b.left-3.9 || r.left >= b.right+3.9);
+          }) && list.scrollHeight > list.clientHeight && fade.height === '20px' && fade.pointerEvents === 'none';
+        })()`, nil),
+		cdp.Evaluate(`(() => {
+          __i.panel().querySelector('#__devtool-style-content').style.maxHeight = '';
+          __i.panel().querySelector('[data-keyframes-button]').click();
+        })()`, nil),
+		cdp.Poll(`!!__i.panel().querySelector('[data-stop]') &&
+          ![...__i.croot().querySelectorAll('[data-transform-handle],[data-layout-move-grip]')].some(h => h.getClientRects().length)`, nil),
+		cdp.Evaluate(`(() => {const se = __i.cw().__devtool_style_editor;se.close();se.open(__i.page('l2'));})()`, nil),
+		cdp.Poll(`(() => {
+           const li = __i.page('l2').getBoundingClientRect();
+           const grip = __i.croot().querySelector('[data-layout-move-grip]')?.getBoundingClientRect();
+           return grip && grip.width === 14 && grip.right <= li.left-26;
+        })()`, nil)))
 }

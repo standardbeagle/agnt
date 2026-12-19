@@ -897,9 +897,11 @@ describe('Responsive selection', () => {
     expect(api.ranges(t.el('a'), 'color').every(r => r.source === 'Base')).toBe(true);
     const current = t.panel().querySelector('[data-width-ladder] [aria-current]');
     expect(current.textContent).toContain('800px');
+    expect(current.style.background).toContain('238, 242, 255');
     current.click();
     t.se.editProperty('padding', '18px');
     expect(t.se.getChanges()[0].widths).toBe('640–1023px');
+    expect(t.panel().querySelector('[data-width-ladder] [aria-current]').textContent).toContain('16px → 18px');
     t.se.setScope('base');
     t.se.editProperty('padding', '12px');
     expect(t.se.getChanges().find(ch => ch.scope === 'inline').overriddenAt).toContain('1024px and up by @media (min-width: 1024px)');
@@ -958,7 +960,8 @@ it('resizes the open frame and edits in the page query selected on the ladder', 
   frame.se.editProperty('padding', '27px');
   await flush(60);
   expect(main.se.getChanges(main.el('b'))[0]).toMatchObject({ seenAt: 900, widths: '900px and up' });
-  expect(main.panel().querySelector('[data-property-row="padding"] [data-source-hint]').textContent).toContain('900px and up');
+  expect(main.panel().querySelector('[data-changed-widths]').textContent).toContain('900px and up');
+  expect(main.panel().querySelector('[data-property-row="padding"]').textContent).not.toContain('900px and up');
   frame.fs.sendBarrier('reset');
   await flush(40);
   expect(main.fs.getHistory()).toHaveLength(0);

@@ -121,7 +121,7 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
     }
   }
 
-  function render(panel, element, property, width) {
+  function render(panel, element, property, width, edits) {
     var bar = panel.querySelector('[data-width-ladder]');
     if (!bar || !element) return;
     var list = ranges(element, property);
@@ -141,11 +141,18 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
       button.style.cssText += 'height:auto;min-height:28px;display:block;' + truncate;
       button.style.flex = current ? '1 1 auto' : '1 1 94px';
       button.dataset.widthScope = r.scope;
-      if (current) button.setAttribute('aria-current', 'true');
+      if (current) {
+        button.setAttribute('aria-current', 'true');
+        button.style.cssText += ';background:#eef2ff;border-color:#6366f1 !important';
+      }
       // The range is the button's first line, so the detail names only the
       // kind of rule (Base or @media); the full query stays in the title.
       var kind = r.source === 'Base' ? 'Base' : r.source.split(' ')[0];
-      var detail = host.ui.caption(kind + (r.value ? ' · ' + r.value : ''));
+      var edit = (edits || []).filter(function(ch) {
+        return ch.property === property && (ch.scope || 'inline') === (r.scope || 'inline');
+      })[0];
+      var value = edit ? edit.original + ' → ' + edit.current : r.value;
+      var detail = host.ui.caption(kind + (value ? ' · ' + value : ''));
       detail.dataset.widthSource = r.source;
       detail.style.cssText += 'display:block;' + truncate;
       button.title = button.textContent + ' · ' + detail.textContent + ' · ' + property + ' from ' + r.source + ' · Edit ' + (r.scope || 'Base');

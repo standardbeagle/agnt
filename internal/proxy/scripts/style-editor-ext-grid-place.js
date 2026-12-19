@@ -393,6 +393,14 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     pop._closeMenu = function() { if (drag) cancel(); else close(true); };
     var toolbar = ui.popover(pop, 'Grid placement', close);
     var body = ui.body(pop);
+    var footer = pop.appendChild(ui.toolbar());
+    var label = node(footer, 'label', ui.row + 'flex:1', 'CSS');
+    label.dataset.editorCss = '';
+    var css = node(label, 'input', ui.control + 'flex:1;min-width:0;font-family:' + ui.mono);
+    css.onchange = function() {
+      if (!css.value.trim()) return warn('Enter a grid placement or auto.');
+      set(property, css.value.trim());
+    };
     var message = pop.insertBefore(ui.caption(''), body.parentNode);
     message.setAttribute('role', 'alert');
     message.style.cssText += ';flex:none;color:' + colors.error + ';padding:0 12px';
@@ -494,6 +502,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     function refresh() {
       if (!pop) return;
       drag = box = null;
+      css.disabled = true;
+      css.value = '';
       toolbar.textContent = body.textContent = message.textContent = '';
       if (overlay) overlay.remove();
       if (!el.isConnected || el.parentElement !== parent || !/grid$/.test(getComputedStyle(parent).display) ||
@@ -514,6 +524,9 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
         refresh();
       }));
       var current = grid.source(el, area);
+      css.disabled = false;
+      css.setAttribute('aria-label', property + ' CSS');
+      css.value = property === area ? current || 'auto' : serialise(ms[index]);
       var card = body.appendChild(ui.layerCard({ title: property + ' · ' + (property === area ? current || 'auto' : serialise(ms[index])) }));
       var fields = card.body, m = ms[index], a = ctx.axes[index];
       var names = Object.keys(a.names), areas = Object.keys(ctx.boxes);
@@ -550,6 +563,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             set(property, parts.join(' / '));
           });
         } else if (mode === 'Lines' || mode === 'Named lines') {
+          var fieldsStack = detail;
+          detail = node(fieldsStack, 'div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
           pair.forEach(function(v, i) {
             var label = i ? 'End' : 'Start';
             function change(value) {
@@ -560,6 +575,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             if (mode === 'Lines') field(label, v === 'auto' ? '' : v, change);
             else select(detail, label, names.indexOf(v) < 0 ? [v].concat(names) : names, v, change);
           });
+          detail = fieldsStack;
           if (box[index] && box[index][1] === a.count + 1 && mode === 'Lines') {
             detail.appendChild(ui.button(pair[1] === '-1' ? 'Use line ' + (a.count + 1) : 'To the end (-1)', function() {
               set(property, pair[0] + ' / ' + (pair[1] === '-1' ? a.count + 1 : '-1'));
@@ -640,7 +656,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             'background:' + (outside ? colors.error : colors.primary));
           var tag = node(rule, 'span', 'position:absolute;white-space:nowrap;font:11px/16px ' + ui.mono +
             ';padding:0 3px;border-radius:3px;background:' + colors.surface + ';color:' + colors.text +
-            (i ? (above ? ';top:0' : ';bottom:0') + (left ? ';right:100%' : ';left:100%') :
+            (i ? (above ? ';top:12px' : ';bottom:12px') + (left ? ';right:100%' : ';left:100%') :
               ';transform:translateX(-30%);' + (above ? 'bottom:100%' : 'top:100%')), label);
           tag.setAttribute('data-grid-place-line', axes[i]);
         }
@@ -657,8 +673,11 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       if (!geo[0] || !geo[1]) return warn('Track pixels are unavailable. Use the placement fields.');
       function handle(edge, x, y, cursor) {
         var bodyHandle = edge === 'body';
-        var h = bodyHandle ? frame : node(overlay, 'div', pixels(x - 12, y - 12, 24, 24) +
-          'border-radius:6px;border:2px solid white;background:' + colors.primary + ';box-shadow:' + ui.shadow);
+        var vertical = edge === 'left' || edge === 'right';
+        var h = bodyHandle ? frame : node(overlay, 'div', (vertical ?
+          pixels(x + (edge === 'left' ? -10 : 4), y - 10, 6, 20) :
+          pixels(x - 10, y + (edge === 'top' ? -10 : 4), 20, 6)) +
+          'border-radius:3px;border:1px solid white;background:' + colors.primary + ';box-shadow:' + ui.shadow);
         h.setAttribute('data-grid-place-handle', edge);
         h.style.cssText += ';pointer-events:auto;touch-action:none;cursor:' + cursor;
         h.onpointerdown = function(e) {

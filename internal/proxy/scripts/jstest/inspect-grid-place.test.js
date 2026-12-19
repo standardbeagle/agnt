@@ -230,3 +230,21 @@ it('refuses an unavailable named span instead of changing it to a numeric span',
   expect(drag('right',100,40,100,0)).toContain('No matching named line');
   expect(rt.se.getChanges()).toEqual([]);
 });
+
+it('routes CSS footer edits through placement validation', async () => {
+  await boot();
+  const input = pop().querySelector('[data-editor-css] input');
+  expect(input.value).toBe('1 / 2');
+  expect(input.getAttribute('aria-label')).toBe('grid-column CSS');
+  expect(find('[data-grid-place-handle=left]').style.left).toBe('-10px');
+  expect(find('[data-grid-place-handle=top]').style.height).toBe('6px');
+  for (const value of ['', '0 / 1']) {
+    input.value = value;
+    input.dispatchEvent(new rt.win.Event('change'));
+    expect(pop().querySelector('[role=alert]').textContent).toMatch(value ? /nonzero/ : /Enter a grid/);
+    expect(rt.se.getChanges()).toHaveLength(0);
+  }
+  input.value = '1 / 3';
+  input.dispatchEvent(new rt.win.Event('change'));
+  expect(rt.se.getChanges()[0].current).toBe('1 / 3');
+});

@@ -250,7 +250,7 @@ it('CHANGED removes just the earlier move and preserves later undo', async () =>
   layout.move(a,parent,null);
   se.editProperty('padding','12px');
   const strip = root.querySelector('[data-changed-strip]');
-  strip.firstChild.click();
+  expect(strip.firstChild.getAttribute('aria-expanded')).toBe('true');
   expect(strip.textContent).toContain('div#a moved after div#b');
   strip.querySelector('[data-undo-move]').click();
   expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
@@ -267,7 +267,7 @@ it('lists both moves and routes the newest row through undo and redo', async () 
   layout.move(a,parent,null);
   layout.move(el('l1'),target,null);
   const strip = root.querySelector('[data-changed-strip]');
-  strip.firstChild.click();
+  expect(strip.firstChild.getAttribute('aria-expanded')).toBe('true');
   const buttons = strip.querySelectorAll('[data-undo-move]');
   expect(buttons).toHaveLength(2);
   expect(buttons[1].parentElement.textContent).toContain('li#l1 moved after li#l3');
@@ -362,6 +362,8 @@ it('supports the first grip gesture across registration and cancels with Escape'
   const label = () => root.querySelector('[data-layout-drop-label]')?.textContent;
   win.document.elementFromPoint = () => el('b');
   el('b').getBoundingClientRect = () => ({ left: 0, right: 50, top: 50, bottom: 100, width: 50, height: 50 });
+  let dim;
+  el('a').animate = frames => { dim = frames[0].opacity; return {cancel() { dim = null; }}; };
   pointer(grip(), 'pointerdown', 10);
   pointer(win.document, 'pointermove', 90);
   expect(win.document.querySelector('[data-devtool-style-editor-ext="layout"]')).toBeTruthy();
@@ -369,6 +371,7 @@ it('supports the first grip gesture across registration and cancels with Escape'
   await Promise.resolve();
   expect(root.querySelector('[data-layout-insertion]').style.height).toBe('2px');
   check(true);
+  expect(dim).toBe(0.4);
   expect(label()).toBe('after div#b (last)');
   pointer(win.document, 'pointermove', 60);
   expect(label()).toBe('before div#b');
@@ -380,6 +383,7 @@ it('supports the first grip gesture across registration and cancels with Escape'
   pointer(win.document, 'pointerup', 90);
   expect(root.querySelector('[data-layout-insertion]')).toBeNull();
   check(false);
+  expect(dim).toBeNull();
   expect(label()).toBeUndefined();
   expect(se.isOpen()).toBe(true);
   expect(se.getChanges()).toEqual([]);
@@ -422,7 +426,7 @@ it('anchors the outline, grip, palette, handles and box model to the visible cop
   expect(style('#__devtool-palette').left).toBe('80px');
   expect(style('#__devtool-palette').top).toBe('288px');
   expect(style('[data-transform-frame]').width).toBe('130px');
-  expect(style('[data-transform-handle=move]').top).toBe('190px');
+  expect(style('[data-transform-handle=move]').top).toBe('192px');
   expect(root.querySelector('#__devtool-style-panel').textContent).toContain('130 × 56');
   se.undo();
   await frame();
@@ -549,8 +553,21 @@ it('places the layout grip clear of both the round offset and resize handles', a
   }
   se.setScope('base');
   const grip = root.querySelector('[data-layout-move-grip]');
-  expect(grip.style.left).toBe('80px');
-  expect(grip.style.top).toBe('124px');
+  expect(grip.style.width).toBe('14px');
+  expect(parseFloat(grip.style.left) + 14).toBeLessThan(67);
+  expect(grip.style.top).toBe('100px');
+});
+
+it('places a small badge grip away from preceding text and clears list markers', async () => {
+  const { root, win, se, a } = await open();
+  a.getBoundingClientRect = () => new win.DOMRect(100, 100, 36, 22);
+  a.before('Card one ');
+  se.setScope('base');
+  const grip = () => root.querySelector('[data-layout-move-grip]').style.left;
+  expect(grip()).toBe('146px');
+  a.style.display = 'list-item';
+  se.setScope('base');
+  expect(grip()).toBe('58px');
 });
 
 it('scores grip overlap with sampled text and parent siblings', async () => {

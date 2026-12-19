@@ -315,7 +315,7 @@ Undo, redo, row reset, Reset All, re-selection and Attach preserve the scope. Re
 
 **Edit** offers `::before` and `::after`. Read computed styles with the pseudo-element argument. For absent boxes (content is `none` or `normal`), **Add** first queues `content: ""` on just the elements missing that box. Undo and reset treat it like any other property.
 
-The quick palette hides its controls and directs edits to the panel. Use the originating element for selection and the complete selector for source advice. A rule must end in the selected pseudo-element and meet the same enclosing-condition checks as a state. Preview with the scoped element selector followed by `::before` or `::after`. Both formatters show `(::before)` and `applies: only the ::before pseudo-element; write it in a ::before rule for this element`, with the corresponding wording for `::after`.
+The quick palette hides in pseudo-element scopes. Property search stays at the top of the panel. Use the originating element for selection and the complete selector for source advice. A rule must end in the selected pseudo-element and meet the same enclosing-condition checks as a state. Preview with the scoped element selector followed by `::before` or `::after`. Both formatters show `(::before)` and `applies: only the ::before pseudo-element; write it in a ::before rule for this element`, with the corresponding wording for `::after`.
 
 Offer **Focus within** for elements with a focusable descendant, **Checked** for checkboxes, radio buttons and options, and **Disabled** for controls and fieldsets. Every selected element must qualify. Preview these states with the same forcing attribute as **Hover**, leaving actual focus and control state alone.
 
@@ -692,7 +692,7 @@ Compare readable matching declarations by importance, layer, specificity and
 source order. Ignore queries without a width condition, including print and
 motion preferences. A width query with additional constraints such as orientation gives
 no width-only evidence. Keep its full scope. For each supported condition the
-row, CHANGED and both AI formatters use the same `widths` text, once per scope
+CHANGED strip and both AI formatters use the same `widths` text, once per scope
 in a block. Base edits carry `overriddenAt` where a readable media
 declaration wins, including when the property has no base declaration. Different override advice
 keeps elements in separate blocks.
@@ -787,30 +787,36 @@ main window’s rule queue and a corresponding rule preview in the frame.
 
 ## 5. Panel layout
 
-**Property disclosure.** Below the box model, the collapsible CHANGED strip appears for pending edits on the selection in the current scope. Open it to bring the live modified rows and their individual reset controls together. Reset there affects those properties. Closing the strip returns the controls to their sections.
+**Property disclosure.** Below the box model, the collapsible CHANGED strip appears for pending edits on the selection in the current scope. It opens when edits or moves arrive and brings the live modified rows and their individual reset controls together. Sections with zero authored properties start closed. Reset there affects those properties. Closing the strip returns the controls to their sections.
 
 Open Layout and Spacing for containers, Typography and Spacing for text. With no authored spacing, an active background image or effect can take the second slot. Also open sections with changes. The 32px headers show set/total counts. Authored declarations stay visible even when equal to initial values. Non-static positioning reveals offsets. Flex and grid unlock their layout controls. A **Show N default properties** button reveals the remaining rows below a divider. Property search opens matching sections and defaults. Padding, margin and border radius each switch between a shared row and individual sides. Show the unit menu only for a single numeric value.
 
-**Controls.** Panel and quick palette labels use 12px proportional sans-serif text. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Structured values use a button with a summary, such as `2 shadows` or `blur 2px · saturate 120%`. The tooltip and editor retain the full CSS. F2 focuses the raw field. Values that fail visual validation keep their text fallback.
+**Controls.** Panel labels use 12px proportional sans-serif text and palette labels use 11px. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Structured values use a button with a summary, such as `2 shadows` or `blur 2px · saturate 120%`. The tooltip and editor retain the full CSS. F2 focuses the raw field. Values that fail visual validation keep their text fallback.
 
-**Quick palette.** The 288px palette has 8px padding and a 28px alignment button opening a nine-cell pad. Measure after mounting and coalesce scroll and resize updates per animation frame. Protect the selection union with 12px clearance and 28px above for rotation. Keep 8px clear of the panel, menus and launcher and 12px inside the viewport. Reject overlap with text line rectangles, controls, media, siblings and painted cards. Ignore agnt UI and ancestor surfaces. Dock if the 250-rectangle content budget is exhausted.
+**Quick palette.** The 288px palette has a 16px grip rail and a 28px alignment button opening a nine-cell pad. Measure after mounting and coalesce scroll and resize updates per animation frame. Protect the selection union with 12px clearance and 28px above for rotation. Keep 8px clear of the panel, menus and launcher and 12px inside the viewport. Reject overlap with text line rectangles, controls, media, siblings and painted cards. Ignore agnt UI and ancestor surfaces. Dock if the 250-rectangle content budget is exhausted.
 
-Try start, centre and end along each side, with one parallel nudge for a clip of at most 48px. Reject distances over 160px. Rank clear locations by side bias (0 below, 12 above, 24 beside), plus 1.5 times edge distance, 0.02 times transparent container overlap area and 0/6/12 for alignment. If none fit, dock a 32px pill 8px above the panel when clear and the panel top is at least 56px down. Otherwise reserve a slot under its header. Hover, focus or click expands over the panel. Escape collapses it. With the panel closed use the lower left corner clear of the launcher. Dragging pins the palette until re-selection or double-clicking its grip.
+Try start, centre and end along each side, with one parallel nudge for a clip of at most 48px. Reject distances over 160px. Rank clear locations by side bias (0 below, 12 above, 24 beside), plus 1.5 times edge distance, 0.02 times transparent container overlap area and 0/6/12 for alignment. If none fit, dock a 28px **Quick** button above the panel when clear and the panel top is at least 56px down. Otherwise reserve space within its title bar. Hide the button during sheets and hide the entire palette during Grid areas. Hover, focus or click expands over the panel. Escape collapses it. With the panel closed use the lower left corner clear of the launcher. Dragging pins the palette until re-selection or double-clicking its grip.
 
 ### Visual system
 
 The §2.0 kit uses a 40px header with one 28px Close button, a 36px
-action strip and a scrolling body with 12px padding. Popovers have 10px
+action strip and a scrolling body with 12px side padding and 10px bottom padding. Popovers have 10px
 corners. Controls use a 24px minimum target and a 2px primary focus ring.
 The kit uses `TOKENS.colors` with darker control borders (`#8795A8`) and
 captions (`#59677B`). Grid areas reserves the 45px footer height below
 Children so the final row can scroll fully into view.
 
+### Sheet controls and edit scope
+
+Transition and animation expand one enabled layer at a time. Empty line-name fields open with **+ Line names**. Keyframes separates the AI request from applying a shared live change. The timeline uses one playhead slider and a labelled stop selector. The grid placement CSS footer submits through the same placement checks as the line controls.
+
+Highlight the current width and show the original and edited values for the corresponding scope. The Target sheet highlights the chosen rule by CSS rule identity. Generated utilities and preflight resets carry their reason for being unavailable. The full stylesheet location remains in the tooltip.
+
 ### Sizing and placement
 
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
-**Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. While a grid sheet overlaps the grid, **Move panel** in its header switches sides. Shift overlay labels clear of the panel. During handle drags the panel has 0.92 opacity, dropping to 0.35 with pointer events passing through inside the overlap. Restore the panel on release or cancellation.
+**Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. On opening tracks, areas or placement over a grid, compare both sides above and below the grid, minimising intersection while retaining 240px of sheet height when possible. **Move left** and **Move right** let the user override placement. Shift overlay labels clear of the panel. During handle drags the panel has 0.92 opacity, dropping to 0.35 with pointer events passing through inside the overlap. Restore the panel on release or cancellation.
 
 **Launcher.** Map the live launcher rectangle into the page viewport. When the panel spans its horizontal position, reserve 8px above the launcher, including during sheet growth, moves and resizing.
 
@@ -822,7 +828,7 @@ Children so the final row can scroll fully into view.
 - the name, value, unit and **Rules** button (24px tall);
 - the token menu and the reset button.
 
-**Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons and row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, the defaults toggle, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The panel and quick palette show a computed keyword such as `normal` as the placeholder for an empty numeric field. Disable the panel slider and hide units until a numeric edit. Opening or focusing a row must never write zero.
+**Title and controls.** The selector shrinks and ends in an ellipsis. A separate chip beside it keeps the count visible for multiple selections, for example `3 selected`. Title buttons measure 28 × 28 CSS pixels. Row unit, token and editor controls have hit areas of at least 24 × 24 CSS pixels. Secondary text, including section counts, the defaults toggle, scope notes and field labels, has at least 4.5:1 contrast against the surface. Default rows retain full opacity. The panel and quick palette show a computed keyword such as `normal` as the placeholder for an empty numeric field. Disable the panel slider and hide units until a numeric edit. Opening or focusing a row must never write zero.
 
 **Long text.**
 - The number field sizes to its text, from 5ch up to 10ch. A longer value scrolls inside the field, and its title shows the whole value.
@@ -831,13 +837,13 @@ Children so the final row can scroll fully into view.
 
 **Font picker.** Weight buttons use 12px text and measure at least 24 × 24px. The caption in §3 names the rendered family and explains any fallback. For a generic fallback, the picker uses a unique match among installed families measured during catalog discovery, otherwise it shows the generic name. Browsing another family labels its weights as a preview.
 
-**On-page handles.** Grid placement, clip points and 3D rotation keep the selection outline and hide the selected element’s resize, offset and layout controls. Closing the editor or changing selection restores the applicable controls. Grid line numbers sit outside the grid.
+**On-page handles.** Grid placement, Grid areas, Keyframes, clip points and 3D rotation keep the selection outline and hide the selected element’s resize, offset and layout controls. Closing the editor or changing selection restores the applicable controls. Grid line numbers sit outside the grid. Placement handles start 4px beyond the item. Small boxes and list items use four 6px corners and a 14px layout grip. The rotation radius is 45% of the shorter side, clamped to 44–76px.
 
-**Editor sheets.** Edit target, shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and cascade fill the panel content box. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. A 12px fade appears at each edge that has more content beyond it. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
+**Editor sheets.** Edit target, shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and the font picker fill the panel content box. Cascade fits its contents up to that limit. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. Panel and sheet bodies use thin scrollbars and a 20px fade at each edge with more than 1px left to scroll. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
 
 Grid areas has two tabs. **Areas** contains names, the matrix and edge controls, with **CSS** in the footer. **Children** contains the assignment list, with **Assign children** in the footer.
 
-**Anchored menus.** The unit button and font picker open their menus below the anchor when they fit, then try above. If neither fits, the menu uses the content height with **← Back** in place of Close. The unit list stays 72–96px wide and aligns to the trigger’s right edge within the content box. Measure its height at that width.
+**Anchored menus.** The unit menu opens below its anchor when it fits, then tries above. If neither fits, the menu uses the content height with **← Back** in place of Close. The font picker keeps Back and Close in a single 40px header. The unit list stays 72–96px wide and aligns to the trigger’s right edge within the content box. Measure its height at that width.
 
 Before placing, the function reveals the anchor: it opens the folded section or the folded defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
 - an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;

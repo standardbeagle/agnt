@@ -522,6 +522,10 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     function render() {
       body.textContent = '';
       tools.textContent = '';
+      if (!activeEffectId || !items.some(function(item) { return item.id === activeEffectId && !item.off; })) {
+        var first = items.filter(function(item) { return !item.off; })[0];
+        if (first) activeEffectId = first.id || (first.id = 'effect-' + (++seq));
+      }
       if (kind === 'motion') renderMotion();
       else if (/-origin$/.test(prop)) renderOrigin();
       else if (prop === 'perspective') {
@@ -586,8 +590,8 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (!item.id) item.id = 'effect-' + (++seq);
       var card = body.appendChild(ui.layerCard({
         title: kind === 'motion' ? title : item.raw, on: !item.off,
-        expanded: kind === 'motion' || activeEffectId === item.id,
-        select: kind === 'motion' ? null : function() {
+        expanded: activeEffectId === item.id,
+        select: function() {
           if (!item.off && activeEffectId !== item.id) {
             activeEffectId = item.id;
             render();
@@ -661,7 +665,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       var perspective = getComputedStyle(parent).getPropertyValue('perspective');
       if (perspective && perspective !== 'none') return;
       var hint = row(body);
-      hint.appendChild(ui.caption('Parent ' + host.safeGenerateSelector(parent) + ' has no perspective.'));
+      hint.appendChild(ui.caption('Parent (' + parent.localName + ') has no perspective.')).title = 'Adding perspective changes the containing block for fixed-position descendants.';
       button(hint, 'Add 800px', 'Add perspective on the parent', 'parent-perspective', function() {
         if (el.parentElement !== parent || (getComputedStyle(parent).getPropertyValue('perspective') || 'none') !== 'none') {
           notice.textContent = 'The parent or its perspective changed. Check it again.';
@@ -713,7 +717,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         var value = spin(delta, snap);
         if (!live && value === raw) return;
         if (separate && p !== prop) {
-          if (live) { restoreLive = preview(el, p, value); return; }
+          if (live) { restoreLive = preview(el, p, value); return value; }
           var result = host.emitGuard(el, p, parse(p, value), value, guardOptions(p));
           if (!result.ok) { notice.textContent = result.notice; return; }
           host.commitProperties(p, [{ property:p, value:value }]);
@@ -724,6 +728,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         if (index < 0) next.push(parse(p, css)[0]);
         else next[index].raw = css;
         write(next, live);
+        return value;
       };
     }
 
@@ -733,7 +738,10 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (prop === 'transform' || prop === 'rotate') renderRings();
       if (!individual || !items.length) {
         var addRow = tools;
-        var pick = individual ? null : field(addRow, 'function', Object.keys(menu)[0], Object.keys(menu), function() {});
+        var unused = kind === 'filter' && Object.keys(menu).filter(function(key) {
+          return !items.some(function(item) { return item.name === key; });
+        })[0];
+        var pick = individual ? null : field(addRow, 'function', unused || Object.keys(menu)[0], Object.keys(menu), function() {});
         button(addRow, '+ Add', 'Add function', kind + '-add', function() {
           var name = individual ? prop : pick.value;
           var raw = individual ? menu[name].replace(',', '') : name + '(' + menu[name] + ')';
@@ -741,10 +749,6 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           added[0].id = activeEffectId = 'effect-' + (++seq);
           write(items.concat(added));
         });
-      }
-      if (!activeEffectId || !items.some(function(item) { return item.id === activeEffectId && !item.off; })) {
-        var first = items.filter(function(item) { return !item.off; })[0];
-        if (first) activeEffectId = first.id || (first.id = 'effect-' + (++seq));
       }
       items.forEach(function(item, i) {
         var card = cardFor(item, i, item.name, individual || /^matrix(3d)?$/i.test(item.name));
@@ -922,6 +926,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           });
           if (anim) layer.fields.name = page.names[1] || 'none';
         }
+        layer.id = activeEffectId = 'effect-' + (++seq);
         write(next.concat([layer]), false, primary);
       });
       if (page.reduced) node(body, 'div', 'A prefers-reduced-motion: reduce rule matches this element.');
@@ -933,7 +938,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         node(suggestions, 'option').value = v;
       });
       items.forEach(function(item, i) {
-        var card = cardFor(item, i, item.fields[primary], false, primary), line = row(card);
+        var card = cardFor(item, i, item.fields[primary] + ' · ' + item.fields.duration + ' ' + item.fields['timing-function'], false, primary), line = row(card);
         function set(key, value, live) {
           if (!validMotionField(key, value)) return invalid();
           var next = copy(items);

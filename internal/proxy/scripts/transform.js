@@ -262,6 +262,7 @@
     eachHandle(function(h) { h.style.display = display; });
     if (state.moveGrip) state.moveGrip.style.display = display;
     if (state.frame) state.frame.style.display = 'block';
+    reposition();
     watchMoves();
   }
 
@@ -316,19 +317,27 @@
       state.frame.style.width = rect.width + 'px';
       state.frame.style.height = rect.height + 'px';
     }
+    var small = rect.width < 48 || rect.height < 32 || getComputedStyle(target).display === 'list-item';
+    var size = small ? 6 : HANDLE_SIZE;
     HANDLES.forEach(function(def) {
       var h = state.handles[def.key];
       if (!h) return;
-      var cx = rect.left + rect.width * def.ax;
-      var cy = rect.top + rect.height * def.ay;
-      h.style.left = (cx - HANDLE_SIZE / 2) + 'px';
-      h.style.top = (cy - HANDLE_SIZE / 2) + 'px';
+      h.style.display = state.suppressed === state.element || (small && (def.ax === 0.5 || def.ay === 0.5)) ? 'none' : 'block';
+      var gap = small ? 4 + size / 2 : 0;
+      h.style.width = h.style.height = size + 'px';
+      h.style.left = rect.left + rect.width * def.ax + (2 * def.ax - 1) * gap - size / 2 + 'px';
+      h.style.top = rect.top + rect.height * def.ay + (2 * def.ay - 1) * gap - size / 2 + 'px';
     });
     if (state.moveGrip) {
-      // Above the top edge, centred, so it never sits on the element's
-      // text; inside the top when there is no room above.
-      var gy = rect.top - 30;
-      if (gy < 2) gy = rect.top + 6;
+      var gy = rect.top - 28, mid = rect.left + rect.width / 2;
+      var tight = rect.top < 24;
+      for (var n = target; !tight && n && n.parentElement; n = n.parentElement) {
+        var prev = n.previousElementSibling;
+        if (!prev) continue;
+        var b = prev.getBoundingClientRect();
+        tight = b.bottom <= rect.top && rect.top - b.bottom < 24 && b.left < mid + 9 && b.right > mid - 9;
+      }
+      if (tight && rect.bottom + 28 <= window.innerHeight) gy = rect.bottom + 10;
       state.moveGrip.style.left = (rect.left + rect.width / 2 - 9) + 'px';
       state.moveGrip.style.top = gy + 'px';
     }

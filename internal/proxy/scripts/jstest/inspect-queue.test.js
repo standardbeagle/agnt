@@ -429,7 +429,7 @@ const KINDS = [
     shows: (t) => /translate\(40px, 0px\)/.test(overrides(t)),
   },
   ...[
-    ['filter', 'filter', 'blur(2px) blur(0px)'],
+    ['filter', 'filter', 'blur(2px) brightness(100%)'],
     ['transform', 'transform', 'rotate(2deg) translate(0px, 0px)'],
     ['transition', 'motion', 'opacity 1s, opacity 200ms'],
   ].map(([prop, kind, value]) => ({
@@ -1261,7 +1261,7 @@ describe('Inspect values before editing', () => {
     expect(width()).toBe('100');
     t.se.setScope(':hover');
     expect(width()).toBe('120');
-    expect(t.panel().querySelector('#__devtool-style-scope-note').textContent).toContain('Rows show the :hover values.');
+    expect(t.panel().querySelector('#__devtool-style-scope-note').textContent).toContain('Previewing :hover state. Rows show :hover values.');
     t.se.setScope('base');
     expect(width()).toBe('100');
     expect(t.se.getChanges()).toEqual([]);

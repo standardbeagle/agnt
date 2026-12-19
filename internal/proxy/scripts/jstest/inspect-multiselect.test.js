@@ -196,6 +196,18 @@ describe('E7a: Selecting (Shift+click, Select matching, Ctrl+A, 200 cap)', () =>
     expect(t.panel().querySelector('[data-selection-count]').hidden).toBe(true);
   });
 
+  it('insets only nearby secondary outlines at the card gap', async () => {
+    const t = await boot();
+    const cards = ['c1', 'c2', 'c3'].map(id => t.el(id));
+    cards.forEach((card, i) => {
+      card.getBoundingClientRect = () => new t.win.DOMRect([20, 132, 300][i], 40, 100, 80);
+    });
+    t.se.open(cards[0]);
+    t.se.setSelection(cards);
+    expect([...t.root.querySelectorAll('[data-selection-outline]')].map(n => n.style.left))
+      .toEqual(['20px', '133px', '300px']);
+  });
+
   it('Shift+click while picking adds elements and removes already-selected ones, with outlines and primary first', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
@@ -929,11 +941,19 @@ describe('Multi-select quick palette positioning', () => {
     const pill = pal.querySelector('[data-palette-pill]');
     const bank = pal.querySelector('[data-palette-bank]');
     expect(pal.dataset.docked).toBe('inside');
-    expect(pill.style.height).toBe('32px');
+    expect(pill.style.height).toBe('28px');
+    expect(pill.textContent).toBe('Quick▾');
+    expect(t.panel().querySelector('[data-selector-display]').parentNode.querySelector('[data-palette-slot]')).toBeTruthy();
+    t.panel().querySelector('[data-edit-target]').click();
+    await tick(10);
+    expect(pal.style.display).toBe('none');
+    t.panel().querySelector('[data-target-popover] [data-popover-close]').click();
+    await tick(10);
+    expect(pal.style.display).toBe('');
     expect(bank.style.visibility).toBe('hidden');
     pill.click();
     expect(bank.style.visibility).toBe('visible');
-    expect(parseFloat(pal.style.left) + 180 - parseFloat(bank.style.width)).toBeGreaterThanOrEqual(p.left);
+    expect(parseFloat(pal.style.left) + 62 - parseFloat(bank.style.right) - parseFloat(bank.style.width)).toBeGreaterThanOrEqual(p.left);
     expect(parseFloat(pal.style.top) + parseFloat(bank.style.top) + parseFloat(bank.style.maxHeight)).toBeLessThanOrEqual(p.bottom);
     pill.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles:true, composed:true }));
     expect(bank.style.visibility).toBe('hidden');
@@ -963,7 +983,7 @@ it('rejects sibling cards for single and multiple selections and docks on a bloc
     se.setSelection(selection);
     await tick(10);
     expect(root.querySelector('#__devtool-palette').dataset.docked).toBe('inside');
-    expect(parseFloat(palette().left) + 180).toBeLessThanOrEqual(350);
+    expect(parseFloat(palette().left) + 62).toBeLessThanOrEqual(350);
   }
 });
 

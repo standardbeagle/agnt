@@ -91,15 +91,13 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     return cells;
   }
 
-  function hue(name) {
-    var h = 0;
-    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i) * 137) % 360;
-    return h;
+  function hue(name, names) {
+    return (210 + names.indexOf(name) * 137) % 360;
   }
 
-  function rectangle(parent, name, box, maxRows, maxCols) {
+  function rectangle(parent, name, box, maxRows, maxCols, names) {
     if (box.invalid || box.left >= maxCols || box.top >= maxRows) return;
-    var h = hue(name);
+    var h = hue(name, names);
     var area = node(parent, 'div', name, 'grid-column:' + (box.left + 1) + '/' + (Math.min(maxCols, box.right + 1) + 1) +
       ';grid-row:' + (box.top + 1) + '/' + (Math.min(maxRows, box.bottom + 1) + 1) +
       ';pointer-events:none;z-index:1;overflow:hidden;text-align:center;align-content:center;' +
@@ -147,6 +145,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     var rows, committed, overlay, drag, brush = '.', pending = new WeakMap(), names = [];
     var line = ui.row + 'flex-wrap:wrap;gap:4px;flex:none';
     grid.menu(close, refresh);
+    var restoreHandles = host.claimHandles(target);
     var pop = node(panel, 'div');
     pop.setAttribute('data-grid-areas-editor', '1');
     pop.setAttribute('role', 'dialog');
@@ -175,7 +174,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     var body = ui.body(pop);
     var footer = node(pop, 'div', '', ui.row + 'flex:none;box-sizing:border-box;height:45px;' +
       'padding:8px 12px;border-top:1px solid ' + colors.border + ';background:' + colors.surface);
-    // The footer occupies its own flex row. Keep the body’s 12px inset so
+    // The footer occupies its own flex row. Keep the body’s bottom inset so
     // a short sheet can scroll the entire last child into view.
     footer.setAttribute('data-area-footer', '');
     var actions = node(footer, 'div', '', 'flex:none;white-space:nowrap');
@@ -226,6 +225,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       window.removeEventListener('resize', drawPage);
       if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('grid-areas');
       if (overlay) overlay.remove();
+      restoreHandles();
       if (pop._releaseGrid) pop._releaseGrid();
       pop.remove();
       pop = null;
@@ -303,7 +303,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       s.columnGap = grid.gap(visible, 'column-gap') + 'px';
       var boxes = analyse(rows).boxes;
       Object.keys(boxes).forEach(function(name) {
-        rectangle(overlay, name, boxes[name], Math.min(limit, r.length), Math.min(limit, c.length));
+        rectangle(overlay, name, boxes[name], Math.min(limit, r.length), Math.min(limit, c.length), names);
       });
       (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(overlay);
       if (pop._syncGrid) pop._syncGrid();
@@ -456,7 +456,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
         });
       });
       Object.keys(info.boxes).forEach(function(name) {
-        rectangle(matrix, name, info.boxes[name], rows.length, rows[0].length);
+        rectangle(matrix, name, info.boxes[name], rows.length, rows[0].length, names);
       });
     }
 
@@ -476,11 +476,11 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       var chips = node(body, 'div', '', line);
       Object.keys(info.boxes).forEach(function(name) { if (names.indexOf(name) < 0) names.push(name); });
       ['.'].concat(names).forEach(function(name) {
-        var chip = button(chips, name, function() { brush = name; render(); });
+        var chip = button(chips, name === '.' ? 'Clear (.)' : name, function() { brush = name; render(); });
         chip.setAttribute('data-area-name', name);
         chip.setAttribute('aria-pressed', String(brush === name));
         if (brush === name) chip.style.outline = '2px solid ' + colors.primary;
-        if (name !== '.') chip.style.borderBottom = '3px solid hsl(' + hue(name) + ',60%,43%)';
+        if (name !== '.') chip.style.borderBottom = '3px solid hsl(' + hue(name, names) + ',60%,43%)';
         else chip.title = 'Clear cells';
       });
       form.textContent = '';

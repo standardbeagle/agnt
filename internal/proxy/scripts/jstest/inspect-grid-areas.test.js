@@ -266,3 +266,25 @@ it('moves an area label clear of the panel and restores it on the opposite side'
   move.click();
   expect(label.style.transform).toBe('');
 });
+
+it('clears a wide grid by shrinking above it and restores the handles on close', async () => {
+  const g = boot();
+  const panel = find('#__devtool-style-panel');
+  const bounds = (x,y,w,h) => new rt.win.DOMRect(x,y,w,h);
+  g.getBoundingClientRect = () => bounds(0,400,1024,360);
+  panel.getBoundingClientRect = () => bounds(parseFloat(panel.style.left),parseFloat(panel.style.top),360,550);
+  find('#__devtool-style-content').getBoundingClientRect = () => bounds(0,0,360,430);
+  find('[data-grid-areas-button]').click();
+  rt.win.eval(shipped('style-editor-ext-grid-areas.js'));
+  await rt.se._loadExtension('grid-areas');
+  expect(panel.style.top).toBe('0px');
+  expect(panel.style.maxHeight).toBe('400px');
+  expect(find('[data-layout-move-grip]')).toBeNull();
+  expect(find('[data-area-name="."]').textContent).toBe('Clear (.)');
+  expect(find('[data-area-name=a]').style.borderBottom).not.toBe(find('[data-area-name=b]').style.borderBottom);
+  expect(find('[data-grid-move-panel]').textContent).toBe('← Move left');
+  find('[data-grid-move-panel]').click();
+  expect(find('[data-grid-move-panel]').textContent).toBe('Move right →');
+  pop().querySelector('[data-popover-close]').click();
+  expect(find('[data-layout-move-grip]')).toBeTruthy();
+});

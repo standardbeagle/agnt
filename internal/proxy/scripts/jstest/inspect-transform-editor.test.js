@@ -146,13 +146,17 @@ function dragY(t, end = 'pointerup', shiftKey = false) {
   });
   t.q('[data-rotation-ring=Y]').dispatchEvent(event('pointerdown', 149, 60));
   t.win.document.dispatchEvent(event('pointermove', 140, 90));
+  expect(t.q('[data-rotation-angle]').textContent).toMatch(/^rotate/);
   expect(t.change()).toBeUndefined();
   t.win.document.dispatchEvent(event(end, shiftKey ? 145 : 120, shiftKey ? 100 : 122));
 }
 
 it('previews multiple moves, cancels, snaps absolute angles and commits a single step', async () => {
   const t = await boot('#a{transform:rotateY(4deg) translateZ(1rem)}');
+  expect(parseFloat(t.q('[data-rotation-gizmo]').style.width)).toBeCloseTo(88 * 92 / 82);
+  expect(t.q('[data-rotation-gizmo] ellipse[stroke=white]')).toBeTruthy();
   dragY(t, 'pointercancel');
+  expect(t.q('[data-rotation-angle]')).toBeNull();
   expect(t.el.style.transform).toBe('');
   dragY(t, 'pointerup', true);
   expect(t.change().current).toBe('rotateY(45deg) translateZ(1rem)');

@@ -159,3 +159,12 @@ it('moves and switches longhand layers with their timing columns', async () => {
   expect(t.el.style.transitionProperty).toBe('color, opacity');
   expect(t.el.style.transitionDuration).toBe('3s, 2s');
 });
+
+it.each(['transition', 'animation'])('opens one %s layer at a time', async prop => {
+  const t = await boot('#a{' + prop + ':opacity 1s ease, color 200ms linear}', prop);
+  const titles = () => [...t.root.querySelectorAll('[data-motion-layer] > [data-ui-kit=layer-header] > [aria-expanded]')];
+  expect(titles()[1].textContent).toBe('color · 200ms linear');
+  expect(titles().map(b => b.ariaExpanded)).toEqual(['true','false']);
+  titles()[1].click();
+  expect(titles().map(b => b.ariaExpanded)).toEqual(['false','true']);
+});

@@ -147,13 +147,14 @@ function checkFade(body, edge, expected) {
   if (!fade) { problems.push('missing ' + edge + ' fade'); return; }
   var f = rect(fade), bounds = rect(body), style = cw.getComputedStyle(fade);
   var visible = f.b > f.t && f.r > f.l && style.visibility === 'visible' &&
-    style.opacity !== '0' && style.backgroundImage !== 'none' &&
+    style.opacity !== '0' && style.backgroundImage !== 'none' && style.pointerEvents === 'none' &&
+    Math.abs(f.b - f.t - 20) < e && cw.getComputedStyle(body).scrollbarWidth === 'thin' &&
     f.t >= bounds.t - e && f.b <= bounds.b + e &&
     Math.abs(edge === 'top' ? f.t - bounds.t : f.b - bounds.b) <= e;
   if (visible !== expected) problems.push(edge + ' fade visible=' + visible + ', expected=' + expected);
 }
-if (!m.matches('[data-font-picker],[data-unit-menu],[data-select-matching-chooser]')) {
-  if (out.mode !== 'sheet' || ['t','l','r','b'].some(function(k) { return Math.abs(mr[k]-cr[k]) > e; }))
+if (!m.matches('[data-unit-menu],[data-select-matching-chooser]')) {
+  if (out.mode !== 'sheet' || ['t','l','r','b'].some(function(k) { return !(k === 'b' && m.hasAttribute('data-cascade-popover')) && Math.abs(mr[k]-cr[k]) > e; }))
     problems.push('editor does not fill the content box');
   var close = m.querySelector('[data-popover-close]');
   if (!close || !close.getClientRects().length || m.querySelector('[data-menu-back]'))
@@ -161,11 +162,11 @@ if (!m.matches('[data-font-picker],[data-unit-menu],[data-select-matching-choose
   var body = m.querySelector('[data-popover-scroll]');
   if (!body || !body.clientHeight) problems.push('missing scroll body');
   else {
-    checkFade(body, 'bottom', body.scrollHeight - body.scrollTop > body.clientHeight + 0.5);
-    checkFade(body, 'top', body.scrollTop > 0);
+    checkFade(body, 'bottom', body.scrollHeight - body.scrollTop > body.clientHeight + 1);
+    checkFade(body, 'top', body.scrollTop > 1);
     body.scrollTop = body.scrollHeight;
     body.dispatchEvent(new cw.Event('scroll'));
-    checkFade(body, 'top', body.scrollHeight > body.clientHeight);
+    checkFade(body, 'top', body.scrollHeight > body.clientHeight + 1);
     checkFade(body, 'bottom', false);
   }
 }
@@ -546,7 +547,12 @@ func TestE2E_Inspect_ExclusiveHandles(t *testing.T) {
 				require.NoError(t, cdp.Run(ctx, cdp.Poll(`(function(){
 				  const grid = __i.cw().document.getElementById('layout').getBoundingClientRect();
 				  const labels = [...__i.croot().querySelectorAll('[data-grid-place-line]')];
-				  return labels.length >= 5 && labels.every(label => {
+				  const item = __i.page('item').getBoundingClientRect();
+                  const h = __i.croot().querySelector('[data-grid-place-handle=left]').getBoundingClientRect();
+                  const start = __i.panel().querySelector('[aria-label=Start]').getBoundingClientRect();
+                  const end = __i.panel().querySelector('[aria-label=End]').getBoundingClientRect();
+                  return h.width === 6 && h.height === 20 && h.right === item.left - 4 &&
+                    start.top === end.top && start.right < end.left && labels.length >= 5 && labels.every(label => {
 				    const r = label.getBoundingClientRect();
 				    return r.right <= grid.left || r.bottom <= grid.top || r.left >= grid.right || r.top >= grid.bottom;
 				  });
@@ -557,7 +563,7 @@ func TestE2E_Inspect_ExclusiveHandles(t *testing.T) {
 				  const sheet = __i.panel().querySelector('[data-clip-editor]');
 				  const body = sheet.querySelector('[data-popover-scroll]');
 				  const fade = sheet.querySelector('[data-fade-edge=bottom]');
-				  return body.scrollHeight > body.clientHeight && fade.getBoundingClientRect().height === 12 &&
+				  return body.scrollHeight > body.clientHeight && fade.getBoundingClientRect().height === 20 &&
 				    __i.cw().getComputedStyle(fade).backgroundImage.includes('linear-gradient');
 				})()`, nil)))
 			}

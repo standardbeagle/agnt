@@ -205,3 +205,8 @@ it('keeps only the summary in the open filter row and commits CSS from the edito
   expect(t.el.style.filter).toBe('blur(4px)');
   expect(t.q('[data-compound-summary="filter"]').title).toBe('blur(4px)');
 });
+
+it('suggests the first unused filter', async () => {
+  const t = await boot('#a{filter:saturate(120%) blur(0px)}');
+  expect(t.q('[data-filter-editor] [data-effect-field="function"]').value).toBe('brightness');
+});

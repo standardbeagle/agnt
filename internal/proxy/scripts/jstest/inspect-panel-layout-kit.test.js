@@ -68,11 +68,13 @@ it.each([
     expect(pop.querySelector('[data-menu-back]')).toBeNull();
     const body = part('body');
     Object.defineProperties(body, { clientHeight: {value: 100}, scrollHeight: {value: 250} });
-    for (const y of [0, 60, 150]) {
+    expect(body.style.scrollbarWidth).toBe('thin');
+    expect(pop.querySelector('[data-fade-edge=bottom]').style.height).toBe('20px');
+    for (const y of [0, 1, 60, 149, 150]) {
       body.scrollTop = y;
       body.dispatchEvent(new rt.win.Event('scroll'));
-      expect(pop.querySelector('[data-fade-edge=top]').hidden).toBe(y === 0);
-      expect(pop.querySelector('[data-fade-edge=bottom]').hidden).toBe(y === 150);
+      expect(pop.querySelector('[data-fade-edge=top]').hidden).toBe(y <= 1);
+      expect(pop.querySelector('[data-fade-edge=bottom]').hidden).toBe(y >= 149);
     }
     if (kind === 'grid-areas') {
       expect(css.closest('[data-area-footer]')).toBeTruthy();
@@ -109,7 +111,7 @@ it.each([
 });
 
 it.each([
-  ['box-shadow', 'shadow', '0 2px 4px black, 0 8px 24px red', '0 8 24'],
+  ['box-shadow', 'shadow', '0 2px 4px black, 0 8px 24px red', '0px 8px 24px · red'],
   ['background-image', 'gradient', 'linear-gradient(red, blue), radial-gradient(white, black)', 'radial · 2'],
   ['filter', 'filter', 'blur(2px) saturate(125%)', 'saturate(125%)', 'effects'],
   ['transform', 'transform', 'rotate(15deg) scale(2)', 'scale(2)', 'effects']
