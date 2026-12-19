@@ -251,6 +251,10 @@ func TestRuleSearch_ContentBase(t *testing.T) {
 			put(t, root, tc.dir+"/style.css", "Theme Name: Lorem")
 			r := request("a.css")
 			r.StylesheetURL = tc.base + "/themes/" + tc.slug + "/css/a.css"
+			if tc.name == "custom" {
+				r.ContentBase = tc.base
+				r.AssetURLs = []string{r.StylesheetURL}
+			}
 			r.Declarations = "background:url(../img/icon.svg)"
 			body := ".card{" + r.Declarations + "}"
 			put(t, root, tc.dir+"/css/a.css", body)
@@ -330,4 +334,34 @@ func TestRuleSearch_UnsupportedNesting(t *testing.T) {
 	require.Equal(t, "CSS locator failed", c.Reason)
 	require.Contains(t, c.Notes, "nested rules skipped before CSS locator stopped: 64")
 	require.Contains(t, c.Notes, "not compared (CSS locator failed): 1")
+}
+
+func TestRuleSearch_UnverifiedPrefix(t *testing.T) {
+	l := cssTree(t, map[string]string{"a.css": style})
+	r := request("a.css")
+	r.StylesheetURL = "/preview/themes/lorem/a.css"
+	require.Equal(t, Inferred, l.RuleSearch(r).Status)
+	r.ContentBase = "/preview"
+	r.AssetURLs = []string{"/preview/themes/unknown/a.css"}
+	require.Equal(t, Inferred, l.RuleSearch(r).Status)
+	r.AssetURLs = []string{r.StylesheetURL}
+	require.Equal(t, Mapped, l.RuleSearch(r).Status)
+}
+
+func TestRuleSearch_MalformedBlock(t *testing.T) {
+	l := cssTree(t, map[string]string{"a.css": "{ .bad { content:'}'; } /* } */ " + style + " }\n" + style})
+	for range 2 {
+		c := l.RuleSearch(request("a.css"))
+		require.Equal(t, Candidates, c.Status)
+		require.False(t, c.Search.Complete)
+		require.Equal(t, "1 malformed block skipped", c.Reason)
+		require.Equal(t, []Candidate{{Path: "a.css", Line: 2}}, c.Items)
+		expire(l, CSS)
+	}
+	for _, n := range []int{32, 33} {
+		l := cssTree(t, map[string]string{"a.css": strings.Repeat("{}", n) + style})
+		c := l.RuleSearch(request("a.css"))
+		require.False(t, c.Search.Complete)
+		require.Equal(t, n == 32, len(c.Items) == 1)
+	}
 }

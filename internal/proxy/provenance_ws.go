@@ -27,14 +27,12 @@ func (ps *ProxyServer) provenanceResult(action string, params map[string]any) (a
 		return nil, errors.New("proxy has no project directory")
 	}
 	var p struct {
-		Paths       []string                   `json:"paths"`
-		ContentBase string                     `json:"content_base"`
-		AssetURLs   []string                   `json:"asset_urls"`
-		ThemeDir    string                     `json:"theme_dir"`
-		Input       *provenance.HierarchyInput `json:"input"`
-		Tokens      *provenance.Tokens         `json:"tokens"`
-		Scope       []string                   `json:"scope"`
-		Name        string                     `json:"name"`
+		Paths    []string                   `json:"paths"`
+		ThemeDir string                     `json:"theme_dir"`
+		Input    *provenance.HierarchyInput `json:"input"`
+		Tokens   *provenance.Tokens         `json:"tokens"`
+		Scope    []string                   `json:"scope"`
+		Name     string                     `json:"name"`
 		provenance.RuleRequest
 	}
 	b, err := json.Marshal(params)

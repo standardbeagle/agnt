@@ -1,10 +1,12 @@
 package project
 
 import (
-	"github.com/stretchr/testify/require"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 const wpStyle = "/* Theme Name: Lorem */"
@@ -92,4 +94,19 @@ func TestDetect_WordPressChildBlockPrecedence(t *testing.T) {
 		}
 		require.Equal(t, "true", wpDetect(t, tree, "theme").Metadata["wp_block_theme"])
 	}
+}
+
+func TestWordPressMarkerPrivateFiles(t *testing.T) {
+	dir := writeTree(t, map[string]string{"wp-config.php": "fixture", "config/application.php": "fixture", ".env.php": "fixture", "wp-content/uploads/file.php": "fixture"})
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer root.Close()
+	for _, name := range []string{"wp-config.php", "config/application.php", ".env.php", "wp-content/uploads/file.php"} {
+		require.Nil(t, wpRead(t.Context(), root, name, 8192))
+	}
+	require.Equal(t, "full", WordPressKind(root))
+	if err := os.Symlink("wp-config.php", filepath.Join(dir, "style.css")); err != nil {
+		t.Skip(err)
+	}
+	require.Nil(t, wpRead(t.Context(), root, "style.css", 8192))
 }

@@ -1,1 +1,1 @@
-  markup: Text search: no matches in 8 of 23 files searched (stopped: file cap reached)
+  markup: Text search: no matches in 8 of 23 files searched (search incomplete, stopped: file cap reached)

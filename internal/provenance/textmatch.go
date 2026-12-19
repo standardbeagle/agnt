@@ -227,7 +227,7 @@ func (q query) score(w *window, lines []string) rank {
 		return rank{}
 	}
 	if phrase {
-		score += 2 - covered
+		score += max(0, 2-covered)
 	}
 	return rank{score, q.tag != nil && q.tag.MatchString(strings.Join(lines, " "))}
 }
@@ -272,7 +272,6 @@ func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limi
 	if search.Total != nil && search.Searched < *search.Total && search.Complete {
 		search.stop("requested template unavailable")
 	}
-	search.Searched = 0
 	windows, skipped := s.windows(ctx, q, allowed, scope != nil, limit)
 	evaluated := map[int]bool{}
 	var best rank
@@ -290,6 +289,7 @@ func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limi
 			if lines, ok = loaded[p.file]; !ok {
 				lines = doc.reload(ctx, s.reader)
 				if lines == nil {
+					search.Searched--
 					search.readFailure()
 				}
 				loaded[p.file] = lines
@@ -302,10 +302,7 @@ func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limi
 			lines = lines[p.line:min(len(lines), p.line+3)]
 		}
 		r := q.score(w, lines)
-		if !evaluated[p.file] {
-			evaluated[p.file] = true
-			search.Searched++
-		}
+		evaluated[p.file] = true
 		if r.score == 0 {
 			continue
 		}
@@ -330,6 +327,10 @@ func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limi
 			items = append(items, Candidate{s.docs[p.file].path, windows[p].line + 1, best.score})
 		}
 		last = p
+	}
+	// Completed posting lookups also rule out files with no matching anchor.
+	if skipped || ctx.Err() != nil {
+		search.Searched = len(evaluated)
 	}
 	if skipped {
 		search.stop("window cap skipped a common anchor")

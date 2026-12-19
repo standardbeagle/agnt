@@ -473,3 +473,102 @@ func TestWP_PartialPluginWithMatch(t *testing.T) {
 	require.Equal(t, "malformed .wp-env.json", c.Reason)
 	require.Equal(t, "a.css", c.Items[0].Path)
 }
+
+func TestWP_UnknownAttachmentMIME(t *testing.T) {
+	for _, ext := range []string{".php", ".html"} {
+		prefix := ""
+		if ext == ".html" {
+			prefix = "templates/"
+		}
+		files := map[string]string{}
+		for _, name := range []string{"index", "attachment", "jpeg", "music", "other-thing"} {
+			files[prefix+name+ext] = ""
+		}
+		in := HierarchyInput{BodyClasses: []string{"attachment", "attachment-template-default"}}
+		c := Hierarchy(in, themeTree(t, files).Themes[0])
+		require.Equal(t, Inferred, c.Status)
+		require.Equal(t, []string{prefix + "attachment" + ext}, c.Chain)
+		for _, name := range []string{"image-jpeg", "video", "audio-mpeg", "text", "application-pdf", "font", "model-gltf-binary"} {
+			file := prefix + name + ext
+			files[file] = ""
+			c = Hierarchy(in, themeTree(t, files).Themes[0])
+			require.Equal(t, Candidates, c.Status, name)
+			require.Equal(t, []Candidate{{Path: file}, {Path: prefix + "attachment" + ext}}, c.Items)
+			delete(files, file)
+		}
+	}
+}
+
+func TestWP_BlockParentClassicChild(t *testing.T) {
+	// wp-includes/class-wp-theme.php is_block_theme() uses get_file_path(),
+	// which checks the child and then the parent for templates/index.html.
+	l := themeTree(t, map[string]string{"style.css": "Theme Name: Child\nTemplate: base", "index.php": "", "base/style.css": "Theme Name: Base", "base/templates/index.html": ""})
+	require.True(t, l.Themes[0].Block)
+	require.Equal(t, []string{"base/templates/index.html"}, Hierarchy(HierarchyInput{BodyClasses: []string{"index"}}, l.Themes[0]).Chain)
+}
+
+func TestWP_MixedMountsAndSlugs(t *testing.T) {
+	l := themeTree(t, map[string]string{".wp-env.json": `{"themes":[{"ref":"remote"},"src/theme"],"plugins":["src/plugin",{}],"mappings":{"wp-content/themes/alias":"."}}`, "src/theme/style.css": "Theme Name: Other", "src/plugin/main.php": "Plugin Name: Demo"})
+	require.False(t, l.partial)
+	require.NotEmpty(t, l.Notes)
+	require.Equal(t, []string{"src/plugin"}, l.Plugins)
+	require.Len(t, l.Themes, 2)
+	require.Equal(t, []string{"theme"}, l.Themes[1].Slugs)
+	require.Equal(t, []string{filepath.Base(l.root), "alias"}, l.Themes[0].Slugs)
+	for _, slug := range l.Themes[0].Slugs {
+		require.Equal(t, "/custom", l.acceptedContentBase("/custom", []string{"/custom/themes/" + slug + "/a.css"}))
+	}
+}
+
+func TestWP_InstallationRootMount(t *testing.T) {
+	for _, marker := range []string{"wp-config.php", "config/application.php"} {
+		root := t.TempDir()
+		put(t, root, marker, "<div id='private-marker'>")
+		put(t, root, "web/wp/index.php", "")
+		put(t, root, "style.css", "Theme Name: Demo")
+		put(t, root, "main.php", "Plugin Name: Demo")
+		put(t, root, ".wp-env.json", `{"plugins":["."],"themes":["./"]}`)
+		l := Layout(root)
+		require.NotEmpty(t, l.Notes)
+		require.Empty(t, l.Themes)
+		require.Empty(t, l.Plugins)
+		c := l.TextMatch(Tokens{ID: "private-marker"}, nil)
+		require.Equal(t, NotFound, c.Status)
+		require.Zero(t, c.Search.Searched)
+	}
+}
+
+func TestWP_PrivatePaths(t *testing.T) {
+	l := ProjectLayout{root: t.TempDir(), Themes: []ThemeRef{{Dir: "."}}, Plugins: []string{"."}}
+	for _, name := range []string{"wp-config.php", "config/application.php", ".env.php", "nested/.env.local.css", "wp-content/uploads/example.php"} {
+		put(t, l.root, name, "")
+		for op := Template; op <= pluginHeader; op++ {
+			require.False(t, l.eligible(name, op), name)
+		}
+	}
+	require.NoError(t, os.Symlink("wp-config.php", filepath.Join(l.root, "alias.php")))
+	_, err := l.reader().Stat("alias.php", Template)
+	require.ErrorIs(t, err, ErrNotEligible)
+}
+
+func TestWP_DiscoveryFailureCauses(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "wp-config.php", "")
+	put(t, root, "wp-content/plugins", "")
+	put(t, root, "wp-content/themes/theme/style.css", "Theme Name: Theme")
+	for _, file := range []string{"theme/templates/index.html", "theme/block-templates/index.html", "broken/style.css"} {
+		put(t, root, "wp-content/themes/"+file+"/child", "")
+	}
+	if err := os.Symlink("theme", filepath.Join(root, "wp-content/themes/link")); err != nil {
+		t.Skip(err)
+	}
+	l := Layout(root)
+	require.True(t, l.partial)
+	require.Len(t, l.Themes, 1)
+	require.True(t, l.Themes[0].partial)
+	notes := strings.Join(l.Notes, "\n")
+	require.NotContains(t, notes, root)
+	for _, part := range []string{"theme/templates/index.html: ", "theme/block-templates/index.html: ", "broken/style.css: ", "wp-content/plugins: ", "skipped symlink: wp-content/themes/link"} {
+		require.Contains(t, notes, part)
+	}
+}

@@ -11,9 +11,11 @@ import (
 )
 
 type RuleRequest struct {
-	StylesheetURL string `json:"stylesheet_url"`
-	PageOrigin    string `json:"page_origin"`
-	Selector      string `json:"selector"`
+	ContentBase   string   `json:"content_base"`
+	AssetURLs     []string `json:"asset_urls"`
+	StylesheetURL string   `json:"stylesheet_url"`
+	PageOrigin    string   `json:"page_origin"`
+	Selector      string   `json:"selector"`
 	// AtRules includes enclosing style selectors in source order for nested CSS.
 	AtRules      []string `json:"at_rules"`
 	Declarations string   `json:"declarations"`
@@ -103,7 +105,8 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 		}
 		return miss(method, reason)
 	}
-	asset := assetParts(u, "", true)
+	base := l.acceptedContentBase(req.ContentBase, req.AssetURLs)
+	asset := assetParts(u, base)
 	group, slug, rel := asset.group, asset.slug, asset.rel
 	dir := l.assetDir(group, slug)
 	if group == "plugins" && dir == "" && !l.partial {

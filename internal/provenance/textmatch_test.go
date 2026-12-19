@@ -189,11 +189,11 @@ func TestTextMatch_CommonAnchorSkipped(t *testing.T) {
 func TestTextMatch_EvaluatedDocuments(t *testing.T) {
 	l := themeTree(t, map[string]string{"a.php": "<p class='one'>", "b.php": "<p class='one two'>", "c.php": "other"})
 	c := l.TextMatch(Tokens{Classes: []string{"one", "two"}}, nil)
-	require.Equal(t, 2, c.Search.Searched)
+	require.Equal(t, 3, c.Search.Searched)
 	require.Equal(t, 3, *c.Search.Total)
 	require.True(t, c.Search.Complete)
 	c = l.TextMatch(Tokens{ID: "absent"}, nil)
-	require.Zero(t, c.Search.Searched)
+	require.Equal(t, 3, c.Search.Searched)
 	require.True(t, c.Search.Complete)
 }
 
@@ -201,4 +201,29 @@ func TestTextMatch_MultilineAttributes(t *testing.T) {
 	l := themeTree(t, map[string]string{"index.php": "<div class=\"\n  first second\n third\" id='\nunique\n'>"})
 	require.Equal(t, []Candidate{{"index.php", 2, 2}}, l.TextMatch(Tokens{Classes: []string{"first", "third"}}, nil).Items)
 	require.Equal(t, []Candidate{{"index.php", 4, 3}}, l.TextMatch(Tokens{ID: "unique"}, nil).Items)
+}
+
+func TestTextMatch_AbsentPostings(t *testing.T) {
+	files := map[string]string{}
+	for i := range 100 {
+		files[fmt.Sprintf("%d.php", i)] = "other"
+	}
+	l := themeTree(t, files)
+	for _, scope := range [][]string{nil, {"1.php", "2.php"}} {
+		c := l.TextMatch(Tokens{ID: "absent"}, scope)
+		require.True(t, c.Search.Complete)
+		require.Equal(t, NotFound, c.Status)
+		want := 100
+		if scope != nil {
+			want = len(scope)
+		}
+		require.Equal(t, want, c.Search.Searched)
+		require.Equal(t, want, *c.Search.Total)
+	}
+}
+
+func TestTextMatch_ExactPhraseNotPenalized(t *testing.T) {
+	l := themeTree(t, map[string]string{"exact.php": "<div id='card'>golden winter orchard", "scrambled.php": "<div id='card'>orchard golden winter"})
+	c := l.TextMatch(Tokens{ID: "card", Words: []string{"golden", "winter", "orchard"}, Phrases: []string{"golden winter orchard"}}, nil)
+	require.Contains(t, c.Items, Candidate{"exact.php", 1, 6})
 }

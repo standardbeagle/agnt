@@ -2,6 +2,7 @@ package provenance
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -27,10 +28,11 @@ type tokenLine struct {
 }
 type document struct {
 	file
-	lines  []string
-	tokens []tokenLine
-	rules  []cssRule
-	bytes  int
+	lines     []string
+	tokens    []tokenLine
+	rules     []cssRule
+	malformed int
+	bytes     int
 }
 type snapshot struct {
 	preprocessors, unparsed int
@@ -214,7 +216,7 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 					break
 				}
 			} else {
-				nested, complete := locateCSS(ctx, string(b), func(rule cssRule) bool {
+				nested, malformed, complete := locateCSS(ctx, string(b), func(rule cssRule) bool {
 					doc.bytes += len(rule.key) + 192
 					for i, u := range rule.urls {
 						doc.bytes += len(u) + 16
@@ -226,8 +228,13 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 					doc.rules = append(doc.rules, rule)
 					return true
 				})
+				doc.malformed = malformed
 				if !complete {
-					if ctx.Err() != nil || doc.bytes > left {
+					if ctx.Err() != nil {
+						s.search.stop("timed out after 5 s")
+						break
+					}
+					if doc.bytes > left {
 						s.search.stop("index memory cap reached")
 						break
 					}
@@ -250,6 +257,11 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 		if doc.bytes+s.bytes > budget {
 			s.search.stop("index memory cap reached")
 			break
+		}
+		if doc.malformed == 1 {
+			s.search.stop("1 malformed block skipped")
+		} else if doc.malformed > 1 {
+			s.search.stop(fmt.Sprintf("%d malformed blocks skipped", doc.malformed))
 		}
 		id := len(s.docs)
 		s.docs = append(s.docs, doc)

@@ -176,3 +176,29 @@ for (const [theme, want] of Object.entries(expected)) {
     });
   }
 }
+
+it('ignores attribute, character data and mount changes between picks', async () => {
+  const {doc, win, walk} = boot('<main></main><p>text</p><!-- agnt-skipped part.php orphan -->');
+  const mount = doc.querySelector('main');
+  const text = doc.querySelector('p').firstChild;
+  win.__devtoolGetMountRoot = () => mount;
+  const spy = vi.spyOn(doc, 'createTreeWalker');
+  expect(walk().notes).toEqual(['template part part.php has an unmatched annotation; not mappable']);
+  doc.body.className = 'hover';
+  text.data = 'new';
+  mount.append('probe');
+  walk();
+  mount.append('probe');
+  await Promise.resolve();
+  walk();
+  expect(spy).toHaveBeenCalledTimes(1);
+});
+
+it('checks elapsed time at node 256', () => {
+  const {doc, win, walk} = boot('<p>');
+  const nextNode = vi.fn(() => ({nodeType:3, data:''}));
+  vi.spyOn(doc,'createTreeWalker').mockReturnValue({nextNode});
+  vi.spyOn(win.performance,'now').mockReturnValueOnce(0).mockReturnValue(201);
+  expect(walk().reason).toContain('200 ms');
+  expect(nextNode).toHaveBeenCalledTimes(256);
+});

@@ -1,0 +1,68 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "theme": {
+      "status": "inferred",
+      "method": "wp-theme-assets",
+      "reason": "no theme asset on this page; assumed this repository's theme",
+      "path": "wp-content/themes/acme"
+    },
+    "enclosing": {
+      "status": "inferred",
+      "method": "wp-hierarchy",
+      "reason": "template hierarchy; template_include can change it",
+      "chain": [
+        "wp-content/themes/acme/single.php"
+      ]
+    },
+    "content": {
+      "status": "not_found",
+      "method": "wp-post-content",
+      "reason": "no post-content block around this element"
+    },
+    "file": {
+      "status": "not_found",
+      "method": "text-match",
+      "reason": "no matches"
+    },
+    "notes": [
+      "content base ignored",
+      "partial inventory",
+      "custom template"
+    ]
+  },
+  "responses": {
+    "theme": {
+      "status": "inferred",
+      "method": "wp-theme-assets",
+      "reason": "no theme asset on this page; assumed this repository's theme",
+      "path": "wp-content/themes/acme",
+      "notes": [
+        "content base ignored",
+        "partial inventory"
+      ]
+    },
+    "file": {
+      "status": "not_found",
+      "method": "text-match",
+      "reason": "no matches",
+      "notes": [
+        "partial inventory"
+      ]
+    },
+    "enclosing": {
+      "status": "inferred",
+      "method": "wp-hierarchy",
+      "reason": "template hierarchy; template_include can change it",
+      "chain": [
+        "wp-content/themes/acme/single.php"
+      ],
+      "notes": [
+        "partial inventory",
+        "custom template"
+      ]
+    }
+  }
+}

@@ -117,6 +117,8 @@ func (i HierarchyInput) steps(block bool) []step {
 				if sub != "" {
 					steps = append(steps, step{name: "-" + sub, unknown: "MIME major type"})
 					add(sub)
+				} else {
+					steps = append(steps, step{unknown: "MIME type"})
 				}
 				steps = append(steps, step{unknown: "MIME major type"})
 			}
@@ -184,7 +186,7 @@ func (i HierarchyInput) steps(block bool) []step {
 
 // get_body_class strips these prefixes. The remaining subtype cannot
 // establish which major-specific template, if any, would win.
-var attachmentMajors = []string{"application", "image", "text", "audio", "video", "music"}
+var attachmentMajors = []string{"application", "image", "text", "audio", "video", "font", "model"}
 
 func (i HierarchyInput) attachmentSubtype() string {
 	for _, c := range i.BodyClasses {
@@ -200,6 +202,9 @@ func (s step) matches(name, ext string) bool {
 	switch s.unknown {
 	case "":
 		return s.name == name
+	case "MIME type":
+		major, sub, ok := strings.Cut(name, "-")
+		return ok && sub != "" && slices.Contains(attachmentMajors, major)
 	case "MIME major type":
 		major, ok := strings.CutSuffix(name, s.name)
 		return ok && slices.Contains(attachmentMajors, major)

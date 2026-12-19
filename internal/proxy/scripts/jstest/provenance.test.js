@@ -31,11 +31,13 @@ function boot(page = 'single', theme = 'block', options = {}) {
     let result;
     if (action === 'context') result = {
       stack:'wordpress', layout:'full', plugins:[],
-      themes:Object.values(expected).map(({theme}) => ({dir:theme.path, block:theme.path.endsWith('-block')}))
+      themes:options.themes ?? Object.values(expected).map(({theme}) => ({
+        dir:theme.path, slugs:[theme.path.split('/').pop()], block:theme.path.endsWith('-block')
+      }))
     };
-    if (action === 'theme') result = fixture.theme;
+    if (action === 'theme') result = options.theme ?? fixture.theme;
     if (action === 'hierarchy') result = options.hierarchy || {...fixture.pages[page].enclosing, notes:theme === 'block' ? [siteNote] : undefined};
-    if (action === 'text_match') result = fixture.files.generic;
+    if (action === 'text_match') result = options.file ?? fixture.files.generic;
     if (action === 'token') {
       if (data.params.name === options.failToken) {
         receive({type:'provenance_response', request_id, error:'token unavailable'});
@@ -269,7 +271,8 @@ it.each(['foreign origin','foreign response','redirect','oversize','traversal','
 });
 
 it.each(['link', 'script', 'img'])('derives a custom base only from local known %s assets', async tag => {
-  const {pick, doc, params, fetch} = boot();
+  // A daemon predating slugs only returns the directory.
+  const {pick, doc, params, fetch} = boot('single','block',{themes:[{dir:'themes/agnt-fixture-block'}]});
   for (const el of doc.querySelectorAll('link[rel="stylesheet"],script[src],img[src]')) el.remove();
   const path = '/content/themes/agnt-fixture-block/style.css';
   doc.head.insertAdjacentHTML('beforeend', '<link rel="preload" href="/another' + path + '">' +
@@ -432,3 +435,80 @@ it.each([
   el.style.cssText = 'font-size:20px; --wp--preset--spacing--gutter:' + active + ';padding-left:' + declaration;
   expect((await api.tokensFor(el))[0].computedMatches).toBe(match);
 });
+
+it('lifts notes from every claim without changing cached responses', async () => {
+  const base = '../../../../cmd/agnt/testdata/style-edit/markup-theme-notes';
+  const readFixture = ext => readFileSync(new URL(base + ext, import.meta.url), 'utf8');
+  const {responses, markup} = JSON.parse(readFixture('.json'));
+  const {api, doc} = boot('single', 'block', {...responses, hierarchy:responses.enclosing});
+  for (let i = 0; i < 2; ++i) {
+    const record = await api.forElement(doc.body);
+    expect(record).toEqual(markup);
+    expect('  ' + api.formatMarkupLine(record) + '\n').toBe(readFixture('.txt'));
+  }
+  expect(responses.theme.notes).toHaveLength(2);
+});
+
+it.each([
+  ['.', ['standalone'], 'standalone'],
+  ['packages/local', ['local','wp-env-alias'], 'wp-env-alias']
+])('recognises context slugs for %s', async (dir, slugs, slug) => {
+  const {doc, pick, params} = boot('single','block',{themes:[{dir, slugs}]});
+  doc.head.insertAdjacentHTML('beforeend','<link rel="stylesheet" href="/content/themes/' + slug + '/style.css">');
+  await pick();
+  expect(params('theme')[0].content_base).toBe('/content');
+});
+
+it('matches nested rules only under a matching ancestor and active supports', async () => {
+  const {api, doc, win} = boot();
+  const parent = doc.body.appendChild(doc.createElement('section'));
+  parent.className = 'outer';
+  const el = parent.appendChild(doc.createElement('div'));
+  el.className = 'card';
+  win.matchMedia = query => ({matches:query === 'screen'});
+  const supports = vi.fn(condition => condition.includes('grid'));
+  Object.defineProperty(win,'CSS',{value:{supports}, configurable:true});
+  const sheet = doc.head.appendChild(doc.createElement('style'));
+  sheet.textContent = `
+    .missing { .card { color:var(--wp--custom--wrong) } }
+    .outer {
+      & > .card { color:var(--wp--custom--explicit) }
+      .card { color:var(--wp--custom--implicit) }
+    }
+    @supports (display: grid) { .card { color:var(--wp--custom--active) } }
+    @supports (display: impossible) { .card { color:var(--wp--custom--inactive) } }
+    @media screen { .card { color:var(--wp--custom--screen) } }
+    @media print { .card { color:var(--wp--custom--print) } }
+    @container (width > 1em) { .card { color:var(--wp--custom--unknown) } }
+  `;
+  // jsdom normally serialises an implicit nesting selector with an explicit &.
+  sheet.sheet.cssRules[0].cssRules[0].selectorText = '.card';
+  sheet.sheet.cssRules[1].cssRules[1].selectorText = '.card';
+  expect((await api.tokensFor(el)).map(t => t.name)).toEqual([
+    '--wp--custom--explicit','--wp--custom--implicit','--wp--custom--active','--wp--custom--screen'
+  ]);
+  expect(supports).toHaveBeenCalledWith(expect.stringContaining('impossible'));
+});
+
+it.each([['font-size','1em'],['font-size','100%'],['line-height','1lh']])(
+  'resolves %s %s using page parent metrics', async (property, value) => {
+    const {api, doc, win} = boot('single','block',{declared:'20px'});
+    const parent = doc.body.appendChild(doc.createElement('div'));
+    parent.style.cssText = 'font-size:20px;line-height:20px;font-family:serif';
+    const el = parent.appendChild(doc.createElement('span'));
+    el.style.cssText = '--wp--custom--size:' + value + ';' + property + ':var(--wp--custom--size)';
+    const root = win.__devtoolGetMountRoot();
+    root.host.style.fontSize = '16px';
+    const append = vi.spyOn(root,'appendChild');
+    const [token] = await api.tokensFor(el);
+    const wrapper = append.mock.calls[0][0];
+    expect(wrapper.style.fontSize).toBe('20px');
+    expect(wrapper.style.lineHeight).toBe('20px');
+    expect(root.childElementCount).toBe(0);
+    // jsdom approximates lh from font size. Verify the probe's input
+    // here and use a rendering engine for the resolved line height.
+    if (property === 'line-height') expect(wrapper.firstChild.style.lineHeight).toBe('1lh');
+    else expect(token.computedMatches).toBe(true);
+    el.remove();
+    expect((await api.tokensFor(el))[0].computedMatches).toBeNull();
+  });

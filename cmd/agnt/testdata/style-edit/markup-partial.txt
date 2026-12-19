@@ -1,1 +1,1 @@
-  markup: Text search: one candidate in the 1 file searched (stopped: timed out after 5 s): wp-content/themes/acme/parts/card.php:9
+  markup: Text search: one candidate in the 1 file searched (search incomplete, stopped: timed out after 5 s): wp-content/themes/acme/parts/card.php:9

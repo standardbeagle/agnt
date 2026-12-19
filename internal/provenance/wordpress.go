@@ -29,10 +29,11 @@ type ProjectLayout struct {
 	aliases map[string]string
 }
 type ThemeRef struct {
-	Dir          string `json:"dir"`
-	Name         string `json:"name"`
-	Parent       string `json:"parent"`
-	Block        bool   `json:"block"`
+	Slugs        []string `json:"slugs"`
+	Dir          string   `json:"dir"`
+	Name         string   `json:"name"`
+	Parent       string   `json:"parent"`
+	Block        bool     `json:"block"`
 	parentDir    string
 	legacy       bool
 	parentLegacy bool
@@ -95,7 +96,7 @@ func (l ProjectLayout) assetDir(group, slug string) string {
 	}
 	if group == "themes" {
 		for _, t := range l.Themes {
-			if l.slug(t.Dir) == slug {
+			if slices.Contains(t.Slugs, slug) {
 				return t.Dir
 			}
 		}
@@ -118,13 +119,15 @@ func Layout(root string) ProjectLayout {
 	return discover(ctx, root)
 }
 func (l *ProjectLayout) markPartial(why string) {
-	l.partial = true
-	if !slices.Contains(l.Notes, why) {
+	if !l.partial {
+		l.Notes = append([]string{why}, l.Notes...)
+		l.partial = true
+	} else if !slices.Contains(l.Notes, why) {
 		l.Notes = append(l.Notes, why)
 	}
 }
 func (l ProjectLayout) cause() string {
-	if len(l.Notes) > 0 {
+	if l.partial && len(l.Notes) > 0 {
 		return l.Notes[0]
 	}
 	return "project inventory unavailable"
@@ -162,15 +165,28 @@ func discover(ctx context.Context, root string) ProjectLayout {
 	}
 	l.Stack = "wordpress"
 	r := Reader{Root: abs, layout: &l}
+	report := func(name string, err error) {
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if ctx.Err() != nil {
+			l.markPartial("timed out after 1 s")
+			return
+		}
+		// Strip absolute filesystem paths from wire diagnostics.
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		l.markPartial(name + ": " + err.Error())
+	}
 	addTheme := func(dir string) {
 		// Grant only this locally discovered directory while checking its header.
-		l.Themes = append(l.Themes, ThemeRef{Dir: dir, root: abs})
+		l.Themes = append(l.Themes, ThemeRef{Dir: dir, root: abs, Slugs: []string{l.slug(dir)}})
 		b, err := r.readNamed(ctx, path.Join(dir, "style.css"))
 		name := project.WordPressHeader(b, "Theme Name")
 		if name == "" {
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				l.partial = true
-			}
+			report(path.Join(dir, "style.css"), err)
 			l.Themes = l.Themes[:len(l.Themes)-1]
 			return
 		}
@@ -179,6 +195,8 @@ func discover(ctx context.Context, root string) ProjectLayout {
 		t.Parent = project.WordPressHeader(b, "Template")
 		_, modern := r.stat(ctx, path.Join(dir, "templates/index.html"), Template)
 		_, legacy := r.stat(ctx, path.Join(dir, "block-templates/index.html"), Template)
+		report(path.Join(dir, "templates/index.html"), modern)
+		report(path.Join(dir, "block-templates/index.html"), legacy)
 		t.Block = modern == nil || legacy == nil
 		// Folder choice is per directory, independent of the index
 		// that established the theme's block status.
@@ -188,7 +206,7 @@ func discover(ctx context.Context, root string) ProjectLayout {
 		folder, folderErr := handle.Stat(filepath.FromSlash(path.Join(dir, "templates")))
 		t.legacy = errors.Is(folderErr, fs.ErrNotExist) || folderErr == nil && !folder.IsDir()
 		if folderErr != nil && !t.legacy {
-			l.markPartial("template directory unreadable")
+			report(path.Join(dir, "templates"), folderErr)
 		}
 	}
 	switch l.Kind {
@@ -210,17 +228,15 @@ func discover(ctx context.Context, root string) ProjectLayout {
 		for _, group := range []string{"themes", "plugins"} {
 			parent := path.Join(base, group)
 			entries, err := r.readDir(ctx, parent, 10000)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				l.partial = true
-			}
+			report(parent, err)
 			for _, e := range entries {
 				if ctx.Err() != nil {
-					l.partial = true
+					l.markPartial("timed out after 1 s")
 					break
 				}
 				dir := path.Join(parent, e.Name())
 				if e.Type()&os.ModeSymlink != 0 {
-					l.partial = true
+					l.markPartial("skipped symlink: " + dir)
 					continue
 				}
 				if !e.IsDir() || excluded(dir) {
@@ -248,14 +264,24 @@ func discover(ctx context.Context, root string) ProjectLayout {
 	case envErr != nil:
 		l.markPartial(".wp-env.json unreadable")
 	default:
-		mounts, err := wpMounts(data, filepath.Base(abs))
+		mounts, remote, err := wpMounts(data, filepath.Base(abs))
+		if remote {
+			l.Notes = append(l.Notes, "skipped object references in .wp-env.json themes or plugins")
+		}
 		if err != nil {
 			l.markPartial("malformed .wp-env.json")
 		}
 		for _, mount := range mounts {
 			if ctx.Err() != nil {
-				l.partial = true
+				l.markPartial("timed out after 1 s")
 				break
+			}
+			if mount.dir == "." && (l.Kind == "full" || l.Kind == "bedrock") {
+				const note = "ignored .wp-env.json theme or plugin mount at installation root (.)"
+				if !slices.Contains(l.Notes, note) {
+					l.Notes = append(l.Notes, note)
+				}
+				continue
 			}
 			if strings.HasPrefix(mount.key, "themes/") {
 				if _, known := l.Theme(mount.dir); !known {
@@ -266,9 +292,7 @@ func discover(ctx context.Context, root string) ProjectLayout {
 				}
 			} else if !slices.Contains(l.Plugins, mount.dir) {
 				ok, err := r.pluginMount(ctx, mount.dir)
-				if err != nil && !errors.Is(err, fs.ErrNotExist) {
-					l.markPartial("plugin mount unreadable or capped")
-				}
+				report(mount.dir, err)
 				if !ok {
 					continue
 				}
@@ -280,19 +304,26 @@ func discover(ctx context.Context, root string) ProjectLayout {
 	if ctx.Err() != nil {
 		l.markPartial("timed out after 1 s")
 	}
-	bySlug := map[string]ThemeRef{}
-	for _, t := range l.Themes {
-		bySlug[l.slug(t.Dir)] = t
+	byDir := make(map[string]*ThemeRef, len(l.Themes))
+	bySlug := make(map[string]ThemeRef, len(l.Themes))
+	for i := range l.Themes {
+		t := &l.Themes[i]
+		byDir[t.Dir] = t
+		// Snapshot block status before inheriting from the immediate parent.
+		bySlug[t.Slugs[0]] = *t
 	}
 	for key, dir := range l.aliases {
 		if slug, ok := strings.CutPrefix(key, "themes/"); ok {
-			if t, ok := l.Theme(dir); ok {
-				bySlug[slug] = t
+			t := byDir[dir]
+			bySlug[slug] = *t
+			if slug != t.Slugs[0] {
+				t.Slugs = append(t.Slugs, slug)
 			}
 		}
 	}
 	for i := range l.Themes {
 		t := &l.Themes[i]
+		slices.Sort(t.Slugs[1:])
 		t.partial = l.partial
 		if l.partial {
 			t.partialCause = l.cause()
@@ -335,16 +366,16 @@ func (r Reader) pluginMount(ctx context.Context, dir string) (bool, error) {
 type wpMount struct{ key, dir string }
 
 // Only project-local directories can become roots. Explicit mappings may rename them.
-func wpMounts(data []byte, base string) ([]wpMount, error) {
+func wpMounts(data []byte, base string) ([]wpMount, bool, error) {
 	var env *struct {
-		Themes, Plugins []string
+		Themes, Plugins []json.RawMessage
 		Mappings        map[string]string
 	}
 	if err := json.Unmarshal(data, &env); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if env == nil {
-		return nil, errors.New("expected wp-env object")
+		return nil, false, errors.New("expected wp-env object")
 	}
 	var mounts []wpMount
 	add := func(key, local string) {
@@ -363,12 +394,27 @@ func wpMounts(data []byte, base string) ([]wpMount, error) {
 			mounts = append(mounts, wpMount{key, dir})
 		}
 	}
-	for _, src := range env.Themes {
-		add("themes", src)
+	var remote bool
+	var malformed error
+	entries := func(group string, sources []json.RawMessage) {
+		for _, raw := range sources {
+			switch raw[0] {
+			case '{':
+				remote = true
+			case '"':
+				var local string
+				if err := json.Unmarshal(raw, &local); err != nil {
+					malformed = err
+					continue
+				}
+				add(group, local)
+			default:
+				malformed = errors.New("invalid wp-env mount")
+			}
+		}
 	}
-	for _, src := range env.Plugins {
-		add("plugins", src)
-	}
+	entries("themes", env.Themes)
+	entries("plugins", env.Plugins)
 	keys := make([]string, 0, len(env.Mappings))
 	for target := range env.Mappings {
 		keys = append(keys, target)
@@ -379,14 +425,14 @@ func wpMounts(data []byte, base string) ([]wpMount, error) {
 			add(key, env.Mappings[target])
 		}
 	}
-	return mounts, nil
+	return mounts, remote, malformed
 }
 
 // The first group owns the entire tail, including any subdirectory
 // named themes or plugins inside a plugin or theme.
 type assetPath struct{ base, group, slug, rel string }
 
-func assetParts(u *url.URL, contentBase string, stylesheet bool) assetPath {
+func assetParts(u *url.URL, contentBase string) assetPath {
 	group := "themes"
 	i := strings.Index(u.Path, "/themes/")
 	if j := strings.Index(u.Path, "/plugins/"); j >= 0 && (i < 0 || j < i) {
@@ -397,7 +443,7 @@ func assetParts(u *url.URL, contentBase string, stylesheet bool) assetPath {
 		return assetPath{}
 	}
 	base := u.Path[:i]
-	if !stylesheet && base != strings.TrimSuffix(contentBase, "/") && !strings.HasSuffix(base, "/wp-content") && !strings.HasSuffix(base, "/app") {
+	if base != strings.TrimSuffix(contentBase, "/") && !strings.HasSuffix(base, "/wp-content") && !strings.HasSuffix(base, "/app") {
 		return assetPath{}
 	}
 	slug, rel, ok := strings.Cut(u.Path[i+len(group)+2:], "/")
@@ -407,23 +453,30 @@ func assetParts(u *url.URL, contentBase string, stylesheet bool) assetPath {
 	return assetPath{base, group, slug, rel}
 }
 
+func (l ProjectLayout) acceptedContentBase(prefix string, assets []string) string {
+	prefix = strings.TrimSuffix(prefix, "/")
+	if prefix == "" {
+		return ""
+	}
+	for _, raw := range assets {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		a := assetParts(u, prefix)
+		if a.base == prefix && a.group == "themes" && l.assetDir(a.group, a.slug) != "" {
+			return prefix
+		}
+	}
+	return ""
+}
+
 // ThemeIdentity deliberately stops at inferred. Even a parent stylesheet
 // can be enqueued by a different active theme.
 func ThemeIdentity(assetURLs []string, l ProjectLayout, contentBase ...string) Claim {
 	base := ""
 	if len(contentBase) > 0 {
-		prefix := strings.TrimSuffix(contentBase[0], "/")
-		for _, raw := range assetURLs {
-			u, err := url.Parse(raw)
-			if err != nil {
-				continue
-			}
-			a := assetParts(u, prefix, false)
-			if a.base == prefix && a.group == "themes" && l.assetDir(a.group, a.slug) != "" {
-				base = prefix
-				break
-			}
-		}
+		base = l.acceptedContentBase(contentBase[0], assetURLs)
 	}
 	c := themeIdentity(assetURLs, l, base)
 	if len(contentBase) > 0 && contentBase[0] != "" && base == "" {
@@ -440,7 +493,7 @@ func themeIdentity(assetURLs []string, l ProjectLayout, base string) Claim {
 		if err != nil {
 			continue
 		}
-		asset := assetParts(u, base, false)
+		asset := assetParts(u, base)
 		if asset.group != "themes" {
 			continue
 		}

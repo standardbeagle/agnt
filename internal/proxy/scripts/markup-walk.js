@@ -3,7 +3,13 @@
 (function() {
   'use strict';
   let snapshot;
-  const observer = new MutationObserver(() => { snapshot = null; });
+  function invalidate(records) {
+    if (!records.length || !window.document) return;
+    const root = window.__devtoolGetMountRoot?.();
+    const mount = root?.host || root;
+    if (!mount || mount === document.body || records.some(r => !mount.contains(r.target))) snapshot = null;
+  }
+  const observer = new MutationObserver(invalidate);
 
   function walk() {
     const start = performance.now();
@@ -20,7 +26,7 @@
     }
     for (let node; (node = walker.nextNode());) {
       if (++nodes > 200000) return budget('200,000 nodes');
-      if (performance.now() - start > 200) return budget('200 ms');
+      if (nodes % 256 === 0 && performance.now() - start > 200) return budget('200 ms');
       if (node.nodeType === 1) {
         if (top) elements.set(node, top);
         for (const attr of node.attributes) literal(attr.value);
@@ -33,6 +39,10 @@
         const [, kind, path] = match;
         if (kind === 'agnt-skipped') {
           const [part, context = 'title'] = path.split(' ');
+          if (context === 'orphan') {
+            literals.add('template part ' + part + ' has an unmatched annotation; not mappable');
+            continue;
+          }
           const where = context === 'attribute' ? 'an attribute' : context === 'comment' ? 'a comment' : '<' + context + '>';
           literals.add('template part ' + part + ' writes inside ' + where + '; not mappable');
         } else if (kind === 'agnt-template') {
@@ -55,10 +65,10 @@
 
   window.__devtool_markupWalk = function(el) {
     // A picker can run in the same task as a frame replacement.
-    if (observer.takeRecords().length) snapshot = null;
+    invalidate(observer.takeRecords());
     if (!snapshot) {
       snapshot = walk();
-      observer.observe(document, {childList:true, subtree:true, characterData:true, attributes:true});
+      observer.observe(document, {childList:true, subtree:true});
     }
     const {elements, ...result} = snapshot;
     const chain = [];

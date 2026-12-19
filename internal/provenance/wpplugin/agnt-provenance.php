@@ -184,7 +184,7 @@ function filter_output( $html ) {
 		}
 	}
 	$ranges = literal_ranges( $clean );
-	$open = $skip = $notes = array();
+	$open = $notes = array();
 	$footer = null;
 	foreach ( $offsets as $i => $pos ) {
 		while ( $ranges->valid() && $ranges->current()[1] <= $pos ) {
@@ -201,22 +201,34 @@ function filter_output( $html ) {
 			$chunks[ $i ] = '';
 			continue;
 		} elseif ( 'BEGIN' === $kind ) {
-			$open[] = $i;
-		} elseif ( 'END' === $kind && $open ) {
-			$begin = array_pop( $open );
-			if ( $context || isset( $skip[ $begin ] ) ) {
-				$chunks[ $begin ] = $chunks[ $i ] = '';
+			// Decide whether to publish both ends together.
+			$open[] = array( $i, $path, $context );
+			continue;
+		} elseif ( 'END' === $kind ) {
+			if ( ! $open || end( $open )[1] !== $path ) {
+				$chunks[ $i ] = '';
+				$notes[] = '<!-- agnt-skipped ' . $path . ' orphan -->';
+				continue;
+			}
+			list( $begin, , $start_context ) = array_pop( $open );
+			$context = $context ?: $start_context;
+			if ( $context ) {
+				$chunks[ $begin ] = '';
 			}
 		}
 		if ( $context ) {
-			$skip[ $i ] = true;
 			$chunks[ $i ] = '';
 			$notes[ $path ] = '<!-- agnt-skipped ' . $path . ( 'title' === $context ? '' : ' ' . $context ) . ' -->';
 		}
 	}
-	if ( null !== $footer ) {
-		$chunks[ $footer ] = implode( '', $notes );
+	foreach ( $open as list( $begin, $path ) ) {
+		$chunks[ $begin ] = '';
+		$notes[] = '<!-- agnt-skipped ' . $path . ' orphan -->';
 	}
+	// An interrupted template may never reach wp_footer. Document start
+	// is safe even when the last byte is inside a tag or raw text.
+	$position = $footer ?? 0;
+	$chunks[ $position ] = implode( '', $notes ) . $chunks[ $position ];
 	return implode( '', $chunks );
 }
 
@@ -240,6 +252,10 @@ function enable() {
 		}
 		return ( $phase & PHP_OUTPUT_HANDLER_FINAL ) ? filter_output( $html ) : '';
 	} );
+	// Keep a disposable buffer above the filter. A template can take its
+	// contents with ob_get_clean() and discard or re-emit them. Either way
+	// the remaining markers still pass through the document filter.
+	ob_start();
 	add_action( 'wp_footer', static function () {
 		echo marker( 'footer', 'record' );
 	}, PHP_INT_MAX );

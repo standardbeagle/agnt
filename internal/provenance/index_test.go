@@ -49,7 +49,7 @@ func TestIndex_CancelMidFile(t *testing.T) {
 		ctx := interruptAt(t, 4)
 		// No rule is emitted. Entry and exit checks alone cannot trip
 		// the fourth checkpoint.
-		_, complete := locateCSS(ctx, strings.Repeat(" ", 30000), func(cssRule) bool { return true })
+		_, _, complete := locateCSS(ctx, strings.Repeat(" ", 30000), func(cssRule) bool { return true })
 		require.False(t, complete)
 		require.ErrorIs(t, ctx.Context.Err(), context.Canceled)
 	})

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/standardbeagle/agnt/internal/project"
 )
 
 var (
@@ -85,7 +87,7 @@ func excluded(rel string) bool {
 			return true
 		}
 	}
-	return strings.Contains("/"+rel+"/", "/wp-content/uploads/")
+	return project.WordPressPrivatePath(rel)
 }
 func under(rel, dir string) string {
 	if dir == "." {

@@ -36,8 +36,26 @@ func wpFile(ctx context.Context, root *os.Root, name string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
+// WordPressPrivatePath applies to project-relative names, including resolved
+// symlink targets. Installation markers may be statted but never read.
+func WordPressPrivatePath(name string) bool {
+	rel := "/" + strings.ToLower(filepath.ToSlash(name)) + "/"
+	return strings.Contains(rel, "/wp-config.php/") || strings.Contains(rel, "/config/application.php/") ||
+		strings.Contains(rel, "/.env") || strings.Contains(rel, "/wp-content/uploads/")
+}
+
 func wpRead(ctx context.Context, root *os.Root, name string, n int64) []byte {
-	if !wpFile(ctx, root, name) || ctx.Err() != nil {
+	if WordPressPrivatePath(name) || ctx.Err() != nil {
+		return nil
+	}
+	// A marker or its parent directory may alias a private file or tree.
+	for p := name; p != "."; p = filepath.Dir(p) {
+		st, err := root.Lstat(p)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 || p == name && !st.Mode().IsRegular() {
+			return nil
+		}
+	}
+	if ctx.Err() != nil {
 		return nil
 	}
 	f, err := root.Open(name)

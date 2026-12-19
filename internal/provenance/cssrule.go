@@ -171,7 +171,25 @@ func ruleKey(ctx context.Context, at []string, selector, body string) cssRule {
 	return r
 }
 
-func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested int, complete bool) {
+// Skip opaque strings, comments, escapes and URLs just as the locator does.
+func skipCSSBlock(ctx context.Context, s string, pos int) (int, bool) {
+	depth := 1
+	for pos < len(s) && ctx.Err() == nil {
+		switch s[pos] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return pos + 1, true
+			}
+		}
+		pos = atomEnd(ctx, s, pos)
+	}
+	return pos, false
+}
+
+func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested, malformed int, complete bool) {
 	type frame struct {
 		prelude          string
 		direct           []string
@@ -188,7 +206,7 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested i
 	for i := 0; i < len(s); {
 		if i >= nextCheck {
 			if ctx.Err() != nil {
-				return nested, false
+				return nested, malformed, false
 			}
 			nextCheck = i + 4096
 		}
@@ -210,12 +228,30 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested i
 				start = end
 			case '{':
 				pre := s[start:i]
+				if pre == "" {
+					if malformed >= 32 {
+						return nested, malformed, false
+					}
+					var ok bool
+					end, ok = skipCSSBlock(ctx, s, end)
+					if !ok {
+						return nested, malformed, false
+					}
+					malformed++
+					if len(stack) > 0 {
+						parent := &stack[len(stack)-1]
+						parent.direct = append(parent.direct, s[parent.start:start])
+						parent.start = end
+					}
+					start = end
+					break
+				}
 				at := strings.HasPrefix(pre, "@")
 				if !at && styles > 0 {
 					nested++
 				}
-				if len(stack) >= 64 || pre == "" {
-					return nested, false
+				if len(stack) >= 64 {
+					return nested, malformed, false
 				}
 				if !at {
 					styles++
@@ -235,7 +271,7 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested i
 				start = end
 			case '}':
 				if len(stack) == 0 {
-					return nested, false
+					return nested, malformed, false
 				}
 				f := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
@@ -264,7 +300,7 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested i
 					rule.line = f.line
 					rule.column = f.col
 					if ctx.Err() != nil || !emit(rule) {
-						return nested, false
+						return nested, malformed, false
 					}
 				}
 				start = end
@@ -272,7 +308,7 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested i
 		}
 		for offset, r := range s[i:end] {
 			if offset > 0 && offset%4096 == 0 && ctx.Err() != nil {
-				return nested, false
+				return nested, malformed, false
 			}
 			if r == '\n' {
 				line++
@@ -283,5 +319,5 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested i
 		}
 		i = end
 	}
-	return nested, len(stack) == 0 && parens == 0 && ctx.Err() == nil
+	return nested, malformed, len(stack) == 0 && parens == 0 && ctx.Err() == nil
 }

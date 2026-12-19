@@ -1,0 +1,27 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "enclosing": {
+      "status": "not_found",
+      "method": "wp-hierarchy",
+      "reason": "file cap reached",
+      "search": {
+        "complete": false,
+        "searched": 1,
+        "total": null
+      }
+    },
+    "file": {
+      "status": "not_found",
+      "method": "text-match",
+      "reason": "file cap reached",
+      "search": {
+        "complete": false,
+        "searched": 2,
+        "total": null
+      }
+    }
+  }
+}

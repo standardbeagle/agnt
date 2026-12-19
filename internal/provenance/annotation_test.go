@@ -32,8 +32,8 @@ func TestWPPlugin_LogicalPaths(t *testing.T) {
 			require.Equal(t, "agnt wordpress plugin > "+l.Hint.File+"/agnt-provenance.php", l.Hint.Setting)
 			outside := Annotation{Status: "outside_project"}
 			require.Equal(t, []Annotation{
-				{child + "/parts/card.html", "ok"}, {parent + "/header.php", "ok"},
-				{base + "/plugins/demo/view.php", "ok"}, outside, outside, outside, outside, outside, {Status: "not_found"},
+				{Path: child + "/parts/card.html", Status: "ok"}, {Path: parent + "/header.php", Status: "ok"},
+				{Path: base + "/plugins/demo/view.php", Status: "ok"}, outside, outside, outside, outside, outside, {Status: "not_found"},
 			}, l.Annotations(child, []string{"theme:parts/card.html", "parent-theme:header.php", "plugin:demo/view.php",
 				"plugin:demo/view.html", "core:wp-includes/template-canvas.php", "theme:../parent/header.php", "theme:style.css", "theme:/header.php", "theme:missing.php"}))
 			require.Equal(t, []Annotation{outside}, l.Annotations("", []string{"theme:header.php"}))
@@ -55,7 +55,7 @@ func TestWordPressPluginRepoHint(t *testing.T) {
 		l := Layout(root)
 		require.Equal(t, kind, l.Kind)
 		require.Equal(t, "the site's wp-content/mu-plugins", l.Hint.File)
-		require.Equal(t, []Annotation{{"index.php", "ok"}}, l.Annotations("", []string{logical}))
+		require.Equal(t, []Annotation{{Path: "index.php", Status: "ok"}}, l.Annotations("", []string{logical}))
 		put(t, root, ".wp-env.json", "{}")
 		require.Contains(t, Layout(root).Hint.Why, `"mappings"`)
 	}
@@ -70,4 +70,11 @@ func TestWordPressAnnotationSymlink(t *testing.T) {
 		t.Skip(err)
 	}
 	require.Equal(t, "outside_project", l.Annotations("", []string{"theme:index.php"})[0].Status)
+}
+
+func TestAnnotations_Deadline(t *testing.T) {
+	l := themeTree(t, map[string]string{"index.php": ""})
+	got := l.annotations(interruptAt(t, 3), ".", []string{"core:index.php", "theme:index.php", "theme:other.php"})
+	unchecked := Annotation{Status: "unchecked", Reason: "timed out after 1 s"}
+	require.Equal(t, []Annotation{{Status: "outside_project"}, unchecked, unchecked}, got)
 }

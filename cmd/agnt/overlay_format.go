@@ -1901,9 +1901,9 @@ func markupPartialSearch(c *provenance.Claim, reason string) string {
 		hits = fmt.Sprintf("%d candidates", c.Count)
 	}
 	if reason != "" {
-		reason = " (stopped: " + reason + ")"
+		reason = ", stopped: " + reason
 	}
-	result := hits + " in " + files + " searched" + reason
+	result := hits + " in " + files + " searched (search incomplete" + reason + ")"
 	if len(c.Items) > 0 {
 		result += ": " + markupLocations(c)
 	}

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/standardbeagle/agnt/internal/overlay"
+	"github.com/standardbeagle/agnt/internal/provenance"
 )
 
 // Tests for formatProxyEventText and all sub-formatters.
@@ -1480,7 +1481,7 @@ func TestFormatOversizedPanelRefusal(t *testing.T) {
 
 func TestFormatMarkupGolden(t *testing.T) {
 	for _, name := range []string{"mapped", "inferred", "candidates", "not-found", "content", "tokens",
-		"partial", "partial-total", "partial-miss", "theme-assumed", "content-enclosing", "tokens-variations", "tokens-error", "wordpress-plugin", "new-rule"} {
+		"partial", "partial-total", "partial-miss", "partial-shared", "theme-notes", "theme-assumed", "content-enclosing", "tokens-variations", "tokens-error", "wordpress-plugin", "new-rule"} {
 		t.Run(name, func(t *testing.T) {
 			base := filepath.Join("testdata", "style-edit", "markup-"+name)
 			raw, err := os.ReadFile(base + ".json")
@@ -1493,6 +1494,13 @@ func TestFormatMarkupGolden(t *testing.T) {
 			}
 			var data map[string]interface{}
 			if err := json.Unmarshal(raw, &data); err != nil {
+				t.Fatal(err)
+			}
+			var record struct{ Markup provenance.Markup }
+			if err := json.Unmarshal(raw, &record); err != nil {
+				t.Fatal(err)
+			}
+			if err := record.Markup.Validate(); err != nil {
 				t.Fatal(err)
 			}
 			att := attachmentInfo{Type: "element", Selector: ".card", Tag: "article", RawData: data}

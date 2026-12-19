@@ -77,7 +77,7 @@
   }
 
   function themeAssets(themes = []) {
-    const known = new Set(themes.map(({dir}) => dir.split('/').pop()));
+    const known = new Set(themes.flatMap(({dir, slugs}) => slugs ?? [dir.split('/').pop()]));
     const assets = new Set(), bases = new Set();
     for (const el of document.querySelectorAll('link[rel~="stylesheet" i][href],script[src],img[src]')) {
       let url;
@@ -264,6 +264,22 @@
     return {enclosing, file:{status:'mapped', method, path:chain.at(-1)}};
   }
 
+  // Lookup results can be cached across picks. Copy claims with notes so
+  // consuming them for one record never strips evidence from another.
+  function normalizeClaims(claims, extraNotes) {
+    const notes = new Set();
+    const markup = {};
+    for (const [slot, claim] of Object.entries(claims)) {
+      if (!claim) continue;
+      const {notes: evidence = [], ...fields} = claim;
+      markup[slot] = fields;
+      for (const note of evidence) notes.add(note);
+    }
+    for (const note of extraNotes) notes.add(note);
+    if (notes.size) markup.notes = [...notes];
+    return markup;
+  }
+
   async function assemble(el, deadline) {
     const page = revision();
     const context = await Promise.race([page.context, deadline]);
@@ -294,21 +310,20 @@
     function claim(result, method) {
       return result.status === 'fulfilled' ? result.value : miss(method, result.reason?.message || 'lookup failed');
     }
-    const markup = {theme: claim(identity, 'wp-theme-assets'), file: claim(file, 'text-match'), content};
+    const claims = {theme: claim(identity, 'wp-theme-assets'), file: claim(file, 'text-match'), content};
     if (annotated) {
-      if (enclosing.status === 'fulfilled') Object.assign(markup, enclosing.value);
+      if (enclosing.status === 'fulfilled') Object.assign(claims, enclosing.value);
       else {
-        markup.enclosing = claim(enclosing, 'agnt-annotation');
-        if (span) markup.file = markup.enclosing;
+        claims.enclosing = claim(enclosing, 'agnt-annotation');
+        if (span) claims.file = claims.enclosing;
       }
-    } else if (identity.status === 'rejected' || markup.theme.path) {
-      const {notes, ...template} = claim(enclosing, 'wp-hierarchy');
-      markup.enclosing = template;
-      if (notes) markup.notes = notes;
+    } else if (identity.status === 'rejected' || claims.theme.path) {
+      claims.enclosing = claim(enclosing, 'wp-hierarchy');
     }
+    const notes = [...(walk.notes || [])];
+    if (content.source) notes.push('post-content output can include dynamic blocks and plugin filters');
+    const markup = normalizeClaims(claims, notes);
     if (context.hint && !walk.page) markup.hint = context.hint;
-    if (walk.notes?.length) markup.notes = [...(markup.notes || []), ...walk.notes];
-    if (content.source) markup.notes = [...(markup.notes || []), 'post-content output can include dynamic blocks and plugin filters'];
     return markup;
   }
 
@@ -324,15 +339,31 @@
   function references(el) {
     const names = new Map();
     function inactive(media) {
-      return media && media.mediaText && window.matchMedia && !matchMedia(media.mediaText).matches;
+      return media?.mediaText && !window.matchMedia?.(media.mediaText).matches;
+    }
+    function selector(rule) {
+      let text = rule.selectorText;
+      for (let parent = rule.parentRule; parent; parent = parent.parentRule) {
+        if (!parent.selectorText) continue;
+        const scope = ':is(' + parent.selectorText + ')';
+        text = text.includes('&') ? text.replaceAll('&', () => scope) : scope + ' ' + text;
+      }
+      return text;
     }
     function scan(rules) {
       for (const rule of rules) {
         if (names.size >= 20) return;
         if (inactive(rule.media)) continue;
-        if (rule.cssRules) scan(rule.cssRules);
+        if (rule.cssRules) {
+          // Only descend into groups with known applicability. In particular,
+          // container queries and scoped rules need more than el.matches().
+          if (rule.type === CSSRule.SUPPORTS_RULE) {
+            if (!window.CSS?.supports?.(rule.conditionText)) continue;
+          } else if (!rule.selectorText && !rule.media && rule.constructor.name !== 'CSSLayerBlockRule') continue;
+          scan(rule.cssRules);
+        }
         if (!rule.selectorText || !rule.style) continue;
-        try { if (!el.matches(rule.selectorText)) continue; }
+        try { if (!el.matches(selector(rule))) continue; }
         catch (_) { continue; }
         scanStyle(rule.style);
       }
@@ -362,26 +393,38 @@
     const active = style.getPropertyValue(name).trim();
     if (!root || !declared || !active || property.startsWith('--')) return null;
     const values = [value, active, declared].join(' ');
-    if (/[\d.](?:%|cq(?:w|h|i|b|min|max)\b)/i.test(values)) return null;
+    const parentRelative = (property === 'font-size' && /[\d.](?:%|(?:em|ex|ch|cap|ic)\b)/i.test(values)) ||
+      (property === 'line-height' && /[\d.]lh\b/i.test(values));
+    if (parentRelative && !el.parentElement) return null;
+    const parentStyle = parentRelative && getComputedStyle(el.parentElement);
+    if (property !== 'font-size' && /[\d.]%/.test(values)) return null;
+    if (/[\d.]cq(?:w|h|i|b|min|max)\b/i.test(values)) return null;
     const relative = /[\d.](?:em|ex|ch|cap|ic|lh|rlh)\b/i.test(values);
     if (root.ownerDocument !== el.ownerDocument && /[\d.]r(?:em|lh)\b/i.test(values)) return null;
     // Leave comparisons requiring another custom property or layout context unknown.
+    function copyMetrics(target, source, omit) {
+      for (const key of ['font-size', 'line-height', 'font-family', 'font-weight', 'font-style', 'font-stretch', 'writing-mode']) {
+        if (key !== omit) target.style.setProperty(key, source.getPropertyValue(key));
+      }
+    }
     function resolve(token) {
       const substituted = value.replace(/var\(\s*(--[\w-]+)\s*(?:,[^()]*)?\)/g,
         (ref, key) => key === name ? token : ref);
       if (/\b(?:var|env|attr|url)\(|\b(?:inherit|currentcolor|revert)\b/i.test(substituted)) return '';
       const probe = document.createElement('span');
       probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
-      if (relative) {
-        for (const key of ['font-size', 'line-height', 'font-family', 'writing-mode']) {
-          if (key !== property) probe.style.setProperty(key, style.getPropertyValue(key));
-        }
-      }
+      if (relative && (!parentStyle || property !== 'font-size')) copyMetrics(probe, style, property);
       probe.style.setProperty(property, substituted);
       if (!probe.style.getPropertyValue(property)) return '';
-      root.appendChild(probe);
+      let mount = probe;
+      if (parentStyle) {
+        mount = document.createElement('span');
+        copyMetrics(mount, parentStyle);
+        mount.appendChild(probe);
+      }
+      root.appendChild(mount);
       try { return getComputedStyle(probe).getPropertyValue(property); }
-      finally { probe.remove(); }
+      finally { mount.remove(); }
     }
     const a = resolve(active), b = resolve(declared);
     return a && b ? a === b : null;
@@ -416,7 +459,7 @@
     const files = (total == null ? 'the ' + searched : searched + ' of ' + total) +
       ((total ?? searched) === 1 ? ' file' : ' files');
     const hits = claim.count === 1 ? 'one candidate' : claim.count ? claim.count + ' candidates' : 'no matches';
-    return hits + ' in ' + files + ' searched' + (reason ? ' (stopped: ' + reason + ')' : '') +
+    return hits + ' in ' + files + ' searched (search incomplete' + (reason ? ', stopped: ' + reason : '') + ')' +
       (claim.items?.length ? ': ' + locations(claim) : '');
   }
 
