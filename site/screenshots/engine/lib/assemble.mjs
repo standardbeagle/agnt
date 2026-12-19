@@ -795,7 +795,8 @@ const buildColdOpen = async (seg, src, startSec, textPNG, view, workDir) => {
   let graph;
   if (textPNG) {
     args.push('-loop', '1', '-t', String(dur), '-i', textPNG);
-    const y0 = Math.round((H - (view.band || 0)) * 0.40);
+    const shown = H - (view.band || 0);
+    const y0 = seg.textAt === 'bottom' ? `${shown - 48}-h` : seg.textAt === 'top' ? '48' : String(Math.round(shown * 0.40));
     graph = `[0:v]${zoom}[bg];[1:v]format=rgba,fade=t=in:st=0.12:d=0.35:alpha=1[tx];` +
       `[bg][tx]overlay=x=(W-w)/2:y='${y0}+36*max(0,1-(t-0.12)/0.35)':shortest=1[v]`;
   } else graph = `[0:v]${zoom}[v]`;

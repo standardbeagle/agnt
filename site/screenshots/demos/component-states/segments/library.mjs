@@ -6,7 +6,7 @@ import path from 'node:path';
 import {WORK} from '../upstream.mjs';
 import {designlib, buttonStates, storyKinds} from './designlib.mjs';
 
-const LANE = 900;
+const LANE = 780;                                  // the finding cards' text stays whole beside it
 
 export default async function run(d) {
   try { await film(d); } catch (e) { console.error('  FILM FAILED:', e && e.stack); throw e; }
@@ -27,7 +27,8 @@ const openButtonMatrix = async (d) => {
 
 async function film(d) {
   const log = [];
-  const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 14}); };
+  // The diff stays bright while the recheck runs under it.
+  const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 14, dim: false}); };
   const call = (s) => ({t: 'call', s});
   const s0 = await buttonStates(d);
   const contrast = s0.findings.find((f) => f.kind === 'contrast');
@@ -42,12 +43,14 @@ async function film(d) {
   const total = +((await coverage.textContent()).match(/(\d+) states checked in isolation/) || [])[1];
   const all = (await designlib(d, 'STATES', {})).summary.planned;
   if (total !== all) throw new Error(`overview says ${total} states, STATES says ${all}`);
-  await d.sleep(1200);
-  await d.label(coverage, `${total} states across all components`, {tone: 'info'});
-  await d.sleep(2000);
-  await d.clearLabels();
-  await openButtonMatrix(d);
+  // The findings list first; the count when the voice says it.
+  await d.push('main', {scale: 1.05, ms: 5000});
+  await d.sleep(6000);
+  await d.label(coverage, `${total} states across all components`, {tone: 'info', side: 'right'});
   await vo4;
+  await d.clearLabels();
+  await d.unfocus({ms: 300});
+  await openButtonMatrix(d);
 
   const vo5 = d.say('n5', {wait: false});
   await d.cf().evaluate(() => document.querySelector('#compare').scrollIntoView({block: 'start'}));
@@ -57,8 +60,8 @@ async function film(d) {
   // What the grid shows, counted from the grid itself.
   const rows = await d.cf().locator('#compare tbody tr').count(), cols = (await d.cf().locator('#compare thead th').count()) - 1;
   if (!(rows > 0 && cols > 0)) throw new Error('empty matrix');
-  await d.label('#compare .mx-grid-title h2', `the button: ${rows} variants × ${cols} states`, {tone: 'info'});
-  await d.sleep(900);
+  await d.label('#compare .mx-grid-title h2', `the button: ${s0.summary.pure} of those ${total} · ${rows} variants × ${cols} core states, and more`, {tone: 'info', side: 'right'});
+  await d.sleep(2000);
   await d.label('#compare tbody tr:first-child th, #compare tbody tr:first-child td:first-child', 'each row: a variant', {tone: 'info'}).catch(() => {});
   await d.sleep(1400);
   await d.label('#compare thead th:nth-child(3)', 'each column: a state from the CSS', {tone: 'info'}).catch(() => {});
@@ -71,18 +74,23 @@ async function film(d) {
   const vo6 = d.say('n6', {wait: false});
   const cards = d.cf().locator('section[aria-labelledby="findings"] .mx-card');
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
-  const callouts = [{big: 'No focus ring', sub: 'on any button · .btn:focus { outline: none }'}, null,
-    {big: 'This link is outside the card', sub: '.card .btn--link:hover never applies here · left for review'}];
   for (let i = 0; i < 3; i++) {
+    if (i) await d.unfocus({ms: 350});
+    await d.clearLabels();
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
-    await d.focus(cards.nth(i), {ms: 700});          // fit the card: selector, measurement, previews
+    await d.sleep(150);
     const isContrast = (await cards.nth(i).textContent()).includes(contrast.rule);
-    // A box on the card; the words go in a card of their own at the top, so
-    // no tag sits on the page's headings. Contrast gets the measurement, big.
+    // The whole card first (the rule, the measurement), then its own
+    // before/after previews large, with the words on the failing state.
     await d.label(cards.nth(i), '', {tone: i < 2 ? 'bad' : 'warn', only: true});
-    if (isContrast) await d.badge(contrast.measured.replace(':', ' : '), `hover text contrast · needs ${contrast.required.replace(':', ' : ')}`, {tone: 'bad', mode: 'stamp', at: 'top', holdMs: 2600});
-    else await d.badge(callouts[i].big, callouts[i].sub, {tone: i < 2 ? 'bad' : 'warn', mode: 'stamp', at: 'top', holdMs: i < 2 ? 2600 : 2400, sfx: false});
-    await d.sleep(i < 2 ? 2300 : 1500);
+    await d.sleep(i ? 900 : 1500);
+    await d.clearLabels();
+    const pair = cards.nth(i).locator('.mx-pair');
+    await d.focus(pair, {ms: 650, pad: 90});
+    await d.label(pair.locator('figure').last(), isContrast ? `${contrast.measured} · needs ${contrast.required}` : i ? 'card rule: no link to test it on' : 'focused: no ring',
+      {tone: i < 2 ? 'bad' : 'warn', side: 'bottom'});
+    d.sfx(i < 2 ? 'thud' : 'pop');
+    await d.sleep(i < 2 ? 1900 : 1200);
   }
   await vo6;
 
@@ -145,14 +153,13 @@ async function film(d) {
   // A reload restores the old scroll position (the findings); bring the matrix back.
   await d.cf().evaluate(() => { window.scrollTo(0, 0); document.querySelector('#compare').scrollIntoView({block: 'start'}); });
   await d.sleep(200);
-  // Matched crops of the cells the fix changed: hover and keyboard focus for
-  // the first three variants, from the same framing before and after.
-  // Whole columns, variant names through keyboard focus, header through the
-  // fifth variant: about the tiles' own shape, so nothing is cut mid-word.
+  // Matched crops of the cells the fix changed: whole columns, variant names
+  // through keyboard focus, and whole rows, the header through the fourth
+  // variant, from the same framing before and after.
   const head = await d.box('#compare thead th:nth-child(1)'), right = await d.box('#compare thead th:nth-child(4)');
-  const bottom = await d.box('#compare tbody tr:nth-child(5)');
+  const bottom = await d.box('#compare tbody tr:nth-child(4)');
   const fixedCells = {x: head.x, y: head.y, width: right.x + right.width - head.x, height: bottom.y + bottom.height - head.y};
-  await d.compare(before, null, {labels: [`Before · ${s0.findings.length} findings`, `After recheck · hover ${cm.current_measured}`], subject: fixedCells, pad: 0});
+  await d.compare(before, null, {labels: [`Before · ${s0.findings.length} findings`, `After recheck · hover ${cm.current_measured}`], subject: fixedCells, pad: 0, crop: true});
   await d.sleep(2600);
   await d.uncompare();
   await d.label('#compare thead th:nth-child(4)', 'focus rings: resolved', {tone: 'good'});
@@ -164,10 +171,8 @@ async function film(d) {
   await vo8;
   await d.clearLabels();
   const vo9 = d.say('n9a', {wait: false, breathMs: 0});
-  // A held final shot: the matrix stays, the install command lands on it
-  // (the closing card keeps to the 3 s outro).
-  await d.badge('npx @standardbeagle/agnt', 'the design library · rendered from your real CSS', {tone: 'info', mode: 'stamp', at: 'bottom', holdMs: 2600, sfx: false});
-  await d.sleep(1800);
+  // A held final shot of the fixed matrix; the install command is on the card.
+  await d.push('#compare', {scale: 1.06, ms: 2600});
   await vo9;
   d.mark('tagline');
   await d.sleep(600);

@@ -183,6 +183,11 @@ test('compareLayout fills the frame with two large tiles and zooms to the subjec
   close(z.scale, 1.6);
   close(z.img.left + z.scale * 950, z.tile.width / 2);
   assert.ok(z.img.left <= 0 && z.img.left >= z.tile.width - z.img.width);
+  // crop: the tile is the subject and nothing else.
+  const c = compareLayout(view, {x: 100, y: 300, width: 600, height: 400}, {crop: true});
+  close(c.tile.width, 600 * c.scale); close(c.tile.height, 400 * c.scale);
+  close(c.img.left, -100 * c.scale); close(c.img.top, -300 * c.scale);
+  assert.ok(c.tile.width * 2 + 3 * c.tile.gap <= 1920 && c.tile.height + c.tile.labelH + c.tile.gap <= 980);
 });
 
 test('legiblePx: lane and label type reaches 26 px on the 1080p frame', () => {
@@ -234,4 +239,7 @@ test('schema: coldopen segments, card motion fields, audio, lint, brand band', (
   const at = (dur) => validateDemoSpec({...ok, segments: [{...ok.segments[0], dur}, ...ok.segments.slice(1)]}).errors;
   assert.deepEqual(at(5), []);
   assert.match(at(5.1).join('\n'), /dur: must be 0\.8-5 seconds/);
+  const where = (textAt) => validateDemoSpec({...ok, segments: [{...ok.segments[0], textAt}, ...ok.segments.slice(1)]}).errors;
+  assert.deepEqual(where('bottom'), []);
+  assert.match(where('left').join('\n'), /textAt: must be top, middle or bottom/);
 });

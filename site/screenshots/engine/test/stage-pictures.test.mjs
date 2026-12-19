@@ -173,3 +173,24 @@ test('d.label lands on its element on a scrolled raw page, with and without a ca
   near(await labelBox(), await elBox(), 'the label follows the element back out');
   await ctx.close();
 });
+
+test('d.label takes a preferred side; a lane log can keep older steps bright', {skip}, async () => {
+  const {ctx, pg, d} = await topPage(await serve(`<body style="margin:0;height:900px"><button id="t" style="position:absolute;left:400px;top:300px;width:180px;height:50px">t</button></body>`));
+  const side = () => pg.evaluate(() => {
+    const boxes = document.querySelectorAll('#__agnt_stage_labels > div'), box = boxes[boxes.length - 1];
+    const b = box.getBoundingClientRect(), t = box.querySelector('.agnt-tag').getBoundingClientRect();
+    return t.left >= b.right ? 'right' : t.top >= b.bottom ? 'bottom' : t.bottom <= b.top ? 'top' : 'left';
+  });
+  for (const want of ['right', 'bottom', 'top', 'left']) {
+    await d.label('#t', 'x', {side: want, only: true});
+    await pg.waitForTimeout(400);
+    assert.equal(await side(), want);
+  }
+  const lines = [{t: 'call', s: 'one'}, {t: 'call', s: 'two'}];
+  const dimmed = () => pg.evaluate(() => [...document.querySelectorAll('#__agnt_stage_hud div')].filter((e) => e.style.opacity === '0.55').length);
+  await d.hud(lines, {pos: 'lane'});
+  assert.equal(await dimmed(), 1);
+  await d.hud(lines, {dim: false});
+  assert.equal(await dimmed(), 0);
+  await ctx.close();
+});

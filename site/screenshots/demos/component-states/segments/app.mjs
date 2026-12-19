@@ -31,20 +31,20 @@ async function film(d) {
 
   // ── It looks finished — until the hover: open on the Export button losing its text.
   const vo1 = d.say('n1', {wait: false});
-  await d.focus('.btn--ghost', {scale: 2.2, ms: 900});
+  // Both cards, whole, at the left of the frame: nothing on screen is cut.
+  const top = await d.box('.card__title >> nth=0'), last = await d.box('.btn:disabled');
+  await d.focus({x: top.x, y: top.y, width: 760, height: last.y + last.height - top.y}, {pad: 44, ms: 900});
   await d.sleep(1400);
   await d.moveTo('.btn--ghost');                    // a real hover, on camera: the text all but vanishes
   d.beat('hover');
   await d.label('.btn--ghost', 'hover', {tone: 'bad'});
   await vo1;
-  // Name the product at the glitch, before the full introduction.
-  await d.badge('agnt', 'shows your AI every state it missed', {mode: 'stamp', at: 'bottom', holdMs: 2600, sfx: false});
 
   // ── A button isn't one look.
   await d.clearLabels();
   const vo2 = d.say('n2', {wait: false});
-  await d.moveTo(80, 900);
-  await d.unfocus({ms: 700});
+  await d.moveTo('.card >> nth=1', {ms: 500});     // off the button; then out of the picture
+  await d.hideCursor();
   await d.sleep(500);
   await d.label('.btn:disabled', 'disabled', {tone: 'warn'});
   await vo2;

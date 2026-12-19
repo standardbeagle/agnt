@@ -32,8 +32,9 @@
       "from": "app",
       "at": "mark:beat:hover+0.4",
       "dur": 2.6,
-      "text": "Your AI built this button. Did it check the hover?",
-      "push": 1.05
+      "text": "Did your AI check the hover?",
+      "push": 1.05,
+      "textAt": "bottom"
     },
     {
       "id": "app",
@@ -63,11 +64,11 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 3.0,
+      "dur": 4.6,
       "kicker": "agnt \u00b7 design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
-      "sub": "Every state of every component, rendered from your real CSS. Findings name the rule to fix.",
+      "sub": "Component states, rendered from your real CSS. Findings name the rule to fix.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -98,15 +99,15 @@
       },
       {
         "id": "n4",
-        "text": "agnt reads each component's states straight from its CSS, then renders every one in a sealed, throwaway browser: 125 across the library. No stories to write."
+        "text": "agnt reads the states each component has in its CSS, then renders them in a sealed, throwaway browser: 125 across the library. No stories to write."
       },
       {
         "id": "n5",
-        "text": "Here is the button: every variant, against every state agnt finds in its CSS, each one rendered for real."
+        "text": "Here is the button: every variant, against every core state, each one rendered for real."
       },
       {
         "id": "n6",
-        "text": "Three findings. Keyboard focus leaves no visible ring on any button. The ghost button's hover text drops to a contrast of one point eight to one. And a hover rule written for links inside cards, where no link sits."
+        "text": "Three findings. Keyboard focus leaves no visible ring on any button. The ghost button's hover text drops to a contrast of one point eight to one. And a hover rule for links inside cards was never tested: no card has one."
       },
       {
         "id": "n7",
@@ -131,6 +132,7 @@
     ]
   },
   "lint": {
-    "strict": true
+    "strict": true,
+    "maxOutro": 5
   }
 }

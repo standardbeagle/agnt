@@ -339,10 +339,10 @@ export class BrowserDriver {
   // Outline a target with a coloured box and a tag ('bad'|'warn'|'good'|'info').
   // Pinned inside the camera, so it rides along with focus/unfocus.
   // {only:true} clears the previous labels first (one callout at a time).
-  async label(target, text, {tone = 'bad', frame, only = false} = {}) {
+  async label(target, text, {tone = 'bad', frame, only = false, side = 'top'} = {}) {
     await this.stage();
     const r = uncamera(await this.box(target, {frame}), this.cam);
-    await this.page.evaluate(([rr, t, tn, o]) => window.__agntStage.label(rr, t, tn, o), [r, text, tone, only]);
+    await this.page.evaluate(([rr, t, tn, o, sd]) => window.__agntStage.label(rr, t, tn, o, sd), [r, text, tone, only, side]);
   }
   async clearLabels() { await this.stage(); await this.page.evaluate(() => window.__agntStage.clearLabels()); }
 
@@ -368,14 +368,14 @@ export class BrowserDriver {
   async hud(lines, opts = {}) {
     await this.stage();
     this._hudOpts = {...(this._hudOpts || {}), ...opts};
-    const {title = 'Claude · via agnt', pos = 'bottom-left', maxLines = 5} = this._hudOpts;
+    const {title = 'Claude · via agnt', pos = 'bottom-left', maxLines = 5, dim = true} = this._hudOpts;
     if (/\bagents?\b/i.test(title) && !this._titleWarned) {
       this._titleWarned = true;
       console.warn(`  hud title "${title}": the AI is "your coding assistant" / "AI assistant", not "agent" (the voice says agnt as "agent")`);
     }
     this._hud = lines;
     const shown = lines.slice(-maxLines);
-    await this.page.evaluate(([tt, l, p]) => window.__agntStage.hud(tt, l, p), [title, shown, pos]);
+    await this.page.evaluate(([tt, l, p, dm]) => window.__agntStage.hud(tt, l, p, dm), [title, shown, pos, dim]);
   }
   // A terminal docked at the foot of the lane, in the lane's type scale: real
   // process output (e.g. `agnt monitor`) shown line by line. height is
@@ -465,11 +465,11 @@ export class BrowserDriver {
   // Full-frame two-up before/after: two tiles filling the frame, each showing
   // the subject as large as it fits (default: the region that changed, with
   // room around it). `after` defaults to a fresh snapshot.
-  async compare(before, after, {labels = ['BEFORE', 'AFTER'], subject = 'auto', pad = 80, frame} = {}) {
+  async compare(before, after, {labels = ['BEFORE', 'AFTER'], subject = 'auto', pad = 80, frame, crop = false} = {}) {
     const a = after || await this.snapshot();
     const {rect} = await this._subject(subject, before, a, {frame});
     const r = rect ? {x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad} : null;
-    const L = compareLayout(this.viewport, r);
+    const L = compareLayout(this.viewport, r, {crop: crop && !!r});
     const [pb, pa] = [await this._picture(before), await this._picture(a)];
     await this.page.evaluate(([b, aa, lb, la, LL]) => window.__agntStage.compare(b, aa, lb, la, LL), [pb, pa, labels[0], labels[1], L]);
     this.sfx('whoosh');

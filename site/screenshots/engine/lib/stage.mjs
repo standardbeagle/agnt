@@ -65,11 +65,16 @@ export const wipeDividerX = (p, width) => width * (1 - p);
 // Tile layout for a full-frame two-up compare: two tiles side by side that
 // fill the frame under a label row, and the image placement that shows
 // `subject` (viewport px; default the whole frame) as large as it fits.
-export const compareLayout = (view, subject, {gap = 24, labelH = 64, maxScale = 1.6} = {}) => {
+export const compareLayout = (view, subject, {gap = 24, labelH = 64, maxScale = 1.6, crop = false} = {}) => {
   const tw = (view.width - 3 * gap) / 2, th = view.height - labelH - gap;
   const r = subject || {x: 0, y: 0, width: view.width, height: view.height};
   const s = Math.min(maxScale, tw / r.width, th / r.height);
   const iw = view.width * s, ih = view.height * s;
+  // crop: each tile is exactly the subject, so nothing beside it shows half cut.
+  if (crop) {
+    return {tile: {width: r.width * s, height: r.height * s, gap, labelH}, crop: true,
+      img: {width: iw, height: ih, left: -r.x * s, top: -r.y * s}, scale: s};
+  }
   const place = (tlen, ilen, c) => (ilen <= tlen ? (tlen - ilen) / 2 : clamp(tlen / 2 - s * c, tlen - ilen, 0));
   return {
     tile: {width: tw, height: th, gap, labelH},
@@ -228,7 +233,7 @@ export function installStage(z) {
     // <html> in screen space. All coordinates are viewport px at camera 1.
     // The tag goes on the side with free room (above, below, right, left):
     // clear of the frame edge, the lane, and the other labels' tags.
-    label(r, text, tone, only) {
+    label(r, text, tone, only, side) {
       const c = tone === 'good' ? '#22c55e' : tone === 'warn' ? '#f59e0b' : tone === 'info' ? '#4f8cff' : '#ef4444';
       if (only) this.clearLabels();
       let layer = document.getElementById('__agnt_stage_labels');
@@ -273,6 +278,10 @@ export function installStage(z) {
         const vp = (b) => ({left: b.left * k, right: b.right * k, top: b.top * k, bottom: b.bottom * k});
         const others = [...layer.querySelectorAll('.agnt-tag')].filter((t) => t !== tag).map((t) => vp(t.getBoundingClientRect()));
         const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        // A preferred side is tried first; it still yields to the pane's edge
+        // and to other tags.
+        const k0 = ['top', 'bottom', 'right', 'left'].indexOf(side);
+        if (k0 > 0) sides.unshift(...sides.splice(k0, 1));
         let chosen = sides[0];
         for (const o of sides) {
           apply(o);
@@ -336,7 +345,7 @@ export function installStage(z) {
     // In the lane: legible type (>= 26 px on the frame), wrapping only at word
     // or punctuation boundaries with a hanging indent, older steps dimmed so
     // the newest call and its result read first.
-    hud(title, lines, pos) {
+    hud(title, lines, pos, dim = true) {
       let h = document.getElementById('__agnt_stage_hud');
       // A HUD still fading out from unhud() is taken back, not removed under
       // the new one.
@@ -384,7 +393,7 @@ export function installStage(z) {
         if (ln.t === 'note' && !ln.s) { row.style.height = '0.6em'; body.appendChild(row); return; }
         row.appendChild(breakable((pre[ln.t] || '') + ln.s));
         row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
-          `padding-left:2ch;text-indent:-2ch;${lane && i < stepStart ? 'opacity:.55;' : ''}`;
+          `padding-left:2ch;text-indent:-2ch;${lane && dim && i < stepStart ? 'opacity:.55;' : ''}`;
         body.appendChild(row);
       });
       h.appendChild(body);
@@ -448,7 +457,7 @@ export function installStage(z) {
       wrap.id = '__agnt_stage_compare';
       const {tile, img} = L;
       wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;background:#0b0d12;' +
-        `display:flex;gap:${tile.gap / z}px;padding:${tile.gap / z}px;padding-top:0;align-items:flex-end;`;
+        `display:flex;gap:${tile.gap / z}px;padding:${tile.gap / z}px;padding-top:0;${L.crop ? 'align-items:center;justify-content:center' : 'align-items:flex-end'};`;
       [[before, lb, '#5b6578', '#c9d1e0'], [after, la, '#22c55e', '#4ade80']].forEach(([src, lab, border, ink], i) => {
         const col = document.createElement('div');
         col.style.cssText = `display:flex;flex-direction:column;gap:${10 / z}px;opacity:0;transform:translateY(14px);` +
