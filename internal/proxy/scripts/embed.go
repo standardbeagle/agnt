@@ -193,6 +193,9 @@ var (
 	//go:embed board.js
 	boardJS string
 
+	//go:embed board-send-check.js
+	boardSendCheckJS string
+
 	//go:embed design.js
 	designJS string
 
@@ -490,7 +493,8 @@ var moduleOrder = []moduleEntry{
 	// Opens sketch mode over a board for ink, so it loads after sketch.
 	// board-place puts a board on the live page and keeps it there.
 	{"board-place", []string{"sketch"}},
-	{"board", []string{"core", "sketch", "board-place"}},
+	{"board-send-check", []string{"core"}},
+	{"board", []string{"core", "sketch", "board-place", "board-send-check"}},
 	{"design", []string{"core", "utils", "ui-tokens", "ui-kit", "page-dom"}},
 	// walkthrough-proxy installs the non-host forwarding surface
 	// (window.__devtool_walkthrough → parent host) in content/passive frames.
@@ -767,6 +771,7 @@ var moduleScript = map[string]string{
 	"voice":                 voiceJS,
 	"sketch":                sketchJS,
 	"board":                 boardJS,
+	"board-send-check":      boardSendCheckJS,
 	"board-place":           boardPlaceJS,
 	"design":                designJS,
 	"walkthrough":           walkthroughJS,

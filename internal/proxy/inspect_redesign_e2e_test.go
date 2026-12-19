@@ -8,9 +8,118 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
 )
+
+func TestE2E_Inspect_RedesignSendCheck(t *testing.T) {
+	for _, zoom := range []string{"1", "1.5"} {
+		t.Run(zoom, func(t *testing.T) {
+			ctx, ps := startInspectPageWithProxy(t, 1280, 800, zoom, true, `<!doctype html><style>
+			  article {width:300px} h2 {color:blue}
+			  </style><main><article id="card"><h2>Orders</h2><p>Pending</p></article></main>`,
+				"card", 120*time.Second, t.TempDir())
+			await := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
+			var problem string
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async function(){
+			  const w=__i.cw(), b=w.__devtool_board, se=w.__devtool_style_editor;
+			  const snapshot=await se._loadExtension('board-snapshot');
+			  const doc=await snapshot.capture(__i.page('card'),await se._loadExtension('source'));
+			  b.open({doc,full:true});
+			  const root=w.document.querySelector('[data-agnt-board]').shadowRoot;
+			  function appears(selector) {
+			    return new Promise(resolve=>{
+			      const observer=new w.MutationObserver(()=>{
+			        const node=root.querySelector(selector);
+			        if (node) { observer.disconnect(); resolve(node); }
+			      });
+			      observer.observe(root,{childList:true,subtree:true,attributes:true});
+			    });
+			  }
+			  const field=appears('[data-board-inspect] input[aria-label=color]');
+			  b.select(doc.root.children[0].id);
+			  const color=await field;
+			  color.value='#123456';
+			  color.dispatchEvent(new w.Event('change',{bubbles:true}));
+			  const editing=appears('.frame h2[contenteditable]');
+			  root.querySelector('.frame h2 span').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+			  const heading=await editing;
+			  heading.textContent='Shipments';
+			  heading.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,composed:true}));
+			  b.select(doc.root.children[0].id);
+			  [...root.querySelectorAll('.insp button')].find(x=>x.textContent==='↓ Down').click();
+			  root.querySelector('.bar .primary').click();
+			  const review=b.sendCheck();
+			  window.reviewResult=review.done;
+			  await review.ready;
+			  const frames=[...root.querySelectorAll('.review .drawing')];
+			  if (frames.length!==2) return 'Missing drawings';
+			  const scales=[];
+			  for (const [i,frame] of frames.entries()) {
+			    const h=frame.shadowRoot.querySelector('h2'), r=h.getBoundingClientRect();
+			    const box=frame.getBoundingClientRect(), pane=frame.parentNode.getBoundingClientRect();
+			    if (!r.width || !r.height || r.left<pane.left || r.right>pane.right ||
+			        r.top<pane.top || r.bottom>pane.bottom) return 'Heading outside picture '+i;
+			    if (h.textContent!==(i?'Shipments':'Orders') ||
+			        w.getComputedStyle(h).color!==(i?'rgb(18, 52, 86)':'rgb(0, 0, 255)') ||
+			        h.parentNode.children[i]!==h) return 'Wrong drawing '+i;
+			    scales.push(box.width/frame.offsetWidth);
+			  }
+			  if (Math.abs(scales[0]-scales[1])>0.001 || scales[0]>2.001) return 'Scale '+scales;
+			  const buttons=[...root.querySelectorAll('.review footer button')];
+			  if (buttons.length!==2 || root.activeElement!==buttons[1]) return 'Send lacks focus';
+			  for (const button of buttons) {
+			    const r=button.getBoundingClientRect();
+			    if (!r.height || r.top<0 || r.left<0 || r.bottom>w.innerHeight || r.right>w.innerWidth ||
+			        !button.contains(root.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return 'Button clipped '+button.textContent;
+			  }
+			  return '';
+			})()`, &problem, await)))
+			require.Empty(t, problem)
+			if dir := os.Getenv("AGNT_INSPECT_SHOTS"); dir != "" {
+				require.NoError(t, os.MkdirAll(dir, 0o755))
+				var buf []byte
+				require.NoError(t, cdp.Run(ctx, cdp.CaptureScreenshot(&buf)))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "redesign-send-"+zoom+".png"), buf, 0o644))
+			}
+			received := make(chan struct{}, 1)
+			ps.Logger().SetOnLogEntry(func(entry LogEntry) {
+				if entry.PanelMessage != nil {
+					select {
+					case received <- struct{}{}:
+					default:
+					}
+				}
+			})
+			var done bool
+			require.NoError(t, cdp.Run(ctx, cdp.KeyEvent("\r"), cdp.Evaluate("window.reviewResult.then(Boolean)", &done, await)))
+			require.True(t, done)
+			select {
+			case <-received:
+			case <-ctx.Done():
+				t.Fatal("proxy did not receive the review")
+			}
+			entries := ps.Logger().Query(LogFilter{Types: []LogEntryType{LogTypePanelMessage}})
+			require.Len(t, entries, 1)
+			message := entries[0].PanelMessage.Message
+			for _, part := range []string{"Redesign", "redesign.diff", "Shipments", "#123456", "moved s1[0] → s1[1]"} {
+				require.Contains(t, message, part)
+			}
+			// A second, stale review must not replace the files the request names.
+			var protected bool
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async function(){
+			  const b=__i.cw().__devtool_board, saved=await window.reviewResult;
+			  const stale=b.current();
+			  stale.root=stale.redesign.baseline;
+			  const result=await b.save(stale,{slug:saved.slug,expectedModified:0});
+			  const latest=await b.load(saved.slug);
+			  return result.conflict===true && result.modified===saved.modified && latest.root.children[1].tag==='h2';
+			})()`, &protected, await)))
+			require.True(t, protected)
+		})
+	}
+}
 
 func TestE2E_Inspect_RedesignIcon(t *testing.T) {
 	s := inspectScenario{t, startInspectFixture(t, 1280, 800, `<!doctype html><style>

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/runtime"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
@@ -664,13 +665,15 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		viewShot(t, "43-redesign-inspect")
 
 		do(t, `root.querySelector('#__devtool-board-dock [data-agnt-primary]').click();`)
-		const message = `__i.root().querySelector('#__devtool-message')`
-		wait(t, message+`?.offsetHeight && `+message+`.value.includes('redesign the existing component')`)
-		evalJSON(ctx, t, "return "+message+".value;", &texts.Redesign)
-		do(t, `const composer = `+message+`;
-		  composer.dispatchEvent(new Event('input'));
-		  composer.scrollTop = 0;`)
-		viewShot(t, "44-redesign-message")
+		await := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
+		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`
+		  window.review = __i.cw().__devtool_board.sendCheck();
+		  review.ready.then(()=>true)`, nil, await)))
+		viewShot(t, "44-redesign-check")
+		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent(kb.Enter), cdp.Evaluate(`
+		  review.done.then(()=>window.__devtool_indicator.conversation().filter(e=>e.role==='user').at(-1).text)`,
+			&texts.Redesign, await)))
+		require.Contains(t, texts.Redesign, "redesign the existing component")
 		var problems []string
 		evalJSON(ctx, t, helpers+`
 		  const errors = w.__devtool_errors.getAllErrors();

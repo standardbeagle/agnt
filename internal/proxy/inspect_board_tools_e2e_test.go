@@ -185,7 +185,8 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 					  return props().querySelector('.frame-label').textContent.startsWith('Preview · Base · 300px') &&
 					    props().querySelector('.frame').style.width==='300px';`)
 					s.wait(`return !!canvas().querySelector('` + handle + `');`)
-					s.check(`props().querySelector('[aria-label="Zoom in"]').click(); return true;`)
+					s.check(`board.setZoom(1);
+					  props().querySelector('[aria-label="Zoom in"]').click(); return board.zoom()===1.25;`)
 					s.wait(`return !!canvas().querySelector('` + handle + `');`)
 					s.check(`const stage=props().querySelector('.stage');
 					  stage.style.maxHeight='500px';

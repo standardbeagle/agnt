@@ -1410,12 +1410,11 @@
 
   // ---- images ----------------------------------------------------------------
   var assetCache = {};   // path -> data URL
-  var assetLoading = {}; // path -> true while a fetch is in flight
+  var assetLoading = {}; // The review waits for the same fetch as the canvas.
   function assetURL(path) {
     if (assetCache[path]) return assetCache[path];
     if (!assetLoading[path]) {
-      assetLoading[path] = true;
-      request('asset_get', { path: path }).then(function(r) {
+      assetLoading[path] = request('asset_get', { path: path }).then(function(r) {
         delete assetLoading[path];
         if (r && r.data) { assetCache[path] = r.data; if (ed) paint(); }
       }, function(e) {
@@ -1483,7 +1482,7 @@
     if (d.redesign) d.redesign = Object.assign({}, d.redesign, { diff: redesignDiff(d) });
     var slug = opts.slug || slugify(d.name);
     return Promise.resolve(opts.png || null).then(function(png) {
-      return request('save', { slug: slug, doc: d, html: toHTML(d), png: png || '' });
+      return request('save', { slug: slug, doc: d, html: toHTML(d), png: png || '', expectedModified: opts.expectedModified });
     });
   }
 
@@ -1746,6 +1745,7 @@
 
   function close(reason) {
     if (!ed) return;
+    if (ed.check) ed.check.back();
     if (ed.editing) ed.editing(false, true);
     dismissBoardTool();
     var was = ed;
@@ -1785,6 +1785,7 @@
     }
   }
   function buildView() {
+    if (ed.check) ed.check.back();
     rememberTool();
     dropView();
     ed.shadow.textContent = '';
@@ -2047,7 +2048,7 @@
       onPage ? null : el('button', { class: 'btn', text: 'On the page', title: 'Design it where it goes: in this page\'s content area, or beside an element', onclick: function() { if (!goOnPage()) startOnPage(); } }),
       el('button', { class: 'btn', text: 'Save', onclick: function() { saveCurrent(false); } }),
       el('button', { class: 'btn', text: 'Share', title: 'Save, then ask your AI to publish a read-only link with comments', onclick: function() { saveCurrent('share'); } }),
-      onPage ? null : el('button', { class: 'btn primary', text: 'Send to AI', title: 'Save, then put a build request in the agnt panel', onclick: function() { saveCurrent(true); } }),
+      onPage ? null : el('button', { class: 'btn primary', text: 'Send to AI', title: ed.doc.redesign ? 'Review changes before sending' : 'Save, then put a build request in the agnt panel', onclick: function() { saveCurrent(true); } }),
       onPage ? null : el('button', { class: 'btn', text: 'Close', 'aria-label': 'Close board', onclick: function() { close(); } })
     ]);
 
@@ -2608,6 +2609,14 @@
       // A zoom the user picked (ed.zoom) applies to every frame instead.
       var avail = ed.stage.clientWidth - 48;
       var scale = ed.zoom ? ed.zoom : (!ed.showAll && avail > 200 && width > avail ? avail / width : 1);
+      if (captured && !ed.zoom && frame.offsetHeight) {
+        var room = ed.stage.clientHeight - 48 - label.offsetHeight - 6;
+        var fit = Math.min(avail / width, room / frame.offsetHeight);
+        if (fit >= 1.5) {
+          scale = Math.min(2, fit);
+          sizer.parentNode.style.margin = 'auto';
+        }
+      }
       frame.agbScale = scale;
       if (scale !== 1) {
         frame.style.transform = 'scale(' + scale + ')';
@@ -2751,7 +2760,7 @@
     var ready = editor.ensure ? editor.ensure() : Promise.resolve();
     var content = ready.then(function() { return editor._loadExtension('board-content'); });
     Promise.all([content, board.dockReady]).then(function(loaded) {
-      if (ed !== board || board.doc !== doc || board.stage !== stage || board.editing || board.play || selection !== board.selected) return;
+      if (ed !== board || board.doc !== doc || board.stage !== stage || board.editing || board.check || board.play || selection !== board.selected) return;
       // Font loading or measurement can replace the frame during lazy load.
       var frame = board.frames.filter(function(f) { return f.bp === bp; })[0];
       if (!frame || !frame.ids[id] || !frame.ids[id].isConnected) return toast('The selected text is no longer visible.', true);
@@ -3203,7 +3212,7 @@
   }
 
   function onPaste(e) {
-    if (!ed || ed.editing) return;
+    if (!ed || ed.editing || ed.check) return;
     var path = e.composedPath ? e.composedPath() : [];
     if (path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA'); })) return;
     var dt = e.clipboardData;
@@ -3680,24 +3689,27 @@
     return d;
   }
 
-  function appendTree(p, notes) {
+  function layerLabel(doc, n) {
     function shortLabel(value) {
       if (value.length <= 24) return value;
       var cut = value.lastIndexOf(' ', 24);
       return value.slice(0, cut > 0 ? cut : 24) + '…';
     }
+    var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || n.tag || 'Frame') :
+      n.kind === 'html' ? 'HTML block' : n.kind === 'instance' ? '◆ ' + ((doc.components || {})[n.ref] || { name: n.ref }).name : (n.text || n.kind);
+    if (!doc.redesign) return label;
+    if (n.kind !== 'frame') return shortLabel(label);
+    var own = n.children.filter(function(child) { return child.kind === 'text'; })
+      .map(function(child) { return child.text; }).join(' ').replace(/\s+/g, ' ').trim();
+    var hint = own || (n.attrs && (n.attrs.alt || n.attrs['aria-label']));
+    return (n.tag || label) + (hint ? ' · ' + shortLabel(hint) : '');
+  }
+
+  function appendTree(p, notes) {
     var tree = el('div', { class: 'tree', 'aria-label': 'Layers' });
     walk(viewRoot(), function(n, parent, depth) {
-      var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || n.tag || 'Frame') :
-        n.kind === 'html' ? 'HTML block' : n.kind === 'instance' ? '◆ ' + ((ed.doc.components || {})[n.ref] || { name: n.ref }).name : (n.text || n.kind);
       if (ed.doc.redesign && n.kind === 'text' && parent && parent.children.length === 1 && n.id !== ed.selected) return;
-      if (ed.doc.redesign && n.kind === 'frame') {
-        var own = n.children.filter(function(child) { return child.kind === 'text'; })
-          .map(function(child) { return child.text; }).join(' ').replace(/\s+/g, ' ').trim();
-        var hint = own || (n.attrs && (n.attrs.alt || n.attrs['aria-label']));
-        label = (n.tag || label) + (hint ? ' · ' + shortLabel(hint) : '');
-      }
-      if (ed.doc.redesign && n.kind !== 'frame') label = shortLabel(label);
+      var label = layerLabel(ed.doc, n);
       var row = el('div', { text: label, class: n.id === ed.selected ? 'sel' : '', onclick: function() { select(n.id); } });
       row.style.paddingLeft = (4 + depth * 12) + 'px';
       tree.appendChild(row);
@@ -3716,7 +3728,7 @@
   // the nodes even where navigator.clipboard is refused; text selected in a
   // field copies normally.
   function boardOwnsClipboard(e) {
-    if (!ed || ed.editing || !ed.selected) return false;
+    if (!ed || ed.editing || ed.check || !ed.selected) return false;
     var path = e.composedPath ? e.composedPath() : [];
     if (path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA'); })) return false;
     var sel = window.getSelection && window.getSelection();
@@ -3737,6 +3749,7 @@
 
   // Run before the document Escape stack can close just the embedded popover.
   function onToolEscape(e) {
+    if (ed && ed.check) return ed.check.key(e);
     if (e.key !== 'Escape' || !ed || ed.editing || ed.play || ed.shadow.querySelector('.dlg')) return;
     var back = ed.insp.querySelector('[data-board-back]');
     if (!back || (document.activeElement !== document.body && document.activeElement !== ed.host &&
@@ -3748,7 +3761,7 @@
   }
 
   function onKey(e) {
-    if (!ed || ed.editing) return;
+    if (!ed || ed.editing || ed.check) return;
     var path = e.composedPath ? e.composedPath() : [];
     var inField = path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA' || x.tagName === 'SELECT'); });
     if (Place.isPicking()) return;
@@ -3921,8 +3934,17 @@
     return wait.promise;
   }
 
+  function recordSave(board, slug, revision, res) {
+    board.slug = slug;
+    board.dirty = revision !== JSON.stringify(board.doc);
+    board.modified = res.modified || 0;
+    if (ed === board) storeDraft();
+    watchFile(board);
+  }
+
   function saveCurrent(sendToAI) {
     if (!ed) return Promise.resolve();
+    if (ed.check) return ed.check.done;
     if (ed.editing) {
       toast('Finish editing text before saving.', true);
       return Promise.resolve();
@@ -3936,16 +3958,13 @@
     }
     stamped(ed.doc);
     var board = ed;
+    if (sendToAI === true && board.doc.redesign) return reviewRedesign(board);
     var saved;
     return preview().then(function(png) {
       saved = JSON.stringify(board.doc);
       return save(board.doc, { slug: slug, png: png });
     }).then(function(res) {
-      board.slug = slug;
-      board.dirty = saved !== JSON.stringify(board.doc);
-      board.modified = res.modified || 0;
-      if (ed === board) storeDraft();
-      watchFile(board);
+      recordSave(board, slug, saved, res);
       toast('Saved ' + res.files.join(', '));
       if (sendToAI === 'share' && ed === board) {
         handToPanel(shareRequest(board.doc, slug), 'Saved. The share request is in the agnt panel: review it and press Send.');
@@ -3972,6 +3991,146 @@
       }
       return res;
     }, function(e) { toast('Not saved: ' + e.message, true); throw e; });
+  }
+
+  // Keep the reviewed tree separate from the editor. A save can finish
+  // after Back, and a panel can wait for evidence after the save.
+  function reviewRedesign(board) {
+    var doc, revision, slug, expected, attachments, finish;
+    var done = new Promise(function(resolve) { finish = resolve; });
+    var check = board.check = window.__devtool_board_check(board.shadow, {
+      el: el, render: render, walk: walk, label: layerLabel, limits: captureLimits,
+      assets: reviewAssets, kebab: kebab, submit: submit, back: back
+    });
+    check.done = done;
+    refresh();
+    return done;
+
+    function active() { return ed === board && board.check === check; }
+    function back(result) {
+      if (!active()) return;
+      board.check = null;
+      check.close();
+      finish(result);
+    }
+    function panelAttachments() {
+      var panel = window.__devtool_indicator;
+      return panel && panel.attachmentList && panel.attachmentList() || [];
+    }
+    function refresh(reason) {
+      revision = JSON.stringify(board.doc);
+      doc = normalize(board.doc);
+      slug = board.slug || slugify(doc.name);
+      expected = board.modified;
+      attachments = panelAttachments();
+      check.show(doc, redesignDiff(doc).changes, board.bp, attachments, reason);
+      board.host.dispatchEvent(new CustomEvent('board-send-check'));
+    }
+    function current() {
+      if (!active()) return false;
+      if (board.uploads || revision !== JSON.stringify(board.doc)) {
+        refresh('Board changed. Review the updated changes before sending.');
+        return false;
+      }
+      if (JSON.stringify(attachments) !== JSON.stringify(panelAttachments())) {
+        refresh('Panel attachments changed. Review before sending.');
+        return false;
+      }
+      return true;
+    }
+    function diskChanged(modified) {
+      // Do not discard unsaved work or silently overwrite an existing file.
+      if (board.dirty || !board.slug || !modified) {
+        refresh('Board changed on disk. These are your edits. Sending again will ' +
+          (modified ? 'overwrite the version on disk.' : 'restore the deleted file.'));
+        expected = modified;
+        return;
+      }
+      return load(slug).then(function(latest) {
+        if (!current()) return;
+        if (!latest.redesign || ((latest.target || doc.target) && !Place.sameTarget(latest.target, doc.target))) {
+          back();
+          toast('Board changed on disk. Reopen it before sending.', true);
+          return;
+        }
+        board.modified = modified;
+        board.doc = latest;
+        board.sent = false;
+        board.selected = null;
+        commit(true);
+        refresh('Board changed on disk. Review the updated changes before sending.');
+      });
+    }
+    function submit(note) {
+      return Promise.resolve().then(function() {
+        if (current()) return preview().then(saveReviewed);
+      });
+
+      function saveReviewed(png) {
+        if (!current()) return;
+        return save(doc, { slug: slug, png: png, expectedModified: expected }).then(saved);
+      }
+      function saved(res) {
+        if (res.conflict) {
+          if (active()) return diskChanged(res.modified);
+          return;
+        }
+        if (ed !== board) return;
+        expected = res.modified || 0;
+        recordSave(board, slug, revision, res);
+        if (!current()) return;
+        return request('context', { slug: slug }).then(function(ctx) {
+          if (!current()) return;
+          if (ctx.modified != null && ctx.modified !== expected) return diskChanged(ctx.modified);
+          var text = buildRequest(doc, res.files, ctx.stack);
+          if (note) text += '\nDesigner’s note: ' + JSON.stringify(note);
+          var panel = window.__devtool_indicator;
+          if (!panel || !panel.sendMessage) throw new Error(PANEL_UNAVAILABLE);
+          return Promise.resolve(panel.sendMessage(text, canSend)).then(function(result) {
+            if (!active()) return;
+            if (!result) throw new Error(PANEL_UNAVAILABLE);
+            if (result.cancelled) return;
+            if (!result.sent) throw new Error(result.reason);
+            board.sent = true;
+            storeDraft();
+            back(res);
+            toast('Sent to your AI.');
+            if (panel.switchTab) panel.switchTab('compose');
+            if (panel.togglePanel) panel.togglePanel(true);
+          });
+        });
+      }
+      function canSend(afterWait) {
+        if (!current()) return false;
+        if (!afterWait) return true;
+        return request('stat', { slug: slug }).then(function(st) {
+          if (!current()) return false;
+          if (st.modified === expected) return true;
+          return Promise.resolve(diskChanged(st.modified)).then(function() { return false; });
+        });
+      }
+    }
+  }
+
+  // Assets can still be arriving when the review opens. Include image
+  // layers too, since a failed mask never fires an error on the element.
+  function reviewAssets(n) {
+    var paths = [];
+    if (n.src && ASSET_RE.test(n.src)) paths.push(n.src);
+    function collect(style) {
+      ['backgroundImage', 'maskImage'].forEach(function(key) {
+        if (!style || !style[key]) return;
+        (imageLayers(style[key]) || []).forEach(function(layer) {
+          var path = assetLayer(layer);
+          if (path) paths.push(path);
+        });
+      });
+    }
+    collect(n.style);
+    Object.keys(n.at || {}).forEach(function(bp) { collect(n.at[bp]); });
+    return paths.map(function(path) {
+      return { path: path, layer: path !== n.src, loading: assetLoading[path], data: function() { return assetCache[path]; } };
+    });
   }
 
   // shareRequest asks the AI to publish the board on agnt's public plane: a
@@ -4123,10 +4282,14 @@
     return diff;
   }
 
+  function captureLimits(meta) {
+    return (meta.summary || '').replace(/^(?:Static snapshot at \d+px|Captured at a \d+px window\. Component width at capture was [\d.]+px)\.\s*/, '')
+      .replace(/Some rule sources are unmapped\.$/, '').replace(/\s+/g, ' ').trim();
+  }
+
   function redesignRequest(doc, html, json, stack) {
     var meta = doc.redesign, diff = redesignDiff(doc);
-    var limits = (meta.summary || '').replace(/^(?:Static snapshot at \d+px|Captured at a \d+px window\. Component width at capture was [\d.]+px)\.\s*/, '')
-      .replace(/Some rule sources are unmapped\.$/, '').replace(/\s+/g, ' ').trim();
+    var limits = captureLimits(meta);
     var unmapped = (meta.rules || []).filter(function(r) {
       return !r.source || r.source === 'unmapped' || !r.line;
     }).length;
@@ -4353,11 +4516,11 @@
   // checkFile is one poll: it resolves true when the board was reloaded or a
   // reload was offered.
   function checkFile(board) {
-    if (!board || !board.slug || board.checking || board.conflict) return Promise.resolve(false);
+    if (!board || !board.slug || board.checking || board.conflict || board.check) return Promise.resolve(false);
     board.checking = true;
     return request('stat', { slug: board.slug }).then(function(st) {
       board.checking = false;
-      if (ed !== board || !st || !st.modified || !board.modified || st.modified === board.modified) return false;
+      if (ed !== board || board.check || !st || !st.modified || !board.modified || st.modified === board.modified) return false;
       if (board.dirty || board.editing || board.uploads) { offerReload(board, st.modified); return true; }
       return reloadFromDisk(board, st.modified, 'Reloaded: ' + board.slug + '.json changed on disk').then(function() { return true; });
     }, function() { board.checking = false; return false; });
@@ -4407,13 +4570,14 @@
     return r !== false;
   }
 
+  var PANEL_UNAVAILABLE = 'Saved. The agnt panel is not available on this page, so ask your AI directly.';
   function handToPanel(text, okMsg) {
     var ind = window.__devtool_indicator;
     if (ind && typeof ind.setMessage === 'function' && reached(ind, text)) {
       toast(okMsg);
       return true;
     }
-    toast('Saved. The agnt panel is not available on this page, so ask your AI directly.', true);
+    toast(PANEL_UNAVAILABLE, true);
     return false;
   }
 
@@ -4490,6 +4654,7 @@
     showTokens: function() { if (ed) showTokens(); },
     showBreakpoints: function() { if (ed) showBreakpoints(); },
     checkForChanges: function() { return checkFile(ed); },
+    sendCheck: function() { return ed && ed.check; },
     saveCurrent: function(sendToAI) { return saveCurrent(sendToAI === 'share' ? 'share' : !!sendToAI); },
     shareRequest: shareRequest,
     undo: function() { if (ed) undo(); },

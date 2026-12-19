@@ -47,11 +47,23 @@
     };
   }
 
+  // A reachable panel can still refuse a message. Preserve its result,
+  // including a promise while attachments are being prepared.
+  function resultOf(method) {
+    return function() {
+      var p = parentIndicator();
+      if (p && typeof p[method] === 'function') return p[method].apply(p, arguments);
+      return null;
+    };
+  }
+
   // Global hotkey — registered at script-eval time on window + capture so it
   // wins the registration-order race against page inline scripts (see the
   // matching comment at the bottom of indicator.js). Ctrl+Y (or Cmd+Y).
   window.addEventListener('keydown', function(e) {
     if (e.key === 'y' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+      var board = window.__devtool_board;
+      if (board && board.sendCheck && board.sendCheck()) return;
       e.preventDefault();
       if (isNestedFrame()) {
         forward('togglePanel')();
@@ -76,6 +88,8 @@
     showMicroToast: forward('showMicroToast'),
     logHistoryEvent: forward('logHistoryEvent'),
     setMessage: forward('setMessage'),
+    sendMessage: resultOf('sendMessage'),
+    attachmentList: resultOf('attachmentList'),
     switchTab: forward('switchTab'),
     destroy: function() { /* content frames have no local indicator UI to destroy */ }
   };

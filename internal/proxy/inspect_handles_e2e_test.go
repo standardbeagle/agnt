@@ -127,6 +127,12 @@ func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, p
 
 func startInspectPageIn(t *testing.T, w, h int64, zoom string, preload bool, page, readyID string, timeout time.Duration, project string) context.Context {
 	t.Helper()
+	ctx, _ := startInspectPageWithProxy(t, w, h, zoom, preload, page, readyID, timeout, project)
+	return ctx
+}
+
+func startInspectPageWithProxy(t *testing.T, w, h int64, zoom string, preload bool, page, readyID string, timeout time.Duration, project string) (context.Context, *ProxyServer) {
+	t.Helper()
 	editorReady := "c.__devtool_style_editor"
 	if preload {
 		editorReady = "c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded()))"
@@ -159,7 +165,7 @@ func startInspectPageIn(t *testing.T, w, h int64, zoom string, preload bool, pag
 		})()`, nil, cdp.WithPollingTimeout(min(timeout, 30*time.Second))),
 		cdp.Evaluate(inspectJS, &ignored),
 		cdp.Evaluate(`document.documentElement.style.zoom = '`+zoom+`'`, &ignored)))
-	return ctx
+	return ctx, ps
 }
 
 func readInspect(ctx context.Context, t *testing.T) inspectState {

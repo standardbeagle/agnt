@@ -567,6 +567,19 @@ func (ps *ProxyServer) handleBoardRequest(conn wsJSONWriter, data map[string]int
 			reply(nil, fmt.Errorf("board cannot be encoded: %v", err))
 			return
 		}
+		// A review can stay open across an external edit. Check even the
+		// first save, when another board might already own this slug.
+		if expected, ok := params["expectedModified"].(float64); ok {
+			st, err := store.stat(slug)
+			if err != nil {
+				reply(nil, err)
+				return
+			}
+			if st.Modified != int64(expected) {
+				reply(map[string]any{"conflict": true, "modified": st.Modified}, nil)
+				return
+			}
+		}
 		reply(store.save(slug, doc, getStringField(params, "html"), getStringField(params, "png")))
 	case "delete":
 		err := store.remove(slug)
@@ -581,7 +594,16 @@ func (ps *ProxyServer) handleBoardRequest(conn wsJSONWriter, data map[string]int
 		reply(map[string]string{"data": data}, err)
 	case "context":
 		// What the build request names: the project's UI stack.
-		reply(map[string]string{"stack": detectDesignStack(ps.Path)}, nil)
+		result := map[string]any{"stack": detectDesignStack(ps.Path)}
+		if slug != "" {
+			st, err := store.stat(slug)
+			if err != nil {
+				reply(nil, err)
+				return
+			}
+			result["modified"] = st.Modified
+		}
+		reply(result, nil)
 	default:
 		reply(nil, fmt.Errorf("unknown board action %q (want list, get, save, delete, stat, context, asset_put or asset_get)", action))
 	}

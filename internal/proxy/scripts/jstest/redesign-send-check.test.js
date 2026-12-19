@@ -1,0 +1,449 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest';
+import { loadIndicator, loadModules } from './load-bundle.js';
+
+const scripts = new Map();
+let rt;
+afterEach(() => {
+  rt.window.__devtool_board?.close();
+  rt.close();
+});
+
+function block(id, tag, text) {
+  return {id, tag, kind:'frame', staticNode:true, style:{}, children:text ?
+    [{id:id+'Text', kind:'text', inline:true, staticNode:true, text, style:{}}] : []};
+}
+function design() {
+  const root = block('nav','nav');
+  root.children = [block('one','button','Old'),block('two','p','Next'),block('three','p','Last')];
+  const provenance = {};
+  for (const n of [root,...root.children]) provenance[n.id] = {selector:'#'+n.id, rules:[], classes:[]};
+  root.style.color = 'rgb(15, 23, 42)';
+  const redesign = {baseline:structuredClone(root), viewportWidth:1280, componentWidth:260, provenance, rules:[]};
+  root.style.color = '#345678';
+  return {name:'Orders',root,fidelity:'hifi',redesign};
+}
+const saved = {files:['orders.html','orders.json'],modified:123};
+async function open(doc = design(), opts = {}) {
+  rt = await loadIndicator({scripts});
+  const {win:w,ind} = rt, B = w.__devtool_board, socket = rt.sockets[0];
+  socket.open();
+  w.__devtool_ensureHtml2canvas = () => Promise.reject(Error('no canvas'));
+  B.open({full:true,doc,...opts});
+  const host = w.document.querySelector('[data-agnt-board]'), root = host.shadowRoot;
+  const get = sel => root.querySelector(sel);
+  const key = (key, extra) => (root.activeElement || host).dispatchEvent(new w.KeyboardEvent('keydown',
+    {key,bubbles:true,composed:true,cancelable:true,...extra}));
+  const confirm = () => {
+    key('Enter');
+    return B.sendCheck().attempt;
+  };
+  const reply = async (nth = 1, context = 1) => {
+    socket.reply(await socket.frame('save',nth),saved);
+    socket.reply(await socket.frame('context',context),{stack:'React',modified:saved.modified});
+  };
+  const drawings = () => [...root.querySelectorAll('.drawing')];
+  return {w,B,ind,socket,host,root,get,key,confirm,reply,drawings};
+}
+
+it.each(['share','ordinary'])('keeps the composer handoff for %s', async mode => {
+  const doc = design();
+  if (mode === 'ordinary') delete doc.redesign;
+  const {B,socket,ind} = await open(doc);
+  const compose = vi.spyOn(ind,'setMessage');
+  const done = B.saveCurrent(mode === 'share' ? 'share' : true);
+  expect(B.sendCheck()).toBeFalsy();
+  socket.reply(await socket.frame('save'),saved);
+  if (mode === 'ordinary') socket.reply(await socket.frame('context'),{stack:'React'});
+  await done;
+  expect(compose).toHaveBeenCalledWith(expect.stringContaining(mode === 'share' ? 'Publish the board' : 'Build the design'));
+  expect(socket.frames('panel_message')).toHaveLength(0);
+});
+
+it('warns once for an unsupported value and for a missing stored asset', async () => {
+  const doc = design();
+  doc.root.style.color = 'not-a-color';
+  const path = 'assets/'+'b'.repeat(32)+'.png';
+  doc.root.children.push({id:'thumb',kind:'image',src:path,text:'Thumb'});
+  const {B,socket,w,get} = await open(doc);
+  w.CSS = {supports:(k,v)=>v !== 'not-a-color'};
+  B.saveCurrent(true);
+  socket.reply(await socket.frame('asset_get'),Error('No such asset'));
+  await B.sendCheck().ready;
+  const notes = get('.review .notes').textContent;
+  expect(notes).toContain('Cannot draw color: not-a-color');
+  expect(notes).toContain(path);
+  expect(socket.frames('asset_get')).toHaveLength(1);
+});
+
+it('joins the upload wait and shows the applied upload before any save', async () => {
+  const {w,B,socket,host,get,confirm,reply} = await open();
+  const upload = B.addImages([new w.File(['png'],'shoes.png',{type:'image/png'})]);
+  const save = B.saveCurrent();
+  const done = B.saveCurrent(true);
+  expect(save).toBe(done);
+  expect(B.sendCheck()).toBeFalsy();
+  const shown = new Promise(resolve => host.addEventListener('board-send-check',resolve,{once:true}));
+  socket.reply(await socket.frame('asset_put'),{path:'assets/'+'a'.repeat(32)+'.png'});
+  await Promise.all([shown,upload]);
+  expect(get('.review ul').textContent).toContain('shoes');
+  expect(socket.frames('save')).toHaveLength(0);
+  confirm();
+  await reply();
+  await done;
+  expect(socket.frames('save')[0].params.doc.root.children.at(-1).src).toMatch(/^assets/);
+});
+
+it('sends once on Enter in the note, including attachments and leaving the panel draft alone', async () => {
+  const {w,B,ind,socket,root,get,key,reply} = await open();
+  ind.togglePanel(true);
+  const draft = rt.root.querySelector('#__devtool-message');
+  draft.value = 'my other question';
+  draft.dispatchEvent(new w.Event('input'));
+  ind.addAttachment('style-edit',{elements:[{selector:'#nav',tag:'nav'}],changes:[{property:'color',scope:'inline',original:'red',current:'blue'}]});
+  ind.addAttachment('sketch',{summary:'new design'});
+  ind.switchTab('errors');
+  ind.togglePanel(false);
+  const done = B.saveCurrent(true);
+  expect(B.saveCurrent(true)).toBe(done);
+  expect(root.querySelectorAll('.dlg')).toHaveLength(1);
+  expect(socket.frames('board_request')).toHaveLength(0);
+  const primary = root.activeElement;
+  expect(primary.textContent).toBe('Send to AI');
+  expect(get('.review').textContent).toMatch(/Also sends from the panel: Style edit · 1 change.*; Sketch/);
+  const note = get('.review input');
+  expect(note.placeholder).toBe('Add a note (optional)');
+  note.focus();
+  note.value = 'Keep "Orders"';
+  key('Enter');
+  key('Enter');
+  expect(B.saveCurrent(true)).toBe(done);
+  expect(primary.disabled).toBe(true);
+  expect(primary.textContent).toBe('Sending…');
+  await reply();
+  await done;
+  expect(socket.frames('save')).toHaveLength(1);
+  expect(socket.frames('panel_message')).toHaveLength(1);
+  const {payload} = socket.frames('panel_message')[0];
+  expect(payload.prompt).toBe(B.buildRequest(socket.frames('save')[0].params.doc,saved.files,'React')+
+    '\nDesigner’s note: '+JSON.stringify(note.value));
+  expect(payload.attachments.map(a=>a.type)).toEqual(['style-edit','sketch']);
+  expect(ind.state.attachments).toHaveLength(0);
+  expect(ind.state.activeTab).toBe('compose');
+  expect(ind.state.isExpanded).toBe(true);
+  expect(rt.root.querySelector('#__devtool-message').value).toBe(draft.value);
+  expect(draft.value).toBe('my other question');
+  expect(get('.review')).toBeNull();
+  expect(get('.toast').textContent).toBe('Sent to your AI.');
+});
+
+it.each(['Escape','Back','Enter on Back','backdrop'])('returns on %s with no save and restores focus', async action => {
+  const {B,root,get,key,socket} = await open();
+  const button = get('.bar .primary');
+  button.focus();
+  const done = B.saveCurrent(true);
+  const back = get('.review footer button');
+  if (action === 'Escape') key('Escape');
+  if (action === 'Back') back.click();
+  if (action === 'Enter on Back') { back.focus(); key('Enter'); }
+  if (action === 'backdrop') get('.dlg').click();
+  expect(get('.review')).toBeNull();
+  await done;
+  expect(root.activeElement).toBe(button);
+  expect(socket.frames('save')).toHaveLength(0);
+});
+
+it('traps focus and blocks board shortcuts and clipboard edits', async () => {
+  const {w,B,socket,root,get,key} = await open();
+  B.select('one');
+  B.duplicate();
+  const original = B.current();
+  const done = B.saveCurrent(true);
+  const primary = root.activeElement;
+  key('Tab');
+  expect(root.activeElement).toBe(get('.review li'));
+  key('Tab',{shiftKey:true});
+  expect(root.activeElement).toBe(primary);
+  for (const [name,mods] of [['z',{ctrlKey:true}],['Delete'],['ArrowDown',{altKey:true}],['s',{metaKey:true}]]) {
+    key(name,mods);
+    expect(B.current()).toEqual(original);
+  }
+  for (const type of ['copy','cut','paste']) {
+    const e = new w.Event(type,{bubbles:true,cancelable:true,composed:true});
+    Object.defineProperty(e,'clipboardData',{value:{getData:()=>'paste',setData:vi.fn()}});
+    primary.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(B.current()).toEqual(original);
+  }
+  key('Escape');
+  await done;
+  expect(socket.frames('save')).toHaveLength(0);
+});
+
+it('shows the exact diff ids, words, scope and both inert drawings, including missing images', async () => {
+  const doc = design(), {root,redesign} = doc;
+  redesign.inspectScope = ':hover';
+  redesign.summary = 'Captured at a 1280px window. Component width at capture was 260px. 1 video shown as a placeholder. Some rule sources are unmapped.';
+  redesign.unresolved = [{id:'movie',reason:'video kept in the original'}];
+  const photo = {id:'photo',kind:'image',snapshotSrc:'http://proxy.test/old.png',text:'Pine tree',style:{},staticNode:true};
+  redesign.baseline.children.push(photo, block('gone','aside','Remove'));
+  root.children[0].children[0].text = 'New';
+  root.children.push(root.children.shift(), {...photo,snapshotSrc:'http://proxy.test/new.png'},block('try','button','Try it'));
+  root.style.color = 'var(--brand)';
+  root.style.fontFamily = 'Example '.repeat(26).trim();
+  const {w,B,get,drawings} = await open(doc);
+  B.saveCurrent(true);
+  const rows = [...get('.review ul').children];
+  expect(rows.map(r=>r.dataset.change)).toEqual(B.redesignDiff(B.current()).changes.map(c=>c.id));
+  expect(get('.review h3').textContent).toContain(String(rows.length));
+  expect(get('.review .details').textContent).toContain('For :hover');
+  const line = id => get('[data-change="'+id+'"]');
+  expect(line('one').textContent).toContain('Text: "Old" → "New"');
+  expect(line('one').textContent).toContain('Moved from 1st to 3rd in nav');
+  expect(line('nav').textContent).toContain('color: rgb(15, 23, 42) → var(--brand)');
+  expect(line('nav').querySelector('[title]')?.title).toContain(root.style.fontFamily);
+  expect(line('nav').textContent).toContain('…');
+  expect(line('try').textContent).toContain('Added button "Try it"');
+  expect(line('photo').textContent).toContain('Image replaced');
+  expect(line('gone').textContent).toContain('Removed');
+  expect(get('.review select')).toBeNull();
+  const [before,after] = drawings();
+  expect(before.shadowRoot.querySelector('button').textContent).toBe('Old');
+  expect(after.shadowRoot.querySelector('button').textContent).toBe('New');
+  for (const side of drawings()) {
+    expect(side.parentNode.matches('[inert][aria-hidden=true]')).toBe(true);
+    expect(side.style.width).toBe('260px');
+    side.shadowRoot.querySelector('img').dispatchEvent(new w.Event('error'));
+  }
+  await B.sendCheck().ready;
+  const warnings = get('.review .notes').textContent;
+  expect(warnings.match(/Pine tree/g)).toHaveLength(1);
+  expect(warnings.match(/placeholder/g)).toHaveLength(1);
+  expect(warnings).not.toMatch(/Captured at|unmapped/);
+  expect(warnings).toContain('--brand');
+  for (const action of ['mouseenter','focus']) {
+    if (action === 'focus') line('one').focus();
+    else line('one').dispatchEvent(new w.MouseEvent(action));
+    for (const side of drawings()) expect(side.shadowRoot.querySelector('[data-highlight]')?.dataset.b).toBe('one');
+    line('one').dispatchEvent(new w.MouseEvent('mouseleave'));
+    expect(after.shadowRoot.querySelector('[data-highlight]')).toBeNull();
+  }
+});
+
+it('starts at the edited breakpoint and switches both drawings without reflow', async () => {
+  const doc = design();
+  doc.root.at = {tablet:{color:'blue'},desktop:{color:'green'}};
+  const {w,B,get,drawings} = await open(doc);
+  B.setBreakpoint('tablet');
+  B.saveCurrent(true);
+  const select = get('.review select');
+  expect(select.value).toBe('tablet');
+  expect(drawings().map(d=>d.style.width)).toEqual(['768px','768px']);
+  expect(get('.review li').textContent).toContain('Tablet · color: rgb(15, 23, 42) → blue');
+  select.value = 'desktop';
+  select.dispatchEvent(new w.Event('change'));
+  expect(drawings().map(d=>d.style.width)).toEqual(['1280px','1280px']);
+  expect(get('.review .notes')).toBeNull();
+});
+
+it('offers only Back for no changes', async () => {
+  const doc = design();
+  doc.root = doc.redesign.baseline;
+  const {B,root,get,key,socket} = await open(doc);
+  const done = B.saveCurrent(true);
+  expect(get('.review h3').textContent).toBe('No changes to send.');
+  expect(root.activeElement.textContent).toBe('Back');
+  expect(get('.review').querySelectorAll('button:not([hidden])')).toHaveLength(1);
+  key('Enter');
+  await done;
+  expect(socket.frames('save')).toHaveLength(0);
+});
+
+it('keeps the dialog on save failure and retries on Enter', async () => {
+  const {B,socket,confirm,get,reply} = await open();
+  const done = B.saveCurrent(true);
+  const attempt = confirm();
+  socket.reply(await socket.frame('save'),Error('disk full'));
+  await attempt;
+  expect(get('.review [role=alert]').textContent).toContain('disk full');
+  expect(socket.frames('panel_message')).toHaveLength(0);
+  confirm();
+  await reply(2);
+  await done;
+  expect(socket.frames('panel_message')).toHaveLength(1);
+});
+
+it.each(['size','connection','unavailable'])('keeps the reason for a panel failure (%s)', async kind => {
+  const {B,w,socket,confirm,get,reply} = await open();
+  B.saveCurrent(true);
+  if (kind === 'size') get('.review input').value = 'é'.repeat(33000);
+  if (kind === 'unavailable') w.__devtool_indicator = null;
+  const attempt = confirm();
+  if (kind === 'connection') {
+    socket.reply(await socket.frame('save'),saved);
+    const context = await socket.frame('context');
+    socket.readyState = 3;
+    socket.reply(context,{});
+  } else await reply();
+  await attempt;
+  expect(socket.frames('panel_message')).toHaveLength(0);
+  expect(get('.review [role=alert]')).not.toBeNull();
+  expect(get('.review [role=alert]').textContent).toMatch({size:/limit/i,connection:/not connected/i,unavailable:/panel is not available/}[kind]);
+});
+
+it('refreshes on memory and panel changes before saving', async () => {
+  const {B,socket,confirm,get,ind} = await open();
+  B.saveCurrent(true);
+  B.select('three');
+  B.remove();
+  const changed = confirm();
+  await Promise.race([changed,socket.frame('save')]);
+  expect(get('.review [role=alert]').textContent).toContain('Board changed');
+  expect(get('[data-change=three]').textContent).toContain('Removed');
+  ind.addAttachment('sketch',{summary:'New'});
+  await Promise.race([confirm(),socket.frame('save')]);
+  expect(get('.review').textContent).toContain('Also sends from the panel: Sketch');
+  expect(socket.frames('save')).toHaveLength(0);
+});
+
+it.each(['save','context'])('refreshes the disk revision at %s before sending', async stage => {
+  const {B,socket,confirm,get} = await open(design(),{slug:'orders',modified:11});
+  B.saveCurrent(true);
+  const attempt = confirm(), save = await socket.frame('save');
+  expect(save.params.expectedModified).toBe(11);
+  if (stage === 'save') socket.reply(save,{conflict:true,modified:456});
+  else {
+    socket.reply(save,saved);
+    socket.reply(await socket.frame('context'),{modified:456});
+  }
+  const next = design();
+  next.root.style.color = 'purple';
+  const getFrame = await Promise.race([socket.frame('get'),attempt]);
+  expect(getFrame?.action).toBe('get');
+  socket.reply(getFrame,next);
+  await attempt;
+  expect(get('.review [role=alert]').textContent).toContain('changed on disk');
+  expect(get('.review li').textContent).toContain('purple');
+  expect(socket.frames('panel_message')).toHaveLength(0);
+});
+
+it('Escape mid-save prevents delivery even when another review opens', async () => {
+  const {B,socket,confirm,key} = await open();
+  const done = B.saveCurrent(true);
+  const attempt = confirm(), save = await socket.frame('save');
+  key('Escape');
+  await done;
+  B.saveCurrent(true);
+  socket.reply(save,saved);
+  await Promise.race([attempt,socket.frame('context')]);
+  expect(socket.frames('context')).toHaveLength(0);
+  expect(socket.frames('panel_message')).toHaveLength(0);
+});
+
+it.each(['escape','disk'])('checks again after pending panel evidence (%s)', async action => {
+  const {B,w,socket,confirm,reply,key,get} = await open();
+  let release, signal;
+  const mapping = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { signal = resolve; });
+  w.__devtool_style_editor.pendingAttachments = () => { signal(); return mapping; };
+  B.saveCurrent(true);
+  const attempt = confirm();
+  await reply();
+  await started;
+  if (action === 'escape') key('Escape');
+  w.__devtool_style_editor.pendingAttachments = () => null;
+  release();
+  if (action === 'disk') {
+    socket.reply(await socket.frame('stat'),{modified:789});
+    const getFrame = await Promise.race([socket.frame('get'),attempt]);
+    expect(getFrame?.action).toBe('get');
+    socket.reply(getFrame,design());
+  }
+  await attempt;
+  expect(socket.frames('panel_message')).toHaveLength(0);
+  if (action === 'disk') expect(get('[role=alert]').textContent).toContain('changed on disk');
+  else expect(socket.frames('stat')).toHaveLength(0);
+});
+
+it('preserves local work across a disk conflict and requires a new confirmation', async () => {
+  const {B,socket,confirm,get} = await open(design(),{slug:'orders',modified:11,dirty:true});
+  B.saveCurrent(true);
+  const attempt = confirm();
+  socket.reply(await socket.frame('save'),{conflict:true,modified:222});
+  await attempt;
+  expect(get('[role=alert]').textContent).toContain('overwrite');
+  expect(socket.frames('panel_message')).toHaveLength(0);
+  confirm();
+  const save = await socket.frame('save',2);
+  expect(save.params.expectedModified).toBe(222);
+  expect(save.params.doc.root.style.color).toBe('#345678');
+});
+
+it('centres and enlarges only small captures in Fit, keeping manual zoom and CSS widths', async () => {
+  const {w,B,get} = await open();
+  const stage = get('.stage');
+  Object.defineProperties(stage,{clientWidth:{value:900},clientHeight:{value:600}});
+  let height = 100;
+  vi.spyOn(w.HTMLElement.prototype,'offsetHeight','get').mockImplementation(function() {
+    return this.classList.contains('frame') ? height : 16;
+  });
+  B.setZoom(null);
+  expect(B.zoom()).toBe(2);
+  expect(get('.frame').style.width).toBe('260px');
+  expect(get('.frame-wrap').style.margin).toBe('auto');
+  B.setZoom(1);
+  expect(B.zoom()).toBe(1);
+  expect(get('.frame').style.transform).toBe('');
+  height = 430;
+  B.setZoom(null);
+  expect(B.zoom()).toBe(1);
+});
+
+it('fits both drawings to the larger side and stacks wide components', async () => {
+  const {w,B,get,drawings} = await open();
+  let space = 1200;
+  vi.spyOn(w.Element.prototype,'clientWidth','get').mockImplementation(function() {
+    if (this.classList.contains('pictures')) return space;
+    return this.closest('.stacked') ? space : space/2;
+  });
+  vi.spyOn(w.Element.prototype,'clientHeight','get').mockReturnValue(260);
+  vi.spyOn(w.HTMLElement.prototype,'offsetHeight','get').mockImplementation(function() {
+    return this.closest('section:last-child') ? 110 : 60;
+  });
+  B.saveCurrent(true);
+  const pictures = get('.pictures');
+  expect(pictures.classList.contains('stacked')).toBe(false);
+  expect(drawings().map(d=>d.style.transform.endsWith('scale(2)'))).toEqual([true,true]);
+  space = 350;
+  w.dispatchEvent(new w.Event('resize'));
+  expect(pictures.classList.contains('stacked')).toBe(true);
+  expect(drawings().map(d=>d.style.transform.endsWith('scale(1.3)'))).toEqual([true,true]);
+});
+
+it('marks an on-page draft sent only after a successful send', async () => {
+  const target = {kind:'component',path:'/page',selector:'body',relation:'inside',width:260};
+  const {B,w,confirm,reply} = await open(design(),{full:false,target,wait:true});
+  const draft = () => JSON.parse(w.sessionStorage.getItem('__devtool_board_draft'));
+  const done = B.saveCurrent(true);
+  expect(draft().sent).toBe(false);
+  confirm();
+  await reply();
+  await done;
+  expect(draft().sent).toBe(true);
+  expect(draft().dirty).toBe(false);
+  B.select('one');
+  B.remove();
+  expect(draft().sent).toBe(false);
+});
+
+it('relays a real panel refusal and attachment list through the bridge', async () => {
+  const refusal = {sent:false,reason:'not connected'};
+  const panel = {sendMessage:vi.fn(async () => refusal),attachmentList:()=>[{id:'a',label:'Sketch'}]};
+  rt = loadModules(['indicator-bridge'],{before(w) {
+    w.__devtool_context = {isTopLevel:()=>false,shellExport:()=>panel};
+  }});
+  const bridge = rt.window.__devtool_indicator;
+  expect(await bridge.sendMessage('hello')).toEqual(refusal);
+  expect(panel.sendMessage).toHaveBeenCalledWith('hello');
+  expect(bridge.attachmentList()).toEqual([{id:'a',label:'Sketch'}]);
+});

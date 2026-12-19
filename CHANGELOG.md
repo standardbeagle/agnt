@@ -3,10 +3,15 @@
 ## [Unreleased]
 
 ### Added
-- Redesign Properties shares Inspect’s colour mixer, contrast readout, font
-  picker and box and text shadow editors. Token choices stay as `var(--name)`
-  in the saved design and AI request. The board draws them from the capture.
-  Tools stay open across edits, undo and redo.
+- **Inspect's pickers work in Redesign.** Redesign Properties shares Inspect's
+  colour mixer, contrast readout, font picker and box and text shadow editors.
+  Token choices stay as `var(--name)` in the saved design and AI request. The
+  board draws them from the capture. Tools stay open across edits, undo and
+  redo.
+- **Review a Redesign before sending.** Compare Before and After, check each
+  changed element and add an optional note. Confirm once to save and send the
+  request with the panel attachments. Your panel draft stays in place.
+  In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
 - **Freeing a port stops only what holds the port.** On Linux, stopping a

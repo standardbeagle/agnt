@@ -38,12 +38,12 @@ func funcBody(t *testing.T, src, header string) string {
 // socket is not open; handleSend used to ignore that and clear the textarea and
 // attachments and close the panel, silently losing the message.
 func TestIndicatorSend_KeepsMessageWhenNotSent(t *testing.T) {
-	body := funcBody(t, indicatorSrc(t), "function handleSend()")
+	body := funcBody(t, indicatorSrc(t), "function sendMessage(text, canSend)")
 	sendAt := strings.Index(body, "var sent = core.send('panel_message'")
 	checkAt := strings.Index(body, "if (!sent) {")
 	clearAt := strings.Index(body, "clearAttachments();")
 	if sendAt < 0 || checkAt < sendAt || clearAt < checkAt {
-		t.Fatal("handleSend must capture core.send's result and return on failure before clearing the message")
+		t.Fatal("sendMessage must capture core.send's result and return on failure before clearing the message")
 	}
 }
 

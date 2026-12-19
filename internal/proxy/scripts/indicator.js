@@ -4340,10 +4340,15 @@
     pendingPicks.set(id, done);
   }
 
-  // Send message - assembles everything into a structured message
   var waitingForAttachments = false;
   function handleSend() {
-    if (waitingForAttachments) return;
+    return sendMessage();
+  }
+
+  // Only a send from the composer owns its draft. A board can be dismissed
+  // while evidence is loading, so check again just before delivery.
+  function sendMessage(text, canSend) {
+    if (waitingForAttachments) return { sent: false, reason: 'The panel is still preparing attachments.' };
     var page = targetWindow();
     var editor = page && page.__devtool_style_editor;
     var mapping = editor && editor.pendingAttachments && editor.pendingAttachments();
@@ -4353,15 +4358,23 @@
       waitingForAttachments = true;
       return Promise.all(waits).finally(function() {
         waitingForAttachments = false;
-      }).then(handleSend, function(error) {
-        state.lastSendError = 'Could not prepare attachments: ' + (error?.message || 'lookup failed');
+      }).then(function() {
+        if (!canSend) return sendMessage(text);
+        return Promise.resolve(canSend(true)).then(function(ok) {
+          return ok ? sendMessage(text, canSend) : { sent: false, cancelled: true };
+        });
+      }, function(error) {
+        state.lastSendError = 'Could not prepare attachments: ' + (error && error.message || 'lookup failed');
         showMicroToast(state.lastSendError, TOKENS.colors.error);
+        return { sent: false, reason: state.lastSendError };
       });
     }
-    var textarea = getInMount('__devtool-message');
-    var userMessage = textarea ? textarea.value.trim() : '';
+    if (canSend && !canSend()) return { sent: false, cancelled: true };
+    var composer = text === undefined;
+    var textarea = composer && getInMount('__devtool-message');
+    var userMessage = composer ? (textarea ? textarea.value.trim() : '') : text;
 
-    if (!userMessage && state.attachments.length === 0) return;
+    if (!userMessage && state.attachments.length === 0) return { sent: false, reason: 'Nothing to send.' };
 
     var hintShown = false;
     var blocks = state.attachments.map(function(att) {
@@ -4415,7 +4428,7 @@
       if (typeof showMicroToast === 'function') {
         showMicroToast(sizeReason);
       }
-      return false;
+      return { sent: false, reason: sizeReason };
     }
     state.lastSendError = null;
 
@@ -4465,18 +4478,20 @@
           state.lastSendError = 'Sent ' + i + ' of ' + messages.length + ' parts. The remaining attachments are still in the panel.';
           showMicroToast(state.lastSendError);
           if (textarea) textarea.value = '';
-          store.message.val = '';
+          if (composer) store.message.val = '';
           state.attachments.slice(0, part.start).forEach(function(a) { removeAttachment(a.id); });
-        }
-        return false;
+        } else state.lastSendError = 'Not connected to the proxy. Try again.';
+        return { sent: false, reason: state.lastSendError };
       }
     }
 
-    flySent(textarea, userMessage);
-    // Clear the draft; the panel stays open so the reply lands in view.
-    if (textarea) textarea.value = '';
-    store.message.val = '';
+    if (composer) {
+      flySent(textarea, userMessage);
+      if (textarea) textarea.value = '';
+      store.message.val = '';
+    }
     clearAttachments();
+    return { sent: true };
   }
 
   // Capture screenshot area using html2canvas.
@@ -5888,6 +5903,14 @@
       switchTab('compose');
       togglePanel(true);
       return true;
+    },
+    sendMessage: sendMessage,
+    // What a send would take along, named as the sent message names it.
+    attachmentList: function() {
+      return state.attachments.map(function(a) {
+        var info = I.describeAttachment(a);
+        return { id: a.id, label: info.kind + (info.label ? ': ' + info.label : '') };
+      });
     },
     setActivityState: setActivityState,
     // The corner object's viewport rect (bug + activity capsule), for other

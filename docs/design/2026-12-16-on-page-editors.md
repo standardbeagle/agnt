@@ -1615,9 +1615,32 @@ descendants. Canvas, PNG and HTML share this CSS. Publication reads the HTML.
 
 ### 22.3 Redesign handoff
 
+**Send to AI** on a Redesign board waits for image uploads and opens a review
+before saving. Finish text editing first. The board renderer draws the frozen
+baseline and the current component in separate inert shadow trees. Both fit at
+one scale up to 2×. Narrow components sit side by side and wide ones stack.
+Base alone uses the captured width. A breakpoint uses its board width. When
+several widths have edits, the switch starts on the edited width if present.
+Each changed node has one row from `redesignDiff`. Focus or hover highlights
+the corresponding elements. Capture omissions, locked placeholders, failed
+images and unsupported or unresolved styles appear with the review. Rule
+mapping details stay in the request.
+
+Enter confirms, including from the optional note field. Back, Enter on Back,
+Escape or the backdrop dismisses the review. An empty diff offers only Back.
+Confirmation saves the reviewed document and sends through the panel with
+its attachments and a quoted designer’s note, preserving the composer draft.
+The conversation opens on success. A failure leaves the review open for retry.
+Back cannot recall a save already in flight. It cancels any pending delivery.
+The review checks the document and panel attachment ids again before sending.
+It pauses the normal file watcher and checks the JSON modification time at
+save and when reading project context. A disk conflict refreshes the review.
+With unsaved work, the review keeps the local edits and warns before overwrite.
+Ordinary boards and Share still use the composer.
+
 On save derive `redesign.diff` from the normalized frozen baseline and the saved document. Discard the derived field on load and regenerate it for each request. Reject missing baselines and ambiguous ids. Index by stable id and record `changes` in baseline order followed by additions, plus the `unchanged` count. Positions carry parent id and zero-based index. Compare ranks among siblings that stayed with the same parent to exclude shifts caused solely by insertions and deletions. Report both changed positions in a swap. Compare text, semantic markup and image references as old/new pairs. Within a text block, report a single `content` pair of escaped text and allowlisted inline HTML on the block. Omit inline wrapper and text-node churn. Keep structural changes to blocks and explicit style changes on surviving inline nodes separate. Compare declarations per CSS property and breakpoint, with null for base and for absent values. Added and removed nodes have their full definitions in the document and baseline respectively. Additions report text, assets, keyframes and declarations with null old values, including styles on newly folded inline wrappers. Count base and breakpoint changes for scope guidance. Expand asset paths relative to the saved HTML directory in the message. When category totals exceed changed nodes, append “a node can count twice” inside the summary parentheses.
 
-Send to AI references the saved HTML and JSON. Refuse a stale request if the board changes during the save. List each changed id with original selector, classes and available markup evidence or omission reason. Keep unrelated contributing rules in JSON. Standalone text uses the parent selector and original child index. For absent declarations show the effective base, inherited or computed value when captured, for example `base color (computed at capture: "rgb(15, 23, 42)") → "#6d28d9"`. Use `(not set)` for unavailable or cleared values. Keep page data quoted and labelled as page content. Shorten long values in the message only. Refuse messages over 65,536 UTF-8 bytes. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
+Send to AI references the saved HTML and JSON. Refuse a stale request if the board changes during the save. List each changed id with original selector, classes and available markup evidence or omission reason. Keep unrelated contributing rules in JSON. Standalone text uses the parent selector and original child index. For absent declarations show the effective base, inherited or computed value when captured, for example `base color (computed at capture: "rgb(15, 23, 42)") → "#6d28d9"`. Use `(not set)` for unavailable or cleared values. Keep page data quoted and labelled as page content. Shorten long values in the review and message. Keep the full value in the row tooltip and saved JSON. Refuse messages over 65,536 UTF-8 bytes. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
 
 ### 22.4 Snapshot source evidence
 
@@ -1630,6 +1653,10 @@ Check each component beneath the project root, including `.agnt`, `designs`, `as
 The saved HTML has no trusted proxy origin. Publish embedded raster images and inline only exact stored `assets/<hash>.<ext>` references. Never fetch a snapshot URL. Replace network images with “Image unavailable” and report omissions, including the HTTP count, in the publish result. Remove absolute web links and report their count. Keep in-board fragment links.
 
 ### 22.6 Design tools on snapshot nodes
+
+In full screen, Fit centres a captured Base preview when there is room for
+at least 1.5× in both dimensions. It scales up to 2× without changing the
+CSS width, the breakpoint or the handle coordinate system. Manual zoom wins.
 
 Expand **Design tools** in Properties to load `board-tools` through §10. Each tool loads its dependencies on first use. Bind a fresh instance of each visual control to the active board frame. Its source is the effective board declaration, its preview target is the rendered node, and its overlays belong to the canvas shadow root. The shared fields and buttons come from `host.ui`. Keep the existing Layers tree and Arrange controls so there is one selection and one history for moves, content, images and styles. Keep the existing snapshot fields and queue kinds. In Inspect, count pending edits outside the current selection and scope in CHANGED. Mark a fully overridden base edit hidden in Review. Distinguish known competing winners from unverified results using attachment evidence, including both counts in mixed warnings. Retain the per-element action. Describe paired pixel limits as “Only from 768px to 1023px”.
 

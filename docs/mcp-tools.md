@@ -427,8 +427,15 @@ board, full screen, or Design on this page, in place) are files in the project: 
 
 Every action but `list` runs the board editor's code in the proxied page
 (`window.__devtool_board`), so a board the AI writes is checked and exported
-exactly as a user's save is. An open board reloads within 2 s when its `.json`
-changes. Share a board with `publish {action: "create", board: "<slug>"}`.
+exactly as a user's save is. An open board checks its `.json` every 2 s.
+Share a board with `publish {action: "create", board: "<slug>"}`.
+
+On a board with `redesign`, **Send to AI** waits for uploads and opens a
+Before and After review. Confirming saves the board and sends the request
+directly as a panel message. It names the HTML and JSON, quotes any designer’s
+note and includes panel attachments. The panel draft stays intact. A changed
+board requires another review. Ordinary boards and Share still put a request
+in the panel for the user to send.
 
 Redesign boards keep the component’s resolved custom properties in
 `redesign.provenance[id].tokens` at the root and on nodes with local changes.

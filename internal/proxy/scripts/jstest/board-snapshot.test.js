@@ -500,36 +500,35 @@ it('ignores a superseded lazy load and preserves a rejected declaration in the b
 });
 
 it.each([false,true])('hands off the exact saved revision, concurrent edit = %s', async changed => {
-  const {B, w, root, original} = await editingBoard();
+  const {B, w, root, original} = await editingBoard('<h2>Original</h2><p>Next</p>');
+  rt.runScript('board-send-check');
   rt.runScript('style-editor-ext-board-inspect');
   w.__devtool_ensureHtml2canvas = () => Promise.reject(Error('no canvas'));
-  const send = vi.fn();
-  w.__devtool_indicator.setMessage = send;
+  const send = vi.fn(() => ({sent:true}));
+  w.__devtool_indicator.sendMessage = send;
   const socket = rt.sockets[0];
   socket.open();
-  function reply(action, result) {
-    const req = socket.sent.map(f=>f.data||f).find(data=>data.action===action);
-    socket.onmessage({data:JSON.stringify({type:'board_response',request_id:req.request_id,result})});
-  }
+  B.select(original.root.children[0].id);
+  const down = [...root.querySelectorAll('.insp button')].find(b=>b.textContent==='↓ Down');
+  down.click();
   const saving = B.saveCurrent(true);
-  await tick();
-  function move() {
-    B.select(original.root.children[0].id);
-    const down = [...root.querySelectorAll('.insp button')].find(b=>b.textContent==='↓ Down');
-    down.click();
-  }
-  if (changed) move();
-  reply('save',{files:['board.html','board.json']});
-  await tick();
-  reply('context',{stack:'React'});
-  await saving;
+  const check = B.sendCheck();
+  root.activeElement.click();
+  const save = await socket.frame('save');
+  socket.reply(save,{files:['board.html','board.json']});
+  const context = await socket.frame('context');
+  if (changed) B.undo();
+  socket.reply(context,{stack:'React'});
+  await check.attempt;
   if (changed) {
-    expect(root.querySelector('.toast').textContent).toContain('Board changed during save');
+    expect(root.querySelector('.review').textContent).toContain('Board changed');
     expect(send).not.toHaveBeenCalled();
-    expect(B.current().root.children[1].id).toBe(original.root.children[0].id);
+    expect(B.current().root.children[0].id).toBe(original.root.children[0].id);
+    check.back();
   } else {
-    expect(send).toHaveBeenCalledWith(B.buildRequest(original,['board.html','board.json'],'React'));
+    expect(send.mock.calls[0][0]).toBe(B.buildRequest(save.params.doc,['board.html','board.json'],'React'));
   }
+  await saving;
 });
 
 it('locks sized placeholders and skips hidden icons without reading their children', async () => {
