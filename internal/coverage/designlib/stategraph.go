@@ -146,8 +146,11 @@ func sameWitnessText(a, b string) bool {
 	compact := func(s string) string {
 		var out strings.Builder
 		var quote byte
+		combinator := false
 		for i := 0; i < len(s); i++ {
 			c := s[i]
+			previous := combinator
+			combinator = false
 			if c == '\\' && i+1 < len(s) {
 				out.WriteString(s[i : i+2])
 				i++
@@ -159,8 +162,10 @@ func sameWitnessText(a, b string) bool {
 				}
 			} else if c == '"' || c == '\'' {
 				quote = c
-			} else if c == ' ' && (i > 0 && strings.IndexByte(">+~,", s[i-1]) >= 0 || i+1 < len(s) && strings.IndexByte(">+~,", s[i+1]) >= 0) {
+			} else if c == ' ' && (previous || i+1 < len(s) && strings.IndexByte(">+~,", s[i+1]) >= 0) {
 				continue
+			} else {
+				combinator = strings.IndexByte(">+~,", c) >= 0
 			}
 			out.WriteByte(c)
 		}

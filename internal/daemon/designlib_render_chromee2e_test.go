@@ -522,15 +522,27 @@ func TestStates_HarborAllPureOrNamed(t *testing.T) {
 		if e.Origin == "captured" {
 			continue
 		}
+		want := "pure"
+		if e.Example.Route == "/about" {
+			switch e.Example.Selector {
+			case "html > body > main > details > div > a":
+				if e.Assignment.Value(keyboardID) == "on" {
+					want = "not_rendered: not keyboard-reachable"
+					break
+				}
+				fallthrough
+			case "html > body > main > details > div":
+				want = "not_rendered: not visible"
+			}
+		}
+		require.Equal(t, want, e.Render, "%v %v", e.Example, e.Assignment)
 		if e.Render == "pure" {
 			pure++
-			continue
 		}
-		reason, ok := strings.CutPrefix(e.Render, "not_rendered: ")
-		require.True(t, ok, "%v %v: %s", e.Example, e.Assignment, e.Render)
-		require.Contains(t, []string{"not visible", "incomplete padding", "clipped by frame or ancestor", "not keyboard-reachable"}, reason, "%+v", e)
 	}
-	require.GreaterOrEqual(t, pure, 8)
+	require.Equal(t, 73, planned)
+	require.Equal(t, 66, pure)
+	require.Zero(t, budget)
 	for _, name := range []string{"hover", "focus"} {
 		require.True(t, slices.ContainsFunc(g.Evidence, func(e designlib.Evidence) bool {
 			return e.Render == "pure" && slices.Contains(e.Assignment, "self.pseudo."+name+"=on") &&
@@ -814,6 +826,13 @@ func TestStates_RenderLateShadowAndFreeze(t *testing.T) {
 }
 
 func TestStates_RenderNoShots(t *testing.T) {
+	// No geometry or style read distinguishes this from an opaque button.
+	// The transient contribution probe must reject the empty hover.
+	empty := renderSite(t, `.btn:hover{appearance:none;border:0;color:transparent;background:none}`, renderButton, nil)
+	g := empty.crawlQuery(t, designQuery{States: new(true), NoShots: true})
+	require.Equal(t, "not_rendered: not visible", onlyRuleWitness(t, g).Render)
+	require.Empty(t, empty.store.Shots())
+
 	f := renderSite(t, hoverRule, renderButton, nil)
 	c := &designCrawlState{running: true}
 	f.d.runDesignCrawl(f.ctx, c, f.store, nil, f.dir, f.base, f.origin, []string{"/"}, crawl.Budget{MaxPages: 1}, designQuery{States: new(true), NoShots: true})
@@ -1050,6 +1069,7 @@ func TestStates_RenderObservationWindow(t *testing.T) {
 		{"query", `history.replaceState(null,"","?changed=1")`, "not_rendered: route changed", 1},
 		{"fragment", `history.replaceState(null,"","#save")`, "not_rendered: route changed", 2},
 		{"dom", `document.body.toggleAttribute("other")`, "impure: page mutated", 1},
+		{"paint", `renderState.suppress=()=>false;document.querySelector('canvas').getContext('2d').fillRect(0,0,20,20)`, "not_rendered: paint proof unavailable", 2},
 		{"pixels", `document.querySelector('canvas').getContext('2d').fillRect(0,0,20,20)`, "impure: unstable pixels", 2},
 		{"measurement", `globalThis.statePaint=()=>({enabled:false,interactive:false,contrastReason:'changed'})`, "impure: observation changed", 1},
 		{"geometry", `window.scrollBy(0,10)`, "impure: observation changed", 1},
@@ -1071,6 +1091,9 @@ func TestStates_RenderObservationWindow(t *testing.T) {
 			}})
 			var e designlib.Evidence
 			shot := p.capture(b.states[1], &e)
+			if tc.name == "paint" {
+				require.Contains(t, e.Diagnostics, "impure: unstable pixels")
+			}
 			if tc.name == "cssom" {
 				require.True(t, e.Measured())
 				require.NotEmpty(t, shot)
@@ -1353,7 +1376,12 @@ func TestStates_RenderNestedFrame(t *testing.T) {
 		}
 		// Focusability is checked before any geometry or frame read.
 		if e.Intent == "probe" && slices.Contains(e.Assignment, "self.keyboard-focus=on") {
-			require.Contains(t, []string{"not_rendered: not keyboard-reachable", "not_rendered: unobserved frame"}, e.Render)
+			if len(e.Env.Media) > 0 && e.Render != "not_rendered: not keyboard-reachable" {
+				require.Equal(t, "not_rendered: media baseline unavailable", e.Render)
+				require.Contains(t, e.Diagnostics, "not_rendered: unobserved frame")
+			} else {
+				require.Contains(t, []string{"not_rendered: not keyboard-reachable", "not_rendered: unobserved frame"}, e.Render)
+			}
 		} else {
 			require.Equal(t, "not_rendered: unobserved frame", e.Render)
 		}
@@ -1391,7 +1419,7 @@ func TestStates_RenderAttributePreservation(t *testing.T) {
 		{"*=", "pin", "open pinned"}, {"~=", "busy", "open pinned busy"},
 	} {
 		s := renderState{changes: []renderChange{{Anchor: "self", Kind: "attr", Name: "data-state", Operation: tc.op, Value: tc.value}}}
-		require.Empty(t, p.apply(s, &p.env))
+		require.Empty(t, p.apply(s, &designlib.Evidence{Env: p.env}))
 		var got, why string
 		require.NoError(t, p.evaluate("renderState.element.getAttribute('data-state')", &got))
 		require.Equal(t, tc.want, got)
@@ -1780,7 +1808,12 @@ func TestStates_RenderLoadConsoleFence(t *testing.T) {
 	require.NoError(t, p.prepare(b))
 	main.flush = flush
 	require.False(t, p.console.Load())
-	require.NoError(t, p.evaluate(`console.error("during observation")`, nil))
+	// A target evaluation reply cannot overtake its earlier console events.
+	for range 10 {
+		require.NoError(t, p.evaluate(`console.error("during observation")`, nil))
+		require.True(t, p.console.Swap(false))
+	}
+	require.NoError(t, p.evaluate(`console.error("last")`, nil))
 	var e designlib.Evidence
 	p.capture(b.states[0], &e)
 	require.Equal(t, "impure: console error", e.Render)
@@ -2031,9 +2064,9 @@ func TestStates_R6ViewportBounds(t *testing.T) {
         return [b.right-b.left,b.bottom-b.top]
     })()`, &limits))
 	require.Equal(t, []int{300, 400}, limits)
-	var env designlib.Environment
-	require.Empty(t, p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "width", Value: "width < 510px"}}}, &env))
-	require.Equal(t, 509, env.ViewportW)
+	var mediaEvidence designlib.Evidence
+	require.Empty(t, p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "width", Value: "width < 510px"}}}, &mediaEvidence))
+	require.Equal(t, 509, mediaEvidence.Env.ViewportW)
 }
 
 func TestStates_SealLateSharedWorker(t *testing.T) {
@@ -2305,7 +2338,7 @@ func TestStates_R8ContainerEligibility(t *testing.T) {
  })()`, nil))
 	state := b.states[1]
 	var e designlib.Evidence
-	require.Empty(t, p.apply(state, &e.Env))
+	require.Empty(t, p.apply(state, &e))
 	box, reason := p.measure(state, &e)
 	require.True(t, box.Inside)
 	require.False(t, box.Intersects)
@@ -2390,14 +2423,14 @@ func TestStates_R7ResetAndMedia(t *testing.T) {
 	require.True(t, p.reset(renderSample{evidence: base, png: shot, sheetDigest: p.sheetDigest, baseDigest: p.baseDigest}))
 	require.False(t, x.reset.IsZero())
 	require.True(t, x.capture.After(x.reset), "capture inherited the reset deadline")
-	var env designlib.Environment
-	reason := p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "hover", Value: "hover"}}}, &env)
+	var mediaEvidence designlib.Evidence
+	reason := p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "hover", Value: "hover"}}}, &mediaEvidence)
 	require.Empty(t, reason)
 	require.False(t, x.media)
 	var mouse bool
 	require.NoError(t, p.evaluate("matchMedia('(hover:hover) and (pointer:fine)').matches", &mouse))
 	require.True(t, mouse)
-	require.Equal(t, "media not realised", p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "pointer", Value: "none"}}}, &env))
+	require.Equal(t, "media not realised", p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "pointer", Value: "none"}}}, &mediaEvidence))
 }
 
 func TestStates_R9DOMBaseline(t *testing.T) {
@@ -2582,6 +2615,13 @@ func TestStates_R9NestedWorkerStream(t *testing.T) {
  })`, &result))
 	require.Equal(t, "NetworkError", result)
 	require.NoError(t, p.barrier())
+	require.True(t, p.request.Swap(false))
+	require.NoError(t, p.evaluate(`new Promise(resolve=>{
+       const w=new Worker(URL.createObjectURL(new Blob(["try{new WebTransport('https://127.0.0.1/');postMessage('opened')}catch(e){postMessage(e.name)}"],{type:'text/javascript'})));
+       w.onmessage=e=>resolve(e.data);
+    })`, &result))
+	require.Equal(t, "NetworkError", result)
+	require.NoError(t, p.barrier())
 	require.True(t, p.request.Load())
 	require.Zero(t, hits.Load())
 }
@@ -2617,6 +2657,7 @@ func TestStates_R10StartingState(t *testing.T) {
 		n := variant.Load()
 		fmt.Fprintf(w, `<!doctype html><style>
 			body{margin:100px}.btn:hover{color:red}
+            .btn:hover:has(+ .later),.btn:hover:has(.descendant){color:blue}
 			.theme-b .btn:hover, [data-mode="alt"] .btn:hover, .peer:checked ~ .btn:hover,
 			.peer:indeterminate ~ .btn:hover, .peer:invalid ~ .btn:hover {background:blue}
 			</style><body id="volatile-%d" data-time="%d" class="generated-%d">
@@ -2625,6 +2666,8 @@ func TestStates_R10StartingState(t *testing.T) {
 			"", "document.body.classList.add('theme-b')", "document.body.dataset.mode='alt'",
 			"peer.checked=true", "peer.indeterminate=true", "peer.setCustomValidity('invalid')", "",
 			"peer.insertAdjacentHTML('afterend','<i hidden></i>'.repeat(512))",
+			"document.querySelector('#save').insertAdjacentHTML('afterend','<i hidden class=later></i>')",
+			"document.querySelector('#save').insertAdjacentHTML('beforeend','<i hidden class=descendant></i>')",
 		}[n])
 	}))
 	t.Cleanup(site.Close)
@@ -2640,7 +2683,7 @@ func TestStates_R10StartingState(t *testing.T) {
 	}
 	require.Len(t, witness.states, 1)
 	require.Equal(t, "pure", r.renderBundle(f.ctx, base)[0].Render)
-	for i := 1; i <= 7; i++ {
+	for i := 1; i <= 9; i++ {
 		variant.Store(int32(i))
 		want := "not_rendered: baseline mismatch"
 		if i == 6 {
@@ -2662,6 +2705,8 @@ func TestStates_R10Paint(t *testing.T) {
 		{"parent", "el.parentElement.style.filter='opacity(0%)'", "not visible"},
 		{"empty", "el.style.cssText='appearance:none;border:none;color:transparent;background:none'", "not visible"},
 		{"clip", "el.style.clipPath='circle(0)'", "not visible"},
+		{"reparent", "el.style.cssText='appearance:none;color:transparent;border:0;background:none';el.innerHTML='<i style=\"position:fixed;top:0;left:0;width:15px;height:15px;background:red\"></i>'", "not visible"},
+		{"masked-cover", "el.style.maskImage='linear-gradient(transparent,transparent)';el.insertAdjacentHTML('afterend','<div id=cover style=\"position:fixed;inset:0;background:blue;z-index:5\"></div>')", "covered by #cover"},
 		{"mask", "el.parentElement.style.maskImage='linear-gradient(transparent,transparent)'", "not visible"},
 		{"partial", "el.style.clipPath='inset(2px)'", "clipped by frame or ancestor"},
 		{"frame", "el.insertAdjacentHTML('afterend','<iframe style=\"position:absolute;left:202px;top:100px;border:0;width:8px;height:10px\"></iframe>')", "unobserved frame"},
@@ -2685,7 +2730,8 @@ func TestStates_R10MediaBackground(t *testing.T) {
 	// Keep the proxy shell's light palette stable while the page's
 	// background changes by more than the channel tolerance.
 	f := renderSite(t, hoverRule+`
-	.btn{appearance:none;border:0;background:white;color:white}
+	.btn{appearance:none;border:0;background:white;color:white;position:relative}
+    .btn::after{position:absolute;content:"";top:0;left:0;width:10px;height:10px;background:white}
 	body{forced-color-adjust:none;background:white}
 	@media (forced-colors:active) {
 	  body{background:#ddd}
@@ -2840,5 +2886,202 @@ func TestStates_R10PrivateBase(t *testing.T) {
 			require.Equal(t, "rgb(1, 2, 3)", e.Longhands["background-color"])
 			require.True(t, e.FitsStorage())
 		})
+	}
+}
+
+func TestStates_R11Dark(t *testing.T) {
+	f := renderSite(t, `@media(prefers-color-scheme:dark){body{background:#111}.btn{background:gray}.btn:hover{color:red}}`, renderButton, nil)
+	r, b := f.renderer(t, "")
+	out := r.renderBundle(f.ctx, b)
+	for _, e := range out {
+		require.Equal(t, "pure", e.Render, "%v %v", e.Assignment, e.Diagnostics)
+	}
+	require.Len(t, out, 3)
+	for _, e := range out[1:] {
+		require.Equal(t, "dark", e.Env.Media["prefers-color-scheme"])
+		require.Equal(t, "rgb(128, 128, 128)", e.Longhands["background-color"])
+		if len(e.Assignment) > 1 {
+			require.Equal(t, "rgb(255, 0, 0)", e.Longhands["color"])
+		}
+	}
+	require.True(t, slices.ContainsFunc(out, func(e designlib.Evidence) bool { return e.Assignment.Value("self.pseudo.hover") == "on" }))
+	// Editing the app sheet changes its S1 digest even if all existing
+	// rule positions are preserved. Keep both the refusal and the event.
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	require.NoError(t, p.evaluate(`matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>document.styleSheets[0].insertRule('.unused{color:red}',document.styleSheets[0].cssRules.length))`, nil))
+	var e designlib.Evidence
+	p.capture(b.states[1], &e)
+	require.Equal(t, "not_rendered: rule not matched", e.Render, e.Diagnostics)
+	require.Contains(t, e.Diagnostics, "impure: stylesheet changed")
+}
+
+func TestStates_R11Layout(t *testing.T) {
+	f := renderSite(t, hoverRule+`body{overflow-x:hidden;background:repeating-linear-gradient(#fff,#ccc 7px);padding-top:1200px;height:3000px}
+ .btn:focus-visible{height:62px}`, renderButton, nil)
+	r, b := f.renderer(t, "")
+	b.states = []renderState{{}, {intent: "probe", assignment: designlib.NewAssignment("self.keyboard-focus=on"), changes: []renderChange{{Kind: "keyboard-focus", Anchor: "self", Value: "on"}}}}
+	out := r.renderBundle(f.ctx, b)
+	for _, e := range out {
+		require.Equal(t, "pure", e.Render, e.Diagnostics)
+	}
+	require.Equal(t, 62, out[1].Subject.H)
+}
+
+func TestStates_R11Overflow(t *testing.T) {
+	f := renderSite(t, hoverRule+`body{overflow-x:hidden}`, renderButton, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	var e designlib.Evidence
+	require.NotEmpty(t, p.capture(b.states[0], &e), e.Render)
+	require.Equal(t, "pure", e.Render)
+	for _, tc := range []struct {
+		css     string
+		clipped bool
+	}{
+		{"contain:paint;width:50px", true},
+		{"overflow:hidden;contain:layout;width:99.75px", true},
+		{"overflow:hidden;contain:layout;width:100.25px", false},
+	} {
+		var clipped bool
+		require.NoError(t, p.evaluate(fmt.Sprintf(`(document.body.style.cssText=%q,renderState.geometry().clipped)`, tc.css), &clipped))
+		require.Equal(t, tc.clipped, clipped, tc.css)
+	}
+}
+
+func TestStates_R11Selectors(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.evaluate(`(()=>{
+ const sheet=new CSSStyleSheet();
+ sheet.replaceSync('@namespace xlink url(http://www.w3.org/1999/xlink); [xlink|href], [*|lang]{color:red}.btn:hover:has(+ .next),.btn:hover:has(.inside),.btn:only-child,.btn:nth-last-child(2),.btn:empty{color:blue}');
+ document.adoptedStyleSheets.push(sheet);
+ })()`, nil))
+	require.NoError(t, p.prepare(b))
+	var start string
+	require.NoError(t, p.evaluate("renderState.startingState().value", &start))
+	require.NotEmpty(t, start)
+	for _, js := range []string{
+		`el.insertAdjacentHTML('afterend','<i hidden class=next></i>')`,
+		`el.insertAdjacentHTML('beforeend','<i hidden class=inside></i>')`,
+		`el.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href','x')`,
+		`el.insertAdjacentHTML('afterend','<i hidden></i>'.repeat(512))`,
+	} {
+		var result struct{ Value, Reason string }
+		require.NoError(t, p.evaluate(`(()=>{const el=renderState.element;`+js+`;return renderState.startingState()})()`, &result))
+		if strings.Contains(js, "512") {
+			require.Equal(t, "starting state budget", result.Reason)
+		} else {
+			require.NotEmpty(t, result.Value, result.Reason)
+			require.NotEqual(t, start, result.Value)
+			start = result.Value
+		}
+	}
+}
+
+func TestStates_R11Sizing(t *testing.T) {
+	f := renderSite(t, `.wrap{container:card / inline-size;width:200px}@container card (min-width:300px){.btn{color:red}}`, "<div class=wrap>"+renderButton+"</div>", nil)
+	r, b := f.renderer(t, "")
+	for _, deep := range []bool{false, true} {
+		p, err := r.open(f.ctx, b)
+		require.NoError(t, err)
+		if deep {
+			require.NoError(t, p.evaluate(`(()=>{for(let i=0;i<32;i++){const wrap=document.createElement('div');wrap.style.containerType='inline-size';document.querySelector('#save').before(wrap);wrap.append(document.querySelector('#save'))}})()`, nil))
+		} else {
+			require.NoError(t, p.evaluate(`(()=>{
+ document.body.insertAdjacentHTML('beforeend','<i hidden></i>'.repeat(1500));
+ const sheet=new CSSStyleSheet();
+ sheet.replaceSync(Array.from({length:1500},(_,i)=>'.item'+i+'{color:blue}').join(''));
+ document.adoptedStyleSheets.push(sheet);
+ })()`, nil))
+		}
+		require.NoError(t, p.prepare(b))
+		var e designlib.Evidence
+		p.capture(b.states[1], &e)
+		want := "pure"
+		if deep {
+			want = "not_rendered: container sizing limit"
+		}
+		require.Equal(t, want, e.Render, e.Diagnostics)
+		p.close()
+	}
+}
+
+func TestStates_R11Reasons(t *testing.T) {
+	f := renderSite(t, hoverRule+`@media(prefers-color-scheme:dark){.btn{display:none}}`, renderButton, nil)
+	r, b := f.renderer(t, "")
+	for _, tc := range []struct{ name, want, secondary string }{
+		{"sibling", "needs sibling .peer", ""},
+		{"media", "media baseline unavailable", "not_rendered: not visible"},
+		{"overflow", "stylesheet unavailable", "impure: console error"},
+		{"unknown", "stylesheet unavailable", "impure: console error"},
+		{"timeout", "crawl timeout", "not_rendered: route changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := r.open(f.ctx, b)
+			require.NoError(t, err)
+			defer p.close()
+			require.NoError(t, p.prepare(b))
+			s := renderState{}
+			switch tc.name {
+			case "sibling":
+				s.changes = []renderChange{{Anchor: "sibling(.peer, adjacent)", Kind: "pseudo", Name: "hover", Value: "on"}}
+			case "media":
+				s.assignment = designlib.NewAssignment("media.prefers-color-scheme=dark", "self.pseudo.hover=on")
+				s.changes = []renderChange{{Kind: "media", Name: "prefers-color-scheme", Value: "dark"}, {Anchor: "self", Kind: "pseudo", Name: "hover", Value: "on"}}
+			case "unknown":
+				require.NoError(t, p.evaluate(`renderState.watch=()=>({unknown:true});true`, nil))
+				p.console.Store(true)
+			case "overflow":
+				p.sheetOverflow.Store(true)
+				p.console.Store(true)
+			case "timeout":
+				expired, done := context.WithDeadline(f.ctx, time.Now().Add(-time.Second))
+				defer done()
+				p.crawl = expired
+				p.route = "/different"
+			}
+			var e designlib.Evidence
+			p.capture(s, &e)
+			require.Equal(t, "not_rendered: "+tc.want, e.Render, e.Diagnostics)
+			if tc.secondary != "" {
+				require.Contains(t, e.Diagnostics, tc.secondary)
+			}
+			require.False(t, e.Measured())
+		})
+	}
+}
+
+func TestStates_R11PseudoReadback(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	s := renderState{}
+	for _, name := range []string{"checked", "indeterminate"} {
+		s.changes = append(s.changes, renderChange{Kind: "pseudo", Anchor: "self", Name: name, Value: "on"})
+	}
+	var e designlib.Evidence
+	require.Empty(t, p.apply(s, &e))
+	var result struct {
+		Both bool
+		Why  string
+	}
+	require.NoError(t, p.evaluate(`({both:renderState.element.matches(':checked:indeterminate'),why:renderState.verify()})`, &result))
+	t.Logf("forced checked and indeterminate on button %+v", result)
+	if result.Both {
+		require.Empty(t, result.Why)
+	} else {
+		require.Contains(t, result.Why, "not realised self :")
 	}
 }

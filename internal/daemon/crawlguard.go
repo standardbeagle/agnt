@@ -394,6 +394,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 		}
 		return ws.WriteJSON(msg)
 	}
+	g.sendGuard = send // published by closing ready
 	attach := target.SetAutoAttach(true, true).WithFlatten(true)
 	patterns := fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}})
 	if err := send("", "Target.setAutoAttach", attach, nil, nil); err != nil {

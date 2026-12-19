@@ -39,6 +39,9 @@ const freezeCSS = `*,*::before,*::after{transition:none!important;animation:none
 // Both agnt frames normally open a control channel. Prevent its creation
 // in this disposable page only. No real connection is exempt from refusal.
 const noRenderTransport = `(() => {
+ // The hidden proxy indicator must not replace its theme stylesheet
+ // during a media capture. Keep the application's listeners intact.
+ if (window===top) window.__agntRenderShell=true;
  const Native=window.WebSocket;
  window.WebSocket=new Proxy(Native,{construct(target,args,ctor) {
    if (args[0]===(location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/__devtool_metrics')
@@ -113,6 +116,7 @@ type renderPage struct {
 // A deadline scopes the executor only. The target listener and every
 // operation share the same session without copying atomics or maps.
 type renderSession struct {
+	crawl                      context.Context
 	editing                    atomic.Pointer[css.StyleSheetID]
 	guard                      *crawlGuard
 	close                      func()
@@ -283,8 +287,9 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 			}
 			return
 		}
-		r.guard.unseal(id)
-		r.guard.rendering.Delete(id)
+		if err := r.guard.retire(cleanup, id); err != nil && parent.Err() == nil {
+			r.guard.stop("draining disposed browser context: " + err.Error())
+		}
 	}
 	tid, err := target.CreateTarget("about:blank").WithBrowserContextID(id).WithNewWindow(true).Do(lifetime)
 	if err != nil {
@@ -298,6 +303,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 	// WithTargetID does not populate the browser context on attachment.
 	chromedp.FromContext(tab).BrowserContextID = id
 	p := &renderPage{renderSession: &renderSession{
+		crawl: ctx,
 		route: r.visitor.settledRoutes[b.path],
 		env:   designlib.Environment{ViewportW: designViewportW},
 		guard: r.guard,
@@ -395,7 +401,9 @@ func (p *renderPage) seal() error {
 	if err := p.barrier(); err != nil {
 		return err
 	}
-	// Fence the separate chromedp session as well as the guard reader.
+	// Vendored chromedp routes both events and replies down messageQueue.
+	// Target.run invokes listeners synchronously, including Execute's reply
+	// listener. This evaluation and the final watch therefore fence p.listen.
 	if err := p.evaluate("true", nil); err != nil {
 		return errSealIncomplete
 	}
@@ -502,16 +510,8 @@ func (p *renderPage) prepareSubject(b Bundle, subject any) error {
 	return nil
 }
 
-func conflictingPseudos(names []string) bool {
-	for _, pair := range [][2]string{{"enabled", "disabled"}, {"valid", "invalid"}, {"user-valid", "user-invalid"}, {"required", "optional"}, {"read-only", "read-write"}, {"in-range", "out-of-range"}, {"visited", "link"}, {"checked", "indeterminate"}} {
-		if slices.Contains(names, pair[0]) && slices.Contains(names, pair[1]) {
-			return true
-		}
-	}
-	return false
-}
-
-func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
+func (p *renderPage) apply(s renderState, e *designlib.Evidence) string {
+	env := &e.Env
 	for _, m := range s.media {
 		if m.Unsupported {
 			return "media not realised"
@@ -583,15 +583,17 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 		p.background = nil
 		if slices.ContainsFunc(s.changes, func(c renderChange) bool { return c.Kind != "media" }) {
 			if p.evaluate("renderState.settle(100)", nil) != nil {
-				return "media baseline unsettled"
+				e.Diagnostics = append(e.Diagnostics, "not_rendered: media baseline unsettled")
+				return "media baseline unavailable"
 			}
 			var before designlib.Evidence
 			media := renderState{assignment: slices.DeleteFunc(slices.Clone(s.assignment), func(pair string) bool { return !strings.HasPrefix(pair, "media.") }), media: s.media}
 			p.readPaint(media, &before, true)
-			if reason, refused := strings.CutPrefix(before.Render, "not_rendered: "); refused {
-				return reason
-			}
 			if before.Render != "pure" || len(before.Diagnostics) > 0 {
+				if before.Render != "pure" {
+					e.Diagnostics = append(e.Diagnostics, before.Render)
+				}
+				e.Diagnostics = append(e.Diagnostics, before.Diagnostics...)
 				return "media baseline unavailable"
 			}
 		}
@@ -608,9 +610,6 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 		return result.Reason
 	}
 	for i, names := range result.Pseudos {
-		if conflictingPseudos(names) {
-			return "contradictory"
-		}
 		id, err := p.nodeID(fmt.Sprintf("renderState.forced[%d]", i))
 		if err != nil || css.ForcePseudoState(id, names).Do(p.ctx) != nil {
 			return "not realised :" + strings.Join(names, " :")
@@ -640,9 +639,6 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 		finish()
 		// The barrier gets its own five seconds on the target lifetime.
 		// A slow screenshot cannot invalidate previously certified nodes.
-		if timedOut {
-			e.Render = "not_rendered: capture timeout"
-		}
 		if err := lifetime.barrier(); err != nil {
 			reasons = append(reasons, "not_rendered: "+err.Error())
 		}
@@ -678,12 +674,23 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 			reasons = append(reasons, "impure: stylesheet changed")
 		}
 		if watch.Unknown || p.sheetOverflow.Load() {
-			reasons = append(reasons, "impure: stylesheet unavailable")
+			reasons = append(reasons, "not_rendered: stylesheet unavailable")
 		}
 		if p.badBase {
 			reasons = append(reasons, "impure: base differs")
 		}
 		resolveVerdict(e, reasons...)
+		timeout := ""
+		if p.crawl != nil && errors.Is(p.crawl.Err(), context.DeadlineExceeded) {
+			timeout = "not_rendered: crawl timeout"
+		} else if timedOut {
+			timeout = "not_rendered: capture timeout"
+		}
+		if timeout != "" {
+			previous := e.Render
+			e.Render = timeout
+			resolveVerdict(e, previous)
+		}
 		if len(s.assignment) == 0 && reference == nil {
 			// Retain the actual verdict (including secondary impurities)
 			// before wire limits or shot storage can discard a valid read.
@@ -709,11 +716,12 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 	if s.removal != nil {
 		return p.removed(s, e)
 	}
-	if why := p.apply(s, &e.Env); why != "" {
+	if why := p.apply(s, e); why != "" {
 		e.Render = "not_rendered: " + designlib.StateText(why, 200)
 		return nil
 	}
-	if p.evaluate("renderState.settle(100)", nil) != nil {
+	holdScroll := s.intent == "probe" && s.assignment.Value(keyboardID) == "on"
+	if p.evaluate(fmt.Sprintf("renderState.settle(100,false,%t)", holdScroll), nil) != nil {
 		e.Render = "not_rendered: settle failed"
 		return nil
 	}
@@ -787,6 +795,13 @@ func trimEvidence(e *designlib.Evidence) {
 		return
 	}
 
+	if e.Shot != "" {
+		e.Shot = ""
+		e.ShotUnavailable = "shot budget"
+		if fitsBytes() {
+			return
+		}
+	}
 	// Preserve the original verdict first. Oversized provenance and media
 	// can exceed the wire limit even after removing all measured fields.
 	const budget = "not_rendered: evidence budget"
@@ -914,7 +929,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			e.Witness = &s.witness
 		}
 		if ctx.Err() != nil {
-			e.Render = "not_rendered: cancelled"
+			e.Render = "not_rendered: " + renderSetupReason(ctx, ctx.Err())
 		} else if b.example.Persona != "" || b.example.Fixture != "" {
 			// The design-library walk has no setup replay. Never substitute an
 			// anonymous visit for a persona or seeded fixture.

@@ -19,6 +19,7 @@ import (
 // navigation and publishes a seal until browser context disposal completes.
 // Neither registry is exposed to callers.
 type renderSeals struct {
+	sendGuard guardSend
 	rendering sync.Map // browser context ID -> *renderStatus, persists across worker detach
 	sessions  sync.Map // flattened session ID -> *renderTarget
 	sealed    sync.Map // browser context ID -> *renderSeal
@@ -84,15 +85,19 @@ const workerChannelGuard = `(()=>{
  if(typeof report!=='function') return false;
  let sealed=false;
  Object.defineProperty(globalThis,'__agntSealChannels',{value:()=>sealed=true});
+ // Chrome can expose WebTransport only after debugger resume. Reserve
+ // its slot even when the native constructor isn't present yet.
  for(const name of ['WebSocket','WebSocketStream','WebTransport','EventSource']){
-   if(!globalThis[name]) continue;
-   const guard=new Proxy(globalThis[name],{construct(target,args,ctor){
+   const native=globalThis[name] || (name==='WebTransport' && class {});
+   if(!native) continue;
+   const guard=new Proxy(native,{construct(target,args,ctor){
      if(sealed){ report('sealed channel'); throw new DOMException('Sealed','NetworkError'); }
      if(name==='WebTransport'){ report(name); throw new DOMException('Crawl refused WebTransport','SecurityError'); }
      return Reflect.construct(target,args,ctor);
    }});
    Object.defineProperty(guard.prototype,'constructor',{value:guard,writable:false,configurable:false});
-   globalThis[name]=guard;
+   if(name==='WebTransport') Object.defineProperty(globalThis,name,{value:guard,writable:false,configurable:false});
+   else globalThis[name]=guard;
    if(globalThis[name]!==guard) return false;
  }
  return true;
@@ -406,7 +411,25 @@ func (g *crawlGuard) refuseConnection(id cdp.BrowserContextID) bool {
 	return g.mode != crawlsafe.Breakable && g.openConnection(id)
 }
 
-func (g *renderSeals) unseal(id cdp.BrowserContextID) { g.sealed.Delete(id) }
+// Disposal is acknowledged on chromedp's socket. Drain the separate guard
+// socket before dropping either the seal or detached-session attribution.
+func (g *renderSeals) retire(ctx context.Context, id cdp.BrowserContextID) error {
+	done := make(chan struct{})
+	if err := g.sendGuard("", "Browser.getVersion", struct{}{}, nil, func() error {
+		g.sealed.Delete(id)
+		g.rendering.Delete(id)
+		close(done)
+		return nil
+	}); err != nil {
+		return err
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 func (g *renderSeals) sealedRequest(session, raw, method string, rt network.ResourceType) bool {
 	return g.sealedFrameRequest(session, "", raw, method, rt)

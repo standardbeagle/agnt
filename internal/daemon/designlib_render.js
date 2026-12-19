@@ -51,14 +51,15 @@ globalThis.renderState = (() => {
     drain();
     change();
     const attribute = node instanceof HTMLElement ? name.replace(/[A-Z]/g,c=>c.toLowerCase()) : name;
-    let own = true;
+    let own = true, clean = true;
     for (const observer of observers) {
       for (const record of observer.takeRecords()) {
         if (own && record.type === 'attributes' && record.target === node && record.attributeName === attribute)
           own = false;
-        else if (pageMutation(record)) mutated = true;
+        else if (pageMutation(record)) { mutated = true; clean = false; }
       }
     }
+    return clean;
   }
   function snapshot(node, name) {
     const previous = node.getAttribute(name);
@@ -140,7 +141,7 @@ globalThis.renderState = (() => {
       return matches.length===1 && matches[0]===c && c.getAttribute(name)===size;
     };
     snapshot(c,name);
-    write(c,name,()=>c.setAttribute(name,size));
+    if (!write(c,name,()=>c.setAttribute(name,size))) return false;
     // Both measurement passes must see the requested content box.
     // Computed sizes retain layout fractions. clientWidth rounds to a
     // CSS pixel and excludes classic scrollbars.
@@ -151,82 +152,6 @@ globalThis.renderState = (() => {
         Math.abs(width-requested)<=1/64 && (c===document.documentElement || Math.abs(c.clientWidth-padding(actual)-requested)<=0.5+1/64);
     }]);
     return unique();
-  }
-  // Compare author selector membership in the same JS task, independently
-  // of conditional rule activation (the point of resizing). Bound both
-  // selector work and retained matches. Unreadable CSS cannot certify size.
-  function authorMatches() {
-    const result=[];
-    let budget=2000000;
-    for (const root of roots) {
-      let cost=1;
-      const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);
-      while (walker.nextNode()) if (++cost>50001) throw Error('budget');
-      const {selectorList,nested}=__agnt_cssstates;
-      function members(rule,text,parent,scopes,starts) {
-        const expanded=[];
-        let length=0;
-        for (const part of selectorList(text)) {
-          budget-=cost*Math.max(1,scopes?.size || 0);
-          if (budget<0 || part.length>65536) throw Error('budget');
-          // CSSOM serializes a leading combinator with an implicit &.
-          // Bind nesting to the entire parent list, just as CSS does.
-          let branch=nested(part,parent);
-          if (!parent) {
-            if (scopes && /^[>+~]/.test(branch)) branch=':scope '+branch;
-            else if (/&/.test(branch)) {
-              // Top-level & also binds to :scope. Leave quoted and
-              // escaped ampersands alone (nested would add a parent).
-              branch=branch.replace(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|&/g,
-                token=>token==='&' ? ':scope' : token);
-            }
-          }
-          length+=branch.length+1;
-          if (length>65536) throw Error('budget');
-          expanded.push(branch);
-          // Some selectors (e.g. pseudo-elements) have no DOM query
-          // results. Reject a direct name collision even in those rules.
-          if (part.includes('data-agnt-')) {
-            for (const entry of sizing.values()) if (part.includes(entry.name)) throw Error('collision');
-          }
-          for (const scope of scopes || [root]) {
-            const record=node=>{
-              if (result.length>=4*50000) throw Error('budget');
-              result.push(rule,branch,scope,node);
-              starts?.add(node);
-            };
-            if (scope instanceof Element && scope.matches(branch)) record(scope);
-            for (const node of scope.querySelectorAll(branch)) record(node);
-          }
-        }
-        return expanded.join(',');
-      }
-      function visit(rules,parent='',scopes=null,depth=0) {
-        if (depth>64) throw Error('budget');
-        for (const r of rules) {
-          if (--budget<0) throw Error('budget');
-          let next=parent, scoped=scopes;
-          if (r instanceof CSSStyleRule) next=members(r,r.selectorText,parent,scopes);
-          if (globalThis.CSSScopeRule && r instanceof CSSScopeRule) {
-            // Relative selectors and :scope bind to each concrete
-            // start. Compare the end predicates independently, keeping
-            // the conservative superset beyond each end as well.
-            scoped=new Set();
-            if (r.start) members(r,r.start,parent,scopes,scoped);
-            else scoped.add(r.parentStyleSheet.ownerNode?.parentElement || root.documentElement || root);
-            if (r.end) members(r,r.end,'',scoped);
-            next='';
-          }
-          if (r instanceof CSSImportRule) {
-            if (r.styleSheet && !r.styleSheet.disabled) visit(r.styleSheet.cssRules,'',null,depth+1);
-          } else if (r.cssRules) visit(r.cssRules,next,scoped,depth+1);
-        }
-      }
-      for (const sheet of [...root.styleSheets,...root.adoptedStyleSheets]) {
-        if (!sheet.disabled && sheet!==freeze && !sizeSheets.has(sheet)) visit(sheet.cssRules);
-      }
-    }
-    return result;
   }
   function apply(changes) {
     const pseudos = new Map(), bounds = new Map();
@@ -287,7 +212,11 @@ globalThis.renderState = (() => {
     if (bounds.size) {
       const reason='container not sizable';
       try {
-        const before=authorMatches();
+        // Adding one attribute leaves tree structure intact. Even inside
+        // :has(), nesting and wildcard namespaces, an attribute selector
+        // must name its local part. CSSOM serializes our ASCII identifier
+        // literally. Refuse a mention anywhere, including attr() values.
+        statePredicates(true);
         // CDP proof uses query order, sizing uses composed ancestry.
         // A child's available width depends on its resized parent.
         const ordered=[];
@@ -298,8 +227,6 @@ globalThis.renderState = (() => {
           if (lo>hi) return {reason:'contradictory'};
           if (!sizeContainer(c,lo,hi)) return {reason};
         }
-        const after=authorMatches();
-        if (before.length!==after.length || before.some((v,i)=>v!==after[i])) return {reason};
       } catch (_) { return {reason}; }
     }
     for (const {Exclusive:group} of changes) {
@@ -460,22 +387,34 @@ globalThis.renderState = (() => {
   // the two values. CSSOM normalizes attribute strings and escapes. Let
   // matches handle case folding, operators and escaped names, including
   // tests inside :not(), :is(), :host() and inactive conditional rules.
-  function statePredicates() {
+  function statePredicates(sizingCheck=false) {
+    let structural=false, relational=false;
+    const qualified=new Set();
     const tests=new Set(), seen=new Set();
     let remaining=50000;
     function add(text) {
+      relational ||= /:has\(/i.test(text);
+      structural ||= relational || /[+~](?!=)|:(?:empty\b|(?:nth-(?:last-)?|first-|only-|last-)(?:child|of-type)\b)/i.test(text);
       // Consume quoted strings and escapes as units, never as selectors.
       const tokens=/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\]|[.#](?:[-\w\P{ASCII}]|\\(?:[\da-fA-F]{1,6}\s?|.))+/gu;
       for (const [token] of text.matchAll(tokens)) {
-        if ('[.#'.includes(token[0])) tests.add(token);
-        if (tests.size>8192) throw RangeError();
+        // matches() has no stylesheet namespace map. Compare the
+        // namespace and value of each candidate attribute privately.
+        const ns=/^\[\s*(?:\*|(?:\\.|[-\w\P{ASCII}])+)?\|([^=\s~|^$*\]]+)/u.exec(token);
+        if (ns) qualified.add(ns[1].toLowerCase());
+        else if ('[.#'.includes(token[0])) tests.add(token);
+        if (tests.size+qualified.size>8192) throw RangeError();
       }
     }
     function visit(list,depth) {
       if (depth>64) throw RangeError();
       for (const rule of list) {
         if (--remaining<0) throw RangeError();
-        if (rule instanceof CSSStyleRule) add(rule.selectorText);
+        if (sizingCheck) {
+          const text=rule.cssText.toLowerCase();
+          if (text.includes('data-agnt-'))
+            for (const {name} of sizing.values()) if (text.includes(name)) throw Error('collision');
+        } else if (rule instanceof CSSStyleRule) add(rule.selectorText);
         if (globalThis.CSSScopeRule && rule instanceof CSSScopeRule) add(scopeText(rule));
         if (rule instanceof CSSImportRule) sheet(rule.styleSheet,depth+1);
         else if (rule.cssRules) visit(rule.cssRules,depth+1);
@@ -488,30 +427,62 @@ globalThis.renderState = (() => {
     }
     for (const root of roots)
       for (const s of [...root.styleSheets,...root.adoptedStyleSheets]) sheet(s,0);
-    return [...tests].sort();
+    return {tests:[...tests].sort(),structural,relational,qualified};
   }
   let predicates;
   function startingState() {
     try {
       predicates ??= statePredicates();
+      const {tests,structural,relational,qualified}=predicates;
       const values=[];
       let nodes=512, work=2000000, units=65536;
-      function record(n,self=false) {
-        if (--nodes<0 || (work-=predicates.length+__agnt_cssstates.livePseudos.length)<0) throw RangeError();
+      function record(n,depth=0) {
+        if (--nodes<0 || (work-=tests.length+__agnt_cssstates.livePseudos.length)<0) throw RangeError();
         const matches=[];
-        for (let i=0;i<predicates.length;i++) if (n.matches(predicates[i])) matches.push(i);
+        for (let i=0;i<tests.length;i++) if (n.matches(tests[i])) matches.push(i);
         // Properties need not reflect to attributes (e.g. a dirty checkbox).
         const live=__agnt_cssstates.livePseudos.filter(p=>n.matches(p));
-        const value=JSON.stringify([n.localName,n.getRootNode()!==document,self,matches,live,
+        const attrs=[];
+        if (qualified.size) for (const a of n.attributes) {
+          if (--work<0) throw RangeError();
+          if (qualified.has(a.localName.toLowerCase())) attrs.push([a.namespaceURI,a.localName,a.value]);
+        }
+        const value=JSON.stringify([n.localName,n instanceof HTMLElement ? '' : n.namespaceURI,depth,n===el,matches,live,attrs,
+          structural && n.matches(':empty'),
           n.checked===true,n.indeterminate===true,n.disabled===true,n.open===true,n.selected===true]);
         if ((units-=value.length+1)<0) throw RangeError();
         values.push(value);
       }
-      record(el,true);
-      for (let n=parentOf(el);n;n=parentOf(n)) record(n);
-      values.push('|');
-      // resolve() walks preceding DOM siblings, even for a slotted subject.
-      for (let n=el.previousElementSibling;n;n=n.previousElementSibling) record(n);
+      function walk(root,depth) {
+        for (let n=root.firstElementChild;n;n=n.nextElementSibling) {
+          record(n,depth);
+          walk(n,depth+1);
+        }
+        if (root!==uiHost && root.shadowRoot) {
+          values.push('|');
+          walk(root.shadowRoot,depth+1);
+          values.push('/');
+        }
+      }
+      if (relational) {
+        // Even an ancestor's :has() can read a remote subtree.
+        walk(document,0);
+      } else if (structural) {
+        // Compare sibling order at every anchor, and the subject subtree.
+        for (let n=el;n;n=parentOf(n)) {
+          values.push('|');
+          for (let peer=n.parentNode.firstElementChild;peer;peer=peer.nextElementSibling) {
+            if (peer===n) values.push('>');
+            record(peer);
+          }
+        }
+        walk(el,1);
+      } else {
+        record(el);
+        for (let n=parentOf(el);n;n=parentOf(n)) record(n);
+        values.push('|');
+        for (let n=el.previousElementSibling;n;n=n.previousElementSibling) record(n);
+      }
       return {value:values.join('\n')};
     } catch (err) {
       return {reason:err instanceof RangeError ? 'starting state budget' : 'starting state unreadable'};
@@ -524,9 +495,9 @@ globalThis.renderState = (() => {
     }
     return '';
   }
-  async function settle(ms, editing=false) {
+  async function settle(ms, editing=false, holdScroll=false) {
     if (el) scan(document);
-    el?.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+    if (!holdScroll) el?.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
     for(let i=0;i<2;i++) await new Promise(resolve=>requestAnimationFrame(resolve));
     await document.fonts.ready;
     if (ms) await new Promise(resolve=>setTimeout(resolve,ms));
@@ -637,7 +608,9 @@ globalThis.renderState = (() => {
     attrs.sort(([a],[b])=>a<b ? -1 : a>b ? 1 : 0);
     const label=hit.id ? '#'+CSS.escape(hit.id.slice(0,200)) :
       hit.localName+(hit.classList.length ? '.'+CSS.escape(hit.classList[0].slice(0,200)) : '');
-    return {label,identity:JSON.stringify([path,attrs])};
+    let ancestor=false;
+    for (let n=parentOf(el);n;n=parentOf(n)) if (hit===n) ancestor=true;
+    return {label,ancestor,identity:JSON.stringify([path,attrs])};
   }
   function foreignFrame(x,y,w,h) {
     const frame=window.frameElement, f=frame.getBoundingClientRect();
@@ -654,13 +627,32 @@ globalThis.renderState = (() => {
   }
   // Suppress the entire composited subject without writing a DOM attribute
   // (which could match an author selector) or changing layout.
+  // A filter establishes a containing block for positioned descendants.
+  // Generated boxes have no JS rect, so refuse those conservatively.
+  function inversionSafe(node=el, budget={left:50000}, absoluteBlock=false) {
+    if (--budget.left<0) return false;
+    const moves=s=>s.position==='fixed'||(s.position==='absolute' && !absoluteBlock);
+    const style=getComputedStyle(node);
+    if (node!==el && moves(style)) return false;
+    // A positioned subject (or nearer positioned box) already contains
+    // absolute children, including generated control decorations.
+    if (style.position!=='static' && style.display!=='contents') absoluteBlock=true;
+    for (const pseudo of ['::before','::after']) {
+      const s=getComputedStyle(node,pseudo);
+      if (s.content!=='none' && moves(s)) return false;
+    }
+    const children=node.shadowRoot?.children || (node instanceof HTMLSlotElement && node.assignedNodes().length
+      ? node.assignedElements() : node.children);
+    for (const child of children) if (!inversionSafe(child,budget,absoluteBlock)) return false;
+    return true;
+  }
   let suppression;
   function suppress(on,invert=false) {
     if (on) {
       // Forced colours can paint a white control on white paper. Invert
       // only its existing paint, never introduce a background or undo a
       // filter. Transparent pixels must stay transparent.
-      if (invert && getComputedStyle(el).filter!=='none') return false;
+      if (invert && (getComputedStyle(el).filter!=='none' || !inversionSafe())) return false;
       const effect=invert ? {filter:'invert(1)'} : {opacity:0};
       suppression=el.animate([effect,effect],{duration:1,fill:'both'});
       suppression.pause();
@@ -698,7 +690,7 @@ globalThis.renderState = (() => {
     let left=Math.max(0,ox), top=Math.max(0,oy);
     let right=Math.min(outer.clientWidth,ox+Math.min(view.clientWidth,frame.clientWidth));
     let bottom=Math.min(outer.clientHeight,oy+Math.min(view.clientHeight,frame.clientHeight));
-    let uncertain=f.width!==frame.offsetWidth || f.height!==frame.offsetHeight;
+    let uncertain=false;
     let transformed=false, subjectTransform=false, transparent=false, masked=false;
     function clip(subject,x,y) {
       let positioned='';
@@ -728,19 +720,34 @@ globalThis.renderState = (() => {
         // scrolls while its client dimensions remain viewport-relative.
         if (escapes || n===n.ownerDocument.documentElement) continue;
         if (!paint && s.overflowX==='visible' && s.overflowY==='visible') continue;
-        const b=n.getBoundingClientRect(), l=x+b.left+n.clientLeft,t=y+b.top+n.clientTop;
+        // With visible root overflow, the body's overflow propagates
+        // to the viewport unless containment disables propagation.
+        if (n===n.ownerDocument.body && s.display!=='none' && s.contain==='none' &&
+            s.containerType==='normal' && s.contentVisibility==='visible') {
+          const root=n.ownerDocument.defaultView.getComputedStyle(n.ownerDocument.documentElement);
+          if (root.overflowX==='visible' && root.overflowY==='visible' && root.contain==='none' &&
+              root.containerType==='normal' && root.contentVisibility==='visible') continue;
+        }
+        // clientWidth rounds. Keep the fractional padding box and
+        // subtract only actual scrollbar gutters (whole CSS pixels).
+        const b=n.getBoundingClientRect();
+        const bl=parseFloat(s.borderLeftWidth), bt=parseFloat(s.borderTopWidth);
+        const w=b.width-bl-parseFloat(s.borderRightWidth), h=b.height-bt-parseFloat(s.borderBottomWidth);
+        const l=x+b.left+n.clientLeft,t=y+b.top+n.clientTop;
+        const endX=l+w-Math.max(0,Math.round(w)-n.clientWidth);
+        const endY=t+h-Math.max(0,Math.round(h)-n.clientHeight);
         if (s.borderRadius!=='0px') {
           // Corner squares conservatively enclose the clipping arcs.
-          const rx=[Math.floor(ox+r.left-pad)-l,l+n.clientWidth-Math.ceil(ox+r.right+pad)];
-          const ry=[Math.floor(oy+r.top-pad)-t,t+n.clientHeight-Math.ceil(oy+r.bottom+pad)];
+          const rx=[ox+r.left-pad-l,endX-(ox+r.right+pad)];
+          const ry=[oy+r.top-pad-t,endY-(oy+r.bottom+pad)];
           const length=(v,size)=>v.endsWith('%') ? size*parseFloat(v)/100 : v.endsWith('px') ? parseFloat(v) : Infinity;
           for (const [i,v] of [s.borderTopLeftRadius,s.borderTopRightRadius,s.borderBottomRightRadius,s.borderBottomLeftRadius].entries()) {
             const [h,k=h]=v.split(' ');
             if (rx[i===0 || i===3 ? 0 : 1]<length(h,b.width) && ry[i>>1]<length(k,b.height)) uncertain=true;
           }
         }
-        if (paint || s.overflowX!=='visible') {left=Math.max(left,l);right=Math.min(right,l+n.clientWidth);}
-        if (paint || s.overflowY!=='visible') {top=Math.max(top,t);bottom=Math.min(bottom,t+n.clientHeight);}
+        if (paint || s.overflowX!=='visible') {left=Math.max(left,l);right=Math.min(right,endX);}
+        if (paint || s.overflowY!=='visible') {top=Math.max(top,t);bottom=Math.min(bottom,endY);}
       }
     }
     clip(el,ox,oy);

@@ -675,6 +675,7 @@ func TestStates_RenderStoredWitnessProof(t *testing.T) {
 		change(&e)
 		require.False(t, e.FitsStorage())
 	}
+	require.False(t, sameWitnessText(`.foo\+ .btn`, `.foo\+.btn`))
 	require.False(t, sameWitnessText(`[data-x="a > b"]`, `[data-x="a>b"]`))
 }
 

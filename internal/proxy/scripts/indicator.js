@@ -130,7 +130,7 @@
     state.container.id = '__devtool-indicator';
     if (!state.isVisible) state.container.style.display = 'none';
     applyTheme();
-    document.addEventListener('devtool:theme-change', applyTheme);
+    if (!window.__agntRenderShell) document.addEventListener('devtool:theme-change', applyTheme);
 
     createBug();
     createPanel();

@@ -624,13 +624,19 @@ func (p *renderPage) coverage(box renderBox) string {
 			return "hit test unavailable"
 		}
 		result, exception, err := runtime.CallFunctionOn("function(){return renderState.coveringSelector(this)}").WithObjectID(hit.ObjectID).WithReturnByValue(true).Do(p.ctx)
-		var cover struct{ Reason, Label, Identity string }
+		var cover struct {
+			Reason, Label, Identity string
+			Ancestor                bool
+		}
 		if err != nil || exception != nil || result == nil || result.Type != runtime.TypeObject || json.Unmarshal(result.Value, &cover) != nil {
 			return "hit test unavailable"
 		}
 		if cover.Reason != "" {
 			return cover.Reason
 		}
+		if box.Masked && cover.Ancestor {
+			continue
+		} // An empty clip exposes the backdrop.
 		if cover.Label != "" {
 			if cover.Identity == "" {
 				return "hit test unavailable"
@@ -728,6 +734,9 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 		return box, "not_rendered: transformed ancestor"
 	}
 	if box.Masked {
+		if why := p.coverage(box); strings.HasPrefix(why, "covered by ") {
+			return box, "not_rendered: " + why
+		}
 		// A hit test cannot distinguish an empty mask from a partial
 		// clip. Compare paint inside the visible border box first.
 		rect := paddedRect(box, nil)
@@ -762,7 +771,11 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	}
 	// Outside the document nothing can paint. The remaining extent
 	// must still fit the visible frame and every ancestor clip.
-	if float64(rect.X) < box.Left || float64(rect.Y) < box.Top || float64(rect.X+rect.W) > box.Right || float64(rect.Y+rect.H) > box.Bottom {
+	// Check CSS edges before rounding the screenshot out to device pixels.
+	pad := shotPadding(props)
+	if max(box.DocLeft, box.X-pad) < box.Left || max(box.DocTop, box.Y-pad) < box.Top ||
+		min(box.DocLeft+box.DocWidth, box.X+box.Width+pad) > box.Right ||
+		min(box.DocTop+box.DocHeight, box.Y+box.Height+pad) > box.Bottom {
 		return box, "not_rendered: incomplete padding"
 	}
 	var foreign bool
@@ -770,7 +783,6 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 		return box, "not_rendered: unobserved frame"
 	}
 	e.Measurement = p.stateMeasurement(s, box, props)
-	pad := shotPadding(props)
 	e.Clamped = nil
 	if box.X-pad < box.DocLeft {
 		e.Clamped = append(e.Clamped, "left")
@@ -928,6 +940,16 @@ func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackg
 		return nil
 	}
 	background, paintReason := p.paintProof(rect, e.Subject, first)
+	diff, err := designlib.PixelsDiffer(first, second, 0)
+	if err != nil {
+		e.Diagnostics = append(e.Diagnostics, "not_rendered: screenshot failed")
+	}
+	if paintReason != "" {
+		e.Diagnostics = append(e.Diagnostics, "not_rendered: "+paintReason)
+	}
+	if diff {
+		e.Diagnostics = append(e.Diagnostics, "impure: unstable pixels")
+	}
 	var post designlib.Evidence
 	start := p.baseDigest
 	after, why := p.measure(s, &post)
@@ -945,18 +967,10 @@ func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackg
 			e.Diagnostics = append(e.Diagnostics, why)
 		}
 	}
-	diff, err := designlib.PixelsDiffer(first, second, 0)
-	switch {
-	case err != nil:
-		e.Render = "not_rendered: screenshot failed"
+	e.Render = "pure"
+	resolveVerdict(e)
+	if err != nil || paintReason != "" {
 		return nil
-	case diff:
-		e.Render = "impure: unstable pixels"
-	case paintReason != "":
-		e.Render = "not_rendered: " + paintReason
-		return nil
-	default:
-		e.Render = "pure"
 	}
 	// The padding is a comparison area, not a subject segmentation.
 	// For registered comparisons, including a focus ring that expands
@@ -969,11 +983,11 @@ func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackg
 	} else if len(p.background) > 0 && (subject == p.baseSubject || s.intent == "probe" && s.assignment.Value(keyboardID) == "on") {
 		changed, err := designlib.SurroundingsChanged(p.background, background, p.backgroundRect, rect)
 		if err != nil {
-			e.Render = "not_rendered: background comparison failed"
+			resolveVerdict(e, "not_rendered: background comparison failed")
 			return nil
 		}
 		if changed {
-			e.Render = "not_rendered: surroundings changed"
+			resolveVerdict(e, "not_rendered: surroundings changed")
 			return nil
 		}
 	}

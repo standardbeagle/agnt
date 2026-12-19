@@ -64,8 +64,6 @@ func TestStates_RenderPlanBudget(t *testing.T) {
 }
 
 func TestStates_RenderConditions(t *testing.T) {
-	require.True(t, conflictingPseudos([]string{"enabled", "hover", "disabled"}))
-	require.False(t, conflictingPseudos([]string{"focus", "focus-visible"}))
 	for query, want := range map[string]int{"(width < 500px)": 499, "(min-width: 100rem)": 1600, "(400px <= width < 610px)": 609, "(max-width: 40em)": 640, "(width > 12000px)": 0} {
 		require.Equal(t, want, renderWidth(query), query)
 	}
@@ -100,7 +98,17 @@ func TestStates_SealDispatch(t *testing.T) {
 	require.Contains(t, socket.sent[4], "BlockedByClient")
 	require.Contains(t, socket.sent[5], "BlockedByClient")
 	require.Contains(t, socket.sent[6], "Fetch.continueRequest")
-	g.unseal("sealed")
+	g.rendering.Store(cdp.BrowserContextID("sealed"), new(renderStatus))
+	g.detach("child")
+	g.sendGuard = func(session, method string, _ any, _ *target.Info, ack func() error) error {
+		require.Empty(t, session)
+		require.Equal(t, "Browser.getVersion", method)
+		for _, sid := range []string{"s", "child"} {
+			require.True(t, g.sealedRequest(sid, "http://app.test/a", "GET", network.ResourceTypeImage))
+		}
+		return ack()
+	}
+	require.NoError(t, g.retire(t.Context(), "sealed"))
 	require.False(t, g.sealedRequest("s", "", "GET", network.ResourceTypeImage))
 	for _, pair := range [][2]string{{"webSocketCreated", "webSocketClosed"}, {"webTransportCreated", "webTransportClosed"}, {"requestWillBeSent", "loadingFinished"}, {"requestWillBeSent", "loadingFailed"}} {
 		params := []byte(`{"requestId":"1","type":"EventSource"}`)
@@ -357,7 +365,7 @@ func TestStates_RenderCompoundMedia(t *testing.T) {
 				require.NotContains(t, s.assignment.Canonical(), `\n`)
 				if s.media[0].Unsupported {
 					unsupported++
-					require.Equal(t, "media not realised", (&renderPage{}).apply(s, &designlib.Environment{}))
+					require.Equal(t, "media not realised", (&renderPage{}).apply(s, &designlib.Evidence{}))
 				}
 			}
 			require.Equal(t, 1, unsupported)
@@ -448,8 +456,13 @@ func TestStates_RenderFinalization(t *testing.T) {
 	finalizeEvidence(&e)
 	require.Equal(t, "pure", e.Render)
 	finalizeEvidence(&e, "impure: base differs")
-	require.Equal(t, "not_rendered: evidence budget", e.Render)
+	require.Equal(t, "impure: base differs", e.Render)
 	require.Empty(t, e.Shot)
+	require.Equal(t, "shot budget", e.ShotUnavailable)
+	// When even the shot-free record overflows, retain its verdict.
+	e.Longhands["color"] += strings.Repeat("x", 64)
+	finalizeEvidence(&e)
+	require.Equal(t, "not_rendered: evidence budget", e.Render)
 	require.Contains(t, e.Diagnostics, "impure: base differs")
 	raw, _ = json.Marshal(e)
 	require.LessOrEqual(t, len(raw), designlib.MaxEvidenceBytes)
@@ -1111,4 +1124,23 @@ func TestStates_SealDetachBeforeWorkerSubmission(t *testing.T) {
 	require.True(t, seal.(*renderSeal).uncertain.Load())
 	other, _ := g.sealed.Load(cdp.BrowserContextID("other"))
 	require.False(t, other.(*renderSeal).uncertain.Load())
+}
+
+func TestRenderR11ShotBudget(t *testing.T) {
+	e := designlib.Evidence{Render: "pure", Shot: designlib.StateShotKey([]byte("shot")), Longhands: map[string]string{"color": ""},
+		Origin: "rendered", Reachable: "unknown", Key: designlib.Assignment(nil).LogicalKey(),
+		Example: designlib.ExampleIdentity{Family: "01234567", BaseFP: "12345678", Route: "/", Selector: "#save"},
+		PadRect: designlib.Rect{W: 100, H: 100}, Env: designlib.Environment{Chrome: "test", ViewportW: 1280}}
+	for _, prop := range requiredLonghands[:16] {
+		e.Longhands[prop] = strings.Repeat("x", 960)
+	}
+	e.Longhands["color"] = ""
+	raw, err := json.Marshal(e)
+	require.NoError(t, err)
+	e.Longhands["color"] = strings.Repeat(">", (designlib.MaxEvidenceBytes-len(raw))/6+1)
+	finalizeEvidence(&e)
+	require.Equal(t, "pure", e.Render)
+	require.Empty(t, e.Shot)
+	require.Equal(t, "shot budget", e.ShotUnavailable)
+	require.True(t, e.FitsStorage())
 }
