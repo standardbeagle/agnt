@@ -246,14 +246,16 @@ func TestCheck_ComparesRotatedLayersAndFixedFrames(t *testing.T) {
 	require.True(t, skip["s4"].size, "the text itself")
 }
 
-// The numbers are what Figma answered for a badge at 12 degrees with text in it.
+// The numbers are what Figma answered for a tilted badge with a label at another
+// angle inside it.
 func TestCheck_ExpectsWhatFigmaReportsForRotatedLayers(t *testing.T) {
-	badge := &Node{ID: "s2", Rotation: -12, Box: &Box{246.4375, 18, 149.5781, 36}}
-	badge.Children = []*Node{{ID: "s3", Box: &Box{256.4375, 24, 130.9048, 24}}}
-	idx := indexTree([]*Node{badge, badge.Children[0]})
-	for id, want := range map[string][]float64{"s2": {244.685, 2.8, 154.207, 66.4}, "s3": {255.713, 10.748, 133.127, 50.712}} {
-		b := idx.bounds(flatten(badge)[map[string]int{"s2": 0, "s3": 1}[id]])
-		require.InDeltaSlice(t, want, []float64{b.X, b.Y, b.W, b.H}, 0.7, id)
+	word := &Node{ID: "s4", Box: &Box{404.25, 46, 34.1875, 24}}
+	label := &Node{ID: "s3", Rotation: 57, Box: &Box{396.25, 44, 50.1875, 28}, Children: []*Node{word}}
+	badge := &Node{ID: "s2", Rotation: -12, Box: &Box{246.4375, 16, 210, 84}, Children: []*Node{label}}
+	idx := indexTree(flatten(badge))
+	for n, want := range map[*Node][]float64{badge: {240.56, -4.91, 222.88, 125.83}, label: {392.74, 44.89, 55.29, 55.29}, word: {399.81, 51.39, 41.72, 41.72}} {
+		b := idx.bounds(n)
+		require.InDeltaSlice(t, want, []float64{b.X, b.Y, b.W, b.H}, 0.7, n.ID)
 	}
 }
 

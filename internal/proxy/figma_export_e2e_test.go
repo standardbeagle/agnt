@@ -169,12 +169,13 @@ func TestE2E_Figma_CaptureFixtures(t *testing.T) {
 
 func TestE2E_Figma_SendDialog(t *testing.T) {
 	project := t.TempDir()
-	ctx := startInspectPageIn(t, 1280, 800, "1", true, `<!doctype html><style>.half:not(.x){width:50%}p:not(.y){width:60%}</style><main id="card"><p class="half">Sign up</p><input placeholder="Name"><input type="password" placeholder="Password"><div style="content-visibility:hidden">not-on-screen</div><p style="background-image:linear-gradient(oklch(0.95 0.03 230),oklch(0.9 0.05 230))">Wide</p></main>`, "card", 120*time.Second, project)
+	ctx := startInspectPageIn(t, 1280, 800, "1", true, `<!doctype html><style>.half:not(.x){width:50%}p:not(.y){width:60%}@keyframes in{to{opacity:1}}.in{opacity:0;animation:in 1ms forwards}</style><main id="card"><p class="half">Sign up</p><input placeholder="Name"><input type="password" placeholder="Password"><div style="content-visibility:hidden">not-on-screen</div><p style="background-image:linear-gradient(oklch(0.95 0.03 230),oklch(0.9 0.05 230))">Wide</p><p class="in">Faded in</p></main>`, "card", 120*time.Second, project)
 	var message string
 	require.NoError(t, cdp.Run(ctx,
 		cdp.Evaluate(`(function(){
  var w=__i.cw(),card=__i.page("card");
  card.querySelectorAll('input').forEach(i=>i.value='must-stay-in-browser');
+ if(card.getAnimations({subtree:true}).some(a=>a.playState!=='finished')) throw Error('The fade is still running');
  w.__devtool_style_editor.open(card);
  __i.panel().querySelector('#__devtool-style-design-menu-btn').click();
  __i.panel().querySelector('#__devtool-style-figma-btn').click();
@@ -194,6 +195,7 @@ func TestE2E_Figma_SendDialog(t *testing.T) {
 	plan, err := os.ReadFile(filepath.Join(dir, match[1], "plan.json"))
 	require.NoError(t, err)
 	require.NotContains(t, string(plan), "not-on-screen")
+	require.Contains(t, string(plan), "Faded in", "a finished animation keeps its last frame")
 	require.Contains(t, string(plan), "GRADIENT_LINEAR", "a gradient of oklch colors stays a gradient")
 	limits, err := os.ReadFile(filepath.Join(dir, match[1], "limits.json"))
 	require.NoError(t, err)
