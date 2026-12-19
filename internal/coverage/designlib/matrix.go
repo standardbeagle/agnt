@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type matrixView struct {
@@ -18,6 +19,9 @@ type matrixView struct {
 	Examples                              []matrixLink
 	Transitions                           []transition
 	Totals                                []axisCount
+	PairScope                             string
+	Form                                  url.Values
+	ExtraOnly                             bool
 	Plan                                  PlanOverview
 	HasOpacity                            bool
 	FocusSkipped                          map[ExampleIdentity]bool
@@ -48,9 +52,10 @@ type matrixView struct {
 }
 
 type matrixLink struct {
-	Label, Href string
-	Raw, Group  string
-	Active      bool
+	Label, Href      string
+	Raw, Group       string
+	Active, Disabled bool
+	Value            string
 }
 
 type matrixRow struct {
@@ -58,7 +63,8 @@ type matrixRow struct {
 	ID       string
 	Evidence
 	Status, Reason, Variant string
-	Preview                 matrixCell
+	Preview, Base           matrixCell
+	Group                   string
 	ShotURL, Label          string
 	Diff                    []string
 	Tags                    []axisTag
@@ -171,7 +177,7 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 	}
 	link := func(key, value, anchor string) string {
 		params := url.Values{"matrix": {id}}
-		for _, option := range []string{"x", "y", "filter", "example"} {
+		for _, option := range []string{"x", "y", "filter", "example", "issues"} {
 			if chosen := query.Get(option); len(chosen) <= 32 && chosen != "" {
 				params.Set(option, chosen)
 			}
@@ -182,6 +188,10 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 	filter := query.Get("filter")
 	view.Filters[0] = append(view.Filters[0], matrixLink{Label: "All", Href: link("filter", "", "records"), Active: filter == ""})
 	view.Filters[0] = append(view.Filters[0], matrixLink{Label: "Findings only", Href: link("filter", "findings", "records"), Active: filter == "findings"})
+	if view.Plan.Extra > 0 {
+		view.ExtraOnly = filter == "extra"
+		view.Filters[0] = append(view.Filters[0], matrixLink{Label: "Beyond core", Href: link("filter", "extra", "records"), Active: view.ExtraOnly})
+	}
 	selectedID, selectedValue := "", ""
 	for index, dimension := range dims {
 		for valueIndex, value := range dimension.Values {
@@ -200,7 +210,16 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 	for i, v := range component.Variants {
 		order[v.FP] = i + 1
 	}
+	baseCells := map[ExampleIdentity]matrixCell{}
+	for i, e := range records {
+		if e.Origin == "rendered" && len(e.Assignment) == 0 {
+			baseCells[e.Example] = view.Cell(i)
+		}
+	}
 	for index, record := range records {
+		if view.ExtraOnly && extraKind(record) == "" {
+			continue
+		}
 		if filter == "findings" {
 			if _, ok := view.IssueRows[index]; !ok {
 				continue
@@ -209,7 +228,10 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 		if selectedID != "" && record.Assignment.Value(selectedID) != selectedValue {
 			continue
 		}
-		row := matrixRow{Variant: component.VariantName(record), Preview: view.Cell(index), ID: record.StableID(), Evidence: record, Label: matrixState(record.Assignment), ShotURL: shotURL(record)}
+		row := matrixRow{Base: baseCells[record.Example], Variant: component.VariantName(record), Preview: view.Cell(index), ID: record.StableID(), Evidence: record, Label: matrixState(record.Assignment), ShotURL: shotURL(record)}
+		if view.ExtraOnly {
+			row.Group = extraKind(record)
+		}
 		for _, finding := range view.Findings {
 			if slices.Contains(finding.Evidence, index) {
 				finding.Baseline = !slices.Contains(finding.targets(records), index)
@@ -223,6 +245,9 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 		view.Rows = append(view.Rows, row)
 	}
 	slices.SortStableFunc(view.Rows, func(a, b matrixRow) int {
+		if a.Group != b.Group {
+			return strings.Compare(a.Group, b.Group)
+		}
 		if len(a.Findings) == 0 && len(b.Findings) != 0 {
 			return 1
 		}
@@ -231,6 +256,11 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 		}
 		return order[a.Example.BaseFP] - order[b.Example.BaseFP]
 	})
+	for i := len(view.Rows) - 1; i > 0; i-- {
+		if view.Rows[i].Group == view.Rows[i-1].Group {
+			view.Rows[i].Group = ""
+		}
+	}
 	view.graph(component, dims, edges, query)
 	view.DefaultGrid = !query.Has("x") && !query.Has("y") || len(dims) < 2
 	if view.DefaultGrid {
@@ -257,26 +287,24 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 	if vertical < 0 || vertical >= len(dims) || vertical == horizontal {
 		vertical = (horizontal + 1) % len(dims)
 	}
-	// Selecting the other axis swaps them, even after changing example.
-	axisURL := func(x, y int) string {
-		params := url.Values{"matrix": {id}, "x": {strconv.Itoa(x)}, "y": {strconv.Itoa(y)}}
-		for _, key := range []string{"example", "filter"} {
-			if val := query.Get(key); val != "" && len(val) <= 32 {
-				params.Set(key, val)
-			}
+	if view.DefaultGrid {
+		horizontal, vertical = x, y
+		if vertical == horizontal {
+			vertical = (horizontal + 1) % len(dims)
 		}
-		return "?" + params.Encode() + "#compare"
+	}
+	view.Form = url.Values{"matrix": {id}}
+	for _, key := range []string{"example", "filter", "issues"} {
+		if value := query.Get(key); value != "" && len(value) <= 32 {
+			view.Form.Set(key, value)
+		}
 	}
 	for index, dimension := range dims {
-		x, y := horizontal, vertical
-		if index == vertical {
-			y = horizontal
-		}
-		if index == horizontal {
-			x = vertical
-		}
-		view.Horizontal = append(view.Horizontal, matrixLink{Group: axisGroup(dimension.ID), Label: matrixAxis(dimension.ID), Raw: dimension.ID, Href: axisURL(index, y), Active: horizontal == index})
-		view.Vertical = append(view.Vertical, matrixLink{Group: axisGroup(dimension.ID), Label: matrixAxis(dimension.ID), Raw: dimension.ID, Href: axisURL(x, index), Active: vertical == index})
+		option := matrixLink{Group: axisGroup(dimension.ID), Label: matrixAxis(dimension.ID), Raw: dimension.ID, Value: strconv.Itoa(index)}
+		option.Active, option.Disabled = index == horizontal, index == vertical
+		view.Horizontal = append(view.Horizontal, option)
+		option.Active, option.Disabled = option.Disabled, option.Active
+		view.Vertical = append(view.Vertical, option)
 	}
 	if !view.DefaultGrid {
 		view.compare(dims[horizontal], dims[vertical], records, states.Exclusive, query.Get("example"), component, link)
@@ -459,7 +487,7 @@ func (v *matrixView) Cell(i int) matrixCell {
 		}
 	}
 	if len(e.Assignment) == 2 && e.Assignment.Value("media.forced-colors") == "active" && e.Assignment.Value("self.keyboard-focus") == "on" && v.FocusSkipped[e.Example] && e.Measured() {
-		c.Note = "Focus loss check skipped. Focus was already invisible in normal colours."
+		c.Note = "Focus loss check skipped. No visible focus detected in normal colours."
 	}
 	if f, ok := v.IssueRows[i]; ok {
 		c.Issue = true
@@ -468,6 +496,12 @@ func (v *matrixView) Cell(i int) matrixCell {
 			c.Severity = "High"
 		}
 		c.Warning = f.ShortLabel()
+		if f.Kind == "no_visible_focus" {
+			if c.Detail != "" {
+				c.Detail += " · "
+			}
+			c.Detail += "no change detected around the control; a scripted or distant indicator is possible"
+		}
 		if f.Kind == "no_match" {
 			c.Detail = f.ShortLabel() + " · " + f.Rule
 			if context, ok := strings.CutPrefix(f.Measured, "Rule not tested "); ok {
@@ -591,8 +625,17 @@ func (v *matrixView) graph(component Component, dimensions []Dimension, edges []
 	exampleID := q.Get("example")
 	selected := records[edges[0].From].Example
 	available := map[ExampleIdentity]bool{}
+	variants := map[string]bool{}
 	for _, edge := range edges {
 		available[records[edge.From].Example] = true
+		variants[records[edge.From].Example.BaseFP] = true
+	}
+	v.PairScope = fmt.Sprintf("measured pairs across %d of %d variants", len(variants), len(component.Variants))
+	if len(variants) == len(component.Variants) {
+		v.PairScope = fmt.Sprintf("measured pairs across all %d variants", len(variants))
+		if len(variants) == 1 {
+			v.PairScope = "measured pairs for one variant"
+		}
 	}
 	// A direct contrast failure gives a useful before/after transition.
 	priority := -100
@@ -636,10 +679,15 @@ func (v *matrixView) graph(component Component, dimensions []Dimension, edges []
 			}
 			counts[d.ID]++
 			if left.Example == selected {
-				condition := matrixAxis(d.ID) + " · " + strings.TrimPrefix(from, "=") + " → " + strings.TrimPrefix(to, "=")
-				if len(left.Assignment) > 0 || len(right.Assignment) > 1 {
-					condition = matrixState(left.Assignment) + " → " + matrixState(right.Assignment)
+				before, after := matrixState(left.Assignment), matrixState(right.Assignment)
+				if d.ID == "media.forced-colors" && to == "active" {
+					after = "with forced colours"
 				}
+				start := []rune(before)
+				if len(start) > 0 {
+					start[0] = unicode.ToUpper(start[0])
+				}
+				condition := string(start) + " → " + after
 				v.Transitions = append(v.Transitions, transition{Condition: condition, Before: v.Cell(edge.From), After: v.Cell(edge.To), Diff: styleChanges(left, right)})
 			}
 			break
@@ -658,6 +706,22 @@ func (v *matrixView) graph(component Component, dimensions []Dimension, edges []
 		group := axisGroup(k)
 		v.Totals = append(v.Totals, axisCount{group, matrixAxis(k), counts[k]})
 	}
+}
+
+func (v *matrixView) CountGroups() [][]axisCount {
+	var groups [][]axisCount
+	for _, group := range []string{"Variant", "State", "Media"} {
+		var row []axisCount
+		for _, count := range v.Totals {
+			if count.Group == group {
+				row = append(row, count)
+			}
+		}
+		if len(row) > 0 {
+			groups = append(groups, row)
+		}
+	}
+	return groups
 }
 
 func withForcedColors(records []Evidence, edges []Edge) []Edge {

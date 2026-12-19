@@ -1,6 +1,6 @@
 package designlib
 
-// All controls are ordinary links and disclosures. The existing nonce and
+// Controls use links, disclosures and a same-origin GET form. The existing nonce and
 // same-origin screenshot policy apply unchanged, including in comparisons.
 const matrixHTML = `
 {{define "highlights"}}{{if .}}<ul class="mx-highlights" aria-label="Top findings">
@@ -11,11 +11,12 @@ const matrixHTML = `
 </ul>{{end}}{{end}}
 {{define "chips"}}<div class="mx-chips">{{range .}}<a href="{{.Href}}" {{if .Raw}}title="{{.Raw}}"{{end}} {{if .Active}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
 
-{{define "axes"}}<div class="mx-axes">{{range axisGroups .}}<div><b>{{.Group}}</b>{{template "chips" .Links}}</div>{{end}}</div>{{end}}
+{{define "axes"}}{{range axisGroups .}}<optgroup label="{{.Group}}">{{range .Links}}<option value="{{.Value}}"{{if .Active}} selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}{{end}}
+{{define "rendered"}}<span class="dim mx-rendered">{{if .Plan.Extra}}{{.Plan.CoreRendered}} core + <a href="?matrix={{.Family}}&amp;filter=extra#records">{{.Plan.Extra}} more</a> = {{end}}{{.Plan.Rendered}} {{plural .Plan.Rendered "state" "states"}} rendered</span>{{end}}
 {{define "opacity"}}<span class="mx-marker" title="Contrast unavailable due to opacity" aria-label="Contrast unavailable due to opacity">◇</span>{{end}}
 {{define "finding"}}<p>{{.Message}}</p>{{template "references" .}}{{end}}
-{{define "references"}}<div class="mx-refs">{{range $i,$l:=.Links}}{{if lt $i 5}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</div>
-{{if gt (len .Links) 5}}<details><summary>More evidence ({{len .Links}} total)</summary><div class="mx-refs">{{range slice .Links 5}}<a href="{{.Href}}">{{.Label}}</a>{{end}}</div></details>{{end}}{{end}}
+{{define "references"}}<div class="mx-refs">{{range $i,$l:=.Links}}{{if lt $i 5}}<a href="{{.Href}}" title="{{.Raw}}">{{.Label}}</a>{{end}}{{end}}</div>
+{{if gt (len .Links) 5}}<details><summary>More evidence ({{len .Links}} total)</summary><div class="mx-refs">{{range slice .Links 5}}<a href="{{.Href}}" title="{{.Raw}}">{{.Label}}</a>{{end}}</div></details>{{end}}{{end}}
 {{define "preview"}}{{if .ShotURL}}<span class="mx-frame"><span class="mx-shot shot-{{.Number}}"><img src="{{.ShotURL}}" loading="lazy" alt="{{.Label}} preview"></span></span>{{else}}<span class="dim">No preview</span>{{end}}{{end}}
 {{define "card"}}
 <article id="finding-{{.ID}}" class="mx-card" data-kind="{{.Kind}}">
@@ -32,7 +33,7 @@ const matrixHTML = `
 {{end}}
 
 {{define "counts"}}
-<div class="mx-space">{{.Isolated}} isolated · {{.Omissions}} · {{.Model}}<br>{{spaceExplanation}}</div>
+<div class="mx-space">{{spaceExplanation}}<br>{{.Isolated}} isolated · {{.Omissions}} · {{.Model}}</div>
 {{range .Exclusive}}<div>Active rule · <code>{{.}}</code></div>{{end}}
 {{if .SpaceChange}}<strong>{{.SpaceChange}}</strong>{{end}}
 {{if .Categories}}<div class="mx-categories"><b>Untested by category</b> · {{.Categories}}</div>{{end}}
@@ -45,8 +46,9 @@ const matrixHTML = `
 <nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Transitions</a></nav></header>
 <div class="mx-report">
 {{if .Plan.Core}}<p class="mx-summary">{{.Plan.Core}}</p>{{end}}
+{{if .Plan.Core}}{{template "rendered" .}}{{end}}
 {{if or .Coverage.Planned .Findings}}<p class="mx-total">{{if .Findings}}<a href="#findings">{{.High}} high · {{.Review}} review</a>{{else}}No findings{{end}}{{if .Coverage.Impure}} · {{.Coverage.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
-{{if .Plan.Core}}<span class="dim mx-rendered">{{.Plan.Rendered}} {{plural .Plan.Rendered "state" "states"}} rendered</span> {{end}}<details class="mx-accounting"><summary>{{if .Plan.Disclosure}}{{.Plan.Disclosure}}{{else}}How we counted{{end}}</summary>
+<details class="mx-accounting"><summary>{{if .Plan.Disclosure}}{{.Plan.Disclosure}}{{else}}How we counted{{end}}</summary>
 {{if .Plan.Core}}{{template "counts" .Plan}}{{end}}
 {{with .Counts}}{{if .StateCoverage}}<div>{{.Checked}} reached measurement · budget {{.Budget}} per component{{if .Exhausted}} · budget reached{{end}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}</div>{{end}}{{end}}
 {{with .Plan.ForcedPairs}}<h3>Unplanned pairs with forced colours</h3>{{range $axis,$count:=.}}<div><code>{{$axis}}</code> · {{$count}} {{plural $count "example" "examples"}}</div>{{end}}{{end}}
@@ -73,60 +75,71 @@ const matrixHTML = `
 {{if .Message}}<p>{{.Message}}</p>{{end}}
 {{if .Findings}}<ul class="mx-jumps" aria-label="Jump to a finding">{{range $i,$f := .Findings}}{{if lt $i 3}}
 <li><span class="mx-pill" data-status="{{.Severity}}">{{.Severity}}</span> <a href="#finding-{{.ID}}">{{.Title}}</a></li>{{end}}{{end}}</ul>{{end}}</div>
-{{range .Reviews}}<aside class="mx-review"><strong>{{if eq .Status "resolved"}}Resolved since the previous crawl{{else}}Open, not rechecked{{end}}</strong> · {{.Title}} <code>{{.Rule}}</code> · {{.Rechecked}} of {{.Previous}} previously failing checks passed
+{{range $i,$review:=.Reviews}}<aside class="mx-review"><strong>{{if eq .Status "resolved"}}Resolved since the previous crawl{{else}}Open, not rechecked{{end}}</strong> · {{.Title}} <code>{{.Rule}}</code> · {{.Rechecked}} of {{.Previous}} previous failures resolved
+{{if and (eq $i 0) $.Plan.SpaceChange}}<div class="dim">{{$.Plan.SpaceChange}}</div>{{end}}
 {{if .Evidence}}<details><summary>Inspect rechecked examples</summary><div class="mx-rechecked">
 {{range .Evidence}}{{$c:=$.Cell .}}{{$e:=index $.Frames .}}<a href="{{$c.Href}}" title="#{{$c.ID}}">{{template "preview" $c}} {{$e.Name}}</a>{{end}}
 </div></details>{{end}}</aside>{{end}}
 <section id="compare" aria-label="State matrix">
 <header class="mx-grid-title"><h2>{{if .DefaultGrid}}Matrix <small>Variant × state</small>{{else}}Compare <small>{{.GridTitle}}</small>{{end}}</h2>
 {{with .IssueFilter.Href}}<a href="{{.}}">{{$.IssueFilter.Label}}</a>{{end}}
-{{if .Horizontal}}<details {{if not .DefaultGrid}}open{{end}}><summary>Choose axes</summary><a href="?matrix={{.Family}}#compare">Reset to variants</a><h3>Columns</h3>{{template "axes" .Horizontal}}<h3>Rows</h3>{{template "axes" .Vertical}}</details>{{end}}</header>
+{{if .Horizontal}}<details class="mx-picker" {{if not .DefaultGrid}}open{{end}}><summary>Choose axes</summary>
+<div class="mx-controls"><form method="get" action="#compare">
+{{range $name,$values:=.Form}}<input type="hidden" name="{{$name}}" value="{{index $values 0}}">{{end}}
+<label>Columns <select name="x">{{template "axes" .Horizontal}}</select></label>
+<label>Rows <select name="y">{{template "axes" .Vertical}}</select></label>
+<button type="submit">Compare</button><a href="?matrix={{.Family}}#compare">Reset</a></form>
 {{if .CompareExamples}}<details><summary>Change example · {{.CompareSelected}}</summary>{{template "chips" .CompareExamples}}</details>{{end}}
+</div></details>{{end}}</header>
 {{if .Grid}}<div class="mx-scroll" role="region" aria-label="Comparison grid" tabindex="0"><table><caption title="{{.Coverage.Gloss}}">Select a cell for evidence<span class="dim">{{if .GridHasOpacity}} · ◇ Not measured: opacity below 1 · Disabled controls are exempt from WCAG text contrast.{{end}}</span></caption><thead><tr><th scope="col">{{if .DefaultGrid}}Variant{{else}}Condition{{end}}</th>{{range .GridHeaders}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
-<tbody>{{range $row:=.Grid}}<tr><th scope="row" class="mx-variant">{{.Label}}</th>{{range $i,$cell:=.Cells}}<td {{if .Issue}}class="mx-issue" data-severity="{{.Severity}}"{{end}}><span class="mx-mobile-heading">{{index $.GridHeaders $i}}</span>{{if .Href}}<a href="{{.Href}}" title="{{.Label}} · {{.Status}}{{with .Detail}} · {{.}}{{end}} · #{{.ID}}" aria-label="{{$row.Label}} · {{.Label}} · {{.Status}}{{if .Issue}} · {{.Severity}} · {{.Warning}}{{end}}{{with .Detail}} · {{.}}{{end}}{{with .Note}} · {{.}}{{end}}">{{template "preview" .}}<span class="mx-label">{{if .Issue}}<span class="mx-warning">{{.Severity}} · {{.Warning}}</span>{{else if or (not .ShotURL) (ne .Status "Isolated")}}{{if not .Missing}}{{.Status}}{{end}}{{end}}{{if eq .Missing "opacity below 1"}}{{template "opacity"}}{{else if .Missing}}<span class="dim">Not measured: {{.Missing}}</span>{{end}}{{if .Note}}<span class="dim">{{.Note}}</span>{{end}}</span></a>{{else}}<span class="dim">{{.Status}}</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
+<tbody>{{range $row:=.Grid}}<tr><th scope="row" class="mx-variant">{{.Label}}</th>{{range $i,$cell:=.Cells}}<td {{if .Issue}}class="mx-issue" data-severity="{{.Severity}}"{{end}}><span class="mx-mobile-heading">{{index $.GridHeaders $i}}</span>{{if .Href}}<a href="{{.Href}}" title="{{.Label}} · {{.Status}}{{if .Issue}} · {{.Warning}}{{end}}{{with .Detail}} · {{.}}{{end}} · #{{.ID}}" aria-label="{{$row.Label}} · {{.Label}} · {{.Status}}{{if .Issue}} · {{.Severity}} · {{.Warning}}{{end}}{{with .Detail}} · {{.}}{{end}}{{with .Note}} · {{.}}{{end}}">{{template "preview" .}}<span class="mx-label">{{if .Issue}}<span class="mx-warning">{{.Severity}} · {{.Warning}}</span>{{else if or (not .ShotURL) (ne .Status "Isolated")}}{{if not .Missing}}{{.Status}}{{end}}{{end}}{{if eq .Missing "opacity below 1"}}{{template "opacity"}}{{else if .Missing}}<span class="dim">Not measured: {{.Missing}}</span>{{end}}{{if .Note}}<span class="dim">{{.Note}}</span>{{end}}</span></a>{{else}}<span class="dim">{{.Status}}</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
 {{else}}No planned comparisons for this family.{{end}}</section>
 {{if .Findings}}<section aria-labelledby="findings"><h2 id="findings">Findings <small>{{len .Findings}}</small></h2>
 {{range .Findings}}{{template "card" .}}{{end}}</section>{{end}}
 <section id="records" tabindex="-1" aria-labelledby="evidence"><h2 id="evidence">Evidence <small>{{len .Rows}}</small></h2>
 <p class="dim">Checks ran in isolation unless marked otherwise. Captures come from the page crawl.{{if .HasOpacity}} ◇ Contrast unavailable due to opacity.{{end}}<br>Synthetic tags show class changes to the named example. Keyboard focus forces both <code>:focus</code> and <code>:focus-visible</code>. Plain <code>:focus</code> tests only the first.</p>
 {{template "chips" (index .Filters 0)}}
-<details {{if or (index .Filters 0 0).Active (index .Filters 0 1).Active}}{{else}}open{{end}}><summary>Filter by variant, state or media</summary>
+<details {{if or .ExtraOnly (index .Filters 0 0).Active (index .Filters 0 1).Active}}{{else}}open{{end}}><summary>Filter by variant, state or media</summary>
 <div class="mx-axes">{{with index .Filters 1}}<div><b>Variant</b>{{template "chips" .}}</div>{{end}}
 {{with index .Filters 2}}<div><b>State</b>{{template "chips" .}}</div>{{end}}
 {{with index .Filters 3}}<div><b>Media</b>{{template "chips" .}}</div>{{end}}</div></details>
 <div class="mx-scroll" role="region" aria-label="State records" tabindex="0"><table aria-label="Evidence by state"><thead><tr><th><div class="mx-row"><span>State · Node detail</span><span>Preview</span><span>CSS changes from base</span><span>Text contrast</span><span>Findings</span></div></th></tr></thead>
-<tbody>{{range .Rows}}<tr id="{{.ID}}">
+<tbody>{{range $i,$row:=.Rows}}{{if .Group}}{{if $i}}</tbody><tbody>{{end}}<tr class="mx-group"><th scope="rowgroup">{{.Group}}</th></tr>{{end}}<tr id="{{.ID}}">
 <td><details><summary class="mx-row" title="{{join .Assignment}}"><span>{{range .Tags}}<span class="mx-tag"><small>{{.Group}}</small> {{.Label}}</span>{{else}}{{.Label}}{{end}}<br>{{.Variant}}{{if .Evidence.Label}} · {{.Evidence.Label}}{{end}}{{if ne .Example.Route "/"}} <span class="dim">({{.Example.Route}})</span>{{end}}
 {{if ne .Status "Isolated"}}<br><span class="mx-pill" data-status="{{.Status}}">{{.Status}}</span>{{if and .Reason (ne .Reason .Status)}} {{.Reason}}{{end}}{{end}}</span>
 {{template "preview" .Preview}}
 <span class="mx-diff">{{if .Assignment}}{{with .InlineDiff}}<code title="{{.}}">{{.}}</code>{{else}}—{{end}}{{else}}—{{end}}</span>
 <span>{{with .Measurement}}{{if .Ratio}}{{printf "%.2f" .Ratio}}:1{{else if eq .ContrastReason "opacity below 1"}}{{template "opacity"}}{{else}}<span class="dim">Not measured: {{.ContrastReason}}</span>{{end}}{{else}}—{{end}}</span>
 <span>{{range .Findings}}<span class="mx-related">{{if .Baseline}}Baseline for {{end}}{{.Title}}{{if eq .Kind "no_match"}} · <code>{{.Rule}}</code>{{end}}</span>{{else}}—{{end}}</span></summary>
-<div class="mx-detail"><strong>{{.Evidence.Name}}</strong> · <code>#{{.ID}}</code>{{if .ShotURL}} · <a href="{{.ShotURL}}">Open original screenshot</a>{{end}}{{if .Clamped}} · Padding clamped at document edge ({{join .Clamped}}){{end}}
+<div class="mx-detail"><strong title="#{{.ID}}">{{.Evidence.Name}}</strong>{{if .ShotURL}} · <a href="{{.ShotURL}}">Open original screenshot</a>{{end}}
+{{if .Clamped}} · Padding clamped at document edge ({{join .Clamped}}){{end}}
 {{range .Findings}}<div class="mx-diagnosis"><strong>{{if .Baseline}}Baseline for {{end}}{{.Title}}</strong> · <a href="#finding-{{.ID}}">View finding</a>
-{{if .Rule}}<div><code>{{.Rule}}{{if .Declaration}} { {{.Declaration}} }{{end}}</code> {{.Location}}</div>{{end}}
 {{if not .Baseline}}<div>{{if eq .Kind "no_match"}}{{.Message}}{{else}}{{.Measured}}{{if .Required}} → {{.Required}} required{{end}}{{end}}</div>{{end}}
-<p>{{.Next}}</p><div>Related examples · {{len .Links}} records</div>{{template "references" .}}</div>{{end}}
-<details><summary>Selector and assignment</summary><code>{{.Example.Selector}}</code>{{range .Assignment}}<div><code>{{.}}</code></div>{{end}}</details>
-<h3>Reachability</h3>{{if and .Measurement .Measurement.TabReachable}}<p>Tab-reachable · checked that the control was visible, enabled, focusable in the accessibility tree and had a nonnegative tabIndex.</p>{{end}}{{if eq .Reachable "captured"}}Observed on the page.{{else if eq .Reachable "model"}}Allowed by the component model.{{else if eq .Reachable "not-in-model"}}Excluded by the component model.{{else}}App-flow reachability unknown. The crawl did not follow a user journey to this state.{{end}}
+{{if .Rule}}<div><code>{{.Rule}}{{if .Declaration}} { {{.Declaration}} }{{end}}</code> {{.Location}}</div>{{end}}
+<p>{{.Next}}</p></div>{{end}}
+{{if or .Base.ShotURL .Preview.ShotURL}}<div class="mx-pair">
+{{if and .Assignment .Base.Number}}<figure><figcaption>Base</figcaption>{{template "preview" .Base}}</figure>{{end}}
+<figure><figcaption>{{.Label}}</figcaption>{{template "preview" .Preview}}</figure></div>{{end}}
+{{if .Findings}}<details><summary>Related examples</summary>{{range .Findings}}{{template "references" .}}{{end}}</details>{{end}}
+<details><summary>Reachability</summary>{{if and .Measurement .Measurement.TabReachable}}<p>Tab-reachable · checked that the control was visible, enabled, focusable in the accessibility tree and had a nonnegative tabIndex.</p>{{end}}{{if eq .Reachable "captured"}}Observed on the page.{{else if eq .Reachable "model"}}Allowed by the component model.{{else if eq .Reachable "not-in-model"}}Excluded by the component model.{{else}}App-flow reachability unknown. The crawl did not follow a user journey to this state.{{end}}
 {{with .CapturedStyle}}<p>Captured style · {{.Color}} on {{.BG}} · {{.Border}} · {{.Font}} · {{.Padding}} · {{.Radius}} · {{.Shadow}} · {{.BGImage}}</p>{{end}}
 {{with .Witness}}<p>Witness <code>{{.Selector}}</code></p>{{end}}
-<h3>Matched rules</h3>{{range .MatchedRules}}<details><summary><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> <span class="dim" title="{{.SourceFile}}">{{.Location}}</span> {{.PseudoElement}}</summary>
+</details><details><summary>Matched rules</summary>{{range .MatchedRules}}<details><summary><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> <span class="dim" title="{{.SourceFile}}">{{.Location}}</span> {{.PseudoElement}}</summary>
 {{range .Declarations}}<div><code>{{.Property}}: {{.Value}}</code></div>{{end}}
 {{if .SourceFile}}<code>{{.SourceFile}}</code> · {{end}}Selector index {{.Index}}{{if .Source}} · Authored rule <code>{{.Source}}</code>{{end}}</details>{{else}}None recorded{{end}}
-<h3>Longhand changes from base</h3>{{range .Diff}}<div><code>{{.}}</code></div>{{else}}No comparable measurement{{end}}
+</details><details><summary>All longhand changes</summary>{{range .Diff}}<div><code>{{.}}</code></div>{{else}}No comparable measurement{{end}}
 {{with .Measurement}}<p>{{printf "%.1f" .Width}} × {{printf "%.1f" .Height}} CSS px · {{if .Ratio}}contrast {{printf "%.2f" .Ratio}}:1 ({{.Foreground}} on {{.Background}}){{else if eq .ContrastReason "opacity below 1"}}{{template "opacity"}}{{else}}Not measured: {{.ContrastReason}}{{end}}</p>
 {{range .Missing}}<p>Unmatched rule · {{requirement .}}</p>{{end}}{{range .Removals}}<div>Removal · {{.Rule}} · {{.Declaration}} · {{.Render}}{{if .Unchanged}} · unchanged{{end}}</div>{{end}}{{end}}
-{{range .Diagnostics}}<p>{{.}}</p>{{end}}</div></details>
+{{range .Diagnostics}}<p>{{.}}</p>{{end}}</details>
+<details><summary>Selector and assignment</summary><code>{{.Example.Selector}}</code>{{range .Assignment}}<div><code>{{.}}</code></div>{{end}}</details></div></details>
 </td></tr>{{end}}</tbody></table></div></section>
 <section id="graph" aria-label="Transitions"><h2>Transitions</h2>
-<p><b>What is this?</b> Each transition changes one condition on the same example, including switching forced colours on or off.</p>
-{{if .Examples}}<p class="dim">Transitions across variants · measured pairs only</p>
-<dl class="mx-counts">{{range .Totals}}<div><dt><small>{{.Group}}</small> {{.Label}}</dt><dd>{{.Count}}</dd></div>{{end}}</dl>
-<details><summary>Change example · {{.Selected}}</summary>{{template "chips" .Examples}}</details>
-{{range .Transitions}}<article class="mx-card" data-severity="{{if .After.Issue}}{{.After.Severity}}{{else}}{{.Before.Severity}}{{end}}"><div><h3>{{.Condition}}</h3>{{if .Before.Issue}}<div><span class="mx-pill" data-status="{{.Before.Severity}}">{{.Before.Severity}}</span> Before · {{.Before.Warning}}</div>{{end}}{{if .After.Issue}}<span class="mx-pill" data-status="{{.After.Severity}}">{{.After.Severity}}</span> <b>{{.After.Warning}}</b>{{end}}{{with .After.Note}}<p>{{.}}</p>{{end}}{{with .Before.Note}}<p>{{.}}</p>{{end}}{{range .Diff}}<div><code>{{.}}</code></div>{{end}}</div>
-<div class="mx-pair"><figure><figcaption><a href="{{.Before.Href}}" title="#{{.Before.ID}}">{{.Before.Label}}</a></figcaption>{{template "preview" .Before}}</figure>
-<figure><figcaption><a href="{{.After.Href}}" title="#{{.After.ID}}">{{.After.Label}}</a></figcaption>{{template "preview" .After}}</figure></div></article>{{end}}
+{{if .Examples}}<p class="dim">Each transition changes one condition · {{.PairScope}}</p>
+<div class="mx-counts">{{range .CountGroups}}<div><b>{{(index . 0).Group}}</b><dl>{{range .}}<div><dt>{{.Label}}</dt><dd>{{.Count}}</dd></div>{{end}}</dl></div>{{end}}</div>
+<details><summary>Change example</summary>{{template "chips" .Examples}}</details>
+{{range .Transitions}}<article class="mx-card" data-severity="{{if .After.Issue}}{{.After.Severity}}{{else}}{{.Before.Severity}}{{end}}"><div><div class="dim">{{$.Selected}}</div><h3>{{.Condition}}</h3>{{if .Before.Issue}}<div><span class="mx-pill" data-status="{{.Before.Severity}}">{{.Before.Severity}}</span> Already in the starting state: {{lower .Before.Warning}}</div>{{end}}{{if .After.Issue}}<span class="mx-pill" data-status="{{.After.Severity}}">{{.After.Severity}}</span> <b>{{.After.Warning}}</b>{{end}}{{if and .After.Note (not .Before.Issue)}}<p>{{.After.Note}}</p>{{end}}{{with .Before.Note}}<p>{{.}}</p>{{end}}{{range .Diff}}<div><code>{{.}}</code></div>{{end}}</div>
+<div class="mx-pair"><figure><figcaption><a href="{{.Before.Href}}" title="{{.Before.Label}} · #{{.Before.ID}}">Start</a></figcaption>{{template "preview" .Before}}</figure>
+<figure><figcaption><a href="{{.After.Href}}" title="{{.After.Label}} · #{{.After.ID}}">End</a></figcaption>{{template "preview" .After}}</figure></div></article>{{end}}
 {{else}}No comparable measured pairs. Check the render reasons above.{{end}}</section>
 </main>{{end}}`
 
@@ -166,6 +179,7 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 .mx-highlights .mx-pill{white-space:nowrap;justify-self:start}
 #matrix .mx-total{display:inline;margin:0 18px 0 0}
 .mx-rendered{margin-right:10px}
+.mx-report .mx-rendered{display:block}
 .mx-accounting:not([open]){display:inline-block}
 #matrix .mx-accounting[open]{margin-top:8px}
 #matrix h1::first-letter,.mx-pair figcaption::first-letter{text-transform:uppercase}
@@ -202,10 +216,16 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 .mx-highlights li{display:grid;grid-template-columns:64px 1fr auto;gap:4px 12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
 .mx-highlights a{text-underline-offset:3px}
 .mx-highlights code{margin-right:12px}
-.mx-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px}
-.mx-counts div{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--soft);padding:6px 10px;border-radius:6px}
+.mx-counts{display:grid;gap:4px;margin:12px 0}
+.mx-counts>div{display:grid;grid-template-columns:64px 1fr;align-items:baseline;background:var(--soft);padding:6px 12px;border-radius:6px}
+.mx-counts b{color:var(--muted)}
+.mx-counts dl,.mx-counts dl div{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0}
+.mx-counts dl div{gap:6px}
 .mx-counts dd{margin:0;font-weight:650}
-.mx-counts small{color:var(--muted);display:inline-block;width:56px}
+#graph .mx-card{align-items:start;grid-template-columns:minmax(0,1fr) 410px;border-left:4px solid var(--line)}
+#graph .mx-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+#graph h3{margin:3px 0}
+@container (width < 840px){#graph .mx-card{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.mx-highlights li{grid-template-columns:max-content 1fr;gap:1px 8px;line-height:1.4;padding:6px 0}.mx-highlights li>div:last-child{grid-column:2}}
 .mx-chips{gap:6px;margin:8px 0 16px}
 .mx-chips a{border:1px solid var(--line);border-radius:16px;padding:5px 12px;text-decoration:none;font-size:13px}
@@ -219,9 +239,10 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 #matrix tr:target,#matrix tr:hover{background:var(--soft)}
 #matrix tr:target{box-shadow:inset 4px 0 var(--accent)}
 #matrix caption{text-align:left;font-weight:600;padding:12px}
-#matrix .mx-detail{width:100%;padding:16px;background:var(--soft);border-radius:8px;margin:10px 0;columns:2 380px;column-gap:32px}
-.mx-detail h3{break-after:avoid}
-.mx-detail p,.mx-detail div{break-inside:avoid}
+#matrix .mx-detail{width:100%;padding:16px;background:var(--soft);border-radius:8px;margin:10px 0;}
+.mx-detail>.mx-pair{max-width:420px;margin:10px 0}
+.mx-detail>details{border-top:1px solid var(--line);padding:6px 0}
+.mx-group th{text-align:left}
 .mx-detail code{white-space:pre-wrap}
 .mx-subject{font-weight:600;text-align:center;margin-bottom:6px}
 .mx-review{border-left:4px solid var(--accent);padding:10px 16px;background:var(--soft)}
@@ -229,9 +250,9 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 .mx-rechecked a{display:grid;grid-template-rows:subgrid;grid-row:span 2;gap:4px;text-align:center;align-items:start;text-wrap:balance}
 .mx-rechecked .mx-frame{height:100%}
 .mx-refs{display:flex;gap:4px 12px;flex-wrap:wrap;font:12px/1.6 ui-monospace,monospace}
-.mx-frame{display:grid;place-items:center;min-height:60px;width:100%;overflow:hidden}
+.mx-frame{display:grid;background:#fff;border-radius:8px;place-items:center;min-height:60px;width:100%;overflow:hidden}
 .mx-shot{clip-path:inset(var(--crop,0))}
-@media(prefers-color-scheme:light){#compare .mx-issue .mx-shot{mix-blend-mode:multiply}}
+
 .mx-shot{position:relative;display:block;overflow:hidden;max-width:100%;border-radius:3px}
 #matrix .mx-shot img{display:block;width:auto;height:auto;max-width:none}
 .mx-variant{overflow-wrap:normal;word-break:keep-all;white-space:nowrap}
@@ -246,7 +267,7 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 #compare caption .dim{font-weight:400}
 #matrix #compare{padding-top:0}
 .mx-grid-title{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 20px}
-.mx-grid-title details[open]{flex-basis:100%;padding:12px;background:var(--soft);border-radius:10px}
+.mx-grid-title>.mx-picker[open]{flex-basis:100%;padding:12px;background:var(--soft);border-radius:10px}
 .mx-grid-title summary{padding:4px 0}
 .mx-grid-title a{font-weight:600}
 #matrix .mx-grid-title h2{margin:0 auto 0 0}
@@ -287,11 +308,15 @@ body:has(#matrix) .top{position:static;background:Canvas;flex-wrap:wrap;gap:4px 
 @container (width < 840px){.mx-card{grid-template-columns:1fr}.mx-scroll td,.mx-scroll th{padding:8px}.mx-pair{max-width:440px}}
 #compare .mx-issue[data-severity="Review"]{background:light-dark(#fff7de,#433319);box-shadow:inset 0 -3px #c18113}
 #compare .mx-issue[data-severity="Review"] a{color:light-dark(#814208,#ffda99)}
-@media(prefers-color-scheme:dark){
-.mx-frame{background:repeating-conic-gradient(#252833 0 25%,#2d313d 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:6px}
-
-
-}
+.mx-title>a{color:var(--accent);text-underline-offset:3px}
+.mx-controls,.mx-controls form,.mx-controls label{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.mx-controls label{gap:6px;font-weight:600}
+.mx-controls :is(select,button){font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;max-width:100%;background:Canvas;color:CanvasText}
+.mx-controls select{width:160px}
+.mx-controls button{background:var(--accent);color:Canvas;cursor:pointer}
+.mx-controls,.mx-controls form,.mx-controls label,.mx-controls details{min-width:0}
+.mx-controls details{flex:1 1 260px}
+@container (width < 560px){.mx-controls label{width:100%;justify-content:space-between}.mx-controls select{width:65%}}
 @media(forced-colors:active){#compare .mx-issue{border:2px solid Highlight}#matrix :focus-visible{outline-color:Highlight}}
 @container (width < 740px){
 #compare .mx-scroll{max-height:none;overflow:visible;scroll-padding:0}

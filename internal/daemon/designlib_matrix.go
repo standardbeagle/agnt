@@ -288,8 +288,8 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			f.Source = designlib.SourcePath(f.Source)
 			if (query.Kind == "" || f.Kind == query.Kind) && (query.Severity == "" || f.Severity == query.Severity) {
 				title := ""
-				if f.Kind == "no_match" {
-					title = designlib.ContextFindingTitle
+				if f.Kind == "no_match" || f.Kind == "no_visible_focus" {
+					title = f.ShortLabel()
 				}
 				findings = append(findings, findingRow{Title: title, Finding: f, Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
 			}
@@ -400,6 +400,8 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			row := map[string]any{"id": f.ID, "family": f.Family, "family_name": f.FamilyName, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
 			if f.Kind == "no_match" {
 				row["message"] = f.Message
+			}
+			if f.Title != "" {
 				row["title"] = f.Title
 			}
 			if f.Status != "" {

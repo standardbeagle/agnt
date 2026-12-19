@@ -328,7 +328,7 @@ func DesignMD(s *Summary, name string) []byte {
 			b.WriteString("No uses above 2px to establish a grid. ")
 			return
 		}
-		fmt.Fprintf(&b, "%.1f%% of uses above 2px align to 4px, below the 85%% threshold. Off-grid examples include %s. ", 100*g.OnGrid, strings.Join(off, ", "))
+		fmt.Fprintf(&b, "%.1f%% of uses above 2px align to 4px, below the 85%% threshold. Off-grid examples include %s. Off-grid means outside the 4px grid. A value can still belong to the design system. ", 100*g.OnGrid, strings.Join(off, ", "))
 	}
 	if len(s.Outliers) == 0 {
 		b.WriteString("No off-system values found. ")
@@ -444,6 +444,7 @@ func DesignMD(s *Summary, name string) []byte {
 		fmt.Fprintf(&b, "- %s · %d %s · omitted from YAML (%s).\n", code(c.Name), c.Uses, plural(c.Uses, "use", "uses"), why)
 	}
 	var appendix bytes.Buffer
+	sampleShown := false
 	if s.Graph != nil {
 		b.WriteString("\n## States\n\n")
 		plans := map[string]PlanOverview{}
@@ -463,7 +464,7 @@ func DesignMD(s *Summary, name string) []byte {
 		for _, c := range s.Components {
 			p := plans[c.Family]
 			if p.SpaceChange != "" {
-				fmt.Fprintf(&b, "- %s · %s.\n", code(c.Name), mdFinding(p.SpaceChange))
+				fmt.Fprintf(&b, "- %s · %s.\n", code(c.Name), mdFinding(strings.TrimSuffix(p.SpaceChange, ".")))
 			}
 			if p.Categories != "" {
 				fmt.Fprintf(&b, "- %s · Untested synthetic combinations by category · %s.\n", code(c.Name), p.Categories)
@@ -485,7 +486,7 @@ func DesignMD(s *Summary, name string) []byte {
 			r := saved.Describe(names)
 			fmt.Fprintf(&b, "%s\n\n", md(r.Summary()))
 			for _, result := range r.Results {
-				fmt.Fprintf(&b, "- %s · %s · %d of %d previous %s passed.\n", code(result.Finding), md(result.Status), result.Passed, result.Previous, plural(result.Previous, "failure", "failures"))
+				fmt.Fprintf(&b, "- %s · %s · %d of %d previous %s resolved.\n", code(result.Finding), md(result.Status), result.Passed, result.Previous, plural(result.Previous, "failure", "failures"))
 				for _, change := range result.Measurements {
 					fmt.Fprintf(&appendix, "- %s · %s · %s → %s\n", code(result.Finding), code("#"+change.EvidenceID), code(change.Previous), code(change.Current))
 				}
@@ -550,6 +551,24 @@ func DesignMD(s *Summary, name string) []byte {
 					records, _ := s.Graph.FamilyEvidence(c.Family)
 					base, states, _ := f.References(records)
 					fmt.Fprintf(&b, " · %d %s\n", len(f.Evidence), plural(len(f.Evidence), "record", "records"))
+					card := describeFinding(f, records, Bases(records), c)
+					fmt.Fprintf(&appendix, "\n**%s**", md(card.Title))
+					if card.StateCell.Number > 0 {
+						fmt.Fprintf(&appendix, " · %s · %s", code(records[card.StateCell.Number-1].Name()), md(card.State))
+					} else if f.Rule != "" {
+						fmt.Fprintf(&appendix, " · %s", code(f.Rule))
+					}
+					if f.Measured != "" {
+						fmt.Fprintf(&appendix, " · %s", md(f.Measured))
+					}
+					if f.Required != "" {
+						fmt.Fprintf(&appendix, " → %s required", md(f.Required))
+					}
+					appendix.WriteString("\n")
+					if !sampleShown && f.ID != "" {
+						fmt.Fprintf(&appendix, "\nInspect this finding with %s.\n", code(fmt.Sprintf("design_library {action: \"states\", finding: %q, detail: \"full\"}", f.ID)))
+						sampleShown = true
+					}
 					mapping, _ := json.Marshal(map[string]any{"finding": f.ID, "baseline_ids": base, "state_ids": states})
 					fmt.Fprintf(&appendix, "\n```json\n%s\n```\n", mapping)
 					if u := f.Untested; u != nil && u.Count > 0 {
@@ -576,7 +595,7 @@ func DesignMD(s *Summary, name string) []byte {
 				if r.Status == "resolved" {
 					status = "resolved since last crawl"
 				}
-				fmt.Fprintf(&b, "- **%s** · %s · %s · %s (%d of %d passed).", code(c.Name), md(r.Title()), code(r.ID), status, r.Rechecked, r.Previous)
+				fmt.Fprintf(&b, "- **%s** · %s · %s · %s (%d of %d resolved).", code(c.Name), md(r.Title()), code(r.ID), status, r.Rechecked, r.Previous)
 				if len(r.Evidence) > 0 {
 					fmt.Fprintf(&appendix, "- %s · %s\n", code(r.ID), refs(c.Family, r.Evidence))
 				}

@@ -426,7 +426,15 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 			if old == nil || old.StateCoverage == nil || c.StateCoverage == nil || old.Possible() == c.Possible() {
 				continue
 			}
-			changes := []string{fmt.Sprintf("Possible states changed from %s to %s", grouped(old.Possible()), grouped(c.Possible()))}
+			before, after := old.Possible(), c.Possible()
+			direction := "changed"
+			if before != "unknown" && after != "unknown" {
+				direction = "rose"
+				if len(before) > len(after) || len(before) == len(after) && before > after {
+					direction = "fell"
+				}
+			}
+			var changes []string
 			if old.Examples != c.Examples {
 				changes = append(changes, fmt.Sprintf("%d → %d examples", old.Examples, c.Examples))
 			}
@@ -444,10 +452,20 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 					changes = append(changes, matrixAxis(d.ID)+" axis added")
 				}
 			}
-			if len(changes) == 1 {
+			if len(changes) == 0 {
 				changes = append(changes, "values or class exclusions changed")
 			}
-			c.SpaceChange = StateText(strings.Join(changes, " · "), 512)
+			rendered := fmt.Sprintf("The crawls rendered %d and %d states respectively.", old.Checked(), c.Checked())
+			if old.Checked() == c.Checked() {
+				rendered = fmt.Sprintf("Both crawls rendered %d %s.", c.Checked(), plural(c.Checked(), "state", "states"))
+			}
+			reason := strings.Join(changes, ", ")
+			if strings.HasPrefix(reason, "plain :focus axis removed") && len(changes) == 1 {
+				reason = "the CSS changed (plain :focus axis removed)"
+			} else {
+				reason = "the model changed (" + reason + ")"
+			}
+			c.SpaceChange = StateText(fmt.Sprintf("Possible combinations %s from %s to %s because %s. %s", direction, grouped(before), grouped(after), reason, rendered), 512)
 		}
 	}
 	if previous == nil {

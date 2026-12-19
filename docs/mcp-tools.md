@@ -866,7 +866,7 @@ agnt cannot verify
 Read the styles and components your app actually renders, check how they change
 during interaction, and export the results to `DESIGN.md`.
 
-[Quickstart](#quickstart) · [State glossary](#state-glossary) · [Findings catalog](#findings-catalog) · [Reference](#reference)
+[Quickstart](#quickstart) · [State glossary](#state-glossary) · [Findings catalogue](#findings-catalogue) · [Reference](#reference)
 
 | In the library | In a `design_library` response |
 |---|---|
@@ -893,14 +893,23 @@ design_library {action: "crawl", states: true}
 design_library {action: "states", detail: "fix"}
 ```
 
-The tool waits 300 seconds by default. If
-`crawl.running` is true, poll `design_library {action: "status"}` until it
+- `wait_seconds` sets how long this call waits for a result (default 300). Use zero to return immediately.
+- `timeout_seconds` sets how long the crawl may run (default 900 with state checks, 300 otherwise).
+
+If `crawl.running` is true, poll `design_library {action: "status"}` until it
 stops. Check `crawl.error` and `gaps` before reading findings.
 
 Open a `view` URL and select **Matrix** for a component. Follow a flagged
 cell to Evidence. After a fix, run `design_library {action: "recheck", finding: "<id>"}`.
 Read `recheck.results` for that fix and `open_findings_remaining` for the
 selected families.
+
+### Reading your first result
+
+- **Variant** means a version of a component seen on a page, such as a ghost button.
+- **Check** means a render of one example under one set of conditions. A measurement can reveal a problem.
+- **Finding** describes the problem. Follow its evidence IDs to compare the base and the affected state.
+- **Next** suggests what to inspect or change. Recheck the finding after your edit.
 
 ### How state checks run
 
@@ -911,8 +920,9 @@ reach your app. A disposable browser renders the captured examples
 in isolation with no network access.
 
 The planner selects up to 64 checks per component and 600 per crawl.
-Allow about one second per check plus page loads. Kiln took 2–6 minutes
-for 3 pages and 125 checks. A crawl that renders states defaults to
+Allow about two seconds per check plus page loads. Kiln took 4 minutes
+20 seconds on a busy runner for 125 checks across 3 pages. Observed times
+ranged from 2 to 6 minutes. A crawl that renders states defaults to
 900 seconds for visits and rendering together. Other crawls and rechecks
 default to 300 seconds. Set `timeout_seconds` to override (maximum 1800).
 
@@ -926,12 +936,12 @@ their checks. Crawl again to discover new examples and findings.
    red hover cells. Select **High · Contrast 1.80:1** on Filter. Expand the
    evidence row for the matched rule at `/kiln.css:21`. The base passes at
    15.52:1. Hover needs 4.50:1.
-2. **Compare**. Choose keyboard focus for columns and forced-colors for rows.
+2. **Compare**. Choose keyboard focus for Columns and forced-colors for Rows, then select **Compare**.
    Choose Filter under **Change example**. Compare forced colours off and
    active. In the original Kiln stylesheet the keyboard-focused button
    looks just like its resting counterpart.
    Select the focus cell and inspect the `outline: none` reset at `/kiln.css:19`.
-   When normal focus is already invisible, the combined cell explains
+   When the check detects no visible focus in normal colours, the combined cell explains
    why the separate forced-colours loss check was skipped.
 3. **Transitions**. Choose **Filter** under **Change example**.
    Follow the transition from base to hover. The text changes to `#b8c2d0`
@@ -1129,11 +1139,14 @@ lists inside `library` in `all`. Read `<list>_total`, `<list>_offset` and
 with more results. Looking up a component by name returns every variant.
 
 The library page at `/__agnt/design-library/` uses a nonce-protected
-stylesheet and same-origin images. Its controls are links and disclosures.
+stylesheet and same-origin images. Choose Columns and Rows, then submit
+the same-origin GET form with **Compare**. The controls work without scripts.
 Use Tab to move between them, Enter to follow links and **Skip to evidence**
 to bypass the grid.
 
-#### Findings catalog
+<a id="findings-catalog"></a>
+
+#### Findings catalogue
 
 High findings flag accessibility problems under the stated checks. Review
 findings need context. Each finding’s `contract` describes its exact test.
@@ -1163,8 +1176,8 @@ definitions. Inline and generated rules may have no file location.
 | `graph_id`, `previous_graph_id`, `graph_version` | Current and preceding graph identifiers and the graph schema. An empty ID means no identified graph was available. |
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
 | `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
-| `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalog](#findings-catalog) kind and `high` or `review`. Coverage totals remain unfiltered. |
-| `detail: "fix"` | Returns paged findings with `id`, `family`, `family_name`, `kind`, `severity`, `measured`, `required`, `next`, `affected` and available `status`, `rule`, `source` and `line`. Includes `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
+| `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalogue](#findings-catalogue) kind and `high` or `review`. Coverage totals remain unfiltered. |
+| `detail: "fix"` | Returns paged findings with `id`, `family`, `family_name`, `kind`, `severity`, `measured`, `required`, `next`, `affected` and available `status`, `rule`, `source` and `line`. Includes `title` for `no_visible_focus` and `no_match`, plus `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
 | `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
 | `findings` | Stable `id`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url` when available. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
@@ -1361,7 +1374,7 @@ All seven button variants received the core checks. Button used its full budget.
 The planner omitted 5,308 synthetic combinations and four other single
 conditions. That accounts for all 5,376 possible states, including the 64
 checked. The Matrix shows 42 core cells (seven variants by six states).
-Evidence includes those and the other 22 checks.
+Select **22 more** to see the remaining checks grouped by kind in Evidence.
 
 In the full crawl before the contrast recheck, changing `.btn:focus` to `.btn:focus-visible`
 with a visible 2px outline resolved all seven keyboard-focus failures.

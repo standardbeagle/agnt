@@ -66,8 +66,11 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	require.Contains(t, string(html), "112.7 × 30.0")
 	require.Contains(t, string(html), "main.css:37")
 	require.Contains(t, string(html), `class="mx-issue" data-severity="High"`)
-	require.Contains(t, string(html), "High · No focus ring")
+	require.Contains(t, string(html), "High · No visible focus")
 	require.Contains(t, string(html), "Baseline for No visible keyboard focus")
+	require.GreaterOrEqual(t, strings.Count(string(html), "no change detected around the control; a scripted or distant indicator is possible"), 8)
+	require.Contains(t, doc, "**No visible keyboard focus** · "+code("Save (/)")+" · keyboard focus · No outline or visible change → Visible keyboard focus required")
+	require.Contains(t, doc, `design_library {action: "states", finding: "`+f.ID+`", detail: "full"}`)
 	require.NotContains(t, string(html), "Finding · #")
 	require.Contains(t, string(html), `?matrix=01234567#`+graph.Evidence[3].StableID())
 	for _, mode := range []string{"fixed", "lost", "different label", "different viewport", "impure", "no delta", "invisible outline", "different assignment"} {
@@ -288,7 +291,7 @@ func TestFinding_NewlyCheckedAndVerificationExport(t *testing.T) {
 	require.Equal(t, "newly_checked", finding.Status)
 	current.Reviews[id] = []Review{{Kind: "no_visible_focus", ID: "oldfocus", Status: "resolved", Previous: 1, Rechecked: 1, Evidence: []int{1}}}
 	doc := string(DesignMD(&Summary{Graph: current, Pages: 1, Components: []Component{{Name: "Button", Family: id}}}, "Example"))
-	for _, s := range []string{"### Review", finding.ID, "#" + hover.StableID(), "oldfocus", "resolved since last crawl", "1 of 1 passed"} {
+	for _, s := range []string{"### Review", finding.ID, "#" + hover.StableID(), "oldfocus", "resolved since last crawl", "1 of 1 resolved"} {
 		require.Contains(t, doc, s)
 	}
 }
@@ -482,7 +485,7 @@ func TestDesignMD_PillRadiiAndExampleSelectors(t *testing.T) {
 	require.Equal(t, "#save", exampleSelector(v))
 }
 
-func TestDesignMD_ScaleReasonsNamesAndGuidance(t *testing.T) {
+func TestStates_DesignMDScaleReasonsNamesAndGuidance(t *testing.T) {
 	g := NewStateGraph()
 	g.Add(graphEvidence())
 	g.Add(graphEvidence("self.keyboard-focus=on"))
@@ -491,7 +494,7 @@ func TestDesignMD_ScaleReasonsNamesAndGuidance(t *testing.T) {
 	g.Skipped[id].StateCoverage = &StateCoverage{NotPlanned: "1004", SyntheticOmitted: "1000", SinglesOmitted: 1}
 	s := &Summary{Graph: g, Pages: 1, Components: []Component{{Name: "button", Family: id, Uses: 2, Pages: 1, Variants: []Variant{{Name: "btn--link", Uses: 2}}}}, Spacing: []Token{{Value: "8px", Uses: 2}}, Radii: []Token{{Value: "5px", Uses: 2}}}
 	doc := string(DesignMD(s, "Demo"))
-	for _, want := range []string{`"btn--link":`, "`btn--link`", "No spacing scale suggested. Fewer than three", "No radius scale suggested. 0.0% of uses above 2px align to 4px, below the 85%", "1 core check omitted · 1,000 untested synthetic combinations · 3 other unplanned checks (bases or single states) | 1,006 modelled states | 1 |", "1 visual variant on 1 page."} {
+	for _, want := range []string{`"btn--link":`, "`btn--link`", "Off-grid means outside the 4px grid. A value can still belong to the design system.", "No spacing scale suggested. Fewer than three", "No radius scale suggested. 0.0% of uses above 2px align to 4px, below the 85%", "1 core check omitted · 1,000 untested synthetic combinations · 3 other unplanned checks (bases or single states) | 1,006 modelled states | 1 |", "1 visual variant on 1 page."} {
 		require.Contains(t, doc, want)
 	}
 	require.NotContains(t, doc, "1 pages")

@@ -59,6 +59,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button"})
 	require.NoError(t, err)
 	require.Equal(t, "button", states["name"])
+	require.Equal(t, "No visible focus", states["findings"].([]any)[0].(map[string]any)["title"])
 	require.Contains(t, states["plan"].(map[string]any)["attainment"], "All 7 real variants")
 	require.Contains(t, states["plan"].(map[string]any)["synthetic_omitted_by_category"], "state + media")
 	require.Contains(t, states["findings"].([]any)[2].(map[string]any)["message"], "5 .card elements on 3 routes; none of the tested examples is inside one")
@@ -330,6 +331,15 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
  getComputedStyle(document.querySelector(".mx-shot")).clipPath.includes("inset")
  })()`, &labels))
 	assert.True(t, labels, "component navigation, measured labels and light preview crop")
+	var extras bool
+	run(chromedp.Evaluate(`document.querySelector(".mx-rendered").innerText==="42 core + 22 more = 64 states rendered"`, &extras))
+	require.True(t, extras)
+	run(chromedp.Click(".mx-rendered a", chromedp.ByQuery),
+		chromedp.WaitReady("#records:target .mx-group", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll("#records tbody tr[id]").length===22 &&
+ document.querySelectorAll("#records .mx-group").length>1`, &extras))
+	assert.True(t, extras, "extra checks link leads to grouped evidence")
+	run(chromedp.Navigate(matrixURL))
 	// Follow the same in-page links as a reader. Scrolling alone would
 	// leave the previous fragment selected in the sticky navigation.
 	selectTab := func(fragment string) {
@@ -353,24 +363,52 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
 	run(chromedp.WaitReady(detail+" details[open]", chromedp.ByQuery))
 	shot("05-node-detail", detail)
+	var ordered bool
+	run(chromedp.Evaluate(`(()=>{
+ const detail=document.querySelector("#records details[open] .mx-detail")
+ return detail.querySelectorAll(".mx-pair figure").length===2 &&
+ [...detail.querySelectorAll(":scope > details > summary")].map(s=>s.innerText).join("|")==="Related examples|Reachability|Matched rules|All longhand changes|Selector and assignment" &&
+ !detail.querySelector("details[open]")
+ })()`, &ordered))
+	assert.True(t, ordered, "one finding and its pair above closed disclosures")
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
 	run(chromedp.Click("#matrix nav a:nth-child(2)", chromedp.ByQuery), chromedp.WaitReady(".mx-grid-title details[open]", chromedp.ByQuery))
 	shot("06-compare", "#compare")
 	var skipped bool
-	run(chromedp.Evaluate(`!document.querySelector("#compare caption").innerText.includes("opacity") && document.querySelector("#compare").innerText.includes("Focus loss check skipped") && document.querySelector("#compare>details summary").innerText.includes(document.querySelector('.mx-card .mx-subject').innerText)`, &skipped))
+	run(chromedp.Evaluate(`!document.querySelector("#compare caption").innerText.includes("opacity") && document.querySelector("#compare").innerText.includes("Focus loss check skipped") && document.querySelector("#compare .mx-controls details summary").innerText.includes(document.querySelector('.mx-card .mx-subject').innerText)`, &skipped))
 	assert.True(t, skipped, "forced colours needs a visible normal focus indicator")
+	var axis string
+	run(chromedp.Evaluate(`(()=>{
+ const form=document.querySelector(".mx-controls form"), x=form.elements.x,y=form.elements.y;
+ const disabled=(select,value)=>[...select.options].some(o=>o.value===value && o.disabled);
+ if(!disabled(x,y.value)||!disabled(y,x.value)) return "";
+ const hover=[...x.options].find(o=>o.text==="hover");
+ x.value=hover.value;
+ return x.value;
+ })()`, &axis))
+	require.NotEmpty(t, axis)
+	run(chromedp.Click(".mx-controls button", chromedp.ByQuery),
+		chromedp.WaitReady(`#compare select[name=x] option[value="`+axis+`"][selected]`, chromedp.ByQuery))
 	run(chromedp.Navigate(matrixURL))
 	selectTab("#graph")
 	shot("07-graph", "#graph")
 	var aligned bool
 	run(chromedp.Evaluate(`(()=>{
 		document.querySelector("#graph").scrollIntoView();
+ const frames=[...document.querySelectorAll("#graph article")].map(card=>{
+ const frame=card.querySelector(".mx-frame").getBoundingClientRect();
+ return [frame.left,frame.top-card.getBoundingClientRect().top];
+ });
+ if(!frames.every(([x,y])=>Math.abs(x-frames[0][0])<1 && Math.abs(y-frames[0][1])<1)) return false;
  const aligned = cells => {
 			const tops=[...cells].map(cell=>cell.getBoundingClientRect().top);
 			return !tops.length || Math.max(...tops)-Math.min(...tops)<1;
 		};
 		return [...document.querySelectorAll('#graph .mx-pair, #compare tbody tr')].every(row=>aligned(row.querySelectorAll('.mx-frame')))
-			&& document.querySelector('.mx-space').textContent.includes('5,308 untested synthetic combinations')
+			&& document.querySelector('#graph').innerText.includes("Keyboard focus → with forced colours")
+ && document.querySelector('#graph').innerText.includes("Already in the starting state: no visible focus")
+ && document.querySelector('#graph').innerText.includes("measured pairs across all 7 variants")
+ && document.querySelector('.mx-space').textContent.includes('5,308 untested synthetic combinations')
 			&& document.querySelector('.mx-categories').textContent.includes('state + media')
 			&& document.querySelectorAll('#compare .mx-marker').length===14
 			&& document.querySelector('#compare').textContent.split('Not measured: opacity below 1').length===2
@@ -408,7 +446,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
       document.querySelector("#compare caption").getBoundingClientRect().height < 72 &&
       getComputedStyle(document.querySelector("#compare .mx-shot")).clipPath.includes("inset") &&
-      getComputedStyle(document.querySelector("#compare .mx-frame")).backgroundImage.includes("conic-gradient") &&
+      [...document.querySelectorAll("#compare .mx-frame")].every(e=>getComputedStyle(e).backgroundImage==="none" && getComputedStyle(e).backgroundColor==="rgb(255, 255, 255)") &&
       document.querySelector("#compare tbody").getBoundingClientRect().top < 440 &&
       matchMedia("(prefers-color-scheme: dark)").matches`, &fits),
 			chromedp.Evaluate(`(()=>{

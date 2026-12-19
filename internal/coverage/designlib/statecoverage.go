@@ -345,32 +345,60 @@ func (c *StateCounts) Exhausted() bool {
 	return c.Planned == MaxFamilyEvidence || c.Checks != nil && c.Planned+c.Checks.Removals >= MaxFamilyEvidence
 }
 
+// The same partition drives the coverage sum and the Evidence filter.
+func coreAssignment(a Assignment) bool {
+	if len(a) == 0 {
+		return true
+	}
+	if len(a) != 1 {
+		return false
+	}
+	switch a[0] {
+	case "self.keyboard-focus=on", "self.pseudo.hover=on", "self.pseudo.disabled=on", "self.attr.aria-disabled==true", "media.forced-colors=active":
+		return true
+	}
+	return false
+}
+
+func extraKind(e Evidence) string {
+	if e.Origin != "rendered" || !e.Measured() || coreAssignment(e.Assignment) {
+		return ""
+	}
+	for _, part := range e.Assignment {
+		if strings.HasPrefix(part, "self.class.") {
+			return "Modifiers"
+		}
+	}
+	for _, part := range e.Assignment {
+		if strings.HasPrefix(part, "media.") && len(e.Assignment) > 1 {
+			return "Media pairs"
+		}
+	}
+	if len(e.Assignment) > 1 {
+		return "Combined interactions"
+	}
+	if e.Witness != nil {
+		return "Rule experiments"
+	}
+	return "Other conditions"
+}
+
 // Only count isolated checks on the observed variants. A planned probe
 // that failed to render or suffered interference cannot support "all".
 func coreSummary(component Component, n *StateCounts, records []Evidence) string {
 	if n == nil || n.StateCoverage == nil || n.Planned == 0 {
 		return ""
 	}
-	// Count the same base and single-condition cells shown in the grid.
 	cells := map[string]map[string]bool{}
 	for _, e := range records {
-		if e.Origin != "rendered" || len(e.Assignment) > 1 {
+		if e.Origin != "rendered" || !coreAssignment(e.Assignment) {
 			continue
-		}
-		key := ""
-		if len(e.Assignment) == 1 {
-			key = e.Assignment[0]
-			switch key {
-			case "self.keyboard-focus=on", "self.pseudo.hover=on", "self.pseudo.disabled=on", "self.attr.aria-disabled==true", "media.forced-colors=active":
-			default:
-				continue
-			}
 		}
 		fp := e.Example.BaseFP
 		if cells[fp] == nil {
 			cells[fp] = map[string]bool{}
 		}
-		cells[fp][key] = e.Render == "pure" && e.Measurement != nil
+		cells[fp][strings.Join(e.Assignment, "")] = e.Render == "pure" && e.Measurement != nil
 	}
 	total, variants, planned, measured := len(component.Variants), 0, 0, 0
 	for _, v := range component.Variants {
@@ -395,9 +423,10 @@ func coreSummary(component Component, n *StateCounts, records []Evidence) string
 	return fmt.Sprintf("%s · %d of %d core %s", label, measured, planned, plural(planned, "check", "checks"))
 }
 
-const SpaceExplanation = "We count untested combinations from every class × state × media choice allowed for each example, most of which no page contains."
+const SpaceExplanation = "Some combinations may never appear in your app. The count includes every allowed mix of classes, states and media conditions for each example."
 
 type PlanOverview struct {
+	CoreRendered, Extra                             int
 	Rendered                                        int
 	Exclusive                                       []string
 	Core, Model, Omissions, Categories, SpaceChange string
@@ -421,6 +450,12 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 		p.Core = "No checks planned"
 	}
 	p.Rendered = n.Checked()
+	for _, e := range records {
+		if extraKind(e) != "" {
+			p.Extra++
+		}
+	}
+	p.CoreRendered = p.Rendered - p.Extra
 	p.Isolated = n.RenderedPure
 	p.Disclosure = "How we counted"
 	p.Model = grouped(n.Possible()) + " modelled " + countNoun(n.Possible(), "state")

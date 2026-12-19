@@ -13,7 +13,7 @@ func (f Finding) ShortLabel() string {
 	case "contrast":
 		return "Contrast " + f.Measured
 	case "no_visible_focus":
-		return "No focus ring"
+		return "No visible focus"
 	case "no_match":
 		return ContextFindingTitle
 	case "forced_colours":
@@ -59,7 +59,7 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 	}
 	for _, i := range f.Evidence {
 		ref := records[i].StableID()
-		link := matrixLink{Label: records[i].Name() + " · " + matrixState(records[i].Assignment) + " #" + ref, Href: fmt.Sprintf("?matrix=%s#%s", id, ref)}
+		link := matrixLink{Label: records[i].Name() + " · " + matrixState(records[i].Assignment), Raw: "#" + ref, Href: fmt.Sprintf("?matrix=%s#%s", id, ref)}
 		card.Links = append(card.Links, link)
 		e := records[i]
 		if f.Kind == "contrast" && (e.Measurement == nil || e.Measurement.Ratio == 0 || e.Measurement.Ratio >= e.Measurement.Threshold) {

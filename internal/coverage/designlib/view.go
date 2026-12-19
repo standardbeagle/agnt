@@ -14,7 +14,7 @@ import (
 
 // The library page is served by the dev proxy at ViewPath to trusted
 // callers only. It runs no script: the CSP allows one nonce'd stylesheet and
-// same-origin images (the component screenshots), nothing else.
+// same-origin images and form submissions (the comparison axes).
 const (
 	ViewPath  = "/__agnt/design-library/"
 	ShotsPath = "/__agnt/design-library/shot/"
@@ -22,7 +22,7 @@ const (
 
 // ViewCSP is the page's Content-Security-Policy for a nonce.
 func ViewCSP(nonce string) string {
-	return "default-src 'none'; img-src 'self'; style-src 'nonce-" + nonce + "'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+	return "default-src 'none'; img-src 'self'; style-src 'nonce-" + nonce + "'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 }
 
 // Page-authored values reach the stylesheet only through these checks: no
@@ -510,8 +510,8 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		}
 		return s[:n] + "…"
 	},
-	"plural":  plural,
-	"grouped": grouped, "axisGroups": axisGroups, "spaceExplanation": func() string { return SpaceExplanation },
+	"plural": plural,
+	"lower":  strings.ToLower, "grouped": grouped, "axisGroups": axisGroups, "spaceExplanation": func() string { return SpaceExplanation },
 	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
 	"join": func(l []string) string { return strings.Join(l, ", ") },
 }).Parse(viewHTML + matrixHTML))
@@ -587,7 +587,7 @@ h2{font-size:20px;margin:0 0 4px}
 .comp header h3{margin:0;font-size:16px}
 .variants{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0}
 .var{padding:14px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
-.stage{display:flex;align-items:center;justify-content:center;min-height:96px;background:repeating-conic-gradient(#f3f4f6 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:10px;overflow:hidden}
+.stage{display:flex;align-items:center;justify-content:center;min-height:96px;background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:10px;overflow:hidden}
 .stage img{max-width:100%;max-height:160px;display:block}
 .fallback{padding:8px 16px;font-size:13px}
 .stage{position:relative}
@@ -621,7 +621,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 @media(prefers-color-scheme:dark){
 :root{color-scheme:dark;--ink:#f4f5fa;--muted:#bdc3d0;--soft:#262937;--line:#414758;--accent:#cbcaff;--ok:#ace5bf;--okbg:#173728;--bad:#ffbeb8;--badbg:#48262a}
 body,.top{background:#181a22}
-.stage{background:#717171;border-color:#919191}
+.stage{border-color:var(--line)}
 .recon{background:var(--soft);color:var(--ink);padding:2px 4px;border-radius:3px}
 }
 @media (max-width:800px){.wrap{grid-template-columns:minmax(0,1fr);padding:0 14px 40px}.side{display:none}.top{padding:10px 14px;flex-wrap:wrap;gap:2px 12px;position:static}.bars .row{grid-template-columns:80px 1fr 1fr}.bars .bar{max-width:100%}.wrap main{overflow-wrap:anywhere}.wrap table{display:block;overflow:auto}.type .row{grid-template-columns:1fr}}
@@ -669,7 +669,7 @@ const viewHTML = `<!DOCTYPE html>
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
 {{with .Total}}<p><strong>{{.Findings}} {{plural .Findings "finding" "findings"}} · {{.Pure}} {{plural .Pure "state" "states"}} checked in isolation</strong>{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
 {{range $.Components}}{{$c:=$.S.Crawl.StateCoverage $.S.Graph .Family}}<div class="plan"><strong><a href="?matrix={{.Family}}#matrix">{{.Name}} →</a></strong><div>{{if .Plan.Core}}{{.Plan.Core}}{{if $c.Findings}} · <b>{{$c.Findings}} {{plural $c.Findings "finding" "findings"}}</b>{{end}}
-<br><span class="dim">{{.Plan.Rendered}} {{plural .Plan.Rendered "state" "states"}} rendered</span>
+<br>{{template "rendered" .}}
 <details class="mx-accounting"><summary>{{.Plan.Disclosure}}</summary>{{template "counts" .Plan}}</details>{{else}}{{$c.ReasonsText}}{{end}}</div></div>{{end}}
 <details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}</details>
 </section>{{end}}
