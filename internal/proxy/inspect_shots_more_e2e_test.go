@@ -106,7 +106,16 @@ func requirePaletteClearOfSiblings(t *testing.T, ctx context.Context, id string)
 	evalJSON(ctx, t, fmt.Sprintf(`var item = __i.page(%q), palette = __i.croot().querySelector('#__devtool-palette');
 	  if (!palette || __i.cw().getComputedStyle(palette).visibility === 'hidden') return ['missing palette'];
 	  var p = palette.getBoundingClientRect();
-	  if (!p.width || !p.height) return ['empty palette'];
+	  if (!p.width || !p.height || !Array.from(palette.querySelectorAll('[data-palette-ctl]')).some(function(ctl) {
+	    return ctl.offsetWidth && ctl.offsetHeight;
+	  })) return ['empty palette'];
+	  // The pinned panel itself covers siblings. A docked palette must
+	  // stay inside it, while a floating palette must clear each sibling.
+	  if (palette.closest('[data-palette-home]')) {
+	    var panel = __i.panel().getBoundingClientRect();
+	    return p.left >= panel.left && p.right <= panel.right && p.top >= panel.top && p.bottom <= panel.bottom ?
+	      [] : ['palette outside panel'];
+	  }
 	  return Array.from(item.parentElement.children).filter(function(node) {
 	    var r = node.getBoundingClientRect();
 	    return node !== item && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top;

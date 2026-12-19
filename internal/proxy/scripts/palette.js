@@ -1068,6 +1068,10 @@
         return;
       }
       place(false);
+      // A failed float must stay visible even if the first ResizeObserver
+      // callback marks the header short after we've already docked.
+      var quick = mount.querySelector('[data-quick-toggle][aria-expanded=false]');
+      if (quick) quick.click();
       // A layout move can replace a blocked source with a visible copy.
       var blocked = visualTarget(element);
       palette.retryFloat = function() {

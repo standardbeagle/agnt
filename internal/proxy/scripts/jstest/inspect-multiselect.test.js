@@ -1094,6 +1094,11 @@ describe('Multi-select quick palette positioning', () => {
     await tick(10);
     const pal = t.root.querySelector('#__devtool-palette');
     expect(pal.parentElement.hasAttribute('data-palette-home')).toBe(true);
+    // The first header resize can arrive after placement has already failed.
+    const header = t.panel().querySelector('[data-inspect-header]');
+    header.setAttribute('data-short', '');
+    expect(header.querySelector('[data-quick-toggle]').getAttribute('aria-expanded')).toBe('true');
+    expect(pal.querySelector('[data-palette-ctl]')).toBeTruthy();
     expect(t.panel().querySelector('[data-palette-float]').getAttribute('aria-pressed')).toBe('false');
     expect(t.root.querySelector('[data-palette-pill],[data-palette-slot]')).toBeNull();
     t.panel().querySelector('[data-scope-picker]').click();
