@@ -105,13 +105,13 @@ globalThis.renderState = (() => {
     if (root.querySelector(selector) || !sheet.cssRules[0]?.style.inlineSize) return false;
     let parent=parentOf(c);
     while (parent && ['contents','inline'].includes(getComputedStyle(parent).display)) parent=parentOf(parent);
-    if (!parent) return false;
+    if (!parent && c!==document.documentElement) return false;
     const padding=s=>parseFloat(s.paddingLeft)+parseFloat(s.paddingRight);
     const edges=s=>padding(s)+parseFloat(s.borderLeftWidth)+parseFloat(s.borderRightWidth);
     const s=getComputedStyle(c);
     const extra=s.boxSizing==='border-box' ? edges(s) : 0;
     const available=Math.floor(Math.min(viewport(document).clientWidth,
-      parent.clientWidth-padding(getComputedStyle(parent)))-edges(s));
+      parent ? parent.clientWidth-padding(getComputedStyle(parent)) : viewport(document).clientWidth)-edges(s));
     const upper=Math.max(lo,Math.min(hi,available));
     const requested=Math.round((lo+upper)/2);
     const size=String(requested+extra);
@@ -128,7 +128,7 @@ globalThis.renderState = (() => {
       const actual=getComputedStyle(c);
       const width=parseFloat(actual.inlineSize)-(actual.boxSizing==='border-box' ? edges(actual) : 0);
       return unique() && c.isConnected && actual.writingMode==='horizontal-tb' &&
-        Math.abs(width-requested)<=1/64 && Math.abs(c.clientWidth-padding(actual)-requested)<=0.5+1/64;
+        Math.abs(width-requested)<=1/64 && (c===document.documentElement || Math.abs(c.clientWidth-padding(actual)-requested)<=0.5+1/64);
     }]);
     return unique();
   }
@@ -272,6 +272,20 @@ globalThis.renderState = (() => {
   // position, and only paired when the entire group can be accounted for.
   const owners=new Map();
   function bindSheet(id,node) { owners.set(id,node.sheet); }
+  function bindAdopted(id,text) {
+    const parsed=new CSSStyleSheet();
+    parsed.replaceSync(text);
+    const rules=Array.from(parsed.cssRules,r=>r.cssText);
+    const candidates=new Set();
+    for (const root of roots) for (const sheet of root.adoptedStyleSheets) {
+      if (sheet===freeze || sizeSheets.has(sheet) || sheet.disabled) continue;
+      if (rules.length===sheet.cssRules.length && rules.every((r,i)=>r===sheet.cssRules[i].cssText))
+        candidates.add(sheet);
+    }
+    if (candidates.size!==1) return false;
+    owners.set(id,candidates.values().next().value);
+    return true;
+  }
   // A removal changes the sheet digest. Keep the preceding witness's
   // identities for that edit, but still resolve the live matching rules.
   let identify;
@@ -284,8 +298,8 @@ globalThis.renderState = (() => {
       if (depth>64 || --remaining<0) throw Error('rule budget');
       const id=identify(sheet), lists=new Map();
       index.set(sheet,lists);
-      if (sheet.href || !sheet.ownerNode) {
-        const url=sheet.href || '';
+      if (sheet.href) {
+        const url=sheet.href;
         byURL.set(url,byURL.has(url) ? null : sheet);
       }
       function walk(rules,path,depth) {
@@ -334,6 +348,9 @@ globalThis.renderState = (() => {
         else if (r instanceof CSSContainerRule) path.push('@container '+r.conditionText);
         else if (r instanceof CSSSupportsRule) path.push('@supports '+r.conditionText);
         else if (r instanceof CSSLayerBlockRule) path.push(('@layer '+r.name).trim());
+        else if (globalThis.CSSScopeRule && r instanceof CSSScopeRule)
+          path.push('@scope'+(r.start ? ' ('+r.start+')' : '')+(r.end ? ' to ('+r.end+')' : ''));
+        else if (globalThis.CSSStartingStyleRule && r instanceof CSSStartingStyleRule) path.push('@starting-style');
         else if (r instanceof CSSStyleRule) path.push(r.selectorText);
         else return null;
       }
@@ -475,9 +492,9 @@ globalThis.renderState = (() => {
           if (n===el) subjectTransform=true;
           else transformed=true;
         }
-        const paint=/\b(paint|strict|content)\b/.test(s.contain);
+        const paint=s.contentVisibility==='auto' || /\b(paint|strict|content)\b/.test(s.contain);
         if (fixed && (paint || /\blayout\b/.test(s.contain) || s.filter!=='none' ||
-            s.backdropFilter!=='none' || s.contentVisibility==='auto' ||
+            s.backdropFilter!=='none' ||
             /\b(transform|filter|perspective|contain|translate|rotate|scale)\b/.test(s.willChange))) fixed=false;
         const escapes=fixed;
         if (s.position==='fixed') fixed=true;
@@ -507,7 +524,8 @@ globalThis.renderState = (() => {
     const clipped=uncertain || r.left+ox<left || r.top+oy<top || r.right+ox>right || r.bottom+oy>bottom;
     return {x:r.x+ox+parent.scrollX, y:r.y+oy+parent.scrollY,
       left:left+parent.scrollX,top:top+parent.scrollY,right:right+parent.scrollX,bottom:bottom+parent.scrollY,
-      docWidth:parent.document.documentElement.scrollWidth,docHeight:parent.document.documentElement.scrollHeight,
+      docLeft:ox-scrollX+parent.scrollX,docTop:oy-scrollY+parent.scrollY,
+      docWidth:doc.scrollWidth,docHeight:doc.scrollHeight,
       invisible:!el.checkVisibility({visibilityProperty:true,opacityProperty:true}),hasFrame:hasFrame(el),transformed,subjectTransform,hitX:r.x+ox,hitY:r.y+oy,
       width:r.width,height:r.height,inside,intersects,clipped,viewport:innerWidth,connected:el.isConnected};
   }
@@ -546,7 +564,7 @@ globalThis.renderState = (() => {
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
       return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
     },
-    watch, motion, containers, coveringSelector, bindSheet, ruleSources,
+    watch, motion, containers, coveringSelector, bindSheet, bindAdopted, ruleSources,
     get element(){return el;}, forced, apply, canonicalRules, verify, settle, geometry
   };
 })();

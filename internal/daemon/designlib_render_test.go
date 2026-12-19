@@ -7,7 +7,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -116,24 +115,37 @@ func TestStates_SealDispatch(t *testing.T) {
 }
 
 func TestStates_SealBeforeChildResume(t *testing.T) {
-	g := guardedCrawl("http://app.test", func(string) {}, func(string) {})
-	g.seal("sealed", func(string, string) {})
-	socket := &scriptedGuardSocket{events: []string{
-		`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"browserContextId":"sealed","targetId":"t","type":"iframe"},"waitingForDebugger":true}}`,
-	}}
-	// Fetch, Network, Runtime, binding, Page, script, auto-attach, offline,
-	// and bypass must all be acknowledged before runIfWaitingForDebugger.
-	for id := 2; id <= 10; id++ {
-		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, id))
+	for _, tc := range []struct {
+		kind  string
+		steps []string
+	}{
+		{"iframe", []string{"Fetch.enable", "Network.enable", "Runtime.enable", "Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Target.setAutoAttach"}},
+		{"service_worker", []string{"Fetch.enable", "Target.setAutoAttach", "Runtime.enable", "Network.enable"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			steps := append(tc.steps, "Network.emulateNetworkConditions", "Network.setBypassServiceWorker", "Runtime.runIfWaitingForDebugger")
+			for ack := 0; ack < len(steps); ack++ {
+				g := guardedCrawl("http://app.test", nil, nil)
+				g.seal("sealed", func(string, string) {})
+				socket := &scriptedGuardSocket{events: []string{fmt.Sprintf(`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"browserContextId":"sealed","targetId":"t","type":%q,"url":"chrome-extension://component/background.js"},"waitingForDebugger":true}}`, tc.kind)}}
+				for i := range ack {
+					socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i+2))
+				}
+				require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+				require.Len(t, socket.sent, ack+2)
+				require.Contains(t, socket.sent[0], `"waitForDebuggerOnStart":true`)
+				require.Contains(t, socket.sent[ack+1], steps[ack])
+				require.Equal(t, ack == len(steps)-1, g.session("s").isReady())
+				require.Equal(t, ack == len(steps)-1, g.session("s").sealed.Load())
+				if ack == len(steps)-1 {
+					require.Contains(t, socket.sent[ack], `"bypass":true`)
+					require.Contains(t, socket.sent[ack-1], `"offline":true`)
+				} else {
+					require.NotContains(t, strings.Join(socket.sent, ""), "Runtime.runIfWaitingForDebugger")
+				}
+			}
+		})
 	}
-	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
-	require.Len(t, socket.sent, 11)
-	require.Contains(t, socket.sent[0], `"waitForDebuggerOnStart":true`)
-	require.Contains(t, socket.sent[1], "Fetch.enable")
-	require.Contains(t, socket.sent[7], `"waitForDebuggerOnStart":true`)
-	require.Contains(t, socket.sent[8], `"offline":true`)
-	require.Contains(t, socket.sent[9], `"bypass":true`)
-	require.Contains(t, socket.sent[10], "Runtime.runIfWaitingForDebugger")
 }
 
 func TestStates_RenderAttributeOperations(t *testing.T) {
@@ -300,7 +312,7 @@ func TestStates_SealBarrier(t *testing.T) {
 			if strings.HasSuffix(kind, "_worker") {
 				g.attachRenderTarget("child", "", &target.Info{TargetID: "w", Type: kind, URL: "https://cross-origin.test/worker.js"}, send)
 			} else {
-				child := g.attachRenderTarget("child", "main", &target.Info{TargetID: "frame", Type: "iframe"}, send)
+				child := g.attachRenderTarget("child", "main", &target.Info{BrowserContextID: "c", TargetID: "frame", Type: "iframe"}, send)
 				if kind != "unready" {
 					close(child.ready)
 				} else {
@@ -489,7 +501,7 @@ func TestStates_SealWaitsForAttachment(t *testing.T) {
 		send := func(_, _ string, _ any, _ *target.Info, done func() error) error { return done() }
 		main := g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "ctx", TargetID: "page", Type: "page"}, send)
 		close(main.ready)
-		child := g.attachRenderTarget("child", "main", &target.Info{TargetID: "frame", Type: "iframe"}, send)
+		child := g.attachRenderTarget("child", "main", &target.Info{BrowserContextID: "ctx", TargetID: "frame", Type: "iframe"}, send)
 		result := make(chan error, 1)
 		go func() { result <- g.sealChildren(t.Context(), "ctx", "page") }()
 		synctest.Wait()
@@ -499,7 +511,7 @@ func TestStates_SealWaitsForAttachment(t *testing.T) {
 		require.True(t, child.sealed.Load())
 
 		// The same deadline bounds setup as well as CDP acknowledgements.
-		pending := g.attachRenderTarget("pending", "main", &target.Info{TargetID: "worker", Type: "worker"}, send)
+		pending := g.attachRenderTarget("pending", "main", &target.Info{BrowserContextID: "ctx", TargetID: "worker", Type: "worker"}, send)
 		started := time.Now()
 		require.ErrorIs(t, g.sealChildren(t.Context(), "ctx", "page"), errSealIncomplete)
 		require.Equal(t, 5*time.Second, time.Since(started))
@@ -569,7 +581,7 @@ func TestStates_SealWorkerAcknowledgement(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		g := guardedCrawl("http://app.test", nil, nil)
 		id := cdp.BrowserContextID("render")
-		g.rendering.Store(id, new(atomic.Bool))
+		g.rendering.Store(id, new(renderStatus))
 		g.seal(id, func(string, string) {})
 		socket := &scriptedGuardSocket{events: []string{
 			`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"type":"worker","targetId":"w","browserContextId":"render"},"waitingForDebugger":true}}`,
@@ -583,7 +595,8 @@ func TestStates_SealWorkerAcknowledgement(t *testing.T) {
 			require.ErrorIs(t, err, io.EOF)
 			require.Contains(t, socket.sent[7], "__agntSealChannels()")
 		} else {
-			require.ErrorContains(t, err, "channel guard unavailable")
+			require.ErrorIs(t, err, io.EOF)
+			require.ErrorIs(t, g.sealChildren(t.Context(), id, "w"), errSealIncomplete)
 		}
 		require.False(t, g.session("w").isReady())
 		require.NotContains(t, strings.Join(socket.sent, "\n"), "Runtime.runIfWaitingForDebugger")
@@ -611,10 +624,21 @@ func TestStates_RenderDiagnosticLimit(t *testing.T) {
 		e.Diagnostics = append(e.Diagnostics, fmt.Sprintf("impure: reason %d", i))
 		e.MatchedRules = append(e.MatchedRules, designlib.MatchedRule{Selector: strings.Repeat(">", 200)})
 	}
+	// Refusal cleanup precedes sizing. Discarded matched rules must
+	// never displace the actual reason or the last diagnostic.
+	refused := e
+	finalizeEvidence(&refused)
+	require.Equal(t, "not_rendered: covered", refused.Render)
+	require.Empty(t, refused.MatchedRules)
+	require.Len(t, refused.Diagnostics, 16)
+	require.Equal(t, "impure: reason 15", refused.Diagnostics[15])
+	require.True(t, refused.FitsStorage())
+
+	e.Render = "impure: page mutated"
 	finalizeEvidence(&e)
 	require.Equal(t, "not_rendered: evidence budget", e.Render)
 	require.Len(t, e.Diagnostics, 16)
-	require.Equal(t, "not_rendered: covered", e.Diagnostics[0])
+	require.Equal(t, "impure: page mutated", e.Diagnostics[0])
 	require.NotNil(t, e.Witness)
 	require.Equal(t, "hover", e.Env.Media["hover"])
 	require.True(t, e.FitsStorage())
@@ -649,7 +673,7 @@ func TestStates_InvalidWitnessAccounting(t *testing.T) {
 
 func TestStates_SealWorkerException(t *testing.T) {
 	g := guardedCrawl("http://app.test", nil, nil)
-	g.rendering.Store(cdp.BrowserContextID("c"), new(atomic.Bool))
+	g.rendering.Store(cdp.BrowserContextID("c"), new(renderStatus))
 	g.seal("c", func(string, string) {})
 	socket := &scriptedGuardSocket{events: []string{
 		`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"type":"worker","targetId":"w","browserContextId":"c"},"waitingForDebugger":true}}`,
@@ -658,7 +682,133 @@ func TestStates_SealWorkerException(t *testing.T) {
 		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
 	}
 	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`, `{"id":8,"result":{"result":{"value":true},"exceptionDetails":{}}}`)
-	require.ErrorContains(t, g.serve(socket, "root", make(chan struct{})), "channel guard unavailable")
+	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+	require.ErrorIs(t, g.sealChildren(t.Context(), "c", "w"), errSealIncomplete)
 	require.False(t, g.session("w").isReady())
 	require.NotContains(t, strings.Join(socket.sent, "\n"), "Runtime.runIfWaitingForDebugger")
+}
+
+func TestStates_RenderTaintedBase(t *testing.T) {
+	for _, reason := range []string{"impure: page mutated", "impure: unstable pixels", "impure: the page made a request"} {
+		r := stateRenderer{visitor: &designVisitor{}, base: renderSample{evidence: designlib.Evidence{Render: reason, Longhands: map[string]string{"color": "red"}}, png: []byte{1}, sheetDigest: "sheet"}}
+		b := Bundle{states: []renderState{{assignment: designlib.NewAssignment("a=b")}}}
+		e := r.renderBundle(t.Context(), b)[0]
+		require.Equal(t, "not_rendered: baseline unavailable", e.Render)
+		require.Contains(t, e.Diagnostics, reason)
+		r.base.evidence.Render = "not_rendered: not visible"
+		r.base.evidence.Diagnostics = []string{reason}
+		require.False(t, r.base.usable())
+	}
+}
+
+func TestStates_RenderRuleAttribution(t *testing.T) {
+	original := designlib.MatchedRule{RuleKey: "key", Source: "sheet.0", Selector: ".btn", SourceFile: "app.css", Line: 9, Declarations: []designlib.Declaration{{Value: strings.Repeat("x", designlib.MaxEvidenceBytes)}}}
+	e := designlib.Evidence{Render: "pure", MatchedRules: []designlib.MatchedRule{original}}
+	finalizeEvidence(&e)
+	require.Equal(t, "pure", e.Render)
+	require.Empty(t, e.MatchedRules[0].Declarations)
+	require.True(t, sameRuleIdentity(e.MatchedRules, []designlib.MatchedRule{original}))
+	e.MatchedRules[0].Source = "sheet.1"
+	require.False(t, sameRuleIdentity(e.MatchedRules, []designlib.MatchedRule{original}))
+}
+
+func TestStates_RenderRefusalRoundTrip(t *testing.T) {
+	a := designlib.NewAssignment("self.keyboard-focus=on")
+	rule := designlib.MatchedRule{Selector: ".btn"}
+	e := designlib.Evidence{Assignment: a, Key: a.LogicalKey(), Origin: "rendered", Reachable: "unknown", Example: designlib.ExampleIdentity{Family: "12345678", BaseFP: "11223344", Route: "/", Selector: ".btn"}, Render: "pure", Measurement: &designlib.StateMeasurement{Width: 30}, Subject: designlib.Rect{W: 2, H: 2}, PadRect: designlib.Rect{W: 32, H: 32}, Shot: "shot", Clamped: []string{"top"}, Longhands: map[string]string{"color": "red"}, MatchedRules: []designlib.MatchedRule{rule}, Witness: &rule, CanonicalWitness: &rule}
+	finalizeEvidence(&e, "not_rendered: screenshot failed")
+	require.True(t, e.FitsStorage())
+	dir := t.TempDir()
+	store, err := designlib.Open(dir)
+	require.NoError(t, err)
+	g := designlib.NewStateGraph()
+	g.Add(e)
+	require.NoError(t, store.SetStateGraph(g))
+	require.NoError(t, store.Save())
+	store, err = designlib.Open(dir)
+	require.NoError(t, err)
+	got := store.StateGraph().Evidence[0]
+	require.Equal(t, "not_rendered: screenshot failed", got.Render)
+	require.Equal(t, e, got)
+	require.Empty(t, got.Measurement)
+	require.Empty(t, got.MatchedRules)
+	require.Empty(t, got.CanonicalWitness)
+	require.Empty(t, got.Longhands)
+	require.Empty(t, got.Shot)
+	require.Empty(t, got.Clamped)
+	require.Zero(t, got.Subject)
+	require.Zero(t, got.PadRect)
+	require.NotNil(t, got.Witness)
+}
+
+func TestStates_RenderPlanFirstRoute(t *testing.T) {
+	c := designlib.Component{Family: "01234567"}
+	for _, x := range []designlib.Example{{Route: "/z", Sel: "#first"}, {Route: "/a", Sel: "#z"}, {Route: "/a", Sel: "#a"}} {
+		c.Variants = append(c.Variants, designlib.Variant{FP: "12345678", Example: x})
+	}
+	plan := planS2(renderSummary{components: []designlib.Component{c}, states: designlib.StatesSummary{Families: []designlib.FamilyStates{{Family: c.Family, Variants: []designlib.VariantStates{{FP: "12345678", Examples: 3}}}}}})
+	require.Len(t, plan, 1)
+	require.Equal(t, "/a", plan[0].example.Route)
+	require.Equal(t, "#a", plan[0].example.Selector)
+}
+
+func TestStates_SealUnowned(t *testing.T) {
+	for _, kind := range []string{"page", "iframe", "worker", "other"} {
+		g := guardedCrawl("http://app.test", nil, nil)
+		var seen []string
+		g.seal("ctx", func(_, rt string) { seen = append(seen, rt) })
+		socket := &scriptedGuardSocket{events: []string{
+			fmt.Sprintf(`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"targetId":"x","type":%q}}}`, kind),
+			`{"method":"Fetch.requestPaused","sessionId":"s","params":{"requestId":"1","resourceType":"Image","request":{"url":"http://app.test/a","method":"GET"}}}`,
+		}}
+		require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+		require.Contains(t, socket.sent[len(socket.sent)-1], "BlockedByClient")
+		require.Equal(t, []string{"unattributed request"}, seen)
+		seal, _ := g.sealed.Load(cdp.BrowserContextID("ctx"))
+		require.True(t, seal.(*renderSeal).uncertain.Load())
+	}
+}
+
+func TestStates_RenderPixelRefusal(t *testing.T) {
+	a := familyAudit{records: []designlib.Evidence{{Render: "pure"}}, shots: map[int][]byte{0: []byte("bad")}}
+	for _, pair := range []string{"self.keyboard-focus=on", "self.pseudo.hover=on"} {
+		e := designlib.Evidence{Assignment: designlib.NewAssignment(pair), Render: "pure", Measurement: &designlib.StateMeasurement{}}
+		a.inspect(nil, renderState{}, &e, []byte("bad"))
+		require.Equal(t, "not_rendered: pixel comparison failed", e.Render)
+		require.Nil(t, e.Measurement)
+	}
+}
+
+func TestStates_SealWorkerCommandError(t *testing.T) {
+	g := guardedCrawl("http://app.test", nil, nil)
+	id := cdp.BrowserContextID("sealed")
+	g.rendering.Store(id, new(renderStatus))
+	g.seal(id, func(string, string) {})
+	g.seal("other", func(string, string) {})
+	socket := &scriptedGuardSocket{events: []string{
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"browserContextId":"sealed","targetId":"w","type":"worker"},"waitingForDebugger":true}}`,
+	}}
+	for i := 2; i <= 6; i++ {
+		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
+	}
+	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`, `{"id":8,"error":{"code":-32000,"message":"Worker exited"}}`,
+		`{"method":"Target.detachedFromTarget","params":{"sessionId":"w"}}`,
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"o","targetInfo":{"browserContextId":"other","targetId":"p","type":"page"}}}`)
+	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+	require.Nil(t, g.session("w"))
+	require.NotNil(t, g.session("o"))
+	require.NotContains(t, strings.Join(socket.sent, ""), "Runtime.runIfWaitingForDebugger")
+	seal, _ := g.sealed.Load(id)
+	require.True(t, seal.(*renderSeal).uncertain.Load())
+	other, _ := g.sealed.Load(cdp.BrowserContextID("other"))
+	require.False(t, other.(*renderSeal).uncertain.Load())
+}
+
+func TestStates_SealInferredContext(t *testing.T) {
+	g := guardedCrawl("http://app.test", nil, nil)
+	g.seal("ctx", func(string, string) {})
+	send := func(_, _ string, _ any, _ *target.Info, done func() error) error { return done() }
+	close(g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "ctx", TargetID: "p", Type: "page"}, send).ready)
+	close(g.attachRenderTarget("child", "main", &target.Info{TargetID: "x", Type: "iframe"}, send).ready)
+	require.ErrorIs(t, g.sealChildren(t.Context(), "ctx", "p"), errSealIncomplete)
 }

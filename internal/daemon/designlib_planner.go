@@ -264,10 +264,7 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 	for _, variant := range extracted.Variants {
 		variants[variant.FP] = variant
 	}
-	examples := slices.Clone(component.Variants)
-	slices.SortFunc(examples, func(left, right designlib.Variant) int {
-		return cmp.Or(strings.Compare(left.FP, right.FP), strings.Compare(left.Example.Route, right.Example.Route), strings.Compare(left.Example.Sel, right.Example.Sel))
-	})
+	examples := sortedVariants(component.Variants)
 	domains := map[string]designlib.Dimension{}
 	for _, dimension := range extracted.Dims {
 		domains[dimension.ID] = dimension
@@ -650,7 +647,6 @@ func (plan statePlan) finish(graph *designlib.StateGraph) error {
 			capture = designlib.CompleteCapture(capture, family.dimensions)
 			graph.Add(capture)
 		}
-		counts.CapturesCut = len(family.captures) - counts.Captured
 		counts.RulesWithoutWitness = []string{}
 		for _, rule := range slices.Sorted(maps.Keys(family.rules)) {
 			if !family.rules[rule] {

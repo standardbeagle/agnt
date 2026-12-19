@@ -84,16 +84,21 @@ func (a *familyAudit) inspect(p *renderPage, s renderState, e *designlib.Evidenc
 			continue
 		}
 		focus := len(e.Assignment) == 1 && e.Assignment.Value(keyboardID) == "on"
-		if prior.PadRect != e.PadRect {
-			if focus {
-				e.Measurement.FocusPaintChanged = designlib.FocusPaintChanged(a.shots[i], shot, prior.PadRect, e.PadRect)
-			}
+		var differs bool
+		var err error
+		if focus {
+			differs, err = designlib.FocusPaintChanged(a.shots[i], shot, prior.PadRect, e.PadRect)
+			e.Measurement.FocusPaintChanged = differs
+		} else if prior.PadRect == e.PadRect {
+			differs, err = designlib.PixelsDiffer(a.shots[i], shot, 8)
+		} else {
 			continue
 		}
-		if differs, err := designlib.PixelsDiffer(a.shots[i], shot, 8); err == nil {
-			if focus {
-				e.Measurement.FocusPaintChanged = differs
-			}
+		if err != nil {
+			finalizeEvidence(e, "not_rendered: pixel comparison failed")
+			return
+		}
+		if prior.PadRect == e.PadRect {
 			a.equal[[2]int{i, len(a.records)}] = !differs
 		}
 	}

@@ -74,11 +74,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 		rows, _ := g.FamilyEvidence(id)
 		for i, e := range rows {
 			if g.Eligible(e) && e.Measurement.Ratio == 0 {
-				// Chrome versions without createValueRange cannot attest native input text geometry.
 				allowed := []string{"opacity below 1", "no single direct text node"}
-				if kilnMatches(e, ".field__input") {
-					allowed = append(allowed, "native text geometry unavailable")
-				}
 				require.Contains(t, allowed, e.Measurement.ContrastReason, "unexpected contrast refusal for %s #%d", id, i+1)
 				t.Logf("contrast %s #%d %s %s %v: %s", id, i+1, e.Example.Route, e.Example.Selector, e.Assignment, e.Measurement.ContrastReason)
 			}

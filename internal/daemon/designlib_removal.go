@@ -322,7 +322,12 @@ func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evi
 				checks.RemovalFailed++
 			} else if result.PadRect == e.PadRect && maps.Equal(e.Longhands, result.Longhands) {
 				differs, err := designlib.PixelsDiffer(shot, png, 8)
-				removal.Unchanged = err == nil && !differs
+				if err != nil {
+					removal.Render = "not_rendered: pixel comparison failed"
+					checks.RemovalFailed++
+				} else {
+					removal.Unchanged = !differs
+				}
 			}
 			e.Measurement.Removals = append(e.Measurement.Removals, removal)
 			if !e.FitsStorage() {

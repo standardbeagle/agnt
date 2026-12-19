@@ -19,13 +19,19 @@ import (
 // navigation and publishes a seal until browser context disposal completes.
 // Neither registry is exposed to callers.
 type renderSeals struct {
-	rendering sync.Map // browser context ID -> *atomic.Bool, independent worker ever attached
+	rendering sync.Map // browser context ID -> *renderStatus, persists across worker detach
 	sessions  sync.Map // flattened session ID -> *renderTarget
 	sealed    sync.Map // browser context ID -> *renderSeal
 }
 
 var errUnsupportedWorker = errors.New("shared or service worker")
 var errSealIncomplete = errors.New("seal incomplete")
+
+type renderStatus struct {
+	independent, failed atomic.Bool
+}
+
+const unattributedRequest = "unattributed request"
 
 type renderSeal struct {
 	request     func(string, string)
@@ -36,11 +42,13 @@ type renderSeal struct {
 
 type renderTarget struct {
 	detached        chan struct{}
+	failed          chan struct{}
 	flush           func(func() error) error
 	sealed          atomic.Bool
 	id              cdp.BrowserContextID
 	target          target.ID
 	kind            string
+	missingContext  bool
 	componentWorker bool
 	ready           chan struct{}
 	offline         func(func() error) error
@@ -78,6 +86,7 @@ const workerChannelGuard = `(()=>{
      if(name==='WebTransport'){ report(name); throw new DOMException('Crawl refused WebTransport','SecurityError'); }
      return Reflect.construct(target,args,ctor);
    }});
+   Object.defineProperty(guard.prototype,'constructor',{value:guard,writable:false,configurable:false});
    globalThis[name]=guard;
    if(globalThis[name]!==guard) return false;
  }
@@ -87,7 +96,7 @@ const workerChannelGuard = `(()=>{
 type guardSend func(string, string, any, *target.Info, func() error) error
 
 func (g *renderSeals) attachRenderTarget(session, parent string, info *target.Info, send guardSend) *renderTarget {
-	s := &renderTarget{id: info.BrowserContextID, target: info.TargetID, kind: info.Type, ready: make(chan struct{}), detached: make(chan struct{})}
+	s := &renderTarget{id: info.BrowserContextID, missingContext: info.BrowserContextID == "", target: info.TargetID, kind: info.Type, ready: make(chan struct{}), detached: make(chan struct{}), failed: make(chan struct{})}
 	if p := g.session(parent); p != nil && s.id == "" {
 		s.id = p.id
 	}
@@ -114,19 +123,46 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 		}
 	}
 	g.sessions.Store(session, s)
+	// A known parent helps attribute requests, but cannot prove that
+	// Chrome included this target in the context's seal.
+	if s.missingContext {
+		g.markUncertain()
+	}
 	if s.independentWorker() {
 		// These targets can retain unwrapped constructors at script
 		// startup. Remember even a short-lived worker until disposal.
 		if flag, ok := g.rendering.Load(s.id); ok {
-			flag.(*atomic.Bool).Store(true)
+			flag.(*renderStatus).independent.Store(true)
 		}
-		if s.id == "" {
-			g.sealed.Range(func(_, v any) bool { v.(*renderSeal).uncertain.Store(true); return true })
-		} else if seal, ok := g.sealed.Load(s.id); ok {
+		if seal, ok := g.sealed.Load(s.id); ok {
 			seal.(*renderSeal).unsupported.Store(true)
 		}
 	}
 	return s
+}
+
+func (g *renderSeals) markUncertain() {
+	g.sealed.Range(func(_, v any) bool { v.(*renderSeal).uncertain.Store(true); return true })
+}
+
+// The guard reader owns worker replies. Leave failed workers paused,
+// wake any barrier already waiting and remember failures past detach.
+func (g *renderSeals) workerFailure(s *renderTarget) {
+	if s == nil || s.id == "" {
+		g.markUncertain()
+		return
+	}
+	if status, ok := g.rendering.Load(s.id); ok {
+		status.(*renderStatus).failed.Store(true)
+	}
+	if seal, ok := g.sealed.Load(s.id); ok {
+		seal.(*renderSeal).uncertain.Store(true)
+	}
+	select {
+	case <-s.failed:
+	default:
+		close(s.failed)
+	}
 }
 
 func (g *renderSeals) waitGuarded(ctx context.Context, id cdp.BrowserContextID, tid target.ID) error {
@@ -172,6 +208,8 @@ func (s *renderTarget) ack(ctx context.Context, command func(func() error) error
 	select {
 	case <-done:
 		return nil
+	case <-s.failed:
+		return errSealIncomplete
 	case <-s.detached:
 		return errSealIncomplete
 	case <-ctx.Done():
@@ -190,8 +228,14 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 		return errSealIncomplete
 	}
 	seal := v.(*renderSeal)
-	if flag, ok := g.rendering.Load(id); ok && flag.(*atomic.Bool).Load() {
-		return errUnsupportedWorker
+	if flag, ok := g.rendering.Load(id); ok {
+		status := flag.(*renderStatus)
+		if status.failed.Load() {
+			return errSealIncomplete
+		}
+		if status.independent.Load() {
+			return errUnsupportedWorker
+		}
 	}
 	seen := map[*renderTarget]bool{}
 	for ctx.Err() == nil {
@@ -199,13 +243,11 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 		var batch []*renderTarget
 		g.sessions.Range(func(_, v any) bool {
 			s := v.(*renderTarget)
-			if s.independentWorker() {
-				if s.id == "" {
-					seal.uncertain.Store(true)
-				}
-				if s.id == id {
-					seal.unsupported.Store(true)
-				}
+			if s.missingContext || s.id == "" {
+				seal.uncertain.Store(true)
+			}
+			if s.independentWorker() && s.id == id {
+				seal.unsupported.Store(true)
 			}
 			if s.id == id {
 				if s.target == page {
@@ -226,6 +268,8 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 		for _, s := range batch {
 			select {
 			case <-s.ready:
+			case <-s.failed:
+				return errSealIncomplete
 			case <-s.detached:
 				return errSealIncomplete
 			case <-ctx.Done():
@@ -285,7 +329,7 @@ func (g *renderSeals) sealedRequest(session, raw, method string, rt network.Reso
 		blocked := false
 		g.sealed.Range(func(_, v any) bool {
 			blocked = true
-			v.(*renderSeal).request(raw, string(network.ResourceTypeOther))
+			v.(*renderSeal).request("", unattributedRequest)
 			return true
 		})
 		return blocked
@@ -308,6 +352,9 @@ func renderResource(rt network.ResourceType) bool {
 // Network is enabled by the guard before a target resumes, including OOPIFs.
 // A channel opened during sealing is also a request, even if immediately closed.
 func (g *renderSeals) observeConnection(e guardEvent) {
+	if s := g.session(e.Session); s != nil && (s.missingContext || s.id == "") {
+		g.markUncertain()
+	}
 	switch e.Method {
 	case "Runtime.consoleAPICalled", "Runtime.exceptionThrown":
 		s := g.session(e.Session)

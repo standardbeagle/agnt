@@ -1,6 +1,6 @@
 // Runs in the sealed content frame. Refuse ambiguous text ownership, paint
 // and pseudo-element coverage rather than guessing a background colour.
-globalThis.statePaint = (names, pad, checks) => {
+globalThis.statePaint = (names, pad, checks, native) => {
   const el = renderState.element, rect = el.getBoundingClientRect();
   const parent = n => n.assignedSlot || n.parentElement || n.getRootNode().host;
   const style = getComputedStyle(el);
@@ -27,20 +27,19 @@ globalThis.statePaint = (names, pad, checks) => {
     ancestors.push(values);
   }
   if (names.length) result.ancestors = ancestors;
-  let range;
+  let lines;
   if (el instanceof HTMLInputElement && el.type === 'text') {
-    // A native editor's text lives in the UA shadow tree. Ask Chrome for
-    // its actual range. Neither the value nor its length leaves this world.
     if (!el.value.length || el.matches(':autofill')) return refuse('empty or autofilled field');
-    if (!el.createValueRange) return refuse('native text geometry unavailable');
-    range = el.createValueRange(0, el.value.length);
+    // Go supplies only the editor text quad relative to the input.
+    if (!native) return refuse('native text geometry unavailable');
+    lines = [new DOMRect(rect.left+native[0], rect.top+native[1], native[2], native[3])];
   } else {
     const text = Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
     if (text.length !== 1 || el.children.length) return refuse('no single direct text node');
-    range = document.createRange();
+    const range = document.createRange();
     range.selectNodeContents(text[0]);
+    lines = range.getClientRects();
   }
-  const lines = range.getClientRects();
   if (lines.length !== 1) return refuse('no single line of text');
   const r = lines[0];
   if (r.width < 2 || r.height < 2 || r.left < rect.left || r.right > rect.right ||

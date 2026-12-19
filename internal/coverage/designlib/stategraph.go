@@ -164,6 +164,7 @@ type Edge struct {
 
 type StateCounts struct {
 	*StateCoverage
+	CapturesCut      int            `json:"captures_cut,omitempty"`
 	Captured         int            `json:"captured,omitempty"`
 	Planned          int            `json:"planned"`
 	RenderedPure     int            `json:"rendered_pure"`
@@ -173,14 +174,13 @@ type StateCounts struct {
 }
 
 type StateGraph struct {
-	ID           string                 `json:"graph_id,omitempty"`
-	PreviousID   string                 `json:"previous_graph_id,omitempty"`
-	Recheck      *Recheck               `json:"recheck,omitempty"`
-	Reviews      map[string][]Review    `json:"reviews,omitempty"`
-	Findings     map[string][]Finding   `json:"findings,omitempty"`
-	Dimensions   map[string][]Dimension `json:"dimensions,omitempty"`
-	BeyondBudget []string               `json:"beyond_budget,omitempty"`
-	captures     int
+	ID           string                  `json:"graph_id,omitempty"`
+	PreviousID   string                  `json:"previous_graph_id,omitempty"`
+	Recheck      *Recheck                `json:"recheck,omitempty"`
+	Reviews      map[string][]Review     `json:"reviews,omitempty"`
+	Findings     map[string][]Finding    `json:"findings,omitempty"`
+	Dimensions   map[string][]Dimension  `json:"dimensions,omitempty"`
+	BeyondBudget []string                `json:"beyond_budget,omitempty"`
 	Version      string                  `json:"version"`
 	Evidence     []Evidence              `json:"evidence"`
 	Edges        []Edge                  `json:"edges"`
@@ -228,16 +228,19 @@ func (g *StateGraph) Add(e Evidence) {
 	// Keep live page data from invalidating unrelated records. Actual
 	// shot metadata is checked against the store again on publication.
 	c := g.counts(e.Example.Family)
-	if e.Origin == "captured" {
-		if g.captures < MaxEvidence && c.Captured < MaxFamilyEvidence && e.FitsStorage() {
-			g.captures++
-			c.Captured++
-			g.Evidence = append(g.Evidence, e)
+	e.ClearRefusal()
+	retained := c.Captured + c.Planned - c.NotRendered["budget"] - c.NotRendered["invalid witness"]
+	if len(g.Evidence) >= MaxEvidence || retained >= MaxFamilyEvidence || !e.FitsStorage() {
+		if e.Origin == "captured" {
+			c.CapturesCut++
+		} else {
+			g.SkipBudget(e.Example.Family, 1)
 		}
 		return
 	}
-	if len(g.Evidence)-g.captures >= MaxEvidence || c.Planned-c.NotRendered["budget"]-c.NotRendered["invalid witness"] >= MaxFamilyEvidence || !e.FitsStorage() {
-		g.SkipBudget(e.Example.Family, 1)
+	if e.Origin == "captured" {
+		c.Captured++
+		g.Evidence = append(g.Evidence, e)
 		return
 	}
 	c.Planned++
@@ -318,6 +321,22 @@ func (s Style) Matches(observed Style) bool { return s == cleanStyle(observed) }
 
 func boundedText(s string, n int) bool { return len(s) <= n && clean(s, n) == s }
 
+// ClearRefusal retains the requested witness, provenance and diagnostics.
+// A refused observation has no public measurement, even after a late error.
+func (e *Evidence) ClearRefusal() {
+	if !strings.HasPrefix(e.Render, "not_rendered: ") {
+		return
+	}
+	e.Measurement = nil
+	e.Subject = Rect{}
+	e.Clamped = nil
+	e.PadRect = Rect{}
+	e.Shot = ""
+	e.Longhands = nil
+	e.MatchedRules = nil
+	e.CanonicalWitness = nil
+}
+
 // FitsStorage checks one wire record. The store checks that its shot
 // exists when accepting the graph.
 func (e Evidence) FitsStorage() bool {
@@ -373,7 +392,14 @@ func (e Evidence) FitsStorage() bool {
 			return false
 		}
 	}
+	if strings.HasPrefix(e.Render, "not_rendered: ") && (e.Measurement != nil || e.Subject != (Rect{}) || len(e.Clamped) > 0 || e.PadRect != (Rect{}) || e.Shot != "" || len(e.Longhands) > 0 || len(e.MatchedRules) > 0 || e.CanonicalWitness != nil) {
+		return false
+	}
 	r := e.PadRect
+	// Earlier S2 files omit the subject. A supplied box must fit the PNG.
+	if s := e.Subject; s != (Rect{}) && (s.X < 0 || s.Y < 0 || s.W <= 0 || s.H <= 0 || s.W > r.W || s.H > r.H || s.X > r.W-s.W || s.Y > r.H-s.H) {
+		return false
+	}
 	if r.X < -1000000 || r.Y < -1000000 || r.X > 1000000 || r.Y > 1000000 || r.W < 0 || r.H < 0 || r.W > 10000 || r.H > 10000 || r.W*r.H > MaxStatePixels {
 		return false
 	}
@@ -423,7 +449,7 @@ func (g *StateGraph) validate(shots map[string]int) error {
 
 func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	bad := errors.New("invalid design library state graph")
-	if !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > 2*MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
+	if !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
 		return bad
 	}
 	if r := g.Recheck; r != nil && !r.valid() {
@@ -439,6 +465,12 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 				return err
 			}
 			check.counts(f).StateCoverage = c.StateCoverage
+		}
+		if c.CapturesCut < 0 || c.CapturesCut > 2*MaxPages*MaxComponents {
+			return bad
+		}
+		if c.CapturesCut > 0 {
+			check.counts(f).CapturesCut = c.CapturesCut
 		}
 		check.SkipBudget(f, c.NotRendered["budget"])
 		if n := c.NotRendered["invalid witness"]; n < 0 || n > MaxPages*MaxComponents*maxWitnesses {
@@ -479,7 +511,6 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	if err := g.checkDomains(); err != nil {
 		return err
 	}
-	g.captures = check.captures
 	if !reflect.DeepEqual(g.Skipped, check.Skipped) {
 		return bad
 	}

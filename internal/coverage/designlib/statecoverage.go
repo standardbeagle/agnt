@@ -36,7 +36,6 @@ type StateCoverage struct {
 	InvalidWitnesses    int            `json:"invalid_witnesses,omitempty"`
 	ModelBound          bool           `json:"model_bound"`
 	PlanningCut         bool           `json:"planning_cut,omitempty"`
-	CapturesCut         int            `json:"captures_cut,omitempty"`
 }
 
 func (counts *StateCounts) CheckIdentities() error {

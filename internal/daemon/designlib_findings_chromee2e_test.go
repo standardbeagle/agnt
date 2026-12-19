@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -475,12 +476,10 @@ func TestFinding_ContrastNativeText(t *testing.T) {
  input{background:white;color:#1f2430;padding:10px;width:180px}
  .field__input[aria-invalid=true]{color:#b8c2d0}
  input:disabled,input[aria-disabled=true]{color:#5b6474}`
-	g := renderSite(t, css, `<input id="save" class="field__input" value="North Wing">`, nil).crawl(t)
-	if base := renderFind(t, g); base.Measurement.ContrastReason == "native text geometry unavailable" {
-		// The product correctly refuses to measure here; this Chrome lacks
-		// HTMLInputElement.createValueRange, so the positive path can't be tested.
-		t.Skip("SKIP (loud): this Chrome has no createValueRange; native input contrast is reported as undetermined")
-	}
+	g := renderSite(t, css, `<input id="save" class="field__input" placeholder="Location" value="North Wing">`, nil).crawl(t)
+	wire, err := json.Marshal(g)
+	require.NoError(t, err)
+	require.NotContains(t, string(wire), "North Wing")
 	for _, pair := range [][]string{nil, {"self.attr.aria-invalid==true"}, {"media.forced-colors=active"}} {
 		e := renderFind(t, g, pair...)
 		require.Equal(t, "pure", e.Render)

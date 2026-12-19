@@ -359,6 +359,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	type command struct {
+		worker *renderTarget
 		method string
 		setup  *target.Info
 		then   func() error
@@ -370,7 +371,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 		mu.Lock()
 		defer mu.Unlock()
 		next++
-		pending[next] = command{method, setup, then}
+		cmd := command{method: method, setup: setup, then: then}
+		if method == "Runtime.evaluate" {
+			cmd.worker = g.session(session)
+		}
+		pending[next] = cmd
 		msg := map[string]any{"id": next, "method": method, "params": params}
 		if session != "" {
 			msg["sessionId"] = session
@@ -392,6 +397,16 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 		cmd := pending[e.ID]
 		delete(pending, e.ID)
 		mu.Unlock()
+		if cmd.method == "Runtime.evaluate" {
+			var reply struct {
+				Result           struct{ Value bool }
+				ExceptionDetails *json.RawMessage
+			}
+			if e.Error != nil || json.Unmarshal(e.Result, &reply) != nil || reply.ExceptionDetails != nil || !reply.Result.Value {
+				g.workerFailure(cmd.worker)
+				continue
+			}
+		}
 		if e.Error != nil {
 			code := e.Error.Code
 			disposition := cmd.method == "Fetch.continueRequest" || cmd.method == "Fetch.failRequest" || cmd.method == "Fetch.fulfillRequest"
@@ -415,15 +430,6 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				}
 			}
 			return fmt.Errorf("Chrome guard command %d failed (%d %s)", e.ID, code, e.Error.Message)
-		}
-		if cmd.method == "Runtime.evaluate" {
-			var reply struct {
-				Result           struct{ Value bool }
-				ExceptionDetails *json.RawMessage
-			}
-			if json.Unmarshal(e.Result, &reply) != nil || reply.ExceptionDetails != nil || !reply.Result.Value {
-				return errors.New("worker channel guard unavailable")
-			}
 		}
 		if then := cmd.then; then != nil {
 			if err := then(); err != nil {
@@ -523,7 +529,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				// must still be unsealed),
 				// after Fetch and auto-attach, queue both before resume and
 				// await all replies. Sealing refuses any unfinished setup.
-				if next.method == "Runtime.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
+				if _, sealed := g.sealed.Load(attached.id); !sealed && next.method == "Runtime.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
 					remaining := 2 + len(steps)
 					ack := func() error {
 						remaining--

@@ -43,17 +43,27 @@ func PixelsDiffer(a, b []byte, threshold uint8) (bool, error) {
 // FocusPaintChanged compares the shared document area. A new outline can
 // expand the screenshot. Comparing PNG dimensions would treat extra padding
 // as a change, even for a fully transparent outline.
-func FocusPaintChanged(a, b []byte, base, focus Rect) bool {
+func FocusPaintChanged(a, b []byte, base, focus Rect) (bool, error) {
 	x, err := decodeStatePNG(a)
-	if err != nil || x.Bounds().Dx() != base.W || x.Bounds().Dy() != base.H {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if x.Bounds().Dx() != base.W || x.Bounds().Dy() != base.H {
+		return false, errors.New("base screenshot dimensions")
 	}
 	y, err := decodeStatePNG(b)
-	if err != nil || y.Bounds().Dx() != focus.W || y.Bounds().Dy() != focus.H {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if y.Bounds().Dx() != focus.W || y.Bounds().Dy() != focus.H {
+		return false, errors.New("focus screenshot dimensions")
 	}
 	shift := image.Pt(base.X-focus.X, base.Y-focus.Y)
-	return changedPixels(x, y, x.Bounds().Intersect(y.Bounds().Sub(shift)), shift, 8)
+	area := x.Bounds().Intersect(y.Bounds().Sub(shift))
+	if area.Empty() {
+		return false, errors.New("no shared focus area")
+	}
+	return changedPixels(x, y, area, shift, 8), nil
 }
 
 func changedPixels(x, y image.Image, area image.Rectangle, shift image.Point, threshold uint8) bool {

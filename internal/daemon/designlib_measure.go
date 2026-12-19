@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
@@ -21,6 +22,44 @@ var statePaintJS string
 type prerequisite struct {
 	Candidate string `json:"candidate"`
 	Reason    string `json:"reason"`
+}
+
+// DOM.getContentQuads uses the main frame viewport, like the hit tests.
+// Re-read each pass. Only geometry crosses back into the isolated world.
+// Never log or persist the shadow tree, input attributes or node values.
+func (p *renderPage) nativeTextRect(box renderBox) []float64 {
+	n, err := dom.DescribeNode().WithNodeID(p.node).WithDepth(-1).WithPierce(true).Do(p.ctx)
+	if err != nil || n == nil || len(n.ShadowRoots) != 1 || n.ShadowRoots[0].ShadowRootType != cdp.ShadowRootTypeUserAgent {
+		return nil
+	}
+	var text []cdp.BackendNodeID
+	var visit func(*cdp.Node)
+	visit = func(node *cdp.Node) {
+		// Blink keeps placeholder text in a separate, hidden subtree
+		// even while the editor contains a value.
+		if node.AttributeValue("id") == "placeholder" {
+			return
+		}
+		if node.NodeType == cdp.NodeTypeText {
+			text = append(text, node.BackendNodeID)
+		}
+		for _, child := range node.Children {
+			visit(child)
+		}
+	}
+	visit(n.ShadowRoots[0])
+	if len(text) != 1 || text[0] == 0 {
+		return nil
+	}
+	quads, err := dom.GetContentQuads().WithBackendNodeID(text[0]).Do(p.ctx)
+	if err != nil || len(quads) != 1 || len(quads[0]) != 8 {
+		return nil
+	}
+	q := quads[0]
+	if q[0] != q[6] || q[1] != q[3] || q[2] != q[4] || q[5] != q[7] {
+		return nil
+	}
+	return []float64{q[0] - box.HitX, q[1] - box.HitY, q[2] - q[0], q[5] - q[1]}
 }
 
 func (p *renderPage) stateMeasurement(s renderState, box renderBox, props map[string]string) *designlib.StateMeasurement {
@@ -38,7 +77,12 @@ func (p *renderPage) stateMeasurement(s renderState, box renderBox, props map[st
 	}
 	keys, _ := json.Marshal(names)
 	checks, _ := json.Marshal(append([]prerequisite{}, s.prerequisites...))
-	expr := fmt.Sprintf("statePaint(%s,%g,%s)", keys, shotPadding(props), checks)
+	var native []float64
+	if p.nativeInput {
+		native = p.nativeTextRect(box)
+	}
+	geometry, _ := json.Marshal(native)
+	expr := fmt.Sprintf("statePaint(%s,%g,%s,%s)", keys, shotPadding(props), checks, geometry)
 	if p.evaluate(expr, &result) != nil {
 		m.ContrastReason = "paint inspection failed"
 		return m

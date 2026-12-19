@@ -241,6 +241,14 @@ func (s *renderState) bindRule(w designlib.StateWitness, keys []string) {
 	}
 }
 
+func sortedVariants(variants []designlib.Variant) []designlib.Variant {
+	vs := slices.Clone(variants)
+	slices.SortFunc(vs, func(a, b designlib.Variant) int {
+		return cmp.Or(strings.Compare(a.FP, b.FP), strings.Compare(a.Example.Route, b.Example.Route), strings.Compare(a.Example.Sel, b.Example.Sel))
+	})
+	return vs
+}
+
 func planS2(summary renderSummary) []Bundle {
 	families := slices.Clone(summary.components)
 	slices.SortFunc(families, func(a, b designlib.Component) int {
@@ -256,13 +264,13 @@ func planS2(summary renderSummary) []Bundle {
 	total := 0
 	for _, f := range families {
 		used, skips, invalid := 0, 0, 0
-		vs := slices.Clone(f.Variants)
-		slices.SortFunc(vs, func(a, b designlib.Variant) int { return strings.Compare(a.FP, b.FP) })
-		for _, v := range vs {
+		var lastFP string
+		for _, v := range sortedVariants(f.Variants) {
 			dims := variants[[2]string{f.Family, v.FP}]
-			if dims.Examples < 1 || v.Example.Sel == "" {
+			if dims.Examples < 1 || v.Example.Sel == "" || v.FP == lastFP {
 				continue
 			}
+			lastFP = v.FP
 			b := Bundle{example: designlib.ExampleIdentity{Family: f.Family, BaseFP: v.FP, Route: v.Example.Route, Selector: v.Example.Sel, Persona: v.Example.Persona, Fixture: v.Example.Fixture}, path: v.Example.Path, style: v.Style, baseline: v.Baseline}
 			var touch []Bundle
 			seen := map[string]bool{}

@@ -722,6 +722,16 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 	if err := cdp.Run(ctx, cdp.ActionFunc(world.create)); err != nil {
 		return fail("world creation failed", err)
 	}
+	if v.measureBaselines {
+		var route string
+		if err := cdp.Run(ctx, world.evaluate(settledRouteJS, &route)); err != nil || route == "" {
+			return fail("route unavailable", errors.New("cannot read settled location"))
+		}
+		if v.settledRoutes == nil {
+			v.settledRoutes = map[string]string{}
+		}
+		v.settledRoutes[obs.URL] = route
+	}
 	if err := cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {
 		world.excludeBrowserSheets(ctx, headers)
 		return ctx.Err()

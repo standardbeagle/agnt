@@ -785,6 +785,7 @@ type designVisitor struct {
 	taken            int
 	cssEnabled       bool
 	measureBaselines bool
+	settledRoutes    map[string]string // transient only, queries and fragments must never enter evidence
 	stateNotes       []string
 	indexedRules     int
 	extracted        bool

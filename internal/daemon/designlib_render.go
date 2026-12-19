@@ -112,6 +112,7 @@ type renderPage struct {
 	forced                     []cdp.NodeID
 	env                        designlib.Environment
 	badBase, retired           bool
+	nativeInput                bool
 	baseline, sheetDigest      string
 	style                      designlib.Style
 	sheetsChanged              atomic.Bool
@@ -122,7 +123,9 @@ type renderPage struct {
 	sheetOverflow              atomic.Bool
 	captureTimeout             time.Duration
 	route                      string
+	baseRead                   designlib.Evidence
 	request, resource, console atomic.Bool
+	unattributed               atomic.Bool
 }
 
 // Blink exposes generated content as separate hit targets with no ordinary
@@ -159,7 +162,7 @@ func (p *renderPage) listen(event any) {
 		} else {
 			p.activeSheets[e.Header.StyleSheetID] = true
 			if len(e.Header.SourceURL) <= designlib.MaxSheetFieldBytes {
-				p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{node: e.Header.OwnerNode, url: e.Header.SourceURL, startLine: int64(e.Header.StartLine)})
+				p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{node: e.Header.OwnerNode, url: e.Header.SourceURL, startLine: int64(e.Header.StartLine), constructed: e.Header.IsConstructed})
 			}
 		}
 		p.sheetsChanged.Store(true)
@@ -246,7 +249,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		}
 		return nil, err
 	}
-	r.guard.rendering.Store(id, new(atomic.Bool))
+	r.guard.rendering.Store(id, new(renderStatus))
 	dispose := func() {
 		stop()
 		cancel(nil)
@@ -273,7 +276,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 	tab, closeTab := chromedp.NewContext(lifetime, chromedp.WithTargetID(tid))
 	// WithTargetID does not populate the browser context on attachment.
 	chromedp.FromContext(tab).BrowserContextID = id
-	p := &renderPage{env: designlib.Environment{ViewportW: designViewportW}, guard: r.guard, close: func() {
+	p := &renderPage{route: r.visitor.settledRoutes[b.path], env: designlib.Environment{ViewportW: designViewportW}, guard: r.guard, close: func() {
 		closeTab()
 		dispose()
 	}}
@@ -351,7 +354,9 @@ func (p *renderPage) seal() error {
 	p.guard.sealed.Store(id, &renderSeal{
 		console: func() { p.console.Store(true) },
 		request: func(_ string, rt string) {
-			if renderResource(network.ResourceType(rt)) {
+			if rt == unattributedRequest {
+				p.unattributed.Store(true)
+			} else if renderResource(network.ResourceType(rt)) {
 				p.resource.Store(true)
 			} else {
 				p.request.Store(true)
@@ -372,16 +377,21 @@ func (p *renderPage) seal() error {
 	return nil
 }
 
-// Path is the concrete landing URL recorded by the crawl. Route can
-// contain normalized path parameters, and the proxy adds a frame query.
+// Preserve application query order, escaping and duplicates. Only the
+// proxy's content-frame marker can change between visits.
+const settledRouteJS = `(()=>{
+  const query=location.search.slice(1).split('&').filter(p=>p.split('=',1)[0]!=='__devtool_frame').join('&');
+  const route=location.pathname+(query?'?'+query:'')+location.hash;
+  return route.length<=8192 ? route : '';
+})()`
+
 func (p *renderPage) sameRoute() bool {
 	var path string
-	return p.evaluate("location.pathname", &path) == nil && path == p.route
+	return p.route != "" && p.evaluate(settledRouteJS, &path) == nil && path == p.route
 }
 
 func (p *renderPage) prepare(b Bundle) error {
 	defer p.deadline()()
-	p.route, _, _ = strings.Cut(b.path, "?")
 	if !p.sameRoute() {
 		return errors.New("route changed")
 	}
@@ -430,6 +440,9 @@ func (p *renderPage) prepare(b Bundle) error {
 	if err != nil {
 		return err
 	}
+	if err = p.evaluate("renderState.element instanceof HTMLInputElement && renderState.element.type==='text'", &p.nativeInput); err != nil {
+		return err
+	}
 	if b.baseline == "" {
 		return errors.New("baseline unavailable")
 	}
@@ -439,7 +452,7 @@ func (p *renderPage) prepare(b Bundle) error {
 	if err = p.evaluate("renderState.settle(0)", nil); err != nil {
 		return err
 	}
-	if err = p.evaluate("renderState.sheetDigest()", &p.sheetDigest); err != nil {
+	if err = p.evaluate("renderState.sheetDigest()", &p.sheetDigest); err != nil || p.sheetDigest == "" {
 		return errors.New("stylesheet unavailable")
 	}
 	// Navigation, the inspector freeze sheet and initial shadow adoption
@@ -486,6 +499,10 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 		env.Media[name] = value
 		switch c.Name {
 		case "hover", "pointer":
+			if !mediaFeature.MatchString(name + ":" + value) {
+				return "media not realised"
+			}
+			features = append(features, &emulation.MediaFeature{Name: name, Value: value})
 		case "width":
 			width := renderWidth(c.Value)
 			if width == 0 || emulation.SetDeviceMetricsOverride(int64(width), designViewportH, 1, false).Do(p.ctx) != nil || p.evaluate("innerWidth", &env.ViewportW) != nil {
@@ -505,6 +522,14 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 			return "media not realised"
 		}
 		env.Touch = true
+	}
+	for _, feature := range features {
+		if feature.Name == "hover" || feature.Name == "pointer" {
+			var matches bool
+			if p.evaluate(fmt.Sprintf("matchMedia('(%s:%s)').matches", feature.Name, feature.Value), &matches) != nil || !matches {
+				return "media not realised"
+			}
+		}
 	}
 	if len(s.changes) == 0 {
 		return ""
@@ -541,7 +566,7 @@ func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
 // captures, without imposing capture eligibility on the unchanged state.
 func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *renderSample) []byte {
 	finish := p.deadline()
-	if s.removal == nil {
+	if s.removal == nil || e.Env.Chrome == "" {
 		e.Env = p.env
 	}
 	// Always close the observation window, including early refusals. Swap
@@ -573,6 +598,9 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 				reasons = append(reasons, "not_rendered: watch failed")
 			}
 		}
+		if p.unattributed.Swap(false) {
+			reasons = append(reasons, "impure: "+unattributedRequest)
+		}
 		if p.request.Swap(false) {
 			reasons = append(reasons, "impure: the page made a request")
 		}
@@ -591,8 +619,10 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 		if watch.Unknown || p.sheetOverflow.Load() {
 			reasons = append(reasons, "impure: stylesheet unavailable")
 		}
-		if len(s.assignment) == 0 && len(e.Longhands) > 0 && styleDigest(e.Longhands) != p.baseline {
-			p.badBase = true
+		if len(s.assignment) == 0 && reference == nil {
+			// Hidden examples still have a private style proof. Keep it
+			// separate from refusal cleanup and wire attribution shedding.
+			p.baseRead = designlib.Evidence{Longhands: e.Longhands, MatchedRules: slices.Clone(e.MatchedRules)}
 		}
 		if p.badBase {
 			reasons = append(reasons, "impure: base differs")
@@ -659,9 +689,7 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 			e.Diagnostics = append(e.Diagnostics, r)
 		}
 	}
-	if strings.HasPrefix(e.Render, "not_rendered: ") {
-		e.Shot = ""
-	}
+	e.ClearRefusal()
 	if len(e.Diagnostics) > 16 {
 		e.Diagnostics = e.Diagnostics[:16]
 	}
@@ -690,19 +718,12 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 		e.Diagnostics = append([]string{designlib.StateText(e.Render, 214)}, e.Diagnostics[:min(15, len(e.Diagnostics))]...)
 	}
 	e.Render = budget
-	e.Measurement = nil
-	e.CanonicalWitness = nil
-	e.MatchedRules = nil
-	e.Longhands = nil
-	e.Shot = ""
+	e.ClearRefusal()
 	if e.FitsStorage() {
 		return
 	}
 	e.Witness = nil
 	e.Env.Media = nil
-	e.PadRect = designlib.Rect{}
-	e.Clamped = nil
-	e.Subject = designlib.Rect{}
 	if len(e.Diagnostics) > 1 {
 		e.Diagnostics = e.Diagnostics[:1]
 	}
@@ -726,7 +747,6 @@ type renderSample struct {
 }
 
 func (p *renderPage) reset(base renderSample) (ok bool) {
-	defer p.deadline()()
 	defer func() {
 		if !ok {
 			p.retired = true
@@ -735,6 +755,20 @@ func (p *renderPage) reset(base renderSample) (ok bool) {
 	if p.retired || base.evidence.Render != "pure" {
 		return false
 	}
+	if !p.resetOverrides() {
+		return false
+	}
+	var e designlib.Evidence
+	png := p.capture(renderState{}, &e)
+	if e.Render != "pure" || !maps.Equal(e.Longhands, base.evidence.Longhands) || e.PadRect != base.evidence.PadRect {
+		return false
+	}
+	differs, err := designlib.PixelsDiffer(base.png, png, 8)
+	return err == nil && !differs
+}
+
+func (p *renderPage) resetOverrides() bool {
+	defer p.deadline()()
 	if p.evaluate("renderState.reset()", nil) != nil {
 		return false
 	}
@@ -744,16 +778,31 @@ func (p *renderPage) reset(base renderSample) (ok bool) {
 		}
 	}
 	p.forced = nil
-	if emulation.SetEmulatedMedia().Do(p.ctx) != nil || baseMetrics().Do(p.ctx) != nil {
+	return emulation.SetEmulatedMedia().Do(p.ctx) == nil && baseMetrics().Do(p.ctx) == nil
+}
+
+// A crawl-style mismatch is propagated to every dependent witness.
+// Only geometry refusals with a complete style read can anchor a hidden
+// example. Any independent impurity (including a secondary one) vetoes it.
+func (base renderSample) usable() bool {
+	e := base.evidence
+	if base.sheetDigest == "" || len(e.Longhands) == 0 {
 		return false
 	}
-	var e designlib.Evidence
-	png := p.capture(renderState{}, &e)
-	if e.Render != "pure" || base.evidence.Render != "pure" || !maps.Equal(e.Longhands, base.evidence.Longhands) || e.PadRect != base.evidence.PadRect {
+	switch {
+	case e.Render == "pure" || e.Render == "impure: base differs":
+		if len(base.png) == 0 {
+			return false
+		}
+	case e.Render == "not_rendered: not visible", e.Render == "not_rendered: incomplete padding",
+		e.Render == "not_rendered: clipped by frame or ancestor", e.Render == "not_rendered: unobserved frame",
+		strings.HasPrefix(e.Render, "not_rendered: covered by "):
+		// Geometry blocked the shot. checkBaseline must reproduce the
+		// same refusal before an intervention can be measured.
+	default:
 		return false
 	}
-	differs, err := designlib.PixelsDiffer(base.png, png, 8)
-	return err == nil && !differs
+	return !slices.ContainsFunc(e.Diagnostics, func(reason string) bool { return reason != "impure: base differs" })
 }
 
 func renderSetupReason(ctx context.Context, err error) string {
@@ -791,7 +840,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			// The design-library walk has no setup replay. Never substitute an
 			// anonymous visit for a persona or seeded fixture.
 			e.Render = "not_rendered: needs setup"
-		} else if !isBase && (r.base.sheetDigest == "" || len(r.base.evidence.Longhands) == 0) {
+		} else if !isBase && !r.base.usable() {
 			e.Render = "not_rendered: baseline unavailable"
 			if reason := r.base.evidence.Render; reason != "" && reason != "pure" {
 				e.Diagnostics = append(e.Diagnostics, reason)
@@ -833,7 +882,9 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 				r.audit.inspect(p, s, &e, shot)
 			}
 			if isBase {
-				r.base = renderSample{e, shot, p.sheetDigest}
+				private := e
+				private.Longhands, private.MatchedRules = p.baseRead.Longhands, p.baseRead.MatchedRules
+				r.base = renderSample{private, shot, p.sheetDigest}
 			} else if !p.retired && r.reuse && !s.touch && i+1 < len(b.states) && !p.reset(r.base) {
 				r.resetFailed++
 			}
@@ -868,11 +919,9 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 				finalizeEvidence(&e, "not_rendered: "+why)
 			}
 		}
-		// Retain refused base styles privately for subsequent fidelity
-		// checks. A refusal is never a partial public measurement.
-		if strings.HasPrefix(e.Render, "not_rendered: ") {
-			e.Longhands = nil
-			e.PadRect = designlib.Rect{}
+		if isBase {
+			r.base.evidence.Render = e.Render
+			r.base.evidence.Diagnostics = slices.Clone(e.Diagnostics)
 		}
 		out = append(out, e)
 	}

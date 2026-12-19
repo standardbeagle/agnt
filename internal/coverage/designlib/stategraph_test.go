@@ -24,9 +24,23 @@ func TestStates_FocusPaintOverlap(t *testing.T) {
 		return buf.Bytes()
 	}
 	a, b := Rect{X: 1, Y: 1, W: 3, H: 3}, Rect{W: 5, H: 5}
-	require.False(t, FocusPaintChanged(shot(3, 1), shot(5, 2), a, b))
-	require.True(t, FocusPaintChanged(shot(3, 1), shot(5, 1), a, b))
-	require.False(t, FocusPaintChanged(shot(3, 1), nil, a, b))
+	changed, err := FocusPaintChanged(shot(3, 1), shot(5, 2), a, b)
+	require.NoError(t, err)
+	require.False(t, changed)
+	changed, err = FocusPaintChanged(shot(3, 1), shot(5, 1), a, b)
+	require.NoError(t, err)
+	require.True(t, changed)
+	good := shot(3, 1)
+	for _, bad := range [][]byte{nil, []byte("garbage"), good[:len(good)-5], shot(4, 1)} {
+		for _, args := range [][2][]byte{{good, bad}, {bad, good}} {
+			_, err := PixelsDiffer(args[0], args[1], 8)
+			require.Error(t, err)
+			_, err = FocusPaintChanged(args[0], args[1], a, a)
+			require.Error(t, err)
+		}
+	}
+	_, err = FocusPaintChanged(good, good, a, Rect{X: 9, W: 3, H: 3})
+	require.Error(t, err)
 }
 
 func TestStates_AssignmentCanonical(t *testing.T) {
@@ -148,6 +162,8 @@ func TestStates_RenderStoreHostileLoad(t *testing.T) {
 		"counts":    func(g *StateGraph) { g.Skipped["01234567"].Planned++ },
 		"records":   func(g *StateGraph) { g.Evidence = make([]Evidence, MaxEvidence+1) },
 		"dimension": func(g *StateGraph) { g.Evidence[0] = graphEvidence("a=x", "a=y") },
+		"subject":   func(g *StateGraph) { g.Evidence[0].Subject = Rect{X: 1, W: 3, H: 1} },
+		"negative":  func(g *StateGraph) { g.Evidence[0].Subject = Rect{Y: -1, W: 2, H: 1} },
 		"bounds":    func(g *StateGraph) { g.Evidence[0].PadRect.W = 1 << 30 },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -485,7 +501,7 @@ func TestStates_PlannerPublication(t *testing.T) {
 	require.Error(t, loaded.checkGraph(nil, true))
 }
 
-func TestStates_CaptureBudgetIndependent(t *testing.T) {
+func TestStates_CaptureBudgetShared(t *testing.T) {
 	g := NewStateGraph()
 	e := graphEvidence()
 	capture := CompleteCapture(Evidence{
@@ -497,10 +513,24 @@ func TestStates_CaptureBudgetIndependent(t *testing.T) {
 		g.Add(e)
 	}
 	counts := g.Skipped[e.Example.Family]
-	require.Equal(t, MaxFamilyEvidence, counts.Captured)
-	require.Equal(t, MaxFamilyEvidence, counts.RenderedPure)
-	require.Equal(t, 1, counts.NotRendered["budget"])
+	require.Equal(t, MaxFamilyEvidence/2, counts.Captured)
+	require.Equal(t, MaxFamilyEvidence/2, counts.RenderedPure)
+	require.Equal(t, MaxFamilyEvidence/2+1, counts.NotRendered["budget"])
+	require.Equal(t, MaxFamilyEvidence/2+1, counts.CapturesCut)
 	require.NoError(t, g.validate(nil))
+	g.Evidence = append(g.Evidence, capture)
+	require.Error(t, g.checkGraph(nil, true))
+	g = NewStateGraph()
+	for i := range MaxEvidence {
+		e.Example.Family = fmt.Sprintf("%08x", i/MaxFamilyEvidence)
+		g.Add(e)
+	}
+	g.Add(capture)
+	require.Len(t, g.Evidence, MaxEvidence)
+	require.Equal(t, 1, g.Skipped[capture.Example.Family].CapturesCut)
+	require.NoError(t, g.validate(nil))
+	g.Evidence = append(g.Evidence, capture)
+	require.Error(t, g.checkGraph(nil, true))
 }
 
 func TestStates_PlannerPseudoImplications(t *testing.T) {

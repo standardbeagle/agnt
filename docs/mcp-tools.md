@@ -848,7 +848,7 @@ during interaction, and export the results to `DESIGN.md`.
 Start the app and its agnt proxy in the current project. Install Chrome
 or Chromium where the agnt daemon runs. Check that it can launch headlessly.
 For contrast checks on native text inputs, use a browser that supports
-`HTMLInputElement.createValueRange()`. If Evidence says “native text
+`DOM.getContentQuads` on the input’s user-agent shadow text. If Evidence says “native text
 geometry unavailable”, update the browser and crawl again.
 
 Run `agnt license status` to check your Pro licence. Reading and exporting

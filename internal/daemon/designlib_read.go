@@ -36,7 +36,7 @@ type renderBox struct {
 	Left, Top, Right, Bottom                           float64
 	FrameUnavailable, Invisible, Transformed, HasFrame bool
 	Inside, Connected, Intersects, Clipped             bool
-	DocWidth, DocHeight                                float64
+	DocLeft, DocTop, DocWidth, DocHeight               float64
 	Viewport                                           int
 	SubjectTransform                                   bool
 	HitX, HitY                                         float64
@@ -82,13 +82,13 @@ func shotPadding(props map[string]string) float64 {
 
 func paddedRect(box renderBox, props map[string]string) designlib.Rect {
 	pad := shotPadding(props)
-	x, y := max(0, math.Floor(box.X-pad)), max(0, math.Floor(box.Y-pad))
+	x, y := max(math.Floor(box.DocLeft), math.Floor(box.X-pad)), max(math.Floor(box.DocTop), math.Floor(box.Y-pad))
 	right, bottom := math.Ceil(box.X+box.Width+pad), math.Ceil(box.Y+box.Height+pad)
 	if box.DocWidth > 0 {
-		right = min(right, box.DocWidth)
+		right = min(right, math.Ceil(box.DocLeft+box.DocWidth))
 	}
 	if box.DocHeight > 0 {
-		bottom = min(bottom, box.DocHeight)
+		bottom = min(bottom, math.Ceil(box.DocTop+box.DocHeight))
 	}
 	return designlib.Rect{X: int(x), Y: int(y), W: int(right - x), H: int(bottom - y)}
 }
@@ -237,9 +237,10 @@ func canonicalValid(rules []designlib.MatchedRule, n int) bool {
 }
 
 type sheetOwner struct {
-	node      cdp.BackendNodeID
-	url       string
-	startLine int64
+	node        cdp.BackendNodeID
+	url         string
+	startLine   int64
+	constructed bool
 }
 
 type matchedSource struct {
@@ -262,6 +263,24 @@ func (p *renderPage) sourceFor(r *css.Rule) (matchedSource, sheetOwner) {
 	raw, _ := p.sheetOwners.Load(id)
 	owner, _ := raw.(sheetOwner)
 	src.URL = owner.url
+	// Constructed sheets have no owner node or unique URL. Bind once
+	// by full CSSOM content, refusing duplicate or unreadable sheets.
+	if owner.constructed && !p.boundSheets[id] {
+		text, err := css.GetStyleSheetText(id).Do(p.ctx)
+		if err == nil && len(text) <= maxSheetText {
+			args, _ := json.Marshal([]string{string(id), text})
+			var bound bool
+			if p.evaluate("renderState.bindAdopted(..."+string(args)+")", &bound) == nil && bound {
+				if p.boundSheets == nil {
+					p.boundSheets = map[css.StyleSheetID]bool{}
+				}
+				p.boundSheets[id] = true
+			}
+		}
+		if !p.boundSheets[id] {
+			src.Sheet = ""
+		}
+	}
 	if owner.node != 0 && !p.boundSheets[id] {
 		node, err := dom.ResolveNode().WithBackendNodeID(owner.node).WithExecutionContextID(p.world.id).Do(p.ctx)
 		if err == nil && node != nil && node.ObjectID != "" {
@@ -324,6 +343,11 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	failure := "matched rules budget"
 	var sources []matchedSource
 	var sourceIndex []int
+	type position struct {
+		sheet        css.StyleSheetID
+		line, column int64
+	}
+	positions := map[position]int{}
 	left := 4096
 	collect := func(matches []*css.RuleMatch, pseudo string) bool {
 		for _, match := range matches {
@@ -351,12 +375,28 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				}
 				at[i] = text
 			}
-			if len(r.SelectorList.Text) > designlib.MaxEvidenceBytes || len(sources) >= designlib.MaxMatchedRules {
+			if len(r.SelectorList.Text) > designlib.MaxEvidenceBytes {
 				return false
 			}
 			src, owner := p.sourceFor(r)
 			src.At = at[len(at)-local:]
-			sources = append(sources, src)
+			if src.Sheet == "" {
+				failure = "ambiguous rule source"
+				return false
+			}
+			pos := position{src.Sheet, src.Line, src.Column}
+			index, seen := positions[pos]
+			if !seen || src.Line < 0 {
+				if len(sources) >= designlib.MaxMatchedRules {
+					return false
+				}
+				index = len(sources)
+				positions[pos] = index
+				sources = append(sources, src)
+			} else if prev := sources[index]; prev.Selector != src.Selector || !slices.Equal(prev.At, src.At) {
+				failure = "ambiguous rule source"
+				return false
+			}
 			for _, idx := range match.MatchingSelectors {
 				if idx < 0 || idx >= int64(len(r.SelectorList.Selectors)) {
 					return false
@@ -365,7 +405,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				if len(e.MatchedRules) >= designlib.MaxMatchedRules || len(at) > 64 || len(sel) > designlib.MaxSelectorLen || sel == "" || sel != designlib.StateText(sel, designlib.MaxSelectorLen) || len(pseudo) > 200 {
 					return false
 				}
-				sourceIndex = append(sourceIndex, len(sources)-1)
+				sourceIndex = append(sourceIndex, index)
 				mr := designlib.MatchedRule{Selector: sel, Index: idx, At: at, PseudoElement: designlib.StateText(pseudo, 200)}
 				addDeclarations(r, &mr, owner, &left)
 				e.MatchedRules = append(e.MatchedRules, mr)
@@ -536,6 +576,9 @@ func (p *renderPage) coverage(box renderBox) string {
 
 func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, string) {
 	var box renderBox
+	if !p.sameRoute() {
+		return box, "not_rendered: route changed"
+	}
 	if len(s.media) > 0 {
 		data, _ := json.Marshal(s.media)
 		var ok bool
@@ -562,11 +605,16 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 		return box, "not_rendered: " + why
 	}
 	props, err := trackedStyles(p.ctx, p.node)
-	if err != nil {
-		return box, "not_rendered: " + err.Error()
-	}
 	if len(s.assignment) == 0 {
+		if err != nil || len(props) == 0 {
+			return box, "not_rendered: base unreadable"
+		}
 		e.Longhands = props
+		if styleDigest(props) != p.baseline {
+			p.badBase = true
+		}
+	} else if err != nil {
+		return box, "not_rendered: " + err.Error()
 	}
 	if err := p.evaluate(fmt.Sprintf("renderState.geometry(%g)", shotPadding(props)), &box); err != nil || box.FrameUnavailable {
 		return box, "not_rendered: frame unavailable"
@@ -575,10 +623,13 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 		return box, "not_rendered: example unavailable"
 	}
 	e.Env.ViewportW = box.Viewport
+	if box.Invisible || box.Width <= 0 || box.Height <= 0 || props["visibility"] == "hidden" || props["visibility"] == "collapse" {
+		return box, "not_rendered: not visible"
+	}
 	if !box.Inside {
 		return box, "impure: container resize"
 	}
-	if box.Invisible || box.Width <= 0 || box.Height <= 0 || !box.Intersects {
+	if !box.Intersects {
 		return box, "not_rendered: not visible"
 	}
 	if box.HasFrame {
@@ -597,9 +648,6 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 		return box, "not_rendered: " + why
 	}
 	e.Longhands = props
-	if props["visibility"] == "hidden" || props["visibility"] == "collapse" {
-		return box, "not_rendered: not visible"
-	}
 	var motion bool
 	if p.evaluate("renderState.motion()", &motion) != nil || motion {
 		return box, "not_rendered: motion not suppressed"
@@ -616,19 +664,20 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	e.Measurement = p.stateMeasurement(s, box, props)
 	pad := shotPadding(props)
 	e.Clamped = nil
-	if box.X-pad < 0 {
+	if box.X-pad < box.DocLeft {
 		e.Clamped = append(e.Clamped, "left")
 	}
-	if box.Y-pad < 0 {
+	if box.Y-pad < box.DocTop {
 		e.Clamped = append(e.Clamped, "top")
 	}
-	if box.X+box.Width+pad > box.DocWidth {
+	if box.X+box.Width+pad > box.DocLeft+box.DocWidth {
 		e.Clamped = append(e.Clamped, "right")
 	}
-	if box.Y+box.Height+pad > box.DocHeight {
+	if box.Y+box.Height+pad > box.DocTop+box.DocHeight {
 		e.Clamped = append(e.Clamped, "bottom")
 	}
-	e.Subject = designlib.Rect{X: int(box.X) - rect.X, Y: int(box.Y) - rect.Y, W: int(math.Ceil(box.Width)), H: int(math.Ceil(box.Height))}
+	x, y := math.Floor(box.X), math.Floor(box.Y)
+	e.Subject = designlib.Rect{X: int(x) - rect.X, Y: int(y) - rect.Y, W: int(math.Ceil(box.X+box.Width) - x), H: int(math.Ceil(box.Y+box.Height) - y)}
 	e.PadRect = rect
 	return box, ""
 }
@@ -651,27 +700,39 @@ func (p *renderPage) checkBaseStyle() bool {
 	return true
 }
 
+// Source and selector identity are stable across contexts. Declaration
+// attribution (file, line and properties) is optional on the wire.
+func sameRuleIdentity(a, b []designlib.MatchedRule) bool {
+	return slices.EqualFunc(a, b, func(x, y designlib.MatchedRule) bool { return x.Source == y.Source && x.SameSelector(y) })
+}
+
 // Compare the settled, unchanged example to the original capture. A
 // refused base (e.g. hidden until activated) has no pixels to reproduce.
 func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
-	if base.sheetDigest == "" || len(base.evidence.Longhands) == 0 {
+	if !base.usable() {
 		e.Render = "not_rendered: baseline unavailable"
 		return
 	}
 	var shot []byte
 	if len(base.png) > 0 {
 		shot = p.read(renderState{}, e)
+		if e.Render == "not_rendered: base unreadable" || e.Render == "not_rendered: route changed" {
+			return
+		}
 	} else {
 		// Hidden examples can still have visible states. Require all
 		// pre-geometry proof and the same tracked style in that case.
 		_, why := p.measure(renderState{}, e)
-		if why != "" && len(e.Longhands) == 0 {
-			e.Render = why
+		if why != base.evidence.Render || len(e.Longhands) == 0 {
+			e.Render = "not_rendered: baseline mismatch"
+			if why != "" {
+				e.Diagnostics = append(e.Diagnostics, why)
+			}
 			return
 		}
 		e.Render = "pure"
 	}
-	if base.sheetDigest != p.sheetDigest || !reflect.DeepEqual(base.evidence.MatchedRules, e.MatchedRules) || !reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || len(base.png) > 0 && !sameCapture(base, *e, shot) {
+	if base.sheetDigest != p.sheetDigest || !sameRuleIdentity(base.evidence.MatchedRules, e.MatchedRules) || !reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || len(base.png) > 0 && !sameCapture(base, *e, shot) {
 		if e.Render != "" && e.Render != "pure" {
 			e.Diagnostics = append(e.Diagnostics, e.Render)
 		}
@@ -715,7 +776,7 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 	if !reflect.DeepEqual(e.Measurement, post.Measurement) {
 		e.Measurement = nil
 	}
-	if why != "" || after != before || e.PadRect != post.PadRect || !reflect.DeepEqual(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
+	if why != "" || after != before || e.PadRect != post.PadRect || !sameRuleIdentity(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
 		e.Diagnostics = append(e.Diagnostics, "impure: observation changed")
 		if why != "" {
 			if strings.HasPrefix(why, "not_rendered: ") {
