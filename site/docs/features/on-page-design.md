@@ -30,8 +30,8 @@ same shortcut closes Inspect.
 
 | Tool | Where | What it does |
 |---|---|---|
-| Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Find the quick controls under **Scope**. Choose **↗ Float** in the corner to put them beside your selection. If there’s no clear space, open **Quick** above the panel or in its title bar. Choose **↙** to return the controls to the panel. Inspect remembers your choice. The palette hides while a sheet is open. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
+| Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. Open **Box model** to see the diagram when space is tight. The page's design tokens (CSS variables) and their values. |
+| Quick palette | Choose **More** under **Scope** for all controls. On short panels, open **Quick ▸** first. Choose **↗ Float** in the corner to put them beside your selection. If there’s no clear space, open **Quick** above the panel or in its title bar. Choose **↙** to return the controls to the panel. Inspect remembers your choice. The palette hides while a sheet is open. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. Small elements and list items show just the corners. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the pointer in a box in the title bar) picks another element.
@@ -247,12 +247,12 @@ for example over a gradient, an image or a transparent layer.
 Choose **Selected elements** in Scope. Copy and Paste styles are unavailable
 for rule and selector targets and for `::before` and `::after`.
 
-Choose **Copy styles** on one element. Changes in the current scope start
+Select one element and choose **⋯ › Copy styles**. Changes in the current scope start
 checked. Choose any other properties you want and select **Copy selected**.
 Ctrl+Alt+C (Cmd+Alt+C on Mac) copies the changed properties directly or
 opens the checklist when there are none.
 
-Select the destination elements, choose the scope and click **Paste styles**
+Select the destination elements, choose the scope and click **⋯ › Paste styles**
 or press Ctrl+Alt+V (Cmd+Alt+V on Mac). Choose `:hover` first to paste
 into that state. Inspect queues the properties for the destinations and
 one Undo restores the whole paste. If any property cannot be verified,

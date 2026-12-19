@@ -449,6 +449,8 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	var problems []string
 	evalJSON(ctx, t, `
 	  var p = __i.panel(), problems = [];
+	  var toggle = p.querySelector('[data-box-toggle]');
+	  if (toggle.offsetHeight) toggle.click();
 	  [320, 360, 400, 480, 560].forEach(function(w) {
 	    p.style.width = w + 'px';
 	    ['margin', 'border', 'padding'].forEach(function(name) {
@@ -474,7 +476,7 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	  if (!p.querySelector('[data-unit-menu]')) problems.push('padding unit menu missing');
 	  Array.from(content.querySelectorAll('[data-box-label]')).forEach(function(label) {
 	    var box = label.getBoundingClientRect();
-	    if (box.top < bounds.top || box.bottom > bounds.bottom) problems.push('clipped ' + label.textContent);
+	    if (box.top < bounds.top || box.bottom > bounds.bottom) problems.push('clipped ' + label.textContent + ' ' + [box.top, bounds.top, bounds.bottom, content.scrollTop, unit.getBoundingClientRect().bottom]);
 	  });
 	  p.dispatchEvent(new cw.PointerEvent('pointerdown', {bubbles:true, composed:true}));
 	  p.focus({preventScroll:true});
@@ -483,6 +485,7 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	  if (!bank || !bank.closest('[data-palette-home]') || bank.clientWidth > p.clientWidth ||
           bank.scrollWidth > bank.clientWidth) problems.push('quick row missing or outside the panel');
 	  else {
+	    p.querySelector('[data-palette-more]').click();
 	    var trash = bank.querySelector('[data-palette-ctl="delete"] button').getBoundingClientRect();
 	    var opacity = bank.querySelector('[data-palette-ctl="opacity"] input').getBoundingClientRect();
 	    if (trash.width !== 24 || trash.height !== 24 || trash.top >= opacity.bottom || trash.bottom <= opacity.top)
@@ -497,25 +500,53 @@ func TestE2E_Inspect_PaletteRows(t *testing.T) {
 	  <div id="box"><div>Item</div></div>`
 	s := inspectScenario{t, startInspectFixture(t, 1280, 900, page, "box")}
 	s.check(`se.open(el('box')); return true;`)
-	s.wait(`return visible('[data-palette-home] [data-palette-ctl=gap]','gap');`)
+	s.wait(`return visible('[data-palette-more]','More');`)
 	s.check(`const panel = __i.panel(), bank = panel.querySelector('[data-palette-bank]');
-	  if (!bank.querySelector('[data-palette-ctl=align-pad]') || !visible('[data-style-actions]', 'Copy styles')) return false;
+	  if (visible('[data-palette-ctl=gap]', '') || visible('[data-style-clipboard]', '')) return false;
 	  return [320,360,560].every(width => {
 	    panel.style.width = width+'px';
-	    const b = bank.getBoundingClientRect();
-	    const groups = [...bank.querySelectorAll('[data-palette-group]')];
-	    const rows = new Set(groups.map(group => group.offsetTop));
-	    return rows.size === 2 && bank.scrollWidth <= bank.clientWidth && b.width <= width &&
-	      Array.from(bank.querySelectorAll('input,select,button')).every(node => {
-	        if (node.closest('[hidden]') || !node.getClientRects().length) return true;
-	        const r = node.getBoundingClientRect();
-	        return r.width > 0 && r.left >= b.left && r.right <= b.right;
-	      }) && ['gap','align-pad'].every(name => bank.querySelector('[data-palette-ctl="'+name+'"] input, [data-palette-ctl="'+name+'"] button').offsetWidth);
+	    const tools = panel.querySelector('[data-quick-tools]').getBoundingClientRect();
+	    const fields = Array.from(bank.querySelectorAll('input,select,button')).filter(n => n.offsetWidth);
+	    return bank.scrollWidth <= bank.clientWidth && fields.length > 0 && bank.offsetHeight < 60 &&
+	      fields.every(node => node.getBoundingClientRect().right <= tools.left);
 	  });`)
+	s.check(`root.querySelector('[data-style-overflow]').click();
+	  return visible('[data-style-clipboard=Copy]', 'Copy styles') && visible('[data-style-clipboard=Paste]', 'Paste styles');`)
+	s.check(`root.querySelector('[data-style-overflow]').click();
+	  __i.panel().style.width = '320px';
+	  root.querySelector('[data-palette-more]').click();
+	  const bank = root.querySelector('[data-palette-bank]');
+	  return bank.scrollWidth <= bank.clientWidth && visible('[data-palette-ctl=gap]', 'gap') && visible('[data-align-trigger]', '');`)
+	s.wait(`const p = __i.panel(), content = root.querySelector('#__devtool-style-content');
+	  return content.getBoundingClientRect().top - p.getBoundingClientRect().top <= p.offsetHeight * 0.4 + 1;`)
 	s.check(`se.setScope('::before');
 	  return !visible('[data-style-actions]', '') && !visible('[data-palette-float]', '');`)
-	s.check(`se.setScope('base');
-	  return visible('[data-style-actions]', '') && visible('[data-palette-float]', '');`)
+	s.check(`se.setScope('base'); return true;`)
+	s.wait(`return visible('[data-style-actions]', '') && visible('[data-palette-float]', '');`)
+}
+
+func TestE2E_Inspect_QuickAtZoom(t *testing.T) {
+	ctx := startInspectPageWith(t, 1920, 1080, "1.5", true, inspectScreenshotPage(), "cover", 60*time.Second)
+	s := inspectScenario{t, ctx}
+	s.check(`cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:cw.innerWidth-340,y:10,w:320}));
+	  se.open(el('c1')); return true;`)
+	s.wait(`return __i.panel().hasAttribute('data-compact-box');`)
+	s.wait(`const p = __i.panel(), box = p.querySelector('[data-box-toggle]');
+	  const content = p.querySelector('#__devtool-style-content').getBoundingClientRect();
+	  const rowVisible = Array.from(p.querySelectorAll('[data-property-row]')).some(row => {
+	    const r = row.getBoundingClientRect();
+	    return r.height && r.top >= content.top && r.bottom <= content.bottom;
+	  });
+	  if (!rowVisible) return false;
+	  return p.offsetWidth === 320 && visible('[data-quick-toggle]','Quick ▸') && !visible('[data-palette-more]', '') &&
+	    box.offsetHeight && box.getBoundingClientRect().bottom - p.getBoundingClientRect().top <= p.offsetHeight * .4 + 1;`)
+	s.check(`root.querySelector('[data-quick-toggle]').click();
+	  return visible('[data-palette-more]', 'More') && visible('[data-style-overflow]', '');`)
+	shot := inspectShot{"unit-menu", "c1", `[data-property-row="padding"] [data-unit-button]`, "[data-unit-menu]"}
+	require.NotEmpty(t, captureInspectShot(t, ctx, 320, shot))
+	s.wait(`const content = root.querySelector('#__devtool-style-content').getBoundingClientRect();
+	  const unit = root.querySelector('[data-property-row="padding"] [data-unit-button]').getBoundingClientRect();
+	  return unit.height && unit.top >= content.top && unit.bottom <= content.bottom && visible('[data-unit-menu]', 'px');`)
 }
 
 func TestE2E_Inspect_UnitMenuAfterResize(t *testing.T) {

@@ -83,11 +83,13 @@ it('copies changed properties, pastes into hover on several targets and undoes i
 });
 it('copies checklist values and refuses the whole paste with a list', async () => {
   boot('display:grid;grid-template-columns:100px;opacity:0.5');
+  find('[data-style-overflow]').click();
   find('[data-style-clipboard=Copy]').click();
   await tick();
   for (const p of ['grid-template-columns', 'opacity']) find('[data-copy-sheet] input[value="' + p + '"]').checked = true;
   find('[data-copy-sheet] [data-ui-kit=toolbar] button').click();
   t.se.setSelection([b]);
+  find('[data-style-overflow]').click();
   find('[data-style-clipboard=Paste]').click();
   await tick();
   expect(messages.at(-1)).toContain('grid-template-columns: requires a grid');
@@ -224,10 +226,13 @@ it('refuses shadow content, incomplete Unicode and replay outside base scope', a
   expect(a.textContent).toBe(' A ');
 });
 it('explains automatic line numbers and keeps the placement untouched', async () => {
-  boot('display:grid;grid-template-columns:repeat(auto-fit, minmax(40px, 1fr));grid-template-rows:80px');
+  boot('display:grid;grid-template-columns:80px;grid-template-rows:80px');
   t.win.eval(shipped('style-editor-ext-grid-place.js'));
   a.appendChild(b);
   t.se.setSelection([b]);
+  // Auto-repeat suppresses Place. Exercise the guard if the page changes
+  // the tracks after the button was rendered.
+  a.style.gridTemplateColumns = 'repeat(auto-fit, minmax(40px, 1fr))';
   find('[data-grid-place-button=grid-column]').click();
   await tick();
   const sheet = find('[data-grid-place-editor]');

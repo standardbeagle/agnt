@@ -28,6 +28,12 @@ type inspectShot struct {
 	name, element, trigger, surface string
 }
 
+func inspectScreenshotPage() string {
+	// Selecting the viewport-sized box leaves no free rectangle for the bank.
+	fixture := strings.ReplaceAll(shotsPage, "Georgia, serif", "system-ui, sans-serif")
+	return strings.Replace(fixture, "</body>", `<div id="cover" style="position:fixed;inset:0;display:none"></div></body>`, 1)
+}
+
 func TestE2E_InspectScreenshots(t *testing.T) {
 	states := []inspectShot{
 		{"panel", "c1", "", "#__devtool-style-panel"},
@@ -40,9 +46,7 @@ func TestE2E_InspectScreenshots(t *testing.T) {
 		{"palette-floating", "grid", "[data-palette-float]", "#__devtool-palette:not([data-docked])"},
 		{"palette-docked", "cover", "[data-palette-float]", "#__devtool-palette[data-docked]"},
 	}
-	// Selecting the viewport-sized box leaves no free rectangle for the bank.
-	fixture := strings.ReplaceAll(shotsPage, "Georgia, serif", "system-ui, sans-serif")
-	fixture = strings.Replace(fixture, "</body>", `<div id="cover" style="position:fixed;inset:0;display:none"></div></body>`, 1)
+	fixture := inspectScreenshotPage()
 	dir := filepath.Join("testdata", "screenshots")
 	update := os.Getenv("AGNT_UPDATE_SCREENSHOTS") == "1"
 	if update {
@@ -85,6 +89,7 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
 	open := fmt.Sprintf(`(function(){
   var cw = __i.cw(), se = cw.__devtool_style_editor, id = %q;
   se.close();
+  cw.localStorage.removeItem('__devtool_palette_more');
   __i.page('cover').style.display = id === 'cover' ? 'block' : 'none';
   cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:cw.innerWidth-%d-20, y:10, w:%d}));
   se.open(__i.page(id));
@@ -94,6 +99,8 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
   if (button) {
     var trigger = __i.panel().querySelector(button);
     if (!trigger) throw new Error('Missing Inspect control ' + button);
+    if (button === '[data-palette-float]' && !trigger.offsetHeight)
+      __i.panel().querySelector('[data-quick-toggle]').click();
     if (button !== '[data-palette-float]' || trigger.getAttribute('aria-pressed') !== 'true') trigger.click();
   }
   return Promise.all([document.fonts.ready, cw.document.fonts.ready]).then(function(){return true;});

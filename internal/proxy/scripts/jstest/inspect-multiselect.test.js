@@ -926,6 +926,73 @@ describe('Multi-select quick palette positioning', () => {
     return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   }
 
+  it('budgets the header as the panel shrinks and restores the diagram on growth', async () => {
+    const t = await boot();
+    let resize;
+    t.win.ResizeObserver = class {
+      constructor(callback) { this.callback = callback; }
+      observe(node) { if (node.hasAttribute('data-inspect-header')) resize = this.callback; }
+      disconnect() {}
+      unobserve() {}
+    };
+    t.se.open(t.el('c1'));
+    const panel = t.panel();
+    const header = panel.querySelector('[data-inspect-header]');
+    Object.defineProperty(header.previousElementSibling, 'offsetHeight', {value: 45});
+    Object.defineProperty(header, 'scrollHeight', {value: 104});
+    let height = 504;
+    Object.defineProperty(panel, 'clientHeight', {get: () => height});
+    resize();
+    expect(header.hasAttribute('data-short')).toBe(true);
+    expect(header.style.maxHeight).toBe('123px');
+    expect(panel.hasAttribute('data-compact-box')).toBe(true);
+    const quick = panel.querySelector('[data-quick-toggle]');
+    const box = panel.querySelector('[data-box-toggle]');
+    for (const button of [quick, box]) {
+      button.click();
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      button.click();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+    }
+    height = 800;
+    resize();
+    expect(header.hasAttribute('data-short')).toBe(false);
+    expect(panel.hasAttribute('data-compact-box')).toBe(false);
+    expect(header.style.maxHeight).toBe('275px');
+  });
+
+  it('starts compact, remembers More and opens both clipboard actions from overflow', async () => {
+    const t = await boot();
+    const find = selector => t.panel().querySelector(selector);
+    t.se.open(t.el('c1'));
+    const more = () => find('[data-palette-more]');
+    expect(more().getAttribute('aria-expanded')).toBe('false');
+    more().click();
+    expect(find('[data-palette-home]').hasAttribute('data-show-more')).toBe(true);
+    t.se.close();
+    t.se.open(t.el('c2'));
+    expect(more().textContent).toBe('Less');
+    more().click();
+    expect(t.win.localStorage.getItem('__devtool_palette_more')).toBe('0');
+    const overflow = find('[data-style-overflow]');
+    expect(find('[data-style-menu]').hidden).toBe(true);
+    overflow.click();
+    expect(find('[data-style-menu]').hidden).toBe(false);
+    expect(find('[data-style-menu]').querySelectorAll('[data-style-clipboard]')).toHaveLength(2);
+    expect(t.root.activeElement).toBe(find('[data-style-clipboard=Copy]'));
+    find('[data-style-clipboard=Paste]').focus();
+    expect(find('[data-style-menu]').hidden).toBe(false);
+    more().focus();
+    expect(find('[data-style-menu]').hidden).toBe(true);
+    overflow.click();
+    overflow.click();
+    expect(t.root.activeElement).toBe(overflow);
+    expect(find('[data-style-menu]').hidden).toBe(true);
+    overflow.click();
+    t.win.document.body.dispatchEvent(new t.win.MouseEvent('pointerdown', {bubbles:true, composed:true}));
+    expect(overflow.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('starts under the picker, persists Float across reopen and returns home', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
@@ -949,12 +1016,12 @@ describe('Multi-select quick palette positioning', () => {
     expect(home().previousElementSibling.querySelector('[data-scope-picker]')).toBeTruthy();
     expect(home().querySelector('[data-palette-bank]')).toBeTruthy();
     toggle().click();
-    expect(home().children).toHaveLength(0);
+    expect(home().querySelector('[data-palette-bank]')).toBeNull();
     expect(t.win.localStorage.getItem('__devtool_palette_float')).toBe('1');
     t.se.close();
     t.se.open(t.el('c2'));
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
-    expect(home().children).toHaveLength(0);
+    expect(home().querySelector('[data-palette-bank]')).toBeNull();
     toggle().click();
     expect(home().querySelector('#__devtool-palette')).toBeTruthy();
     expect(toggle().getAttribute('aria-pressed')).toBe('false');

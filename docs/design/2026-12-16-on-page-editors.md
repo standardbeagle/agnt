@@ -1681,11 +1681,17 @@ enclosing query. Carry the full label through the §0 sweep and both formatters.
 
 ### Quick palette home
 
-Wrap the quick controls under Scope without horizontal scrolling. Keep the
-**Float** toggle in the corner and return it to the actions row when floating.
-Hide Float and Copy/Paste styles for pseudo-elements and rule or selector
-targets. The Float toggle's pressed state persists
-in local storage. Detach to the §5 placement algorithm when selected and
+Start with a single row of type-specific controls under Scope. **More**
+reveals the remaining controls inline. Remember More and Float independently
+in local storage. Put Copy and Paste styles under **⋯** at the row's end.
+Hide Float and the overflow menu for pseudo-elements and rule or selector
+targets. Reserve about 40% of panel height at most for the header. On short
+panels use **Quick ▸** beside Scope. Fold the box diagram into a live size
+summary when it would crowd out properties. Opening it expands it in the
+scrollable content. Keep all three corner labels visible when the diagram
+and the active row fit together.
+
+Use the §5 placement algorithm when Float is selected and
 return the same controls to the header when cleared. Hide the palette for
 generated boxes and open sheets. Review both placements at narrow widths.
 

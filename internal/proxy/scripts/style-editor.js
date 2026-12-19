@@ -668,7 +668,9 @@
         alert.setAttribute('role', 'alert');
         alert.style.cssText = 'padding:6px;font-size:12px;flex-shrink:0';
         alert.textContent = text;
-        root.insertBefore(alert, root.firstChild);
+        var region = root.querySelector('[data-inspect-header]') || root;
+        region.insertBefore(alert, region.firstChild);
+        region.scrollTop = 0;
       }
     };
   }
@@ -1211,6 +1213,8 @@
     if (actions) {
       var hidden = !!clipboardReason();
       actions.style.display = hidden ? 'none' : 'flex';
+      state.panel.toggleAttribute('data-no-style-actions', hidden);
+      state.panel.toggleAttribute('data-generated-box', isPseudoElement(state.scope));
       state.panel.querySelector('[data-palette-float]').style.display = hidden ? 'none' : '';
     }
     var button = state.panel && state.panel.querySelector('[data-edit-target]');
@@ -2487,6 +2491,101 @@
   window.addEventListener('keydown', trackFocusInput, true);
   window.addEventListener('pointerdown', trackFocusInput, true);
 
+  function createQuickRow(panel, header, scope) {
+    var home = header.appendChild(document.createElement('div'));
+    home.dataset.paletteHome = '';
+    home.style.cssText = 'min-width:0;position:relative;container:quick / inline-size';
+    var quick = scope.appendChild(ui.button('Quick ▸', function() {
+      var open = quick.getAttribute('aria-expanded') !== 'true';
+      quick.setAttribute('aria-expanded', String(open));
+      quick.textContent = open ? 'Quick ▾' : 'Quick ▸';
+    }));
+    quick.dataset.quickToggle = '';
+    quick.setAttribute('aria-expanded', 'false');
+
+    var tools = home.appendChild(document.createElement('div'));
+    tools.dataset.quickTools = '';
+    tools.style.cssText = 'display:flex;gap:4px;align-items:center;justify-content:flex-end;padding:4px 8px';
+    var key = '__devtool_palette_more';
+    function expand(on) {
+      home.toggleAttribute('data-show-more', on);
+      more.textContent = on ? 'Less' : 'More';
+      more.setAttribute('aria-expanded', String(on));
+    }
+    var more = tools.appendChild(ui.button('More', function() {
+      var open = !home.hasAttribute('data-show-more');
+      expand(open);
+      // Bring the extra row into view even in a short, scrollable header.
+      header.scrollTop = open ? Math.max(0, home.offsetHeight + scope.offsetHeight - header.clientHeight) : 0;
+      try { window.localStorage.setItem(key, open ? '1' : '0'); } catch (e) { /* storage unavailable */ }
+    }));
+    more.dataset.paletteMore = '';
+    more.style.cssText += ';height:24px;padding:0 5px;border-radius:12px';
+    var saved = false;
+    try { saved = window.localStorage.getItem(key) === '1'; } catch (e) { /* storage unavailable */ }
+    expand(saved);
+
+    var actions = tools.appendChild(document.createElement('div'));
+    actions.dataset.styleActions = '';
+    actions.style.cssText = 'display:flex;gap:4px';
+    var floatButton = actions.appendChild(ui.button('↗', function() {
+      var palette = panel.getRootNode().querySelector('#__devtool-palette');
+      if (palette && palette.toggleFloat) palette.toggleFloat();
+    }));
+    floatButton.dataset.paletteFloat = '';
+    floatButton.setAttribute('aria-label', 'Float quick palette');
+    floatButton.title = 'Float the quick palette beside the selection';
+    floatButton.style.cssText += ';width:24px;height:24px;padding:0';
+
+    var menu = panel.appendChild(document.createElement('div'));
+    menu.dataset.styleMenu = '';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'Style clipboard');
+    menu.style.cssText = 'position:absolute;right:8px;z-index:4;padding:4px;background:' + TOKENS.colors.surface +
+      ';border-radius:6px;box-shadow:' + ui.shadow;
+    menu.hidden = true;
+    function dismiss(restoreFocus) {
+      menu.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true);
+      if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('style-actions');
+      if (state.activeMenuCloser === dismiss) state.activeMenuCloser = null;
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    }
+    function outside(e) {
+      var path = e.composedPath();
+      if (path.indexOf(menu) < 0 && path.indexOf(trigger) < 0) dismiss(false);
+    }
+    var trigger = actions.appendChild(ui.button('⋯', function() {
+      if (!menu.hidden) return dismiss(true);
+      if (state.activeMenuCloser) state.activeMenuCloser(false);
+      state.activeMenuCloser = dismiss;
+      menu.style.top = trigger.getBoundingClientRect().bottom - panel.getBoundingClientRect().top + 2 + 'px';
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', outside, true);
+      if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.push('style-actions', function() { dismiss(true); });
+      menu.firstChild.focus();
+    }));
+    trigger.dataset.styleOverflow = '';
+    trigger.style.cssText += ';width:24px;height:24px;padding:0';
+    trigger.title = 'Copy or paste styles';
+    trigger.setAttribute('aria-label', trigger.title);
+    trigger.setAttribute('aria-expanded', 'false');
+    menu.addEventListener('focusout', function(e) {
+      if (!menu.hidden && !menu.contains(e.relatedTarget) && e.relatedTarget !== trigger) dismiss(false);
+    });
+    ['Copy', 'Paste'].forEach(function(action) {
+      var button = menu.appendChild(ui.button(action + ' styles', function() {
+        dismiss(true);
+        styleClipboard(action === 'Copy' ? 'choose' : 'paste');
+      }));
+      button.style.cssText += ';display:block;width:100%;border:0;text-align:left';
+      button.title = action + ' styles (Ctrl/Cmd+Alt+' + (action === 'Copy' ? 'C' : 'V') + ')';
+      button.dataset.styleClipboard = action;
+    });
+  }
+
   function createPanel(selector) {
     var panel = document.createElement('div');
     panel.id = '__devtool-style-panel';
@@ -2538,8 +2637,12 @@
       '#__devtool-style-panel [data-numeric-slider] { order:1 }',
       // Kit popovers always become sheets. Hide the quick row before
       // placeMenu measures the content box and the grid picks a corner.
-      '#__devtool-style-panel:has(> [data-ui-kit=popover]) > [data-palette-home] { display:none; }',
-      '[data-palette-home] > [data-palette-float] { position:absolute;right:6px;top:6px;z-index:1; }',
+      '#__devtool-style-panel:has(> [data-ui-kit=popover]) :is([data-palette-home],[data-quick-toggle]) { display:none; }',
+      '[data-palette-home]:has(#__devtool-palette) [data-quick-tools] { position:absolute;right:0;top:12px;z-index:1 }',
+      '[data-palette-home]:not(:has(#__devtool-palette)) [data-palette-more] { display:none }',
+      '[data-inspect-header]:not([data-short]) [data-quick-toggle], [data-inspect-header][data-short]:has([data-quick-toggle][aria-expanded=false]) [data-palette-home] { display:none }',
+      '[data-generated-box] :is([data-palette-home],[data-quick-toggle]), [data-no-style-actions] [data-inspect-header]:not(:has(#__devtool-palette)) :is([data-palette-home],[data-quick-toggle]) { display:none }',
+      '#__devtool-style-panel:not([data-compact-box]) [data-box-toggle], #__devtool-style-panel[data-compact-box] [data-box-toggle][aria-expanded=false] ~ * { display:none }',
       // Leave the underlying controls in layout, out of sight and out of
       // the tab order, including behind the rounded sheet corners.
       '#__devtool-style-panel:has(> [data-ui-kit=popover][data-menu-mode=sheet]) #__devtool-style-content { visibility:hidden; }',
@@ -2656,33 +2759,33 @@
     slot.style.cssText = 'display:none;flex:none;width:62px;height:28px';
     titleBar.insertBefore(slot, selectMatchingBtn);
     titleBar.style.gap = '3px';
-    panel.appendChild(createScopeBar());
-    var home = panel.appendChild(document.createElement('div'));
-    home.dataset.paletteHome = '';
-    home.style.cssText = 'flex:none;min-width:0;position:relative';
-    var actions = panel.appendChild(ui.toolbar());
-    actions.dataset.styleActions = '';
-    var floatButton = actions.appendChild(ui.button('↗', function() {
-      var palette = panel.getRootNode().querySelector('#__devtool-palette');
-      if (palette && palette.toggleFloat) palette.toggleFloat();
-    }));
-    floatButton.dataset.paletteFloat = '';
-    floatButton.setAttribute('aria-label', 'Float quick palette');
-    floatButton.title = 'Float the quick palette beside the selection';
-    floatButton.style.cssText += ';flex:none;height:24px;padding:0 5px';
-    actions.style.cssText += ';height:30px;gap:6px';
-    ['Copy', 'Paste'].forEach(function(action) {
-      var button = actions.appendChild(ui.button(action + ' styles', function() {
-        styleClipboard(action === 'Copy' ? 'choose' : 'paste');
-      }));
-      button.style.height = '24px';
-      button.title = action + ' styles (Ctrl/Cmd+Alt+' + (action === 'Copy' ? 'C' : 'V') + ')';
-      button.dataset.styleClipboard = action;
-    });
+    var header = panel.appendChild(document.createElement('div'));
+    header.dataset.inspectHeader = '';
+    header.style.cssText = 'flex:none;overflow:auto;scrollbar-width:thin';
+    var scope = header.appendChild(createScopeBar());
+    createQuickRow(panel, header, scope);
+    function fitHeader() {
+      var height = panel.clientHeight;
+      if (!height) return;
+      var room = Math.floor(height * 0.4) - titleBar.offsetHeight;
+      // Leave room for the 33px box summary even with More open. Use the
+      // natural header height so its own cap cannot flip the diagram on/off.
+      // Scope, two rows of quick controls and the summary need about 165px.
+      header.toggleAttribute('data-short', room < 165);
+      var compact = header.scrollHeight + 144 > room;
+      panel.toggleAttribute('data-compact-box', compact);
+      header.style.maxHeight = Math.max(32, room - (compact ? 33 : 0)) + 'px';
+    }
+    if (window.ResizeObserver) {
+      panel._headerObserver = new ResizeObserver(fitHeader);
+      panel._headerObserver.observe(panel);
+      panel._headerObserver.observe(header);
+      panel._headerObserver.observe(scope);
+    }
     var ladder = ui.toolbar();
     ladder.dataset.widthLadder = '';
     ladder.style.cssText += 'display:none;height:auto;padding:4px 8px';
-    panel.appendChild(ladder);
+    header.appendChild(ladder);
     function inspectProperty(e) {
       var row = e.target.closest('[data-property-row]');
       if (row && row.dataset.propertyRow !== widthProperty) {
@@ -2698,7 +2801,7 @@
     summary.setAttribute('data-rule-summary', '1');
     summary.style.cssText = 'white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 12px; font-size: 11px; overflow: auto; max-height: 72px';
     summary.hidden = true;
-    panel.appendChild(summary);
+    header.appendChild(summary);
 
     // Frame-session lock banner (shown when this element is being edited in responsive frame)
     var frameLockBanner = document.createElement('div');
@@ -2717,7 +2820,7 @@
       'color: ' + TOKENS.colors.primary,
       'flex-shrink: 0'
     ].join(';');
-    panel.appendChild(frameLockBanner);
+    header.appendChild(frameLockBanner);
 
     // Scrollable content area
     var content = document.createElement('div');
@@ -3712,6 +3815,7 @@
     clearTimeout(outsideTimer);
     window.removeEventListener('resize', resizePanel);
     if (state.panel && state.panel._launcherObserver) state.panel._launcherObserver.disconnect();
+    if (state.panel && state.panel._headerObserver) state.panel._headerObserver.disconnect();
     layersOpen = false;
     if (extensions.layout) extensions.layout.hide();
     if (typeof state.activeMenuCloser === 'function') {
@@ -4129,8 +4233,15 @@
   // onClickRegion(regionName) is called when a region is clicked.
   function renderBoxModel(element, onClickRegion) {
     var container = document.createElement('div');
+    var toggle = container.appendChild(ui.button('Box model', function() {
+      toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+      refresh();
+    }));
+    toggle.dataset.boxToggle = '';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.style.cssText += ';height:24px;width:100%;padding:0;border:0;background:transparent;text-align:left';
     container.style.cssText = [
-      'padding: ' + TOKENS.spacing.md,
+      'padding: 4px ' + TOKENS.spacing.md,
       'border-bottom: 1px solid ' + TOKENS.colors.border,
       'background: ' + TOKENS.colors.surfaceAlt
     ].join(';');
@@ -4280,6 +4391,8 @@
     // Update all labels from current computed styles.
     function refresh() {
       var v = readValues();
+      toggle.textContent = (toggle.getAttribute('aria-expanded') === 'true' ? '▾ ' : '▸ ') +
+        'Box model' + (v ? ' · ' + v.width + ' × ' + v.height : ' · ' + caption.textContent);
       if (!v) return;
 
       for (var si = 0; si < 4; si++) {
@@ -6054,12 +6167,9 @@
     btn.style.flex = 'none';
     banner.appendChild(txt);
     banner.appendChild(btn);
-    var content = state.panel.querySelector('#__devtool-style-content');
-    if (content && content.parentNode) {
-      content.parentNode.insertBefore(banner, content);
-    } else {
-      state.panel.appendChild(banner);
-    }
+    var header = state.panel.querySelector('[data-inspect-header]');
+    header.insertBefore(banner, header.firstChild);
+    header.scrollTop = 0;
   }
 
   function clearRuleLosingBanner() {

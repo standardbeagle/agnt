@@ -518,12 +518,14 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		do(t, `se.editProperty('background-color','#ede9fe');
 		  se.editProperty('border-radius','18px');
 		  se.editProperty('font-weight','600');
+		  q('[data-style-overflow]').click();
 		  q('[data-style-clipboard=Copy]').click();`)
 		wait(t, `q('[data-copy-sheet]')?.querySelectorAll('input:checked').length === 3 &&
 		  inSheet(q('[data-copy-sheet] input[value="font-weight"]'))`)
 		saveShot(t, "29-copy-paste")
 		do(t, `q('[data-copy-sheet] [data-ui-kit=toolbar] button').click();
 		  se.setSelection([el('night')]);
+		  q('[data-style-overflow]').click();
 		  q('[data-style-clipboard=Paste]').click();`)
 		wait(t, `el('night').style.borderRadius === '18px' && se.getChanges().length === 3`)
 		attach(t, `a.type === 'style-edit' && JSON.stringify(a.data).includes('night') && a.data.changes.some(c => c.property === 'font-weight')`, 1, &texts.Paste)
@@ -677,7 +679,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	})
 	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900)))
 	review("39-palette-home", "headline", func(t *testing.T) {
-		wait(t, `q('[data-palette-home] #__devtool-palette')?.offsetHeight &&
+		wait(t, `q('[data-palette-more]')?.getAttribute('aria-expanded') === 'false' &&
+		  q('[data-palette-home] #__devtool-palette')?.offsetHeight &&
 		  q('[data-palette-home]').getBoundingClientRect().top >= q('[data-scope-picker]').getBoundingClientRect().bottom`)
 		saveShot(t, "39-palette-home")
 	})

@@ -67,7 +67,7 @@ func TestE2E_Inspect_StyleClipboard(t *testing.T) {
 	var ready bool
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor._loadExtension("clipboard").then(function(){return true})`, &ready, cdp.EvalAsValue, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })))
 	require.True(t, ready)
-	run(`se.setSelection([dest]); find('[data-style-clipboard=Paste]').click(); return true;`)
+	run(`se.setSelection([dest]); find('[data-style-overflow]').click(); find('[data-style-clipboard=Paste]').click(); return true;`)
 	wait(`__i.page('dest').style.opacity==='0.6'`)
 	run(`if (dest.style.padding!=='10px') return false; se.undo(); if(dest.style.padding || dest.style.opacity) return false;
     se.redo(); return dest.style.padding==='10px' && dest.style.opacity==='0.6';`)

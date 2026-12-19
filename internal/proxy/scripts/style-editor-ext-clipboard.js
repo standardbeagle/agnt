@@ -68,7 +68,7 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     }));
     if (stack) stack.push('copy-styles', close);
     panel.appendChild(pop);
-    host.placeMenu(panel.querySelector('[data-style-clipboard=Copy]'), pop, panel);
+    host.placeMenu(panel.querySelector('[data-style-overflow]'), pop, panel);
   }
 
   function active(el, scope) {

@@ -903,7 +903,9 @@
       homeSelector + '[data-palette-bank]{display:flex;flex-direction:row!important;flex-wrap:wrap;' +
       'max-width:100%!important;width:100%!important;padding:4px 8px!important;box-shadow:none!important;border:0!important;border-radius:0!important;z-index:auto!important}' +
       homeSelector + '[data-palette-group]{flex:1 1 144px!important;padding-top:0!important;border-top:none!important}' +
-      homeSelector + '[data-palette-group=Type],' + homeSelector + '[data-palette-group=Box]{flex-basis:100%!important;padding-right:32px}' +
+      homeSelector + '[data-palette-group=Type],' + homeSelector + '[data-palette-group=Box]{flex-basis:100%!important;padding-right:112px}' +
+      '[data-palette-home]:not([data-show-more]) [data-palette-group]:is([data-palette-group=Layout],[data-palette-group=Opacity]){display:none!important}' +
+      '@container quick (max-width:390px){[data-palette-home]:not([data-show-more]) :is([data-palette-ctl=line-height],[data-palette-ctl=font-style-italic],[data-palette-group=Box] [data-palette-ctl=color]){display:none!important}}' +
       homeSelector + '[data-palette-group=Layout]:has([data-palette-ctl=align-pad]){flex-basis:168px!important}' +
       homeSelector + '[data-palette-group=Opacity]{flex-basis:124px!important;gap:4px!important}' +
       homeSelector + '[data-palette-ctl=delete]{padding-left:4px!important}' +
@@ -1011,11 +1013,6 @@
     var toggle = mount.querySelector('[data-palette-float]');
     function place() {
       if (toggle) {
-        var actions = mount.querySelector('[data-style-actions]');
-        if (home && actions) {
-          if (floating) actions.insertBefore(toggle, actions.firstChild);
-          else home.appendChild(toggle);
-        }
         toggle.textContent = floating ? '↙' : '↗';
         toggle.setAttribute('aria-pressed', String(floating));
         toggle.style.background = floating ? activeFill : paletteTheme.surface;
@@ -1071,12 +1068,6 @@
       if (state.paletteEl.panelObserver) state.paletteEl.panelObserver.disconnect();
       if (state.paletteEl.observer) state.paletteEl.observer.disconnect();
       if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('palette-align');
-      var home = state.paletteEl.closest('[data-palette-home]');
-      var toggle = home && home.querySelector('[data-palette-float]');
-      if (toggle) {
-        var actions = home.parentElement.querySelector('[data-style-actions]');
-        actions.insertBefore(toggle, actions.firstChild);
-      }
       state.paletteEl.parentNode.removeChild(state.paletteEl);
     }
     state.paletteEl = null;

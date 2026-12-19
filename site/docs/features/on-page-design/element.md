@@ -29,7 +29,9 @@ title: Edit one element
 
 ## Quick palette and fields
 
-Find the quick controls under **Scope**. Choose **↗ Float** in the corner
+Look under **Scope**, or open **Quick ▸** on a short panel. **More** shows
+all quick controls and **Less** returns to one row. Inspect remembers your
+choice. Open **⋯** to copy or paste styles. Choose **↗ Float** in the corner
 to move the palette beside the selection. Drag its grip to pin it.
 Double-click the grip for automatic placement. Choose **↙** to
 return the palette to the panel. Inspect remembers the setting.
