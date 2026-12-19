@@ -90,19 +90,64 @@ func (pages contextInventory) describe(relation, selector string) string {
 			matched++
 		}
 	}
-	if checked == 0 {
-		return " Context count unavailable."
+	where := "inside"
+	if relation == "sibling" {
+		where = "next to"
 	}
-	unit := "elements"
+	if relation == "container" {
+		selector += " container"
+	}
+	if checked == 0 {
+		return "None of the tested examples is " + where + " " + selector + ". Context count unavailable."
+	}
+	unit, route := "elements", "routes"
 	if total == 1 {
 		unit = "element"
 	}
-	s := fmt.Sprintf(" Context inventory found %d matching %s on %d of %d routes checked.", total, unit, matched, checked)
-	if checked == 1 {
-		s = fmt.Sprintf(" Context inventory found %d matching %s on the one route checked.", total, unit)
+	if matched == 1 {
+		route = "route"
+	}
+	s := fmt.Sprintf("%d %s %s on %d %s; none of the tested examples is %s one.", total, selector, unit, matched, route, where)
+	if total == 0 {
+		s = fmt.Sprintf("No %s elements found across %d checked routes.", selector, checked)
 	}
 	if checked < len(pages) {
 		s += fmt.Sprintf(" Count unavailable on %d additional routes.", len(pages)-checked)
 	}
 	return s
+}
+
+func contextNext(v designlib.Variant, label, relation, selector, state string) string {
+	role := v.Role
+	if role == "" {
+		switch v.Tag {
+		case "a":
+			role = "link"
+		case "button":
+			role = "button"
+			if slices.ContainsFunc(v.Classes, func(class string) bool { return strings.HasSuffix(class, "--link") }) {
+				role = "link-style button"
+			}
+		case "input", "select", "textarea":
+			role = "field"
+		default:
+			role = "control"
+		}
+	}
+	subject := "the " + role
+	if label != "" {
+		subject = "the “" + label + "” " + role
+	}
+	location := "inside a " + selector + " element"
+	switch relation {
+	case "sibling":
+		location = "next to a " + selector + " element"
+	case "container":
+		location = "in a " + selector + " container"
+	}
+	action := "check its " + state + " state"
+	if state == "" {
+		action = "check the rule"
+	}
+	return "Render " + subject + " " + location + " and " + action + "."
 }

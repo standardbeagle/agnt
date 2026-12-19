@@ -891,7 +891,7 @@ design_library {action: "crawl", states: true}
 design_library {action: "states", detail: "fix"}
 ```
 
-The crawl timeout and wait both default to 300 seconds. If
+The tool waits 300 seconds by default. If
 `crawl.running` is true, poll `design_library {action: "status"}` until it
 stops. Check `crawl.error` and `gaps` before reading findings.
 
@@ -900,12 +900,30 @@ cell to Evidence. After a fix, run `design_library {action: "recheck", finding: 
 Read `recheck.results` for that fix and `open_findings_remaining` for the
 selected families.
 
+### How state checks run
+
+Opt in with `states: true` or `render-states true` in the approved
+`design-library` block of `.agnt.kdl`. An explicit `states` wins.
+Page loads use the guarded, signed-out 1280×800 browser view and can
+reach your app. A disposable browser renders the captured examples
+in isolation with no network access.
+
+The planner selects up to 64 checks per component and 600 per crawl.
+Allow about one second per check plus page loads. Kiln took 2–6 minutes
+for 3 pages and 125 checks. A crawl that renders states defaults to
+900 seconds for visits and rendering together. Other crawls and rechecks
+default to 300 seconds. Set `timeout_seconds` to override (maximum 1800).
+
+Pass the MCP parameter `no_shots: true` to skip previews and remove stored
+screenshots. A recheck revisits the selected findings’ routes and repeats
+their checks. Crawl again to discover new examples and findings.
+
 ### Walk through Kiln
 
 1. **Matrix**. Open **Components → button → Matrix**. The ghost buttons have
    red hover cells. Select **High · Contrast 1.80:1** on Filter. Expand the
    evidence row for the matched rule at `/kiln.css:21`. The base passes at
-   15.52:1. Hover needs 4.5:1.
+   15.52:1. Hover needs 4.50:1.
 2. **Compare**. Choose keyboard focus for columns and forced-colors for rows.
    Choose Filter under **Change example**. Compare forced colours off and
    active. In the original Kiln stylesheet the keyboard-focused button
@@ -934,7 +952,7 @@ design_library {action: "states", family: "button", evidence_ids: ["ee4ae1d02c8c
   "baseline_ids": ["ee4ae1d02c8cc", "e7dff0befc264"],
   "state_ids": ["eb0c4a500cecc", "e4cac04390ee6"],
   "measured": "1.80:1",
-  "required": "4.5:1"
+  "required": "4.50:1"
 }
 ```
 
@@ -953,6 +971,11 @@ renders, including two baselines. The selector finding remains open.
 
 ```json
 {
+  "verification": {
+    "requested": 1, "resolved": 1, "still_open": 0, "inconclusive": 0,
+    "family_open_remaining": 1,
+    "summary": "1 of 1 requested finding resolved; 1 button finding still open."
+  },
   "open_findings_remaining": 1,
   "recheck": {
     "finding": "413a5af723e181549dcd796f",
@@ -967,9 +990,9 @@ renders, including two baselines. The selector finding remains open.
       ]
     }],
     "not_rechecked": [
-      {"family": "75cbb6e7", "family_name": "button", "status": "open, not rechecked", "reason": "outside this request"},
-      {"family": "75cbb6e7", "family_name": "button", "status": "resolved earlier, not rechecked", "reason": "outside this request"}
+      {"family": "75cbb6e7", "family_name": "button", "status": "open, not rechecked", "reason": "outside this request"}
     ],
+    "resolved_earlier": 1,
     "states_re_rendered": 4,
     "baseline_ids": ["ee4ae1d02c8cc", "e7dff0befc264"],
     "evidence_ids": ["ee4ae1d02c8cc", "eb0c4a500cecc", "e7dff0befc264", "e4cac04390ee6"]
@@ -1067,7 +1090,7 @@ Check the outlier’s `confidence`, selectors and suggested `fix`.
 #### Crawl and recheck options
 
 Both actions accept `proxy_id` (optional with one proxy), `no_shots` and
-`timeout_seconds` (default 300, maximum 1800). `wait_seconds` controls how
+`timeout_seconds` (default 900 for crawls rendering states, otherwise 300, maximum 1800). `wait_seconds` controls how
 long the tool waits for a result (default 300, maximum 600). Set it to
 zero to return immediately. Poll `status` and then read `states`.
 
@@ -1115,12 +1138,12 @@ findings need context. Each finding’s `contract` describes its exact test.
 
 | Kind | Severity | Minimum evidence |
 |---|---|---|
-| `contrast` | High | One isolated base/state pair with known opaque text and background. Base passes and state falls below 4.5:1, or 3:1 for large text. |
+| `contrast` | High | One isolated base/state pair with known opaque text and background. Base passes and state falls below 4.50:1, or 3.00:1 for large text. |
 | `no_visible_focus` | High | One isolated base/keyboard pair on a Tab-reachable control. No outline, tracked change, intersecting ancestor change or stable pixel difference. Check scripted or distant indicators. |
 | `forced_colours` | High | Four isolated renders. Base and focus differ normally and look identical with forced colours active. |
 | `target_size` | Review | One interactive base under 24 CSS px on either axis, or one passing base and a smaller failing state. Check spacing and inline exceptions. |
 | `disabled_looks_enabled` | Review | One enabled/disabled pair with unchanged colour, opacity, cursor, decoration and pixels. |
-| `no_match` | Review | At least one tested original subject. Every test lacks the same required ancestor, sibling or container. Hover can render successfully while the selector fails. The message counts matching context elements and routes in the sampled documents. Render the example in `next` inside the required context to test the rule. |
+| `no_match` | Review | Rule not tested in its context. At least one tested original subject. Every test lacks the same required ancestor, sibling or container. Hover can render successfully while the selector fails. The message counts matching context elements and routes in the sampled documents. Render the example in `next` inside the required context to test the rule. |
 | `rule_no_effect` | Review | At least one matched witness and unmatched partner. Every measured match must have an unchanged pair. |
 | `declaration_no_effect` | Review | At least one successful declaration removal. Every measured match must retain tracked styles and pixels. Check descendants and effects outside the crop. |
 | `off_system` | Review | One eligible state-only value close to a system token, absent at base and from declared tokens. |
@@ -1176,12 +1199,12 @@ baselines and keeps the previous page inventory.
 - Each `recheck.results` entry gives `finding`, `family`, `family_name`, `status` and
   `passed` out of `previous` failing states. `measurements` pairs each
   `evidence_id` with `previous_measured`, `current_measured` and `passed`.
-  An unavailable measurement cannot prove resolution. `since_last_crawl`
-  includes the same pairs for reviewed findings when available.
-- `recheck.not_rechecked` gives `finding`, `family`, `family_name`, `status`
-  and `reason` for issues outside the request, inconclusive targets and
-  previous reviews in the participating families. Count only open entries
-  as outstanding.
+  An unavailable measurement cannot prove resolution. Only `states`
+  includes the review history in `since_last_crawl`.
+- `verification` counts requested outcomes before pagination. Its
+  `family_open_remaining` includes open findings outside the request.
+- `recheck.not_rechecked` lists open findings only. Earlier resolutions
+  outside the request are counted in `recheck.resolved_earlier`.
 - With `scope: "targeted recheck"`, `evidence` covers the requested IDs.
   `findings_scope` labels the open backlog across the selected families.
   `open_findings_remaining` counts it before pagination. A resolved target

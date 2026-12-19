@@ -201,6 +201,21 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 	return renderLibrary(s, name, nonce, nil)
 }
 
+// Use the measured corner arcs rather than clipping a rounded control
+// to a rectangle of page background. Percentages scale with the image.
+func previewCorners(styles map[string]string, w, h int) string {
+	var x, y [4]string
+	for i, corner := range []string{"top-left", "top-right", "bottom-right", "bottom-left"} {
+		radius := px(styles["border-"+corner+"-radius"])
+		if !(radius > 0) || math.IsInf(radius, 0) {
+			radius = 0
+		}
+		x[i] = fmt.Sprintf("%.5f%%", 100*radius/float64(w))
+		y[i] = fmt.Sprintf("%.5f%%", 100*radius/float64(h))
+	}
+	return strings.Join(x[:], " ") + " / " + strings.Join(y[:], " ")
+}
+
 func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, error) {
 	css := &cssSheet{}
 	d := viewData{Matrix: matrix, S: s, Name: name, Nonce: nonce, OffSystem: len(s.Outliers)}
@@ -334,6 +349,7 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 		vc := viewComponent{Component: c}
 		if matrix == nil && s.Graph != nil {
 			vc.Plan = s.Graph.PlanOverview(c)
+			vc.Plan.addExclusive(s.Exclusive, s.Graph.Dimensions[c.Family])
 			if len(s.Graph.Findings[c.Family]) > 0 {
 				rows, _ := s.Graph.FamilyEvidence(c.Family)
 				bases := Bases(rows)
@@ -436,22 +452,36 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			if e.Shot == "" || b.W <= 0 || b.H <= 0 || r.W <= 0 || r.H <= 0 {
 				continue
 			}
-			// Clip at integer pixel boundaries. Leave space for keyboard rings,
-			// without enlarging small captures or showing neighbouring controls.
-			x, y := max(0, b.X-5), max(0, b.Y-5)
-			w, h := min(r.W, b.X+b.W+5)-x, min(r.H, b.Y+b.H+5)-y
+			// Keep the same scale across states. A shadow can use the
+			// entire padded capture, and an outline can exceed five pixels.
+			shadow := e.Longhands["box-shadow"]
+			hasShadow := shadow != "" && shadow != "none"
+			pad := 5
+			if width := px(e.Longhands["outline-width"]); width > 0 && e.Longhands["outline-style"] != "none" {
+				offset := px(e.Longhands["outline-offset"])
+				if math.IsNaN(offset) {
+					offset = 0
+				}
+				if extent := width + offset; extent > float64(pad) {
+					pad = int(math.Ceil(min(extent, float64(max(r.W, r.H)))))
+				}
+			}
+			if hasShadow {
+				pad = max(r.W, r.H)
+			}
+			x, y := max(0, b.X-pad), max(0, b.Y-pad)
+			w, h := min(r.W, b.X+b.W+pad)-x, min(r.H, b.Y+b.H+pad)-y
 			if w <= 0 || h <= 0 {
 				continue
 			}
 			fmt.Fprintf(&css.b, ".shot-%d{width:%dpx;aspect-ratio:%d/%d;max-width:min(100%%,%.2fpx)}#matrix .shot-%d img{position:absolute;width:%.5f%%;left:-%.5f%%;top:-%.5f%%}", i+1, w, w, h, 100*float64(w)/float64(h), i+1, 100*float64(r.W)/float64(w), 100*float64(x)/float64(w), 100*float64(y)/float64(h))
-			// Hide page padding on dark frames, but preserve painted focus
+			// Hide page padding in both themes, but preserve painted focus
 			// indicators outside the subject. The original stays available.
 			inset := fmt.Sprintf("%.5f%% %.5f%% %.5f%% %.5f%%",
 				100*float64(b.Y-y)/float64(h), 100*float64(w+x-b.X-b.W)/float64(w),
 				100*float64(h+y-b.Y-b.H)/float64(h), 100*float64(b.X-x)/float64(w))
-			fmt.Fprintf(&css.b, ".shot-%d:after{inset:%s}", i+1, inset)
-			if e.Measurement == nil || !e.Measurement.FocusPaintChanged {
-				fmt.Fprintf(&css.b, ".shot-%d{--crop:%s}", i+1, inset)
+			if !hasShadow && pad == 5 && (e.Measurement == nil || !e.Measurement.FocusPaintChanged) {
+				fmt.Fprintf(&css.b, ".shot-%d{--crop:%s round %s}", i+1, inset, previewCorners(e.Longhands, w, h))
 			}
 		}
 	}
@@ -519,14 +549,11 @@ section{padding-top:28px;scroll-margin-top:53px}
 h2{font-size:20px;margin:0 0 4px}
 .lede{color:var(--muted);margin:0 0 16px;max-width:72ch}
 .plan{display:grid;grid-template-columns:minmax(90px,12%) 1fr;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
-.plan .mx-accounting{margin-left:12px}.plan .mx-accounting[open]{margin-left:0}
-.state-links{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.plan .mx-accounting{margin-left:10px}.plan .mx-accounting[open]{margin-left:0}
+@media(max-width:660px){.plan .mx-accounting{margin-left:0}}
 .wrap main>details summary,#states summary{color:var(--accent);cursor:pointer;font-weight:600;padding:4px 0}
-.state-links a{padding:7px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--soft)}
-.state-links .has-findings{color:var(--bad);background:var(--badbg);border-color:currentColor;font-weight:600}
 .comp header a{padding:6px 16px;border-radius:7px;background:var(--accent);color:Canvas;font-weight:650;text-decoration:none}
 .comp header a:hover{text-decoration:underline}
-.state-links a:hover{text-decoration:underline}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 .stat{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .stat .v{font-size:28px;font-weight:700}
@@ -607,6 +634,7 @@ const viewHTML = `<!DOCTYPE html>
 <body>
 <div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{with .S.Crawl}}{{if ne .Stopped "done"}} · crawl {{.Stopped}} · {{.Visited}} visited{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{end}}</div></div>
 {{if and (not .Matrix) .S.Gaps (gt .S.Pages 0)}}<div class="partial">{{if not .S.Complete}}<b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.{{end}}<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{if not .Matrix}}{{with .S.Crawl.StateMessage}}<p class="lede">{{.}}</p>{{end}}{{end}}
 {{if .Matrix}}{{template "matrix" .Matrix}}{{else if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
 <div class="wrap">
 <nav class="side">
@@ -640,11 +668,11 @@ const viewHTML = `<!DOCTYPE html>
 {{with .S.Graph}}<section id="states"><h2>Findings and state coverage</h2>
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
 {{with .Total}}<p><strong>{{.Findings}} {{plural .Findings "finding" "findings"}} · {{.Pure}} {{plural .Pure "state" "states"}} checked in isolation</strong>{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
-<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}<a href="?matrix={{.Family}}#matrix" {{if $c.Findings}}class="has-findings"{{end}}><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{else if $c.Pure}} · No findings{{end}}{{if not $c.Pure}} · {{$c.ReasonsText}}{{end}} →</a>{{end}}</div>
-{{range $.Components}}{{if .Plan.Core}}<div class="plan"><strong>{{.Name}}</strong><div>{{.Plan.Core}}
-<details class="mx-accounting"><summary>{{.Plan.Disclosure}}</summary>{{template "counts" .Plan}}</details></div></div>{{end}}{{end}}
-<details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
-</details></section>{{end}}
+{{range $.Components}}{{$c:=$.S.Crawl.StateCoverage $.S.Graph .Family}}<div class="plan"><strong><a href="?matrix={{.Family}}#matrix">{{.Name}} →</a></strong><div>{{if .Plan.Core}}{{.Plan.Core}}{{if $c.Findings}} · <b>{{$c.Findings}} {{plural $c.Findings "finding" "findings"}}</b>{{end}}
+<br><span class="dim">{{.Plan.Rendered}} {{plural .Plan.Rendered "state" "states"}} rendered</span>
+<details class="mx-accounting"><summary>{{.Plan.Disclosure}}</summary>{{template "counts" .Plan}}</details>{{else}}{{$c.ReasonsText}}{{end}}</div></div>{{end}}
+<details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}</details>
+</section>{{end}}
 <details><summary>DESIGN.md export</summary><p>Colours · {{.S.ColorTokens}}</p><p>Spacing · {{len .Spacing}} observed values</p></details>
 <section id="colors"><h2>Colours</h2>
 <p class="lede">Every colour the pages render, most used first, with where it is used. A red outline is a near-duplicate of a colour the site uses far more.</p>
@@ -693,11 +721,11 @@ const viewHTML = `<!DOCTYPE html>
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with previews where available.</p>
 {{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a>{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
-{{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{if .Pure}}{{.Pure}} {{plural .Pure "state" "states"}} checked in isolation{{else}}{{.ReasonsText}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}{{end}}
+{{if $.S.Graph}}{{with $.S.Crawl.StateCoverage $.S.Graph .Family}}<p>{{if .Pure}}{{.Pure}} {{plural .Pure "state" "states"}} checked in isolation{{else}}{{.ReasonsText}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}</div>
-<div class="badges">{{if .AA}}<span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">Base {{.AA}} {{.Contrast}}:1</span>{{end}}
+<div class="badges">{{if .AA}}<span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">Base {{.AA}} {{printf "%.2f" .Contrast}}:1</span>{{end}}
 {{range .Findings}}<a href="{{.Href}}" class="aa {{if eq .Raw "high"}}no{{else}}review{{end}}">{{.Label}}</a>{{end}}</div>
 <dl class="kv">
 {{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}

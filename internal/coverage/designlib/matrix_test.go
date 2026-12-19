@@ -2,6 +2,7 @@ package designlib
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,15 @@ func TestStates_MatrixCapturesWithoutRendering(t *testing.T) {
 	require.Equal(t, "unknown", graph.Evidence[0].Assignment.Value("self.pseudo.focus"))
 	require.Equal(t, 0, graph.Skipped[component.Family].Planned)
 	require.Equal(t, 2, graph.Skipped[component.Family].Captured)
+	store.SetCrawl(Crawl{Stopped: "timeout", TimeoutSeconds: 900, StatesSkipped: "render interrupted"})
+	require.NoError(t, store.Save())
+	for _, query := range []url.Values{nil, {"matrix": {component.Family}}} {
+		body, err := RenderLibraryView(store, "demo", "nonce", query)
+		require.NoError(t, err)
+		require.Contains(t, string(body), "900 s limit before states finished rendering")
+		require.NotContains(t, string(body), "No eligible")
+		require.NotContains(t, string(body), "Only captured")
+	}
 }
 
 func TestStates_MatrixFindingCards(t *testing.T) {
@@ -108,7 +118,7 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	require.True(t, ok)
 	card, _, ok := strings.Cut(article, "</article>")
 	require.True(t, ok)
-	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.5:1", "View evidence", "#" + hover.StableID(), base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
+	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.50:1", "View evidence", "#" + hover.StableID(), base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
 		require.Contains(t, card, want)
 	}
 	require.Equal(t, "keyboard focus + disabled", matrixState(NewAssignment("self.keyboard-focus=on", "self.pseudo.disabled=on")))
@@ -128,7 +138,7 @@ func TestStates_MatrixBaseContrastBadge(t *testing.T) {
 	base.Measurement.SetContrast("#000000", "#ffffff", 14, 400)
 	html, err = RenderView(s, "Test", "nonce")
 	require.NoError(t, err)
-	require.Contains(t, string(html), "AA 21:1")
+	require.Contains(t, string(html), "AA 21.00:1")
 }
 
 func TestStates_MatrixCoreChecksAndCompare(t *testing.T) {
@@ -152,17 +162,17 @@ func TestStates_MatrixCoreChecksAndCompare(t *testing.T) {
 	n.StateCoverage = &StateCoverage{Examples: 1, SyntheticOmitted: "42", NotPlanned: "42"}
 	g.Dimensions = map[string][]Dimension{id: {{ID: "self.pseudo.hover", Values: []string{"base", "on"}}, {ID: "media.forced-colors", Values: []string{"base", "active"}}, {ID: "self.class.btn--lg", Values: []string{"base", "on"}}}}
 	v := buildMatrix(c, StatesSummary{}, g, nil)
-	require.Contains(t, v.Plan.Core, "One real variant · every applicable core state")
+	require.Contains(t, v.Plan.Core, "One real variant · 6 of 6 core checks")
 	body, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "demo", "nonce", v)
 	require.NoError(t, err)
 	for _, want := range []string{"Not measured: opacity below 1", "6 isolated", "42 untested synthetic combinations", "exempt from WCAG", "Findings only", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong> · <code>#", "<b>Variant", "<b>State", "<b>Media"} {
 		require.Contains(t, string(body), want)
 	}
 	n.SinglesOmitted = 1
-	require.NotContains(t, coreSummary(c, n, v.Frames), "every applicable")
+	require.Contains(t, coreSummary(c, n, v.Frames), "6 of 6 core checks")
 	n.SinglesOmitted = 0
 	v.Frames[1].Render = "impure: page mutated"
-	require.NotContains(t, coreSummary(c, n, v.Frames), "every applicable")
+	require.Contains(t, coreSummary(c, n, v.Frames), "5 of 6 core checks")
 	v = buildMatrix(c, StatesSummary{}, g, url.Values{"x": {"0"}, "y": {"1"}})
 	require.Equal(t, []string{"hover: off", "hover: on"}, v.GridHeaders)
 	require.Equal(t, "forced-colors: active", v.Grid[1].Label)
@@ -204,7 +214,7 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 	require.Len(t, v.Rows, 2)
 	require.Contains(t, v.Grid[1].Cells[1].Note, "already invisible")
 	require.Empty(t, v.Cell(8).Note)
-	require.Contains(t, v.Cell(4).Warning, "Rule didn't match · .card .btn--link:hover")
+	require.Contains(t, v.Cell(4).Warning, "Rule not tested in its context")
 	require.Equal(t, "no_visible_focus", v.Findings[0].Kind)
 	require.Contains(t, v.Findings[0].Links[0].Label, "btn--link (/) · base #")
 	require.Len(t, v.Vertical, len(v.Horizontal))
@@ -240,4 +250,89 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 		}
 	}
 	require.Equal(t, "0 0 #aabbcc, #ff000080", displayColors("0 0 rgb(170, 187, 204), rgba(255, 0, 0, 0.5)"))
+}
+
+func TestStates_MatrixPredicates(t *testing.T) {
+	a := NewAssignment("self.attr.aria-disabled==true", "self.class.btn--danger=on")
+	require.Equal(t, Assignment{"self.attr.aria-disabled=true", "self.class.btn--danger=on"}, a.Display())
+	require.Equal(t, "=true", a.Value("self.attr.aria-disabled"))
+	dims := []Dimension{{ID: "media.forced-colors", Values: []string{"active"}}, {ID: "self.attr.aria-disabled", Values: []string{"=true"}}, {ID: "self.class.btn--danger", Values: []string{"on"}}}
+	pairs := omittedForcedPairs(2, dims, []Evidence{{Origin: "rendered", Assignment: NewAssignment("self.attr.aria-disabled==true", "media.forced-colors=active")}})
+	require.Equal(t, map[string]int{"self.attr.aria-disabled=true": 1, "self.class.btn--danger=on": 2}, pairs)
+}
+
+func TestStates_MatrixTextContrast(t *testing.T) {
+	// Read both themes from the shipped styles, including text on tinted cells.
+	check := func(fg, bg string) {
+		t.Helper()
+		require.GreaterOrEqualf(t, contrastRatio(fg, bg), 4.5, "%s on %s", fg, bg)
+	}
+	colors := func(css, pattern string) []string {
+		t.Helper()
+		m := regexp.MustCompile(pattern).FindStringSubmatch(css)
+		require.NotNil(t, m, pattern)
+		return m[1:]
+	}
+	for theme, root := range regexp.MustCompile(":root[{][^}]+").FindAllString(baseCSS, -1) {
+		value := func(key string) string { return colors(root, "--"+key+":(#[a-f0-9]{6})")[0] }
+		check(value("bad"), value("badbg"))
+		check(value("ok"), value("okbg"))
+		for _, bg := range []string{value("soft"), value("badbg"), value("okbg"), []string{"#ffffff", "#181a22"}[theme]} {
+			check(value("muted"), bg)
+			check(value("bad"), bg)
+		}
+		themed := func(selector, prop string) string {
+			return colors(matrixCSS, regexp.QuoteMeta(selector)+"[{][^}]*?"+prop+":[l]ight-dark[(](#[a-f0-9]{6}),(#[a-f0-9]{6})[)]")[theme]
+		}
+		muted := themed("body:has(#matrix)", "--muted")
+		check(muted, themed("body:has(#matrix)", "--soft"))
+		for _, selector := range []string{`.mx-pill[data-status="not rendered"]`, `.mx-pill[data-status="Interference"]`, "#compare .mx-issue", `#compare .mx-issue[data-severity="Review"]`} {
+			bg := themed(selector, "background")
+			if strings.HasPrefix(selector, "#compare") {
+				selector += " a"
+				check(muted, bg)
+			}
+			check(themed(selector, "color"), bg)
+		}
+	}
+	for _, selector := range []string{".conf.review", ".aa.review", ".partial"} {
+		rule := colors(baseCSS, regexp.QuoteMeta(selector)+"[{]([^}]+)")[0]
+		check(colors(rule, ";?color:(#[a-f0-9]{6})")[0], colors(rule, "background:(#[a-f0-9]{6})")[0])
+	}
+}
+
+func TestStates_MatrixMeasurements(t *testing.T) {
+	base, forced := graphEvidence(), graphEvidence("media.forced-colors=active")
+	base.Measurement = &StateMeasurement{Ratio: 7.9, Threshold: 4.5}
+	forced.Env.Media = map[string]string{"forced-colors": "active"}
+	forced.Measurement = &StateMeasurement{ContrastReason: "opacity below 1"}
+	v := matrixView{Frames: []Evidence{base, forced, graphEvidence("self.pseudo.disabled=on")}}
+	v.Frames[2].Measurement = &StateMeasurement{ContrastReason: "opacity below 1"}
+	require.Equal(t, "contrast 7.90:1, passes", v.Cell(0).Detail)
+	require.Equal(t, "not measured: opacity below 1", v.Cell(1).Detail)
+	require.Equal(t, "disabled: contrast exempt", v.Cell(2).Detail)
+	v.graph(Component{}, []Dimension{{ID: "media.forced-colors"}}, nil, nil)
+	require.Equal(t, []axisCount{{"Media", "forced-colors", 1}}, v.Totals)
+}
+
+func TestStates_MatrixRoundedPreview(t *testing.T) {
+	e := graphEvidence()
+	e.Subject = Rect{X: 20, Y: 20, W: 90, H: 40}
+	e.PadRect = Rect{W: 130, H: 80}
+	e.Shot = strings.Repeat("c", 64)
+	e.Longhands["border-top-left-radius"] = "8px"
+	e.Longhands["border-top-right-radius"] = "8px; color: red"
+	shadow, focus := e, e
+	shadow.Longhands = map[string]string{"box-shadow": "0 0 12px #000"}
+	focus.Longhands = map[string]string{"outline-width": "6px", "outline-offset": "3px", "outline-style": "solid"}
+	focus.Measurement = &StateMeasurement{FocusPaintChanged: true}
+	v := buildMatrix(Component{}, StatesSummary{}, NewStateGraph(), nil)
+	v.Frames = []Evidence{e, shadow, focus}
+	body, err := renderLibrary(&Summary{Pages: 1}, "demo", "nonce", v)
+	require.NoError(t, err)
+	require.Contains(t, string(body), "round 8.00000% 0.00000% 0.00000% 0.00000% / 16.00000%")
+	require.Contains(t, string(body), ".shot-2{width:130px")
+	require.Contains(t, string(body), ".shot-3{width:108px")
+	require.NotContains(t, string(body), ".shot-2{--crop:")
+	require.NotContains(t, string(body), ".shot-3{--crop:")
 }

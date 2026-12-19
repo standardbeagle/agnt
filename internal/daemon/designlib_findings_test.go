@@ -409,10 +409,16 @@ func TestFinding_RealTargetPreferred(t *testing.T) {
 
 func TestFinding_ContextInventory(t *testing.T) {
 	pages := contextInventory{"/": {Counts: map[string]int{".card": 3, "container:article": 2}}, "/other": {}}
-	require.Contains(t, pages.describe("ancestor", ".card"), "3 matching elements on 1 of 2 routes")
-	require.Contains(t, pages.describe("sibling", ".trigger"), "0 matching elements on 0 of 2 routes")
-	require.Contains(t, pages.describe("container", "article"), "2 matching elements")
+	require.Contains(t, pages.describe("ancestor", ".card"), "3 .card elements on 1 route; none of the tested examples is inside one")
+	require.Contains(t, pages.describe("sibling", ".trigger"), "No .trigger elements found across 2 checked routes")
+	require.Contains(t, pages.describe("container", "article"), "2 article container elements")
 	pages["/other"] = contextPage{Partial: true}
 	require.Contains(t, pages.describe("ancestor", ".card"), "Count unavailable")
 	require.Contains(t, pages.describe("ancestor", ".card > .nested"), "count unavailable")
+}
+
+func TestFinding_ContextNext(t *testing.T) {
+	require.Equal(t, "Render the “View all batches” link inside a .card element and check its hover state.", contextNext(designlib.Variant{Role: "link", Tag: "div"}, "View all batches", "ancestor", ".card", "hover"))
+	require.Equal(t, "Render the button next to a .toggle element and check its focus state.", contextNext(designlib.Variant{Tag: "button"}, "", "sibling", ".toggle", "focus"))
+	require.Equal(t, "Render the “Save” control in a panel container and check the rule.", contextNext(designlib.Variant{}, "Save", "container", "panel", ""))
 }

@@ -22,7 +22,7 @@ type DesignLibraryInput struct {
 	Start       []string `json:"start,omitempty" jsonschema:"For crawl: paths to start from (default /). Same-origin paths only"`
 	MaxPages    int      `json:"max_pages,omitempty" jsonschema:"For crawl: pages to visit at most (default 40, ceiling 200). One page per route: /orders/17 stands for /orders/:id"`
 	MaxDepth    int      `json:"max_depth,omitempty" jsonschema:"For crawl: link hops from a start path (default 4)"`
-	Timeout     int      `json:"timeout_seconds,omitempty" jsonschema:"For crawl or recheck: stop after this long (default 300, ceiling 1800)"`
+	Timeout     int      `json:"timeout_seconds,omitempty" jsonschema:"For crawl or recheck: stop after this long (default 900 for crawls rendering states, otherwise 300, ceiling 1800)"`
 	States      *bool    `json:"states,omitempty" jsonschema:"For crawl: render CSS state witnesses in disposable browser contexts (slower, defaults to project render-states or false)"`
 	NoShots     bool     `json:"no_shots,omitempty" jsonschema:"For crawl or recheck: do not save new screenshots"`
 	Wait        *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl or recheck: wait up to this long for the crawl to finish before answering (default 300, at most 600; 0 returns at once and status reports progress)"`
@@ -52,7 +52,7 @@ const designLibraryDescription = `Build and read the app's design library: the c
 Use it before restyling or adding UI, to reuse what exists instead of inventing values, and to find drift: "off-system" values that are almost a system value (#2463eb beside #2563eb, 15px beside 16px), each with the pages and selectors that use them.
 
 Actions:
-  crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. Both timeout_seconds and wait_seconds default to 300. Poll status if the crawl is still running.
+  crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. timeout_seconds defaults to 900 with states (including render-states in .agnt.kdl), otherwise 300. wait_seconds defaults to 300. Poll status if the crawl is still running.
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
@@ -200,6 +200,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			if err != nil {
 				return formatDaemonError(err, "design_library status"), out, nil
 			}
+			st["budget"] = out.Result["budget"]
 			crawl, _ := st["crawl"].(map[string]interface{})
 			if running, _ := crawl["running"].(bool); !running {
 				out.Result = st

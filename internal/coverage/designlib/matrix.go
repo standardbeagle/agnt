@@ -10,6 +10,7 @@ import (
 )
 
 type matrixView struct {
+	Components                            []Component
 	High, Review                          int
 	Findings                              []matrixFinding
 	Coverage                              Coverage
@@ -75,6 +76,7 @@ type matrixLine struct {
 }
 
 type matrixCell struct {
+	Detail                           string
 	ShotURL, Status, Href, Label, ID string
 	Number                           int
 	Issue                            bool
@@ -87,12 +89,11 @@ func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]by
 		for _, component := range summary.Components {
 			if component.Family == id {
 				states := store.States()
-				matrix := buildMatrix(component, states, store.InspectionGraph(states), query)
+				matrix := buildMatrixForCrawl(component, states, store.InspectionGraph(states), query, summary.Crawl)
+				matrix.Components = summary.Components
 				matrix.CrawlComplete = summary.Complete
 				matrix.Gaps = summary.Gaps
-				if summary.Crawl != nil && (matrix.Counts == nil || matrix.Counts.StateCoverage == nil) && summary.Crawl.StatesSkipped != "" {
-					matrix.Message = "Rendering skipped (" + summary.Crawl.StatesSkipped + "). " + matrix.Message
-				}
+
 				return renderLibrary(summary, name, nonce, matrix)
 			}
 		}
@@ -101,6 +102,9 @@ func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]by
 }
 
 func buildMatrix(component Component, states StatesSummary, graph *StateGraph, query url.Values) *matrixView {
+	return buildMatrixForCrawl(component, states, graph, query, nil)
+}
+func buildMatrixForCrawl(component Component, states StatesSummary, graph *StateGraph, query url.Values, crawl *Crawl) *matrixView {
 	id := component.Family
 	view := &matrixView{Family: id, Name: component.Name, Model: "no model bound", LowShare: states.LowShare, ThinShare: states.ThinShare}
 	family := FamilyStates{Family: id}
@@ -114,7 +118,7 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 	dims := graph.FamilyDimensions(family)
 	records, edges := graph.FamilyEvidence(id)
 	bases := Bases(records)
-	view.Coverage = graph.Coverage(id)
+	view.Coverage = crawl.StateCoverage(graph, id)
 	view.Frames = records
 	view.IssueRows = map[int]Finding{}
 	view.FocusSkipped = map[ExampleIdentity]bool{}
@@ -129,6 +133,7 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 	if graph != nil {
 		view.Counts = graph.Skipped[id]
 		view.Plan = graph.PlanOverview(component)
+		view.Plan.addExclusive(states.Exclusive, dims)
 		for _, finding := range graph.Findings[id] {
 			finding.Status = OpenStatus(finding.Status)
 			if finding.Severity == "high" {
@@ -160,6 +165,9 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		}
 	} else {
 		view.Message = view.Coverage.NoPlan + ". Run a crawl with states enabled to render this matrix."
+	}
+	if msg := crawl.StateMessage(); msg != "" {
+		view.Message = msg
 	}
 	link := func(key, value, anchor string) string {
 		params := url.Values{"matrix": {id}}
@@ -430,10 +438,24 @@ func (v *matrixView) Cell(i int) matrixCell {
 		status += " · screenshot not saved"
 	}
 	c := matrixCell{Number: i + 1, Status: status, Label: matrixState(e.Assignment), ShotURL: shotURL(e), ID: e.StableID(), Href: fmt.Sprintf("?matrix=%s#%s", v.Family, e.StableID())}
-	if m := e.Measurement; m != nil && m.Ratio == 0 && m.ContrastReason != "" {
-		c.Missing = m.ContrastReason
-		if c.Missing != "opacity below 1" {
-			c.Status += " · Not measured: " + m.ContrastReason
+	if m := e.Measurement; m != nil {
+		if m.Ratio == 0 {
+			c.Missing = m.ContrastReason
+		}
+		switch {
+		case e.Assignment.Value("self.pseudo.disabled") == "on" || e.Assignment.Value("self.attr.aria-disabled") == "=true":
+			c.Detail = "disabled: contrast exempt"
+		case m.Ratio > 0:
+			c.Detail = fmt.Sprintf("contrast %.2f:1", m.Ratio)
+			if m.Threshold > 0 {
+				if m.Ratio >= m.Threshold {
+					c.Detail += ", passes"
+				} else {
+					c.Detail += ", fails"
+				}
+			}
+		case m.ContrastReason != "":
+			c.Detail = "not measured: " + m.ContrastReason
 		}
 	}
 	if len(e.Assignment) == 2 && e.Assignment.Value("media.forced-colors") == "active" && e.Assignment.Value("self.keyboard-focus") == "on" && v.FocusSkipped[e.Example] && e.Measured() {
@@ -447,7 +469,10 @@ func (v *matrixView) Cell(i int) matrixCell {
 		}
 		c.Warning = f.ShortLabel()
 		if f.Kind == "no_match" {
-			c.Warning += " · " + f.Rule
+			c.Detail = f.ShortLabel() + " · " + f.Rule
+			if context, ok := strings.CutPrefix(f.Measured, "Rule not tested "); ok {
+				c.Warning = "Not tested " + context
+			}
 		}
 	}
 	return c
@@ -557,6 +582,9 @@ func (v *matrixView) filterGrid(only bool) {
 
 func (v *matrixView) graph(component Component, dimensions []Dimension, edges []Edge, q url.Values) {
 	records := v.Frames
+	// Stored edges are restricted to identical environments. For display
+	// also pair measured examples that differ only in forced colours.
+	edges = withForcedColors(records, edges)
 	if len(edges) == 0 {
 		return
 	}
@@ -630,4 +658,40 @@ func (v *matrixView) graph(component Component, dimensions []Dimension, edges []
 		group := axisGroup(k)
 		v.Totals = append(v.Totals, axisCount{group, matrixAxis(k), counts[k]})
 	}
+}
+
+func withForcedColors(records []Evidence, edges []Edge) []Edge {
+	type key struct {
+		example    ExampleIdentity
+		assignment string
+	}
+	normal := map[key]int{}
+	for i, e := range records {
+		if e.Measured() && e.Assignment.Value("media.forced-colors") != "active" {
+			normal[key{e.Example, e.Assignment.Canonical()}] = i
+		}
+	}
+	out := slices.Clone(edges)
+	for i, e := range records {
+		if !e.Measured() || e.Assignment.Value("media.forced-colors") != "active" {
+			continue
+		}
+		a := slices.DeleteFunc(slices.Clone(e.Assignment), func(p string) bool { return p == "media.forced-colors=active" })
+		j, ok := normal[key{e.Example, a.Canonical()}]
+		if !ok {
+			continue
+		}
+		left, right := records[j].Env, e.Env
+		if left.ViewportW != right.ViewportW || left.Touch != right.Touch || left.Chrome != right.Chrome || right.Media["forced-colors"] != "active" {
+			continue
+		}
+		media := maps.Clone(right.Media)
+		delete(media, "forced-colors")
+		other := maps.Clone(left.Media)
+		delete(other, "forced-colors")
+		if maps.Equal(media, other) && !slices.Contains(edges, Edge{From: j, To: i}) && !slices.Contains(edges, Edge{From: i, To: j}) {
+			out = append(out, Edge{From: j, To: i})
+		}
+	}
+	return out
 }

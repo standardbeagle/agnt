@@ -49,9 +49,9 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	require.Equal(t, "button", states["name"])
 	require.Contains(t, states["plan"].(map[string]any)["attainment"], "All 7 real variants")
 	require.Contains(t, states["plan"].(map[string]any)["synthetic_omitted_by_category"], "state + media")
-	require.Contains(t, states["findings"].([]any)[2].(map[string]any)["message"], "5 matching elements on 3 of 3 routes checked")
+	require.Contains(t, states["findings"].([]any)[2].(map[string]any)["message"], "5 .card elements on 3 routes; none of the tested examples is inside one")
 	mismatch := states["findings"].([]any)[2].(map[string]any)
-	require.Contains(t, mismatch["next"], "View all batches (/) inside .card")
+	require.Contains(t, mismatch["next"], "Render the “View all batches” link-style button inside a .card element and check its hover state")
 	require.NotContains(t, mismatch["next"], "unused")
 	require.Equal(t, []any{}, states["exclusive_suggestions"])
 	require.Equal(t, true, states["plan"].(map[string]any)["plan_sample_complete"])
@@ -143,7 +143,10 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 				require.Equal(t, "button", r["family_name"])
 				statuses = append(statuses, r["status"])
 			}
-			require.ElementsMatch(t, []any{designlib.ResolvedEarlier, designlib.OpenNotRechecked}, statuses)
+			require.ElementsMatch(t, []any{designlib.OpenNotRechecked}, statuses)
+			require.EqualValues(t, 1, result["recheck"].(map[string]any)["resolved_earlier"])
+			require.NotContains(t, result, "since_last_crawl")
+			require.Equal(t, "1 of 1 requested finding resolved; 1 button finding still open.", result["verification"].(map[string]any)["summary"])
 		}
 		data, err := designlib.StatesJSON(result)
 		require.NoError(t, err)
@@ -232,7 +235,17 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	}
 	if detail == "" {
 		run(chromedp.Navigate(view + "?matrix=" + family))
-		shot("10-matrix-after-fix", "#matrix")
+		for _, width := range []int64{390, 1440} {
+			run(chromedp.EmulateViewport(width, 900))
+			name := "10-matrix-after-fix"
+			if width == 390 {
+				name += "-390"
+			}
+			shot(name, "#matrix")
+			var above bool
+			run(chromedp.Evaluate(`document.querySelector(".mx-review").getBoundingClientRect().bottom <= document.querySelector("#compare").getBoundingClientRect().top && document.documentElement.scrollWidth <= innerWidth`, &above))
+			assert.True(t, above, "review above grid at %dpx", width)
+		}
 		run(chromedp.Click(".mx-review summary", chromedp.ByQuery))
 		shot("12-focus-rechecked", ".mx-review")
 		var aligned bool
@@ -257,8 +270,8 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).href`, component+" header a"), &matrixURL),
 		chromedp.Evaluate(`/\d+ states checked in isolation/.test(document.querySelector("#states").innerText) &&
 			[...document.querySelectorAll(".plan")].some(p =>
-				p.innerText.includes("All 7 real variants · every applicable core state checked") &&
-				p.innerText.includes("5,308 untested combinations — why?") &&
+				p.innerText.includes("All 7 real variants · 42 of 42 core checks") &&
+				p.innerText.includes("5,308 synthetic combinations not tested — why?") &&
 				!p.querySelector("details").open && !p.innerText.includes("Untested by category"))`, &overview))
 	assert.True(t, overview, "overview shows core checks with accounting folded")
 	require.Equal(t, view+"?matrix="+family+"#matrix", matrixURL)
@@ -285,15 +298,26 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	})`, &accounting))
 	t.Logf("Matrix summary=%q open=%t .mx-summary=%q category rects=%d categories visible=%t",
 		accounting.Summary, accounting.Open, accounting.Headline, accounting.CategoryRects, accounting.CategoriesVisible)
-	assert.Equal(t, "5,308 untested combinations — why?", accounting.Summary)
-	assert.Equal(t, "All 7 real variants · every applicable core state checked", accounting.Headline)
+	assert.Equal(t, "5,308 synthetic combinations not tested — why?", accounting.Summary)
+	assert.Equal(t, "All 7 real variants · 42 of 42 core checks", accounting.Headline)
 	assert.False(t, accounting.Open, "matrix accounting starts collapsed")
 	assert.False(t, accounting.CategoriesVisible, "categories hidden until expanded")
 	var revealed bool
 	run(chromedp.Click(".mx-accounting summary", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector(".mx-report").innerText.includes("Untested by category")`, &revealed),
+		chromedp.Evaluate(`document.querySelector(".mx-report").innerText.includes("Untested by category") &&
+ document.querySelector(".mx-report").innerText.includes('exclusive "btn--sm" "btn--lg"') &&
+ !document.querySelector(".mx-report").innerText.includes('badge--warn')`, &revealed),
 		chromedp.Click(".mx-accounting summary", chromedp.ByQuery))
-	assert.True(t, revealed, "the disclosure reveals the categories")
+	assert.True(t, revealed, "the disclosure reveals categories and active exclusions")
+	var labels bool
+	run(chromedp.Evaluate(`(()=>{
+ const names=[...document.querySelectorAll("#compare td a")];
+ return document.querySelector(".mx-title a").hash==="#overview" &&
+ document.querySelectorAll(".mx-switch a").length===7 &&
+ ["contrast 7.90:1, passes","disabled: contrast exempt"].every(text=>names.some(a=>a.title.includes(text)&&a.ariaLabel.includes(text))) &&
+ getComputedStyle(document.querySelector(".mx-shot")).clipPath.includes("inset")
+ })()`, &labels))
+	assert.True(t, labels, "component navigation, measured labels and light preview crop")
 	// Follow the same in-page links as a reader. Scrolling alone would
 	// leave the previous fragment selected in the sticky navigation.
 	selectTab := func(fragment string) {
@@ -339,9 +363,9 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 			&& document.querySelectorAll('#compare .mx-marker').length===14
 			&& document.querySelector('#compare').textContent.split('Not measured: opacity below 1').length===2
 			&& document.querySelector('#matrix>header').getBoundingClientRect().top===0
-			&& document.querySelector('#graph article[data-severity="High"]')
+			&& document.querySelector('#graph article[data-severity="High"]') && document.querySelector("#graph .mx-counts").textContent.includes("forced-colors")
 			&& !document.querySelector('#matrix .mx-highlights')
-            && document.querySelector('#compare').textContent.includes("Rule didn't match · .card .btn--link:hover")
+            && document.querySelector('#compare').textContent.includes("Review · Not tested inside .card")
             && document.querySelector('#compare .mx-grid-title h2').textContent.startsWith("Matrix");
 	})()`, &aligned))
 	assert.True(t, aligned, "aligned previews, practical coverage and contrast markers")

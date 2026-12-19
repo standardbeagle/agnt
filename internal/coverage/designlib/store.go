@@ -57,6 +57,7 @@ type AssetFetch struct {
 
 // Crawl records the last crawl's outcome for the view and status.
 type Crawl struct {
+	TimeoutSeconds int            `json:"timeout_seconds,omitempty"`
 	StatesRendered bool           `json:"states_rendered"`
 	StatesSkipped  string         `json:"states_skipped,omitempty"`
 	StartedAt      time.Time      `json:"started_at"`
@@ -619,9 +620,11 @@ func (s *Store) Summary() *Summary {
 		shotGen[fp] = g
 	}
 	graph := s.data.StateGraph
+	exclusive := s.data.Exclusive
 	s.mu.Unlock()
 	sum := Summarize(pages, shots)
 	sum.Graph = graph
+	sum.Exclusive = exclusive
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {
 			v := &sum.Components[ci].Variants[vi]

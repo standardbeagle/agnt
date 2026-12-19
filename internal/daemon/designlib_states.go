@@ -64,6 +64,10 @@ func (v *designVisitor) stateNote(path string, err error) {
 
 func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project string) *config.AgntConfig {
 	cfg, err := d.loadExecutionConfig(ctx, project)
+	v.applyStateConfig(ctx, cfg, err)
+	return cfg
+}
+func (v *designVisitor) applyStateConfig(ctx context.Context, cfg *config.AgntConfig, err error) {
 	v.stateNote("config", err)
 	var groups [][]string
 	if err == nil && cfg != nil && cfg.DesignLibrary != nil {
@@ -81,7 +85,6 @@ func (v *designVisitor) configureStates(ctx context.Context, d *Daemon, project 
 	// establish whether earlier stylesheet events were missed.
 	stateCrawls.Store(v, &stateCrawl{rules: designlib.StateRuleIndex{}, headerDiscoveryFailed: !v.cssEnabled})
 	context.AfterFunc(ctx, func() { stateCrawls.Delete(v) })
-	return cfg
 }
 
 // Start listening before each navigation, with CSS enabled for the session.

@@ -21,6 +21,7 @@ import (
 	cdp "github.com/chromedp/chromedp"
 
 	"github.com/standardbeagle/agnt/internal/chromedp"
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/coverage"
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
@@ -123,6 +124,9 @@ const designLibGate = "the design library is part of agnt Pro (component_extract
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
 
 type designQuery struct {
+	cfg         *config.AgntConfig
+	cfgErr      error
+	configured  bool
 	RecheckOnly bool   `json:"recheck_only"`
 	Kind        string `json:"kind"`
 	Severity    string `json:"severity"`
@@ -168,6 +172,9 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 				"page_inventory_complete": sum.Complete, "gaps": sum.Gaps,
 				"colors": len(sum.Colors), "text_styles": len(sum.TextStyles), "components": len(sum.Components),
 				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project)}
+			if msg := sum.Crawl.StateMessage(); msg != "" {
+				out["states_message"] = msg
+			}
 			return out, nil
 		}),
 		"CRAWL": on(d.startDesignCrawl),
@@ -479,6 +486,27 @@ func designSlice[T any](bounds func(string, int, int) (int, int), key string, li
 	return list[lo:hi]
 }
 
+func (q *designQuery) crawlBudget(configured *bool) crawl.Budget {
+	if q.States == nil {
+		q.States = configured
+	}
+	seconds := min(q.TimeoutS, int(crawl.CeilingTimeout/time.Second))
+	if seconds == 0 && !q.recheck && q.States != nil && *q.States {
+		seconds = 900
+	}
+	return crawl.Budget{MaxPages: q.MaxPages, MaxDepth: q.MaxDepth, Timeout: time.Duration(seconds) * time.Second}.Normalize()
+}
+
+func (d *Daemon) designBudget(ctx context.Context, project string, q *designQuery) crawl.Budget {
+	q.cfg, q.cfgErr = d.loadExecutionConfig(ctx, project)
+	q.configured = true
+	var enabled *bool
+	if q.cfgErr == nil && q.cfg != nil && q.cfg.DesignLibrary != nil {
+		enabled = q.cfg.DesignLibrary.RenderStates
+	}
+	return q.crawlBudget(enabled)
+}
+
 // startDesignCrawl starts a crawl in the background and returns at once.
 func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
 	if !d.wholeSiteAllowed() {
@@ -532,7 +560,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 			return nil, fmt.Errorf("start path %q is not crawlable (%s)", s, why)
 		}
 	}
-	budget := crawl.Budget{MaxPages: q.MaxPages, MaxDepth: q.MaxDepth, Timeout: time.Duration(q.TimeoutS) * time.Second}.Normalize()
+	budget := d.designBudget(d.ctx, project, &q)
 
 	c := d.designCrawl(project)
 	c.mu.Lock()
@@ -610,6 +638,13 @@ func stateGraphReason(graph *designlib.StateGraph) string {
 }
 
 func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *designlib.Store, pins crawlsafe.Pins, project, base, targetOrigin string, start []string, budget crawl.Budget, q designQuery) {
+	if !q.configured {
+		defaults := d.designBudget(ctx, project, &q)
+		if budget.Timeout == 0 {
+			budget.Timeout = defaults.Timeout
+		}
+	}
+	budget = budget.Normalize()
 	shots := !q.NoShots
 	statesReason := "crawl failed"
 	started := time.Now()
@@ -625,7 +660,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			c.mu.Unlock()
 			return
 		}
-		rec := designlib.Crawl{StatesRendered: statesReason == "", StatesSkipped: statesReason, StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
+		rec := designlib.Crawl{TimeoutSeconds: int(budget.Timeout / time.Second), StatesRendered: statesReason == "", StatesSkipped: statesReason, StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
 		if guard != nil && guard.assets != nil {
 			rec.StaticAssets, rec.AssetsFetched, rec.AssetsRefused, rec.AssetBytes, rec.AssetBytesDownloaded, rec.AssetLogCut = guard.assets.report()
@@ -654,6 +689,11 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		}
 		if errText != "" {
 			rec.Stopped = "error"
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				rec.Stopped = "timeout"
+			} else if errors.Is(context.Cause(ctx), context.Canceled) {
+				rec.Stopped = "canceled"
+			}
 			rec.Errors = append(rec.Errors, errText)
 		}
 		st.EndCrawl(rec)
@@ -708,10 +748,8 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		return
 	}
 	// The states reader enables CSS on the started session.
-	cfg := v.configureStates(ctx, d, project)
-	if q.States == nil && cfg != nil && cfg.DesignLibrary != nil {
-		q.States = cfg.DesignLibrary.RenderStates
-	}
+	cfg := q.cfg
+	v.applyStateConfig(ctx, cfg, q.cfgErr)
 	v.measureBaselines = q.States != nil && *q.States
 	if cfg == nil || cfg.Crawl == nil || cfg.Crawl.StaticAssets != "off" {
 		guard.assets = newCrawlAssets(newAssetFetcher())
@@ -1013,7 +1051,13 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 					return false
 				}
 				c.Inactive = has("inert") || has("hidden") || has("disabled") && (c.Tag == "button" || c.Tag == "input" || c.Tag == "select" || c.Tag == "textarea")
-				c.Interactive = interactiveRole(node.AttributeValue("role")) || has("tabindex") || c.Tag == "a" && has("href") || c.Tag == "summary" || has("contenteditable") && node.AttributeValue("contenteditable") != "false"
+				for _, role := range strings.Fields(strings.ToLower(node.AttributeValue("role"))) {
+					if interactiveRole(role) {
+						c.Role = role
+						break
+					}
+				}
+				c.Interactive = c.Role != "" || has("tabindex") || c.Tag == "a" && has("href") || c.Tag == "summary" || has("contenteditable") && node.AttributeValue("contenteditable") != "false"
 				c.Classes = strings.Fields(designlib.StateText(node.AttributeValue("class"), 1024))
 				// Retain only short direct control labels during opt-in rendering.
 				if (c.Tag == "button" || c.Tag == "a") && !slices.Contains(node.Attributes, "contenteditable") {

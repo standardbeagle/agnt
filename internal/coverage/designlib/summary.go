@@ -55,6 +55,7 @@ type Variant struct {
 	Label      string          `json:"-"`
 	Classes    []string        `json:"-"`
 	// Only the current crawl can supply probe eligibility and a baseline.
+	Role        string   `json:"-"`
 	Tag         string   `json:"-"`
 	Inactive    bool     `json:"-"`
 	Interactive bool     `json:"-"`
@@ -133,6 +134,7 @@ type Scale struct {
 
 // Summary is the library across pages.
 type Summary struct {
+	Exclusive   [][]string  `json:"-"`
 	Graph       *StateGraph `json:"-"`
 	declared    map[string]bool
 	GeneratedAt time.Time `json:"generated_at"`
@@ -665,7 +667,7 @@ func px(v string) float64 {
 
 func exampleVariant(page Page, component PageComponent) Variant {
 	return Variant{
-		Name: strings.Join(component.Modifiers, " · "), Label: component.Label, Classes: component.Classes, FP: component.FP, Tag: component.Tag, Interactive: component.Interactive, Inactive: component.Inactive, Baseline: component.Baseline,
+		Name: strings.Join(component.Modifiers, " · "), Label: component.Label, Classes: component.Classes, FP: component.FP, Role: component.Role, Tag: component.Tag, Interactive: component.Interactive, Inactive: component.Inactive, Baseline: component.Baseline,
 		Style: component.Style, State: component.State, States: component.States,
 		Example: Example{Route: page.Route, Path: page.Path, Sel: component.Sel},
 	}

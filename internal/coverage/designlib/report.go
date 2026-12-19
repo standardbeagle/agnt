@@ -16,6 +16,52 @@ import (
 // Legacy graphs can also count omitted attempts without an evidence row.
 const CoverageGloss = "Planned checks are the states selected for testing. Isolated (pure) means the intended change rendered without interference. Interference (impure) means something else changed. A check marked not rendered did not finish. Captured observations come from the page crawl and are counted separately."
 
+func (c *Crawl) StateMessage() string {
+	if c == nil || c.StatesRendered {
+		return ""
+	}
+	switch c.StatesSkipped {
+	case "disabled":
+		return "State rendering was disabled. Crawl with states enabled to render the matrix."
+	case "no eligible states":
+		return "No eligible CSS state examples in the current crawl."
+	case "no CSS state observations":
+		return "The crawl collected no CSS state observations."
+	case "render interrupted", "crawl interrupted", "render failed", "crawl failed", "":
+	default:
+		return "State results unavailable (" + c.StatesSkipped + ")."
+	}
+	switch c.Stopped {
+	case "timeout":
+		if c.TimeoutSeconds > 0 {
+			next := "Raise timeout_seconds (maximum 1800) and crawl again."
+			if c.TimeoutSeconds >= 1800 {
+				next = "Reduce max_pages and crawl again."
+			}
+			return fmt.Sprintf("Crawl stopped at its %d s limit before states finished rendering. %s", c.TimeoutSeconds, next)
+		}
+		return "Crawl timed out before states finished rendering. Check timeout_seconds (maximum 1800) and crawl again."
+	case "running":
+		return "Crawl in progress. Check status for state results."
+	case "canceled":
+		return "Crawl canceled before states finished rendering. Crawl again."
+	case "error":
+		return "Crawl failed before states finished rendering. Check status and crawl again."
+	}
+	if c.StatesSkipped != "" {
+		return "Crawl stopped before states finished rendering. Check status and crawl again."
+	}
+	return ""
+}
+
+func (c *Crawl) StateCoverage(g *StateGraph, family string) Coverage {
+	coverage := g.Coverage(family)
+	if msg := c.StateMessage(); msg != "" && coverage.Planned == 0 {
+		coverage.NoPlan = msg
+	}
+	return coverage
+}
+
 type Coverage struct {
 	NotApplicable int            `json:"interactive_not_applicable,omitempty"`
 	Planned       int            `json:"planned"`
@@ -57,7 +103,7 @@ func (g *StateGraph) Coverage(family string) Coverage {
 		}
 	}
 	if c.Planned == 0 {
-		c.NoPlan = "No eligible CSS state examples in the current crawl"
+		c.NoPlan = "No state checks planned"
 		if slices.Contains(g.BeyondBudget, family) {
 			c.NoPlan = "Crawl render budget exhausted"
 		}
@@ -334,6 +380,9 @@ type Review struct {
 }
 
 func (r Review) Title() string {
+	if r.Kind == "no_match" {
+		return ContextFindingTitle
+	}
 	if r.Kind == "no_visible_focus" {
 		return "Keyboard focus"
 	}
@@ -469,7 +518,7 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 // daemon's IPC map round trip. The remaining keys sort deterministically.
 func StatesJSON(result map[string]any) ([]byte, error) {
 	keys := slices.Sorted(maps.Keys(result))
-	first := []string{"open_findings_remaining", "recheck", "summary", "scope", "findings_scope", "findings", "graph_id", "previous_graph_id", "graph_version", "plan", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
+	first := []string{"verification", "open_findings_remaining", "recheck", "summary", "scope", "findings_scope", "findings", "graph_id", "previous_graph_id", "graph_version", "plan", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
 	var data []byte
 	data = append(data, '{')
 	for i, key := range append(first, keys...) {

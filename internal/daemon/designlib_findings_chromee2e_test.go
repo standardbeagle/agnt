@@ -238,7 +238,7 @@ func checkKilnExamples(t *testing.T, finding designlib.Finding, e designlib.Evid
 	require.Contains(t, finding.Contract, "needs ancestor .card")
 	require.NotNil(t, finding.Untested)
 	require.Zero(t, finding.Untested.Count)
-	require.Contains(t, finding.Message, "inside .card")
+	require.Contains(t, finding.Message, ".card elements")
 	require.NotContains(t, finding.Next, "Add")
 	require.Contains(t, finding.Declaration, "underline")
 	require.Equal(t, "/kiln.css:29", finding.Location())
@@ -396,7 +396,7 @@ func TestFinding_NoMatchNamesUntested(t *testing.T) {
 				require.Contains(t, item.Untested.Names, "Other (/other)")
 				require.Equal(t, 1, item.Untested.Count)
 				require.Contains(t, item.Contract, "needs ancestor .card")
-				require.Contains(t, item.Message, "1 matching element on 1 of 2 routes checked")
+				require.Contains(t, item.Message, "1 .card element on 1 route")
 			}
 		}
 	}

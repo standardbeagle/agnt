@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/protocol"
@@ -319,4 +320,77 @@ func TestStates_ExclusiveSuggestionsAcrossSurfaces(t *testing.T) {
 	result, err = designStates(st, designQuery{Family: family})
 	require.NoError(t, err)
 	require.Equal(t, []string{}, result.(map[string]any)["exclusive_suggestions"])
+}
+
+func TestDesignLib_StateBudget(t *testing.T) {
+	for _, tt := range []struct {
+		states, configured *bool
+		explicit, want     int
+	}{
+		{nil, nil, 0, 300}, {nil, new(true), 0, 900}, {new(false), new(true), 0, 300}, {new(true), new(false), 0, 900}, {nil, new(true), 71, 71}, {new(true), nil, 300, 300},
+	} {
+		q := designQuery{States: tt.states, TimeoutS: tt.explicit}
+		require.Equal(t, time.Duration(tt.want)*time.Second, q.crawlBudget(tt.configured).Timeout)
+	}
+}
+
+func TestDesignLib_StoppedStates(t *testing.T) {
+	st, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	for _, reason := range []string{"timeout", "canceled", "error"} {
+		st.SetCrawl(designlib.Crawl{Stopped: reason, StatesSkipped: "render interrupted", TimeoutSeconds: 900})
+		result, err := designStates(st, designQuery{})
+		require.NoError(t, err)
+		raw, err := json.Marshal(result)
+		require.NoError(t, err)
+		html, err := designlib.RenderLibraryView(st, "Kiln", "", nil)
+		require.NoError(t, err)
+		for _, surface := range []string{string(raw), string(html)} {
+			require.Contains(t, surface, "before states finished rendering")
+			require.NotContains(t, surface, "No eligible")
+			if reason == "timeout" {
+				require.Contains(t, surface, "900 s limit")
+			}
+		}
+	}
+}
+
+func TestDesignLib_ConfigBudgetAndStatus(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var enabled atomic.Bool
+	enabled.Store(true)
+	d, client := designDaemon(t, &enabled, &enabled)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, config.AgntConfigFileName), []byte("design-library { render-states true; }"), 0600))
+	require.NoError(t, config.SetProjectAllowed(dir, true))
+	q := designQuery{}
+	require.Equal(t, 900*time.Second, d.designBudget(t.Context(), dir, &q).Timeout)
+	require.NotNil(t, q.States)
+	require.True(t, *q.States)
+	st, err := d.designStore(dir)
+	require.NoError(t, err)
+	st.SetCrawl(designlib.Crawl{Stopped: "timeout", StatesSkipped: "render interrupted", TimeoutSeconds: 900})
+	require.NoError(t, st.Save())
+	status, err := client.DesignLibrary("STATUS", protocol.DirectoryFilter{Directory: dir}, nil)
+	require.NoError(t, err)
+	require.Contains(t, status["states_message"], "900 s limit")
+	reopened, err := designlib.Open(dir)
+	require.NoError(t, err)
+	require.Equal(t, status["states_message"], reopened.Summary().Crawl.StateMessage())
+}
+
+func TestStates_RecheckVerification(t *testing.T) {
+	g := designlib.NewStateGraph()
+	g.Findings = map[string][]designlib.Finding{"buttons": {{Kind: "no_match"}}}
+	r := designlib.Recheck{Results: []designlib.RecheckResult{{Family: "buttons", FamilyName: "button", Status: "resolved"}, {Family: "buttons", FamilyName: "button", Status: "resolved"}}}
+	v := verification(r, g)
+	require.Equal(t, "2 of 2 requested findings resolved; 1 button finding still open.", v["summary"])
+	data, err := designlib.StatesJSON(map[string]any{"open_findings_remaining": 1, "verification": v})
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(data), `{"verification":`))
+	r.Results[0].Status = "persistent"
+	r.Results[1].Status = designlib.OpenNotRechecked
+	v = verification(r, g)
+	require.Equal(t, 1, v["still_open"])
+	require.Equal(t, 1, v["inconclusive"])
 }

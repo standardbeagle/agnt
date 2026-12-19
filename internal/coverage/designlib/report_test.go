@@ -57,7 +57,7 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	doc := string(DesignMD(sum, "demo"))
 	require.Contains(t, doc, "8 records")
 	require.Contains(t, doc, states[3])
-	require.Contains(t, doc, "`design_library {action:")
+	require.Contains(t, doc, `"baseline_ids"`)
 	require.Contains(t, doc, "## Appendix · Evidence")
 	require.Contains(t, doc, "outline: none")
 	require.Contains(t, doc, ":focus-visible")
@@ -107,7 +107,7 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 				sum.Graph = current
 				content, err := renderLibrary(sum, "demo", "nonce", buildMatrix(component, StatesSummary{}, current, url.Values{}))
 				require.NoError(t, err)
-				require.Contains(t, string(content), "Resolved since previous graph")
+				require.Contains(t, string(content), "Resolved since the previous crawl")
 				require.Contains(t, string(content), `title="#`+graph.Evidence[3].StableID()+`"`)
 			} else {
 				require.Equal(t, 3, r.Rechecked)
@@ -305,7 +305,7 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
 	require.NoError(t, err)
 	doc := string(html)
-	for _, s := range []string{"1 of 1 real variant checked at rest", "1 high · 0 review", `<details class="mx-accounting"><summary>How we counted</summary>`, "9 modelled states", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
+	for _, s := range []string{"One real variant · 1 of 1 core check", "1 high · 0 review", `<details class="mx-accounting"><summary>How we counted</summary>`, "9 modelled states", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
 		_, rest, ok := strings.Cut(doc, s)
 		require.True(t, ok, s)
 		doc = rest
@@ -359,7 +359,7 @@ func TestDesignTokenCountsAndWarnings(t *testing.T) {
 	g.Findings[id] = g.Findings[id][1:]
 	html, err = renderLibrary(s, "Demo", "nonce", buildMatrix(c, StatesSummary{}, g, nil))
 	require.NoError(t, err)
-	for _, want := range []string{`data-severity="Review"`, "Review · Rule didn&#39;t match", "Skip to evidence", "mx-mobile-heading", "@media(forced-colors:active)"} {
+	for _, want := range []string{`data-severity="Review"`, "Review · Rule not tested in its context", "Skip to evidence", "mx-mobile-heading", "@media(forced-colors:active)"} {
 		require.Contains(t, string(html), want)
 	}
 }
@@ -496,7 +496,9 @@ func TestDesignMD_ScaleReasonsNamesAndGuidance(t *testing.T) {
 	}
 	require.NotContains(t, doc, "1 pages")
 	_, guide, _ := strings.Cut(doc, "## Do's and Don'ts")
-	require.Contains(t, guide, ":focus-visible")
+	require.Contains(t, guide, "[States](#states)")
+	require.NotContains(t, guide, ":focus-visible")
+	require.Equal(t, 1, strings.Count(doc, ":focus-visible"))
 }
 
 func TestStates_RecheckMeasurementHistory(t *testing.T) {
@@ -555,7 +557,7 @@ func TestStates_SyntheticOmissionsByCategory(t *testing.T) {
 	for _, matrix := range []*matrixView{nil, buildMatrix(c, StatesSummary{}, g, nil)} {
 		html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "Example", "nonce", matrix)
 		require.NoError(t, err)
-		require.Contains(t, string(html), `<details class="mx-accounting"><summary>7 untested combinations — why?</summary>`)
+		require.Contains(t, string(html), `<details class="mx-accounting"><summary>7 synthetic combinations not tested — why?</summary>`)
 		require.Contains(t, string(html), "7 untested synthetic combinations")
 		require.Contains(t, string(html), "2 variant &#43; media")
 		require.NotContains(t, string(html), "3 of 12")

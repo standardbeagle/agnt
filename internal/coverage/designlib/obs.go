@@ -87,6 +87,7 @@ type PageComponent struct {
 	Label     string   `json:"-"`
 	Classes   []string `json:"-"`
 	// Only the current crawl can supply probe eligibility and a baseline.
+	Role        string           `json:"-"`
 	Tag         string           `json:"-"`
 	Inactive    bool             `json:"-"`
 	Interactive bool             `json:"-"`

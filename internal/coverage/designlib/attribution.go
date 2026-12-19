@@ -100,7 +100,7 @@ func (f *Finding) describe(family string, records []Evidence) {
 	case "contrast":
 		if m := e.Measurement; m != nil {
 			f.Measured = fmt.Sprintf("%.2f:1", m.Ratio)
-			f.Required = fmt.Sprintf("%.1f:1", m.Threshold)
+			f.Required = fmt.Sprintf("%.2f:1", m.Threshold)
 		}
 		f.Next = "Adjust the foreground or background of " + selector + " to meet the contrast minimum."
 	case "no_visible_focus":

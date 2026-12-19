@@ -523,11 +523,15 @@ func DesignMD(s *Summary, name string) []byte {
 						fmt.Fprintf(&b, "### %s\n\n", severity)
 						heading = true
 					}
+					title := f.Kind
+					if f.Kind == "no_match" {
+						title = ContextFindingTitle
+					}
 					status := OpenStatus(f.Status)
 					if status == "" {
 						status = "observed"
 					}
-					fmt.Fprintf(&b, "- **%s** · %s · %s · %s. %s", code(c.Name), code(f.Kind), code(f.ID), md(status), mdFinding(f.Message))
+					fmt.Fprintf(&b, "- **%s** · %s · %s · %s. %s", code(c.Name), code(title), code(f.ID), md(status), mdFinding(f.Message))
 					if f.Rule != "" {
 						fmt.Fprintf(&b, " %s", code(f.Rule))
 					}
@@ -546,13 +550,8 @@ func DesignMD(s *Summary, name string) []byte {
 					records, _ := s.Graph.FamilyEvidence(c.Family)
 					base, states, _ := f.References(records)
 					fmt.Fprintf(&b, " · %d %s\n", len(f.Evidence), plural(len(f.Evidence), "record", "records"))
-					fmt.Fprintf(&appendix, "\n### %s · %s · %s\n\n", code(c.Name), code(f.Kind), code(f.ID))
-					fmt.Fprintf(&appendix, "\n  %s (%d %s, %d %s)\n", refs(c.Family, f.Evidence), len(base), plural(len(base), "baseline", "baselines"), len(states), plural(len(states), "state", "states"))
-					if f.ID != "" {
-						fmt.Fprintf(&appendix, "\n%s\n", code(fmt.Sprintf(`design_library {action: "states", finding: %q}`, f.ID)))
-						mapping, _ := json.Marshal(map[string]any{"finding": f.ID, "baseline_ids": base, "state_ids": states})
-						fmt.Fprintf(&appendix, "\n```json\n%s\n```\n\n", mapping)
-					}
+					mapping, _ := json.Marshal(map[string]any{"finding": f.ID, "baseline_ids": base, "state_ids": states})
+					fmt.Fprintf(&appendix, "\n```json\n%s\n```\n", mapping)
 					if u := f.Untested; u != nil && u.Count > 0 {
 						fmt.Fprintf(&b, "\n  <details><summary>%d eligible %s not tested</summary>\n\n", u.Count, plural(u.Count, "example", "examples"))
 						for _, name := range u.Names {
@@ -586,7 +585,7 @@ func DesignMD(s *Summary, name string) []byte {
 		}
 		b.WriteString("\n### Measurement details\n\n")
 		for _, c := range s.Components {
-			coverage := s.Graph.Coverage(c.Family)
+			coverage := s.Crawl.StateCoverage(s.Graph, c.Family)
 			fmt.Fprintf(&b, "#### %s\n\n%s. %s.", code(c.Name), coverage.Breakdown(), coverage.Records())
 			if counts := s.Graph.Skipped[c.Family]; counts != nil && counts.StateCoverage != nil && counts.NotApplicable > 0 {
 				fmt.Fprintf(&b, " Interactive probes not applicable to %d %s.", counts.NotApplicable, plural(counts.NotApplicable, "example", "examples"))
@@ -613,19 +612,8 @@ func DesignMD(s *Summary, name string) []byte {
 	b.WriteString("\n## Do's and Don'ts\n\n")
 	b.WriteString("- Do reuse the repeated tokens above when adding a component.\n- Don't promote a single observation to a shared token without checking other routes.\n")
 	if s.Graph != nil {
-		seen := map[string]bool{}
-		for _, c := range s.Components {
-			for _, f := range s.Graph.Findings[c.Family] {
-				if f.Next == "" || seen[f.Next] {
-					continue
-				}
-				seen[f.Next] = true
-				fmt.Fprintf(&b, "- **%s** · %s", code(c.Name), mdFinding(f.Next))
-				if f.Required != "" {
-					fmt.Fprintf(&b, " Check for %s.", code(f.Required))
-				}
-				b.WriteString("\n")
-			}
+		if s.Graph.Total().Findings > 0 {
+			b.WriteString("- Do follow the fixes in [States](#states) and recheck those findings.\n")
 		}
 		b.WriteString("- Don't treat an unmeasured contrast value or an unplanned combination as a pass.\n")
 	}

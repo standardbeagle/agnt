@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+const ContextFindingTitle = "Rule not tested in its context"
+
 func (f Finding) ShortLabel() string {
 	switch f.Kind {
 	case "contrast":
@@ -13,7 +15,7 @@ func (f Finding) ShortLabel() string {
 	case "no_visible_focus":
 		return "No focus ring"
 	case "no_match":
-		return "Rule didn't match"
+		return ContextFindingTitle
 	case "forced_colours":
 		return "Focus lost"
 	case "disabled_looks_enabled":
@@ -108,13 +110,13 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 	case "contrast":
 		card.Severity, card.Title = "High", "Text contrast falls below the minimum"
 		if m != nil {
-			card.Description = fmt.Sprintf("%.2f:1 vs %.1f:1 required for this text.", m.Ratio, m.Threshold)
+			card.Description = fmt.Sprintf("%.2f:1 vs %.2f:1 required for this text.", m.Ratio, m.Threshold)
 		}
 	case "no_visible_focus":
 		card.Severity, card.Title = "High", "No visible keyboard focus"
 		card.Description = "No change was visible around the control. Check for a scripted indicator or one outside the preview."
 	case "no_match":
-		card.Title = "Rule didn't match"
+		card.Title = ContextFindingTitle
 	case "forced_colours":
 		card.Severity, card.Title = "High", "Focus disappears in forced colours"
 	case "disabled_looks_enabled":

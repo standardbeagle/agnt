@@ -245,7 +245,7 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 			if from != i {
 				evidence = []int{i, from, j}
 			}
-			report(designlib.Finding{Kind: "contrast", Condition: designlib.StateLabel(assignment), Message: fmt.Sprintf("Text contrast in %s falls from %.2f:1 to %.2f:1 (requires %.1f:1).", designlib.StateLabel(assignment), a.records[from].Measurement.Ratio, m.Ratio, m.Threshold), Evidence: evidence, Contract: "Opaque text and known opaque background, full effective opacity, no image, filter, blend, painted pseudo overlap or obstruction at the text corners and centre. Base passes and state fails (4.5:1, or 3:1 for large text)."})
+			report(designlib.Finding{Kind: "contrast", Condition: designlib.StateLabel(assignment), Message: fmt.Sprintf("Text contrast in %s falls from %.2f:1 to %.2f:1 (requires %.2f:1).", designlib.StateLabel(assignment), a.records[from].Measurement.Ratio, m.Ratio, m.Threshold), Evidence: evidence, Contract: "Opaque text and known opaque background, full effective opacity, no image, filter, blend, painted pseudo overlap or obstruction at the text corners and centre. Base passes and state fails (4.50:1, or 3.00:1 for large text)."})
 		}
 		if base.Interactive && m.Interactive && base.Width >= 24 && base.Height >= 24 && (m.Width < 24 || m.Height < 24) {
 			// Do not blame hover for a size already measured on its partner.
@@ -431,13 +431,9 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		if rendered == len(gr.tested) {
 			contract = fmt.Sprintf("The %s state rendered in isolation on every tested example. The selector needs %s %s, missing on every example.", state, relation, selector)
 		}
-		msg := fmt.Sprintf("%s didn’t match. None of the tested examples was %s.", label, context)
-		if rendered == len(gr.tested) {
-			msg = "The " + state + " state rendered. " + msg
-		}
-		msg += a.contexts.describe(relation, selector)
-		example := a.records[gr.tested[0]].Name()
-		next := "Render " + example + " " + context + " and check the " + state + " state."
+		msg := a.contexts.describe(relation, selector)
+		e := a.records[gr.tested[0]]
+		next := contextNext(f.variants[e.Example], e.Label, relation, selector, state)
 		if untested.Count > 0 {
 			msg += " Untested in that context · " + untested.String() + "."
 		}

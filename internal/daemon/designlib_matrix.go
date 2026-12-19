@@ -94,7 +94,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	if query.Family != "" {
 		scope = "family-wide"
 	}
-	coverage := graph.Coverage(query.Family)
+	coverage := summary.Crawl.StateCoverage(graph, query.Family)
 	result := map[string]any{
 		"summary": struct {
 			designlib.Coverage
@@ -125,6 +125,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			result[k] = v
 		}
 		result["beyond_budget"] = append([]string{}, graph.BeyondBudget...)
+	}
+	if msg := summary.Crawl.StateMessage(); msg != "" {
+		result["states_message"] = msg
 	}
 	if summary.Crawl != nil && (full || summary.Crawl.StatesSkipped != "") {
 		result["states_skipped"] = summary.Crawl.StatesSkipped
@@ -162,7 +165,16 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	}
 	slices.Sort(ids)
 	if r, ok := result["recheck"].(*designlib.Recheck); ok {
-		result["recheck"] = r.Describe(names)
+		described := r.Describe(names)
+		before := len(described.NotRechecked)
+		described.NotRechecked = slices.DeleteFunc(described.NotRechecked, func(v designlib.UnverifiedFinding) bool { return v.Status == designlib.ResolvedEarlier })
+		result["recheck"] = struct {
+			designlib.Recheck
+			ResolvedEarlier int `json:"resolved_earlier"`
+		}{described, before - len(described.NotRechecked)}
+		if query.RecheckOnly {
+			result["verification"] = verification(described, graph)
+		}
 	}
 	if query.RecheckOnly {
 		r := graph.Recheck
@@ -194,7 +206,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		ids = slices.DeleteFunc(ids, func(id string) bool { return !selectedFamilies[id] })
 		scopes := map[string]designlib.Coverage{}
 		for _, id := range ids {
-			scopes[id] = graph.Coverage(id)
+			scopes[id] = summary.Crawl.StateCoverage(graph, id)
 		}
 		result["scope"] = "family-wide"
 		result["summary"] = map[string]any{"scope": "family-wide", "by_family": scopes}
@@ -206,6 +218,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	// Storage retains family-local offsets for compact validation. All public
 	// references use the same addresses as Matrix, even across pages.
 	type findingRow struct {
+		Title string `json:"title,omitempty"`
 		designlib.Finding
 		Family      string   `json:"family"`
 		FamilyName  string   `json:"family_name"`
@@ -274,7 +287,11 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			}
 			f.Source = designlib.SourcePath(f.Source)
 			if (query.Kind == "" || f.Kind == query.Kind) && (query.Severity == "" || f.Severity == query.Severity) {
-				findings = append(findings, findingRow{Finding: f, Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
+				title := ""
+				if f.Kind == "no_match" {
+					title = designlib.ContextFindingTitle
+				}
+				findings = append(findings, findingRow{Title: title, Finding: f, Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
 			}
 			if len(targets) > 0 && !slices.Contains(targets, f.ID) {
 				continue
@@ -361,9 +378,10 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 					row.MatchedRules = append(row.MatchedRules, ruleRow{rule, source})
 				}
 			}
+			row.Assignment = e.Assignment.Display()
 			records = append(records, row)
 			if status == "not_rendered" {
-				gaps = append(gaps, refusal{ref, e.Assignment, reason})
+				gaps = append(gaps, refusal{ref, row.Assignment, reason})
 			}
 		}
 		if full && family != "" {
@@ -382,6 +400,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			row := map[string]any{"id": f.ID, "family": f.Family, "family_name": f.FamilyName, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
 			if f.Kind == "no_match" {
 				row["message"] = f.Message
+				row["title"] = f.Title
 			}
 			if f.Status != "" {
 				row["status"] = f.Status
@@ -411,7 +430,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		result["open_findings_remaining"] = len(findings)
 		delete(result, "summary")
 	}
-	if len(reviews) > 0 {
+	if len(reviews) > 0 && !query.RecheckOnly {
 		start, end = bounds("since_last_crawl", len(reviews))
 		result["since_last_crawl"] = reviews[start:end]
 	}
@@ -420,7 +439,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows := []map[string]any{}
 		for _, id := range ids[start:end] {
 			rec, links := graph.FamilyEvidence(id)
-			c := graph.Coverage(id)
+			c := summary.Crawl.StateCoverage(graph, id)
 			row := map[string]any{"coverage": c, "family": id, "name": names[id], "dimensions": len(dimensions(id)), "evidence": len(rec), "edges": len(links), "planned": c.Planned, "finding_count": c.Findings}
 			if p := graph.PlanOverview(components[id]); p.Core != "" {
 				row["attainment"], row["omissions"] = p.Core, p.Omissions
@@ -576,4 +595,38 @@ func putCount(out map[string]any, key, value string) {
 	}
 	delete(out, key)
 	out[key+"_decimal"] = value
+}
+
+func verification(r designlib.Recheck, g *designlib.StateGraph) map[string]any {
+	resolved, open, inconclusive, remaining := 0, 0, 0, 0
+	families := map[string]bool{}
+	name := ""
+	for _, v := range r.Results {
+		switch v.Status {
+		case "resolved":
+			resolved++
+		case "persistent":
+			open++
+		default:
+			inconclusive++
+		}
+		if !families[v.Family] {
+			families[v.Family] = true
+			name = v.FamilyName + " "
+			remaining += len(g.Findings[v.Family])
+		}
+	}
+	if len(families) != 1 {
+		name = ""
+	}
+	noun := "findings"
+	if remaining == 1 {
+		noun = "finding"
+	}
+	requested := "findings"
+	if len(r.Results) == 1 {
+		requested = "finding"
+	}
+	sentence := fmt.Sprintf("%d of %d requested %s resolved; %d %s%s still open.", resolved, len(r.Results), requested, remaining, name, noun)
+	return map[string]any{"requested": len(r.Results), "resolved": resolved, "still_open": open, "inconclusive": inconclusive, "family_open_remaining": remaining, "summary": sentence}
 }

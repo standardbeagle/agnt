@@ -217,6 +217,23 @@ func (graph *StateGraph) FamilyEvidence(family string) ([]Evidence, []Edge) {
 	return records, edges
 }
 
+// Display removes the duplicate equality operator from attribute predicates.
+// Keep graph identity and proof checks in their original storage encoding.
+func (a Assignment) Display() Assignment {
+	out := slices.Clone(a)
+	for i, pair := range out {
+		out[i] = displayPredicate(pair)
+	}
+	return out
+}
+func displayPredicate(pair string) string {
+	id, value, _ := strings.Cut(pair, "=")
+	if strings.Contains(id, ".attr.") && strings.HasPrefix(value, "=") {
+		return id + value
+	}
+	return pair
+}
+
 func (assignment Assignment) Value(id string) string {
 	prefix := StatePair(id, "")
 	for _, pair := range assignment {
@@ -334,50 +351,55 @@ func coreSummary(component Component, n *StateCounts, records []Evidence) string
 	if n == nil || n.StateCoverage == nil || n.Planned == 0 {
 		return ""
 	}
-	checked := map[string]map[string]bool{}
-	all := n.SinglesOmitted == 0 && n.Examples == len(component.Variants) && n.NotApplicable == 0 && n.SyntheticOmitted != ""
-
+	// Count the same base and single-condition cells shown in the grid.
+	cells := map[string]map[string]bool{}
 	for _, e := range records {
 		if e.Origin != "rendered" || len(e.Assignment) > 1 {
 			continue
 		}
-		fp := e.Example.BaseFP
-		if checked[fp] == nil {
-			checked[fp] = map[string]bool{}
-		}
 		key := ""
 		if len(e.Assignment) == 1 {
 			key = e.Assignment[0]
+			switch key {
+			case "self.keyboard-focus=on", "self.pseudo.hover=on", "self.pseudo.disabled=on", "self.attr.aria-disabled==true", "media.forced-colors=active":
+			default:
+				continue
+			}
 		}
-		checked[fp][key] = e.Render == "pure" && e.Measurement != nil
-		if key == "self.pseudo.disabled=on" {
-			all = all && checked[fp][key]
+		fp := e.Example.BaseFP
+		if cells[fp] == nil {
+			cells[fp] = map[string]bool{}
 		}
+		cells[fp][key] = e.Render == "pure" && e.Measurement != nil
 	}
-	count := 0
-	for _, variant := range component.Variants {
-		row := checked[variant.FP]
+	total, variants, planned, measured := len(component.Variants), 0, 0, 0
+	for _, v := range component.Variants {
+		row := cells[v.FP]
 		if row[""] {
-			count++
+			variants++
 		}
-		all = all && row["self.pseudo.hover=on"] && row["self.keyboard-focus=on"] && row["self.attr.aria-disabled==true"] && row["media.forced-colors=active"]
+		for _, ok := range row {
+			planned++
+			if ok {
+				measured++
+			}
+		}
 	}
-	total := len(component.Variants)
-	if all && total > 0 && count == total {
+	label := fmt.Sprintf("%d of %d real %s", variants, total, plural(total, "variant", "variants"))
+	if variants == total && total > 0 {
+		label = fmt.Sprintf("All %d real variants", total)
 		if total == 1 {
-			return "One real variant · every applicable core state checked"
+			label = "One real variant"
 		}
-		if total == 2 {
-			return "Both real variants · every applicable core state checked"
-		}
-		return fmt.Sprintf("All %d real variants · every applicable core state checked", total)
 	}
-	return fmt.Sprintf("%d of %d real %s checked at rest", count, total, plural(total, "variant", "variants"))
+	return fmt.Sprintf("%s · %d of %d core %s", label, measured, planned, plural(planned, "check", "checks"))
 }
 
-const SpaceExplanation = "The model multiplies real examples by class, state and media choices, then removes declared exclusions. Some combinations may never occur."
+const SpaceExplanation = "We count untested combinations from every class × state × media choice allowed for each example, most of which no page contains."
 
 type PlanOverview struct {
+	Rendered                                        int
+	Exclusive                                       []string
 	Core, Model, Omissions, Categories, SpaceChange string
 	Disclosure                                      string
 	Isolated                                        int
@@ -398,6 +420,7 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 	if p.Core == "" {
 		p.Core = "No checks planned"
 	}
+	p.Rendered = n.Checked()
 	p.Isolated = n.RenderedPure
 	p.Disclosure = "How we counted"
 	p.Model = grouped(n.Possible()) + " modelled " + countNoun(n.Possible(), "state")
@@ -418,7 +441,7 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 		gaps = append(gaps, gap)
 	}
 	if n.SyntheticOmitted != "0" {
-		p.Disclosure = grouped(n.SyntheticOmitted) + " untested " + countNoun(n.SyntheticOmitted, "combination") + " — why?"
+		p.Disclosure = grouped(n.SyntheticOmitted) + " synthetic " + countNoun(n.SyntheticOmitted, "combination") + " not tested — why?"
 		gaps = append(gaps, grouped(n.SyntheticOmitted)+" untested synthetic "+countNoun(n.SyntheticOmitted, "combination"))
 	}
 	if other := n.OtherOmitted(); other != "0" {
@@ -461,7 +484,7 @@ func omittedForcedPairs(examples int, dims []Dimension, records []Evidence) map[
 		}
 		for _, value := range d.Values {
 			if value != "base" {
-				out[StatePair(d.ID, value)] = examples
+				out[displayPredicate(StatePair(d.ID, value))] = examples
 			}
 		}
 	}
@@ -469,7 +492,7 @@ func omittedForcedPairs(examples int, dims []Dimension, records []Evidence) map[
 		if e.Origin != "rendered" || len(e.Assignment) != 2 || e.Assignment.Value(forced) != "active" {
 			continue
 		}
-		for _, part := range e.Assignment {
+		for _, part := range e.Assignment.Display() {
 			if out[part] > 1 {
 				out[part]--
 			} else {
@@ -569,4 +592,19 @@ func syntheticGaps(n *StateCounts, dims []Dimension, records []Evidence) map[str
 		return nil
 	}
 	return out
+}
+
+func (p *PlanOverview) addExclusive(groups [][]string, dims []Dimension) {
+	for _, group := range groups {
+		active := 0
+		for _, name := range group {
+			if slices.ContainsFunc(dims, func(d Dimension) bool { return d.ID == "self.class."+name }) {
+				active++
+			}
+		}
+		if active < 2 {
+			continue
+		}
+		p.Exclusive = append(p.Exclusive, `exclusive "`+strings.Join(group, `" "`)+`"`)
+	}
 }
