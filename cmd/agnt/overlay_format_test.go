@@ -333,7 +333,7 @@ func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
 	assertContains(t, result, `  element: <h1 class="hero-title"> "Across town"`)
 	assertContains(t, result, "  color: #8a8f98 → #1b2a4a (base style)\n    now: rgb(138, 143, 152)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
 	assertContains(t, result, "  font-size: 50px → 44px (base style)\n    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
-	assertContains(t, result, "    rule: not found in the page's readable stylesheets (2 cross-origin sheet(s) could not be read)")
+	assertContains(t, result, "    rule: unverified (unreadable stylesheets: 2)")
 	if strings.Contains(result, "applies: only") {
 		t.Errorf("base (base style) edits must not carry a scope line: %q", result)
 	}
@@ -360,7 +360,7 @@ func TestFormatPanelMessageBody_StyleEditSourceKinds(t *testing.T) {
 	assertContains(t, result, "    rule: .cta in /styles.css sets background: var(--grey) (background-color is set through the background shorthand)\n")
 	assertContains(t, result, "    rule: .cta in /styles.css sets background-color: #f26b1d; there is no :hover rule for it yet\n")
 	assertContains(t, result, "    rule: no base rule sets it; add one for this element\n")
-	assertContains(t, result, "    shared: that rule also styles 2 other element(s); the user changed only these 1.")
+	assertContains(t, result, "    shared: that rule also styles 2 other elements. Give only this element a separate class or rule.")
 }
 
 // A state or breakpoint edit says where it applies, so the AI writes a
@@ -1123,6 +1123,7 @@ func TestFormatStyleEdit_ResponsiveGolden(t *testing.T) {
 
 func TestFormatStyleEdit_MoveGolden(t *testing.T) {
 	testStyleEditGolden(t, "move")
+	testStyleEditGolden(t, "move-unpreviewed")
 }
 
 func TestFormatStyleEditRuleLineForEveryChange(t *testing.T) {
@@ -1354,7 +1355,7 @@ func TestFormatStyleEdit_OverridesRuleEditNote(t *testing.T) {
 }
 
 func TestFormatStyleRuleEditScopedGolden(t *testing.T) {
-	for _, name := range []string{"keyframes", "new-rule", "rule-edit-scoped", "rule-edit-scoped-container", "rule-edit-scoped-state", "style-edit-container", "style-edit-pseudo", "combined-scope"} {
+	for _, name := range []string{"keyframes", "keyframes-unmapped", "new-rule", "rule-edit-scoped", "rule-edit-scoped-container", "rule-edit-scoped-state", "style-edit-container", "style-edit-pseudo", "combined-scope"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join("testdata", "style-edit", name)
 			raw, err := os.ReadFile(path + ".json")

@@ -1328,7 +1328,7 @@
           markGenerated(b, match);
         }
       });
-      if (list.unreadable) body.appendChild(ui.caption(list.unreadable + ' stylesheets could not be read'));
+      if (list.unreadable) body.appendChild(ui.caption(list.unreadable + (list.unreadable === 1 ? ' stylesheet' : ' stylesheets') + ' could not be read'));
       var losses = targetLosses();
       if (losses.size) heading('Overridden on');
       losses.forEach(function(loss) {
@@ -1423,8 +1423,9 @@
     return best;
   }
 
-  function placementText(evidence, map) {
-    if (!evidence) return "no readable stylesheet styles these elements; put it with the component's styles";
+  function placementText(evidence, map, count) {
+    var target = count === 1 ? 'this element' : 'these elements';
+    if (!evidence) return "no readable stylesheet styles " + target + "; put it with the component's styles";
     var sheet = evidence.sheet;
     var node = sheet.ownerNode || Array.prototype.find.call(document.querySelectorAll('style'), function(n) { return n.sheet === sheet; });
     var scan = scanUtilities();
@@ -1440,7 +1441,7 @@
     }
     var where = mapped ? map.file + ':' + map.line : sheetLabel(evidence.sheet, evidence.rule);
     return 'in ' + where + ' after ' + (mapped && map.selector || evidence.writtenSelector) +
-      ' (the rule that styles these elements)' + (mapped ? ", from the stylesheet's source map" : '');
+      ' (the rule that styles ' + target + ')' + (mapped ? ", from the stylesheet's source map" : '');
   }
 
   function describeLosses(re) {
@@ -4575,7 +4576,9 @@
   // Authored values and rule actions use the same resolved selector and cascade.
   function findAuthored(element, property, scope) {
     var match = findWinningRuleForElement(element, property, scope, true);
-    if (!match.rule) return match.unreadable ? { selector: '', unreadable: match.unreadable } : null;
+    // Even a readable match may lose to a declaration we cannot inspect.
+    if (match.unreadable) return { selector: '', unreadable: match.unreadable, unreadableHrefs: match.unreadableHrefs };
+    if (!match.rule) return null;
     var src = buildRuleSourceSnapshot(match, property, match.value, match.priority);
     // Keep CSSOM identity local (source mapping reads it). Never serialized.
     Object.defineProperty(src, '_rule', { value: match.rule });
@@ -5019,7 +5022,11 @@
   // enclosing @media/@supports/@container/@layer conditions and CSS nesting.
   function walkReadableRules(visitor) {
     var sheets = allPageStyleSheets();
-    var unreadable = 0;
+    var unreadable = 0, unreadableHrefs = [];
+    function blocked(sheet) {
+      unreadable++;
+      if (sheet.href && unreadableHrefs.indexOf(sheet.href) < 0) unreadableHrefs.push(sheet.href);
+    }
     var order = 0;
 
     // Layer order is set by first appearance, including ordering statements.
@@ -5038,7 +5045,7 @@
         if (!r) continue;
         if (r.type === 3 && r.styleSheet) {
           var imported, condition = r.media && r.media.mediaText;
-          try { imported = r.styleSheet.cssRules; } catch (e) { unreadable++; continue; }
+          try { imported = r.styleSheet.cssRules; } catch (e) { blocked(r.styleSheet); continue; }
           // An @import with a media list acts like an @media around the sheet.
           var importActive = !condition || !window.matchMedia || window.matchMedia(condition).matches;
           visit(imported, r.styleSheet, condition ? condParts.concat([{ kind: 'media',
@@ -5095,10 +5102,10 @@
       if (sheet.disabled) continue;
       if (sheet.ownerNode && sheet.ownerNode.isConnected === false) continue;
       var rules = null;
-      try { rules = sheet.cssRules; } catch (e) { unreadable++; continue; }
+      try { rules = sheet.cssRules; } catch (e) { blocked(sheet); continue; }
       if (rules) visit(rules, sheet, [], true, false, '');
     }
-    return { unreadable: unreadable };
+    return { unreadable: unreadable, unreadableHrefs: unreadableHrefs };
   }
 
   // isRuleInDocument verifies CSSRule identity by strict object reference (===)
@@ -5223,9 +5230,10 @@
       if (declarationWins(strongest, best)) best = strongest;
     });
     if (!best) {
-      return { none: true, unreadable: walkInfo.unreadable };
+      return { none: true, unreadable: walkInfo.unreadable, unreadableHrefs: walkInfo.unreadableHrefs };
     }
     best.unreadable = walkInfo.unreadable;
+    best.unreadableHrefs = walkInfo.unreadableHrefs;
     best.sheetName = sheetLabel(best.sheet, best.rule);
     return best;
   }
@@ -5648,8 +5656,8 @@
     var tagList = matchedTags.length > 3
       ? (matchedTags.slice(0, 3).join(', ') + ' \u2026')
       : matchedTags.join(', ');
-    var message = ruleLabel(ruleMatch) + ' styles ' + matched.length + ' elements on this page' +
-      (tagList ? (' (' + tagList + ')') : '') + '. Change all of them?';
+    var message = ruleLabel(ruleMatch) + ' styles ' + matched.length + (matched.length === 1 ? ' element' : ' elements') + ' on this page' +
+      (tagList ? (' (' + tagList + ')') : '') + (matched.length === 1 ? '. Change it?' : '. Change all of them?');
     return {
       needed: true,
       matchCount: matched.length,
@@ -5723,7 +5731,7 @@
 
   function showRuleLosingBanner(property, newValue, losingMembers, totalSelected) {
     var msg = 'This rule doesn\'t win on ' + losingMembers.length + ' of the ' + totalSelected +
-      (state.editTarget ? ' matching elements' : ' selected elements');
+      (state.editTarget ? ' matching' : ' selected') + (totalSelected === 1 ? ' element' : ' elements');
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -5988,7 +5996,7 @@
     if (newRule) {
       re.kind = 'new-rule';
       re.evidence = evidence;
-      re.placement = placementText(evidence);
+      re.placement = placementText(evidence, null, re.matches);
     }
     var topSeenAt = re.seenAt;
     if (opts.frame) {
@@ -21373,6 +21381,9 @@
     if (!changes.length) changes = pendingRuleEdits().filter(function(re) {
       return re.property === prop && (re.scope || 'inline') === scope && re.members.indexOf(state.selectedElement) >= 0;
     });
+    if (!changes.length && prop === 'animation-name' && scope === 'inline') {
+      changes = pendingKeyframes().filter(function(record) { return record.el === state.selectedElement; });
+    }
     var m = changes.length && changes[0].sourceMap;
     if (!m) return;
     var hint = document.createElement('small');
@@ -21384,6 +21395,9 @@
     hint.title = m.nestedLine ? m.file + ':' + m.line +
       ' (nested rule; the selector in source is written relative to its parent) ' + m.nestedLine :
       m.reason || m.file || hint.textContent;
+    if (extensions.source && m.reason === extensions.source.noMap) {
+      hint.textContent = (width ? width + ' · ' : '') + extensions.source.mapHint(m.tool);
+    }
     hint.dataset.previousWrap = row.style.flexWrap;
     row.style.flexWrap = 'wrap';
     row.appendChild(hint);
@@ -21406,7 +21420,7 @@
         if (closed) return;
         delete slot.reason;
         Object.assign(slot, m);
-        if (ch.kind === 'new-rule' && ch.sourceMap === slot) ch.placement = placementText(ch.evidence, slot);
+        if (ch.kind === 'new-rule' && ch.sourceMap === slot) ch.placement = placementText(ch.evidence, slot, ch.matches);
       }
       function reject(err) {
         resolve({ kind: 'unmapped', reason: err.message || 'source mapping failed' });
@@ -21513,7 +21527,7 @@
             source.value !== (ch.rendered || ch.original)) {
           ch.renderedAt = ((saved && saved.capturedWidth) || ch.seenAt || window.innerWidth) + 'px';
         }
-        if (api) api.annotate(ch, ledger.element);
+        if (api) api.annotate(ch, ledger.element, ledger.changes);
       });
     });
     if (!api) return;
@@ -21765,7 +21779,7 @@
         src.base ? '1' : '0'
       ].join('\x1f');
     }
-    if (src.unreadable) return 'unreadable:' + src.unreadable;
+    if (src.unreadable) return 'unreadable:' + src.unreadable + JSON.stringify(src.unreadableHrefs);
     if (src.none) return 'none';
     return '';
   }
@@ -22059,7 +22073,7 @@
           });
           return declaration;
         });
-        block.placement = placementText(g.evidence, g.changes[0].sourceMap);
+        block.placement = placementText(g.evidence, g.changes[0].sourceMap, g.matches);
         // The mapper may still be loading when the queue is drained.
         if (g.evidence) placements.push({ block: block, evidence: g.evidence, map: g.changes[0].sourceMap });
       } else block.changes = g.changes;
@@ -22214,7 +22228,7 @@
         wait.stop();
       }
       blocks.forEach(function(block) { indicator.addAttachment('style-edit', block); });
-      (ruleRes.placements || []).forEach(function(p) { p.block.placement = placementText(p.evidence, p.map); });
+      (ruleRes.placements || []).forEach(function(p) { p.block.placement = placementText(p.evidence, p.map, p.block.matches); });
       ruleRes.attachments.forEach(function(block) { indicator.addAttachment(block.type, block); });
       updateAttachButton();
       var btn = state.panel && state.panel.querySelector('#__devtool-style-attach-btn');
@@ -23202,7 +23216,7 @@
       if (!elements[i].isConnected || resolveElementRef(member.ref, document).element !== elements[i] ||
           getMainRevision(session, key, id) !== member.base) missing++;
     });
-    if (missing) return missing + ' of ' + members.length + ' selected elements changed.';
+    if (missing) return missing + ' of ' + members.length + (members.length === 1 ? ' selected element changed.' : ' selected elements changed.');
     var savedScope = state.scope;
     state.scope = scopeKey(ch.scope);
     try {
@@ -24131,7 +24145,7 @@
       if (missing) {
         fc.element = fc.elementRef = null;
         clearFramePreviews(fc);
-        var reason = missing + ' of ' + fc.refs.length + ' selected elements could not be matched. ' + FRAME_FINGERPRINT_MISMATCH_MSG;
+        var reason = missing + ' of ' + fc.refs.length + (fc.refs.length === 1 ? ' selected element' : ' selected elements') + ' could not be matched. ' + FRAME_FINGERPRINT_MISMATCH_MSG;
         showNotice('warning', 'Element mismatch', reason);
         renderFrameBanner(fc);
         fc.bannerEl.querySelector('[data-frame-banner-text]').textContent = reason;
@@ -24459,7 +24473,7 @@
         return !String(v || '').trim() || (window.CSS && window.CSS.supports && !window.CSS.supports(property, v));
       })) {
         fc.nextSeq--;
-        showNotice('warning', 'Cannot preview', missing ? missing + ' selected elements no longer match.' : 'Invalid CSS value.');
+        showNotice('warning', 'Cannot preview', missing ? missing + (missing === 1 ? ' selected element no longer matches.' : ' selected elements no longer match.') : 'Invalid CSS value.');
         return null;
       }
       msg.members = fc.elements.map(function(node, i) {

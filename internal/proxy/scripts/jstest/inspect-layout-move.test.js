@@ -692,7 +692,37 @@ it.each([0, 1])('checks sibling order %i before previewing a flex move', async o
   expect(win.document.querySelector('[data-devtool="layout-order"]')).toBeNull();
 });
 
-it.each(['main > div:nth-child(even)', 'main div + div', 'main div ~ div', 'section span:only-child'])(
+it.each(['main div + div', 'main div ~ div', 'main > :not([hidden]) ~ :not([hidden])'])(
+  'queues without a preview for sibling selector %s', async selector => {
+    const {win,layout,parent,a,root,se,next,attached} = await open();
+    const style = win.document.head.appendChild(win.document.createElement('style'));
+    style.textContent = selector + '{margin-top:8px}';
+    const notice = "not previewed (the list's sibling rules would style the preview wrongly)";
+    expect(layout.move(a,parent,null)).toBe(true);
+    expect(a.nextSibling).toBe(next);
+    expect(win.document.querySelector('[data-devtool-move-copy],[data-devtool-move-source]')).toBeNull();
+    expect(root.querySelector('[data-layout-notice]').textContent).toContain(notice);
+    expect(root.querySelector('[data-undo-move]').parentElement.textContent).toContain(notice);
+    se.undo();
+    expect(se.getChanges()).toHaveLength(0);
+    se.redo();
+    const change = se.attachChanges().changes[0];
+    expect(change.preview).toBe('none');
+    if (selector === 'main div + div') {
+      root.querySelector('#__devtool-style-attach-btn').click();
+      expect(attached[0].changes[0].fixedNote).toContain(notice);
+      return;
+    }
+    expect(change.fixedNote).toContain(notice);
+    expect(change.fixedNote).not.toContain('showed a copy');
+    se.undo();
+    style.remove();
+    se.redo();
+    expect(se.getChanges()[0].preview).toBe('copy');
+    expect(se.getChanges()[0].moveLabel).not.toContain(notice);
+  });
+
+it.each(['main > div:nth-child(even)', 'section span:only-child'])(
   'refuses copy when a neighbour matches %s', async selector => {
     const {win, layout, el, a, root, se} = await open();
     el('target').innerHTML = '<span></span>';

@@ -823,7 +823,7 @@ describe('E7b: In-place rule edits', () => {
     // rule without a source map.
     expect(t.se.attachChanges().changes[0].sourceMap).toEqual({
       kind: 'unmapped',
-      reason: 'the stylesheet has no source map (enable CSS source maps in dev: Vite css.devSourcemap: true)',
+      reason: 'no source map for this stylesheet',
     });
 
     // Other-tag trigger: mt1 (div) selected, .mixed-tag also matches mt2 (section).

@@ -1,0 +1,19 @@
+{
+  "type": "style-edit",
+  "selector": "#a",
+  "element": {"tag": "div", "id": "a", "text": "A"},
+  "changes": [{
+    "kind": "move",
+    "property": "dom-position",
+    "scope": "inline",
+    "selector": "#a",
+    "excerpt": "<div id=\"a\">A</div>",
+    "from": {"parentSelector": "#list", "index": 0, "before": "#b", "after": ""},
+    "to": {"parentSelector": "#list", "index": 1, "before": "", "after": "#b"},
+    "preview": "none",
+    "original": "inside #list as its first child before #b",
+    "current": "inside #list after #b as its last child",
+    "source": null,
+    "fixedNote": "Move #a in the source: from inside #list as its first child before #b to inside #list after #b as its last child. This is a change of document order, not a position offset; do not use absolute positioning or transforms. Move not previewed (the list's sibling rules would style the preview wrongly)."
+  }]
+}

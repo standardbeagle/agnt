@@ -460,9 +460,11 @@ Inspect queues nothing when it can’t show the move accurately.
   Inspect also rolls back a flex or grid preview if the item stays in
   place relative to its new neighbour.
 - CSS order leaves zebra stripes such as `li:nth-child(odd)` on the original
-  children. A hidden original also counts. Inspect refuses either preview when a structural selector
-  or sibling combinator matches a child in either list. The notice names
-  the first match. This includes `:first-child`, `:empty`, `:has()`, `+` and `~`.
+  children. A hidden original also counts. Inspect refuses moves when
+  positional selectors, `:empty` or `:has()` match a child in either list.
+- For sibling rules using `+` or `~`, Inspect queues the move and leaves the
+  page in place. The row, notice and AI message say **not previewed**.
+  You can still undo, redo and attach the move.
 - A copy loses its IDs and disables form controls. Inspect refuses the
   copy if CSS styles the element or its contents through those IDs or
   form states such as `:disabled` or `:checked`. The notice names the
@@ -550,7 +552,9 @@ style-edit: html > body > main > section > h1
   preview of that property on that element, when that differs.
   For example, a base size of `16px` may render as `18px` at a wide
   breakpoint. **hidden** warns when breakpoint rules
-  override the base value across every width range.
+  override the base value across every width range. Inspect lists only the
+  ranges you haven't edited for that property. Editing every winning
+  breakpoint clears the warning.
 - **revert** asks the AI to undo a change you sent earlier.
 - With multiple inline stylesheets, Inspect numbers the page's `<style>`
   blocks in order. It also numbers repeated selectors within a block.
@@ -652,7 +656,17 @@ For nested SCSS and Less rules, Inspect shows the mapped file and line.
 When the map includes source text, it quotes the original line and explains
 that the selector is relative to its parent.
 Inspect cannot match equivalent media queries written differently.
-In Vite, set `css.devSourcemap` to `true` in your development configuration.
+Inspect rechecks external maps even when the generated CSS stays the same.
+If a map is missing, the panel shows setup guidance when it recognizes the
+build tool. In Vite, set `css.devSourcemap` to `true`. In webpack, enable
+`sourceMap` in css-loader and use `devtool: "source-map"`. Next.js dev
+normally generates CSS maps automatically. Check custom CSS loaders.
+For Tailwind CLI use `--map`, for PostCSS use `map: true` and for Sass CLI
+use `--source-map`.
+
+When a stylesheet is unreadable, your AI gets its URL marked **unverified
+(sheet not readable)**. Inspect cannot confirm which rule won. Keyframe edits
+include the mapped source location or the reason mapping failed.
 
 When more than one class fits or the original rule can't be identified,
 Inspect says **unmapped** rather than guessing. Hover over the hint to see

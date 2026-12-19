@@ -127,6 +127,23 @@ it('commits one history step per stop operation, field and easing choice', async
   expect(t.rule.cssText).toBe(old);
 });
 
+it('always supplies an unmapped reason without the source extension', async () => {
+  const t = await boot(false);
+  t.change('opacity', '0.7');
+  expect(t.block().sourceMap).toEqual({kind:'unmapped',reason:'the source extension is unavailable'});
+  expect(t.pop.textContent).toContain('Used by 1 element');
+  expect(t.pop.textContent).not.toContain('Used by 1 elements');
+});
+
+it('shows setup guidance for keyframes without a map', async () => {
+  const t = await boot(false);
+  t.w.eval(shipped('style-editor-ext-source.js'));
+  await t.se._loadExtension('source');
+  t.change('opacity', '0.7');
+  expect(t.block().sourceMap).toEqual({kind:'unmapped',reason:'no source map for this stylesheet'});
+  expect(t.q('[data-property-row="animation-name"] [data-source-hint]').textContent).toContain('Turn on CSS source maps');
+});
+
 it('maps the rule prelude and warns without normalizing transforms', async () => {
   const t = await boot(false, true);
   t.change('transform', 'translateY(-12px)');

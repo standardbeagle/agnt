@@ -1093,6 +1093,7 @@ it.each([['640',true,''],['639',false,''],
   t.se.editProperty('font-size','17px');
   const change = t.se.attachChanges().changes[0];
   expect(!!change.hiddenBase).toBe(hidden);
+  if (extra && !hidden) expect(change.overriddenAt).toBeUndefined();
   expect(change.renderedAt).toBe(extra && !hidden ? '1440px' : '1440px from @media (min-width: 640px)');
 });
 
@@ -1130,4 +1131,22 @@ it('keeps each selected element’s rendered value paired with its first viewpor
   for (const [node,rendered] of [[a,'8px'],[b,'10px']]) {
     expect(t.se.getChanges(node)[1]).toMatchObject({original:'4px',rendered,renderedAt:'1440px'});
   }
+});
+
+it('reports only winning ranges left unchanged for this property', async () => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', '.card{font-size:16px} @media (width < 640px){.card{font-size:14px}} @media (min-width: 640px){.card{font-size:18px}}</style>'));
+  t.win.eval(shipped('style-editor-ext-widths.js'));
+  await t.se._loadExtension('widths');
+  t.se.open(t.el('a'));
+  t.se.editProperty('font-size','17px');
+  t.se.setScope('mq:(width < 640px)');
+  t.se.editProperty('font-size','15px');
+  t.se.setScope('min:640');
+  t.se.editProperty('color','red');
+  const base = () => t.se.attachChanges().changes.find(ch => ch.scope === 'inline');
+  expect(base().hiddenBase).toBe(true);
+  expect(base().overriddenAt).toBe('640px and up by @media (min-width: 640px)');
+  t.se.editProperty('font-size','19px');
+  expect(base().hiddenBase).toBeUndefined();
+  expect(base().overriddenAt).toBeUndefined();
 });

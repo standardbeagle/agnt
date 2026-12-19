@@ -13,13 +13,15 @@ import (
 )
 
 func TestE2E_InspectLayoutMove(t *testing.T) {
-	for _, name := range []string{"flex", "block", "react", "ordered", "zebra"} {
+	for _, name := range []string{"flex", "block", "react", "ordered", "zebra", "siblings"} {
 		t.Run(name, func(t *testing.T) {
 			display, script, extra := name, "", ""
 			var css, refusal string
 			switch name {
 			case "ordered":
 				display, css, refusal = "flex", "#beta{order:1}", "already use the CSS order property"
+			case "siblings":
+				display, css = "block", "main > :not([hidden]) ~ :not([hidden]){margin-top:8px}"
 			case "zebra":
 				display, css, refusal = "block", "main div:nth-child(even){background:gray}", "main div:nth-child("
 			}
@@ -60,8 +62,16 @@ main div{height:90px;width:140px;background:#eee}
        CopyAfter:!!copy && beta.nextElementSibling===copy && copy.textContent==='A',
        OriginalsInPlace:list.firstElementChild===orig && orig.nextElementSibling===beta};`
 			evalJSON(ctx, t, check, &state)
-			if refusal != "" {
-				require.Empty(t, state.Preview)
+			if refusal != "" || name == "siblings" {
+				if name == "siblings" {
+					require.Equal(t, "none", state.Preview)
+					refusal = "not previewed (the list's sibling rules would style the preview wrongly)"
+					var row string
+					evalJSON(ctx, t, "return __i.croot().querySelector('[data-undo-move]').parentElement.textContent;", &row)
+					require.Contains(t, row, refusal)
+				} else {
+					require.Empty(t, state.Preview)
+				}
 				require.True(t, state.OriginalsInPlace)
 				require.False(t, state.Moved || state.Hidden || state.CopyAfter)
 				var notice string

@@ -771,10 +771,11 @@ type styleSource struct {
 	Layer    string
 	Supports string
 	// Container is the enclosing @container ("@container card (min-width: 400px)").
-	Container  string
-	Value      string
-	Important  bool
-	Unreadable int
+	Container       string
+	Value           string
+	Important       bool
+	Unreadable      int
+	UnreadableHrefs []string
 	// Via is the shorthand the value was authored in ("background").
 	Via string
 	// Base marks a state edit whose state rule does not exist yet: this is
@@ -866,6 +867,13 @@ func parseStyleSource(src map[string]interface{}) *styleSource {
 	}
 	if n, ok := src["unreadable"].(float64); ok {
 		ss.Unreadable = int(n)
+	}
+	if hrefs, ok := src["unreadableHrefs"].([]interface{}); ok {
+		for _, value := range hrefs {
+			if href, ok := value.(string); ok && href != "" {
+				ss.UnreadableHrefs = append(ss.UnreadableHrefs, href)
+			}
+		}
 	}
 	return ss
 }

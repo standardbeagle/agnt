@@ -97,7 +97,8 @@
     var controls = 'input,select,textarea,button,fieldset';
     var controlState = /:(?:disabled|enabled|checked|default|required|optional|read-only|read-write|placeholder-shown|indeterminate)(?![\w-])/i;
 
-    var structural = /:(?:(?:nth(?:-last)?|first|last|only)-(?:child|of-type)|empty)(?![\w-])|:has\(|[+~]/i;
+    var structural = /:(?:(?:nth(?:-last)?|first|last|only)-(?:child|of-type)|empty)(?![\w-])|:has\(/i;
+    var siblingNotice = "not previewed (the list's sibling rules would style the preview wrongly)";
 
     function canPreview(el, parent, order, rechecking) {
       function reject(message) { return rechecking ? false : refuse(message); }
@@ -120,7 +121,7 @@
       if (localSVG) return reject('This SVG uses local IDs that the preview copy cannot carry; nothing was queued.');
 
       var hasControls = nodes.some(function(node) { return node.matches(controls + ',option,optgroup'); });
-      var structuralMatch;
+      var structuralMatch, siblingMatch;
       var siblings = Array.prototype.slice.call(el.parentElement.children);
       if (parent !== el.parentElement) siblings = siblings.concat(Array.prototype.slice.call(parent.children));
       host.walk(function(ctx) {
@@ -130,9 +131,14 @@
           // Ignore attribute strings such as [href="#card"]. Match the
           // whole identifier, including CSS.escape escapes, never a prefix.
           var tokens = sel.replace(/\[(?:[^\]"']|"[^"]*"|'[^']*')*\]/g, '');
-          if (!structuralMatch && structural.test(tokens.replace(/\\./g, '')) && siblings.some(function(child) {
+          var clean = tokens.replace(/\\./g, '');
+          var positional = structural.test(clean);
+          if (!structuralMatch && (positional || /[+~]/.test(clean)) && siblings.some(function(child) {
             try { return child.matches(sel); } catch (e) { return false; }
-          })) structuralMatch = sel;
+          })) {
+            if (positional) structuralMatch = sel;
+            else siblingMatch = true;
+          }
           if (!ctx.conditionsActive || (!ids.size && !hasControls)) return;
           var references = tokens.match(/#(?:[\w\u0080-\uffff-]|\\(?:[\da-f]{1,6}\s?|.))+/gi) || [];
           var byID = references.some(function(id) { return ids.has(id); });
@@ -148,6 +154,7 @@
       });
       if (structuralMatch) return reject('Styles in this list depend on element order (e.g. ' +
         structuralMatch + '); the preview cannot show them correctly, so nothing was queued.');
+      if (siblingMatch) return rechecking ? false : 'siblings';
       if (!selectors.size) return true;
       var first = selectors.values().next().value;
       return reject('This element is styled through ' + first +
@@ -304,14 +311,16 @@
       var name = selector(el);
       var note = 'Move ' + name + ' in the source: from ' + summary(from) + ' to ' + summary(to) +
         '. This is a change of document order, not a position offset; do not use absolute positioning or transforms.';
+      var request = note;
       if (order) note += ' The preview used CSS order. Change the document order in the source.';
       else if (owner) note += " The preview showed a copy at the new place because " + owner +
         " renders this list; move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data).";
       else note += ' The preview showed a copy at the new place; the page itself was not rearranged.';
+      var components = '';
       var itemComponent = component(el), parentComponent = component(parent);
-      if (itemComponent) note += ' ' + itemComponent + ' renders the moved element.';
-      if (parentComponent) note += ' ' + parentComponent + ' renders the target parent.';
-      if (itemComponent && parentComponent && itemComponent !== parentComponent) note += ' This move crosses components.';
+      if (itemComponent) components += ' ' + itemComponent + ' renders the moved element.';
+      if (parentComponent) components += ' ' + parentComponent + ' renders the target parent.';
+      if (itemComponent && parentComponent && itemComponent !== parentComponent) components += ' This move crosses components.';
       function shortName(node) {
         return node.id ? node.localName + '#' + node.id : selector(node);
       }
@@ -320,8 +329,9 @@
           list[1] ? 'before ' + shortName(list[1]) : 'into ' + shortName(parent)),
         kind: 'move', property: 'dom-position', scope: 'inline', selector: name,
         excerpt: el.outerHTML.replace(/ data-devtool-layer-hidden=""/g, '').slice(0, 200), from: from, to: to, preview: order ? 'order' : 'copy',
-        original: summary(from), current: summary(to), source: null, fixedNote: note
+        original: summary(from), current: summary(to), source: null, fixedNote: note + components
       };
+      var label = change.moveLabel;
       var preview, copy, observer, active, rebuildFrame;
       function endPreview() {
         host.endCopyPreview(change);
@@ -330,6 +340,7 @@
         if (!e.detail.selection.length) endPreview();
       }
       function restore() {
+        if (change.preview === 'none') return;
         if (!order) {
           if (!copy) return;
           observer.disconnect();
@@ -508,11 +519,22 @@
             (old !== parent && changed(parent, destination))) {
           return refuse('The list changed. Choose the new position again.');
         }
-        if (!canPreview(el, parent, order)) return false;
-        if (!order) return applyCopy();
-        if (usesOrder(parent)) return refuse('These items already use the CSS order property, so moving the element in the source would not put it here. Change their order values instead; nothing was queued.');
+        var mode = canPreview(el, parent, order);
+        if (!mode) return false;
+        if (order && usesOrder(parent)) return refuse('These items already use the CSS order property, so moving the element in the source would not put it here. Change their order values instead; nothing was queued.');
         var grid = /^(inline-)?grid$/.test(getComputedStyle(parent).display);
-        if (grid && list.some(explicitlyPlaced)) return refuse(gridReason);
+        if (order && grid && list.some(explicitlyPlaced)) return refuse(gridReason);
+        // Redo rechecks the current styles, including changes since Undo.
+        change.preview = mode === 'siblings' ? 'none' : order ? 'order' : 'copy';
+        change.moveLabel = label;
+        change.fixedNote = note + components;
+        if (mode === 'siblings') {
+          change.moveLabel += ' · ' + siblingNotice;
+          change.fixedNote = request + ' Move ' + siblingNotice + '.' + components;
+          host.showNotice(content || host.panel(), change.moveLabel);
+          return true;
+        }
+        if (!order) return applyCopy();
         // This is the new neighbour we must pass, even in reverse or
         // wrapped layouts. A shift of the whole list is not a reorder.
         var neighbour = list[index + (index > prior.indexOf(el) ? -1 : 1)];

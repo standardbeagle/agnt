@@ -91,7 +91,7 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
     });
   }
 
-  function annotate(ch, el) {
+  function annotate(ch, el, changes) {
     delete ch.widths;
     delete ch.overriddenAt;
     delete ch.hiddenBase;
@@ -109,12 +109,16 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
             !r.uncertain && r.winner && r.winner.media && r.value === ch.original) {
           ch.renderedAt += ' from ' + r.source;
         }
-        if (!r.winner || !r.winner.media || (ch.rule && (!r.base || r.base.rule !== ch.rule))) return;
+        if (r.uncertain || !r.winner || !r.winner.media || (ch.rule && (!r.base || r.base.rule !== ch.rule))) return;
+        // Only an edit to this winner on this element covers this range.
+        if (changes && changes.some(function(other) {
+          return other.property === ch.property && other.scope === r.source && other.kind !== 'revert';
+        })) return;
         var prev = overrides[overrides.length - 1];
         if (prev && prev.hi + 1 === r.lo && prev.source === r.source) prev.hi = r.hi;
         else overrides.push(r);
       });
-      if (covered) ch.hiddenBase = true;
+      if (covered && overrides.length) ch.hiddenBase = true;
       if (overrides.length) ch.overriddenAt = overrides.map(function(r) {
         return text(r.lo, r.hi) + ' by ' + r.source;
       }).join(', ');

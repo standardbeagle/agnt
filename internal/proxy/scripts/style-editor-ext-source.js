@@ -5,7 +5,7 @@
   window.__devtool_style_editor_ext_register('source', function(host) {
     var limit = 5 * 1024 * 1024;
     var tooLarge = 'source map larger than 5 MB';
-    var noMap = 'the stylesheet has no source map (enable CSS source maps in dev: Vite css.devSourcemap: true)';
+    var noMap = 'no source map for this stylesheet';
     var cache = new WeakMap();
     var links = new Map();
     var digits = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -213,7 +213,7 @@
     function fetchText(url, isMap) {
       var max = isMap ? limit : 10 * 1024 * 1024;
       var reason = isMap ? tooLarge : 'stylesheet larger than 10 MB';
-      return window.fetch(url, { credentials: 'same-origin', mode: 'same-origin' }).then(function(r) {
+      return window.fetch(url, { credentials: 'same-origin', mode: 'same-origin', cache: isMap ? 'no-cache' : 'default' }).then(function(r) {
         if (!r.ok) fail('HTTP ' + r.status + ' loading ' + (isMap ? 'source map' : 'stylesheet'));
         if (r.headers && Number(r.headers.get('content-length')) > max) fail(reason);
         if (!r.body || !r.body.getReader) return r.text().then(function(text) {
@@ -239,8 +239,7 @@
       try { return JSON.parse(json); } catch (e) { invalid(); }
     }
 
-    function load(url, base) {
-      if (!/^data:/i.test(url)) return fetchText(local(url, base), true).then(parse);
+    function inlineMap(url) {
       var comma = url.indexOf(',');
       var header = url.slice(5, comma < 0 ? url.length : comma);
       var media = header.split(';')[0].trim() || 'text/plain';
@@ -262,16 +261,41 @@
 
     function parsed(key, css, url, base) {
       var table = typeof key === 'string' ? links : cache;
-      var hash = 0;
-      for (var i = 0; i < css.length; i++) hash = (Math.imul(hash, 31) + css.charCodeAt(i)) | 0;
       var old = table.get(key);
-      if (old && old.length === css.length && old.hash === hash && old.css === css && old.base === base) return old.map;
-      var entry = { length: css.length, hash: hash, css: css, base: base, map: load(url, base) };
-      table.set(key, entry);
-      if (entry.map && entry.map.then) entry.map.catch(function() {
-        if (table.get(key) === entry) table.delete(key);
+      var same = old && old.css === css && old.base === base;
+      if (/^data:/i.test(url)) {
+        if (same) return old.map;
+        var map = inlineMap(url);
+        table.set(key, { css: css, base: base, map: map });
+        return map;
+      }
+      // Let the browser revalidate with ETag or Last-Modified. Compare the full response
+      // even when HMR leaves the CSS (and sourceMappingURL) unchanged.
+      return fetchText(local(url, base), true).then(function(json) {
+        if (same && old.json === json) return old.map;
+        if (table.get(key) === old) table.delete(key);
+        var map = parse(json);
+        table.set(key, { css: css, base: base, json: json, map: map });
+        return map;
       });
-      return entry.map;
+    }
+
+    function mapHint(tool) {
+      var setting = 'enable CSS source maps in your build tool';
+      if (document.querySelector('script#__NEXT_DATA__') || window.__NEXT_DATA__ || window.__next_f) {
+        setting = 'Next.js dev generates CSS maps automatically. Check custom CSS loaders';
+      } else if (Array.prototype.some.call(document.scripts, function(script) {
+        try { return script.src && new URL(script.src, document.baseURI).pathname === '/@vite/client'; }
+        catch (e) { return false; }
+      })) {
+        setting = 'Vite css.devSourcemap: true';
+      } else if (window.__webpack_require__ || window.webpackChunk || window.webpackJsonp ||
+          Object.keys(window).some(function(k) { return /^webpackChunk/.test(k) && Array.isArray(window[k]); })) {
+        setting = 'webpack css-loader sourceMap: true and devtool: "source-map"';
+      } else if (tool === 'tailwind') setting = 'Tailwind CLI --map or PostCSS map: true';
+      else if (tool === 'postcss') setting = 'PostCSS map: true';
+      else if (tool === 'sass') setting = 'Sass CLI --source-map';
+      return 'Turn on CSS source maps to map edits to files: ' + setting;
     }
 
     function then(value, fn) { return value && value.then ? value.then(fn) : fn(value); }
@@ -653,7 +677,7 @@
         (addingProperty ? '; adding it could change more than ' + addingProperty : '; swapping it would change that rule too'));
     }
 
-    var unprovenLayer = 'a rule in a utilities layer that Tailwind did not provably generate';
+    var unprovenLayer = 'the utilities layer alone does not identify the generator';
 
     function batch(attaching) {
       var groups = new Map();
@@ -671,7 +695,10 @@
           info.loaded = then(text, function(css) {
             var url;
             mask(css, function(t) {
-              if (/\btailwindcss\b/i.test(t)) info.marker = true;
+              if (/^\/\*!?\s*tailwindcss\b/i.test(t)) info.marker = true;
+              if (/^\/\*!\s*tailwindcss\s+v\d/i.test(t)) info.tool = 'tailwind';
+              if (/^\/\*!?\s*(?:generated|compiled) (?:by|with) (?:dart )?sass\b/i.test(t)) info.tool = 'sass';
+              if (/^\/\*!?\s*(?:generated|processed) (?:by|with) postcss\b/i.test(t)) info.tool = 'postcss';
               var match = /^\/\*#\s*sourceMappingURL\s*=\s*([\s\S]+?)\s*\*\/$/.exec(t);
               if (match) url = match[1];
             });
@@ -795,14 +822,20 @@
         if (ch.keyframeContext) {
           var context = ch.keyframeContext;
           if (!sheets.has(context.sheet)) sheets.set(context.sheet, {});
-          return then(locationFor(context), function(m) { return m || miss(noMap); });
+          return then(locationFor(context), function(m) {
+            if (m) return m;
+            var result = miss(noMap);
+            var tool = sheets.get(context.sheet).tool;
+            if (tool) result.tool = tool;
+            return result;
+          });
         }
         var source = ch.source || {};
         var pseudo = /^:/.test(ch.scope) ? ch.scope : '';
         var rule = ch.kind === 'new-rule' ? ch.evidence && ch.evidence.rule : ch.rule;
         if (!rule) {
           if (!el || !el.isConnected) return miss('the element is no longer available');
-          if (source.unreadable) return miss('the stylesheet is on another origin');
+          if (source.unreadable) return miss('the browser cannot read all stylesheets to verify the winning rule');
           if (source.base) return miss('there is no rule for the edited scope');
           if (!source.selector && !source.none) return miss('the authored rule is unavailable');
           // The page's own style attribute has no stylesheet location: the
@@ -829,14 +862,17 @@
           if (mapped && (mapped.nestedLine !== undefined || mapped.kind === 'module' || mapped.kind === 'unmapped')) return mapped;
           var fallback = mapped && mapped.kind !== 'directive' ? mapped : miss(noMap);
           var evidence = proven(ctx, mapped);
-          if (ctx.utilities && !evidence) return miss(unprovenLayer);
+          var info = sheets.get(ctx.sheet);
+          if (!mapped && info.tool) fallback.tool = info.tool;
+          if (!mapped && !info.marker) return fallback;
+          if (ctx.utilities && !evidence) return fallback;
           if (ctx.parentSelector || !single(selector, pseudo)) return fallback;
           if (!ch.rule && (evidence || (!mapped && sheets.get(ctx.sheet).marker)) && atomic(rule.style, ch.property)) {
             var conflict = otherUse(rules, ctx, single(selector, pseudo));
             if (conflict) return conflict;
           }
           if (!evidence) {
-            if (mapped || ch.rule) return fallback;
+            if (mapped || ch.rule || info.tool) return fallback;
             if (!atomic(rule.style, ch.property)) return miss('the value comes from ' + selector + ', not a single utility class');
             return miss('cannot tell whether ' + selector +
               ' is a Tailwind utility (no @layer utilities and no source map to the Tailwind directive)');
@@ -881,6 +917,6 @@
       return mapper;
     }
 
-    return { batch: batch, decode: decode, lookup: lookup };
+    return { mapHint: mapHint, noMap: noMap, batch: batch, decode: decode, lookup: lookup };
   });
 })();

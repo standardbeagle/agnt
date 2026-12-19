@@ -967,7 +967,7 @@ The grip minimises overlap with siblings and text-bearing elements sampled at th
 
 1. Within a flex or grid parent, preview the new sequence with stylesheet `order` values for the siblings. Leave DOM order alone. Before each preview, temporarily suspend earlier order previews on that list. If any element child has a nonzero computed `order`, refuse the move and suggest editing the order values. A source move would leave those values in force. Refuse if any grid item has a non-auto row or column start or end, including named areas. Direct the user to Grid areas or the placement rows. After applying order, check that the item moved relative to the neighbour it passed. Restore the stylesheet state and queue nothing if it did not. Ask for document order in the source and name the preview technique.
 2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask to “move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data)”. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
-3. Before either an order or a copy preview, walk readable CSS rules. CSS order leaves the DOM sequence intact and a hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty`, `:has()`, and sibling combinators `+` and `~`. For a copy, also refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
+3. Before either an order or a copy preview, walk readable CSS rules. CSS order leaves the DOM sequence intact and a hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty` and `:has()`. When sibling combinators `+` or `~` match without those positional restrictions, queue the move without a preview. Mark the row, notice and shared instruction “not previewed (the list's sibling rules would style the preview wrongly)”. Keep the same destination checks, Undo, Redo and Attach. For a copy, also refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
 4. Before cloning, refuse any element with a hyphen in its tag name, including the moved root. Show “This element contains `<my-widget>`, whose own code would run for a preview copy; nothing was queued.” This check applies only to copies.
 5. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace images, iframes, video, audio, objects, embeds and canvases with empty, dashed placeholders of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
 
@@ -990,7 +990,7 @@ Watch both parents with a MutationObserver after inserting the copy. Disconnect 
   excerpt, // first 200 characters of outerHTML
   from: { parentSelector, index, before, after },
   to:   { parentSelector, index, before, after },
-  preview: 'order' | 'copy', original, current, source, fixedNote }
+  preview: 'order' | 'copy' | 'none', original, current, source, fixedNote }
 ```
 
 - Indexes are zero-based. `before` names the next element, `after` the previous one. An empty string marks a boundary. `original` and `current` describe the two positions.
@@ -1018,6 +1018,13 @@ lookups become `unmapped` with “the source map was still loading”. Leaving
 the page flushes the snapshot immediately. Late responses cannot change
 a sent attachment. A responsive frame receives its Attach acknowledgement
 after delivery.
+
+### Attachment wording and mapping outcomes
+
+- Compute remaining overrides per element before grouping. Exclude only an edit of the same property at the exact winning media scope. Suppress the hidden warning when no unchanged range remains.
+- Both message paths use the number of elements in the block, even for subsets of a selection. Keyframes always carry a mapped file and line or an explicit unmapped reason.
+- When the browser blocks CSSOM access, include each available href as “unverified (sheet not readable)”. Withhold the winning selector even if another readable rule matches. Editing a specific readable rule still uses its own verified identity.
+- A missing map prompts a panel hint based on a runtime, script or generator banner. Prefer Next.js over its webpack runtime. Without evidence show generic build guidance. A stylesheet URL never establishes an original source path.
 
 ### Utility classes
 
@@ -1086,7 +1093,7 @@ of the following evidence.
   Base selectors include elements, `*`, `::before`, `::after`, `:root` and
   `[type=…]`. Any other rule disqualifies the sheet from this fallback.
 
-Keep a mapped component location. Without proof or an original location,
+Keep a mapped component location. Only when the sheet shows Tailwind evidence but lacks proof for the class or an original location,
 report “cannot tell whether .card is a Tailwind utility (no @layer utilities
 and no source map to the Tailwind directive)”. Before removing a class, scan
 all readable selectors for the same CSS identifier, including compound,
@@ -1139,9 +1146,10 @@ last `/*# sourceMappingURL=… */` comment. Decode inline JSON data URLs
 `;base64` flag). Report other media types as “unsupported source map data
 URL (<media type>)”. For external maps, resolve the URL against the stylesheet
 and fetch only on the same origin. For rules without a map or a more
-specific utility explanation, report “the stylesheet has no source map (enable CSS source maps in dev: Vite
-css.devSourcemap: true)”. Cache parsed maps by href or style element, text
-length and hash, invalidating on any text change. Never cache element values.
+specific utility explanation, report “no source map for this stylesheet”.
+Cache inline maps by href or style element, exact CSS and base URL. Revalidate
+external maps through the browser HTTP cache on every pass and compare the
+response text before reusing a parse. Never cache element values.
 Check byte counts while streaming both fetches. Refuse “stylesheet larger
 than 10 MB” or “source map larger than 5 MB”.
 
@@ -1185,7 +1193,7 @@ the instruction to write a rule with the variant note
 `applies: only :hover — the hover: variant class covers it`.
 
 A muted line on each changed row shows “→ class p-6”, “→ Button.module.css:12”
-or “unmapped”. Hover for the reason. Both message formatters put one
+or “unmapped”. A missing map shows the build guidance described above. Hover for the reason. Both message formatters put one
 `source:` line after the change's `rule:` line, including for rule edits.
 When several equally suitable token names match the new value, `token` is
 `{names, definitions, count}` with up to five names, their corresponding
@@ -1195,7 +1203,7 @@ the name that fits this use. One match keeps the existing wording.
 
 For a block listing N elements, M is `source.shared + 1 - N`. Omit the
 shared line if none remain or the change edits a class in markup. Otherwise
-say “shared: that rule also styles M other element(s); the user changed only these N. Keep the other elements as they are: give these N their own class or rule.”
+say “shared: that rule also styles M other elements. Give only these N elements a separate class or rule.” Use “1 other element” or “this element” for singular counts.
 A rule edit says “the user chose to change the rule”. A document move
 has `source: null` and its own move instructions.
 
@@ -1488,7 +1496,7 @@ and animation. The block carries `name`, `selector`, `sheet`, `ruleCount`,
 `sourceMap`, `choice`, `forkName`, `users`, `selectors`, `css`, `diff` and
 `notes`. Fork defaults on when another element uses the name. The source
 extension maps the at-rule prelude. Both formatters use the shared
-`keyframes` fixture.
+`keyframes` and `keyframes-unmapped` fixtures. Show the mapping or the setup hint on the animation-name row.
 
 ## 17. Browser checks for queued edits
 

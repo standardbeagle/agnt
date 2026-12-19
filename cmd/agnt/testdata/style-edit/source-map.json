@@ -16,7 +16,7 @@
      "sourceMap":{"kind":"sourcemap","file":"src/styles/cards.scss","line":40,"column":1,"selector":".card"}},
     {"property":"opacity","original":"1","current":"0.5",
      "sourceMap":{"kind":"sourcemap","file":"src/cards.scss","line":8,"column":3,"selector":"&:hover","nestedLine":"  &:hover {"}},
-    {"property":"height","original":"auto","current":"40px",
+    {"property":"height","original":"auto","current":"40px","source":{"unreadable":1,"unreadableHrefs":["https://cdn.example/app.css"]},
      "sourceMap":{"kind":"unmapped","reason":"the stylesheet is on another origin"}},
     {"property":"gap","original":"0px","current":"8px",
      "sourceMap":{"kind":"unmapped","reason":"2 utilities set that value (gap-2, gap-sm); pick one"}}

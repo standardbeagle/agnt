@@ -16,7 +16,7 @@ style-edit: #card
     mask: use image layers to control visibility without changing pointer hits
     rule: no stylesheet rule identified
   mix-blend-mode: normal → multiply (base style)
-    blend: combine the element with its backdrop
+    blend: combine each element with its backdrop
     rule: no stylesheet rule identified
   background-blend-mode: normal → screen, overlay (base style)
     blend: combine background layers in painting order

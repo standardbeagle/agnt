@@ -1,0 +1,5 @@
+style-keyframes-edit: @keyframes pulse — change the shared rule in place
+  rule: /app.css
+  source: unmapped: no source map for this stylesheet
+  users: #ball
+@keyframes pulse { to { opacity: 0; } }

@@ -1186,9 +1186,6 @@ func appendChangeNotes(b *strings.Builder, ch styleChange) {
 	if n := ch.OverriddenCount - len(ch.OverriddenBy); n > 0 {
 		fmt.Fprintf(b, "    not applied on: %d more\n", n)
 	}
-	if ch.HiddenBase {
-		b.WriteString("    hidden: the page overrides this base value at every width it defines; change the breakpoint values instead (or as well)\n")
-	}
 	b.WriteString(tokenLine(ch))
 	appendGridAreas(b, ch.Property, ch.Current)
 	appendClipDescription(b, ch.Property, ch.Current)
@@ -1293,7 +1290,7 @@ func appendClipDescription(b *strings.Builder, property, current string) {
 			fmt.Fprintf(b, "    clip: limit painting and pointer hits to the %s\n", name)
 		}
 	case "mix-blend-mode":
-		b.WriteString("    blend: combine the element with its backdrop\n")
+		b.WriteString("    blend: combine each element with its backdrop\n")
 	case "background-blend-mode":
 		b.WriteString("    blend: combine background layers in painting order\n")
 	case "isolation":
@@ -1361,7 +1358,11 @@ func widthLines() func(styleChange) string {
 			lines = "    widths: " + ch.Widths + "\n"
 		}
 		if ch.OverriddenAt != "" {
-			lines += "    overridden at: " + ch.OverriddenAt + "\n"
+			if ch.HiddenBase {
+				lines += "    hidden: base value overridden by unchanged rules — " + ch.OverriddenAt + "\n"
+			} else {
+				lines += "    overridden at: " + ch.OverriddenAt + "\n"
+			}
 		}
 		if ch.SeenAt > 0 {
 			lines += fmt.Sprintf("    seen at: %dpx in responsive mode\n", ch.SeenAt)
@@ -1375,8 +1376,16 @@ func widthLines() func(styleChange) string {
 // line for line).
 func formatStyleEditAttachment(att attachmentInfo) string {
 	var b strings.Builder
+	target := "this element"
+	override := "this element also overrides"
+	if len(att.StyleElements) > 1 {
+		target = fmt.Sprintf("these %d elements", len(att.StyleElements))
+		override = target + " also override"
+	}
 	b.WriteString("style-edit: " + att.Selector + "\n")
-	if att.StyleElementGone {
+	if att.StyleElementGone && len(att.StyleElements) > 1 {
+		b.WriteString("  note: at least one element left the page after these edits. Use the selectors and elements below.\n")
+	} else if att.StyleElementGone {
 		b.WriteString("  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below\n")
 	}
 	if att.NarrowOnly {
@@ -1442,7 +1451,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.FixedNote != "" {
 			b.WriteString("    " + ch.FixedNote + "\n")
 		}
-		if ch.Resize == "move" && ch.Property == "transform" {
+		if ch.Resize == "move" && ch.Property == "transform" && len(att.StyleElements) > 1 {
+			b.WriteString("    move: the offset is how far the user dragged each element. Place them in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
+		} else if ch.Resize == "move" && ch.Property == "transform" {
 			b.WriteString("    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms\n")
 		}
 		mapping := ch.SourceMap
@@ -1458,13 +1469,13 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			}
 			fmt.Fprintf(&b, "    applies: only %s — the %svariant class covers it\n", scope, variant)
 		} else if combined && strings.HasPrefix(condition, "@") && strings.HasPrefix(pseudo, ":") {
-			fmt.Fprintf(&b, "    applies: write it in a %s rule inside %s for this element\n", pseudo, condition)
+			fmt.Fprintf(&b, "    applies: write it in a %s rule inside %s for %s\n", pseudo, condition, target)
 		} else if scope == "::before" || scope == "::after" {
-			fmt.Fprintf(&b, "    applies: only the %s pseudo-element; write it in a %s rule for this element\n", scope, scope)
+			fmt.Fprintf(&b, "    applies: only the %s pseudo-element; write it in a %s rule for %s\n", scope, scope, target)
 		} else if strings.HasPrefix(scope, "@container ") {
-			b.WriteString(fmt.Sprintf("    applies: only inside %s; write it in a @container rule for this element\n", scope))
+			b.WriteString(fmt.Sprintf("    applies: only inside %s; write it in a @container rule for %s\n", scope, target))
 		} else if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
-			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for this element, leaving the base rule alone\n", scope, scope))
+			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for %s, leaving the base rule alone\n", scope, scope, target))
 		}
 		appendChangeNotes(&b, ch)
 		b.WriteString(widths(ch))
@@ -1473,7 +1484,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			if ruleSel == "" {
 				ruleSel = ch.OverridesRuleEdit
 			}
-			b.WriteString(fmt.Sprintf("    note: this element also overrides the rule edit for %s below\n", ruleSel))
+			b.WriteString(fmt.Sprintf("    note: %s the rule edit for %s below\n", override, ruleSel))
 		}
 		src := ch.Source
 		switch {
@@ -1495,11 +1506,16 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			}
 			b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
 		case src != nil && src.Unreadable > 0:
-			b.WriteString(fmt.Sprintf("    rule: not found in the page's readable stylesheets (%d cross-origin sheet(s) could not be read)\n", src.Unreadable))
+			for _, href := range src.UnreadableHrefs {
+				fmt.Fprintf(&b, "    rule: %s — unverified (sheet not readable)\n", href)
+			}
+			if len(src.UnreadableHrefs) == 0 {
+				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)\n", src.Unreadable)
+			}
 		case src != nil && src.None && !classEdit && scope == "inline":
-			b.WriteString("    rule: no base rule sets it; add one for this element\n")
+			b.WriteString("    rule: no base rule sets it; add one for " + target + "\n")
 		case src != nil && src.None && !classEdit:
-			b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element\n")
+			b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for " + target + "\n")
 		case ch.Property == "dom-position":
 			b.WriteString("    rule: document order in the markup\n")
 		default:
@@ -1509,7 +1525,11 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if src := ch.Source; !classEdit && src != nil && src.Selector != "" {
 			n := max(1, len(att.StyleElements))
 			if others := src.Shared + 1 - n; others > 0 {
-				fmt.Fprintf(&b, "    shared: that rule also styles %d other element(s); the user changed only these %d. Keep the other elements as they are: give these %d their own class or rule.\n", others, n, n)
+				word := "elements"
+				if others == 1 {
+					word = "element"
+				}
+				fmt.Fprintf(&b, "    shared: that rule also styles %d other %s. Give only %s a separate class or rule.\n", others, word, target)
 			}
 		}
 	}
@@ -1534,7 +1554,7 @@ func formatKeyframesEdit(data map[string]interface{}) string {
 		Name, Selector, Sheet, Choice, ForkName, CSS string
 		RuleCount                                    int
 		SourceMap                                    struct {
-			File         string
+			File, Reason string
 			Line, Column int
 		}
 		Users, Selectors, Diff, Notes []string
@@ -1552,8 +1572,17 @@ func formatKeyframesEdit(data map[string]interface{}) string {
 	if edit.RuleCount > 1 {
 		fmt.Fprintf(&b, " (last of %d)", edit.RuleCount)
 	}
-	if m := edit.SourceMap; m.File != "" {
-		fmt.Fprintf(&b, "\n  source: %s:%d:%d", m.File, m.Line, m.Column)
+	if m := edit.SourceMap; m.File != "" && m.Line > 0 {
+		fmt.Fprintf(&b, "\n  source: %s:%d", m.File, m.Line)
+		if m.Column > 0 {
+			fmt.Fprintf(&b, ":%d", m.Column)
+		}
+	} else {
+		reason := m.Reason
+		if reason == "" {
+			reason = "no source mapping was supplied for this keyframes rule"
+		}
+		b.WriteString("\n  source: unmapped: " + reason)
 	}
 	b.WriteString("\n  users: " + strings.Join(edit.Users, ", "))
 	if len(edit.Selectors) > 0 {

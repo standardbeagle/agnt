@@ -125,7 +125,7 @@ window.__devtool_style_editor_ext_register('keyframes', function(host) {
         warnings.push('The selected element no longer uses this animation.');
     } catch (err) { warnings.push(err.message + ' Recheck the target before editing.'); }
     return { type: 'style-keyframes-edit', name: r.name, selector: r.selector, sheet: ctx.label,
-      ruleCount: ctx.count, sourceMap: r.sourceMap, choice: v.fork ? 'fork' : 'in place',
+      ruleCount: ctx.count, sourceMap: r.sourceMap || { kind: 'unmapped', reason: 'the source extension is unavailable' }, choice: v.fork ? 'fork' : 'in place',
       forkName: v.fork ? r.forkName : '', users: [r.selector].concat(r.others), selectors: ctx.selectors,
       css: serialise(v.fork ? r.forkName : r.name, v.stops), diff: diff(r.base.stops, v.stops), notes: warnings };
   }

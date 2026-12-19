@@ -3999,7 +3999,6 @@
       lines.push('    not applied on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
     });
     if (sc.overriddenCount > losses.length) lines.push('    not applied on: ' + (sc.overriddenCount - losses.length) + ' more');
-    if (sc.hiddenBase) lines.push('    hidden: the page overrides this base value at every width it defines; change the breakpoint values instead (or as well)');
     appendToken(lines, sc.token);
     appendGridAreas(lines, sc);
     appendClipDescription(lines, sc);
@@ -4044,7 +4043,7 @@
       else if (shape) lines.push('    clip: limit painting and pointer hits to the ' +
         (shape[1] === 'inset' ? 'inset rectangle' : shape[1]));
     } else if (change.property === 'mix-blend-mode') {
-      lines.push('    blend: combine the element with its backdrop');
+      lines.push('    blend: combine each element with its backdrop');
     } else if (change.property === 'background-blend-mode') {
       lines.push('    blend: combine background layers in painting order');
     } else if (change.property === 'isolation') {
@@ -4088,7 +4087,10 @@
         seen[condition] = true;
         lines.push('    widths: ' + ch.widths);
       }
-      if (ch.overriddenAt) lines.push('    overridden at: ' + ch.overriddenAt);
+      if (ch.overriddenAt) {
+        var prefix = ch.hiddenBase ? '    hidden: base value overridden by unchanged rules — ' : '    overridden at: ';
+        lines.push(prefix + ch.overriddenAt);
+      }
       if (ch.seenAt > 0) lines.push('    seen at: ' + Math.round(ch.seenAt) + 'px in responsive mode');
     };
   }
@@ -4099,7 +4101,9 @@
     var d = data || {};
     var lines = [];
     lines.push('style-edit: ' + (d.selector || ''));
-    if (d.elementGone) {
+    if (d.elementGone && d.elements && d.elements.length > 1) {
+      lines.push('  note: at least one element left the page after these edits. Use the selectors and elements below.');
+    } else if (d.elementGone) {
       lines.push('  note: the element left the page after these edits (a navigation or re-render); find it by the selector and element below');
     }
     if (d.narrowOnly) {
@@ -4119,6 +4123,8 @@
       lines.push('  element: ' + describeStyleElementTag(d.element));
     }
     var widths = widthLines(lines);
+    var n = d.elements && d.elements.length || 1;
+    var subject = n > 1 ? 'these ' + n + ' elements' : 'this element';
     var seChanges = d.changes || [];
     for (var sci = 0; sci < seChanges.length; sci++) {
       var sc = seChanges[sci];
@@ -4137,7 +4143,9 @@
       if (sc.fixedNote) {
         lines.push('    ' + sc.fixedNote);
       }
-      if (sc.resize === 'move' && sc.property === 'transform') {
+      if (sc.resize === 'move' && sc.property === 'transform' && n > 1) {
+        lines.push('    move: the offset is how far the user dragged each element. Place them in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
+      } else if (sc.resize === 'move' && sc.property === 'transform') {
         lines.push('    move: the offset is how far the user dragged the element from where it started. Place it in the layout (margin, inset, grid or flex placement) unless this design positions with transforms');
       }
       var mapping = sc.sourceMap;
@@ -4147,19 +4155,19 @@
         var variant = target.slice(0, target.lastIndexOf(':') + 1);
         lines.push('    applies: only ' + scope + ' — the ' + (variant ? variant + ' ' : '') + 'variant class covers it');
       } else if (parts[1] && parts[0].charAt(0) === '@' && parts[1].charAt(0) === ':') {
-        lines.push('    applies: write it in a ' + parts[1] + ' rule inside ' + parts[0] + ' for this element');
+        lines.push('    applies: write it in a ' + parts[1] + ' rule inside ' + parts[0] + ' for ' + subject);
       } else if (scope === '::before' || scope === '::after') {
-        lines.push('    applies: only the ' + scope + ' pseudo-element; write it in a ' + scope + ' rule for this element');
+        lines.push('    applies: only the ' + scope + ' pseudo-element; write it in a ' + scope + ' rule for ' + subject);
       } else if (scope.indexOf('@container ') === 0) {
-        lines.push('    applies: only inside ' + scope + '; write it in a @container rule for this element');
+        lines.push('    applies: only inside ' + scope + '; write it in a @container rule for ' + subject);
       } else if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
-        lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for this element, leaving the base rule alone');
+        lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for ' + subject + ', leaving the base rule alone');
       }
       appendChangeNotes(lines, sc);
       widths(sc);
       if (sc.overridesRuleEdit || sc.overridesRuleSelector) {
         var ovSel = sc.overridesRuleSelector || sc.overridesRuleEdit;
-        lines.push('    note: this element also overrides the rule edit for ' + ovSel + ' below');
+        lines.push('    note: ' + subject + (n > 1 ? ' also override' : ' also overrides') + ' the rule edit for ' + ovSel + ' below');
       }
       if (src && src.selector) {
         lines.push('    rule: ' + styleRuleLocation(src) +
@@ -4168,11 +4176,13 @@
           (src.via ? ' (' + sc.property + ' is set through the ' + src.via + ' shorthand)' : '') +
           (src.base ? '; there is no ' + scope + ' rule for it yet' : ''));
       } else if (src && src.unreadable > 0) {
-        lines.push('    rule: not found in the page\'s readable stylesheets (' + src.unreadable + ' cross-origin sheet(s) could not be read)');
+        var hrefs = src.unreadableHrefs || [];
+        hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)'); });
+        if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')');
       } else if (src && src.none && !classEdit && scope === 'inline') {
-        lines.push('    rule: no base rule sets it; add one for this element');
+        lines.push('    rule: no base rule sets it; add one for ' + subject);
       } else if (src && src.none && !classEdit) {
-        lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for this element');
+        lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for ' + subject);
       } else if (sc.property === 'dom-position') {
         lines.push('    rule: document order in the markup');
       } else {
@@ -4180,11 +4190,10 @@
       }
       if (sc.sourceMap) lines.push(sourceLine(sc, d.elements && d.elements.length));
       if (!classEdit && sc.source && sc.source.selector) {
-        var n = d.elements && d.elements.length || 1;
         var others = sc.source.shared + 1 - n;
         if (others > 0) {
-          lines.push('    shared: that rule also styles ' + others + ' other element(s); the user changed only these ' +
-            n + '. Keep the other elements as they are: give these ' + n + ' their own class or rule.');
+          lines.push('    shared: that rule also styles ' + others + (others === 1 ? ' other element' : ' other elements') +
+            '. Give only ' + subject + ' a separate class or rule.');
         }
       }
     }
@@ -4208,7 +4217,8 @@
       var instruction = d.choice === 'fork' ? 'fork as ' + d.forkName + ' and update animation-name only on ' + d.selector : 'change the shared rule in place';
       lines.push('style-keyframes-edit: @keyframes ' + d.name + ' — ' + instruction);
       lines.push('  rule: ' + d.sheet + (d.ruleCount > 1 ? ' (last of ' + d.ruleCount + ')' : ''));
-      if (map.file) lines.push('  source: ' + map.file + ':' + map.line + ':' + map.column);
+      if (map.file && map.line > 0) lines.push('  source: ' + map.file + ':' + map.line + (map.column > 0 ? ':' + map.column : ''));
+      else lines.push('  source: unmapped: ' + (map.reason || 'no source mapping was supplied for this keyframes rule'));
       lines.push('  users: ' + d.users.join(', '));
       if (d.selectors.length) lines.push('  selectors: ' + d.selectors.join(', '));
       d.diff.forEach(function(line) { lines.push('  ' + line); });

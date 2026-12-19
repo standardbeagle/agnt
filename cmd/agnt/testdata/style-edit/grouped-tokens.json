@@ -1,6 +1,7 @@
 {
   "type": "style-edit",
   "selector": "#a (+1 more)",
+  "elementGone": true,
   "selection": {"selected": 4},
   "elements": [{"selector":"#a","tag":"div","id":"a"}, {"selector":"#b","tag":"div","id":"b"}],
   "changes": [{
@@ -13,5 +14,8 @@
   }, {
     "property":"padding", "original":"0px", "current":"13px",
     "sourceMap":{"kind":"class-add","framework":"tailwind","add":"p-[13px]","value":"13px"}
+  }, {
+    "property":"color", "original":"red", "current":"blue", "scope":"@container card (width > 10px) · ::before",
+    "source":{"none":true}, "overridesRuleSelector":".row"
   }]
 }
