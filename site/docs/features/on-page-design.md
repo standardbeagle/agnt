@@ -13,7 +13,10 @@ gets each change with the element, the old and new value, and the stylesheet
 rule the value comes from, and writes it into your source.
 
 Nothing is written to your code until your assistant does it. On the page, an
-edit previews a style, a layout change or the replacement text.
+edit previews a style, a layout change or the replacement text. Inspect
+refuses edits it cannot preview except for [list moves](#move-previews)
+affected by sibling selectors (`+` or `~`). Those moves are queued and
+labelled **not previewed**.
 
 ## Start: Inspect
 
@@ -27,7 +30,7 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Inspect looks for clear space within 160px of the selection. If nearby text, cards, controls or media would be covered, a **Quick** button docks above the panel or in its title bar. It hides while a sheet is open. Hover, focus or click the button to open the palette over the panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, display, and **Delete**. Hover a control for its full name. |
+| Quick palette | Inspect looks for clear space within 160px of the selection. If nearby text, cards, controls or media would be covered, a **Quick** button docks above the panel or in its title bar. The whole palette hides while a sheet is open. Hover, focus or click the button to open the palette over the panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. Small elements and list items show just the corners. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the pointer in a box in the title bar) picks another element.
@@ -45,8 +48,13 @@ an excerpt and its source.
 - [Edit at a width](on-page-design/width.md) to combine breakpoints or containers with states and pseudo-elements.
 - [Move an element](on-page-design/move.md) to reorder items, change parents or adjust an offset.
 
-**Scope** shows what you’re editing and where the change applies. During a
-handle drag the panel becomes a narrow strip with live values and **Undo**.
+**Scope** shows what you’re editing and where the change applies. An active
+`@supports` block also qualifies when you combine a query with a state.
+Rules with a selector list such as `.card:hover, .featured` are read-only
+because changing the rule would affect both branches. Choose **Selected
+elements** to edit the selection.
+
+During a handle drag the panel becomes a narrow strip with live values and **Undo**.
 Release to return to the panel or press **Escape** to cancel. If the strip
 cannot fit beside the element, Inspect cancels the drag. Move the panel
 or scroll the page to make space.
@@ -196,6 +204,9 @@ in bold. **unknown background** means Inspect cannot verify the contrast,
 for example over a gradient, an image or a transparent layer.
 
 ### Copy and paste styles
+
+Choose **Selected elements** in Scope. Copy and Paste styles are unavailable
+for rule and selector targets and for `::before` and `::after`.
 
 Choose **Copy styles** on one element. Changes in the current scope start
 checked. Choose any other properties you want and select **Copy selected**.
@@ -482,6 +493,8 @@ style-edit: html > body > main > section > h1
 - **revert** asks the AI to undo a change you sent earlier.
 - With multiple inline stylesheets, Inspect numbers the page's `<style>`
   blocks in order. It also numbers repeated selectors within a block.
+- **selected (N)** lists selected elements for a rule edit. **matches (N)**
+  lists matching elements for a new rule. The heading gives the full count.
 - **element** is what to search the source for: the tag, id, classes and text.
 - **rule** is the declaration the edit replaces: its selector, its stylesheet,
   any `@media` or `@container` around it, and the value as written (for

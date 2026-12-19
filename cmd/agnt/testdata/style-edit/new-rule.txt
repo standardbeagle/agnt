@@ -6,6 +6,6 @@ style-new-rule: .card.featured (matches 2 elements; the user chose this selector
   add: margin: 10px
     not applied on: #c1 (inline style wins, style attribute)
   place: in src/components/Card.module.css:14 after .card (the rule that styles these elements), from the stylesheet's source map
-  members (2):
+  matches (2):
     #c1 <div id="c1" class="card featured">
     #c6 <div id="c6" class="card featured">

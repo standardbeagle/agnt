@@ -654,8 +654,8 @@
         }
       },
       detectReactComponent: detectReactComponent,
-      showNotice: function(root, text) {
-        showNotice('warning', 'Layout move', text);
+      showNotice: function(root, text, inlineOnly) {
+        if (!inlineOnly || !root) showNotice('warning', 'Layout move', text);
         if (!root) return;
         var alert = root.querySelector('[data-layout-notice]') || document.createElement('div');
         alert.setAttribute('data-layout-notice', '');
@@ -1200,6 +1200,11 @@
   }
 
   function updateTargetLabel(members, losses) {
+    if (state.panel) Array.prototype.forEach.call(state.panel.querySelectorAll('[data-style-clipboard]'), function(b) {
+      var reason = clipboardReason();
+      b.disabled = !!reason;
+      b.title = reason || b.dataset.shortcutTitle;
+    });
     var button = state.panel && state.panel.querySelector('[data-edit-target]');
     if (!button) return;
     var target = state.editTarget;
@@ -1358,7 +1363,7 @@
         b.title = match.disabledReason || match.sheetName;
         if (match.disabledReason) {
           b.disabled = true;
-          markGenerated(b, match);
+          if (match.disabledReason !== selectorListReason) markGenerated(b, match);
         }
       });
       if (list.unreadable) body.appendChild(ui.caption(list.unreadable + (list.unreadable === 1 ? ' stylesheet' : ' stylesheets') + ' could not be read'));
@@ -2133,7 +2138,7 @@
     var value = strip.appendChild(document.createElement('output'));
     value.style.cssText = 'min-height:32px;white-space:pre-line;overflow-wrap:anywhere;overflow:auto';
     var undo = strip.appendChild(ui.button('Undo', abort));
-    undo.style.cssText += ';padding:0;min-width:0;width:100%;flex:none';
+    undo.style.cssText += 'padding:0;min-width:0;width:100%;flex:none;font-size:11px;white-space:nowrap';
     // Pointer capture sends release to the handle even over Undo.
     function release(e) {
       var r = undo.getBoundingClientRect();
@@ -2646,7 +2651,7 @@
         styleClipboard(action === 'Copy' ? 'choose' : 'paste');
       }));
       button.style.height = '24px';
-      button.title = action + ' styles (Ctrl/Cmd+Alt+' + (action === 'Copy' ? 'C' : 'V') + ')';
+      button.title = button.dataset.shortcutTitle = action + ' styles (Ctrl/Cmd+Alt+' + (action === 'Copy' ? 'C' : 'V') + ')';
       button.dataset.styleClipboard = action;
     });
     var ladder = ui.toolbar();
@@ -4747,6 +4752,7 @@
     var start = 0;
     for (var i = 0; i < sel.length; i++) {
       var c = sel.charAt(i);
+      if (c === '\\') { i++; continue; }
       if (quote) { if (c === quote) quote = ''; continue; }
       if (c === '"' || c === "'") quote = c;
       else if (c === '(' || c === '[') depth++;
@@ -4840,13 +4846,10 @@
 
   function ruleInScope(ctx, scope) {
     var target = scope.charAt(0) === '@' ? normalizeCondition(scopeCondition(scope)) : '';
-    // Writing a comma list changes every branch, including any base selector.
-    if (target && scopeState(scope) && ctx.resolvedSelector.indexOf(',') >= 0 &&
-        !splitSelectorList(ctx.resolvedSelector).every(function(part) { return selectorForScope(part.trim(), scope); })) return false;
     var matched = !target;
     for (var i = 0; i < ctx.conditions.length; i++) {
       var cond = ctx.conditions[i];
-      if (cond.kind === 'layer' || (cond.kind === 'supports' && cond.active && !(target && scopeState(scope)))) continue;
+      if (cond.kind === 'layer' || (cond.kind === 'supports' && cond.active)) continue;
       if (matched || cond.label !== target) return false;
       matched = true;
     }
@@ -5522,11 +5525,19 @@
       ';display:inline-block;background:#f1f5f9;border-radius:10px;padding:1px 6px';
   }
 
-  function utilityEditReason(match, scan) {
+  var selectorListReason = 'Editing this selector list would change every branch. Edit the selected elements instead.';
+  function ruleEditReason(match, scan) {
     var ctx = scan.byRule.get(match.rule);
     if (!ctx) return '';
     var info = scan.sheets.get(ctx.sheet);
     if (info.marker && isReset(match) && Array.prototype.some.call(match.rule.style, function(key) { return /^--tw-/.test(key); })) return 'Generated reset rule. Edit the element instead.';
+    // Nesting wraps a parent list in :is() during resolution. Inspect
+    // authored selectors up the chain before touching the page rule.
+    if (!isTargetSheet(ctx.sheet)) {
+      for (var rule = ctx.rule; rule; rule = rule.parentRule) {
+        if (rule.selectorText && splitSelectorList(rule.selectorText).length > 1) return selectorListReason;
+      }
+    }
     if (!info.marker || !(ctx.utilities || (info.pure && singleClass(ctx.writtenSelector, '')))) return '';
     return ctx.writtenSelector + " is a Tailwind utility generated from your markup; change the element's class instead (the row's source hint names the class)";
   }
@@ -5572,7 +5583,7 @@
     var scan = candidates.length && scanUtilities();
     candidates.forEach(function(candidate) {
       candidate.unreadable = walkInfo.unreadable;
-      candidate.disabledReason = utilityEditReason(candidate, scan);
+      candidate.disabledReason = ruleEditReason(candidate, scan);
     });
     candidates.sort(function(a, b) {
       if (a.extraMatches !== b.extraMatches) return a.extraMatches - b.extraMatches;
@@ -5610,7 +5621,7 @@
     if (allSameRule && sharedRule && firstMatch) {
       return {
         mode: 'apply',
-        disabledReason: utilityEditReason(firstMatch, scanUtilities()),
+        disabledReason: ruleEditReason(firstMatch, scanUtilities()),
         unreadable: maxUnreadable,
         rule: sharedRule,
         sheet: firstMatch.sheet,
@@ -6002,7 +6013,7 @@
       revalidateRuleEdits('edit');
     }
     var scan = scanUtilities();
-    var disabledReason = utilityEditReason(ruleMatch, scan);
+    var disabledReason = ruleEditReason(ruleMatch, scan);
     if (disabledReason) return { ok: false, reason: disabledReason };
     var loc = scan.byRule.get(ruleMatch.rule);
     if (!loc || scope !== ruleMatch.scope || loc.conditionText !== ruleMatch.conditionText ||
@@ -7017,9 +7028,9 @@
       var scan = scanUtilities();
       if (!list.entries.length) body.textContent = 'No matching readable declarations.';
       list.entries.forEach(function(item, index) {
-        var generated = item.rule && utilityEditReason(item, scan);
+        var disabledReason = item.rule && ruleEditReason(item, scan);
         var eligible = item.rule && item.scope === ruleScope() &&
-          !generated && !isAnySelectionFrameLocked();
+          !disabledReason && !isAnySelectionFrameLocked();
         var line = eligible ? ui.button('') : document.createElement('div');
         line.setAttribute('data-cascade-rule', item.selector);
         line.style.cssText += ';flex:none;height:auto;text-align:left;white-space:pre-wrap;font:inherit;color:inherit;padding:6px;overflow-wrap:anywhere';
@@ -7036,7 +7047,10 @@
         line.appendChild(document.createTextNode((item.sheet ? '\n' + sheetLabel(item.sheet, item.rule) : '') +
           (item.conditionText ? ' ' + item.conditionText : '') +
           (item.from ? '\ninherited from ' + item.from : '')));
-        if (generated) { markGenerated(line, item); line.title = generated; }
+        if (disabledReason) {
+          line.title = disabledReason;
+          if (disabledReason !== selectorListReason) markGenerated(line, item);
+        }
         if (eligible) {
           line.title = 'Use this rule as the edit target';
           line.style.cursor = 'pointer';
@@ -9606,12 +9620,19 @@
   }
   document.addEventListener('keydown', onSelectAllKey, true);
 
+  function clipboardReason() {
+    if (isPseudoElement(state.scope)) return 'Copy and Paste styles are unavailable for a pseudo-element.';
+    if (state.editTarget || (state.frameClient && state.frameClient.selector)) return 'Choose Selected elements to copy or paste styles.';
+    return '';
+  }
+
   function styleClipboard(action) {
+    if (clipboardReason()) return showNotice('warning', 'Inspect', clipboardReason());
     var selection = getSelection(), scope = editScopeLabel();
     loadExtension('clipboard').then(function(api) {
       if (!state.isOpen || !state.panel) return;
       if (state.selection.length !== selection.length || selection.some(function(el) { return !isInSelection(el); }) ||
-          scope !== editScopeLabel()) return showNotice('warning', 'Inspect', 'Selection or scope changed.');
+          scope !== editScopeLabel() || clipboardReason()) return showNotice('warning', 'Inspect', 'Selection, target or scope changed.');
       api[action]();
     }, function() {});
   }

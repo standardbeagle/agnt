@@ -219,3 +219,28 @@ func TestE2E_InspectCopyDropSlot(t *testing.T) {
 	})()`, &ok, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })))
 	require.True(t, ok)
 }
+
+func TestE2E_InspectCopySourceVisibility(t *testing.T) {
+	const page = `<!doctype html><style>
+	main div {display:block!important;height:60px}
+	main div.visible[data-devtool-move-source] {display:block!important}
+	</style><main id="list"><div id="alpha">A</div><div id="beta">B</div></main>`
+	ctx := startInspectFixture(t, 1280, 800, page, "alpha")
+	var ok bool
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async function(){
+	  var w=__i.cw(), se=w.__devtool_style_editor, a=__i.page('alpha'), list=__i.page('list');
+	  se.open(a);
+	  var layout=await se._loadExtension('layout');
+	  if (!layout.move(a,list,null)) return false;
+	  a.classList.add('visible');
+	  await new Promise(resolve=>w.requestAnimationFrame(resolve));
+	  var copy=list.querySelector('[data-devtool-move-copy]');
+	  return !!copy && copy.getBoundingClientRect().height>0 && w.getComputedStyle(a).display==='none';
+	})()`, &ok, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })))
+	require.True(t, ok)
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`__i.page('alpha').style.setProperty('display','block','important')`, nil),
+		cdp.Poll(`!__i.page('list').querySelector('[data-devtool-move-copy]') &&
+		  __i.panel().querySelector('[data-layout-notice]')?.textContent.includes('original') &&
+		  __i.cw().__devtool_style_editor.getChanges().length===1`, nil)))
+}

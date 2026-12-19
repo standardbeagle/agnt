@@ -212,7 +212,18 @@
     state.moveGrip = makeMoveGrip();
     container.appendChild(state.moveGrip);
 
-    getMountRoot().appendChild(container);
+    var root = getMountRoot();
+    root.appendChild(container);
+    // Grid overlays mount and redraw without changing the selected box.
+    if (window.MutationObserver) {
+      new MutationObserver(function(records) {
+        if (!state.element) return;
+        function grid(n) { return n.nodeType === 1 && n.hasAttribute('data-grid-overlay'); }
+        if (records.some(function(r) {
+          return Array.prototype.some.call(r.addedNodes, grid) || Array.prototype.some.call(r.removedNodes, grid);
+        })) scheduleReposition();
+      }).observe(root, {childList:true});
+    }
     state.container = container;
   }
 
@@ -338,7 +349,21 @@
         tight = b.bottom <= rect.top && rect.top - b.bottom < 24 && b.left < mid + 9 && b.right > mid - 9;
       }
       if (tight && rect.bottom + 28 <= window.innerHeight) gy = rect.bottom + 10;
-      state.moveGrip.style.left = (rect.left + rect.width / 2 - 9) + 'px';
+      var labels = getMountRoot().querySelectorAll('[data-track-size],[data-grid-place-line],[data-grid-area-label],[data-grid-place-badge],[data-grid-overlay-notice],[data-grid-padlock]');
+      if (labels.length) {
+        var obstacles = Array.prototype.map.call(labels, function(label) { return label.getBoundingClientRect(); });
+        var positions = [gy, rect.top - 50, rect.bottom + 10, rect.bottom + 32, rect.top + 10];
+        var clear = positions.some(function(y) {
+          if (y < 0 || y + 18 > window.innerHeight || obstacles.some(function(b) {
+            return b.left < mid + 9 && b.right > mid - 9 && b.top < y + 18 && b.bottom > y;
+          })) return false;
+          gy = y;
+          return true;
+        });
+        if (!clear) { state.moveGrip.style.display = 'none'; return; }
+      }
+      state.moveGrip.style.display = state.suppressed === state.element ? 'none' : 'block';
+      state.moveGrip.style.left = (mid - 9) + 'px';
       state.moveGrip.style.top = gy + 'px';
     }
   }

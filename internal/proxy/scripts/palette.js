@@ -620,6 +620,16 @@
     'gap': 'Space between children (px)'
   };
 
+  function showDisplay(input, element) {
+    var value = computedValue(element, 'display');
+    input.value = value;
+    if (value && input.value !== value) {
+      var option = input.appendChild(document.createElement('option'));
+      option.textContent = option.value = value;
+      option.selected = true;
+    }
+  }
+
   // Round only the display. The input event sends the user's own text.
   function showNumber(input, descriptor, element, shown) {
     var value = parseFloat(shown);
@@ -756,6 +766,7 @@
           if (opt === shown) option.selected = true;
           input.appendChild(option);
         });
+        if (descriptor.prop === 'display') showDisplay(input, element);
         input.addEventListener('change', function() {
           applyStyle(descriptor.prop, input.value);
         });
@@ -1144,9 +1155,9 @@
     var panel = pageDom.agntRoot().querySelector('#__devtool-style-panel');
     if (panel && window.MutationObserver) {
       palette.syncSheet = function() {
-        var sheet = panel.querySelector('[data-menu-mode=sheet]');
-        var pseudo = state.scopeLabel === '::before' || state.scopeLabel === '::after';
-        var hide = pseudo || (sheet && (palette.hasAttribute('data-docked') || sheet.hasAttribute('data-grid-areas-editor')));
+        var sheet = pageDom.agntRoot().querySelector('[data-menu-mode=sheet]');
+        var pseudo = /(?:^| · )::(?:before|after)$/.test(state.scopeLabel);
+        var hide = pseudo || !!sheet;
         palette.style.display = hide ? 'none' : '';
         if (hide) {
           expand(false);
@@ -1154,10 +1165,17 @@
         }
         return hide;
       };
-      palette.panelObserver = new MutationObserver(function() {
-        if (!palette.syncSheet()) scheduleReposition();
+      palette.panelObserver = new MutationObserver(function(records) {
+        function hasSheet(node) {
+          return node.nodeType === 1 && (node.dataset.menuMode === 'sheet' || node.querySelector('[data-menu-mode=sheet]'));
+        }
+        if (records.some(function(record) {
+          return record.target === panel || record.attributeName === 'data-menu-mode' ||
+            Array.prototype.some.call(record.addedNodes, hasSheet) || Array.prototype.some.call(record.removedNodes, hasSheet);
+        }) && !palette.syncSheet()) scheduleReposition();
       });
       palette.panelObserver.observe(panel, { attributes:true, attributeFilter:['style'], childList:true });
+      palette.panelObserver.observe(pageDom.agntRoot(), {attributes:true, attributeFilter:['data-menu-mode'], childList:true, subtree:true});
     }
     if (window.ResizeObserver) {
       palette.observer = new ResizeObserver(scheduleReposition);
@@ -1424,7 +1442,8 @@
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
         showSwatch(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'SELECT') {
-        input.value = shownV;
+        if (descriptor.prop === 'display') showDisplay(input, state.selectedElement);
+        else input.value = shownV;
       } else if (input.tagName === 'BUTTON' && descriptor.kind === 'toggle') {
         var on = toggleOn(descriptor, state.selectedElement);
         input.style.background = on ? activeFill : paletteTheme.surface;

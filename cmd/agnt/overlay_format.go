@@ -1677,7 +1677,11 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		}
 	}
 	if len(members) > 0 {
-		b.WriteString(fmt.Sprintf("  members (%d):\n", len(members)))
+		label := "selected"
+		if re != nil && re.NewRule {
+			label = "matches"
+		}
+		fmt.Fprintf(&b, "  %s (%d):\n", label, len(members))
 		for i := range members {
 			b.WriteString("    " + describeGroupedStyleElement(&members[i]) + "\n")
 		}

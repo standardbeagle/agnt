@@ -19,6 +19,7 @@ func inspectDragStrip(id, value string) cdp.Action {
 	  const b = strip.getBoundingClientRect(), g = __i.page(%q).getBoundingClientRect();
 	  const undo = strip.querySelector('button'), output = strip.querySelector('output');
 	  const u = undo.getBoundingClientRect();
+	  if (undo.scrollWidth > undo.clientWidth || undo.scrollHeight > undo.clientHeight || w.getComputedStyle(undo).whiteSpace !== "nowrap") return false;
 	  return b.width > 0 && b.width <= 56 && b.top >= 0 && b.bottom <= w.innerHeight &&
 	    (b.left === 0 || b.right === w.innerWidth) &&
 	    (b.right <= g.left || b.left >= g.right || b.top >= g.bottom || b.bottom <= g.top) &&

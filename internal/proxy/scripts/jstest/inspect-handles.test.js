@@ -1142,6 +1142,7 @@ describe('Inspect: round-4 fixes', () => {
     t.handle('se').dispatchEvent(ev(t, 'pointerdown', 220, 100));
     t.win.document.dispatchEvent(ev(t, 'pointermove', 260, 120));
     const strip = t.root.querySelector('[data-drag-strip]');
+    expect(strip.querySelector('button').style.whiteSpace).toBe('nowrap');
     expect(strip.textContent).toContain('width 200px → 240px');
     expect(panel.style.visibility).toBe('hidden');
     t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', {key:'Shift', bubbles:true}));
@@ -1261,3 +1262,52 @@ function scopeChoices(t) {
   t.panel().querySelector('[data-scope-picker]').click();
   return t.panel().querySelector('[data-target-popover]');
 }
+
+it('shows computed display values outside the quick choices', async () => {
+  const t = await boot();
+  const li = t.win.document.body.appendChild(t.win.document.createElement('li'));
+  t.se.open(li);
+  const field = () => t.root.querySelector('[data-palette-ctl=display] select');
+  expect(field().value).toBe('list-item');
+  t.se.editProperty('display','inline-flex');
+  expect(field().value).toBe('inline-flex');
+  t.se.editProperty('display','contents');
+  expect(field().value).toBe('contents');
+});
+
+it('hides a floating palette throughout a sheet and restores it', async () => {
+  const t = await boot();
+  t.se.open(t.el('b'));
+  const pal = t.root.querySelector('#__devtool-palette');
+  expect(pal.hasAttribute('data-docked')).toBe(false);
+  const sheet = t.panel().appendChild(t.win.document.createElement('div'));
+  sheet.dataset.menuMode = 'sheet';
+  await tick();
+  expect(pal.style.display).toBe('none');
+  const second = sheet.cloneNode();
+  t.root.appendChild(second);
+  sheet.dataset.menuMode = 'popover';
+  await tick();
+  expect(pal.style.display).toBe('none');
+  second.remove();
+  await tick();
+  expect(pal.style.display).toBe('');
+});
+
+it.each(['track-size','grid-place-line'])('moves the offset grip clear of %s', async attr => {
+  const t = await boot();
+  t.se.open(t.el('b'));
+  await tick(20);
+  const overlay = t.win.document.createElement('div');
+  overlay.dataset.gridOverlay = '1';
+  const badge = overlay.appendChild(t.win.document.createElement('span'));
+  badge.setAttribute('data-' + attr, '');
+  badge.getBoundingClientRect = () => new t.win.DOMRect(350,180,40,20);
+  t.root.appendChild(overlay);
+  await tick(20);
+  const top = parseFloat(t.handle('move').style.top);
+  expect(top + 18 <= 180 || top >= 200).toBe(true);
+  overlay.remove();
+  await tick(20);
+  expect(t.handle('move').style.top).toBe('172px');
+});

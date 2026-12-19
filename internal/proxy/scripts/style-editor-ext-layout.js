@@ -332,7 +332,7 @@
         original: summary(from), current: summary(to), source: null, fixedNote: note + components
       };
       var label = change.moveLabel;
-      var preview, copy, observer, active, rebuildFrame;
+      var preview, copy, observer, sourceSize, active, rebuildFrame;
       function endPreview() {
         host.endCopyPreview(change);
       }
@@ -344,6 +344,7 @@
         if (!order) {
           if (!copy) return;
           observer.disconnect();
+          if (sourceSize) sourceSize.disconnect();
           if (rebuildFrame != null) window.cancelAnimationFrame(rebuildFrame);
           rebuildFrame = null;
           copies.splice(copies.indexOf(active), 1);
@@ -408,9 +409,9 @@
           if (!neighbour) continue;
           var other = neighbour.getBoundingClientRect();
           if (!(other.width > 0 && other.height > 0)) return 'a neighbouring item has no visible box';
-          var earlier = (step < 0) !== reverse ? other : rect;
+          var earlier = step < 0 ? other : rect;
           var later = earlier === rect ? other : rect;
-          if (!inOrder(earlier, later, across)) {
+          if (!inOrder(earlier, later, across, reverse, layout)) {
             return 'its box is out of visual order with ' + shortName(neighbour);
           }
         }
@@ -418,10 +419,18 @@
       }
       // Wrapped rows (flex-wrap, grid auto-placement) put a neighbour on
       // another line: then line order decides. 1px absorbs sub-pixel layout.
-      function inOrder(earlier, later, across) {
-        if (!across) return earlier.bottom <= later.top + 1;
-        var sameLine = earlier.top < later.bottom - 1 && later.top < earlier.bottom - 1;
-        return sameLine ? earlier.right <= later.left + 1 : earlier.bottom <= later.top + 1;
+      function inOrder(earlier, later, across, reverse, layout) {
+        var flex = /flex$/.test(layout.display);
+        var sameLine = across ? earlier.top < later.bottom - 1 && later.top < earlier.bottom - 1 :
+          !flex || layout.flexWrap === 'nowrap' || !layout.flexWrap ||
+          (earlier.left < later.right - 1 && later.left < earlier.right - 1);
+        if (!sameLine) {
+          reverse = flex && layout.flexWrap === 'wrap-reverse';
+          if (!across && layout.direction === 'rtl') reverse = !reverse;
+          across = !across;
+        }
+        var first = reverse ? later : earlier, second = reverse ? earlier : later;
+        return across ? first.right <= second.left + 1 : first.bottom <= second.top + 1;
       }
       function copyReason(problem) {
         return 'The copy would not be visible at the drop position because ' + problem + '. ';
@@ -439,6 +448,13 @@
           if (value === null) copy.removeAttribute(name);
           else copy.setAttribute(name, value);
         }
+        function originalExposed() {
+          if (!copy || getComputedStyle(el).display === 'none') return false;
+          endPreview();
+          host.showNotice(content || host.panel(),
+            'The page made the original visible again. The move is still queued but no longer previewed.');
+          return true;
+        }
         function stale(problem) {
           endPreview();
           host.showNotice(content || host.panel(),
@@ -454,6 +470,7 @@
           observer.disconnect();
           parent.replaceChild(fresh, copy);
           active.copy = copy = fresh;
+          if (originalExposed()) return;
           observe();
           var problem = slotProblem(copy, boxes);
           if (problem) return stale(problem);
@@ -461,10 +478,11 @@
         }
         observer = new MutationObserver(function(records) {
           if (!el.isConnected || el.parentNode !== old || !copy.isConnected || copy.parentNode !== parent) return stale();
+          if (originalExposed()) return;
           var edited = false;
           for (var i = 0; i < records.length; i++) {
             var record = records[i], name = record.attributeName;
-            if (record.target === old || record.target === parent) return stale();
+            if (record.type === 'childList' && (record.target === old || record.target === parent)) return stale();
             if (!el.contains(record.target)) continue;
             if (record.target === el && (name === 'style' || name === 'data-devtool-oid' || name === host.forceAttribute)) {
               mirror(name);
@@ -480,7 +498,7 @@
           }
         });
         function watch(node) {
-          for (; node; node = node.parentNode) observer.observe(node, { childList: true });
+          for (; node; node = node.parentNode) observer.observe(node, { childList: true, attributes: true });
         }
         function observe() {
           // A media placeholder was built from scratch instead of cloned.
@@ -492,7 +510,8 @@
         }
         parent.insertBefore(copy, anchor);
         preview = sheet('copy');
-        preview.textContent = '[' + sourceAttr + ']{display:none !important}';
+        // Outrank common ID and class rules without touching inline styles.
+        preview.textContent = ':is(#devtool-move,*)[' + sourceAttr + '][' + sourceAttr + ']{display:none !important}';
         el.setAttribute(sourceAttr, '');
         observe();
         if (getComputedStyle(el).display !== 'none') {
@@ -503,6 +522,12 @@
         if (problem) {
           restore();
           return refuse(copyReason(problem) + 'Nothing was queued.');
+        }
+        // A media query or a stylesheet update can reveal the source
+        // without mutating any of the observed attributes.
+        if (window.ResizeObserver) {
+          sourceSize = new ResizeObserver(originalExposed);
+          sourceSize.observe(el);
         }
         window.addEventListener('pagehide', endPreview);
         document.addEventListener('devtool:selection-change', selectionChanged);
@@ -531,7 +556,7 @@
         if (mode === 'siblings') {
           change.moveLabel += ' · ' + siblingNotice;
           change.fixedNote = request + ' Move ' + siblingNotice + '.' + components;
-          host.showNotice(content || host.panel(), change.moveLabel);
+          host.showNotice(content || host.panel(), siblingNotice, true);
           return true;
         }
         if (!order) return applyCopy();

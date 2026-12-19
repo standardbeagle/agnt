@@ -4260,7 +4260,7 @@
       }
     }
     if (d.members && d.members.length > 0) {
-      lines.push('  members (' + d.members.length + '):');
+      lines.push('  ' + (d.type === 'style-new-rule' ? 'matches' : 'selected') + ' (' + d.members.length + '):');
       for (var mi = 0; mi < d.members.length; mi++) {
         lines.push('    ' + describeGroupedStyleElementJS(d.members[mi]));
       }

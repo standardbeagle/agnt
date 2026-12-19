@@ -61,6 +61,8 @@ it('reads each authored form and preserves case and span position', async () => 
 it('snaps the edge, offers -1 or a whole area, and replaces queued axes reversibly', async () => {
   await boot();
   expect(find('[data-grid-place-overlay]').textContent).toContain('1 / -4 [First]');
+  expect(find('[data-grid-place-line=grid-column]').style.top).toBe('calc(100% + 12px)');
+  expect(find('[data-grid-place-line=grid-row]').style.left).toBe('calc(100% + 12px)');
   expect(drag('right',100,40,200,0)).toContain('1 / 4');
   expect(tile.style.gridColumn).toBe('1 / 4');
   expect(rt.se.attachChanges().changes[0].tracksNote).toContain('overlaps #other');

@@ -644,9 +644,13 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       if (getComputedStyle(parent).writingMode && getComputedStyle(parent).writingMode !== 'horizontal-tb') {
         return warn('Use the fields for this writing direction. Dragging is unavailable.');
       }
-      // Keep the two label gutters clear of each other at the corner.
-      var above = rect.top >= 18;
-      var left = rect.left >= 52 || rect.left >= window.innerWidth - rect.right;
+      // Edge grips extend 10px beyond the item, which can itself
+      // overflow the grid. Offset each gutter from the outermost edge.
+      var above = Math.min(rect.top, item.top) >= 28;
+      var roomLeft = Math.min(rect.left, item.left);
+      var left = roomLeft >= 64 || roomLeft >= window.innerWidth - Math.max(rect.right, item.right);
+      var rowGap = 12 + Math.max(0, left ? rect.left - item.left : item.right - rect.right);
+      var colGap = 12 + Math.max(0, above ? rect.top - item.top : item.bottom - rect.bottom);
       geo.forEach(function(g, i) {
         if (!g) return;
         var a = ctx.axes[i];
@@ -662,8 +666,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             'background:' + (outside ? colors.error : colors.primary));
           var tag = node(rule, 'span', 'position:absolute;white-space:nowrap;font:11px/16px ' + ui.mono +
             ';padding:0 3px;border-radius:3px;background:' + colors.surface + ';color:' + colors.text +
-            (i ? (above ? ';top:12px' : ';bottom:12px') + (left ? ';right:100%' : ';left:100%') :
-              ';transform:translateX(-30%);' + (above ? 'bottom:100%' : 'top:100%')), label);
+            (i ? (above ? ';top:12px' : ';bottom:12px') + (left ? ';right:' : ';left:') + 'calc(100% + ' + rowGap + 'px)' :
+              ';transform:translateX(-30%);' + (above ? 'bottom:' : 'top:') + 'calc(100% + ' + colGap + 'px)'), label);
           tag.setAttribute('data-grid-place-line', axes[i]);
         }
       });

@@ -36,3 +36,31 @@ func TestE2E_Inspect_GridPlace(t *testing.T) {
 		return [__i.cw().getComputedStyle(__i.page('tile')).gridColumnEnd, change.property + ': ' + change.current];`, &result)
 	require.Equal(t, []string{"4", "grid-column: 1 / 4"}, result)
 }
+
+func TestE2E_InspectGridLabelsClearHandles(t *testing.T) {
+	const page = `<!doctype html><style>
+	#grid {display:grid;grid-template-columns:80px 80px;grid-template-rows:40px 40px;width:160px;margin:120px}
+	#tile {grid-column:1 / 2;grid-row:1 / 2}
+	</style><div id="grid"><div id="tile">One</div></div>`
+	for _, id := range []string{"grid", "tile"} {
+		t.Run(id, func(t *testing.T) {
+			ctx := startInspectFixture(t, 1280, 800, page, id)
+			button := `[data-property-row="grid-template-columns"] [data-grid-button]`
+			if id == "tile" {
+				button = `[data-grid-place-button="grid-column"]`
+			}
+			require.NoError(t, cdp.Run(ctx,
+				cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('`+id+`'))`, nil),
+				cdp.Poll(`!!__i.panel().querySelector('`+button+`')`, nil),
+				cdp.Evaluate(`__i.panel().querySelector('`+button+`').click()`, nil),
+				cdp.Poll(`(() => {
+				  const root=__i.croot(), tracks='`+id+`'==='grid';
+				  const rects=sel=>Array.from(root.querySelectorAll(sel),n=>n.getBoundingClientRect()).filter(b=>b.width && b.height);
+				  const labels=rects(tracks?'[data-track-size]':'[data-grid-place-line]');
+				  const handles=rects('[data-transform-handle="move"],[data-grid-place-handle]:not([data-grid-place-handle="body"])');
+				  return labels.length >= (tracks?2:6) && handles.length >= (tracks?1:4) &&
+				    labels.every(a=>handles.every(b=>a.left>=b.right || a.right<=b.left || a.top>=b.bottom || a.bottom<=b.top));
+				})()`, nil)))
+		})
+	}
+}

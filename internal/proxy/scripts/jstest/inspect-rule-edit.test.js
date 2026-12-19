@@ -1591,19 +1591,19 @@ describe('combined scopes', () => {
     expect(t.panel().querySelector('[data-scope-picker]').textContent).toContain(label);
     expect(t.se.editScopeLabel()).toBe(label);
     expect(t.el('c1').getAttribute('data-agnt-force-state')).toBe('conditional-hover');
-    expect(t.el('__devtool_forced_state').textContent).toMatch(/^@media \(min-width: 1024px\) \{ .*padding: 8px/);
-    expect(t.se.findCandidateRules('display').candidates.map(c => c.selector)).toEqual(['.card:hover']);
+    expect(t.el('__devtool_forced_state').textContent).toMatch(/^@media \(min-width: 1024px\) \{ .*padding: 18px/);
+    expect(t.se.findCandidateRules('display').candidates.filter(c => !c.disabledReason).map(c => c.selector)).toEqual(['.card:hover', '.card:hover']);
     const rule = t.se.findSharedRule('padding').rule;
     t.se.editProperty('padding', '22px');
     expect(t.se.getChanges().find(c => c.scope === label)).toMatchObject({
-      original: '8px', widths: '1024px and up', source: { selector: '.card:hover', media: '@media (min-width: 1024px)' }
+      original: '18px', widths: '1024px and up', source: { selector: '.card:hover', media: '@media (min-width: 1024px)' }
     });
     expect(t.se.applyToRule('padding', '22px', { confirmedUtility: true, overlapMode: 'drop' }).ok).toBe(true);
     expect(rule.style.padding).toBe('22px');
     expect(t.el('__devtool_forced_state').textContent).toContain('22px');
     t.se.undo();
-    expect(rule.style.padding).toBe('8px');
-    expect(t.el('__devtool_forced_state').textContent).toContain('8px');
+    expect(rule.style.padding).toBe('18px');
+    expect(t.el('__devtool_forced_state').textContent).toContain('18px');
     t.se.redo();
     expect(rule.style.padding).toBe('22px');
     choose('clear-state');
@@ -1703,15 +1703,79 @@ it('badges generated reset and utility rules without blocking authored rules', a
   expect(t.panel().querySelector('[data-cascade-popover]').textContent).toContain('Click an editable rule');
 });
 
-it('keeps an authored universal rule editable alongside generated classes', async () => {
-  const t = await boot('<!doctype html><style>*,::before,::after{box-sizing:border-box}.p-4{--tw-x:1}</style><div id="c1" class="p-4"></div>');
+it('keeps a standalone universal rule editable and explains a shared universal list', async () => {
+  const t = await boot('<!doctype html><style>*{margin:0}*,::before,::after{box-sizing:border-box}.p-4{--tw-x:1}</style><div id="c1" class="p-4"></div>');
   t.se.open(t.el('c1'));
   t.panel().querySelector('[data-scope-picker]').click();
   const buttons = [...t.panel().querySelectorAll('[data-target-kind=rule]')];
-  expect(buttons.find(b => b.textContent.includes('before')).disabled).toBe(false);
+  expect(buttons.find(b => b.textContent.includes('before')).title).toContain('selector list');
+  expect(buttons.find(b => b.firstChild.textContent === '*').disabled).toBe(false);
 });
 
 function scopeChoices(t) {
   t.panel().querySelector('[data-scope-picker]').click();
   return t.panel().querySelector('[data-target-popover]');
 }
+
+it('accepts active supports inside combined conditions only', async () => {
+  const t = await boot('<style>@media (min-width: 1px){@supports (display:grid){.card:hover{padding:8px}}}</style><div id="c1" class="card"></div>');
+  t.win.CSS.supports = () => true;
+  t.se.open(t.el('c1'));
+  t.se.setScope('@media (min-width: 1px) · :hover');
+  expect(t.se.findSharedRule('padding').mode).toBe('apply');
+  t.win.CSS.supports = () => false;
+  expect(t.se.findSharedRule('padding').mode).toBe('none');
+});
+
+it.each(['inline', ':hover', '::before', '@media (min-width: 1px)', '@media (min-width: 1px) · :hover'])(
+  'refuses a shared selector list in %s', async scope => {
+    const pseudo = scope.split(' · ').at(-1);
+    let css = '.card' + (pseudo.startsWith(':') ? pseudo : '') + ', .featured {padding:8px}';
+    if (scope.startsWith('@')) css = '@media (min-width: 1px){' + css + '}';
+    const t = await boot('<style>' + css + '</style><div id="c1" class="card"></div>');
+    t.se.open(t.el('c1'));
+    t.se.setScope(scope);
+    expect(t.se.editScopeLabel()).toBe(scope);
+    expect(t.se.applyToRule('padding','12px',{confirmedUtility:true})).toMatchObject({ok:false,reason:expect.stringContaining('selector list')});
+    expect(t.se.findCandidateRules('padding').candidates[0].disabledReason).toContain('selector list');
+  });
+
+it('disables style transfer outside element targets', async () => {
+  const t = await boot(PAGE);
+  t.se.open(t.el('c1'));
+  function check(reason) {
+    const buttons = t.panel().querySelectorAll('[data-style-clipboard]');
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button.disabled).toBe(!!reason);
+      expect(button.title).toContain(reason || 'Ctrl');
+    }
+  }
+  t.se.setScope('::before');
+  check('pseudo-element');
+  const notices = [];
+  t.win.__devtool_toast = {show: o => notices.push(o.message)};
+  t.win.dispatchEvent(new t.win.KeyboardEvent('keydown',{code:'KeyV',ctrlKey:true,altKey:true}));
+  expect(notices[0]).toContain('pseudo-element');
+  t.se.setScope('inline');
+  check();
+  let calls = 0;
+  t.win.__devtool_style_editor_ext_register('clipboard', () => ({paste: () => { calls++; }}));
+  t.panel().querySelector('[data-style-clipboard=Paste]').click();
+  typeTarget(t,'.card.featured');
+  await tick();
+  expect(calls).toBe(0);
+  check('Selected elements');
+  scopeChoices(t).querySelector('[data-target-kind=rule]').click();
+  check('Selected elements');
+  scopeChoices(t).querySelector('[data-target-kind=elements]').click();
+  check();
+});
+
+it('distinguishes a nested selector list from a comma inside :is()', async () => {
+  const t = await boot('<style>.card, .featured { &:hover {padding:8px} } :is(.card,.featured):hover {margin:1px}</style><div id="c1" class="card"></div>');
+  t.se.open(t.el('c1'));
+  t.se.setScope(':hover');
+  expect(t.se.findSharedRule('padding').disabledReason).toContain('selector list');
+  expect(t.se.findSharedRule('margin').disabledReason).toBe('');
+});

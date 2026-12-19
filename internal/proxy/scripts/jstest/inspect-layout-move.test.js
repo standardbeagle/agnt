@@ -699,12 +699,15 @@ it.each(['main div + div', 'main div ~ div', 'main > :not([hidden]) ~ :not([hidd
     const {win,layout,parent,a,root,se,next,attached} = await open();
     const style = win.document.head.appendChild(win.document.createElement('style'));
     style.textContent = selector + '{margin-top:8px}';
+    win.__devtool_toast = {show:vi.fn()};
     const notice = "not previewed (the list's sibling rules would style the preview wrongly)";
     expect(layout.move(a,parent,null)).toBe(true);
     expect(a.nextSibling).toBe(next);
     expect(win.document.querySelector('[data-devtool-move-copy],[data-devtool-move-source]')).toBeNull();
     expect(root.querySelector('[data-layout-notice]').textContent).toContain(notice);
     expect(root.querySelector('[data-undo-move]').parentElement.textContent).toContain(notice);
+    expect(root.querySelector('#__devtool-style-panel').textContent.split(notice)).toHaveLength(3);
+    expect(win.__devtool_toast.show).not.toHaveBeenCalled();
     se.undo();
     expect(se.getChanges()).toHaveLength(0);
     se.redo();
@@ -919,10 +922,10 @@ it('detects an overridden media participation property', async () => {
   expect(root.querySelector('[data-layout-notice]').textContent).toContain('preserve order');
 });
 
-it('accepts a copy that wraps onto the next line of a horizontal list', async () => {
+it.each(['','flex-direction:row-reverse','direction:rtl','flex-wrap:wrap-reverse'])('accepts wrapped rows with %s', async flow => {
   const {win,layout,a,el} = await open();
   const target = el('target');
-  target.style.cssText = 'display:flex;flex-wrap:wrap';
+  target.style.cssText = 'display:flex;flex-wrap:wrap;' + flow;
   target.innerHTML = '<div></div><div></div>';
   // Two items fill the first line; the copy wraps under them.
   const [x, y] = target.children;
@@ -930,9 +933,43 @@ it('accepts a copy that wraps onto the next line of a horizontal list', async ()
   y.getBoundingClientRect = () => new win.DOMRect(90, 0, 80, 30);
   const insert = target.insertBefore;
   target.insertBefore = function(node, anchor) {
-    node.getBoundingClientRect = () => new win.DOMRect(0, 40, 80, 30);
+    node.getBoundingClientRect = () => new win.DOMRect(0, flow.endsWith('wrap-reverse') ? -40 : 40, 80, 30);
     node.getClientRects = () => [node.getBoundingClientRect()];
     return insert.call(this, node, anchor);
   };
   expect(layout.move(a, target, null)).toBe(true);
+});
+
+it('retires the copy when the original becomes visible', async () => {
+  const {win,layout,a,parent,root,se} = await open();
+  expect(layout.move(a,parent,null)).toBe(true);
+  a.removeAttribute('data-devtool-move-source');
+  await Promise.resolve();
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('original');
+  expect(se.getChanges()).toHaveLength(1);
+});
+
+it.each(['ancestor','resize','rebuild'])('retires a newly exposed source on %s', async event => {
+  const {win,layout,a,b,parent,root} = await open();
+  let resize, exposed = false;
+  win.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; }
+    observe(node) { if (node === a) resize = this.cb; }
+    disconnect() {}
+  };
+  const computed = win.getComputedStyle;
+  win.getComputedStyle = node => computed(node === a && exposed ? b : node);
+  expect(layout.move(a,parent,null)).toBe(true);
+  if (event === 'rebuild') {
+    a.textContent = 'updated';
+    await Promise.resolve();
+  }
+  exposed = true;
+  if (event === 'ancestor') parent.classList.add('visible');
+  if (event === 'resize') resize();
+  if (event === 'rebuild') await new Promise(resolve => win.requestAnimationFrame(resolve));
+  await Promise.resolve();
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('original');
 });
