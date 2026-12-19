@@ -68,44 +68,114 @@
   }
 
   function theme(page) {
-    if (!page.theme) {
-      const urls = Array.from(document.querySelectorAll('link[href],script[src],img[src]'),
-        el => el.href || el.currentSrc || el.src);
-      const assets = urls.map(url => url.split(/[?#]/)[0]).filter(url => /\/themes\/[^/]+\//.test(url));
-      page.theme = cached(page, 'theme', {asset_urls: [...new Set(assets)]});
-    }
+    if (!page.theme) page.theme = themeAssets().then(params => cached(page, 'theme', params));
     return page.theme;
+  }
+
+  function discovery() {
+    return document.querySelector('link[rel="https://api.w.org/"][href]')?.href;
+  }
+
+  async function themeAssets() {
+    const assets = new Set(), external = [], bases = new Set();
+    for (const el of document.querySelectorAll('link[rel~="stylesheet" i][href],script[src],img[src]')) {
+      let url;
+      try { url = new URL(el.href || el.currentSrc || el.src); } catch (_) { continue; }
+      const match = url.pathname.match(/^(.*?)\/themes\/[^/]+\/.+/);
+      if (!/^https?:$/.test(url.protocol) || !match) continue;
+      if (url.origin !== location.origin) {
+        external.push(url);
+        continue;
+      }
+      assets.add(url.origin + url.pathname);
+      if (match[1] && !/\/(wp-content|app)$/.test(match[1])) bases.add(match[1]);
+    }
+    let base;
+    const root = discovery();
+    if ((external.length || bases.size) && root) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const info = await rest(root, '', controller.signal, 'content_url');
+        if (typeof info.content_url === 'string' && info.content_url) {
+          const content = new URL(info.content_url, location.href);
+          const path = content.pathname.replace(/\/+$/, '');
+          if (/^https?:$/.test(content.protocol) && !content.username && !content.password && validBase(path)) {
+            base = path;
+            for (const url of external) {
+              if (url.origin === content.origin && url.pathname.startsWith(base + '/themes/')) {
+                assets.add(url.origin + url.pathname);
+              }
+            }
+          }
+        }
+      } catch (_) { /* Only local assets can establish a prefix without REST. */ }
+      finally { controller.abort(); clearTimeout(timer); }
+    }
+    const params = {asset_urls: [...assets]};
+    if (!base && bases.size === 1) base = [...bases][0];
+    if (validBase(base)) params.content_base = base;
+    return params;
+  }
+
+  function validBase(path) {
+    return path && /^\/[\w.-]+(?:\/[\w.-]+)*$/.test(path) && !/\/\.{1,2}(?:\/|$)/.test(path);
   }
 
   // Discovery can point to a subdirectory or a plain ?rest_route=/ root.
   async function rest(root, route, signal, fields) {
     const url = new URL(root);
     if (url.searchParams.has('rest_route')) url.searchParams.set('rest_route', '/' + route);
-    else url.pathname = url.pathname.replace(/\/?$/, '/') + route;
+    else if (route) url.pathname = url.pathname.replace(/\/?$/, '/') + route;
     if (fields) url.searchParams.set('_fields', fields);
-    const response = await fetch(url.href, {credentials: 'omit', signal});
-    if (!response.ok) throw new Error('WordPress REST ' + response.status);
-    return response.json();
+    if (url.origin !== location.origin) throw new Error('foreign WordPress REST origin');
+    const response = await fetch(url.href, {credentials: 'omit', redirect: 'error', signal});
+    if (!response.ok || response.redirected || (response.url && new URL(response.url).origin !== location.origin) ||
+        !/^application\/json\s*(?:;|$)/i.test(response.headers.get('Content-Type'))) {
+      throw new Error('invalid WordPress REST response');
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8', {fatal: true});
+    let bytes = 0, json = '';
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) return JSON.parse(json + decoder.decode());
+      bytes += value.byteLength;
+      if (bytes > 256 * 1024) throw new Error('WordPress REST response too large');
+      json += decoder.decode(value, {stream: true});
+    }
+  }
+
+  function validRoute(value) {
+    return typeof value === 'string' && /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i.test(value);
   }
 
   async function hierarchyInput(classes, id) {
     const single = classes.find(c => c.startsWith('single-') && !c.startsWith('single-format-'));
-    const type = classes.includes('page') || classes.some(c => /^page-id-\d+$/.test(c))
-      ? 'page' : single ? single.slice(7) : classes.includes('attachment') ? 'attachment' : '';
+    const type = classes.includes('attachment') ? 'attachment' : classes.includes('page') || classes.some(c => /^page-id-\d+$/.test(c))
+      ? 'page' : single ? single.slice(7) : '';
     const input = {
       body_classes: classes, post_type: type, slug: '', slug_inferred: false,
       template: '', template_known: false,
       is_front_page: classes.includes('home'), is_posts_page: classes.includes('blog')
     };
     if (!id || !type) return input;
-    const link = document.querySelector('link[rel="https://api.w.org/"][href]');
-    if (link) {
+    const root = discovery();
+    if (root && validRoute(type)) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 4000);
       try {
-        const info = await rest(link.href, 'wp/v2/types/' + encodeURIComponent(type), controller.signal);
-        if (info.rest_namespace && info.rest_base) {
-          const item = await rest(link.href, [info.rest_namespace, info.rest_base, id].join('/'),
+        if (type === 'attachment') {
+          try {
+            const media = await rest(root, 'wp/v2/media/' + id, controller.signal, 'mime_type');
+            if (typeof media.mime_type === 'string' && /^[\w.+-]+\/[\w.+-]+$/.test(media.mime_type)) {
+              input.mime_type = media.mime_type;
+            }
+          } catch (_) { /* Slug and template discovery can still succeed. */ }
+        }
+        const info = await rest(root, 'wp/v2/types/' + encodeURIComponent(type), controller.signal);
+        if (validRoute(info.rest_namespace) && validRoute(info.rest_base)) {
+          const item = await rest(root, [info.rest_namespace, info.rest_base, id].join('/'),
             controller.signal, 'slug,template');
           if (typeof item.template === 'string') {
             input.template_known = true;
@@ -117,11 +187,12 @@
           }
         }
       } catch (_) { /* Public REST is optional. Keep missing inputs unknown. */ }
-      finally { clearTimeout(timer); }
+      finally { controller.abort(); clearTimeout(timer); }
     }
     const canonical = document.querySelector('link[rel~="canonical"][href]');
     if (canonical) {
-      const url = new URL(canonical.href);
+      let url;
+      try { url = new URL(canonical.href); } catch (_) { return input; }
       if (!['p', 'page_id', 'attachment_id'].some(key => url.searchParams.has(key))) {
         input.slug = url.pathname.split('/').filter(Boolean).pop() || '';
         input.slug_inferred = !!input.slug;
@@ -132,20 +203,9 @@
 
   function miss(method, reason) { return {status: 'not_found', method, reason}; }
 
-  async function pageClaims(page) {
-    const classes = Array.from(page.body.classList);
-    const idClass = classes.find(c => /^(postid|page-id)-\d+$/.test(c));
-    const id = idClass && Number(idClass.split('-').pop());
-    page.id = Number.isSafeInteger(id) && id > 0 ? id : undefined;
-    const identity = await theme(page);
-    const markup = {theme: identity};
-    if (identity.path) {
-      const input = await hierarchyInput(classes, page.id);
-      const {notes, ...claim} = await cached(page, 'hierarchy', {theme_dir: identity.path, input});
-      markup.enclosing = claim;
-      if (notes) markup.notes = notes;
-    }
-    return markup;
+  async function hierarchy(page, classes) {
+    const [identity, input] = await Promise.all([theme(page), hierarchyInput(classes, page.id)]);
+    if (identity.path) return cached(page, 'hierarchy', {theme_dir: identity.path, input});
   }
 
   function contentClaim(page, el) {
@@ -176,7 +236,9 @@
     const classes = Array.from(el.classList).filter(c => !page.frequent.has(c));
     let text = '';
     for (const node of el.childNodes) {
-      if (node.nodeType === 3) text += node.data.slice(0, 80) + ' ';
+      if (node.nodeType !== 3) continue;
+      const own = node.data.replace(/\s+/g, ' ').trim();
+      if (own) text += (text ? ' ' : '') + own;
       if (text.length >= 80) break;
     }
     const parts = text.slice(0, 80).toLowerCase().match(/\p{L}+/gu) || [];
@@ -189,21 +251,40 @@
     return page.matches.get(key);
   }
 
-  async function assemble(el) {
+  async function assemble(el, deadline) {
     const page = revision();
-    const context = await page.context;
+    const context = await Promise.race([page.context, deadline]);
     if (context.stack !== 'wordpress') return context.hint ? {hint: context.hint} : {};
-    if (!page.claims) page.claims = pageClaims(page);
-    const [claims, file] = await Promise.all([page.claims, textMatch(page, el)]);
+    const classes = Array.from(page.body.classList);
+    const idClass = classes.find(c => /^(postid|page-id|attachmentid|attachment-id)-\d+$/.test(c));
+    const id = idClass && Number(idClass.split('-').pop());
+    page.id = Number.isSafeInteger(id) && id > 0 ? id : undefined;
     const content = contentClaim(page, el);
-    const markup = {...claims, file, content};
+    if (!page.hierarchy) page.hierarchy = hierarchy(page, classes);
+    const [identity, enclosing, file] = await Promise.allSettled([
+      theme(page), page.hierarchy, Promise.resolve().then(() => textMatch(page, el))
+    ].map(work => Promise.race([work, deadline])));
+    function claim(result, method) {
+      return result.status === 'fulfilled' ? result.value : miss(method, result.reason?.message || 'lookup failed');
+    }
+    const markup = {theme: claim(identity, 'wp-theme-assets'), file: claim(file, 'text-match'), content};
+    if (identity.status === 'rejected' || markup.theme.path) {
+      const {notes, ...template} = claim(enclosing, 'wp-hierarchy');
+      markup.enclosing = template;
+      if (notes) markup.notes = notes;
+    }
     if (context.hint) markup.hint = context.hint;
-    if (content.source) markup.notes = [...(claims.notes || []), 'post-content output can include dynamic blocks and plugin filters'];
+    if (content.source) markup.notes = [...(markup.notes || []), 'post-content output can include dynamic blocks and plugin filters'];
     return markup;
   }
 
   function forElement(el) {
-    return bounded(assemble(el)).catch(e => ({file: miss('provenance', e.message || timeout)}));
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(timeout)), 5000);
+    });
+    return assemble(el, deadline).catch(e => ({file: miss('provenance', e.message || timeout)}))
+      .finally(() => clearTimeout(timer));
   }
 
   function references(el) {
@@ -219,16 +300,20 @@
         if (!rule.selectorText || !rule.style) continue;
         try { if (!el.matches(rule.selectorText)) continue; }
         catch (_) { continue; }
-        for (let i = 0; i < rule.style.length; ++i) {
-          const property = rule.style[i];
-          const value = rule.style.getPropertyValue(property);
-          for (const match of value.matchAll(/var\(\s*(--wp--(?:preset|custom)--[\w-]+)/g)) {
-            if (!names.has(match[1])) names.set(match[1], property);
-            if (names.size >= 20) return;
-          }
+        scanStyle(rule.style);
+      }
+    }
+    function scanStyle(style) {
+      for (let i = 0; i < style.length && names.size < 20; ++i) {
+        const property = style[i];
+        const value = style.getPropertyValue(property);
+        for (const match of value.matchAll(/var\(\s*(--wp--(?:preset|custom)--[\w-]+)/g)) {
+          if (!names.has(match[1])) names.set(match[1], {property, value});
+          if (names.size >= 20) return;
         }
       }
     }
+    if (el.style) scanStyle(el.style);
     for (const sheet of document.styleSheets) {
       if (sheet.disabled || inactive(sheet.media) || (sheet.href && new URL(sheet.href).origin !== location.origin)) continue;
       try { scan(sheet.cssRules); } catch (e) { if (e.name !== 'SecurityError') throw e; }
@@ -237,14 +322,18 @@
   }
 
   // Resolve both values as the consuming property, so #abc and rgb(...) agree.
-  function compare(el, property, name, declared) {
+  function compare(el, {property, value}, name, declared) {
     const root = window.__devtoolGetMountRoot && window.__devtoolGetMountRoot();
     const active = getComputedStyle(el).getPropertyValue(name).trim();
     if (!root || !declared || !active || property.startsWith('--')) return null;
-    function resolve(value) {
+    // Leave comparisons requiring another custom property or layout context unknown.
+    function resolve(token) {
+      const substituted = value.replace(/var\(\s*(--[\w-]+)\s*(?:,[^()]*)?\)/g,
+        (ref, key) => key === name ? token : ref);
+      if (/\b(?:var|env|attr|url)\(|\b(?:inherit|currentcolor|revert)\b|[\d.]%/i.test(substituted)) return '';
       const probe = document.createElement('span');
       probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
-      probe.style.setProperty(property, value);
+      probe.style.setProperty(property, substituted);
       if (!probe.style.getPropertyValue(property)) return '';
       root.appendChild(probe);
       try { return getComputedStyle(probe).getPropertyValue(property); }
@@ -259,11 +348,16 @@
     if ((await page.context).stack !== 'wordpress') return [];
     const identity = await theme(page);
     if (!identity.path) return [];
-    return Promise.all([...references(el)].map(async ([name, property]) => {
+    const refs = [...references(el)];
+    const results = await Promise.allSettled(refs.map(async ([name, declaration]) => {
       if (!page.tokens.has(name)) page.tokens.set(name, cached(page, 'token', {name, theme_dir: identity.path}));
       const {claim, declared} = await page.tokens.get(name);
-      return {name, claim, declared, computedMatches: compare(el, property, name, declared)};
+      return {name, claim, declared, computedMatches: compare(el, declaration, name, declared)};
     }));
+    return results.map((result, i) => result.status === 'fulfilled' ? result.value : {
+      name: refs[i][0], claim: miss('wp-theme-json', result.reason?.message || 'token lookup failed'),
+      declared: '', computedMatches: null
+    });
   }
 
   function tokensFor(el) { return bounded(lookupTokens(el)); }
@@ -273,42 +367,71 @@
     return claim.items.map(item => item.path + (item.line ? ':' + item.line : '')).join(', ');
   }
 
+  function partialSearch(claim, reason) {
+    const {searched, total} = claim.search;
+    const files = searched + (total == null ? '' : ' of ' + total);
+    const hits = claim.count === 1 ? 'one candidate' : claim.count ? claim.count + ' candidates' : 'no matches';
+    return hits + ' in the ' + files + ' files searched (search incomplete' + (reason ? ': ' + reason : '') + ')' +
+      (claim.items?.length ? ': ' + locations(claim) : '');
+  }
+
   function formatMarkupLine(markup) {
     if (!markup) return '';
     const {file, enclosing, content, line, theme, hint} = markup;
     const parts = [];
+    const seen = new Set();
+    function reasonOnce(reason) {
+      if (seen.has(reason)) return '';
+      seen.add(reason);
+      return reason;
+    }
+    function addReason(reason, prefix = '') {
+      if (reasonOnce(reason)) parts.push(prefix + reason);
+    }
+    function candidates(label, claim) {
+      const reason = reasonOnce(claim.reason);
+      return label + ' candidates (' + claim.count + '): ' + locations(claim) + (reason ? ' (' + reason + ')' : '');
+    }
+    if (theme?.path && theme.reason?.includes("assumed this repository's theme")) addReason(theme.reason);
     if (content && content.source) {
       const post = content.source.id ? 'post ' + content.source.id :
         content.reason && content.reason.includes('query') ? 'a post in a query loop' : 'a post';
       parts.push('inside the post-content output of ' + post + ' (database); edit it in the block editor, or in the block or plugin that renders it');
+    }
+    if (enclosing?.search?.complete === false) {
+      parts.push('Template search: ' + partialSearch(enclosing, reasonOnce(enclosing.reason)));
     } else if (enclosing && enclosing.method === 'wp-hierarchy' && enclosing.chain) {
       parts.push('template ' + enclosing.chain[0] + ', inferred from the template hierarchy; a plugin can change it through template_include');
     } else if (enclosing && enclosing.items) {
-      parts.push('template candidates (' + enclosing.count + '): ' + locations(enclosing) + ' (' + enclosing.reason + ')');
+      parts.push(candidates('template', enclosing));
     } else if (enclosing && enclosing.status === 'not_found') {
-      parts.push(enclosing.reason);
+      addReason(enclosing.reason);
     } else if (theme && !theme.path) {
-      parts.push(theme.items ? 'theme candidates (' + theme.count + '): ' + locations(theme) + ' (' + theme.reason + ')' : theme.reason);
+      if (theme.search?.complete === false) parts.push('Theme search: ' + partialSearch(theme, reasonOnce(theme.reason)));
+      else if (theme.items) parts.push(candidates('theme', theme));
+      else addReason(theme.reason);
     }
     if (hint) parts.push('to add template mapping, put ' + hint.setting + ' in ' + hint.file);
     if (file && file.path) {
       const how = file.method === 'rails-annotation' ? "Rails view annotation: the element is in this file's output" :
-        file.status === 'inferred' ? 'inferred: ' + file.reason : file.method;
+        file.status === 'inferred' && reasonOnce(file.reason) ? 'inferred: ' + file.reason : file.method;
       let description = file.path + ' (' + how + ')';
-      if (line && line.count === 1 && line.items[0].line) description += ', likely line ' + line.items[0].line + ' (text match, 1 match)';
-      else if (line && line.status === 'not_found') description += '; no line found by text match';
+      if (line && line.search?.complete !== false && line.count === 1 && line.items[0].line) description += ', likely line ' + line.items[0].line + ' (text match, 1 match)';
+      else if (line && line.search?.complete !== false && line.status === 'not_found') description += '; no line found by text match';
       if (enclosing && enclosing.chain && enclosing.chain.length > 1) {
         description += '; inside ' + enclosing.chain.slice(0, -1).reverse().join(' ← ');
       }
       parts.push(description);
+    } else if (file?.search?.complete === false) {
+      parts.push('Text search: ' + partialSearch(file, reasonOnce(file.reason)));
     } else if (file && file.items) {
       if (file.count === 1) parts.push('Element likely in ' + locations(file) + ' (text match, 1 of 1)');
       else parts.push('Text search found ' + file.count + ' candidates: ' + locations(file));
-    } else if (file && !(content && content.source)) parts.push('not found — ' + file.reason);
-    for (const claim of [theme, enclosing, file, line]) {
-      if (claim && claim.search && !claim.search.complete) parts.push('Partial search: ' + claim.reason);
+    } else if (file && !(content && content.source)) addReason(file.reason, 'not found — ');
+    if (line?.search?.complete === false) parts.push('Line search: ' + partialSearch(line, reasonOnce(line.reason)));
+    for (const note of markup.notes || []) {
+      addReason(note);
     }
-    parts.push(...(markup.notes || []));
     return parts.length ? 'markup: ' + parts.join('. ') : '';
   }
 
@@ -316,7 +439,14 @@
     return (tokens || []).map(({name, claim, declared, computedMatches}) => {
       let value = claim.path ? claim.path + (claim.line ? ':' + claim.line : '') +
         (claim.pointer ? ' ' + claim.pointer : '') + ' = ' + declared + ' (inferred, origin unknown)' : claim.reason;
-      if (computedMatches === false) value += '; the active value differs from this file: a child theme, style variation or Site Editor change overrides it';
+      if (claim.search?.complete === false) value = partialSearch(claim, claim.reason);
+      else if (claim.items?.length) value += '; candidates: ' + locations(claim);
+      const variations = (claim.variations || []).filter(v => v.path !== claim.path || v.line !== claim.line);
+      if (variations.length) {
+        value += '; variations: ' + variations.slice(0, 3).map(v => v.path + ':' + v.line + ' = ' + v.declared).join(', ');
+        if (variations.length > 3) value += ', +' + (variations.length - 3) + ' more';
+      }
+      if (computedMatches === false) value += '; the active value differs from this file; a child theme, style variation or Site Editor change may override it';
       return 'tokens: ' + name + ' — ' + value;
     });
   }
@@ -338,9 +468,13 @@
       button.onclick = click;
       row.appendChild(button);
     }
+    let clipboardError = false;
     action('Copy', async () => {
       try { await navigator.clipboard.writeText(setting); }
-      catch (_) { row.append(' Clipboard unavailable. Select the setting to copy it.'); }
+      catch (_) {
+        if (!clipboardError) row.append(' Clipboard unavailable. Select the setting to copy it.');
+        clipboardError = true;
+      }
     });
     action('Dismiss', () => {
       try { localStorage.setItem(key, '1'); } catch (_) { /* dismiss for this view */ }

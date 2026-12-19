@@ -1,6 +1,7 @@
 package provenance
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,10 +9,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/standardbeagle/agnt/internal/project"
 )
 
 type HierarchyInput struct {
 	BodyClasses   []string `json:"body_classes"`
+	MimeType      string   `json:"mime_type"`
 	PostType      string   `json:"post_type"`
 	Slug          string   `json:"slug"`
 	SlugInferred  bool     `json:"slug_inferred"`
@@ -25,7 +30,7 @@ func (i HierarchyInput) has(c string) bool { return slices.Contains(i.BodyClasse
 func (i HierarchyInput) part(prefix string, numeric bool) string {
 	for _, c := range i.BodyClasses {
 		v, ok := strings.CutPrefix(c, prefix)
-		if !ok || v == "" {
+		if !ok || v == "" || prefix == "single-" && strings.HasPrefix(v, "format-") {
 			continue
 		}
 		_, err := strconv.ParseUint(v, 10, 64)
@@ -105,12 +110,15 @@ func (i HierarchyInput) steps(block bool) []step {
 		}
 		if i.has("attachment") || typ == "attachment" {
 			typ = "attachment"
-			if mime := i.part("attachment-", false); mime != "" {
-				major, sub, _ := strings.Cut(mime, "-")
-				add(major)
+			if major, sub, ok := strings.Cut(i.MimeType, "/"); ok && major != "" && sub != "" && !strings.Contains(sub, "/") {
+				add(major+"-"+sub, sub, major)
+			} else {
+				sub := i.attachmentSubtype()
 				if sub != "" {
-					add(sub, mime)
+					steps = append(steps, step{name: "-" + sub, unknown: "MIME major type"})
+					add(sub)
 				}
+				steps = append(steps, step{unknown: "MIME major type"})
 			}
 			add("attachment")
 		}
@@ -174,10 +182,27 @@ func (i HierarchyInput) steps(block bool) []step {
 	return steps
 }
 
+// get_body_class strips these prefixes. The remaining subtype cannot
+// establish which major-specific template, if any, would win.
+var attachmentMajors = []string{"application", "image", "text", "audio", "video", "music"}
+
+func (i HierarchyInput) attachmentSubtype() string {
+	for _, c := range i.BodyClasses {
+		sub, ok := strings.CutPrefix(c, "attachment-")
+		if ok && sub != "" && sub != "template" && !strings.HasPrefix(sub, "template-") {
+			return sub
+		}
+	}
+	return ""
+}
+
 func (s step) matches(name, ext string) bool {
 	switch s.unknown {
 	case "":
 		return s.name == name
+	case "MIME major type":
+		major, ok := strings.CutSuffix(name, s.name)
+		return ok && slices.Contains(attachmentMajors, major)
 	case "assigned template":
 		if s.name == "" {
 			return true
@@ -218,7 +243,16 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 	for _, d := range dirs {
 		l.Themes = append(l.Themes, ThemeRef{Dir: d})
 	}
-	files, search := l.reader().ListTemplates(dirs)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	reader := l.reader()
+	op := Template
+	for _, s := range steps {
+		if !t.Block && s.assigned && s.unknown != "" {
+			op = hierarchyPHP
+		}
+	}
+	files, search := reader.list(ctx, dirs, op)
 	ext := ".php"
 	folder := ""
 	if t.Block {
@@ -250,7 +284,11 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 				}
 			}
 		}
-		for _, file := range files {
+		for _, f := range files {
+			file := f.path
+			if dir == "." && t.parentDir != "" && under(file, t.parentDir) != "" {
+				continue
+			}
 			rel := under(file, path.Join(dir, folder))
 			if !strings.HasSuffix(rel, ext) {
 				continue
@@ -284,13 +322,26 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 			if !s.assigned && strings.Contains(name, "/") || !s.matches(name, ext) {
 				continue
 			}
+			if s.assigned && s.unknown != "" && !t.Block {
+				if !assignablePHP(name + ext) {
+					continue
+				}
+				header, err := reader.read(ctx, names[name], templateHeader, 8192)
+				if err != nil {
+					search.Complete = false
+					continue
+				}
+				if project.WordPressHeader(header, "Template Name") == "" {
+					continue
+				}
+			}
 			matched = true
 			if !seen[name] {
 				items = append(items, Candidate{Path: names[name]})
 				seen[name] = true
 			}
 		}
-		if !matched && s.assigned && s.unknown != "" {
+		if !matched && s.assigned && s.unknown != "" && s.name != "" {
 			reasons = append(reasons, "body template class did not match a project template")
 		}
 		if matched && s.unknown != "" {

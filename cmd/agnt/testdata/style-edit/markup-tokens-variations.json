@@ -1,0 +1,126 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "file": {
+      "status": "not_found",
+      "method": "text-match",
+      "reason": "too little distinctive text or classes to search"
+    }
+  },
+  "tokens": [
+    {
+      "name": "--wp--preset--color--ink",
+      "claim": {
+        "method": "wp-theme-json",
+        "status": "inferred",
+        "reason": "defined in theme.json; active origin unknown",
+        "path": "theme.json",
+        "line": 6,
+        "pointer": "/settings/color/palette/0",
+        "variations": [
+          {
+            "path": "styles/dark.json",
+            "line": 1,
+            "declared": "#fff"
+          },
+          {
+            "path": "styles/light.json",
+            "line": 2,
+            "declared": "#000"
+          },
+          {
+            "path": "styles/green.json",
+            "line": 3,
+            "declared": "#0f0"
+          },
+          {
+            "path": "styles/red.json",
+            "line": 4,
+            "declared": "#f00"
+          }
+        ]
+      },
+      "declared": "#254065",
+      "computedMatches": false
+    },
+    {
+      "name": "--wp--preset--spacing--small",
+      "claim": {
+        "method": "wp-theme-json",
+        "status": "candidates",
+        "reason": "active variation unknown",
+        "count": 2,
+        "items": [
+          {
+            "path": "styles/dark.json",
+            "line": 8,
+            "score": 0
+          },
+          {
+            "path": "styles/light.json",
+            "line": 9,
+            "score": 0
+          }
+        ],
+        "variations": [
+          {
+            "path": "styles/dark.json",
+            "line": 8,
+            "declared": "2px"
+          },
+          {
+            "path": "styles/light.json",
+            "line": 9,
+            "declared": "4px"
+          }
+        ]
+      },
+      "declared": "",
+      "computedMatches": null
+    },
+    {
+      "name": "--wp--preset--color--paper",
+      "claim": {
+        "method": "wp-theme-json",
+        "status": "candidates",
+        "reason": "unreadable variation",
+        "search": {
+          "complete": false,
+          "searched": 3,
+          "total": null
+        },
+        "count": 1,
+        "items": [
+          {
+            "path": "styles/light.json",
+            "line": 5,
+            "score": 0
+          }
+        ]
+      },
+      "declared": "",
+      "computedMatches": null
+    },
+    {
+      "name": "--wp--preset--spacing--solo",
+      "claim": {
+        "method": "wp-theme-json",
+        "status": "inferred",
+        "path": "styles/solo.json",
+        "line": 8,
+        "reason": "defined in a style variation",
+        "variations": [
+          {
+            "path": "styles/solo.json",
+            "line": 8,
+            "declared": "2rem"
+          }
+        ]
+      },
+      "declared": "2rem",
+      "computedMatches": null
+    }
+  ]
+}

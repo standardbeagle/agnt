@@ -36,6 +36,29 @@ type ThemeRef struct {
 	partial   bool
 }
 
+// BlockStatus preserves missing parent evidence where a bool alone would
+// incorrectly identify a child as classic.
+func (t ThemeRef) BlockStatus() string {
+	if t.Block {
+		return "true"
+	}
+	if t.Parent != "" && t.parentDir == "" {
+		return "unknown"
+	}
+	return "false"
+}
+
+func (t ThemeRef) MarshalJSON() ([]byte, error) {
+	type theme ThemeRef
+	if t.BlockStatus() != "unknown" {
+		return json.Marshal(theme(t))
+	}
+	return json.Marshal(struct {
+		theme
+		Block string `json:"block"`
+	}{theme(t), "unknown"})
+}
+
 func (l ProjectLayout) roots() []string {
 	var roots []string
 	for _, t := range l.Themes {
@@ -101,7 +124,7 @@ func Layout(root string) ProjectLayout {
 	defer handle.Close()
 	deadline := time.Now().Add(time.Second)
 	l.Kind = project.WordPressKind(handle)
-	if l.Kind == "" {
+	if l.Kind == "" && !project.HasWordPressStack(handle, filepath.Base(abs)) {
 		return l
 	}
 	l.Stack = "wordpress"
@@ -134,6 +157,7 @@ func Layout(root string) ProjectLayout {
 				addTheme(p)
 			}
 		}
+	case "": // Only local mounts can identify themes in a stack-only repository.
 	case "plugin":
 		l.Plugins = append(l.Plugins, ".")
 	default:
@@ -168,59 +192,132 @@ func Layout(root string) ProjectLayout {
 			}
 		}
 	}
+	if data, err := r.ReadNamed(".wp-env.json"); err == nil {
+		for _, mount := range wpMounts(data, filepath.Base(abs)) {
+			if time.Now().After(deadline) {
+				l.partial = true
+				break
+			}
+			if strings.HasPrefix(mount.key, "themes/") {
+				if _, known := l.Theme(mount.dir); !known {
+					addTheme(mount.dir)
+				}
+				if _, ok := l.Theme(mount.dir); !ok {
+					continue
+				}
+			} else if !slices.Contains(l.Plugins, mount.dir) {
+				continue
+			}
+			l.aliases[mount.key] = mount.dir
+		}
+	}
 	bySlug := map[string]ThemeRef{}
 	for _, t := range l.Themes {
 		bySlug[l.slug(t.Dir)] = t
+	}
+	for key, dir := range l.aliases {
+		if slug, ok := strings.CutPrefix(key, "themes/"); ok {
+			if t, ok := l.Theme(dir); ok {
+				bySlug[slug] = t
+			}
+		}
 	}
 	for i := range l.Themes {
 		t := &l.Themes[i]
 		t.partial = l.partial
 		if p, ok := bySlug[t.Parent]; ok && p.Dir != t.Dir {
 			t.parentDir = p.Dir
-			t.Block = p.Block
-			t.legacy = p.legacy
-		}
-	}
-	if data, err := r.ReadNamed(".wp-env.json"); err == nil {
-		var env struct{ Mappings map[string]any }
-		if json.Unmarshal(data, &env) == nil {
-			for target, src := range env.Mappings {
-				local, ok := src.(string)
-				if !ok {
-					continue
-				}
-				dir := path.Clean(local)
-				key, ok := strings.CutPrefix(strings.Trim(target, "/"), "wp-content/")
-				if !ok || strings.Count(key, "/") != 1 {
-					continue
-				}
-				_, theme := l.Theme(dir)
-				if strings.HasPrefix(key, "themes/") && theme || strings.HasPrefix(key, "plugins/") && slices.Contains(l.Plugins, dir) {
-					l.aliases[key] = dir
-				}
+			if !t.Block {
+				t.Block = p.Block
+				t.legacy = p.legacy
 			}
 		}
 	}
 	return l
 }
 
-func assetParts(u *url.URL) (group, slug, rest string) {
-	for _, prefix := range []string{"/wp-content/", "/app/"} {
-		_, tail, ok := strings.Cut(u.Path, prefix)
-		if !ok || !valid(tail) {
-			continue
+type wpMount struct{ key, dir string }
+
+// Local themes are mounted by folder name. Explicit mappings can rename
+// them. Never follow a remote source or expand the project boundary.
+func wpMounts(data []byte, base string) []wpMount {
+	var env struct {
+		Themes   []any
+		Mappings map[string]any
+	}
+	if json.Unmarshal(data, &env) != nil {
+		return nil
+	}
+	var mounts []wpMount
+	add := func(key, local string) {
+		if local == "" {
+			return
 		}
-		parts := strings.SplitN(tail, "/", 3)
-		if len(parts) == 3 && (parts[0] == "themes" || parts[0] == "plugins") {
-			return parts[0], parts[1], parts[2]
+		dir := path.Clean(local)
+		if !valid(dir) || excluded(dir) {
+			return
+		}
+		if key == "" {
+			slug := path.Base(dir)
+			if dir == "." {
+				slug = base
+			}
+			key = "themes/" + slug
+		}
+		if valid(key) && strings.Count(key, "/") == 1 && (strings.HasPrefix(key, "themes/") || strings.HasPrefix(key, "plugins/")) {
+			mounts = append(mounts, wpMount{key, dir})
 		}
 	}
-	return "", "", ""
+	for _, src := range env.Themes {
+		if local, ok := src.(string); ok {
+			add("", local)
+		}
+	}
+	keys := make([]string, 0, len(env.Mappings))
+	for target := range env.Mappings {
+		keys = append(keys, target)
+	}
+	slices.Sort(keys)
+	for _, target := range keys {
+		key, ok := strings.CutPrefix(strings.Trim(target, "/"), "wp-content/")
+		if !ok {
+			continue
+		}
+		if local, ok := env.Mappings[target].(string); ok {
+			add(key, local)
+		}
+	}
+	return mounts
+}
+
+// Keep the installation prefix for resolving adjacent sheets. For theme
+// evidence a nonstandard prefix must be supplied by REST discovery.
+type assetPath struct{ base, group, slug, rel string }
+
+func assetParts(u *url.URL, contentBase string, stylesheet bool) assetPath {
+	for _, group := range []string{"themes", "plugins"} {
+		base, tail, ok := strings.Cut(u.Path, "/"+group+"/")
+		if !ok || !strings.HasPrefix(base, "/") || !valid(strings.TrimPrefix(base, "/")) || !valid(tail) {
+			continue
+		}
+		if !stylesheet && base != strings.TrimSuffix(contentBase, "/") && !strings.HasSuffix(base, "/wp-content") && !strings.HasSuffix(base, "/app") {
+			continue
+		}
+		slug, rel, ok := strings.Cut(tail, "/")
+		if ok {
+			return assetPath{base, group, slug, rel}
+		}
+	}
+	return assetPath{}
 }
 
 // ThemeIdentity deliberately stops at inferred. Even a parent stylesheet
 // can be enqueued by a different active theme.
-func ThemeIdentity(assetURLs []string, l ProjectLayout) Claim {
+func ThemeIdentity(assetURLs []string, l ProjectLayout, contentBase ...string) Claim {
+	base := ""
+	if len(contentBase) > 0 {
+		base = contentBase[0]
+	}
 	const method = "wp-theme-assets"
 	seen := map[string]bool{}
 	hasAsset := false
@@ -229,12 +326,12 @@ func ThemeIdentity(assetURLs []string, l ProjectLayout) Claim {
 		if err != nil {
 			continue
 		}
-		group, slug, _ := assetParts(u)
-		if group != "themes" {
+		asset := assetParts(u, base, false)
+		if asset.group != "themes" {
 			continue
 		}
 		hasAsset = true
-		if dir := l.assetDir(group, slug); dir != "" {
+		if dir := l.assetDir(asset.group, asset.slug); dir != "" {
 			seen[dir] = true
 		}
 	}
@@ -257,7 +354,11 @@ func ThemeIdentity(assetURLs []string, l ProjectLayout) Claim {
 		}
 	}
 	if l.partial {
-		return partialClaim(method, items, Search{Searched: len(l.Themes)}, "theme directory search")
+		c := partialClaim(method, items, Search{Searched: len(l.Themes)}, "theme directory search")
+		if !hasAsset && l.Kind == "theme" && len(items) > 0 {
+			c.Reason = reason + "; " + c.Reason
+		}
+		return c
 	}
 	switch len(items) {
 	case 0:

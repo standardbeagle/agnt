@@ -2,6 +2,7 @@ package provenance
 
 import (
 	"context"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -32,19 +33,46 @@ type document struct {
 	bytes  int
 }
 type snapshot struct {
-	reader Reader
-	listed time.Time
-	roots  []string
-	search Search
-	docs   []*document
-	tokens map[string][]posting
-	rules  map[string][]occurrence
-	bytes  int
+	preprocessors, unparsed int
+	reader                  Reader
+	listed                  time.Time
+	roots                   []string
+	search                  Search
+	docs                    []*document
+	tokens                  map[string][]posting
+	rules                   map[string][]occurrence
+	bytes                   int
 }
 type projectIndex struct {
+	layout   atomic.Pointer[layoutEntry]
 	current  [2]atomic.Pointer[snapshot]
 	building atomic.Pointer[refresh]
 	used     time.Time
+}
+
+type layoutEntry struct {
+	load    func() ProjectLayout
+	created time.Time
+}
+
+// CachedLayout shares a read-only inventory across a burst of proxy frames.
+// Publish the lazy load before discovery so even concurrent first requests
+// perform only one tree scan. Layout itself remains an uncached probe.
+func CachedLayout(root string) ProjectLayout {
+	return indexFor(root).cachedLayout(func() ProjectLayout { return Layout(root) }, time.Now())
+}
+
+func (p *projectIndex) cachedLayout(load func() ProjectLayout, now time.Time) ProjectLayout {
+	for {
+		current := p.layout.Load()
+		if current != nil && now.Sub(current.created) < freshness {
+			return current.load()
+		}
+		next := &layoutEntry{load: sync.OnceValue(load), created: now}
+		if p.layout.CompareAndSwap(current, next) {
+			return next.load()
+		}
+	}
 }
 
 type refresh struct{ done chan struct{} }
@@ -66,6 +94,7 @@ func indexFor(root string) *projectIndex {
 		registry.projects[root] = p
 	}
 	p.used = time.Now()
+	trimRegistry(root)
 	return p
 }
 func (p *projectIndex) publish(root string, op Op, s *snapshot) {
@@ -79,12 +108,20 @@ func (p *projectIndex) publish(root string, op Op, s *snapshot) {
 		registry.bytes -= prev.bytes
 	}
 	registry.bytes += s.bytes
+	trimRegistry(root)
+}
+
+// Called under registry.Lock for layout-only projects as well as indexes.
+func trimRegistry(root string) {
 	for registry.bytes > processBytes || len(registry.projects) > 512 {
 		oldest := root
 		for key, other := range registry.projects {
 			if key != root && (oldest == root || other.used.Before(registry.projects[oldest].used)) {
 				oldest = key
 			}
+		}
+		if oldest == root {
+			return
 		}
 		for i := range 2 {
 			if old := registry.projects[oldest].current[i].Load(); old != nil {
@@ -95,12 +132,21 @@ func (p *projectIndex) publish(root string, op Op, s *snapshot) {
 	}
 }
 
+// Neither lazy index can spend the other index's last third.
+func (p *projectIndex) budget(op Op) int {
+	reserved := (projectBytes + 2) / 3
+	if other := p.current[1-op].Load(); other != nil {
+		reserved = max(reserved, other.bytes)
+	}
+	return projectBytes - reserved
+}
+
 func (l ProjectLayout) index(ctx context.Context, op Op) *snapshot {
 	p := indexFor(l.root)
 	roots := l.roots()
 	for {
 		s := p.current[op].Load()
-		if s != nil && time.Since(s.listed) <= freshness && slices.Equal(s.roots, roots) && !l.partial {
+		if s != nil && time.Since(s.listed) <= freshness && slices.Equal(s.roots, roots) && s.reader.project().partial == l.partial {
 			return s
 		}
 		active := p.building.Load()
@@ -110,11 +156,12 @@ func (l ProjectLayout) index(ctx context.Context, op Op) *snapshot {
 				continue
 			}
 			defer func() { p.building.Store(nil); close(active.done) }()
-			budget := projectBytes
-			if other := p.current[1-op].Load(); other != nil {
-				budget -= other.bytes
-			}
+			budget := p.budget(op)
 			next := build(ctx, l.reader(), op, s, budget)
+			if ctx.Err() != nil {
+				next.search.Complete = false
+				return next
+			}
 			p.publish(l.root, op, next)
 			return next
 		}
@@ -128,8 +175,15 @@ func (l ProjectLayout) index(ctx context.Context, op Op) *snapshot {
 
 func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *snapshot {
 	roots := r.project().roots()
-	files, search := r.list(ctx, roots, op)
-	s := &snapshot{reader: r, roots: roots, search: search, tokens: map[string][]posting{}, rules: map[string][]occurrence{}}
+	preprocessors := 0
+	files, search := r.enumerate(ctx, roots, op, func(name string) bool {
+		if op == CSS && path.Ext(name) != ".css" {
+			preprocessors++
+			return false
+		}
+		return true
+	})
+	s := &snapshot{preprocessors: preprocessors, reader: r, roots: roots, search: search, tokens: map[string][]posting{}, rules: map[string][]occurrence{}}
 	s.search.Searched = 0
 	old := map[string]*document{}
 	if prev != nil {
@@ -152,12 +206,12 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 			doc = &document{file: f, bytes: len(f.path) + 128}
 			left := budget - s.bytes
 			if op == Template {
-				if !doc.indexText(string(b), left) {
+				if !doc.indexText(ctx, string(b), left) {
 					s.search.Complete = false
 					break
 				}
 			} else {
-				complete := locateCSS(string(b), func(rule cssRule) bool {
+				complete := locateCSS(ctx, string(b), func(rule cssRule) bool {
 					doc.bytes += len(rule.key) + 192
 					for i, u := range rule.urls {
 						doc.bytes += len(u) + 16
@@ -170,6 +224,12 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 					return true
 				})
 				if !complete {
+					if ctx.Err() != nil || doc.bytes > left {
+						s.search.Complete = false
+						break
+					}
+					// Discard the entire file, including any rules emitted before the failure.
+					s.unparsed++
 					s.search.Complete = false
 					continue
 				}
@@ -190,10 +250,18 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 		id := len(s.docs)
 		s.docs = append(s.docs, doc)
 		s.bytes += doc.bytes
-		for _, t := range doc.tokens {
+		for i, t := range doc.tokens {
+			if i%4096 == 0 && ctx.Err() != nil {
+				s.search.Complete = false
+				return s
+			}
 			s.tokens[t.key] = append(s.tokens[t.key], posting{id, t.line})
 		}
-		for _, rule := range doc.rules {
+		for i, rule := range doc.rules {
+			if i%4096 == 0 && ctx.Err() != nil {
+				s.search.Complete = false
+				return s
+			}
 			s.rules[rule.key] = append(s.rules[rule.key], occurrence{id, rule})
 		}
 		s.search.Searched++

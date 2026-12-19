@@ -4080,6 +4080,7 @@
     var markup = api.formatMarkupLine(data.markup);
     if (markup) lines.push('  ' + markup);
     if (includeTokens) {
+      if (data.tokenLookupError) lines.push('  tokens: not checked — ' + data.tokenLookupError);
       api.formatTokenLines(data.tokens).forEach(function(line) { lines.push('  ' + line); });
     }
   }
@@ -4242,6 +4243,7 @@
     var widths = widthLines(lines);
     if (d.type === 'style-new-rule') {
       lines.push('style-new-rule: ' + selector + ' (matches ' + matches + ' ' + elemWord + '; the user chose this selector)');
+      appendProvenance(lines, d);
       if (d.scope) lines.push('  scope: ' + d.scope);
       (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); appendChangeNotes(lines, ch); widths(ch); });
       lines.push('  place: ' + d.placement);
@@ -4341,21 +4343,26 @@
   var pendingPicks = new Map();
   function resolvePick(id, element, api) {
     if (!api) return;
+    // Register the claim deadline first so settled evidence survives the outer timeout.
+    async function lookup(method) { return api[method](element); }
+    var markupLookup = lookup('forElement');
     var timer;
     var deadline = new Promise(function(_, reject) {
       timer = setTimeout(function() { reject(new Error('provenance did not finish within 5s')); }, 5000);
     });
-    var work = Promise.resolve().then(function() {
-      return Promise.all([api.forElement(element), api.tokensFor(element)]);
-    });
-    var done = Promise.race([work, deadline]).catch(function(error) {
-      return [{file: {status: 'not_found', method: 'provenance', reason: error.message || 'lookup failed'}}, []];
-    }).then(function(result) {
+    var done = Promise.allSettled([
+      Promise.race([markupLookup, deadline]), Promise.race([lookup('tokensFor'), deadline])
+    ]).then(function(results) {
+      var markup = results[0].status === 'fulfilled' ? results[0].value : {
+        file: {status: 'not_found', method: 'provenance', reason: results[0].reason?.message || 'lookup failed'}
+      };
+      var tokens = results[1].status === 'fulfilled' ? results[1].value : [];
       clearTimeout(timer);
       pendingPicks.delete(id);
       store.attachments.val = store.attachments.val.map(function(a) {
         if (a.id !== id) return a;
-        var data = Object.assign({}, a.data, {markup: result[0], tokens: result[1]});
+        var data = Object.assign({}, a.data, {markup: markup, tokens: tokens});
+        if (results[1].status === 'rejected') data.tokenLookupError = results[1].reason?.message || 'token lookup failed';
         return Object.assign({}, a, {data: data});
       });
       state.attachments = store.attachments.val;
@@ -4374,7 +4381,12 @@
     if (mapping) waits.push(mapping);
     if (waits.length) {
       waitingForAttachments = true;
-      return Promise.all(waits).then(function() { waitingForAttachments = false; handleSend(); });
+      return Promise.all(waits).finally(function() {
+        waitingForAttachments = false;
+      }).then(handleSend, function(error) {
+        state.lastSendError = 'Could not prepare attachments: ' + (error?.message || 'lookup failed');
+        showMicroToast(state.lastSendError, TOKENS.colors.error);
+      });
     }
     var textarea = getInMount('__devtool-message');
     var userMessage = textarea ? textarea.value.trim() : '';

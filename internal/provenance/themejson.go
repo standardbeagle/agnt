@@ -28,13 +28,26 @@ var presets = map[string][3]string{
 	"shadow":      {"shadow", "presets", "shadow"},
 }
 
+// Match WordPress _wp_to_kebab_case word boundaries. The last capital
+// of an acronym starts a new word when followed by a lowercase letter.
 func kebab(s string) string {
 	var b strings.Builder
-	for i, r := range s {
-		if unicode.IsUpper(r) && i > 0 {
+	chars := []rune(s)
+	var prev rune
+	for i, r := range chars {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			prev = 0
+			continue
+		}
+		boundary := prev == 0 || unicode.IsDigit(prev) != unicode.IsDigit(r)
+		if unicode.IsUpper(r) && (unicode.IsLower(prev) || i+1 < len(chars) && unicode.IsLower(chars[i+1])) {
+			boundary = true
+		}
+		if b.Len() > 0 && boundary {
 			b.WriteByte('-')
 		}
 		b.WriteRune(unicode.ToLower(r))
+		prev = r
 	}
 	return b.String()
 }
@@ -223,7 +236,6 @@ func ThemeToken(name string, t ThemeRef) (Claim, string) {
 	}
 	reason := "defined in theme.json; active origin unknown"
 	if base.Path == "" && len(variations) > 0 {
-		base = variations[0]
 		reason = "defined in a theme.json style variation; active origin unknown"
 		if len(variations) > 1 {
 			c := choices(method, "several theme.json style variations define this token; active variation unknown", items)
@@ -231,6 +243,8 @@ func ThemeToken(name string, t ThemeRef) (Claim, string) {
 			c.Variations = variations
 			return c, ""
 		}
+		base = variations[0]
+		variations = nil
 	}
 	if base.Path == "" {
 		c := miss(method, "WordPress default or generated preset; no match in theme.json or styles/*.json")

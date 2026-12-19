@@ -98,14 +98,19 @@ func augmentWordPress(p *Project) {
 	if kind == "theme" {
 		m["wp_theme"] = filepath.Base(p.Path)
 		parent := WordPressHeader(wpRead(root, "style.css", 8192), "Template")
-		dir := "."
+		hasIndex := func(dir string) bool {
+			return wpFile(root, filepath.Join(dir, "templates/index.html")) || wpFile(root, filepath.Join(dir, "block-templates/index.html"))
+		}
+		block := hasIndex(".")
+		m["wp_block_theme"] = strconv.FormatBool(block)
 		if parent != "" {
 			m["wp_parent_theme"] = parent
-			m["wp_block_theme"] = "unknown"
-			dir = parent
-		}
-		if parent == "" || filepath.IsLocal(parent) && filepath.Base(parent) == parent && parent != "." && WordPressHeader(wpRead(root, filepath.Join(parent, "style.css"), 8192), "Theme Name") != "" {
-			m["wp_block_theme"] = strconv.FormatBool(wpFile(root, filepath.Join(dir, "templates/index.html")) || wpFile(root, filepath.Join(dir, "block-templates/index.html")))
+			if !block {
+				m["wp_block_theme"] = "unknown"
+				if filepath.IsLocal(parent) && filepath.Base(parent) == parent && parent != "." && WordPressHeader(wpRead(root, filepath.Join(parent, "style.css"), 8192), "Theme Name") != "" {
+					m["wp_block_theme"] = strconv.FormatBool(hasIndex(parent))
+				}
+			}
 		}
 	}
 	if m["compose"] != "" {
@@ -124,6 +129,16 @@ func augmentWordPress(p *Project) {
 }
 
 var wpHostLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+
+// HasWordPressStack lets provenance recognise stack-only projects using
+// the same markers and YAML parsing as the project augmenter.
+func HasWordPressStack(root *os.Root, base string) bool {
+	if wpFile(root, ".wp-env.json") {
+		return true
+	}
+	stack, _ := wpStack(root, base)
+	return stack.Name != ""
+}
 
 func wpStack(root *os.Root, base string) (Server, PortProxy) {
 	if wpFile(root, ".wp-env.json") {

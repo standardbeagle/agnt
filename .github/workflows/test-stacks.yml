@@ -24,14 +24,29 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 env:
   WP_VERSION: ${{ github.event.schedule == '41 5 * * 0' && 'latest' || '7.2' }}
   PHP_VERSION: ${{ github.event.schedule == '41 5 * * 0' && 'latest' || '8.3' }}
 
 jobs:
+  benchmark-provenance:
+    if: github.event_name == 'push' || github.event.schedule == '17 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make bench-provenance
+
   wordpress-playground:
+    permissions:
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -59,6 +74,9 @@ jobs:
           fi
 
   wordpress-apache:
+    permissions:
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

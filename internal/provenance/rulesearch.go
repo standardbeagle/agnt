@@ -2,6 +2,7 @@ package provenance
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"path"
 	"slices"
@@ -17,25 +18,48 @@ type RuleRequest struct {
 	Declarations  string   `json:"declarations"`
 }
 
-func (l ProjectLayout) sheetURL(file string, served *url.URL, preferred string) *url.URL {
-	if file == preferred {
+func (l ProjectLayout) sheetURL(file string, served *url.URL, asset assetPath, dir string) *url.URL {
+	if dir != "" && file == path.Join(dir, asset.rel) {
 		return served
 	}
-	base := "/wp-content/"
-	if l.Kind == "bedrock" {
-		base = "/app/"
-	}
-	for _, dir := range l.roots() {
-		if rel := under(file, dir); rel != "" {
-			group := "themes"
-			if slices.Contains(l.Plugins, dir) {
-				group = "plugins"
-			}
-			return &url.URL{Scheme: served.Scheme, Host: served.Host, Path: path.Join(base, group, l.slug(dir), rel)}
+	// A theme repository can also contain its parent. Resolve siblings
+	// under the most specific mount, even if "." matches every file.
+	root := ""
+	for _, candidate := range l.roots() {
+		if under(file, candidate) != "" && (root == "" || root == "." || len(candidate) > len(root)) {
+			root = candidate
 		}
 	}
-	return nil
+	if root == "" {
+		return nil
+	}
+	rel := under(file, root)
+	if root == dir {
+		return &url.URL{Scheme: served.Scheme, Host: served.Host, Path: path.Join(asset.base, asset.group, asset.slug, rel)}
+	}
+	base := asset.base
+	if base == "" {
+		base = "/wp-content"
+		if l.Kind == "bedrock" {
+			base = "/app"
+		}
+	}
+	group := "themes"
+	if slices.Contains(l.Plugins, root) {
+		group = "plugins"
+	}
+	mount := ""
+	for key, d := range l.aliases {
+		if d == root && (mount == "" || key < mount) {
+			mount = key
+		}
+	}
+	if mount == "" {
+		mount = group + "/" + l.slug(root)
+	}
+	return &url.URL{Scheme: served.Scheme, Host: served.Host, Path: path.Join(base, mount, rel)}
 }
+
 func urlsEqual(a, b []string, left, right *url.URL) bool {
 	if len(a) != len(b) || right == nil {
 		return false
@@ -78,7 +102,8 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 		}
 		return miss(method, reason)
 	}
-	group, slug, rel := assetParts(u)
+	asset := assetParts(u, "", true)
+	group, slug, rel := asset.group, asset.slug, asset.rel
 	dir := l.assetDir(group, slug)
 	if group == "plugins" && dir == "" {
 		return miss(method, "not in this project (plugin "+slug+")")
@@ -94,9 +119,9 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 	if strings.TrimSpace(body) == "" {
 		return miss(method, "no served declarations to compare with project CSS")
 	}
-	wanted := ruleKey(req.AtRules, req.Selector, body)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	wanted := ruleKey(ctx, req.AtRules, req.Selector, body)
 	idx := l.index(ctx, CSS)
 	search := idx.search
 	var authors, generated []Candidate
@@ -107,7 +132,7 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 			break
 		}
 		file := idx.docs[hit.file].path
-		if !urlsEqual(wanted.urls, hit.rule.urls, u, l.sheetURL(file, u, preferred)) {
+		if !urlsEqual(wanted.urls, hit.rule.urls, u, l.sheetURL(file, u, asset, dir)) {
 			continue
 		}
 		item := Candidate{Path: file, Line: hit.rule.line}
@@ -122,23 +147,21 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 	if len(items) == 0 {
 		items = generated
 	}
-	if !search.Complete {
-		return partialClaim(method, items, search, "CSS rule")
-	}
-	result := func(c Claim) Claim { c.Search = &search; return c }
-	if strings.HasSuffix(preferred, ".min.css") {
-		sibling := strings.TrimSuffix(preferred, ".min.css") + ".css"
-		for _, doc := range idx.docs {
-			if doc.path == sibling {
-				return result(choices(method, "the served file is minified; its source is probably "+sibling, []Candidate{{Path: sibling}}))
-			}
+	result := func(c Claim) Claim {
+		c.Search = &search
+		if idx.preprocessors > 0 {
+			c.Notes = append(c.Notes, fmt.Sprintf("not compared (preprocessor source): %d", idx.preprocessors))
 		}
+		if idx.unparsed > 0 {
+			c.Notes = append(c.Notes, fmt.Sprintf("not compared (CSS locator failed): %d", idx.unparsed))
+		}
+		return c
+	}
+	if !search.Complete {
+		return result(partialClaim(method, items, search, "CSS rule"))
 	}
 	if len(l.roots()) == 0 {
 		return result(miss(method, "no WordPress theme or plugin CSS roots found in this project"))
-	}
-	if len(items) == 0 {
-		return result(miss(method, "no CSS file under "+strings.Join(l.roots(), ", ")+" contains this rule"))
 	}
 	if len(items) > 1 {
 		reason := "several authoring occurrences of the served CSS rule"
@@ -146,6 +169,19 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 			reason = "several generated CSS occurrences; edit the source and enable WP_DEVTOOL"
 		}
 		return result(choices(method, reason, items))
+	}
+	// A minified copy alone does not identify its authoring source. A
+	// distinct occurrence (or several competing ones) takes precedence.
+	if strings.HasSuffix(preferred, ".min.css") && (len(items) == 0 || items[0].Path == preferred) {
+		sibling := strings.TrimSuffix(preferred, ".min.css") + ".css"
+		for _, doc := range idx.docs {
+			if doc.path == sibling {
+				return result(choices(method, "the served file is minified; its source is probably "+sibling, []Candidate{{Path: sibling}}))
+			}
+		}
+	}
+	if len(items) == 0 {
+		return result(miss(method, "no compared CSS file under "+strings.Join(l.roots(), ", ")+" contains this rule"))
 	}
 	hit := items[0]
 	c := Claim{Status: Inferred, Method: method, Path: hit.Path, Line: hit.Line, Column: columns[hit.Path]}

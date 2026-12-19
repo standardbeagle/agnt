@@ -1,0 +1,18 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "notes": ["file cap reached"],
+    "file": {
+      "status": "not_found",
+      "method": "text-match",
+      "reason": "file cap reached",
+      "search": {
+        "complete": false,
+        "searched": 8,
+        "total": 23
+      }
+    }
+  }
+}

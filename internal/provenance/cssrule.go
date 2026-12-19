@@ -1,6 +1,7 @@
 package provenance
 
 import (
+	"context"
 	"strings"
 )
 
@@ -17,7 +18,7 @@ func ident(c byte) bool {
 
 // atomEnd skips anything whose contents are opaque to the rule locator.
 // An unclosed string, comment or URL consumes the rest of the stylesheet.
-func atomEnd(s string, i int) int {
+func atomEnd(ctx context.Context, s string, i int) int {
 	switch s[i] {
 	case '/':
 		if strings.HasPrefix(s[i:], "/*") {
@@ -30,6 +31,9 @@ func atomEnd(s string, i int) int {
 		return min(i+2, len(s))
 	case '"', '\'':
 		for j := i + 1; j < len(s); j++ {
+			if (j-i)%4096 == 0 && ctx.Err() != nil {
+				return len(s)
+			}
 			if s[j] == '\\' {
 				j++
 				continue
@@ -42,11 +46,14 @@ func atomEnd(s string, i int) int {
 	case 'U', 'u':
 		if i+4 <= len(s) && (i == 0 || !ident(s[i-1])) && strings.EqualFold(s[i:i+4], "url(") {
 			for j := i + 4; j < len(s); {
+				if (j-i)%4096 == 0 && ctx.Err() != nil {
+					return len(s)
+				}
 				if s[j] == ')' {
 					return j + 1
 				}
 				if s[j] == '"' || s[j] == '\'' || s[j] == '\\' {
-					j = atomEnd(s, j)
+					j = atomEnd(ctx, s, j)
 				} else {
 					j++
 				}
@@ -57,24 +64,47 @@ func atomEnd(s string, i int) int {
 	return i + 1
 }
 
-func canonical(s string, decl bool, urls *[]string) string {
+type cssPart int
+
+const (
+	selectorPart cssPart = iota
+	atRulePart
+	declarationPart
+)
+
+// A space before a pseudo-class or pseudo-element is a combinator.
+// Only declarations allow whitespace around a colon to disappear.
+func canonical(ctx context.Context, s string, part cssPart, urls *[]string) string {
+	decl := part == declarationPart
 	var b strings.Builder
 	gap := false
-	var last byte
-	const trim = "{};:,>+~"
+	lastDelimiter := false
+	trim := "{};,>+~"
+	if decl {
+		trim += ":"
+	}
+	nextCheck := 0
 	for i := 0; i < len(s); {
+		if i >= nextCheck {
+			if ctx.Err() != nil {
+				return ""
+			}
+			nextCheck = i + 4096
+		}
 		c := s[i]
 		if space(c) {
 			gap = true
 			i++
 			continue
 		}
-		end := atomEnd(s, i)
+		end := atomEnd(ctx, s, i)
 		if strings.HasPrefix(s[i:], "/*") {
 			i = end
 			continue
 		}
-		if gap && b.Len() > 0 && strings.IndexByte(trim, last) < 0 && strings.IndexByte(trim, c) < 0 {
+		// An escape like `\+` ends in punctuation but is part of an identifier.
+		delimiter := end == i+1 && strings.IndexByte(trim, c) >= 0
+		if gap && b.Len() > 0 && !lastDelimiter && !delimiter {
 			b.WriteByte(' ')
 		}
 		gap = false
@@ -99,7 +129,7 @@ func canonical(s string, decl bool, urls *[]string) string {
 		default:
 			b.WriteString(s[i:end])
 		}
-		last = s[end-1]
+		lastDelimiter = delimiter
 		i = end
 	}
 	v := b.String()
@@ -111,21 +141,21 @@ func canonical(s string, decl bool, urls *[]string) string {
 
 // URL values stay separate from the lookup key. A cached rule can be served
 // at several origins or wp-env mount points.
-func ruleKey(at []string, selector, body string) cssRule {
+func ruleKey(ctx context.Context, at []string, selector, body string) cssRule {
 	var r cssRule
 	var b strings.Builder
 	for _, a := range at {
-		b.WriteString(canonical(a, false, &r.urls))
+		b.WriteString(canonical(ctx, a, atRulePart, &r.urls))
 		b.WriteByte(0)
 	}
-	b.WriteString(canonical(selector, false, &r.urls))
+	b.WriteString(canonical(ctx, selector, selectorPart, &r.urls))
 	b.WriteByte(0)
-	b.WriteString(canonical(body, true, &r.urls))
+	b.WriteString(canonical(ctx, body, declarationPart, &r.urls))
 	r.key = b.String()
 	return r
 }
 
-func locateCSS(s string, emit func(cssRule) bool) bool {
+func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) bool {
 	type frame struct {
 		prelude          string
 		start, line, col int
@@ -136,9 +166,16 @@ func locateCSS(s string, emit func(cssRule) bool) bool {
 	start, line, col := 0, 1, 1
 	lineAt, colAt := 1, 1
 	parens := 0
+	nextCheck := 0
 	for i := 0; i < len(s); {
+		if i >= nextCheck {
+			if ctx.Err() != nil {
+				return false
+			}
+			nextCheck = i + 4096
+		}
 		c := s[i]
-		end := atomEnd(s, i)
+		end := atomEnd(ctx, s, i)
 		if i == start && (space(c) || strings.HasPrefix(s[i:], "/*")) {
 			start = end
 		} else if i == start {
@@ -165,24 +202,28 @@ func locateCSS(s string, emit func(cssRule) bool) bool {
 				}
 				start = end
 			case '}':
-				if len(stack) > 0 {
-					f := stack[len(stack)-1]
-					stack = stack[:len(stack)-1]
-					if f.at {
-						chain = chain[:len(chain)-1]
-					} else if len(stack) == len(chain) && f.prelude != "" {
-						rule := ruleKey(chain, f.prelude, s[f.start:i])
-						rule.line = f.line
-						rule.column = f.col
-						if !emit(rule) {
-							return false
-						}
+				if len(stack) == 0 {
+					return false
+				}
+				f := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				if f.at {
+					chain = chain[:len(chain)-1]
+				} else if len(stack) == len(chain) && f.prelude != "" {
+					rule := ruleKey(ctx, chain, f.prelude, s[f.start:i])
+					rule.line = f.line
+					rule.column = f.col
+					if ctx.Err() != nil || !emit(rule) {
+						return false
 					}
 				}
 				start = end
 			}
 		}
-		for _, r := range s[i:end] {
+		for offset, r := range s[i:end] {
+			if offset > 0 && offset%4096 == 0 && ctx.Err() != nil {
+				return false
+			}
 			if r == '\n' {
 				line++
 				col = 1
@@ -192,5 +233,5 @@ func locateCSS(s string, emit func(cssRule) bool) bool {
 		}
 		i = end
 	}
-	return len(stack) == 0 && parens == 0
+	return len(stack) == 0 && parens == 0 && ctx.Err() == nil
 }

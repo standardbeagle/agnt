@@ -6,8 +6,8 @@ const hint = {setting: 'config.annotate = true', file: 'config/development.rb'};
 let rt;
 afterEach(() => rt?.close());
 
-async function boot() {
-  rt = await loadIndicator();
+async function boot(opts) {
+  rt = await loadIndicator(opts);
   rt.sockets.forEach(s => s.open());
   rt.ind.togglePanel(true);
   const attach = () => rt.ind.addAttachment('element', {selector: '.card', tag: 'div', markup: {hint}});
@@ -30,14 +30,25 @@ it('renders once above the message and copies only the setting', async () => {
   expect(writeText).toHaveBeenCalledWith(hint.setting);
 });
 
-it('remembers dismissal for this origin and setting after remount', async () => {
+it('remembers dismissal for this origin and setting in a fresh module', async () => {
   const buttons = await boot();
   buttons('Dismiss')[0].click();
-  expect(rt.win.localStorage.getItem('agnt:provenance-hint-dismissed:http://proxy.test:' + hint.setting)).toBe('1');
-  rt.ind.togglePanel(false);
-  rt.ind.togglePanel(true);
-  expect(buttons('Dismiss')).toHaveLength(0);
+  const saved = {...rt.win.localStorage};
+  expect(saved['agnt:provenance-hint-dismissed:http://proxy.test:' + hint.setting]).toBe('1');
+  rt.close();
+  const fresh = await boot({before(win) { Object.assign(win.localStorage, saved); }});
+  expect(fresh('Dismiss')).toHaveLength(0);
   expect(rt.win.__devtool_provenance.hintRow({hint: {...hint, setting: 'another'}})).toBeTruthy();
+});
+
+it('shows one message for repeated clipboard failures', async () => {
+  const buttons = await boot();
+  const copy = buttons('Copy')[0];
+  const writeText = vi.fn().mockRejectedValue(new Error('blocked'));
+  Object.defineProperty(rt.win.navigator, 'clipboard', {value: {writeText}});
+  await Promise.all([copy.onclick(), copy.onclick()]);
+  expect(writeText).toHaveBeenCalledTimes(2);
+  expect(copy.parentNode.textContent.match(/Clipboard unavailable/g)).toHaveLength(1);
 });
 
 it('Ask AI to add it drafts without sending or clearing attachments', async () => {

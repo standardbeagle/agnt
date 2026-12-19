@@ -1,0 +1,21 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "theme": {
+      "status": "inferred",
+      "method": "wp-theme-assets",
+      "reason": "no theme asset on this page; assumed this repository's theme",
+      "path": "wp-content/themes/acme"
+    },
+    "enclosing": {
+      "status": "inferred",
+      "method": "wp-hierarchy",
+      "reason": "template hierarchy; template_include can change it",
+      "chain": [
+        "wp-content/themes/acme/single.php"
+      ]
+    }
+  }
+}

@@ -128,7 +128,7 @@ func wpCheckClaim(t *testing.T, label string, got, want Claim) {
 	if err := got.Validate(); err != nil {
 		t.Errorf("%s: %v", label, err)
 	}
-	ok := got.Status == want.Status && got.Method == want.Method &&
+	ok := matchesExpectedSearch(got.Search, want.Search) && got.Status == want.Status && got.Method == want.Method &&
 		got.Path == want.Path && slices.Equal(got.Chain, want.Chain) &&
 		strings.Contains(strings.ToLower(got.Reason), want.Reason) &&
 		got.Pointer == want.Pointer && slices.Equal(got.Variations, want.Variations) &&

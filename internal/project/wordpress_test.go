@@ -83,3 +83,13 @@ func TestDetect_WPLocalStacks(t *testing.T) {
 	}
 	require.Empty(t, wpDetect(t, map[string]string{"wp-config.php": ""}, "full").Servers)
 }
+
+func TestDetect_WordPressChildBlockPrecedence(t *testing.T) {
+	for _, parent := range []bool{true, false} {
+		tree := map[string]string{"style.css": wpStyle + "\nTemplate: ipsum", "templates/index.html": ""}
+		if parent {
+			tree["ipsum/style.css"] = wpStyle
+		}
+		require.Equal(t, "true", wpDetect(t, tree, "theme").Metadata["wp_block_theme"])
+	}
+}

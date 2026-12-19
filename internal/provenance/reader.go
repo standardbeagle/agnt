@@ -28,6 +28,8 @@ const (
 	// A classic assignment may live in another subdirectory. It is stat-only,
 	// never a reason to index arbitrary PHP under a theme.
 	assignedPHP
+	templateHeader
+	hierarchyPHP
 )
 
 type limits struct{ files, bytes, entries int }
@@ -89,6 +91,15 @@ func (r Reader) eligible(rel string, op Op) bool {
 			if s == "style.css" || s == "theme.json" || path.Dir(s) == "styles" && path.Ext(s) == ".json" {
 				return true
 			}
+		case hierarchyPHP:
+			if path.Ext(s) == ".php" && (path.Dir(s) == "." || assignablePHP(s)) {
+				return true
+			}
+		case templateHeader:
+			// WordPress searches the theme root and one directory deep.
+			if assignablePHP(s) {
+				return true
+			}
 		case assignedPHP:
 			return path.Ext(s) == ".php"
 		case Template:
@@ -107,6 +118,17 @@ func (r Reader) eligible(rel string, op Op) bool {
 	}
 	return false
 }
+func assignablePHP(s string) bool {
+	if path.Ext(s) != ".php" || strings.Count(s, "/") > 1 || strings.HasPrefix(s, "template-parts/") || strings.HasPrefix(s, "patterns/") {
+		return false
+	}
+	switch path.Base(s) {
+	case "functions.php", "header.php", "footer.php":
+		return false
+	}
+	return true
+}
+
 func cssExt(s string) bool {
 	switch path.Ext(s) {
 	case ".css", ".scss", ".sass", ".less":
@@ -151,7 +173,7 @@ func (r Reader) check(rel string, op Op) (string, fs.FileInfo, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if !r.eligible(resolved, op) || (op == Config || op == assignedPHP) && resolved != rel {
+	if !r.eligible(resolved, op) || (op == Config || op == assignedPHP || op == templateHeader) && resolved != rel {
 		return "", nil, ErrNotEligible
 	}
 	st, err := os.Stat(filepath.Join(r.Root, resolved))
@@ -188,7 +210,7 @@ func (r Reader) read(ctx context.Context, rel string, op Op, n int) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	header := op == Config && path.Base(rel) == "style.css"
+	header := op == templateHeader || op == Config && path.Base(rel) == "style.css"
 	if !header && st.Size() > int64(n) {
 		return nil, ErrCap
 	}
@@ -261,9 +283,18 @@ func (r Reader) listNames(roots []string, op Op) ([]string, Search) {
 	return names, s
 }
 func (r Reader) list(ctx context.Context, roots []string, op Op) ([]file, Search) {
+	return r.enumerate(ctx, roots, op, nil)
+}
+
+// Filter before applying file and byte budgets so sources the locator
+// cannot compare consume only the directory enumeration budget.
+func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept func(string) bool) ([]file, Search) {
 	l := r.project()
 	r.layout = &l
-	cap := defaults[op]
+	cap := defaults[Template]
+	if op == CSS {
+		cap = defaults[CSS]
+	}
 	if r.limit != nil {
 		cap = *r.limit
 	}
@@ -306,7 +337,7 @@ func (r Reader) list(ctx context.Context, roots []string, op Op) ([]file, Search
 				walk(rel)
 				continue
 			}
-			if !r.eligible(rel, op) {
+			if !r.eligible(rel, op) || accept != nil && !accept(rel) {
 				continue
 			}
 			_, st, err := r.check(rel, op)
@@ -318,11 +349,15 @@ func (r Reader) list(ctx context.Context, roots []string, op Op) ([]file, Search
 			if s.Total != nil {
 				(*s.Total)++
 			}
-			if len(files) >= cap.files || st.Size() > int64(cap.bytes) {
+			size := st.Size()
+			if op == hierarchyPHP {
+				size = min(size, 8192)
+			}
+			if len(files) >= cap.files || size > int64(cap.bytes) {
 				s.Complete = false
 				continue
 			}
-			cap.bytes -= int(st.Size())
+			cap.bytes -= int(size)
 			files = append(files, file{rel, int(st.Size()), st.ModTime()})
 		}
 	}

@@ -1738,6 +1738,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	widths := widthLines()
 	if re != nil && re.NewRule {
 		fmt.Fprintf(&b, "style-new-rule: %s (matches %d %s; the user chose this selector)\n", selector, matches, elemWord)
+		writeProvenance(&b, att)
 		if scope != "" {
 			fmt.Fprintf(&b, "  scope: %s\n", scope)
 		}
@@ -1882,12 +1883,55 @@ func markupLocations(c *provenance.Claim) string {
 	return strings.Join(locations, ", ")
 }
 
+func markupPartialSearch(c *provenance.Claim, reason string) string {
+	files := strconv.Itoa(c.Search.Searched)
+	if c.Search.Total != nil {
+		files += " of " + strconv.Itoa(*c.Search.Total)
+	}
+	hits := "no matches"
+	if c.Count == 1 {
+		hits = "one candidate"
+	} else if c.Count > 1 {
+		hits = fmt.Sprintf("%d candidates", c.Count)
+	}
+	if reason != "" {
+		reason = ": " + reason
+	}
+	result := hits + " in the " + files + " files searched (search incomplete" + reason + ")"
+	if len(c.Items) > 0 {
+		result += ": " + markupLocations(c)
+	}
+	return result
+}
+
 func formatMarkupLine(m provenance.Markup) string {
 	var parts []string
 	e, f, l, t := m.Enclosing, m.File, m.Line, m.Theme
 	content := m.Content != nil && m.Content.Source != nil
-	switch {
-	case content:
+	seen := map[string]bool{}
+	reasonOnce := func(reason string) string {
+		if seen[reason] {
+			return ""
+		}
+		seen[reason] = true
+		return reason
+	}
+	addReason := func(reason, prefix string) {
+		if reasonOnce(reason) != "" {
+			parts = append(parts, prefix+reason)
+		}
+	}
+	candidates := func(label string, c *provenance.Claim) string {
+		reason := reasonOnce(c.Reason)
+		if reason != "" {
+			reason = " (" + reason + ")"
+		}
+		return fmt.Sprintf("%s candidates (%d): %s%s", label, c.Count, markupLocations(c), reason)
+	}
+	if t != nil && t.Path != "" && strings.Contains(t.Reason, "assumed this repository's theme") {
+		addReason(t.Reason, "")
+	}
+	if content {
 		post := "a post"
 		if id := m.Content.Source.ID; id > 0 {
 			post = "post " + strconv.Itoa(id)
@@ -1895,17 +1939,23 @@ func formatMarkupLine(m provenance.Markup) string {
 			post += " in a query loop"
 		}
 		parts = append(parts, "inside the post-content output of "+post+" (database); edit it in the block editor, or in the block or plugin that renders it")
+	}
+	switch {
+	case e != nil && e.Search != nil && !e.Search.Complete:
+		parts = append(parts, "Template search: "+markupPartialSearch(e, reasonOnce(e.Reason)))
 	case e != nil && e.Method == "wp-hierarchy" && len(e.Chain) > 0:
 		parts = append(parts, "template "+e.Chain[0]+", inferred from the template hierarchy; a plugin can change it through template_include")
 	case e != nil && len(e.Items) > 0:
-		parts = append(parts, fmt.Sprintf("template candidates (%d): %s (%s)", e.Count, markupLocations(e), e.Reason))
+		parts = append(parts, candidates("template", e))
 	case e != nil && e.Status == provenance.NotFound:
-		parts = append(parts, e.Reason)
+		addReason(e.Reason, "")
 	case t != nil && t.Path == "":
-		if len(t.Items) > 0 {
-			parts = append(parts, fmt.Sprintf("theme candidates (%d): %s (%s)", t.Count, markupLocations(t), t.Reason))
+		if t.Search != nil && !t.Search.Complete {
+			parts = append(parts, "Theme search: "+markupPartialSearch(t, reasonOnce(t.Reason)))
+		} else if len(t.Items) > 0 {
+			parts = append(parts, candidates("theme", t))
 		} else {
-			parts = append(parts, t.Reason)
+			addReason(t.Reason, "")
 		}
 	}
 	if h := m.Hint; h != nil {
@@ -1916,13 +1966,13 @@ func formatMarkupLine(m provenance.Markup) string {
 		how := f.Method
 		if how == "rails-annotation" {
 			how = "Rails view annotation: the element is in this file's output"
-		} else if f.Status == provenance.Inferred {
+		} else if f.Status == provenance.Inferred && reasonOnce(f.Reason) != "" {
 			how = "inferred: " + f.Reason
 		}
 		description := f.Path + " (" + how + ")"
-		if l != nil && l.Count == 1 && len(l.Items) == 1 && l.Items[0].Line > 0 {
+		if l != nil && (l.Search == nil || l.Search.Complete) && l.Count == 1 && len(l.Items) == 1 && l.Items[0].Line > 0 {
 			description += fmt.Sprintf(", likely line %d (text match, 1 match)", l.Items[0].Line)
-		} else if l != nil && l.Status == provenance.NotFound {
+		} else if l != nil && (l.Search == nil || l.Search.Complete) && l.Status == provenance.NotFound {
 			description += "; no line found by text match"
 		}
 		if e != nil && len(e.Chain) > 1 {
@@ -1933,19 +1983,21 @@ func formatMarkupLine(m provenance.Markup) string {
 			description += "; inside " + strings.Join(parents, " ← ")
 		}
 		parts = append(parts, description)
+	case f != nil && f.Search != nil && !f.Search.Complete:
+		parts = append(parts, "Text search: "+markupPartialSearch(f, reasonOnce(f.Reason)))
 	case f != nil && f.Count == 1:
 		parts = append(parts, "Element likely in "+markupLocations(f)+" (text match, 1 of 1)")
 	case f != nil && f.Count > 1:
 		parts = append(parts, fmt.Sprintf("Text search found %d candidates: %s", f.Count, markupLocations(f)))
 	case f != nil && !content:
-		parts = append(parts, "not found — "+f.Reason)
+		addReason(f.Reason, "not found — ")
 	}
-	for _, c := range []*provenance.Claim{t, e, f, l} {
-		if c != nil && c.Search != nil && !c.Search.Complete {
-			parts = append(parts, "Partial search: "+c.Reason)
-		}
+	if l != nil && l.Search != nil && !l.Search.Complete {
+		parts = append(parts, "Line search: "+markupPartialSearch(l, reasonOnce(l.Reason)))
 	}
-	parts = append(parts, m.Notes...)
+	for _, note := range m.Notes {
+		addReason(note, "")
+	}
 	if len(parts) == 0 {
 		return ""
 	}
@@ -1969,7 +2021,13 @@ func writeProvenance(b *strings.Builder, att attachmentInfo) {
 			b.WriteString("  " + line + "\n")
 		}
 	}
-	if att.Type != "element" || att.RawData["tokens"] == nil {
+	if att.Type != "element" {
+		return
+	}
+	if reason := getStr(att.RawData, "tokenLookupError"); reason != "" {
+		fmt.Fprintf(b, "  tokens: not checked — %s\n", reason)
+	}
+	if att.RawData["tokens"] == nil {
 		return
 	}
 	var tokens []attachmentToken
@@ -1991,8 +2049,29 @@ func writeProvenance(b *strings.Builder, att attachmentInfo) {
 			}
 			value += " = " + token.Declared + " (inferred, origin unknown)"
 		}
+		if c.Search != nil && !c.Search.Complete {
+			value = markupPartialSearch(&c, c.Reason)
+		} else if len(c.Items) > 0 {
+			value += "; candidates: " + markupLocations(&c)
+		}
+		other := c.Variations[:0]
+		for _, v := range c.Variations {
+			if v.Path != c.Path || v.Line != c.Line {
+				other = append(other, v)
+			}
+		}
+		if n := len(other); n > 0 {
+			var variations []string
+			for _, v := range other[:min(n, 3)] {
+				variations = append(variations, fmt.Sprintf("%s:%d = %s", v.Path, v.Line, v.Declared))
+			}
+			value += "; variations: " + strings.Join(variations, ", ")
+			if n > 3 {
+				value += fmt.Sprintf(", +%d more", n-3)
+			}
+		}
 		if token.ComputedMatches != nil && !*token.ComputedMatches {
-			value += "; the active value differs from this file: a child theme, style variation or Site Editor change overrides it"
+			value += "; the active value differs from this file; a child theme, style variation or Site Editor change may override it"
 		}
 		fmt.Fprintf(b, "  tokens: %s — %s\n", token.Name, value)
 	}

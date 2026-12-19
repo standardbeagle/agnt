@@ -660,22 +660,29 @@ the server served** (the origin). Only the second earns `mapped`.
    `/static/…` (Django, but finder precedence is unknown, so never more than
    `inferred`), `/assets/…` with the pipeline's digest removed (Propshaft,
    Sprockets).
-3. It tokenises each candidate file with the same locator (comments skipped,
-   strings kept intact) and compares the rule **token by token**: runs of
-   whitespace collapse to one space, and whitespace is dropped only next to
-   `{`, `}`, `;`, `:`, `,`, `>`, `+` and `~`, so a descendant combinator
-   (`.card .title`) never equals a compound selector (`.card.title`); hex
-   colours compare case-insensitively; one
-   trailing `;` before `}` ignored, and `url(…)` arguments resolved against
-   their own stylesheet and compared as **full paths** after removing the
+3. It tokenises each plain CSS file with the same locator (comments skipped,
+   strings kept intact) and compares selectors, at-rule preludes and
+   declarations separately. Runs of whitespace collapse to one space.
+   Whitespace next to `{`, `}`, `;`, `,`, `>`, `+` and `~` is dropped.
+   Only declarations also drop whitespace next to `:`. In selectors,
+   `.card :hover` and `.card ::before` select descendants, so they must
+   stay distinct from `.card:hover` and `.card::before`, just as
+   `.card .title` stays distinct from `.card.title`.
+   Hex colours compare case-insensitively. The comparison ignores one
+   trailing `;` before `}`. It resolves `url(…)` arguments against
+   their own stylesheet and compares them as **full paths** after removing the
    detected pipeline's digest from the file name. Digest forms are those the
    fixture goldens show for Propshaft and Sprockets; a served name with a
    hyphenated suffix of another form gives `not_found: unknown asset digest
    form in <url>`, never a plain "rule not found", and the weekly
    newest-release job (§ 8) refreshes the forms. Selector, at-rule chain and every declaration must be equal.
-   Other minifier rewrites (`0.5` → `.5`, quote changes) are not normalised:
-   a served `.min.css` with an unminified sibling is `candidates` with the
-   note "the served file is minified; its source is probably <sibling>".
+   The plain CSS locator skips preprocessor sources and reports their count
+   separately from files it could not parse. Other minifier rewrites
+   (`0.5` → `.5`, quote changes) are not normalised. If the served
+   `.min.css` has an unminified sibling and the only match is the served
+   file itself, or there are no matches, agnt reports `candidates` with
+   "the served file is minified; its source is probably <sibling>".
+   Multiple occurrences and matches in other files take precedence.
 4. The result:
    - one occurrence, in the **preferred file**, on a stack whose documented
      URL-to-file rule is direct (WordPress theme and plugin files, ASP.NET

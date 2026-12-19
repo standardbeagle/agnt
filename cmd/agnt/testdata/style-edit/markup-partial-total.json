@@ -1,0 +1,25 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "file": {
+      "status": "candidates",
+      "method": "text-match",
+      "reason": "file cap reached",
+      "items": [
+        {
+          "path": "wp-content/themes/acme/parts/card.php",
+          "line": 9,
+          "score": 5
+        }
+      ],
+      "count": 1,
+      "search": {
+        "complete": false,
+        "searched": 8,
+        "total": 23
+      }
+    }
+  }
+}

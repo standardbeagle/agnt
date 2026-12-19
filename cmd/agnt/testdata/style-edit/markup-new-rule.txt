@@ -1,0 +1,1 @@
+  markup: template single.php, inferred from the template hierarchy; a plugin can change it through template_include

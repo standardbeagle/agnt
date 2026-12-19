@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {readFileSync} from 'node:fs';
+import {readFileSync, writeFileSync, readdirSync} from 'node:fs';
 import {afterEach, expect, it, vi} from 'vitest';
 import {loadModules, loadIndicator} from './load-bundle.js';
 
@@ -8,6 +8,10 @@ const expected = JSON.parse(read('expected.json'));
 const siteNote = 'a Site Editor customisation, if any, overrides this file';
 let rt;
 afterEach(() => { rt?.close(); vi.useRealTimers(); });
+
+const jsonResponse = value => new Response(JSON.stringify(value), {
+  headers: {'Content-Type':'application/json; charset=UTF-8'}
+});
 
 function boot(page = 'single', theme = 'block', options = {}) {
   const dir = 'agnt-fixture-' + theme;
@@ -20,12 +24,20 @@ function boot(page = 'single', theme = 'block', options = {}) {
     calls.push(data);
     const {action, request_id} = data;
     if (action === options.stall) return;
+    if (action === options.fail) {
+      receive({type:'provenance_response', request_id, error:action + ' unavailable'});
+      return;
+    }
     let result;
     if (action === 'context') result = {stack:'wordpress', layout:'full', themes:[{dir:fixture.theme.path, block:theme === 'block'}], plugins:[]};
     if (action === 'theme') result = fixture.theme;
     if (action === 'hierarchy') result = options.hierarchy || {...fixture.pages[page].enclosing, notes:theme === 'block' ? [siteNote] : undefined};
     if (action === 'text_match') result = fixture.files.generic;
     if (action === 'token') {
+      if (data.params.name === options.failToken) {
+        receive({type:'provenance_response', request_id, error:'token unavailable'});
+        return;
+      }
       const {declared, ...claim} = fixture.tokens[data.params.name] || {status:'not_found', method:'wp-theme-json', reason:'WordPress default or generated preset', declared:''};
       result = {claim, declared};
     }
@@ -35,15 +47,14 @@ function boot(page = 'single', theme = 'block', options = {}) {
     const url = new URL(raw);
     const route = url.searchParams.get('rest_route') || url.pathname;
     const type = route.split('/').pop().replace(/^agnt_/, '');
-    return {
-      ok: !options.failure && type !== 'note',
-      json: async () => JSON.parse(golden((route.includes('/types/') ? 'type-' + type : page) + '.json'))
-    };
+    if (options.failure || type === 'note') return new Response(null, {status:404});
+    return jsonResponse(JSON.parse(golden((route.includes('/types/') ? 'type-' + type : page) + '.json')));
   });
   rt = loadModules(['shadow-root', 'provenance'], {
     html: golden(page + '.html'), url:'http://wp.test/',
     before(win) {
       win.fetch = fetch;
+      win.TextDecoder = TextDecoder;
       win.__devtool_core = {onMessage: fn => { receive = fn; }, send};
     }
   });
@@ -95,8 +106,8 @@ it('omits an ID inside a query loop and recognises the posts page', async () => 
 it('honours discovered plain REST roots and normalises default templates', async () => {
   const {pick, doc, params, fetch} = boot('front');
   doc.querySelector('link[rel="https://api.w.org/"]').href = '/sub/?rest_route=/';
-  fetch.mockImplementationOnce(async () => ({ok:true,json:() => ({rest_namespace:'wp/v2', rest_base:'pages'})}))
-    .mockImplementationOnce(async () => ({ok:true,json:() => ({slug:'lorem',template:'default'})}));
+  fetch.mockImplementationOnce(async () => jsonResponse({rest_namespace:'wp/v2', rest_base:'pages'}))
+    .mockImplementationOnce(async () => jsonResponse({slug:'lorem',template:'default'}));
   await pick();
   expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get('rest_route'))).toEqual(['/wp/v2/types/page','/wp/v2/pages/101']);
   expect(params('hierarchy')[0].input).toMatchObject({is_front_page:true, template:'', template_known:true});
@@ -145,7 +156,11 @@ it('bounds the whole lookup to five seconds', async () => {
   const {pick} = boot('single','block',{stall:'hierarchy'});
   const result = pick();
   await vi.advanceTimersByTimeAsync(5000);
-  expect((await result).file.reason).toBe('provenance did not finish within 5s');
+  const markup = await result;
+  expect(markup.enclosing).toMatchObject({status:'not_found',method:'wp-hierarchy',reason:'provenance did not finish within 5s'});
+  expect(markup.theme.path).toBeTruthy();
+  expect(markup.file.method).toBe('text-match');
+  expect(markup.content.source.id).toBe(103);
 });
 
 it('compares computed token values, reports mismatches and caps lookups', async () => {
@@ -171,16 +186,21 @@ it('compares computed token values, reports mismatches and caps lookups', async 
   expect(params('token')).toHaveLength(20);
 });
 
-it.each([false,true])('attaches before resolution and Send waits once (timeout %s)', async stalled => {
+it.each(['success','markup timeout','token failure','token timeout'])('Send waits once and preserves settled claims: %s', async mode => {
+  const stalled = mode === 'markup timeout';
   rt = await loadIndicator({html:'<body><article id="entry">Lorem</article></body>'});
   const {win,root,ind,sockets} = rt;
   sockets.forEach(s => s.open());
   ind.togglePanel(true);
   win.document.elementFromPoint = () => win.document.querySelector('article');
-  const file = {status:'not_found',method:'text-match',reason:'no matches'};
+  const markup = {enclosing:{status:'inferred', method:'wp-hierarchy', chain:['single.php'], reason:'template hierarchy'}};
   let complete;
   win.__devtool_provenance.forElement = () => new Promise(resolve => { complete = resolve; });
-  win.__devtool_provenance.tokensFor = async () => [];
+  win.__devtool_provenance.tokensFor = async () => {
+    if (mode === 'token failure') throw new Error('token failed');
+    if (mode === 'token timeout') return new Promise(() => {});
+    return [];
+  };
   const button = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Element');
   button.click();
   const overlay = root.lastElementChild;
@@ -196,13 +216,16 @@ it.each([false,true])('attaches before resolution and Send waits once (timeout %
   const sent = () => sockets.flatMap(s => s.sent).filter(m => m.type === 'panel_message');
   await vi.advanceTimersByTimeAsync(4999);
   expect(sent()).toHaveLength(0);
-  if (!stalled) complete({file});
+  if (!stalled) complete(markup);
   await vi.advanceTimersByTimeAsync(1);
   expect(sent()).toHaveLength(1);
   const payload = sent()[0].data.payload;
-  const reason = stalled ? 'provenance did not finish within 5s' : 'no matches';
-  expect(payload.message).toContain('  markup: not found — ' + reason);
-  expect(payload.attachments[0].data).toMatchObject({markup:{file:{reason}},tokens:[]});
+  const reason = 'provenance did not finish within 5s';
+  expect(payload.message).toContain(stalled ? '  markup: not found — ' + reason : '  markup: template single.php');
+  const diagnostic = mode === 'token timeout' ? reason : mode === 'token failure' ? 'token failed' : '';
+  expect(payload.message.split('\n').filter(line => line.startsWith('  tokens:'))).toEqual(
+    diagnostic ? ['  tokens: not checked — ' + diagnostic] : []);
+  expect(payload.attachments[0].data).toMatchObject({markup:stalled ? {file:{reason}} : markup, tokens:[]});
 });
 
 it('retries after a disconnected transport without a reload', async () => {
@@ -210,4 +233,167 @@ it('retries after a disconnected transport without a reload', async () => {
   send.mockReturnValueOnce(false);
   expect((await pick()).file.reason).toContain('not connected');
   expect((await pick()).enclosing.status).toBe('inferred');
+});
+
+it.each(['foreign origin','foreign response','redirect','oversize','traversal','namespace','non-JSON'])('falls back to canonical on %s', async fault => {
+  const {pick, doc, params, fetch} = boot();
+  doc.querySelector('link[rel="canonical"]').href = '/fallback/';
+  if (fault === 'foreign origin') doc.querySelector('link[rel="https://api.w.org/"]').href = 'https://foreign.test/';
+  if (fault === 'foreign response') {
+    const response = jsonResponse({rest_namespace:'wp/v2', rest_base:'posts'});
+    Object.defineProperty(response, 'url', {value:'https://foreign.test/types/post'});
+    fetch.mockResolvedValueOnce(response);
+  }
+  if (fault === 'redirect') fetch.mockRejectedValueOnce(new TypeError('redirect'));
+  if (fault === 'oversize') {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"rest_namespace":"wp/v2","rest_base":"posts"}'));
+        controller.enqueue(new Uint8Array(256 * 1024).fill(32));
+        // Leave the stream open. The reader must stop at the cap without waiting for EOF.
+      }
+    });
+    fetch.mockResolvedValueOnce(new Response(body, {headers:{'Content-Type':'application/json'}}));
+  }
+  if (fault === 'traversal') fetch.mockResolvedValueOnce(jsonResponse({rest_namespace:'wp/v2', rest_base:'../posts'}));
+  if (fault === 'namespace') fetch.mockResolvedValueOnce(jsonResponse({rest_namespace:'wp/../v2', rest_base:'posts'}));
+  if (fault === 'non-JSON') fetch.mockResolvedValueOnce(new Response('{"rest_namespace":"wp/v2","rest_base":"posts"}'));
+  await pick();
+  expect(fetch).toHaveBeenCalledTimes(fault === 'foreign origin' ? 0 : 1);
+  for (const [, init] of fetch.mock.calls) expect(init.redirect).toBe('error');
+  if (fault === 'oversize') expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(params('hierarchy')[0].input).toMatchObject({slug:'fallback', slug_inferred:true, template_known:false});
+});
+
+it('limits theme evidence to stylesheet, script and image assets on the site and its declared content origin', async () => {
+  const {pick, doc, params, fetch} = boot();
+  fetch.mockResolvedValueOnce(jsonResponse({content_url:'https://cdn.test/wp-content/'}));
+  doc.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="https://cdn.test/wp-content/themes/local/style.css">');
+  doc.head.insertAdjacentHTML('beforeend', '<link rel="canonical" href="/themes/unrelated/page"><link rel="preload" href="/themes/unrelated/style.css">' +
+    '<link rel="stylesheet" href="https://foreign.test/themes/unrelated/style.css"><script src="/themes/local/app.js?v=1"></script>');
+  doc.body.insertAdjacentHTML('beforeend','<img src="/themes/local/logo.png"><img src="https://foreign.test/themes/unrelated/logo.png">');
+  await pick();
+  const urls = params('theme')[0].asset_urls;
+  expect(urls.join(' ')).not.toContain('unrelated');
+  expect(fetch.mock.calls[0][0]).toBe('http://wp.test/wp-json/?_fields=content_url');
+  expect(urls).toEqual(expect.arrayContaining(['http://wp.test/themes/local/app.js','http://wp.test/themes/local/logo.png',
+    'https://cdn.test/wp-content/themes/local/style.css']));
+});
+
+it('keeps inline block presets when another token fails', async () => {
+  const bad = '--wp--preset--spacing--bad';
+  const {api, element} = boot('single','block',{failToken:bad});
+  const el = element('content');
+  el.setAttribute('style','padding:var(--wp--preset--spacing--bad); color:var(--wp--preset--color--ink)');
+  const tokens = await api.tokensFor(el);
+  expect(tokens.find(t => t.name === bad).claim).toMatchObject({status:'not_found', reason:'token unavailable'});
+  expect(tokens.find(t => t.name === '--wp--preset--color--ink').declared).toBe('#254065');
+});
+
+it('captures browser inputs for every marked WordPress element', async () => {
+  const root = new URL('../../../../testdata/stacks/wordpress/', import.meta.url);
+  const inputs = {};
+  for (const theme of Object.keys(expected)) {
+    inputs[theme] = {};
+    const pages = readdirSync(new URL('golden/' + theme + '/', root)).filter(f => f.endsWith('.html')).sort();
+    for (const file of pages) {
+      const page = file.slice(0, -5);
+      const {doc, win, api, params} = boot(page, theme.slice('agnt-fixture-'.length));
+      const elements = [];
+      for (const el of doc.querySelectorAll('[data-agnt-fixture]')) {
+        // Clear the page cache so identical query-loop cards each send evidence.
+        win.dispatchEvent(new win.PopStateEvent('popstate'));
+        await api.forElement(el);
+        expect(params('text_match')).toHaveLength(elements.length + 1);
+        expect(params('hierarchy')).toHaveLength(elements.length + 1);
+        expect(params('hierarchy').at(-1)).toEqual(params('hierarchy')[0]);
+        const match = params('text_match').at(-1);
+        expect(Object.keys(match)).toEqual(['tokens']); // Go replays an unscoped search.
+        elements.push({name:el.dataset.agntFixture, tokens:match.tokens});
+      }
+      inputs[theme][page] = {...params('hierarchy')[0], elements};
+      rt.close();
+    }
+  }
+  const path = new URL('browser-inputs.json', root);
+  const contents = JSON.stringify(inputs, null, 2) + '\n';
+  if (process.env.UPDATE_BROWSER_INPUTS === '1') writeFileSync(path, contents);
+  expect(readFileSync(path, 'utf8')).toBe(contents);
+});
+
+it('retains the draft and releases Send after attachment preparation rejects', async () => {
+  rt = await loadIndicator();
+  const {win,root,ind,sockets} = rt;
+  sockets.forEach(s => s.open());
+  ind.togglePanel(true);
+  const textarea = root.querySelector('#__devtool-message');
+  textarea.value = 'retry this';
+  textarea.dispatchEvent(new win.Event('input', {bubbles:true}));
+  win.__devtool_style_editor = {
+    pendingAttachments: vi.fn().mockRejectedValueOnce(new Error('mapping failed'))
+  };
+  const send = root.querySelector('.__devtool-send');
+  send.click();
+  await vi.waitFor(() => expect(ind.state.lastSendError).toContain('mapping failed'));
+  expect(textarea.value).toBe('retry this');
+  send.click();
+  expect(sockets.flatMap(s => s.sent).filter(m => m.type === 'panel_message').map(m => m.data.payload.prompt)).toEqual(['retry this']);
+});
+
+it.each(['theme','hierarchy','text_match'])('keeps independent claims after %s fails', async fail => {
+  const {pick, fixture} = boot('single','block',{fail});
+  const result = await pick();
+  const miss = method => ({status:'not_found', method, reason:fail + ' unavailable'});
+  expect(result.theme).toEqual(fail === 'theme' ? miss('wp-theme-assets') : fixture.theme);
+  expect(result.enclosing).toEqual(fail === 'text_match' ? fixture.pages.single.enclosing : miss('wp-hierarchy'));
+  expect(result.file).toEqual(fail === 'text_match' ? miss('text-match') : fixture.files.generic);
+  expect(result.content.source).toEqual({kind:'wp-post',id:103});
+  expect(result.notes).toContain('post-content output can include dynamic blocks and plugin filters');
+});
+
+it.each([true,false])('normalises the custom theme content path (REST declaration %s)', async declared => {
+  const {doc, fetch, pick, params} = boot();
+  for (const el of doc.querySelectorAll('link[rel="stylesheet"],script[src],img[src]')) el.remove();
+  doc.head.insertAdjacentHTML('beforeend','<link rel="stylesheet" href="/content/themes/example/main.css?ver=42#x">');
+  if (declared) doc.head.insertAdjacentHTML('beforeend','<script src="/another/themes/sample/app.js"></script>');
+  fetch.mockResolvedValueOnce(jsonResponse(declared ? {content_url:'http://wp.test/content/'} : {home:'http://wp.test'}));
+  await pick();
+  const evidence = params('theme')[0];
+  expect(evidence.content_base).toBe('/content');
+  expect(evidence.asset_urls).toContain('http://wp.test/content/themes/example/main.css');
+});
+
+it('collapses indentation before taking 80 characters and ignores a malformed canonical', async () => {
+  const {doc, element, pick, params} = boot('single','block',{failure:true});
+  doc.querySelector('link[rel="canonical"]').href = 'http://[';
+  element('content').textContent = ' '.repeat(100) + 'Lorem' + '\n\t'.repeat(60) + 'ipsum aliquam';
+  const result = await pick();
+  expect(params('text_match')[0].tokens.phrases).toEqual(['lorem ipsum aliquam']);
+  expect(params('hierarchy')[0].input.slug).toBe('');
+  expect(result.enclosing.status).toBe('inferred');
+});
+
+it('reads attachment MIME from the guarded media endpoint', async () => {
+  const {doc, fetch, pick, params} = boot();
+  doc.body.className = 'attachment attachment-jpeg postid-103';
+  fetch.mockResolvedValueOnce(jsonResponse({mime_type:'image/jpeg'}))
+    .mockResolvedValueOnce(jsonResponse({rest_namespace:'wp/v2', rest_base:'media'}));
+  await pick();
+  expect(fetch.mock.calls[0]).toEqual(['http://wp.test/wp-json/wp/v2/media/103?_fields=mime_type',
+    expect.objectContaining({redirect:'error',credentials:'omit'})]);
+  expect(params('hierarchy')[0].input).toMatchObject({mime_type:'image/jpeg',post_type:'attachment',slug:'lorem'});
+});
+
+it('compares substituted declarations and leaves unresolved context unknown', async () => {
+  const {api, doc, win} = boot();
+  const el = doc.body.appendChild(doc.createElement('div'));
+  el.style.cssText = '--wp--preset--spacing--gutter:2rem; padding-left:calc(2 * var(--wp--preset--spacing--gutter))';
+  const mount = win.__devtoolGetMountRoot();
+  const append = vi.spyOn(mount, 'appendChild');
+  const tokens = await api.tokensFor(el);
+  expect(append.mock.calls.map(([probe]) => probe.style.paddingLeft)).toEqual(['calc(4rem)','calc(2rem)']);
+  expect(tokens[0].computedMatches).toBe(false);
+  el.style.paddingLeft = 'calc(var(--other) + var(--wp--preset--spacing--gutter))';
+  expect((await api.tokensFor(el))[0].computedMatches).toBeNull();
+  expect(mount.childElementCount).toBe(0);
 });

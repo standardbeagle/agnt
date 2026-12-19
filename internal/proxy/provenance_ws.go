@@ -27,19 +27,20 @@ func (ps *ProxyServer) provenanceResult(action string, params map[string]any) (a
 		return nil, errors.New("proxy has no project directory")
 	}
 	var p struct {
-		AssetURLs []string                   `json:"asset_urls"`
-		ThemeDir  string                     `json:"theme_dir"`
-		Input     *provenance.HierarchyInput `json:"input"`
-		Tokens    *provenance.Tokens         `json:"tokens"`
-		Scope     []string                   `json:"scope"`
-		Name      string                     `json:"name"`
+		ContentBase string                     `json:"content_base"`
+		AssetURLs   []string                   `json:"asset_urls"`
+		ThemeDir    string                     `json:"theme_dir"`
+		Input       *provenance.HierarchyInput `json:"input"`
+		Tokens      *provenance.Tokens         `json:"tokens"`
+		Scope       []string                   `json:"scope"`
+		Name        string                     `json:"name"`
 		provenance.RuleRequest
 	}
 	b, err := json.Marshal(params)
 	if err != nil || len(b) > 256<<10 || json.Unmarshal(b, &p) != nil {
 		return nil, errors.New("invalid provenance parameters or request over 256 KiB")
 	}
-	layout := provenance.Layout(ps.Path)
+	layout := provenance.CachedLayout(ps.Path)
 	switch action {
 	case "context":
 		return layout, nil
@@ -47,7 +48,7 @@ func (ps *ProxyServer) provenanceResult(action string, params map[string]any) (a
 		if p.AssetURLs == nil {
 			return nil, errors.New("theme requires asset_urls, including an empty array when no assets loaded")
 		}
-		return provenance.ThemeIdentity(p.AssetURLs, layout), nil
+		return provenance.ThemeIdentity(p.AssetURLs, layout, p.ContentBase), nil
 	case "hierarchy", "token":
 		theme, ok := layout.Theme(p.ThemeDir)
 		if !ok {

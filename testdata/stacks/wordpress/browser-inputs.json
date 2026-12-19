@@ -1,0 +1,2216 @@
+{
+  "agnt-fixture-block": {
+    "404": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "error404",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        }
+      ]
+    },
+    "assigned": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "page-template",
+          "page-template-page-wide",
+          "page",
+          "page-id-105",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "page",
+        "slug": "latum",
+        "slug_inferred": false,
+        "template": "page-wide",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "book": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "agnt_book-template-default",
+          "single",
+          "single-agnt_book",
+          "postid-106",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "agnt_book",
+        "slug": "dolor",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "category": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "archive",
+          "category",
+          "category-lorem",
+          "category-2",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "block-card"
+            ],
+            "phrases": [
+              "dolor sit amet"
+            ],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "block-card"
+            ],
+            "phrases": [
+              "dolor sit amet"
+            ],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "front": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "home",
+          "wp-singular",
+          "page-template-default",
+          "page",
+          "page-id-101",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "page",
+        "slug": "front",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": true,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "note": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "agnt_note-template-default",
+          "single",
+          "single-agnt_note",
+          "postid-107",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "agnt_note",
+        "slug": "amet",
+        "slug_inferred": true,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "page": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "page-template-default",
+          "page",
+          "page-id-104",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "page",
+        "slug": "ipsum",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "posts": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "blog",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": true
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "block-card"
+            ],
+            "phrases": [
+              "dolor sit amet"
+            ],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "block-card"
+            ],
+            "phrases": [
+              "dolor sit amet"
+            ],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "single": {
+      "theme_dir": "wp-content/themes/agnt-fixture-block",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "post-template-default",
+          "single",
+          "single-post",
+          "postid-103",
+          "single-format-standard",
+          "wp-embed-responsive",
+          "wp-theme-agnt-fixture-block"
+        ],
+        "post_type": "post",
+        "slug": "lorem",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "block-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    }
+  },
+  "agnt-fixture-classic": {
+    "404": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "error404",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        }
+      ]
+    },
+    "assigned": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "page-template",
+          "page-template-templates",
+          "page-template-full-width",
+          "page-template-templatesfull-width-php",
+          "page",
+          "page-id-105",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "page",
+        "slug": "latum",
+        "slug_inferred": false,
+        "template": "templates/full-width.php",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "book": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "agnt_book-template-default",
+          "single",
+          "single-agnt_book",
+          "postid-106",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "agnt_book",
+        "slug": "dolor",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "category": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "archive",
+          "category",
+          "category-lorem",
+          "category-2",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "front": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "home",
+          "wp-singular",
+          "page-template-default",
+          "page",
+          "page-id-101",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "page",
+        "slug": "front",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": true,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "note": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "agnt_note-template-default",
+          "single",
+          "single-agnt_note",
+          "postid-107",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "agnt_note",
+        "slug": "amet",
+        "slug_inferred": true,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "page": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "page-template-default",
+          "page",
+          "page-id-104",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "page",
+        "slug": "ipsum",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "posts": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "blog",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": true
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "single": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "post-template-default",
+          "single",
+          "single-post",
+          "postid-103",
+          "single-format-standard",
+          "wp-theme-agnt-fixture-classic"
+        ],
+        "post_type": "post",
+        "slug": "lorem",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    }
+  },
+  "agnt-fixture-classic-child": {
+    "404": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "error404",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        }
+      ]
+    },
+    "assigned": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "page-template",
+          "page-template-templates",
+          "page-template-full-width",
+          "page-template-templatesfull-width-php",
+          "page",
+          "page-id-105",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "page",
+        "slug": "latum",
+        "slug_inferred": false,
+        "template": "templates/full-width.php",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "book": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "agnt_book-template-default",
+          "single",
+          "single-agnt_book",
+          "postid-106",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "agnt_book",
+        "slug": "dolor",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "category": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "archive",
+          "category",
+          "category-lorem",
+          "category-2",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "front": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "home",
+          "wp-singular",
+          "page-template-default",
+          "page",
+          "page-id-101",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "page",
+        "slug": "front",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": true,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "note": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "agnt_note-template-default",
+          "single",
+          "single-agnt_note",
+          "postid-107",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "agnt_note",
+        "slug": "amet",
+        "slug_inferred": true,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "page": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "page-template-default",
+          "page",
+          "page-id-104",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "page",
+        "slug": "ipsum",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "posts": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "blog",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "",
+        "slug": "",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": false,
+        "is_front_page": false,
+        "is_posts_page": true
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    },
+    "single": {
+      "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
+      "input": {
+        "body_classes": [
+          "wp-singular",
+          "post-template-default",
+          "single",
+          "single-post",
+          "postid-103",
+          "single-format-standard",
+          "wp-theme-agnt-fixture-classic",
+          "wp-child-theme-agnt-fixture-classic-child"
+        ],
+        "post_type": "post",
+        "slug": "lorem",
+        "slug_inferred": false,
+        "template": "",
+        "template_known": true,
+        "is_front_page": false,
+        "is_posts_page": false
+      },
+      "elements": [
+        {
+          "name": "banner",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-banner",
+              "classic-banner"
+            ],
+            "phrases": [
+              "lorem ipsum dolor"
+            ],
+            "words": [],
+            "tag": "header"
+          }
+        },
+        {
+          "name": "generic",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "div"
+          }
+        },
+        {
+          "name": "utility",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "flex"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "span"
+          }
+        },
+        {
+          "name": "card",
+          "tokens": {
+            "id": "",
+            "classes": [
+              "fixture-card",
+              "classic-card"
+            ],
+            "phrases": [],
+            "words": [],
+            "tag": "article"
+          }
+        },
+        {
+          "name": "content",
+          "tokens": {
+            "id": "",
+            "classes": [],
+            "phrases": [],
+            "words": [],
+            "tag": "p"
+          }
+        }
+      ]
+    }
+  }
+}

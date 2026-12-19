@@ -1,0 +1,16 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "markup": {
+    "enclosing": {
+      "status": "inferred",
+      "method": "wp-hierarchy",
+      "reason": "template hierarchy",
+      "chain": [
+        "single.php"
+      ]
+    }
+  },
+  "tokenLookupError": "token lookup failed",
+  "tokens": []
+}

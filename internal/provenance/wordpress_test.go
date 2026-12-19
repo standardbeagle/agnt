@@ -1,6 +1,7 @@
 package provenance
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,7 +73,7 @@ func TestWP_Hierarchy(t *testing.T) {
 	}
 }
 func TestWP_HierarchyInputs(t *testing.T) {
-	l := themeTree(t, map[string]string{"index.php": "", "page.php": "", "page-lorem.php": "", "page-ipsum.php": "", "templates/full-width.php": "", "single.php": "", "home.php": ""})
+	l := themeTree(t, map[string]string{"index.php": "", "page.php": "", "page-lorem.php": "", "page-ipsum.php": "", "templates/full-width.php": "/* Template Name: Full Width */", "single.php": "", "home.php": ""})
 	for _, tc := range []struct {
 		input HierarchyInput
 		hit   string
@@ -193,4 +194,155 @@ func TestWP_ClassicAssignedOutsideTextRoots(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotEligible)
 	in.Template = "../wide.php"
 	require.Equal(t, Candidates, Hierarchy(in, l.Themes[0]).Status)
+}
+
+func TestWP_AttachmentOrder(t *testing.T) {
+	order := []string{"image-jpeg", "jpeg", "image", "attachment", "single-attachment", "single", "singular", "index"}
+	for i, want := range order {
+		files := map[string]string{}
+		for _, name := range order[i:] {
+			files[name+".php"] = ""
+		}
+		l := themeTree(t, files)
+		c := Hierarchy(HierarchyInput{BodyClasses: []string{"attachment", "attachment-template-default", "attachment-jpeg"}, MimeType: "image/jpeg", TemplateKnown: true}, l.Themes[0])
+		require.Equal(t, []string{want + ".php"}, c.Chain)
+	}
+}
+
+func TestWP_SingleFormatIsNotPostType(t *testing.T) {
+	l := themeTree(t, map[string]string{"single-format-video.php": "", "single-book.php": ""})
+	c := Hierarchy(HierarchyInput{BodyClasses: []string{"single", "single-format-video", "single-book"}, Slug: "lorem", TemplateKnown: true}, l.Themes[0])
+	require.Equal(t, []string{"single-book.php"}, c.Chain)
+}
+
+func TestWP_UnknownAssignment(t *testing.T) {
+	const header = "/* Template Name: Wide */"
+	l := themeTree(t, map[string]string{
+		"functions.php": header, "header.php": header, "template-parts/card.php": header,
+		"other.php": "", "templates/plain.php": "", "templates/late.php": strings.Repeat("\n", 8192) + header,
+		"layouts/wide.php": header, "page.php": "", "index.php": "",
+	})
+	in := HierarchyInput{BodyClasses: []string{"page"}, Slug: "lorem"}
+	c := Hierarchy(in, l.Themes[0])
+	require.Equal(t, Candidates, c.Status)
+	require.Equal(t, []Candidate{{Path: "layouts/wide.php"}, {Path: "page.php"}}, c.Items)
+	require.True(t, c.Search.Complete)
+	l = themeTree(t, map[string]string{"header.php": "", "functions.php": "", "template-parts/card.php": "", "page.php": ""})
+	require.Equal(t, []string{"page.php"}, Hierarchy(in, l.Themes[0]).Chain)
+	l = themeTree(t, map[string]string{"templates/index.html": "", "templates/wide.html": "", "parts/header.html": "", "functions.php": header})
+	c = Hierarchy(in, l.Themes[0])
+	require.ElementsMatch(t, []Candidate{{Path: "templates/wide.html"}, {Path: "templates/index.html"}}, c.Items)
+}
+
+func TestWP_ChildBlockPrecedence(t *testing.T) {
+	for _, tc := range []struct{ parent, child, want string }{
+		{"absent", "", "unknown"}, {"absent", "templates", "true"}, {"classic", "templates", "true"},
+		{"classic", "", "false"}, {"block-templates", "templates", "true"}, {"templates", "", "true"},
+	} {
+		files := map[string]string{"style.css": "Theme Name: Child\nTemplate: ipsum"}
+		if tc.parent != "absent" {
+			files["ipsum/style.css"] = "Theme Name: Parent"
+		}
+		if tc.parent != "classic" && tc.parent != "absent" {
+			files["ipsum/"+tc.parent+"/index.html"] = ""
+		}
+		if tc.child != "" {
+			files[tc.child+"/index.html"] = ""
+		}
+		l := themeTree(t, files)
+		child := l.Themes[0]
+		require.Equal(t, tc.want, child.BlockStatus())
+		if tc.child != "" {
+			require.False(t, child.legacy)
+		}
+		b, err := json.Marshal(child)
+		require.NoError(t, err)
+		var data map[string]any
+		require.NoError(t, json.Unmarshal(b, &data))
+		if tc.want == "unknown" {
+			require.Equal(t, "unknown", data["block"])
+		} else {
+			require.Equal(t, tc.want == "true", data["block"])
+		}
+	}
+}
+
+func TestWP_ThemeRepoAssumption(t *testing.T) {
+	l := themeTree(t, map[string]string{"index.php": ""})
+	c := ThemeIdentity([]string{}, l)
+	require.Equal(t, Inferred, c.Status)
+	require.Equal(t, "no theme asset on this page; assumed this repository's theme", c.Reason)
+}
+
+func TestWP_CustomKebabCase(t *testing.T) {
+	for key, want := range map[string]string{"fontSize": "font-size", "h2": "h-2", "lineHeight": "line-height", "XMLHttp": "xml-http", "snake_case": "snake-case", "abc12XYZ": "abc-12-xyz"} {
+		require.Equal(t, want, kebab(key))
+		l := themeTree(t, map[string]string{"theme.json": `{"settings":{"custom":{"` + key + `":"2rem"}}}`})
+		c, v := ThemeToken("--wp--custom--"+want, l.Themes[0])
+		require.Equal(t, "2rem", v)
+		require.Equal(t, "/settings/custom/"+key, c.Pointer)
+	}
+}
+
+func TestWP_AttachmentBodySubtype(t *testing.T) {
+	in := HierarchyInput{BodyClasses: []string{"attachment", "attachment-template-default", "attachment-jpeg", "single-attachment"}}
+	for _, tc := range []struct {
+		files string
+		want  []string
+	}{
+		{"image-jpeg jpeg image attachment", []string{"image-jpeg.php", "jpeg.php"}},
+		{"jpeg image attachment", []string{"jpeg.php"}},
+		{"image video attachment", []string{"image.php", "video.php", "attachment.php"}},
+		{"template-default template default attachment", []string{"attachment.php"}},
+	} {
+		files := map[string]string{}
+		for _, name := range strings.Fields(tc.files) {
+			files[name+".php"] = ""
+		}
+		l := themeTree(t, files)
+		c := Hierarchy(in, l.Themes[0])
+		if len(tc.want) == 1 {
+			require.Equal(t, tc.want, c.Chain)
+			continue
+		}
+		require.Equal(t, Candidates, c.Status)
+		require.Contains(t, c.Reason, "MIME major type")
+		var paths []string
+		for _, item := range c.Items {
+			paths = append(paths, item.Path)
+		}
+		require.Equal(t, tc.want, paths)
+	}
+}
+
+func TestWP_LocalStackLayout(t *testing.T) {
+	for name, body := range map[string]string{".wp-env.json": "{}", ".lando.yml": "recipe: wordpress\nname: lorem", ".ddev/config.yaml": "type: wordpress\nname: lorem"} {
+		root := t.TempDir()
+		put(t, root, name, body)
+		l := Layout(root)
+		require.Equal(t, "wordpress", l.Stack, name)
+		require.Empty(t, l.Kind)
+	}
+}
+
+func TestWP_ContentBase(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, ".wp-env.json", `{"themes":["./src/parent"],"mappings":{"wp-content/themes/alias":"./src/child","wp-content/themes/out":"../other"}}`)
+	put(t, root, "src/parent/style.css", "Theme Name: Parent")
+	put(t, root, "src/child/style.css", "Theme Name: Child\nTemplate: parent")
+	l := Layout(root)
+	require.Len(t, l.Themes, 2)
+	urls := []string{"https://wp.test/blog/content/themes/alias/a.css"}
+	require.Equal(t, NotFound, ThemeIdentity(urls, l).Status)
+	require.Equal(t, "src/child", ThemeIdentity(urls, l, "/blog/content/").Path)
+	require.Equal(t, NotFound, ThemeIdentity(urls, l, "/content").Status)
+	require.Equal(t, "src/parent", ThemeIdentity([]string{"/wp-content/themes/parent/a.css"}, l, "/content").Path)
+}
+
+func TestWP_VariationOnly(t *testing.T) {
+	l := themeTree(t, map[string]string{"styles/dark.json": `{"settings":{"custom":{"ink":"red"}}}`})
+	c, v := ThemeToken("--wp--custom--ink", l.Themes[0])
+	require.Equal(t, "red", v)
+	require.Equal(t, "styles/dark.json", c.Path)
+	require.Empty(t, c.Variations)
 }

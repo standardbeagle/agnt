@@ -40,13 +40,14 @@ it('checks all three snapshot records and rejects misplaced notes and impossible
 let rt;
 afterEach(() => rt?.close());
 
-it('matches the Go markup and token lines in all three attachment paths', async () => {
+it('matches the Go markup and token lines in element and style attachments', async () => {
   rt = await loadIndicator();
   const {ind, root, sockets} = rt;
   sockets.forEach(s => s.open());
   ind.togglePanel(true);
   let expected = '';
-  for (const name of ['mapped','inferred','candidates','not-found','content','tokens']) {
+  for (const name of ['mapped','inferred','candidates','not-found','content','tokens',
+    'partial','partial-total','partial-miss','theme-assumed','content-enclosing','tokens-variations','tokens-error']) {
     const base = 'cmd/agnt/testdata/style-edit/markup-' + name;
     const data = JSON.parse(read(base + '.json'));
     expect(valid(data.markup), name).toBe(true);
@@ -61,4 +62,14 @@ it('matches the Go markup and token lines in all three attachment paths', async 
   root.querySelector('.__devtool-send').click();
   const sent = sockets.flatMap(s => s.sent).find(m => m.type === 'panel_message');
   expect(sent.data.payload.message.match(/^  (?:markup|tokens):.*\n/gm).join('')).toBe(expected);
+});
+
+it('includes markup when creating a rule', async () => {
+  rt = await loadIndicator();
+  const base = 'cmd/agnt/testdata/style-edit/markup-new-rule';
+  const data = JSON.parse(read(base + '.json'));
+  expect(valid(data.markup)).toBe(true);
+  const block = rt.ind.formatStyleNewRule(data);
+  expect(block).toMatch(/^style-new-rule:/);
+  expect(block.match(/^  markup:.*\n/gm)).toEqual([read(base + '.txt')]);
 });

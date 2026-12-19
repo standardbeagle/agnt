@@ -18,7 +18,7 @@ type Tokens struct {
 }
 
 var (
-	attribute = regexp.MustCompile(`(?i)(?:^|[[:space:]<])(id|class)[[:space:]]*=[[:space:]]*(?:"([^"]*)"|'([^']*)'|([^[:space:]>]+))`)
+	attribute = regexp.MustCompile(`(?i)(?:^|[[:space:]<])(id|class)[[:space:]]*=[[:space:]]*`)
 	letters   = regexp.MustCompile(`[\pL]+`)
 )
 
@@ -30,39 +30,71 @@ func wordKey(w string) string {
 	}
 	return "word:" + w
 }
-func (d *document) indexText(text string, limit int) bool {
+func (d *document) indexText(ctx context.Context, text string, limit int) bool {
 	i := -1
+	tokens := 0
+	var quote byte
+	var kind string
 	for line := range strings.SplitSeq(text, "\n") {
 		i++
+		if i%4096 == 0 && ctx.Err() != nil {
+			return false
+		}
 		if d.bytes > limit {
 			return false
 		}
 		seen := map[string]bool{}
-		add := func(key string) {
+		add := func(key string) bool {
+			tokens++
+			if tokens%4096 == 0 && ctx.Err() != nil {
+				return false
+			}
 			if !seen[key] {
 				seen[key] = true
 				d.tokens = append(d.tokens, tokenLine{key, i})
 				d.bytes += 128 + len(key)
 			}
+			return d.bytes <= limit
 		}
+		// Keep a quoted attribute open across line breaks. Record each
+		// class on its own source line, including continuation lines.
 		for rest := line; len(rest) > 0; {
-			m := attribute.FindStringSubmatchIndex(rest)
-			if m == nil {
-				break
-			}
-			kind := strings.ToLower(rest[m[2]:m[3]])
-			for j := 4; j < len(m); j += 2 {
-				if m[j] < 0 {
-					continue
+			if quote == 0 {
+				m := attribute.FindStringSubmatchIndex(rest)
+				if m == nil {
+					break
 				}
-				for value := range strings.FieldsSeq(rest[m[j]:m[j+1]]) {
-					add(kind + ":" + value)
-					if d.bytes > limit {
-						return false
-					}
+				kind = strings.ToLower(rest[m[2]:m[3]])
+				rest = rest[m[1]:]
+				if rest == "" {
+					break
+				}
+				if rest[0] == '"' || rest[0] == '\'' {
+					quote = rest[0]
+					rest = rest[1:]
 				}
 			}
-			rest = rest[m[1]:]
+			var value string
+			if quote != 0 {
+				end := strings.IndexByte(rest, quote)
+				if end < 0 {
+					value, rest = rest, ""
+				} else {
+					value, rest = rest[:end], rest[end+1:]
+					quote = 0
+				}
+			} else {
+				end := strings.IndexAny(rest, " \t\r\f>")
+				if end < 0 {
+					end = len(rest)
+				}
+				value, rest = rest[:end], rest[end:]
+			}
+			for v := range strings.FieldsSeq(value) {
+				if !add(kind + ":" + v) {
+					return false
+				}
+			}
 		}
 		// Bound temporary allocations even for minified single-line markup.
 		for rest := line; len(rest) > 0; {
@@ -70,8 +102,7 @@ func (d *document) indexText(text string, limit int) bool {
 			if loc == nil {
 				break
 			}
-			add(wordKey(strings.ToLower(rest[loc[0]:loc[1]])))
-			if d.bytes > limit {
+			if !add(wordKey(strings.ToLower(rest[loc[0]:loc[1]]))) {
 				return false
 			}
 			rest = rest[loc[1]:]
@@ -129,12 +160,8 @@ func prepare(t Tokens) query {
 	}
 	for _, p := range t.Phrases {
 		if parts := words(p); len(parts) >= 3 {
-			q.phrases[strings.Join(parts, " ")] = true
-			// A phrase can qualify alongside another phrase. Use its first
-			// word to seed windows without scoring that anchor as evidence.
-			k := wordKey(parts[0])
-			if _, ok := q.weights[k]; !ok {
-				q.weights[k] = 0
+			for i := 0; i+3 <= len(parts); i++ {
+				q.phrases[strings.Join(parts[i:i+3], " ")] = true
 			}
 		}
 	}
@@ -154,8 +181,38 @@ type rank struct {
 }
 
 func (r rank) better(b rank) bool { return r.score > b.score || r.score == b.score && r.tag && !b.tag }
+
+// A phrase is one signal. Choose the matching trigram that leaves the
+// most independent words outside it, even when adjacent trigrams overlap.
+func (q query) phraseEvidence(w *window, lines []string) (bool, int) {
+	if len(q.phrases) == 0 {
+		return false, 0
+	}
+	text := " " + strings.Join(words(strings.Join(lines, " ")), " ") + " "
+	best := 4
+	for phrase := range q.phrases {
+		if !strings.Contains(text, " "+phrase+" ") {
+			continue
+		}
+		covered := 0
+		seen := map[string]bool{}
+		for word := range strings.FieldsSeq(phrase) {
+			if !seen[word] && w.hits["word:"+word] {
+				covered++
+				seen[word] = true
+			}
+		}
+		best = min(best, covered)
+	}
+	if best == 4 {
+		return false, 0
+	}
+	return true, best
+}
+
 func (q query) score(w *window, lines []string) rank {
-	score, classes, phrases := 0, 0, 0
+	phrase, covered := q.phraseEvidence(w, lines)
+	score, classes := 0, 0
 	id := false
 	for k := range w.hits {
 		score += q.weights[k]
@@ -166,17 +223,11 @@ func (q query) score(w *window, lines []string) rank {
 			id = true
 		}
 	}
-	if len(q.phrases) > 0 {
-		text := " " + strings.Join(words(strings.Join(lines, " ")), " ") + " "
-		for p := range q.phrases {
-			if strings.Contains(text, " "+p+" ") {
-				score += 2
-				phrases++
-			}
-		}
-	}
-	if !id && classes < 2 && !(phrases > 0 && len(w.hits)+phrases >= 2) {
+	if !id && classes < 2 && !(phrase && len(w.hits) > covered) {
 		return rank{}
+	}
+	if phrase {
+		score += 2 - covered
 	}
 	return rank{score, q.tag != nil && q.tag.MatchString(strings.Join(lines, " "))}
 }
@@ -187,13 +238,18 @@ func (l ProjectLayout) TextMatch(t Tokens, scope []string) Claim {
 	const method = "text-match"
 	q := prepare(t)
 	if t.ID == "" && q.classes < 2 && len(q.phrases) == 0 {
-		return miss(method, "too little distinctive text or classes to search")
+		c := miss(method, "too little distinctive text or classes to search")
+		c.Search = &Search{Complete: true, Total: new(int)}
+		return c
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return l.index(ctx, Template).match(ctx, q, scope)
 }
 func (s *snapshot) match(ctx context.Context, q query, scope []string) Claim {
+	return s.matchLimit(ctx, q, scope, 100000)
+}
+func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limit int) Claim {
 	const method = "text-match"
 	search := s.search
 	allowed := map[string]bool{}
@@ -213,36 +269,15 @@ func (s *snapshot) match(ctx context.Context, q query, scope []string) Claim {
 			search.Total = new(len(allowed))
 		}
 	}
-	windows := map[posting]*window{}
-	for k, weight := range q.weights {
-		for _, p := range s.tokens[k] {
-			if ctx.Err() != nil || len(windows) > 100000 {
-				search.Complete = false
-				return partialClaim(method, nil, search, "template text")
-			}
-			if scope != nil && !allowed[s.docs[p.file].path] {
-				continue
-			}
-			for i := max(0, p.line-2); i <= p.line; i++ {
-				key := posting{p.file, i}
-				w := windows[key]
-				if w == nil {
-					w = &window{hits: map[string]bool{}, line: p.line}
-					windows[key] = w
-				}
-				if weight > 0 {
-					w.hits[k] = true
-				}
-				if weight > w.best || weight == w.best && p.line < w.line {
-					w.line = p.line
-					w.best = weight
-				}
-			}
-		}
-	}
 	if search.Total != nil && search.Searched < *search.Total {
 		search.Complete = false
 	}
+	search.Searched = 0
+	windows, skipped := s.windows(ctx, q, allowed, scope != nil, limit)
+	if skipped || ctx.Err() != nil {
+		search.Complete = false
+	}
+	evaluated := map[int]bool{}
 	var best rank
 	loaded := map[int][]string{}
 	var hits []posting
@@ -268,6 +303,10 @@ func (s *snapshot) match(ctx context.Context, q query, scope []string) Claim {
 			lines = lines[p.line:min(len(lines), p.line+3)]
 		}
 		r := q.score(w, lines)
+		if !evaluated[p.file] {
+			evaluated[p.file] = true
+			search.Searched++
+		}
 		if r.score == 0 {
 			continue
 		}
@@ -294,7 +333,11 @@ func (s *snapshot) match(ctx context.Context, q query, scope []string) Claim {
 		last = p
 	}
 	if !search.Complete {
-		return partialClaim(method, items, search, "template text")
+		c := partialClaim(method, items, search, "template text")
+		if skipped {
+			c.Reason += "; window cap skipped a common anchor"
+		}
+		return c
 	}
 	c := choices(method, "text match in template files; likely; confirm before editing", items)
 	if len(items) == 0 {

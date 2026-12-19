@@ -121,3 +121,84 @@ func TestIndex_ConcurrentReaders(t *testing.T) {
 		require.True(t, <-results)
 	}
 }
+
+func TestTextMatch_PhraseIndependence(t *testing.T) {
+	l := themeTree(t, map[string]string{"index.php": "<p class='entry'>lorem ipsum dolor consectetur</p>"})
+	for _, tc := range []struct {
+		name           string
+		phrases, words []string
+	}{
+		{"word inside phrase", []string{"ipsum dolor consectetur"}, []string{"consectetur"}},
+		{"overlapping phrases", []string{"lorem ipsum dolor", "ipsum dolor consectetur"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := Tokens{Phrases: tc.phrases, Words: tc.words}
+			require.Equal(t, NotFound, l.TextMatch(q, nil).Status)
+			q.Classes = []string{"entry"}
+			require.Equal(t, []Candidate{{"index.php", 1, 3}}, l.TextMatch(q, nil).Items)
+		})
+	}
+}
+
+func TestTextMatch_OutsidePhrase(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		words []string
+		want  Status
+	}{
+		{"welcome to the", []string{"welcome"}, NotFound},
+		{"welcome to the orchard", []string{"welcome", "orchard"}, Candidates},
+		{"welcome to the orchard grove", []string{"welcome", "orchard"}, Candidates},
+		{"lorem ipsum dolor consectetur", []string{"consectetur"}, Candidates},
+		{"one two three four", nil, NotFound},
+	} {
+		fields := strings.Fields(tc.text)
+		q := Tokens{Words: tc.words}
+		for i := 0; i+3 <= len(fields); i++ {
+			q.Phrases = append(q.Phrases, strings.Join(fields[i:i+3], " "))
+		}
+		l := themeTree(t, map[string]string{"index.php": tc.text})
+		c := l.TextMatch(q, nil)
+		require.Equal(t, tc.want, c.Status, tc.text)
+		if tc.want == Candidates {
+			require.Equal(t, 3, c.Items[0].Score)
+		}
+	}
+}
+
+func TestTextMatch_RarestAnchor(t *testing.T) {
+	l := themeTree(t, map[string]string{"index.php": strings.Repeat("the\n", 20) + "<div class='entry'>the quiet orchard</div>"})
+	s := l.index(t.Context(), Template)
+	q := prepare(Tokens{Classes: []string{"entry"}, Phrases: []string{"the quiet orchard"}})
+	require.Equal(t, []string{"class:entry", "anchor:quiet"}, s.seeds(q))
+	c := s.matchLimit(t.Context(), q, nil, 4)
+	require.True(t, c.Search.Complete)
+	require.Equal(t, Candidates, c.Status)
+}
+
+func TestTextMatch_CommonAnchorSkipped(t *testing.T) {
+	l := themeTree(t, map[string]string{"a.php": strings.Repeat("one two three\n", 20), "b.php": "<p id='unique'>", "c.php": "other"})
+	s := l.index(t.Context(), Template)
+	c := s.matchLimit(t.Context(), prepare(Tokens{ID: "unique", Phrases: []string{"one two three"}}), nil, 3)
+	require.Equal(t, []Candidate{{"b.php", 1, 3}}, c.Items)
+	require.False(t, c.Search.Complete)
+	require.Contains(t, c.Reason, "window cap")
+	require.Equal(t, 1, c.Search.Searched)
+}
+
+func TestTextMatch_EvaluatedDocuments(t *testing.T) {
+	l := themeTree(t, map[string]string{"a.php": "<p class='one'>", "b.php": "<p class='one two'>", "c.php": "other"})
+	c := l.TextMatch(Tokens{Classes: []string{"one", "two"}}, nil)
+	require.Equal(t, 2, c.Search.Searched)
+	require.Equal(t, 3, *c.Search.Total)
+	require.True(t, c.Search.Complete)
+	c = l.TextMatch(Tokens{ID: "absent"}, nil)
+	require.Zero(t, c.Search.Searched)
+	require.True(t, c.Search.Complete)
+}
+
+func TestTextMatch_MultilineAttributes(t *testing.T) {
+	l := themeTree(t, map[string]string{"index.php": "<div class=\"\n  first second\n third\" id='\nunique\n'>"})
+	require.Equal(t, []Candidate{{"index.php", 2, 2}}, l.TextMatch(Tokens{Classes: []string{"first", "third"}}, nil).Items)
+	require.Equal(t, []Candidate{{"index.php", 4, 3}}, l.TextMatch(Tokens{ID: "unique"}, nil).Items)
+}

@@ -1479,7 +1479,8 @@ func TestFormatOversizedPanelRefusal(t *testing.T) {
 }
 
 func TestFormatMarkupGolden(t *testing.T) {
-	for _, name := range []string{"mapped", "inferred", "candidates", "not-found", "content", "tokens"} {
+	for _, name := range []string{"mapped", "inferred", "candidates", "not-found", "content", "tokens",
+		"partial", "partial-total", "partial-miss", "theme-assumed", "content-enclosing", "tokens-variations", "tokens-error", "new-rule"} {
 		t.Run(name, func(t *testing.T) {
 			base := filepath.Join("testdata", "style-edit", "markup-"+name)
 			raw, err := os.ReadFile(base + ".json")
@@ -1495,7 +1496,12 @@ func TestFormatMarkupGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 			att := attachmentInfo{Type: "element", Selector: ".card", Tag: "article", RawData: data}
-			for _, kind := range []string{"element", "style-edit", "style-rule-edit"} {
+			kinds := []string{"element", "style-edit", "style-rule-edit"}
+			if name == "new-rule" {
+				kinds = []string{"style-new-rule"}
+				extractStyleRuleEditData(&att, data)
+			}
+			for _, kind := range kinds {
 				att.Type = kind
 				block := panelBodyBlocks("", "", "", nil, []attachmentInfo{att})[1]
 				var got string

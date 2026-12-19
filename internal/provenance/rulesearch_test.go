@@ -125,3 +125,158 @@ func TestNegativeOutcomes_NoFalseMapped(t *testing.T) {
 		require.NotEmpty(t, strings.TrimSpace(c.Reason))
 	}
 }
+
+func TestRuleSearch_DescendantPseudo(t *testing.T) {
+	checkDescendant(t, ":hover")
+}
+
+func TestRuleSearch_DescendantPseudoElement(t *testing.T) {
+	checkDescendant(t, "::before")
+}
+
+func checkDescendant(t *testing.T, pseudo string) {
+	t.Helper()
+	l := cssTree(t, map[string]string{"a.css": ".card " + pseudo + " {color : #abc;}"})
+	r := request("a.css")
+	r.Selector = ".card" + pseudo
+	require.Equal(t, NotFound, l.RuleSearch(r).Status)
+	r.Selector = ".card   " + pseudo
+	require.Equal(t, Mapped, l.RuleSearch(r).Status)
+}
+
+func TestRuleSearch_SkippedSources(t *testing.T) {
+	l := cssTree(t, map[string]string{
+		"a.css": style, "b.scss": "// don't parse this {", "c.sass": "a\n  color: red", "d.less": style,
+		"broken.css": style + ".incomplete {",
+	})
+	c := l.RuleSearch(request("a.css"))
+	require.Equal(t, Candidates, c.Status)
+	require.False(t, c.Search.Complete)
+	require.Equal(t, 2, c.Search.Searched) // style.css and a.css
+	require.Equal(t, 3, *c.Search.Total)
+	require.Contains(t, c.Notes, "not compared (preprocessor source): 3")
+	require.Contains(t, c.Notes, "not compared (CSS locator failed): 1")
+}
+
+func TestRuleSearch_MinifiedAmbiguity(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		files  map[string]string
+		status Status
+		count  int
+		path   string
+	}{
+		{"copies", map[string]string{"a.min.css": style, "a.css": style, "b.css": style}, Candidates, 3, ""},
+		{"other", map[string]string{"a.min.css": "", "a.css": "", "b.css": style}, Inferred, 0, "b.css"},
+		{"same file twice", map[string]string{"a.min.css": style + style, "a.css": ""}, Candidates, 2, ""},
+		{"sibling matched", map[string]string{"a.min.css": "", "a.css": style}, Inferred, 0, "a.css"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := cssTree(t, tc.files).RuleSearch(request("a.min.css"))
+			require.Equal(t, tc.status, c.Status)
+			require.Equal(t, tc.count, c.Count)
+			require.Equal(t, tc.path, c.Path)
+			require.NotContains(t, c.Reason, "probably")
+		})
+	}
+}
+
+func TestRuleSearch_PseudoInAtRulePrelude(t *testing.T) {
+	l := cssTree(t, map[string]string{"a.css": "@supports selector(.card :hover) { .card { color : #abc } }"})
+	r := request("a.css")
+	r.AtRules = []string{"@supports selector(.card:hover)"}
+	require.Equal(t, NotFound, l.RuleSearch(r).Status)
+	r.AtRules = []string{"@supports selector(.card :hover)"}
+	require.Equal(t, Mapped, l.RuleSearch(r).Status)
+}
+
+func TestRuleSearch_PreprocessorsDoNotUseReadBudget(t *testing.T) {
+	l := cssTree(t, map[string]string{"a.scss": strings.Repeat("x", 4096), "b.css": style})
+	r := l.reader()
+	r.limit = &limits{files: 2, bytes: 128, entries: 10}
+	s := build(t.Context(), r, CSS, nil, projectBytes)
+	require.True(t, s.search.Complete)
+	require.Equal(t, 1, s.preprocessors)
+	require.Equal(t, 2, s.search.Searched)
+	// A memory stop during rule emission must not be treated as a parse failure.
+	s = build(t.Context(), r, CSS, nil, 150)
+	require.False(t, s.search.Complete)
+	require.Zero(t, s.unparsed)
+}
+
+func TestRuleSearch_UnparsableDuplicate(t *testing.T) {
+	l := cssTree(t, map[string]string{"a.css": style, "b.css": style + "}"})
+	c := l.RuleSearch(request("a.css"))
+	require.False(t, c.Search.Complete)
+	require.Equal(t, Candidates, c.Status)
+	require.Equal(t, 1, c.Count)
+	require.Equal(t, "a.css", c.Items[0].Path)
+	require.Contains(t, c.Notes, "not compared (CSS locator failed): 1")
+}
+
+func TestRuleSearch_EscapedDelimiter(t *testing.T) {
+	for _, symbol := range []string{"+", ">", "~", ":"} {
+		t.Run(symbol, func(t *testing.T) {
+			prefix := ".card\\" + symbol
+			l := cssTree(t, map[string]string{"a.css": prefix + " .title { color:#abc }"})
+			r := request("a.css")
+			r.Selector = prefix + ".title"
+			require.Equal(t, NotFound, l.RuleSearch(r).Status)
+			r.Selector = prefix + "  .title"
+			require.Equal(t, Mapped, l.RuleSearch(r).Status)
+		})
+	}
+}
+
+func TestRuleSearch_ContentBase(t *testing.T) {
+	for _, tc := range []struct{ name, base, dir, slug, env string }{
+		{"subdirectory", "/blog/wp-content", "wp-content/themes/lorem", "lorem", ""},
+		{"bedrock", "/blog/app", "web/app/themes/lorem", "lorem", ""},
+		{"custom", "/blog/content", "wp-content/themes/lorem", "lorem", ""},
+		{"renamed", "/blog/wp-content", "src/local", "renamed", `{"mappings":{"wp-content/themes/renamed":"./src/local"}}`},
+		{"themes", "/wp-content", "src/local", "local", `{"themes":["./src/local"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			switch {
+			case tc.env != "":
+				put(t, root, ".wp-env.json", tc.env)
+			case tc.name == "bedrock":
+				put(t, root, "config/application.php", "")
+				put(t, root, "web/wp/index.php", "")
+			default:
+				put(t, root, "wp-config.php", "")
+			}
+			put(t, root, tc.dir+"/style.css", "Theme Name: Lorem")
+			r := request("a.css")
+			r.StylesheetURL = tc.base + "/themes/" + tc.slug + "/css/a.css"
+			r.Declarations = "background:url(../img/icon.svg)"
+			body := ".card{" + r.Declarations + "}"
+			put(t, root, tc.dir+"/css/a.css", body)
+			c := Layout(root).RuleSearch(r)
+			require.Equal(t, Mapped, c.Status, "%+v", c)
+			require.Equal(t, tc.dir+"/css/a.css", c.Path)
+			put(t, root, tc.dir+"/css/b.css", body)
+			l := Layout(root)
+			expire(l, CSS)
+			c = l.RuleSearch(r)
+			require.Equal(t, Candidates, c.Status, "%+v", c)
+			require.Equal(t, 2, c.Count)
+		})
+	}
+}
+
+func TestRuleSearch_NestedThemeMount(t *testing.T) {
+	l := themeTree(t, map[string]string{
+		".wp-env.json":         `{"mappings":{"wp-content/themes/lorem":".","wp-content/themes/other":"./src/parent"}}`,
+		"src/parent/style.css": "/* Theme Name: Parent */",
+		"css/a.css":            ".card{background:url(../img/icon.svg)}",
+		"src/parent/css/b.css": ".card{background:url(../../lorem/img/icon.svg)}",
+	})
+	r := request("css/a.css")
+	r.StylesheetURL = "/blog" + r.StylesheetURL
+	r.Declarations = "background:url(../img/icon.svg)"
+	c := l.RuleSearch(r)
+	require.Equal(t, Candidates, c.Status, "%+v", c)
+	require.Equal(t, 2, c.Count)
+}

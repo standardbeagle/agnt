@@ -9,14 +9,6 @@
       "reason": "theme stylesheet loaded from this directory",
       "path": "wp-content/themes/acme"
     },
-    "enclosing": {
-      "status": "inferred",
-      "method": "wp-hierarchy",
-      "reason": "template hierarchy; template_include can change it",
-      "chain": [
-        "wp-content/themes/acme/templates/single.html"
-      ]
-    },
     "content": {
       "status": "inferred",
       "method": "wp-post-content",
@@ -27,7 +19,6 @@
       }
     },
     "notes": [
-      "a Site Editor customisation, if any, overrides this file",
       "post-content output can include dynamic blocks and plugin filters"
     ]
   }
