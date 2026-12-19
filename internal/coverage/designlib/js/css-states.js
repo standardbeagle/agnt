@@ -400,6 +400,7 @@
   const mediaValues = new Map([
     ['prefers-color-scheme', ['absent','dark','light']],
     ['prefers-reduced-motion', ['no-preference','reduce']],
+    ['prefers-contrast', ['custom','less','more','no-preference']],
     ['forced-colors', ['active','none']],
     ['hover', ['hover','none']],
     ['pointer', ['coarse','fine','none']]
@@ -1239,5 +1240,5 @@
     const bytes = encoder.encode(JSON.stringify(result)).length + omittedBytes;
     return bytes > maxBytes ? {...accounting, oversize: bytes} : result;
   }
-  window.__agnt_cssstates = {version: 1, extract, sheetIdentity, hash};
+  window.__agnt_cssstates = {version: 1, extract, sheetIdentity, hash, selectorList, nested};
 })();

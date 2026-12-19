@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 
@@ -28,13 +27,27 @@ type prerequisite struct {
 // Re-read each pass. Only geometry crosses back into the isolated world.
 // Never log or persist the shadow tree, input attributes or node values.
 func (p *renderPage) nativeTextRect(box renderBox) []float64 {
-	n, err := dom.DescribeNode().WithNodeID(p.node).WithDepth(-1).WithPierce(true).Do(p.ctx)
+	// Only inspect a small native editor. An input can also have an
+	// arbitrarily large light subtree inserted by page script.
+	var small bool
+	if p.evaluate(`(()=>{const n=renderState.element;return n instanceof HTMLInputElement &&
+		n.type==='text' && !n.hasChildNodes() && n.value.length<=4096 && n.placeholder.length<=4096})()`, &small) != nil || !small {
+		return nil
+	}
+	n, err := dom.DescribeNode().WithNodeID(p.node).WithDepth(8).WithPierce(true).Do(p.ctx)
 	if err != nil || n == nil || len(n.ShadowRoots) != 1 || n.ShadowRoots[0].ShadowRootType != cdp.ShadowRootTypeUserAgent {
 		return nil
 	}
 	var text []cdp.BackendNodeID
+	remaining := 64
+	complete := true
 	var visit func(*cdp.Node)
 	visit = func(node *cdp.Node) {
+		remaining--
+		if remaining < 0 || node.ChildNodeCount > int64(len(node.Children)) {
+			complete = false
+			return
+		}
 		// Blink keeps placeholder text in a separate, hidden subtree
 		// even while the editor contains a value.
 		if node.AttributeValue("id") == "placeholder" {
@@ -48,7 +61,7 @@ func (p *renderPage) nativeTextRect(box renderBox) []float64 {
 		}
 	}
 	visit(n.ShadowRoots[0])
-	if len(text) != 1 || text[0] == 0 {
+	if !complete || len(text) != 1 || text[0] == 0 {
 		return nil
 	}
 	quads, err := dom.GetContentQuads().WithBackendNodeID(text[0]).Do(p.ctx)
@@ -111,9 +124,13 @@ func (p *renderPage) stateMeasurement(s renderState, box renderBox, props map[st
 func (p *renderPage) clearText(x, y, w, h float64) bool {
 	const group = "agnt-text-hits"
 	defer runtime.ReleaseObjectGroup(group).Do(p.ctx)
-	left, top, right, bottom := math.Ceil(x), math.Ceil(y), math.Ceil(x+w)-1, math.Ceil(y+h)-1
-	for _, pt := range [][2]float64{{left, top}, {right, top}, {right, bottom}, {left, bottom}, {x + w/2, y + h/2}} {
-		id, frame, _, err := dom.GetNodeForLocation(int64(pt[0]), int64(pt[1])).WithIgnorePointerEventsNone(true).Do(p.ctx)
+	for _, pt := range [][2]float64{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {.5, .5}} {
+		px, xok := hitCoordinate(x, w, pt[0])
+		py, yok := hitCoordinate(y, h, pt[1])
+		if !xok || !yok {
+			return false
+		}
+		id, frame, _, err := dom.GetNodeForLocation(px, py).WithIgnorePointerEventsNone(true).Do(p.ctx)
 		if err != nil || frame != p.world.frame || id == 0 {
 			return false
 		}

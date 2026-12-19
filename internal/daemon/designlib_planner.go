@@ -455,7 +455,7 @@ func (family *familyPlan) inventory(domains map[string]designlib.Dimension, extr
 	}
 	// Omission means leave the element unchanged. Keep explicit off/absent
 	// predicates distinct from omission when a conjunction requires them.
-	defaults := map[string]string{"media.hover": "hover", "media.pointer": "fine", forcedID: "none", "media.prefers-reduced-motion": "no-preference"}
+	defaults := map[string]string{"media.hover": "hover", "media.pointer": "fine", forcedID: "none", "media.prefers-reduced-motion": "no-preference", "media.prefers-contrast": "no-preference"}
 	family.coverage.Examples = len(family.examples)
 	raw := big.NewInt(int64(family.coverage.Examples))
 	for _, id := range slices.Sorted(maps.Keys(domains)) {

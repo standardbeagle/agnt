@@ -511,6 +511,10 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			if _, rendering := g.rendering.Load(attached.id); attached.kind == "worker" && rendering {
 				steps = append(steps, step{"Runtime.addBinding", map[string]string{"name": socketBinding}}, step{"Runtime.evaluate", map[string]string{"expression": workerChannelGuard}})
 			}
+			// The renderer's own Log.enable covers the main page only.
+			if _, rendering := g.rendering.Load(attached.id); rendering && (attached.kind == "iframe" || attached.kind == "worker") {
+				steps = append(steps, step{"Log.enable", struct{}{}})
+			}
 			var advance func() error
 			advance = func() error {
 				if _, sealed := g.sealed.Load(attached.id); sealed && attached.independentWorker() {

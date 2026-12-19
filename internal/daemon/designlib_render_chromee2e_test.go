@@ -161,9 +161,7 @@ func renderWitness(t *testing.T, g *designlib.StateGraph, example designlib.Exam
 	require.NotNil(t, e.Witness)
 	require.NotNil(t, e.CanonicalWitness)
 	require.NotEmpty(t, e.Witness.RuleKey)
-	if w.RuleKey == "" {
-		w.RuleKey = e.Witness.RuleKey
-	}
+	require.NotEmpty(t, w.RuleKey)
 	require.True(t, w.SameSelector(*e.Witness), "expected witness %+v, recorded %+v", w, *e.Witness)
 	require.True(t, w.SameSelector(*e.CanonicalWitness), "canonical %+v", *e.CanonicalWitness)
 	var matched []designlib.MatchedRule
@@ -185,7 +183,19 @@ func TestStates_HoverWitnessRendersRuleValue(t *testing.T) {
 	require.Equal(t, "pure", base.Render)
 	// One assignment records a single witness, plus all additional matches.
 	{
-		e := renderWitness(t, g, base.Example, base.Env, designlib.MatchedRule{Selector: ".btn:hover"}, "self.pseudo.hover=on")
+		s1 := f.store.States()
+		var keys []string
+		for _, family := range s1.Families {
+			for _, variant := range family.Variants {
+				for _, w := range variant.Witnesses {
+					if w.Selector == ".btn:hover" {
+						keys = append(keys, s1.RuleKeys[w.Rule])
+					}
+				}
+			}
+		}
+		require.Len(t, keys, 1)
+		e := renderWitness(t, g, base.Example, base.Env, designlib.MatchedRule{Selector: ".btn:hover", RuleKey: keys[0]}, "self.pseudo.hover=on")
 		require.True(t, slices.ContainsFunc(e.MatchedRules, func(m designlib.MatchedRule) bool {
 			return m.Selector == ".btn:hover::before" && m.PseudoElement == "before" && m.RuleKey != "" && m.Source != ""
 		}))
@@ -463,6 +473,7 @@ func TestStates_ResetBetweenRenders(t *testing.T) {
 	var base renderSample
 	base.png = p.capture(b.states[0], &base.evidence)
 	base.sheetDigest = p.sheetDigest
+	base.baseDigest = p.baseDigest
 	require.Equal(t, "pure", base.evidence.Render)
 	for _, s := range b.states[1:] {
 		var e designlib.Evidence
@@ -762,7 +773,9 @@ func TestStates_RenderTrackedBaseline(t *testing.T) {
 	f := renderProxy(t, site)
 	r, b := f.renderer(t, "")
 	second.Store(true)
-	for _, e := range r.renderBundle(f.ctx, b) {
+	out := r.renderBundle(f.ctx, b)
+	require.Len(t, out, 2)
+	for _, e := range out {
 		require.Equal(t, "impure: base differs", e.Render)
 		require.Equal(t, "blur(2px)", e.Longhands["filter"])
 	}
@@ -930,6 +943,7 @@ func TestStates_RenderOptIn(t *testing.T) {
 	}
 	run(designQuery{}, false)
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, config.AgntConfigFileName), []byte("design-library { render-states true; }"), 0600))
+	run(designQuery{}, false)
 	require.NoError(t, config.SetProjectAllowed(f.dir, true))
 	run(designQuery{}, true)
 	run(designQuery{States: new(false)}, false)
@@ -1881,6 +1895,10 @@ func TestStates_ReplacementEligibility(t *testing.T) {
 			var e designlib.Evidence
 			p.observe(renderState{}, &e, &r.base)
 			require.Equal(t, tc.shots, calls)
+			if tc.name == "motion" {
+				require.Equal(t, tc.reason, e.Render, e.Diagnostics)
+				return
+			}
 			require.Equal(t, "not_rendered: baseline mismatch", e.Render, e.Diagnostics)
 			require.Contains(t, e.Diagnostics, tc.reason)
 		})
@@ -2226,7 +2244,7 @@ func TestStates_R8Clips(t *testing.T) {
 }
 
 func TestStates_R8Container(t *testing.T) {
-	f := renderSite(t, `.wrap.active,.wrap[data-enabled]{container:card / inline-size}
+	f := renderSite(t, `.wrap{container-type:scroll-state}.wrap.active,.wrap[data-enabled]{container:card / inline-size}
  @container card (min-width:300px){.btn{color:red}}`, `<div class=wrap>`+renderButton+`</div>`, nil)
 	r, b := f.renderer(t, "")
 	for _, change := range []renderChange{{Kind: "class", Anchor: "ancestor(.wrap)", Name: "active", Value: "on"}, {Kind: "attr", Anchor: "ancestor(.wrap)", Name: "data-enabled", Operation: "present"}} {
@@ -2297,7 +2315,7 @@ func TestStates_R8DigestBudget(t *testing.T) {
 func TestStates_R8ResetProvenance(t *testing.T) {
 	f := renderSite(t, hoverRule, renderButton, nil)
 	r, b := f.renderer(t, "")
-	for _, field := range []string{"sheet", "rule"} {
+	for _, field := range []string{"sheet", "rule", "attributes"} {
 		t.Run(field, func(t *testing.T) {
 			p, err := r.open(f.ctx, b)
 			require.NoError(t, err)
@@ -2305,9 +2323,12 @@ func TestStates_R8ResetProvenance(t *testing.T) {
 			require.NoError(t, p.prepare(b))
 			base := renderSample{sheetDigest: p.sheetDigest}
 			base.png = p.capture(renderState{}, &base.evidence)
+			base.baseDigest = p.baseDigest
 			require.Equal(t, "pure", base.evidence.Render)
 			if field == "sheet" {
 				base.sheetDigest = "different"
+			} else if field == "attributes" {
+				base.baseDigest = "different"
 			} else {
 				base.evidence.MatchedRules[0].Source = "different"
 			}
@@ -2349,7 +2370,7 @@ func TestStates_R7ResetAndMedia(t *testing.T) {
 	require.Equal(t, "pure", base.Render)
 	x := &resetDeadlines{Executor: cdp.ExecutorFromContext(p.ctx)}
 	p.ctx = cdp.WithExecutor(p.ctx, x)
-	require.True(t, p.reset(renderSample{evidence: base, png: shot, sheetDigest: p.sheetDigest}))
+	require.True(t, p.reset(renderSample{evidence: base, png: shot, sheetDigest: p.sheetDigest, baseDigest: p.baseDigest}))
 	require.False(t, x.reset.IsZero())
 	require.True(t, x.capture.After(x.reset), "capture inherited the reset deadline")
 	var env designlib.Environment
@@ -2360,4 +2381,214 @@ func TestStates_R7ResetAndMedia(t *testing.T) {
 	require.NoError(t, p.evaluate("matchMedia('(hover:hover) and (pointer:fine)').matches", &mouse))
 	require.True(t, mouse)
 	require.Equal(t, "media not realised", p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "pointer", Value: "none"}}}, &env))
+}
+
+func TestStates_R9DOMBaseline(t *testing.T) {
+	var variant atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		attr := []string{`class=btn`, `class="btn latent"`, `class=btn aria-expanded=false`}[variant.Load()]
+		fmt.Fprintf(w, `<!doctype html><style>body{margin:100px}.btn:hover{color:red}.latent:hover,[aria-expanded]:hover{background:blue}</style><button id=save %s>Save</button>`, attr)
+	}))
+	t.Cleanup(site.Close)
+	f := renderProxy(t, site)
+	r, b := f.renderer(t, "")
+	base, witness := b, b
+	base.states, witness.states = b.states[:1], b.states[1:2]
+	require.Equal(t, "pure", r.renderBundle(f.ctx, base)[0].Render)
+	for _, v := range []int32{1, 2} {
+		variant.Store(v)
+		e := r.renderBundle(f.ctx, witness)[0]
+		require.Equal(t, "not_rendered: baseline mismatch", e.Render, e.Diagnostics)
+	}
+	require.Equal(t, "impure: base differs", r.renderBundle(f.ctx, base)[0].Render)
+}
+
+type failStateShot struct{ cdp.Executor }
+
+func (x failStateShot) Execute(ctx context.Context, method string, params, result any) error {
+	if method == page.CommandCaptureScreenshot {
+		return io.ErrUnexpectedEOF
+	}
+	return x.Executor.Execute(ctx, method, params, result)
+}
+
+func TestStates_R9BaselineFailure(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	b.states = b.states[:1]
+	require.Equal(t, "pure", r.renderBundle(f.ctx, b)[0].Render)
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	p.ctx = cdp.WithExecutor(p.ctx, failStateShot{cdp.ExecutorFromContext(p.ctx)})
+	var e designlib.Evidence
+	p.observe(renderState{}, &e, &r.base)
+	require.Equal(t, "not_rendered: screenshot failed", e.Render, e.Diagnostics)
+}
+
+func TestStates_R9RTL(t *testing.T) {
+	f := renderSite(t, `html{direction:rtl}body{width:2800px;margin:100px 0}.btn{position:absolute;left:-1520px;top:100px}`+hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	var e designlib.Evidence
+	p.capture(renderState{}, &e)
+	require.Equal(t, "pure", e.Render, e.Diagnostics)
+	require.Contains(t, e.Clamped, "left")
+	require.Equal(t, 0, e.Subject.X)
+	require.Equal(t, 116, e.PadRect.W)
+}
+
+func TestStates_R9Container(t *testing.T) {
+	f := renderSite(t, `.outer{container:outer / inline-size;width:80px}.inner{container:inner / inline-size}
+ @container inner (min-width: 50px){@container outer (min-width: 500px){.btn{color:red}}}`, `<div class=outer><div class=inner>`+renderButton+`</div></div><span class=before></span>`, nil)
+	r, b := f.renderer(t, "")
+	for _, tc := range []struct {
+		name, rule string
+		change     bool
+	}{
+		{"order", "", false},
+		{"relative", `@scope (.inner) { > .btn { font-size:16px } }`, false},
+		{"branches", `span.before, span.after { color:red }`, true},
+		{"nested", `body { > span.before, > span.after { color:red } }`, true},
+		{"scoped", `@scope (body) { span.before, span.after { color:red } }`, true},
+		{"relative-branches", `@scope (body) { > span.before, > span.after { color:red } }`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := r.open(f.ctx, b)
+			require.NoError(t, err)
+			defer p.close()
+			if tc.rule != "" {
+				require.NoError(t, p.evaluate(fmt.Sprintf(`(()=>{const s=new CSSStyleSheet(); s.insertRule(%q);document.adoptedStyleSheets.push(s)})()`, tc.rule), nil))
+			}
+			require.NoError(t, p.prepare(b))
+			if tc.change {
+				require.NoError(t, p.evaluate(`(()=>{
+ const original=Element.prototype.setAttribute;
+ Element.prototype.setAttribute=function(...args){
+   original.apply(this,args);
+   if(this.className==='inner') document.querySelector('span.before').className='after';
+ };
+ })()`, nil))
+			}
+			state := b.states[1]
+			require.Len(t, state.changes, 2)
+			if state.changes[0].Anchor != "inner" {
+				slices.Reverse(state.changes)
+			}
+			var e designlib.Evidence
+			p.capture(state, &e)
+			if tc.change {
+				require.Equal(t, "not_rendered: container not sizable", e.Render, e.Diagnostics)
+				return
+			}
+			require.Equal(t, "pure", e.Render, e.Diagnostics)
+			var width int
+			require.NoError(t, p.evaluate(`document.querySelector('.inner').clientWidth`, &width))
+			require.Greater(t, width, 100)
+		})
+	}
+}
+
+func TestStates_R9Canonical(t *testing.T) {
+	for _, tc := range []struct{ name, css string }{
+		{"scope", `@scope (html>body){.btn:hover{color:red}} @scope (html>.absent){.btn:hover{color:blue}}`},
+		{"nested", `html>body { & > .btn:hover{color:red} } html>.absent { & > .btn:hover{color:blue} }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := renderSite(t, tc.css, renderButton, nil)
+			r, b := f.renderer(t, "")
+			out := r.renderBundle(f.ctx, b)
+			require.Greater(t, len(out), 1)
+			require.Equal(t, "pure", out[1].Render, "%+v %+v", out[1].Witness, out[1].Diagnostics)
+			require.Equal(t, "rgb(255, 0, 0)", out[1].Longhands["color"])
+		})
+	}
+}
+
+func TestStates_R9ObservationLimits(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	for _, script := range []string{
+		`for(let i=0;i<512;i++) root.appendChild(document.createElement('div')).attachShadow({mode:'open'})`,
+		`root.innerHTML='<i></i>'.repeat(50000)`,
+	} {
+		p, err := r.open(f.ctx, b)
+		require.NoError(t, err)
+		defer p.close()
+		// Keep the synthetic subtree out of the injected page UI's
+		// light-DOM mutation processing.
+		require.NoError(t, p.evaluate(`(()=>{const host=document.createElement('div');host.hidden=true;
+		const root=host.attachShadow({mode:'open'});`+script+`;document.body.append(host)})()`, nil))
+		require.EqualError(t, p.prepare(b), "stylesheet unavailable")
+	}
+}
+
+func TestStates_R9MediaPreferences(t *testing.T) {
+	f := renderSite(t, `
+	@media (prefers-reduced-motion: reduce){.btn{color:red}}
+	@media (prefers-contrast: more){.btn{color:blue}}
+	@media (forced-colors: active){.btn{outline-width:3px;outline-style:solid}}`, renderButton, nil)
+	g := f.crawl(t)
+	for _, pair := range []string{"media.prefers-reduced-motion=reduce", "media.prefers-contrast=more", "media.forced-colors=active"} {
+		e := renderFind(t, g, pair)
+		require.Equal(t, "pure", e.Render, "%s %v", pair, e.Diagnostics)
+		require.NotNil(t, e.CanonicalWitness)
+	}
+}
+
+func TestStates_R9NestedWorkerStream(t *testing.T) {
+	var hits atomic.Int32
+	f := renderSite(t, hoverRule, renderButton, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/stream" {
+			hits.Add(1)
+		}
+		http.NotFound(w, req)
+	})
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	p, done := p.deadline()
+	defer done()
+	require.NoError(t, p.prepare(b))
+	var result string
+	require.NoError(t, p.evaluate(`new Promise(resolve=>{
+ const url=code=>URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+ const child=url("try{new WebSocketStream('ws://"+location.host+"/stream');postMessage('attempted')}catch(e){postMessage(e.name)}");
+ const parent=new Worker(url("const w=new Worker("+JSON.stringify(child)+");w.onmessage=e=>postMessage(e.data)"));
+ parent.onmessage=e=>resolve(e.data);
+ })`, &result))
+	require.Equal(t, "NetworkError", result)
+	require.NoError(t, p.barrier())
+	require.True(t, p.request.Load())
+	require.Zero(t, hits.Load())
+}
+
+func TestStates_R9NativeBounds(t *testing.T) {
+	f := renderSite(t, `.btn:hover{color:blue}`, `<input id=save class=btn value=editor>`, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	require.Len(t, p.nativeTextRect(renderBox{}), 4)
+	require.NoError(t, p.evaluate("renderState.element.append(document.createElement('div'))", nil))
+	require.Nil(t, p.nativeTextRect(renderBox{}))
+}
+
+func TestStates_R9PathSerialization(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	var rules []designlib.MatchedRule
+	require.NoError(t, p.evaluate(`renderState.canonicalRules([{selector:".btn",at:["@scope (html>body) to (.limit>.edge)", "section>div"]}],false)`, &rules))
+	require.Len(t, rules, 1)
+	require.Equal(t, []string{"@scope (html > body) to (.limit > .edge)", "section > div"}, rules[0].At)
 }

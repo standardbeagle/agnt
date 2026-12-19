@@ -123,6 +123,7 @@ type renderSession struct {
 	badBase, retired           bool
 	nativeInput                bool
 	baseline, sheetDigest      string
+	baseDigest                 string
 	style                      designlib.Style
 	sheetsChanged              atomic.Bool
 	pseudoOwners               sync.Map // pseudo-element frontend ID -> originating element ID
@@ -779,6 +780,7 @@ type renderSample struct {
 	evidence    designlib.Evidence
 	png         []byte
 	sheetDigest string
+	baseDigest  string
 }
 
 func (p *renderPage) reset(base renderSample) (ok bool) {
@@ -818,7 +820,7 @@ func (p *renderPage) resetOverrides() bool {
 // example. Any independent impurity (including a secondary one) vetoes it.
 func (base renderSample) usable() bool {
 	e := base.evidence
-	if base.sheetDigest == "" || len(e.Longhands) == 0 {
+	if base.sheetDigest == "" || base.baseDigest == "" || len(e.Longhands) == 0 {
 		return false
 	}
 	switch {
@@ -826,15 +828,19 @@ func (base renderSample) usable() bool {
 		if len(base.png) == 0 {
 			return false
 		}
-	case e.Render == "not_rendered: not visible", e.Render == "not_rendered: incomplete padding",
-		e.Render == "not_rendered: clipped by frame or ancestor", e.Render == "not_rendered: unobserved frame",
-		strings.HasPrefix(e.Render, "not_rendered: covered by "):
+	case baselineGeometry(e.Render):
 		// Geometry blocked the shot. checkBaseline must reproduce the
 		// same refusal before an intervention can be measured.
 	default:
 		return false
 	}
 	return !slices.ContainsFunc(e.Diagnostics, func(reason string) bool { return reason != "impure: base differs" })
+}
+
+func baselineGeometry(reason string) bool {
+	return reason == "not_rendered: not visible" || reason == "not_rendered: incomplete padding" ||
+		reason == "not_rendered: clipped by frame or ancestor" || reason == "not_rendered: unobserved frame" ||
+		strings.HasPrefix(reason, "not_rendered: covered by ")
 }
 
 func renderSetupReason(ctx context.Context, err error) string {
@@ -916,7 +922,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			if isBase {
 				private := e
 				private.Longhands, private.MatchedRules = p.baseRead.Longhands, p.baseRead.MatchedRules
-				r.base = renderSample{private, shot, p.sheetDigest}
+				r.base = renderSample{private, shot, p.sheetDigest, p.baseDigest}
 			} else if !p.retired && r.reuse && !s.touch && i+1 < len(b.states) && !p.reset(r.base) {
 				r.resetFailed++
 			}

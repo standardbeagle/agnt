@@ -102,8 +102,8 @@ type guardSend func(string, string, any, *target.Info, func() error) error
 
 func (g *renderSeals) attachRenderTarget(session, parent string, info *target.Info, send guardSend) *renderTarget {
 	s := &renderTarget{id: info.BrowserContextID, missingContext: info.BrowserContextID == "", target: info.TargetID, kind: info.Type, ready: make(chan struct{}), detached: make(chan struct{}), failed: make(chan struct{})}
-	if p := g.session(parent); p != nil && s.id == "" {
-		s.id = p.id
+	if s.id == "" {
+		s.id = g.sessionContext(parent)
 	}
 	if s.id == "" {
 		for _, tid := range []target.ID{info.TargetID, info.OpenerID, target.ID(info.OpenerFrameID)} {
@@ -159,6 +159,26 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 		}
 	}
 	return s
+}
+
+// The reader can receive events for a session after its detach. Preserve
+// attribution up to context disposal, including for a late child attach.
+func (g *renderSeals) sessionContext(session string) cdp.BrowserContextID {
+	if session == "" {
+		return ""
+	}
+	if s := g.session(session); s != nil {
+		return s.id
+	}
+	var id cdp.BrowserContextID
+	g.rendering.Range(func(key, v any) bool {
+		if _, ok := v.(*renderStatus).detached.Load(session); ok {
+			id = key.(cdp.BrowserContextID)
+			return false
+		}
+		return true
+	})
+	return id
 }
 
 // Top-level frames and OOPIFs use their target ID. Page events also
@@ -380,15 +400,9 @@ func (g *renderSeals) sealedRequest(session, raw, method string, rt network.Reso
 func (g *renderSeals) sealedFrameRequest(session string, frame cdp.FrameID, raw, method string, rt network.ResourceType) bool {
 	s := g.session(session)
 	if s == nil || s.id == "" {
-		id := g.targetContext(target.ID(frame))
-		if id == "" && session != "" {
-			g.rendering.Range(func(key, v any) bool {
-				if _, ok := v.(*renderStatus).detached.Load(session); ok {
-					id = key.(cdp.BrowserContextID)
-					return false
-				}
-				return true
-			})
+		id := g.sessionContext(session)
+		if id == "" {
+			id = g.targetContext(target.ID(frame))
 		}
 		if id != "" {
 			if v, ok := g.sealed.Load(id); ok {
@@ -455,17 +469,28 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 			s.frames[p.FrameID] = true
 		}
 		return
-	case "Runtime.consoleAPICalled", "Runtime.exceptionThrown":
-		s := g.session(e.Session)
-		if s == nil {
+	case "Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded":
+		if e.Method != "Runtime.exceptionThrown" {
+			var p struct {
+				Type  string
+				Entry struct{ Level string }
+			}
+			if json.Unmarshal(e.Params, &p) != nil || e.Method == "Log.entryAdded" && p.Entry.Level == "" || e.Method == "Runtime.consoleAPICalled" && p.Type == "" {
+				g.markUncertain(g.sessionContext(e.Session))
+				return
+			}
+			if p.Type != "error" && p.Entry.Level != "error" {
+				return
+			}
+		}
+		id := g.sessionContext(e.Session)
+		if id == "" {
+			g.markUncertain("")
 			return
 		}
-		if v, ok := g.sealed.Load(s.id); ok {
-			var p struct{ Type string }
-			if e.Method == "Runtime.exceptionThrown" || json.Unmarshal(e.Params, &p) != nil || p.Type == "error" {
-				if notify := v.(*renderSeal).console; notify != nil {
-					notify()
-				}
+		if v, ok := g.sealed.Load(id); ok {
+			if notify := v.(*renderSeal).console; notify != nil {
+				notify()
 			}
 		}
 		return
@@ -477,16 +502,13 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 		return
 	}
 	s := g.session(e.Session)
-	if s == nil {
-		return
-	}
 	var p struct {
 		RequestID, TransportID, Type string
 		Request                      struct{ Headers struct{ Accept string } }
 		Response                     struct{ MimeType string }
 	}
 	if json.Unmarshal(e.Params, &p) != nil {
-		g.markUncertain(s.id)
+		g.markUncertain(g.sessionContext(e.Session))
 		return
 	}
 	key := p.RequestID
@@ -503,6 +525,10 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 		fallthrough
 	case "Network.webSocketCreated", "Network.webSocketWillSendHandshakeRequest",
 		"Network.webTransportCreated", "Network.webTransportConnectionEstablished", "Network.eventSourceMessageReceived":
+		if s == nil {
+			g.sealedRequest(e.Session, "", "GET", network.ResourceTypeOther)
+			return
+		}
 		// Multiple CDP lifecycle events can identify the same channel.
 		// A malformed open cannot be paired with a later close.
 		if key == "" {
@@ -522,6 +548,9 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 		}
 		s.channels[key] = true
 	default:
+		if s == nil {
+			return
+		}
 		delete(s.channels, key)
 	}
 	if s.open.Load() >= 0 {

@@ -541,6 +541,7 @@ var atFingerprint = regexp.MustCompile(`^(?:[a-z0-9]{1,7}-[a-z0-9]{1,7}|[a-f0-9]
 var mediaDomains = map[string][]string{
 	"media.prefers-color-scheme":   {"absent", "dark", "light"},
 	"media.prefers-reduced-motion": {"no-preference", "reduce"},
+	"media.prefers-contrast":       {"custom", "less", "more", "no-preference"},
 	"media.forced-colors":          {"active", "none"},
 	"media.hover":                  {"hover", "none"},
 	"media.pointer":                {"coarse", "fine", "none"},

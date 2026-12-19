@@ -43,13 +43,15 @@ func TestStates_PublishCanceledUnderLock(t *testing.T) {
 	require.Zero(t, s.rev)
 }
 
-func TestStates_IdenticalBytesSkipDecode(t *testing.T) {
-	// A truncated PNG proves no decoder was called on either copy.
-	data := renderPNG(t, 1)[:16]
+func TestStates_R9IdenticalPNG(t *testing.T) {
+	data := renderPNG(t, 1)
 	diff, err := PixelsDiffer(data, bytes.Clone(data), 0)
 	require.NoError(t, err)
 	require.False(t, diff)
-	_, err = PixelsDiffer(data, renderPNG(t, 1), 0)
+	truncated := data[:len(data)-8]
+	_, err = png.DecodeConfig(bytes.NewReader(truncated))
+	require.NoError(t, err)
+	_, err = PixelsDiffer(truncated, bytes.Clone(truncated), 0)
 	require.Error(t, err)
 }
 

@@ -1026,10 +1026,10 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 						}
 					}
 				}
-			}
-			props, err := trackedStyles(ctx, id)
-			if err == nil {
-				c.Baseline = styleDigest(props)
+				props, err := trackedStyles(ctx, id)
+				if err == nil {
+					c.Baseline = baselineDigest(props, node.Attributes)
+				}
 			}
 		}
 		if v.recheck {

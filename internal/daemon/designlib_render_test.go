@@ -154,12 +154,13 @@ func TestStates_SealBeforeChildResume(t *testing.T) {
 		kind  string
 		steps []string
 	}{
-		{"iframe", []string{"Fetch.enable", "Network.enable", "Runtime.enable", "Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Target.setAutoAttach"}},
+		{"iframe", []string{"Fetch.enable", "Network.enable", "Runtime.enable", "Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Target.setAutoAttach", "Log.enable"}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			steps := append(tc.steps, "Network.emulateNetworkConditions", "Network.setBypassServiceWorker", "Runtime.runIfWaitingForDebugger")
 			for ack := 0; ack < len(steps); ack++ {
 				g := guardedCrawl("http://app.test", nil, nil)
+				g.rendering.Store(cdp.BrowserContextID("sealed"), new(renderStatus))
 				g.seal("sealed", func(string, string) {})
 				socket := &scriptedGuardSocket{events: []string{fmt.Sprintf(`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"browserContextId":"sealed","targetId":"t","type":%q,"url":"chrome-extension://component/background.js"},"waitingForDebugger":true}}`, tc.kind)}}
 				for i := range ack {
@@ -781,10 +782,12 @@ func TestStates_SealWorkerAcknowledgement(t *testing.T) {
 			socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
 		}
 		socket.events = append(socket.events, fmt.Sprintf(`{"id":7,"result":{"result":{"value":%t}}}`, installed))
+		socket.events = append(socket.events, `{"id":8,"result":{}}`)
 		err := g.serve(socket, "root", make(chan struct{}))
 		if installed {
 			require.ErrorIs(t, err, io.EOF)
-			require.Contains(t, socket.sent[7], "__agntSealChannels()")
+			require.Contains(t, socket.sent[7], "Log.enable")
+			require.Contains(t, socket.sent[8], "__agntSealChannels()")
 		} else {
 			require.ErrorIs(t, err, io.EOF)
 			require.ErrorIs(t, g.sealChildren(t.Context(), id, "w"), errSealIncomplete)
@@ -872,7 +875,7 @@ func TestStates_SealWorkerException(t *testing.T) {
 	for i := 2; i <= 6; i++ {
 		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
 	}
-	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`, `{"id":8,"result":{"result":{"value":true},"exceptionDetails":{}}}`)
+	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`, `{"id":8,"result":{}}`, `{"id":9,"result":{"result":{"value":true},"exceptionDetails":{}}}`)
 	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
 	require.ErrorIs(t, g.sealChildren(t.Context(), "c", "w"), errSealIncomplete)
 	require.False(t, g.session("w").isReady())
@@ -881,7 +884,7 @@ func TestStates_SealWorkerException(t *testing.T) {
 
 func TestStates_RenderTaintedBase(t *testing.T) {
 	for _, reason := range []string{"impure: page mutated", "impure: unstable pixels", "impure: the page made a request"} {
-		r := stateRenderer{visitor: &designVisitor{}, base: renderSample{evidence: designlib.Evidence{Render: reason, Longhands: map[string]string{"color": "red"}}, png: []byte{1}, sheetDigest: "sheet"}}
+		r := stateRenderer{visitor: &designVisitor{}, base: renderSample{evidence: designlib.Evidence{Render: reason, Longhands: map[string]string{"color": "red"}}, png: []byte{1}, sheetDigest: "sheet", baseDigest: "digest"}}
 		b := Bundle{states: []renderState{{assignment: designlib.NewAssignment("a=b")}}}
 		e := r.renderBundle(t.Context(), b)[0]
 		require.Equal(t, "not_rendered: baseline unavailable", e.Render)
@@ -982,7 +985,7 @@ func TestStates_SealWorkerCommandError(t *testing.T) {
 	for i := 2; i <= 6; i++ {
 		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
 	}
-	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`, `{"id":8,"error":{"code":-32000,"message":"Worker exited"}}`,
+	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`, `{"id":8,"result":{}}`, `{"id":9,"error":{"code":-32000,"message":"Worker exited"}}`,
 		`{"method":"Target.detachedFromTarget","params":{"sessionId":"w"}}`,
 		`{"method":"Target.attachedToTarget","params":{"sessionId":"o","targetInfo":{"browserContextId":"other","targetId":"p","type":"page"}}}`)
 	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
@@ -1002,4 +1005,62 @@ func TestStates_SealInferredContext(t *testing.T) {
 	close(g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "ctx", TargetID: "p", Type: "page"}, send).ready)
 	close(g.attachRenderTarget("child", "main", &target.Info{TargetID: "x", Type: "iframe"}, send).ready)
 	require.ErrorIs(t, g.sealChildren(t.Context(), "ctx", "p"), errSealIncomplete)
+}
+
+func TestStates_R9LateEvents(t *testing.T) {
+	g := guardedCrawl("http://app.test", nil, nil)
+	var errors, channels int
+	g.rendering.Store(cdp.BrowserContextID("c"), new(renderStatus))
+	g.sealed.Store(cdp.BrowserContextID("c"), &renderSeal{console: func() { errors++ }, request: func(_, rt string) { require.Equal(t, unattributedRequest, rt); channels++ }})
+	other := &renderSeal{console: func() { t.Fatal("unrelated console") }, request: func(string, string) { t.Fatal("unrelated request") }}
+	g.sealed.Store(cdp.BrowserContextID("other"), other)
+	g.attachRenderTarget("worker", "", &target.Info{Type: "worker", BrowserContextID: "c"}, nil)
+	observe := func(method, params string) {
+		g.observeConnection(guardEvent{Session: "worker", Method: method, Params: []byte(params)})
+	}
+	observe("Log.entryAdded", `{"entry":{"level":"error"}}`)
+	require.Equal(t, 1, errors)
+	g.detach("worker")
+	observe("Log.entryAdded", `{"entry":{"level":"warning"}}`)
+	observe("Log.entryAdded", `{"entry":{"level":"error"}}`)
+	observe("Runtime.consoleAPICalled", `{"type":"error"}`)
+	observe("Runtime.exceptionThrown", `{}`)
+	observe("Network.webSocketCreated", `{"requestId":"ws"}`)
+	observe("Network.requestWillBeSent", `{"requestId":"es","type":"EventSource"}`)
+	observe("Network.webTransportCreated", `{"transportId":"wt"}`)
+	require.Equal(t, 4, errors)
+	require.Equal(t, 3, channels)
+	child := g.attachRenderTarget("late", "worker", &target.Info{Type: "worker"}, nil)
+	require.Equal(t, cdp.BrowserContextID("c"), child.id)
+	require.False(t, other.uncertain.Load())
+	g.observeConnection(guardEvent{Session: "unknown", Method: "Runtime.exceptionThrown"})
+	require.True(t, other.uncertain.Load())
+}
+
+type textHitRecorder struct{ calls int }
+
+func (x *textHitRecorder) Execute(_ context.Context, method string, _, _ any) error {
+	if method == "DOM.getNodeForLocation" {
+		x.calls++
+	}
+	return io.EOF
+}
+
+func TestStates_R9TextHit(t *testing.T) {
+	r := new(textHitRecorder)
+	p := renderPage{ctx: cdp.WithExecutor(t.Context(), r)}
+	require.False(t, p.clearText(10.2, 20, .3, 8))
+	require.False(t, p.clearText(10, 20.2, 8, .3))
+	require.Zero(t, r.calls)
+}
+
+func TestStates_R9BaselineDigest(t *testing.T) {
+	digest := func(attrs ...string) string { return baselineDigest(map[string]string{"width": "1px"}, attrs) }
+	require.NotEmpty(t, digest())
+	require.Equal(t, digest("class", "a", "data-state", "open"), digest("data-state", "open", "class", "a"))
+	for _, name := range []string{"class", "aria-expanded", "data-state", "disabled", "id"} {
+		require.NotEqual(t, digest(), digest(name, ""))
+		require.NotEqual(t, digest(name, "a"), digest(name, "b"))
+	}
+	require.Empty(t, digest("class", strings.Repeat("a", 65537)))
 }

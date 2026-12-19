@@ -128,8 +128,28 @@ func trackedStyles(ctx context.Context, id cdp.NodeID) (map[string]string, error
 	return out, nil
 }
 
-func styleDigest(props map[string]string) string {
-	data, _ := json.Marshal(props)
+var baselineAttribute = regexp.MustCompile(designlib.StateAttributePattern)
+
+// A class or state attribute can affect only a later forced state. Keep
+// exact values (including presence vs empty) private and order-independent.
+func baselineDigest(props map[string]string, attrs []string) string {
+	if len(attrs)%2 != 0 || len(attrs) > 2048 {
+		return ""
+	}
+	state := map[string]string{}
+	left := 64 << 10
+	for i := 0; i < len(attrs); i += 2 {
+		name, value := attrs[i], attrs[i+1]
+		if name != "class" && name != "id" && !baselineAttribute.MatchString(name) {
+			continue
+		}
+		left -= len(name) + len(value)
+		if left < 0 {
+			return ""
+		}
+		state[name] = value
+	}
+	data, _ := json.Marshal([2]map[string]string{props, state})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -625,7 +645,12 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 			return box, "not_rendered: base unreadable"
 		}
 		e.Longhands = props
-		if styleDigest(props) != p.baseline {
+		attrs, err := dom.GetAttributes(p.node).Do(p.ctx)
+		p.baseDigest = baselineDigest(props, attrs)
+		if err != nil || p.baseDigest == "" {
+			return box, "not_rendered: base unreadable"
+		}
+		if p.baseDigest != p.baseline {
 			p.badBase = true
 		}
 	} else if err != nil {
@@ -733,36 +758,47 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 	var shot []byte
 	if len(base.png) > 0 {
 		shot = p.read(renderState{}, e)
-		if e.Render == "not_rendered: base unreadable" || e.Render == "not_rendered: route changed" {
-			return
-		}
 	} else {
-		// Hidden examples can still have visible states. Require all
-		// pre-geometry proof and the same tracked style in that case.
-		_, why := p.measure(renderState{}, e)
-		if why != base.evidence.Render || len(e.Longhands) == 0 {
-			e.Render = "not_rendered: baseline mismatch"
-			if why != "" {
-				e.Diagnostics = append(e.Diagnostics, why)
-			}
-			return
-		}
-		e.Render = "pure"
+		// A hidden example must reproduce the original geometry refusal.
+		_, e.Render = p.measure(renderState{}, e)
 	}
-	if base.sheetDigest != p.sheetDigest || !sameRuleIdentity(base.evidence.MatchedRules, e.MatchedRules) || !reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || len(base.png) > 0 && !sameCapture(base, *e, shot) {
+	// A failed observation cannot establish a difference. Compare only
+	// completed captures and affirmative changes in eligibility.
+	if e.Render != "" && e.Render != "pure" && !baselineGeometry(e.Render) {
+		// Unstable screenshots alone prove no difference from the
+		// reference. A completed second style read can prove one.
+		if e.Render == "impure: unstable pixels" && p.baseDigest != base.baseDigest {
+			e.Diagnostics = append(e.Diagnostics, e.Render)
+			e.Render = "not_rendered: baseline mismatch"
+		}
+		return
+	}
+	expected := base.evidence.Render
+	if len(base.png) > 0 {
+		expected = "pure"
+	}
+	if e.Render != expected {
 		if e.Render != "" && e.Render != "pure" {
 			e.Diagnostics = append(e.Diagnostics, e.Render)
 		}
 		e.Render = "not_rendered: baseline mismatch"
+		return
 	}
-}
-
-func sameCapture(base renderSample, e designlib.Evidence, shot []byte) bool {
-	if e.Render != "pure" || len(e.Diagnostics) != 0 || base.evidence.PadRect != e.PadRect {
-		return false
+	e.Render = "pure"
+	if base.baseDigest != p.baseDigest || base.sheetDigest != p.sheetDigest ||
+		!sameRuleIdentity(base.evidence.MatchedRules, e.MatchedRules) ||
+		!reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || base.evidence.PadRect != e.PadRect {
+		e.Render = "not_rendered: baseline mismatch"
+		return
 	}
-	diff, err := designlib.PixelsDiffer(base.png, shot, 8)
-	return err == nil && !diff
+	if len(base.png) > 0 {
+		diff, err := designlib.PixelsDiffer(base.png, shot, 8)
+		if err != nil {
+			e.Render = "not_rendered: pixel comparison failed"
+		} else if diff {
+			e.Render = "not_rendered: baseline mismatch"
+		}
+	}
 }
 
 func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {

@@ -12,8 +12,27 @@ globalThis.renderState = (() => {
     return record.target !== uiHost || record.type !== 'attributes' ||
       !['style', 'data-agnt-scheme', 'data-agnt-motion'].includes(record.attributeName);
   }
-  function scan(root, initial=false) {
-    if (!watched.has(root)) {
+  let scanLimit=false;
+  function scan(start, initial=false) {
+    if (scanLimit) return;
+    let remaining=50000;
+    const pending=[start];
+    for (let i=0;i<pending.length;i++) {
+      const root=pending[i];
+      const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);
+      for (let node=walker.nextNode();node;node=walker.nextNode()) {
+        if (--remaining<0) { scanLimit=true; return; }
+        if (node!==uiHost && node.shadowRoot) {
+          if (pending.length>=512) { scanLimit=true; return; }
+          pending.push(node.shadowRoot);
+        }
+      }
+    }
+    // Validate the complete traversal before adopting sheets or
+    // subscribing. Count detached roots still retained by observers.
+    const fresh=pending.filter(root=>!watched.has(root));
+    if (roots.length+fresh.length>512) { scanLimit=true; return; }
+    for (const root of fresh) {
       if (!initial) mutated = true; // Includes attachment to an existing host.
       watched.add(root);
       roots.push(root);
@@ -21,9 +40,6 @@ globalThis.renderState = (() => {
       const observer = new MutationObserver(records => { if (records.some(pageMutation)) mutated = true; });
       observer.observe(root, {subtree:true, childList:true, attributes:true, characterData:true});
       observers.push(observer);
-    }
-    for (const node of root.querySelectorAll('*')) {
-      if (node !== uiHost && node.shadowRoot) scan(node.shadowRoot, initial);
     }
   }
   function drain() {
@@ -143,29 +159,62 @@ globalThis.renderState = (() => {
     const result=[];
     let budget=2000000;
     for (const root of roots) {
-      const cost=root.querySelectorAll('*').length+1;
-      function visit(rules,nested=false) {
+      let cost=1;
+      const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);
+      while (walker.nextNode()) if (++cost>50001) throw Error('budget');
+      const {selectorList,nested}=__agnt_cssstates;
+      function members(rule,text,parent,scopes,starts) {
+        const expanded=[];
+        let length=0;
+        for (const part of selectorList(text)) {
+          budget-=cost*Math.max(1,scopes?.size || 0);
+          if (budget<0 || part.length>65536) throw Error('budget');
+          // CSSOM serializes a leading combinator with an implicit &.
+          // Bind nesting to the entire parent list, just as CSS does.
+          let branch=nested(part,parent);
+          if (scopes && !parent) {
+            if (/^[>+~]/.test(branch)) branch=':scope '+branch;
+            else if (branch.includes('&')) branch=nested(branch,':scope');
+          }
+          length+=branch.length+1;
+          if (length>65536) throw Error('budget');
+          expanded.push(branch);
+          // Some selectors (e.g. pseudo-elements) have no DOM query
+          // results. Reject a direct name collision even in those rules.
+          if (part.includes('data-agnt-')) {
+            for (const entry of sizing.values()) if (part.includes(entry.name)) throw Error('collision');
+          }
+          for (const scope of scopes || [root]) {
+            const record=node=>{
+              if (result.length>=4*50000) throw Error('budget');
+              result.push(rule,branch,scope,node);
+              starts?.add(node);
+            };
+            if (scope instanceof Element && scope.matches(branch)) record(scope);
+            for (const node of scope.querySelectorAll(branch)) record(node);
+          }
+        }
+        return expanded.join(',');
+      }
+      function visit(rules,parent='',scopes=null,depth=0) {
+        if (depth>64) throw Error('budget');
         for (const r of rules) {
           if (--budget<0) throw Error('budget');
-          if (r instanceof CSSStyleRule) {
-            budget-=cost;
-            if (budget<0) throw Error('budget');
-            // Pseudo-elements and :host cannot be enumerated with
-            // querySelectorAll. Refuse even an inactive name collision.
-            const selector=r.selectorText;
-            if (selector.includes('data-agnt-')) {
-              for (const entry of sizing.values()) if (selector.includes(entry.name)) throw Error('collision');
-            }
-            // Relative nested selectors are only valid in the context
-            // of their parent. Keep scanning their text for collisions.
-            if (!nested) for (const node of root.querySelectorAll(selector)) {
-              if (result.length>=100000) throw Error('budget');
-              result.push(r,node);
-            }
+          let next=parent, scoped=scopes;
+          if (r instanceof CSSStyleRule) next=members(r,r.selectorText,parent,scopes);
+          if (globalThis.CSSScopeRule && r instanceof CSSScopeRule) {
+            // Relative selectors and :scope bind to each concrete
+            // start. Compare the end predicates independently, keeping
+            // the conservative superset beyond each end as well.
+            scoped=new Set();
+            if (r.start) members(r,r.start,parent,scopes,scoped);
+            else scoped.add(r.parentStyleSheet.ownerNode?.parentElement || root.documentElement || root);
+            if (r.end) members(r,r.end,'',scoped);
+            next='';
           }
           if (r instanceof CSSImportRule) {
-            if (r.styleSheet && !r.styleSheet.disabled) visit(r.styleSheet.cssRules);
-          } else if (r.cssRules) visit(r.cssRules,nested || r instanceof CSSStyleRule);
+            if (r.styleSheet && !r.styleSheet.disabled) visit(r.styleSheet.cssRules,'',null,depth+1);
+          } else if (r.cssRules) visit(r.cssRules,next,scoped,depth+1);
         }
       }
       for (const sheet of [...root.styleSheets,...root.adoptedStyleSheets]) {
@@ -235,7 +284,13 @@ globalThis.renderState = (() => {
       const reason='container not sizable';
       try {
         const before=authorMatches();
-        for (const [c,[lo,hi]] of bounds) {
+        // CDP proof uses query order, sizing uses composed ancestry.
+        // A child's available width depends on its resized parent.
+        const ordered=[];
+        for (let n=parentOf(el);n;n=parentOf(n)) if (bounds.has(n)) ordered.push(n);
+        if (ordered.length!==bounds.size) return {reason};
+        for (const c of ordered.reverse()) {
+          const [lo,hi]=bounds.get(c);
           if (lo>hi) return {reason:'contradictory'};
           if (!sizeContainer(c,lo,hi)) return {reason};
         }
@@ -255,20 +310,43 @@ globalThis.renderState = (() => {
   }
   // Inspector selector text can retain authored quotes and combinator
   // spacing. Serialise through the same CSSOM as S1. Never install this sheet.
-  function canonicalRules(rules) {
+  function scopeText(rule) {
+    return '@scope'+(rule.start ? ' ('+rule.start+')' : '')+(rule.end ? ' to ('+rule.end+')' : '');
+  }
+  function canonicalRules(rules,expand=true) {
     const sheet = new CSSStyleSheet();
     function parse(text) {
       sheet.replaceSync(text + '{}');
       return sheet.cssRules.length === 1 ? sheet.cssRules[0] : null;
     }
+    function selector(text,relative) {
+      if (relative) sheet.replaceSync('*{'+text+'{} }');
+      const rule=relative ? sheet.cssRules[0]?.cssRules[0] : parse(text);
+      return rule instanceof CSSStyleRule ? rule.selectorText : text;
+    }
     for (const r of rules) {
-      const style = parse(r.selector);
-      if (style instanceof CSSStyleRule) r.selector = style.selectorText;
+      let parent='';
       r.at = r.at?.map(at => {
+        if (!at.startsWith('@')) {
+          const part=selector(at,!!parent);
+          parent=__agnt_cssstates.nested(part,parent);
+          return part;
+        }
+        if (/^@scope(?: |$)/.test(at)) {
+          const rule=parse(at);
+          return globalThis.CSSScopeRule && rule instanceof CSSScopeRule ? scopeText(rule) : at;
+        }
         if (!/^@(media|container|supports) /.test(at)) return at;
         const rule = parse(at);
         return rule?.conditionText ? at.slice(0, at.indexOf(' ')+1) + rule.conditionText : at;
       });
+      // S1 expands nesting into the selector. For source lookup keep
+      // the CSSOM path intact until the authored rule is identified.
+      r.selector=selector(r.selector,!!parent);
+      if (parent && expand) {
+        r.selector=selector(__agnt_cssstates.nested(r.selector,parent),false);
+        r.at=r.at.filter(at=>at.startsWith('@'));
+      }
     }
     return rules;
   }
@@ -326,13 +404,11 @@ globalThis.renderState = (() => {
     }
     for (const root of roots)
       for (const sheet of [...root.styleSheets,...root.adoptedStyleSheets]) visit(sheet,0);
-    const scratch=new CSSStyleSheet(), groups=new Map();
+    const groups=new Map();
     const result=Array(matches.length).fill(null);
-    for (const [i,m] of matches.entries()) {
+    for (const [i,m] of canonicalRules(matches,false).entries()) {
       const sheet=owners.get(m.sheet) || byURL.get(m.url);
-      scratch.replaceSync(m.selector+'{}');
-      const key=scratch.cssRules[0]?.selectorText;
-      const candidates=index.get(sheet)?.get(key);
+      const candidates=index.get(sheet)?.get(m.selector);
       if (!candidates) continue;
       if (!groups.has(candidates)) groups.set(candidates,[]);
       groups.get(candidates).push({...m,i});
@@ -355,7 +431,7 @@ globalThis.renderState = (() => {
         else if (r instanceof CSSSupportsRule) path.push('@supports '+r.conditionText);
         else if (r instanceof CSSLayerBlockRule) path.push(('@layer '+r.name).trim());
         else if (globalThis.CSSScopeRule && r instanceof CSSScopeRule)
-          path.push('@scope'+(r.start ? ' ('+r.start+')' : '')+(r.end ? ' to ('+r.end+')' : ''));
+          path.push(scopeText(r));
         else if (globalThis.CSSStartingStyleRule && r instanceof CSSStartingStyleRule) path.push('@starting-style');
         else if (r instanceof CSSStyleRule) path.push(r.selectorText);
         else return null;
@@ -370,7 +446,7 @@ globalThis.renderState = (() => {
       // Only a subset may be active under different conditions. Never
       // guess among indistinguishable rules in an incomplete group.
       const byPath=Map.groupBy(candidates,c=>context(c.rule));
-      for (const [path,matches] of Map.groupBy(canonicalRules(items),m=>JSON.stringify(m.at || [])))
+      for (const [path,matches] of Map.groupBy(items,m=>JSON.stringify(m.at || [])))
         assign(byPath.get(path) || [],matches);
     }
     return result;
@@ -395,6 +471,7 @@ globalThis.renderState = (() => {
   // Chrome's stylesheet events cover inspector edits. A script can also
   // edit a CSSRule in place without any DOM or inspector notification.
   function sheetSnapshot() {
+    if (scanLimit) return null;
     const result=[];
     let remaining=4<<20;
     try {
@@ -485,8 +562,14 @@ globalThis.renderState = (() => {
     const f=frame.getBoundingClientRect(), doc=document.documentElement;
     const view=viewport(document), outer=viewport(parent.document);
     const ox=f.left+frame.clientLeft, oy=f.top+frame.clientTop;
-    const inDocument=r.right+scrollX>0 && r.bottom+scrollY>0 &&
-      r.left+scrollX<doc.scrollWidth && r.top+scrollY<doc.scrollHeight;
+    // In RTL the initial viewport is the right edge. scrollX runs from
+    // zero down to clientWidth-scrollWidth and can still be zero here.
+    const scroll=document.scrollingElement || doc;
+    const style=getComputedStyle(doc);
+    const leftward=style.writingMode==='horizontal-tb' ? style.direction==='rtl' : style.writingMode.endsWith('-rl');
+    const startX=leftward ? Math.min(0,view.clientWidth-scroll.scrollWidth) : 0;
+    const inDocument=r.right+scrollX>startX && r.bottom+scrollY>0 &&
+      r.left+scrollX<startX+scroll.scrollWidth && r.top+scrollY<scroll.scrollHeight;
     const intersects=inDocument &&
       r.right>0 && r.bottom>0 && r.left<view.clientWidth && r.top<view.clientHeight;
     const inside=containers.every(node=>{
@@ -546,8 +629,8 @@ globalThis.renderState = (() => {
     const clipped=uncertain || r.left+ox<left || r.top+oy<top || r.right+ox>right || r.bottom+oy>bottom;
     return {x:r.x+ox+parent.scrollX, y:r.y+oy+parent.scrollY,
       left:left+parent.scrollX,top:top+parent.scrollY,right:right+parent.scrollX,bottom:bottom+parent.scrollY,
-      docLeft:ox-scrollX+parent.scrollX,docTop:oy-scrollY+parent.scrollY,
-      docWidth:doc.scrollWidth,docHeight:doc.scrollHeight,
+      docLeft:ox+startX-scrollX+parent.scrollX,docTop:oy-scrollY+parent.scrollY,
+      docWidth:scroll.scrollWidth,docHeight:scroll.scrollHeight,
       invisible:!el.checkVisibility({visibilityProperty:true,opacityProperty:true}),hasFrame:hasFrame(el),transformed,subjectTransform,hitX:r.x+ox,hitY:r.y+oy,
       width:r.width,height:r.height,inside,intersects,clipped,viewport:innerWidth,connected:el.isConnected};
   }
@@ -560,11 +643,12 @@ globalThis.renderState = (() => {
       // byte-identical freeze declarations. The marker cannot match.
       freeze.replaceSync(css+':not(*)['+uniqueName()+']{}');
       scan(document,true);
+      if (scanLimit) return true; // sheetDigest will refuse the incomplete scan.
       const current=[], potential=[];
       for (let n=parentOf(el);n && current.length<32;n=parentOf(n)) {
         const style=getComputedStyle(n);
         if (sizeType(style)) current.push(n);
-        else if (style.containerType==='normal' && potential.length<32) potential.push(n);
+        else if (potential.length<32) potential.push(n);
       }
       // Reserve existing containers first. A class/attribute can make an
       // ordinary ancestor a query container during apply.
