@@ -79,6 +79,20 @@ Select a card or section in Inspect and choose **Design ▾ › Redesign this el
 
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The copy shows one window width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
 
+Double-click text in the copy or select it and press **Enter**. Select words and use the inline toolbar for bold, italic or a link. Links accept HTTP, HTTPS and relative paths. Use the list buttons, cycle heading levels or insert a line break. Pasting keeps basic formatting and strips scripts and inline styles.
+
+| Action | Shortcut |
+| --- | --- |
+| Bold, italic, link | Ctrl+B, Ctrl+I, Ctrl+K |
+| Numbered or bulleted list | Ctrl+Shift+7 or 8 |
+| Heading 1–6 or paragraph | Ctrl+Alt+1–6 or 0 |
+| Line break | Shift+Enter |
+| Finish or cancel | Ctrl+Enter or Esc |
+
+On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also finishes the edit. Undo restores the whole session in one step. If a block contains images or other sections, choose the text itself.
+
+Select an image and choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
+
 Choose **Full screen** or close the board to reveal the original. **Save** keeps the design in your project. **Send to AI** prepares a request to update the existing component while keeping its behaviour. Review the captured content before sharing it.
 
 ## Property controls

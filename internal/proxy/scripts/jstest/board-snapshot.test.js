@@ -240,3 +240,329 @@ it('round-trips the frozen baseline and stable ids through board save and load',
   expect(restored.redesign.baseline.children[0].children[0].text).toBe('Original');
   expect(B.buildRequest(restored,files)).toMatch(/redesign the existing component.*\nThe original snapshot covers a single viewport/);
 });
+
+async function editingBoard(html = '<h2>Original</h2><img src="/old.png" alt="Orders">') {
+  const env = boot(html);
+  const { w, d, B, capture } = env;
+  w.eval(shipped('style-editor-ext-board-content.js'));
+  const doc = await capture();
+  B.open({doc, full:true});
+  const root = d.querySelector('[data-agnt-board]').shadowRoot;
+  const key = (target, key, extra) => target.dispatchEvent(new w.KeyboardEvent('keydown',
+    {key, bubbles:true, composed:true, cancelable:true, ...extra}));
+  const start = async (selector = 'h2 span') => {
+    root.querySelector(selector).dispatchEvent(new w.MouseEvent('dblclick', {bubbles:true}));
+    await tick();
+    return root.querySelector('[contenteditable]');
+  };
+  return {...env, root, key, start, original:B.current()};
+}
+
+it('edits one board block, suspends shortcuts, drag and clipboard, cancels and undoes by session', async () => {
+  const {w, d, B, root, key, start, original, card} = await editingBoard();
+  const h = await start();
+  expect(h.localName).toBe('h2');
+  B.setBreakpoint('tablet');
+  expect(h.isConnected).toBe(true);
+  expect(card.querySelector('[contenteditable]')).toBeNull();
+  expect(h.querySelector('[draggable]')).toBeNull();
+  expect(h.dispatchEvent(new w.Event('dragstart',{bubbles:true,cancelable:true}))).toBe(false);
+  expect(root.querySelector('.pal [draggable]').dispatchEvent(new w.Event('dragstart',{bubbles:true,cancelable:true}))).toBe(false);
+  expect(root.querySelector('.stage').dispatchEvent(new w.WheelEvent('wheel',{ctrlKey:true,cancelable:true}))).toBe(true);
+  h.textContent = 'Changed';
+  B.select(original.root.children[0].id);
+  expect(key(h,'Delete')).toBe(true);
+  for (const name of ['cut','copy']) expect(h.dispatchEvent(new w.Event(name,{bubbles:true,composed:true,cancelable:true}))).toBe(true);
+  const drop = new w.Event('drop',{bubbles:true,cancelable:true});
+  Object.defineProperty(drop,'dataTransfer',{value:{files:[{}]}});
+  h.dispatchEvent(drop);
+  await tick();
+  expect(root.querySelector('.toast.err')).toBeNull();
+  expect(B.current().root).toEqual(original.root);
+  key(h, 'Escape');
+  expect(B.current().root).toEqual(original.root);
+  expect(root.querySelector('[contenteditable]')).toBeNull();
+  B.select(original.root.children[0].id);
+  key(d.body,'Enter');
+  await tick();
+  const field = root.querySelector('[contenteditable]');
+  field.textContent = 'Draft';
+  field.innerHTML = '<b onclick="bad()">Revised</b><script>bad()</script><i style="color:red"> now</i>';
+  key(field,'Enter',{ctrlKey:true});
+  const edited = B.current();
+  expect(edited.redesign.baseline).toEqual(original.root);
+  expect(edited.root.children[0].id).toBe(original.root.children[0].id);
+  expect(edited.root.children[0].children[0].children[0].id).toBe(original.root.children[0].children[0].id);
+  expect(B.toHTML(edited)).toMatch(/<strong[^>]*>.*Revised.*<em/);
+  expect(B.toHTML(edited)).not.toContain('bad()');
+  expect(card.querySelector('h2').textContent).toBe('Original');
+  B.undo();
+  expect(B.current().root).toEqual(original.root);
+  B.redo();
+  expect(B.current().root).toEqual(edited.root);
+});
+
+it('cleans clipboard HTML before insertion and rechecks links, classes and tags on save', async () => {
+  const {w, d, B, root, start, original} = await editingBoard();
+  const field = await start();
+  const r = d.createRange();
+  r.selectNodeContents(field);
+  root.getSelection = () => ({rangeCount:1,getRangeAt:()=>r});
+  const paste = new w.Event('paste',{bubbles:true,composed:true,cancelable:true});
+  const html = '<script>bad()</script><style>bad</style><svg><text>bad</text></svg><img onerror="bad()">' +
+    '<button title="bad"><u>Text</u></button><p style="color:red" onclick="bad()"><span class="card alien">Allowed</span><span class="other">Plain</span></p>' +
+    '<h6>Title</h6><ul><li>One<br><em>Two</em></li></ul><ol><li><strong>Three</strong></li></ol>' +
+    ['javascript:bad()', 'java&#10;script:bad()', 'data:text/html,x','//evil','mailto:a','https://','https://ok.test','http://ok.test','../next','#part'].map(href =>
+      '<a data-b="s3" href="'+href+'">Link</a>').join('');
+  Object.defineProperty(paste,'clipboardData',{value:{getData:t=>t==='text/html'?html:'Plain'}});
+  expect(field.dispatchEvent(paste)).toBe(false);
+  expect(B.current().root).toEqual(original.root);
+  expect(field.innerHTML).not.toMatch(/bad|style=|onclick|svg|img|script|alien|other|data-b|button|<u>/);
+  expect([...field.querySelectorAll('a')].map(a=>a.getAttribute('href'))).toEqual(['https://ok.test','http://ok.test','../next','#part']);
+  expect(field.querySelector('span').className).toBe('card');
+  expect(field.querySelector('ul li br + em').textContent).toBe('Two');
+  expect(field.querySelector('ol li strong').textContent).toBe('Three');
+  field.querySelector('a').setAttribute('href','javascript:bad()');
+  field.blur();
+  const saved = B.normalize(B.current());
+  const out = B.toHTML(saved);
+  expect(out).toContain('href="../next"');
+  expect(out).toContain('class="card"');
+  expect(out).toContain('<h6');
+  expect(out).not.toMatch(/bad\(\)|javascript:|alien/);
+});
+
+it('uploads one dropped image to the existing typed node and refuses stale results', async () => {
+  const {w,B,root,original} = await editingBoard();
+  const socket = rt.sockets[0];
+  socket.open();
+  const image = original.root.children[1];
+  B.select(image.id);
+  expect([...root.querySelectorAll('button')].some(b=>b.textContent==='Replace image')).toBe(true);
+  const file = new w.File(['png'],'local.png',{type:'image/png'});
+  function drop(files) {
+    const event = new w.Event('drop',{bubbles:true,cancelable:true});
+    Object.defineProperty(event,'dataTransfer',{value:{files}});
+    root.querySelector('article img').dispatchEvent(event);
+  }
+  function reply(index,path) {
+    const data = socket.sent.map(f=>f.data||f).filter(x=>x.action==='asset_put')[index];
+    socket.onmessage({data:JSON.stringify({type:'board_response',request_id:data.request_id,result:{path}})});
+  }
+  drop([file,file]);
+  expect(root.querySelector('.toast').textContent).toMatch(/one file/);
+  drop([file]);
+  drop([file]);
+  expect(root.querySelector('.toast').textContent).toMatch(/current image upload/);
+  B.saveCurrent();
+  expect(root.querySelector('.toast').textContent).toMatch(/before saving/);
+  await tick();
+  const path = 'assets/'+'a'.repeat(32)+'.png';
+  reply(0,path);
+  await tick();
+  expect(B.current().root.children[1]).toMatchObject({id:image.id,text:'Orders',src:path});
+  expect(B.current().root.children[1].snapshotSrc).toBeUndefined();
+  expect(B.toHTML(B.current())).toContain('src="'+path+'"');
+  expect(B.current().redesign.baseline).toEqual(original.root);
+  drop([file]);
+  await tick();
+  B.undo();
+  reply(1,path);
+  await tick();
+  expect(root.querySelector('.toast').textContent).toMatch(/removed during upload/);
+  expect(B.current().root).toEqual(original.root);
+  drop([file]);
+  await tick();
+  reply(2,'assets/no.png');
+  await tick();
+  expect(root.querySelector('.toast').textContent).toMatch(/invalid board asset/);
+  expect(B.current().root).toEqual(original.root);
+});
+
+it('formats a board range through the toolbar and keyboard, refusing unsafe links and foreign selections', async () => {
+  const {w,d,B,root,start,key} = await editingBoard();
+  const field = await start();
+  const range = d.createRange();
+  root.getSelection = () => ({rangeCount:1,getRangeAt:()=>range});
+  const click = label => root.querySelector('[aria-label="'+label+'"]').click();
+  range.selectNodeContents(d.querySelector('#card h2'));
+  click('Bold');
+  expect(root.querySelector('.toast').textContent).toMatch(/inside this block/);
+  expect(d.querySelector('#card strong')).toBeNull();
+  range.selectNodeContents(field);
+  range.collapse(true);
+  click('Italic');
+  expect(root.querySelector('.toast').textContent).toMatch(/Select the text/);
+  range.selectNodeContents(field);
+  click('Bold');
+  expect(field.querySelector('strong').textContent).toBe('Original');
+  key(field,'i',{ctrlKey:true});
+  expect(field.querySelector('strong em')).toBeTruthy();
+  w.prompt = vi.fn().mockReturnValueOnce('data:text/html,unsafe').mockReturnValueOnce('/orders');
+  key(field,'k',{metaKey:true});
+  expect(field.querySelector('a')).toBeNull();
+  expect(root.querySelector('.toast').textContent).toMatch(/HTTP/);
+  click('Add link');
+  expect(field.querySelector('a').getAttribute('href')).toBe('/orders');
+  click('Add link');
+  expect(root.querySelector('.toast').textContent).toMatch(/outside existing/);
+  d.execCommand = vi.fn(()=>false);
+  key(field,'&',{ctrlKey:true,shiftKey:true,code:'Digit7'});
+  key(field,'*',{ctrlKey:true,shiftKey:true,code:'Digit8'});
+  key(field,'Enter',{shiftKey:true});
+  expect(d.execCommand.mock.calls.map(c=>c[0])).toEqual(['insertOrderedList','insertUnorderedList','insertLineBreak']);
+  expect(root.querySelector('.toast').textContent).toMatch(/browser could not/);
+  key(field,'3',{ctrlKey:true,altKey:true,code:'Digit3'});
+  click('Finish editing');
+  expect(root.querySelector('article h3 strong em a').textContent).toBe('Original');
+  const doc = B.current();
+  const link = doc.root.children[0].children[0].children[0].children[0];
+  link.href = 'javascript:bad()';
+  expect(B.toHTML(doc)).not.toContain('javascript:');
+  expect(JSON.stringify(B.normalize(doc))).not.toContain('javascript:');
+});
+
+it('refuses mixed containers, invalid structure and oversize edits without truncating or touching history', async () => {
+  const {root, start, key, B, original} = await editingBoard();
+  expect(await start('article')).toBeNull();
+  expect(root.querySelector('.toast').textContent).toMatch(/Layout and images/);
+  expect(await start('img')).toBeNull();
+  expect(root.querySelector('.toast').textContent).toMatch(/Replace image/);
+  const field = await start();
+  field.innerHTML = '<ul><li>one</li></ul>';
+  root.querySelector('[aria-label="Cycle heading level"]').click();
+  expect(root.querySelector('.toast').textContent).toMatch(/single paragraph/);
+  for (const [html, error] of [
+    ['x'.repeat(20001), /markup characters/],
+    ['<em>'.repeat(35)+'x'+'</em>'.repeat(35), /levels/],
+    ['x'.repeat(2001), /text run/],
+    ['x'+'<br>'.repeat(2001), /2000 nodes/],
+    ['', /Keep some text/]
+  ]) {
+    field.innerHTML = html;
+    key(field,'Enter',{ctrlKey:true});
+    expect(root.querySelector('.toast').textContent).toMatch(error);
+    expect(B.current().root).toEqual(original.root);
+    expect(field.isConnected).toBe(true);
+  }
+  key(field,'Escape');
+  expect(root.querySelector('h2').textContent).toBe('Original');
+});
+
+it('limits clipboard and block operations to the editable run next to an image', async () => {
+  const {w,d,B,root,key,start,original} = await editingBoard('Text<img src="/old.png" alt="Orders">');
+  const field = await start('article span');
+  const r = d.createRange();
+  r.selectNodeContents(field);
+  root.getSelection = () => ({rangeCount:1,getRangeAt:()=>r});
+  function paste(html, text) {
+    const event = new w.Event('paste',{bubbles:true,composed:true,cancelable:true});
+    if (html !== undefined) Object.defineProperty(event,'clipboardData',{value:{getData:t=>t==='text/html'?html:text}});
+    field.dispatchEvent(event);
+  }
+  paste();
+  expect(root.querySelector('.toast').textContent).toMatch(/clipboard text/);
+  paste('<svg></svg>');
+  expect(root.querySelector('.toast').textContent).toMatch(/no supported text/);
+  paste('', '<hello>\nNext');
+  expect(field.innerHTML).toBe('&lt;hello&gt;<br>Next');
+  field.innerHTML = '<a href="/old">old</a>';
+  r.selectNodeContents(field.firstChild);
+  paste('<a href="/new">new</a>');
+  expect(root.querySelector('.toast').textContent).toMatch(/outside existing/);
+  field.innerHTML = '<p>First</p><p>Second</p>';
+  r.selectNodeContents(field);
+  key(field,'b',{ctrlKey:true});
+  expect(root.querySelector('.toast').textContent).toMatch(/one line/);
+  key(field,'Enter',{ctrlKey:true});
+  expect(root.querySelector('.toast').textContent).toMatch(/cannot contain blocks/);
+  field.innerHTML = '<em>Updated</em>';
+  key(field,'Enter',{ctrlKey:true});
+  const edited = B.current().root;
+  expect(edited.children[0].id).toBe(original.root.children[0].id);
+  expect(edited.children[1]).toEqual(original.root.children[1]);
+  expect(root.querySelector('article em').textContent).toBe('Updated');
+});
+
+it('saves and reloads both edits from an in-place board, including the file picker path', async () => {
+  const {w, d, B, root, original, card} = await editingBoard();
+  const socket = rt.sockets[0];
+  socket.open();
+  const request = action => socket.sent.map(f=>f.data||f).find(data=>data.action===action);
+  const reply = (action,result) => socket.onmessage({data:JSON.stringify({
+    type:'board_response',request_id:request(action).request_id,result
+  })});
+  expect(B.onPage()).toBe(true);
+  const spot = d.getElementById('__devtool-board-spot').shadowRoot;
+  spot.querySelector('h2 span').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+  await tick();
+  const field = spot.querySelector('[contenteditable]');
+  expect(field).toBeTruthy();
+  field.innerHTML = '<strong onclick="bad()">Delivered</strong>';
+  field.blur();
+  const id = original.root.children[1].id;
+  B.select(id);
+  const picker = vi.spyOn(w.HTMLInputElement.prototype,'click').mockImplementation(function() {
+    expect(this.multiple).toBe(false);
+    Object.defineProperty(this,'files',{value:[new w.File(['bytes'],'box.png',{type:'image/png'})]});
+    this.dispatchEvent(new w.Event('change'));
+  });
+  [...root.querySelectorAll('button')].find(b=>b.textContent==='Replace image').click();
+  expect(picker).toHaveBeenCalledOnce();
+  await tick();
+  const path = 'assets/'+'b'.repeat(32)+'.png';
+  reply('asset_put',{path});
+  await tick();
+  const saving = B.save(B.current());
+  await tick();
+  const {doc,html} = request('save').params;
+  expect(html).toMatch(/<strong[^>]*>.*Delivered/);
+  expect(html).toContain('src="'+path+'"');
+  expect(html).not.toMatch(/bad\(\)|onclick|contenteditable|Original/);
+  reply('save',{slug:'card'});
+  await saving;
+  const loading = B.load('card');
+  reply('get',doc);
+  const loaded = await loading;
+  expect(loaded.root.children[1]).toMatchObject({id,src:path,text:'Orders'});
+  expect(loaded.root.children[0].children[0].tag).toBe('strong');
+  expect(loaded.redesign.baseline).toEqual(original.root);
+  expect(Object.isFrozen(loaded.redesign.baseline.children[0])).toBe(true);
+  expect(card.querySelector('h2').textContent).toBe('Original');
+});
+
+it('refuses a stale edit, prevents edits outside Redesign and checks the board byte limit', async () => {
+  const {B,root,key,start,original,w} = await editingBoard();
+  root.querySelector('h2').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+  B.select(original.root.children[1].id);
+  await tick();
+  expect(root.querySelector('[contenteditable]')).toBeNull();
+  const field = await start();
+  field.textContent = 'First';
+  key(field,'Enter',{ctrlKey:true});
+  const stale = await start();
+  stale.textContent = 'Later';
+  B.undo();
+  key(stale,'Enter',{ctrlKey:true});
+  expect(root.querySelector('.toast').textContent).toMatch(/block changed/);
+  key(stale,'Escape');
+  const doc = B.current();
+  doc.redesign.summary = 'x'.repeat(512*1024);
+  B.open({doc, full:true});
+  const next = w.document.querySelector('[data-agnt-board]').shadowRoot;
+  next.querySelector('h2').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+  await tick();
+  const input = next.querySelector('[contenteditable]');
+  input.textContent = 'Large';
+  key(input,'Enter',{ctrlKey:true});
+  expect(next.querySelector('.toast').textContent).toMatch(/512 KiB/);
+  key(input,'Escape');
+  delete doc.redesign;
+  B.open({doc, full:true});
+  const ordinary = w.document.querySelector('[data-agnt-board]').shadowRoot;
+  ordinary.querySelector('h2').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+  await tick();
+  expect(ordinary.querySelector('[contenteditable]')).toBeNull();
+  B.select(doc.root.children[1].id);
+  expect(ordinary.textContent).not.toContain('Replace image');
+});

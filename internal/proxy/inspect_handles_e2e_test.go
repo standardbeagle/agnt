@@ -122,6 +122,11 @@ func startInspectFixture(t *testing.T, w, h int64, page, readyID string) context
 
 func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, page, readyID string, timeout time.Duration) context.Context {
 	t.Helper()
+	return startInspectPageIn(t, w, h, zoom, preload, page, readyID, timeout, "")
+}
+
+func startInspectPageIn(t *testing.T, w, h int64, zoom string, preload bool, page, readyID string, timeout time.Duration, project string) context.Context {
+	t.Helper()
 	editorReady := "c.__devtool_style_editor"
 	if preload {
 		editorReady = "c.__devtool_style_editor && (!c.__devtool_style_editor.ensure || (c.__devtool_style_editor.ensure().catch(function(){}), c.__devtool_style_editor.isLoaded()))"
@@ -132,7 +137,7 @@ func startInspectPageWith(t *testing.T, w, h int64, zoom string, preload bool, p
 		fmt.Fprint(rw, page)
 	}))
 	t.Cleanup(backend.Close)
-	ps := startWrapProxy(t, backend)
+	ps := startWrapProxyIn(t, backend, project)
 	allocCtx, allocCancel := cdp.NewExecAllocator(context.Background(),
 		append(cdp.DefaultExecAllocatorOptions[:],
 			cdp.Flag("headless", true), cdp.Flag("no-sandbox", true), cdp.Flag("disable-gpu", true),

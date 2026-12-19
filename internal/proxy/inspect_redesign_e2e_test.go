@@ -3,7 +3,10 @@
 package proxy
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
@@ -35,4 +38,55 @@ func TestE2E_Inspect_RedesignCard(t *testing.T) {
  return card.parentNode.innerHTML===w.original.outerHTML && w.getComputedStyle(card).display!=='none' &&
  !w.document.getElementById('__devtool-board-page-style');
  })()`, nil)))
+}
+
+func TestE2E_Inspect_RedesignContent(t *testing.T) {
+	project := t.TempDir()
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	ctx := startInspectPageIn(t, 1280, 800, "1", true, `<!doctype html><main>
+ <article id="card"><h2>Orders</h2><img alt="Box" src="data:image/png;base64,`+png+`"></article>
+ </main>`, "card", 300*time.Second, project)
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`(function(){
+ var w=__i.cw();
+ w.__devtool_style_editor.open(__i.page('card'));
+ __i.panel().querySelector('#__devtool-style-redesign-btn').click();
+ window.boardSpot=function(){var s=w.document.getElementById('__devtool-board-spot');return s && s.shadowRoot};
+ })()`, nil),
+		cdp.Poll(`boardSpot() && !!boardSpot().querySelector('h2 span')`, nil),
+		cdp.Evaluate(`boardSpot().querySelector('h2 span').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`, nil),
+		cdp.Poll(`!!boardSpot().querySelector('h2[contenteditable]')`, nil),
+		cdp.Evaluate(`(function(){
+ var w=__i.cw(), d=w.document, h=boardSpot().querySelector('h2'), r=d.createRange(), sel=boardSpot().getSelection();
+ h.textContent='Shipments';
+ r.selectNodeContents(h); sel.removeAllRanges(); sel.addRange(r);
+ h.dispatchEvent(new w.KeyboardEvent('keydown',{key:'b',ctrlKey:true,bubbles:true,composed:true}));
+ h.insertAdjacentHTML('beforeend','<span onclick="bad()" style="color:red"><a href="javascript:bad()">!</a></span>');
+ h.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,composed:true}));
+ var dt=new w.DataTransfer(), bytes=w.Uint8Array.from(w.atob('`+png+`'),function(c){return c.charCodeAt(0)});
+ dt.items.add(new w.File([bytes],'box.png',{type:'image/png'}));
+ boardSpot().querySelector('article img').dispatchEvent(new w.DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));
+ })()`, nil),
+		cdp.Poll(`!!__i.cw().__devtool_board.current().root.children[1].src`, nil),
+		cdp.Evaluate(`(function(){
+ var b=__i.cw().__devtool_board;
+ b.save(b.current(),{slug:'shipping'}).then(function(){window.savedBoard=true},function(err){window.savedBoard=err.message});
+ })()`, nil),
+		cdp.Poll(`window.savedBoard===true && __i.page('card').querySelector('h2').textContent==='Orders'`, nil)))
+	for _, ext := range []string{"json", "html"} {
+		data, err := os.ReadFile(filepath.Join(project, ".agnt", BoardDirName, "shipping."+ext))
+		require.NoError(t, err)
+		body := string(data)
+		require.Contains(t, body, "Shipments")
+		require.Contains(t, body, "Box")
+		require.Regexp(t, `assets/[a-f0-9]{32}\.png`, body)
+		require.NotRegexp(t, `(?i)onclick|javascript:|bad\(\)|color:red|contenteditable|<script`, body)
+		if ext == "html" {
+			require.Contains(t, body, "<strong")
+			require.NotContains(t, body, "Orders")
+		} else {
+			require.Contains(t, body, "Orders") // immutable baseline
+			require.Regexp(t, `"tag":\s*"strong"`, body)
+		}
+	}
 }

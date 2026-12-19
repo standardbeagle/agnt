@@ -125,20 +125,70 @@
     return declarations(sanitizeStyle(obj).style);
   }
 
+  function safeHref(value) {
+    if (typeof value !== 'string') return '';
+    var v = value.trim();
+    if (!v || /[\x00-\x1f\\]/.test(v) || /^\/\//.test(v)) return '';
+    try {
+      var url = new URL(v, 'https://board.invalid/');
+      return /^https?:$/.test(url.protocol) ? v : '';
+    } catch (err) { return ''; }
+  }
+
+  function pageClasses(doc) {
+    var names = Object.create(null);
+    var provenance = doc.redesign && doc.redesign.provenance;
+    Object.keys(provenance || {}).forEach(function(id) {
+      var p = provenance[id];
+      if (p && Array.isArray(p.classes)) p.classes.forEach(function(c) {
+        if (typeof c === 'string' && !/\s/.test(c)) names[c] = true;
+      });
+    });
+    return names;
+  }
+
+  function richClasses(value, names) {
+    return typeof value === 'string' ? value.split(/\s+/).filter(function(c) { return c && names[c]; }).join(' ') : '';
+  }
+
   // sanitizeHTML returns the cleaned markup and a fragment built from it.
-  function sanitizeHTML(markup) {
+  function sanitizeHTML(markup, rich) {
+    if (rich && markup.length > MAX_HTML) throw new Error('Rich text exceeds ' + MAX_HTML + ' markup characters.');
     var t = document.createElement('template');
     t.innerHTML = String(markup || '').slice(0, MAX_HTML);
-    (function clean(parent) {
+    (function clean(parent, depth) {
+      if (rich && depth > MAX_DEPTH) throw new Error('Rich text exceeds ' + MAX_DEPTH + ' levels.');
       Array.prototype.slice.call(parent.childNodes).forEach(function(c) {
         if (c.nodeType === 3) return;
         if (c.nodeType !== 1) { c.remove(); return; }
         var tag = c.localName;
         if (HTML_DROP[tag]) { c.remove(); return; }
-        clean(c);
-        if (!HTML_TAGS[tag]) {
+        clean(c, depth + 1);
+        var original = rich && rich.ids && rich.ids[c.getAttribute('data-b')];
+        if (rich && (tag === 'b' || tag === 'i' || tag === 'div')) {
+          var canonical = t.content.ownerDocument.createElement(tag === 'b' ? 'strong' : tag === 'i' ? 'em' : 'p');
+          while (c.firstChild) canonical.appendChild(c.firstChild);
+          parent.replaceChild(canonical, c);
+          c = canonical;
+          tag = c.localName;
+        }
+        if (rich ? !/^(p|a|strong|em|ul|ol|li|h[1-6]|br|span)$/.test(tag) : !HTML_TAGS[tag]) {
           while (c.firstChild) parent.insertBefore(c.firstChild, c);
           c.remove();
+          return;
+        }
+        if (rich) {
+          var href = tag === 'a' && safeHref(c.getAttribute('href'));
+          var classes = tag === 'span' && richClasses(original ? original.richClass : c.getAttribute('class'), rich.classes);
+          // Identity is session-local and never read from pasted attributes.
+          if (original) c.boardNode = original;
+          while (c.attributes.length) c.removeAttributeNode(c.attributes[0]);
+          if (href) c.setAttribute('href', href);
+          if (classes) c.setAttribute('class', classes);
+          if ((tag === 'a' && !href || tag === 'span' && !classes) && !c.boardNode) {
+            while (c.firstChild) parent.insertBefore(c.firstChild, c);
+            c.remove();
+          }
           return;
         }
         Array.prototype.slice.call(c.attributes).forEach(function(a) {
@@ -157,7 +207,7 @@
         });
         if (tag === 'a' && c.getAttribute('target')) c.setAttribute('rel', 'noopener noreferrer');
       });
-    })(t.content);
+    })(t.content, 0);
     return { html: t.innerHTML, fragment: t.content };
   }
 
@@ -302,6 +352,7 @@
     if (Object.keys(comps).length) d.components = comps; else delete d.components;
     var seen = {};
     var count = 0;
+    var classes = pageClasses(d);
     var fix = function(n, depth) {
       count++;
       if (!n.id || seen[n.id] || !/^[A-Za-z0-9_-]{1,40}$/.test(n.id)) n.id = newId();
@@ -321,6 +372,10 @@
         delete n.attrs;
         if (n.tag !== 'form') delete n.tag;
       }
+      var href = n.tag === 'a' && safeHref(n.href);
+      var names = n.tag === 'span' && richClasses(n.richClass, classes);
+      if (href) n.href = href; else delete n.href;
+      if (names) n.richClass = names; else delete n.richClass;
       if (n.kind !== 'image' || !snapshotImage(n.snapshotSrc)) delete n.snapshotSrc;
       if (n.kind !== 'image' || typeof n.src !== 'string' || !ASSET_RE.test(n.src)) delete n.src;
       if (n.kind === 'instance' && !comps[n.ref]) { n.kind = 'text'; n.text = 'Missing component ' + String(n.ref || '').slice(0, 60); }
@@ -945,12 +1000,20 @@
   // masters. ctx is set inside an instance: nodes there carry data-m (the
   // master's id) instead of data-b, so a click selects the instance.
   var renderDoc = null;
+  var exportClasses = null;
   function renderNode(n, ids, ctx) {
     var el;
     if (ctx && ctx.overrides && typeof ctx.overrides[n.id] === 'string') n = Object.assign({}, n, { text: ctx.overrides[n.id] });
     if (n.kind === 'frame') {
       var tag = typeof n.tag === 'string' && (SEMANTIC.test(n.tag) || n.tag === 'form') ? n.tag : 'div';
       el = h(tag, n.boxed ? 'boxed' : '');
+      var href = tag === 'a' && safeHref(n.href);
+      if (href) el.setAttribute('href', href);
+      // Never let page classes collide with the board's own controls.
+      if (renderForExport && tag === 'span' && n.richClass) {
+        if (!exportClasses) exportClasses = pageClasses(renderDoc);
+        el.className = richClasses(n.richClass, exportClasses);
+      }
       if (tag === 'button') el.type = 'button';
       var attrs = semanticAttrs(n.attrs);
       Object.keys(attrs).forEach(function(k) { el.setAttribute(k, attrs[k]); });
@@ -1017,7 +1080,7 @@
     renderForExport = query === 'media' || query === 'export';
     renderDoc = doc;
     var root;
-    try { root = renderNode(tree || doc.root, ids); } finally { renderForExport = false; renderDoc = null; }
+    try { root = renderNode(tree || doc.root, ids); } finally { renderForExport = false; renderDoc = null; exportClasses = null; }
     root.classList.add('agb', doc.fidelity === 'hifi' ? 'hifi' : 'wf');
     var style = document.createElement('style');
     style.textContent = compileCSS(doc, query);
@@ -1176,6 +1239,7 @@
       r.readAsDataURL(file);
     }).then(function(dataURL) {
       return request('asset_put', { data: dataURL }).then(function(res) {
+        if (!res || typeof res.path !== 'string' || !ASSET_RE.test(res.path)) throw new Error('Upload returned an invalid board asset path.');
         assetCache[res.path] = dataURL;
         return res.path;
       });
@@ -1241,6 +1305,7 @@
     '.frame { display: flex; flex-direction: column; }',
     '.frame > .agb { flex: 1 0 auto; }',
     '.frame [data-b] { cursor: default; }',
+    '.frame [contenteditable], .frame [contenteditable] * { cursor: text !important; user-select: text !important; -webkit-user-modify: read-write !important; }',
     '.frame [data-b].hover { outline: 1px dashed #818cf8; outline-offset: -1px; }',
     '.frame [data-b].sel { outline: 2px solid #4f46e5; outline-offset: -2px; }',
     '.frame [data-b].drop { outline: 2px dashed #16a34a; outline-offset: -2px; background-color: rgba(22,163,74,.05); }',
@@ -1403,6 +1468,7 @@
 
   function close(reason) {
     if (!ed) return;
+    if (ed.editing) ed.editing(false, true);
     var was = ed;
     storeDraft(true);
     document.removeEventListener('keydown', onKey, true);
@@ -1439,6 +1505,7 @@
     else { ed.host.removeAttribute('id'); buildChrome(); }
   }
   function dropView() {
+    if (ed.editing) ed.editing(false, true);
     var spot = ed.spot, shell = ed.shell, fit = ed.dockFit;
     ed.spot = ed.shell = ed.dockFit = null;
     if (spot) spot.destroy();
@@ -1681,7 +1748,7 @@
     });
     ct.appendChild(paletteButton('Text', function() { return node('text', { text: 'Text' }); }));
     ct.appendChild(paletteButton('Image', function() { return node('image', { text: 'Image', style: { minHeight: '160px' } }); }));
-    ct.appendChild(el('button', { text: 'Upload image', title: 'PNG, JPEG, GIF or WebP; you can also drop or paste images onto the board', onclick: chooseImage }));
+    ct.appendChild(el('button', { text: 'Upload image', title: 'PNG, JPEG, GIF or WebP; you can also drop or paste images onto the board', onclick: function() { chooseImage(); } }));
     ct.appendChild(paletteButton('HTML', function() { return node('html', { html: '<p>Custom <strong>HTML</strong></p>' }); }));
     pal.appendChild(ct);
     var cats = {};
@@ -1806,6 +1873,9 @@
         if (ed === board && board.shell === shell && reason !== 'api') close();
       }
     });
+    // The shell focuses its first tool next frame. Do not let that blur
+    // a text session opened as the board appears.
+    board.dockReady = new Promise(function(resolve) { window.requestAnimationFrame(resolve); });
     // Escape here is staged (a dialog, the selection, then the board), so the
     // board's own key handler takes it, not the shared Escape stack.
     if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('mode:board');
@@ -1999,6 +2069,7 @@
     var b = el('button', { draggable: 'true', text: label, title: 'Click to add into the selected container, or drag onto the board',
       onclick: function() { insert(make()); } });
     b.addEventListener('dragstart', function(e) {
+      if (ed.editing) { e.preventDefault(); return; }
       ed.dragMake = make;
       e.dataTransfer.effectAllowed = 'copy';
       e.dataTransfer.setData('text/plain', label);
@@ -2061,6 +2132,7 @@
   }
 
   function paint() {
+    if (ed.editing) return;
     var s = ed.shadow;
     ed.nameInput.value = ed.doc.name;
     if (ed.onPage && ed.fit) ed.bp = layoutAt(ed.spot.width()).id;
@@ -2136,14 +2208,14 @@
   }
   function wireStage(stage) {
     stage.addEventListener('wheel', function(e) {
-      if (ed.onPage || (!e.ctrlKey && !e.metaKey)) return; // plain wheel scrolls
+      if (ed.editing || ed.onPage || (!e.ctrlKey && !e.metaKey)) return; // plain wheel scrolls
       e.preventDefault();
       setZoom(currentZoom() * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
     }, { passive: false });
     // Pan: drag with the middle button, or with Space held.
     var pan = null;
     stage.addEventListener('pointerdown', function(e) {
-      if (ed.onPage) return;
+      if (ed.editing || ed.onPage) return;
       if (e.button !== 1 && !(e.button === 0 && ed.spaceDown)) return;
       e.preventDefault();
       pan = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop };
@@ -2163,22 +2235,52 @@
       if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) e.preventDefault();
     });
     stage.addEventListener('drop', function(e) {
+      if (ed.editing) { e.preventDefault(); e.stopPropagation(); return; }
       var files = e.dataTransfer && e.dataTransfer.files;
       if (!files || !files.length) return;
       e.preventDefault();
       e.stopPropagation();
       var t = e.target.closest && e.target.closest('[data-b]');
       if (t) select(t.getAttribute('data-b'));
-      addImageFiles(files);
+      var hit = t && selectedNode();
+      if (hit && snapshotImageNode(hit.node)) replaceImage(ed, hit.node, files);
+      else addImageFiles(files);
     }, true);
   }
 
-  function chooseImage() {
+  function snapshotImageNode(n) {
+    return ed.doc.redesign && n.staticNode && n.kind === 'image';
+  }
+
+  function replaceImage(board, n, files) {
+    if (files.length !== 1) return toast('Drop one file to replace this image.', true);
+    if (board.uploading) return toast('Wait for the current image upload to finish.', true);
+    board.uploading = true;
+    uploadImage(files[0]).then(function(path) {
+      board.uploading = false;
+      if (ed !== board) return;
+      var hit = findNode(view(), n.id);
+      if (!hit || hit.node !== n) return toast('The image changed or was removed during upload. Select it again.', true);
+      n.src = path;
+      delete n.snapshotSrc;
+      commit();
+    }, function(err) {
+      board.uploading = false;
+      if (ed === board) toast(err.message, true);
+    });
+  }
+
+  function chooseImage(replacement) {
+    var board = ed;
     var input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/png,image/jpeg,image/gif,image/webp';
-    input.multiple = true;
-    input.addEventListener('change', function() { if (input.files && input.files.length) addImageFiles(input.files); });
+    input.multiple = !replacement;
+    input.addEventListener('change', function() {
+      if (board !== ed || !input.files || !input.files.length) return;
+      if (replacement) replaceImage(board, replacement, input.files);
+      else addImageFiles(input.files);
+    });
     input.click();
   }
 
@@ -2189,8 +2291,51 @@
     paint();
   }
 
+  // Validate the proposed tree before replacing the edited node. The
+  // baseline, provenance and all other nodes keep their identity.
+  function applyContent(n, result) {
+    var hit = findNode(view(), n.id);
+    if (!hit || hit.node !== n) throw new Error('The edited block changed. Cancel and select it again.');
+    var json = JSON.stringify(ed.doc, function(k, value) { return value === n ? result : value; });
+    if (new Blob([json]).size > 512 * 1024) throw new Error('The edited board exceeds 512 KiB.');
+    var errors = validate(JSON.parse(json));
+    if (errors.length) throw new Error(errors[0]);
+    Object.keys(n).forEach(function(k) { delete n[k]; });
+    Object.assign(n, result);
+  }
+
+  function startContent(id, bp) {
+    var board = ed;
+    if (!id || !board.doc.redesign || board.play || board.editing) return;
+    var doc = board.doc, stage = board.stage, selection = board.selected;
+    var editor = window.__devtool_style_editor;
+    var ready = editor.ensure ? editor.ensure() : Promise.resolve();
+    var content = ready.then(function() { return editor._loadExtension('board-content'); });
+    Promise.all([content, board.dockReady]).then(function(loaded) {
+      if (ed !== board || board.doc !== doc || board.stage !== stage || board.editing || board.play || selection !== board.selected) return;
+      // Font loading or measurement can replace the frame during lazy load.
+      var frame = board.frames.filter(function(f) { return f.bp === bp; })[0];
+      if (!frame || !frame.ids[id] || !frame.ids[id].isConnected) return toast('The selected text is no longer visible.', true);
+      loaded[0].start(board, id, frame.ids, {
+        find: function(key) { return findNode(view(), key); },
+        classes: pageClasses(board.doc), sanitize: sanitizeHTML, href: safeHref, node: node,
+        maxText: MAX_TEXT, apply: applyContent, paint: paint, commit: commit, toast: toast
+      });
+    }).catch(function(err) {
+      if (ed === board) toast('Cannot edit text: ' + err.message, true);
+    });
+  }
+
   function wireFrame(frame, ids, bp) {
+    frame.addEventListener('dblclick', function(e) {
+      var t = e.target.closest('[data-b]');
+      if (t) startContent(t.getAttribute('data-b'), bp);
+    });
     frame.addEventListener('click', function(e) {
+      if (ed.editing) {
+        if (e.target.closest('a')) e.preventDefault();
+        return;
+      }
       var t = e.target.closest && e.target.closest('[data-b]');
       e.preventDefault();
       if (ed.play) {
@@ -2204,13 +2349,14 @@
       else select(t ? t.getAttribute('data-b') : null);
     });
     frame.addEventListener('mouseover', function(e) {
+      if (ed.editing) return;
       frame.querySelectorAll('.hover').forEach(function(x) { x.classList.remove('hover'); });
       var t = e.target.closest && e.target.closest('[data-b]');
       if (t) t.classList.add('hover');
     });
-    frame.addEventListener('mouseleave', function() { frame.querySelectorAll('.hover').forEach(function(x) { x.classList.remove('hover'); }); });
+    frame.addEventListener('mouseleave', function() { if (!ed.editing) frame.querySelectorAll('.hover').forEach(function(x) { x.classList.remove('hover'); }); });
     frame.addEventListener('dragover', function(e) {
-      if (!ed.dragMake && !ed.dragId) return;
+      if (ed.editing || !ed.dragMake && !ed.dragId) return;
       e.preventDefault();
       frame.querySelectorAll('.drop').forEach(function(x) { x.classList.remove('drop'); });
       var t = dropTarget(e.target);
@@ -2233,6 +2379,7 @@
       x.setAttribute('draggable', 'true');
       x.addEventListener('dragstart', function(e) {
         e.stopPropagation();
+        if (ed.editing) { e.preventDefault(); return; }
         ed.dragId = id;
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', id);
@@ -2612,7 +2759,7 @@
   }
 
   function onPaste(e) {
-    if (!ed) return;
+    if (!ed || ed.editing) return;
     var path = e.composedPath ? e.composedPath() : [];
     if (path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA'); })) return;
     var dt = e.clipboardData;
@@ -2760,6 +2907,9 @@
     p.appendChild(el('h3', { text: title }));
     if (!isBase) p.appendChild(el('span', { class: 'bp', text: 'Editing ' + bp.label + ' (≥ ' + (bp.minWidth || bp.width) + 'px) overrides' }));
     var s = effectiveStyle(n);
+    if (snapshotImageNode(n)) p.appendChild(el('button', {
+      class: 'btn', text: 'Replace image', onclick: function() { chooseImage(n); }
+    }));
 
     if (n.kind === 'instance') {
       var master = ed.doc.components && ed.doc.components[n.ref];
@@ -2973,7 +3123,7 @@
   // the nodes even where navigator.clipboard is refused; text selected in a
   // field copies normally.
   function boardOwnsClipboard(e) {
-    if (!ed || !ed.selected) return false;
+    if (!ed || ed.editing || !ed.selected) return false;
     var path = e.composedPath ? e.composedPath() : [];
     if (path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA'); })) return false;
     var sel = window.getSelection && window.getSelection();
@@ -2993,7 +3143,7 @@
   }
 
   function onKey(e) {
-    if (!ed) return;
+    if (!ed || ed.editing) return;
     var path = e.composedPath ? e.composedPath() : [];
     var inField = path.some(function(x) { return x && (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA' || x.tagName === 'SELECT'); });
     if (Place.isPicking()) return;
@@ -3007,7 +3157,14 @@
     var mod = e.ctrlKey || e.metaKey;
     var handled = true;
     var openDialog = ed.shadow.querySelector('.dlg');
-    if (e.key === 'Escape' && openDialog) openDialog.remove();
+    if (e.key === 'Enter' && ed.doc.redesign && ed.selected && !ed.play && !openDialog &&
+        !path.some(function(x) { return x.tagName === 'BUTTON'; })) {
+      ed.frames.some(function(f) {
+        if (f.bp.id !== ed.bp) return false;
+        startContent(ed.selected, f.bp);
+        return true;
+      });
+    } else if (e.key === 'Escape' && openDialog) openDialog.remove();
     else if (e.key === 'Escape' && ed.play) setPlay(false);
     else if (e.key === 'Escape' && ed.view && ed.view.kind === 'component') goPage(ed.lastPage || HOME);
     else if (e.key === 'Escape') { if (ed.selected) select(null); else close(); }
@@ -3130,6 +3287,10 @@
 
   function saveCurrent(sendToAI) {
     if (!ed) return Promise.resolve();
+    if (ed.uploading || ed.editing) {
+      toast(ed.uploading ? 'Wait for the image upload before saving.' : 'Finish editing text before saving.', true);
+      return Promise.resolve();
+    }
     var slug = ed.slug || slugify(ed.doc.name);
     var sk = window.__devtool_sketch;
     if (sk && typeof sk.toJSON === 'function') {
@@ -3213,7 +3374,7 @@
     return request('stat', { slug: board.slug }).then(function(st) {
       board.checking = false;
       if (ed !== board || !st || !st.modified || !board.modified || st.modified === board.modified) return false;
-      if (board.dirty) { offerReload(board, st.modified); return true; }
+      if (board.dirty || board.editing || board.uploading) { offerReload(board, st.modified); return true; }
       return reloadFromDisk(board, st.modified, 'Reloaded: ' + board.slug + '.json changed on disk').then(function() { return true; });
     }, function() { board.checking = false; return false; });
   }

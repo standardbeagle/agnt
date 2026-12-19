@@ -169,6 +169,9 @@ var (
 	//go:embed board-place.js
 	boardPlaceJS string
 
+	//go:embed style-editor-ext-board-content.js
+	boardContentJS string
+
 	//go:embed board-snapshot.js
 	boardSnapshotJS string
 
@@ -977,6 +980,7 @@ func GetScriptNames() []string {
 const StyleEditorExtAssetPrefix = "/__devtool/style-editor-ext."
 
 var styleEditorExtensions = map[string]string{
+	"board-content":  boardContentJS,
 	"board-snapshot": boardSnapshotJS,
 	"clip":           styleEditorClipJS,
 	"effects":        styleEditorEffectsJS,

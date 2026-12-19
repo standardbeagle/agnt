@@ -103,8 +103,14 @@ func newWrapBackend(t *testing.T) *httptest.Server {
 
 func startWrapProxy(t *testing.T, backend *httptest.Server) *ProxyServer {
 	t.Helper()
+	return startWrapProxyIn(t, backend, "")
+}
+
+func startWrapProxyIn(t *testing.T, backend *httptest.Server, project string) *ProxyServer {
+	t.Helper()
 	ps, err := NewProxyServer(ProxyConfig{
 		ID:         "e2e-wrap",
+		Path:       project,
 		TargetURL:  backend.URL,
 		ListenPort: 0,
 		MaxLogSize: 100,
