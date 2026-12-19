@@ -692,7 +692,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       if (isolation) {
         body.appendChild(ui.segmented(options,raw,function(v) { apply(0,v,false); }));
       } else {
-        if (!bg) {
+        if (!bg && (!host.nodeFor || host.nodeFor(parent))) {
           body.appendChild(ui.caption('Isolate the parent to keep blending inside its stacking context.'));
           if (parent) {
             var isolated = getComputedStyle(parent).getPropertyValue('isolation') === 'isolate';

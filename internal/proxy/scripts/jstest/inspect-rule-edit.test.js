@@ -417,6 +417,30 @@ describe('E7b: In-place rule edits', () => {
     expect(t.panel().querySelector('[data-rule-losing-banner]').textContent).toContain('Could not verify');
   });
 
+  it('separates a known override and an unreadable probe in one warning', async () => {
+    const t = await boot(), rule = findCardRule(t.win);
+    const nodes = ['c1','c2','c6'].map(t.el);
+    t.se.open(nodes[0]);
+    t.se.setSelection(nodes);
+    await tick();
+    const computed = t.win.getComputedStyle.bind(t.win);
+    t.win.getComputedStyle = (node,pseudo) => {
+      const style = computed(node,pseudo);
+      if (!nodes.includes(node)) return style;
+      return new Proxy(style, {get(target,key) {
+        if (key === 'getPropertyValue') return p => {
+          if (p !== 'padding') return target.getPropertyValue(p);
+          if (node === nodes[1] && node.style.transitionProperty) throw Error('cannot read padding');
+          return node === nodes[2] ? '20px' : rule.style.padding;
+        };
+        return target[key];
+      }});
+    };
+    t.se.addToRule(rule,'padding','20px',{confirmedUtility:true});
+    expect(t.panel().querySelector('[data-rule-losing-message]').textContent)
+      .toBe('Another rule wins on 1 of 3 selected elements, and we could not verify that this rule wins on 1 more');
+  });
+
   it('toggle check marks a member where a stronger rule gives the same value as not effective and offers per-element edits there', async () => {
     const t = await boot();
     const cardRule = findCardRule(t.win);
@@ -464,7 +488,7 @@ describe('E7b: In-place rule edits', () => {
     expect(banner).not.toBeNull();
     expect(banner.dataset.uiKit).toBe('toolbar');
     expect(banner.style.background).toBe(t.win.__devtoolTokens.theme().warningBg);
-    expect(banner.textContent).toContain("Could not verify that this rule wins on 1 of the 3 selected elements");
+    expect(banner.textContent).toContain("Another rule wins on 1 of 3 selected elements");
 
     // Nothing queued in the rule edit for losing member c6.
     const re = t.se.getRuleEdits()[0];
@@ -1445,6 +1469,7 @@ describe('Scope picker', () => {
     expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(6);
     t.se.editProperty('padding', '20px');
     expect(t.root.querySelector('[data-target-overridden="#c6"]').style.borderStyle).toBe('dashed');
+    expect(t.panel().querySelector('[data-rule-losing-message]').textContent).toBe('Another rule wins on 1 of 6 matching elements');
     button.click();
     const sheet = t.panel().querySelector('[data-target-popover]');
     expect(sheet.querySelector('[data-ui-kit=toolbar]')).toBeNull();

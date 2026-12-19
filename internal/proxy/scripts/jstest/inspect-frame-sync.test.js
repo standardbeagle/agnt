@@ -1137,12 +1137,25 @@ it('keeps each selected element’s rendered value paired with its first viewpor
   t.se.open(a);
   t.se.setSelection([a,b]);
   t.se.editProperty('padding','17px');
+  const elsewhere = () => t.panel().querySelector('[data-changed-elsewhere]');
+  expect(elsewhere().hidden).toBe(true);
   t.win.innerWidth = 500;
   t.se.setScope('mq:(max-width: 767px)');
   t.se.editProperty('padding','21px');
   for (const [node,rendered] of [[a,'8px'],[b,'10px']]) {
     expect(t.se.getChanges(node)[1]).toMatchObject({original:'4px',rendered,renderedAt:'1440px'});
   }
+  expect(elsewhere().textContent).toBe('2 more on other elements or in other scopes');
+  t.se.setSelection([a]);
+  expect(t.panel().querySelector('#__devtool-style-attach-btn').textContent).toBe('Attach Changes (4)');
+  expect(elsewhere().textContent).toBe('3 more on other elements or in other scopes');
+});
+
+it('explains a closed pixel interval in the scope sheet', () => {
+  const t = bootRuntime(MAIN_HTML.replace('</style>', '@media (min-width:768px) and (max-width:1023px){.card{color:red}}</style>'));
+  t.se.open(t.el('a'));
+  t.panel().querySelector('[data-scope-picker]').click();
+  expect(t.panel().textContent).toContain('Only from 768px to 1023px');
 });
 
 it('reports only winning ranges left unchanged for this property', async () => {
@@ -1157,6 +1170,11 @@ it('reports only winning ranges left unchanged for this property', async () => {
   t.se.editProperty('color','red');
   const base = () => t.se.attachChanges().changes.find(ch => ch.scope === 'inline');
   expect(base().hiddenBase).toBe(true);
+  const panel = t.panel();
+  expect(panel.querySelector('[data-changed-elsewhere]').textContent).toBe('2 more on other elements or in other scopes');
+  panel.querySelector('#__devtool-style-attach-btn').click();
+  expect(panel.querySelector('[data-review-status=hidden]').closest('[data-review-row]').textContent).toContain('font-size');
+  panel.querySelector('[data-review-cancel]').click();
   expect(base().overriddenAt).toBe('640px and up by @media (min-width: 640px)');
   t.se.editProperty('font-size','19px');
   expect(base().hiddenBase).toBeUndefined();

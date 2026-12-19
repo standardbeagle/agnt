@@ -675,15 +675,25 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
               ';transform:translateX(-30%);' + (above ? 'bottom:' : 'top:') + 'calc(100% + ' + colGap + 'px)'), label);
           tag.setAttribute('data-grid-place-line', axes[i]);
           if (host.canvas) {
-            // The page gutters are outside the board clip. Label each
-            // line just inside the grid instead.
+            tag.title = label;
+            tag.setAttribute('aria-label', label);
+            tag.textContent = String(line);
             tag.style.transform = 'none';
             tag.style.right = tag.style.bottom = 'auto';
-            var x = Math.min(rect.right, host.canvas.root.clientWidth) - tag.offsetWidth;
-            var y = Math.min(rect.bottom, host.canvas.root.clientHeight) - tag.offsetHeight;
-            tag.style.left = (i ? 2 : Math.min(2,x-pos)) + 'px';
-            // Reserve the top strip for the column labels.
-            tag.style.top = (i ? Math.min(Math.max(2,rect.top+20-pos),y-pos) : 2) + 'px';
+            var right = Math.min(rect.right, host.canvas.root.clientWidth) - tag.offsetWidth;
+            var bottom = Math.min(rect.bottom, host.canvas.root.clientHeight) - tag.offsetHeight;
+            var top = Math.max(0, rect.top) + (i ? 20 : 2);
+            var start = Math.max(0, rect.left);
+            if (line < 1 || bottom < top || right < start) { tag.hidden = true; continue; }
+            var x = i ? right : Math.max(start, Math.min(pos + 2, right));
+            var y = i ? Math.max(top, Math.min(pos + 2, bottom)) : top;
+            tag.style.left = (x - (i ? rect.left : pos)) + 'px';
+            tag.style.top = (y - (i ? pos : rect.top)) + 'px';
+            // Compare in canvas coordinates, including at fractional zoom.
+            var edge = i ? y : g.rtl ? -x - tag.offsetWidth : x;
+            if (edge < previousEdge) tag.hidden = true;
+            else previousEdge = edge + (i ? tag.offsetHeight : tag.offsetWidth) + 2;
+            continue;
           }
           var bounds = tag.getBoundingClientRect();
           if ((i ? bounds.top : bounds.left) < previousEdge) tag.hidden = true;

@@ -70,25 +70,25 @@ or scroll the page to make space.
 
 ## Redesign a component
 
-Type CSS directly in Inspect to keep your selection and scope, including hover and media queries. For visual controls, choose **Open in Redesign** beside a grid, clip, mask, blend, filter, transform or motion value. Inspect attaches pending changes before capture. Visible edits appear in the copy. The board shows the Inspect scope and opens a matching minimum-width override when available. For hover and other states, edit the at-rest copy. Send to AI includes the intended scope. Choose one element first. For placement, select a direct grid child. The snapshot includes its grid and siblings. To edit a parent too, start with the parent and select the child in **Layers** on the board.
+Type CSS directly in Inspect to keep your selection and scope, including hover and media queries. For visual controls, choose **Open in Redesign** beside a grid, clip, mask, blend, filter, transform or motion value. Inspect attaches pending changes before capture. Visible edits appear in the copy. The board shows the Inspect scope and opens a matching minimum-width override when available. For hover and other states, edit the at-rest copy. **Send to AI** applies that scope to base CSS changes. Breakpoint CSS requires both the scope and the container width. Text, image, attribute and structure changes apply across scopes. Choose one element first. For placement, select a direct grid child. The snapshot includes its grid and siblings. To edit a parent too, start with the parent and select the child in **Layers** on the board.
 
 For a whole component, select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
 
 Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the identity, position among similar items or content no longer matches, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original identity in page memory. After a reload, capture the component again to replace it on the page.
 
-Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. With no tool open, **Capture notes** below Layers lists the original window and component widths and snapshot limits. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check it for skipped content and unresolved images.
+Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. **Layers** appears when the snapshot has more than one node. Frame rows include a short text or label hint, such as **li · First step**. With no tool open, **Capture notes** lists the original window and component widths and snapshot limits. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check it for skipped content and unresolved images.
 
-Select one item and expand a group in **Properties** to edit colour, typography, spacing, borders, size, flex or grid. Edits start in the base style unless the Inspect scope matches a minimum-width override. Select a breakpoint explicitly to edit an override. Breakpoints use the component container’s width. Clear a field to remove its declaration at that width. Undo and redo work on the board. For each CSS change, **Send to AI** includes verified source locations where available.
+Select one item and expand a group in **Properties** to edit colour, typography, spacing, borders, size, flex or grid. Edits start in the base style unless the Inspect scope matches a minimum-width override. Without overrides, **Full screen** starts at the captured component width on Base. Mobile, Tablet and Desktop still select their saved widths. Select a breakpoint explicitly to edit an override. Breakpoints use the component container’s width. Clear a field to remove its declaration at that width. Undo and redo work on the board. For each CSS change, **Send to AI** includes verified source locations where available.
 
 Open **Properties › Design tools**. The board shows the families used by the selected item. Choose **More tools** to add a new effect or animation. Choose **‹ Tools** or press **Esc** to return to the tool button. Expand **CSS** below a visual editor to edit its declaration directly. **All properties** keeps Name, Arrange, style groups and other tools available while you edit. **Open in Redesign** takes you straight to the requested editor, even if the item has no settings for it yet.
 
-- **Grid** appears for a grid or its direct children. Select the grid for **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child for **Placement**. Auto-fill and auto-fit change line counts with width, so use the CSS field for placement on those grids.
+- **Grid** appears for a grid or its direct children. Select the grid for **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child for **Placement**. Column numbers run along the top and row numbers down the right. Each label also carries the negative equivalent in its title and accessible name. With auto-fill or auto-fit you can still edit tracks. Placement cannot verify the lines, so the handles and line pickers are unavailable. Expand **CSS** to type the placement directly, or edit `grid-column`, `grid-row` or `grid-area` under **All properties › Grid** or in Inspect.
 - **Motion** includes **Transition**, **Animation** and **Keyframes**. Name the animation, edit stops at offsets such as 0%, 50% and 100%, then choose **Apply keyframes**. Each item has one definition across widths. If Inspect cannot identify one readable animation, the board explains what it skipped.
 - **Shape** includes **Clip** for dragging shape points and **Mask** for gradients or uploaded images. Edit stops, size and position directly. **More mask options** opens automatically when repeat, mode or composite differs from its default. If zoom or a transform prevents accurate positioning, use 100% zoom or the CSS field.
-- **Effects** includes **Filter**, **Backdrop filter** and **Blend**. In **Blend**, choose layer blending, background blending or isolation.
+- **Effects** includes **Filter**, **Backdrop filter** and **Blend**. Filter sliders show the amount, angle or radius. In **Blend**, choose layer blending, background blending or isolation.
 - **Transform** groups **Transform**, **Origin** and **3D**. In **Transform**, choose **Function list** or individual translate, rotate and scale values. **3D** offers transform style, perspective, perspective origin and backface visibility.
 
-**Background** is always available. Like **Mask**, it accepts gradients and uploaded board images. External image URLs are refused. Use **Layers** to select nested items and **Arrange** to move them.
+**Background** is always available. Like **Mask**, it accepts gradients and uploaded board images. External image URLs are refused. **Add 800px** in Transform and **Isolate parent** in Blend appear only when the parent is in the snapshot. Use **Layers** to select nested items and **Arrange** to move them.
 
 Each applied change is one board undo step. The original component stays untouched.
 
@@ -104,9 +104,9 @@ Double-click text in the copy or select it and press **Enter**. Select words and
 
 On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also finishes the edit. Undo restores the whole session in one step. If a block contains images or other sections, choose the text itself.
 
-Select an image and choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
+Select an image to edit **Alt text**. **Colour** starts closed for images. Choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
 
-**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. Inspect looks up file and line only for rules that win a captured property among the readable styles. Even when the same node moves or its content changes, each edited property shows its old and new values and the original winning rule, or a reason the source could not be verified. Moves and content edits stay together as design changes. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
+**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. The first line names the component and page and counts changed nodes by kind. A heading with new text and colour counts once overall and once in each category. The details include moves, breakpoint overrides and the unchanged count. Inline formatting appears with the block’s text. Separate edits such as a nested span’s keyframe stops stay visible. **Computed at capture** gives the value the browser showed. Finding no declaration on the element alone cannot prove inheritance. Inspect looks up file and line only for rules that win a captured property among the readable styles. Even when the same node moves or its content changes, each edited property shows its old and new values and the original winning rule, or a reason the source could not be verified. Moves and content edits stay together as design changes. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
 
 **Publishing a board** includes uploaded and embedded images. Replace any image loaded from the preview with an upload before publishing. Otherwise viewers see “Image unavailable”. The publish result tells you how many images and absolute web links were removed. Board files and their folders must be real files and directories. A symlink stops the operation and the error identifies it.
 
@@ -127,7 +127,7 @@ choose **Hover** and **Keyboard focus** to preview `:hover:focus-visible`.
 Choose a state again to remove it. You can add one width or container
 condition and finish with `::before` or `::after`. Inspect looks for a rule
 with that exact combination. If the states cannot apply together, Inspect
-explains why and keeps the previous scope.
+explains why and keeps the previous scope. A two-sided pixel range reads **Only from 768px to 1023px**, for example.
 
 In `::before` or `::after` scope, the box diagram names and measures that
 pseudo-element. Inspect tells you if it has no box.
@@ -188,7 +188,7 @@ pseudo-element. Inspect tells you if it has no box.
 
 Choose **Open in Redesign** on a template row. **Columns** and **Rows** let you drag track boundaries, adjust gaps and edit line names. **Auto repeat** adds a repeated minmax track. Auto-fill keeps empty tracks and auto-fit collapses them. Use the fields to change their bounds.
 
-Choose **Areas** to paint a rectangular region. A dot clears a cell. Under **Children**, choose each child’s area and click **Assign children**. To place a single item, select it in **Layers** and choose **Placement**. Use the CSS field when the board cannot verify the grid lines.
+Choose **Areas** to paint a rectangular region. A dot clears a cell. Under **Children**, choose each child’s area and click **Assign children**. To place a single item, select it in **Layers** and choose **Placement**. If Placement cannot verify the grid lines, type the declaration under **All properties › Grid**.
 
 ### Colour and contrast
 
@@ -236,6 +236,7 @@ Choose **Transform** for rotation and translation or **3D** for perspective. **F
 
 ## Send to your AI
 
+- **CHANGED** shows edits for the current selection and scope and counts edits elsewhere. **Attach Changes** counts all pending edits. Review marks a base edit **hidden** when breakpoint rules win at every width.
 - **Attach Changes** opens a review grouped by element and scope. Check
   which changes are excluded, unmapped or missing a preview. Click a row
   or focus it with Tab to read the full value and status details. **Cancel**
@@ -291,6 +292,7 @@ style-edit: html > body > main > section > h1
   since the resulting value depends on the cascade. For a utility class, it asks the AI to undo the class change.
 - **not applied on** names the elements where another declaration wins.
   **unverified on** means Inspect could not confirm which declaration wins.
+  The warning counts known overrides and unverified elements separately. Use the **Edit … per element** button to edit those elements individually.
   For a live rule, Inspect briefly changes its value to check whether the
   browser follows it, even when another rule sets the same value.
   For each fully checked property the message gives the rule’s total reach,
@@ -298,8 +300,7 @@ style-edit: html > body > main > section > h1
   many remain unchecked. Unreadable stylesheets get a separate warning.
 - With multiple inline stylesheets, Inspect numbers the page's `<style>`
   blocks in order. It also numbers repeated selectors within a block.
-- **selected (N)** lists selected elements for a rule edit. **matches (N)**
-  lists matching elements for a new rule. The heading gives the full count.
+- **selected (N)** counts the elements listed for a rule edit. **checked** can exceed **selected** because the check includes elements where the rule lost or could not be verified. For verified edits, **reach** gives the full match count for the property. Other rule edits show the total in the rule heading. For a new rule, **matches (N)** lists up to 20 examples and the heading gives the full count.
 - **element** is what to search the source for: the tag, id, classes and text.
 - **rule** is the declaration the edit replaces: its selector, its stylesheet,
   any `@media` or `@container` around it, and the value as written (for
@@ -439,6 +440,8 @@ why. Your AI gets the same explanation with the edit.
   note saying why.
 - Values from a stylesheet the page’s scripts cannot read (another
   origin without CORS) are edited and sent, but without the rule they came from.
+- A template markup lookup waits up to 5 seconds. Template search covers at most 5,000 files, 20 MiB and 20,000 directory entries. The page walk stops at 200,000 nodes, 50,000 comments or 200 ms.
+- A Redesign message over 65,536 bytes reports its size, the limit and the three largest changed nodes by ID, selector and size in KB.
 - Source mapping waits up to 15 seconds at Attach. A lookup still running
   then is sent as unmapped, with that reason. Class swaps are offered for
   Tailwind only.

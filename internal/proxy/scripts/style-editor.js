@@ -5984,9 +5984,16 @@
     return state.ruleEdits.slice();
   }
 
-  function showRuleLosingBanner(property, newValue, losingMembers, totalSelected) {
-    var msg = 'Could not verify that this rule wins on ' + losingMembers.length + ' of the ' + totalSelected +
-      (state.editTarget ? ' matching' : ' selected') + (totalSelected === 1 ? ' element' : ' elements');
+  function showRuleLosingBanner(property, newValue, losingMembers, totalSelected, rule, scope) {
+    var check = { property: property, losingMembers: losingMembers, rule: rule, scope: scope };
+    describeLosses(check);
+    var unknown = check.overrides.filter(function(loss) { return loss.selector === 'unknown rule'; }).length;
+    var known = losingMembers.length - unknown;
+    var group = ' of ' + totalSelected + (state.editTarget ? ' matching' : ' selected') +
+      (totalSelected === 1 ? ' element' : ' elements');
+    var msg = known ? 'Another rule wins on ' + known + group : '';
+    if (unknown) msg += (known ? ', and we could not verify that this rule wins on ' : 'Could not verify that this rule wins on ') +
+      unknown + (known ? ' more' : group);
     if (!state.panel) return;
     var existing = state.panel.querySelector('[data-rule-losing-banner]');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -6169,7 +6176,7 @@
 
     clearRuleLosingBanner();
     if (losingMembers.length > 0) {
-      showRuleLosingBanner(property, newValStr, losingMembers, sel.length);
+      showRuleLosingBanner(property, newValStr, losingMembers, sel.length, rule, scope);
     }
 
     // If the rule doesn't win on ANY selected member, restore and refuse to queue.
@@ -8099,9 +8106,14 @@
     add('min', 'From this window', 'Only at ' + w + 'px and up');
     pageBreakpoints().forEach(function(bp) {
       var simple = /^\((min|max)-width: *([\d.]+px)\)$/.exec(bp.cond);
-      add('mq:' + bp.cond, '@media ' + bp.cond, simple ?
-        (simple[1] === 'min' ? 'Only at ' + simple[2] + ' and up' : 'Only up to ' + simple[2]) :
-        'Only when this media query matches');
+      var range = /^\((min|max)-width:\s*([\d.]+px)\)\s+and\s+\((min|max)-width:\s*([\d.]+px)\)$/i.exec(bp.cond);
+      var hint = 'Only when this media query matches';
+      if (simple) hint = simple[1] === 'min' ? 'Only at ' + simple[2] + ' and up' : 'Only up to ' + simple[2];
+      if (range && range[1].toLowerCase() !== range[3].toLowerCase()) {
+        var minFirst = range[1].toLowerCase() === 'min';
+        hint = 'Only from ' + (minFirst ? range[2] : range[4]) + ' to ' + (minFirst ? range[4] : range[2]);
+      }
+      add('mq:' + bp.cond, '@media ' + bp.cond, hint);
     });
     var seen = {};
     walkReadableRules(function(ctx) {
@@ -9836,6 +9848,23 @@
     };
     strip.setExpanded(false);
     var changed = [], wasGrid, lastTotal = 0;
+    var more = strip.contentEl.appendChild(ui.caption(''));
+    more.dataset.changedElsewhere = '';
+    // Count pending edits, not controls. A single row can edit a selection.
+    function elsewhere() {
+      var scope = editScopeLabel(), selection = activeSelection();
+      function different(ch) { return (ch.scope || 'inline') !== scope; }
+      if (state.frameClient) return state.frameClient.syncedChanges.filter(different).length;
+      var count = 0;
+      allLedgersWithChanges().concat(narrowOnlyWithChanges()).forEach(function(l) {
+        count += state.editTarget || selection.indexOf(l.element) < 0 ? l.changes.length : l.changes.filter(different).length;
+      });
+      pendingRuleEdits().forEach(function(re) {
+        if (state.editTarget ? !targetsEdit(re) : re.scope !== ruleScope() ||
+            !selection.some(function(el) { return matchesSelectorSafe(el, re.resolvedSelector); })) count++;
+      });
+      return count;
+    }
     var moves = document.createElement('div');
     strip.contentEl.appendChild(moves);
     function renderMoves() {
@@ -9894,7 +9923,10 @@
       pendingRuleEdits().forEach(add);
       if (state.frameClient) state.frameClient.syncedChanges.forEach(add);
       widths.textContent = labels.join(' · ');
-      var total = changed.length + renderMoves() || labels.length;
+      var other = elsewhere();
+      more.hidden = !other;
+      more.textContent = other ? other + ' more on other elements or in other scopes' : '';
+      var total = changed.length + renderMoves() || other || labels.length;
       var grew = total > lastTotal;
       lastTotal = total;
       if (grew && !expanded) {
@@ -22098,7 +22130,7 @@
           if (!reviewOnly && tRes.losing.length > 0) {
             // Attach rechecks every ledger. Never offer edits on a previous selection.
             if (!state.editTarget && re.scope === ruleScope() && liveMembers.length === state.selection.length && liveMembers.every(isInSelection)) {
-              showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length);
+              showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length, re.rule, re.scope);
             } else {
               showNotice('warning', 'Rule overridden', re.property + ' on ' + re.selector +
                 ' no longer wins on ' + tRes.losing.length + (tRes.losing.length === 1 ? ' previously selected element.' : ' previously selected elements.'));
@@ -22251,6 +22283,7 @@
       function status(kind, detail) {
         statuses.push({ kind: kind, detail: detail || '' });
       }
+      if (ch.hiddenBase) status('hidden');
       if (stale) status('stale', ', excluded');
       else if (excluded) status('excluded', ' (overridden on every match)');
       else if (gone) status('element left the page');

@@ -224,7 +224,9 @@
       var rect = el.getBoundingClientRect();
       if (!rect.width || !rect.height) throw new Error('The component has no measurable box.');
 
-      meta.componentWidth = rect.width;
+      // A rotated or scaled component has a painted width that differs from
+      // the layout width its breakpoints respond to.
+      meta.componentWidth = el.offsetWidth && Math.abs(el.offsetWidth - rect.width) > 1 ? el.offsetWidth : rect.width;
       target.width = Math.round(rect.width);
       target.name = el.localName;
       var scan = host.scanUtilities();

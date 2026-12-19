@@ -315,7 +315,9 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 					      const visible = Math.min(box.bottom,r.bottom,w.innerHeight)-Math.max(box.top,r.top,0);
 					      if (!r.height || visible+1 < Math.min(r.height,240)) return 'editor visible '+visible+' of '+r.height;
 					      const canvas = board.where().onPage ? __i.page('__devtool-board-spot').shadowRoot : root;
-					      const item = canvas.querySelector('[data-b].sel').getBoundingClientRect();
+					      const selected = canvas.querySelector('[data-b].sel'), item = selected.getBoundingClientRect();
+					      const outline = w.getComputedStyle(selected);
+					      if (outline.outlineStyle !== 'solid' || outline.outlineWidth !== '2px') return 'selection has no outline';
 					      const props = (insp.closest('.design-props') || insp).getBoundingClientRect();
 					      // A wide component scrolls inside the full-screen stage. Its
 					      // layout rect extends past the stage's visible clipping edge.

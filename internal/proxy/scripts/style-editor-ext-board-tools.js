@@ -138,6 +138,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       change:function(prop) { return adapter.read(prop) ? {current:adapter.read(prop)} : null; },
       readValue:read, authored:source, authoredSourceFor:source, openGuard:open, emitGuard:emit,
       commitProperties:function(prop, edits) { return submit(edits); },
+      nodeFor:kit.nodeFor,
       commitPerspective:function(parent) { return change('perspective','800px',parent); },
       commitIsolation:function(parent, value) { return change('isolation',value,parent); },
       boardMotion:function() {

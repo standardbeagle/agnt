@@ -333,9 +333,12 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		do(t, `target('.card'); se.editProperty('color', '#4338ca');`)
 		wait(t, `root.querySelectorAll('[data-selection-outline]').length === 3 &&
 	      root.querySelectorAll('[data-target-overridden]').length === 1 &&
-	      root.querySelector('[data-target-overridden="#c3"]')`)
+	      root.querySelector('[data-target-overridden="#c3"]') &&
+	      q('[data-rule-losing-message]')?.textContent === 'Another rule wins on 1 of 3 matching elements' &&
+	      q('[data-rule-losing-per-element]')`)
 		do(t, `q('[data-scope-picker]').click();`)
-		wait(t, `q('[data-target-popover]')?.textContent.includes('#c3 wins')`)
+		wait(t, `q('[data-target-popover]')?.textContent.includes('#c3 wins') &&
+	      q('[data-target-popover]').textContent.includes('Only from 768px to 1023px')`)
 		do(t, `q('[data-target-popover] [data-popover-scroll]').lastElementChild.scrollIntoView({block:'nearest'});`)
 		wait(t, `inSheet(q('[data-target-popover] [data-popover-scroll]').lastElementChild)`)
 		do(t, `q('[data-target-popover] [data-popover-scroll]').scrollTop = 0;`)
@@ -367,7 +370,11 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	      if (strip.firstChild.getAttribute('aria-expanded') === 'false') strip.firstChild.click();
 	      strip.scrollIntoView({block:'nearest'});`)
 		wait(t, `q('[data-changed-strip] [data-property-row="font-size"]')?.getClientRects().length`)
+		wait(t, `q('[data-changed-elsewhere]')?.textContent === '2 more on other elements or in other scopes'`)
 		saveShot(t, "21-breakpoint-ladder")
+		do(t, `q('#__devtool-style-attach-btn').click();`)
+		wait(t, `q('[data-review-status=hidden]')?.closest('[data-review-row]').textContent.includes('font-size')`)
+		do(t, `q('[data-review-cancel]').click();`)
 		attach(t, `a.type === 'style-edit' && a.data.elements?.length === 2 && a.data.changes.some(c => c.widths)`, 1, &texts.Widths)
 		require.Contains(t, texts.Widths, "widths:")
 		require.Contains(t, texts.Widths, "hidden: base value overridden by unchanged rules")
@@ -640,6 +647,9 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		    {dataTransfer:transfer,bubbles:true,cancelable:true}));`)
 		wait(t, `w.__devtool_board.current().root.children[0].src?.endsWith('.png') &&
 		  `+spot+`?.querySelector('article img')?.naturalWidth === 480`)
+		do(t, `const b=w.__devtool_board; b.select(b.current().root.children[0].id);`)
+		wait(t, props+`?.querySelector('[aria-label="Alt text"]')?.offsetWidth &&
+		  !`+props+`.querySelector('[aria-label=color]')?.closest('details').open`)
 		viewShot(t, "42-redesign-image")
 
 		do(t, `const board = w.__devtool_board;
@@ -669,9 +679,10 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		  if (toast?.includes('Client canceled')) messages.push(toast);
 		  return messages;`, &problems)
 		require.Empty(t, problems, "Redesign handoff should leave the error buffer and cancellation toast clear")
+		require.Regexp(t, `^Redesign "#coast" on ".*": 2 changed nodes \(1 image, 1 text, 1 style\)\.`, texts.Redesign)
 		require.Contains(t, texts.Redesign, "#6d28d9")
 		require.Contains(t, texts.Redesign, `content "Morning tide" → "<strong>Evening</strong> tide"`)
-		require.Contains(t, texts.Redesign, "base color (inherited: ")
+		require.Contains(t, texts.Redesign, "base color (computed at capture")
 	})
 
 	// Load the non-CORS sheet last. Its presence prevents verification of

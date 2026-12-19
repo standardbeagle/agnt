@@ -590,7 +590,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (!rings) rings = geometry.gizmo(el, startRing);
       body.appendChild(ui.caption('Drag X, Y or Z on the board. Shift snaps to 15°.'));
       var parent = el.parentElement;
-      if (!parent) return;
+      if (!parent || (host.nodeFor && !host.nodeFor(parent))) return;
       var perspective = getComputedStyle(parent).getPropertyValue('perspective');
       if (perspective && perspective !== 'none') return;
       var hint = row(body);
@@ -794,12 +794,13 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     }
     function numberControl(parent, key, value, unit, min, max, change) {
       var units = ui.turns[unit] ? Object.keys(ui.turns) : /^(px|rem|em|vw|vh)$/.test(unit) ? ['px', 'rem', 'em', 'vw', 'vh'] : null;
+      var caption = kind === 'transform' ? key : key === 'blur' ? 'radius' : key === 'hue-rotate' ? 'angle' : 'amount';
       var wrap = parent.appendChild(ui.sliderField({
-        caption: kind === 'transform' ? key : '', units: units,
+        caption: caption, units: units,
         onUnit: function(u) {
           if (u !== unit) change(ui.convertUnit(value, unit, u, prop), false, u);
         },
-        label: key, value: value, unit: unit, min: min, max: max, step: max < 10 ? 0.01 : 0.1,
+        label: kind === 'filter' ? key + ' ' + caption : key, value: value, unit: unit, min: min, max: max, step: max < 10 ? 0.01 : 0.1,
         onInput: function(v) { change(Number(v), true); }
       }));
       var slider = wrap.slider, num = wrap.field.input;

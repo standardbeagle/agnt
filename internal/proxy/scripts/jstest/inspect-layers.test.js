@@ -33,7 +33,7 @@ async function open() {
 it('selects a nested snapshot layer and keeps the live list untouched during Arrange, undo and redo', async () => {
   const {B, se, list, panel, rows} = await open();
   const original = B.current().root;
-  expect(rows().map(r => r.textContent)).toEqual(['main','p','First','p','Second']);
+  expect(rows().map(r => r.textContent)).toEqual(['main', 'p · First', 'First', 'p · Second', 'Second']);
   rows()[1].click();
   expect(rows()[1].classList.contains('sel')).toBe(true);
   const down = [...panel.querySelectorAll('button')].find(b => b.textContent === '↓ Down');

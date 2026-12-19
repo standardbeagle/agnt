@@ -43,8 +43,7 @@ func checkBoardToolLayout(t *testing.T, ctx context.Context) {
 	    const name = range.getAttribute('aria-label');
 	    if (range.offsetWidth < 80) return 'Collapsed slider: ' + name;
 	    const label = wrap?.querySelector('[data-ui-kit=caption]') ||
-	      (wrap?.previousElementSibling?.matches('[data-ui-kit=caption]') && wrap.previousElementSibling) ||
-	      range.closest('[data-filter-layer]')?.querySelector('[data-ui-kit=layer-header] button[title="'+name+'"]');
+	      (wrap?.previousElementSibling?.matches('[data-ui-kit=caption]') && wrap.previousElementSibling);
 	    if (!name || !visible(label) || !label.textContent.trim() || !name.toLowerCase().includes(label.textContent.trim().toLowerCase()))
 	      return 'Range has no visible label for '+name;
 	  }
@@ -78,7 +77,9 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 			  window.props=()=>cw.document.querySelector('[data-agnt-board]')?.shadowRoot;
 			  return true;`)
 			s.wait(`return !!canvas()?.querySelector('article div');`)
-			s.check(`board.select(board.current().root.children[0].id); return true;`)
+			s.check(`board.select(board.current().root.children[0].id);
+			  const layers=props().querySelector('[aria-label=Layers]');
+			  return layers.previousElementSibling.textContent==='Layers' && layers.children[1].textContent==='div · First';`)
 			s.wait(`return !!props().querySelector('[data-board-tools]');`)
 			s.check(`props().querySelector('[data-board-tools]').open=true;return true;`)
 			s.wait(`return !!props().querySelector('[data-board-tool="` + tool + `"]');`)
@@ -107,11 +108,14 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 				}
 				s.check(`return board.where().onPage;`)
 				if tc.zoom {
-					s.check(`board.fullScreen(); return true;`)
+					s.check(`board.fullScreen();
+					  return props().querySelector('.frame-label').textContent.startsWith('Preview · Base · 300px') &&
+					    props().querySelector('.frame').style.width==='300px';`)
 					s.wait(`return !!canvas().querySelector('` + handle + `');`)
 					s.check(`props().querySelector('[aria-label="Zoom in"]').click(); return true;`)
 					s.wait(`return !!canvas().querySelector('` + handle + `');`)
 					s.check(`const stage=props().querySelector('.stage');
+					  stage.style.maxHeight='500px';
 					  stage.scrollTop=20;
 					  return stage.scrollTop>0;`)
 					dx *= 1.25 // One zoom step above 100%.
@@ -131,6 +135,19 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 				  });
 				};
 				return checkHandles('[data-grid-place-overlay],[data-grid-place-handle],[data-clip-handle],[data-rotation-gizmo]');`)
+				if tool == "grid-column" {
+					s.check(`const grid=canvas().querySelector('article').getBoundingClientRect();
+					  const frame=canvas().querySelector('.frame').getBoundingClientRect();
+					  const tags=[...canvas().querySelectorAll('[data-grid-place-line]')].filter(n=>n.offsetWidth);
+					  const boxes=tags.map(n=>n.getBoundingClientRect());
+					  return new Set(tags.map(n=>n.dataset.gridPlaceLine)).size===2 && tags.every((n,i)=>{
+					    const b=boxes[i];
+					    return /^[1-9]\d*$/.test(n.textContent) && n.title.includes(' / -') &&
+					      b.top>=frame.top-1 && b.left>=frame.left-1 && b.bottom<=frame.bottom+1 && b.right<=frame.right+1 &&
+					      (n.dataset.gridPlaceLine==='grid-row' ? Math.abs(b.right-grid.right)<2 : Math.abs(b.top-grid.top)<4) &&
+					      boxes.every((o,j)=>i===j || o.left>=b.right || o.right<=b.left || o.top>=b.bottom || o.bottom<=b.top);
+					  });`)
+				}
 				if tool == "transform" {
 					return
 				}
