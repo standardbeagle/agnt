@@ -36,6 +36,16 @@ Four rules hold everywhere in this spec:
 4. **agnt holds no Figma credentials.** Figma is reached only through the
    Figma MCP server the user has connected to their AI client, under the user's
    Figma account (§ 2).
+5. **The Figma file is built from the HTML and CSS, never inferred from how
+   the page looks.** Every frame, auto layout, grid, text run, fill and
+   variable comes from a DOM node and its computed and authored styles.
+   Two pages that render identically but are built differently (a flex row
+   against a grid, `gap` against margins, a `::before` against a `<span>`, a
+   background image against an `<img>`, one wrapper against three) get
+   different Figma files, each matching its own implementation. Screenshots
+   are used only to measure fidelity (§ 12), never to decide structure. A
+   route whose output structure follows the look rather than the markup
+   fails, whatever its pixel score.
 
 ## Decisions (user, 2026-12-18)
 
@@ -51,6 +61,9 @@ Four rules hold everywhere in this spec:
   agnt **offers the other route** there and says which route it used.
 - **D.** Exporting may require a **Full seat** on a paid Figma plan, stated
   up front. Reading edits back with only a **Dev seat** is a goal.
+- **E** (2026-12-19). The Figma structure must match the actual HTML and CSS,
+  not be assumed from the rendering (rule 5). Look-alike pages with different
+  markup produce different files. Phase 0 tests this with twin fixtures.
 
 **Asked of the user now:** approve Phase 0 (a probe with throwaway scripts on
 a scratch file, no product code).
@@ -913,6 +926,20 @@ result decides between routes A, B and C (§ 2), or stops the project.
   - an element with two backgrounds (a gradient over a colour), a
     `text-shadow`, a `z-index` that reorders siblings, and two variants of one
     button (for `combineAsVariants`).
+- **Twin fixtures** `testdata/probe/twins/`: pairs of pages that render to
+  the same pixels (pixel difference under 0.1% in Chrome, asserted before any
+  route runs) but are built differently:
+  - a card header as a flex row with `gap`, against the same header as a grid
+    with margins on the children;
+  - a badge drawn with `::before`, against a real `<span>`;
+  - a hero image as `background-image`, against an `<img>` with
+    `object-fit`;
+  - a button wrapped in three nested `<div>`s, against a bare `<button>`;
+  - a colour written as a custom property, against a literal value.
+  For each pair, each route's Figma tree must differ where the markup
+  differs and must match its own source node for node (the frame count,
+  each layer's layout mode, which layers are text, image fills or variable
+  bindings). A route that gives both twins the same tree fails the probe.
 - **Route A runs**: `html_to_figma` on the whole document and with
   `cssSelector` on each component; `generate_figma_design` on the same page
   from a dev server, **if** the AI client exposes it (it is "select MCP clients
@@ -968,14 +995,15 @@ result decides between routes A, B and C (§ 2), or stops the project.
   § 13's comparison with it stays a documentation comparison.
 - **End-to-end check.** Each candidate route must pass the same gates, on the
   card: it stays under the absolute pixel ceiling (below); an unchanged
-  read-back gives zero differences; a renamed layer keeps its identity; a changed fill and a
+  read-back gives zero differences; both twins of every pair produce trees
+  that match their own markup (above); a renamed layer keeps its identity; a changed fill and a
   changed gap come back against the right declarations; an interrupted chunk
   recovers without duplicates. For route A this means its post-pass
   (renaming, variable binding, recording) is exercised too, not just the
   conversion.
 - **Decision rule.**
   - **Route A** if (1) is at least 90%, (2) holds, (6) holds for every
-    element, and it passes the end-to-end check. The 90% is a judgement, not
+    element, every twin pair comes out distinct and matching, and it passes the end-to-end check. The 90% is a judgement, not
     a derivation: below it, we expect the post-pass to rebuild much of the
     structure, and route B's known limits to be the better trade.
   - Otherwise **route B**, if the smoke test passes for frames, auto layout,
