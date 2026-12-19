@@ -37,7 +37,7 @@ func TestE2E_InspectScreenshots(t *testing.T) {
 		{"grid-tracks", "grid", `[data-property-row="grid-template-columns"] [data-grid-button]`, "[data-grid-editor][data-menu-mode=sheet]"},
 		{"font-picker", "title", `[data-property-row="font-family"] [data-font-button]`, "[data-font-picker]"},
 		{"edit-target", "c1", "[data-edit-target]", "[data-target-popover]"},
-		{"palette-floating", "c1", "", "#__devtool-palette:not([data-docked])"},
+		{"palette-floating", "grid", "", "#__devtool-palette:not([data-docked])"},
 		{"palette-docked", "cover", "", "#__devtool-palette[data-docked]"},
 	}
 	// Selecting the viewport-sized box leaves no free rectangle for the bank.
