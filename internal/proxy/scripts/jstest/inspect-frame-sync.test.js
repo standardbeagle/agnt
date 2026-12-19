@@ -263,6 +263,18 @@ describe('Inspect E6: Show at this width (two-runtime MessageChannel)', () => {
     expect(main.panel().getAttribute('data-frame-readonly')).toBeNull();
   });
 
+  it('keeps the forced state inside the frame media query across sync and commit', async () => {
+    const { main, frame } = await setupPair({ configure: t => t.se.setScope(':hover') });
+    const label = '@media (max-width: 767px) · :hover';
+    expect(main.fs.getMainSession().condition).toBe('(max-width: 767px)');
+    expect(frame.se.editScopeLabel()).toBe(label);
+    frame.se.editProperty('padding', '23px');
+    await flush(40);
+    expect(main.se.getChanges(main.el('a'))[0]).toMatchObject({ scope: label, current: '23px' });
+    expect(frame.scopedCss()).toMatch(/@media \(max-width: 767px\) \{ [^{}]*:hover[^{}]*conditional-hover[^{}]*\{ padding: 23px/);
+    expect(frame.el('a').getAttribute('data-agnt-force-state')).toBe('conditional-hover');
+  });
+
   it('carries the exact page media scope through sync and panel edits in the frame', async () => {
     const scope = 'mq:(max-width: 767px)';
     const scopeLabel = '@media (max-width: 767px)';

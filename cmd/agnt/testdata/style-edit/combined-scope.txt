@@ -1,0 +1,9 @@
+style-edit: #c1
+  padding: 8px → 20px (@media (min-width: 1024px) · :hover)
+    now: 4px
+    applies: write it in a :hover rule inside @media (min-width: 1024px) for this element
+    widths: 1024px and up
+    rule: .card:hover in /styles.css (inside @media (min-width: 1024px)) sets padding: 8px
+  opacity: 1 → 0.5 (@container card (min-width: 400px) · ::before)
+    applies: write it in a ::before rule inside @container card (min-width: 400px) for this element
+    rule: .card::before in /styles.css (inside @container card (min-width: 400px)) sets opacity: 1

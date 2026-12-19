@@ -1333,8 +1333,9 @@ func widthLines() func(styleChange) string {
 	seen := make(map[string]bool)
 	return func(ch styleChange) string {
 		var lines string
-		if ch.Widths != "" && !seen[ch.Scope] {
-			seen[ch.Scope] = true
+		condition, _, _ := strings.Cut(ch.Scope, " · ")
+		if ch.Widths != "" && !seen[condition] {
+			seen[condition] = true
 			lines = "    widths: " + ch.Widths + "\n"
 		}
 		if ch.OverriddenAt != "" {
@@ -1394,9 +1395,10 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if ch.Kind == "revert" {
 			suffix += " — revert the earlier change"
 		}
+		condition, pseudo, combined := strings.Cut(scope, " · ")
 		old := ch.Original
 		if src := ch.Source; ch.Kind != "revert" && src != nil && !src.Base &&
-			(src.Media == "" || src.Media == scope) && (src.Container == "" || src.Container == scope) &&
+			(src.Media == "" || src.Media == condition) && (src.Container == "" || src.Container == condition) &&
 			src.Via == "" && src.Value != "" {
 			old = src.Value
 		}
@@ -1433,6 +1435,8 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				variant += " "
 			}
 			fmt.Fprintf(&b, "    applies: only %s — the %svariant class covers it\n", scope, variant)
+		} else if combined && strings.HasPrefix(condition, "@") && strings.HasPrefix(pseudo, ":") {
+			fmt.Fprintf(&b, "    applies: write it in a %s rule inside %s for this element\n", pseudo, condition)
 		} else if scope == "::before" || scope == "::after" {
 			fmt.Fprintf(&b, "    applies: only the %s pseudo-element; write it in a %s rule for this element\n", scope, scope)
 		} else if strings.HasPrefix(scope, "@container ") {
@@ -1596,7 +1600,9 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		}
 		if scope != "" {
 			kind := "condition"
-			if strings.HasPrefix(scope, "::") {
+			if strings.Contains(scope, " · :") {
+				kind = "combination"
+			} else if strings.HasPrefix(scope, "::") {
 				kind = "pseudo-element"
 			} else if strings.HasPrefix(scope, ":") {
 				kind = "state"

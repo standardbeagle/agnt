@@ -251,6 +251,16 @@ const KINDS = [
     prop: 'content', scope: '::before', value: '""',
     shows: t => scoped(t).includes('::before { content: ""'),
   },
+  ...[false, true].map(stateFirst => ({
+    name: stateFirst ? 'hover then breakpoint' : 'breakpoint then hover',
+    setup(t) {
+      const order = ['mq:(max-width: 767px)', ':hover'];
+      for (const value of stateFirst ? order.reverse() : order) t.se.setScope(value);
+    },
+    make: t => t.se.editProperty('padding', '30px'),
+    prop: 'padding', scope: '@media (max-width: 767px) · :hover', value: '30px',
+    shows: t => /@media \(max-width: 767px\) \{ [^{}]*:hover[^{}]*\{ padding: 30px/.test(scoped(t)),
+  })),
   {
     name: 'style in :hover',
     setup: (t) => t.se.setScope(':hover'),

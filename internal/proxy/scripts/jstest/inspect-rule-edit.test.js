@@ -1514,3 +1514,103 @@ it('identifies repeated selectors in a linked sheet and avoids unverified placem
   t.se.editProperty('padding','20px');
   expect(t.se.attachChanges().placement).toContain('could not be verified');
 });
+
+describe('combined scopes', () => {
+  it('selects only the exact media and subject, previews and edits its rule in place', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      .card:hover { padding: 6px; }
+      @media (min-width: 1024px) {
+        .card:hover { padding: 8px; }
+        .card { padding: 12px; }
+        body:hover .card { padding: 13px; }
+        .card:hover, .card { padding: 16px; }
+        @supports (display: flex) { .card:hover { padding: 18px; } }
+        @media (max-width: 1500px) { .card:hover { padding: 17px; } }
+      }
+      @media (min-width: 1200px) { .card:hover { padding: 19px; } }
+    </style>`));
+    t.win.CSS.supports = () => true;
+    t.win.eval(shipped('style-editor-ext-widths.js'));
+    t.se.open(t.el('c1'));
+    await tick();
+    await t.se._loadExtension('widths');
+    const menu = t.panel().querySelector('#__devtool-style-scope');
+    function choose(value) {
+      menu.value = value;
+      menu.dispatchEvent(new t.win.Event('change'));
+    }
+    choose(':hover');
+    t.se.editProperty('color', 'red');
+    choose('mq:(min-width: 1024px)');
+    const label = '@media (min-width: 1024px) · :hover';
+    expect(menu.selectedOptions[0].textContent).toBe(label);
+    expect(t.se.editScopeLabel()).toBe(label);
+    expect(t.el('c1').getAttribute('data-agnt-force-state')).toBe('conditional-hover');
+    expect(t.el('__devtool_forced_state').textContent).toMatch(/^@media \(min-width: 1024px\) \{ .*padding: 8px/);
+    expect(t.se.findCandidateRules('display').candidates.map(c => c.selector)).toEqual(['.card:hover']);
+    const rule = t.se.findSharedRule('padding').rule;
+    t.se.editProperty('padding', '22px');
+    expect(t.se.getChanges().find(c => c.scope === label)).toMatchObject({
+      original: '8px', widths: '1024px and up', source: { selector: '.card:hover', media: '@media (min-width: 1024px)' }
+    });
+    expect(t.se.applyToRule('padding', '22px', { confirmedUtility: true, overlapMode: 'drop' }).ok).toBe(true);
+    expect(rule.style.padding).toBe('22px');
+    expect(t.el('__devtool_forced_state').textContent).toContain('22px');
+    t.se.undo();
+    expect(rule.style.padding).toBe('8px');
+    expect(t.el('__devtool_forced_state').textContent).toContain('8px');
+    t.se.redo();
+    expect(rule.style.padding).toBe('22px');
+    choose('clear-state');
+    expect(t.se.editScopeLabel()).toBe('@media (min-width: 1024px)');
+    choose(':hover');
+    choose('clear-condition');
+    expect(t.se.editScopeLabel()).toBe(':hover');
+  });
+
+  it('discovers a query containing only a pseudo-element and targets its rule', async () => {
+    const t = await boot(PAGE.replace('</style>', `
+      @container card (min-width: 400px) { .card::before { content: "x"; margin-left: 3px; } }
+    </style>`));
+    t.win.document.body.style.cssText = 'container-name: card; container-type: inline-size';
+    t.se.open(t.el('c1'));
+    await tick();
+    const key = 'cq:card|(min-width: 400px)';
+    expect(t.panel().querySelector('option[value="' + key + '"]')).toBeTruthy();
+    t.se.setScope(key);
+    const menu = t.panel().querySelector('#__devtool-style-scope');
+    menu.value = '::before';
+    menu.dispatchEvent(new t.win.Event('change'));
+    expect(t.se.getChanges()).toHaveLength(0);
+    expect(t.se.editScopeLabel()).toBe('@container card (min-width: 400px) · ::before');
+    const rule = t.se.findSharedRule('margin-left').rule;
+    t.se.editProperty('margin-left', '7px');
+    expect(t.el('__devtool_scoped_edits').textContent).toMatch(/@container card \(min-width: 400px\) \{ [^{}]+::before \{ margin-left: 7px/);
+    expect(t.se.applyToRule('margin-left', '7px', { confirmedUtility: true, overlapMode: 'drop' }).ok).toBe(true);
+    expect(rule.style.marginLeft).toBe('7px');
+  });
+
+  it('refuses a missing ancestor or invalid subject without changing the selected scope', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    await tick();
+    const wrapper = t.win.document.createElement('div');
+    wrapper.style.cssText = 'container-name: card; container-type: inline-size';
+    t.el('c1').before(wrapper);
+    wrapper.appendChild(t.el('c1'));
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    t.se.setScope(':hover');
+    t.se.setScope('cq:card|(min-width: 400px)');
+    expect(toasts(t)).toContain('No container named card');
+    expect(t.se.editScopeLabel()).toBe(':hover');
+    t.se.setScope('mq:(min-width: 1024px)');
+    const image = t.win.document.createElement('img');
+    t.win.document.body.appendChild(image);
+    t.se.setSelection([t.el('c1'), image]);
+    for (const invalid of [':checked', ':focus-visible', '::before']) {
+      t.se.setScope(invalid);
+      expect(toasts(t)).toContain('Cannot preview ' + invalid);
+      expect(t.se.editScopeLabel()).toBe('@media (min-width: 1024px) · :hover');
+    }
+  });
+});

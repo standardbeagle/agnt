@@ -1,0 +1,31 @@
+{
+  "type": "style-edit",
+  "selector": "#c1",
+  "changes": [
+    {
+      "property": "padding",
+      "scope": "@media (min-width: 1024px) · :hover",
+      "widths": "1024px and up",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card:hover",
+        "sheet": "/styles.css",
+        "media": "@media (min-width: 1024px)",
+        "value": "8px"
+      }
+    },
+    {
+      "property": "opacity",
+      "scope": "@container card (min-width: 400px) · ::before",
+      "original": "1",
+      "current": "0.5",
+      "source": {
+        "selector": ".card::before",
+        "sheet": "/styles.css",
+        "container": "@container card (min-width: 400px)",
+        "value": "1"
+      }
+    }
+  ]
+}

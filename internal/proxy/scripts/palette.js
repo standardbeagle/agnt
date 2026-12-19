@@ -1412,7 +1412,7 @@
   // palette says so, since its edits go there too.
   function showScopeBadge() {
     if (!state.paletteEl) return;
-    var pseudo = state.scopeLabel === '::before' || state.scopeLabel === '::after';
+    var pseudo = /(?:^| · )::(?:before|after)$/.test(state.scopeLabel);
     Array.prototype.forEach.call(state.paletteEl.querySelectorAll('[data-palette-group]'), function(group) {
       group.style.display = pseudo ? 'none' : 'flex';
       group.inert = pseudo;

@@ -4062,8 +4062,9 @@
   function widthLines(lines) {
     var seen = Object.create(null);
     return function(ch) {
-      if (ch.widths && !seen[ch.scope]) {
-        seen[ch.scope] = true;
+      var condition = (ch.scope || '').split(' · ')[0];
+      if (ch.widths && !seen[condition]) {
+        seen[condition] = true;
         lines.push('    widths: ' + ch.widths);
       }
       if (ch.overriddenAt) lines.push('    overridden at: ' + ch.overriddenAt);
@@ -4105,8 +4106,9 @@
       var suffix = sc.property === 'dom-position' ? '' : ' (' + (scope === 'inline' ? 'base style' : scope) + ')';
       if (sc.kind === 'revert') suffix += ' — revert the earlier change';
       var src = sc.source;
+      var parts = scope.split(' · ');
       var old = sc.kind !== 'revert' && src && !src.base && !src.via &&
-        (!src.media || src.media === scope) && (!src.container || src.container === scope) && src.value || sc.original;
+        (!src.media || src.media === parts[0]) && (!src.container || src.container === parts[0]) && src.value || sc.original;
       lines.push('  ' + sc.property + ': ' + old + ' \u2192 ' + sc.current + suffix + how);
       var rendered = sc.rendered || sc.original;
       if (rendered && rendered !== old) lines.push('    now: ' + rendered + (sc.renderedAt ? ' at ' + sc.renderedAt : ''));
@@ -4123,6 +4125,8 @@
         var target = mapping.kind === 'class-add' ? mapping.add : mapping.to;
         var variant = target.slice(0, target.lastIndexOf(':') + 1);
         lines.push('    applies: only ' + scope + ' — the ' + (variant ? variant + ' ' : '') + 'variant class covers it');
+      } else if (parts[1] && parts[0].charAt(0) === '@' && parts[1].charAt(0) === ':') {
+        lines.push('    applies: write it in a ' + parts[1] + ' rule inside ' + parts[0] + ' for this element');
       } else if (scope === '::before' || scope === '::after') {
         lines.push('    applies: only the ' + scope + ' pseudo-element; write it in a ' + scope + ' rule for this element');
       } else if (scope.indexOf('@container ') === 0) {
@@ -4207,7 +4211,7 @@
           ' could not be read; the change was verified on the page');
       }
       if (d.scope) {
-        var kind = d.scope.indexOf('::') === 0 ? 'pseudo-element' : d.scope.charAt(0) === ':' ? 'state' : 'condition';
+        var kind = d.scope.indexOf(' · :') >= 0 ? 'combination' : d.scope.indexOf('::') === 0 ? 'pseudo-element' : d.scope.charAt(0) === ':' ? 'state' : 'condition';
         lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
       }
       if (d.source && d.source.selector) {

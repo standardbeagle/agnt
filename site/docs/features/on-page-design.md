@@ -115,6 +115,13 @@ an excerpt and its source.
   only when every selected element is inside a size container named
   `card`. A disabled entry explains which container is missing. The
   preview appears when the container meets the condition.
+  Choose a query and a state or pseudo-element in either order. For example,
+  choose **Hover** and the page’s 1024px breakpoint. **Edit** shows
+  `@media (min-width: 1024px) · :hover`. The hover preview appears only
+  at matching widths, including in responsive mode. To edit generated
+  content inside a card, choose the card’s container query and `::before`.
+  Choose **Remove condition** to keep just the state or pseudo-element,
+  **Remove :hover** to keep just the query, or **Base style** to clear both.
   The palette shows which state or width it is editing. Picking another
   element starts again at the base style.
 - **Where a value comes from** — Open **Rules** beside a property to see
@@ -181,7 +188,7 @@ an excerpt and its source.
   in that state or inside that exact media or container query. You can
   edit a breakpoint before the window reaches it. **Add to a rule** lists
   rules in the same scope that match every selected element. Both actions
-  exclude media and container queries from base and state edits, even at
+  exclude media and container queries from base and standalone state edits, even at
   matching widths. A query scope requires exactly that one enclosing query.
   Layers and matching `@supports` blocks are fine. A failed or unverified
   `@supports` excludes the rule. If no rule qualifies, you can still edit

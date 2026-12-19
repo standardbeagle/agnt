@@ -96,7 +96,7 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
     delete ch.overriddenAt;
     delete ch.hiddenBase;
     if (/^@media /.test(ch.scope)) {
-      var q = parse(ch.scope);
+      var q = parse(host.scopeCondition(ch.scope));
       if (q) ch.widths = q.text;
     } else if ((!ch.scope || ch.scope === 'inline') && el && el.isConnected) {
       var overrides = [];
