@@ -400,7 +400,7 @@ Writing requires a Full seat on a paid plan and edit access.
 |---|---|---|
 | `list` | None | Project exports, newest first |
 | `status` | `slug` | State, recorded steps and limit count |
-| `next` | `slug` | Instructions for one `use_figma` or `upload_assets` call, or the finished frame link and limits |
+| `next` | `slug` | Instructions for one `use_figma` or `upload_assets` call, or, when finished, the frame link, both counts and the values that did not carry over. Approximated values are in the notes frame and `limits.json` |
 | `record` | `slug`, `step`, `result` | Accepts the exact returned string or the upload response bodies in order |
 | `discard` | `slug` | Cleanup script for an unfinished export. Run it through `use_figma` and record the result. An export that turns out to be finished is kept, and `next` continues it |
 

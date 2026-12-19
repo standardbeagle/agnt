@@ -9,14 +9,16 @@ You need:
 
 - a **Full seat on a paid Figma plan**, and edit access to a Figma design file;
 - **Figma's remote MCP server connected to your AI client**. agnt holds no Figma
-  login: your AI does the writing through that connection.
+  login: your AI does the writing through that connection;
+- for a component with images, an AI client that can run `curl`, which uploads
+  them to Figma.
 
 ## Send it
 
 1. Press **Alt+Shift+I** (**⌥⇧I** on Mac) and click the component.
 2. Choose **Design ▾**, then **Send to Figma**.
-3. Check what will leave your machine: every text, the images, and what will
-   not carry over.
+3. Check what will leave your machine, every text and image, and what will
+   differ in Figma.
 4. Paste the link of the Figma design file it should go to, and choose
    **Prepare request**.
 5. The request is now in the agnt panel. Press **Send**. Your AI builds the
@@ -51,7 +53,9 @@ You will meet these most often:
 | Margins | Spacing, or an extra frame named `margin` |
 | `repeat(auto-fit, …)`, percentages, media queries | The layout at the window width you sent it from |
 | `clip-path`, `mask`, filters other than blur | Drawn without them |
-| Hover, focus, transitions and animations | Not carried over. You get the state the page was in |
+| Hover, focus and transitions | Not carried over. You get the state the page was in |
+| Rotation | A rotated element stays rotated and editable. Scale, skew and 3D keep only the space they take up |
+| Animations | A finished one keeps its last frame. One that is still running is left out: you get the component as it looks without it |
 | `<select>`, checkboxes, `<canvas>`, `<video>`, `<iframe>` | A grey box with the right size |
 
 A colour, gap or padding is linked to a Figma variable when your CSS wrote
@@ -74,7 +78,8 @@ Left out:
 - what someone typed into a form field, or any editable text. A placeholder is
   kept;
 - anything hidden by `display`, `visibility`, `opacity: 0`,
-  `content-visibility: hidden` or a closed `<details>`.
+  `content-visibility: hidden` or a closed `<details>`. An element that is
+  invisible but takes up room becomes an empty, invisible frame named `hidden`.
 
 Text that is only moved or clipped out of view, such as a label for screen
 readers, is still on the page, so it is sent. The dialog lists every text before
@@ -86,7 +91,7 @@ all of it first.
 Ask your AI to continue the export. It carries on from the last finished step and
 does not create anything twice: Figma applies a step completely or not at all,
 and a step that ran keeps its result in the file. If a layer of an unfinished
-build was moved, deleted or copied, the build stops and says so. Delete its two
+build was moved to another frame, deleted or copied, the build stops and says so. Delete its two
 frames in Figma and send again. Until it ends, the notes frame in Figma says
 **Incomplete**. To give up instead, ask your AI to discard the export: that
 removes only what this export added.

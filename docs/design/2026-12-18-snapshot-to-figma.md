@@ -1,9 +1,8 @@
 # Snapshot to Figma: a component, then the whole app, as real Figma structure
 
-Status: Phase 0 run and Phase 1 approved, 2026-12-19. It depends on the
-"Redesign this component" snapshot path, which another worker is building now;
-this spec is written against that path's described design, and § 11 lists the
-interface questions it leaves open instead of guessing the code. Competitive
+Status: Phase 0 run, Phase 1 approved and built, 2026-12-19. Phase 1 reads the
+page with its own capture (`figma-capture.js`), because a Redesign board keeps
+neither the winning declarations nor the generated content. Competitive
 background: [docs/research/2026-12-18-design-editors.md](../research/2026-12-18-design-editors.md).
 
 ## Why
@@ -59,6 +58,8 @@ Four rules hold everywhere in this spec:
   **for free**. Variants across the design library stay Pro with the library.
 - **C.** If a client lacks the chosen route's tools but has the other route's,
   agnt **offers the other route** there and says which route it used.
+  *Superseded by F:* route A failed Phase 0, so Phase 1 has no other route to
+  offer. It stops and says which connection is missing.
 - **D.** Exporting may require a **Full seat** on a paid Figma plan, stated
   up front. Reading edits back with only a **Dev seat** is a goal.
 - **E** (2026-12-19). The Figma structure must match the actual HTML and CSS,
@@ -360,8 +361,8 @@ since" when agnt's current snapshot of the same element differs.
 | `plan.json` | The build plan, `agnt.figma/1`, for route B |
 | `limits.json` | Every unmapped or approximated value, per node (§ 6) |
 | `map.json` | The correspondence records (§ 3), written as each chunk is recorded |
-| `baseline.json` | What Figma actually stored, read once right after the build (§ 7) |
-| `readback/<time>.json` | Each read-back and its diff |
+| `baseline.json` | Phase 2: what Figma actually stored, read once right after the build (§ 7) |
+| `readback/<time>.json` | Phase 2: each read-back and its diff |
 
 **Plan nodes** (one per created Figma node, § 3). A card header: a frame with
 auto layout holding a text node.
@@ -547,7 +548,7 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | `outline-offset` (common in `:focus-visible` rings) | none: the stroke sits on the wrapper's edge | does not map |
 | colours outside sRGB (`oklch()`, `oklab()`, `color(display-p3 …)`) | the sRGB value the browser computes | approximates when clipped; the limit gives the authored colour |
 | percentage and viewport widths (`50%`, `50vw`) | FILL when it equals the parent's free space, else FIXED at the computed size | approximates |
-| `transform` | `rotation` for a pure rotate; anything else is baked into the computed box | approximates; skew and 3D do not map |
+| `transform`, `rotate` | `rotation` for a pure rotate, with the layers inside it at their own size; anything else is baked into the computed box | approximates; skew and 3D do not map |
 | `position: absolute` in a flex or grid parent | child `layoutPositioning` ABSOLUTE at its computed offset | approximates: Figma constraints are not CSS insets; the offset is frozen |
 | `position: fixed / sticky` | absolute at the snapshot's position | approximates |
 | `z-index` / stacking contexts | layer order from the browser's paint order | maps for the snapshot; a limit names the `z-index` when it changed the order |
@@ -561,7 +562,7 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | inline runs (`<strong>`, `<a>`, spans) inside one text block | one TEXT node with range styles | maps |
 | `text-shadow` on a whole text block | DROP_SHADOW effect on the text node | approximates (confirmed in Phase 0); on part of a text run it does not map |
 | `writing-mode`, `font-variant-*`, OpenType features, `hyphens` | none | does not map |
-| `transition`, `animation` | none | does not map (§ 6) |
+| `transition`, `animation` | none | does not map (§ 6). A finished animation keeps its last frame; a running one is left out of the reading, so no random frame is captured |
 
 ### 5.5 Custom properties → variables
 
@@ -573,16 +574,13 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 - **Identity is the declaration, not the name.** The same custom property can
   hold different values in different scopes (`:root` and `.dark`, or a
   component that overrides `--gap`). A variable is keyed by its
-  **declaration id**: the stylesheet,
-  the declaration's source range (or the rule's ordinal and the declaration's
-  position when there is no source map), the property name and the
-  conditional context (§ 11, Q3). Distinct declarations stay distinct
+  **declaration id**: the stylesheet, the rule's ordinal in it and the property
+  name, so a rule matched through two branches of its selector is one variable. Distinct declarations stay distinct
   variables even when their values are equal today, so changing one Figma
   variable never edits two unrelated declarations. Declarations of one name
   that differ only by a theme switch the state graph knows (`.dark`,
-  `prefers-color-scheme`) become **modes** of one variable (Pro); any other
-  scoped override is not turned into a variable: the layers get the computed
-  values and the limit says why.
+  `prefers-color-scheme`) become **modes** of one variable (Pro). Any other
+  scoped override is a variable of its own, named with its selector.
 - **Inherited values.** Text colour and font family are usually inherited. A
   text node binds to a variable when the snapshot's provenance says its
   inherited value came from a `var()` declaration on an ancestor; the inverse
@@ -823,8 +821,8 @@ them:
 - **Interrupted runs.** A run that hits a rate limit or loses a result stops,
   and is resumed from `map.json` plus the stored results in § 3, so nothing
   is created twice. The notes frame is created **first**, saying "incomplete:
-  building", and is marked complete only after the baseline and its
-  confirming second read (§ 3, step 3); a run that dies at any point therefore leaves a file
+  building", and is marked complete by the last step, after the text and
+  geometry check; a run that dies at any point therefore leaves a file
   that says it is incomplete.
 
 ## 9. Privacy and safety
@@ -892,9 +890,12 @@ Figma as variants for free is a second question for the user (§ 14, B).
 **Recommended:** yes, for that one component, because it matches the state
 graph's existing free tier; the library of every family stays Pro.
 
-## 11. Open interface questions (snapshot path in progress)
+## 11. Interface questions of the first draft
 
-These need answers from the snapshot path before Phase 1 code is written.
+Phase 1 settled 2 to 5 with its own capture: every node has an id in the
+snapshot, every value that came from `var()` keeps its declaration, form values
+never enter the snapshot, and `::before` / `::after` are nodes of their own.
+Question 1 belongs to Phase 2.
 
 1. **Message shape.** What exactly does the Redesign board send back (field
    names, how a per-node diff names its node, how provenance is attached)? §
@@ -1123,14 +1124,14 @@ makes two variables; theme modes stay Pro.
 
 **Result (2026-12-19): built, and run on the scratch file.**
 
-| | Pricing card | Form row | Grid twin | Team list |
-|---|---|---|---|---|
-| Layers | 31 | 28 | 8 | 53, in two build steps |
-| Images | none | none | none | 2 |
-| Pixels over 8 levels, text masked | 2.26% | 0.30% | 0.07% | 0.28% |
-| Text content, size and position | all within the limits | all within the limits | all within the limits | all within the limits |
-| Fonts | "Probe Display" replaced by Inter, listed | exact | exact | exact |
-| Notes frame | same entries as `limits.json` | same entries as `limits.json` | same entries as `limits.json` | same entries, shared ones grouped |
+| | Pricing card | Form row | Grid twin | Team list | Tilted badge |
+|---|---|---|---|---|---|
+| Layers | 31 | 28 | 8 | 53, in two build steps | 13 |
+| Images | none | none | none | 2 | none |
+| Pixels over 8 levels, text masked | 2.26% | 0.30% | 0.07% | 0.28% | 1.53% |
+| Text content, size and position | all within the limits | all within the limits | all within the limits | all within the limits | all within the limits |
+| Fonts | "Probe Display" replaced by Inter, listed | exact | exact | exact | exact |
+| Notes frame | same entries as `limits.json` | same entries as `limits.json` | same entries as `limits.json` | same entries, shared ones grouped | same entries |
 
 Also seen live: an altered script was refused before it ran; a step sent twice
 returned its first result and built nothing; two image results handed back in
@@ -1138,7 +1139,7 @@ the wrong order were refused; discard removed only its own
 layers and variables; the grid twin arrived as grid auto layout while its flex
 partner is a horizontal one.
 
-The live runs found three faults that no simulated test could have. Each now has
+The live runs found four faults that no simulated test could have. Each now has
 a test:
 
 - current Chrome reports `flex-end` as `flow-end`, so a button sat at the top;
@@ -1146,7 +1147,13 @@ a test:
   broke its checksum, so scripts escape `<`;
 - Figma turns a `HUG` grid track that is sent with a size into a `FIXED` one
   without an error. The size is no longer sent, and the build reports any track
-  type Figma changed.
+  type Figma changed;
+- a browser measures the upright rectangle around a rotated element, so text
+  inside a tilted badge was checked against the wrong box and reported as
+  moved. The capture now works out the box of everything inside a rotation, and
+  the check expects the rectangle Figma reports. The tilted badge in the table
+  has a label at another angle inside it. Figma returns it without a background,
+  so its pixels were compared over the page's background color.
 
 A model given only the notes frame and the page's picture named all seven
 differences on the form row, but could not tell which layers they were on. Each
@@ -1156,7 +1163,9 @@ the team list.
 
 Not tested live: a first-time user reading the notes frame, and an AI client
 other than Claude Code passing the steps. The pricing card and form row were
-built before the notes frame got its links; their plans have not changed since.
+built before the notes frame got its links, and the team list before a frame
+around an outline hugged its content. The tilted badge was built with the
+scripts as they are now.
 
 ### Phase 2: one component, back (free, proposal)
 
