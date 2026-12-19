@@ -71,14 +71,19 @@ func FocusPaintChanged(a, b []byte, base, focus Rect) (bool, error) {
 }
 
 // SurroundingsChanged compares the same shared area of two renders whose
-// subject is hidden, ignoring antialiasing noise. It must not judge a focus
-// indicator: a subtle one is still a change there.
-func SurroundingsChanged(a, b []byte, base, state Rect) (bool, error) {
+// subject is hidden, ignoring antialiasing noise. The subjects are the box
+// before and after, in the coordinates of base and state. It must not judge a
+// focus indicator: a subtle one is still a change there.
+func SurroundingsChanged(a, b []byte, base, state Rect, subjects ...Rect) (bool, error) {
 	x, y, area, shift, err := sharedPaint(a, b, base, state)
 	if err != nil {
 		return false, err
 	}
-	return changedSurroundings(x, y, area, shift), nil
+	for i := range subjects {
+		subjects[i].X -= base.X
+		subjects[i].Y -= base.Y
+	}
+	return changedSurroundings(x, y, area, shift, subjects), nil
 }
 
 func sharedPaint(a, b []byte, base, focus Rect) (x, y image.Image, area image.Rectangle, shift image.Point, err error) {
@@ -113,7 +118,21 @@ const edgeJitter = 48
 // the other image's surrounding pixels, which happens on an edge and not in a
 // flat area. A moved edge, a new colour or a faint tint is still a change. A
 // recolour of at most edgeJitter confined to an edge pixel is not seen.
-func changedSurroundings(x, y image.Image, area image.Rectangle, shift image.Point) bool {
+//
+// Subpixel text spills one pixel out of the subject's box, and Chrome can
+// leave that pixel behind when the subject is hidden. The ring around each
+// subject gets the same bound without the edge test.
+func changedSurroundings(x, y image.Image, area image.Rectangle, shift image.Point, subjects []Rect) bool {
+	ring := func(i, j int) bool {
+		at := image.Pt(i, j)
+		for _, s := range subjects {
+			box := image.Rect(s.X, s.Y, s.X+s.W, s.Y+s.H)
+			if at.In(box.Inset(-1)) && !at.In(box) {
+				return true
+			}
+		}
+		return false
+	}
 	channels := func(m image.Image, i, j int) [4]int {
 		p := color.NRGBAModel.Convert(m.At(i, j)).(color.NRGBA)
 		return [4]int{int(p.R), int(p.G), int(p.B), int(p.A)}
@@ -144,7 +163,7 @@ func changedSurroundings(x, y image.Image, area image.Rectangle, shift image.Poi
 			if delta <= 8 {
 				continue
 			}
-			if delta > edgeJitter || !within(p, y, i+shift.X, j+shift.Y) || !within(q, x, i, j) {
+			if delta > edgeJitter || !ring(i, j) && (!within(p, y, i+shift.X, j+shift.Y) || !within(q, x, i, j)) {
 				return true
 			}
 		}

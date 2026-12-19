@@ -981,7 +981,7 @@ func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackg
 	if recordBackground {
 		p.background, p.backgroundRect, p.baseSubject = background, rect, subject
 	} else if len(p.background) > 0 && (subject == p.baseSubject || s.intent == "probe" && s.assignment.Value(keyboardID) == "on") {
-		changed, err := designlib.SurroundingsChanged(p.background, background, p.backgroundRect, rect)
+		changed, err := designlib.SurroundingsChanged(p.background, background, p.backgroundRect, rect, p.baseSubject, subject)
 		if err != nil {
 			resolveVerdict(e, "not_rendered: background comparison failed")
 			return nil

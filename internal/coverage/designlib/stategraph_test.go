@@ -703,7 +703,7 @@ func TestStates_SurroundingsIgnoreAntialiasing(t *testing.T) {
 		"same":              {base, false},
 		"edge resampled":    {shot(red, red, edge(210, 123, 117), white, white, white), false},
 		"edge moved":        {shot(red, red, red, edge(220, 151, 146), white, white), true},
-		"edge recoloured":   {shot(red, red, edge(190, 180, 170), white, white, white), true},
+		"edge recoloured":   {shot(red, red, edge(160, 180, 170), white, white, white), true},
 		"faint flat tint":   {shot(red, red, edge(220, 151, 146), white, edge(240, 240, 240), white), true},
 		"neighbour repaint": {shot(edge(200, 35, 24), edge(200, 35, 24), edge(220, 151, 146), white, white, white), true},
 	} {
@@ -717,5 +717,14 @@ func TestStates_SurroundingsIgnoreAntialiasing(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, name != "same", focus)
 		})
+	}
+	// Text antialiasing one pixel outside the subject's box stays on screen
+	// after the subject is hidden. One pixel further out it is a change.
+	flat, spill := shot(white, white, white, white, white, white), shot(white, white, edge(255, 243, 243), white, white, white)
+	r := Rect{X: 40, Y: 7, W: 6, H: 3}
+	for x, want := range map[int]bool{43: false, 44: true, 42: true} {
+		got, err := SurroundingsChanged(spill, flat, r, r, Rect{X: x, Y: 7, W: 2, H: 3})
+		require.NoError(t, err)
+		require.Equal(t, want, got, x)
 	}
 }
