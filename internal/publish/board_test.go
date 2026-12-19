@@ -98,14 +98,18 @@ func TestBoardCSSRule(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
-		`p{}</style><script>alert(1)</script>`:          "'<'",
-		`p{color:\72 ed}`:                               "backslash",
-		`@import url(data:image/png;base64,x);`:         "@import",
-		`@IMPORT "x.css";`:                              "@import",
-		`p{background:url(https://evil.example/a.png)}`: "url()",
-		`p{background:url('//evil.example/a.png')}`:     "url()",
-		`p{background:URL( javascript:alert(1) )}`:      "url()",
-		`p{background:url(data:text/html,<b>)}`:         "'<'",
+		`p{}</style><script>alert(1)</script>`:                              "'<'",
+		`p{color:\72 ed}`:                                                   "backslash",
+		`@import url(data:image/png;base64,x);`:                             "@import",
+		`@IMPORT "x.css";`:                                                  "@import",
+		`p{background:url(https://evil.example/a.png)}`:                     "url()",
+		`p{background:url('//evil.example/a.png')}`:                         "url()",
+		`p{background:URL( javascript:alert(1) )}`:                          "url()",
+		`p{background:url(data:text/html,<b>)}`:                             "'<'",
+		`p{background:image-set("https://evil.example/a.png" 1x)}`:          "image-set",
+		`p{cursor:-webkit-image-set('https://evil.example/c.png' 1x),auto}`: "image-set",
+		`p{background:CROSS-FADE("https://evil.example/a.png", red)}`:       "cross-fade",
+		`p{background:src ("https://evil.example/a.png")}`:                  "src",
 	}
 	for css, verdict := range bad {
 		err := checkBoardCSS(css)

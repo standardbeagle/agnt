@@ -142,7 +142,7 @@ Opening a board with a target puts it in place when the browser is on that route
 - When you save a redesign, `redesign.diff.changes` lists changed nodes by id and `redesign.diff.unchanged` counts the rest. Moves use old and new parent ids and zero-based indexes. Text and assets use old and new values. Each style change names the CSS property and breakpoint (null for base). The board regenerates the diff from its baseline on save.
 - `style` holds camelCase CSS declarations, and `at.<breakpoint>` holds that breakpoint's overrides.
 - Stencils with several entries (tabs, lists, tables) take them from `items`, one per line, with table cells split by `|`.
-- Properties outside the layout, box, typography, colour, border and effect set are dropped, as are values that would load a URL, break out of the declaration, or use `position: fixed`. The editor says which ones.
+- Properties outside the layout, box, typography, colour, border and effect set are dropped, as are values that would load a URL (`url()`, `image-set()`, `cross-fade()`, `src()`), break out of the declaration (including a comment, an unclosed quote or a line break, which would run into the next node's rule), or use `position: fixed`. The editor says which ones.
 
 ## API
 

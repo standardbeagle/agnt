@@ -70,8 +70,14 @@
   ).split(' ').reduce(function(m, p) { m[p] = 1; return m; }, {});
 
   // A value may not close the declaration or rule, open markup, load
-  // anything, or run script.
-  var BAD_VALUE = /[<>{};\\]|url\s*\(|expression\s*\(|javascript:|@import|var\s*\(\s*--agnt/i;
+  // anything, or run script. Values are joined into one stylesheet, so a
+  // comment, an unclosed string or a line break would splice one node's
+  // value into another's rule (`position:/*` + `*/ fixed` is position:fixed).
+  // image-set() and cross-fade() load from a bare string, without url(.
+  var BAD_VALUE = /[<>{};\\\n\r\f]|\/\*|\*\/|url\s*\(|image-set\s*\(|cross-fade\s*\(|src\s*\(|expression\s*\(|javascript:|@import|var\s*\(\s*--agnt/i;
+  function badValue(v) {
+    return BAD_VALUE.test(v) || /["']/.test(v.replace(/"[^"]*"|'[^']*'/g, ''));
+  }
 
   function kebab(prop) {
     return prop.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
@@ -86,7 +92,7 @@
     Object.keys(style).forEach(function(prop) {
       var v = style[prop];
       if (typeof v === 'number') v = String(v);
-      if (!STYLE_PROPS[prop] || typeof v !== 'string' || v.length > 400 || BAD_VALUE.test(v) ||
+      if (!STYLE_PROPS[prop] || typeof v !== 'string' || v.length > 400 || badValue(v) ||
           (prop === 'position' && /fixed|sticky/i.test(v))) {
         dropped.push(prop);
         return;
@@ -328,7 +334,7 @@
       });
     d.tokens = Object.assign({}, DEFAULT_TOKENS, d.tokens || {});
     Object.keys(d.tokens).forEach(function(k) {
-      if (!/^[a-z][a-z0-9.-]{0,40}$/.test(k) || typeof d.tokens[k] !== 'string' || BAD_VALUE.test(d.tokens[k])) delete d.tokens[k];
+      if (!/^[a-z][a-z0-9.-]{0,40}$/.test(k) || typeof d.tokens[k] !== 'string' || badValue(d.tokens[k])) delete d.tokens[k];
     });
     if (!d.root || typeof d.root !== 'object') d.root = create().root;
     // Where the board belongs on the app's page. Absent on a standalone board.
@@ -1398,7 +1404,7 @@
     return doc;
   }
   function safeTokens(t) {
-    Object.keys(t).forEach(function(k) { if (typeof t[k] !== 'string' || t[k].length > 400 || BAD_VALUE.test(t[k])) delete t[k]; });
+    Object.keys(t).forEach(function(k) { if (typeof t[k] !== 'string' || t[k].length > 400 || badValue(t[k])) delete t[k]; });
     return t;
   }
   // pathName: "/team/new-report" reads "New report".
@@ -3141,7 +3147,7 @@
       body.appendChild(add);
     }
     function apply(k, v) {
-      if (BAD_VALUE.test(v)) { toast('Not applied: that value is not allowed in a token', true); return; }
+      if (badValue(v)) { toast('Not applied: that value is not allowed in a token', true); return; }
       ed.doc.tokens[k] = v;
       commit();
     }

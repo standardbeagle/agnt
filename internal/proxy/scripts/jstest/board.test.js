@@ -55,6 +55,28 @@ describe('board model', () => {
     expect(B.sanitizeStyle({ position: 'relative' }).style).toEqual({ position: 'relative' });
   });
 
+  it('refuses values that splice into another rule, load without url() or leave a string open', () => {
+    const B = boot();
+    const spliced = { version: 1, fidelity: 'hifi', root: { id: 'r', kind: 'frame', children: [
+      { id: 'a', kind: 'frame', children: [], style: { position: '/*' } },
+      { id: 'b', kind: 'frame', children: [], style: { color: '*/ fixed', zIndex: '2147483647' } },
+      { id: 'c', kind: 'frame', children: [], style: { fontFamily: '"open' } },
+      { id: 'e', kind: 'frame', children: [], style: { background: 'image-set("https://evil.test/b.png" 1x)' } },
+      { id: 'f', kind: 'frame', children: [], style: { cursor: '-webkit-image-set("https://evil.test/c.png" 1x), auto' } },
+      { id: 'g', kind: 'frame', children: [], style: { color: 'red\n}' } },
+    ] } };
+    const css = B.compileCSS(B.normalize(spliced));
+    expect(css).not.toMatch(/\/\*|\*\/|evil\.test|"open/);
+    expect(css).toContain('z-index:2147483647');
+    for (const [k, v] of [['position', 'fi/**/xed'], ['background', 'cross-fade(red, blue)'], ['fontFamily', "'a"],
+      ['gridTemplateAreas', '"a b" "c'], ['background', 'src("x")']]) {
+      expect(B.sanitizeStyle({ [k]: v }).dropped).toEqual([k]);
+    }
+    // Near misses: balanced quotes and ordinary functions stay.
+    expect(B.sanitizeStyle({ fontFamily: '"Inter", \'Helvetica Neue\', sans-serif', gridTemplateAreas: '"a b" "c d"',
+      width: 'calc(100% - 2px)' }).dropped).toEqual([]);
+  });
+
   it('validate reports problems; normalize repairs them so a hand-written board still opens', () => {
     const B = boot();
     const bad = { version: 1, root: { id: 'a', kind: 'frame', children: [

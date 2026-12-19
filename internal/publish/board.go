@@ -29,8 +29,9 @@ import (
 //     to http(s), mailto, in-page anchors and same-origin paths. NormalizeBoard
 //     puts an exported board into that form before validation.
 //   - CSS may not contain '<' (nothing can close the <style> it is served in)
-//     nor @import; url() is limited to data:image (img-src permits only 'self'
-//     and data: anyway).
+//     nor @import, nor image-set(), cross-fade() or src() (they load from a
+//     bare string); url() is limited to data:image (img-src permits only
+//     'self' and data: anyway).
 //
 // The serve path re-runs the sanitizer at the sink, so a stored record that
 // somehow skipped validation still renders only allowlisted markup.
@@ -53,6 +54,9 @@ var (
 	boardCSSImport         = regexp.MustCompile(`(?i)@\s*import`)
 	boardCSSURL            = regexp.MustCompile(`(?i)url\s*\(\s*(['"]?)\s*([^)'"]*)`)
 	boardCSSEscape         = regexp.MustCompile(`\\`)
+	// image-set(), cross-fade() and src() take a bare string as a URL, so
+	// the url() check alone does not cover loads (lessons §3).
+	boardCSSStringLoad = regexp.MustCompile(`(?i)(image-set|cross-fade|src)\s*\(`)
 )
 
 // Validate checks a board's bounds and that its markup is in sanitized form.
@@ -95,6 +99,9 @@ func checkBoardCSS(css string) error {
 	}
 	if boardCSSImport.MatchString(css) {
 		return errors.New("board: css may not use @import")
+	}
+	if m := boardCSSStringLoad.FindString(css); m != "" {
+		return errf("board: css may not use %s: it loads from a string URL", strings.ToLower(strings.TrimSpace(strings.TrimSuffix(m, "("))))
 	}
 	for _, m := range boardCSSURL.FindAllStringSubmatch(css, -1) {
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(m[2])), "data:image/") {
