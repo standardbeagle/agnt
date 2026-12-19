@@ -189,9 +189,11 @@ the Phase 0 probe, because Figma changes these tools often):
 
 ## 1. What a user does
 
-1. In Inspect (or on a Redesign board), the user selects a component and
-   chooses **Send to Figma**. agnt shows what will leave the machine (the
-   snapshot's markup, text and images, § 9) and the Figma file it goes to.
+1. In Inspect, the user selects a component and chooses **Design → Send to
+   Figma**. agnt shows what will leave the machine (the snapshot's text,
+   images and structure, § 9) and takes the link of the Figma file it goes to.
+   Phase 1 starts from the page, not from a Redesign board: a board keeps no
+   pseudo-elements, SVG, form controls or declared `var()` values.
 2. agnt writes the export to the project (`.agnt/figma/<slug>/`, § 4) and puts
    a request in the agnt panel for the AI: "build this in Figma with the Figma
    MCP tools", naming the files. The user reviews and presses Send, exactly as
@@ -247,8 +249,8 @@ there and the user agrees.
 
 **The destination file is explicit.** `use_figma` and `html_to_figma` both take
 a `fileKey`. The user gives agnt a Figma file URL in the **Send to Figma**
-dialog (or asks for a new file, which the AI creates with `create_new_file`).
-agnt parses the key, writes it into the plan and `map.json`, and every call
+dialog. (Phase 1 needs a link; having the AI create the file is not built.)
+agnt parses the key, writes it into `map.json`, and every call
 names it. There is no "the file that happens to be open".
 
 **The hand-back is an agnt tool call.** After each `use_figma` call the AI
@@ -257,6 +259,11 @@ slug, chunk, result}`; the tool's name and home are § 11, Q7). agnt validates
 it (every plan node in the chunk is present, ids are well formed, the chunk
 number is the next expected one) before it writes `map.json`. A result agnt
 does not receive is recovered from Figma, not guessed (§ 3).
+
+**Copying is checked.** The AI has to repeat each script and each result, and
+could change a character. Each script therefore carries a checksum of its own
+source, and stops before it touches the file if the source was altered. Each
+result carries a checksum too, so a mistyped layer id is refused.
 
 ## 3. Identity: how a Figma layer is tied back to the snapshot
 
@@ -295,66 +302,43 @@ declarations, and the question, never as a guessed CSS edit. `none` (a
 property agnt did not write, such as a new stroke) is reported as a new
 property on that element, with no rule claimed.
 
-**Recovering ids without plugin data.** Figma node ids are stable for the life
-of a node; a duplicated layer gets a new id and reads back as **added**, which
-is what it is. If `setSharedPluginData` works under `use_figma` (§ 11, Q6),
-each node also carries `agnt/exportId` and `agnt/planNode`, so a node can be
-traced even if a result is lost or the layer is copied to another file. If it
-does not, the runner uses a **two-step build**. Phase 0 showed that it works,
-so the stored ids are the recovery path and the name suffixes below are the
-fallback. Two facts shape recovery: a call is all or nothing, so a chunk is
-either wholly there or absent; and a **duplicated layer keeps the stored ids**,
-so after the build a layer is matched by its Figma node id and the stored id is
-used only to recover a lost result under the staging frame.
+**Recovering a lost result.** Figma node ids are stable for the life of a
+node, and each layer also stores its export, step and plan id as shared plugin
+data. Phase 0 showed two facts this rests on: a `use_figma` call is all or
+nothing, and a **duplicated layer keeps the stored ids**. So after the build a
+layer is matched by its Figma node id, and the stored ids are used only to
+recover during the build.
 
-The two-step build:
+1. The first step creates the notes frame (§ 6), which says the export is
+   incomplete, and a **staging frame** (`agnt export <exportId> — building, do
+   not edit`) that everything is built under.
+2. The last act of every step is to store its own result on the notes frame.
+   The result is there only if the whole step was applied.
+3. Every step first looks for that stored result. If it is there and every
+   layer it names still exists once, the step returns it and builds nothing.
+   Running a step again is therefore always safe. If layers are missing,
+   doubled or carry another export's mark, the step stops and says so. Layers
+   of this step without a stored result are deleted and rebuilt, and only
+   under the staging frame.
+4. The last step moves the component out of the staging frame and marks the
+   notes frame complete. After that the layer name is never used as an id,
+   because designers rename layers.
 
-1. Everything is built under one **staging frame** the first call creates
-   (`agnt export <exportId> — building`). Each chunk creates its nodes with a
-   temporary suffix naming the export, chunk and plan node
-   (`card__title ⟨agnt 7f3a:4:s12⟩`) and returns the ids. Component nodes that
-   will become variants get their `Prop=Value` names only in step 2, because a
-   suffix would break Figma's variant-name parsing.
-2. When agnt has recorded every chunk, **finalisation** renames the nodes,
-   combines variants and renames the staging frame, in bounded chunks of
-   its own. Each finalisation chunk returns the ids it changed or created (a
-   component set gets a new id), and agnt records them like a build chunk; a
-   lost finalisation result is recovered the same way, because a
-   not-yet-renamed node still carries its marker.
-3. Only then is the baseline read (§ 7), then read a second time; the export
-   is marked complete only if the second read differs from the first by
-   nothing.
+**Resources outside the frame.** Each export has its own variable collection,
+`agnt / <component> · <exportId>`, so removing one export cannot affect
+another. Variables, the collection and uploaded images are recorded in
+`map.json`. Sharing variables between exports is Phase 3 work.
 
-A chunk whose result never reached agnt is recovered by reading **only the
-staging frame** and matching that export's suffixes. A retried chunk deletes
-only nodes under the staging frame carrying its own export and chunk marker.
-If anything about ownership is unclear (a marker under another frame, two
-nodes with one marker), the run stops and says so rather than delete. A
-build that stops before step 2 leaves suffixed names in the file, and the
-notes frame says the export is incomplete (§ 8). After step 2 the layer name is
-never used as an id, because designers rename layers.
+**Re-export never overwrites edits.** Every send is a new export with its own
+folder, frame and variables, placed beside what is already on the page.
+Replacing an unchanged earlier export, and reusing its variables when their
+declaration id (§ 5.5) still resolves, need the baseline and come with
+Phases 2 and 3.
 
-**Resources outside the frame.** Variable collections, variables, text
-styles, component sets, pages and uploaded images are not inside the staging
-frame. They are recorded in `map.json` too, as resource records keyed by
-export id, kind and plan id. Each is created with the export id in its name
-(`agnt / <project>` collections) or description (variables, styles,
-component sets), so a lost result is recovered by listing that kind and
-matching the export id; anything ambiguous stops the run.
-
-**Re-export never overwrites edits.** A re-export builds a new staging frame.
-If the previous export has changed since its baseline (a designer worked on
-it), it is kept beside the new one and the user is told; it is replaced only
-when it is unchanged, or the user says so. Existing `agnt /` variables and
-`agnt/` styles are reused only when their declaration id (§ 5.5) still
-resolves in the new snapshot. Declaration ids built from rule ordinals shift
-when CSS is reformatted, so unmatched ones create new variables and the stale
-ones are listed for the user to delete; nothing is deleted automatically.
-
-**Teardown.** `figma_export {action: "teardown", slug}` hands the AI one
-`use_figma` call that deletes only resources recorded for that export, after
-the user confirms the list. A resource a designer has changed since the
-baseline is listed and kept unless the user ticks it.
+**Discard.** `figma_export {action: "discard", slug}` removes an export that
+was **not finished**: one `use_figma` call deletes the staging frame, the
+notes frame and the collection that carry its mark. A finished export may
+hold a designer's work, so agnt does not delete it; the user does, in Figma.
 
 **Which snapshot.** Every export and every read-back names the snapshot hash
 it is against. A read-back against a file built from an older snapshot says
@@ -367,7 +351,8 @@ since" when agnt's current snapshot of the same element differs.
 
 | File | What |
 |---|---|
-| `snapshot.html` | The Redesign snapshot, self-contained (styles inlined or in `<style>`, images as data URIs), for route A and for people |
+| `snapshot.json` | What was read from the page: elements, text, computed values, winning declarations, pseudo-elements; no typed form values |
+| `images/` | The image files to upload, named by their SHA-1, which is also the id Figma gives them |
 | `plan.json` | The build plan, `agnt.figma/1`, for route B |
 | `limits.json` | Every unmapped or approximated value, per node (§ 6) |
 | `map.json` | The correspondence records (§ 3), written as each chunk is recorded |
@@ -831,7 +816,7 @@ them:
   says so before the start and offers to split the export by route across
   days, each part resuming from `map.json`.
 - **Interrupted runs.** A run that hits a rate limit or loses a result stops,
-  and is resumed from `map.json` plus the suffix recovery in § 3, so nothing
+  and is resumed from `map.json` plus the stored results in § 3, so nothing
   is created twice. The notes frame is created **first**, saying "incomplete:
   building", and is marked complete only after the baseline and its
   confirming second read (§ 3, step 3); a run that dies at any point therefore leaves a file
@@ -1088,6 +1073,13 @@ result decides between routes A, B and C (§ 2), or stops the project.
 Plan builder (JS, beside the snapshot), runner script, `map.json`,
 `limits.json`, notes frame. Flex, paint, borders, effects, text, images, SVG.
 
+**Grid auto layout and variable binding are built here too**, moved up from
+Phase 3. Without them the grid twin and the `var()` twin would not come out
+distinct from their partners, which decision E requires of every phase.
+Phase 3 keeps the edits coming back, text styles, and choosing to bind to
+variables already in the file. A scoped override (one name, two declarations)
+makes two variables; theme modes stay Pro.
+
 - `jstest/figma-plan.test.js`:
   `flex row maps to HORIZONTAL with gap and padding`,
   `space-evenly approximates and writes a limit`,
@@ -1102,17 +1094,28 @@ Plan builder (JS, beside the snapshot), runner script, `map.json`,
 - `internal/figmaexport/plan_test.go`: `TestPlan_ValidatesUntrustedInput`,
   `TestPlan_ChunksUnderUseFigmaLimit` (no chunk + runner over 50,000
   characters), `TestPlan_RefusesPasswordValue`.
+- `jstest/figma-plan.test.js`, twins: every pair gives two different trees and
+  each tree matches its own markup, from captures recorded in real Chrome.
+  `TestE2E_Figma_TwinsStayDistinct` repeats it live in Chrome.
+- `jstest/figma-capture.test.js`: a typed value, a password, a textarea, a
+  selected option or editable text never appears in the snapshot.
+- **Text check, in every export.** After the build, a read-only step reads
+  each text layer's characters, font, size and box, and every other layer's
+  box. agnt compares them with the browser's: characters, font and size
+  exactly, positions and sizes within 2 px. A difference is listed like any
+  other limit. This covers what the pixel gate's text mask hides.
 - Real-file check (manual, recorded) on the Phase 0 **pricing card and form
-  row** only (the grid and variables come in Phase 3): every flex container
-  is auto layout, the screenshot difference is under the threshold Phase 0
-  set, and the notes frame lists exactly `limits.json`.
+  row**: every flex container is auto layout, the screenshot difference is
+  under the approved gate (decision G), the text check finds nothing that is
+  not listed, and the notes frame lists exactly `limits.json`.
 - `internal/figmaexport/record_test.go`:
   `TestRecord_RejectsUnknownRunnerHash`,
   `TestRecord_RejectsOutOfOrderChunk`,
-  `TestRecord_RecoversLostResultFromSuffixes`,
-  `TestRecord_RetryDeletesOwnPartialNodes`,
+  `TestRecord_RecoversLostResult`,
   `TestRecord_AmbiguousOwnershipStops`,
-  `TestNext_SubstitutesRuntimeIds` (recorded fixtures).
+  `TestNext_SubstitutesRuntimeIds`, and `runner_js_test.go`, which runs the
+  whole protocol against a fake of the Plugin API, including a lost result,
+  an altered script and a duplicated layer.
 - **Done when** all of the above pass and a user who has never seen agnt
   can open the Figma file and say what did not map without reading any file.
 

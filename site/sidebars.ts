@@ -126,6 +126,7 @@ const sidebars: SidebarsConfig = {
             'features/on-page-design/rule',
             'features/on-page-design/width',
             'features/on-page-design/move',
+            'features/on-page-design/figma',
           ],
         },
         'features/design-library',

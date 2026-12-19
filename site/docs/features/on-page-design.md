@@ -44,6 +44,7 @@ an excerpt and its source.
 - [Edit a rule](on-page-design/rule.md) to change every match of a rule or selector.
 - [Edit at a width](on-page-design/width.md) to combine breakpoints or containers with states and pseudo-elements.
 - [Move an element](on-page-design/move.md) to reorder items, change parents or adjust an offset.
+- [Send a component to Figma](on-page-design/figma.md) to give a designer editable layers.
 
 **Scope** shows what you’re editing and where the change applies. An active
 `@supports` block also qualifies when you combine a query with a state.
