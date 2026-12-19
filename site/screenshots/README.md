@@ -347,7 +347,7 @@ draws on, kicker / title / sub rise in, a `cta.cmd` types itself out with a
 caret and a "copied" flash, and the previous segment's last frame
 cross-dissolves into the card. Optional `chip` (a hero number beside the
 wordmark, e.g. `"F → A"`) and `footer` (one small line). Nothing is drawn in
-the caption band. `"animate": false` renders the old static card;
+the caption band. `"drift": true` adds a slow push-in for as long as the card holds; `"animate": false` renders the old static card;
 `"dissolve": false` skips the cross-dissolve. `"cta": {"typed": false}` shows the
 whole command from the first frame, with no caret or "copied" flash (for an
 autoplaying README loop, where the command must read at once). Closing cards

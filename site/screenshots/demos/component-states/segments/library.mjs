@@ -45,12 +45,13 @@ async function film(d) {
   if (total !== all) throw new Error(`overview says ${total} states, STATES says ${all}`);
   // The findings list first; the count when the voice says it.
   await d.push('main', {scale: 1.05, ms: 5000});
-  await d.sleep(6000);
+  await d.sleep(5200);
   await d.label(coverage, `${total} states across all components`, {tone: 'info', side: 'right'});
-  await vo4;
+  await d.sleep(1900);
   await d.clearLabels();
   await d.unfocus({ms: 300});
   await openButtonMatrix(d);
+  await vo4;
 
   const vo5 = d.say('n5', {wait: false});
   await d.cf().evaluate(() => document.querySelector('#compare').scrollIntoView({block: 'start'}));
@@ -60,7 +61,7 @@ async function film(d) {
   // What the grid shows, counted from the grid itself.
   const rows = await d.cf().locator('#compare tbody tr').count(), cols = (await d.cf().locator('#compare thead th').count()) - 1;
   if (!(rows > 0 && cols > 0)) throw new Error('empty matrix');
-  await d.label('#compare .mx-grid-title h2', `the button: ${s0.summary.pure} of those ${total} · ${rows} variants × ${cols} core states, and more`, {tone: 'info', side: 'right'});
+  await d.label('#compare .mx-grid-title h2', `the button: ${s0.summary.pure} of those ${total} states`, {tone: 'info', side: 'right'});
   await d.sleep(2000);
   await d.label('#compare tbody tr:first-child th, #compare tbody tr:first-child td:first-child', 'each row: a variant', {tone: 'info'}).catch(() => {});
   await d.sleep(1400);
@@ -97,7 +98,7 @@ async function film(d) {
   // ── Claude changes the rule the finding names, and crawls again.
   // Back to the two high findings: the rules they name are the ones Claude changes.
   await d.clearLabels();
-  await d.unfocus({ms: 400, wait: false});
+  await d.unfocus({ms: 400});
   await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start'}));
   await d.lane(LANE, {side: 'right'});
   const vo7 = d.say('n7', {wait: false});
@@ -166,7 +167,7 @@ async function film(d) {
   await d.sleep(700);
   await d.label('#compare thead th:nth-child(3)', 'hover text: resolved', {tone: 'good'});
   await d.sleep(700);
-  const review = d.cf().getByText(/Rule didn.t match/).first();
+  const review = d.cf().locator('#compare .mx-issue[data-severity="Review"]').first();
   await d.label(review, 'left for review', {tone: 'warn'});
   await vo8;
   await d.clearLabels();

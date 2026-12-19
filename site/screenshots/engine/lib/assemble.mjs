@@ -661,6 +661,8 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   .go .mark { animation: draw .45s cubic-bezier(.6,0,.2,1) forwards; }
   .go .rise { animation: rise .55s cubic-bezier(.2,.8,.2,1) forwards; }
   .go .r1 { animation-delay:.18s } .go .r2 { animation-delay:.28s } .go .r3 { animation-delay:.40s } .go .r4 { animation-delay:.52s }
+  ${seg.drift ? `.go .wrap { transform-origin:0 50%; animation: drift ${seg.dur || 3}s linear forwards; }
+  @keyframes drift { to { transform: scale(1.035); } }` : ''}
   @keyframes draw { to { clip-path: inset(0 0 0 0); } }
   @keyframes rise { to { opacity:1; transform:none; } }
   .row { display:flex; align-items:center; gap:18px; margin-top:34px; }

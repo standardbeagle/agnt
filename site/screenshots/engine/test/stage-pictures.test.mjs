@@ -152,7 +152,7 @@ test('d.wipe still uses an <img> where data: images load', {skip}, async () => {
 
 test('d.label lands on its element on a scrolled raw page, with and without a camera move', {skip}, async () => {
   const {ctx, pg, d} = await topPage(await serve(`<body style="margin:0;height:4000px"><button id="t" style="position:absolute;left:400px;top:1500px;width:180px;height:50px">t</button></body>`));
-  await pg.evaluate(() => window.scrollTo(0, 1200));
+  await pg.evaluate(() => document.getElementById('t').scrollIntoView({block: 'center'}));
   const labelBox = () => pg.evaluate(() => {
     const boxes = document.querySelectorAll('#__agnt_stage_labels > div');
     const r = boxes[boxes.length - 1].getBoundingClientRect();
@@ -168,6 +168,7 @@ test('d.label lands on its element on a scrolled raw page, with and without a ca
   await d.label('#t', 'zoomed', {tone: 'info', only: true});
   await pg.waitForTimeout(400);
   near(await labelBox(), await elBox(), 'scrolled, camera at 1.6');
+  near(await elBox(), {cx: d.viewport.width / 2, cy: d.viewport.height / 2}, 'the camera centres the element on a scrolled page');
   await d.unfocus({ms: 0});
   await pg.waitForTimeout(50);
   near(await labelBox(), await elBox(), 'the label follows the element back out');

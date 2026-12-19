@@ -666,9 +666,16 @@ export function installStage(z) {
       setTimeout(() => { if (h.dataset.leaving) h.remove(); }, 320);
     },
     camera(s, tx, ty, ms, easing) {
+      const still = !this.cam || (this.cam.s === 1 && this.cam.tx === 0 && this.cam.ty === 0);
       this.cam = {s, tx, ty};   // where labels find the camera (it is applied to <body>)
       const b = document.body;
-      b.style.transformOrigin = '0 0';
+      // Scale about the viewport's corner, where the camera maths puts its
+      // origin, not the page's: on a scrolled raw page those are far apart.
+      // Kept on the way back out, so the move retraces itself.
+      if (still) {
+        const h = document.documentElement.getBoundingClientRect();
+        b.style.transformOrigin = `${-h.left / z - b.offsetLeft}px ${-h.top / z - b.offsetTop}px`;
+      }
       b.style.transition = ms ? `transform ${ms}ms ${easing || 'cubic-bezier(.65,0,.35,1)'}` : 'none';
       // body's local px are viewport px / z (html carries the zoom).
       b.style.transform = s === 1 && tx === 0 && ty === 0 ? '' : `translate(${tx / z}px, ${ty / z}px) scale(${s})`;

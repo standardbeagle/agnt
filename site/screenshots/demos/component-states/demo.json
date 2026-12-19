@@ -72,7 +72,8 @@
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
-      }
+      },
+      "drift": true
     }
   ],
   "narration": {
