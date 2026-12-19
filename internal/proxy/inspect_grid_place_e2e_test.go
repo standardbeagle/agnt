@@ -29,6 +29,7 @@ func TestE2E_Inspect_GridPlace(t *testing.T) {
 		cdp.MouseEvent(input.MouseMoved, a.X, a.Y),
 		cdp.MouseEvent(input.MousePressed, a.X, a.Y, cdp.ButtonLeft, cdp.ClickCount(1)),
 		cdp.MouseEvent(input.MouseMoved, b.X, b.Y, cdp.ButtonLeft),
+		inspectDragStrip("tile", "grid-column: 1 / 4"),
 		cdp.MouseEvent(input.MouseReleased, b.X, b.Y, cdp.ButtonLeft, cdp.ClickCount(1))))
 	var result []string
 	evalJSON(ctx, t, `var change = __i.cw().__devtool_style_editor.attachChanges().changes[0];

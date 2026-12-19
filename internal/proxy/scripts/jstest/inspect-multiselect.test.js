@@ -944,7 +944,7 @@ describe('Multi-select quick palette positioning', () => {
     expect(pill.style.height).toBe('28px');
     expect(pill.textContent).toBe('Quick▾');
     expect(t.panel().querySelector('[data-selector-display]').parentNode.querySelector('[data-palette-slot]')).toBeTruthy();
-    t.panel().querySelector('[data-edit-target]').click();
+    t.panel().querySelector('[data-scope-picker]').click();
     await tick(10);
     expect(pal.style.display).toBe('none');
     t.panel().querySelector('[data-target-popover] [data-popover-close]').click();

@@ -1003,6 +1003,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
           write(serialise(next));
           input.setCommittedValue(serialise(next));
         }
+        strip.update(prop + ' ' + serialise(next || model));
         draw(next || model);
       }
       function up(ev) {
@@ -1012,6 +1013,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         if (final) commit(final);
       }
       cancel = function() {
+        strip.end();
         document.removeEventListener('pointermove', move, true);
         document.removeEventListener('pointerup', up, true);
         document.removeEventListener('pointercancel', cancel, true);
@@ -1022,6 +1024,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         restore();
         redraw();
       };
+      var strip = host.dragStrip(target, prop + ' ' + serialise(model), cancel);
       document.addEventListener('pointermove', move, true);
       document.addEventListener('pointerup', up, true);
       document.addEventListener('pointercancel', cancel, true);

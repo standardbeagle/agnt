@@ -408,6 +408,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
 
     function close(focus) {
       if (!pop) return;
+      cancel();
       Object.keys(events).forEach(function(type) { document.removeEventListener(type, events[type], true); });
       window.removeEventListener('scroll', redraw, true);
       window.removeEventListener('resize', redraw);
@@ -501,7 +502,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
 
     function refresh() {
       if (!pop) return;
-      drag = box = null;
+      cancel();
+      box = null;
       css.disabled = true;
       css.value = '';
       toolbar.textContent = body.textContent = message.textContent = '';
@@ -686,6 +688,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
           e.preventDefault();
           e.stopPropagation();
           drag = { edge: edge, named: ctx.boxes[grid.source(el, area)], origin: visibleBox(), start: [e.clientX, e.clientY], id: e.pointerId };
+          drag.strip = host.dragStrip(host.visualTarget(el), property + ' ' + grid.source(el, property), cancel);
+          drag.strip.value.dataset.gridPlaceBadge = '';
           if (h.setPointerCapture && e.pointerId != null) h.setPointerCapture(e.pointerId);
         };
       }
@@ -698,8 +702,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     }
 
     function preview(r, badge, color) {
-      var previous = overlay.querySelector('[data-grid-place-badge]');
-      if (previous) previous.parentNode.remove();
+      var previous = overlay.querySelector('[data-grid-place-ghost]');
+      if (previous) previous.remove();
       var rect = el.getBoundingClientRect();
       var b = r.map(function(pair, i) {
         if (!pair || !geo[i]) return i ? [rect.top, rect.bottom] : [rect.left, rect.right];
@@ -708,7 +712,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       });
       var ghost = node(overlay, 'div', pixels(b[0][0], b[1][0], b[0][1] - b[0][0], b[1][1] - b[1][0]) +
         'border:2px dashed ' + color + ';background:rgba(59,130,246,.12)');
-      node(ghost, 'span', 'position:absolute;left:4px;top:4px;background:' + color +
+      ghost.setAttribute('data-grid-place-ghost', '');
+      if (badge) node(ghost, 'span', 'position:absolute;left:4px;top:4px;background:' + color +
         ';color:white;border-radius:4px;white-space:nowrap;padding:4px;font:12px/16px ' + ui.mono, badge)
         .setAttribute('data-grid-place-badge', '');
     }
@@ -749,7 +754,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       }
       drag.values = values;
       drag.error = error;
-      preview(r, error || notes.join(' · ') || 'Unchanged', error ? colors.error : colors.primary);
+      drag.strip.update(error || notes.join(' · ') || 'Placement unchanged');
+      preview(r, null, error ? colors.error : colors.primary);
     }
 
     function finish(e) {
@@ -764,9 +770,10 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     }
 
     function cancel() {
+      if (drag) drag.strip.end();
       drag = null;
-      var badge = overlay && overlay.querySelector('[data-grid-place-badge]');
-      if (badge) badge.parentNode.remove();
+      var ghost = overlay && overlay.querySelector('[data-grid-place-ghost]');
+      if (ghost) ghost.remove();
     }
 
     var events = {

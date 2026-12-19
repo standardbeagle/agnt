@@ -357,7 +357,9 @@ it('supports the first grip gesture across registration and cancels with Escape'
   root.appendChild(palette);
   const initial = [panel, palette].map(n => [n.style.opacity, n.style.pointerEvents]);
   const check = active => [panel, palette].forEach((n, i) => {
-    expect([n.style.opacity, n.style.pointerEvents]).toEqual(active ? ['0.15', 'none'] : initial[i]);
+    expect([n.style.opacity, n.style.pointerEvents]).toEqual(active && i ? ['0.15', 'none'] : initial[i]);
+    expect(panel.style.visibility).toBe(active ? 'hidden' : '');
+    expect(!!root.querySelector('[data-drag-strip]')).toBe(active);
   });
   const label = () => root.querySelector('[data-layout-drop-label]')?.textContent;
   win.document.elementFromPoint = () => el('b');

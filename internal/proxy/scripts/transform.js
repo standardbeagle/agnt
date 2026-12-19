@@ -523,6 +523,13 @@
     try {
       document.dispatchEvent(new CustomEvent('devtool:transform-drag', { detail: { on: true, element: state.element } }));
     } catch (e) { /* the palette stays where it is */ }
+    var editor = window.__devtool_style_editor;
+    if (editor && editor.dragStrip && editor.isOpen()) {
+      var start = def.move ? 'transform ' + cs.transform :
+        [def.ex && 'width ' + cs.width, def.ey && 'height ' + cs.height].filter(Boolean).join(' ');
+      state.dragging.strip = editor.dragStrip(target, start, cancelDrag);
+    }
+    document.addEventListener('pointercancel', cancelDrag, true);
     try { handleEl.setPointerCapture(ev.pointerId); } catch (e) { /* non-fatal */ }
     capture = { el: handleEl, pointerId: ev.pointerId };
     document.addEventListener('pointermove', onDragMove, true);
@@ -571,6 +578,9 @@
       cancelDrag();
       return;
     }
+    if (d.strip) d.strip.update(Object.keys(props).map(function(key) {
+      return key + ' ' + (d.before[key] ? d.before[key] + ' → ' : '') + props[key];
+    }).join('\n'));
     scheduleReposition();
   }
 
@@ -703,16 +713,23 @@
   }
 
   function cancelDrag() {
+    var d = state.dragging;
     teardownDragListeners();
+    if (d && d.props) {
+      (d.items || [{ el: state.element, prevRule: d.prevRule, props: d.props }]).forEach(function(item) {
+        if (item.props) restorePreview(item.el, item.el.getAttribute(getStore().OID_ATTR), item.prevRule, item.props);
+      });
+      scheduleReposition();
+    }
+    document.dispatchEvent(new CustomEvent('devtool:transform-drag', { detail: { on: false, element: state.element } }));
     removeReadout();
     state.dragging = null;
   }
 
   // ── Live size readout ─────────────────────────────────────────────────────
 
-  // showReadout puts the snapped size ("320 × 120") beside the element's
-  // bottom-right corner while a resize drag is live. A move drag shows the
-  // snapped offset instead. Removed on release.
+  // Keep the snapped border-box size or offset in the strip. Standalone
+  // handles without an open editor use the floating readout.
   function showReadout(d, props) {
     if (!state.container) return;
     var text;
@@ -742,10 +759,14 @@
         'white-space: nowrap',
         'pointer-events: none'
       ].join(';');
-      state.container.appendChild(r);
+      if (d.strip) {
+        r.style.cssText = 'font-weight:600;overflow-wrap:anywhere;overflow:hidden';
+        d.strip.node.insertBefore(r, d.strip.node.firstChild);
+      } else state.container.appendChild(r);
       state.readout = r;
     }
     state.readout.textContent = text;
+    if (d.strip) return;
     // Beside the dragged box: its predicted bottom-right, clamped on screen.
     var tx = 0;
     var ty = 0;
@@ -774,6 +795,8 @@
   }
 
   function teardownDragListeners() {
+    if (state.dragging && state.dragging.strip) state.dragging.strip.end();
+    document.removeEventListener('pointercancel', cancelDrag, true);
     document.removeEventListener('pointermove', onDragMove, true);
     document.removeEventListener('pointerup', onDragEnd, true);
     if (capture) {

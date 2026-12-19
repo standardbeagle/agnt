@@ -558,7 +558,7 @@
       widthRules: function(el, prop, entries, visit) {
         return findWinningRuleForElement(el, prop, '', false, entries, visit).unreadable;
       },
-      ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
+      dragStrip: dragStrip, ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
       scopeCondition: scopeCondition, scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
       // Hover replay reuses forced-state selectors and the scoped rule map.
@@ -812,11 +812,13 @@
       detach();
     }
     function detach() {
+      window.removeEventListener('blur', cancel);
       window.removeEventListener('pointermove', moved, true);
       window.removeEventListener('pointerup', ended, true);
       window.removeEventListener('pointercancel', cancel, true);
       window.removeEventListener('keydown', cancel, true);
     }
+    window.addEventListener('blur', cancel);
     window.addEventListener('pointermove', moved, true);
     window.addEventListener('pointerup', ended, true);
     window.addEventListener('pointercancel', cancel, true);
@@ -906,7 +908,6 @@
     state.editTarget = null;
     syncPrimaryLedger();
     if (!scopeAvailable(state.scope, activeSelection())) setScope('base');
-    refreshScopeOptions(state.panel && state.panel.querySelector('#__devtool-style-scope'));
     updatePanelHeader();
     updateAttachButton();
     applyForcedState();
@@ -1184,13 +1185,13 @@
     if (!button) return;
     var target = state.editTarget;
     if (state.frameClient && state.frameClient.selector) {
-      button.textContent = 'Target · ' + state.frameClient.selector;
+      button.textContent = scopePrefix() + state.frameClient.selector;
       return;
     }
     button.dataset.editTarget = target ? target.kind : 'elements';
     var name = !target ? 'Selected elements' : target.match ?
       ruleLabel(target.match) + ' · ' + sheetLabel(target.match.sheet, target.match.rule) : target.selector;
-    button.textContent = 'Target · ' + name + ' · ' + members.length +
+    button.textContent = scopePrefix() + name + ' · ' + members.length +
       (members.length === 1 ? ' match' : ' matches') +
       (members.length > SELECTION_CAP ? ' · Only the first ' + SELECTION_CAP + ' outlined!' : '') +
       (losses.size ? ' · ' + losses.size + ' overridden' : '');
@@ -1236,18 +1237,24 @@
     return choices;
   }
 
-  function createTargetButton() {
+  function scopePrefix() {
+    return 'Scope · ' + (state.scope === 'base' ? 'Base style' : editScopeLabel()) + ' · ';
+  }
+
+  function createScopePicker() {
     var button = document.createElement('button');
     button.type = 'button';
     button.dataset.editTarget = 'elements';
-    button.textContent = 'Target · Selected elements';
-    button.style.cssText = 'flex:none;text-align:left;padding:6px 12px;background:transparent;border:0;cursor:pointer;overflow-wrap:anywhere;font:500 12px system-ui';
+    button.dataset.scopePicker = '';
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.textContent = scopePrefix() + 'Selected elements';
+    button.style.cssText = 'flex:1 1 180px;min-width:0;text-align:left;padding:6px;background:transparent;border:1px solid #cbd5e1;border-radius:5px;cursor:pointer;overflow-wrap:anywhere;font:500 12px system-ui';
     button.onclick = function() {
       var pop = document.createElement('div');
       pop.setAttribute('role', 'dialog');
-      pop.setAttribute('aria-label', 'Edit target');
+      pop.setAttribute('aria-label', 'Edit scope');
       pop.dataset.targetPopover = '';
-      ui.popover(pop, 'Edit target', function() { pop._closeMenu(); button.focus(); }).remove();
+      ui.popover(pop, 'Edit scope', function() { pop._closeMenu(); button.focus(); }).remove();
       var body = ui.body(pop);
       function heading(text) {
         var h = body.appendChild(document.createElement('h3'));
@@ -1264,8 +1271,14 @@
         body.appendChild(b);
         return b;
       }
-      heading('Selected elements');
-      option('elements', 'Edit individually', function() { chooseTarget(null); });
+      function hint(b, text) {
+        b.appendChild(ui.caption(text)).style.display = 'block';
+      }
+      var jump = ui.button('Where · state, width or container ↓', function() { firstScope.focus(); });
+      jump.style.flex = 'none';
+      body.appendChild(jump);
+      heading('What to edit');
+      hint(option('elements', 'Selected elements', function() { chooseTarget(null); }), 'Edits only these elements');
       heading('A selector');
       var input = document.createElement('input');
       input.style.cssText = ui.control + 'flex:none';
@@ -1300,11 +1313,11 @@
       input.onkeydown = function(e) {
         if (e.key === 'Enter') { e.preventDefault(); submit(); }
       };
-      option('selector', 'Use selector', submit);
+      hint(option('selector', 'Use selector', submit), 'Edit matches of the typed selector');
       proposedSelectors().forEach(function(selector) {
         var match = lastCandidate(selector);
         if (match && match.disabledReason) return;
-        option('selector', selector, function() { chooseTarget({ kind: 'selector', selector: selector }); });
+        hint(option('selector', selector, function() { chooseTarget({ kind: 'selector', selector: selector }); }), 'Edit every match of this selector');
       });
       heading('A rule');
       list.candidates.forEach(function(match) {
@@ -1321,7 +1334,8 @@
         }
         var location = match.sheetName.replace('a <style> block in the page', '<style> #1').replace(/^the (\d+)\w+ <style> block in the page \(of \d+\)/, '<style> #$1')
           .replace(/ \(occurrence (\d+) of .* in that block\)$/, ' · match $1');
-        b.appendChild(ui.caption(location)).style.display = 'block';
+        hint(b, match.disabledReason || 'Changes the ' + match.selector + ' rule for every match');
+        hint(b, location);
         b.title = match.disabledReason || match.sheetName;
         if (match.disabledReason) {
           b.disabled = true;
@@ -1334,7 +1348,32 @@
       losses.forEach(function(loss) {
         body.appendChild(ui.caption(loss.element + ' · ' + loss.selector + ' wins · ' + loss.sheet));
       });
+      if (state.frameClient) {
+        Array.prototype.forEach.call(body.querySelectorAll('[data-target-kind],input'), function(control) {
+          control.disabled = true;
+        });
+        body.insertBefore(ui.caption('Change the selection or rule in the main window.'), jump.nextSibling);
+      }
+      heading('Where to apply edits');
+      body.appendChild(ui.caption('Combine a state or pseudo-element with a width or container in either order.'));
+      if (state.editTarget && state.editTarget.match) {
+        body.appendChild(ui.caption('Changing scope unpins this rule and returns to selected elements.'));
+      }
+      var firstScope;
+      scopeOptions(function(value, label, description, reason) {
+        var b = option('condition', label, function() { pickScope(value); button.focus(); });
+        b.dataset.scopeChoice = value;
+        b.value = value;
+        if (!firstScope) firstScope = b;
+        if (reason) { b.disabled = true; b.title = reason; }
+        if (value === state.scope || value === scopeState(state.scope) || value === scopeCondition(state.scope)) {
+          b.setAttribute('aria-pressed', 'true');
+          b.style.background = '#eef2ff';
+        }
+        hint(b, reason || description);
+      });
       mountRuleEditDialog(pop, button);
+      jump.focus();
       body.scrollTop = 0;
     };
     return button;
@@ -2056,6 +2095,93 @@
     return id;
   }
 
+  // Keep panel and sheet in layout so their scroll ranges and anchors survive.
+  // The gesture owns rollback. Undo cancels just this preview, never history.
+  var activeStrip;
+  function dragStrip(target, initial, cancel) {
+    if (activeStrip) activeStrip.cancel();
+    var panel = state.panel, bounds = panel.getBoundingClientRect();
+    var left = panelGripSide(bounds.left) === 'right';
+    var visibility = panel.style.visibility;
+    var scroll = Array.prototype.map.call(panel.querySelectorAll('#__devtool-style-content,[data-popover-scroll]'), function(node) {
+      return { node: node, top: node.scrollTop, left: node.scrollLeft };
+    });
+    var strip = document.createElement('div');
+    strip.dataset.dragStrip = '';
+    strip.style.cssText = 'position:fixed;box-sizing:border-box;width:56px;padding:4px;display:flex;flex-direction:column;' +
+      'gap:6px;align-items:stretch;background:#1e293b;color:white;border-radius:6px;font:12px/16px system-ui;' +
+      'text-align:center;pointer-events:auto;z-index:' + SE_Z.critical;
+    var value = strip.appendChild(document.createElement('output'));
+    value.style.cssText = 'min-height:32px;white-space:pre-line;overflow-wrap:anywhere;overflow:auto';
+    var undo = strip.appendChild(ui.button('Undo', abort));
+    undo.style.cssText += ';padding:0;min-width:0;width:100%;flex:none';
+    // Pointer capture sends release to the handle even over Undo.
+    function release(e) {
+      var r = undo.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) {
+        e.stopImmediatePropagation();
+        abort();
+      }
+    }
+    strip.onmousedown = function(e) { e.preventDefault(); };
+    panel.parentNode.appendChild(strip);
+    panel.style.visibility = 'hidden';
+    function update(text) {
+      value.textContent = text;
+      var box = target.getBoundingClientRect(), h = window.innerHeight;
+      var clear = left ? box.left >= 56 : box.right <= window.innerWidth - 56;
+      var above = Math.max(0, box.top), below = Math.max(0, h - box.bottom);
+      var top = clear || above >= below ? 0 : box.bottom;
+      strip.style[left ? 'left' : 'right'] = '0';
+      var room = clear ? h : Math.max(above, below);
+      // Defer rollback until the gesture has installed its cleanup callback.
+      // Two lines of text, the 28px button, spacing and padding.
+      if (room < 32 + 28 + 6 + 8) {
+        strip.style.display = 'none';
+        Promise.resolve().then(function() {
+          if (activeStrip !== session) return;
+          abort();
+          showNotice('warning', 'Drag cancelled', 'No room for the live values and Undo on this edge. Move the panel or scroll the element away from the edge.');
+        });
+        return;
+      }
+      strip.style.maxHeight = room + 'px';
+      strip.style.top = Math.max(top, Math.min(bounds.top, (clear || top ? h : above) - strip.offsetHeight)) + 'px';
+    }
+    function end() {
+      if (activeStrip !== session) return;
+      activeStrip = null;
+      window.removeEventListener('blur', abort);
+      window.removeEventListener('keydown', abort, true);
+      window.removeEventListener('pointerup', release, true);
+      strip.remove();
+      panel.style.visibility = visibility;
+      // The commit may synchronously rebuild rows and reset the scroll range.
+      Promise.resolve().then(function() {
+        scroll.forEach(function(saved) {
+          saved.node.scrollTop = saved.top;
+          saved.node.scrollLeft = saved.left;
+        });
+      });
+    }
+    function abort(e) {
+      if (e && e.type === 'keydown') {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      end();
+      cancel();
+    }
+    var session = { node: strip, value: value, update: update, end: end, cancel: abort };
+    activeStrip = session;
+    window.addEventListener('blur', abort);
+    window.addEventListener('keydown', abort, true);
+    window.addEventListener('pointerup', release, true);
+    update(initial);
+    return session;
+  }
+
   // Start element selection mode.
   // Creates a hover-to-select overlay with crosshair cursor, highlight box,
   // and tooltip showing the CSS selector. On click, captures element reference,
@@ -2065,7 +2191,7 @@
   // cover can be hovered and picked. Restored when the pick ends.
   function setSurfacesPassThrough(on, opacity) {
     var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
-    var els = [state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
+    var els = [activeStrip ? null : state.panel, root.querySelector ? root.querySelector('#__devtool-palette') : null];
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       if (!el) continue;
@@ -2496,7 +2622,6 @@
     // button must still move the ladder to that row's property.
     panel.addEventListener('focusin', inspectProperty, true);
     panel.addEventListener('click', inspectProperty, true);
-    panel.appendChild(createTargetButton());
     var summary = document.createElement('div');
     summary.setAttribute('data-rule-summary', '1');
     summary.style.cssText = 'white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 12px; font-size: 11px; overflow: auto; max-height: 72px';
@@ -7718,8 +7843,8 @@
     state.scope = scope || 'base';
     refreshWidths();
     if (state.editTarget && state.editTarget.match && previousScope !== state.scope) state.editTarget = null;
-    updateSelectionOutlines();
     state.scopeWidth = Math.round(window.innerWidth);
+    updateSelectionOutlines();
     applyForcedState();
     // Re-read computed values after adding or removing the forced rules.
     // A state can introduce properties that had no visible base row.
@@ -7731,7 +7856,6 @@
         detail: { source: 'panel', kind: 'scope', label: state.scope === 'base' ? '' : editScopeLabel() }
       }));
     } catch (e) { /* the palette shows no badge */ }
-    var sel = state.panel ? state.panel.querySelector('#__devtool-style-scope') : null;
     if (state.frameClient && state.isOpen) state.frameClient.scopeLabel = editScopeLabel();
     var widthBtn = state.panel ? state.panel.querySelector('[data-show-at-width]') : null;
     if (widthBtn) {
@@ -7739,7 +7863,6 @@
       widthBtn.style.display = isWidthScope && !state.frameClient ? 'inline-block' : 'none';
     }
     updateScopeNote();
-    refreshScopeOptions(sel);
     refreshAllRuleEditSlots();
     refreshSourceRows();
     return true;
@@ -7847,20 +7970,27 @@
     return (missingPseudo(elements, scope).length ? 'Add ' : '') + scope;
   }
 
-  function refreshScopeOptions(menu) {
-    if (!menu) return;
-    var elements = activeSelection();
-    var old = menu.querySelectorAll('[data-dynamic-scope],option[value^="cq:"]');
-    for (var i = 0; i < old.length; i++) menu.removeChild(old[i]);
-    var widths = menu.querySelector('option[value="max"]');
-    [[':focus-within', 'Focus within'], [':checked', 'Checked'], [':disabled', 'Disabled'],
-      ['::before', '::before'], ['::after', '::after']].forEach(function(pair) {
-      if (!elements.length || !elements.every(function(el) { return relevantState(el, pair[0]); })) return;
-      var option = document.createElement('option');
-      option.setAttribute('data-dynamic-scope', '');
-      option.value = pair[0];
-      option.textContent = isPseudoElement(pair[0]) ? pseudoOptionLabel(elements, pair[0]) : pair[1];
-      menu.insertBefore(option, widths);
+  function scopeOptions(add) {
+    var elements = activeSelection(), w = Math.round(window.innerWidth);
+    add('base', 'Base style', 'Remove the state and condition');
+    [[':hover', 'Hover', 'While the pointer is over the element'],
+      [':focus-visible', 'Keyboard focus', 'When the focus indicator is visible'],
+      [':active', 'Pressed', 'While activating the element'],
+      [':focus-within', 'Focus within', 'When this element or a descendant has focus'],
+      [':checked', 'Checked', 'Only while checked'],
+      [':disabled', 'Disabled', 'Only while disabled'],
+      ['::before', '', 'Generated content before the element’s contents'],
+      ['::after', '', 'Generated content after the element’s contents']].forEach(function(pair, i) {
+      if (i >= 3 && (!elements.length || !elements.every(function(el) { return relevantState(el, pair[0]); }))) return;
+      add(pair[0], pair[1] || pseudoOptionLabel(elements, pair[0]), pair[2]);
+    });
+    add('max', 'Below this window', 'Only up to ' + (w - 1) + 'px');
+    add('min', 'From this window', 'Only at ' + w + 'px and up');
+    pageBreakpoints().forEach(function(bp) {
+      var simple = /^\((min|max)-width: *([\d.]+px)\)$/.exec(bp.cond);
+      add('mq:' + bp.cond, '@media ' + bp.cond, simple ?
+        (simple[1] === 'min' ? 'Only at ' + simple[2] + ' and up' : 'Only up to ' + simple[2]) :
+        'Only when this media query matches');
     });
     var seen = {};
     walkReadableRules(function(ctx) {
@@ -7872,27 +8002,23 @@
       ctx.conditions.forEach(function(cond) {
         if (!cond.isContainer || seen[cond.key]) return;
         seen[cond.key] = true;
-        var opt = document.createElement('option');
-        opt.value = cond.key;
-        opt.textContent = cond.label;
-        opt.disabled = !containerAvailable(cond.key, elements);
-        if (opt.disabled) opt.title = containerWarning(cond.key);
-        menu.appendChild(opt);
+        add(cond.key, cond.label, 'Only when the enclosing container matches',
+          containerAvailable(cond.key, elements) ? '' : containerWarning(cond.key));
       });
     });
-    function extra(value, text) {
-      var option = new Option(text, value);
-      option.setAttribute('data-dynamic-scope', '');
-      menu.add(option);
-    }
     if (scopeState(state.scope) && scopeCondition(state.scope)) {
-      extra('clear-state', 'Remove ' + scopeState(state.scope));
-      extra('clear-condition', 'Remove condition');
-      extra(state.scope, editScopeLabel());
-    } else if (state.scope.indexOf('mq:') === 0 && !Array.prototype.some.call(menu.options, function(o) { return o.value === state.scope; })) {
-      extra(state.scope, editScopeLabel());
+      add('clear-state', 'Remove ' + scopeState(state.scope), 'Keep the width or container');
+      add('clear-condition', 'Remove condition', 'Keep ' + scopeState(state.scope));
     }
-    menu.value = state.scope;
+  }
+
+  function pickScope(scope) {
+    if (!chooseScope(scope) || !isPseudoElement(state.scope) || isAnySelectionFrameLocked()) return;
+    var missing = missingPseudo(activeSelection(), editScopeLabel());
+    if (!missing.length) return;
+    if (state.editTarget || state.selection.length === 1) applyInlineStyleEdit('content', '""');
+    else applyMultiStyleEdit(missing, 'content', missing.map(function() { return '""'; }));
+    populatePanelContent(state.panel, state.selectedElement);
   }
 
   function createScopeBar() {
@@ -7902,45 +8028,7 @@
       'padding: 6px 12px', 'border-bottom: 1px solid ' + TOKENS.colors.border,
       'font-size: 12px', 'color: ' + TOKENS.colors.textMuted, 'flex-shrink: 0'
     ].join(';');
-    var label = document.createElement('label');
-    label.textContent = 'Edit';
-    label.setAttribute('for', '__devtool-style-scope');
-    bar.appendChild(label);
-    var sel = document.createElement('select');
-    sel.id = '__devtool-style-scope';
-    sel.title = 'Choose a state or pseudo-element and a width or container in either order';
-    sel.style.cssText = [
-      'font-size: 12px', 'padding: 2px 6px', 'border-radius: ' + TOKENS.radius.sm,
-      'border: 1px solid ' + TOKENS.colors.border, 'background: ' + TOKENS.colors.surface,
-      'color: ' + TOKENS.colors.text, 'min-width: 0', 'max-width: 100%', 'flex: 1 1 140px'
-    ].join(';');
-    var w = Math.round(window.innerWidth);
-    var opts = [['base', 'Base style'], [':hover', 'Hover'], [':focus-visible', 'Keyboard focus'], [':active', 'Pressed'],
-      ['max', 'Below ' + w + 'px wide (this window)'], ['min', 'From ' + w + 'px wide (this window)']];
-    var bps = pageBreakpoints();
-    for (var bi = 0; bi < bps.length; bi++) {
-      opts.push(['mq:' + bps[bi].cond,
-        (bps[bi].kind === 'max' ? '≤ ' : '≥ ') + bps[bi].px + 'px · @media ' + bps[bi].cond]);
-    }
-    for (var i = 0; i < opts.length; i++) {
-      var o = document.createElement('option');
-      o.value = opts[i][0];
-      o.textContent = opts[i][1];
-      sel.appendChild(o);
-    }
-    refreshScopeOptions(sel);
-    sel.addEventListener('change', function() {
-      var scope = sel.value;
-      if (!chooseScope(scope)) { sel.value = state.scope; return; }
-      if (!isPseudoElement(state.scope) || isAnySelectionFrameLocked()) return;
-      var missing = missingPseudo(activeSelection(), editScopeLabel());
-      if (!missing.length) return;
-      if (state.editTarget || state.selection.length === 1) applyInlineStyleEdit('content', '""');
-      else applyMultiStyleEdit(missing, 'content', missing.map(function() { return '""'; }));
-      refreshScopeOptions(sel);
-      populatePanelContent(state.panel, state.selectedElement);
-    });
-    bar.appendChild(sel);
+    bar.appendChild(createScopePicker());
     var widthBtn = document.createElement('button');
     widthBtn.type = 'button';
     widthBtn.setAttribute('data-show-at-width', '1');
@@ -9138,7 +9226,7 @@
     }
     if (r.kind === 'rule-edit') {
       var rWhy = '';
-      if (ruleScope() !== r.ruleMatchSnap.scope) rWhy = 'Edit is set to ' + editScopeLabel() + ', not ' + (r.ruleMatchSnap.scope || 'the base style');
+      if (ruleScope() !== r.ruleMatchSnap.scope) rWhy = 'Scope is set to ' + editScopeLabel() + ', not ' + (r.ruleMatchSnap.scope || 'the base style');
       else if (r.ruleMatchSnap.newRule && !isRuleInDocument(r.rule)) {
         r.ruleMatchSnap = selectorMatch(r.ruleMatchSnap.resolvedSelector, ruleScope());
         r.ruleMatchSnap.targeted = true;
@@ -9186,7 +9274,7 @@
           if (!r.items[i0].element || !r.items[i0].element.isConnected) { mWhy = 'an element has left the page'; break; }
           if (!isInSelection(r.items[i0].element)) { mWhy = 'the selection has changed'; break; }
         }
-        if (!mWhy && mScope !== editScopeLabel()) mWhy = 'Edit is set to ' + editScopeLabel() + ', not ' + mScope;
+        if (!mWhy && mScope !== editScopeLabel()) mWhy = 'Scope is set to ' + editScopeLabel() + ', not ' + mScope;
       } else {
         for (var i1 = 0; i1 < r.subs.length; i1++) {
           var subEl = r.subs[i1].elementRef;
@@ -9200,8 +9288,8 @@
           mTargets.push(subEl);
           mValues.push(r.subs[i1].value);
         }
-        if (!mWhy && r.kind === 'multi-scoped' && editScopeLabel() !== mScope) mWhy = 'Edit is set to ' + editScopeLabel() + ', not ' + mScope;
-        if (!mWhy && r.kind === 'multi-inline' && state.scope !== 'base') mWhy = 'Edit is set to ' + editScopeLabel() + ', not the base style';
+        if (!mWhy && r.kind === 'multi-scoped' && editScopeLabel() !== mScope) mWhy = 'Scope is set to ' + editScopeLabel() + ', not ' + mScope;
+        if (!mWhy && r.kind === 'multi-inline' && state.scope !== 'base') mWhy = 'Scope is set to ' + editScopeLabel() + ', not the base style';
       }
       if (mWhy) {
         showNotice('warning', 'Nothing redone', 'Redo skipped: ' + mWhy + '.');
@@ -9244,9 +9332,9 @@
     var why = '';
     if (!el || !el.isConnected) why = 'the element has left the page';
     else if (r.kind !== 'variable' && el !== state.selectedElement) why = 'another element is selected now';
-    else if (r.kind === 'scope' && editScopeLabel() !== r.scope) why = 'Edit is set to ' + editScopeLabel() + ', not ' + r.scope;
-    else if (r.kind === 'inline' && state.scope !== 'base') why = 'Edit is set to ' + editScopeLabel() + ', not the base style';
-    else if (r.kind === 'resize' && (r.info.scope || 'inline') !== editScopeLabel()) why = 'Edit is set to ' + editScopeLabel() + ', not ' + (r.info.scope || 'the base style');
+    else if (r.kind === 'scope' && editScopeLabel() !== r.scope) why = 'Scope is set to ' + editScopeLabel() + ', not ' + r.scope;
+    else if (r.kind === 'inline' && state.scope !== 'base') why = 'Scope is set to ' + editScopeLabel() + ', not the base style';
+    else if (r.kind === 'resize' && (r.info.scope || 'inline') !== editScopeLabel()) why = 'Scope is set to ' + editScopeLabel() + ', not ' + (r.info.scope || 'the base style');
     if (why) {
       var toast = window.__devtool_toast;
       var msg = 'Redo skipped: ' + why + '.';
@@ -18836,7 +18924,6 @@
     move.style.minWidth = '28px';
     move.style.flex = 'none';
     header.insertBefore(move, header.lastElementChild);
-    var dragging = false;
     function sync() {
       var p = panel.getBoundingClientRect(), r = target.getBoundingClientRect();
       move.textContent = p.left + p.width / 2 > window.innerWidth / 2 ? '← Move left' : 'Move right →';
@@ -18857,35 +18944,10 @@
         }
       });
     }
-    function down(e) {
-      var node = e.composedPath()[0];
-      if (!node.closest || !node.closest('[data-grid-boundary-locked="0"],[data-grid-gap-handle],[data-grid-place-handle],[data-transform-handle]')) return;
-      dragging = true;
-      panel.style.opacity = '0.92';
-    }
-    function drag(e) {
-      if (!dragging) return;
-      var p = panel.getBoundingClientRect(), r = target.getBoundingClientRect();
-      var over = e.clientX >= Math.max(p.left, r.left) && e.clientX < Math.min(p.right, r.right) &&
-        e.clientY >= Math.max(p.top, r.top) && e.clientY < Math.min(p.bottom, r.bottom);
-      panel.style.opacity = over ? '0.35' : '0.92';
-      panel.style.pointerEvents = over ? 'none' : '';
-    }
-    function end(e) {
-      if (!dragging || (e && e.type === 'keydown' && e.key !== 'Escape')) return;
-      dragging = false;
-      panel.style.opacity = panel.style.pointerEvents = '';
-    }
-    var events = { pointerdown: down, pointermove: drag, pointerup: end, pointercancel: end, keydown: end };
-    Object.keys(events).forEach(function(type) { document.addEventListener(type, events[type], true); });
-    window.addEventListener('blur', end);
     window.addEventListener('scroll', sync, true);
     menu._syncGrid = sync;
     menu._releaseGrid = function() {
-      end();
       if (choice && automatic === state.panelPosition) { state.panelPosition = previous; refitPanel(); }
-      Object.keys(events).forEach(function(type) { document.removeEventListener(type, events[type], true); });
-      window.removeEventListener('blur', end);
       window.removeEventListener('scroll', sync, true);
     };
     sync();
@@ -19884,11 +19946,13 @@
                   var prevSnap = cloneTrackModel(currentModel);
                   var restorePreview = capturePreviewStateFor(property);
                   var latestDelta = 0;
+                  var strip = dragStrip(target, property + ' ' + lastApplied, onCancel);
 
                   function cleanup() {
                     document.removeEventListener('pointermove', onMove);
                     document.removeEventListener('pointerup', onUp);
                     document.removeEventListener('pointercancel', onCancel);
+                    strip.end();
                     if (activeDragCancel === onCancel) activeDragCancel = null;
                   }
 
@@ -19897,7 +19961,9 @@
                     latestDelta = (curPos - startPos) * dirSign;
                     var res = buildBoundaryDragResult(prevSnap, bIdx, rule, latestDelta, containerAxisSize, target);
                     if (res) {
-                      previewLiveProp(property, cssApi.serialiseTrackList(res.model));
+                      var next = cssApi.serialiseTrackList(res.model);
+                      previewLiveProp(property, next);
+                      strip.update(property + ' ' + lastApplied + ' → ' + next);
                     }
                   }
 
@@ -19973,8 +20039,10 @@
                 var startPos = isRows ? ev.clientY : ev.clientX;
                 var startGap = readResolvedGapPx(target, gapProp);
                 var restoreGap = capturePreviewStateFor(gapProp);
+                var strip = dragStrip(target, gapProp + ' ' + startGap + 'px', onGapCancel);
 
                 function cleanupGap() {
+                  strip.end();
                   document.removeEventListener('pointermove', onGapMove);
                   document.removeEventListener('pointerup', onGapUp);
                   document.removeEventListener('pointercancel', onGapCancel);
@@ -19989,6 +20057,7 @@
                 function onGapMove(mv) {
                   var nextG = calcGap(isRows ? mv.clientY : mv.clientX);
                   previewLiveProp(gapProp, nextG + 'px');
+                  strip.update(gapProp + ' ' + startGap + 'px → ' + nextG + 'px');
                 }
 
                 function onGapUp(up) {
@@ -21550,10 +21619,6 @@
     refreshWidths();
     var strip = state.panel && state.panel.querySelector('[data-changed-strip]');
     if (strip) strip.refreshDisclosure();
-    if (state.panel && isSelectorScope(state.scope) && isPseudoElement(state.scope)) {
-      var option = state.panel.querySelector('#__devtool-style-scope option[value="' + state.scope + '"]');
-      if (option) option.textContent = pseudoOptionLabel(activeSelection(), state.scope);
-    }
     var summary = state.panel && state.panel.querySelector('[data-rule-summary]');
     if (summary) {
       summary.textContent = pendingRuleEdits().map(function(re) { return ruleLabel(re) + ' · ' + re.property + ': ' + re.current; }).join('\n');
@@ -21638,6 +21703,7 @@
 
   // Close the style editor and clean up
   function close() {
+    if (activeStrip) activeStrip.cancel();
     if (!state.isOpen) return;
     clearRuleLosingBanner();
     if (state.frameSession && state.frameSession.active) {
@@ -24157,11 +24223,6 @@
         if (!state.isOpen) open(fc.element);
         setSelection(fc.elements);
         setScope(scopeKey(fc.scopeLabel));
-        var targetButton = state.panel.querySelector('[data-edit-target]');
-        if (targetButton) {
-          targetButton.disabled = true;
-          if (fc.selector) targetButton.textContent = 'Target · ' + fc.selector;
-        }
       }
     }
     applyFrameSyncedPreviews(fc, msg.changes || []);
@@ -24592,7 +24653,7 @@
     queueResize: queueResize,
     queueRemove: queueRemove,
     queueMultiResize: queueMultiResize,
-    // API callers supply the entire scope. Only the Edit menu combines choices.
+    // API callers supply the entire scope. Only the Scope picker combines choices.
     setScope: function(value) { return setScope(scopeKey(value)); },
     editScopeLabel: editScopeLabel,
     tokenFor: tokenFor,
@@ -24613,6 +24674,7 @@
     serializeProps: serializeProps,
     captureContextHTML: captureContextHTML,
     sendReactPropsToAgent: sendReactPropsToAgent,
+    dragStrip: dragStrip,
     _loadExtension: loadExtension,
     _placeMenu: placeMenu,
     _normaliseCssValue: normaliseCssValue,

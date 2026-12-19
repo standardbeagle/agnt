@@ -19,10 +19,10 @@ func TestE2E_Inspect_CombinedScope(t *testing.T) {
 	evalJSON(ctx, t, `
 	  var cw = __i.cw(), se = cw.__devtool_style_editor;
 	  se.open(__i.page('card'));
-	  var menu = __i.panel().querySelector('#__devtool-style-scope');
+
 	  ['mq:(min-width: 1024px)', ':hover'].forEach(function(value) {
-	    menu.value = value;
-	    menu.dispatchEvent(new Event('change'));
+	    __i.panel().querySelector('[data-scope-picker]').click();
+	    __i.panel().querySelector('[data-scope-choice="' + value + '"]').click();
 	  });
 	  return se.editScopeLabel();`, &label)
 	require.Equal(t, "@media (min-width: 1024px) · :hover", label)

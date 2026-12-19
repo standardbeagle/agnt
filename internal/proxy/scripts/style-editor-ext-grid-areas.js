@@ -217,6 +217,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     renderTabs();
 
     function close(restoreFocus) {
+      endPaint();
       if (!pop) return;
       document.removeEventListener('mousedown', outside, true);
       document.removeEventListener('pointerup', finish, true);
@@ -242,7 +243,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     }
 
     function refresh(prop) {
-      drag = null;
+      endPaint();
       pending = new WeakMap();
       if (!prop || prop === property) {
         var check = grid.openGuard(target, property, guard);
@@ -339,21 +340,30 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       for (var i = Math.min(y, drag.y); i <= Math.max(y, drag.y); i++) {
         for (var j = Math.min(x, drag.x); j <= Math.max(x, drag.x); j++) rows[i][j] = brush;
       }
+      if (drag.strip) drag.strip.update(property + ' ' + serialise({ rows: rows }));
       drawMatrix();
       drawPage();
+    }
+
+    function endPaint() {
+      if (drag && drag.strip) {
+        drag.strip.end();
+        matrix.style.visibility = matrix.style.opacity = '';
+      }
+      drag = null;
     }
 
     function finish() {
       if (!drag) return;
       var before = drag.before;
-      drag = null;
+      endPaint();
       commit(before);
     }
 
     function cancel() {
       if (!drag) return;
       rows = drag.before;
-      drag = null;
+      endPaint();
       render();
     }
 
@@ -525,6 +535,10 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
             e.preventDefault();
             if (cell.hasPointerCapture && cell.hasPointerCapture(e.pointerId)) cell.releasePointerCapture(e.pointerId);
             drag = { before: copy(rows), x: x, y: y };
+            // Keep the original cell hit regions while the page overlay shows the brush.
+            drag.strip = host.dragStrip(host.visualTarget(target), property, cancel);
+            matrix.style.visibility = 'visible';
+            matrix.style.opacity = '0';
             paint(y, x);
           };
           cell.onpointerenter = cell.onpointermove = function() { paint(y, x); };

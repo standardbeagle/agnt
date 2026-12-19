@@ -20,7 +20,7 @@ func TestE2EInspectEditTarget(t *testing.T) {
    doc.getElementById('c2').classList.add('featured');
    cw.__devtool_style_editor.open(doc.getElementById('c1'));
    window.editPadding = function(selector, value) {
-     __i.panel().querySelector('[data-edit-target]').click();
+     __i.panel().querySelector('[data-scope-picker]').click();
      var input = __i.panel().querySelector('[data-target-selector]');
      input.value = selector;
      input.dispatchEvent(new cw.KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
@@ -28,7 +28,7 @@ func TestE2EInspectEditTarget(t *testing.T) {
      return Array.from(doc.querySelectorAll('.card'), function(el){return cw.getComputedStyle(el).paddingTop});
    };
  })()`, &ignored),
-		cdp.Poll(`!!__i.panel().querySelector('[data-edit-target]')`, nil, cdp.WithPollingTimeout(5*time.Second))))
+		cdp.Poll(`!!__i.panel().querySelector('[data-scope-picker]')`, nil, cdp.WithPollingTimeout(5*time.Second))))
 	var values []string
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`editPadding('.card','20px')`, &values)))
 	require.Equal(t, []string{"20px", "20px", "20px", "20px", "20px", "12px"}, values)

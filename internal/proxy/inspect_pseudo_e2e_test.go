@@ -24,9 +24,9 @@ func TestE2E_Inspect_BeforeBackgroundAndCascade(t *testing.T) {
 		d.head.appendChild(style);
 		var editor = w.__devtool_style_editor;
 		editor.open(el);
-		var menu = __i.panel().querySelector('#__devtool-style-scope');
-		menu.value = '::before';
-		menu.dispatchEvent(new w.Event('change'));
+
+		__i.panel().querySelector('[data-scope-picker]').click();
+		__i.panel().querySelector('[data-scope-choice="::before"]').click();
 		var host = w.getComputedStyle(el).backgroundColor;
 		var before = w.getComputedStyle(el, '::before').backgroundColor;
 		editor.editProperty('background-color', 'lime');

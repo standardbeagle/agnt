@@ -501,9 +501,7 @@ describe('Inspect: states and breakpoints', () => {
     const t = await boot();
     t.se.open(t.el('cta'));
     await tick(10);
-    const scope = t.panel().querySelector('#__devtool-style-scope');
-    scope.value = ':hover';
-    scope.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+    scopeChoices(t).querySelector('[value=":hover"]').click();
     expect(t.el('cta').getAttribute('data-agnt-force-state')).toBe('hover');
     edit(t, 'border-radius', '12');
     await tick(10);
@@ -751,11 +749,11 @@ describe('Inspect: authored source for states, and when none exists', () => {
 });
 
 describe('Inspect: the page\'s own breakpoints', () => {
-  it('the Edit menu offers the widths the page\'s stylesheets use, and edits land in that @media', async () => {
+  it('the scope picker offers the widths the page\'s stylesheets use, and edits land in that @media', async () => {
     const t = await boot();
     t.se.open(t.el('a'));
     await tick(10);
-    const opts = [...t.panel().querySelectorAll('#__devtool-style-scope option')].map((o) => o.value);
+    const opts = [...scopeChoices(t).querySelectorAll('[data-scope-choice]')].map((o) => o.value);
     expect(opts).toContain('mq:(max-width: 767px)');
     expect(opts).toContain('mq:(min-width: 1px)');
     t.win.matchMedia = query => ({ matches: query === '(max-width: 767px)' && t.win.innerWidth <= 767 });
@@ -1134,6 +1132,80 @@ describe('Inspect: round-4 fixes', () => {
     expect(sentEdits()).toHaveLength(0);
   });
 
+  it.each(['pointercancel', 'Escape', 'blur', 'Undo'])('restores the panel and resize preview on %s', async reason => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    const panel = t.panel(), content = panel.querySelector('#__devtool-style-content');
+    content.scrollTop = 67;
+    const position = [panel.style.left, panel.style.top, panel.style.width];
+    t.handle('se').dispatchEvent(ev(t, 'pointerdown', 220, 100));
+    t.win.document.dispatchEvent(ev(t, 'pointermove', 260, 120));
+    const strip = t.root.querySelector('[data-drag-strip]');
+    expect(strip.textContent).toContain('width 200px → 240px');
+    expect(panel.style.visibility).toBe('hidden');
+    t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', {key:'Shift', bubbles:true}));
+    expect(strip.isConnected).toBe(true);
+    if (reason === 'Undo') strip.querySelector('button').click();
+    if (reason === 'Escape') t.win.document.dispatchEvent(new t.win.KeyboardEvent('keydown', {key:reason, bubbles:true}));
+    if (reason === 'blur') t.win.dispatchEvent(new t.win.Event('blur'));
+    if (reason === 'pointercancel') t.win.document.dispatchEvent(ev(t, reason, 260, 120));
+    expect(strip.isConnected).toBe(false);
+    t.win.document.dispatchEvent(ev(t, 'pointerup', 260, 120));
+    expect(t.panel()).toBe(panel);
+    expect(panel.style.visibility).toBe('');
+    expect(content.scrollTop).toBe(67);
+    expect([panel.style.left, panel.style.top, panel.style.width]).toEqual(position);
+    expect(t.se.getChanges()).toEqual([]);
+    expect(t.win.document.getElementById('__devtool_overrides')?.textContent || '').not.toContain('240px');
+  });
+
+  it('isolates a replacement strip from delayed cleanup of the previous gesture', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    const cancel = vi.fn();
+    const wide = {getBoundingClientRect: () => ({left:0,right:1024,top:0,bottom:768})};
+    const old = t.se.dragStrip(wide, 'width 1024px', cancel);
+    const current = t.se.dragStrip(t.el('b'), 'width 120px', vi.fn());
+    old.end();
+    await Promise.resolve();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(t.panel().style.visibility).toBe('hidden');
+    expect(t.root.querySelector('[data-drag-strip]')).toBe(current.node);
+    expect(t.root.textContent).not.toContain('No room for the live values');
+    current.end();
+    expect(t.panel().style.visibility).toBe('');
+  });
+
+  it('keeps the strip above a wide box and lets a captured pointer drop on Undo', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.panel().getBoundingClientRect = () => ({left:650,top:550,width:360});
+    t.el('a').getBoundingClientRect = () => ({left:0,right:1024,top:200,bottom:720,width:1024,height:520});
+    t.handle('e').dispatchEvent(ev(t, 'pointerdown', 1024, 300));
+    t.win.document.dispatchEvent(ev(t, 'pointermove', 940, 300));
+    const strip = t.root.querySelector('[data-drag-strip]');
+    expect(strip.style.right).toBe('0px');
+    expect(strip.style.maxHeight).toBe('200px');
+    strip.querySelector('button').getBoundingClientRect = () => ({left:970,right:1024,top:150,bottom:182});
+    t.handle('e').dispatchEvent(ev(t, 'pointerup', 992, 164));
+    expect(strip.isConnected).toBe(false);
+    expect(t.se.getChanges()).toEqual([]);
+  });
+
+  it('explains when neither end of the dock has room for Undo and the preview', async () => {
+    const t = await boot();
+    t.se.open(t.el('a'));
+    await tick(10);
+    t.el('a').getBoundingClientRect = () => ({left:0,right:1024,top:0,bottom:768,width:1024,height:768});
+    t.handle('e').dispatchEvent(ev(t, 'pointerdown', 1024, 300));
+    await tick(10);
+    expect(t.root.querySelector('[data-drag-strip]')).toBeNull();
+    expect(t.root.textContent).toContain('No room for the live values');
+    expect(t.se.getChanges()).toEqual([]);
+  });
+
   it('the palette steps aside during a drag; a frame outlines the selection', async () => {
     const t = await boot();
     t.se.open(t.el('a'));
@@ -1184,3 +1256,8 @@ it('uses exterior corners on small boxes and flips the offset away from the bann
   expect(t.handle('nw').style.width).toBe('6px');
   expect(t.handle('move').style.top).toBe('172px');
 });
+
+function scopeChoices(t) {
+  t.panel().querySelector('[data-scope-picker]').click();
+  return t.panel().querySelector('[data-target-popover]');
+}

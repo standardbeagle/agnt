@@ -92,9 +92,6 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     svg.setAttribute('data-rotation-gizmo', '');
     svg.style.cssText = 'position:fixed;width:184px;height:184px;pointer-events:none;overflow:visible;z-index:' + host.SE_Z.annotation;
     svg.setAttribute('viewBox', '0 0 184 184');
-    var badge = document.createElement('span');
-    badge.dataset.rotationAngle = '';
-    badge.style.cssText = 'position:fixed;pointer-events:none;padding:3px 6px;border-radius:10px;background:#1e293b;color:white;font:12px monospace;z-index:' + host.SE_Z.annotation;
     var cx, cy, stop;
     function place() {
       if (stop) return;
@@ -136,6 +133,8 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
         e.stopPropagation();
         var apply = begin(axis, cancel);
         if (!apply) return;
+        var strip = host.dragStrip(host.visualTarget(el), 'rotate' + axis, cancel);
+        strip.value.dataset.rotationAngle = '';
         ring.setAttribute('stroke-width', 5);
         function angle(ev) { return Math.atan2((ev.clientY-cy)/ry, (ev.clientX-cx)/rx)*degrees; }
         var last = angle(e), delta = 0;
@@ -148,14 +147,10 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
           var live = ev.type === 'pointermove';
           if (!live) stop();
           var value = apply(delta, ev.shiftKey, live);
-          badge.remove();
           if (live && value) {
             var turn = /^([+-]?[\d.]+)(deg|rad|grad|turn)$/i.exec(value.replace(/^[xyz] /i, ''));
-            badge.textContent = turn ? 'rotate' + axis + ': ' + clean(+turn[1] * 360 / host.ui.turns[turn[2].toLowerCase()]) + '°' :
-              'rotate: ' + value;
-            badge.style.left = ev.clientX + 14 + 'px';
-            badge.style.top = ev.clientY - 26 + 'px';
-            svg.parentNode.appendChild(badge);
+            strip.update(turn ? 'rotate' + axis + ': ' + clean(+turn[1] * 360 / host.ui.turns[turn[2].toLowerCase()]) + '°' :
+              'rotate: ' + value);
           }
           if (!live) place();
         }
@@ -165,8 +160,8 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
           apply(0, false, false);
         }
         stop = function() {
+          strip.end();
           stop = null;
-          badge.remove();
           ring.setAttribute('stroke-width', 3);
           document.removeEventListener('pointermove', update, true);
           document.removeEventListener('pointerup', update, true);

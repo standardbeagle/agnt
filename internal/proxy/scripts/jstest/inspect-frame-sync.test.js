@@ -936,7 +936,7 @@ describe('Responsive selection', () => {
 it.each(['rule', 'selector'])('keeps the %s target when editing at a breakpoint', async kind => {
   const { main, frame } = await setupPair({ multi: true, configure(t) {
     t.win.matchMedia = () => ({ matches: false });
-    t.panel().querySelector('[data-edit-target]').click();
+    t.panel().querySelector('[data-scope-picker]').click();
     if (kind === 'rule') t.panel().querySelector('[data-target-kind="rule"]').click();
     else {
       const input = t.panel().querySelector('[data-target-selector]');
@@ -944,6 +944,10 @@ it.each(['rule', 'selector'])('keeps the %s target when editing at a breakpoint'
       input.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter' }));
     }
   } });
+  frame.panel().querySelector('[data-scope-picker]').click();
+  expect(frame.panel().querySelector('[data-target-selector]').disabled).toBe(true);
+  expect(frame.panel().querySelector('[data-scope-choice=":hover"]').disabled).toBe(false);
+  frame.panel().querySelector('[data-target-popover] [data-popover-close]').click();
   frame.se.editProperty('padding', '25px');
   await flush(60);
   expect(main.fs.getHistory(), main.toasts() + frame.toasts()).toHaveLength(1);

@@ -673,7 +673,7 @@ it('places a new scoped rule at the mapped source of the matching base rule', as
   const {se,el,win,root,attached} = await boot(sheet(inline(raw)), 'x featured');
   se.open(el);
   se.setScope(':hover');
-  root.querySelector('[data-edit-target]').click();
+  root.querySelector('[data-scope-picker]').click();
   const input = root.querySelector('[data-target-selector]');
   input.value = '.x.featured';
   input.dispatchEvent(new win.KeyboardEvent('keydown', {key:'Enter'}));
@@ -806,7 +806,7 @@ it('avoids placement at a mapped Tailwind directive without a layer or banner', 
   const {se,el,win,root,attached} = await boot(sheet(data), 'x featured');
   se.open(el);
   se.setScope(':hover');
-  root.querySelector('[data-edit-target]').click();
+  root.querySelector('[data-scope-picker]').click();
   const input = root.querySelector('[data-target-selector]');
   input.value = '.x.featured';
   input.dispatchEvent(new win.KeyboardEvent('keydown', {key:'Enter'}));

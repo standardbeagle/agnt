@@ -38,105 +38,44 @@ an element under them can be picked.
 element as a preview and queues “remove this element” with its selector,
 an excerpt and its source.
 
-## Edit
+## Choose a task
 
-- Drag the **quick palette** by its grip to pin it for this selection.
-  Double-click the grip to restore automatic placement. Escape collapses
-  an expanded pill.
-- In the **quick palette**, a checkerboard means the fill is transparent.
-  A gradient appears in the swatch itself. The colour input is disabled
-  for gradients. Edit them in the panel's **Background** group.
-- When line height is `normal`, the quick palette shows that word until
-  you enter a number.
-- The palette's **pad** field shows padding in pixels, so `8px 12px`
-  appears as `8 12`. Leave it untouched to keep the current padding.
-  Type one number for all sides or two to four numbers in CSS shorthand
-  order. For example, `8 12` sets top and bottom to 8px and both sides to
-  12px. Four numbers run clockwise from the top.
-- **CHANGED** opens beneath the box model after an edit. Use it to
-  review modified rows and pending moves. Reset one property or the group
-  of properties, or choose **Undo** beside a move.
-  Inspect opens up to two sections for the selection, plus sections with
-  edits. Sections with no authored values start closed. The counts show set properties out of the total.
-- Each section starts with authored values and edits. Positioning an element
-  reveals its offsets. Choosing flex or grid reveals the relevant controls.
-  Use **Show N default properties** or search by property name for the rest.
-  For padding, margin and corner radii, **Sides** switches from the shared
-  value to individual controls.
-- Click a summary such as **2 shadows** to open its editor. Hover for the
-  complete CSS value or focus the summary and press F2 to edit the CSS directly.
-  In the shadow, gradient, filter and transform editors, click a layer’s
-  summary to expand its controls. Adding a layer opens it automatically.
-- **Type a value** in a field, drag its slider, drag its name left or right,
-  or switch its unit (px, rem, em, %). Hold Alt and use the mouse wheel over a
-  name to step it; a plain wheel scrolls the panel. Colours take a hex value
-  or the picker. Line height keeps its unit: a `55px` line height stays in px.
-  Rows come in the order a design panel uses (layout, size, position, then
-  the rest), and the panel's title names the element by tag and classes
-  (`h1.hero-title`).
-- **Tokens**: a row whose property has fitting design tokens (colours for a
-  colour, spacing tokens for padding and gaps, and so on) has a small
-  **token** menu; pick a token to apply `var(--token)`. A colour field also takes
-  `var(--token)` typed in. The page's tokens are in the folded
-  **CSS Variables** group; editing one there changes every element that uses
-  it.
-- **Padding and margin** each have one row with all four sides (linked or
-  not) above the per-side rows. For several values, choose **Sides** to
-  change units individually. Switching a value's unit converts it against
-  this element: em from its font size, % from its parent's width.
-- **Flex and grid**: a container's **Layout** group lists direction, wrap,
-  `justify-content`, `align-items`, `align-self`, `gap` and the grid
-  properties it uses.
-- **States and widths**: the **Edit** menu at the top of the editor chooses
-  where your next edits apply: the base style, **Hover**, **Keyboard focus**,
-  **Pressed**, the widths below or from the current window width, or one of
-  the breakpoints the page's own stylesheets use (in px, rem or the
-  `width >=` form). A state is shown on the element while you edit it,
-  without hovering. The rows show the page's values for that state. For
-  example, if a tile grows from 100px to 120px on hover, **Hover** shows
-  120 in the width row. **Focus within** previews focus on a descendant.
-  **Checked** appears for checkboxes, radio buttons and options.
-  **Disabled** appears for form controls and fieldsets.
-  Choose `::before` or `::after` to edit generated content. If the box is
-  missing, **Add ::before** or **Add ::after** queues `content: ""` first.
-  You can undo that step like any other edit. Edit pseudo-elements in the
-  panel. The quick palette and breakpoint bar are hidden. **Find a property** stays at the top.
-  Focus a property with width queries to see which rule supplies its value on the
-  first selected element at each width. The bar below **Edit** marks the
-  current width. Click a range to choose its page query or base style and
-  resize an open responsive preview. Check **Edit** for the full condition.
-  A query can cover several ranges. The highlighted range shows the original and edited values. **CHANGED** shows
-  widths such as “below 640px” or “768px and up”. Your AI also sees where
-  a readable breakpoint rule wins. For em and rem, Inspect measures the
-  browser’s initial font size and skips the width summary if it cannot
-  read that size.
-  The menu also lists container queries for the selected elements.
-  A named query such as `@container card (min-width: 400px)` is available
-  only when every selected element is inside a size container named
-  `card`. A disabled entry explains which container is missing. The
-  preview appears when the container meets the condition.
-  Choose a query and a state or pseudo-element in either order. For example,
-  choose **Hover** and the page’s 1024px breakpoint. **Edit** shows
-  `@media (min-width: 1024px) · :hover`. The hover preview appears only
-  at matching widths, including in responsive mode. To edit generated
-  content inside a card, choose the card’s container query and `::before`.
-  Choose **Remove condition** to keep just the state or pseudo-element,
-  **Remove :hover** to keep just the query, or **Base style** to clear both.
-  The palette shows which state or width it is editing. Picking another
-  element starts again at the base style.
-- **Where a value comes from** — Open **Rules** beside a property to see
-  the declaration marked **wins** in the selected scope. Overridden declarations
-  appear crossed out. Each entry shows its stylesheet and any enclosing
-  queries or layers. Inherited values name the ancestor. Inspect counts
-  sheets the browser cannot read. Select a declaration shown as a button to make
-  its rule the target for subsequent edits. Selecting it leaves the page unchanged.
+- [Edit one element](on-page-design/element.md) to change a property or resize a box.
+- [Edit a rule](on-page-design/rule.md) to change every match of a rule or selector.
+- [Edit at a width](on-page-design/width.md) to combine breakpoints or containers with states and pseudo-elements.
+- [Move an element](on-page-design/move.md) to reorder items, change parents or adjust an offset.
+
+**Scope** shows what you’re editing and where the change applies. During a
+handle drag the panel becomes a narrow strip with live values and **Undo**.
+Release to return to the panel or press **Escape** to cancel. If the strip
+cannot fit beside the element, Inspect cancels the drag. Move the panel
+or scroll the page to make space.
+
+- **Design here** in the footer closes Inspect, attaches pending edits and
+  opens a chooser. Draw a component before or after the selected element,
+  or inside it at the end of its content. Unavailable positions are disabled.
+- **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
+  editor, the palette or the handles, one step at a time, across
+  re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
+  page and the queue together. After you attach a change, undo affects only
+  the page. The attachment still carries the change.
+  Choose **Revert the change you sent** to queue a message asking your
+  assistant to put the previous value back. Inspect skips redo and explains
+  why if you switched elements, states or widths. In a text field, Ctrl+Z
+  undoes your typing instead.
+
+## Property controls
+
+For the quick palette, fields and tokens, see [Edit one element](on-page-design/element.md).
+
+### Panel and editor sheets
+
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
   wide. It remembers the width and leaves space for the agnt launcher.
   On wide selections the panel favours keeping the left edge visible.
   When you open grid tracks, areas or placement, Inspect adjusts the panel to
   cover less of the grid. Use **Move left** or **Move right** to switch sides.
-  Choose **+ Line names** to name a track boundary. Dragging a handle across the covered region fades
-  the panel and lets the pointer pass through. Grid labels move clear.
+  Choose **+ Line names** to name a track boundary. Grid labels move clear.
   Below 400px each row puts its token menu and
   reset on a second line. Short labels such as `radius bottom-left` keep
   corners and edges distinct. Other long names shorten in the middle.
@@ -152,6 +91,9 @@ an excerpt and its source.
   or bottom means there’s more to scroll in that direction. The unit menu opens beside its button when space allows. Use **← Back**
   when it takes the full panel. Transition and animation show one layer at a
   time. Select a summary to open another layer.
+
+### Fonts and effects
+
 - **Fonts**: the family summary on `font-family` lists the page's
   `--font-*` tokens, its own fonts, and installed and generic families, each
   drawn in its own face only when it is already loaded or installed, so
@@ -173,6 +115,9 @@ an excerpt and its source.
   a crosshair for the radial centre, repeating and the colour space. Images stay as they are. A
   value written with the `background` shorthand is changed as
   `background-image` only.
+
+### Grid tracks and resizing
+
 - **Grid tracks**: the summary on `grid-template-columns` and `-rows`
   lists the tracks (lengths, `fr`, `minmax()`, `repeat()`, line names), and
   the element shows its track lines: drag a line to resize the tracks beside
@@ -183,81 +128,10 @@ an excerpt and its source.
   classes, with live counts. The selection count stays visible beside
   the element name even when the name is long. Each edit applies to all
   selected elements in one undo step. Values that differ show `Mixed`.
-  On a changed row, **Apply to the rule** changes
-  the shared rule in place. It works in every **Edit** scope. Inspect
-  chooses the rule that supplies the property for all selected elements
-  in that state or inside that exact media or container query. You can
-  edit a breakpoint before the window reaches it. **Add to a rule** lists
-  rules in the same scope that match every selected element. Both actions
-  exclude media and container queries from base and standalone state edits, even at
-  matching widths. A query scope requires exactly that one enclosing query.
-  Layers and matching `@supports` blocks are fine. A failed or unverified
-  `@supports` excludes the rule. If no rule qualifies, you can still edit
-  each element. A Base edit names the unconditional declaration or says
-  there is no base rule. Your AI sees breakpoint overrides separately.
-  The button, pending changes
-  and attachment name the scope so your AI can find the right rule.
-  If the browser blocks access to a stylesheet, such as one from a font
-  CDN, you can still edit matching rules in readable sheets. Inspect
-  reports how many sheets it couldn't read and checks which elements
-  the edit affects. When another rule wins, you can edit those elements
-  individually.
   When you move or resize several elements, Inspect scales each element's
   value in its own unit, including `%`, `rem`, `fr` and `vw`. If it can't
   keep a unit, as with `auto`, `calc()` or other keywords, it uses pixels
   for that value and says so in the message.
-- **Show at this width**: in a width scope, this opens responsive mode at a
-  width where that breakpoint applies. Shift-click several cards first
-  to edit them together, or choose a rule or selector under **Target**.
-  If a card cannot be matched, Inspect reports how many are missing and
-  leaves the selection unchanged. Each edit joins the main window’s queue
-  as one undo step. Identical changes list all the cards together.
-- **Design here** in the footer closes Inspect, attaches pending edits and
-  opens a chooser. Draw a component before or after the selected element,
-  or inside it at the end of its content. Unavailable positions are disabled.
-- **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
-  editor, the palette or the handles, one step at a time, across
-  re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
-  page and the queue together. After you attach a change, undo affects only
-  the page. The attachment still carries the change.
-  Choose **Revert the change you sent** to queue a message asking your
-  assistant to put the previous value back. Inspect skips redo and explains
-  why if you switched elements, states or widths. In a text field, Ctrl+Z
-  undoes your typing instead.
-
-### Edit target: elements, a rule, or a selector
-
-Open **Target** below **Edit** to choose where the next property change goes.
-
-- **Selected elements** is the default. Each element gets its own preview.
-  Inspect groups matching changes in a `style-edit` message for your AI.
-- **A rule** shows the selector, stylesheet and enclosing conditions. You
-  can also pick a declaration under **Rules**. Each edit changes that rule
-  in place and sends a `style-rule-edit` message.
-- **A selector** lets you pick a suggested class or type CSS such as
-  `.card.featured`. Press Enter or choose **Use selector**. Invalid CSS
-  leaves the previous target in place. An exact rule in the current scope
-  gets a `style-rule-edit`. Otherwise Inspect previews a new rule and sends
-  `style-new-rule` with the declarations, scope, match count, up to 20
-  examples and a suggested location based on the page's stylesheets.
-  Each declaration includes the same notes as an individual edit,
-  including matching tokens.
-  When a source map identifies the file and line, Inspect includes them.
-  If the matching styles come from a generated sheet or utility layer,
-  Inspect suggests adding the rule to your project's own CSS file.
-
-The count covers every match. Inspect outlines up to 200 and checks all
-of them. A dashed amber outline means another declaration wins. Open
-**Target** to see which one. Your AI gets the count and up to 20 examples
-of overrides for each property. Choose **Edit individually** under **Selected
-elements** to resume individual edits.
-
-If the page reloads CSS before you attach a rule edit, Inspect checks
-whether it can still identify the rule. Rewriting the same inline stylesheet
-with identical text can preserve the rule edit. If the rule changes or
-disappears, Inspect tells you how many selected elements keep the preview.
-Your AI gets individual changes for those elements. Other matches stay
-under the page’s control.
 
 ### Grid areas
 
@@ -285,7 +159,7 @@ counts matching lines from the opposite edge. Inspect refuses a placement
 it cannot resolve. For a named span or a numbered occurrence of a name,
 use the placement fields. Dragging would lose the named placement.
 
-Drag an edge to resize the item or drag its middle to move it. The badge
+Drag an edge to resize the item or drag its middle to move it. The strip
 shows the CSS you'll get on release. Press Escape to cancel. One undo
 restores the whole drag. At the final line, keep the number or choose
 **To the end (-1)** to follow the grid if it grows. If the item fills a
@@ -431,16 +305,9 @@ The element keeps its space. Hiding is never queued or attached.
 Click the eye again, choose **Show all**, close Layers or close Inspect
 to restore visibility.
 
-### Move in the layout
+### Move previews
 
-Select one element in base scope. Look for the square grip near its
-top-left corner. Inspect tries the left gutter first and keeps the grip
-outside the selection and clear of nearby text where it can. Drag the
-grip or a Layers row to reorder siblings. The panel and quick palette fade
-while you drag. A line on the page marks the insertion point and a label
-beside the pointer names the destination, such as `before li#l3`. You can
-also drag the grip into another container. Release to drop or press Escape
-to cancel. The round move handle still offsets the element.
+See [Move an element](on-page-design/move.md) for the two handles and keyboard controls.
 
 Within the same flex or grid container, Inspect previews the move with CSS
 `order`. For every other move it hides the original in place and shows a
@@ -687,7 +554,7 @@ why. Your AI gets the same explanation with the edit.
 - Two different handles move an element. The round handle above or below the
   element offsets it and previews as a `transform`; your assistant is told
   to place it in the layout (margin, inset, grid or flex placement). The
-  square grip (see **Move in the layout**) changes its place in the
+  square grip (see [Move an element](on-page-design/move.md)) changes its place in the
   document order instead.
 - Layout moves work on one element at a time, in the base style.
 - You can edit 3D transforms visually. For matrices, edit the numbers in

@@ -35,6 +35,7 @@ func TestE2E_Inspect_Transform3DRing(t *testing.T) {
 		cdp.MouseEvent(input.MousePressed, h.X, h.Y, cdp.ButtonLeft, cdp.ClickCount(1)),
 		cdp.MouseEvent(input.MouseMoved, h.X-4, h.Y+24, cdp.ButtonLeft),
 		cdp.Poll(`__i.croot().querySelector('[data-rotation-angle]')?.textContent.startsWith('rotateY: ')`, nil),
+		inspectDragStrip("card", "rotateY"),
 		cdp.MouseEvent(input.MouseReleased, h.X-4, h.Y+24, cdp.ButtonLeft, cdp.ClickCount(1)),
 		cdp.Evaluate(computed, &after)))
 	require.NotEqual(t, before, after)

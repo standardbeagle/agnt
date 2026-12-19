@@ -1155,8 +1155,8 @@ describe('E7b: In-place rule edits', () => {
     t.win.document.body.style.cssText = 'container-name: card; container-type: inline-size';
     t.se.open(t.el('c1'));
     await tick();
-    const options = [...t.panel().querySelectorAll('option[value^="cq:"]')];
-    expect(options.map(o => o.textContent)).toEqual([scope, '@container other (min-width: 400px)', '@container (min-width: 200px)']);
+    const options = [...scopeChoices(t).querySelectorAll('[data-scope-choice^="cq:"]')];
+    expect(options.map(o => o.firstChild.textContent)).toEqual([scope, '@container other (min-width: 400px)', '@container (min-width: 200px)']);
     expect(options[0].disabled).toBe(false);
     expect(options[1].disabled).toBe(true);
     expect(options[1].title).toBe('No container named other around this element');
@@ -1267,11 +1267,9 @@ describe('Inspect pseudo-elements and cascade', () => {
     pseudo.cssText = 'content: "tag"; background-color: rgb(255, 0, 0); width: 39px';
     t.win.getComputedStyle = (node, scope) => scope === '::before' ? pseudo : computed(node);
     t.se.open(el);
-    const menu = t.panel().querySelector('#__devtool-style-scope');
-    expect(menu.querySelector('[value="::before"]').textContent).toBe('::before');
-    expect(menu.querySelector('[value="::after"]').textContent).toBe('Add ::after');
-    menu.value = '::before';
-    menu.dispatchEvent(new t.win.Event('change'));
+    expect(scopeChoices(t).querySelector('[value="::before"]').firstChild.textContent).toBe('::before');
+    expect(scopeChoices(t).querySelector('[value="::after"]').firstChild.textContent).toBe('Add ::after');
+    scopeChoices(t).querySelector('[value="::before"]').click();
     expect(t.se.getChanges()).toHaveLength(0);
     expect(t.se.extractComputedStyles(el).find(e => e.property === 'width').value).toBe('39px');
     expect(t.se.authoredSource(el, 'color', '', '::before').none).toBe(true);
@@ -1285,7 +1283,7 @@ describe('Inspect pseudo-elements and cascade', () => {
     expect(lines[1].querySelector('span').style.textDecoration).toBe('line-through');
     expect(lines[1].querySelector('span').textContent).toMatch(/^background-color:/);
     lines[0].click();
-    expect(t.panel().querySelector('[data-edit-target]').textContent).toContain('#c1::before');
+    expect(t.panel().querySelector('[data-scope-picker]').textContent).toContain('#c1::before');
     expect(t.se.getRuleEdits()).toHaveLength(0);
     t.se.editProperty('background-color', 'green');
     expect(t.se.getRuleEdits()[0].rule.style.backgroundColor).toBe('green');
@@ -1322,7 +1320,7 @@ describe('Inspect pseudo-elements and cascade', () => {
       #c1:focus-within { opacity: 0.5 }
     </style>`).replace('Card one', '<input id="check" type="checkbox">'));
     t.se.open(t.el('c1'));
-    const options = () => [...t.panel().querySelectorAll('#__devtool-style-scope option')].map(o => o.value);
+    const options = () => [...scopeChoices(t).querySelectorAll('[data-scope-choice]')].map(o => o.value);
     expect(options()).toContain(':focus-within');
     expect(options()).not.toContain(':checked');
     expect(options()).not.toContain(':disabled');
@@ -1356,26 +1354,28 @@ it('orders layers before specificity and reverses layer order for important rule
 });
 
 function typeTarget(t, selector) {
-  t.panel().querySelector('[data-edit-target]').click();
+  t.panel().querySelector('[data-scope-picker]').click();
   const input = t.panel().querySelector('[data-target-selector]');
   input.value = selector;
   input.dispatchEvent(new t.win.KeyboardEvent('keydown', {key: 'Enter'}));
 }
 
-describe('Edit target', () => {
+describe('Scope picker', () => {
   it('proposes common classes and pairs, validates input and flags every losing match', async () => {
     const t = await boot(PAGE);
     t.se.open(t.el('c1'));
     await tick();
     t.se.setSelection([t.el('c1'), t.el('c3')]);
-    const button = t.panel().querySelector('[data-edit-target]');
+    const button = t.panel().querySelector('[data-scope-picker]');
     expect(button.dataset.editTarget).toBe('elements');
+    expect(t.panel().querySelectorAll('[data-scope-picker]')).toHaveLength(1);
+    expect(t.panel().querySelector('#__devtool-style-scope')).toBeNull();
     typeTarget(t, '[');
     expect(t.panel().querySelector('[data-target-popover] [role="alert"]').textContent).toContain('Invalid');
     expect(button.dataset.editTarget).toBe('elements');
     const options = [...t.panel().querySelectorAll('[data-target-kind="selector"]')];
-    expect(options.map(b => b.textContent)).toEqual(expect.arrayContaining(['.card', 'div.card']));
-    options.find(b => b.textContent === '.card').click();
+    expect(options.map(b => b.firstChild.textContent)).toEqual(expect.arrayContaining(['.card', 'div.card']));
+    options.find(b => b.firstChild.textContent === '.card').click();
     expect(button.textContent).toContain('.card · 6 matches');
     expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(6);
     t.se.editProperty('padding', '20px');
@@ -1383,8 +1383,11 @@ describe('Edit target', () => {
     button.click();
     const sheet = t.panel().querySelector('[data-target-popover]');
     expect(sheet.querySelector('[data-ui-kit=toolbar]')).toBeNull();
+    expect(sheet.querySelector('[data-target-kind=elements]').textContent).toContain('Edits only these elements');
+    expect(sheet.querySelector('[data-scope-choice=":hover"]').textContent).toContain('pointer');
+    expect(sheet.querySelector('[data-target-kind=rule][aria-current=true]').textContent).toContain('Changes the .card rule for every match');
     expect([...sheet.querySelectorAll('h3')].map(h => h.textContent)).toEqual(
-      ['Selected elements', 'A selector', 'A rule', 'Overridden on']);
+      ['What to edit', 'A selector', 'A rule', 'Overridden on', 'Where to apply edits']);
     expect(sheet.querySelector('[data-popover-scroll]').textContent).toContain('#c6 wins');
     expect(sheet.querySelector('[data-target-kind=rule][aria-current=true]').textContent).toContain('✓ .card');
     t.panel().querySelector('#__devtool-style-attach-btn').click();
@@ -1417,7 +1420,7 @@ describe('Edit target', () => {
     t.se.open(t.win.document.querySelector('article'));
     await tick();
     typeTarget(t, '.item');
-    expect(t.panel().querySelector('[data-edit-target]').textContent).toMatch(/202 matches.*200 outlined/);
+    expect(t.panel().querySelector('[data-scope-picker]').textContent).toMatch(/202 matches.*200 outlined/);
     expect(t.root.querySelectorAll('[data-selection-outline]')).toHaveLength(200);
     t.se.editProperty('padding', '16px');
     t.panel().querySelector('#__devtool-style-attach-btn').click();
@@ -1454,7 +1457,7 @@ describe('Target resolution', () => {
     await tick();
     t.panel().querySelector('[data-cascade-button="padding"]').click();
     t.panel().querySelector('[data-cascade-rule=".card"]').click();
-    expect(t.panel().querySelector('[data-edit-target]').dataset.editTarget).toBe('rule');
+    expect(t.panel().querySelector('[data-scope-picker]').dataset.editTarget).toBe('rule');
     t.se.editProperty('padding', '25px');
     expect(findCardRule(t.win).style.padding).toBe('4px');
     t.panel().querySelector('[data-rule-utility-accept]').click();
@@ -1462,7 +1465,7 @@ describe('Target resolution', () => {
     expect(t.se.attachChanges().changes[0].overriddenBy).toMatchObject([
       {element:'#c3',selector:'inline style'}, {element:'#c6',selector:'#c6'}
     ]);
-    t.panel().querySelector('[data-edit-target]').click();
+    t.panel().querySelector('[data-scope-picker]').click();
     expect(t.panel().querySelector('[data-target-kind=rule][aria-current]').textContent).toContain('✓ .card');
     t.panel().querySelector('[data-target-kind="elements"]').click();
     t.se.editProperty('margin', '10px');
@@ -1477,10 +1480,10 @@ describe('Target resolution', () => {
     t.el('lead').parentElement.__vueParentComponent = {};
     t.se.open(t.el('lead'));
     await tick();
-    t.panel().querySelector('[data-edit-target]').click();
+    t.panel().querySelector('[data-scope-picker]').click();
     const choices = [...t.panel().querySelectorAll('[data-target-kind="selector"]')];
-    expect(choices.map(b => b.textContent)).toContain('.product');
-    choices.find(b => b.textContent === '.card').click();
+    expect(choices.map(b => b.firstChild.textContent)).toContain('.product');
+    choices.find(b => b.firstChild.textContent === '.card').click();
     t.se.editProperty('padding', '20px');
     expect(t.se.attachChanges().declarations[0].overriddenCount).toBe(22);
     t.el('lead').nextElementSibling.classList.remove('blocked');
@@ -1578,16 +1581,14 @@ describe('combined scopes', () => {
     t.se.open(t.el('c1'));
     await tick();
     await t.se._loadExtension('widths');
-    const menu = t.panel().querySelector('#__devtool-style-scope');
     function choose(value) {
-      menu.value = value;
-      menu.dispatchEvent(new t.win.Event('change'));
+      scopeChoices(t).querySelector('[value="' + value + '"]').click();
     }
     choose(':hover');
     t.se.editProperty('color', 'red');
     choose('mq:(min-width: 1024px)');
     const label = '@media (min-width: 1024px) · :hover';
-    expect(menu.selectedOptions[0].textContent).toBe(label);
+    expect(t.panel().querySelector('[data-scope-picker]').textContent).toContain(label);
     expect(t.se.editScopeLabel()).toBe(label);
     expect(t.el('c1').getAttribute('data-agnt-force-state')).toBe('conditional-hover');
     expect(t.el('__devtool_forced_state').textContent).toMatch(/^@media \(min-width: 1024px\) \{ .*padding: 8px/);
@@ -1620,11 +1621,9 @@ describe('combined scopes', () => {
     t.se.open(t.el('c1'));
     await tick();
     const key = 'cq:card|(min-width: 400px)';
-    expect(t.panel().querySelector('option[value="' + key + '"]')).toBeTruthy();
+    expect(scopeChoices(t).querySelector('[data-scope-choice="' + key + '"]')).toBeTruthy();
     t.se.setScope(key);
-    const menu = t.panel().querySelector('#__devtool-style-scope');
-    menu.value = '::before';
-    menu.dispatchEvent(new t.win.Event('change'));
+    scopeChoices(t).querySelector('[value="::before"]').click();
     expect(t.se.getChanges()).toHaveLength(0);
     expect(t.se.editScopeLabel()).toBe('@container card (min-width: 400px) · ::before');
     const rule = t.se.findSharedRule('margin-left').rule;
@@ -1688,12 +1687,12 @@ it('setScope replaces hover with a standalone container after a rule edit', asyn
 it('badges generated reset and utility rules without blocking authored rules', async () => {
   const t = await boot('<!doctype html><style>*,::before,::after{--tw-ring-offset-width:0px}.p-4{padding:1rem}</style><style>#c1{padding:24px}</style><div id="c1" class="p-4"></div>');
   t.se.open(t.el('c1'));
-  t.panel().querySelector('[data-edit-target]').click();
+  t.panel().querySelector('[data-scope-picker]').click();
   const dialog = t.panel().querySelector('[data-target-popover]');
   expect(dialog.querySelector('[data-popover-scroll]').scrollTop).toBe(0);
   expect([...dialog.querySelectorAll('[data-target-kind=rule]:disabled')].map(b => b.textContent).join(' ')).toMatch(/reset.*utility|utility.*reset/);
   expect(dialog.querySelector('[data-target-kind=rule]:enabled').textContent).toContain('#c1');
-  expect([...dialog.querySelectorAll('[data-target-kind=selector]')].map(n => n.textContent)).not.toContain('.p-4');
+  expect([...dialog.querySelectorAll('[data-target-kind=selector]')].map(n => n.firstChild.textContent)).not.toContain('.p-4');
   const selector = dialog.querySelector('[data-target-selector]');
   selector.value = '.p-4';
   selector.dispatchEvent(new t.win.KeyboardEvent('keydown', {key:'Enter'}));
@@ -1707,7 +1706,12 @@ it('badges generated reset and utility rules without blocking authored rules', a
 it('keeps an authored universal rule editable alongside generated classes', async () => {
   const t = await boot('<!doctype html><style>*,::before,::after{box-sizing:border-box}.p-4{--tw-x:1}</style><div id="c1" class="p-4"></div>');
   t.se.open(t.el('c1'));
-  t.panel().querySelector('[data-edit-target]').click();
+  t.panel().querySelector('[data-scope-picker]').click();
   const buttons = [...t.panel().querySelectorAll('[data-target-kind=rule]')];
   expect(buttons.find(b => b.textContent.includes('before')).disabled).toBe(false);
 });
+
+function scopeChoices(t) {
+  t.panel().querySelector('[data-scope-picker]').click();
+  return t.panel().querySelector('[data-target-popover]');
+}

@@ -141,10 +141,10 @@ main div{height:90px;width:140px;background:#eee}
 func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	page := `<!doctype html><html><head><style>body{margin:0;padding:40px 0} li{padding:4px 8px} #l2,#l3{width:65%}</style></head>
 <body><form id="steps"><ul id="list" style="margin:0;padding:0;list-style:none"><li id="l1">First step<input name="step" value="one"></li><li id="l2">Second step</li><li id="l3">Third step</li></ul></form></body></html>`
-	ctx := startInspectFixture(t, 1280, 800, page, "l3")
+	ctx := startInspectFixture(t, 1280, 600, page, "l3")
 	var ignored any
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor;
-	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x: 0, y: 0, w: 360}));
+	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x: 0, y: 0, w: 320}));
 	  se.open(cw.document.getElementById('l1'));
 	  // The panel now avoids wide selections on its own; pin it over the
 	  // element's top-left corner, the case this test is about.
@@ -171,28 +171,28 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
       return g.left < l.right && g.right > l.left && g.top < l.bottom && g.bottom > l.top;`, &overlaps)
 	require.False(t, overlaps, "the grip has room outside the selected item")
 	var prior string
-	evalJSON(ctx, t, `return __i.panel().style.opacity;`, &prior)
+	evalJSON(ctx, t, `return __i.panel().style.visibility;`, &prior)
 	var drop hitPoint
 	evalJSON(ctx, t, `return __i.at(__i.page('l3'), 0.5, 0.8);`, &drop)
 	require.NoError(t, cdp.Run(ctx,
 		input.DispatchMouseEvent(input.MousePressed, grip.X, grip.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1),
 		input.DispatchMouseEvent(input.MouseMoved, drop.X, drop.Y).WithButton(input.Left).WithButtons(1),
-		cdp.Poll(`__i.panel().style.opacity === '0.15' && __i.panel().style.pointerEvents === 'none' &&
-        __i.croot().querySelector('[data-layout-drop-label]')?.textContent === 'after li#l3 (last)' &&
+		cdp.Poll(`__i.croot().querySelector('[data-layout-drop-label]')?.textContent === 'after li#l3 (last)' &&
         !!__i.croot().querySelector('[data-layout-insertion]')`, nil, cdp.WithPollingTimeout(10*time.Second)),
+		inspectDragStrip("l1", "after li#l3"),
 		input.DispatchMouseEvent(input.MouseReleased, drop.X, drop.Y).WithButton(input.Left).WithClickCount(1),
 		cdp.Sleep(300*time.Millisecond)))
 	var result struct {
-		Opacity, Preview        string
+		Visibility, Preview     string
 		OriginalFirst, CopyLast bool
 		Values                  []string
 	}
 	evalJSON(ctx, t, `var cw = __i.cw(), list = __i.page('list'), copy = list.querySelector('[data-devtool-move-copy]');
-      return {Opacity: __i.panel().style.opacity, Preview: cw.__devtool_style_editor.getChanges()[0].preview,
+      return {Visibility: __i.panel().style.visibility, Preview: cw.__devtool_style_editor.getChanges()[0].preview,
         OriginalFirst: list.firstElementChild === __i.page('l1'),
         CopyLast: !!copy && copy.previousElementSibling === __i.page('l3') && !!copy.querySelector('input'),
         Values: new cw.FormData(__i.page('steps')).getAll('step')};`, &result)
-	require.Equal(t, prior, result.Opacity)
+	require.Equal(t, prior, result.Visibility)
 	require.Equal(t, "copy", result.Preview)
 	require.True(t, result.OriginalFirst)
 	require.True(t, result.CopyLast)

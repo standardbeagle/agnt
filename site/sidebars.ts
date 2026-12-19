@@ -117,6 +117,17 @@ const sidebars: SidebarsConfig = {
         'features/process-management',
         'features/reverse-proxy',
         'features/frontend-diagnostics',
+        {
+          type: 'category',
+          label: 'On-page design',
+          link: {type: 'doc', id: 'features/on-page-design'},
+          items: [
+            'features/on-page-design/element',
+            'features/on-page-design/rule',
+            'features/on-page-design/width',
+            'features/on-page-design/move',
+          ],
+        },
         'features/design-library',
         'features/chaos-engineering',
         'features/walkthroughs',

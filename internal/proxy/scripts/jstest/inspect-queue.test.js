@@ -244,9 +244,7 @@ const KINDS = [
     name: 'add ::before',
     setup() {},
     make(t) {
-      const menu = t.panel().querySelector('#__devtool-style-scope');
-      menu.value = '::before';
-      menu.dispatchEvent(new t.win.Event('change'));
+      scopeChoices(t).querySelector('[value="::before"]').click();
     },
     prop: 'content', scope: '::before', value: '""',
     shows: t => scoped(t).includes('::before { content: ""'),
@@ -255,10 +253,8 @@ const KINDS = [
     name: stateFirst ? 'hover then breakpoint' : 'breakpoint then hover',
     setup(t) {
       t.win.innerWidth = 768;
-      const menu = t.panel().querySelector('#__devtool-style-scope');
       for (const value of stateFirst ? [':hover', 'max'] : ['max', ':hover']) {
-        menu.value = value;
-        menu.dispatchEvent(new t.win.Event('change'));
+        scopeChoices(t).querySelector('[value="' + value + '"]').click();
       }
     },
     make: t => t.se.editProperty('padding', '30px'),
@@ -671,7 +667,7 @@ const KINDS = [
     name, isRuleEdit: true, targets: ['a', 'b', 'c'],
     prop: 'padding', scope: '', value: '20px',
     setup(t) {
-      t.panel().querySelector('[data-edit-target]').click();
+      t.panel().querySelector('[data-scope-picker]').click();
       if (name === 'rule target') {
         t.panel().querySelector('[data-target-kind="rule"]').click();
       } else {
@@ -1283,3 +1279,8 @@ it('rounds palette opacity only for display, including after undo', async () => 
   expect(field().value).toBe('0.6');
   expect(el.style.opacity).toBe('0.600000023');
 });
+
+function scopeChoices(t) {
+  t.panel().querySelector('[data-scope-picker]').click();
+  return t.panel().querySelector('[data-target-popover]');
+}

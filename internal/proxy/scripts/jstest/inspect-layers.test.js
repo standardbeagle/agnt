@@ -99,11 +99,11 @@ it('draws a horizontal insertion line and commits one drop on a sibling', async 
   send(destination, 'pointermove', 12);
   expect(panel.style.opacity).toBe(opacity);
   send(destination, 'pointermove', 65);
-  expect(panel.style.opacity).toBe('0.15');
+  expect(panel.style.visibility).toBe('hidden');
   expect(root.querySelector('[data-layout-drop-label]').textContent).toBe('after div#d (last)');
   const line = root.querySelector('[data-layout-insertion]');
   expect(line.style.top).toBe('130px');
-  expect(line.style.clipPath).toContain('200px');
+  expect(line.style.clipPath).toBe('');
   expect(line.style.height).toBe('2px');
   send(destination, 'pointerup', 65);
   expect(panel.style.opacity).toBe(opacity);

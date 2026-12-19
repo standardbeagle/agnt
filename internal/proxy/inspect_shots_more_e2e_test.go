@@ -192,7 +192,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		input.DispatchMouseEvent(input.MousePressed, grip.X, grip.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1),
 		input.DispatchMouseEvent(input.MouseMoved, (grip.X+drop.X)/2, (grip.Y+drop.Y)/2).WithButton(input.Left).WithButtons(1),
 		input.DispatchMouseEvent(input.MouseMoved, drop.X, drop.Y).WithButton(input.Left).WithButtons(1),
-		cdp.Poll(`!!__i.croot().querySelector('[data-layout-insertion]')`, nil, cdp.WithPollingTimeout(15*time.Second))))
+		cdp.Poll(`!!__i.croot().querySelector('[data-layout-insertion]') && !!__i.croot().querySelector('[data-drag-strip]')`, nil, cdp.WithPollingTimeout(15*time.Second))))
 	shot("13-layout-move-drag")
 	require.NoError(t, cdp.Run(ctx,
 		input.DispatchMouseEvent(input.MouseReleased, drop.X, drop.Y).WithButton(input.Left).WithClickCount(1),
@@ -203,7 +203,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	reopen("c1")
 	run(`var cw = __i.cw(), se = cw.__devtool_style_editor;
 	  se.addToSelection(cw.document.getElementById('c2')); se.addToSelection(cw.document.getElementById('c3'));
-	  se.setScope(':hover');`)
+	  __i.panel().querySelector('[data-scope-picker]').click();
+	  __i.panel().querySelector('[data-scope-choice=":hover"]').click();`)
 	run(`var row = __i.panel().querySelector('[data-property-row="box-shadow"]'); if (row) row.scrollIntoView({block: 'center'});`)
 	shot("15-hover-rule-scope")
 
@@ -244,7 +245,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	      r.bottom <= body.bottom - (list.scrollHeight - list.scrollTop > list.clientHeight + 1 ? 19 : 0);
 	  }
 	  function target(selector) {
-	    q('[data-edit-target]').click();
+	    q('[data-scope-picker]').click();
 	    const field = q('[data-target-selector]');
 	    field.value = selector;
 	    field.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
@@ -267,7 +268,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 			do(t, fmt.Sprintf(`if (se.isOpen()) se.close();
 			  w.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:900,y:20,w:520}));
 			  se.open(el(%q));`, id))
-			wait(t, `q('[data-edit-target]')`)
+			wait(t, `q('[data-scope-picker]')`)
 			show(t)
 		})
 	}
@@ -287,7 +288,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		wait(t, `root.querySelectorAll('[data-selection-outline]').length === 3 &&
 	      root.querySelectorAll('[data-target-overridden]').length === 1 &&
 	      root.querySelector('[data-target-overridden="#c3"]')`)
-		do(t, `q('[data-edit-target]').click();`)
+		do(t, `q('[data-scope-picker]').click();`)
 		wait(t, `q('[data-target-popover]')?.textContent.includes('#c3 wins')`)
 		do(t, `q('[data-target-popover] [data-popover-scroll]').lastElementChild.scrollIntoView({block:'nearest'});`)
 		wait(t, `inSheet(q('[data-target-popover] [data-popover-scroll]').lastElementChild)`)
@@ -316,7 +317,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		func() {
 			defer func() { require.NoError(t, cdp.Run(ctx, release)) }()
 			require.NoError(t, cdp.Run(ctx, input.DispatchMouseEvent(input.MouseMoved, end.X, end.Y).WithButton(input.Left).WithButtons(1)))
-			wait(t, `root.querySelector('[data-grid-place-badge]')?.textContent.includes('grid-column: 2 / 3')`)
+			wait(t, `root.querySelector('[data-drag-strip] [data-grid-place-badge]')?.textContent.includes('grid-column: 2 / 3')`)
 			viewShot(t, "17-grid-placement")
 		}()
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'grid-column')`, 1, &texts.Grid)
@@ -387,10 +388,11 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		saveShot(t, "22-cascade-rules")
 	})
 	review("23-before-scope", "c3", func(t *testing.T) {
-		do(t, `se.setScope('::before');
+		do(t, `q('[data-scope-picker]').click();
+          q('[data-scope-choice="::before"]').click();
           const typography = q('[data-section="Typography"]').firstElementChild;
           if (typography.getAttribute('aria-expanded') === 'false') typography.click();`)
-		wait(t, `q('#__devtool-style-scope').value === '::before' &&
+		wait(t, `q('[data-scope-picker]').textContent.includes('::before') &&
           q('#__devtool-style-content').scrollTop === 0 && q('#__devtool-style-content').firstChild.placeholder === 'Find a property' &&
 	      q('[data-property-control="font-weight"] input[type=number]')?.value === '700'`)
 		saveShot(t, "23-before-scope")

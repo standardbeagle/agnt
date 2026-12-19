@@ -36,6 +36,7 @@ func TestE2E_Inspect_GridAreas(t *testing.T) {
 			cdp.MouseEvent(input.MouseMoved, a.X, a.Y),
 			cdp.MouseEvent(input.MousePressed, a.X, a.Y, cdp.ButtonLeft, cdp.ClickCount(1)),
 			cdp.MouseEvent(input.MouseMoved, b.X, b.Y, cdp.ButtonLeft),
+			inspectDragStrip("grid", "grid-template-areas"),
 			cdp.MouseEvent(input.MouseReleased, b.X, b.Y, cdp.ButtonLeft, cdp.ClickCount(1))))
 	}
 

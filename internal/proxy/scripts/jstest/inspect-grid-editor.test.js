@@ -1001,7 +1001,7 @@ it('keeps disabled tracks through a reorder, reopen and undo', async () => {
   expect(find('toggle="1"').getAttribute('aria-checked')).toBe('false');
 });
 
-it('moves a covering sheet and passes through only during the covered portion of a boundary drag', async () => {
+it('keeps the grid sheet and scroll while showing live track sizes in the strip', async () => {
   const t = await boot();
   const el = t.el('lenFr');
   el.getBoundingClientRect = () => ({left:0,top:100,right:1024,bottom:600,width:1024,height:500});
@@ -1025,13 +1025,16 @@ it('moves a covering sheet and passes through only during the covered portion of
     {bubbles:true, composed:true, clientX:x, clientY:250}));
   pointer('pointerdown', 200, t.overlay().querySelector('[data-grid-boundary="0"]'));
   pointer('pointermove', 800);
-  expect(panel.style.opacity).toBe('0.35');
-  expect(panel.style.pointerEvents).toBe('none');
+  const strip = () => panel.parentNode.querySelector('[data-drag-strip]');
+  const sheet = t.popover();
+  expect(panel.style.visibility).toBe('hidden');
+  expect(strip().textContent).toContain('grid-template-columns');
+  expect(strip().querySelector('button').textContent).toBe('Undo');
+  const first = strip().textContent;
   pointer('pointermove', 450);
-  expect(panel.style.opacity).toBe('0.92');
-  expect(panel.style.pointerEvents).toBe('');
-  pointer('pointermove', 800);
+  expect(strip().textContent).not.toBe(first);
   pointer('pointercancel', 800);
-  expect(panel.style.opacity).toBe('');
-  expect(panel.style.pointerEvents).toBe('');
+  expect(panel.style.visibility).toBe('');
+  expect(strip()).toBeNull();
+  expect(t.popover()).toBe(sheet);
 });

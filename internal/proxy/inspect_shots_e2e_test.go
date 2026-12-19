@@ -83,13 +83,13 @@ func TestE2E_Inspect_EditorShots(t *testing.T) {
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
 	  se.open(cw.document.getElementById('c1'));
 	  setTimeout(function(){ ['c2','c3'].forEach(function(id){ if (se.addToSelection) se.addToSelection(cw.document.getElementById(id)); }); }, 300); })()`, &ignored),
-		cdp.Sleep(900*time.Millisecond)))
+		cdp.Poll(`__i.panel()?.querySelector('[data-scope-picker]')?.textContent.includes('3 matches')`, nil)))
 	shot("06-multi-select")
 }
 
 // TestE2E_Inspect_EditorPopoversStayInPanel opens the font, shadow, gradient
 // and grid editors at panel widths 320 and 360, and requires each popover
-// inside the panel's content box (below the title bar and Edit row) and the
+// inside the panel's content box (below the title bar and Scope row) and the
 // viewport (§5).
 func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 	skipIfNoBrowser(t)

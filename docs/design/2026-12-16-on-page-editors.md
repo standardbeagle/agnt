@@ -223,15 +223,17 @@ Undo walks `subs` in reverse.
 - **Ctrl/Cmd+A** opens the same chooser with the tag and every class ticked, but only while focus is in the panel and not in a text field.
 - **Cap.** The selection is capped at 200. Adding beyond that is refused with a count.
 
-### Edit target: elements, a rule, or a selector
+### Scope picker
 
-**Target** sits below **Edit**. Changing it leaves the selection intact. Re-select starts with **Selected elements**.
+One **Scope** button displays the condition, target, match count and override count. Its sheet groups **What to edit** and **Where to apply edits**. Give each option a short hint about the affected elements, condition or reason it is unavailable. The Where shortcut moves focus to the first condition. Changing the target leaves the selection intact. Re-select starts with **Selected elements**.
+
+Task guides cover [one element](../../site/docs/features/on-page-design/element.md), [rules and selectors](../../site/docs/features/on-page-design/rule.md), [widths, states and containers](../../site/docs/features/on-page-design/width.md) and [moves](../../site/docs/features/on-page-design/move.md).
 
 - **Selected elements** sends the per-element changes grouped as `style-edit`.
 - **A rule** picks a readable CSSRule by selector, sheet and enclosing conditions from the candidates or a row's **Rules** view. Row edits use that rule's identity and send `style-rule-edit`. Changing scope clears a pinned rule.
 - **A selector** accepts a shared class, a component anchor or repeated class, a tag and class, or typed CSS. Validate with `document.querySelectorAll` before changing the target. An exact normalized selector in the chosen scope uses the existing rule. Otherwise insert a `new-rule` preview in the scoped target sheet. It sends `style-new-rule` with the selector, scope, declarations, match count, the first 20 members and placement advice. Use the first match's winning declaration or the readable rule covering the most matches. Name its sheet and use a mapped source location when available. If the sheet contains generated styles or a utilities layer, direct the AI to the project's own CSS file and explain why. A mapping to a Tailwind directive also disqualifies the placement. Without evidence, suggest the component's styles without naming a file.
 
-Show the full count and outline the first 200 matches, explicitly reporting the limit. Check every match after editing and at Attach. Mark losing matches with dashed amber outlines and list the winners in Target. Each declaration in both rule attachments includes `overriddenCount` and up to 20 `overriddenBy` entries with element, selector and sheet. Undo, redo and resets operate on the same declaration snapshots as in-place edits.
+Show the full count and outline the first 200 matches, explicitly reporting the limit. Check every match after editing and at Attach. Mark losing matches with dashed amber outlines and list the winners in Scope. Each declaration in both rule attachments includes `overriddenCount` and up to 20 `overriddenBy` entries with element, selector and sheet. Undo, redo and resets operate on the same declaration snapshots as in-place edits.
 
 ### Where an edit goes
 
@@ -261,7 +263,7 @@ The page then shows what the source change will do: elements where a stronger ru
 
 ### Rule edits in state, @media and @container scopes
 
-**Edit** sets the scope for per-element changes and both rule actions. **Apply to the rule** edits the readable declaration that wins in that scope for every selected element. **Add to a rule** lists matching rules in the same scope. Both use the resolved selector after CSS nesting. When no such rule exists, keep the per-element scoped preview. If a stylesheet cannot be read, explain why its rules are unavailable.
+**Scope** sets the scope for per-element changes and both rule actions. **Apply to the rule** edits the readable declaration that wins in that scope for every selected element. **Add to a rule** lists matching rules in the same scope. Both use the resolved selector after CSS nesting. When no such rule exists, keep the per-element scoped preview. If a stylesheet cannot be read, explain why its rules are unavailable.
 
 - Compare the whole enclosing chain for both actions. Base and standalone state edits require zero media or container queries, even when a query currently matches. A media or container edit requires exactly one query matching the chosen scope. An additional query, even an identical one, disqualifies the rule. Ignore layers. Ignore matching `@supports` blocks for single scopes only. A failed or unverified `@supports` disqualifies the rule. For a Base per-element edit, name the unconditional declaration or say that no base rule sets the property. Report winning media rules separately under `overridden at`.
 - In a state scope, the state must occur on the compound matching the element. Remove that pseudo-class for matching and keep it for specificity. An ancestor's state or a different state does not qualify. Refresh the forced-state view from the edited rule.
@@ -270,7 +272,7 @@ The page then shows what the source change will do: elements where a stronger ru
 
 #### Combining a condition with a state or pseudo-element
 
-**Edit** retains the other part when choosing one query and one selector suffix in either order. A second query replaces the first, and a second suffix replaces the first. The menu offers removal of either part and **Base style** clears both. Freeze the current-window breakpoint when first selected. Store the query first in every ledger, history record and frame message, for example `@media (min-width: 1024px) · :hover`. Only the condition goes to the widths parser or `matchMedia`. Only the pseudo-element goes to `getComputedStyle`.
+**Scope** retains the other part when choosing one query and one selector suffix in either order. A second query replaces the first, and a second suffix replaces the first. The menu offers removal of either part and **Base style** clears both. Freeze the current-window breakpoint when first selected. Store the query first in every ledger, history record and frame message, for example `@media (min-width: 1024px) · :hover`. Only the condition goes to the widths parser or `matchMedia`. Only the pseudo-element goes to `getComputedStyle`.
 
 Require the exact enclosing query and a direct suffix on the resolved subject for both rule actions and source attribution. Reject additional enclosing conditions. Check every selected element for state eligibility and container ancestry before switching scopes. Explain a refusal and keep the previous scope. Wrap the real selector and the forced preview in the same native query in each document. A conditional force must never activate an unconditional forced preview outside that query. The AI receives `applies: write it in a :hover rule inside @media (min-width: 1024px) for this element`.
 
@@ -314,7 +316,7 @@ Undo, redo, row reset, Reset All, re-selection and Attach preserve the scope. Re
 
 ### Generated boxes and additional states
 
-**Edit** offers `::before` and `::after`. Read computed styles with the pseudo-element argument. For absent boxes (content is `none` or `normal`), **Add** first queues `content: ""` on just the elements missing that box. Undo and reset treat it like any other property.
+**Scope** offers `::before` and `::after`. Read computed styles with the pseudo-element argument. For absent boxes (content is `none` or `normal`), **Add** first queues `content: ""` on just the elements missing that box. Undo and reset treat it like any other property.
 
 The quick palette hides in pseudo-element scopes. Property search stays at the top of the panel. Use the originating element for selection and the complete selector for source advice. A rule must end in the selected pseudo-element and meet the same enclosing-condition checks as a state. Preview with the scoped element selector followed by `::before` or `::after`. Both formatters show `(::before)` and `applies: only the ::before pseudo-element; write it in a ::before rule for this element`, with the corresponding wording for `::after`.
 
@@ -322,7 +324,7 @@ Offer **Focus within** for elements with a focusable descendant, **Checked** for
 
 ### Row cascade
 
-Each property's 24px **Rules** button opens a kit popover. Use the same readable stylesheet walk, scope checks and precedence comparison as rule edits. Mark the first declaration **wins**. Strike through only the overridden declarations. Keep source locations readable and style eligible rows as buttons. Include selector, value, priority, sheet, enclosing queries and layers, inheritance source and the number of unreadable sheets. Selecting an eligible declaration sets **Target** to its rule. The next property edit changes it.
+Each property's 24px **Rules** button opens a kit popover. Use the same readable stylesheet walk, scope checks and precedence comparison as rule edits. Mark the first declaration **wins**. Strike through only the overridden declarations. Keep source locations readable and style eligible rows as buttons. Include selector, value, priority, sheet, enclosing queries and layers, inheritance source and the number of unreadable sheets. Selecting an eligible declaration sets **Scope** to its rule. The next property edit changes it.
 
 ### Grouping, so a 200-element edit is one message, not 200
 
@@ -673,7 +675,7 @@ The width is chosen and then verified.
 
 ### Breakpoint ladder and width summaries
 
-Inspect loads the `widths` extension on opening the panel. Below Edit, the ladder
+Inspect loads the `widths` extension on opening the panel. Below Scope, the ladder
 marks the current width and shows the primary element’s value source for the
 focused or clicked property (initially padding; a click anywhere in a row
 counts, including its editor buttons). Reset to padding on a new element.
@@ -811,13 +813,14 @@ Children so the final row can scroll fully into view.
 
 Transition and animation expand one enabled layer at a time. Empty line-name fields open with **+ Line names**. Keyframes separates the AI request from applying a shared live change. The timeline uses one playhead slider and a labelled stop selector. The grid placement CSS footer submits through the same placement checks as the line controls.
 
-Highlight the current width and show the original and edited values for the corresponding scope. The Target sheet highlights the chosen rule by CSS rule identity. Generated utilities and preflight resets carry their reason for being unavailable. The full stylesheet location remains in the tooltip.
+Highlight the current width and show the original and edited values for the corresponding scope. The Scope sheet highlights the chosen rule by CSS rule identity. Generated utilities and preflight resets carry their reason for being unavailable. The full stylesheet location remains in the tooltip.
 
 ### Sizing and placement
 
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
-**Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. On opening tracks, areas or placement over a grid, compare both sides above and below the grid, minimising intersection while retaining 240px of sheet height when possible. **Move left** and **Move right** let the user override placement. Shift overlay labels clear of the panel. During handle drags the panel has 0.92 opacity, dropping to 0.35 with pointer events passing through inside the overlap. Restore the panel on release or cancellation.
+**Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. On opening tracks, areas or placement over a grid, compare both sides above and below the grid, minimising intersection while retaining 240px of sheet height when possible. **Move left** and **Move right** let the user override placement. Shift overlay labels clear of the panel.
+**Handle drags.** Keep the panel and open editor sheet mounted but hidden. On the docked edge show a strip up to 56 CSS pixels wide, clear of the dragged box. Show the live preview value for resize, offset, grid tracks, gaps, areas, placement, clip points and 3D rotation, or the destination for a layout move. Undo in the strip cancels the current preview. Release commits through the existing editor. Pointer cancellation, Escape and window blur roll back the preview. Restore position, size, scroll and the same open sheet in either case. If neither end of the dock can fit the values and Undo clear of the element, cancel the preview and explain how to make space. These gestures use the existing edit kinds and scope keys.
 
 **Launcher.** Map the live launcher rectangle into the page viewport. When the panel spans its horizontal position, reserve 8px above the launcher, including during sheet growth, moves and resizing.
 
@@ -840,13 +843,13 @@ Highlight the current width and show the original and edited values for the corr
 
 **On-page handles.** Grid placement, Grid areas, Keyframes, clip points and 3D rotation keep the selection outline and hide the selected element’s resize, offset and layout controls. Closing the editor or changing selection restores the applicable controls. Grid line numbers sit outside the grid. Placement handles start 4px beyond the item. Small boxes and list items use four 6px corners and a 14px layout grip. The rotation radius is 45% of the shorter side, clamped to 44–76px.
 
-**Editor sheets.** Edit target, shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and the font picker fill the panel content box. Cascade fits its contents up to that limit. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. Panel and sheet bodies use thin scrollbars and a 20px fade at each edge with more than 1px left to scroll. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
+**Editor sheets.** Scope, shadow, gradient, grid tracks, filter, transform, motion, keyframes, grid areas, grid placement, clipping, gradient masks and the font picker fill the panel content box. Cascade fits its contents up to that limit. Each sheet has one **Close** button in its header. The body scrolls independently with `overscroll-behavior: contain`. Panel and sheet bodies use thin scrollbars and a 20px fade at each edge with more than 1px left to scroll. The panel and popover roots show a 2px primary outline only for keyboard focus with `:focus-visible`.
 
 Grid areas has two tabs. **Areas** contains names, the matrix and edge controls, with **CSS** in the footer. **Children** contains the assignment list, with **Assign children** in the footer.
 
 **Anchored menus.** The unit menu opens below its anchor when it fits, then tries above. If neither fits, the menu uses the content height with **← Back** in place of Close. The font picker keeps Back and Close in a single 40px header. The unit list stays 72–96px wide and aligns to the trigger’s right edge within the content box. Measure its height at that width.
 
-Before placing, the function reveals the anchor: it opens the folded section or the folded defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Edit row:
+Before placing, the function reveals the anchor: it opens the folded section or the folded defaults that hold it and scrolls it into the content box. A menu never covers the title bar or the Scope row:
 - an anchor above the content box (the title bar's Select matching button) opens its menu at the top of the content box;
 - an anchor below it opens its menu at the bottom;
 - an anchor that still has no box opens a sheet over the content.
@@ -871,7 +874,7 @@ For longer values:
 - the title holds the whole value.
 
 For the panel:
-- every open menu and popover is inside both the viewport and the panel's content box (never over the title bar or Edit row). This includes the shadow, gradient, grid and font popovers, each opened at a panel width of 320;
+- every open menu and popover is inside both the viewport and the panel's content box (never over the title bar or Scope row). This includes the shadow, gradient, grid and font popovers, each opened at a panel width of 320;
 - no row overflows.
 
 `TestE2E_Inspect_PopoversStayInThePanel` opens every popover kind (font picker, unit menu, shadow, gradient, grid, grid areas, Select matching, filter, transform and motion) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover must lie inside the content box. Check unit menus for a width of 72–96px and other popovers for matching horizontal edges within 1px. Against the editor before the reveal fix, the folded case fails.
@@ -959,7 +962,7 @@ Copy/paste and align/distribute come first if asked for.
 
 The grip minimises overlap with siblings and text-bearing elements sampled at the corners and centre. The quick palette uses the strict clear-space checks and dock in §5.
 
-- Once the grip or a Layers row travels 3 px, fade the panel and quick palette to 0.15 opacity and disable pointer events on both. Restore both on drop or cancellation. Keep the insertion line off the panel. A label beside the pointer names the destination, such as `before li#l3`, `after li#l2 (last)` or `into ul#list`.
+- Once the grip or a Layers row travels 3 px, show the drag strip and fade the quick palette to 0.15 opacity with pointer events disabled. Restore both on drop or cancellation. The strip names the destination, such as `before li#l3`, `after li#l2 (last)` or `into ul#list`.
 - A 2 px line marks the near or far edge of the sibling under the pointer. Use the horizontal midpoint for a flex row or side-by-side items and the vertical midpoint for stacked items. Escape cancels.
 - A different parent must be a container in the same document, outside the moved subtree. Refuse void and replaced elements, SVG, form controls such as select and textarea, and agnt UI.
 

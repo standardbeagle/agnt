@@ -791,7 +791,7 @@
       var root = inTree ? tree.getRootNode() : document;
       var hit;
       if (inTree) {
-        // The faded panel no longer participates in pointer hit testing.
+        // The hidden panel no longer participates in pointer hit testing.
         for (var i = 0; i < tree.children.length; i++) {
           var bounds = tree.children[i].getBoundingClientRect();
           if (x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom) {
@@ -844,24 +844,16 @@
       };
     }
 
-    // The panel is translucent. Cut its intersection out of the line even
-    // when the insertion edge extends past both sides of the panel.
-    function clipLine(line, point) {
-      var panel = host.panel().getBoundingClientRect();
-      var l = Math.max(0, panel.left - point.x), r = Math.min(point.width, panel.right - point.x);
-      var t = Math.max(0, panel.top - point.y), b = Math.min(point.height, panel.bottom - point.y);
-      line.style.clipPath = l < r && t < b ?
-        'polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,' +
-        l + 'px ' + t + 'px,' + r + 'px ' + t + 'px,' + r + 'px ' + b + 'px,' +
-        l + 'px ' + b + 'px,' + l + 'px ' + t + 'px)' : '';
-    }
-
     function drag(el, start, last, release, row) {
       if (cancelDrag) cancelDrag();
-      var line, point, hint, dim;
+      var line, point, dim, strip;
       function update(e) {
         if (!line && Math.abs(e.clientX - start.clientX) + Math.abs(e.clientY - start.clientY) < 3) return;
         if (!line) {
+          strip = host.dragStrip(host.visualTarget(el), 'Move ' + dropName(el), cancel);
+          // Check a captured release over Undo before committing the drop.
+          window.removeEventListener('pointerup', finish, true);
+          window.addEventListener('pointerup', finish, true);
           host.setSurfacesPassThrough(true, '0.15');
           // A transient animation leaves the authored inline style untouched.
           if (el.animate) dim = el.animate([{ opacity:0.4 }, { opacity:0.4 }], { duration:1000, iterations:Infinity });
@@ -871,20 +863,12 @@
           var mount = host.panel().getRootNode();
           if (mount === document) mount = document.body;
           mount.appendChild(line);
-          hint = document.createElement('div');
-          hint.setAttribute('data-layout-drop-label', '');
-          hint.style.cssText = 'position:fixed;pointer-events:none;z-index:' + host.SE_Z.critical +
-            ';background:#1e293b;color:white;border-radius:4px;padding:4px 7px;font:12px/16px sans-serif;white-space:nowrap;max-width:80vw;overflow:hidden;text-overflow:ellipsis';
-          mount.appendChild(hint);
+          strip.value.dataset.layoutDropLabel = '';
         }
         point = dropPoint(el, e, !!row);
-        hint.style.display = line.style.display = point ? 'block' : 'none';
+        strip.update(point ? point.text : 'No destination');
+        line.style.display = point ? 'block' : 'none';
         if (!point) return;
-        hint.textContent = point.text;
-        hint.style.left = Math.max(0, Math.min(e.clientX + 12, window.innerWidth - hint.offsetWidth)) + 'px';
-        hint.style.top = (e.clientY + 12 + hint.offsetHeight > window.innerHeight ?
-          e.clientY - hint.offsetHeight - 12 : e.clientY + 12) + 'px';
-        clipLine(line, point);
         line.style.left = point.x + 'px';
         line.style.top = point.y + 'px';
         line.style.width = point.width + 'px';
@@ -903,9 +887,10 @@
         if (line) {
           if (dim) dim.cancel();
           line.remove();
-          hint.remove();
           host.setSurfacesPassThrough(false);
+          strip.end();
         }
+        window.removeEventListener('blur', cancel);
         window.removeEventListener('pointermove', update, true);
         window.removeEventListener('pointerup', finish, true);
         window.removeEventListener('pointercancel', cancel, true);
@@ -913,6 +898,7 @@
         cancelDrag = null;
       }
       cancelDrag = cancel;
+      window.addEventListener('blur', cancel);
       window.addEventListener('pointermove', update, true);
       window.addEventListener('pointerup', finish, true);
       window.addEventListener('pointercancel', cancel, true);

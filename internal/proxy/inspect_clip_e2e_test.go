@@ -31,6 +31,7 @@ func TestE2E_Inspect_ClipAndMask(t *testing.T) {
 	require.NoError(t, cdp.Run(ctx,
 		input.DispatchMouseEvent(input.MousePressed, p.X, p.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1),
 		input.DispatchMouseEvent(input.MouseMoved, p.X+20, p.Y+10).WithButton(input.Left).WithButtons(1),
+		inspectDragStrip("card", "clip-path"),
 		input.DispatchMouseEvent(input.MouseReleased, p.X+20, p.Y+10).WithButton(input.Left).WithClickCount(1),
 		cdp.Evaluate(computed+".clipPath", &clip),
 		cdp.Evaluate(computed+".maskImage", &before)))
