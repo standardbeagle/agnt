@@ -750,6 +750,9 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 		p.Counts["headerDiscoveryCut"]++
 	}
 	p.Sheets.Refs, p.Sheets.RefsCut = sheets.Refs, sheets.RefsCut
+	if v.measureBaselines {
+		v.locatePrerequisites(ctx, p, headers, world)
+	}
 	if n := boundStoredStates(p); n > 0 {
 		v.stateNote(obs.URL, fmt.Errorf("enriched CSS state reading exceeds budget (%d bytes)", n))
 	}
@@ -829,4 +832,44 @@ func (v *designVisitor) evaluateStates(ctx context.Context, world stateWorld, sc
 		v.stateNote(path, fmt.Errorf("omitted CSS state result (%d bytes)", p.Oversize))
 	}
 	return p
+}
+
+// Unmatched selectors never appear in getMatchedStylesForNode. Use the
+// live CSSOM declaration and only report a line for a unique authored
+// selector in an unambiguous sheet, within the same bounded read budget.
+func (v *designVisitor) locatePrerequisites(ctx context.Context, p *designlib.StatesPage, h *stateSheets, world stateWorld) {
+	byURL, _ := h.snapshot(world.frame)
+	cache := map[string]string{}
+	budget := stateReadBudget{retain: maxSheetText, work: maxSheetText}
+	scans := 64
+	for _, variant := range p.Variants {
+		for i := range variant.Records {
+			w := &variant.Records[i].StateWitness
+			if w.Requires == "" || w.Source == "" {
+				continue
+			}
+			raw := w.Source
+			w.Source = sourceFile(raw)
+			if scans <= 0 || w.Selector == "" || len(byURL[raw]) != 1 {
+				continue
+			}
+			scans--
+			text, seen := cache[raw]
+			if !seen {
+				err := cdp.Run(ctx, cdp.ActionFunc(func(c context.Context) error {
+					var err error
+					text, err = readStateSheet(byURL[raw], &budget, func(id css.StyleSheetID) (string, error) { return css.GetStyleSheetText(id).Do(c) })
+					return err
+				}))
+				if err != nil {
+					text = ""
+				}
+				cache[raw] = text
+			}
+			before, after, ok := strings.Cut(text, w.Selector)
+			if ok && !strings.Contains(after, w.Selector) && strings.HasPrefix(strings.TrimSpace(after), "{") {
+				w.Line = int64(strings.Count(before, "\n") + 1)
+			}
+		}
+	}
 }

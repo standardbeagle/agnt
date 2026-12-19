@@ -116,6 +116,20 @@ describe('design-lib extract', () => {
     expect(primaries[0].family).not.toBe(primaries[1].family);
   });
 
+  it('keeps active navigation links together and names button modifiers', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<nav><a href="/" aria-current="page" class="nav__link" style="padding:8px;background:white">Start</a>' +
+      '<a href="/next" class="nav__link" style="padding:8px">Next</a></nav><button class="btn btn--sm btn--ghost" style="padding:2px">Small</button>' +
+      '<a class="btn btn--link" href="/more" style="color:red">More</a>');
+    const items = win.__devtool_designlib.extract({ignoreLayout:true}).components;
+    const links = items.filter(c => c.name === 'nav__link');
+    expect(links).toHaveLength(2);
+    expect(links.every(c => c.kind === 'link' && c.family === links[0].family)).toBe(true);
+    expect(items.find(c => c.modifiers?.includes('btn--sm')).modifiers).toEqual(['btn--ghost','btn--sm']);
+    expect(items.find(c => c.modifiers?.includes('btn--link')).kind).toBe('button');
+  });
+
   it('a link and a button that look alike are one button family', () => {
     const win = boot();
     win.document.querySelector('main').insertAdjacentHTML('beforeend', '<a class="btn btn-primary" href="/buy">Buy</a>');

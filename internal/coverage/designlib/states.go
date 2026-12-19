@@ -92,19 +92,23 @@ type MediaCondition struct {
 // Rule is an index in the containing page's (or summary's) RuleKeys table.
 // Each All is one conjunction. Separate witnesses are alternatives.
 type StateWitness struct {
-	Requires      string                 `json:"requires,omitempty"`
-	Candidate     string                 `json:"candidate,omitempty"`
-	Contexts      map[string]ContextPath `json:"contexts,omitempty"`
-	Rule          int                    `json:"rule"`
-	Selector      string                 `json:"selector"`
-	All           []StateAssignment      `json:"all,omitempty"`
-	AtHash        string                 `json:"atHash,omitempty"`
-	At            []string               `json:"at,omitempty"`
-	PseudoElement string                 `json:"pseudoElement,omitempty"`
-	SelectorIndex int64                  `json:"selectorIndex,omitempty"`
-	AtTruncated   bool                   `json:"atTruncated,omitempty"`
-	Media         []MediaCondition       `json:"media,omitempty"`
-	Confidence    string                 `json:"confidence,omitempty"`
+	Declaration    string                 `json:"declaration,omitempty"`
+	Source         string                 `json:"source,omitempty"`
+	Line           int64                  `json:"line,omitempty"`
+	SubjectClasses []string               `json:"subjectClasses,omitempty"`
+	Requires       string                 `json:"requires,omitempty"`
+	Candidate      string                 `json:"candidate,omitempty"`
+	Contexts       map[string]ContextPath `json:"contexts,omitempty"`
+	Rule           int                    `json:"rule"`
+	Selector       string                 `json:"selector"`
+	All            []StateAssignment      `json:"all,omitempty"`
+	AtHash         string                 `json:"atHash,omitempty"`
+	At             []string               `json:"at,omitempty"`
+	PseudoElement  string                 `json:"pseudoElement,omitempty"`
+	SelectorIndex  int64                  `json:"selectorIndex,omitempty"`
+	AtTruncated    bool                   `json:"atTruncated,omitempty"`
+	Media          []MediaCondition       `json:"media,omitempty"`
+	Confidence     string                 `json:"confidence,omitempty"`
 }
 
 type StateTemplate struct {
@@ -660,6 +664,16 @@ func validSelector(text string) bool {
 }
 
 func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) bool {
+	r.Source = StateText(r.Source, 512)
+	r.Declaration = StateText(r.Declaration, 512)
+	if len(r.SubjectClasses) > 32 || r.Line < 0 {
+		return false
+	}
+	for _, name := range r.SubjectClasses {
+		if !boundedText(name, 200) {
+			return false
+		}
+	}
 	if !boundedText(r.Requires, 180) || !boundedText(r.Candidate, MaxSelectorLen) {
 		return false
 	}

@@ -8,10 +8,12 @@ import (
 
 type matrixFinding struct {
 	Finding
-	Links                          []matrixLink
-	Severity, Title, Description   string
-	State, Selector, Before, After string
-	Primary                        matrixLink
+	Links                        []matrixLink
+	Severity, Title, Description string
+	State, Selector              string
+	Primary                      matrixLink
+	BaseCell, StateCell          matrixCell
+	Subject                      string
 }
 
 func shotURL(record Evidence) string {
@@ -24,9 +26,14 @@ func shotURL(record Evidence) string {
 // A report can coalesce many pairs, including both an existing variant
 // and a synthetic modifier. Show a direct example when possible. Keep
 // every original evidence link and the precise claim in the disclosure.
-func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Evidence, id string) matrixFinding {
+func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Evidence, component Component) matrixFinding {
+	id := component.Family
 	card := matrixFinding{Finding: f, Severity: "Review", Title: strings.ReplaceAll(f.Kind, "_", " "), Description: f.Message, Selector: f.Rule}
 	selected := -1
+	uses := map[string]int{}
+	for _, v := range component.Variants {
+		uses[v.FP] = v.Uses
+	}
 	for _, i := range f.Evidence {
 		link := matrixLink{Label: fmt.Sprintf("#%d", i+1), Href: fmt.Sprintf("?matrix=%s#record-%d", id, i+1)}
 		card.Links = append(card.Links, link)
@@ -37,7 +44,10 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 		if f.Kind == "forced_colours" && (e.Assignment.Value("media.forced-colors") != "active" || e.Assignment.Value("self.keyboard-focus") != "on") {
 			continue
 		}
-		if selected < 0 || len(records[selected].Assignment) == 0 || (f.Kind == "contrast" && len(e.Assignment) < len(records[selected].Assignment)) {
+		if f.Kind == "no_visible_focus" && len(e.Assignment) == 0 {
+			continue
+		}
+		if selected < 0 || f.Kind == "no_visible_focus" && uses[e.Example.BaseFP] > uses[records[selected].Example.BaseFP] || len(records[selected].Assignment) == 0 || (f.Kind == "contrast" && len(e.Assignment) < len(records[selected].Assignment)) {
 			selected, card.Primary = i, link
 		}
 	}
@@ -49,7 +59,15 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 		e := records[selected]
 		base := bases[e.Example]
 		m = e.Measurement
-		card.State, card.Before, card.After = matrixState(e.Assignment), shotURL(base), shotURL(e)
+		card.Subject = component.VariantName(e)
+		if e.Label != "" {
+			card.Subject += " · " + e.Label
+		}
+		card.BaseCell = matrixCell{Number: slices.IndexFunc(records, func(row Evidence) bool {
+			return row.Example == e.Example && row.Origin == "rendered" && len(row.Assignment) == 0
+		}) + 1, ShotURL: shotURL(base), Label: "Base"}
+		card.StateCell = matrixCell{Number: selected + 1, ShotURL: shotURL(e), Label: matrixState(e.Assignment)}
+		card.State = matrixState(e.Assignment)
 		// Newly matched selectors are evidence, not proof of cascade order.
 		if card.Selector == "" {
 			var rules []string

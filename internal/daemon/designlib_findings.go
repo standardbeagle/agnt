@@ -84,13 +84,23 @@ func (a *familyAudit) inspect(p *renderPage, s renderState, e *designlib.Evidenc
 		return
 	}
 	for i, prior := range a.records {
-		if prior.Example != e.Example || prior.Render != "pure" || prior.PadRect != e.PadRect || a.shots[i] == nil {
+		if prior.Example != e.Example || prior.Render != "pure" || a.shots[i] == nil {
 			continue
 		}
 		if len(prior.Assignment) != len(e.Assignment)-1 {
 			continue
 		}
+		focus := len(e.Assignment) == 1 && e.Assignment.Value(keyboardID) == "on"
+		if prior.PadRect != e.PadRect {
+			if focus {
+				e.Measurement.FocusPaintChanged = designlib.FocusPaintChanged(a.shots[i], shot, prior.PadRect, e.PadRect)
+			}
+			continue
+		}
 		if differs, err := designlib.PixelsDiffer(a.shots[i], shot, 8); err == nil {
+			if focus {
+				e.Measurement.FocusPaintChanged = differs
+			}
 			a.equal[[2]int{i, len(a.records)}] = !differs
 		}
 	}
@@ -247,10 +257,23 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 			if from != i {
 				evidence = []int{i, from, j}
 			}
-			report(designlib.Finding{Kind: "contrast", Message: fmt.Sprintf("Text contrast in %s falls from %.2f:1 to %.2f:1 (requires %.1f:1).", designlib.StateLabel(assignment), a.records[from].Measurement.Ratio, m.Ratio, m.Threshold), Evidence: evidence, Contract: "Opaque text and known opaque background, full effective opacity, no image, filter, blend, painted pseudo overlap or obstruction at the text corners and centre. Base passes and state fails (4.5:1, or 3:1 for large text)."})
+			report(designlib.Finding{Kind: "contrast", Condition: designlib.StateLabel(assignment), Message: fmt.Sprintf("Text contrast in %s falls from %.2f:1 to %.2f:1 (requires %.1f:1).", designlib.StateLabel(assignment), a.records[from].Measurement.Ratio, m.Ratio, m.Threshold), Evidence: evidence, Contract: "Opaque text and known opaque background, full effective opacity, no image, filter, blend, painted pseudo overlap or obstruction at the text corners and centre. Base passes and state fails (4.5:1, or 3:1 for large text)."})
 		}
 		if base.Interactive && m.Interactive && base.Width >= 24 && base.Height >= 24 && (m.Width < 24 || m.Height < 24) {
-			report(designlib.Finding{Kind: "target_size", Message: fmt.Sprintf("Target in %s is %.2f × %.2f CSS px. Check WCAG 2.5.8's spacing and inline exceptions.", state, m.Width, m.Height), Evidence: pair, Contract: "Interactive border box meets 24 × 24 CSS px at base and falls below it in this state."})
+			// Do not blame hover for a size already measured on its partner.
+			if len(e.Assignment) > 1 {
+				k := a.find(e.Example, e.Assignment[:len(e.Assignment)-1])
+				if k >= 0 && g.Eligible(a.records[k]) {
+					prev := a.records[k].Measurement
+					if prev.Interactive && prev.Width == m.Width && prev.Height == m.Height {
+						continue
+					}
+				}
+			}
+			if strings.HasPrefix(e.Assignment[0], "self.class.") {
+				state = "simulated " + state
+			}
+			report(designlib.Finding{Kind: "target_size", Message: fmt.Sprintf("Target in %s is %.1f × %.1f CSS px. Check WCAG 2.5.8's spacing and inline exceptions.", state, m.Width, m.Height), Evidence: pair, Contract: "Interactive border box meets 24 × 24 CSS px at base and falls below it in this state."})
 		}
 		if e.Intent != "probe" || len(e.Assignment) != 1 {
 			continue
@@ -282,6 +305,7 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 	f := a.family
 	type group struct {
 		tested    []int
+		witness   designlib.StateWitness
 		reason    string
 		blocked   bool
 		changed   bool
@@ -300,6 +324,13 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 			continue
 		}
 		e := a.records[j]
+		// A modifier forced onto a different subject is not a check of
+		// the relationship on an authored instance of the selector.
+		if w.Requires != "" && slices.ContainsFunc(w.SubjectClasses, func(name string) bool {
+			return !slices.Contains(f.variants[x].Classes, name)
+		}) {
+			continue
+		}
 		if groups[r.label] == nil {
 			groups[r.label] = &group{}
 		}
@@ -313,6 +344,7 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 				gr.tested = append(gr.tested, j)
 			}
 			gr.reason = reason
+			gr.witness = w
 			continue
 		}
 		gr.blocked = true
@@ -361,30 +393,22 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		if gr.blocked || len(gr.tested) == 0 {
 			continue
 		}
-		var tested, untested []string
-		name := func(x designlib.ExampleIdentity) string { return x.Route + " " + x.Selector }
+		tested := map[designlib.ExampleIdentity]bool{}
 		for _, i := range gr.tested {
-			tested = append(tested, name(a.records[i].Example))
+			tested[a.records[i].Example] = true
 		}
+		var untested designlib.Examples
+		w := gr.witness
 		for _, x := range f.identities {
-			if !slices.Contains(tested, name(x)) {
-				untested = append(untested, name(x))
+			v := f.variants[x]
+			if tested[x] || len(w.SubjectClasses) == 0 || slices.ContainsFunc(w.SubjectClasses, func(name string) bool { return !slices.Contains(v.Classes, name) }) {
+				continue
 			}
+			untested.Add((designlib.Evidence{Example: x, Label: v.Label}).Name())
 		}
 		relation, selector, _ := strings.Cut(strings.TrimPrefix(gr.reason, "not_rendered: needs "), " ")
-		subject := "examples"
-		if len(tested) == 1 {
-			subject = "example"
-		}
-		verb := "examples were"
-		if len(untested) == 1 {
-			verb = "example was"
-		}
-		msg := fmt.Sprintf("%s didn't match on the %d tested %s (%s). None has a %s %s. %d %s not tested", label, len(tested), subject, strings.Join(tested, ", "), selector, relation, len(untested), verb)
-		if len(untested) > 0 {
-			msg += " (" + strings.Join(untested, ", ") + ")"
-		}
-		report(designlib.Finding{Kind: "no_match", Rule: label, Evidence: gr.tested, Message: msg + ".", Contract: "Every tested witness returned " + gr.reason + "."})
+		msg := fmt.Sprintf("%s didn't match. Missing %s %s.", label, selector, relation)
+		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "No match", Required: selector + " " + relation, Next: fmt.Sprintf("Add a %s %s or remove %s if obsolete.", selector, relation, label), Evidence: gr.tested, Message: msg, Contract: "Every tested example with the original subject classes returned " + gr.reason + "."})
 	}
 }
 

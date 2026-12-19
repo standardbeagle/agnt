@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/png"
 	"math"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -236,8 +237,9 @@ func canonicalValid(rules []designlib.MatchedRule, n int) bool {
 }
 
 type sheetOwner struct {
-	node cdp.BackendNodeID
-	url  string
+	node      cdp.BackendNodeID
+	url       string
+	startLine int64
 }
 
 type matchedSource struct {
@@ -251,7 +253,7 @@ type matchedSource struct {
 
 // Resolve each owner in the isolated world once. An imported sheet
 // without an owner can only be used if its URL identifies a unique sheet.
-func (p *renderPage) sourceFor(r *css.Rule) matchedSource {
+func (p *renderPage) sourceFor(r *css.Rule) (matchedSource, sheetOwner) {
 	id := r.StyleSheetID
 	src := matchedSource{Sheet: id, Selector: r.SelectorList.Text, Line: -1}
 	if list := r.SelectorList.Selectors; len(list) > 0 && list[0].Range != nil {
@@ -274,7 +276,44 @@ func (p *renderPage) sourceFor(r *css.Rule) matchedSource {
 			}
 		}
 	}
-	return src
+	return src, owner
+}
+
+// Ranges are zero based and relative to the stylesheet (including
+// inline style blocks). Never persist a URL's query string or credentials.
+func sourceFile(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.ForceQuery = false
+	return designlib.StateText(u.String(), 512)
+}
+
+func addDeclarations(r *css.Rule, m *designlib.MatchedRule, owner sheetOwner, left *int) {
+	if r.Style == nil || *left <= 0 {
+		return
+	}
+	offset := owner.startLine
+	m.SourceFile = sourceFile(owner.url)
+	*left -= len(m.SourceFile)
+	if pos := r.SelectorList.Selectors[m.Index].Range; pos != nil {
+		m.Line = offset + pos.StartLine + 1
+	}
+	for _, prop := range r.Style.CSSProperties {
+		if *left <= 0 || len(m.Declarations) >= 32 {
+			break
+		}
+		if prop.Range == nil || prop.Disabled || prop.Implicit || len(prop.Value) > 512 || len(prop.Name) > 100 {
+			continue
+		}
+		d := designlib.Declaration{Property: designlib.StateText(prop.Name, 100), Value: designlib.StateText(prop.Value, 512), Line: offset + prop.Range.StartLine + 1}
+		*left -= len(d.Value) + len(d.Property) + 48
+		m.Declarations = append(m.Declarations, d)
+	}
 }
 
 func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
@@ -285,6 +324,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	failure := "matched rules budget"
 	var sources []matchedSource
 	var sourceIndex []int
+	left := 4096
 	collect := func(matches []*css.RuleMatch, pseudo string) bool {
 		for _, match := range matches {
 			r := match.Rule
@@ -314,7 +354,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 			if len(r.SelectorList.Text) > designlib.MaxEvidenceBytes || len(sources) >= designlib.MaxMatchedRules {
 				return false
 			}
-			src := p.sourceFor(r)
+			src, owner := p.sourceFor(r)
 			src.At = at[len(at)-local:]
 			sources = append(sources, src)
 			for _, idx := range match.MatchingSelectors {
@@ -326,7 +366,9 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 					return false
 				}
 				sourceIndex = append(sourceIndex, len(sources)-1)
-				e.MatchedRules = append(e.MatchedRules, designlib.MatchedRule{Selector: designlib.StateText(sel, designlib.MaxSelectorLen), Index: idx, At: at, PseudoElement: designlib.StateText(pseudo, 200)})
+				mr := designlib.MatchedRule{Selector: sel, Index: idx, At: at, PseudoElement: designlib.StateText(pseudo, 200)}
+				addDeclarations(r, &mr, owner, &left)
+				e.MatchedRules = append(e.MatchedRules, mr)
 			}
 		}
 		return true
@@ -560,12 +602,27 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if rect.W <= 0 || rect.H <= 0 || rect.W > 10000 || rect.H > 10000 || rect.W*rect.H > designlib.MaxStatePixels || rect.X > 1000000 || rect.Y > 1000000 {
 		return box, "not_rendered: shot budget"
 	}
-	// Check the requested extent before the document clamp too.
-	pad := shotPadding(props)
-	if math.Floor(box.X-pad) < box.Left || math.Floor(box.Y-pad) < box.Top || math.Ceil(box.X+box.Width+pad) > min(box.Right, box.DocWidth) || math.Ceil(box.Y+box.Height+pad) > min(box.Bottom, box.DocHeight) {
+	// Outside the document nothing can paint. The remaining extent
+	// must still fit the visible frame and every ancestor clip.
+	if float64(rect.X) < box.Left || float64(rect.Y) < box.Top || float64(rect.X+rect.W) > box.Right || float64(rect.Y+rect.H) > box.Bottom {
 		return box, "not_rendered: incomplete padding"
 	}
 	e.Measurement = p.stateMeasurement(s, box, props)
+	pad := shotPadding(props)
+	e.Clamped = nil
+	if box.X-pad < 0 {
+		e.Clamped = append(e.Clamped, "left")
+	}
+	if box.Y-pad < 0 {
+		e.Clamped = append(e.Clamped, "top")
+	}
+	if box.X+box.Width+pad > box.DocWidth {
+		e.Clamped = append(e.Clamped, "right")
+	}
+	if box.Y+box.Height+pad > box.DocHeight {
+		e.Clamped = append(e.Clamped, "bottom")
+	}
+	e.Subject = designlib.Rect{X: int(box.X) - rect.X, Y: int(box.Y) - rect.Y, W: int(math.Ceil(box.Width)), H: int(math.Ceil(box.Height))}
 	e.PadRect = rect
 	return box, ""
 }

@@ -130,6 +130,7 @@ type designQuery struct {
 	States    *bool    `json:"states"`
 	NoShots   bool     `json:"no_shots"`
 	Section   string   `json:"section"`
+	Detail    string   `json:"detail"`
 	Family    string   `json:"family"`
 	Offset    int      `json:"offset"`
 	Limit     int      `json:"limit"`
@@ -321,6 +322,10 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 	// as the app's when it is only the pages that were reached.
 	head := map[string]any{"notice": designLibNotice, "pages": s.Pages, "generated_at": s.GeneratedAt,
 		"complete": s.Complete, "gaps": s.Gaps}
+	if s.Graph != nil {
+		head["state_coverage"] = s.Graph.Total()
+		head["state_gloss"] = designlib.CoverageGloss
+	}
 	var truncated []string
 	offset = max(offset, 0)
 	bounds := func(key string, n, cap int) (int, int) {
@@ -926,9 +931,21 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 			if !v.measureBaselines {
 				continue
 			}
-			if node, err := dom.DescribeNode().WithNodeID(id).Do(ctx); err == nil && node != nil {
+			if node, err := dom.DescribeNode().WithNodeID(id).WithDepth(1).Do(ctx); err == nil && node != nil {
 				c.Tag = strings.ToLower(node.LocalName)
 				c.Interactive = interactiveRole(node.AttributeValue("role"))
+				c.Classes = strings.Fields(designlib.StateText(node.AttributeValue("class"), 1024))
+				// Retain only short direct control labels during opt-in rendering.
+				if (c.Tag == "button" || c.Tag == "a") && !slices.Contains(node.Attributes, "contenteditable") {
+					for _, child := range node.Children {
+						if child.NodeType == proto.NodeTypeText {
+							c.Label = designlib.StateText(strings.Join(strings.Fields(child.NodeValue), " "), 64)
+							if c.Label != "" {
+								break
+							}
+						}
+					}
+				}
 			}
 			props, err := trackedStyles(ctx, id)
 			if err == nil {

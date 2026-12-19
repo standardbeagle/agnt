@@ -138,6 +138,7 @@ type familyPlan struct {
 	model       []stateBundle
 	witnesses   []orderedWitness
 	identities  []designlib.ExampleIdentity
+	variants    map[designlib.ExampleIdentity]designlib.Variant
 	name        string
 	coverage    designlib.StateCoverage
 	used        int
@@ -228,7 +229,7 @@ func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (st
 
 func prepareFamily(component designlib.Component, extracted designlib.FamilyStates, summary designlib.StatesSummary, binding *stateBinding) *familyPlan {
 	deadline := time.Now().Add(2 * time.Second)
-	family := &familyPlan{name: component.Name, id: component.Family, binding: binding, groups: summary.Exclusive, scheduled: map[renderKey]int{}, rules: map[string]bool{}}
+	family := &familyPlan{variants: map[designlib.ExampleIdentity]designlib.Variant{}, name: component.Name, id: component.Family, binding: binding, groups: summary.Exclusive, scheduled: map[renderKey]int{}, rules: map[string]bool{}}
 	if binding != nil {
 		family.coverage.ModelBound = true
 		family.groups = append(slices.Clone(family.groups), binding.exclusive...)
@@ -259,12 +260,13 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 		// Repeated uses still supply captures with their own route identity.
 		identity := designlib.ExampleIdentity{Family: component.Family, BaseFP: variant.FP, Route: example.Route, Selector: example.Sel, Persona: example.Persona, Fixture: example.Fixture}
 		family.identities = append(family.identities, identity)
+		family.variants[identity] = variant
 		for _, name := range []string{"hover", "focus"} {
 			if style, ok := variant.States[name]; ok {
 				id := "self.pseudo." + name
 				ensureDomain(domains, id, "self", "pseudo", "on")
 				family.captures = append(family.captures, designlib.Evidence{
-					Example: identity, Origin: "captured", Render: "not_rendered: captured", CapturedStyle: &style,
+					Label: variant.Label, Example: identity, Origin: "captured", Render: "not_rendered: captured", CapturedStyle: &style,
 					Assignment: designlib.NewAssignment(designlib.StatePair(id, "on")),
 					Env:        designlib.Environment{ViewportW: designViewportW},
 				})
@@ -288,7 +290,7 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 		disableable = append(disableable, native)
 		interactive = append(interactive, native || variant.Interactive || component.Kind == "link" || component.Kind == "button")
 		index := len(family.examples)
-		family.examples = append(family.examples, Bundle{example: identity, path: example.Path, style: variant.Style, baseline: variant.Baseline})
+		family.examples = append(family.examples, Bundle{label: variant.Label, example: identity, path: example.Path, style: variant.Style, baseline: variant.Baseline})
 		family.mandatory = append(family.mandatory, stateBundle{example: index, states: []renderState{{assignment: designlib.NewAssignment()}}})
 		for _, dimension := range source.Dims {
 			if _, ok := domains[dimension.ID]; !ok {
@@ -512,6 +514,20 @@ func (family *familyPlan) admit(bundle stateBundle, remaining *int) bool {
 	example := &family.examples[bundle.example]
 	fresh := map[renderKey]bool{}
 	for _, state := range bundle.states {
+		// An assignment is sparse. A modifier already present at rest
+		// remains active unless this intervention explicitly removes it.
+		for _, group := range family.groups {
+			active := 0
+			for _, name := range group {
+				value := state.assignment.Value("self.class." + name)
+				if value == "on" || value == "base" && slices.Contains(family.variants[example.example].Classes, name) {
+					active++
+				}
+			}
+			if active > 1 {
+				return false
+			}
+		}
 		if state.invalid || state.contradictory || !state.assignment.FitsEvidence() || !family.compatible(state.assignment) {
 			return false
 		}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/license"
 
 	"github.com/standardbeagle/go-sdk/mcp"
@@ -25,9 +26,10 @@ type DesignLibraryInput struct {
 	Wait      *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl: wait up to this long for the crawl to finish before answering (default 120, at most 600; 0 returns at once and status reports progress)"`
 	Section   string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, outliers, pages or all"`
 	Name      string   `json:"name,omitempty" jsonschema:"For summary with section components: one component by name, with every variant. For export: the design system's name (default the project folder)"`
+	Detail    string   `json:"detail,omitempty" jsonschema:"For states: compact (default) or full for longhands, edges and diagnostics"`
 	Family    string   `json:"family,omitempty" jsonschema:"For states, a family fingerprint. Omit to list families and counts"`
 	Offset    int      `json:"offset,omitempty" jsonschema:"For summary or states: zero-based starting position per list (default 0)"`
-	Limit     int      `json:"limit,omitempty" jsonschema:"For summary or states: at most this many items per list (default 40, maximum 500)"`
+	Limit     int      `json:"limit,omitempty" jsonschema:"For summary or states: at most this many items per list (default 12 for compact family states, otherwise 40, maximum 500)"`
 	Path      string   `json:"path,omitempty" jsonschema:"For export: where to write, relative to the project (default DESIGN.md)"`
 	Overwrite bool     `json:"overwrite,omitempty" jsonschema:"For export: replace a DESIGN.md agnt did not write"`
 	Global    *bool    `json:"global,omitempty" jsonschema:"Not used: the library belongs to the current project. true is refused"`
@@ -48,8 +50,8 @@ Actions:
   crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. Waits up to wait_seconds, then reports
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
-           Set limit (default 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
-  states:  List families or inspect one family’s CSS dimensions, evidence, edges, reachability, findings and skipped counts. Pages like summary. Enable renders with states on crawl.
+           Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
+  states:  Read coverage and findings first, then page one family’s evidence and changes from base. Use detail: "full" for longhands, edges, reachability and diagnostics. Enable states on crawl and repeat after fixing a finding to verify resolution.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite
   stop:    Stop a running crawl (what it read so far is kept)
   clear:   Forget the library
@@ -76,6 +78,9 @@ func RegisterDesignLibraryTool(server *mcp.Server, lic *license.Manager, dt *Dae
 func validateDesignLibraryInput(in DesignLibraryInput) error {
 	if globalEnabled(in.Global) {
 		return errors.New("the design library belongs to the current project; global does not apply")
+	}
+	if in.Detail != "" && (in.Action != "states" || in.Detail != "compact" && in.Detail != "full") {
+		return errors.New("detail applies to states and must be compact or full")
 	}
 	if in.Family != "" && in.Action != "states" {
 		return errors.New("family applies only to states")
@@ -138,6 +143,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			params["proxy_id"], params["start"], params["max_pages"], params["max_depth"] = in.ProxyID, in.Start, in.MaxPages, in.MaxDepth
 			params["timeout_seconds"], params["no_shots"] = in.Timeout, in.NoShots
 		case "states":
+			params["detail"] = in.Detail
 			params["family"], params["offset"], params["limit"] = in.Family, in.Offset, in.Limit
 		case "summary":
 			params["section"], params["name"], params["limit"] = in.Section, in.Name, in.Limit
@@ -149,6 +155,15 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		out.Result, err = client.DesignLibrary(strings.ToUpper(in.Action), dt.scopeFilter(nil), params)
 		if err != nil {
 			return formatDaemonError(err, "design_library "+in.Action), out, nil
+		}
+		if in.Action == "states" {
+			// The SDK normalizes structured maps alphabetically. Give text
+			// consumers the same page in diagnostic priority order.
+			body, err := designlib.StatesJSON(out.Result)
+			if err != nil {
+				return errorResult(err.Error()), out, nil
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}, out, nil
 		}
 		if in.Action != "crawl" {
 			return nil, out, nil

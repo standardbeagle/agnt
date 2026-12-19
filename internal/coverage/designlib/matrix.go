@@ -11,19 +11,28 @@ import (
 
 type matrixView struct {
 	Findings                      []matrixFinding
+	Coverage                      Coverage
+	Reviews                       []Review
+	Examples                      []matrixLink
+	Transitions                   []transition
+	Totals                        []string
+	IssueRows                     map[int]bool
+	Frames                        []Evidence
+	DefaultGrid                   bool
+	Selected                      string
+	CrawlComplete                 bool
 	Limits                        string
 	Family, Name, Model, Message  string
 	LowShare, ThinShare           float64
 	Counts                        *StateCounts
-	Rendered, NotRendered         int
+	NotRendered                   int
 	Gaps                          []string
 	Filters, Horizontal, Vertical []matrixLink
 	Rows                          []matrixRow
-	Collapsed                     bool
-	Nodes                         []matrixNode
-	Grid                          []matrixLine
-	GridHeaders                   []string
-	GridTitle                     string
+
+	Grid        []matrixLine
+	GridHeaders []string
+	GridTitle   string
 }
 
 type matrixLink struct {
@@ -36,14 +45,16 @@ type matrixRow struct {
 	Findings []matrixFinding
 	Number   int
 	Evidence
-	Status, Reason string
-	ShotURL, Label string
-	Diff           []string
+	Status, Reason, Variant string
+	Preview                 matrixCell
+	ShotURL, Label          string
+	Diff                    []string
 }
 
-type matrixNode struct {
-	Label, Raw string
-	Links      []matrixLink
+type transition struct {
+	Condition     string
+	Before, After matrixCell
+	Diff          []string
 }
 
 type matrixLine struct {
@@ -52,7 +63,9 @@ type matrixLine struct {
 }
 
 type matrixCell struct {
-	ShotURL, Status string
+	ShotURL, Status, Href, Label string
+	Number                       int
+	Issue                        bool
 }
 
 func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]byte, error) {
@@ -62,6 +75,7 @@ func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]by
 			if component.Family == id {
 				states := store.States()
 				matrix := buildMatrix(component, states, store.InspectionGraph(states), query)
+				matrix.CrawlComplete = summary.Complete
 				matrix.Gaps = summary.Gaps
 				if summary.Crawl != nil && (matrix.Counts == nil || matrix.Counts.StateCoverage == nil) && summary.Crawl.StatesSkipped != "" {
 					matrix.Message = "Rendering skipped (" + summary.Crawl.StatesSkipped + "). " + matrix.Message
@@ -85,17 +99,21 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 	}
 	dims := graph.FamilyDimensions(family)
 	records, edges := graph.FamilyEvidence(id)
-	bases := map[ExampleIdentity]Evidence{}
-	for _, record := range records {
-		if len(record.Assignment) == 0 {
-			bases[record.Example] = record
-		}
+	bases := Bases(records)
+	view.Coverage = graph.Coverage(id)
+	view.Frames = records
+	view.IssueRows = map[int]bool{}
+	if graph != nil {
+		view.Reviews = graph.Reviews[id]
 	}
 
 	if graph != nil {
 		view.Counts = graph.Skipped[id]
 		for _, finding := range graph.Findings[id] {
-			view.Findings = append(view.Findings, describeFinding(finding, records, bases, id))
+			for _, i := range finding.targets(records) {
+				view.IssueRows[i] = true
+			}
+			view.Findings = append(view.Findings, describeFinding(finding, records, bases, component))
 		}
 		view.Limits = ObservationLimits
 	}
@@ -103,22 +121,18 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		if counts.StateCoverage != nil && counts.ModelBound {
 			view.Model = "model bound"
 		}
-		view.Rendered = counts.RenderedPure
-		for _, number := range counts.RenderedImpure {
-			view.Rendered += number
-		}
-		view.NotRendered = counts.Planned - view.Rendered
+		view.NotRendered = view.Coverage.NotRendered
 		if counts.Planned == 0 && counts.StateCoverage == nil {
 			view.Message = "Run a crawl with states enabled to render this matrix."
 		} else if counts.Planned == 0 {
-			view.Message = "Crawl render budget exhausted."
+			view.Message = view.Coverage.NoPlan + "."
 		}
 	} else {
-		view.Message = "Run a crawl with states enabled to render this matrix."
+		view.Message = view.Coverage.NoPlan + ". Run a crawl with states enabled to render this matrix."
 	}
 	link := func(key, value, anchor string) string {
 		params := url.Values{"matrix": {id}}
-		for _, option := range []string{"x", "y", "filter"} {
+		for _, option := range []string{"x", "y", "filter", "example"} {
 			if chosen := query.Get(option); len(chosen) <= 32 && chosen != "" {
 				params.Set(option, chosen)
 			}
@@ -145,7 +159,7 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		if selectedID != "" && record.Assignment.Value(selectedID) != selectedValue {
 			continue
 		}
-		row := matrixRow{Number: index + 1, Evidence: record, Label: matrixState(record.Assignment), ShotURL: shotURL(record)}
+		row := matrixRow{Variant: component.VariantName(record), Preview: view.Cell(index), Number: index + 1, Evidence: record, Label: matrixState(record.Assignment), ShotURL: shotURL(record)}
 		for _, finding := range view.Findings {
 			if slices.Contains(finding.Evidence, index) {
 				row.Findings = append(row.Findings, finding)
@@ -158,26 +172,14 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		if record.Origin == "captured" {
 			row.Status = "captured"
 		}
-		if base := bases[record.Example]; base.Measured() && record.Measured() {
-			keys := slices.Sorted(maps.Keys(record.Longhands))
-			for key := range base.Longhands {
-				if _, exists := record.Longhands[key]; !exists {
-					keys = append(keys, key)
-				}
-			}
-			slices.Sort(keys)
-			for _, key := range keys {
-				if base.Longhands[key] != record.Longhands[key] {
-					row.Diff = append(row.Diff, fmt.Sprintf("%s   %s → %s", key, base.Longhands[key], record.Longhands[key]))
-				}
-			}
-			if len(row.Diff) == 0 {
-				row.Diff = []string{"No tracked changes"}
-			}
-		}
+		row.Diff = styleChanges(bases[record.Example], record)
 		view.Rows = append(view.Rows, row)
 	}
-	view.graph(dims, records, edges)
+	view.graph(component, dims, edges, query)
+	view.DefaultGrid = !query.Has("x") && !query.Has("y") || len(dims) < 2
+	if view.DefaultGrid {
+		view.variants(component)
+	}
 	if len(dims) < 2 {
 		return view
 	}
@@ -195,7 +197,9 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 			view.Vertical = append(view.Vertical, matrixLink{Label: matrixAxis(dimension.ID), Raw: dimension.ID, Href: link("y", strconv.Itoa(index), "compare"), Active: vertical == index})
 		}
 	}
-	view.compare(dims[horizontal], dims[vertical], records, states.Exclusive)
+	if !view.DefaultGrid {
+		view.compare(dims[horizontal], dims[vertical], records, states.Exclusive)
+	}
 	return view
 }
 
@@ -203,15 +207,11 @@ func (view *matrixView) compare(horizontal, vertical Dimension, records []Eviden
 	view.GridHeaders = horizontal.Values
 	view.GridTitle = matrixAxis(vertical.ID) + " × " + matrixAxis(horizontal.ID)
 	cells := map[string]matrixCell{}
-	for _, record := range records {
+	for index, record := range records {
 		if record.Origin != "rendered" || record.Example != records[0].Example {
 			continue
 		}
-		status := record.Render
-		if record.Shot == "" && record.Measured() {
-			status += " · screenshot not saved"
-		}
-		cell := matrixCell{Status: status, ShotURL: shotURL(record)}
+		cell := view.Cell(index)
 		cells[record.Assignment.Canonical()] = cell
 	}
 	for _, row := range vertical.Values {
@@ -245,49 +245,147 @@ func (view *matrixView) compare(horizontal, vertical Dimension, records []Eviden
 	}
 }
 
-func (view *matrixView) graph(dimensions []Dimension, records []Evidence, edges []Edge) {
-	view.Collapsed = len(records) > 40
-	if !view.Collapsed {
-		for index, record := range records {
-			label := matrixState(record.Assignment)
-			view.Nodes = append(view.Nodes, matrixNode{Label: fmt.Sprintf("#%d · %s · %s", index+1, label, record.Example.Route), Raw: record.Example.Selector + " " + strings.Join(record.Assignment, ", ")})
+func styleChanges(base, e Evidence) []string {
+	diff := Diff(base, e)
+	if diff == nil {
+		return nil
+	}
+	if len(diff) == 0 {
+		return []string{"No tracked changes"}
+	}
+	var lines []string
+	for _, k := range slices.Sorted(maps.Keys(diff)) {
+		lines = append(lines, fmt.Sprintf("%s   %s → %s", k, diff[k].Before, diff[k].After))
+	}
+	return lines
+}
+
+func (v *matrixView) Cell(i int) matrixCell {
+	e := v.Frames[i]
+	status := strings.Replace(e.Render, "not_rendered", "Not rendered", 1)
+	if e.Shot == "" && e.Measured() {
+		status += " · screenshot not saved"
+	}
+	c := matrixCell{Number: i + 1, Status: status, Label: matrixState(e.Assignment), ShotURL: shotURL(e), Href: fmt.Sprintf("?matrix=%s#record-%d", v.Family, i+1)}
+	c.Issue = v.IssueRows[i]
+	return c
+}
+
+func (v *matrixView) variants(component Component) {
+	// Keep single-condition checks separate from combinations. Prefer
+	// the interactive columns, then the most populated remaining ones.
+	byVariant := map[string]map[string]int{}
+	frequency := map[string]int{}
+	labels := map[string]string{}
+	for i, e := range v.Frames {
+		if e.Origin != "rendered" || len(e.Assignment) > 1 {
+			continue
 		}
-		connect := func(from, to int) {
-			number := strconv.Itoa(to + 1)
-			node := &view.Nodes[from]
-			node.Links = append(node.Links, matrixLink{Label: "#" + number, Href: "?matrix=" + view.Family + "#record-" + number})
+		fp := e.Example.BaseFP
+		if byVariant[fp] == nil {
+			byVariant[fp] = map[string]int{}
 		}
-		for _, edge := range edges {
-			connect(edge.From, edge.To)
-			connect(edge.To, edge.From)
-		}
+		key := e.Assignment.Canonical()
+		byVariant[fp][key] = i
+		frequency[key]++
+		labels[key] = matrixState(e.Assignment)
+	}
+	if len(frequency) == 0 {
 		return
 	}
-	// Project each actual edge onto its changed axis. Keep isolated
-	// values visible and deduplicate repeated transitions across examples.
-	neighbors := map[string]map[string]bool{}
-	for _, dimension := range dimensions {
-		for _, value := range dimension.Values {
-			neighbors[StatePair(dimension.ID, value)] = map[string]bool{}
+	var columns []string
+	for _, assignment := range []Assignment{nil, {"self.pseudo.hover=on"}, {"self.keyboard-focus=on"}, {"self.pseudo.disabled=on"}, {"self.attr.aria-disabled==true"}} {
+		key := assignment.Canonical()
+		if frequency[key] > 0 {
+			columns = append(columns, key)
+			delete(frequency, key)
 		}
-		for _, edge := range edges {
-			left := records[edge.From].Assignment.Value(dimension.ID)
-			right := records[edge.To].Assignment.Value(dimension.ID)
-			if left == right {
-				continue
+	}
+	more := slices.Sorted(maps.Keys(frequency))
+	slices.SortStableFunc(more, func(a, b string) int { return frequency[b] - frequency[a] })
+	columns = append(columns, more[:min(len(more), 6-len(columns))]...)
+	for _, key := range columns {
+		v.GridHeaders = append(v.GridHeaders, labels[key])
+	}
+	v.GridTitle = "Variant × state"
+	for _, variant := range component.Variants {
+		line := matrixLine{Label: variant.Name}
+		for _, key := range columns {
+			cell := matrixCell{Status: "Not planned"}
+			if i, ok := byVariant[variant.FP][key]; ok {
+				cell = v.Cell(i)
 			}
-			from, to := StatePair(dimension.ID, left), StatePair(dimension.ID, right)
-			if neighbors[from] != nil && neighbors[to] != nil {
-				neighbors[from][to] = true
-				neighbors[to][from] = true
+			line.Cells = append(line.Cells, cell)
+		}
+		v.Grid = append(v.Grid, line)
+	}
+}
+
+func (v *matrixView) graph(component Component, dimensions []Dimension, edges []Edge, q url.Values) {
+	records := v.Frames
+	if len(edges) == 0 {
+		return
+	}
+	index, _ := strconv.Atoi(q.Get("example"))
+	selected := records[edges[0].From].Example
+	available := map[ExampleIdentity]bool{}
+	for _, edge := range edges {
+		available[records[edge.From].Example] = true
+	}
+	// A direct contrast failure gives a useful before/after transition.
+	priority := -100
+	for _, f := range v.Findings {
+		for _, i := range f.targets(records) {
+			e := records[i]
+			score := -len(e.Assignment)
+			if f.Kind == "contrast" {
+				score += 10
+			}
+			if available[e.Example] && score > priority {
+				selected = e.Example
+				priority = score
 			}
 		}
 	}
-	for _, label := range slices.Sorted(maps.Keys(neighbors)) {
-		node := matrixNode{Label: matrixState(Assignment{label}), Raw: label}
-		for _, other := range slices.Sorted(maps.Keys(neighbors[label])) {
-			node.Links = append(node.Links, matrixLink{Label: matrixState(Assignment{other}), Raw: other})
+	if index > 0 && index <= len(records) && available[records[index-1].Example] {
+		selected = records[index-1].Example
+	}
+	for i, e := range records {
+		if !available[e.Example] {
+			continue
 		}
-		view.Nodes = append(view.Nodes, node)
+		delete(available, e.Example)
+		label := component.VariantName(e) + " · " + e.Name()
+		v.Examples = append(v.Examples, matrixLink{Label: label, Href: fmt.Sprintf("?matrix=%s&example=%d#graph", v.Family, i+1), Active: e.Example == selected})
+		if e.Example == selected {
+			v.Selected = label
+		}
+	}
+	counts := map[string]int{}
+	for _, edge := range edges {
+		left, right := records[edge.From], records[edge.To]
+		for _, d := range dimensions {
+			from, to := left.Assignment.Value(d.ID), right.Assignment.Value(d.ID)
+			if from == to {
+				continue
+			}
+			counts[matrixAxis(d.ID)]++
+			if left.Example == selected {
+				v.Transitions = append(v.Transitions, transition{Condition: matrixAxis(d.ID) + " · " + strings.TrimPrefix(from, "=") + " → " + strings.TrimPrefix(to, "="), Before: v.Cell(edge.From), After: v.Cell(edge.To), Diff: styleChanges(left, right)})
+			}
+			break
+		}
+	}
+	slices.SortStableFunc(v.Transitions, func(a, b transition) int {
+		if a.After.Issue != b.After.Issue {
+			if a.After.Issue {
+				return -1
+			}
+			return 1
+		}
+		return len(b.Diff) - len(a.Diff)
+	})
+	for _, k := range slices.Sorted(maps.Keys(counts)) {
+		v.Totals = append(v.Totals, fmt.Sprintf("%s %d", k, counts[k]))
 	}
 }

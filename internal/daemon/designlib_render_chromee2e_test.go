@@ -1147,9 +1147,12 @@ func TestStates_RenderClippingMotionVisibility(t *testing.T) {
  .btn.is-cut,.btn.is-tight{color:red}
  `, `<div class=wrap>`+renderButton+`</div>`, nil)
 	g := f.crawl(t)
+	ring := renderFind(t, g, "self.class.is-ring=on")
+	require.Equal(t, "pure", ring.Render)
+	require.Contains(t, ring.Clamped, "left")
 	for class, want := range map[string]string{
 		"is-hidden": "not visible", "is-edge": "clipped by frame or ancestor",
-		"is-cut": "clipped by frame or ancestor", "is-ring": "incomplete padding",
+		"is-cut":   "clipped by frame or ancestor",
 		"is-tight": "incomplete padding", "is-motion": "motion not suppressed",
 	} {
 		e := renderFind(t, g, "self.class."+class+"=on")
@@ -1357,9 +1360,18 @@ func TestStates_RenderNoShotsVisualBaseline(t *testing.T) {
 	require.Empty(t, f.store.Shots())
 }
 
+func TestStates_RenderDocumentEdge(t *testing.T) {
+	g := renderSite(t, `body{margin:0}.btn.is-visible{margin:100px}`, renderButton, nil).crawl(t)
+	e := renderFind(t, g)
+	require.Equal(t, "pure", e.Render)
+	require.ElementsMatch(t, []string{"left", "top"}, e.Clamped)
+	require.NotEmpty(t, e.Shot)
+	require.Equal(t, "pure", renderFind(t, g, "self.class.is-visible=on").Render)
+}
+
 func TestStates_RenderVisibleWitnessAfterBaseRefusal(t *testing.T) {
 	for _, tc := range []struct{ name, css, reason string }{
-		{"edge", `body{margin:0}.btn.is-visible{margin:100px}`, "incomplete padding"},
+
 		{"hidden", `body{opacity:0}body:has(.is-visible){opacity:1}.btn.is-visible{color:red}`, "not visible"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

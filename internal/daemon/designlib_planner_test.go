@@ -269,3 +269,57 @@ func TestStates_PlannerInvalidWitness(t *testing.T) {
 	require.Equal(t, assignments(planStates(compoundInput(), nil)), assignments(plan))
 	require.NoError(t, counts.CheckIdentities())
 }
+
+func TestStates_ExistingModifierDoesNotSpendRenderBudget(t *testing.T) {
+	example := designlib.ExampleIdentity{Family: testFamily, Selector: "#save"}
+	f := familyPlan{
+		examples:  []Bundle{{example: example}},
+		variants:  map[designlib.ExampleIdentity]designlib.Variant{example: {Classes: []string{"btn", "btn--danger"}}},
+		scheduled: map[renderKey]int{},
+		groups:    [][]string{{"btn--danger", "btn--ghost"}},
+	}
+	remaining := 2
+	add := func(pairs ...string) bool {
+		return f.admit(stateBundle{states: []renderState{{assignment: designlib.NewAssignment(pairs...)}, {assignment: designlib.NewAssignment()}}}, &remaining)
+	}
+	require.False(t, add("self.class.btn--ghost=on", "self.pseudo.hover=on"))
+	require.Equal(t, 2, remaining)
+	require.Empty(t, f.scheduled)
+	require.True(t, add("self.class.btn--danger=off", "self.class.btn--ghost=on"))
+	require.Zero(t, remaining)
+}
+
+func TestFinding_OnlyOriginalSubjectsCountForMissingAncestor(t *testing.T) {
+	const label = ".card .btn--link:hover"
+	w := designlib.StateWitness{Selector: label, Requires: "needs ancestor .card", SubjectClasses: []string{"btn--link"}, All: []designlib.StateAssignment{{ID: "self.pseudo.hover", Value: "on"}}}
+	f := &familyPlan{variants: map[designlib.ExampleIdentity]designlib.Variant{}, coverage: designlib.StateCoverage{Checks: &designlib.StateChecks{}}}
+	a := familyAudit{family: f}
+	for i, name := range []string{"link", "ordinary", "other-link", "other-ordinary"} {
+		x := designlib.ExampleIdentity{Selector: "#" + name, Route: "/"}
+		v := designlib.Variant{Label: name, Classes: []string{"btn"}}
+		if i%2 == 0 {
+			v.Classes = append(v.Classes, "btn--link")
+		}
+		f.variants[x] = v
+		f.identities = append(f.identities, x)
+		if i > 1 {
+			continue
+		}
+		f.examples = append(f.examples, Bundle{example: x})
+		e := designlib.Evidence{Example: x, Origin: "rendered", Render: "not_rendered: needs ancestor .card"}
+		if i == 1 {
+			w.All = append([]designlib.StateAssignment{{ID: "self.class.btn--link", Value: "on"}}, w.All...)
+			e.Render = "pure"
+			e.MatchedRules = []designlib.MatchedRule{{Selector: label}}
+		}
+		e.Assignment = assignmentOf(w.All)
+		a.records = append(a.records, e)
+		f.witnesses = append(f.witnesses, orderedWitness{witness: w, example: i, label: label})
+	}
+	var got []designlib.Finding
+	a.rules(func(f designlib.Finding) { got = append(got, f) })
+	require.Len(t, got, 1)
+	require.Equal(t, "no_match", got[0].Kind)
+	require.Equal(t, []int{0}, got[0].Evidence)
+	require.Equal(t, []string{"other-link (/)"}, got[0].Untested.Names)
+}

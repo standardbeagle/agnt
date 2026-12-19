@@ -51,6 +51,8 @@ type TextStyle struct {
 
 // Variant is one look of a component.
 type Variant struct {
+	Label   string   `json:"-"`
+	Classes []string `json:"-"`
 	// Only the current crawl can supply probe eligibility and a baseline.
 	Tag         string   `json:"-"`
 	Interactive bool     `json:"-"`
@@ -661,7 +663,7 @@ func px(v string) float64 {
 
 func exampleVariant(page Page, component PageComponent) Variant {
 	return Variant{
-		FP: component.FP, Tag: component.Tag, Interactive: component.Interactive, Baseline: component.Baseline,
+		Name: strings.Join(component.Modifiers, " · "), Label: component.Label, Classes: component.Classes, FP: component.FP, Tag: component.Tag, Interactive: component.Interactive, Baseline: component.Baseline,
 		Style: component.Style, State: component.State, States: component.States,
 		Example: Example{Route: page.Route, Path: page.Path, Sel: component.Sel},
 	}
@@ -705,7 +707,9 @@ func components(pages []Page, shots map[string]bool) []Component {
 			va.v.Routes = sortedRoutes(va.routes)
 			va.v.Shot = shots[va.v.FP]
 			va.v.Contrast = contrastOf(va.v.Style)
-			va.v.Name = va.name // its own class name; nameVariants settles clashes
+			if va.v.Name == "" {
+				va.v.Name = va.name
+			} // its own class name; nameVariants settles clashes
 			comp.Variants = append(comp.Variants, va.v)
 			comp.Uses += va.v.Uses
 			comp.Kind = va.kind
@@ -716,6 +720,9 @@ func components(pages []Page, shots map[string]bool) []Component {
 		}
 		comp.Pages = len(pages)
 		comp.Name = familyName(names, comp.Kind)
+		if comp.Kind == "button" && comp.Name == "btn" && len(names) == 1 {
+			comp.Name = "button"
+		}
 		sort.Slice(comp.Variants, func(i, j int) bool {
 			if comp.Variants[i].Uses != comp.Variants[j].Uses {
 				return comp.Variants[i].Uses > comp.Variants[j].Uses
@@ -964,6 +971,16 @@ func nearestAnchor(list []Token, v Token, dist func(a, b Token) float64) (Token,
 	return best, bestD, !math.IsInf(bestD, 1)
 }
 
+// Small spacing steps commonly belong to a deliberate scale. Require
+// high confidence before recommending that a repeated value be replaced.
+func tokenDistance(kind string, a, b Token) float64 {
+	d := lengthDistance(kind, px(a.Value), px(b.Value))
+	if kind == "spacing" && (a.Uses > 1 || d <= 1) && b.Uses < highRatio*a.Uses {
+		return math.Inf(1)
+	}
+	return d
+}
+
 func ratioConfidence(anchorUses, uses int) string {
 	if anchorUses >= highRatio*uses {
 		return "high"
@@ -1010,7 +1027,7 @@ func outliers(s *Summary) []Outlier {
 			if v.Var != "" || math.IsNaN(px(v.Value)) {
 				continue
 			}
-			best, d, ok := nearestAnchor(kind.list, *v, func(a, b Token) float64 { return lengthDistance(kind.name, px(a.Value), px(b.Value)) })
+			best, d, ok := nearestAnchor(kind.list, *v, func(a, b Token) float64 { return tokenDistance(kind.name, a, b) })
 			if !ok {
 				continue
 			}

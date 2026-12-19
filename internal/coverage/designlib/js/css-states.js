@@ -734,7 +734,11 @@
           }
           // Only the merge knows the final assignment (promotion,
           // focus folding and class ownership depend on other pages).
-          const record = {rule, selector, requires, candidate: requires ? candidate : undefined, classes: names, carried, matched, prefix: prefix || undefined,
+          const record = {rule, selector, requires,
+            subjectClasses: requires ? names : undefined,
+            declaration: requires ? ctx.authored.style?.cssText.slice(0, 512) : undefined,
+            source: requires ? ctx.authored.parentStyleSheet?.href?.slice(0, 512) : undefined,
+            candidate: requires ? candidate : undefined, classes: names, carried, matched, prefix: prefix || undefined,
             shadow: shadow?.name, pseudoElement: t.pseudoElement,
             selectorIndex: ctx.selectorIndex || undefined, ...witnessAt(ctx), templates: templates.length ? templates : undefined};
           retain(v.records, record);
@@ -1035,7 +1039,7 @@
                     count('nestingCut', bases.length - index);
                     break;
                   }
-                  selectorRule(branch, {...ctx, selectorIndex: branches - 1}, scope.root, keys.get(id));
+                  selectorRule(branch, {...ctx, authored: r, selectorIndex: branches - 1}, scope.root, keys.get(id));
                   // Only descendants consume the parent table. Classify
                   // every branch above, even after this table is full.
                   if (r.cssRules?.length) {

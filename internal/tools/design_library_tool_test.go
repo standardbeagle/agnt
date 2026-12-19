@@ -42,7 +42,7 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 	yes := true
 	neg := -1
 	for _, in := range []DesignLibraryInput{
-		{Action: "nuke"},
+		{Action: "nuke"}, {Action: "states", Detail: "invalid"}, {Action: "summary", Detail: "full"},
 		{Action: "status", States: &yes},
 		{Action: "summary", Offset: -1},
 		{Action: "status", Global: &yes},
@@ -85,6 +85,9 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 		{Kind: "no_visible_focus", Contract: "Tab reachable and stable", Message: "No visible focus", Evidence: []int{0, 1}},
 		{Kind: "rule_no_effect", Contract: "Witness only", Message: "No change", Evidence: []int{0, 1}},
 	}}
+	graph.Reviews = map[string][]designlib.Review{"abcdef12": {
+		{ID: "old-focus", Kind: "no_visible_focus", Rechecked: 1, Previous: 1, Status: "resolved", Evidence: []int{1}},
+	}}
 	require.NoError(t, store.SetStateGraph(graph))
 	require.NoError(t, store.Save())
 	socket := shortDemoSock(t)
@@ -100,16 +103,28 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	input := DesignLibraryInput{Action: "states", Limit: 1}
 	result, output, err := handler(t.Context(), nil, input)
 	require.NoError(t, err)
-	if result != nil {
-		t.Fatalf("states failed %s", mocksText(result))
-	}
+	require.False(t, result.IsError)
+	require.True(t, strings.HasPrefix(mocksText(result), `{"summary":`))
 	require.EqualValues(t, 1, output.Result["families_next_offset"])
+	review := output.Result["since_last_crawl"].([]any)[0].(map[string]any)
+	require.Equal(t, "resolved", review["status"])
+	require.Equal(t, "abcdef12", review["family"])
 	// The second family starts at crawl-wide index 2. Its edge must
 	// address the full family even when only one endpoint is on the page.
 	input.Family = "abcdef34"
 	result, output, err = handler(t.Context(), nil, input)
 	require.NoError(t, err)
-	require.Nil(t, result)
+	require.False(t, result.IsError)
+	require.NotContains(t, output.Result, "edges")
+	require.NotContains(t, output.Result, "diagnostics")
+	row := output.Result["evidence"].([]any)[0].(map[string]any)
+	require.Contains(t, row, "diff")
+	require.NotContains(t, row, "longhands")
+	require.Less(t, strings.Index(mocksText(result), `"findings":[`), strings.Index(mocksText(result), `"evidence":[{`))
+	input.Detail = "full"
+	result, output, err = handler(t.Context(), nil, input)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
 	require.EqualValues(t, 1, output.Result["evidence_next_offset"])
 	require.EqualValues(t, 1, output.Result["findings_next_offset"])
 	require.EqualValues(t, 2, output.Result["findings_total"])
@@ -118,7 +133,7 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	input.Offset = 1
 	result, output, err = handler(t.Context(), nil, input)
 	require.NoError(t, err)
-	require.Nil(t, result)
+	require.False(t, result.IsError)
 	require.EqualValues(t, 2, output.Result["evidence_total"])
 	require.EqualValues(t, 1, output.Result["evidence_offset"])
 	require.NotContains(t, output.Result, "evidence_next_offset")

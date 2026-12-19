@@ -259,8 +259,14 @@
     if (tag === 'button' || role === 'button' || (tag === 'input' && /^(submit|button|reset)$/i.test(el.type || ''))) return 'button';
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return 'input';
     if (tag === 'a' && el.hasAttribute('href')) {
+      // An active navigation item often has a fill only on its own page.
+      // Explicit button classes and roles still identify CTA links.
+      var buttonClass = /(?:^|\s)(?:btn|button)(?:[-_\s]|$)/i.test(el.className);
+      if (buttonClass) return 'button';
+      if (el.closest('nav,[role=navigation]') || el.hasAttribute('aria-current') ||
+          /(?:^|\s)nav[-_]/i.test(el.className)) return 'link';
       var padded = (pxNum(cs.paddingLeft) || 0) + (pxNum(cs.paddingTop) || 0) > 4;
-      return padded && boxed(cs) ? 'button' : 'link';
+      return padded && boxed(cs) && (cs.backgroundImage.includes('gradient(') || parseFloat(cs.borderTopWidth) > 0 || /(?:^|[-_])cta\b/i.test(el.className)) ? 'button' : 'link';
     }
     if (SEMANTIC[tag]) return SEMANTIC[tag];
     if (role === 'navigation') return 'nav';
@@ -569,7 +575,11 @@
       if (compOrder.length > MAX_COMPONENTS) { truncated.push('components'); compOrder.length = MAX_COMPONENTS; }
       var components = compOrder.map(function(fp) {
         var c = comps[fp];
+        var modifiers = Array.from(c.el.classList).filter(function (token) {
+          return /^[a-z][\w-]*--[a-z][\w-]*$/i.test(token) && token.length <= 40 && !UTILITY.test(token);
+        }).sort().slice(0, 4);
         var out = { fp: c.fp, family: c.family, kind: c.kind, name: c.name, style: c.style, n: c.n, sel: selectorOf(c.el, truncated), rect: c.rect };
+        if (modifiers.length) out.modifiers = modifiers;
         if (c.state) out.state = c.state;
         return out;
       });

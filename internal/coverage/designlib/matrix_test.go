@@ -27,7 +27,7 @@ func TestStates_MatrixView(t *testing.T) {
 		{ID: "self.pseudo.hover", Values: []string{"base", "on"}},
 		{ID: "self.attr.data-mode", Values: []string{"base", "=open", "=closed"}},
 	}}
-	component := Component{Family: family, Name: "Button"}
+	component := Component{Family: family, Name: "Button", Variants: []Variant{{FP: base.Example.BaseFP, Name: "btn--primary"}, {FP: "87654321", Name: "btn--ghost"}}}
 	summary := &Summary{Pages: 1, Components: []Component{component}}
 	render := func(query url.Values) string {
 		view := buildMatrix(component, StatesSummary{}, graph, query)
@@ -41,7 +41,7 @@ func TestStates_MatrixView(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(overview), "?matrix="+family+"#matrix")
 	html := render(nil)
-	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Base example · data-mode × hover", "2 states rendered from your CSS", "What is this?", `title="self.pseudo.hover=on"`, `data-status="pure"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", "record-2"} {
+	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 pure", "What is this?", `title="self.pseudo.hover=on"`, `data-status="pure"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", "record-2"} {
 		require.Contains(t, html, expected)
 	}
 	require.NotContains(t, render(url.Values{"filter": {"0-1"}}), `id="record-1"`)
@@ -53,8 +53,10 @@ func TestStates_MatrixView(t *testing.T) {
 		graph.Add(base)
 	}
 	collapsed := render(nil)
-	require.Contains(t, collapsed, "Collapsed to one node per dimension value")
-	require.Contains(t, collapsed, "self.pseudo.hover=base")
+	require.Contains(t, collapsed, "Transitions across variants")
+	require.Contains(t, collapsed, "hover · base → on")
+	require.NotContains(t, collapsed, "No comparable neighbor")
+	require.Contains(t, render(url.Values{"x": {"0"}}), "Base example · data-mode × hover")
 }
 
 func TestStates_MatrixCapturesWithoutRendering(t *testing.T) {
@@ -97,7 +99,7 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	require.NoError(t, err)
 	html := string(doc)
 	require.NotContains(t, html, "<script>")
-	for _, want := range []string{"2 states rendered from your CSS · 1 finding · 1 not rendered", "Full claim", "Full contract", "size: lg", `data-status="not rendered"`, "needs ancestor &lt;script&gt;"} {
+	for _, want := range []string{"3 planned · 2 pure · 0 impure · 1 not rendered · 1 finding", "Full claim", "Full contract", "size: lg", `data-status="not rendered"`, "needs ancestor &lt;script&gt;"} {
 		require.Contains(t, html, want)
 	}
 	_, article, ok := strings.Cut(html, "<article")

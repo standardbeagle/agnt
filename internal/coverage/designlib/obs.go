@@ -83,6 +83,9 @@ type Rect struct {
 
 // PageComponent is one component variant as one page uses it.
 type PageComponent struct {
+	Modifiers []string `json:"modifiers,omitempty"`
+	Label     string   `json:"-"`
+	Classes   []string `json:"-"`
 	// Only the current crawl can supply probe eligibility and a baseline.
 	Tag         string           `json:"-"`
 	Interactive bool             `json:"-"`
@@ -324,6 +327,13 @@ func (o *PageObs) Validate() error {
 		if !nameRe.MatchString(c.Name) {
 			c.Name = c.Kind
 		}
+		mods := c.Modifiers[:0]
+		for _, m := range c.Modifiers {
+			if nameRe.MatchString(strings.ToLower(m)) && strings.Contains(m, "--") && len(mods) < 4 {
+				mods = append(mods, m)
+			}
+		}
+		c.Modifiers = mods
 		c.Sel = o.cleanSelector(c.Sel)
 		c.Style = cleanStyle(c.Style)
 		if c.State != "open" {

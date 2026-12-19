@@ -186,11 +186,22 @@ func DesignMD(s *Summary, name string) []byte {
 	b.WriteString(GeneratedMarker + "\n\n")
 
 	b.WriteString("## Overview\n\n")
-	fmt.Fprintf(&b, "This system was read from %d pages of the running app by agnt's design library: %d colours, %d text styles, %d spacing values, %d radii and %d components are in use. ",
-		s.Pages, len(s.Colors), len(s.TextStyles), len(s.Spacing), len(s.Radii), len(s.Components))
-	fmt.Fprintf(&b, "%d values are off-system: near-duplicates of a value the site uses far more often (see Do's and Don'ts). ", len(s.Outliers))
+	observed, exported := 0, 0
+	for _, c := range s.Components {
+		observed += len(c.Variants)
+	}
+	for _, c := range comps {
+		exported += len(c.Variants)
+	}
+	fmt.Fprintf(&b, "agnt observed %d components with %d visual variants on %d pages. The YAML includes %d repeated variants from %d of %d components. It excludes links, one-off variants and suspected drift.\n\n", len(s.Components), observed, s.Pages, exported, len(comps), len(s.Components))
+	fmt.Fprintf(&b, "The exported scale contains %d colours, %d text styles, %d spacing values and %d radii. ", len(colors), len(styles), len(spacing), len(radii))
+	if len(s.Outliers) == 1 {
+		b.WriteString("1 value is off-system. ")
+	} else {
+		fmt.Fprintf(&b, "%d values are off-system. ", len(s.Outliers))
+	}
 	b.WriteString("Token names come from the site's own CSS custom properties where one holds the value; the rest are named by role and scale.\n\n")
-	if notes := exportCuts(s, colors, styles, radii, spacing, comps); len(notes) > 0 {
+	if notes := exportCuts(s, colors, styles, radii, spacing); len(notes) > 0 {
 		b.WriteString("Only the most used values are tokens here: " + strings.Join(notes, "; ") + ". The agnt `design_library` tool lists the rest.\n\n")
 	}
 	if !s.Complete {
@@ -248,12 +259,19 @@ func DesignMD(s *Summary, name string) []byte {
 	}
 	if s.Graph != nil {
 		b.WriteString("\n## States\n\n")
+		all := s.Graph.Total()
+		crawl := "partial"
+		if s.Complete {
+			crawl = "complete"
+		}
+		fmt.Fprintf(&b, "Crawl %s. %s. %s.\n\n%s\n\n", crawl, all.Breakdown(), all.Records(), CoverageGloss)
 		for _, c := range s.Components {
-			counts := s.Graph.Skipped[c.Family]
-			if counts == nil {
-				continue
+			coverage := s.Graph.Coverage(c.Family)
+			fmt.Fprintf(&b, "### %s\n\n%s. %s.", md(c.Name), coverage.Breakdown(), coverage.Records())
+			if reasons := coverage.ReasonsText(); reasons != "" {
+				fmt.Fprintf(&b, " Gaps include %s.", code(reasons))
 			}
-			fmt.Fprintf(&b, "### %s\n\n%d planned · %d pure.\n\n", md(c.Name), counts.Planned, counts.RenderedPure)
+			b.WriteString("\n\n")
 			seen := map[string]bool{}
 			var labels []string
 			for _, e := range s.Graph.Evidence {
@@ -266,7 +284,30 @@ func DesignMD(s *Summary, name string) []byte {
 				fmt.Fprintf(&b, "Measured states include %s.\n\n", strings.Join(labels, ", "))
 			}
 			for _, f := range s.Graph.Findings[c.Family] {
-				fmt.Fprintf(&b, "- %s\n", mdFinding(f.Message))
+				fmt.Fprintf(&b, "- %s", mdFinding(f.Message))
+				if f.Rule != "" {
+					fmt.Fprintf(&b, " %s", code(f.Rule))
+				}
+				if f.Declaration != "" {
+					fmt.Fprintf(&b, " sets %s", code(f.Declaration))
+				}
+				if f.Source != "" {
+					fmt.Fprintf(&b, " in %s", code(f.Location()))
+				}
+				if f.Affected.Count > 0 {
+					fmt.Fprintf(&b, " · %s", code(f.Affected.String()))
+				}
+				if f.Next != "" {
+					fmt.Fprintf(&b, ". %s", mdFinding(f.Next))
+				}
+				b.WriteString("\n")
+				if u := f.Untested; u != nil && u.Count > 0 {
+					fmt.Fprintf(&b, "\n  <details><summary>%d matching examples not tested</summary>\n\n", u.Count)
+					for _, name := range u.Names {
+						fmt.Fprintf(&b, "  - %s\n", code(name))
+					}
+					b.WriteString("\n  </details>\n\n")
+				}
 			}
 			b.WriteString("\n")
 		}
@@ -275,7 +316,7 @@ func DesignMD(s *Summary, name string) []byte {
 	b.WriteString("- Do use the tokens above; they are what most of the app already renders.\n")
 	for i, o := range s.Outliers {
 		if i == 20 {
-			fmt.Fprintf(&b, "- … and %d more off-system values (agnt `design_library` action `outliers`).\n", len(s.Outliers)-20)
+			fmt.Fprintf(&b, "- … and %d more off-system values (agnt `design_library` summary section `outliers`).\n", len(s.Outliers)-20)
 			break
 		}
 		where := ""
@@ -299,7 +340,7 @@ func typographyRef(styles []TextStyle, font string) string {
 }
 
 // exportCuts says, per section, how many system values the export left out.
-func exportCuts(s *Summary, colors []Token, styles []TextStyle, radii, spacing []Token, comps []Component) []string {
+func exportCuts(s *Summary, colors []Token, styles []TextStyle, radii, spacing []Token) []string {
 	count := func(list []Token) int {
 		n := 0
 		for _, t := range list {
@@ -325,13 +366,6 @@ func exportCuts(s *Summary, colors []Token, styles []TextStyle, radii, spacing [
 	add("text styles", len(styles), ts)
 	add("radii", len(radii), count(s.Radii))
 	add("spacing values", len(spacing), count(s.Spacing))
-	cs := 0
-	for _, c := range s.Components {
-		if c.Uses >= 2 && c.Kind != "link" {
-			cs++
-		}
-	}
-	add("components", len(comps), cs)
 	return notes
 }
 

@@ -955,9 +955,19 @@ design-library {
 
 State rendering is off by default. After approving the configuration with
 `agnt allow`, `render-states true` makes design crawls render CSS state
-witnesses in disposable Chrome contexts. This can take several times as
-long as a normal crawl. The `design_library` crawl option `states` overrides
-this setting for one run. CSS state discovery runs either way.
+checks in disposable headless Chrome contexts, never in your browser.
+Discovery and page setup load the app through the guarded proxy. Once
+sealed, each context blocks network access while applying and measuring
+states. Allow several times the normal crawl duration, depending on the
+number of components and states (up to 64 renders per family and 600 per
+crawl). The `design_library` crawl option `states` overrides this setting
+for one run. CSS state discovery runs either way.
+
+The project’s `.agnt/design-library/` stores observations, short button
+and link labels, matched CSS and source locations, measurements, check
+outcomes, findings and PNG previews. `no_shots: true` removes stored
+screenshots and keeps measurements. Use `design_library {action: "clear"}`
+to forget the library. See the [state rendering quickstart](mcp-tools.md#check-component-states-with-an-assistant).
 
 Each group needs at least two distinct names. A name in two groups is a
 configuration error. Similar BEM names alone only suggest exclusivity.
@@ -966,7 +976,7 @@ configuration error. Similar BEM names alone only suggest exclusivity.
 
 **Use `breakable true` only for a disposable, isolated environment.** By
 approving this setting with `agnt allow`, the operator attests that the
-environment is safe to reset. C1 checks the environment and mock wiring.
+environment is safe to reset. agnt checks the environment and mock wiring.
 Breakable writes and script execution are unavailable until a later phase.
 
 ```kdl

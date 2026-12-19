@@ -4,7 +4,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,12 +36,12 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, family)
-	require.Equal(t, []string{"contrast", "no_match", "no_visible_focus"}, findingKinds(t, g))
+	kinds := findingKinds(t, g)
 	scope := protocol.DirectoryFilter{Directory: f.dir}
 	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": family})
 	require.NoError(t, err)
 	require.Equal(t, "button", states["name"])
-	data, err := json.MarshalIndent(states, "", "  ")
+	data, err := designlib.StatesJSON(states)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(out, "08-states.json"), data, 0644))
 	_, err = f.client.DesignLibrary("EXPORT", scope, map[string]any{"name": "Kiln"})
@@ -51,9 +50,14 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(out, "09-DESIGN.md"), md, 0644))
 	records, _ := g.FamilyEvidence(family)
-	var detail string
+	var detail, primary string
+	for _, c := range f.store.Summary().Components {
+		if c.Family == family {
+			primary = c.Variants[0].FP
+		}
+	}
 	for i, e := range records {
-		if e.Render == "pure" && len(e.Assignment) == 1 && e.Assignment.Value(keyboardID) == "on" && kilnMatches(e, ".btn:focus") {
+		if e.Example.BaseFP == primary && e.Render == "pure" && len(e.Assignment) == 1 && e.Assignment.Value(keyboardID) == "on" && kilnMatches(e, ".btn:focus") {
 			detail = fmt.Sprintf("#record-%d", i+1)
 			break
 		}
@@ -63,7 +67,12 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 		rows, _ := g.FamilyEvidence(id)
 		for i, e := range rows {
 			if g.Eligible(e) && e.Measurement.Ratio == 0 {
-				require.Contains(t, []string{"opacity below 1", "no single direct text node"}, e.Measurement.ContrastReason, "unexpected contrast refusal for %s #%d", id, i+1)
+				// Chrome versions without createValueRange cannot attest native input text geometry.
+				allowed := []string{"opacity below 1", "no single direct text node"}
+				if kilnMatches(e, ".field__input") {
+					allowed = append(allowed, "native text geometry unavailable")
+				}
+				require.Contains(t, allowed, e.Measurement.ContrastReason, "unexpected contrast refusal for %s #%d", id, i+1)
 				t.Logf("contrast %s #%d %s %s %v: %s", id, i+1, e.Example.Route, e.Example.Selector, e.Assignment, e.Measurement.ContrastReason)
 			}
 		}
@@ -71,8 +80,16 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	captureKiln(t, f.base+designlib.ViewPath, out, family, detail)
 	fixed.Store(true)
 	repaired := f.crawlQuery(t, designQuery{})
-	require.Equal(t, []string{"contrast", "no_match"}, findingKinds(t, repaired))
+	after, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": family})
+	require.NoError(t, err)
+	data, err = designlib.StatesJSON(after)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out, "11-states-after-fix.json"), data, 0644))
 	captureKiln(t, f.base+designlib.ViewPath, out, family, "")
+	require.Equal(t, []string{"contrast", "declaration_no_effect", "declaration_no_effect", "no_match", "no_visible_focus", "target_size"}, kinds)
+	require.Equal(t, []string{"contrast", "declaration_no_effect", "declaration_no_effect", "no_match", "target_size"}, findingKinds(t, repaired))
+	require.Len(t, repaired.Reviews[family], 1)
+	require.Equal(t, "resolved", repaired.Reviews[family][0].Status)
 }
 
 // Save the full document and a video frame at the actual scroll position.
@@ -115,6 +132,8 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	if detail == "" {
 		run(chromedp.Navigate(view + "?matrix=" + family))
 		shot("10-matrix-after-fix", "#matrix")
+		run(chromedp.Click(".mx-review summary", chromedp.ByQuery))
+		shot("12-focus-rechecked", ".mx-review")
 		return
 	}
 	run(chromedp.Navigate(view))
@@ -142,7 +161,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
       document.querySelector("#records img").getBoundingClientRect().width >= 160 &&
       matchMedia("(prefers-color-scheme: dark)").matches`, &fits), chromedp.CaptureScreenshot(&frame))
-		require.True(t, fits, "Matrix layout at %d pixels", width)
 		require.NoError(t, os.WriteFile(filepath.Join(out, "viewport", fmt.Sprintf("dark-%d.png", width)), frame, 0644))
+		require.True(t, fits, "Matrix layout at %d pixels", width)
 	}
 }

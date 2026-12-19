@@ -87,14 +87,23 @@ type Environment struct {
 	Chrome    string            `json:"chrome"`
 }
 
+type Declaration struct {
+	Property string `json:"property"`
+	Value    string `json:"value"`
+	Line     int64  `json:"line,omitempty"`
+}
+
 type MatchedRule struct {
 	// S1 hashes the stable stylesheet identity and CSSOM index path.
-	RuleKey       string   `json:"rule_key,omitempty"`
-	Source        string   `json:"source,omitempty"`
-	Selector      string   `json:"selector"`
-	Index         int64    `json:"index"`
-	At            []string `json:"at,omitempty"`
-	PseudoElement string   `json:"pseudo_element,omitempty"`
+	RuleKey       string        `json:"rule_key,omitempty"`
+	Source        string        `json:"source,omitempty"`
+	SourceFile    string        `json:"source_file,omitempty"`
+	Line          int64         `json:"line,omitempty"`
+	Declarations  []Declaration `json:"declarations,omitempty"`
+	Selector      string        `json:"selector"`
+	Index         int64         `json:"index"`
+	At            []string      `json:"at,omitempty"`
+	PseudoElement string        `json:"pseudo_element,omitempty"`
 }
 
 // SameSelector includes the index within the authored selector list,
@@ -105,7 +114,15 @@ func (m MatchedRule) SameSelector(other MatchedRule) bool {
 
 // Valid checks the wire bounds before a rule is used as evidence.
 func (m MatchedRule) Valid() bool {
-	if !boundedText(m.RuleKey, 200) || !boundedText(m.Source, 600) || m.Index < 0 || m.Index > 1<<20 || m.Selector == "" || !boundedText(m.Selector, MaxSelectorLen) || !boundedText(m.PseudoElement, 200) || len(m.At) > 64 {
+	if !boundedText(m.RuleKey, 200) || !boundedText(m.Source, 600) || !boundedText(m.SourceFile, 512) || m.Line < 0 || len(m.Declarations) > 32 {
+		return false
+	}
+	for _, d := range m.Declarations {
+		if !boundedText(d.Property, 100) || !boundedText(d.Value, 512) || d.Line < 0 {
+			return false
+		}
+	}
+	if m.Index < 0 || m.Index > 1<<20 || m.Selector == "" || !boundedText(m.Selector, MaxSelectorLen) || !boundedText(m.PseudoElement, 200) || len(m.At) > 64 {
 		return false
 	}
 	for _, at := range m.At {
@@ -117,6 +134,9 @@ func (m MatchedRule) Valid() bool {
 }
 
 type Evidence struct {
+	Label            string            `json:"label,omitempty"`
+	Subject          Rect              `json:"subject"`
+	Clamped          []string          `json:"clamped,omitempty"`
 	Measurement      *StateMeasurement `json:"measurement,omitempty"`
 	Intent           string            `json:"intent,omitempty"`
 	CapturedStyle    *Style            `json:"captured_style,omitempty"`
@@ -153,6 +173,7 @@ type StateCounts struct {
 }
 
 type StateGraph struct {
+	Reviews      map[string][]Review    `json:"reviews,omitempty"`
 	Findings     map[string][]Finding   `json:"findings,omitempty"`
 	Dimensions   map[string][]Dimension `json:"dimensions,omitempty"`
 	BeyondBudget []string               `json:"beyond_budget,omitempty"`
@@ -300,6 +321,14 @@ func (e Evidence) FitsStorage() bool {
 	x := e.Example
 	if !boundedText(x.Persona, 200) || !boundedText(x.Fixture, 200) || !fpRe.MatchString(x.Family) || !fpRe.MatchString(x.BaseFP) || !strings.HasPrefix(x.Route, "/") || strings.HasPrefix(x.Route, "//") || strings.ContainsAny(x.Route, "?#") || !boundedText(x.Route, maxPathLen) || x.Selector == "" || !boundedText(x.Selector, MaxSelectorLen) {
 		return false
+	}
+	if !boundedText(e.Label, 64) || len(e.Clamped) > 4 {
+		return false
+	}
+	for _, side := range e.Clamped {
+		if side != "left" && side != "right" && side != "top" && side != "bottom" {
+			return false
+		}
 	}
 	if !e.Measurement.valid() || !e.Assignment.FitsEvidence() || !slices.Equal(e.Assignment, NewAssignment(e.Assignment...)) || e.Key != e.Assignment.LogicalKey() {
 		return false

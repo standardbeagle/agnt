@@ -8,20 +8,21 @@ import (
 	"image/png"
 )
 
+func decodeStatePNG(raw []byte) (image.Image, error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxStatePixels/cfg.Height {
+		return nil, errors.New("state screenshot exceeds pixel budget")
+	}
+	return png.Decode(bytes.NewReader(raw))
+}
+
 // PixelsDiffer compares straight (unpremultiplied) sRGB channels. Callers
 // check the CSS rect first. Use threshold 0 for repeat stability, 8 for effects.
 func PixelsDiffer(a, b []byte, threshold uint8) (bool, error) {
-	decode := func(raw []byte) (image.Image, error) {
-		cfg, err := png.DecodeConfig(bytes.NewReader(raw))
-		if err != nil {
-			return nil, err
-		}
-		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxStatePixels/cfg.Height {
-			return nil, errors.New("state screenshot exceeds pixel budget")
-		}
-		return png.Decode(bytes.NewReader(raw))
-	}
-	x, err := decode(a)
+	x, err := decodeStatePNG(a)
 	if err != nil {
 		return false, err
 	}
@@ -29,22 +30,42 @@ func PixelsDiffer(a, b []byte, threshold uint8) (bool, error) {
 	if bytes.Equal(a, b) {
 		return false, nil
 	}
-	y, err := decode(b)
+	y, err := decodeStatePNG(b)
 	if err != nil {
 		return false, err
 	}
 	if x.Bounds() != y.Bounds() {
 		return false, errors.New("different screenshot dimensions")
 	}
+	return changedPixels(x, y, x.Bounds(), image.Point{}, threshold), nil
+}
+
+// FocusPaintChanged compares the shared document area. A new outline can
+// expand the screenshot. Comparing PNG dimensions would treat extra padding
+// as a change, even for a fully transparent outline.
+func FocusPaintChanged(a, b []byte, base, focus Rect) bool {
+	x, err := decodeStatePNG(a)
+	if err != nil || x.Bounds().Dx() != base.W || x.Bounds().Dy() != base.H {
+		return false
+	}
+	y, err := decodeStatePNG(b)
+	if err != nil || y.Bounds().Dx() != focus.W || y.Bounds().Dy() != focus.H {
+		return false
+	}
+	shift := image.Pt(base.X-focus.X, base.Y-focus.Y)
+	return changedPixels(x, y, x.Bounds().Intersect(y.Bounds().Sub(shift)), shift, 8)
+}
+
+func changedPixels(x, y image.Image, area image.Rectangle, shift image.Point, threshold uint8) bool {
 	changed := func(a, b uint8) bool { return max(a, b)-min(a, b) > threshold }
-	for j := 0; j < x.Bounds().Dy(); j++ {
-		for i := 0; i < x.Bounds().Dx(); i++ {
+	for j := area.Min.Y; j < area.Max.Y; j++ {
+		for i := area.Min.X; i < area.Max.X; i++ {
 			p := color.NRGBAModel.Convert(x.At(i, j)).(color.NRGBA)
-			q := color.NRGBAModel.Convert(y.At(i, j)).(color.NRGBA)
+			q := color.NRGBAModel.Convert(y.At(i+shift.X, j+shift.Y)).(color.NRGBA)
 			if changed(p.R, q.R) || changed(p.G, q.G) || changed(p.B, q.B) || changed(p.A, q.A) {
-				return true, nil
+				return true
 			}
 		}
 	}
-	return false, nil
+	return false
 }

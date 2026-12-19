@@ -70,23 +70,46 @@ func kilnSite(t *testing.T) (renderFixture, *atomic.Bool) {
 
 func TestFinding_KilnRealFindings(t *testing.T) {
 	fixture, fixed := kilnSite(t)
+	var previousFocus, persistentContrast string
 	for _, repair := range []bool{false, true} {
 		fixed.Store(repair)
 		g := fixture.crawlQuery(t, designQuery{})
 		require.Equal(t, [][]string{{"btn--ghost", "btn--danger", "btn--link"}, {"btn--sm", "btn--lg"}, {"badge--ok", "badge--warn"}}, fixture.store.States().Exclusive)
 		require.Equal(t, 3, fixture.store.Summary().Pages)
 		t.Logf("fixed=%t %s", repair, g.StateGap())
-		want := []string{"contrast", "no_match"}
+		want := []string{"contrast", "declaration_no_effect", "declaration_no_effect", "no_match"}
 		if !repair {
 			want = append(want, "no_visible_focus")
 		}
-		require.Equal(t, want, findingKinds(t, g))
+		require.Equal(t, append(want, "target_size"), findingKinds(t, g))
 		for id, counts := range g.Skipped {
 			require.Zero(t, counts.Checks.FindingsCut)
 			records, _ := g.FamilyEvidence(id)
 			for _, finding := range g.Findings[id] {
 				switch finding.Kind {
+				case "declaration_no_effect":
+					require.Equal(t, ".nav__link:hover", finding.Rule)
+					require.True(t, kilnMatches(records[finding.Evidence[0]], ".nav__link:hover"))
+					// The removal experiment retains the authored competing selector.
+					// A matched CDP selector can have quotes added to its attribute.
+					require.Contains(t, finding.AlsoSetBy, ".nav__link[aria-current=page]")
+				case "target_size":
+					require.Equal(t, ".btn--link", finding.Rule)
+					require.Contains(t, finding.Message, "simulated")
+					for _, i := range finding.Evidence {
+						e := records[i]
+						if len(e.Assignment) != 0 {
+							require.Equal(t, "on", e.Assignment.Value("self.class.btn--link"))
+							require.Less(t, e.Measurement.Height, 24.0)
+						}
+					}
 				case "no_visible_focus":
+					previousFocus = finding.ID
+					require.NotEmpty(t, previousFocus)
+					require.Equal(t, ".btn:focus", finding.Rule)
+					require.Equal(t, "outline: none", finding.Declaration)
+					require.Equal(t, "kiln.css:19", finding.Location())
+					require.Contains(t, finding.Next, ":focus-visible")
 					var focused int
 					for _, i := range finding.Evidence {
 						e := records[i]
@@ -101,6 +124,25 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 					}
 					require.Positive(t, focused)
 				case "contrast":
+					require.Equal(t, ".btn--ghost:hover", finding.Rule)
+					require.Contains(t, finding.Declaration, "color:")
+					require.Equal(t, "kiln.css:21", finding.Location())
+					if repair {
+						require.Equal(t, persistentContrast, finding.ID)
+						require.Equal(t, "persistent", finding.Status)
+						require.Len(t, g.Reviews[id], 1)
+						review := g.Reviews[id][0]
+						require.Equal(t, previousFocus, review.ID)
+						require.Positive(t, review.Previous)
+						require.Equal(t, review.Previous, review.Rechecked)
+						require.Equal(t, "resolved", review.Status)
+					} else {
+						persistentContrast = finding.ID
+					}
+					for _, record := range records {
+						require.NotContains(t, record.Render, "exclusive classes")
+						require.False(t, kilnMatches(record, ".nav__link"))
+					}
 					var direct, synthetic bool
 					for _, i := range finding.Evidence {
 						e := records[i]
@@ -167,25 +209,14 @@ func checkKilnRing(t *testing.T, store *designlib.Store, id string, records []de
 func checkKilnExamples(t *testing.T, finding designlib.Finding, e designlib.Evidence) {
 	t.Helper()
 	const link = " html > body > div > main > div > button"
-	const nav = " html > body > div > nav > a:nth-of-type"
-	const projects = "/ html > body > div > main > section:nth-of-type(1) > div:nth-of-type(2) > button:nth-of-type"
-	const settings = "/settings html > body > div > main > section:nth-of-type(1) > div > button:nth-of-type"
-	const billing = "/billing html > body > div > main > section > div:nth-of-type(2) > button:nth-of-type"
-	const tested = "/" + link
 	require.Equal(t, ".card .btn--link:hover", finding.Rule)
-	require.Equal(t, tested, e.Example.Route+" "+e.Example.Selector)
+	require.Equal(t, "/"+link, e.Example.Route+" "+e.Example.Selector)
 	require.Contains(t, finding.Contract, "needs ancestor .card")
-	prefix := finding.Rule + " didn't match on the 1 tested example (" + tested + "). None has a .card ancestor. 15 examples were not tested ("
-	names, ok := strings.CutPrefix(finding.Message, prefix)
-	require.True(t, ok, "%s", finding.Message)
-	require.ElementsMatch(t, []string{
-		"/" + nav + "(1)", "/settings" + nav + "(2)", "/billing" + nav + "(3)",
-		"/settings" + link, "/billing" + link,
-		projects + "(1)", projects + "(2)", projects + "(3)",
-		"/ html > body > div > main > section:nth-of-type(2) > div > button:nth-of-type(1)",
-		settings + "(1)", settings + "(2)",
-		billing + "(1)", billing + "(2)", billing + "(3)", billing + "(4)",
-	}, strings.Split(strings.TrimSuffix(names, ")."), ", "))
+	require.NotNil(t, finding.Untested)
+	require.Equal(t, 2, finding.Untested.Count)
+	require.ElementsMatch(t, []string{"Reset to defaults (/settings)", "Billing history (/billing)"}, finding.Untested.Names)
+	require.Contains(t, finding.Declaration, "underline")
+	require.Equal(t, "kiln.css:29", finding.Location())
 }
 
 func TestFinding_NoVisibleFocus_GlobalReset(t *testing.T) {
@@ -335,9 +366,9 @@ func TestFinding_NoMatchNamesUntested(t *testing.T) {
 		require.Equal(t, []string{"no_match"}, kinds)
 		for _, list := range g.Findings {
 			for _, item := range list {
-				require.Contains(t, item.Message, "/ #save")
-				require.Contains(t, item.Message, "/other #second")
-				require.Contains(t, item.Message, "not tested")
+				require.Equal(t, 1, item.Affected.Count)
+				require.Contains(t, item.Untested.Names, "Other (/other)")
+				require.Equal(t, 1, item.Untested.Count)
 				require.Contains(t, item.Contract, "needs ancestor .card")
 			}
 		}

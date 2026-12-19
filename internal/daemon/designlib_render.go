@@ -128,7 +128,7 @@ func (p *renderPage) listen(event any) {
 		} else {
 			p.activeSheets[e.Header.StyleSheetID] = true
 			if len(e.Header.SourceURL) <= designlib.MaxSheetFieldBytes {
-				p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{e.Header.OwnerNode, e.Header.SourceURL})
+				p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{node: e.Header.OwnerNode, url: e.Header.SourceURL, startLine: int64(e.Header.StartLine)})
 			}
 		}
 		p.sheetsChanged.Store(true)
@@ -640,6 +640,16 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 		return
 	}
 
+	// Optional attribution must never displace a measurement.
+	for i := range e.MatchedRules {
+		e.MatchedRules[i].Declarations = nil
+		e.MatchedRules[i].SourceFile = ""
+		e.MatchedRules[i].Line = 0
+	}
+	if fitsBytes() {
+		return
+	}
+
 	// Preserve the original verdict first. Oversized provenance and media
 	// can exceed the wire limit even after removing all measured fields.
 	const budget = "not_rendered: evidence budget"
@@ -658,6 +668,8 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 	e.Witness = nil
 	e.Env.Media = nil
 	e.PadRect = designlib.Rect{}
+	e.Clamped = nil
+	e.Subject = designlib.Rect{}
 	if len(e.Diagnostics) > 1 {
 		e.Diagnostics = e.Diagnostics[:1]
 	}
@@ -736,7 +748,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 	}
 	for i, s := range b.states {
 		isBase := len(s.assignment) == 0
-		e := designlib.Evidence{Intent: s.intent, Assignment: s.assignment, Key: s.assignment.LogicalKey(), Example: b.example, Origin: "rendered", Reachable: "unknown", Env: designlib.Environment{ViewportW: designViewportW}}
+		e := designlib.Evidence{Label: b.label, Intent: s.intent, Assignment: s.assignment, Key: s.assignment.LogicalKey(), Example: b.example, Origin: "rendered", Reachable: "unknown", Env: designlib.Environment{ViewportW: designViewportW}}
 		if s.witness.Selector != "" {
 			e.Witness = &s.witness
 		}

@@ -19,6 +19,7 @@ type renderSummary struct {
 // A bundle always belongs to one example. Touch emulation cannot be
 // reversed reliably so those witnesses never share a bundle.
 type Bundle struct {
+	label            string
 	example          designlib.ExampleIdentity
 	path             string
 	style            designlib.Style

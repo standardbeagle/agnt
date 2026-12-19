@@ -15,6 +15,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestStates_FocusPaintOverlap(t *testing.T) {
+	shot := func(size, position int) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, size, size))
+		img.Set(position, position, color.White)
+		var buf bytes.Buffer
+		require.NoError(t, png.Encode(&buf, img))
+		return buf.Bytes()
+	}
+	a, b := Rect{X: 1, Y: 1, W: 3, H: 3}, Rect{W: 5, H: 5}
+	require.False(t, FocusPaintChanged(shot(3, 1), shot(5, 2), a, b))
+	require.True(t, FocusPaintChanged(shot(3, 1), shot(5, 1), a, b))
+	require.False(t, FocusPaintChanged(shot(3, 1), nil, a, b))
+}
+
 func TestStates_AssignmentCanonical(t *testing.T) {
 	a := NewAssignment("self.pseudo.hover=on", "self.attr.data-x=a=b", "self.pseudo.hover=on")
 	b := Assignment{"self.attr.data-x=a=b", "self.pseudo.hover=on"}

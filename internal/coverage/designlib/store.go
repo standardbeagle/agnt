@@ -126,6 +126,7 @@ type Store struct {
 	sumRev int
 	// Content-addressed images from the last atomic publication stay
 	// pinned even when the next crawl has a different in-memory shot set.
+	previous  *StateGraph
 	published *StateGraph
 	pinned    map[string]int
 }
@@ -219,6 +220,7 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Gen++
+	s.previous = s.data.StateGraph
 	s.data.StateGraph = nil
 	s.gcShotsLocked()
 	s.data.Crawl = &Crawl{StartedAt: time.Now(), Stopped: "running", Start: start}
@@ -565,6 +567,7 @@ func (s *Store) Clear() error {
 	defer s.mu.Unlock()
 	s.published = nil
 	s.pinned = nil
+	s.previous = nil
 	s.data = file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}
 	s.rev++
 	if err := os.RemoveAll(filepath.Join(s.dir, "shots")); err != nil {
@@ -625,9 +628,7 @@ func (s *Store) Summary() *Summary {
 	}
 	sum.Crawl = crawl
 	sum.addLibraryGaps(crawl, evicted, evictedRoutes, stale)
-	if line := graph.StateGap(); line != "" {
-		sum.Gaps = append(sum.Gaps, line)
-	}
+
 	s.mu.Lock()
 	if s.rev == rev {
 		s.sum, s.sumRev = sum, rev
@@ -675,7 +676,9 @@ func (s *Store) SetStateGraph(g *StateGraph) error {
 		if err := g.validate(s.data.Shots); err != nil {
 			return err
 		}
+		g.comparePrevious(s.previous)
 	}
+	s.previous = nil
 	s.data.StateGraph = g
 	s.rev++
 	return nil

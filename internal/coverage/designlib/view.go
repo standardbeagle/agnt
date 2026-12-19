@@ -376,6 +376,19 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 		d.Outliers = append(d.Outliers, vo)
 	}
 	d.TopOutliers = d.Outliers[:min(len(d.Outliers), 5)]
+	if matrix != nil {
+		// Only numeric crop coordinates enter the nonce'd stylesheet.
+		// Keep the original PNG unchanged for pixel checks and download.
+		for i, e := range matrix.Frames {
+			r, b := e.PadRect, e.Subject
+			if e.Shot == "" || b.W <= 0 || b.H <= 0 || r.W <= 0 || r.H <= 0 {
+				continue
+			}
+			x := 100 / float64(r.W)
+			y := 100 / float64(r.H)
+			fmt.Fprintf(&css.b, ".shot-%d{max-width:%.1fpx}.shot-%d:after{inset:%.2f%% %.2f%% %.2f%% %.2f%%}", i+1, min(178, 90*float64(r.W)/float64(r.H)), i+1, float64(max(0, b.Y-5))*y, float64(max(0, r.W-b.X-b.W-5))*x, float64(max(0, r.H-b.Y-b.H-5))*y, float64(max(0, b.X-5))*x)
+		}
+	}
 	d.CSS = template.CSS(baseCSS + matrixCSS + css.b.String())
 	var b bytes.Buffer
 	if err := viewTmpl.Execute(&b, d); err != nil {
@@ -410,7 +423,7 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 }).Parse(viewHTML + matrixHTML))
 
 const baseCSS = `
-:root{--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--soft:#f9fafb;--accent:#4f46e5;--bad:#b91c1c;--badbg:#fef2f2;--ok:#166534;--okbg:#f0fdf4}
+:root{--ink:#111827;--muted:#535968;--line:#e5e7eb;--soft:#f9fafb;--accent:#4f46e5;--bad:#b91c1c;--badbg:#fef2f2;--ok:#166534;--okbg:#f0fdf4}
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
 a{color:var(--accent)}
@@ -426,6 +439,9 @@ a{color:var(--accent)}
 section{padding-top:28px;scroll-margin-top:60px}
 h2{font-size:20px;margin:0 0 4px}
 .lede{color:var(--muted);margin:0 0 16px;max-width:72ch}
+.state-links{display:flex;gap:10px;flex-wrap:wrap}
+.state-links a{padding:7px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--soft)}
+.state-links a:hover{text-decoration:underline}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 .stat{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .stat .v{font-size:28px;font-weight:700}
@@ -454,7 +470,8 @@ h2{font-size:20px;margin:0 0 4px}
 .shape .box{height:72px;background:#eef2ff;border:1px solid #c7d2fe;margin-bottom:6px}
 .shape .shadow{height:72px;background:#fff;border-radius:8px;margin:8px 0 10px}
 .comp{border:1px solid var(--line);border-radius:12px;margin-bottom:18px;overflow:hidden}
-.comp header{display:flex;gap:12px;align-items:baseline;padding:12px 16px;background:var(--soft);border-bottom:1px solid var(--line)}
+.comp>p{margin:0;padding:10px 16px;border-bottom:1px solid var(--line)}
+.comp header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;padding:12px 16px;background:var(--soft);border-bottom:1px solid var(--line)}
 .comp header h3{margin:0;font-size:16px}
 .variants{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0}
 .var{padding:14px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -491,12 +508,13 @@ const viewHTML = `<!DOCTYPE html>
 <title>Design library · {{.Name}}</title>
 <style nonce="{{.Nonce}}">{{.CSS}}</style></head>
 <body>
-<div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{if .S.Crawl}} · last crawl {{.S.Crawl.Visited}} visited{{if .S.Crawl.Failed}}, {{.S.Crawl.Failed}} failed{{end}}, stopped: {{.S.Crawl.Stopped}}{{end}}</div></div>
+<div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{with .S.Crawl}}{{if ne .Stopped "done"}} · crawl {{.Stopped}} · {{.Visited}} visited{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{end}}</div></div>
 {{if and (not .Matrix) .S.Gaps (gt .S.Pages 0)}}<div class="partial">{{if not .S.Complete}}<b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.{{end}}<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{if .Matrix}}{{template "matrix" .Matrix}}{{else if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
 <div class="wrap">
 <nav class="side">
 <a href="#overview">Overview</a>
+{{if .S.Graph}}<a href="#states">States <span class="n" title="Findings">{{.S.Graph.Total.Findings}}</span></a>{{end}}
 <a href="#colors">Colours <span class="n">{{len .Colors}}</span></a>
 {{if .Gradients}}<a href="#gradients">Gradients <span class="n">{{len .Gradients}}</span></a>{{end}}
 <a href="#type">Typography <span class="n">{{len .Styles}}</span></a>
@@ -510,7 +528,7 @@ const viewHTML = `<!DOCTYPE html>
 <section id="overview"><h2>Overview</h2>
 <p class="lede">What this app is built from, read from the rendered pages{{if .S.Crawl}} the crawl visited{{end}}. Values are what the browser computed; names come from the site's own CSS custom properties where one holds the value.</p>
 <div class="stats">
-<div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read{{if .S.Complete}} · <span class="complete">complete</span>{{else}} · partial{{end}}</div></div>
+<div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read · crawl{{if .S.Complete}}  <span class="complete">complete</span>{{else}} partial{{end}}</div></div>
 <div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
 <div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
@@ -520,6 +538,9 @@ const viewHTML = `<!DOCTYPE html>
 {{if .Outliers}}<div class="drift">{{range .TopOutliers}}<a href="#o-{{.Anchor}}">{{if .Class}}<span class="pair"><span class="dot {{.Class}}"></span><span class="dot {{.NClass}}"></span></span>{{end}}<span class="conf {{.Confidence}}">{{.Confidence}}</span> <span>{{.Why}}</span></a>{{end}}</div>{{end}}
 </section>
 
+{{with .S.Graph}}<section id="states"><h2>States</h2>
+{{with .Total}}<p><strong>{{.Breakdown}} · {{.Findings}} {{plural .Findings "finding" "findings"}}</strong></p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
+<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}{{if or $c.Findings (not $c.Pure)}}<a href="?matrix={{.Family}}#matrix"><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{end}}{{if not $c.Pure}} · 0 pure · {{$c.ReasonsText}}{{end}} →</a>{{end}}{{end}}</div></section>{{end}}
 <section id="colors"><h2>Colours</h2>
 <p class="lede">Every colour the pages render, most used first, with where it is used. A red outline is a near-duplicate of a colour the site uses far more.</p>
 <div class="swatches">{{range .Colors}}
@@ -566,7 +587,8 @@ const viewHTML = `<!DOCTYPE html>
 
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
-{{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a><span class="pill">{{.Kind}}</span><span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
+{{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a>{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
+{{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{.Breakdown}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if not .Pure}} · {{.ReasonsText}}{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>

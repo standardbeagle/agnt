@@ -11,13 +11,24 @@ import (
 // Indices are zero-based in FamilyEvidence, before filters or pagination.
 // An exhaustive binding proof needs no browser record.
 type Finding struct {
-	Kind        string   `json:"kind"`
-	Message     string   `json:"message"`
-	Contract    string   `json:"contract"`
-	Evidence    []int    `json:"evidence"`
-	Rule        string   `json:"rule,omitempty"`
-	Declaration string   `json:"declaration,omitempty"`
-	AlsoSetBy   []string `json:"also_set_by,omitempty"`
+	Condition   string    `json:"condition,omitempty"`
+	ID          string    `json:"id,omitempty"`
+	Severity    string    `json:"severity,omitempty"`
+	Status      string    `json:"status,omitempty"`
+	Source      string    `json:"source,omitempty"`
+	Line        int64     `json:"line,omitempty"`
+	Affected    Examples  `json:"affected"`
+	Untested    *Examples `json:"untested,omitempty"`
+	Measured    string    `json:"measured,omitempty"`
+	Required    string    `json:"required,omitempty"`
+	Next        string    `json:"next,omitempty"`
+	Kind        string    `json:"kind"`
+	Message     string    `json:"message"`
+	Contract    string    `json:"contract"`
+	Evidence    []int     `json:"evidence"`
+	Rule        string    `json:"rule,omitempty"`
+	Declaration string    `json:"declaration,omitempty"`
+	AlsoSetBy   []string  `json:"also_set_by,omitempty"`
 }
 
 type StateChecks struct {
@@ -31,20 +42,21 @@ type StateChecks struct {
 
 // Zero ratio means unknown. Compare the unrounded ratio to the threshold.
 type StateMeasurement struct {
-	Width          float64   `json:"width"`
-	Height         float64   `json:"height"`
-	Interactive    bool      `json:"interactive,omitempty"`
-	DisabledStyle  string    `json:"disabled_style_digest,omitempty"`
-	Enabled        bool      `json:"enabled,omitempty"`
-	TabReachable   bool      `json:"tab_reachable,omitempty"`
-	Ancestors      string    `json:"ancestor_digest,omitempty"`
-	Foreground     string    `json:"foreground,omitempty"`
-	Background     string    `json:"background,omitempty"`
-	ContrastReason string    `json:"contrast_reason,omitempty"`
-	Ratio          float64   `json:"contrast,omitempty"`
-	Threshold      float64   `json:"threshold,omitempty"`
-	Missing        []string  `json:"witness_refusals,omitempty"`
-	Removals       []Removal `json:"removals,omitempty"`
+	FocusPaintChanged bool      `json:"focus_paint_changed,omitempty"`
+	Width             float64   `json:"width"`
+	Height            float64   `json:"height"`
+	Interactive       bool      `json:"interactive,omitempty"`
+	DisabledStyle     string    `json:"disabled_style_digest,omitempty"`
+	Enabled           bool      `json:"enabled,omitempty"`
+	TabReachable      bool      `json:"tab_reachable,omitempty"`
+	Ancestors         string    `json:"ancestor_digest,omitempty"`
+	Foreground        string    `json:"foreground,omitempty"`
+	Background        string    `json:"background,omitempty"`
+	ContrastReason    string    `json:"contrast_reason,omitempty"`
+	Ratio             float64   `json:"contrast,omitempty"`
+	Threshold         float64   `json:"threshold,omitempty"`
+	Missing           []string  `json:"witness_refusals,omitempty"`
+	Removals          []Removal `json:"removals,omitempty"`
 }
 
 type Removal struct {
@@ -102,6 +114,12 @@ func (m *StateMeasurement) valid() bool {
 const ObservationLimits = "Property-only changes, canvas drawing and later reactions may escape observation."
 
 func (f Finding) valid(records []Evidence) bool {
+	if !boundedText(f.Condition, MaxEvidenceBytes/2) || !boundedText(f.ID, 64) || !boundedText(f.Status, 24) || !boundedText(f.Severity, 16) {
+		return false
+	}
+	if !boundedText(f.Source, 512) || !boundedText(f.Next, 2048) || !boundedText(f.Measured, 512) || !boundedText(f.Required, 512) || f.Line < 0 || len(f.Affected.Names) > 3 || f.Untested != nil && len(f.Untested.Names) > 3 {
+		return false
+	}
 	if f.Kind == "" || !boundedText(f.Kind, 64) || f.Message == "" || !boundedText(f.Message, 8192) || f.Contract == "" || !boundedText(f.Contract, 2048) || !boundedText(f.Rule, MaxSelectorLen) || !boundedText(f.Declaration, 1024) {
 		return false
 	}
@@ -124,6 +142,22 @@ func (f Finding) valid(records []Evidence) bool {
 
 func (g *StateGraph) validFindings() bool {
 	total := 0
+	for family, list := range g.Reviews {
+		rows, _ := g.FamilyEvidence(family)
+		if len(list) > MaxFamilyEvidence*2 {
+			return false
+		}
+		for _, r := range list {
+			if !boundedText(r.Rule, MaxSelectorLen) || !boundedText(r.Kind, 64) || !boundedText(r.ID, 64) || (r.Status != "resolved" && r.Status != "not rechecked") || r.Rechecked != len(r.Evidence) || r.Previous < r.Rechecked || r.Status == "resolved" && (r.Rechecked == 0 || r.Rechecked != r.Previous) {
+				return false
+			}
+			for _, i := range r.Evidence {
+				if i < 0 || i >= len(rows) || rows[i].Render != "pure" {
+					return false
+				}
+			}
+		}
+	}
 	for id, fs := range g.Findings {
 		if g.Skipped[id] == nil || len(fs) > MaxFamilyEvidence*2 {
 			return false
@@ -153,16 +187,46 @@ func (g *StateGraph) Report(id string, records []Evidence, f Finding) {
 	if g.Findings == nil {
 		g.Findings = map[string][]Finding{}
 	}
+	cut := func() {
+		counts := g.counts(id)
+		if counts.StateCoverage == nil {
+			counts.StateCoverage = &StateCoverage{}
+		}
+		if counts.Checks == nil {
+			counts.Checks = &StateChecks{}
+		}
+		counts.Checks.FindingsCut++
+	}
+	// Validate indices before looking up attribution on the supplied rows.
+	if !f.valid(records) {
+		cut()
+		return
+	}
+	f.describe(id, records)
 	fs := g.Findings[id]
 	for i, prior := range fs {
-		if prior.Kind != f.Kind || prior.Message != f.Message || prior.Rule != f.Rule || prior.Contract != f.Contract || !slices.Equal(prior.AlsoSetBy, f.AlsoSetBy) {
+		if prior.ID != f.ID || prior.Kind != f.Kind || prior.Message != f.Message && f.Kind != "target_size" || prior.Rule != f.Rule || prior.Contract != f.Contract || !slices.Equal(prior.AlsoSetBy, f.AlsoSetBy) {
 			continue
+		}
+		if f.Kind == "target_size" && prior.Measured != f.Measured && len(f.Evidence) >= 2 && len(prior.Evidence) >= 2 {
+			// Keep the smallest target as the representative measurement.
+			size := func(i int) float64 {
+				m := records[i].Measurement
+				if m == nil {
+					return math.Inf(1)
+				}
+				return min(m.Width, m.Height)
+			}
+			if size(f.Evidence[1]) < size(prior.Evidence[1]) {
+				prior, f = f, prior
+			}
 		}
 		for _, index := range f.Evidence {
 			if !slices.Contains(prior.Evidence, index) {
 				prior.Evidence = append(prior.Evidence, index)
 			}
 		}
+		prior.examples(records)
 		if prior.valid(records) {
 			fs[i] = prior
 			return
@@ -170,10 +234,16 @@ func (g *StateGraph) Report(id string, records []Evidence, f Finding) {
 		break
 	}
 	if len(fs) >= MaxFamilyEvidence*2 || !f.valid(records) {
-		g.Skipped[id].Checks.FindingsCut++
+		cut()
 		return
 	}
-	g.Findings[id] = append(fs, f)
+	at := len(fs)
+	if f.Severity == "high" {
+		for at > 0 && fs[at-1].Severity != "high" {
+			at--
+		}
+	}
+	g.Findings[id] = slices.Insert(fs, at, f)
 }
 
 func StateLabel(a Assignment) string {
@@ -195,30 +265,7 @@ func (g *StateGraph) StateGap() string {
 	if g == nil {
 		return ""
 	}
-	var n, u, unused, removed, skipped, failed, cut, measured int
-	checked := false
-	for id, counts := range g.Skipped {
-		if counts.StateCoverage == nil || counts.Checks == nil {
-			continue
-		}
-		c := counts.Checks
-		checked = true
-		measured += counts.RenderedPure
-		for _, v := range counts.RenderedImpure {
-			measured += v
-		}
-		n += len(g.Findings[id])
-		u += c.Undetermined
-		unused += c.UnusedHere
-		removed += c.Removals
-		skipped += c.RemovalSkipped
-		failed += c.RemovalFailed
-		cut += c.FindingsCut
-	}
-	if !checked {
-		return ""
-	}
-	return fmt.Sprintf("States · %d rendered · %d findings · %d unused here · %d contrast undetermined · %d removals (%d failed, %d skipped) · %d findings omitted", measured, n, unused, u, removed, failed, skipped, cut)
+	return g.Total().Breakdown()
 }
 
 // State-only candidates use the same roles, proximity and use ratios as
@@ -258,9 +305,22 @@ func (s *Summary) StateOutliers(g *StateGraph) {
 			fn(key{kind, v}, role)
 		}
 	}
+	// Count a spacing choice once per observed example. Multiple sides
+	// and repeated interventions on that example are not independent uses.
+	spacingUses := map[key]map[ExampleIdentity]bool{}
 	for _, e := range g.Evidence {
 		if len(e.Assignment) == 0 {
 			visit(e, func(k key, _ string) { base[k] = true })
+		} else if g.Eligible(e) {
+			visit(e, func(k key, _ string) {
+				if k.kind != "spacing" {
+					return
+				}
+				if spacingUses[k] == nil {
+					spacingUses[k] = map[ExampleIdentity]bool{}
+				}
+				spacingUses[k][e.Example] = true
+			})
 		}
 	}
 	for id := range g.Dimensions {
@@ -274,15 +334,15 @@ func (s *Summary) StateOutliers(g *StateGraph) {
 				if base[k] || s.declared[k.value] {
 					return
 				}
-				v := Token{Value: k.value, Uses: 1, Roles: map[string]int{role: 1}}
+				v := Token{Value: k.value, Uses: max(1, len(spacingUses[k])), Roles: map[string]int{role: 1}}
 				anchor, _, ok := nearestAnchor(lists[k.kind], v, func(a, b Token) float64 {
 					if k.kind != "color" {
-						return lengthDistance(k.kind, px(a.Value), px(b.Value))
+						return tokenDistance(k.kind, a, b)
 					}
 					return nearColorDistance(a, b)
 				})
 				if ok {
-					found = append(found, Finding{Kind: "off_system", Evidence: []int{i}, Message: fmt.Sprintf("In %s, %s %s is near the system value %s.", StateLabel(e.Assignment), k.kind, k.value, anchor.Value), Contract: "Only in non-base evidence, absent from declared tokens and near a same-role library anchor by the outlier thresholds."})
+					found = append(found, Finding{Kind: "off_system", Measured: k.value, Required: anchor.Value, Evidence: []int{i}, Message: fmt.Sprintf("In %s, %s %s is near the system value %s.", StateLabel(e.Assignment), k.kind, k.value, anchor.Value), Contract: "Only in non-base evidence, absent from declared tokens and near a same-role library anchor by the outlier thresholds."})
 				}
 			})
 			slices.SortFunc(found, func(a, b Finding) int { return strings.Compare(a.Message, b.Message) })
