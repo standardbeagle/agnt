@@ -143,6 +143,7 @@ type viewState struct {
 }
 
 type viewVariant struct {
+	Findings []matrixLink
 	Variant
 	Class      string
 	ShotURL    string
@@ -298,8 +299,29 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 	// control can have opaque foreground and background colours but no
 	// text contrast to grade.
 	type variantKey struct{ family, fp string }
+	warnings := map[variantKey][]matrixLink{}
 	baseContrast := map[variantKey]float64{}
 	if s.Graph != nil {
+		for family, fs := range s.Graph.Findings {
+			records, _ := s.Graph.FamilyEvidence(family)
+			for _, f := range fs {
+				seen := map[string]bool{}
+				for _, i := range f.targets(records) {
+					e := records[i]
+					fp := e.Example.BaseFP
+					if seen[fp] {
+						continue
+					}
+					seen[fp] = true
+					label := f.ShortLabel()
+					if f.Kind == "contrast" {
+						label = matrixState(e.Assignment) + " fails " + f.Measured
+					}
+					key := variantKey{family, fp}
+					warnings[key] = append(warnings[key], matrixLink{Label: label, Href: "?matrix=" + family + "#finding-" + f.ID, Raw: f.Severity})
+				}
+			}
+		}
 		for _, e := range s.Graph.Evidence {
 			if len(e.Assignment) == 0 && s.Graph.Eligible(e) {
 				baseContrast[variantKey{e.Example.Family, e.Example.BaseFP}] = e.Measurement.Ratio
@@ -321,7 +343,7 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 				border = "border:" + st.Border
 			}
 			css.rule(cls, decl("background", st.BG, safeVal), decl("background-image", st.BGImage, safeGradient), decl("color", st.Color, safeVal), decl("border-radius", st.Radius, safeLen), border)
-			vv := viewVariant{Variant: v, Class: cls, BGClass: colorClass[st.BG], FGClass: colorClass[st.Color], Off: offVariant[v.FP]}
+			vv := viewVariant{Variant: v, Findings: warnings[variantKey{c.Family, v.FP}], Class: cls, BGClass: colorClass[st.BG], FGClass: colorClass[st.Color], Off: offVariant[v.FP]}
 			if v.Shot {
 				vv.ShotURL = ShotsPath + v.FP + ".png"
 			}
@@ -432,7 +454,8 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		}
 		return strconv.FormatFloat(math.Floor(f*1000)/10, 'f', -1, 64) + "%"
 	},
-	"roles": roleText,
+	"roles":       roleText,
+	"requirement": func(s string) string { return strings.TrimPrefix(s, "not_rendered: ") },
 	"short": func(s string, n int) string {
 		if len(s) <= n {
 			return s
@@ -511,6 +534,12 @@ h2{font-size:20px;margin:0 0 4px}
 .kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
 .dot{display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin-right:4px}
 .aa{display:inline-block;white-space:nowrap;font-size:11px;font-weight:600;border-radius:999px;padding:1px 7px}
+.badges,.scale{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.scale{gap:4px 22px;color:var(--muted);font-size:13px;margin-top:14px}
+.aa,.pill,.flag{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.aa.review{color:#854410;background:#fff1d4}
+.kv summary{color:var(--accent);cursor:pointer}
+.comp{scroll-margin-top:70px}
 .aa.ok{color:var(--ok);background:var(--okbg)}.aa.no{color:var(--bad);background:var(--badbg)}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -522,7 +551,13 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 .partial ul{margin:6px 0 0;padding-left:20px}
 .complete{color:var(--ok);font-weight:600}
 .empty{padding:40px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
-@media (max-width:800px){.wrap{grid-template-columns:1fr}.side{display:none}.type .row{grid-template-columns:1fr}}
+@media(prefers-color-scheme:dark){
+:root{color-scheme:dark;--ink:#f4f5fa;--muted:#bdc3d0;--soft:#262937;--line:#414758;--accent:#b4b0ff;--ok:#ace5bf;--okbg:#173728;--bad:#ffbeb8;--badbg:#48262a}
+body,.top{background:#181a22}
+.stage{background:#e6e7ea;border-color:#c2c5cc}
+.recon{color:#414758}
+}
+@media (max-width:800px){.wrap{grid-template-columns:minmax(0,1fr);padding:0 14px 40px}.side{display:none}.top{padding:10px 14px;flex-wrap:wrap;gap:2px 12px;position:static}.bars .row{grid-template-columns:80px 1fr 1fr}.bars .bar{max-width:100%}.wrap main{overflow-wrap:anywhere}.wrap table{display:block;overflow:auto}.type .row{grid-template-columns:1fr}}
 `
 
 const viewHTML = `<!DOCTYPE html>
@@ -536,7 +571,7 @@ const viewHTML = `<!DOCTYPE html>
 <div class="wrap">
 <nav class="side">
 <a href="#overview">Overview</a>
-{{if .S.Graph}}<a href="#states">States <span class="n" title="Findings">{{.S.Graph.Total.Findings}}</span></a>{{end}}
+{{if .S.Graph}}<a href="#states">Findings <span class="n" title="Findings">{{.S.Graph.Total.Findings}}</span></a>{{end}}
 <a href="#colors">Colours <span class="n">{{len .Colors}}</span></a>
 {{if .Gradients}}<a href="#gradients">Gradients <span class="n">{{len .Gradients}}</span></a>{{end}}
 <a href="#type">Typography <span class="n">{{len .Styles}}</span></a>
@@ -554,15 +589,17 @@ const viewHTML = `<!DOCTYPE html>
 <div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
 <div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
-<div class="stat"><div class="v">{{if .S.SpacingGrid.Base}}{{.S.SpacingGrid.Base}}px{{else}}none{{end}}</div><div class="l">spacing grid{{if .S.SpacingGrid.Base}} ({{pct .S.SpacingGrid.OnGrid}} of uses on it){{end}}</div></div>
+<div class="stat"><div class="v">{{len .Spacing}}</div><div class="l">spacing values</div></div>
 <div class="stat{{if .OffSystem}} bad{{end}}"><div class="v">{{.OffSystem}}</div><div class="l">off-system values</div></div>
 </div>
+<div class="scale"><b>DESIGN.md</b> <span>Colours · {{.S.ColorTokens}}</span><span>Spacing · {{.S.SpacingTokens}}</span></div>
 {{if .Outliers}}<div class="drift">{{range .TopOutliers}}<a href="#o-{{.Anchor}}">{{if .Class}}<span class="pair"><span class="dot {{.Class}}"></span><span class="dot {{.NClass}}"></span></span>{{end}}<span class="conf {{.Confidence}}">{{.Confidence}}</span> <span>{{.Why}}</span></a>{{end}}</div>{{end}}
 </section>
 
-{{with .S.Graph}}<section id="states"><h2>States</h2>
+{{with .S.Graph}}<section id="states"><h2>Findings and state coverage</h2>
+{{with .Recheck}}<p>{{.Summary}}</p>{{end}}
 {{with .Total}}<p><strong>{{.Breakdown}} · {{.Findings}} {{plural .Findings "finding" "findings"}}</strong></p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
-<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}{{if or $c.Findings (not $c.Pure)}}<a href="?matrix={{.Family}}#matrix"><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{end}}{{if not $c.Pure}} · 0 pure · {{$c.ReasonsText}}{{end}} →</a>{{end}}{{end}}</div></section>{{end}}
+<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}{{if or $c.Findings (not $c.Pure)}}<a href="?matrix={{.Family}}#matrix"><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{end}}{{with index $.S.Graph.Skipped .Family}}{{if .StateCoverage}} · {{.Checked}} of {{.Possible}} possible states checked{{end}}{{end}}{{if not $c.Pure}} · 0 pure · {{$c.ReasonsText}}{{end}} →</a>{{end}}{{end}}</div></section>{{end}}
 <section id="colors"><h2>Colours</h2>
 <p class="lede">Every colour the pages render, most used first, with where it is used. A red outline is a near-duplicate of a colour the site uses far more.</p>
 <div class="swatches">{{range .Colors}}
@@ -613,7 +650,9 @@ const viewHTML = `<!DOCTYPE html>
 {{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{.Breakdown}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if not .Pure}} · {{.ReasonsText}}{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
-{{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>
+{{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}</div>
+<div class="badges">{{if .AA}}<span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">Base {{.AA}} {{.Contrast}}:1</span>{{end}}
+{{range .Findings}}<a href="{{.Href}}" class="aa {{if eq .Raw "high"}}no{{else}}review{{end}}">{{.Label}}</a>{{end}}</div>
 <dl class="kv">
 {{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}
 {{if .Style.BGImage}}<dt>gradient</dt><dd class="mono">{{short .Style.BGImage 60}}</dd>{{end}}
@@ -624,7 +663,7 @@ const viewHTML = `<!DOCTYPE html>
 <dt>font</dt><dd class="mono">{{.Style.Font}}</dd>
 {{if .Style.Shadow}}<dt>shadow</dt><dd class="mono">{{short .Style.Shadow 60}}</dd>{{end}}
 {{range .ViewStates}}<dt>{{.Label}}</dt><dd class="mono">{{range $i, $it := .Items}}{{if $i}} · {{end}}{{if $it.SwatchClass}}<span class="dot {{$it.SwatchClass}}"></span>{{end}}{{$it.Label}} {{$it.Value}}{{end}}</dd>{{end}}
-<dt>example</dt><dd class="mono">{{.Example.Path}} · {{.Example.Sel}}</dd>
+<dt>example</dt><dd><details><summary>{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</summary><span class="mono">{{.Example.Path}} · {{.Example.Sel}}</span></details></dd>
 </dl></div>{{end}}</div></div>{{end}}
 </section>
 

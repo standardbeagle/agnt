@@ -31,7 +31,7 @@ for an explicit audit request, not routine debugging.
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
 | `crawl` | [Check crawl safety](#crawl-tool) for free or verify mock wiring with GET canaries (Pro `whole_site`) |
-| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colours, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro: `component_extract`; `crawl` also `whole_site`) — see [design_library](#design_library-tool) |
+| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colours, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro: `component_extract`; `crawl` and `recheck` also `whole_site`) — see [design_library](#design_library-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
 | `get_incidents` | The error/incident surface — cursor-based, priority-ordered, with remediation hints and retention actions |
@@ -836,94 +836,16 @@ agnt cannot verify
 
 ## design_library Tool
 
-Pro: `component_extract` for every action, and `whole_site` as well for `crawl`.
-Both are checked in the tool and again by the daemon's `DESIGNLIB` verb, live
-on every call. Works on the current project only.
+Read the styles and components your app actually renders, check how they change
+during interaction, and export the results to `DESIGN.md`.
 
-The library is what the app's pages actually render, read across every page a
-crawl visits: colours by role (text, background, border), font families, text
-styles (family, size, line height and weight together), font sizes and
-weights, spacing, radii, gradients, shadows, and repeated components. A component family
-is a structure (a button, an input, a card); its variants are the different
-looks it has (primary, ghost). Each value lists its uses, the routes it is on
-and example selectors. Names come from the site's own CSS custom properties
-where one holds the value (`--brand` names `#2563eb` "brand"); the rest are
-named by role and scale. The reader matches custom properties by how the
-stylesheets use them. Other names for the same colour appear in `aliases`.
-The `colors` section also lists `gradients`. Variants found only after opening
-a menu or disclosure carry `state: "open"`. For up to 24 buttons, links or
-inputs per page, `states` records hover and focus styles that differ from
-the base style.
+[Quickstart](#quickstart) · [Concepts](#concepts) · [Reference](#reference)
 
-**Off-system values** are the drift: a value that is a near-twin of one used
-by at least 3 times as many elements (and 3 or more): a colour within
-CIEDE2000 2.0 of another in the same role (text, background, border), spacing
-or a radius 1px off a value of 8px or more, a font size half a pixel or less
-off, spacing off the 4px grid that 85% of spacing keeps to (unless used on 5%
-or more of elements), a font family that differs only in case, and a
-component variant that is another variant of its family with one property a
-near value off. A value held by one of the site's own custom properties is a
-declared token and never drift. Each outlier has a `confidence` of `high` or `review`.
-For variants, a colour difference up to ΔE00 1.0 earns `high`, as does a
-radius or padding difference within 1px when the reference variant appears
-at least ten times as often. Each outlier lists the pages and selectors that use it and
-a `fix` that names the site's own property when one holds the right value
-(for a variant, the variant it should match, with `target_example`). Counts
-are based on elements. For instance, four sides of 16px padding are one use.
-Colours in any notation the browser understands (oklch(), color(), lab())
-are converted to sRGB first; one it cannot convert is listed as a gap.
+### Quickstart
 
-| Action | Params | Returns |
-|---|---|---|
-| `crawl` (also `whole_site`) | `proxy_id` (omit with one proxy), `start` (`["/"]`), `max_pages` (40, ceiling 200), `max_depth` (4), `timeout_seconds` (300, ceiling 1800), `no_shots`, `states` (boolean), `wait_seconds` (120, at most 600; 0 returns at once) | Starts a crawl through the proxy in headless Chrome and waits for it; then the crawl status and the `overview` summary. A crawl visits one page per route (`/orders/17` stands for `/orders/:id`), at most 8 literal child routes under one parent (`/blog/<slug>`), applies the crawl safety rules below, stays on the app's origin, and skips files that are not pages. It screenshots up to 16 new component variants a page and 160 a crawl |
-| `status` | | Crawl progress (`running`, `visited`, `failed`, `current`, `shots`), library counts, the last crawl's outcome and skipped links by reason, and `view`: the library page's URL on each of the project's proxies |
-| `summary` | `section` (`overview`, `colors`, `typography`, `spacing`, `shapes`, `components`, `outliers`, `pages`, `all`), `name` (with `components`: a family or a variant, by name or fingerprint), `limit` (40 per list, at most 500), `offset` (zero-based, default 0) | The requested design sections and their paging fields |
-| `states` | `family`, `finding`, `evidence_ids`, `status`, `detail` (`compact` or `full`), `offset`, `limit` (12 for compact family pages, otherwise 40, maximum 500) | Coverage and findings across families. Select a family or supply a filter for evidence. See the [field reference](#state-field-reference) |
-| `export` | `path` (`DESIGN.md`), `name`, `overwrite` | Writes a [DESIGN.md](https://github.com/google-labs-code/design.md): YAML front matter with `colors`, `typography`, `rounded`, `spacing` and `components` (variants reference the tokens, `{colors.brand}`), then Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Components and Do's and Don'ts (the off-system values). Only system values become tokens. It refuses to replace a DESIGN.md it did not write unless `overwrite`; the path must stay inside the project and end in `.md` |
-| `stop` | | Stops a running crawl; what it read is kept |
-| `clear` | | Forgets the library and its screenshots |
-
-**Paging for summary and states.** The zero-based `offset` and the page size `limit` apply
-to each paged list independently, including lists inside `library` in
-`all`. Read `<list>_total` and `<list>_offset`. For the list of interest,
-pass its `<list>_next_offset` as `offset` until that field disappears.
-`truncated` names lists with more items. A component lookup by name
-returns every variant.
-
-**Partial libraries say so.** A library is `complete` only when the last
-crawl finished with every route it found read in full. Otherwise every
-`summary` section, the `status`, the library page (a banner) and the exported
-DESIGN.md (its `description` and Overview) carry `gaps`: the crawl stopping
-at its page limit or time, routes found but not visited (up to 100 named,
-with the count), pages that failed, a page read only in part ("/pricing: read
-15000 of 23410 elements"), variants without a screenshot, a page still
-changing after 5 s, and routes dropped to keep within the store's caps. Use
-counts are then counts of the pages read, not of the app.
-
-**The library page.** Each of the project's proxies serves it at
-`/__agnt/design-library/` to the local browser (and other trusted callers,
-as the panel is): an overview, colour swatches, type specimens, the spacing
-scale, radii and shadows, every component family with a screenshot of each
-variant and its WCAG contrast, the off-system values with where they are
-used, and the pages read. It runs no script (CSP `default-src 'none'`, one
-nonce'd stylesheet, same-origin images).
-
-**What a crawl keeps.** A page served with an HTTP error (4xx, 5xx), or that
-is not HTML, is a failed visit and never enters the library; a page that
-redirected is stored where it landed and listed in `redirects`. A finished
-crawl from `/` drops routes it no longer reached (`pruned`), so the library is
-the app as it is now. Failed and unvisited routes keep their last good
-readings. A crawl from another start, one cut short, or one whose list of
-unvisited routes was capped prunes nothing.
-Screenshots are retaken for every variant the crawl sees (one from an earlier
-crawl is marked as such), and `no_shots` removes the ones kept.
-
-### Check component states with an assistant
-
-Start the app and proxy. Run the first call, then poll `status` if the tool
-returns while `crawl.running` is true. The crawl can run for 900 seconds in
-this example. The tool waits for up to 600 seconds per crawl call. Extending
-the wait alone leaves the default 300-second crawl timeout in effect.
+Start the app and its agnt proxy. This tool works in the current project.
+Every action requires Pro `component_extract`. Crawls and rechecks also
+require `whole_site`.
 
 ```text
 design_library {action: "crawl", states: true, timeout_seconds: 900, wait_seconds: 600}
@@ -931,119 +853,287 @@ design_library {action: "status"}
 design_library {action: "states"}
 ```
 
-Read the findings across families. Replace the sample IDs below with the
-ones in your results. A finding lookup returns its supporting records. Use
-evidence IDs to compare specific cells, or filter for incomplete checks.
+If `crawl.running` is true, poll `status` until it stops. Check `crawl.error`
+and `gaps`. Open the library URL from `view` in a trusted browser.
+
+Start with findings across all components. Collect every page using
+`findings_next_offset` as the next `offset`. Then request a particular
+finding to see its evidence. Each list has its own cursor.
+
+#### Walk through Kiln
+
+1. **Matrix**. Open **Components → button → Matrix**. The ghost buttons have
+   red hover cells. Select **High · Contrast 1.80:1** on Export. Expand the
+   evidence row for the matched rule at `/kiln.css:21`. The base passes at
+   15.52:1. Hover needs 4.5:1.
+2. **Compare**. Choose keyboard focus for columns and forced-colors for rows.
+   Compare the base row with the active row. In the original Kiln stylesheet
+   the keyboard-focused button looks just like its resting counterpart.
+   Select the focus cell and inspect the `outline: none` reset at `/kiln.css:19`.
+3. **Graph**. Choose **Filter** or **Export** under **Change example**.
+   Follow the transition from base to hover. The text changes to `#b8c2d0`
+   on white. Each end links to the measurement on the same example.
+
+Use your result’s IDs. This excerpt shows the contrast finding and one
+of its pairs on Kiln.
 
 ```text
-design_library {action: "states", finding: "4bdc9846d73ad3ab16f78a24"}
-design_library {action: "states", evidence_ids: ["e87ea99af95a3", "e2a96bb140e89"], detail: "full"}
-design_library {action: "states", family: "abcd1234", status: "not_rendered"}
+design_library {action: "states", family: "button"}
+design_library {action: "states", finding: "413a5af723e181549dcd796f"}
+design_library {action: "states", family: "button", evidence_ids: ["ee4ae1d02c8cc","eb0c4a500cecc"], detail: "full"}
 ```
 
-After the CSS repair, repeat the same crawl, read `states` and check
-`since_last_crawl`. Export the result with
-`design_library {action: "export", name: "My app"}`. DESIGN.md groups findings
-by severity and includes their verification status and evidence IDs.
-
-### Reading Matrix and estimating cost
-
-Open **Matrix** on a component. Read the verdict and the share of modeled
-states checked. Select a highlighted cell to inspect its evidence. Use
-**Compare** to choose two conditions and **Graph** to see a one-condition
-change on the same example. A pure hover can still expose a missing
-ancestor for one specific rule.
-
-| Term | Meaning |
-|---|---|
-| Planned | States selected for a check. Each has one of the next three outcomes. |
-| Pure | The check ran in isolation. Its design can still fail. |
-| Impure | Another change interfered with the check. |
-| Not rendered | The check could not finish. Read its reason. |
-| Captured | An observation from the page crawl, counted separately and free of render cost. |
-
-Page completion describes visited routes. State coverage is a sample of
-the combinations of examples and conditions after explicit exclusions.
-The planner reserves up to 64 renders per component family and 600 per
-crawl. Declaration removals use leftover slots. Each experiment belongs
-to its original state. It does not add a grid cell. Interactive probes are
-inapplicable to static examples and create no gap. A complete page crawl
-can still leave states unplanned or unmeasured.
-
-**Kiln example.** With screenshots enabled, crawling three pages and running
-121 isolated state checks took 148 seconds on build3 (Chromium) and 241
-seconds on beagle-ab (Chrome). These timings exclude the runner queue.
-Button used its full budget of 64 checks and had two high findings and one
-review. Replacing the focus reset with a visible two-pixel outline cleared
-the focus finding on all seven examples. The low-contrast hover and missing
-card context remained. The new `:focus-visible` selector shared the keyboard
-probe, so Button had 2,688 possible combinations instead of 5,376. Both
-crawls still checked 64.
-
-For a local estimate, compare elapsed time for the same
-routes with `states: false` and `states: true`. Use `skipped.checks` and
-the planned counts to identify families spending the render budget.
-
-Rendering is opt-in. To enable it by default, review the
-[project configuration](configuration.md#design-library-design-library-in-agntkdl)
-and run `agnt allow` after changing it.
-
-```kdl
-design-library {
-    render-states true
-    exclusive "btn--ghost" "btn--danger" "btn--link"
+```json
+{
+  "kind": "contrast",
+  "source": "/kiln.css",
+  "line": 21,
+  "baseline_ids": ["ee4ae1d02c8cc", "e7dff0befc264"],
+  "state_ids": ["eb0c4a500cecc", "e4cac04390ee6"],
+  "measured": "1.80:1",
+  "required": "4.5:1"
 }
 ```
 
-Here the planner will avoid adding a ghost modifier to a link button.
-`states: false` overrides the project setting for one crawl. CSS discovery
-and existing hover and focus observations remain available. Discovery and
-page setup load resources through the guarded proxy. State changes happen
-in disposable headless Chrome contexts with the network sealed. They never
-run in your browser. `no_shots` keeps the pixel checks but saves no images.
+Set the ghost hover foreground to `#3730a3` (`--brand-dark`) in the app.
+Recheck the contrast finding. Check the result’s `graph_id` and
+`previous_graph_id` before citing the outcome.
 
-### Findings catalog
+```text
+design_library {action: "recheck", finding: "413a5af723e181549dcd796f"}
+design_library {action: "states", family: "button"}
+design_library {action: "export", name: "Kiln"}
+```
 
-High findings flag accessibility failures under the stated checks. Review
-findings need context. Each result includes the precise `contract` used.
+A useful report says which checks passed and which remain open. For example,
+“Both ghost buttons now pass hover contrast. This recheck didn’t test
+keyboard focus or the missing card context.” Run a full crawl again for
+an updated inventory and a fresh review of all findings.
 
-| Kind | Severity | Evidence and interpretation | Typical next step |
-|---|---|---|---|
-| `contrast` | High | Known opaque text and background pass at rest and fall below 4.5∶1 in the state, or 3∶1 for large text. | Adjust the state foreground or background and remeasure. |
-| `no_visible_focus` | High | A keyboard-reachable control has no outline, tracked or intersecting ancestor change, or stable pixel change in the capture. | Check scripted or distant indicators and add a visible focus ring. |
-| `forced_colours` | High | A distinct focus treatment becomes indistinguishable from rest with forced colors emulated. | Try a system-color outline. |
-| `target_size` | Review | An interactive border box is under 24 CSS px on either axis at rest or drops below it in a state. Simulations are labeled. | Check spacing and inline exceptions before enlarging the target. |
-| `disabled_looks_enabled` | Review | The disabled probe keeps the enabled colors, opacity, cursor, decoration and stable pixels. | Check intent and add a disabled treatment if needed. |
-| `no_match` | Review | Tested subjects lack the required ancestor, sibling or container. Eligible untested examples appear separately. | Check intended placement and render an example there before editing CSS. |
-| `rule_no_effect` | Review | On tested matches the last condition changes neither tracked longhands nor stable pixels. | Inspect overrides, descendants and effects outside the crop. |
-| `declaration_no_effect` | Review | Removing the declaration on every measured match left tracked longhands and pixels unchanged. | Check the winning rule and unmeasured effects before removing anything. |
-| `off_system` | Review | A state-only value is near a same-role token and absent from declared tokens. | Confirm intent and reuse the token where appropriate. |
-| `not_in_model` | Review | An exhaustive binding excludes the required values and no capture contradicts it. Requires a model. | Verify the binding and reconcile it with the stylesheet. |
+### Concepts
 
-### State field reference
+#### State glossary
+
+| Term | Meaning |
+|---|---|
+| Family and variant | A family groups components by structure. Each distinct base appearance is a variant. |
+| Example | A concrete element on a route, such as the Export button on `/`. |
+| Baseline and state | A finding compares supporting observations with the condition under review. A target-size problem at rest can make the base itself the failing state. |
+| Possible | Modeled assignments across variant examples after declared class exclusions. Some combinations may still be infeasible. |
+| Planned | Distinct checks selected by the planner. Each ends in one of the next three outcomes. |
+| Pure | The state rendered in isolation. It can still have a design defect or an unmatched rule. |
+| Impure | Something else interfered, such as a page mutation. |
+| Not rendered | The check could not finish. Read the reason. |
+| Checked | Pure checks plus impure checks that reached measurement. |
+| Captured | An observation from the page crawl. It costs no render slot. |
+| Accounting | Planned = pure + impure + not rendered. Evidence records = retained attempts + captures. |
+| Witness | The conditions used to try to match a CSS rule. Its partner omits the last condition. |
+| Graph | One published set of observations, findings and transitions. Each edge changes one condition on the same example in the same environment. |
+
+**Completeness** has three scopes. `summary` and `status` use `complete` for
+the page inventory. In `states`, `summary.crawl_complete` and `library_complete`
+refer to that same inventory, while `complete` describes CSS extraction.
+`plan` describes the state sample. A complete page inventory can have
+thousands of unchecked combinations.
+
+#### Render budgets
+
+The limits are fixed at **64 renders per component family and 600 per crawl**.
+They are not configurable. Each declaration removal also costs a slot.
+Captures have separate storage caps of the same sizes.
+
+Across families, the planner reserves bases and applicable single checks
+first. These cover keyboard focus, hover, disabled, ARIA disabled and forced
+colours. Static examples skip interactive probes. A forced-colours focus
+pair comes next, followed by CSS witnesses including plain `:focus`, model
+tuples, pairwise combinations and finally removal experiments.
+
+`real_singles_omitted` counts applicable primary checks left out of the plan.
+`synthetic_omitted` counts omitted class interventions and combinations
+of two or more conditions. Other single conditions, including plain focus,
+and unplanned bases make up `other_omitted`.
+
+Rendering is opt-in. For a project default and mutually exclusive modifiers,
+see [design-library configuration](configuration.md#design-library-design-library-in-agntkdl).
+Discovery and setup load resources through the guarded proxy. Each state
+change runs in a disposable headless browser context with the network sealed.
+`no_shots` keeps pixel checks but saves no new previews.
+
+#### Kiln timing and coverage
+
+On Linux with headless Chromium, a three-page Kiln crawl took **138.57 s**
+for 125 pure checks. On the same machine, rechecking ghost-button contrast
+took **5.02 s**. That run loaded only `/` and rendered four checks, the base
+and hover for each of Filter and Export. Both hover ratios rose from
+1.80:1 to 9.93:1. The integration test timed the daemon operations,
+including browser startup. MCP checks progress every two seconds.
+Page complexity and machine load affect both times.
+
+Button used its full budget. All seven variants received the core checks.
+The planner omitted 5,308 synthetic combinations and four other single
+conditions. That accounts for all 5,376 possible states, including the 64
+checked.
+
+In the full crawl before the contrast recheck, changing `.btn:focus` to `.btn:focus-visible`
+with a visible 2px outline resolved all seven keyboard-focus failures.
+The plain focus axis disappeared because `:focus-visible` shares the
+keyboard probe. The model shrank from 5,376 to 2,688 possible button states.
+Both crawls checked 64. Matrix and `plan.space_change` explain the change.
+
+#### Inventory and exported tokens
+
+The inventory counts elements. Four equal padding sides on one element
+count as one use. Each value lists uses, routes and example selectors.
+Names come from the app’s CSS custom properties when available. Other names
+for a colour appear in `aliases`. The reader converts colours to sRGB and
+reports conversion failures as gaps.
+
+`token_counts` in the overview reconciles observed colours and spacing
+with the exported scale. Off-system values are excluded first, then values
+used once, then values beyond the export limit. Kiln has 14 colours and
+15 spacing values. Seven colours and one spacing value appeared once,
+leaving seven colour tokens and 14 spacing tokens.
+
+#### Off-system values
+
+A near-duplicate usually needs a reference used by at least three elements
+and at least three times as often. A declared custom property protects
+its value from drift checks.
+
+| Kind | What triggers review |
+|---|---|
+| Colour | Same role (text, background or border), CIEDE2000 distance at most 2.0. |
+| Radius | Within 1px of a reference of at least 8px. |
+| Spacing | Same distance as radius, with a reference used at least ten times as often. |
+| Off-grid spacing | A value above 2px outside the detected grid with less than 5% of uses. |
+| Font size | Within 0.5px of the reference. |
+| Font family | Names differ only in case. |
+| Variant | One near-value property differs within the same family. |
+
+Check the outlier’s `confidence`, selectors and suggested `fix`.
+`target_example` identifies the reference variant.
+
+### Reference
+
+#### Actions
+
+| Action | Parameters | Result |
+|---|---|---|
+| `crawl` | `states`, `start`, `max_pages`, `max_depth` and the options below | Crawl status and, on completion, the overview. |
+| `recheck` | `finding` (required) and the shared options below | Repeat only the affected checks and their baselines. Returns a filtered `states` result on completion. |
+| `status` | | Progress, last outcome, library counts, skipped links and `view` URLs. |
+| `summary` | `section`, `name`, `limit`, `offset` | Inventory and paging fields. |
+| `states` | `family` (component name or fingerprint), `finding`, `evidence_ids`, `status`, `detail` (`compact` or `full`), `offset`, `limit` | Coverage and findings. Select a family or use a filter to include evidence. See the [field reference](#state-field-reference). |
+| `export` | `path` (default `DESIGN.md`), `name`, `overwrite` | Writes [DESIGN.md](https://github.com/google-labs-code/design.md) with YAML tokens, component references, usage guidance and findings. The path must be a project-local Markdown file ending in `.md`. Replacing a file agnt didn’t write requires `overwrite`. |
+| `stop` | | Stops a crawl or recheck. The last published graph survives an interrupted recheck. |
+| `clear` | | Forgets the library and its screenshots. |
+
+#### Crawl and recheck options
+
+Both actions accept `proxy_id` (optional with one proxy), `no_shots` and
+`timeout_seconds` (default 300, maximum 1800). `wait_seconds` controls how
+long the tool waits for a result (default 120, maximum 600). Set it to
+zero to return immediately. Poll `status` and then read `states`.
+
+A crawl starts at `start` (default `["/"]`) and follows up to `max_depth`
+link hops (default 4). `max_pages` defaults to 40 and tops out at 200.
+A route such as `/orders/:id` gets one page. Each parent gets at most eight
+literal child routes. The crawler skips files that aren’t pages.
+
+Each crawl saves previews of up to 16 new variants per page and 160 overall.
+It samples hover and focus on up to 24 controls per page. `states: true`
+adds the [isolated checks](#render-budgets).
+
+#### Sections and pagination
+
+Use `section` to select `overview` (default), `colors`, `typography`,
+`spacing`, `shapes`, `components`, `outliers`, `pages` or `all`. For
+`components`, `name` accepts a family or variant name or fingerprint.
+
+The default page size is 12 for compact family states and 40 otherwise.
+The maximum is 500.
+
+`offset` starts at zero and `limit` applies separately to each list, including
+lists inside `library` in `all`. Read `<list>_total`, `<list>_offset` and
+`<list>_next_offset` until the last field disappears. `truncated` names lists
+with more results. Looking up a component by name returns every variant.
+
+The library page at `/__agnt/design-library/` uses a nonce-protected
+stylesheet and same-origin images. Its controls are links and disclosures.
+Use Tab to move between them, Enter to follow links and **Skip to evidence**
+to bypass the grid.
+
+#### Findings catalog
+
+High findings flag accessibility problems under the stated checks. Review
+findings need context. Each finding’s `contract` describes its exact test.
+
+| Kind | Severity | Minimum evidence |
+|---|---|---|
+| `contrast` | High | One pure base/state pair with known opaque text and background. Base passes and state falls below 4.5:1, or 3:1 for large text. |
+| `no_visible_focus` | High | One pure base/keyboard pair on a Tab-reachable control. No outline, tracked change, intersecting ancestor change or stable pixel difference. Check scripted or distant indicators. |
+| `forced_colours` | High | Four pure renders. Base and focus differ normally and look identical with forced colours active. |
+| `target_size` | Review | One interactive base under 24 CSS px on either axis, or one passing base and a smaller failing state. Check spacing and inline exceptions. |
+| `disabled_looks_enabled` | Review | One enabled/disabled pair with unchanged colour, opacity, cursor, decoration and pixels. |
+| `no_match` | Review | At least one tested original subject. Every test lacks the same required ancestor, sibling or container. Hover can render successfully while the selector fails. Check `untested` before changing the rule. |
+| `rule_no_effect` | Review | At least one matched witness and unmatched partner. Every measured match must have an unchanged pair. |
+| `declaration_no_effect` | Review | At least one successful declaration removal. Every measured match must retain tracked styles and pixels. Check descendants and effects outside the crop. |
+| `off_system` | Review | One eligible state-only value close to a system token, absent at base and from declared tokens. |
+| `not_in_model` | Review | An exhaustive binding excludes all required values and no capture contradicts it. No render required. Requires a model. |
+
+#### State field reference
 
 | Field | How to read it |
 |---|---|
-| `summary`, `families` | Unfiltered coverage, findings counts, gaps and reasons. `states_skipped` explains missing rendering. |
-| `findings` | Stable `id`, `kind`, `severity`, `message`, `contract`, `affected`, `measured`, `required`, `next` and `evidence_ids`. Source lines are one-based when available. |
-| `evidence` | `id` is the Matrix #ID without the hash, stable for the same example, assignment, origin and environment. `status` filters accept `pure`, `impure` or `not_rendered`. Filters intersect. |
-| `diff`, `diff_unavailable` | Compact changes from base. `"diff": {}` means unchanged. A missing comparison has `diff_unavailable` with a reason instead. |
-| `plan` | Compact family counts for checked and possible states, budget and whether it was reached. |
-| `not_rendered` | Compact list of incomplete state IDs, assignments and reasons. |
+| `graph_id`, `previous_graph_id`, `graph_version` | Current and preceding graph identifiers and the graph schema. An empty ID means no identified graph was available. |
+| `summary`, `families` | Unfiltered coverage for the selected family or whole library. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
+| `findings` | Stable `id`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url`. |
+| `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
+| `evidence` | Finding evidence comes first. `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
+| `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
+| `diff`, `diff_unavailable` | Compact changes from base. An inactive line’s width and colour have no effect. `{}` means unchanged. A missing comparison gives a reason. |
+| `plan` | Family priority, checked and possible states, omissions, uncovered condition pairs and budget use. |
+| `not_rendered` | Compact list of incomplete checks and reasons. |
 | `shot` | Open `/__agnt/design-library/shot/<shot>.png` on the trusted proxy. |
-| Full `measurement`, `matched_rules`, `longhands` | CSS pixel dimensions, verified contrast or reason, selectors and computed values. Removal experiments rank `also_set_by` by cascade and name `winning_rule` when known. |
+| Full `measurement`, `matched_rules`, `longhands` | CSS pixel dimensions, verified contrast or reason, selectors and computed values. Matched rules include `source_file` (path) and `source_url` (absolute URL). Removal tests identify `also_set_by` and `winning_rule` when known. |
 | Full family `dimensions`, `edges`, `reachable` | Conditions, evidence ID pairs and reachability counts. Without a model, reachability is captured or unknown. |
-| Full family `skipped` | Raw combinations, infeasible and unplanned counts, pair coverage, untested rules and `checks`. Counts are JSON numbers through 2⁵³−1. Larger values use only a `*_decimal` string field. |
-| Full `beyond_budget`, `cuts`, `diagnostics` | Families without render slots and extraction limits. `complete` describes CSS extraction and `library_complete` describes the page crawl. |
+| Full family `skipped` | Raw, infeasible and unplanned counts, pairs, untested rules and `checks`. Counts above 2⁵³−1 use a `*_decimal` string. |
+| Full `beyond_budget`, `cuts`, `diagnostics` | Families without slots and CSS extraction limits. |
 
-**Verification.** A recurring finding is `persistent`. A first observation
-after a previous graph is `newly_checked` if a failing state lacked a pure
-measurement then, otherwise `new`. A previous finding is `resolved` only
-when all its failing examples pass a positive recheck against the immediately
-preceding graph. Focus needs a changed visible outline and changed pixels,
-contrast and target size must pass their thresholds, and a context mismatch
-needs a positive selector match. Missing examples, inconclusive evidence
-and findings without a positive verification test stay `not rechecked`.
+#### Verification
+
+`recheck` uses the affected routes and fresh browser contexts. It keeps
+the previous page inventory. `recheck.routes`, `planned` and `pure` describe
+the targeted run. Other findings retain their evidence and are marked
+`not rechecked`. If the example, base style or required conditions have
+changed, repeat the full crawl.
+
+Compare the two graph IDs. Read recurring and new issues in `findings`
+and closed or inconclusive comparisons in `since_last_crawl`.
+
+| Status | Meaning relative to the preceding graph |
+|---|---|
+| `persistent` | The finding recurred. |
+| `newly_checked` | At least one failing state lacked a previous pure measurement. |
+| `new` | Previously measured states now show this finding. |
+| `resolved` | Every previous failure passed a positive check. |
+| `not rechecked` | Outside the requested scope, missing or inconclusive. |
+
+Focus resolution needs a changed visible outline and changed pixels.
+Contrast and target size must pass their thresholds. A context mismatch
+needs a positive selector match. Other kinds have no positive resolution
+test. Absence alone cannot close them.
+
+#### Crawl safety, limits and retention
+
+A full crawl from `/` prunes routes it no longer reaches. Failed and
+unvisited routes keep their last good readings. A partial crawl, a different
+start or a capped list of unvisited routes prunes nothing. HTTP errors and
+non-HTML pages are failed visits. Redirects are listed at their destinations.
+
+Look at `gaps` for page limits, timeouts, failed or incomplete reads,
+missing screenshots and evictions. Counts describe only the pages read.
+A `no_shots` crawl removes stored screenshots.
 
 **What a crawl never does.** It skips links that look state-changing.
 The [path check](../internal/coverage/crawl/crawl.go) splits decoded paths on
@@ -1054,33 +1144,37 @@ also drops anchors with a non-GET `data-method` or `data-turbo-method`,
 `hx-post`, `hx-put`, `hx-patch`, `hx-delete`, `data-confirm`,
 `data-turbo-confirm` or `download` before collecting paths.
 
-The guarded browser
-intercepts requests for every resource type, including those from frames,
-workers and popups. It allows only GET, HEAD and OPTIONS to the proxy origin,
-and refuses documents with unsafe paths. The `blocked` list omits query
-strings. Chrome resolves only allowlisted hostnames using explicit loopback
-mappings. Pages and frames refuse foreign WebSockets before the handshake.
-The guard also watches Chrome's socket events, including workers where the
-page wrapper cannot run. Same-origin WebSockets remain available for hot reload. A GET handler or
-a same-origin WebSocket can still write on the server.
+The guarded browser intercepts resource requests from the page, frames,
+workers and popups. It allows GET, HEAD and OPTIONS to the proxy origin
+and refuses documents with unsafe paths. The `blocked` list omits queries.
+Chrome resolves allowlisted hosts through explicit loopback mappings.
 
-**Storage.** `.agnt/design-library/library.json` (0600, in a 0700 directory
-with its own `.gitignore`) keeps the latest reading of up to 200 routes, at
-most 16 MB; `shots/` keeps up to 400 PNGs of at most 512 KB, 48 MB in all.
-A page reading over 512 KB is refused. Page titles, selectors and paths come
-from the app: treat them as data. Opt-in state rendering also saves short
-direct button and link labels, CSS declarations, source locations,
-measurements and findings. Component screenshots show whatever the page
-rendered (prices, names in
-the page): `no_shots` crawls without them. Paths are kept without their query
-strings (a query can carry a token or an email). Screenshots no stored page uses any more are deleted.
+Pages and frames refuse foreign WebSockets before the handshake. The guard
+also monitors Chrome’s socket events, including workers. Same-origin sockets
+remain available for hot reload. GET handlers and same-origin sockets can
+still write on the server.
 
-**Limits.** One viewport (1280×800); query strings are dropped, so states
-behind a query are not visited; pages behind sign-in are read only if the
-proxy's browser session is signed in (a headless crawl starts signed out);
-a page whose DOM never settles is read after 5 s and marked `still changing`;
-each page reads at most 15000 elements, keeps its 80 most used component
-variants, and follows 1000 links; each limit hit is a gap (above).
+#### Storage and privacy
+
+`.agnt/design-library/library.json` keeps the latest reading of up to 200
+routes within 16 MB. The directory uses mode 0700 and has its own
+`.gitignore`. The file uses mode 0600. `shots/` holds up to 400 PNGs of
+at most 512 KB each and 48 MB in total. Unreferenced shots are removed.
+
+Treat page titles, selectors and paths as app data. Rendering can also
+save short button and link labels, CSS declarations, source locations,
+measurements and findings. Screenshots can contain names and prices.
+Use `no_shots` to avoid saving them.
+
+#### Page limits
+
+The viewport is 1280×800. A fresh headless profile starts signed out.
+Query strings are dropped, so the crawl misses states that require them.
+
+After five seconds the crawler reads an unsettled page and marks it
+`still changing`. Each page is limited to 15,000 elements, 80 component
+variants and 1,000 links. A reading over 512 KB is refused. Check `gaps`
+for limits hit during the crawl.
 
 ## flow Tool
 

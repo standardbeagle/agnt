@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	hoverID        = "self.pseudo.hover"
 	keyboardID     = "self.keyboard-focus"
 	disabledID     = "self.pseudo.disabled"
 	ariaDisabledID = "self.attr.aria-disabled"
@@ -134,6 +135,7 @@ type familyPlan struct {
 	captures    []designlib.Evidence
 	binding     *stateBinding
 	groups      [][]string
+	core        int
 	mandatory   []stateBundle
 	model       []stateBundle
 	witnesses   []orderedWitness
@@ -201,24 +203,44 @@ func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (st
 	// Reserve mandatory work across the whole crawl before optional work
 	// can consume a later family's base. Charge only newly admitted renders.
 	remaining := designlib.MaxEvidence
-	for _, family := range result.families {
-		if remaining == 0 {
-			result.beyondBudget = append(result.beyondBudget, family.id)
-		}
-		started := time.Now()
-		for _, bundle := range family.mandatory {
-			if time.Since(started) >= family.timeLeft {
-				family.coverage.PlanningCut = true
-				break
+	// Across families, reserve every real base and applicable single probe
+	// before forced-focus pairs, authored witnesses or generated combinations.
+	for tier := range 2 {
+		for _, family := range result.families {
+			bundles := family.mandatory[:family.core]
+			if tier == 1 {
+				bundles = family.mandatory[family.core:]
 			}
-			if family.admit(bundle, &remaining) && bundle.rule != "" {
-				family.coverage.UnplannedWitnesses--
+			started := time.Now()
+			for _, bundle := range bundles {
+				if time.Since(started) >= family.timeLeft {
+					family.coverage.PlanningCut = true
+					break
+				}
+				if family.admit(bundle, &remaining) && bundle.rule != "" {
+					family.coverage.UnplannedWitnesses--
+				}
 			}
+			family.timeLeft -= time.Since(started)
 		}
-		family.timeLeft -= time.Since(started)
-		family.mandatory = nil
 	}
 	for _, family := range result.families {
+		if family.used == 0 && remaining == 0 {
+			result.beyondBudget = append(result.beyondBudget, family.id)
+		}
+		for _, bundle := range family.mandatory[:family.core] {
+			state := bundle.states[len(bundle.states)-1]
+			if len(state.assignment) == 1 {
+				if _, ok := family.scheduled[renderKey{bundle.example, state.assignment.Canonical()}]; !ok {
+					family.coverage.SinglesOmitted++
+					if family.coverage.OmittedByState == nil {
+						family.coverage.OmittedByState = map[string]int{}
+					}
+					family.coverage.OmittedByState[designlib.StateLabel(state.assignment)]++
+				}
+			}
+		}
+		family.mandatory = nil
 		for _, bundle := range family.model {
 			family.admit(bundle, &remaining)
 		}
@@ -330,6 +352,7 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 		}
 	}
 	if slices.Contains(interactive, true) {
+		ensureDomain(domains, hoverID, "self", "pseudo", "on")
 		ensureDomain(domains, keyboardID, "self", "keyboard-focus", "on")
 		ensureDomain(domains, forcedID, "media", "media", "active")
 		ensureDomain(domains, ariaDisabledID, "self", "attr-value", "=true")
@@ -492,17 +515,20 @@ func (family *familyPlan) probes(disableable, interactive []bool) {
 	forced := designlib.StateAssignment{ID: forcedID, Value: "active"}
 	probe := func(parts ...designlib.StateAssignment) renderState { return family.synthetic("probe", parts, nil) }
 	base := probe()
+	var paired []stateBundle
 	for index := range family.examples {
 		add := func(states ...renderState) {
 			family.mandatory = append(family.mandatory, stateBundle{example: index, states: states})
 		}
 		if interactive[index] {
 			add(base, probe(focus))
+			add(base, probe(designlib.StateAssignment{ID: hoverID, Value: "on"}))
 			if disableable[index] {
 				add(base, probe(designlib.StateAssignment{ID: disabledID, Value: "on"}))
 			}
 			add(base, probe(designlib.StateAssignment{ID: ariaDisabledID, Value: "=true"}))
-			add(base, probe(focus), probe(forced), probe(focus, forced))
+			add(base, probe(forced))
+			paired = append(paired, stateBundle{example: index, states: []renderState{base, probe(focus), probe(forced), probe(focus, forced)}})
 		} else {
 			family.coverage.NotApplicable++
 		}
@@ -516,6 +542,8 @@ func (family *familyPlan) probes(disableable, interactive []bool) {
 			}
 		}
 	}
+	family.core = len(family.mandatory)
+	family.mandatory = append(family.mandatory, paired...)
 }
 
 func (family *familyPlan) admit(bundle stateBundle, remaining *int) bool {
@@ -632,6 +660,24 @@ func (plan statePlan) finish(graph *designlib.StateGraph) error {
 		raw, _ := new(big.Int).SetString(counts.Raw, 10)
 		excluded, _ := new(big.Int).SetString(counts.Infeasible, 10)
 		counts.NotPlanned = raw.Sub(raw, excluded).Sub(raw, big.NewInt(int64(counts.Planned))).String()
+		// Count multi-condition assignments and class interventions.
+		// Plain focus and other standalone axes are separate.
+		singles := 1
+		for _, d := range family.dimensions {
+			if !strings.HasPrefix(d.ID, "self.class.") {
+				singles += len(d.Values) - 1
+			}
+		}
+		combos, _ := new(big.Int).SetString(counts.Possible(), 10)
+		combos.Sub(combos, big.NewInt(int64(singles*len(family.examples))))
+		for _, b := range family.examples {
+			for _, s := range b.states {
+				if len(s.assignment) > 1 || len(s.assignment) == 1 && strings.HasPrefix(s.assignment[0], "self.class.") {
+					combos.Sub(combos, big.NewInt(1))
+				}
+			}
+		}
+		counts.SyntheticOmitted = combos.String()
 		if err := counts.CheckIdentities(); err != nil {
 			return fmt.Errorf("family %s: %w", family.id, err)
 		}

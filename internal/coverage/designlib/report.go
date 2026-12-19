@@ -2,11 +2,12 @@ package designlib
 
 import (
 	"cmp"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
-	"path"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -119,19 +120,44 @@ type Change struct {
 	After  string `json:"after"`
 }
 
+// Keep raw computed styles intact for verification. Chrome can report
+// medium (3px) and currentColor even when the corresponding line is off.
+func paintedValue(style map[string]string, key string) string {
+	prefix, _, ok := strings.Cut(key, "-")
+	if ok {
+		line := ""
+		switch prefix {
+		case "outline":
+			if key != "outline-style" {
+				line = style["outline-style"]
+			}
+		case "border":
+			if strings.HasSuffix(key, "-width") || strings.HasSuffix(key, "-color") {
+				line = style[key[:strings.LastIndexByte(key, '-')]+"-style"]
+			}
+		case "text":
+			if strings.HasPrefix(key, "text-decoration-") && key != "text-decoration-line" {
+				line = style["text-decoration-line"]
+			}
+		}
+		if line == "none" || line == "hidden" {
+			return "—"
+		}
+	}
+	return style[key]
+}
+
 func Diff(base, e Evidence) map[string]Change {
 	if !base.Measured() || !e.Measured() {
 		return nil
 	}
 	changes := map[string]Change{}
-	for key, before := range base.Longhands {
-		if after := e.Longhands[key]; after != before {
-			changes[key] = Change{before, after}
-		}
-	}
-	for key, after := range e.Longhands {
-		if _, ok := base.Longhands[key]; !ok {
-			changes[key] = Change{"", after}
+	for _, style := range []map[string]string{base.Longhands, e.Longhands} {
+		for key := range style {
+			before, after := paintedValue(base.Longhands, key), paintedValue(e.Longhands, key)
+			if before != after {
+				changes[key] = Change{before, after}
+			}
 		}
 	}
 	return changes
@@ -176,14 +202,17 @@ func (e Evidence) Name() string {
 }
 
 type Examples struct {
-	Count int      `json:"count"`
-	Names []string `json:"names,omitempty"`
+	Truncated bool     `json:"truncated,omitempty"`
+	Count     int      `json:"count"`
+	Names     []string `json:"names,omitempty"`
 }
 
 func (x *Examples) Add(name string) {
 	x.Count++
 	if len(x.Names) < 3 {
 		x.Names = append(x.Names, name)
+	} else {
+		x.Truncated = true
 	}
 }
 func (x Examples) String() string {
@@ -198,11 +227,18 @@ func (x Examples) String() string {
 	return s
 }
 
+func SourcePath(source string) string {
+	if u, err := url.Parse(source); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+		return u.EscapedPath()
+	}
+	return source
+}
+
 func location(source string, line int64) string {
 	if source == "" {
 		return ""
 	}
-	file := path.Base(source)
+	file := SourcePath(source)
 	if line > 0 {
 		return fmt.Sprintf("%s:%d", file, line)
 	}
@@ -257,6 +293,38 @@ func (g *StateGraph) passed(f Finding, base, e Evidence) bool {
 }
 
 func (g *StateGraph) comparePrevious(previous *StateGraph) {
+	g.ID = rand.Text()
+	if previous != nil {
+		g.PreviousID = previous.ID
+		for id, c := range g.Skipped {
+			old := previous.Skipped[id]
+			if old == nil || old.StateCoverage == nil || c.StateCoverage == nil || old.Possible() == c.Possible() {
+				continue
+			}
+			changes := []string{fmt.Sprintf("Possible states changed from %s to %s", old.Possible(), c.Possible())}
+			if old.Examples != c.Examples {
+				changes = append(changes, fmt.Sprintf("%d → %d examples", old.Examples, c.Examples))
+			}
+			for _, d := range previous.Dimensions[id] {
+				if !slices.ContainsFunc(g.Dimensions[id], func(n Dimension) bool { return n.ID == d.ID }) {
+					label := matrixAxis(d.ID) + " axis removed"
+					if d.ID == "self.pseudo.focus" {
+						label = "plain :focus axis removed (:focus-visible uses keyboard focus)"
+					}
+					changes = append(changes, label)
+				}
+			}
+			for _, d := range g.Dimensions[id] {
+				if !slices.ContainsFunc(previous.Dimensions[id], func(n Dimension) bool { return n.ID == d.ID }) {
+					changes = append(changes, matrixAxis(d.ID)+" axis added")
+				}
+			}
+			if len(changes) == 1 {
+				changes = append(changes, "values or class exclusions changed")
+			}
+			c.SpaceChange = StateText(strings.Join(changes, " · "), 512)
+		}
+	}
 	if previous == nil {
 		return
 	}
@@ -329,7 +397,7 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 // daemon's IPC map round trip. The remaining keys sort deterministically.
 func StatesJSON(result map[string]any) ([]byte, error) {
 	keys := slices.Sorted(maps.Keys(result))
-	first := []string{"summary", "findings", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
+	first := []string{"summary", "findings", "graph_id", "previous_graph_id", "graph_version", "recheck", "plan", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
 	var data []byte
 	data = append(data, '{')
 	for i, key := range append(first, keys...) {

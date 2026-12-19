@@ -6,7 +6,27 @@ import (
 	"strings"
 )
 
+func (f Finding) ShortLabel() string {
+	switch f.Kind {
+	case "contrast":
+		return "Contrast " + f.Measured
+	case "no_visible_focus":
+		return "No focus ring"
+	case "no_match":
+		return "Rule didn’t match"
+	case "forced_colours":
+		return "Focus lost"
+	case "disabled_looks_enabled":
+		return "Looks enabled"
+	case "target_size":
+		return "Small target"
+	default:
+		return strings.ReplaceAll(f.Kind, "_", " ")
+	}
+}
+
 type matrixFinding struct {
+	Baseline bool
 	Finding
 	Links                        []matrixLink
 	Severity, Title, Description string

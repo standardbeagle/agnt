@@ -26,9 +26,9 @@ Pro: `component_extract` for the library, `whole_site` for its crawl.
 | Crawl | `internal/coverage/crawl` | A breadth-first route walker behind a `Visitor` interface. Phase 2's crawl drives the same walker with its own visitor; there is no second crawler |
 | Page reading | `internal/proxy/scripts/design-lib.js` | `__devtool_designlib.extract()`: one rendered page's tokens, components (structure and style fingerprints), links and custom properties, read through `__devtool_page`, so agnt's UI is never part of it. Shared role: the crawl evaluates it in the chrome shell, where page-dom resolves the content frame |
 | Library | `internal/coverage/designlib` | Validation of a page reading (untrusted input), the store, the summary (tokens, families and variants, off-system values, names, spacing grid, contrast), `DESIGN.md` export, the library page |
-| Daemon | `internal/daemon/designlib.go` | Per-project store and crawl state; the `DESIGNLIB` verb (`STATUS`, `CRAWL`, `STOP`, `SUMMARY`, `EXPORT`, `CLEAR`); the headless-Chrome visitor; mounts the library page on each project proxy |
+| Daemon | `internal/daemon/designlib.go` | Per-project store and crawl state; the `DESIGNLIB` verb (`STATUS`, `CRAWL`, `RECHECK`, `STOP`, `SUMMARY`, `STATES`, `EXPORT`, `CLEAR`); the headless-Chrome visitor; mounts the library page on each project proxy |
 | Proxy | `internal/proxy/design_library.go` | `/__agnt/design-library/` (the page) and `/__agnt/design-library/shot/<fp>.png` |
-| MCP | `internal/tools/design_library_tool.go` | `design_library` (`crawl`, `status`, `summary`, `export`, `stop`, `clear`) |
+| MCP | `internal/tools/design_library_tool.go` | `design_library` (`crawl`, `recheck`, `status`, `summary`, `states`, `export`, `stop`, `clear`) |
 
 ## Page reading
 

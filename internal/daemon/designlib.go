@@ -122,6 +122,8 @@ const designLibGate = "the design library is part of agnt Pro (component_extract
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
 
 type designQuery struct {
+	recheck     bool
+	check       *designRecheck
 	EvidenceIDs []string `json:"evidence_ids"`
 	Finding     string   `json:"finding"`
 	Status      string   `json:"status"`
@@ -165,6 +167,13 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			return out, nil
 		}),
 		"CRAWL": on(d.startDesignCrawl),
+		"RECHECK": on(func(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
+			if q.Finding == "" {
+				return nil, errors.New("recheck requires a finding ID from states")
+			}
+			q.recheck = true
+			return d.startDesignCrawl(conn, project, q)
+		}),
 		"STOP": on(func(_ *hubpkg.Connection, project string, _ designQuery) (any, error) {
 			c := d.designCrawl(project)
 			c.mu.Lock()
@@ -346,6 +355,7 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 	case "", "overview":
 		head["counts"] = map[string]int{"colors": len(s.Colors), "text_styles": len(s.TextStyles), "font_families": len(s.Families),
 			"spacing": len(s.Spacing), "radii": len(s.Radii), "shadows": len(s.Shadows), "gradients": len(s.Gradients), "components": len(s.Components), "off_system": len(s.Outliers)}
+		head["token_counts"] = map[string]designlib.TokenCounts{"colors": s.ColorTokens(), "spacing": s.SpacingTokens()}
 		head["spacing_grid"] = s.SpacingGrid
 		lo, hi := bounds("top_outliers", len(s.Outliers), min(limit, 10))
 		head["top_outliers"] = s.Outliers[lo:hi]
@@ -372,6 +382,7 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 		head["font_weights"] = designSlice(bounds, "font_weights", s.FontWeights, limit)
 	case "spacing":
 		head["spacing"] = designSlice(bounds, "spacing", s.Spacing, limit)
+		head["token_counts"] = map[string]designlib.TokenCounts{"colors": s.ColorTokens(), "spacing": s.SpacingTokens()}
 		head["spacing_grid"] = s.SpacingGrid
 	case "shapes":
 		head["radii"] = designSlice(bounds, "radii", s.Radii, limit)
@@ -502,6 +513,13 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 		return nil, err
 	}
 	start := q.Start
+	if q.recheck {
+		q.check, err = selectRecheck(st, q.Finding)
+		if err != nil {
+			return nil, err
+		}
+		start = q.check.paths
+	}
 	if len(start) == 0 {
 		start = []string{"/"}
 	}
@@ -517,6 +535,10 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 	if c.running {
 		c.mu.Unlock()
 		return nil, errors.New("a crawl is already running for this project; check status or stop it")
+	}
+	if q.check != nil && st.StateGraph() != q.check.previous {
+		c.mu.Unlock()
+		return nil, errors.New("graph changed, read states again")
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
 	// Reset field by field: assigning the struct would overwrite the held mutex.
@@ -587,10 +609,18 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	shots := !q.NoShots
 	statesReason := "crawl failed"
 	started := time.Now()
-	st.BeginCrawl(start, !shots)
+	if q.check == nil {
+		st.BeginCrawl(start, !shots)
+	}
 	var v *designVisitor
 	var guard *crawlGuard
 	finish := func(res crawl.Result, errText string) {
+		if q.check != nil {
+			c.mu.Lock()
+			c.running, c.current, c.lastErr = false, "", errText
+			c.mu.Unlock()
+			return
+		}
 		rec := designlib.Crawl{StatesRendered: statesReason == "", StatesSkipped: statesReason, StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
 		if guard != nil && guard.assets != nil {
@@ -639,6 +669,20 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	v = &designVisitor{base: base, store: st, shots: shots, state: c}
+	if q.check != nil {
+		// Re-extract only the requested routes. Never publish the temporary
+		// inventory over the last page crawl, even on cancellation.
+		v.store, err = designlib.Open(profile)
+		if err != nil {
+			finish(crawl.Result{}, err.Error())
+			return
+		}
+		v.recheck, v.shots = true, false
+		q.States = new(true)
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, budget.Timeout)
+		defer stop()
+	}
 	guard = guardedCrawl(base, v.blockedNav, func(reason string) { cancel(errors.New(reason)) })
 	guard.targetOrigin = targetOrigin
 	browserPins, err := guard.browserPins(ctx, pins)
@@ -671,6 +715,14 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	guard.documentRefused = func() { v.mu.Lock(); v.blockedDocuments++; v.mu.Unlock() }
 	if err := guard.install(sess); err != nil {
 		finish(crawl.Result{Stopped: "error"}, "setting the crawl's navigation guard: "+err.Error())
+		return
+	}
+	if q.check != nil {
+		if err := q.check.run(ctx, v, guard, st, shots); err != nil {
+			finish(crawl.Result{}, err.Error())
+			return
+		}
+		finish(crawl.Result{}, "")
 		return
 	}
 	res := crawl.Run(ctx, start, budget, v, func(vis crawl.Visit) {
@@ -722,6 +774,7 @@ func (c *designCrawlState) visitedCount() int {
 // designVisitor loads one page through the proxy in headless Chrome, reads
 // it with design-lib.js, and screenshots its new component variants.
 type designVisitor struct {
+	recheck          bool
 	sess             *chromedp.AutomationSession
 	base             string
 	store            *designlib.Store
@@ -963,6 +1016,9 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 			if err == nil {
 				c.Baseline = styleDigest(props)
 			}
+		}
+		if v.recheck {
+			return nil
 		}
 		for _, c := range controls {
 			if id := nodes[c]; id != 0 {

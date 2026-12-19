@@ -64,6 +64,10 @@ type stateRenderer struct {
 func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
 	states, components := v.store.RenderInputs()
 	planner, remaining := reserveStates(renderSummary{states, components}, nil)
+	return v.renderPlan(ctx, guard, planner, remaining, nil)
+}
+
+func (v *designVisitor) renderPlan(ctx context.Context, guard *crawlGuard, planner statePlan, remaining int, check *designRecheck) error {
 	if len(planner.families) == 0 {
 		return nil
 	}
@@ -74,7 +78,7 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 	r := stateRenderer{visitor: v, guard: guard}
 	audits := []*familyAudit{}
 	for _, family := range planner.families {
-		audit := &familyAudit{family: family, remaining: &remaining, equal: map[[2]int]bool{}}
+		audit := &familyAudit{family: family, check: check, remaining: &remaining, equal: map[[2]int]bool{}}
 		r.audit = audit
 		if err := audit.run(ctx, &r, graph); err != nil {
 			return err
@@ -92,6 +96,9 @@ func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) err
 		audit.findings(graph)
 	}
 	v.store.Summary().StateOutliers(graph)
+	if check != nil {
+		return v.store.ApplyRecheck(check.previous, graph, check.id, len(check.paths))
+	}
 	return v.store.SetStateGraph(graph)
 }
 

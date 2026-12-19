@@ -13,9 +13,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +36,7 @@ func findingKinds(t *testing.T, g *designlib.StateGraph) []string {
 	return kinds
 }
 
-func kilnSite(t *testing.T) (renderFixture, *atomic.Bool) {
+func kilnSite(t *testing.T, contrast ...*atomic.Bool) (renderFixture, *atomic.Bool) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := "../coverage/designlib/testdata/kiln"
@@ -52,6 +54,9 @@ func kilnSite(t *testing.T) (renderFixture, *atomic.Bool) {
 		}
 		if name == "kiln.css" {
 			w.Header().Set("Content-Type", "text/css")
+			if len(contrast) > 0 && contrast[0].Load() {
+				data = []byte(strings.Replace(string(data), "color:#b8c2d0", "color:#3730a3", 1))
+			}
 			if fixed.Load() {
 				data = []byte(strings.Replace(string(data), ".btn:focus{outline:none}", ".btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}", 1))
 			}
@@ -109,7 +114,7 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 					require.NotEmpty(t, previousFocus)
 					require.Equal(t, ".btn:focus", finding.Rule)
 					require.Equal(t, "outline: none", finding.Declaration)
-					require.Equal(t, "kiln.css:19", finding.Location())
+					require.Equal(t, "/kiln.css:19", finding.Location())
 					require.Contains(t, finding.Next, ":focus-visible")
 					var focused int
 					for _, i := range finding.Evidence {
@@ -125,12 +130,22 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 					}
 					require.Positive(t, focused)
 				case "contrast":
+					require.Zero(t, counts.SinglesOmitted)
+					require.NotEmpty(t, counts.SyntheticOmitted)
+					hovers := map[string]bool{}
+					for _, e := range records {
+						if e.Origin == "rendered" && slices.Equal(e.Assignment, designlib.NewAssignment("self.pseudo.hover=on")) {
+							hovers[e.Example.BaseFP] = true
+						}
+					}
+					require.Len(t, hovers, 7)
 					require.Equal(t, 64, counts.Planned)
 					require.Equal(t, 64, counts.RenderedPure)
 					require.Equal(t, ".btn--ghost:hover", finding.Rule)
 					require.Contains(t, finding.Declaration, "color:")
-					require.Equal(t, "kiln.css:21", finding.Location())
+					require.Equal(t, "/kiln.css:21", finding.Location())
 					if repair {
+						require.Contains(t, counts.SpaceChange, "plain :focus axis removed")
 						require.Equal(t, persistentContrast, finding.ID)
 						require.ElementsMatch(t, contrastIDs, designlib.EvidenceIDs(records, finding.Evidence))
 						require.Equal(t, "persistent", finding.Status)
@@ -203,7 +218,7 @@ func checkKilnRing(t *testing.T, store *designlib.Store, id string, records []de
 		require.Contains(t, row, ".btn:focus-visible")
 		require.Contains(t, row, "outline-style   none → solid")
 		require.Regexp(t, `outline-width\s+[^<]+ → 2px`, row)
-		require.Contains(t, row, "outline-offset   0px → 2px")
+		require.Contains(t, row, "outline-offset   — → 2px")
 		require.Contains(t, row, e.Shot)
 		t.Logf("Matrix #%s %s %s keyboard-focus: %s %s, offset %s", e.StableID(), e.Example.Route, e.Example.Selector, e.Longhands["outline-width"], e.Longhands["outline-style"], e.Longhands["outline-offset"])
 		return
@@ -216,13 +231,16 @@ func checkKilnExamples(t *testing.T, finding designlib.Finding, e designlib.Evid
 	const link = " html > body > div > main > div > button"
 	require.Equal(t, ".card .btn--link:hover", finding.Rule)
 	require.Equal(t, "/"+link, e.Example.Route+" "+e.Example.Selector)
+	require.Equal(t, "pure", e.Render)
+	require.Contains(t, finding.Contract, "hover state rendered")
+	require.NotContains(t, finding.Contract, "not_rendered")
 	require.Contains(t, finding.Contract, "needs ancestor .card")
 	require.NotNil(t, finding.Untested)
 	require.Zero(t, finding.Untested.Count)
 	require.Contains(t, finding.Message, "inside .card")
 	require.NotContains(t, finding.Next, "Add")
 	require.Contains(t, finding.Declaration, "underline")
-	require.Equal(t, "kiln.css:29", finding.Location())
+	require.Equal(t, "/kiln.css:29", finding.Location())
 }
 
 func TestFinding_NoVisibleFocus_GlobalReset(t *testing.T) {
@@ -464,4 +482,67 @@ func TestFinding_ContrastNativeText(t *testing.T) {
 		require.Positive(t, e.Measurement.Ratio, "%v: %s", pair, e.Measurement.ContrastReason)
 	}
 	require.InDelta(t, 1.8002, renderFind(t, g, "self.attr.aria-invalid==true").Measurement.Ratio, .00005)
+}
+
+func recheckFinding(t *testing.T, f renderFixture, id string) *designlib.StateGraph {
+	t.Helper()
+	scope := protocol.DirectoryFilter{Directory: f.dir}
+	_, err := f.client.DesignLibrary("RECHECK", scope, map[string]any{"finding": id})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return !f.d.designCrawl(f.dir).snapshot()["running"].(bool) }, 3*time.Minute, 100*time.Millisecond)
+	require.Empty(t, f.d.designCrawl(f.dir).snapshot()["error"])
+	st, err := designlib.Open(f.dir)
+	require.NoError(t, err)
+	g := st.StateGraph()
+	require.NotNil(t, g)
+	require.NotNil(t, g.Recheck)
+	return g
+}
+
+func TestFinding_RecheckAffectedRoutes(t *testing.T) {
+	var fixed atomic.Bool
+	var other atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/":
+			css := ".btn:focus{outline:none}"
+			if fixed.Load() {
+				css = ".btn:focus-visible{outline:3px solid red}"
+			}
+			fmt.Fprint(w, "<!doctype html><style>body{margin:80px}.btn{width:100px;height:40px}"+css+"</style>"+renderButton+`<a href="/other">Other</a>`)
+		case "/other":
+			other.Add(1)
+			fmt.Fprint(w, "<!doctype html><p>Elsewhere</p>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	fixture := renderProxy(t, server)
+	old := fixture.crawl(t)
+	var id string
+	for _, fs := range old.Findings {
+		for _, f := range fs {
+			if f.Kind == "no_visible_focus" {
+				id = f.ID
+			}
+		}
+	}
+	require.NotEmpty(t, id)
+	require.Positive(t, other.Load())
+	other.Store(0)
+	for _, status := range []string{"persistent", "resolved"} {
+		fixed.Store(status == "resolved")
+		g := recheckFinding(t, fixture, id)
+		require.Equal(t, old.ID, g.PreviousID)
+		require.NotEqual(t, old.ID, g.ID)
+		require.Equal(t, status, g.Recheck.Status)
+		require.Equal(t, 1, g.Recheck.Routes)
+		require.Equal(t, 2, g.Recheck.Planned)
+		require.Len(t, g.Evidence, len(old.Evidence))
+		require.Equal(t, 2, fixture.store.Summary().Pages)
+		require.Zero(t, other.Load())
+		old = g
+	}
 }

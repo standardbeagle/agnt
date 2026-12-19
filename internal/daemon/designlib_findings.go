@@ -12,6 +12,7 @@ import (
 
 type familyAudit struct {
 	family    *familyPlan
+	check     *designRecheck
 	remaining *int
 	records   []designlib.Evidence
 	shots     map[int][]byte
@@ -412,13 +413,27 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		if relation == "container" {
 			context = "in a " + selector + " container"
 		}
-		msg := fmt.Sprintf("%s matched none of the tested examples. None was %s.", label, context)
+		rendered := 0
+		for _, i := range gr.tested {
+			if a.records[i].Render == "pure" {
+				rendered++
+			}
+		}
+		state := designlib.StateLabel(a.records[gr.tested[0]].Assignment)
+		contract := fmt.Sprintf("%d of %d checks rendered in isolation. The selector needs %s %s, missing on every tested example.", rendered, len(gr.tested), relation, selector)
+		if rendered == len(gr.tested) {
+			contract = fmt.Sprintf("The %s state rendered in isolation on every tested example. The selector needs %s %s, missing on every example.", state, relation, selector)
+		}
+		msg := fmt.Sprintf("%s didn’t match. None of the tested examples was %s.", label, context)
+		if rendered == len(gr.tested) {
+			msg = "The " + state + " state rendered. " + msg
+		}
 		next := "If this appearance is intended, check an example " + context + ". Otherwise the rule may be unused on these pages."
 		if untested.Count > 0 {
 			msg += " Untested in that context · " + untested.String() + "."
 			next = "Check the untested examples before deciding whether the rule is needed."
 		}
-		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "No match", Required: selector + " " + relation, Next: next, Evidence: gr.tested, Message: msg, Contract: "Every tested example with the original subject classes returned " + gr.reason + "."})
+		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "No match", Required: selector + " " + relation, Next: next, Evidence: gr.tested, Message: msg, Contract: contract})
 	}
 }
 

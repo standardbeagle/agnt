@@ -33,7 +33,7 @@ const (
 	VerbScope         = "SCOPE"         // Resolve effective query scope
 	VerbMocks         = "MOCKS"         // Mock services (STATUS, LOG, SHOW, RESET, EVENT, RUN, REPORT)
 	VerbCrawl         = "CRAWL"
-	VerbDesignLib     = "DESIGNLIB"     // Design library (STATUS, CRAWL, STOP, SUMMARY, EXPORT, CLEAR)
+	VerbDesignLib     = "DESIGNLIB"     // Design library (STATUS, CRAWL, RECHECK, STOP, SUMMARY, STATES, EXPORT, CLEAR)
 	VerbOutbox        = "OUTBOX"        // Caught email and notifications (LIST, SHOW, CLEAR)
 	VerbPublish       = "PUBLISH"       // Public walkthrough share-token lifecycle (control plane; see docs/design/2026-07-13-public-walkthrough-publish-security.md)
 	VerbShim          = "SHIM"          // Shell shim routing (EXEC) + install bookkeeping (REGISTER)

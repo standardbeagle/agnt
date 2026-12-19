@@ -1,6 +1,6 @@
 # CSS state graph: every look a component can take
 
-S0 through S2 are complete. S2 passed in real Chrome on beagle-ab on 2026-12-18. Owner: the design library (Pro `component_extract`) and the app-centric crawl (`docs/design/2026-12-17-app-centric-crawl.md`).
+S0 through S2 are complete. S2 passed in real Chrome on 2026-12-18. Owner: the design library (Pro `component_extract`) and the app-centric crawl (`docs/design/2026-12-17-app-centric-crawl.md`).
 
 ## The idea
 
@@ -100,7 +100,7 @@ An attribute's values are one dimension, so they are exclusive by construction.
 
 **Exclusive groups** across dimensions come from only two sources:
 1. an exhaustive model binding (§ 4);
-2. a project declaration in `.agnt.kdl`, such as `design-library { exclusive "btn--sm" "btn--md" "btn--lg" }`.
+2. a project declaration in `.agnt.kdl`, such as `design-library { exclusive "btn--sm" "btn--lg" }`.
 
 Declared groups must be disjoint. Overlapping groups are refused when the config loads, which is what keeps the counting in § 4 exact. BEM naming (`--sm`/`--md`/`--lg`) is shown as "probably exclusive (naming)" but is never used to prune states.
 
@@ -223,7 +223,7 @@ Findings are made only on `high` and `medium` dimensions, plus the probes in § 
 
 ## 3. Rendering: sealed and disposable
 
-**Where.** Until the Matrix tab ships, rendering is opt-in on the design-library crawl. Set `states: true` for a crawl or `render-states true` in the approved `design-library` block. An explicit crawl option wins. The crawl records `states_rendered` and, when false, `states_skipped`. Discovery runs on every crawl.
+**Where.** Rendering is opt-in on the design-library crawl. Set `states: true` for a crawl or `render-states true` in the approved `design-library` block. An explicit crawl option wins. The crawl records `states_rendered` and, when false, `states_skipped`. Discovery runs on every crawl.
 
 The renderer uses the crawl’s headless Chrome. Each witness gets a fresh disposable browser context with a measured base. A bundle groups the evidence for one example.
 
@@ -289,7 +289,7 @@ Property-only changes, canvas drawing and reactions that come after the window a
 - Verify the assignment, matched rules and tracked longhands before geometry on both sides of two pixel-identical screenshots. Observe DOM mutations and inspector stylesheet events throughout. Check the bounded CSSOM snapshot and drain mutation records after the guard barrier. A detected change or an unreadable stylesheet prevents a pure verdict.
 - Production disposes the context after one witness. Tests also exercise reset and reuse under continuous observation. The reset comparison uses the same context’s baseline, including longhands, rect and pixels with a channel threshold of 8/255.
 - A realisation or measurement refusal takes precedence over specific impurities, which take precedence over bundle-wide `base differs`. Keep secondary reasons in `diagnostics` and count only the final verdict. A missing measurement never defaults to pure. Limits of observation still include property-only changes, canvas drawing and reactions after the observation barrier.
-- An empty plan publishes no graph and reports `no eligible states`. Store at most 64 evidence records per family and 600 per crawl. Count excess assignments and records that cannot fit the validated fields under `not_rendered.budget`. Truncated or inconsistent witness provenance counts under `not_rendered.invalid witness`. Only measured impurities count as `rendered_impure`. Earlier failures such as container overflow count as `unmeasured_impure`. A crawl with only refusals and unmeasured impurities reports `no states measured` when at least one such impurity occurred. Bound and sanitise page strings before storage. Limit each final serialised record to 16 KiB, 128 matched selectors and 4 Mi pixels per image. Reasons are bounded to 200 UTF-8 bytes. Budget the full SHA-256 shot key before writing the PNG. With `no_shots` compare transient pixels and retain no image. Refusals keep no shot and have no edges. Pin every state image referenced by the last successful publication until atomic JSON replacement succeeds, including during a no-shots crawl or file-budget shedding. While a graph is published, defer intermediate crawl checkpoints until final publication. On save failure restore the previously published graph and shot references and remove unused staged images. On success release only superseded images. Loading checks record bounds, keys, referenced shot metadata, edges and counts. If the library exceeds the file budget, shed the graph and its shots before evicting pages. The crawl records the number of affected plans under `state graph file budget`.
+- An empty plan publishes no graph and reports `no eligible states`. Use the [render budgets](../mcp-tools.md#render-budgets) for evidence storage. Count excess assignments and records that cannot fit the validated fields under `not_rendered.budget`. Truncated or inconsistent witness provenance counts under `not_rendered.invalid witness`. Only measured impurities count as `rendered_impure`. Earlier failures such as container overflow count as `unmeasured_impure`. A crawl with only refusals and unmeasured impurities reports `no states measured` when at least one such impurity occurred. Bound and sanitise page strings before storage. Limit each final serialised record to 16 KiB, 128 matched selectors and 4 Mi pixels per image. Reasons are bounded to 200 UTF-8 bytes. Budget the full SHA-256 shot key before writing the PNG. With `no_shots` compare transient pixels and retain no image. Refusals keep no shot and have no edges. Pin every state image referenced by the last successful publication until atomic JSON replacement succeeds, including during a no-shots crawl or file-budget shedding. While a graph is published, defer intermediate crawl checkpoints until final publication. On save failure restore the previously published graph and shot references and remove unused staged images. On success release only superseded images. Loading checks record bounds, keys, referenced shot metadata, edges and counts. If the library exceeds the file budget, shed the graph and its shots before evicting pages. The crawl records the number of affected plans under `state graph file budget`.
 
 ## 4. What to render: evidence bundles
 
@@ -299,40 +299,33 @@ The planner schedules **evidence bundles**. A bundle is the set of renders on on
 |---|---|
 | **Base** | Each variant's example, unchanged |
 | **Rule witness** | For each `high` or `medium` rule: the smallest assignment that satisfies its state parts, **plus its counterfactual partner**, which is the same assignment minus the rule's last state part. A compound like `.btn.is-loading:hover` thus gets both `is-loading+hover` and `is-loading`. |
-| **Probes**, independent of any rule | `keyboard-focus` on every keyboard-focusable example (§ 6.2). `:disabled` and `[aria-disabled=true]` on every disableable example. `forced-colors: active` on the base and on the keyboard-focus render, which makes forced colours a four-render bundle. |
+| **Probes**, independent of any rule | `hover` and `keyboard-focus` on every keyboard-focusable example (§ 6.2). `:disabled` and `[aria-disabled=true]` on every disableable example. `forced-colors: active` on the base and on the keyboard-focus render, which makes forced colours a four-render bundle. |
 | **Model tuples** | When a statewalk machine is bound to the family, each model state's **tuple** of bound values (never values combined across states), crossed with `keyboard-focus` |
 | **Pairwise** | A covering array over the remaining independent dimensions, excluding declared or model-exclusive combinations. Generated lazily, at most 2,000 candidates per family |
 | **Removal experiment** | For § 6.3, the node re-rendered with one declaration disabled through `CSS.setStyleTexts`, as one render per declaration examined |
 | **Captured** | Looks the crawl or a live session captured. No render is needed: the capture is the evidence |
 
-**Budget.** At most 64 renders per family and 600 per crawl. Bundles count by renders, removal experiments and forced-colour renders included.
-- **Allocation is deterministic.** Families are ordered by the number of their mandatory bundles (base, rule witness, probes), descending, with ties broken by family fingerprint. Each family gets min(its mandatory count, 64) while the crawl total allows. When the crawl total runs out, the remaining families get **zero** and are named in the report.
-- **Inside a family**, reserve work in this order.
-  1. Base
-  2. Applicable probes
-  3. Rule witnesses ordered by confidence, interactivity and source order
-  4. Model tuples
-  5. Pairwise rows
-  6. Removal experiments using remaining capacity
+See the [fixed render budgets](../mcp-tools.md#render-budgets) and
+[state glossary](../mcp-tools.md#state-glossary).
 
-  Skip a whole bundle when it cannot fit.
+Families sort by descending mandatory bundle count, then fingerprint.
+Reserve all families’ bases and applicable single probes before any paired
+forced-colour focus, rule witnesses or synthetic modifier combinations.
+Plain `:focus` is a rule witness. `:focus-visible` shares the keyboard probe.
 
-**The skipped report, per family.** It is exact for the supported constraint forms (attribute dimensions and declared or model groups, all disjoint):
+Order witnesses by confidence, interactivity and source order. Then allocate
+model tuples, pairwise rows and finally declaration removal experiments.
+Skip a whole bundle when it cannot fit.
 
-| Count | What it is |
-|---|---|
-| `raw` | The product of the value counts, as a big integer, so there's no overflow |
-| `infeasible` | Excluded by exclusive groups. Exact, because the groups are disjoint partitions |
-| `planned` | Distinct assignments in scheduled bundles |
-| `rendered_pure` | Planned and rendered pure |
-| `rendered_impure` | Measured but impure, by reason |
-| `unmeasured_impure` | Impurity detected before measurement, by reason |
-| `not_rendered` | Planned but not rendered, by reason: budget, needs setup, needs ancestor or sibling or container, media not realised, not forceable, open connection |
-| `not_planned` | raw − infeasible − planned |
-| `pairs` | Pairwise coverage, covered of total |
-| `rules_without_witness` | The rules left without a witness, named |
+**The skipped report** supplements the [state accounting](../mcp-tools.md#state-glossary).
+`raw` is the product of example and dimension counts. Subtract assignments
+excluded by class groups (`infeasible`) and scheduled assignments (`planned`)
+to get `not_planned`. The renderer separates `rendered_impure` from
+`unmeasured_impure` according to whether measurement finished.
 
-The identities that must hold are planned = rendered_pure + rendered_impure + unmeasured_impure + not_rendered, and raw = infeasible + planned + not_planned.
+`pairs` counts covered and total eligible value pairs. `rules_without_witness`
+names omitted rules. For the priority breakdown see the
+[state field reference](../mcp-tools.md#state-field-reference).
 
 **`reachable`:**
 - **`captured`**: the crawl or a live session captured this assignment on its measured dimensions. Unmeasured dimensions stay `unknown`. Captured evidence takes precedence.
@@ -349,7 +342,7 @@ agnt sets no `pointer-events` of its own. Pointer states are never inferred to b
 - The planner reports invalid provenance detected before scheduling in `invalid_witnesses`. Eligible witnesses omitted by admission constraints or planning deadlines count in `unplanned_witnesses`. A truncated rule can share an assignment with a valid rule. Count the invalid witness separately so the same assignment is charged only once. Existing S2 reports retain `not_rendered.invalid witness` for omitted records.
 - The domain product includes the number of eligible examples. Each axis starts with `base`, meaning leave the example unchanged. This occupies the ordinary off, absent or default slot unless a witness or tuple explicitly requires that value. In that case a separate intervention can turn a naturally present class off or remove an attribute. The disjoint group count allows zero or one member on. The store uses decimal strings for raw, infeasible and unplanned counts. MCP emits numbers through 2⁵³−1 and a `*_decimal` string above that. Both accounting identities are checked before publication and on load.
 - Pair coverage counts scheduled feasible value pairs on the independent S1 dimensions, including base values. Probe-only and capture-only axes, tuple-bound axes and containers requiring matched-rule confirmation are outside this array. Start with the pairs already scheduled, then seed a row with an uncovered pair and greedily add compatible values. Stop at the render limit or 2,000 candidate rows. Opposite pseudo-classes on one anchor are never scheduled together.
-- No model is bound until C2. The binding hook takes complete tuples and per-dimension exhaustiveness. When rendering is off, Matrix and MCP read existing hover and focus styles without publishing a graph. A crawl capture keeps its legacy style and explicitly unknown axes, with no synthetic longhands or screenshot. Captures have their own storage ceiling of 64 per family and 600 per crawl. They cost zero renders and are counted separately. Only measured records participate in edges.
+- No model is bound until C2. The binding hook takes complete tuples and per-dimension exhaustiveness. When rendering is off, Matrix and MCP read existing hover and focus styles without publishing a graph. A crawl capture keeps its legacy style and explicitly unknown axes, with no synthetic longhands or screenshot. See [capture accounting and limits](../mcp-tools.md#render-budgets). Only measured records participate in edges.
 - The Matrix uses server-rendered links, native disclosures and an HTML adjacency list. The proxy retains the trusted-caller check and script-free CSP. Matrix, DESIGN.md and MCP share evidence IDs derived from the example, assignment, origin and environment. S4 owns finding badges and removal experiments.
 
 ## 5. Where it appears
@@ -358,13 +351,13 @@ agnt sets no `pointer-events` of its own. Pointer states are never inferred to b
   - **Compare.** Choose two dimensions for the base example.
   - **Graph.** Show transitions between measurements on the same example, retaining environmental conditions.
   - **Node detail.** Show the element label, reachability, matched rules, grouped changes and findings. Keep full selectors available on demand.
-- **MCP.** `design_library {action: "states"}` returns paged findings across families. Select by family, finding ID, evidence IDs or render status. Use full detail to read the measured longhands.
+- **MCP.** `design_library {action: "states"}` returns paged findings across families. Select by family name or fingerprint, finding ID, evidence IDs or render status. See [targeted rechecks](../mcp-tools.md#verification) and the [field reference](../mcp-tools.md#state-field-reference).
 - **DESIGN.md.** The States section groups findings by severity and preserves verification results, IDs and per-component coverage.
 - **Editor live preview.** This is user-initiated and in the user's own browser. Opening a record applies its class and attribute values to the selected element as an ordinary edit, through the existing Attach and undo machinery, and selects the matching existing scope (`:hover`, `:focus-visible`, `:active`, or a breakpoint). Pseudo and context states the live page can't show are displayed as agnt's screenshot, labelled "rendered by agnt in a test browser". The editor never forces state beyond what it already does today.
 
 ## 6. Findings: one evidence contract per kind
 
-Every finding records its evidence records and its contract.
+Each finding identifies baseline and state records separately. See the [minimum evidence by kind](../mcp-tools.md#findings-catalog).
 
 ### 6.1 Rules that never apply
 
@@ -374,8 +367,9 @@ Every finding records its evidence records and its contract.
   - **Wording:** "`.btn.is-pending` styles a value the Button model's exhaustive binding never sets. Either the model lacks a state or the rule is left over."
   - It is never called dead, and never called a defect.
 - **No match on the tested examples.**
-  - **Contract:** the rule's witness was `not_rendered: needs ancestor|sibling|container <x>` on every example of the family that was tested.
-  - **Wording**. "`.card .btn:hover` matched none of the tested examples. None was inside `.card`." List untested examples only when they carry the subject classes and match the static context. Check intended placement before suggesting a CSS change.
+  - The tested examples must include at least one original subject. All must lack the same ancestor, sibling or container.
+  - An independent hover can render in isolation while that selector fails. An intervention on a missing ancestor can itself fail to render. Preserve each actual outcome.
+  - List untested examples only when they carry the subject classes and match the static context. Check intended placement before suggesting a CSS change.
 - **Unused here.** The rule matched in its witness, but no capture shows that assignment. This is counted only.
 
 ### 6.2 States without a look
@@ -489,7 +483,7 @@ Exit precedence follows the crawl's table (crawl spec §8). That table, not the 
 
 All fixtures are synthetic, in `internal/coverage/designlib/testdata/`: Harbor, extended, plus a "hostile" fixture. Every correctness-critical guard is mutation-checked: break the guard, see the test fail, then restore it.
 
-**S0: browser capability contract.** Real Chrome, with no product code: `internal/coverage/designlib/states_s0_e2e_test.go` (`chromee2e`), fixtures in `testdata/s0/`. Each probe records what it saw, and `s0Expected` pins the result, so a Chrome change that flips a capability fails the test and sends you back here. Run on 2026-12-17 on beagle-ab2 (headless Chrome); all 13 pass against the recorded results. The seal probe is mutation-checked: with the page seal removed it fails.
+**S0: browser capability contract.** Real Chrome, with no product code: `internal/coverage/designlib/states_s0_e2e_test.go` (`chromee2e`), fixtures in `testdata/s0/`. Each probe records what it saw, and `s0Expected` pins the result, so a Chrome change that flips a capability fails the test and sends you back here. Run on 2026-12-17 in headless Chrome; all 13 pass against the recorded results. The seal probe is mutation-checked: with the page seal removed it fails.
 
 | Test | Result | What it showed | Design consequence |
 |---|---|---|---|

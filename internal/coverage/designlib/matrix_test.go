@@ -106,7 +106,7 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	require.True(t, ok)
 	card, _, ok := strings.Cut(article, "</article>")
 	require.True(t, ok)
-	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.5:1", "View evidence #" + hover.StableID(), base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
+	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.5:1", "View evidence", "#" + hover.StableID(), base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
 		require.Contains(t, card, want)
 	}
 	require.Equal(t, "keyboard focus + disabled", matrixState(NewAssignment("self.keyboard-focus=on", "self.pseudo.disabled=on")))

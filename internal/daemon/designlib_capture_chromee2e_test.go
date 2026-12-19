@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/protocol"
 	"github.com/stretchr/testify/require"
@@ -24,7 +26,8 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 		t.Skip("set AGNT_CAPTURE_DIR to save the Kiln tour")
 	}
 	require.NoError(t, os.MkdirAll(filepath.Join(out, "viewport"), 0755))
-	f, fixed := kilnSite(t)
+	var contrast atomic.Bool
+	f, fixed := kilnSite(t, &contrast)
 	started := time.Now()
 	g := f.crawlQuery(t, designQuery{})
 	t.Logf("Kiln crawl %d pages, %s in %s", f.store.Summary().Pages, g.StateGap(), time.Since(started))
@@ -40,7 +43,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	require.NotEmpty(t, family)
 	checkKilnKinds(t, g, false)
 	scope := protocol.DirectoryFilter{Directory: f.dir}
-	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": family})
+	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button"})
 	require.NoError(t, err)
 	require.Equal(t, "button", states["name"])
 	data, err := designlib.StatesJSON(states)
@@ -82,7 +85,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	captureKiln(t, f.base+designlib.ViewPath, out, family, detail)
 	fixed.Store(true)
 	repaired := f.crawlQuery(t, designQuery{})
-	after, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": family})
+	after, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button"})
 	require.NoError(t, err)
 	data, err = designlib.StatesJSON(after)
 	require.NoError(t, err)
@@ -96,6 +99,34 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	checkKilnKinds(t, repaired, true)
 	require.Len(t, repaired.Reviews[family], 1)
 	require.Equal(t, "resolved", repaired.Reviews[family][0].Status)
+	require.Equal(t, g.ID, repaired.PreviousID)
+	var id string
+	for _, finding := range repaired.Findings[family] {
+		if finding.Kind == "contrast" {
+			id = finding.ID
+		}
+	}
+	require.NotEmpty(t, id)
+	save := func(name string) {
+		result, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button", "finding": id})
+		require.NoError(t, err)
+		data, err := designlib.StatesJSON(result)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(out, name+".json"), data, 0644))
+	}
+	save("14-recheck-before")
+	contrast.Store(true)
+	started = time.Now()
+	checked := recheckFinding(t, f, id)
+	t.Logf("Kiln targeted recheck in %.2f seconds, %+v", time.Since(started).Seconds(), checked.Recheck)
+	require.Equal(t, repaired.ID, checked.PreviousID)
+	require.Equal(t, 1, checked.Recheck.Routes)
+	require.Equal(t, 4, checked.Recheck.Planned)
+	require.Equal(t, "resolved", checked.Recheck.Status)
+	require.Equal(t, 2, checked.Reviews[family][0].Rechecked)
+	require.Len(t, checked.Findings[family], 1)
+	require.Equal(t, "not rechecked", checked.Findings[family][0].Status)
+	save("15-recheck-after")
 }
 
 // Save the full document and a video frame at the actual scroll position.
@@ -158,17 +189,29 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(chromedp.WaitReady(detail+" details[open]", chromedp.ByQuery))
 	shot("05-node-detail", detail)
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
+	run(chromedp.Click("#matrix nav a:nth-child(2)", chromedp.ByQuery), chromedp.WaitReady(".mx-grid-title details[open]", chromedp.ByQuery))
 	shot("06-compare", "#compare")
+	run(chromedp.Navigate(matrixURL))
 	shot("07-graph", "#graph")
 
+	run(chromedp.EmulateViewport(390, 900))
+	shot("03-matrix-390", "#matrix")
+	var accessible bool
+	run(chromedp.Evaluate("window.scrollTo(0,0);document.querySelector('.mx-skip').focus()", nil), chromedp.KeyEvent(kb.Enter),
+		chromedp.Evaluate("document.activeElement.id==='records'", &accessible))
+	require.True(t, accessible, "keyboard skip link")
+	run(chromedp.Focus("#compare .mx-scroll", chromedp.ByQuery), chromedp.KeyEvent(kb.Tab),
+		chromedp.Evaluate(`(()=>{let a=document.activeElement;return a===document.querySelector('#compare td a') && getComputedStyle(a).outlineStyle==='solid' && [...document.querySelectorAll('#compare td')].every(c=>c.getBoundingClientRect().right<=innerWidth)})()`, &accessible))
+	require.True(t, accessible, "visible keyboard focus and narrow grid")
 	// Check both layouts without changing the dimensions of the tour files.
 	run(emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}}))
 	for _, width := range []int64{1440, 390} {
 		var fits bool
 		var contrast float64
 		var frame []byte
-		run(chromedp.EmulateViewport(width, 900), chromedp.Evaluate(`window.scrollTo(0,0)`, nil),
+		run(chromedp.EmulateViewport(width, 900), chromedp.Evaluate(`document.activeElement.blur();window.scrollTo(0,0)`, nil),
 			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
+      document.querySelector("#compare caption").getBoundingClientRect().height < 65 &&
       Math.abs(document.querySelector("#records img").getBoundingClientRect().width - document.querySelector("#records img").naturalWidth)<1 &&
       matchMedia("(prefers-color-scheme: dark)").matches`, &fits),
 			chromedp.Evaluate(`(()=>{

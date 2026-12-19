@@ -17,7 +17,10 @@ type matrixView struct {
 	Examples                      []matrixLink
 	Transitions                   []transition
 	Totals                        []string
-	IssueRows                     map[int]bool
+	IssueRows                     map[int]Finding
+	CompareURL                    string
+	Recheck                       *Recheck
+	GraphID, PreviousID           string
 	Frames                        []Evidence
 	DefaultGrid                   bool
 	Selected                      string
@@ -67,6 +70,7 @@ type matrixCell struct {
 	ShotURL, Status, Href, Label, ID string
 	Number                           int
 	Issue                            bool
+	Severity, Warning                string
 }
 
 func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]byte, error) {
@@ -103,9 +107,10 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 	bases := Bases(records)
 	view.Coverage = graph.Coverage(id)
 	view.Frames = records
-	view.IssueRows = map[int]bool{}
+	view.IssueRows = map[int]Finding{}
 	if graph != nil {
 		view.Reviews = graph.Reviews[id]
+		view.GraphID, view.PreviousID, view.Recheck = graph.ID, graph.PreviousID, graph.Recheck
 	}
 
 	if graph != nil {
@@ -117,7 +122,9 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 				view.Review++
 			}
 			for _, i := range finding.targets(records) {
-				view.IssueRows[i] = true
+				if prior, ok := view.IssueRows[i]; !ok || prior.Severity != "high" {
+					view.IssueRows[i] = finding
+				}
 			}
 			view.Findings = append(view.Findings, describeFinding(finding, records, bases, component))
 		}
@@ -168,6 +175,7 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		row := matrixRow{Variant: component.VariantName(record), Preview: view.Cell(index), ID: record.StableID(), Evidence: record, Label: matrixState(record.Assignment), ShotURL: shotURL(record)}
 		for _, finding := range view.Findings {
 			if slices.Contains(finding.Evidence, index) {
+				finding.Baseline = !slices.Contains(finding.targets(records), index)
 				row.Findings = append(row.Findings, finding)
 			}
 		}
@@ -189,6 +197,15 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 	if len(dims) < 2 {
 		return view
 	}
+	axis := func(id string, fallback int) int {
+		if i := slices.IndexFunc(dims, func(d Dimension) bool { return d.ID == id }); i >= 0 {
+			return i
+		}
+		return fallback
+	}
+	x := axis("self.keyboard-focus", 0)
+	y := axis("media.forced-colors", (x+1)%len(dims))
+	view.CompareURL = fmt.Sprintf("?matrix=%s&x=%d&y=%d#compare", id, x, y)
 	horizontal, _ := strconv.Atoi(query.Get("x"))
 	vertical, _ := strconv.Atoi(query.Get("y"))
 	if horizontal < 0 || horizontal >= len(dims) {
@@ -204,17 +221,33 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		}
 	}
 	if !view.DefaultGrid {
-		view.compare(dims[horizontal], dims[vertical], records, states.Exclusive)
+		view.compare(dims[horizontal], dims[vertical], records, states.Exclusive, query.Get("example"))
 	}
 	return view
 }
 
-func (view *matrixView) compare(horizontal, vertical Dimension, records []Evidence, groups [][]string) {
+func (view *matrixView) compare(horizontal, vertical Dimension, records []Evidence, groups [][]string, example string) {
 	view.GridHeaders = horizontal.Values
 	view.GridTitle = matrixAxis(vertical.ID) + " × " + matrixAxis(horizontal.ID)
 	cells := map[string]matrixCell{}
+	if len(records) == 0 {
+		return
+	}
+	selected := records[0].Example
+	for _, e := range records {
+		if e.StableID() == example && e.Origin == "rendered" {
+			selected = e.Example
+			break
+		}
+	}
+	for _, e := range records {
+		if e.Example == selected && e.Label != "" {
+			view.GridTitle += " · " + e.Label
+			break
+		}
+	}
 	for index, record := range records {
-		if record.Origin != "rendered" || record.Example != records[0].Example {
+		if record.Origin != "rendered" || record.Example != selected {
 			continue
 		}
 		cell := view.Cell(index)
@@ -289,7 +322,14 @@ func (v *matrixView) Cell(i int) matrixCell {
 		status += " · screenshot not saved"
 	}
 	c := matrixCell{Number: i + 1, Status: status, Label: matrixState(e.Assignment), ShotURL: shotURL(e), ID: e.StableID(), Href: fmt.Sprintf("?matrix=%s#%s", v.Family, e.StableID())}
-	c.Issue = v.IssueRows[i]
+	if f, ok := v.IssueRows[i]; ok {
+		c.Issue = true
+		c.Severity = "Review"
+		if f.Severity == "high" {
+			c.Severity = "High"
+		}
+		c.Warning = f.ShortLabel()
+	}
 	return c
 }
 
@@ -316,7 +356,7 @@ func (v *matrixView) variants(component Component) {
 		return
 	}
 	var columns []string
-	for _, assignment := range []Assignment{nil, {"self.pseudo.hover=on"}, {"self.keyboard-focus=on"}, {"self.pseudo.disabled=on"}, {"self.attr.aria-disabled==true"}} {
+	for _, assignment := range []Assignment{nil, {"self.pseudo.hover=on"}, {"self.keyboard-focus=on"}, {"self.pseudo.disabled=on"}, {"self.attr.aria-disabled==true"}, {"media.forced-colors=active"}} {
 		key := assignment.Canonical()
 		if frequency[key] > 0 {
 			columns = append(columns, key)

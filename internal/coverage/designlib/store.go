@@ -454,6 +454,9 @@ func (s *Store) save(checkpoint bool) (err error) {
 		if err != nil {
 			return err
 		}
+		if len(raw) > MaxFileBytes && s.data.StateGraph != nil && s.data.StateGraph.Recheck != nil {
+			return errors.New("recheck exceeds the library file budget")
+		}
 		if len(raw) > MaxFileBytes && s.data.StateGraph != nil {
 			if s.data.Crawl == nil {
 				s.data.Crawl = &Crawl{}

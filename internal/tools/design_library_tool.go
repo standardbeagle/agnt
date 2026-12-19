@@ -15,21 +15,21 @@ import (
 
 // DesignLibraryInput is the input of the design_library tool.
 type DesignLibraryInput struct {
-	Action      string   `json:"action" jsonschema:"Action: crawl, status, summary, states, export, stop, clear"`
-	ProxyID     string   `json:"proxy_id,omitempty" jsonschema:"For crawl: the proxy to crawl through; omit when the project has one"`
+	Action      string   `json:"action" jsonschema:"Action: crawl, recheck, status, summary, states, export, stop, clear"`
+	ProxyID     string   `json:"proxy_id,omitempty" jsonschema:"For crawl or recheck: the proxy to crawl through; omit when the project has one"`
 	Start       []string `json:"start,omitempty" jsonschema:"For crawl: paths to start from (default /). Same-origin paths only"`
 	MaxPages    int      `json:"max_pages,omitempty" jsonschema:"For crawl: pages to visit at most (default 40, ceiling 200). One page per route: /orders/17 stands for /orders/:id"`
 	MaxDepth    int      `json:"max_depth,omitempty" jsonschema:"For crawl: link hops from a start path (default 4)"`
-	Timeout     int      `json:"timeout_seconds,omitempty" jsonschema:"For crawl: stop the crawl after this long (default 300, ceiling 1800)"`
+	Timeout     int      `json:"timeout_seconds,omitempty" jsonschema:"For crawl or recheck: stop after this long (default 300, ceiling 1800)"`
 	States      *bool    `json:"states,omitempty" jsonschema:"For crawl: render CSS state witnesses in disposable browser contexts (slower, defaults to project render-states or false)"`
-	NoShots     bool     `json:"no_shots,omitempty" jsonschema:"For crawl: skip component screenshots (faster)"`
-	Wait        *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl: wait up to this long for the crawl to finish before answering (default 120, at most 600; 0 returns at once and status reports progress)"`
+	NoShots     bool     `json:"no_shots,omitempty" jsonschema:"For crawl or recheck: do not save new screenshots"`
+	Wait        *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl or recheck: wait up to this long for the crawl to finish before answering (default 120, at most 600; 0 returns at once and status reports progress)"`
 	Section     string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, outliers, pages or all"`
 	Name        string   `json:"name,omitempty" jsonschema:"For summary with section components: one component by name, with every variant. For export: the design system's name (default the project folder)"`
 	Detail      string   `json:"detail,omitempty" jsonschema:"For states: compact (default) or full for longhands, edges and diagnostics"`
-	Family      string   `json:"family,omitempty" jsonschema:"For states, a family fingerprint. Omit for findings across families"`
+	Family      string   `json:"family,omitempty" jsonschema:"For states, a component name or family fingerprint. Omit for findings across families"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty" jsonschema:"For states, look up these evidence IDs from Matrix or findings"`
-	Finding     string   `json:"finding,omitempty" jsonschema:"For states, a finding ID to retrieve its evidence"`
+	Finding     string   `json:"finding,omitempty" jsonschema:"Finding ID for states evidence or targeted recheck"`
 	Status      string   `json:"status,omitempty" jsonschema:"For states, filter evidence by pure, impure or not_rendered"`
 	Offset      int      `json:"offset,omitempty" jsonschema:"For summary or states: zero-based starting position per list (default 0)"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"For summary or states: at most this many items per list (default 12 for compact family states, otherwise 40, maximum 500)"`
@@ -54,7 +54,8 @@ Actions:
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
-  states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "full" for longhands, edges, reachability and diagnostics. Enable states on crawl and repeat after fixing a finding to verify resolution.
+  states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
+  recheck: After a CSS fix, pass finding to repeat just its checks and baselines on the affected routes. Returns the updated finding or verification after waiting.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite
   stop:    Stop a running crawl (what it read so far is kept)
   clear:   Forget the library
@@ -88,8 +89,11 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	if in.Family != "" && in.Action != "states" {
 		return errors.New("family applies only to states")
 	}
-	if (len(in.EvidenceIDs) > 0 || in.Finding != "" || in.Status != "") && in.Action != "states" {
-		return errors.New("evidence_ids, finding and status apply only to states")
+	if in.Action == "recheck" && in.Finding == "" {
+		return errors.New("recheck requires a finding ID from states")
+	}
+	if (len(in.EvidenceIDs) > 0 || in.Finding != "" && in.Action != "recheck" || in.Status != "") && in.Action != "states" {
+		return errors.New("evidence_ids and status apply to states, finding to states or recheck")
 	}
 	if err := designlib.ValidateStateFilters(in.Status, in.EvidenceIDs); err != nil {
 		return err
@@ -98,9 +102,9 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 		return errors.New("states applies only to crawl")
 	}
 	switch in.Action {
-	case "crawl", "status", "summary", "states", "export", "stop", "clear":
+	case "crawl", "recheck", "status", "summary", "states", "export", "stop", "clear":
 	default:
-		return fmt.Errorf("unknown action %q (want crawl, status, summary, states, export, stop or clear)", in.Action)
+		return fmt.Errorf("unknown action %q (want crawl, recheck, status, summary, states, export, stop or clear)", in.Action)
 	}
 	if in.MaxPages < 0 || in.MaxDepth < 0 || in.Timeout < 0 || in.Limit < 0 || in.Offset < 0 || (in.Wait != nil && *in.Wait < 0) {
 		return errors.New("max_pages, max_depth, timeout_seconds, wait_seconds, limit and offset must not be negative")
@@ -135,7 +139,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", err)), out, nil
 		}
 		out.LicenseWarning = warning
-		if in.Action == "crawl" {
+		if in.Action == "crawl" || in.Action == "recheck" {
 			if _, err := lic.Check(license.CapWholeSite); err != nil {
 				return errorResult(designLibraryGateMessage(license.CapWholeSite, "Crawling a whole site", err)), out, nil
 			}
@@ -145,6 +149,8 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		}
 		params := map[string]interface{}{}
 		switch in.Action {
+		case "recheck":
+			params["finding"], params["proxy_id"], params["timeout_seconds"], params["no_shots"] = in.Finding, in.ProxyID, in.Timeout, in.NoShots
 		case "crawl":
 			if in.States != nil {
 				params["states"] = *in.States
@@ -175,7 +181,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}, out, nil
 		}
-		if in.Action != "crawl" {
+		if in.Action != "crawl" && in.Action != "recheck" {
 			return nil, out, nil
 		}
 		wait := 120
@@ -193,7 +199,14 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 				out.Result = st
 				// A crawl that could not run is a failure, not an empty library.
 				if msg, _ := crawl["error"].(string); msg != "" {
-					return errorResult("design_library crawl failed: " + msg), out, nil
+					return errorResult("design_library " + in.Action + " failed: " + msg), out, nil
+				}
+				if in.Action == "recheck" {
+					out.Result, err = client.DesignLibrary("STATES", dt.scopeFilter(nil), map[string]any{"finding": in.Finding})
+					if err != nil {
+						return formatDaemonError(err, "design_library recheck"), out, nil
+					}
+					return nil, out, nil
 				}
 				sum, err := client.DesignLibrary("SUMMARY", dt.scopeFilter(nil), map[string]interface{}{"section": "overview"})
 				if err == nil {

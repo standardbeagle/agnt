@@ -173,6 +173,9 @@ type StateCounts struct {
 }
 
 type StateGraph struct {
+	ID           string                 `json:"graph_id,omitempty"`
+	PreviousID   string                 `json:"previous_graph_id,omitempty"`
+	Recheck      *Recheck               `json:"recheck,omitempty"`
 	Reviews      map[string][]Review    `json:"reviews,omitempty"`
 	Findings     map[string][]Finding   `json:"findings,omitempty"`
 	Dimensions   map[string][]Dimension `json:"dimensions,omitempty"`
@@ -420,7 +423,10 @@ func (g *StateGraph) validate(shots map[string]int) error {
 
 func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	bad := errors.New("invalid design library state graph")
-	if g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > 2*MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
+	if !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > 2*MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
+		return bad
+	}
+	if r := g.Recheck; r != nil && (r.Finding == "" || !boundedText(r.Finding, 64) || r.Routes < 1 || r.Routes > MaxFamilyEvidence || r.Planned < 1 || r.Planned > MaxFamilyEvidence || r.Pure < 0 || r.Pure > r.Planned || r.Status != "persistent" && r.Status != "resolved" && r.Status != "not rechecked") {
 		return bad
 	}
 	check := NewStateGraph()

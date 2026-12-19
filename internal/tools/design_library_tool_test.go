@@ -26,12 +26,17 @@ func TestDesignLibraryToolGate(t *testing.T) {
 	}{
 		{"no licence", license.NewManager(), "status", "component_extract"},
 		{"other caps", managerWith(t, future, license.CapAdvancedTesting, license.CapWholeSite), "summary", "component_extract"},
+		{"recheck without whole_site", managerWith(t, future, license.CapComponentExtract), "recheck", "whole_site"},
 		{"crawl without whole_site", managerWith(t, future, license.CapComponentExtract), "crawl", "whole_site"},
 	}
 	for _, c := range cases {
 		t.Setenv("HOME", t.TempDir())
 		h := makeDesignLibraryHandler(c.mgr, nil)
-		res, _, err := h(context.Background(), nil, DesignLibraryInput{Action: c.action})
+		input := DesignLibraryInput{Action: c.action}
+		if c.action == "recheck" {
+			input.Finding = "target"
+		}
+		res, _, err := h(context.Background(), nil, input)
 		if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), c.want) || !strings.Contains(mocksText(res), "agnt Pro") {
 			t.Errorf("%s: %v %q", c.name, err, mocksText(res))
 		}
@@ -42,7 +47,7 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 	yes := true
 	neg := -1
 	for _, in := range []DesignLibraryInput{
-		{Action: "nuke"}, {Action: "states", Detail: "invalid"}, {Action: "summary", Detail: "full"},
+		{Action: "recheck"}, {Action: "recheck", Finding: "target", Family: "button"}, {Action: "nuke"}, {Action: "states", Detail: "invalid"}, {Action: "summary", Detail: "full"},
 		{Action: "status", States: &yes},
 		{Action: "summary", Offset: -1},
 		{Action: "status", Global: &yes},
@@ -151,7 +156,12 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	f := output.Result["findings"].([]any)[0].(map[string]any)
 	require.Equal(t, "Witness only", f["contract"])
 	require.NotContains(t, f, "evidence")
-	require.Equal(t, []any{a, b}, f["evidence_ids"])
+	require.Equal(t, []any{a}, f["baseline_ids"])
+	require.Equal(t, []any{b}, f["state_ids"])
+	require.Equal(t, "baseline", row["role"])
+	require.Equal(t, "state", output.Result["evidence"].([]any)[0].(map[string]any)["role"])
+	require.Equal(t, graph.ID, output.Result["graph_id"])
+	require.Equal(t, graph.Version, output.Result["graph_version"])
 	require.NotContains(t, output.Result, "findings_next_offset")
 	require.Equal(t, "no model bound", output.Result["model"])
 	for _, q := range []DesignLibraryInput{

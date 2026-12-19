@@ -39,22 +39,33 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	require.Len(t, fs, 1)
 	f := fs[0]
 	require.NotEmpty(t, f.ID)
-	require.Equal(t, "main.css:38", f.Location())
+	require.Equal(t, "/main.css:38", f.Location())
 	require.Equal(t, "outline: none", f.Declaration)
 	require.Contains(t, f.Next, ":focus-visible")
 	require.Equal(t, 4, f.Affected.Count)
 	require.Len(t, f.Affected.Names, 3)
+	require.True(t, f.Affected.Truncated)
+	baseIDs, states, all := f.References(graph.Evidence)
+	require.Len(t, baseIDs, 4)
+	require.Len(t, states, 4)
+	require.Len(t, all.Names, 4)
+	require.False(t, all.Truncated)
 	view := buildMatrix(component, StatesSummary{}, graph, url.Values{})
 	require.Contains(t, view.Findings[0].Subject, "Save")
 	sum := &Summary{Components: []Component{component}, Pages: 1, Graph: graph}
 	doc := string(DesignMD(sum, "demo"))
+	require.Contains(t, doc, "8 records")
+	require.NotContains(t, doc, states[3])
 	require.Contains(t, doc, "outline: none")
 	require.Contains(t, doc, ":focus-visible")
 	html, err := renderLibrary(sum, "demo", "nonce", view)
 	require.NoError(t, err)
 	require.Contains(t, string(html), "112.7 × 30.0")
 	require.Contains(t, string(html), "main.css:37")
-	require.Contains(t, string(html), `class="mx-issue"`)
+	require.Contains(t, string(html), `class="mx-issue" data-severity="High"`)
+	require.Contains(t, string(html), "High · No focus ring")
+	require.Contains(t, string(html), "Baseline for No visible keyboard focus")
+	require.NotContains(t, string(html), "Finding · #")
 	require.Contains(t, string(html), `?matrix=01234567#`+graph.Evidence[3].StableID())
 	for _, mode := range []string{"fixed", "lost", "different label", "different viewport", "impure", "no delta", "invisible outline", "different assignment"} {
 		t.Run(mode, func(t *testing.T) {
@@ -93,8 +104,8 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 				sum.Graph = current
 				content, err := renderLibrary(sum, "demo", "nonce", buildMatrix(component, StatesSummary{}, current, url.Values{}))
 				require.NoError(t, err)
-				require.Contains(t, string(content), "Resolved since last crawl")
-				require.Contains(t, string(content), "#"+graph.Evidence[3].StableID()+" · Save (/)")
+				require.Contains(t, string(content), "Resolved since previous graph")
+				require.Contains(t, string(content), `title="#`+graph.Evidence[3].StableID()+`"`)
 			} else {
 				require.Equal(t, 3, r.Rechecked)
 			}
@@ -296,4 +307,134 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 		doc = rest
 	}
 	require.Contains(t, string(html), `class="mx-variant">btn--ghost · btn--sm`)
+}
+
+func TestStates_DiffIgnoresInactiveLines(t *testing.T) {
+	a, b := graphEvidence(), graphEvidence("self.keyboard-focus=on")
+	for _, prefix := range []string{"outline", "border-left", "border-inline-start", "text-decoration"} {
+		style := prefix + "-style"
+		if prefix == "text-decoration" {
+			style = prefix + "-line"
+		}
+		a.Longhands[style] = "none"
+		b.Longhands[style] = "none"
+		for _, key := range []string{prefix + "-color", prefix + "-width"} {
+			a.Longhands[key] = "3px"
+			b.Longhands[key] = "2px"
+		}
+	}
+	require.Empty(t, Diff(a, b))
+	b.Longhands["outline-style"] = "solid"
+	require.Equal(t, Change{"—", "2px"}, Diff(a, b)["outline-width"])
+	require.Equal(t, "3px", a.Longhands["outline-width"])
+	require.Equal(t, "/css/kiln.css", SourcePath("https://localhost:5281/css/kiln.css?v=1#x"))
+}
+
+func TestDesignTokenCountsAndWarnings(t *testing.T) {
+	s := &Summary{Pages: 1, Colors: []Token{{Uses: 1}, {Uses: 1, Outlier: true}, {Uses: 3}}}
+	require.Equal(t, TokenCounts{Observed: 3, Exported: 1, Once: 1, Outliers: 1}, s.ColorTokens())
+	require.Equal(t, 1, tokenCounts([]Token{{Uses: 2}, {Uses: 3}}, 1).Capped)
+	b, e := graphEvidence(), graphEvidence("self.pseudo.hover=on")
+	e.Measurement = &StateMeasurement{Width: 90, Height: 30}
+	e.Measurement.SetContrast("#b8c2d0", "#ffffff", 14, 600)
+	g := NewStateGraph()
+	g.Add(b)
+	g.Add(e)
+	id := b.Example.Family
+	g.Report(id, g.Evidence, Finding{Kind: "contrast", Message: "contrast", Contract: "test", Evidence: []int{0, 1}})
+	g.Report(id, g.Evidence, Finding{Kind: "no_match", Message: "context", Contract: "test", Evidence: []int{1}})
+	s.Graph = g
+	c := Component{Family: id, Kind: "button", Variants: []Variant{{FP: e.Example.BaseFP, Label: "Export", Contrast: 15.52, Example: Example{Sel: "button:nth-of-type(1)"}}}}
+	s.Components = []Component{c}
+	html, err := RenderView(s, "Demo", "nonce")
+	require.NoError(t, err)
+	for _, want := range []string{"Base AA 15.52:1", "hover fails 1.80:1", "<summary>Export</summary>", s.ColorTokens().String()} {
+		require.Contains(t, string(html), want)
+	}
+	require.Contains(t, string(DesignMD(s, "Demo")), s.ColorTokens().String())
+	g.Findings[id] = g.Findings[id][1:]
+	html, err = renderLibrary(s, "Demo", "nonce", buildMatrix(c, StatesSummary{}, g, nil))
+	require.NoError(t, err)
+	for _, want := range []string{`data-severity="Review"`, "Review · Rule didn’t match", "Skip to evidence", "mx-mobile-heading", "@media(forced-colors:active)"} {
+		require.Contains(t, string(html), want)
+	}
+}
+
+func TestStates_RecheckRequiresPositiveEvidence(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	require.NoError(t, err)
+	old := NewStateGraph()
+	b, h := graphEvidence(), graphEvidence("self.pseudo.hover=on")
+	id := b.Example.Family
+	old.Add(b)
+	old.Add(h)
+	old.Report(id, old.Evidence, Finding{Kind: "no_match", Rule: ".card .btn:hover", Message: "no ancestor", Contract: "test", Evidence: []int{1}})
+	require.NoError(t, store.SetStateGraph(old))
+	finding := old.Findings[id][0].ID
+	fresh := NewStateGraph()
+	fresh.Add(b)
+	h.Render = "impure: page mutated"
+	fresh.Add(h)
+	require.NoError(t, store.ApplyRecheck(old, fresh, finding, 1))
+	result := store.StateGraph()
+	require.Equal(t, "not rechecked", result.Recheck.Status)
+	summary := &Summary{Pages: 1, Graph: result}
+	html, err := RenderView(summary, "Demo", "nonce")
+	require.NoError(t, err)
+	for _, output := range [][]byte{html, DesignMD(summary, "Demo")} {
+		require.Contains(t, string(output), "Other checks are from previous runs.")
+	}
+	require.Equal(t, "not rechecked", result.Findings[id][0].Status)
+	require.Empty(t, result.Reviews)
+	require.Equal(t, old.ID, result.PreviousID)
+	require.Equal(t, "pure", result.Evidence[1].Render)
+	require.Empty(t, old.Findings[id][0].Status)
+	require.Nil(t, old.Recheck)
+	require.ErrorContains(t, store.ApplyRecheck(old, fresh, finding, 1), "changed")
+	require.NoError(t, store.Save())
+	reloaded, err := Open(dir)
+	require.NoError(t, err)
+	require.Equal(t, result.ID, reloaded.StateGraph().ID)
+	bad := *result
+	bad.Recheck = &Recheck{Finding: finding, Status: "resolved", Pure: 4, Planned: 1, Routes: 1}
+	require.Error(t, bad.validate(nil))
+}
+
+func TestStates_OmissionsBounded(t *testing.T) {
+	c := StateCounts{StateCoverage: &StateCoverage{Examples: 2, Raw: "4", NotPlanned: "4", Infeasible: "0", SyntheticOmitted: "2", SinglesOmitted: 1, OmittedByState: map[string]int{"hover": 1}}}
+	require.NoError(t, c.CheckIdentities())
+	c.OmittedByState["hover"] = 2
+	require.Error(t, c.CheckIdentities())
+	c.OmittedByState["hover"] = 1
+	c.SyntheticOmitted = "4"
+	require.Error(t, c.CheckIdentities())
+	c.SyntheticOmitted = "5"
+	require.Error(t, c.CheckIdentities())
+}
+
+func TestStates_RecheckMultipleMeasurementsForOneID(t *testing.T) {
+	store, err := Open(t.TempDir())
+	require.NoError(t, err)
+	graph := func() *StateGraph {
+		g := NewStateGraph()
+		for i, sel := range []string{"#save", "#share"} {
+			b, h := graphEvidence(), graphEvidence("self.pseudo.hover=on")
+			b.Example.Selector, h.Example.Selector = sel, sel
+			g.Add(b)
+			g.Add(h)
+			g.Report(b.Example.Family, g.Evidence, Finding{Kind: "no_match", Rule: ".card .btn:hover", Message: sel, Contract: "test", Evidence: []int{2*i + 1}})
+		}
+		return g
+	}
+	old := graph()
+	family := old.Evidence[0].Example.Family
+	require.NoError(t, store.SetStateGraph(old))
+	id := old.Findings[family][0].ID
+	require.Equal(t, id, old.Findings[family][1].ID)
+	require.NoError(t, store.ApplyRecheck(old, graph(), id, 1))
+	got := store.StateGraph()
+	require.Equal(t, "persistent", got.Recheck.Status)
+	require.Len(t, got.Findings[family], 2)
+	require.Equal(t, []int{3}, got.Findings[family][1].Evidence)
 }

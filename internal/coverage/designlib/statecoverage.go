@@ -16,21 +16,27 @@ type PairCoverage struct {
 	Total   int `json:"total"`
 }
 
+const PlanPriority = "Real variants first (base, keyboard focus, hover, applicable disabled states and forced colours), then forced-colour focus, CSS witnesses, model tuples and pairwise combinations."
+
 // StateCoverage is absent on pre-planner graphs.
 type StateCoverage struct {
-	NotApplicable       int          `json:"interactive_not_applicable,omitempty"`
-	Checks              *StateChecks `json:"checks,omitempty"`
-	Examples            int          `json:"examples"`
-	Raw                 string       `json:"raw"`
-	Infeasible          string       `json:"infeasible"`
-	NotPlanned          string       `json:"not_planned"`
-	Pairs               PairCoverage `json:"pairs"`
-	RulesWithoutWitness []string     `json:"rules_without_witness"`
-	UnplannedWitnesses  int          `json:"unplanned_witnesses,omitempty"`
-	InvalidWitnesses    int          `json:"invalid_witnesses,omitempty"`
-	ModelBound          bool         `json:"model_bound"`
-	PlanningCut         bool         `json:"planning_cut,omitempty"`
-	CapturesCut         int          `json:"captures_cut,omitempty"`
+	SinglesOmitted      int            `json:"real_singles_omitted"`
+	OmittedByState      map[string]int `json:"omitted_by_state,omitempty"`
+	SyntheticOmitted    string         `json:"synthetic_omitted,omitempty"`
+	SpaceChange         string         `json:"space_change,omitempty"`
+	NotApplicable       int            `json:"interactive_not_applicable,omitempty"`
+	Checks              *StateChecks   `json:"checks,omitempty"`
+	Examples            int            `json:"examples"`
+	Raw                 string         `json:"raw"`
+	Infeasible          string         `json:"infeasible"`
+	NotPlanned          string         `json:"not_planned"`
+	Pairs               PairCoverage   `json:"pairs"`
+	RulesWithoutWitness []string       `json:"rules_without_witness"`
+	UnplannedWitnesses  int            `json:"unplanned_witnesses,omitempty"`
+	InvalidWitnesses    int            `json:"invalid_witnesses,omitempty"`
+	ModelBound          bool           `json:"model_bound"`
+	PlanningCut         bool           `json:"planning_cut,omitempty"`
+	CapturesCut         int            `json:"captures_cut,omitempty"`
 }
 
 func (counts *StateCounts) CheckIdentities() error {
@@ -45,6 +51,26 @@ func (counts *StateCounts) CheckIdentities() error {
 	}
 	if counts.Planned != total || counts.Planned < 0 || counts.Planned > MaxFamilyEvidence {
 		return fmt.Errorf("state accounting: planned %d, outcomes %d", counts.Planned, total)
+	}
+	if counts.SinglesOmitted < 0 || counts.SinglesOmitted > 5*counts.Examples || len(counts.OmittedByState) > 5 || !boundedText(counts.SpaceChange, 512) || len(counts.SyntheticOmitted) > 64 {
+		return errors.New("invalid plan omissions")
+	}
+	if counts.SyntheticOmitted != "" {
+		n, ok := new(big.Int).SetString(counts.SyntheticOmitted, 10)
+		unplanned, valid := new(big.Int).SetString(counts.NotPlanned, 10)
+		if !ok || !valid || n.Sign() < 0 || new(big.Int).Add(n, big.NewInt(int64(counts.SinglesOmitted))).Cmp(unplanned) > 0 || n.String() != counts.SyntheticOmitted {
+			return errors.New("invalid synthetic count")
+		}
+	}
+	omitted := 0
+	for label, n := range counts.OmittedByState {
+		if !boundedText(label, 64) || n <= 0 || n > counts.Examples {
+			return errors.New("invalid omitted state")
+		}
+		omitted += n
+	}
+	if omitted != counts.SinglesOmitted {
+		return errors.New("inconsistent single-state omissions")
 	}
 	sum := big.NewInt(int64(counts.Planned))
 	for _, decimal := range []string{counts.Infeasible, counts.NotPlanned} {
@@ -288,6 +314,28 @@ func (c *StateCounts) PlanSummary() string {
 	return fmt.Sprintf("%d of %s possible %s checked (budget %d per component)", c.Checked(), possible, unit, c.Budget())
 }
 
+// OtherOmitted accounts for bases and non-core conditions such as plain :focus.
+func (c *StateCounts) OtherOmitted() string {
+	all, ok := new(big.Int).SetString(c.NotPlanned, 10)
+	synthetic, known := new(big.Int).SetString(c.SyntheticOmitted, 10)
+	if !ok || !known {
+		return ""
+	}
+	return all.Sub(all, synthetic).Sub(all, big.NewInt(int64(c.SinglesOmitted))).String()
+}
+
+func (c *StateCounts) Priority() string { return PlanPriority }
+func (c *StateCounts) Percentage() string {
+	total, ok := new(big.Int).SetString(c.Possible(), 10)
+	if !ok || total.Sign() <= 0 {
+		return ""
+	}
+	ratio, _ := new(big.Rat).SetFrac(big.NewInt(int64(100*c.Checked())), total).Float64()
+	if ratio > 0 && ratio < 0.01 {
+		return "<0.01%"
+	}
+	return fmt.Sprintf("%.2f%%", ratio)
+}
 func (c *StateCounts) Checked() int {
 	n := c.RenderedPure
 	for _, v := range c.RenderedImpure {

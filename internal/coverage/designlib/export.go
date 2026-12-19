@@ -63,6 +63,44 @@ func system(list []Token, n int) []Token {
 	return out
 }
 
+// TokenCounts uses the same inclusion rule and per-scale limit as DESIGN.md.
+// Count drift before single use so the exclusion reasons are disjoint.
+type TokenCounts struct {
+	Observed int `json:"observed"`
+	Exported int `json:"exported"`
+	Once     int `json:"used_once"`
+	Outliers int `json:"off_system"`
+	Capped   int `json:"over_limit"`
+}
+
+func tokenCounts(tokens []Token, limit int) TokenCounts {
+	c := TokenCounts{Observed: len(tokens), Exported: len(system(tokens, limit))}
+	for _, t := range tokens {
+		if t.Outlier {
+			c.Outliers++
+		} else if t.Uses < 2 {
+			c.Once++
+		}
+	}
+	c.Capped = c.Observed - c.Exported - c.Outliers - c.Once
+	return c
+}
+func (s *Summary) ColorTokens() TokenCounts   { return tokenCounts(s.Colors, exportColors) }
+func (s *Summary) SpacingTokens() TokenCounts { return tokenCounts(s.Spacing, exportScale) }
+func (c TokenCounts) String() string {
+	text := fmt.Sprintf("%d observed, %d exported as tokens", c.Observed, c.Exported)
+	if c.Once > 0 {
+		text += fmt.Sprintf(" · %d used once", c.Once)
+	}
+	if c.Outliers > 0 {
+		text += fmt.Sprintf(" · %d off-system", c.Outliers)
+	}
+	if c.Capped > 0 {
+		text += fmt.Sprintf(" · %d above the export limit", c.Capped)
+	}
+	return text
+}
+
 // DesignMD renders the library as a DESIGN.md in the google-labs-code format
 // (https://github.com/google-labs-code/design.md): YAML front matter with the
 // tokens, then the ordered sections. name titles the system.
@@ -201,6 +239,7 @@ func DesignMD(s *Summary, name string) []byte {
 		fmt.Fprintf(&b, "%d values are off-system. ", len(s.Outliers))
 	}
 	b.WriteString("Token names come from the site's own CSS custom properties where one holds the value; the rest are named by role and scale.\n\n")
+	fmt.Fprintf(&b, "- Colours · %s\n- Spacing · %s\n\n", s.ColorTokens(), s.SpacingTokens())
 	if notes := exportCuts(s, colors, styles, radii, spacing); len(notes) > 0 {
 		b.WriteString("Only the most used values are tokens here: " + strings.Join(notes, "; ") + ". The agnt `design_library` tool lists the rest.\n\n")
 	}
@@ -259,6 +298,9 @@ func DesignMD(s *Summary, name string) []byte {
 	}
 	if s.Graph != nil {
 		b.WriteString("\n## States\n\n")
+		if r := s.Graph.Recheck; r != nil {
+			fmt.Fprintf(&b, "%s\n\n", md(r.Summary()))
+		}
 		all := s.Graph.Total()
 		crawl := "partial"
 		if s.Complete {
@@ -268,13 +310,13 @@ func DesignMD(s *Summary, name string) []byte {
 		refs := func(id string, indices []int) string {
 			records, _ := s.Graph.FamilyEvidence(id)
 			var names []string
-			for _, ref := range EvidenceIDs(records, indices) {
+			for _, ref := range EvidenceIDs(records, indices[:min(2, len(indices))]) {
 				names = append(names, code("#"+ref))
 			}
 			if len(names) == 0 {
 				return "Model evidence only."
 			}
-			return "Evidence · " + strings.Join(names, ", ")
+			return fmt.Sprintf("Evidence · %d %s · %s", len(indices), plural(len(indices), "record", "records"), strings.Join(names, ", "))
 		}
 		for _, severity := range []string{"High", "Review"} {
 			heading := false
@@ -307,7 +349,9 @@ func DesignMD(s *Summary, name string) []byte {
 					if f.Next != "" {
 						fmt.Fprintf(&b, ". %s", mdFinding(f.Next))
 					}
-					fmt.Fprintf(&b, "\n  %s\n", refs(c.Family, f.Evidence))
+					records, _ := s.Graph.FamilyEvidence(c.Family)
+					base, states, _ := f.References(records)
+					fmt.Fprintf(&b, "\n  %s (%d baseline, %d state)\n", refs(c.Family, f.Evidence), len(base), len(states))
 					if u := f.Untested; u != nil && u.Count > 0 {
 						fmt.Fprintf(&b, "\n  <details><summary>%d eligible %s not tested</summary>\n\n", u.Count, plural(u.Count, "example", "examples"))
 						for _, name := range u.Names {

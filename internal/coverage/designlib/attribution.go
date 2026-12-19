@@ -33,15 +33,34 @@ func (f Finding) targets(records []Evidence) []int {
 	}
 	return out
 }
-func (f *Finding) examples(records []Evidence) {
-	f.Affected = Examples{}
+
+// References assigns roles relative to this finding. A base target-size
+// violation is itself a failing state, not a comparison baseline.
+func (f Finding) References(records []Evidence) (baseline, state []string, affected Examples) {
+	baseline, state = []string{}, []string{}
+	targets := f.targets(records)
+	for _, i := range f.Evidence {
+		if !slices.Contains(targets, i) {
+			baseline = append(baseline, records[i].StableID())
+		}
+	}
 	seen := map[ExampleIdentity]bool{}
-	for _, i := range f.targets(records) {
+	for _, i := range targets {
 		e := records[i]
+		state = append(state, e.StableID())
 		if !seen[e.Example] {
-			f.Affected.Add(e.Name())
+			affected.Count++
+			affected.Names = append(affected.Names, e.Name())
 			seen[e.Example] = true
 		}
+	}
+	return
+}
+func (f *Finding) examples(records []Evidence) {
+	_, _, f.Affected = f.References(records)
+	if f.Affected.Count > 3 {
+		f.Affected.Names = f.Affected.Names[:3]
+		f.Affected.Truncated = true
 	}
 }
 

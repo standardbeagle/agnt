@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,6 +70,8 @@ func TestDesignLib_GateAtTheDaemon(t *testing.T) {
 
 	// The crawl is whole_site as well.
 	_, err = c.DesignLibrary("CRAWL", scope, nil)
+	assert.ErrorContains(t, err, "whole_site")
+	_, err = c.DesignLibrary("RECHECK", scope, map[string]any{"finding": "id"})
 	assert.ErrorContains(t, err, "whole_site")
 	site.Store(true)
 	_, err = c.DesignLibrary("CRAWL", scope, nil)
@@ -221,4 +224,60 @@ func TestStates_ExactNumericCounts(t *testing.T) {
 	require.Equal(t, c.Raw, m["raw_decimal"])
 	require.EqualValues(t, 9007199254740991, m["infeasible"])
 	require.EqualValues(t, 2, m["not_planned"])
+}
+
+func TestStates_ReportByNameAndEvidenceRoles(t *testing.T) {
+	st, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	const id = "abcdef12"
+	obs := designlib.PageObs{V: 1, URL: "/", Components: []designlib.PageComponent{{Kind: "button", Name: "button", Family: id, FP: id, Sel: "#save", N: 1}}}
+	require.NoError(t, obs.Validate())
+	st.Add(obs, time.Now())
+	g := designlib.NewStateGraph()
+	for i, label := range []string{"Save", "Share", "Export", "Print"} {
+		for _, a := range []designlib.Assignment{designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on")} {
+			g.Add(designlib.Evidence{Env: designlib.Environment{Chrome: "Chrome", ViewportW: 1280}, Intent: "probe", Label: label, MatchedRules: []designlib.MatchedRule{{Selector: ".btn", SourceFile: "http://localhost:4953/css/kiln.css"}}, Example: designlib.ExampleIdentity{Family: id, BaseFP: id, Selector: "#" + label, Route: "/"}, Assignment: a, Key: a.LogicalKey(), Origin: "rendered", Render: "pure", Reachable: "unknown", Longhands: map[string]string{"color": "red"}, PadRect: designlib.Rect{W: 50, H: 30}})
+		}
+		g.Report(id, g.Evidence, designlib.Finding{Kind: "no_visible_focus", Rule: ".btn:focus", Message: "focus", Contract: "focus", Source: "http://localhost:4953/css/kiln.css", Line: 19, Evidence: []int{2 * i, 2*i + 1}})
+	}
+	g.Report(id, g.Evidence, designlib.Finding{Kind: "no_match", Rule: ".card .btn:focus", Message: "absent", Contract: "context", Evidence: []int{1}})
+	require.NoError(t, st.SetStateGraph(g))
+	for _, detail := range []string{"compact", "full"} {
+		result, err := designStates(st, designQuery{Family: st.Summary().Components[0].Name, Detail: detail})
+		require.NoError(t, err)
+		raw, err := designlib.StatesJSON(result.(map[string]any))
+		require.NoError(t, err)
+		var data map[string]any
+		require.NoError(t, json.Unmarshal(raw, &data))
+		require.Equal(t, id, data["family"])
+		require.NotEmpty(t, data["graph_id"])
+		require.Contains(t, data["completeness"], "CSS extraction")
+		finding := data["findings"].([]any)[0].(map[string]any)
+		require.Equal(t, "/css/kiln.css", finding["source"])
+		require.Len(t, finding["baseline_ids"], 4)
+		require.Len(t, finding["state_ids"], 4)
+		affected := finding["affected"].(map[string]any)
+		if detail == "full" {
+			require.Len(t, affected["names"], 4)
+			require.NotContains(t, affected, "truncated")
+			require.Equal(t, "http://localhost:4953/css/kiln.css", finding["source_url"])
+		} else {
+			require.Len(t, affected["names"], 3)
+			require.Equal(t, true, affected["truncated"])
+			require.NotContains(t, finding, "source_url")
+		}
+		evidence := data["evidence"].([]any)
+		require.Equal(t, "baseline", evidence[0].(map[string]any)["role"])
+		state := evidence[1].(map[string]any)
+		require.Equal(t, "state", state["role"])
+		require.Equal(t, "pure", state["status"])
+		require.Equal(t, "no_match", state["rule_match_status"])
+		if detail == "full" {
+			rule := state["matched_rules"].([]any)[0].(map[string]any)
+			require.Equal(t, "/css/kiln.css", rule["source_file"])
+			require.Equal(t, "http://localhost:4953/css/kiln.css", rule["source_url"])
+		}
+	}
+	_, err = selectRecheck(st, "unknown")
+	require.ErrorContains(t, err, "no active finding")
 }

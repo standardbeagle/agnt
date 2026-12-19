@@ -948,26 +948,24 @@ Use one `exclusive` line per group of class names that cannot apply together.
 ```kdl
 design-library {
     render-states true
-    exclusive "btn--sm" "btn--md" "btn--lg"
-    exclusive "btn--primary" "btn--secondary"
+    exclusive "btn--ghost" "btn--danger" "btn--link"
+    exclusive "btn--sm" "btn--lg"
 }
 ```
 
-State rendering is off by default. After approving the configuration with
-`agnt allow`, `render-states true` makes design crawls render CSS state
-checks in disposable headless Chrome contexts, never in your browser.
-Discovery and page setup load the app through the guarded proxy. Once
-sealed, each context blocks network access while applying and measuring
-states. The planner budgets 64 renders per family and 600 per crawl.
-See the [Kiln timing example](mcp-tools.md#reading-matrix-and-estimating-cost).
-The `design_library` crawl option `states` overrides this setting
-for one run. CSS state discovery runs either way.
+State rendering is off by default. Review the file and run `agnt allow`
+after editing it. The `states` argument overrides `render-states` for one
+crawl. CSS discovery runs either way.
+
+See the [state glossary](mcp-tools.md#state-glossary),
+[fixed budgets and browser isolation](mcp-tools.md#render-budgets)
+and [Kiln timing example](mcp-tools.md#kiln-timing-and-coverage).
 
 The project’s `.agnt/design-library/` stores observations, short button
 and link labels, matched CSS and source locations, measurements, check
 outcomes, findings and PNG previews. `no_shots: true` removes stored
 screenshots and keeps measurements. Use `design_library {action: "clear"}`
-to forget the library. See the [state rendering quickstart](mcp-tools.md#check-component-states-with-an-assistant).
+to forget the library. See the [state rendering quickstart](mcp-tools.md#quickstart).
 
 Each group needs at least two distinct names. A name in two groups is a
 configuration error. Similar BEM names alone only suggest exclusivity.

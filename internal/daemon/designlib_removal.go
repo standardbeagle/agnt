@@ -227,7 +227,7 @@ func compareSpecificity(a, b css.Specificity) int {
 }
 
 func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evidence, shot []byte) {
-	if len(s.assignment) == 0 {
+	if len(s.assignment) == 0 || *a.remaining == 0 {
 		return
 	}
 	f := a.family
@@ -297,6 +297,9 @@ func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evi
 		}
 		same := a.equal[[2]int{i, len(a.records)}] && maps.Equal(a.records[i].Longhands, e.Longhands)
 		for _, prop := range owner.Style.CSSProperties {
+			if a.check != nil && !a.check.removals[r.label][prop.Text] {
+				continue
+			}
 			if prop.Range == nil || prop.Disabled || prop.Implicit || !same && !partialEffect(prop, a.records[i].Longhands, e.Longhands) {
 				continue
 			}

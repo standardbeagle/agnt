@@ -77,7 +77,7 @@ func TestStates_RepeatedRoutesKeepCapturesAndWitness(t *testing.T) {
 func TestStates_ProbesWithoutRules(t *testing.T) {
 	input := plannerInput()
 	planned := assignments(planStates(input, nil))
-	require.Len(t, planned, 6)
+	require.Len(t, planned, 7)
 	for _, pair := range []string{"self.keyboard-focus=on", "self.pseudo.disabled=on", "self.attr.aria-disabled==true"} {
 		require.Contains(t, planned, designlib.NewAssignment(pair))
 	}
@@ -103,7 +103,7 @@ func TestStates_InteractiveProbesRequireInteractiveExample(t *testing.T) {
 	input.components[0].Variants[0].Tag = "div"
 	input.components[0].Variants[0].Interactive = true
 	require.Equal(t, []designlib.Assignment{
-		designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on"), designlib.NewAssignment("self.attr.aria-disabled==true"), designlib.NewAssignment("media.forced-colors=active"), designlib.NewAssignment("self.keyboard-focus=on", "media.forced-colors=active"),
+		designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on"), designlib.NewAssignment("self.pseudo.hover=on"), designlib.NewAssignment("self.attr.aria-disabled==true"), designlib.NewAssignment("media.forced-colors=active"), designlib.NewAssignment("self.keyboard-focus=on", "media.forced-colors=active"),
 	}, assignments(planStates(input, nil)))
 }
 
@@ -114,8 +114,8 @@ func TestStates_BundleAllOrNothing(t *testing.T) {
 	for _, bundle := range family.mandatory {
 		family.admit(bundle, &remaining)
 	}
-	require.Equal(t, 1, remaining)
-	require.Len(t, family.examples[0].states, 4)
+	require.Equal(t, 0, remaining)
+	require.Len(t, family.examples[0].states, 5)
 	require.False(t, family.rules[".btn.is-loading:hover"])
 	remaining = 2
 	require.True(t, family.admit(family.mandatory[len(family.mandatory)-1], &remaining))
@@ -124,7 +124,7 @@ func TestStates_BundleAllOrNothing(t *testing.T) {
 
 func manyFamilies() renderSummary {
 	var result renderSummary
-	for index := range 80 {
+	for index := range 105 {
 		input := compoundInput()
 		id := fmt.Sprintf("%08x", index)
 		input.components[0].Family = id
@@ -161,6 +161,14 @@ func TestStates_FamiliesBeyondBudgetNamed(t *testing.T) {
 	graph := refusedPlan(t, planStates(manyFamilies(), nil))
 	require.Len(t, graph.Evidence, 600)
 	require.Len(t, graph.BeyondBudget, 5)
+	for _, c := range graph.Skipped {
+		if c.Planned > 0 {
+			require.Zero(t, c.SinglesOmitted)
+			require.Equal(t, 6, c.Planned)
+		} else {
+			require.Equal(t, 5, c.SinglesOmitted)
+		}
+	}
 	for _, family := range graph.BeyondBudget {
 		require.Zero(t, graph.Skipped[family].Planned)
 		require.Equal(t, 1, graph.Skipped[family].UnplannedWitnesses)
@@ -183,8 +191,8 @@ func TestStates_SkippedIdentitiesHold(t *testing.T) {
 	graph := refusedPlan(t, plan)
 	counts := graph.Skipped[testFamily]
 	require.NoError(t, counts.CheckIdentities())
-	require.Equal(t, new(big.Int).Lsh(big.NewInt(1), 88).String(), counts.Raw)
-	require.Equal(t, new(big.Int).Lsh(big.NewInt(7), 84).String(), counts.Infeasible)
+	require.Equal(t, new(big.Int).Lsh(big.NewInt(1), 89).String(), counts.Raw)
+	require.Equal(t, new(big.Int).Lsh(big.NewInt(7), 85).String(), counts.Infeasible)
 	require.Equal(t, 64, counts.Planned)
 	for _, record := range graph.Evidence {
 		require.False(t, record.Assignment.Value("self.class.sm") == "on" && record.Assignment.Value("self.class.lg") == "on")
@@ -223,7 +231,7 @@ func TestStates_CaptureWinsAndKeepsUnknown(t *testing.T) {
 	require.Equal(t, "captured", record.Reachable)
 	require.Equal(t, "red", record.CapturedStyle.Color)
 	require.Equal(t, "unknown", record.Assignment.Value(keyboardID))
-	require.Equal(t, 6, graph.Skipped[testFamily].Planned)
+	require.Equal(t, 7, graph.Skipped[testFamily].Planned)
 }
 
 func TestStates_NonExhaustiveStaysUnknown(t *testing.T) {
@@ -257,7 +265,7 @@ func TestStates_WitnessOrderAndExclusivity(t *testing.T) {
 	input.states.RuleKeys = []string{"hover", "done", "invalid"}
 	input.states.RuleOrder = map[string]int{"hover": 2, "done": 0, "invalid": 1}
 	plan := planStates(input, nil)
-	require.Equal(t, ".btn.is-loading:hover", plan.bundles[6].states[0].witness.Selector)
+	require.Equal(t, ".btn.is-loading:hover", plan.bundles[7].states[0].witness.Selector)
 	graph := refusedPlan(t, plan)
 	require.Equal(t, 1, graph.Skipped[testFamily].UnplannedWitnesses)
 	require.Equal(t, []string{".btn.done.is-loading"}, graph.Skipped[testFamily].RulesWithoutWitness)
@@ -331,4 +339,58 @@ func TestFinding_OnlyOriginalSubjectsCountForMissingAncestor(t *testing.T) {
 	require.Equal(t, "no_match", got[0].Kind)
 	require.Equal(t, []int{0}, got[0].Evidence)
 	require.Equal(t, []string{"other-link (/)"}, got[0].Untested.Names)
+}
+
+func TestStates_CoreBeforeFocusDuplicatesAndModifiers(t *testing.T) {
+	input := compoundInput()
+	source := input.states.Families[0].Variants[0]
+	source.Dims = append(source.Dims, designlib.Dimension{Anchor: "self", ID: "self.pseudo.focus", Kind: "pseudo", Values: []string{"on"}})
+	source.Witnesses = append(source.Witnesses, designlib.StateWitness{Selector: ".btn:focus", Confidence: "high", All: []designlib.StateAssignment{{ID: "self.pseudo.focus", Value: "on"}}})
+	input.states.Families[0].Variants = nil
+	example := input.components[0].Variants[0]
+	input.components[0].Variants = nil
+	for i := range 10 {
+		example.FP = fmt.Sprintf("%08x", i+1)
+		example.Example.Sel = "#button-" + example.FP
+		source.FP = example.FP
+		input.components[0].Variants = append(input.components[0].Variants, example)
+		input.states.Families[0].Variants = append(input.states.Families[0].Variants, source)
+	}
+	plan := planStates(input, nil)
+	graph := refusedPlan(t, plan)
+	counts := graph.Skipped[testFamily]
+	require.Zero(t, counts.SinglesOmitted)
+	require.Equal(t, 64, counts.Planned)
+	require.Equal(t, "1206", counts.SyntheticOmitted)
+	require.Equal(t, "10", counts.OtherOmitted())
+	for _, b := range plan.families[0].examples {
+		for _, pair := range []string{"self.keyboard-focus=on", "self.pseudo.hover=on", "self.pseudo.disabled=on", "self.attr.aria-disabled==true", "media.forced-colors=active"} {
+			require.True(t, slices.ContainsFunc(b.states, func(s renderState) bool { return slices.Equal(s.assignment, designlib.NewAssignment(pair)) }), pair)
+		}
+	}
+}
+
+func TestStates_RecheckPairRequiresCurrentDomains(t *testing.T) {
+	input := compoundInput()
+	family := prepareFamily(input.components[0], input.states.Families[0], input.states, nil)
+	remaining := 2
+	require.False(t, family.replayPair(0, designlib.NewAssignment("self.pseudo.hover=on", "self.class.absent=on"), &remaining))
+	require.True(t, family.replayPair(0, designlib.NewAssignment("self.pseudo.hover=on", "self.class.is-loading=on"), &remaining))
+	require.Equal(t, 1, remaining)
+	require.Equal(t, "pairwise", family.examples[0].states[0].intent)
+}
+
+func TestStates_RecheckRemovalIncludesOnlyMatchingPartner(t *testing.T) {
+	input := compoundInput()
+	f := prepareFamily(input.components[0], input.states.Families[0], input.states, nil)
+	match := designlib.NewAssignment("self.class.is-loading=on", "self.pseudo.hover=on")
+	partner := designlib.NewAssignment("self.class.is-loading=on")
+	want := map[string]bool{match.Canonical(): true}
+	check := designRecheck{wanted: map[designlib.ExampleIdentity]map[string]bool{f.examples[0].example: want}}
+	check.includeRemovalPartners(f)
+	require.Len(t, want, 1)
+	check.removals = map[string]map[string]bool{".btn.is-loading:hover": {"color: red": true}}
+	check.includeRemovalPartners(f)
+	require.True(t, want[partner.Canonical()])
+	require.Len(t, want, 2)
 }
