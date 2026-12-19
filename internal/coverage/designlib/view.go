@@ -167,6 +167,7 @@ type viewOutlier struct {
 }
 
 type viewData struct {
+	Highlights  []findingHighlight
 	Matrix      *matrixView
 	S           *Summary
 	Name        string
@@ -330,6 +331,13 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 	}
 	for ci, c := range s.Components {
 		vc := viewComponent{Component: c}
+		if matrix == nil && s.Graph != nil && len(s.Graph.Findings[c.Family]) > 0 {
+			rows, _ := s.Graph.FamilyEvidence(c.Family)
+			bases := Bases(rows)
+			for _, f := range s.Graph.Findings[c.Family] {
+				d.Highlights = append(d.Highlights, highlight(c, describeFinding(f, rows, bases, c)))
+			}
+		}
 		if len(c.Variants) > 1 {
 			d.Repeated++
 		} else if c.Uses > 1 {
@@ -438,6 +446,7 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 				100*float64(h+y-b.Y-b.H)/float64(h), 100*float64(b.X-x)/float64(w))
 		}
 	}
+	d.Highlights = topFindings(d.Highlights)
 	d.CSS = template.CSS(baseCSS + matrixCSS + css.b.String())
 	var b bytes.Buffer
 	if err := viewTmpl.Execute(&b, d); err != nil {
@@ -462,9 +471,10 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		}
 		return s[:n] + "…"
 	},
-	"plural": plural,
-	"date":   func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
-	"join":   func(l []string) string { return strings.Join(l, ", ") },
+	"plural":  plural,
+	"grouped": grouped,
+	"date":    func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
+	"join":    func(l []string) string { return strings.Join(l, ", ") },
 }).Parse(viewHTML + matrixHTML))
 
 const baseCSS = `
@@ -502,6 +512,9 @@ h2{font-size:20px;margin:0 0 4px}
 .state-links{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .wrap main>details summary,#states summary{color:var(--accent);cursor:pointer;font-weight:600;padding:4px 0}
 .state-links a{padding:7px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--soft)}
+.state-links .has-findings{color:var(--bad);background:var(--badbg);border-color:currentColor;font-weight:600}
+.comp header a{padding:6px 16px;border-radius:7px;background:var(--accent);color:Canvas;font-weight:650;text-decoration:none}
+.comp header a:hover{text-decoration:underline}
 .state-links a:hover{text-decoration:underline}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 .stat{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
@@ -600,6 +613,7 @@ const viewHTML = `<!DOCTYPE html>
 <main>
 <section id="overview"><h2>Overview</h2>
 <p class="lede">What this app is built from, read from the rendered pages{{if .S.Crawl}} the crawl visited{{end}}. Values are what the browser computed; names come from the site's own CSS custom properties where one holds the value.</p>
+{{template "highlights" .Highlights}}
 <div class="stats">
 <div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read · crawl{{if .S.Complete}}  <span class="complete">complete</span>{{else}} partial{{end}}</div></div>
 <div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
@@ -615,7 +629,7 @@ const viewHTML = `<!DOCTYPE html>
 {{with .S.Graph}}<section id="states"><h2>Findings and state coverage</h2>
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
 {{with .Total}}<p><strong>{{.Findings}} {{plural .Findings "finding" "findings"}} · {{.Pure}} {{plural .Pure "state" "states"}} checked in isolation</strong>{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
-<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}<a href="?matrix={{.Family}}#matrix"><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{else if $c.Pure}} · No findings{{end}}{{if not $c.Pure}} · {{$c.ReasonsText}}{{end}} →</a>{{end}}</div>
+<div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}<a href="?matrix={{.Family}}#matrix" {{if $c.Findings}}class="has-findings"{{end}}><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{else if $c.Pure}} · No findings{{end}}{{if not $c.Pure}} · {{$c.ReasonsText}}{{end}} →</a>{{end}}</div>
 <details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
 {{range $.Components}}{{$name:=.Name}}{{with index $.S.Graph.Skipped .Family}}{{if .StateCoverage}}<div>{{$name}} · {{.PlanSummary}}</div>{{end}}{{end}}{{end}}
 </details></section>{{end}}

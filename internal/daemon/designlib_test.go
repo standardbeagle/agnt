@@ -130,7 +130,7 @@ func TestDesignLib_SummarySectionsAndClear(t *testing.T) {
 	assert.EqualValues(t, 3, r["pages"])
 	assert.EqualValues(t, 1, r["counts"].(map[string]interface{})["off_system"])
 	// No crawl has finished: every answer says the library is partial.
-	assert.Equal(t, false, r["complete"])
+	assert.Equal(t, false, r["page_inventory_complete"])
 	assert.Contains(t, r["gaps"].([]interface{})[0], "no crawl has finished")
 	_, err = c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "bogus"})
 	assert.ErrorContains(t, err, "unknown section")
@@ -251,7 +251,10 @@ func TestStates_ReportByNameAndEvidenceRoles(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &data))
 		require.Equal(t, id, data["family"])
 		require.NotEmpty(t, data["graph_id"])
-		require.Contains(t, data["completeness"], "CSS extraction")
+		require.Contains(t, data, "page_inventory_complete")
+		require.Contains(t, data, "css_extraction_complete")
+		require.NotContains(t, data, "complete")
+		require.Equal(t, "family-wide", data["scope"])
 		finding := data["findings"].([]any)[0].(map[string]any)
 		require.Equal(t, "/css/kiln.css", finding["source"])
 		require.Len(t, finding["baseline_ids"], 4)
@@ -278,8 +281,17 @@ func TestStates_ReportByNameAndEvidenceRoles(t *testing.T) {
 			require.Equal(t, "http://localhost:4953/css/kiln.css", rule["source_url"])
 		}
 	}
-	_, err = selectRecheck(st, "unknown")
+	_, err = selectRecheck(st, designQuery{Finding: "unknown"})
 	require.ErrorContains(t, err, "no active finding")
+	for _, family := range []string{id, st.Summary().Components[0].Name} {
+		check, err := selectRecheck(st, designQuery{Family: family})
+		require.NoError(t, err)
+		require.Len(t, check.ids, 2)
+		require.Len(t, check.wanted, 4)
+		require.Equal(t, []string{"/"}, check.paths)
+	}
+	_, err = selectRecheck(st, designQuery{Family: "absent"})
+	require.ErrorContains(t, err, "no active findings")
 }
 
 func TestStates_ExclusiveSuggestionsAcrossSurfaces(t *testing.T) {
@@ -302,5 +314,5 @@ func TestStates_ExclusiveSuggestionsAcrossSurfaces(t *testing.T) {
 	st.SetExclusive([][]string{{"btn--lg", "btn--sm"}})
 	result, err = designStates(st, designQuery{Family: family})
 	require.NoError(t, err)
-	require.NotContains(t, result, "exclusive_suggestions")
+	require.Equal(t, []string{}, result.(map[string]any)["exclusive_suggestions"])
 }

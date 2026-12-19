@@ -637,7 +637,7 @@ func TestStore_CrawlGenerations(t *testing.T) {
 	st.Add(keep, time.Now())
 	st.EndCrawl(Crawl{Stopped: "max_pages", Visited: 1})
 	s := st.Summary()
-	if s.Pages != 2 || !strings.Contains(strings.Join(s.Gaps, " "), "1 routes are from an earlier crawl") {
+	if s.Pages != 2 || !strings.Contains(strings.Join(s.Gaps, " "), "1 route is from an earlier crawl") {
 		t.Fatalf("partial crawl: pages %d gaps %v", s.Pages, s.Gaps)
 	}
 
@@ -666,7 +666,7 @@ func TestStore_CrawlGenerations(t *testing.T) {
 	}
 	st.BeginCrawl([]string{"/"}, false)
 	st.EndCrawl(Crawl{Stopped: "done", FailedRoutes: []string{"/keep"}})
-	if s := st.Summary(); s.Pages != 1 || !strings.Contains(strings.Join(s.Gaps, " "), "keeps their last good reading") {
+	if s := st.Summary(); s.Pages != 1 || !strings.Contains(strings.Join(s.Gaps, " "), "keeps the last good reading") {
 		t.Errorf("a failed route lost its reading: %d %v", s.Pages, s.Gaps)
 	}
 	// A crawl in progress is never complete, and no_shots keeps no images.
@@ -854,7 +854,7 @@ func TestDesignMD_OmittedFamiliesAndStyles(t *testing.T) {
 		s.TextStyles = append(s.TextStyles, TextStyle{Name: fmt.Sprint(i), Uses: 2})
 	}
 	md := string(DesignMD(s, "Test"))
-	if !strings.Contains(md, "0 of 1 components") || !strings.Contains(md, "24 of 25 text styles") {
+	if !strings.Contains(md, "0 of 1 component.") || !strings.Contains(md, "24 of 25 text styles") {
 		t.Fatal(md)
 	}
 }

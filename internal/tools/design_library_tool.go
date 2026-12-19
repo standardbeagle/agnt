@@ -15,6 +15,8 @@ import (
 
 // DesignLibraryInput is the input of the design_library tool.
 type DesignLibraryInput struct {
+	Kind        string   `json:"kind,omitempty" jsonschema:"For states: filter findings by kind, such as contrast or no_visible_focus"`
+	Severity    string   `json:"severity,omitempty" jsonschema:"For states: filter findings by high or review"`
 	Action      string   `json:"action" jsonschema:"Action: crawl, recheck, status, summary, states, export, stop, clear"`
 	ProxyID     string   `json:"proxy_id,omitempty" jsonschema:"For crawl or recheck: the proxy to crawl through; omit when the project has one"`
 	Start       []string `json:"start,omitempty" jsonschema:"For crawl: paths to start from (default /). Same-origin paths only"`
@@ -23,11 +25,11 @@ type DesignLibraryInput struct {
 	Timeout     int      `json:"timeout_seconds,omitempty" jsonschema:"For crawl or recheck: stop after this long (default 300, ceiling 1800)"`
 	States      *bool    `json:"states,omitempty" jsonschema:"For crawl: render CSS state witnesses in disposable browser contexts (slower, defaults to project render-states or false)"`
 	NoShots     bool     `json:"no_shots,omitempty" jsonschema:"For crawl or recheck: do not save new screenshots"`
-	Wait        *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl or recheck: wait up to this long for the crawl to finish before answering (default 120, at most 600; 0 returns at once and status reports progress)"`
+	Wait        *int     `json:"wait_seconds,omitempty" jsonschema:"For crawl or recheck: wait up to this long for the crawl to finish before answering (default 300, at most 600; 0 returns at once and status reports progress)"`
 	Section     string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, outliers, pages or all"`
 	Name        string   `json:"name,omitempty" jsonschema:"For summary with section components: one component by name, with every variant. For export: the design system's name (default the project folder)"`
-	Detail      string   `json:"detail,omitempty" jsonschema:"For states: compact (default) or full for longhands, edges and diagnostics"`
-	Family      string   `json:"family,omitempty" jsonschema:"For states, a component name or family fingerprint. Omit for findings across families"`
+	Detail      string   `json:"detail,omitempty" jsonschema:"For states: compact (default), fix for actionable findings or full for longhands, edges and diagnostics"`
+	Family      string   `json:"family,omitempty" jsonschema:"For states or recheck, a component name or family fingerprint. Omit on states for findings across families"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty" jsonschema:"For states, look up these evidence IDs from Matrix or findings"`
 	Finding     any      `json:"finding,omitempty" jsonschema:"Finding ID or list of IDs for states evidence or targeted recheck"`
 	Status      string   `json:"status,omitempty" jsonschema:"For states, filter evidence by pure, impure or not_rendered"`
@@ -54,8 +56,8 @@ Actions:
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
-  states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
-  recheck: After a CSS fix, pass one finding ID or a list to repeat their checks and baselines. Read recheck for this run and family_findings for remaining issues.
+  states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "fix" for fixes or "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
+  recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck for this run and findings for remaining issues.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
   clear:   Forget the library
@@ -83,17 +85,23 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	if globalEnabled(in.Global) {
 		return errors.New("the design library belongs to the current project; global does not apply")
 	}
-	if in.Detail != "" && (in.Action != "states" || in.Detail != "compact" && in.Detail != "full") {
-		return errors.New("detail applies to states and must be compact or full")
+	if in.Detail != "" && (in.Action != "states" || in.Detail != "compact" && in.Detail != "full" && in.Detail != "fix") {
+		return errors.New("detail applies to states and must be compact, fix or full")
 	}
-	if in.Family != "" && in.Action != "states" {
-		return errors.New("family applies only to states")
+	if (in.Kind != "" || in.Severity != "") && in.Action != "states" {
+		return errors.New("kind and severity apply only to states")
+	}
+	if err := designlib.ValidateFindingFilters(in.Kind, in.Severity); err != nil {
+		return err
+	}
+	if in.Family != "" && in.Action != "states" && in.Action != "recheck" {
+		return errors.New("family applies only to states and recheck")
 	}
 	if _, err := designlib.FindingIDs(in.Finding); err != nil {
 		return err
 	}
-	if in.Action == "recheck" && in.Finding == nil {
-		return errors.New("recheck requires a finding ID from states")
+	if in.Action == "recheck" && (in.Finding == nil) == (in.Family == "") {
+		return errors.New("recheck requires either finding IDs or a family")
 	}
 	if (len(in.EvidenceIDs) > 0 || in.Finding != nil && in.Action != "recheck" || in.Status != "") && in.Action != "states" {
 		return errors.New("evidence_ids and status apply to states, finding to states or recheck")
@@ -153,6 +161,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		params := map[string]interface{}{}
 		switch in.Action {
 		case "recheck":
+			params["family"] = in.Family
 			params["finding"], params["proxy_id"], params["timeout_seconds"], params["no_shots"] = in.Finding, in.ProxyID, in.Timeout, in.NoShots
 		case "crawl":
 			if in.States != nil {
@@ -161,7 +170,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			params["proxy_id"], params["start"], params["max_pages"], params["max_depth"] = in.ProxyID, in.Start, in.MaxPages, in.MaxDepth
 			params["timeout_seconds"], params["no_shots"] = in.Timeout, in.NoShots
 		case "states":
-			params["detail"] = in.Detail
+			params["detail"], params["kind"], params["severity"] = in.Detail, in.Kind, in.Severity
 			params["evidence_ids"], params["finding"], params["status"] = in.EvidenceIDs, in.Finding, in.Status
 			params["family"], params["offset"], params["limit"] = in.Family, in.Offset, in.Limit
 		case "summary":
@@ -181,7 +190,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		if in.Action != "crawl" && in.Action != "recheck" {
 			return nil, out, nil
 		}
-		wait := 120
+		wait := 300
 		if in.Wait != nil {
 			wait = min(*in.Wait, 600)
 		}
@@ -199,7 +208,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 					return errorResult("design_library " + in.Action + " failed: " + msg), out, nil
 				}
 				if in.Action == "recheck" {
-					out.Result, err = client.DesignLibrary("STATES", dt.scopeFilter(nil), map[string]any{"finding": in.Finding})
+					out.Result, err = client.DesignLibrary("STATES", dt.scopeFilter(nil), map[string]any{"finding": in.Finding, "family": in.Family})
 					if err != nil {
 						return formatDaemonError(err, "design_library recheck"), out, nil
 					}

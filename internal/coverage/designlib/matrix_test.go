@@ -41,7 +41,7 @@ func TestStates_MatrixView(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(overview), "?matrix="+family+"#matrix")
 	html := render(nil)
-	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 pure", "What is this?", `title="self.pseudo.hover=on"`, `data-status="pure"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", `id="` + hover.StableID() + `"`} {
+	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 pure", "What is this?", `title="self.pseudo.hover=on"`, `data-status="Isolated"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", `id="` + hover.StableID() + `"`} {
 		require.Contains(t, html, expected)
 	}
 	require.NotContains(t, render(url.Values{"filter": {"0-1"}}), `id="`+base.StableID()+`"`)
@@ -150,17 +150,17 @@ func TestStates_MatrixCoreChecksAndCompare(t *testing.T) {
 	n.StateCoverage = &StateCoverage{Examples: 1, SyntheticOmitted: "42", NotPlanned: "42"}
 	g.Dimensions = map[string][]Dimension{id: {{ID: "self.pseudo.hover", Values: []string{"base", "on"}}, {ID: "media.forced-colors", Values: []string{"base", "active"}}, {ID: "self.class.btn--lg", Values: []string{"base", "on"}}}}
 	v := buildMatrix(c, StatesSummary{}, g, nil)
-	require.Contains(t, v.CoreSummary, "Every applicable core state checked")
+	require.Contains(t, v.CoreSummary, "1/1 real variant · every applicable core state")
 	body, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "demo", "nonce", v)
 	require.NoError(t, err)
-	for _, want := range []string{"Not measured: opacity", "Contrast not measured: opacity below 1", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong> · <code>#", "<h3>Variants", "<h3>States", "<h3>Media"} {
+	for _, want := range []string{"Not measured: opacity below 1", "6 of 48 modelled states checked", "42 synthetic combinations", "exempt from WCAG", "Findings only", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong> · <code>#", "<h3>Variants", "<h3>States", "<h3>Media"} {
 		require.Contains(t, string(body), want)
 	}
 	n.SinglesOmitted = 1
-	require.NotContains(t, v.coreSummary(c), "Every applicable")
+	require.NotContains(t, v.coreSummary(c), "every applicable")
 	n.SinglesOmitted = 0
 	v.Frames[1].Render = "impure: page mutated"
-	require.NotContains(t, v.coreSummary(c), "Every applicable")
+	require.NotContains(t, v.coreSummary(c), "every applicable")
 	v = buildMatrix(c, StatesSummary{}, g, url.Values{"x": {"0"}, "y": {"1"}})
 	require.Equal(t, []string{"hover: off", "hover: on"}, v.GridHeaders)
 	require.Equal(t, "forced-colors: active", v.Grid[1].Label)
@@ -180,4 +180,51 @@ func TestStates_ExclusiveSuggestions(t *testing.T) {
 	g := NewStateGraph()
 	v := buildMatrix(Component{Family: f.Family}, StatesSummary{Families: []FamilyStates{f}}, g, nil)
 	require.Equal(t, want, v.Suggestions)
+}
+
+func TestStates_MatrixInvestigation(t *testing.T) {
+	g := NewStateGraph()
+	id := graphEvidence().Example.Family
+	c := Component{Family: id, Name: "button", Variants: []Variant{{FP: "aaaa0001", Name: "btn"}, {FP: "aaaa0002", Name: "btn--link"}}}
+	g.Dimensions = map[string][]Dimension{id: {{ID: "self.keyboard-focus", Values: []string{"base", "on"}}, {ID: "media.forced-colors", Values: []string{"base", "active"}}}}
+	for _, v := range []Variant{c.Variants[1], c.Variants[0]} {
+		for _, a := range [][]string{nil, {"self.keyboard-focus=on"}, {"media.forced-colors=active"}, {"self.keyboard-focus=on", "media.forced-colors=active"}, {"self.pseudo.hover=on"}} {
+			e := graphEvidence(a...)
+			e.Example.BaseFP = v.FP
+			e.Label = v.Name
+			e.Measurement = &StateMeasurement{Width: 80, Height: 32, TabReachable: true}
+			g.Add(e)
+		}
+	}
+	g.Report(id, g.Evidence, Finding{Kind: "no_match", Rule: ".card .btn--link:hover", Message: "no context", Contract: "context", Evidence: []int{4}})
+	g.Report(id, g.Evidence, Finding{Kind: "no_visible_focus", Rule: ".btn:focus", Message: "no focus", Contract: "focus", Source: "/test.css", Line: 31, Evidence: []int{0, 1}})
+	v := buildMatrix(c, StatesSummary{}, g, url.Values{"filter": {"findings"}, "x": {"0"}, "y": {"1"}})
+	require.Len(t, v.Rows, 2)
+	require.Contains(t, v.Grid[1].Cells[1].Note, "already invisible")
+	require.Empty(t, v.Cell(8).Note)
+	require.Contains(t, v.Cell(4).Warning, "Rule didn't match · .card .btn--link:hover")
+	require.Equal(t, "no_visible_focus", v.Highlights[0].Kind)
+	require.Contains(t, v.Findings[0].Links[0].Label, "btn--link (/) · base #")
+	require.Len(t, v.Vertical, len(v.Horizontal))
+	require.Contains(t, v.Vertical[0].Href, "x=1&y=0")
+	focused := buildMatrix(c, StatesSummary{}, g, url.Values{"issues": {"1"}})
+	require.Equal(t, []string{"hover", "keyboard focus"}, focused.GridHeaders)
+	require.Len(t, focused.Grid, 1)
+	require.Equal(t, "btn--link", focused.Grid[0].Label)
+	require.Equal(t, "All states", focused.IssueFilter.Label)
+	v = buildMatrix(c, StatesSummary{}, g, nil)
+	require.Equal(t, "btn", v.Rows[0].Variant)
+	require.Equal(t, "btn--link", v.Rows[5].Variant)
+	s := &Summary{Pages: 1, Components: []Component{c}, Graph: g}
+	for _, view := range []*matrixView{nil, v} {
+		body, err := renderLibrary(s, "Test", "nonce", view)
+		require.NoError(t, err)
+		_, highlights, ok := strings.Cut(string(body), `aria-label="Top findings"`)
+		require.True(t, ok)
+		highlights, _, _ = strings.Cut(highlights, "</ul>")
+		for _, want := range []string{"/test.css:31", "Visible keyboard focus", "btn--link", "?matrix=" + id + "#finding-", "#" + g.Evidence[1].StableID()} {
+			require.Contains(t, highlights, want)
+		}
+	}
+	require.Equal(t, "0 0 #aabbcc, #ff000080", displayColors("0 0 rgb(170, 187, 204), rgba(255, 0, 0, 0.5)"))
 }

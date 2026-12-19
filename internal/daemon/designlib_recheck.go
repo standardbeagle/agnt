@@ -22,12 +22,31 @@ type designRecheck struct {
 	wanted   map[designlib.ExampleIdentity]map[string]bool
 }
 
-func selectRecheck(st *designlib.Store, input any) (*designRecheck, error) {
+func selectRecheck(st *designlib.Store, query designQuery) (*designRecheck, error) {
 	g := st.StateGraph()
 	if g == nil {
 		return nil, errors.New("crawl with states enabled before rechecking")
 	}
-	ids, err := designlib.FindingIDs(input)
+	if query.Family != "" {
+		family, err := resolveDesignFamily(st.Summary(), g, query.Family)
+		if err != nil {
+			return nil, err
+		}
+		var targets []string
+		for _, f := range g.Findings[family] {
+			if len(f.Evidence) > 0 && !slices.Contains(targets, f.ID) {
+				targets = append(targets, f.ID)
+			}
+		}
+		if len(targets) == 0 {
+			return nil, fmt.Errorf("no active findings with render evidence for family %q", query.Family)
+		}
+		if len(targets) > designlib.MaxFamilyEvidence {
+			return nil, errors.New("more than 64 active findings, recheck by ID in batches")
+		}
+		query.Finding = targets
+	}
+	ids, err := designlib.FindingIDs(query.Finding)
 	if err != nil {
 		return nil, err
 	}

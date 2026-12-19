@@ -122,6 +122,8 @@ const designLibGate = "the design library is part of agnt Pro (component_extract
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
 
 type designQuery struct {
+	Kind        string `json:"kind"`
+	Severity    string `json:"severity"`
 	recheck     bool
 	check       *designRecheck
 	EvidenceIDs []string `json:"evidence_ids"`
@@ -161,15 +163,15 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			}
 			sum := st.Summary()
 			out := map[string]any{"crawl": d.designCrawl(project).snapshot(), "pages": sum.Pages,
-				"complete": sum.Complete, "gaps": sum.Gaps,
+				"page_inventory_complete": sum.Complete, "gaps": sum.Gaps,
 				"colors": len(sum.Colors), "text_styles": len(sum.TextStyles), "components": len(sum.Components),
 				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project)}
 			return out, nil
 		}),
 		"CRAWL": on(d.startDesignCrawl),
 		"RECHECK": on(func(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
-			if q.Finding == nil {
-				return nil, errors.New("recheck requires a finding ID from states")
+			if (q.Finding == nil) == (q.Family == "") {
+				return nil, errors.New("recheck requires either finding IDs or a family")
 			}
 			q.recheck = true
 			return d.startDesignCrawl(conn, project, q)
@@ -221,7 +223,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 				return nil, err
 			}
 			return map[string]any{"path": target, "bytes": len(content), "pages": sum.Pages, "off_system": len(sum.Outliers),
-				"complete": sum.Complete, "gaps": sum.Gaps}, nil
+				"page_inventory_complete": sum.Complete, "gaps": sum.Gaps}, nil
 		}),
 		"CLEAR": on(func(_ *hubpkg.Connection, project string, _ designQuery) (any, error) {
 			c := d.designCrawl(project)
@@ -333,7 +335,7 @@ func designSection(s *designlib.Summary, section string, limit, offset int, name
 	// Every section says whether the library is whole, so no count is read
 	// as the app's when it is only the pages that were reached.
 	head := map[string]any{"notice": designLibNotice, "pages": s.Pages, "generated_at": s.GeneratedAt,
-		"complete": s.Complete, "gaps": s.Gaps}
+		"page_inventory_complete": s.Complete, "gaps": s.Gaps}
 	if s.Graph != nil {
 		head["state_coverage"] = s.Graph.Total()
 		head["state_gloss"] = designlib.CoverageGloss
@@ -514,7 +516,7 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 	}
 	start := q.Start
 	if q.recheck {
-		q.check, err = selectRecheck(st, q.Finding)
+		q.check, err = selectRecheck(st, q)
 		if err != nil {
 			return nil, err
 		}

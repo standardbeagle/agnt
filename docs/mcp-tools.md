@@ -857,11 +857,20 @@ whole-site crawling.
 
 #### Run a state check
 
-Page setup loads resources through the guarded proxy. Each state change
-runs in a disposable browser context with the network sealed.
-Choose a `wait_seconds` long enough for the crawl. Even three pages with
-state checks can take longer than the 120-second default. The example
-waits up to ten minutes. The separate timeout limits the crawl itself.
+> **Before you crawl**
+> Use a local test app with disposable data. The fresh Chrome profile starts
+> signed out. Login-gated routes may only show the sign-in page. Check the
+> signed-out view or use a local fixture with the UI and test data you need.
+> [Guarded page loads](#crawl-safety-limits-and-retention) still allow same-origin
+> GET handlers and WebSockets to change server state. The network is sealed
+> during state changes. agnt [keeps readings and previews](#storage-and-privacy)
+> under `.agnt/design-library/`. A `no_shots: true` crawl removes stored
+> screenshots and saves no new ones. [Budgets](#render-budgets) are fixed
+> at 64 renders per family and 600 per crawl. [Kiln](#kiln-timing-and-coverage)
+> took about 140 seconds for 125 checks on three pages.
+
+The default wait and crawl timeout are each 300 seconds. This example
+allows 15 minutes of work and waits up to ten minutes for an answer.
 
 ```text
 design_library {action: "crawl", states: true, timeout_seconds: 900, wait_seconds: 600}
@@ -882,6 +891,20 @@ Start with findings across all components. Collect every page using
 `findings_next_offset` as the next `offset`. Then request a particular
 finding to see its evidence. Each list has its own cursor.
 
+For a shorter iteration, start with one route. This limits page visits.
+The `family` option selects results after rendering. After a fix, use
+`recheck` to repeat only the requested findings and their baselines.
+
+```text
+design_library {action: "crawl", start: ["/settings"], max_pages: 1, states: true}
+design_library {action: "states", family: "button", detail: "fix", severity: "high"}
+```
+
+Citations name the **served CSS** and one-based line when available.
+agnt does not resolve source maps. For bundles, Tailwind or CSS-in-JS,
+look up the selector or declaration in your utility classes or style
+definitions. Inline and generated rules may have no file location.
+
 #### Walk through Kiln
 
 1. **Matrix**. Open **Components → button → Matrix**. The ghost buttons have
@@ -893,7 +916,9 @@ finding to see its evidence. Each list has its own cursor.
    active. In the original Kiln stylesheet the keyboard-focused button
    looks just like its resting counterpart.
    Select the focus cell and inspect the `outline: none` reset at `/kiln.css:19`.
-3. **Graph**. Choose **Filter** under **Change example**.
+   When normal focus is already invisible, the combined cell explains
+   why the separate forced-colours loss check was skipped.
+3. **Transitions**. Choose **Filter** under **Change example**.
    Follow the transition from base to hover. The text changes to `#b8c2d0`
    on white. Each end links to the measurement on the same example.
 
@@ -939,12 +964,25 @@ baselines. The family still has one selector finding.
     "finding": "413a5af723e181549dcd796f",
     "status": "resolved",
     "routes": 1,
+    "results": [{
+      "finding": "413a5af723e181549dcd796f",
+      "status": "resolved", "passed": 2, "previous": 2,
+      "measurements": [
+        {"evidence_id": "eb0c4a500cecc", "previous_measured": "1.80:1", "current_measured": "9.93:1", "passed": true},
+        {"evidence_id": "e4cac04390ee6", "previous_measured": "1.80:1", "current_measured": "9.93:1", "passed": true}
+      ]
+    }],
+    "not_rechecked": [
+      {"reason": "outside this request"},
+      {"reason": "resolved previously, outside this request"}
+    ],
     "states_re_rendered": 4,
     "baseline_ids": ["ee4ae1d02c8cc", "e7dff0befc264"],
     "evidence_ids": ["ee4ae1d02c8cc", "eb0c4a500cecc", "e7dff0befc264", "e4cac04390ee6"]
   },
-  "summary": {"scope": "family-wide", "planned": 64, "findings": 1},
-  "family_findings": [{"kind": "no_match", "status": "not rechecked"}]
+  "scope": "family-wide",
+  "summary": {"scope": "family-wide", "planned": 64, "finding_count": 1},
+  "findings": [{"kind": "no_match", "status": "not rechecked"}]
 }
 ```
 
@@ -973,11 +1011,12 @@ an updated inventory and a fresh review of all findings.
 | Witness | The conditions used to try to match a CSS rule. Its partner omits the last condition. |
 | Graph | One published set of observations, findings and transitions. Each edge changes one condition on the same example in the same environment. |
 
-**Completeness** has three scopes. `summary` and `status` use `complete` for
-the page inventory. In `states`, `summary.crawl_complete` and `library_complete`
-refer to that same inventory, while `complete` describes CSS extraction.
-`plan` describes the state sample. A complete page inventory can have
-thousands of unchecked combinations.
+**Completeness** has three scopes. `page_inventory_complete` describes the
+page inventory on status, summary, export and state results. On `states`,
+`css_extraction_complete` describes extraction across the inventory.
+`plan.plan_sample_complete` means the family has a nonempty sample and
+every planned check rendered in isolation. Thousands of other combinations
+can remain unchecked. Compare `plan.checked` with `plan.possible`.
 
 #### Why so many possible states?
 
@@ -985,8 +1024,8 @@ One real variant can have dozens of possible states. Two independent
 on/off modifiers give four combinations. Add hover and there are eight.
 The total spans the real examples and synthetic combinations of classes,
 interaction states and media. Some may never occur in your app. Check
-the Matrix headline for actual core coverage, then expand **How we counted**
-for the budget and omissions.
+the Matrix headline for core coverage and the fraction of modelled states
+checked. Expand **How we counted** for the omissions.
 
 Matrix and `states` can suggest `exclusive` groups from BEM modifier names.
 Look for `exclusive_suggestions` on a family. Confirm the classes can never
@@ -1083,10 +1122,10 @@ Check the outlier’s `confidence`, selectors and suggested `fix`.
 | Action | Parameters | Result |
 |---|---|---|
 | `crawl` | `states`, `start`, `max_pages`, `max_depth` and the options below | Crawl status and, on completion, the overview. |
-| `recheck` | `finding` (required) and the shared options below | Pass a finding ID or list of IDs to repeat affected checks and baselines. See [Verification](#verification). |
+| `recheck` | Either `finding` or `family`, plus the shared options below | Pass a family, finding ID or list of IDs to repeat affected checks and baselines. See [Verification](#verification). |
 | `status` | | Progress, last outcome, library counts, skipped links and `view` URLs. |
 | `summary` | `section`, `name`, `limit`, `offset` | Inventory and paging fields. |
-| `states` | `family` (component name or fingerprint), `finding`, `evidence_ids`, `status`, `detail` (`compact` or `full`), `offset`, `limit` | Coverage and findings. Select a family or use a filter to include evidence. See the [field reference](#state-field-reference). |
+| `states` | `family` (component name or fingerprint), `finding`, `evidence_ids`, `status`, `kind`, `severity`, `detail` (`compact`, `fix` or `full`), `offset`, `limit` | Coverage and findings. A family, finding ID, evidence IDs or render status selects evidence in compact and full detail. See the [field reference](#state-field-reference). |
 | `export` | `path` (default `DESIGN.md`), `name`, `overwrite` | Writes [DESIGN.md](https://github.com/google-labs-code/design.md) with YAML tokens, component references, usage guidance and findings. The path must be a project-local Markdown file ending in `.md`. Replacing a file agnt didn’t write requires `overwrite`. |
 | `stop` | | Stops a crawl or recheck. The last published graph survives an interrupted recheck. |
 | `clear` | | Forgets the library and its screenshots. |
@@ -1095,7 +1134,7 @@ Check the outlier’s `confidence`, selectors and suggested `fix`.
 
 Both actions accept `proxy_id` (optional with one proxy), `no_shots` and
 `timeout_seconds` (default 300, maximum 1800). `wait_seconds` controls how
-long the tool waits for a result (default 120, maximum 600). Set it to
+long the tool waits for a result (default 300, maximum 600). Set it to
 zero to return immediately. Poll `status` and then read `states`.
 
 A crawl starts at `start` (default `["/"]`) and follows up to `max_depth`
@@ -1113,7 +1152,7 @@ Use `section` to select `overview` (default), `colors`, `typography`,
 `spacing`, `shapes`, `components`, `outliers`, `pages` or `all`. For
 `components`, `name` accepts a family or variant name or fingerprint.
 
-The default page size is 12 for compact family states and 40 otherwise.
+The default page size is 12 for compact states with an explicit `family` and 40 otherwise.
 The maximum is 500.
 
 `offset` starts at zero and `limit` applies separately to each list, including
@@ -1150,7 +1189,11 @@ findings need context. Each finding’s `contract` describes its exact test.
 |---|---|
 | `graph_id`, `previous_graph_id`, `graph_version` | Current and preceding graph identifiers and the graph schema. An empty ID means no identified graph was available. |
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
-| `findings` or `family_findings` | Stable `id`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url`. |
+| `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
+| `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalog](#findings-catalog) kind and `high` or `review`. Coverage totals remain unfiltered. |
+| `detail: "fix"` | Returns paged findings with `id`, `family`, `kind`, `severity`, `measured`, `required`, `next`, `affected` and available `status`, `rule`, `source` and `line`. Omits coverage summary, evidence, plan and verification history. |
+| `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
+| `findings` | Stable `id`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url` when available. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
 | `evidence` | Finding evidence comes first. `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
@@ -1168,6 +1211,11 @@ findings need context. Each finding’s `contract` describes its exact test.
 Pass one ID or up to 64 IDs to `finding` on `states` or `recheck`.
 For example, to verify two fixes together, use your current IDs in
 `design_library {action: "recheck", finding: ["id1", "id2"], wait_seconds: 600}`.
+To repeat all open findings with render evidence for one component,
+use `design_library {action: "recheck", family: "button"}`. Supply the family
+name or fingerprint alone. Model-only findings have no render to repeat.
+If there are more than 64 distinct IDs, use explicit batches.
+
 A recheck visits affected routes in fresh browser contexts, shares common
 baselines and keeps the previous page inventory.
 
@@ -1176,10 +1224,16 @@ baselines and keeps the previous page inventory.
   read each finding’s status in `results`. A batch can have mixed results.
   If `previous_evidence_retained` is true, the check was inconclusive and
   the displayed evidence is from the preceding graph.
-- `family_findings` includes remaining issues in the selected families,
-  including those marked `not rechecked`. Follow `family_findings_next_offset`
-  for additional issues. The `finding` filter narrows the evidence and
-  verification history. Without this filter, read `findings`.
+- Each `recheck.results` entry gives `finding`, `family`, `status` and
+  `passed` out of `previous` failing states. `measurements` pairs each
+  `evidence_id` with `previous_measured`, `current_measured` and `passed`.
+  An unavailable measurement cannot prove resolution. `since_last_crawl`
+  includes the same pairs for reviewed findings when available.
+- `recheck.not_rechecked` lists `finding`, `family` and `reason` for issues
+  outside the request, inconclusive targets and previous reviews in the
+  participating families. A previous resolution in this list is historical.
+- `findings` includes remaining issues in the selected families, including
+  those marked `not rechecked`. Follow `findings_next_offset` for more.
 - `summary` counts the entire selected scope. Use `since_last_crawl` for
   comparisons with the preceding graph and compare the two graph IDs.
 

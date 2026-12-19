@@ -45,29 +45,49 @@ func FindingIDs(value any) ([]string, error) {
 	return slices.Compact(ids), nil
 }
 
-type RecheckResult struct {
+type UnverifiedFinding struct {
 	Finding string `json:"finding"`
 	Family  string `json:"family"`
-	Status  string `json:"status"`
+	Reason  string `json:"reason"`
+}
+
+type RecheckResult struct {
+	Measurements []MeasurementChange `json:"measurements"`
+	Passed       int                 `json:"passed"`
+	Previous     int                 `json:"previous"`
+	Finding      string              `json:"finding"`
+	Family       string              `json:"family"`
+	Status       string              `json:"status"`
 }
 
 type Recheck struct {
-	Finding        string          `json:"finding,omitempty"`
-	Results        []RecheckResult `json:"results,omitempty"`
-	EvidenceIDs    []string        `json:"evidence_ids,omitempty"`
-	BaselineIDs    []string        `json:"baseline_ids,omitempty"`
-	StatesRendered int             `json:"states_re_rendered"`
-	Retained       bool            `json:"previous_evidence_retained,omitempty"`
-	Routes         int             `json:"routes"`
-	Planned        int             `json:"planned"`
-	Pure           int             `json:"pure"`
-	Status         string          `json:"status"`
+	NotRechecked   []UnverifiedFinding `json:"not_rechecked"`
+	Finding        string              `json:"finding,omitempty"`
+	Results        []RecheckResult     `json:"results,omitempty"`
+	EvidenceIDs    []string            `json:"evidence_ids,omitempty"`
+	BaselineIDs    []string            `json:"baseline_ids,omitempty"`
+	StatesRendered int                 `json:"states_re_rendered"`
+	Retained       bool                `json:"previous_evidence_retained,omitempty"`
+	Routes         int                 `json:"routes"`
+	Planned        int                 `json:"planned"`
+	Pure           int                 `json:"pure"`
+	Status         string              `json:"status"`
 }
 
 func (r Recheck) valid() bool {
 	validStatus := func(v string) bool { return v == "persistent" || v == "resolved" || v == "not rechecked" }
 	if r.Routes < 1 || r.Routes > MaxEvidence || r.Planned < 1 || r.Planned > MaxEvidence || r.Pure < 0 || r.Pure > r.Planned || len(r.Results) > MaxFamilyEvidence {
 		return false
+	}
+	// Each selected ID can bring one family, with up to twice the
+	// evidence limit each for open findings and prior reviews.
+	if len(r.NotRechecked) > len(r.Results)*4*MaxFamilyEvidence {
+		return false
+	}
+	for _, u := range r.NotRechecked {
+		if !fpRe.MatchString(u.Family) || u.Finding == "" || !boundedText(u.Finding, 64) || !boundedText(u.Reason, 256) {
+			return false
+		}
 	}
 	if len(r.Results) == 0 {
 		return r.Finding != "" && boundedText(r.Finding, 64) && validStatus(r.Status)
@@ -76,7 +96,7 @@ func (r Recheck) valid() bool {
 		return false
 	}
 	for _, result := range r.Results {
-		if !validStatus(result.Status) || !fpRe.MatchString(result.Family) || result.Finding == "" || !boundedText(result.Finding, 64) {
+		if !validChanges(result.Measurements, result.Previous, result.Passed) || result.Previous != len(result.Measurements) || result.Passed < 0 || result.Passed > result.Previous || !validStatus(result.Status) || !fpRe.MatchString(result.Family) || result.Finding == "" || !boundedText(result.Finding, 64) {
 			return false
 		}
 	}
@@ -109,7 +129,7 @@ func (r Recheck) Matches(ids []string) bool {
 }
 
 func (r Recheck) Summary() string {
-	return fmt.Sprintf("Targeted recheck · %s · %d of %d checks pure. Other checks are from previous runs.", r.Status, r.Pure, r.Planned)
+	return fmt.Sprintf("Targeted recheck · %s · %d of %d checks isolated. Other checks are from previous runs.", r.Status, r.Pure, r.Planned)
 }
 
 // Compare only fresh rows. In particular, a passing row retained from an
@@ -125,7 +145,7 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 	}
 	fresh.comparePrevious(old)
 	total := fresh.Total()
-	result := &Recheck{Routes: routes, Planned: total.Planned, Pure: total.Pure, StatesRendered: total.Pure}
+	result := &Recheck{NotRechecked: []UnverifiedFinding{}, Routes: routes, Planned: total.Planned, Pure: total.Pure, StatesRendered: total.Pure}
 	for _, counts := range fresh.Skipped {
 		for _, n := range counts.RenderedImpure {
 			result.StatesRendered += n
@@ -165,6 +185,11 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 		}
 		before, _ := old.FamilyEvidence(family)
 		after, _ := fresh.FamilyEvidence(family)
+		current := map[string]int{}
+		for i, e := range after {
+			current[e.StableID()] = i
+		}
+		bases := Bases(after)
 		index := map[string]int{}
 		for i, e := range before {
 			index[e.StableID()] = i
@@ -201,14 +226,68 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 			} else if status == "not rechecked" {
 				next.Findings[family] = append(next.Findings[family], targets[id]...)
 			}
-			result.Results = append(result.Results, RecheckResult{Finding: id, Family: family, Status: status})
+			row := RecheckResult{Finding: id, Family: family, Status: status}
+			seen := map[string]bool{}
+			for _, f := range targets[id] {
+				for _, change := range fresh.changes(f, before, after, bases, current) {
+					if seen[change.EvidenceID] {
+						continue
+					}
+					seen[change.EvidenceID] = true
+					row.Measurements = append(row.Measurements, change)
+					if change.Passed {
+						row.Passed++
+					}
+				}
+			}
+			row.Previous = len(row.Measurements)
+			result.Results = append(result.Results, row)
 			if result.Status == "" {
 				result.Status = status
 			} else if result.Status != status {
 				result.Status = "mixed"
 			}
 		}
+		// Scope the residue to the families participating in this run.
+		reasons := map[string]string{}
+		for _, r := range old.Reviews[family] {
+			reasons[r.ID] = "previous review was inconclusive and outside this request"
+			if r.Status == "resolved" {
+				reasons[r.ID] = "resolved previously, outside this request"
+			}
+		}
+		for _, f := range next.Findings[family] {
+			if f.Status != "not rechecked" {
+				continue
+			}
+			reasons[f.ID] = "outside this request"
+			if len(f.Evidence) == 0 {
+				reasons[f.ID] = "no render evidence"
+			}
+			if slices.Contains(ids, f.ID) {
+				reasons[f.ID] = "at least one previous failure lacked a positive verification"
+				for _, i := range f.targets(before) {
+					j, ok := current[before[i].StableID()]
+					if !ok {
+						reasons[f.ID] = "previous evidence missing from this run"
+						break
+					}
+					if after[j].Render != "pure" {
+						reasons[f.ID] = StateText(after[j].Render, 256)
+						break
+					}
+					if m := after[j].Measurement; f.Kind == "contrast" && m != nil && m.ContrastReason != "" {
+						reasons[f.ID] = "contrast not measured: " + m.ContrastReason
+						break
+					}
+				}
+			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(reasons)) {
+			result.NotRechecked = append(result.NotRechecked, UnverifiedFinding{id, family, reasons[id]})
+		}
 	}
+	slices.SortFunc(result.NotRechecked, func(a, b UnverifiedFinding) int { return strings.Compare(a.Finding, b.Finding) })
 	slices.SortFunc(result.Results, func(a, b RecheckResult) int { return strings.Compare(a.Finding, b.Finding) })
 	if len(result.Results) != len(ids) {
 		return errors.New("missing recheck target")

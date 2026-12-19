@@ -491,8 +491,13 @@ func TestFinding_ContrastNativeText(t *testing.T) {
 
 func recheckFinding(t *testing.T, f renderFixture, id any) *designlib.StateGraph {
 	t.Helper()
+	return runDesignRecheck(t, f, map[string]any{"finding": id})
+}
+
+func runDesignRecheck(t *testing.T, f renderFixture, params map[string]any) *designlib.StateGraph {
+	t.Helper()
 	scope := protocol.DirectoryFilter{Directory: f.dir}
-	_, err := f.client.DesignLibrary("RECHECK", scope, map[string]any{"finding": id})
+	_, err := f.client.DesignLibrary("RECHECK", scope, params)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return !f.d.designCrawl(f.dir).snapshot()["running"].(bool) }, 3*time.Minute, 100*time.Millisecond)
 	require.Empty(t, f.d.designCrawl(f.dir).snapshot()["error"])
@@ -575,7 +580,7 @@ func TestFinding_RecheckListSharesBaseline(t *testing.T) {
 	scope := protocol.DirectoryFilter{Directory: fixture.dir}
 	result, err := fixture.client.DesignLibrary("STATES", scope, map[string]any{"finding": ids})
 	require.NoError(t, err)
-	require.Len(t, result["family_findings"], old.Total().Findings)
+	require.Len(t, result["findings"], old.Total().Findings)
 	require.Equal(t, "family-wide", result["summary"].(map[string]any)["scope"])
 	require.Len(t, result["evidence"], 3)
 }

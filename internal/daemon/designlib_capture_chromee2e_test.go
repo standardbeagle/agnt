@@ -46,6 +46,8 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button"})
 	require.NoError(t, err)
 	require.Equal(t, "button", states["name"])
+	require.Equal(t, []any{}, states["exclusive_suggestions"])
+	require.Equal(t, true, states["plan"].(map[string]any)["plan_sample_complete"])
 	data, err := designlib.StatesJSON(states)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(out, "08-states.json"), data, 0644))
@@ -129,11 +131,27 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	save("15-recheck-after")
 	result, err := f.client.DesignLibrary("STATES", scope, map[string]any{"finding": []string{id}})
 	require.NoError(t, err)
-	require.Len(t, result["family_findings"], 1)
-	require.NotContains(t, result, "findings")
+	require.Len(t, result["findings"], 1)
+	require.NotContains(t, result, "family_findings")
 	require.Len(t, result["evidence"], 4)
+	require.Len(t, checked.Recheck.NotRechecked, 2)
+	require.Len(t, checked.Recheck.Results[0].Measurements, 2)
+	for _, change := range checked.Recheck.Results[0].Measurements {
+		require.Equal(t, "1.80:1", change.Previous)
+		require.Equal(t, "9.93:1", change.Current)
+		require.True(t, change.Passed)
+	}
+	require.Equal(t, checked.Reviews[family][0].Measurements, checked.Recheck.Results[0].Measurements)
 	require.Len(t, checked.Recheck.EvidenceIDs, 4)
 	require.Len(t, checked.Recheck.BaselineIDs, 2)
+	// The remaining selector finding is independent of the contrast fix.
+	remaining := runDesignRecheck(t, f, map[string]any{"family": "button"})
+	require.Len(t, remaining.Recheck.Results, 1)
+	row := remaining.Recheck.Results[0]
+	require.Equal(t, checked.Findings[family][0].ID, row.Finding)
+	require.Equal(t, "persistent", row.Status)
+	require.Len(t, row.Measurements, 1)
+	require.Equal(t, "No match", row.Measurements[0].Current)
 }
 
 // Save the full document and a video frame at the actual scroll position.
@@ -181,6 +199,14 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 		shot("10-matrix-after-fix", "#matrix")
 		run(chromedp.Click(".mx-review summary", chromedp.ByQuery))
 		shot("12-focus-rechecked", ".mx-review")
+		var aligned bool
+		run(chromedp.Evaluate(`(()=>{
+            const tops=[...document.querySelectorAll(".mx-rechecked a")].map(a=>{
+                const r=document.createRange();r.selectNodeContents(a.lastChild);return r.getBoundingClientRect().top;
+            });
+            return tops.length===7 && Math.max(...tops)-Math.min(...tops)<1;
+        })()`, &aligned))
+		require.True(t, aligned, "the seven resolved labels share a baseline")
 		return
 	}
 	run(chromedp.Navigate(view))
@@ -198,6 +224,9 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
 	run(chromedp.Click("#matrix nav a:nth-child(2)", chromedp.ByQuery), chromedp.WaitReady(".mx-grid-title details[open]", chromedp.ByQuery))
 	shot("06-compare", "#compare")
+	var skipped bool
+	run(chromedp.Evaluate(`document.querySelector("#compare").innerText.includes("Focus loss check skipped")`, &skipped))
+	require.True(t, skipped, "forced colours needs a visible normal focus indicator")
 	run(chromedp.Navigate(matrixURL))
 	shot("07-graph", "#graph")
 	var aligned bool
@@ -207,8 +236,10 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 			return !tops.length || Math.max(...tops)-Math.min(...tops)<1;
 		};
 		return [...document.querySelectorAll('#graph .mx-pair, #compare tbody tr')].every(row=>aligned(row.querySelectorAll('.mx-frame')))
-			&& document.querySelector('.mx-summary').textContent.includes('All 7 real variants')
-			&& document.querySelector('#compare').innerText.includes('Not measured: opacity');
+			&& document.querySelector('.mx-summary').textContent.includes('7/7 real variants · every applicable core state · 64 of 5,376 modelled states checked')
+			&& document.querySelector('#compare').innerText.includes('Not measured: opacity below 1')
+            && document.querySelector('#compare').innerText.includes("Rule didn't match · .card .btn--link:hover")
+            && document.querySelectorAll('section[aria-labelledby="findings"] .mx-card').length===3;
 	})()`, &aligned))
 	require.True(t, aligned, "aligned previews, practical coverage and contrast markers")
 
@@ -230,6 +261,8 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 		run(chromedp.EmulateViewport(width, 900), chromedp.Evaluate(`document.activeElement.blur();window.scrollTo(0,0)`, nil),
 			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
       document.querySelector("#compare caption").getBoundingClientRect().height < 65 &&
+      [...document.querySelectorAll(".mx-highlights .mx-pill")].every(p=>p.clientHeight<30 && p.scrollWidth<=p.clientWidth) &&
+      getComputedStyle(document.querySelector(".mx-frame")).backgroundColor==="rgba(0, 0, 0, 0)" &&
       Math.abs(document.querySelector("#records img").getBoundingClientRect().width - document.querySelector("#records img").naturalWidth)<1 &&
       matchMedia("(prefers-color-scheme: dark)").matches`, &fits),
 			chromedp.Evaluate(`(()=>{

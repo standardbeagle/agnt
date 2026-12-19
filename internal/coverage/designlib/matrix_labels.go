@@ -1,6 +1,12 @@
 package designlib
 
-import "strings"
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 // Labels are for display only. The original id remains the key for
 // filters, comparisons and the full assignment in the evidence detail.
@@ -52,4 +58,40 @@ func matrixState(a Assignment) string {
 		return "unknown"
 	}
 	return strings.Join(labels, " + ")
+}
+
+type axisCount struct {
+	Group, Label string
+	Count        int
+}
+
+// Format computed sRGB values, including colours embedded in shadows.
+// Keep authored CSS and raw evidence intact.
+var computedColor = regexp.MustCompile(`\brgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([0-9.]+))?\s*\)`)
+
+func displayColors(s string) string {
+	return computedColor.ReplaceAllStringFunc(s, func(v string) string {
+		m := computedColor.FindStringSubmatch(v)
+		rgb, ok := parseRGBFunc("rgb(" + strings.Join(m[1:4], ",") + ")")
+		if !ok {
+			return v
+		}
+		if m[4] == "" {
+			return rgb
+		}
+		alpha, err := strconv.ParseFloat(m[4], 64)
+		if err != nil || alpha < 0 || alpha > 1 {
+			return v
+		}
+		return fmt.Sprintf("%s%02x", rgb, int(math.Round(alpha*255)))
+	})
+}
+func grouped(s string) string {
+	if s == "unknown" {
+		return s
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

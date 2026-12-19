@@ -24,7 +24,7 @@ type Coverage struct {
 	NotRendered   int            `json:"not_rendered"`
 	Captured      int            `json:"captured"`
 	Evidence      int            `json:"evidence_records"`
-	Findings      int            `json:"findings"`
+	Findings      int            `json:"finding_count"`
 	Reasons       map[string]int `json:"reasons,omitempty"`
 	NoPlan        string         `json:"no_plan,omitempty"`
 }
@@ -247,14 +247,90 @@ func location(source string, line int64) string {
 func (r MatchedRule) Location() string { return location(r.SourceFile, r.Line) }
 func (f Finding) Location() string     { return location(f.Source, f.Line) }
 
+type MeasurementChange struct {
+	EvidenceID string `json:"evidence_id"`
+	Previous   string `json:"previous_measured"`
+	Current    string `json:"current_measured"`
+	Passed     bool   `json:"passed"`
+}
+
+func validChanges(changes []MeasurementChange, previous, passed int) bool {
+	// Older snapshots predate measurement history.
+	if len(changes) == 0 {
+		return true
+	}
+	if len(changes) > MaxFamilyEvidence || previous != len(changes) {
+		return false
+	}
+	for _, c := range changes {
+		if c.Passed {
+			passed--
+		}
+		if len(c.EvidenceID) != 13 || c.EvidenceID[0] != 'e' || !boundedText(c.Previous, 512) || !boundedText(c.Current, 512) {
+			return false
+		}
+	}
+	return passed == 0
+}
+
+// Keep a separate measurement per previously failing state. A stable
+// finding ID can cover several examples with different contrast ratios.
+func measuredValue(kind string, e Evidence, fallback string) string {
+	if m := e.Measurement; m != nil {
+		switch kind {
+		case "contrast":
+			if m.Ratio > 0 {
+				return fmt.Sprintf("%.2f:1", m.Ratio)
+			}
+		case "target_size":
+			return fmt.Sprintf("%.1f × %.1f CSS px", m.Width, m.Height)
+		}
+	}
+	if fallback == "" {
+		return "unavailable"
+	}
+	return fallback
+}
+
+func (g *StateGraph) changes(f Finding, prior, records []Evidence, bases map[ExampleIdentity]Evidence, current map[string]int) []MeasurementChange {
+	var out []MeasurementChange
+	for _, i := range f.targets(prior) {
+		ref := prior[i].StableID()
+		change := MeasurementChange{EvidenceID: ref, Previous: measuredValue(f.Kind, prior[i], f.Measured), Current: "unavailable"}
+		if j, ok := current[ref]; ok && g.Eligible(records[j]) {
+			e := records[j]
+			change.Passed = g.passed(f, bases[e.Example], e)
+			value := ""
+			if change.Passed {
+				switch f.Kind {
+				case "no_visible_focus":
+					value = "Visible outline and paint change"
+				case "no_match":
+					value = "Selector matched"
+				}
+			}
+			for _, n := range g.Findings[e.Example.Family] {
+				if n.ID == f.ID && slices.Contains(n.targets(records), j) {
+					value = n.Measured
+					break
+				}
+			}
+			change.Current = measuredValue(f.Kind, e, value)
+		}
+		out = append(out, change)
+	}
+	return out
+}
+
 type Review struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Rule      string `json:"rule,omitempty"`
-	Status    string `json:"status"`
-	Rechecked int    `json:"rechecked"`
-	Previous  int    `json:"previous"`
-	Evidence  []int  `json:"evidence"`
+	Measurements []MeasurementChange `json:"measurements,omitempty"`
+	ID           string              `json:"id"`
+	Kind         string              `json:"kind"`
+	Rule         string              `json:"rule,omitempty"`
+	Status       string              `json:"status"`
+	Rechecked    int                 `json:"rechecked"`
+	Previous     int                 `json:"previous"`
+	Evidence     []int               `json:"evidence"`
 }
 
 func (r Review) Title() string {
@@ -352,16 +428,12 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 				continue
 			}
 			r := Review{ID: f.ID, Rule: f.Rule, Kind: f.Kind, Status: "not rechecked"}
-			for _, i := range f.targets(prior) {
-				r.Previous++
-				j, ok := current[prior[i].StableID()]
-				if !ok {
-					continue
-				}
-				e := records[j]
-				if g.passed(f, bases[e.Example], e) {
+			r.Measurements = g.changes(f, prior, records, bases, current)
+			r.Previous = len(r.Measurements)
+			for _, change := range r.Measurements {
+				if change.Passed {
 					r.Rechecked++
-					r.Evidence = append(r.Evidence, j)
+					r.Evidence = append(r.Evidence, current[change.EvidenceID])
 				}
 			}
 			if r.Previous > 0 && r.Rechecked == r.Previous {
@@ -397,7 +469,7 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 // daemon's IPC map round trip. The remaining keys sort deterministically.
 func StatesJSON(result map[string]any) ([]byte, error) {
 	keys := slices.Sorted(maps.Keys(result))
-	first := []string{"recheck", "summary", "family_findings", "findings", "graph_id", "previous_graph_id", "graph_version", "plan", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
+	first := []string{"recheck", "summary", "scope", "findings", "graph_id", "previous_graph_id", "graph_version", "plan", "since_last_crawl", "family", "name", "evidence_next_offset", "evidence_total"}
 	var data []byte
 	data = append(data, '{')
 	for i, key := range append(first, keys...) {
@@ -473,4 +545,15 @@ func CompactDiff(base, e Evidence) map[string]Change {
 		changes["border-"+part] = change
 	}
 	return changes
+}
+
+func ValidateFindingFilters(kind, severity string) error {
+	if severity != "" && severity != "high" && severity != "review" {
+		return fmt.Errorf("severity must be high or review")
+	}
+	switch kind {
+	case "", "contrast", "no_visible_focus", "no_match", "forced_colours", "disabled_looks_enabled", "target_size", "rule_no_effect", "declaration_no_effect", "not_in_model", "off_system":
+		return nil
+	}
+	return fmt.Errorf("unknown finding kind %q", kind)
 }

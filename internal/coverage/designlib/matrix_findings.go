@@ -13,7 +13,7 @@ func (f Finding) ShortLabel() string {
 	case "no_visible_focus":
 		return "No focus ring"
 	case "no_match":
-		return "Rule didn’t match"
+		return "Rule didn't match"
 	case "forced_colours":
 		return "Focus lost"
 	case "disabled_looks_enabled":
@@ -56,7 +56,7 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 	}
 	for _, i := range f.Evidence {
 		ref := records[i].StableID()
-		link := matrixLink{Label: "#" + ref, Href: fmt.Sprintf("?matrix=%s#%s", id, ref)}
+		link := matrixLink{Label: records[i].Name() + " · " + matrixState(records[i].Assignment) + " #" + ref, Href: fmt.Sprintf("?matrix=%s#%s", id, ref)}
 		card.Links = append(card.Links, link)
 		e := records[i]
 		if f.Kind == "contrast" && (e.Measurement == nil || e.Measurement.Ratio == 0 || e.Measurement.Ratio >= e.Measurement.Threshold) {
@@ -130,4 +130,17 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 		card.Title = "Value differs from a nearby design token"
 	}
 	return card
+}
+
+type findingHighlight struct {
+	Finding
+	Title, FamilyName, Card, Evidence string
+}
+
+func highlight(c Component, f matrixFinding) findingHighlight {
+	return findingHighlight{Finding: f.Finding, Title: f.Title, FamilyName: c.Name, Card: "?matrix=" + c.Family + "#finding-" + f.ID, Evidence: f.Primary.Href}
+}
+func topFindings(list []findingHighlight) []findingHighlight {
+	slices.SortStableFunc(list, func(a, b findingHighlight) int { return strings.Compare(a.Severity, b.Severity) })
+	return list[:min(3, len(list))]
 }

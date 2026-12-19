@@ -150,7 +150,7 @@ func (g *StateGraph) validFindings() bool {
 			return false
 		}
 		for _, r := range list {
-			if !boundedText(r.Rule, MaxSelectorLen) || !boundedText(r.Kind, 64) || !boundedText(r.ID, 64) || (r.Status != "resolved" && r.Status != "not rechecked") || r.Rechecked != len(r.Evidence) || r.Previous < r.Rechecked || r.Status == "resolved" && (r.Rechecked == 0 || r.Rechecked != r.Previous) {
+			if !validChanges(r.Measurements, r.Previous, r.Rechecked) || !boundedText(r.Rule, MaxSelectorLen) || !boundedText(r.Kind, 64) || !boundedText(r.ID, 64) || (r.Status != "resolved" && r.Status != "not rechecked") || r.Rechecked != len(r.Evidence) || r.Previous < r.Rechecked || r.Status == "resolved" && (r.Rechecked == 0 || r.Rechecked != r.Previous) {
 				return false
 			}
 			for _, i := range r.Evidence {

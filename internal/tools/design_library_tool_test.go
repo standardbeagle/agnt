@@ -44,11 +44,13 @@ func TestDesignLibraryToolGate(t *testing.T) {
 }
 
 func TestDesignLibraryToolValidation(t *testing.T) {
+	require.NoError(t, validateDesignLibraryInput(DesignLibraryInput{Action: "recheck", Family: "button"}))
 	yes := true
 	neg := -1
 	for _, in := range []DesignLibraryInput{
 		{Action: "recheck", Finding: []string{}}, {Action: "states", Finding: []any{"a", 1}}, {Action: "recheck", Finding: []string{"id", " "}},
-		{Action: "recheck"}, {Action: "recheck", Finding: "target", Family: "button"}, {Action: "nuke"}, {Action: "states", Detail: "invalid"}, {Action: "summary", Detail: "full"},
+		{Action: "recheck"}, {Action: "recheck", Finding: "target", Family: "button"}, {Action: "nuke"}, {Action: "states", Kind: "unsupported"}, {Action: "states", Severity: "severe"}, {Action: "summary", Kind: "contrast"},
+		{Action: "states", Detail: "invalid"}, {Action: "summary", Detail: "full"},
 		{Action: "status", States: &yes},
 		{Action: "summary", Offset: -1},
 		{Action: "status", Global: &yes},
@@ -93,8 +95,8 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	refused.Longhands = nil
 	graph.Add(refused)
 	graph.Findings = map[string][]designlib.Finding{"abcdef34": {
-		{ID: "focus-id", Kind: "no_visible_focus", Contract: "Tab reachable and stable", Message: "No visible focus", Evidence: []int{0, 1}},
-		{Kind: "rule_no_effect", Contract: "Witness only", Message: "No change", Evidence: []int{0, 1}},
+		{ID: "focus-id", Kind: "no_visible_focus", Severity: "high", Measured: "No change", Required: "Visible outline", Source: "http://localhost/site.css", Line: 6, Next: "Restore focus", Contract: "Tab reachable and stable", Message: "No visible focus", Evidence: []int{0, 1}},
+		{Kind: "rule_no_effect", Severity: "review", Contract: "Witness only", Message: "No change", Evidence: []int{0, 1}},
 	}}
 	graph.Reviews = map[string][]designlib.Review{"abcdef12": {
 		{ID: "old-focus", Kind: "no_visible_focus", Rechecked: 1, Previous: 1, Status: "resolved", Evidence: []int{1}},
@@ -168,10 +170,31 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	result, output, err = handler(t.Context(), nil, DesignLibraryInput{Action: "states", Finding: []string{"focus-id", "old-focus"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.Len(t, output.Result["family_findings"], 2)
+	require.Len(t, output.Result["findings"], 2)
 	require.Len(t, output.Result["evidence"], 4)
-	require.NotContains(t, output.Result, "findings")
+	require.NotContains(t, output.Result, "family_findings")
 	require.Len(t, output.Result["summary"].(map[string]any)["by_family"], 2)
+	require.Equal(t, "family-wide", output.Result["scope"])
+	result, output, err = handler(t.Context(), nil, DesignLibraryInput{Action: "states", Detail: "fix", Family: "abcdef34", Kind: "no_visible_focus", Severity: "high"})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Contains(t, output.Result, "exclusive_suggestions")
+	require.Equal(t, []any{}, output.Result["exclusive_suggestions"])
+	require.Len(t, output.Result["findings"], 1)
+	require.EqualValues(t, 1, output.Result["findings_total"])
+	for _, key := range []string{"summary", "evidence", "plan", "dimensions", "complete", "family_findings"} {
+		require.NotContains(t, output.Result, key)
+	}
+	fix := output.Result["findings"].([]any)[0].(map[string]any)
+	require.Equal(t, "/site.css", fix["source"])
+	require.EqualValues(t, 6, fix["line"])
+	for _, key := range []string{"id", "kind", "severity", "measured", "required", "next", "affected"} {
+		require.Contains(t, fix, key)
+	}
+	require.NotContains(t, fix, "contract")
+	_, output, err = handler(t.Context(), nil, DesignLibraryInput{Action: "states", Detail: "fix", Kind: "no_visible_focus", Severity: "review"})
+	require.NoError(t, err)
+	require.Equal(t, []any{}, output.Result["findings"])
 	for _, q := range []DesignLibraryInput{
 		{Action: "states", EvidenceIDs: []string{b, a}},
 		{Action: "states", Finding: "focus-id", Status: "pure"},

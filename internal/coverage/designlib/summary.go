@@ -139,7 +139,7 @@ type Summary struct {
 	// Complete is true only when the last crawl finished with nothing left
 	// out: every route it found was read, in full. Otherwise Gaps says what
 	// is missing, and every count below is a count of what was read.
-	Complete    bool        `json:"complete"`
+	Complete    bool        `json:"page_inventory_complete"`
 	Gaps        []string    `json:"gaps,omitempty"`
 	Pages       int         `json:"pages"`
 	Routes      []RouteInfo `json:"routes"`
@@ -540,7 +540,7 @@ func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string, 
 		case "running":
 			gaps = append(gaps, "a crawl is running: the library is being rebuilt")
 		case "max_pages":
-			gaps = append(gaps, fmt.Sprintf("the crawl stopped at its page limit (%d pages read)", c.Visited))
+			gaps = append(gaps, fmt.Sprintf("the crawl stopped at its page limit (%d %s read)", c.Visited, plural(c.Visited, "page", "pages")))
 		case "timeout":
 			gaps = append(gaps, "the crawl ran out of time")
 		case "canceled":
@@ -549,7 +549,7 @@ func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string, 
 			gaps = append(gaps, "the crawl ended with an error: "+strings.Join(c.Errors, "; "))
 		}
 		if len(c.FailedRoutes) > 0 && c.Stopped == "done" {
-			gaps = append(gaps, fmt.Sprintf("%d routes failed this crawl; the library keeps their last good reading: %s", len(c.FailedRoutes), strings.Join(c.FailedRoutes, ", ")))
+			gaps = append(gaps, fmt.Sprintf("%d %s failed this crawl. The library keeps the last good reading for %s", len(c.FailedRoutes), plural(len(c.FailedRoutes), "route", "routes"), strings.Join(c.FailedRoutes, ", ")))
 		}
 		if c.Stopped == "done" && !(len(c.Start) == 0 || (len(c.Start) == 1 && c.Start[0] == "/")) {
 			gaps = append(gaps, "the crawl started at "+strings.Join(c.Start, ", ")+", not at /: routes not reachable from there were not looked for")
@@ -560,17 +560,17 @@ func (s *Summary) addLibraryGaps(c *Crawl, evicted int, evictedRoutes []string, 
 			if len(list) > 10 {
 				list, more = list[:10], fmt.Sprintf(" and %d more", c.UnvisitedCount-10)
 			}
-			gaps = append(gaps, fmt.Sprintf("%d routes found but not visited (page, depth or sibling budget): %s%s", c.UnvisitedCount, strings.Join(list, ", "), more))
+			gaps = append(gaps, fmt.Sprintf("%d %s found but not visited (page, depth or sibling budget): %s%s", c.UnvisitedCount, plural(c.UnvisitedCount, "route", "routes"), strings.Join(list, ", "), more))
 		}
 		if c.Failed > 0 {
-			gaps = append(gaps, fmt.Sprintf("%d pages failed to load: %s", c.Failed, strings.Join(c.Errors, "; ")))
+			gaps = append(gaps, fmt.Sprintf("%d %s failed to load: %s", c.Failed, plural(c.Failed, "page", "pages"), strings.Join(c.Errors, "; ")))
 		}
 		if c.ShotsSkipped > 0 {
-			gaps = append(gaps, fmt.Sprintf("%d component variants have no screenshot (budget, hidden or failed capture); the page draws them from their styles", c.ShotsSkipped))
+			gaps = append(gaps, fmt.Sprintf("%d component %s no screenshot (budget, hidden or failed capture). The page uses the recorded styles.", c.ShotsSkipped, plural(c.ShotsSkipped, "variant has", "variants have")))
 		}
 	}
 	if stale > 0 {
-		gaps = append(gaps, fmt.Sprintf("%d routes are from an earlier crawl: the last crawl did not re-read them, so they may no longer match the app", stale))
+		gaps = append(gaps, fmt.Sprintf("%d %s from an earlier crawl and may no longer match the app", stale, plural(stale, "route is", "routes are")))
 	}
 	if evicted > 0 {
 		gaps = append(gaps, fmt.Sprintf("%d older routes were dropped to keep the library within %d routes and %d MB: %s", evicted, MaxPages, MaxFileBytes>>20, strings.Join(evictedRoutes, ", ")))

@@ -56,7 +56,9 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	sum := &Summary{Components: []Component{component}, Pages: 1, Graph: graph}
 	doc := string(DesignMD(sum, "demo"))
 	require.Contains(t, doc, "8 records")
-	require.NotContains(t, doc, states[3])
+	require.Contains(t, doc, states[3])
+	require.Contains(t, doc, "`design_library {action:")
+	require.Contains(t, doc, "Synthetic omitted")
 	require.Contains(t, doc, "outline: none")
 	require.Contains(t, doc, ":focus-visible")
 	html, err := renderLibrary(sum, "demo", "nonce", view)
@@ -206,7 +208,7 @@ func TestStates_GraphSelectsFailingExample(t *testing.T) {
 		require.Contains(t, view.Selected, tc.label)
 		require.Len(t, view.Transitions, 1)
 		require.Contains(t, view.Transitions[0].Diff, "color   red → blue")
-		require.Equal(t, []string{"hover 2"}, view.Totals)
+		require.Equal(t, []axisCount{{"State", "hover", 2}}, view.Totals)
 	}
 }
 
@@ -294,6 +296,7 @@ func TestFinding_NewlyCheckedAndVerificationExport(t *testing.T) {
 func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	g := NewStateGraph()
 	e := graphEvidence()
+	e.Measurement = &StateMeasurement{Width: 80, Height: 32}
 	id := e.Example.Family
 	g.Add(e)
 	g.Skipped[id].StateCoverage = &StateCoverage{Raw: "12", NotPlanned: "8", Infeasible: "3", Examples: 1}
@@ -302,7 +305,7 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
 	require.NoError(t, err)
 	doc := string(html)
-	for _, s := range []string{"Checked at rest", "1 high · 0 review", "Variant × state", "id=\"findings\"", "How we counted", "1 of 9 possible states checked (budget 64 per component)", CoverageGloss, "Node detail"} {
+	for _, s := range []string{"1/1 real variant checked at rest", "1 of 9 modelled states checked", "1 high · 0 review", "How we counted", "1 of 9 possible states checked (budget 64 per component)", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
 		_, rest, ok := strings.Cut(doc, s)
 		require.True(t, ok, s)
 		doc = rest
@@ -356,7 +359,7 @@ func TestDesignTokenCountsAndWarnings(t *testing.T) {
 	g.Findings[id] = g.Findings[id][1:]
 	html, err = renderLibrary(s, "Demo", "nonce", buildMatrix(c, StatesSummary{}, g, nil))
 	require.NoError(t, err)
-	for _, want := range []string{`data-severity="Review"`, "Review · Rule didn’t match", "Skip to evidence", "mx-mobile-heading", "@media(forced-colors:active)"} {
+	for _, want := range []string{`data-severity="Review"`, "Review · Rule didn&#39;t match", "Skip to evidence", "mx-mobile-heading", "@media(forced-colors:active)"} {
 		require.Contains(t, string(html), want)
 	}
 }
@@ -380,6 +383,8 @@ func TestStates_RecheckRequiresPositiveEvidence(t *testing.T) {
 	require.NoError(t, store.ApplyRecheck(old, fresh, finding, 1))
 	result := store.StateGraph()
 	require.Equal(t, "not rechecked", result.Recheck.Status)
+	require.Equal(t, []UnverifiedFinding{{finding, id, "impure: page mutated"}}, result.Recheck.NotRechecked)
+	require.Equal(t, "unavailable", result.Recheck.Results[0].Measurements[0].Current)
 	summary := &Summary{Pages: 1, Graph: result}
 	html, err := RenderView(summary, "Demo", "nonce")
 	require.NoError(t, err)
@@ -462,4 +467,54 @@ func TestDesignMD_ObservedScaleAndSnapshot(t *testing.T) {
 	require.Contains(t, doc, "Suggested 4px scale")
 	require.NotContains(t, doc, "space-9px")
 	require.Equal(t, 3, s.SpacingTokens().Exported)
+}
+
+func TestDesignMD_ScaleReasonsNamesAndGuidance(t *testing.T) {
+	g := NewStateGraph()
+	g.Add(graphEvidence())
+	g.Add(graphEvidence("self.keyboard-focus=on"))
+	id := g.Evidence[0].Example.Family
+	g.Report(id, g.Evidence, Finding{Kind: "no_visible_focus", Rule: ".btn--link:focus", Message: "no change", Contract: "focus", Evidence: []int{0, 1}})
+	g.Skipped[id].StateCoverage = &StateCoverage{NotPlanned: "1004", SyntheticOmitted: "1000", SinglesOmitted: 1}
+	s := &Summary{Graph: g, Pages: 1, Components: []Component{{Name: "button", Family: id, Uses: 2, Pages: 1, Variants: []Variant{{Name: "btn--link", Uses: 2}}}}, Spacing: []Token{{Value: "8px", Uses: 2}}, Radii: []Token{{Value: "5px", Uses: 2}}}
+	doc := string(DesignMD(s, "Demo"))
+	for _, want := range []string{`"btn--link":`, "`btn--link`", "No spacing scale suggested. Fewer than three", "No radius scale suggested. 0.0% of uses above 2px align to 4px, below the 85%", "| 2 / 1,006 | 2 | 1 | 1,000 | 3 | 1 |", "1 visual variant on 1 page."} {
+		require.Contains(t, doc, want)
+	}
+	require.NotContains(t, doc, "1 pages")
+	_, guide, _ := strings.Cut(doc, "## Do's and Don'ts")
+	require.Contains(t, guide, ":focus-visible")
+}
+
+func TestStates_RecheckMeasurementHistory(t *testing.T) {
+	store, err := Open(t.TempDir())
+	require.NoError(t, err)
+	makeGraph := func(color string) *StateGraph {
+		g := NewStateGraph()
+		for _, e := range []Evidence{graphEvidence(), graphEvidence("self.pseudo.hover=on")} {
+			fg := "#000000"
+			if len(e.Assignment) > 0 {
+				fg = color
+				e.Intent = "probe"
+			}
+			e.Measurement = &StateMeasurement{Width: 80, Height: 32}
+			e.Measurement.SetContrast(fg, "#ffffff", 14, 600)
+			g.Add(e)
+		}
+		return g
+	}
+	old := makeGraph("#b8c2d0")
+	family := old.Evidence[0].Example.Family
+	old.Report(family, old.Evidence, Finding{Kind: "contrast", Message: "low", Contract: "contrast", Evidence: []int{0, 1}})
+	old.Report(family, old.Evidence, Finding{Kind: "no_match", Rule: ".card button:hover", Message: "context", Contract: "context", Evidence: []int{1}})
+	require.NoError(t, store.SetStateGraph(old))
+	require.NoError(t, store.ApplyRecheck(old, makeGraph("#3730a3"), old.Findings[family][0].ID, 1))
+	g := store.StateGraph()
+	require.Len(t, g.Recheck.NotRechecked, 1)
+	require.Equal(t, "outside this request", g.Recheck.NotRechecked[0].Reason)
+	r := g.Recheck.Results[0]
+	require.Equal(t, "resolved", r.Status)
+	require.Equal(t, 1, r.Passed)
+	require.Equal(t, []MeasurementChange{{old.Evidence[1].StableID(), "1.80:1", "9.93:1", true}}, r.Measurements)
+	require.Equal(t, r.Measurements, g.Reviews[family][0].Measurements)
 }
