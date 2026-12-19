@@ -299,6 +299,14 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 					      if (!r.height || visible+1 < Math.min(r.height,240)) return 'editor visible '+visible+' of '+r.height;
 					      const canvas = board.where().onPage ? __i.page('__devtool-board-spot').shadowRoot : root;
 					      const item = canvas.querySelector('[data-b].sel').getBoundingClientRect();
+					      const props = (insp.closest('.design-props') || insp).getBoundingClientRect();
+					      // A wide component scrolls inside the full-screen stage. Its
+					      // layout rect extends past the stage's visible clipping edge.
+					      const stage = root.querySelector('.redesign .stage');
+					      const visibleCanvas = stage ? stage.getBoundingClientRect() : item;
+					      if (props.left < visibleCanvas.right && props.right > visibleCanvas.left &&
+					          props.top < visibleCanvas.bottom && props.bottom > visibleCanvas.top)
+					        return 'Properties covers the component';
 					      if (root.querySelectorAll('.insp [data-capture-notes]').length !== 1) return 'missing or duplicate capture notes';
 					      for (const toast of root.querySelectorAll('.toast,.notice,.away')) {
 					        const t = toast.getBoundingClientRect();

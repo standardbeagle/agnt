@@ -71,7 +71,7 @@ func TestE2E_Inspect_RedesignHandoff(t *testing.T) {
  return b.buildRequest(doc,['card.html','card.json']).split('\n').filter(function(line){return line.startsWith('- ')});
  })()`, &changes)))
 	require.Len(t, changes, 2)
-	require.Regexp(t, `^- s2 \| ".+" classes \["title"\] \| moved s1\[0\] → s1\[1\], base color "rgb\(0, 0, 255\)" → "#123456" \(captured from rule "\.title" unmapped: no source location\)$`, changes[0])
+	require.Regexp(t, `^- s2 \| ".+" classes \["title"\] \| moved s1\[0\] → s1\[1\], base color "rgb\(0, 0, 255\)" → "#123456" \(captured from rule "\.title" unmapped: no source map for this stylesheet\)$`, changes[0])
 	require.Regexp(t, `^- s4 \| ".+" classes \["desc"\] \| moved s1\[1\] → s1\[0\]$`, changes[1])
 }
 

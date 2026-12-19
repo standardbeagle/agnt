@@ -1245,6 +1245,14 @@ it('reorders board Layers with Arrange and reports a structural move', async () 
   expect(B.current().root).toEqual(original.root);
 });
 
+it('keeps unmapped reasons unquoted on one line', async () => {
+  const {B,capture} = boot('One','.card {color:red}');
+  const doc = JSON.parse(JSON.stringify(await capture()));
+  doc.root.style.color = 'blue';
+  doc.redesign.rules[0].reason = '  the stylesheet\r\nis on\u2028another\torigin  ';
+  expect(B.buildRequest(doc,['card.html','card.json'])).toContain('rule ".card" unmapped: the stylesheet is on another origin)');
+});
+
 it('Send to AI maps the winner for each CSS property', async () => {
   const map = Buffer.from(JSON.stringify({version:3,sources:['src/card.css'],names:[],mappings:'AACA'})).toString('base64');
   const {B,capture} = boot('One','.card {color:red}\n#card {opacity:.9}\n/*# sourceMappingURL=data:application/json;base64,'+map+' */');
@@ -1259,7 +1267,7 @@ it('Send to AI maps the winner for each CSS property', async () => {
     The original snapshot covers a single viewport of 1024px. Preserve responsive behaviour outside explicit overrides.
     Snapshot limits: Unmapped rules: 1.
     1 changed node, 1 unchanged. Positions are zero-based.
-    - s1 | "#card" classes ["card"] markup "not found — agnt is not connected" | base color "rgb(255, 0, 0)" → "blue" (captured from rule ".card" @ "src/card.css:2"), base opacity "0.9" → "0.4" (captured from rule "#card" unmapped: "no source mapping at the rule on that line")"
+    - s1 | "#card" classes ["card"] markup "not found — agnt is not connected" | base color "rgb(255, 0, 0)" → "blue" (captured from rule ".card" @ "src/card.css:2"), base opacity "0.9" → "0.4" (captured from rule "#card" unmapped: no source mapping at the rule on that line)"
   `);
 });
 

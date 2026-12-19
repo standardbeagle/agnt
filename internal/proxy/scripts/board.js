@@ -1665,6 +1665,7 @@
         ed.launchObserver.observe(bug, { attributes: true, attributeFilter: ['style'] });
       }
       window.addEventListener('resize', fitProperties);
+      if (ed.onPage) window.addEventListener('scroll', checkPropertiesOverlap, true);
       fitProperties();
     }
   }
@@ -1681,6 +1682,7 @@
   function dropView() {
     if (ed.launchObserver) ed.launchObserver.disconnect();
     window.removeEventListener('resize', fitProperties);
+    window.removeEventListener('scroll', checkPropertiesOverlap, true);
     if (ed.editing) ed.editing(false, true);
     var spot = ed.spot, shell = ed.shell, fit = ed.dockFit;
     ed.spot = ed.shell = ed.dockFit = null;
@@ -2019,6 +2021,7 @@
         window.removeEventListener('pointermove', move, true);
         window.removeEventListener('pointerup', up, true);
         window.removeEventListener('pointercancel', up, true);
+        if (ed && ed.onPage && box === ed.panels.props) checkPropertiesOverlap();
       }
       window.addEventListener('pointermove', move, true);
       window.addEventListener('pointerup', up, true);
@@ -2044,13 +2047,31 @@
     syncDock();
   }
 
+  function checkPropertiesOverlap() {
+    if (!ed || !ed.onPage || !ed.doc.redesign) return;
+    var box = ed.panels.props, frame = ed.frames && ed.frames[0];
+    if (!box.hidden && frame && frame.frame.isConnected && intersectsPanel(box, frame.frame.getBoundingClientRect())) {
+      clearOfSelection();
+    }
+  }
+
+  function intersectsPanel(box, r) {
+    var b = box.getBoundingClientRect();
+    return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+  }
+
   // clearOfSelection moves the properties to the other side when they would
   // cover the selected element, unless the user put them where they are.
   function clearOfSelection() {
     var box = ed.panels && ed.panels.props;
     var f = ed.frames && ed.frames[0], x = f && f.ids[ed.selected];
-    if (!box || box.hidden || box.hasAttribute('data-moved') || !x || window.innerWidth <= 720) return;
+    if (!box || box.hidden || !f || !f.frame.isConnected) return;
+    if (!ed.doc.redesign && (!x || window.innerWidth <= 720)) return;
     var r = (ed.doc.redesign ? f.frame : x).getBoundingClientRect(), w = box.offsetWidth + 12, vw = window.innerWidth;
+    if (box.hasAttribute('data-moved')) {
+      if (!ed.doc.redesign || !intersectsPanel(box, r)) return;
+      box.removeAttribute('data-moved');
+    }
     var rightClear = r.right <= vw - w, leftClear = r.left >= w;
     var left = !rightClear && leftClear && (!ed.panels.blocks || ed.panels.blocks.hidden) && ed.panels.more.hidden;
     box.style.left = left ? '12px' : 'auto';
@@ -2063,18 +2084,44 @@
     var top = ceiling;
     // A full-width component leaves no side gutter. Use the larger
     // vertical gap and keep the bottom dock clear.
+    if (vw <= 720) {
+      // The narrow layout pins Properties to the bottom with !important.
+      if (intersectsPanel(box, r)) dockProperties();
+      return;
+    }
     if (!rightClear && !left) {
       var below = floor - r.bottom - 12, above = r.top - ceiling - 12;
       // Leave 240px of content after the draggable header and borders.
       var minimum = 244 + box.querySelector('.ph').offsetHeight;
+      // A centred component can split enough free space into two short
+      // gaps. Move it only as far as needed and measure the actual result:
+      // document edges, sticky positioning and scroll snapping can clamp it.
+      if (Math.max(above, below) < minimum && r.height + minimum + 12 <= floor - ceiling) {
+        var up = Math.ceil(minimum - below), down = Math.ceil(minimum - above);
+        var delta = down <= up && window.scrollY >= down ? -down : up;
+        window.scrollBy({ top: delta, behavior: 'instant' });
+        r = f.frame.getBoundingClientRect();
+        below = floor - r.bottom - 12;
+        above = r.top - ceiling - 12;
+      }
       if (below >= above && below >= minimum) top = Math.max(ceiling, r.bottom + 12);
       else if (above >= minimum) {
         top = ceiling;
         floor = Math.min(floor, r.top - 12);
+      } else {
+        dockProperties();
+        return;
       }
     }
     box.style.top = top + 'px';
     box.style.maxHeight = Math.max(0, floor - top) + 'px';
+
+    // Finish dock and spot callbacks before replacing their view.
+    function dockProperties() {
+      Promise.resolve().then(function() {
+        if (ed && ed.onPage && ed.panels.props === box && !box.hidden) goFull();
+      });
+    }
   }
 
   function buildDock() {
@@ -3875,18 +3922,23 @@
         ' classes ' + JSON.stringify(p.classes) + (markup ? ' markup ' + quote(markup) :
           p.markupOmission && p.markupOmission !== 'proxy has no project directory' ? ' markup omitted: ' + quote(p.markupOmission) : '');
     }
+    function reasonLine(reason, fallback) {
+      var line = typeof reason === 'string' && reason.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').trim();
+      if (!line) return fallback;
+      return line.length > 160 ? line.slice(0, 157) + '… (full reason in JSON)' : line;
+    }
     function sourceFor(id, property) {
       var p = meta.provenance[id], ref = p.sources && p.sources[property];
       if (ref === 'inline') return 'inline style';
       if (typeof ref !== 'number' || p.rules.indexOf(ref) < 0) {
-        return 'unmapped: ' + (typeof ref === 'string' ? quote(ref) : 'no verified winning declaration');
+        return 'unmapped: ' + reasonLine(ref, 'no verified winning declaration');
       }
       var rule = meta.rules[ref];
       if (!rule) throw new Error('Missing source rule for ' + id + '.');
       return 'rule ' + quote(rule.selector) + (rule.conditions ? ' ' + quote(rule.conditions) : '') +
         (rule.line && rule.source && rule.source !== 'unmapped' ? ' @ ' + quote(rule.source + ':' + rule.line) :
           rule.source === 'unmapped: did not finish within 15s' ? ' ' + rule.source :
-            ' unmapped: ' + (rule.reason ? quote(rule.reason) : 'no source location')) +
+            ' unmapped: ' + reasonLine(rule.reason, 'no source location')) +
         (rule.originalSelector && rule.originalSelector !== rule.selector ?
           (rule.module ? ' CSS module ' : ' original selector ') + quote(rule.originalSelector) : '') +
         (rule.nestedLine ? ' nested rule ' + quote(rule.nestedLine.trim()) : '');
