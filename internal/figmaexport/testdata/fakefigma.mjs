@@ -99,6 +99,9 @@ function lookup(id) {
           throw Error('illegal FILL')
         if (v === 'HUG' && n.type !== 'TEXT' && (!n.layoutMode || !n.children.length)) throw Error('illegal HUG')
       }
+      // Seen live: Figma turns a HUG track that carries a value into FIXED.
+      if (/^grid(Row|Column)Sizes$/.test(k))
+        v = v.map(t => (t.type === 'HUG' && 'value' in t ? { type: 'FIXED', value: t.value } : t))
       n[k] = v
       return true
     }

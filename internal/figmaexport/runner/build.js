@@ -123,8 +123,10 @@ function make(p, parent) {
     if (l.mode === 'GRID') {
       set('gridColumnCount', l.cols.length)
       set('gridRowCount', l.rows.length)
-      set('gridColumnSizes', l.cols)
-      set('gridRowSizes', l.rows)
+      // A HUG track sent with a value comes back FIXED.
+      const tracks = list => list.map(t => (t.type === 'HUG' ? { type: 'HUG' } : t))
+      set('gridColumnSizes', tracks(l.cols))
+      set('gridRowSizes', tracks(l.rows))
     }
     for (const [k, v] of Object.entries(l)) {
       if (['mode', 'cols', 'rows'].includes(k)) continue
@@ -136,6 +138,11 @@ function make(p, parent) {
   set('rotation', p.rotation)
   if (t) set('textAutoResize', t.textAutoResize)
   for (const child of p.children || []) make(child, n)
+  if (l?.mode === 'GRID')
+    for (const [k, want] of [['gridColumnSizes', l.cols], ['gridRowSizes', l.rows]]) {
+      const got = n[k].map(t => t.type).join(' ')
+      if (got !== want.map(t => t.type).join(' ')) errors.push([p.id, k, 'Figma kept ' + got])
+    }
   if (p.open) {
     set('layoutSizingHorizontal', 'FIXED')
     set('layoutSizingVertical', 'FIXED')

@@ -217,6 +217,20 @@ it('translation keeps the measured position and skew is reported', () => {
   expect(p.root.children[0].x).toBe(10);
   expect(p.limits.filter((l) => l.tier === 'does not map').map((l) => l.planNode)).toEqual(['s3']);
 });
+it('auto tracks fill the space the browser gives them and hug otherwise', () => {
+  const cols = (used, authored, css = {}) => {
+    const root = el({ display: 'grid', 'grid-template-columns': used, 'justify-content': 'normal', ...css }, [el()]);
+    root.declared = { 'grid-template-columns': { value: authored } };
+    const p = plan(root);
+    return [p.root.layout.cols, p.limits.filter((l) => l.property === 'grid-template-columns').length];
+  };
+  const flex = (value) => ({ type: 'FLEX', value });
+  expect(cols('40px 80px', '40px auto')).toEqual([[{ type: 'FIXED', value: 40 }, flex(1)], 0]);
+  expect(cols('60px 40px', 'auto auto')).toEqual([[flex(60), flex(40)], 1]);
+  expect(cols('80px 20px', '1fr auto')).toEqual([[flex(1), { type: 'HUG', value: 20 }], 0]);
+  expect(cols('20px', 'auto', { 'justify-content': 'start' })).toEqual([[{ type: 'HUG', value: 20 }], 0]);
+  expect(cols('20px', 'auto', { display: 'inline-grid' })).toEqual([[{ type: 'HUG', value: 20 }], 0]);
+});
 it('keeps unequal flex grid tracks, grid spans and gap bindings', () => {
   const root = el(
     { display: 'grid', 'grid-template-columns': '40px 80px', 'grid-template-rows': '20px', 'column-gap': '12px' },

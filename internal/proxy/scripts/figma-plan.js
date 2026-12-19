@@ -740,11 +740,37 @@
         if (t.endsWith('fr')) return { type: 'FLEX', value: px(t) };
         if (/^(auto|min-content|max-content)$/.test(t)) {
           intrinsic = intrinsic || t !== 'auto';
-          return { type: 'HUG', value: used[i] || 0 };
+          return { type: 'HUG', value: used[i] || 0, stretch: t === 'auto' };
         }
         if (!t.endsWith('px')) fixed = true;
         return { type: 'FIXED', value: t.endsWith('px') ? px(t) : used[i] };
       });
+      // Auto tracks share the space that is left over, unless an fr track takes it.
+      var cols = key === 'columns';
+      var size = authored(n, cols ? 'width' : 'height') || 'auto';
+      var grows =
+        /^(?:normal|stretch)?$/.test(edgeName(n.css[cols ? 'justify-content' : 'align-content'])) &&
+        (cols ? n.css.display !== 'inline-grid' || size !== 'auto' : size !== 'auto') &&
+        !result.some(function (t) {
+          return t.type === 'FLEX';
+        });
+      var autos = result.filter(function (t) {
+        return t.stretch;
+      });
+      autos.forEach(function (t) {
+        delete t.stretch;
+        if (!grows) return;
+        t.type = 'FLEX';
+        t.value = autos.length > 1 ? t.value || 1 : 1;
+      });
+      if (grows && autos.length > 1)
+        limit(
+          n,
+          k,
+          'Kept the current proportions',
+          'The browser sizes these tracks from their contents before it shares the space',
+          raw || 'auto'
+        );
       if (intrinsic) limit(n, k, 'HUG', 'Figma measures the contents differently', raw || 'auto');
       if (fixed) limit(n, k, 'FIXED', 'Figma cannot calculate this track size');
       return result;
