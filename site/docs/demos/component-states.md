@@ -18,12 +18,12 @@ sealed, throwaway browser.
 <DemoVideo
   src="/video/component-states.webm"
   poster="/img/component-states-poster.webp"
-  label="Demo: Kiln's component library looks finished; agnt's design library crawls it with state rendering on, shows the Button matrix of every variant and state, and reports three findings: no visible keyboard focus, a hover that drops text contrast to 1.8 to 1, and a hover rule that never matches. Claude fixes the focus rule and the ghost hover colour and rechecks just those two findings; the matrix renders again with focus rings and readable hover text." />
+  label="Demo: Kiln's component library looks finished; agnt's design library crawls it with state rendering on, shows the Button matrix of every variant and state, and reports three findings: no visible keyboard focus, a hover that drops text contrast to 1.8 to 1, and a hover rule that was never tested. Claude fixes the focus rule and the ghost hover colour and rechecks just those two findings; the matrix renders again with focus rings and readable hover text." />
 
 **At a glance**
 
 - **Problem:** A component library looks right in its default state, but its other states (hover, keyboard focus, disabled, variants) are never all looked at.
-- **Edge case:** A focus ring removed by one CSS rule, a hover colour that fails contrast, and a rule that can never match on the app's pages.
+- **Edge case:** A focus ring removed by one CSS rule, a hover colour that fails contrast, and a hover rule no example could test.
 - **agnt features:** The [design library](/features/design-library) with state rendering (`design_library {action: "crawl", states: true}`), the Matrix tab, findings, and a targeted `recheck`.
 - **Result:** Three findings, each naming the rule to change; after the fix, a recheck of just those two findings re-renders their states and both are resolved. The third, a review item, stays.
 
@@ -46,15 +46,15 @@ colours), each cell a real render. Cells with findings are marked by severity.
 
 **The findings.** No visible keyboard focus on any button
 (`.btn:focus{outline:none}`), the ghost button's hover text at 1.80:1 against
-the 4.5:1 minimum, and `.card .btn--link:hover`, which never matches on these
-pages because no link button sits inside a card. Each finding names the rule
+the 4.50:1 minimum, and `.card .btn--link:hover`, which was not tested
+because no link button sits inside a card on these pages. Each finding names the rule
 and the declaration to change.
 
 **The fix.** Claude swaps the focus rule for a `:focus-visible` ring, gives the
 ghost hover readable text, and calls `design_library {action: "recheck"}` for
 those two findings only. It re-renders just their states, and both are
 resolved. The matrix renders again with the rings and the hover text visible;
-the review item about the unmatched rule stays.
+the review item about the untested rule stays.
 
 ## How it's made
 

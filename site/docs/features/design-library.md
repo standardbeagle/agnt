@@ -63,28 +63,40 @@ Opt into isolated renders on a crawl. For a shorter first pass, add
 `family` filter on `states` selects results after rendering.
 
 ```text
-design_library {action: "crawl", states: true, wait_seconds: 600, timeout_seconds: 900}
+design_library {action: "crawl", states: true}
 design_library {action: "states", family: "button"}
 ```
 
-The default wait and timeout are each 300 seconds. Set `wait_seconds: 0`
-to return immediately. If the crawl is running, check `status` until it
-finishes and review `crawl.error` and `gaps`. The network is sealed during
-state changes. Each family gets up to 64 renders, with 600 across the crawl.
+The tool waits 300 seconds by default. Set `wait_seconds: 0` to return
+immediately. If the crawl is still running, check `status` until it
+finishes, then review `crawl.error` and `gaps`.
+
+### How state checks run
+
+State checks are opt-in. Pages load through the guarded, signed-out browser
+and can reach your app. The captured examples then render in a disposable
+browser with no network access. Each component gets up to 64 checks, with
+600 across the crawl.
+
+Allow about a second per check plus page loads. The example library with
+3 pages and 125 checks took 2 to 6 minutes. A crawl that renders states
+stops after 900 seconds by default, and other crawls and rechecks after 300.
+Set `timeout_seconds` to change that (maximum 1800). With `no_shots: true`
+the checks still run but save no previews, and a crawl removes stored ones.
 
 In **Components → Matrix**, look first at real variants and applicable core
 checks. These cover rest, hover, keyboard focus, disabled states and forced
 colours. An **isolated** result (`pure` in JSON) can reveal a failure.
 **Evidence** shows measurements and matched CSS. **Compare** crosses two
 conditions on one example. **Transitions** shows what changed between
-measured pairs.
+measured pairs, including normal against forced colours.
 
 The page inventory can be complete while synthetic combinations remain
 untested. The model multiplies real examples by modifier, interaction and
 media choices after exclusions. Some combinations may never occur.
 Removing a CSS condition can shrink the model while leaving the number of
-checks unchanged. Read the omission categories and expand **How we counted**
-to inspect unplanned pairs with forced colours.
+checks unchanged. Expand the line that counts synthetic combinations not
+tested to see which ones were left out and why.
 
 ### Findings catalogue
 
@@ -93,12 +105,12 @@ context. The `contract` field describes the evidence for each claim.
 
 | Finding | Severity | What to investigate |
 |---|---|---|
-| `contrast` | High | Text passes at rest but falls below 4.5:1, or 3:1 for large text, in the checked state. |
+| `contrast` | High | Text passes at rest but falls below 4.50:1, or 3.00:1 for large text, in the checked state. |
 | `no_visible_focus` | High | A Tab-reachable control shows no detected keyboard indicator. Check scripted or distant indicators. |
 | `forced_colours` | High | A visible focus difference disappears in emulated forced colours. |
 | `target_size` | Review | An interactive target is smaller than 24 CSS pixels on either axis. Check spacing and inline exceptions. |
 | `disabled_looks_enabled` | Review | The disabled and enabled controls look alike in the measured styles and pixels. |
-| `no_match` | Review | Tested examples lack the same ancestor, sibling or container. Check context counts and untested examples. |
+| `no_match` | Review | The rule was not tested in its context. Tested examples lack the same ancestor, sibling or container. Check context counts and untested examples. |
 | `rule_no_effect` | Review | Matching a rule produced no measured change across the tested pairs. |
 | `declaration_no_effect` | Review | Removing a declaration produced no measured change. Check descendants and effects outside the preview. |
 | `off_system` | Review | A state introduces a value close to a system token. |
@@ -133,8 +145,9 @@ design_library {action: "states", family: "button"}
 
 To narrow verification, replace `family` with `finding` and a finding ID or
 list of IDs. The completed `recheck` reports the requested checks and their
-baselines. Read `states` for the family backlog. A previous resolution in
-`not_rechecked` stays separate from open work. Only contrast, focus
+baselines. `verification.summary` says in one sentence what was resolved
+and what is still open in the family. `open_findings_remaining` counts the
+backlog across the selected families. Only contrast, focus
 visibility, target size and selector matches have positive resolution
 tests. Review other kinds manually and repeat the crawl for a new inventory.
 
