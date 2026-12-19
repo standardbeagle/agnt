@@ -524,3 +524,48 @@ it('keeps the authored shorthand even if the destination already computes to tha
   t.se.undo();
   expect(b.style.padding).toBe('');
 });
+
+it('checks paste at the transition endpoint and restores the transition on failure', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  a.style.cssText = 'transition-property:opacity;transition-duration:5s;opacity:0.2';
+  const saved = a.getAttribute('style'), read = t.win.getComputedStyle;
+  t.win.getComputedStyle = (node,pseudo) => {
+    const css = read(node,pseudo);
+    if (node === a && a.style.opacity === '0.6' && a.style.transitionProperty !== 'none') {
+      const get = css.getPropertyValue.bind(css);
+      css.getPropertyValue = k => k === 'opacity' ? '0.2' : get(k);
+    }
+    return css;
+  };
+  api.paste([{property:'opacity',value:'0.6',computed:'0.2'}]);
+  expect(a.getAttribute('style')).toBe(saved);
+  expect(messages.at(-1)).toContain('target computes to 0.6');
+  api.paste([{property:'opacity',value:'0.6',computed:'0.6'}]);
+  expect(a.style.opacity).toBe('0.6');
+  expect(a.style.transitionProperty).toBe('opacity');
+});
+
+it('leaves running transitions alone', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  a.getAnimations = () => [{playState:'running', transitionProperty:'opacity'}];
+  const list = [{property:'opacity',value:'0.6',computed:'0.6'}];
+  api.paste(list);
+  expect(messages.at(-1)).toContain('wait for the running');
+});
+
+it('refuses a matching but frozen paste result', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  const list = [{property:'opacity',value:'0.6',computed:'0.6'}];
+  const read = t.win.getComputedStyle;
+  t.win.getComputedStyle = (node,pseudo) => {
+    const css = read(node,pseudo), get = css.getPropertyValue.bind(css);
+    if (node === a) css.getPropertyValue = k => k === 'opacity' ? '0.6' : get(k);
+    return css;
+  };
+  api.paste(list);
+  expect(messages.at(-1)).toContain('could not confirm');
+  expect(t.se.getChanges()).toEqual([]);
+});

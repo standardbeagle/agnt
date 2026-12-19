@@ -571,11 +571,20 @@
         updateAttachButton();
       },
       wins: declarationWins, chooseWidth: chooseWidth,
+      specificity: selectorSpecificity, declaration: readRuleDeclForProp,
       widthRules: function(el, prop, entries, visit) {
         return findWinningRuleForElement(el, prop, '', false, entries, visit).unreadable;
       },
       dragStrip: dragStrip, ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
+      sourceText: sourceText,
+      pauseTransitions: function(el, property) {
+        return pauseTransitions(el, property, transitionProperties(el));
+      },
+      probeWouldInterrupt: function(el, property) {
+        return probeWouldInterruptAnimation(el, property, transitionProperties(el));
+      },
+      ruleSentinels: ruleSentinels,
       scopeState: scopeState, forceToken: forceToken, rowStyle: rowStyle,
       baseSelector: function(selector) {
         return splitSelectorList(selector).every(function(part) { return !!selectorForScope(part.trim(), ''); });
@@ -621,10 +630,10 @@
       select: function(el) {
         reselectElement(el, safeGenerateSelector(el), generateXPath(el), captureElementScreenshot(el));
       },
-      queueMove: function(element, change, apply, restore, valid, repeat) {
+      queueMove: function(element, change, apply, restore, valid, repeat, sameItems) {
         repeatDrops.set(change, repeat);
         moveChecks.set(change, valid);
-        return queueRequests([{ element: element, change: change, apply: apply, restore: restore }]);
+        return queueRequests([{ element: element, change: change, apply: apply, restore: restore, sameItems: sameItems }]);
       },
       endCopyPreview: endMovePreview,
       previewChanged: notifyTransformMoved,
@@ -2947,7 +2956,11 @@
         if (!chosen || redesign.disabled) return;
         redesign.disabled = true;
         Promise.all([loadExtension('board-snapshot'), loadExtension('source').catch(function() { return null; })])
-          .then(function(parts) { return parts[0].capture(chosen, parts[1]); })
+          .then(function(parts) {
+            return parts[0].capture(chosen, parts[1], function(done, total) {
+              redesign.textContent = 'Mapping styles ' + done + ' of ' + total;
+            });
+          })
           .then(function(doc) {
             if (state.selectedElement !== chosen || !panel.isConnected) return;
             if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
@@ -2956,7 +2969,10 @@
           }).catch(function(err) {
             showNotice('warning', 'Redesign', err.message);
             if (state.selectedElement === chosen && panel.isConnected) extensionHost().showNotice(panel, err.message, true);
-          }).then(function() { redesign.disabled = false; });
+          }).then(function() {
+            redesign.textContent = 'Redesign this element';
+            redesign.disabled = false;
+          });
       });
       redesign.id = '__devtool-style-redesign-btn';
       redesign.title = 'Edit a static hi-fi copy in place at this window width';
@@ -5954,7 +5970,10 @@
     });
     try {
       var result = runToggleCheckOnRule(rule, property, value, priority, live, [], original);
-      return { effective: effective.concat(result.effective), losing: losing.concat(result.losing) };
+      // Inactive conditions and forced states use only the readable
+      // cascade. Never report those as a complete live check.
+      return { effective: effective.concat(result.effective), losing: losing.concat(result.losing),
+        partial: !!(effective.length || losing.length) };
     } finally {
       lifted.forEach(function(item) { setScopedValue(item.el, scope, property, item.value); });
     }
@@ -9720,6 +9739,14 @@
       }
       if (r.kind === 'text' && (!isInSelection(r.element) || !extensions.text)) {
         showNotice('warning', 'Nothing redone', 'Select the original text element first.');
+        return false;
+      }
+      if (r.kind === 'move' && !r.requests[0].sameItems()) {
+        excludedMoves.push(r.requests[0].change);
+        r.stale = true;
+        state.history.push(r);
+        updateAttachButton();
+        extensionHost().showNotice(state.panel, 'The list item changed. Move excluded. Drop again to confirm the position.');
         return false;
       }
       if (queueRequests(r.requests, true)) return true;
@@ -22802,10 +22829,12 @@
     for (var i = 0; i < pending.length; i++) {
       var re = pending[i];
       var effectiveSnaps = re.memberSnapshots || [];
+      var verifiedCount = undefined;
       if (runToggleAtAttach && re.targeted && !reviewOnly) {
         var matches = queryPageElements(re.resolvedSelector);
         if (matches.length) {
           var checked = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, matches, [], re.original);
+          if (!checked.partial) verifiedCount = checked.effective.length;
           re.losingMembers = checked.losing;
           effectiveSnaps = checked.effective.map(function(el) { return { element: el, selector: safeGenerateSelector(el) }; });
         }
@@ -22829,6 +22858,7 @@
         }
         if (liveMembers.length > 0) {
           var tRes = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, liveMembers, keepSet, re.original);
+          if (!tRes.partial) verifiedCount = tRes.effective.length;
           if (!reviewOnly && tRes.losing.length > 0) {
             // Attach rechecks every ledger. Never offer edits on a previous selection.
             if (!state.editTarget && re.scope === ruleScope() && liveMembers.length === state.selection.length && liveMembers.every(isInSelection)) {
@@ -22894,7 +22924,7 @@
         current: re.current,
         token: tokEl ? tokenFor(tokEl, re.current, re.property) : '',
         fontNote: re.fontNote, tracksNote: re.tracksNote, layersOff: re.layersOff, threeDNote: re.threeDNote,
-        overriddenBy: re.overrides.slice(0, 20), overriddenCount: re.overrides.length,
+        verifiedCount: verifiedCount, overriddenBy: re.overrides.slice(0, 20), overriddenCount: re.overrides.length,
         hiddenBase: re.hiddenBase, widths: re.widths, overriddenAt: re.overriddenAt, seenAt: re.seenAt,
         source: re.source, sourceMap: re.sourceMap
       });

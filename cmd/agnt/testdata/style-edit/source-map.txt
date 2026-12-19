@@ -1,5 +1,5 @@
 style-edit: #button
-  margin: 16px → 0px (base style) — revert the earlier change
+  margin: 16px → remove class m-4 (base style) — revert the earlier change
     rule: remove class m-4 from this element
   padding: 16px → 8px (base style) — revert the earlier change
     rule: swap class p-4 → p-2 on this element
@@ -9,9 +9,9 @@ style-edit: #button
     rule: remove the gap declaration you added in .card
   clip-path: none → circle(50%) (base style)
     rule: no base rule sets it; add one for this element
-  padding: 4px → 0px (base style) — revert the earlier change
+  padding: 4px → remove the added declaration (base style) — revert the earlier change
     rule: remove the padding declaration you added for this element
-  color: blue → red (:hover) — revert the earlier change
+  color: blue → remove the added declaration (:hover) — revert the earlier change
     rule: remove the color declaration you added for this element
   margin: 12px → 6px (base style) — revert the earlier change
     rule: restore margin: 6px for this element

@@ -978,3 +978,29 @@ it('refuses a changed target between comparison frames without restoring stale a
   expect(el.style.opacity).toBe('0.5');
   expect(el.className).toBe('p-4');
 });
+
+it.each([[':hover','hover:p-6'],['@media (min-width:768px)','md:p-6']])(
+  'adds a proven %s utility over an existing base without swapping it', async (scope,add) => {
+    const {se,el} = await boot(utilities.replace('.p-4{', '.hover\\:p-6:hover{padding:24px}.p-4{'),'p-4');
+    se.open(el);
+    se.setScope(scope);
+    // jsdom ignores @media in computed style. Mirror the active preview
+    // only until the class comparison replaces it with the real utility.
+    if (scope.startsWith('@media')) {
+      const mirror = el.ownerDocument.getElementById('__devtool_jsdom_layer');
+      mirror.textContent += '[class="p-4"] { padding:24px }';
+      Object.defineProperty(mirror.sheet,'ownerNode',{value:mirror});
+    }
+    se.editProperty('padding','24px');
+    const change = se.attachChanges().changes[0];
+    expect(change.source.base).toBe(true);
+    expect(change.sourceMap,change.sourceMap.reason).toMatchObject({kind:'class-add',add});
+    expect(el.className).toBe('p-4');
+  });
+
+it('rejects a stale base flag before suggesting a scoped addition', async () => {
+  const {api,se,el} = await boot(utilities,'p-4');
+  const scope = '@media (min-width:768px)';
+  const source = {...se.authoredSource(el,'padding','',scope),base:false};
+  expect(api.batch()({property:'padding',scope,current:'24px',source},el).reason).toContain('authored rule changed');
+});

@@ -718,6 +718,7 @@ type styleChange struct {
 	RenderedAt      string          `json:"renderedAt,omitempty"`
 	HiddenBase      bool            `json:"hiddenBase,omitempty"`
 	OverriddenBy    []styleOverride `json:"overriddenBy,omitempty"`
+	VerifiedCount   *int            `json:"verifiedCount,omitempty"`
 	OverriddenCount int             `json:"overriddenCount,omitempty"`
 	OverriddenAt    string          `json:"overriddenAt,omitempty"`
 	// SeenAt is the px width the edit was made at in the responsive frame (§4).
@@ -930,6 +931,10 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 			if b, err := json.Marshal(m); err == nil && json.Unmarshal(b, &sm) == nil {
 				sc.SourceMap = &sm
 			}
+		}
+		if n, ok := cm["verifiedCount"].(float64); ok {
+			v := int(n)
+			sc.VerifiedCount = &v
 		}
 		if n, ok := cm["overriddenCount"].(float64); ok {
 			sc.OverriddenCount = int(n)

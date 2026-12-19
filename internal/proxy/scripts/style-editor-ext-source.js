@@ -786,7 +786,7 @@
           var style = ctx.rule.style;
           var cls = single(ctx.writtenSelector, pseudo);
           if (!cls || ctx.parentSelector) return;
-          if (!from && el.classList.contains(cls) && (style.getPropertyValue(prop) ||
+          if (!from && (!source.base || contextOf(ctx) === context) && el.classList.contains(cls) && (style.getPropertyValue(prop) ||
               host.shorthands(prop).concat(host.longhands[prop] || []).some(function(k) {
                 return style.getPropertyValue(k);
               }))) existing = true;
@@ -831,7 +831,7 @@
           var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
             classes: Array.prototype.slice.call(el.classList), value: target.value };
           if (from) { result.from = name; result.to = target.name; }
-          else { result.add = target.name; result.reason = 'no class sets ' + prop; }
+          else { result.add = target.name; result.reason = 'no class sets ' + prop + (source.base ? ' in ' + ch.scope : ''); }
           // Each mapping pass owns its slots. Keep Attach pending until
           // every candidate for this element can be tried together.
           if (!slot) return then(checkClass([edit], rules, stopped), function(error) { return error || result; });
@@ -861,7 +861,6 @@
         if (!rule) {
           if (!el || !el.isConnected) return miss('the element is no longer available');
           if (source.unreadable) return miss('the browser cannot read all stylesheets to verify the winning rule');
-          if (source.base) return miss('there is no rule for the edited scope');
           if (!source.selector && !source.none) return miss('the authored rule is unavailable');
           // The page's own style attribute has no stylesheet location: the
           // value comes from whatever renders the element's markup.
@@ -870,11 +869,12 @@
           }
           var live = host.authored(el, ch.property, '', ch.scope === 'inline' ? '' : ch.scope);
           if (source.none && live.none) return utility(ch, el, null, pseudo, slot);
-          if (!live._rule || live.selector !== source.selector || live.media !== source.media ||
+          if (!live._rule || !!live.base !== !!source.base || live.selector !== source.selector || live.media !== source.media ||
               live.layer !== source.layer || live.supports !== source.supports ||
               live.container !== source.container || live.nestedIn !== source.nestedIn ||
               live.sheet !== source.sheet || live.value !== source.value || live.important !== source.important ||
               live.via !== source.via) return miss('the authored rule changed or is unavailable');
+          if (source.base) return utility(ch, el, null, pseudo, slot);
           rule = live._rule;
         }
         var ctx = byRule.get(rule);

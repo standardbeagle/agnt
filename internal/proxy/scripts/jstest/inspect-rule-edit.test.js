@@ -1004,6 +1004,7 @@ describe('E7b: In-place rule edits', () => {
     expect(result.losingMembers.map(el => el.id)).toEqual(['c6']);
     attach(t);
     expect(t.attached[0].data.unreadable).toBe(1);
+    expect(t.attached[0].data.changes[0]).toMatchObject({verifiedCount:2,overriddenCount:1});
     expect(t.attached[0].data.members.map(m => m.id)).toEqual(['c1', 'c2']);
   });
 
@@ -1132,6 +1133,7 @@ describe('E7b: In-place rule edits', () => {
     t.se.setScope('base');
     t.se.attachStyleEdits();
     expect(t.attached[0].data).toMatchObject({ scope: ':hover', matches: 2, selector: '.featured:hover' });
+    expect(t.attached[0].data.changes[0].verifiedCount).toBeUndefined();
   });
 
   it('resolves a nested subject before matching its pseudo-class', async () => {
@@ -1456,7 +1458,7 @@ describe('Scope picker', () => {
     t.panel().querySelector('#__devtool-style-attach-btn').click();
     t.panel().querySelector('[data-review-send]').click();
     expect(t.attached[0]).toMatchObject({type:'style-rule-edit',data:{selector:'.card',matches:6,
-      changes:[{property:'padding',overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}]}});
+      changes:[{property:'padding',verifiedCount:5,overriddenCount:1, overriddenBy:[{element:'#c6',selector:'#c6'}]}]}});
   });
 
   it('creates one preview rule, undoes declarations separately and places it after the winner', async () => {

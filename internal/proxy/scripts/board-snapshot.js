@@ -31,6 +31,7 @@
       }
       if (reason === 'container') return count + (plural ? ' rules inside container queries were' :
         ' rule inside a container query was') + ' not checked against this element.';
+      if (reason === 'uncertain cascade') return sentence('competing selector result', 'omitted because specificity could not be verified');
       if (reason === 'unreadable selector') return sentence('selector', 'not readable');
       if (reason === 'unresolved image') return sentence('image', 'left unresolved because its URL was missing or unsupported');
       if (reason === 'pseudo') return 'Generated content from ' + count +
@@ -66,8 +67,55 @@
       return clean.style;
     }
 
-    function capture(el, source) {
+    // Rank each matching selector separately. An unmatched ID in a
+    // selector list must not raise the specificity of the matching branch.
+    function contributingRules(element, style, computed, rules, note) {
+      // A captured shorthand is a serialization of the winning longhands.
+      // Scoring it separately would keep a completely overridden reset.
+      var properties = new Set();
+      Object.keys(style).concat(Object.keys(computed)).forEach(function(key) {
+        var name = key.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
+        (host.longhands[name] || [name]).forEach(function(p) { properties.add(p); });
+      });
+      var winners = Object.create(null), uncertain = new Set();
+      function consider(ctx, selector) {
+        var spec = ctx && host.specificity(selector);
+        properties.forEach(function(p) {
+          var decl = host.declaration(ctx ? ctx.rule : element, p);
+          if (!decl) return;
+          var candidate = { ctx: ctx, spec: spec, inline: !ctx, important: decl.important,
+            layers: ctx && ctx.layers, order: ctx && ctx.order };
+          // Inspect's specificity counter approximates functional and
+          // escaped selectors. Do not break a tie on that approximation.
+          candidate.complex = ctx && (ctx.parentSelector || /[\\(]/.test(selector));
+          var previous = winners[p];
+          if (previous && previous.ctx !== ctx && !previous.inline && (previous.complex || candidate.complex)) {
+            uncertain.add(p);
+          }
+          if (host.wins(candidate, previous)) winners[p] = candidate;
+        });
+      }
+      consider(null);
+      rules.forEach(function(ctx) {
+        if (!ctx.conditionsActive || ctx.inContainer) return;
+        host.splitSelectors(ctx.resolvedSelector).forEach(function(part) {
+          var matches;
+          try { matches = element.matches(part.trim()); }
+          catch (e) { note('unreadable selector'); return; }
+          if (matches) consider(ctx, part.trim());
+        });
+      });
+      var used = new Set();
+      properties.forEach(function(p) {
+        if (uncertain.has(p)) note('uncertain cascade');
+        else if (winners[p]) used.add(winners[p].ctx);
+      });
+      return rules.filter(function(ctx) { return used.has(ctx); });
+    }
+
+    function capture(el, source, progress) {
       var notes = Object.create(null), count = 0, pending = [], matched = new Map();
+      var unfinished = new Set();
       var meta = { viewportWidth: window.innerWidth, provenance: {}, rules: [], unresolved: [] };
       var target = place.componentTarget(el, 'replace');
       function note(reason) { notes[reason] = (notes[reason] || 0) + 1; }
@@ -104,13 +152,20 @@
         var rule = { selector: ctx.resolvedSelector, conditions: ctx.conditionText, source: 'unmapped' };
         var index = meta.rules.push(rule) - 1;
         matched.set(ctx, index);
-        if (locate) pending.push(Promise.resolve().then(function() { return locate(ctx); }).then(function(hit) {
-          if (hit && hit.file && hit.line) {
-            rule.source = hit.file;
-            rule.line = hit.line;
-            rule.column = hit.column;
-          }
-        }).catch(function() { /* Explicitly unmapped above. */ }));
+        if (locate) {
+          unfinished.add(rule);
+          pending.push(Promise.resolve().then(function() { return locate(ctx); }).catch(function() {
+            return null;
+          }).then(function(hit) {
+            if (!unfinished.delete(rule)) return;
+            if (hit && hit.file && hit.line) {
+              rule.source = hit.file;
+              rule.line = hit.line;
+              rule.column = hit.column;
+            }
+            if (progress) progress(pending.length - unfinished.size, pending.length);
+          }));
+        }
         return index;
       }
 
@@ -138,14 +193,9 @@
           var path = host.safeGenerateSelector(element);
           if (!path) throw new Error('Cannot record a selector for ' + element.localName + '.');
           var prov = meta.provenance[n.id] = { selector: path, classes: Array.prototype.slice.call(element.classList), rules: [] };
-          scan.rules.forEach(function(ctx) {
-            if (!ctx.conditionsActive || ctx.inContainer) return;
-            try {
-              if (element.matches(ctx.resolvedSelector)) prov.rules.push(ruleIndex(ctx));
-            } catch (e) { note('unreadable selector'); }
-          });
           n.staticNode = true;
           n.style = styles(css, parent && parent.css, note, prov);
+          prov.rules = contributingRules(element, n.style, prov.computed, scan.rules, note).map(ruleIndex);
           if (element.localName === 'img') {
             n.kind = 'image';
             n.text = element.alt;
@@ -176,7 +226,19 @@
       doc.target = target;
       doc.redesign = meta;
       meta.baseline = doc.root;
-      return Promise.all(pending).then(function() {
+      var timer, mapped = Promise.all(pending);
+      if (pending.length) {
+        if (progress) progress(0, pending.length);
+        mapped = Promise.race([mapped, new Promise(function(resolve) {
+          timer = window.setTimeout(function() {
+            unfinished.forEach(function(rule) { rule.source = 'unmapped: did not finish within 15s'; });
+            unfinished.clear();
+            resolve();
+          }, 15000);
+        })]);
+      }
+      return mapped.then(function() {
+        window.clearTimeout(timer);
         checkTarget();
         var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
         meta.summary = 'Static snapshot at ' + meta.viewportWidth + 'px.' +

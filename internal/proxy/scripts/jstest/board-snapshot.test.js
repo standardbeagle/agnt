@@ -23,7 +23,7 @@ function boot(html = 'One', css = '') {
   w.eval(shipped('style-editor-ext-source.js'));
   w.eval(shipped('board-snapshot.js'));
   return {w, d, card, main, B: w.__devtool_board, P: w.__devtool_board_place,
-    capture: async () => api['board-snapshot'].capture(card, api.source)};
+    capture: async (source = api.source, progress) => api['board-snapshot'].capture(card, source, progress)};
 }
 
 it('imports inert semantic frames and mixed text, with safe typed images only', async () => {
@@ -821,4 +821,48 @@ it('refuses a stale edit, prevents edits outside Redesign and checks the board b
   expect(ordinary.querySelector('[contenteditable]')).toBeNull();
   B.select(doc.root.children[1].id);
   expect(ordinary.textContent).not.toContain('Replace image');
+});
+
+it('maps only winners for captured properties including a contributing reset', async () => {
+  const {card,capture} = boot('One',
+    '*, ::before, ::after { color:green; cursor:pointer } .card {color:red} #card {color:blue} ' +
+    '* {padding:5px} article {opacity:0.5} .card {background-image:url(/bg)}');
+  card.style.opacity = '0.8';
+  const locate = vi.fn();
+  const {redesign} = await capture({batch: () => ({locationFor:locate})});
+  expect(redesign.rules.map(r => r.selector)).toEqual(['#card','*']);
+  expect(locate).toHaveBeenCalledTimes(2);
+});
+
+it('drops fully overridden shorthands and flags uncertain specificity', async () => {
+  const {capture} = boot('One', '* {padding:3px;color:red} :where(#card) {color:blue} ' +
+    '.card {padding-top:1px;padding-bottom:2px;padding-left:4px;padding-right:5px}');
+  const {redesign} = await capture();
+  expect(redesign.rules.map(r => r.selector)).toEqual(['.card']);
+  expect(redesign.summary).toContain('specificity could not be verified');
+});
+
+it('reports progress and expires only unfinished mappings after one 15s deadline', async () => {
+  const {capture,w,B} = boot('One', '.card {color:red} #card {padding:4px}');
+  let finish, expire;
+  const progress = vi.fn(), timer = w.setTimeout;
+  w.setTimeout = (fn,ms) => {
+    if (ms === 15000) { expire = fn; return 99; }
+    return timer(fn,ms);
+  };
+  const pending = capture({batch: () => ({locationFor: ctx => ctx.resolvedSelector === '.card' ?
+    {file:'ok.css',line:4} : new Promise(resolve => { finish = resolve; })})},progress);
+  await tick();
+  expect(progress).toHaveBeenCalledWith(1,2);
+  expire();
+  const doc = await pending, {redesign} = doc;
+  expect(redesign.rules[0]).toMatchObject({source:'ok.css',line:4});
+  expect(redesign.rules[1].source).toBe('unmapped: did not finish within 15s');
+  finish({file:'late.css',line:8});
+  await tick();
+  expect(redesign.rules[1].line).toBeUndefined();
+  expect(progress).toHaveBeenCalledTimes(2);
+  const edited = JSON.parse(JSON.stringify(doc));
+  edited.root.style.paddingTop = '8px';
+  expect(B.buildRequest(edited,['card.json','card.html'])).toContain('"#card" @ unmapped: did not finish within 15s');
 });

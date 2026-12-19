@@ -3563,7 +3563,8 @@
         var r = meta.rules && meta.rules[i];
         if (!r || !r.selector) throw new Error('Missing matched rule ' + i + ' for node ' + id + '.');
         return JSON.stringify(r.selector) + (r.conditions ? ' ' + JSON.stringify(r.conditions) : '') + ' @ ' +
-          (r.source && r.source !== 'unmapped' && r.line ? JSON.stringify(r.source + ':' + r.line) : 'unmapped');
+          (r.source && r.source !== 'unmapped' && r.line ? JSON.stringify(r.source + ':' + r.line) :
+            r.source === 'unmapped: did not finish within 15s' ? r.source : 'unmapped');
       });
       return JSON.stringify(p.selector) + (p.childIndex == null ? '' : ' child ' + p.childIndex) +
         ' classes ' + JSON.stringify(p.classes) + ' rules ' + (rules.join(', ') || 'none recorded');

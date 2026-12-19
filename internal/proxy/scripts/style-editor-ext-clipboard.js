@@ -91,6 +91,7 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     var pseudo = host.scopeState(scope);
     if (!el.isConnected || !(el instanceof HTMLElement)) return 'target is not a connected HTML element';
     if (!active(el, scope)) return 'target query is inactive';
+    if (host.probeWouldInterrupt(el, p)) return 'wait for the running animation or transition to finish';
     if (pseudo.indexOf('::') === 0 && /^(none|normal|)$/.test(host.rowStyle(el).content || '')) return 'target has no ' + pseudo;
     if (scope === 'inline' && host.keyframeBlocked(el, p)) return 'important declaration';
     if (scope === 'inline' && !el.style.getPropertyValue(p) && components.some(function(k) {
@@ -151,6 +152,9 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
         targets.forEach(function(el) {
           var oid = el.getAttribute(host.oidAttribute);
           if (!oid && scope !== 'inline') restore.push(function() { el.removeAttribute(host.oidAttribute); });
+          list.forEach(function(edit) {
+            if (!/^transition(?:-|$)/.test(edit.property)) restore.push(host.pauseTransitions(el, edit.property));
+          });
           var before = el.getAttribute('style');
           if (scope === 'inline') restore.push(function() {
             if (before === null) el.removeAttribute('style');
@@ -174,6 +178,20 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
           var actual = computed(cs, p);
           if (!actual) return 'target computed value unavailable';
           if (actual !== edit.computed) return 'target computes to ' + actual + ', source was ' + edit.computed;
+          // An in-flight value can equal the source even when the declaration
+          // loses. Confirm that the same write path can move the computed value.
+          if (/^transition(?:-|$)/.test(p)) return;
+          function write(value) {
+            if (scope === 'inline') el.style.setProperty(p, value);
+            else host.setScoped(el, scope, p, value);
+          }
+          var responds = host.ruleSentinels(p, edit.value).some(function(value) {
+            write(value);
+            var measured = computed(host.rowStyle(el), p);
+            return measured && measured !== actual;
+          });
+          write(edit.value);
+          if (!responds) return 'could not confirm the pasted declaration wins';
         });
       } finally {
         restore.reverse().forEach(function(undo) { undo(); });

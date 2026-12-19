@@ -1,11 +1,12 @@
 style-rule-edit: .card (styles 12 elements; the user chose to change the rule)
-  note: 2 cross-origin stylesheets could not be read; the change was verified on the page
+  note: 2 cross-origin stylesheets could not be read. Their declarations are unverified.
   rule: .card in /styles.css (inside @layer components) (inside @supports (display: grid))
   selected (3):
     #c1 <div id="c1" class="card featured"> "Card one"
     #c2 <div id="c2" class="card"> "Card two"
     #c3 <div id="c3" class="card"> "Card three with a very long heading text…"
   padding: 4px → 20px
+    verified on 3 of 4 checked elements
     not applied on: #c6 (#c6 wins, /styles.css)
     token: the new value equals var(--space-5) (20px, :root in /tokens.css), var(--pad) (20px, :root in /tokens.css) and var(--spacing) (20px, :root in /tokens.css); pick the one that names this use
     rule: .card in /styles.css (inside @layer components) (inside @supports (display: grid)) sets padding: 4px

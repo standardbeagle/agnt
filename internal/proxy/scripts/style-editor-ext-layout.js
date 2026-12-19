@@ -381,7 +381,7 @@
             }
           }
           var size = item.node.getBoundingClientRect();
-          if (size.width !== saved.rect.width || size.height !== saved.rect.height) {
+          if (Math.abs(size.width - saved.rect.width) > 1 || Math.abs(size.height - saved.rect.height) > 1) {
             return 'the media placeholder cannot preserve its size';
           }
         }
@@ -483,6 +483,7 @@
           for (var i = 0; i < records.length; i++) {
             var record = records[i], name = record.attributeName;
             if (record.type === 'childList' && (record.target === old || record.target === parent)) return stale();
+            if (record.type === 'attributes' && record.target.contains(parent)) edited = true;
             if (!el.contains(record.target)) continue;
             if (record.target === el && (name === 'style' || name === 'data-devtool-oid' || name === host.forceAttribute)) {
               mirror(name);
@@ -601,20 +602,35 @@
       }
       function valid() {
         var nodes = Array.prototype.filter.call(parent.childNodes, function(child) { return child !== copy; });
-        return unchanged(old, sourceNodes) && (old === parent || unchanged(parent, targetNodes)) &&
+        return sameItems() && unchanged(old, sourceNodes) && (old === parent || unchanged(parent, targetNodes)) &&
           (anchor ? nodes.indexOf(anchor) : nodes.length) === position;
       }
       // Keep identity evidence out of the serialised change. A position
       // in the old list is never evidence of identity in the new one.
+      function keys(node) {
+        return JSON.stringify([node.localName, node.getAttribute('id'), node.getAttribute('data-key'),
+          node.getAttribute('data-id'), node.getAttribute('href')]);
+      }
+      // Compare the full original text, excluding our own text previews.
+      function sameItem(saved, node) {
+        return keys(node) === saved.keys && host.sourceText(node) === saved.text;
+      }
+      function sameItems() {
+        return keys(old) === sourceList.keys && keys(parent) === targetList.keys &&
+          sameItem(source, el) && (!neighbour || sameItem(neighbour, neighbour.node));
+      }
       function remember(node) {
         if (!node) return null;
         return { node: node, selector: selector(node).replace(/:nth-(?:child|of-type)\(\d+\)/g, ''),
-          text: node.textContent, tag: node.localName };
+          text: host.sourceText(node), keys: keys(node) };
       }
       var sourceList = remember(old), targetList = old === parent ? sourceList : remember(parent);
       var source = remember(el), neighbour = remember(before || list[index - 1]);
       function resolve(saved, within, role) {
         if (saved.node.isConnected) {
+          if (keys(saved.node) !== saved.keys || (within && !sameItem(saved, saved.node))) {
+            return refuse('Cannot drop again. The ' + role + ' now represents another item. Select it and drop again.');
+          }
           if (!within || saved.node.parentElement === within) return saved.node;
           return refuse('Cannot drop again. The ' + role + ' moved to another list.');
         }
@@ -622,8 +638,7 @@
         try { matches = document.querySelectorAll(saved.selector); }
         catch (err) { return refuse('Cannot drop again. The ' + role + ' selector is invalid.'); }
         var found = Array.prototype.filter.call(matches, function(node) {
-          return (!within || node.parentElement === within) && node.localName === saved.tag &&
-            node.textContent === saved.text && !own(node);
+          return (!within || node.parentElement === within) && sameItem(saved, node) && !own(node);
         });
         if (found.length !== 1) return refuse('Cannot drop again. ' + (found.length ? 'Multiple matches' : 'No match') +
           ' for the ' + role + ' by selector and text.');
@@ -649,7 +664,7 @@
           return refuse('The element is already in that position.');
         return move(item, dest, next, dropAcross);
       }
-      return host.queueMove(el, change, apply, restore, valid, repeat);
+      return host.queueMove(el, change, apply, restore, valid, repeat, sameItems);
     }
 
     function showAll() {

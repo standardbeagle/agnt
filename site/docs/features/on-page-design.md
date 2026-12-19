@@ -92,7 +92,7 @@ On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also f
 
 Select an image and choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
 
-**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. A matched rule shows its file and line when available. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
+**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. Inspect looks up file and line only for rules that win a captured property among the readable styles. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
 
 The request asks your AI to use the HTML as a visual reference and update the existing components, keeping behaviour, translation keys, Link components and design tokens. Press **Send** when ready.
 
@@ -259,7 +259,9 @@ one Undo restores the whole paste. If any property cannot be verified,
 Inspect lists the problems and leaves every destination unchanged. For
 example, grid tracks require a grid container. Inspect keeps shorthands
 as written and copies custom properties as text. Other values must compute
-the same way on both elements. A relative length can fail this check when
+the same way on both elements. Inspect pauses transitions while checking
+the destination. If a transition is running on the property, wait for it to
+finish and paste again. A relative length can fail this check when
 the elements use different font sizes. Copy again without those
 properties or choose a compatible selection.
 
@@ -421,7 +423,9 @@ copy at the destination. This protects lists that page scripts manage,
 even when Inspect can’t identify the framework. The copy has disabled
 controls without form names or associations, so submitting the form still
 sends each value once. Empty outlines stand in for media and embedded
-content to avoid loading or playing them twice.
+content to avoid loading or playing them twice. Inspect allows up to one
+pixel of size difference on each axis. If a destination style hides the copy,
+Inspect removes the preview and explains why.
 
 Inspect queues nothing when it can’t show the move accurately.
 
@@ -470,8 +474,10 @@ reorders items in either list, Inspect clears the preview and keeps the move
 queued. The copy reuses the original media sizes. Adding new media ends
 the preview. At **Attach**, Inspect checks both lists and the drop position.
 Replacing list items counts as a change even when the new items look
-identical. If either list or the drop position changed, Inspect skips the
-move. Choose **Drop again** in **CHANGED** to retry on the current list.
+identical. On Attach and Redo, Inspect also checks the item and its drop
+neighbour for changes to their keys, links or original text. This catches
+lists that reuse elements. If the item, list or drop position changed,
+Inspect skips the move. Choose **Drop again** in **CHANGED** to retry on the current list.
 Inspect checks the item, list and neighbour. If it cannot identify them
 uniquely, it explains why and leaves the move out.
 You can still undo that step. Open **CHANGED** and
@@ -533,13 +539,17 @@ style-edit: html > body > main > section > h1
   breakpoint. **hidden** warns when breakpoint rules
   override the base value across every width range. Inspect lists only the
   ranges you haven't edited for that property. Editing every winning
-  breakpoint clears the warning.
+  breakpoint clears the warning. A hidden base edit stays hidden while the
+  breakpoint rules win. Edit those rules to change the visible values.
 - **revert** asks the AI to remove a declaration it added or restore its
-  previous value. For a utility class, it asks the AI to undo the class change.
+  previous value. When removing a declaration, the arrow names the removal,
+  since the resulting value depends on the cascade. For a utility class, it asks the AI to undo the class change.
 - **not applied on** names the elements where another declaration wins.
   **unverified on** means Inspect could not confirm which declaration wins.
   For a live rule, Inspect briefly changes its value to check whether the
   browser follows it, even when another rule sets the same value.
+  If a stylesheet is unreadable, the message separates unverified source
+  details from the count of elements that passed the live check for each property.
 - With multiple inline stylesheets, Inspect numbers the page's `<style>`
   blocks in order. It also numbers repeated selectors within a block.
 - **selected (N)** lists selected elements for a rule edit. **matches (N)**
@@ -576,6 +586,8 @@ requires a Tailwind banner or `--tw-*` variable and only base rules or
 single-class rules for one property. A component with several properties
 in the same sheet rules out that fallback.
 
+A base declaration can stay in place when a verified variant such as
+`hover:p-6` or `md:p-6` reproduces the scoped edit.
 Tailwind only ships classes your source uses. Inspect cannot suggest a class
 until it appears in the page’s generated CSS. The new class must match the
 value, state, media queries and container queries, including container names

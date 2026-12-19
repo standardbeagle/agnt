@@ -4042,15 +4042,15 @@
   function revertRule(ch, target) {
     var src = ch.source;
     var m = ch.sourceMap;
-    if (m && m.kind === 'class-add') return 'remove class ' + m.add + ' from ' + target;
-    if (m && m.kind === 'class-swap') return 'swap class ' + m.to + ' → ' + m.from + ' on ' + target;
-    if (ch.restorePrevious) return 'restore ' + ch.property + ': ' + ch.current + ' for ' + target;
-    if (!src || (src.unreadable > 0 && !src.selector)) return '';
-    if (src.none || src.base) return 'remove the ' + ch.property + ' declaration you added for ' + target;
-    if (!src.selector) return '';
+    if (m && m.kind === 'class-add') return { current: 'remove class ' + m.add, guidance: 'remove class ' + m.add + ' from ' + target };
+    if (m && m.kind === 'class-swap') return { current: ch.current, guidance: 'swap class ' + m.to + ' → ' + m.from + ' on ' + target };
+    if (ch.restorePrevious) return { current: ch.current, guidance: 'restore ' + ch.property + ': ' + ch.current + ' for ' + target };
+    if (!src || (src.unreadable > 0 && !src.selector)) return { current: ch.current, guidance: '' };
+    if (src.none || src.base) return { current: 'remove the added declaration', guidance: 'remove the ' + ch.property + ' declaration you added for ' + target };
+    if (!src.selector) return { current: ch.current, guidance: '' };
     var where = styleRuleLocation(src);
-    if (!src.value) return 'remove the ' + ch.property + ' declaration you added in ' + where;
-    return 'restore ' + (src.via || ch.property) + ': ' + src.value + (src.important ? ' !important' : '') + ' in ' + where;
+    if (!src.value) return { current: 'remove the added declaration', guidance: 'remove the ' + ch.property + ' declaration you added in ' + where };
+    return { current: ch.current, guidance: 'restore ' + (src.via || ch.property) + ': ' + src.value + (src.important ? ' !important' : '') + ' in ' + where };
   }
 
   function appendGridAreas(lines, change) {
@@ -4128,7 +4128,9 @@
       var parts = scope.split(' · ');
       var old = sc.kind !== 'revert' && src && !src.base && !src.via &&
         (!src.media || src.media === parts[0]) && (!src.container || src.container === parts[0]) && src.value || sc.original;
-      lines.push('  ' + sc.property + ': ' + old + ' \u2192 ' + sc.current + suffix + how);
+      var revert = sc.kind === 'revert' ? revertRule(sc, subject) : null;
+      var current = revert ? revert.current : sc.current;
+      lines.push('  ' + sc.property + ': ' + old + ' \u2192 ' + current + suffix + how);
       var rendered = sc.rendered || sc.original;
       if (!sc.matchesSource && rendered && rendered !== old) lines.push('    now: ' + rendered + (sc.renderedAt ? ' at ' + sc.renderedAt : ''));
       if (sc.resize === 'resize' && sc.box) lines.push('    box: ' + sc.box);
@@ -4143,7 +4145,7 @@
       var mapping = sc.sourceMap;
       var classEdit = mapping && (mapping.kind === 'class-swap' || mapping.kind === 'class-add');
       if (sc.kind === 'revert') {
-        var guidance = revertRule(sc, subject);
+        var guidance = revert.guidance;
         if (guidance) {
           lines.push('    rule: ' + guidance);
           continue;
@@ -4193,7 +4195,8 @@
         var others = sc.source.shared + 1 - n;
         if (others > 0) {
           lines.push('    shared: that rule also styles ' + others + (others === 1 ? ' other element' : ' other elements') +
-            '. Give only ' + subject + ' a separate class or rule.');
+            (sc.hiddenBase ? '. Keep the base change limited to ' + subject + '. It will stay hidden while the breakpoint rules win.' :
+              '. Give only ' + subject + ' a separate class or rule.'));
         }
       }
     }
@@ -4239,7 +4242,7 @@
       lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
       if (d.unreadable > 0) {
         lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
-          ' could not be read; the change was verified on the page');
+          ' could not be read. Their declarations are unverified.');
       }
       if (d.scope) {
         var kind = d.scope.indexOf(' · :') >= 0 ? 'combination' : d.scope.indexOf('::') === 0 ? 'pseudo-element' : d.scope.charAt(0) === ':' ? 'state' : 'condition';
@@ -4260,6 +4263,9 @@
     for (var ci = 0; ci < changes.length; ci++) {
       var sc = changes[ci];
       lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
+      if (d.unreadable > 0 && typeof sc.verifiedCount === 'number') {
+        lines.push('    verified on ' + sc.verifiedCount + ' of ' + (sc.verifiedCount + (sc.overriddenCount || 0)) + ' checked elements');
+      }
       widths(sc);
       appendChangeNotes(lines, sc);
       if (sc.source && sc.source.selector) {

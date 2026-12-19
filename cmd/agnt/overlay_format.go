@@ -1339,31 +1339,31 @@ func sourceLine(ch styleChange, count int) string {
 	}
 }
 
-func revertRule(ch styleChange, target string) string {
+func revertRule(ch styleChange, target string) (current, guidance string) {
 	src := ch.Source
 	if m := ch.SourceMap; m != nil {
 		switch m.Kind {
 		case "class-add":
-			return "remove class " + m.Add + " from " + target
+			return "remove class " + m.Add, "remove class " + m.Add + " from " + target
 		case "class-swap":
-			return "swap class " + m.To + " → " + m.From + " on " + target
+			return ch.Current, "swap class " + m.To + " → " + m.From + " on " + target
 		}
 	}
 	if ch.RestorePrevious {
-		return fmt.Sprintf("restore %s: %s for %s", ch.Property, ch.Current, target)
+		return ch.Current, fmt.Sprintf("restore %s: %s for %s", ch.Property, ch.Current, target)
 	}
 	if src == nil || src.Unreadable > 0 && src.Selector == "" {
-		return ""
+		return ch.Current, ""
 	}
 	if src.None || src.Base {
-		return "remove the " + ch.Property + " declaration you added for " + target
+		return "remove the added declaration", "remove the " + ch.Property + " declaration you added for " + target
 	}
 	if src.Selector == "" {
-		return ""
+		return ch.Current, ""
 	}
 	where := styleRuleLocation(src)
 	if src.Value == "" {
-		return "remove the " + ch.Property + " declaration you added in " + where
+		return "remove the added declaration", "remove the " + ch.Property + " declaration you added in " + where
 	}
 	prop := ch.Property
 	if src.Via != "" {
@@ -1373,7 +1373,7 @@ func revertRule(ch styleChange, target string) string {
 	if src.Important {
 		value += " !important"
 	}
-	return fmt.Sprintf("restore %s: %s in %s", prop, value, where)
+	return ch.Current, fmt.Sprintf("restore %s: %s in %s", prop, value, where)
 }
 
 var gridAreaRows = regexp.MustCompile(`"[^"]*"|'[^']*'`)
@@ -1503,7 +1503,11 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			src.Via == "" && src.Value != "" {
 			old = src.Value
 		}
-		fmt.Fprintf(&b, "  %s: %s → %s%s%s\n", ch.Property, old, ch.Current, suffix, how)
+		current, guidance := ch.Current, ""
+		if ch.Kind == "revert" {
+			current, guidance = revertRule(ch, target)
+		}
+		fmt.Fprintf(&b, "  %s: %s → %s%s%s\n", ch.Property, old, current, suffix, how)
 		rendered := ch.Rendered
 		if rendered == "" {
 			rendered = ch.Original
@@ -1529,7 +1533,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		mapping := ch.SourceMap
 		classEdit := mapping != nil && (mapping.Kind == "class-swap" || mapping.Kind == "class-add")
 		if ch.Kind == "revert" {
-			if guidance := revertRule(ch, target); guidance != "" {
+			if guidance != "" {
 				b.WriteString("    rule: " + guidance + "\n")
 				continue
 			}
@@ -1603,7 +1607,12 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				if others == 1 {
 					word = "element"
 				}
-				fmt.Fprintf(&b, "    shared: that rule also styles %d other %s. Give only %s a separate class or rule.\n", others, word, target)
+				fmt.Fprintf(&b, "    shared: that rule also styles %d other %s. ", others, word)
+				if ch.HiddenBase {
+					fmt.Fprintf(&b, "Keep the base change limited to %s. It will stay hidden while the breakpoint rules win.\n", target)
+				} else {
+					fmt.Fprintf(&b, "Give only %s a separate class or rule.\n", target)
+				}
 			}
 		}
 	}
@@ -1721,7 +1730,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 			if re.Unreadable != 1 {
 				sheet = "stylesheets"
 			}
-			fmt.Fprintf(&b, "  note: %d cross-origin %s could not be read; the change was verified on the page\n", re.Unreadable, sheet)
+			fmt.Fprintf(&b, "  note: %d cross-origin %s could not be read. Their declarations are unverified.\n", re.Unreadable, sheet)
 		}
 		if scope != "" {
 			kind := "condition"
@@ -1751,6 +1760,10 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	}
 	for _, ch := range changes {
 		b.WriteString(fmt.Sprintf("  %s: %s → %s\n", ch.Property, ch.Original, ch.Current))
+		if re != nil && re.Unreadable > 0 && ch.VerifiedCount != nil {
+			verified := *ch.VerifiedCount
+			fmt.Fprintf(&b, "    verified on %d of %d checked elements\n", verified, verified+ch.OverriddenCount)
+		}
 		b.WriteString(widths(ch))
 		appendChangeNotes(&b, ch)
 		if src := ch.Source; src != nil && src.Selector != "" {

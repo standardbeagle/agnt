@@ -1057,3 +1057,49 @@ it('reports why an empty target cannot be inferred after a render', async () => 
   expect(root.querySelector('[data-layout-notice]').textContent).toContain('empty target now has children');
   expect(se.getChanges()).toEqual([]);
 });
+
+it.each(['id','data-key','href','text'])('excludes a reused list node after its %s changes', async key => {
+  const {se,layout,a,parent,attached,root} = await open();
+  expect(layout.move(a,parent,null)).toBe(true);
+  if (key === 'text') a.firstChild.data = 'Other';
+  else a.setAttribute(key,'other');
+  await se.attachStyleEdits();
+  expect(attached).toHaveLength(0);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('Drop it again');
+});
+
+it('refuses redo when a connected drop neighbour was recycled', async () => {
+  const {se,layout,a,b,parent,root} = await open();
+  layout.move(a,parent,null);
+  se.undo();
+  b.dataset.key = 'other';
+  se.redo();
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('Drop again');
+  const retry = root.querySelector('[data-drop-again]');
+  retry.click();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('another item');
+  expect(se.getChanges()).toHaveLength(0);
+});
+
+it.each([0.625,1,1.25])('checks media placeholder drift of %s pixels on both axes', async delta => {
+  const {layout,a,parent,win} = await open();
+  a.innerHTML = '<video></video>';
+  a.firstChild.getBoundingClientRect = () => new win.DOMRect(0,0,100.25,50.5);
+  const read = win.Element.prototype.getBoundingClientRect;
+  win.Element.prototype.getBoundingClientRect = function() {
+    return this.style?.outline?.includes('dashed') ? new win.DOMRect(0,0,100.25+delta,50.5-delta) : read.call(this);
+  };
+  expect(!!layout.move(a,parent,null)).toBe(delta <= 1);
+});
+
+it('retires a copy hidden by a destination class change', async () => {
+  const {layout,a,el,win,root} = await open();
+  win.document.head.appendChild(win.document.createElement('style')).textContent = '.gone {opacity:0}';
+  const dest = el('target');
+  expect(layout.move(a,dest,null)).toBe(true);
+  dest.className = 'gone';
+  await Promise.resolve();
+  expect(dest.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('opacity:0');
+});
