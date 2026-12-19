@@ -180,10 +180,11 @@ func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string)
 	  const canvas = where?.onPage ? __i.page('__devtool-board-spot')?.shadowRoot : panel;
 	  const item = canvas?.querySelector('[data-b].sel');
 	  const active = panel?.querySelector('[data-board-tool][aria-pressed=true]');
+	  const control = panel?.querySelector('[data-board-tools][open] %s');
 	  return !!item && !!active?.offsetWidth && !w.__devtool_style_editor.isOpen() &&
 	    doc.redesign.provenance[item.dataset.b].selector === %q &&
-	    !!panel?.querySelector('[data-board-tools][open] %s')?.offsetWidth;
-	})()`, "#"+id, editor), nil, cdp.WithPollingTimeout(25*time.Second)))
+	    !!(control?.offsetWidth || control?.closest('[data-board-css]')?.offsetWidth);
+	})()`, editor, "#"+id), nil, cdp.WithPollingTimeout(25*time.Second)))
 	if err != nil {
 		var why string
 		evalJSON(ctx, t, `const w=__i.cw(), p=w.document.querySelector('[data-agnt-board]')?.shadowRoot,
@@ -215,6 +216,58 @@ func TestE2E_Inspect_DesignToolsOnBoard(t *testing.T) {
 		{"c1", "rotate", `[aria-label="rotate CSS"]`},
 		{"c2", "mask-image", "[aria-label=mask-size]"},
 	} {
-		t.Run(tc.prop, func(t *testing.T) { openRedesignRow(t, ctx, tc.id, tc.prop, tc.ready) })
+		t.Run(tc.prop, func(t *testing.T) {
+			openRedesignRow(t, ctx, tc.id, tc.prop, tc.ready)
+			switch tc.id {
+			case "hero":
+				var transform string
+				evalJSON(ctx, t, `return __i.cw().__devtool_board.current().root.style.transform;`, &transform)
+				require.Contains(t, transform, "rotate(")
+				require.Contains(t, transform, "scale(")
+			case "badge":
+				var atRest bool
+				evalJSON(ctx, t, `const doc = __i.cw().__devtool_board.current();
+				  return !doc.root.style.opacity && !!doc.root.keyframes && doc.redesign.summary.includes('at rest');`, &atRest)
+				require.True(t, atRest)
+			}
+		})
+	}
+}
+
+func TestE2E_Inspect_RedesignGridGeometry(t *testing.T) {
+	for _, tc := range []struct{ id, prop, editor string }{
+		{"editions", "grid-template-columns", "[data-grid-track-min-value]"},
+		{"layout", "grid-template-areas", "[data-grid-areas-editor]"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "layout")
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(() => {
+			  const w = __i.cw(), d = w.document;
+			  d.body.appendChild(__i.page('collection').content.cloneNode(true));
+			  const live = __i.page(%q);
+			  live.scrollIntoView({block:'center'});
+			  w.gridTracks = el => {
+			    const css = w.getComputedStyle(el);
+			    return [css.gridTemplateColumns,css.gridTemplateRows].map(v => v.match(/[0-9.]+px/g)?.length);
+			  };
+			  w.liveTracks = w.gridTracks(live);
+			  w.afterGrid = live.nextElementSibling;
+			})()`, tc.id), nil)))
+			openRedesignRow(t, ctx, tc.id, tc.prop, tc.editor)
+			var result string
+			evalJSON(ctx, t, `const w = __i.cw(), spot = __i.page('__devtool-board-spot');
+			  const grid = spot.shadowRoot.querySelector('.agb');
+			  const tracks = w.gridTracks(grid);
+			  const bounds = grid.getBoundingClientRect();
+			  const props = w.document.querySelector('[data-agnt-board]').shadowRoot.querySelector('.design-props').getBoundingClientRect();
+			  if (props.left < bounds.right && props.right > bounds.left && props.top < bounds.bottom && props.bottom > bounds.top)
+			    return 'Properties covers the grid';
+			  if (w.__devtool_board.where().breakpoint !== 'base') return 'implicit override';
+			  if (tracks.some((n,i)=> !n || n !== w.liveTracks[i])) return JSON.stringify({tracks,live:w.liveTracks});
+			  const limit = Math.min(spot.getBoundingClientRect().bottom,w.afterGrid.getBoundingClientRect().top);
+			  if ([grid,...grid.children].some(el=>el.getBoundingClientRect().bottom > limit+1)) return 'grid overflow';
+			  return '';`, &result)
+			require.Empty(t, result)
+		})
 	}
 }

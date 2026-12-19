@@ -531,7 +531,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       css.disabled = false;
       css.setAttribute('aria-label', property + ' CSS');
       css.value = property === area ? current || 'auto' : serialise(ms[index]);
-      var card = body.appendChild(ui.layerCard({ title: property + ' · ' + (property === area ? current || 'auto' : serialise(ms[index])) }));
+      var card = body.appendChild(ui.layerCard({ title: host.overlayRoot ? property : property + ' · ' + (property === area ? current || 'auto' : serialise(ms[index])) }));
       var fields = card.body, m = ms[index], a = ctx.axes[index];
       var names = Object.keys(a.names), areas = Object.keys(ctx.boxes);
       function switchMode(mode) {
@@ -552,7 +552,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
         detail.textContent = '';
         function field(label, value, change) {
           var row = node(detail, 'label', ui.row);
-          row.appendChild(ui.caption(label));
+          row.appendChild(ui.caption(label)).style.whiteSpace = 'nowrap';
           var f = row.appendChild(ui.field({ label: label, value: value }));
           f.input.step = '1';
           f.input.onchange = function() { change(f.input.value); };
@@ -568,7 +568,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
           });
         } else if (mode === 'Lines' || mode === 'Named lines') {
           var fieldsStack = detail;
-          detail = node(fieldsStack, 'div', 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px');
+          detail = node(fieldsStack, 'div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));gap:8px');
           pair.forEach(function(v, i) {
             var label = i ? 'End' : 'Start';
             function change(value) {
@@ -654,6 +654,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
         var a = ctx.axes[i];
         var last = g.last;
         if (box[i] && isFinite(box[i][1]) && box[i][1] - g.first <= grid.limit) last = Math.max(last, box[i][1]);
+        var previousEdge = -Infinity;
         for (var line = g.first; line <= last; line++) {
           var outside = line < 1 || line > a.count + 1;
           var names = Object.keys(a.names).filter(function(name) { return a.names[name].indexOf(line) >= 0; });
@@ -667,6 +668,9 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             (i ? (above ? ';top:12px' : ';bottom:12px') + (left ? ';right:' : ';left:') + 'calc(100% + ' + rowGap + 'px)' :
               ';transform:translateX(-30%);' + (above ? 'bottom:' : 'top:') + 'calc(100% + ' + colGap + 'px)'), label);
           tag.setAttribute('data-grid-place-line', axes[i]);
+          var bounds = tag.getBoundingClientRect();
+          if ((i ? bounds.top : bounds.left) < previousEdge) tag.hidden = true;
+          else previousEdge = (i ? bounds.bottom : bounds.right) + 2;
         }
       });
       var collided = false;

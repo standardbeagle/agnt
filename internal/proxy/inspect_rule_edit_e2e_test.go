@@ -182,7 +182,7 @@ func TestE2E_Inspect_RuleEditInPlace(t *testing.T) {
 	assert.Equal(t, ".card", attachRes.Selector)
 	assert.Equal(t, 6, attachRes.Matches)
 	assert.Contains(t, attachRes.Formatted, "style-rule-edit: .card (the user chose to change the rule)")
-	assert.Contains(t, attachRes.Formatted, "Of the 6 elements this rule styles, Inspect checked 3 and confirmed this change on 3, 3 unchecked.")
+	assert.Contains(t, attachRes.Formatted, "reach: 6 elements\n    checked: 3\n    confirmed: 3\n    unchecked: 3")
 }
 
 func TestE2E_Inspect_ScopedRuleEdits(t *testing.T) {
@@ -233,6 +233,6 @@ func TestE2E_Inspect_EqualRuleFallback(t *testing.T) {
 	block := s.attachments(1)[0]
 	require.Contains(t, block, "padding: 4px → 10px")
 	require.Contains(t, block, "#alpha")
-	require.Contains(t, block, "overridden on #loser (#loser wins,")
-	require.NotContains(t, block, "overridden on #alpha")
+	require.Contains(t, block, "overridden on: #loser (#loser wins,")
+	require.NotContains(t, block, "overridden on: #alpha")
 }

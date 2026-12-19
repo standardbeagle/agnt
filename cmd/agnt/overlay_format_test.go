@@ -304,8 +304,8 @@ func TestFormatPanelMessageBody_StyleEditAttachment(t *testing.T) {
 	result := formatPanelMessageBody("p1", "http://localhost/", "Style changed", nil, attachments)
 
 	assertContains(t, result, "style-edit: .button")
-	assertContains(t, result, "color: #333 → #fff (base style)")
-	assertContains(t, result, "background: #fff → #007bff (base style)")
+	assertContains(t, result, "color: #333 (computed) → #fff (base style)")
+	assertContains(t, result, "background: #fff (computed) → #007bff (base style)")
 	assertContains(t, result, "component: Button (src/Button.tsx:42)")
 }
 
@@ -337,8 +337,8 @@ func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
 
 	assertContains(t, result, "style-edit: html > body > main > section > h1")
 	assertContains(t, result, `  element: <h1 class="hero-title"> "Across town"`)
-	assertContains(t, result, "  color: #8a8f98 → #1b2a4a (base style)\n    now: rgb(138, 143, 152)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
-	assertContains(t, result, "  font-size: 50px → 44px (base style)\n    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
+	assertContains(t, result, "  color: #8a8f98 → #1b2a4a (base style)\n    now: rgb(138, 143, 152) (computed)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
+	assertContains(t, result, "  font-size: 50px (computed) → 44px (base style)\n    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
 	assertContains(t, result, "    rule: unverified (unreadable stylesheets: 2)")
 	if strings.Contains(result, "applies: only") {
 		t.Errorf("base (base style) edits must not carry a scope line: %q", result)
@@ -364,8 +364,8 @@ func TestFormatPanelMessageBody_StyleEditSourceKinds(t *testing.T) {
 	extractStyleEditData(&info, data)
 	result := formatPanelMessageBody("p1", "http://localhost/", "", nil, []attachmentInfo{info})
 	assertContains(t, result, "    rule: .cta in /styles.css sets background: var(--grey) (background-color is set through the background shorthand)\n")
-	assertContains(t, result, "    rule: .cta in /styles.css sets background-color: #f26b1d; there is no :hover rule for it yet\n")
-	assertContains(t, result, "    rule: no base rule sets it; add one for this element\n")
+	assertContains(t, result, "    rule: no declaration identified for this exact scope; add one for this element\n    base: .cta in /styles.css sets background-color: #f26b1d\n")
+	assertContains(t, result, "    rule: no declaration identified for this exact scope; add one for this element\n")
 	assertContains(t, result, "    shared: that rule also styles 2 other elements. Give only this element a separate class or rule.")
 }
 
@@ -378,8 +378,8 @@ func TestFormatPanelMessageBody_StyleEditScopes(t *testing.T) {
 		{Property: "--ink", Scope: ":root", Original: "#1b2a4a", Current: "#102040"},
 	}}
 	result := formatPanelMessageBody("p1", "http://localhost/", "", nil, []attachmentInfo{info})
-	assertContains(t, result, "  background-color: rgb(242, 107, 29) → #d9560f (:hover)\n    applies: only :hover; write it in a :hover rule")
-	assertContains(t, result, "  font-size: 50px → 36px (@media (max-width: 767px))\n    applies: only @media (max-width: 767px);")
+	assertContains(t, result, "  background-color: rgb(242, 107, 29) (computed) → #d9560f (:hover)\n    applies: only :hover; write it in a :hover rule")
+	assertContains(t, result, "  font-size: 50px (computed) → 36px (@media (max-width: 767px))\n    applies: only @media (max-width: 767px);")
 	if strings.Contains(result, "--ink: #1b2a4a → #102040 (:root)\n    applies") {
 		t.Errorf("a variable's scope is where it is defined, not a state: %q", result)
 	}
@@ -1002,10 +1002,10 @@ func TestFormatPanelMessageBody_StyleEditResizeMoveNestingGone(t *testing.T) {
 	extractStyleEditData(&info, data)
 	result := formatPanelMessageBody("p1", "http://localhost/", "", nil, []attachmentInfo{info})
 	assertContains(t, result, "  note: the element left the page after these edits")
-	assertContains(t, result, "  padding: 4px → 20px (base style)\n")
+	assertContains(t, result, "  padding: 4px (computed) → 20px (base style)\n")
 	assertContains(t, result, "  width: 236px → 256px (base style), resized with the handles\n")
 	assertContains(t, result, "    rule: &.wide (nested inside .plan) in /styles.css sets width: 236px\n")
-	assertContains(t, result, "  transform: none → translate(40px, 0px) (base style), moved with the drag handle\n")
+	assertContains(t, result, "  transform: none (computed) → translate(40px, 0px) (base style), moved with the drag handle\n")
 	assertContains(t, result, "    move: the offset is how far the user dragged the element")
 }
 
@@ -1205,7 +1205,7 @@ func TestFormatPanelMessageBody_GroupedSelectionSubsetAndAutoFixed(t *testing.T)
 	assertContains(t, result, "  elements (2 of 5 selected):\n")
 	assertContains(t, result, "    #c1 <div id=\"c1\" class=\"card\"> \"A\"\n")
 	assertContains(t, result, "    #c2 <div id=\"c2\" class=\"card\"> \"B\"\n")
-	assertContains(t, result, "  width: auto → 240px (base style), resized with the handles\n    was auto; now a fixed 240px\n")
+	assertContains(t, result, "  width: auto (computed) → 240px (base style), resized with the handles\n    was auto; now a fixed 240px\n")
 }
 
 func TestFormatPanelMessageBody_StyleEditSeenAtAndNarrowOnly(t *testing.T) {

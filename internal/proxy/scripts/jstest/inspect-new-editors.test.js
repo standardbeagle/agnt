@@ -446,3 +446,38 @@ it('refuses a matching but frozen paste result', async () => {
   expect(messages.at(-1)).toContain('could not confirm');
   expect(t.se.getChanges()).toEqual([]);
 });
+
+it('edits a mixed heavy property as plain CSS in a shared hover scope', () => {
+  boot('transform:rotate(2deg)');
+  b.style.transform = 'scale(2)';
+  t.se.setSelection([a,b]);
+  t.se.setScope(':hover');
+  const button = find('[data-redesign-property=transform]');
+  const field = button.parentNode.querySelector('input');
+  expect(field.type).toBe('text');
+  field.value = 'rotate(8deg)';
+  field.dispatchEvent(new t.win.KeyboardEvent('keydown',{key:'Enter'}));
+  for (const el of [a,b]) expect(t.se.getChanges(el)).toMatchObject([{property:'transform',scope:':hover',current:'rotate(8deg)'}]);
+  t.se.undo();
+  for (const el of [a,b]) expect(t.se.getChanges(el)).toEqual([]);
+});
+
+it('folds automatic grid placement even when the item is also a grid', () => {
+  boot('display:grid');
+  a.parentNode.style.display = 'grid';
+  t.se.close();
+  t.se.open(a);
+  for (const prop of ['grid-column','grid-row','grid-area']) {
+    const row = find('[data-property-row="'+prop+'"]');
+    expect(row.closest('[data-defaults]'),prop).toBeTruthy();
+    expect(row.querySelector('input').value).toBe('auto');
+  }
+});
+
+it('lists authored properties before computed defaults when copying', async () => {
+  boot('opacity:0.5');
+  (await t.se._loadExtension('clipboard')).choose();
+  const boxes = [...find('[data-copy-sheet]').querySelectorAll('input')];
+  expect(boxes[0].value).toBe('opacity');
+  expect(boxes.length).toBeGreaterThan(1);
+});

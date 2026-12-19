@@ -43,9 +43,11 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     var bar = ui.popover(pop, 'Copy styles', close);
     var body = ui.body(pop), props = Object.create(null), checked = [];
     host.copiedChanges().forEach(function(c) { props[c.property] = c; });
-    Array.prototype.forEach.call(panel.querySelectorAll('[data-property-row]'), function(row) {
-      var p = row.dataset.propertyRow;
-      if (p && !props[p]) props[p] = null;
+    ['[data-property-row]:not([data-default-property])', '[data-property-row][data-default-property]'].forEach(function(selector) {
+      Array.prototype.forEach.call(panel.querySelectorAll(selector), function(row) {
+        var p = row.dataset.propertyRow;
+        if (p && !props[p]) props[p] = null;
+      });
     });
     Object.keys(props).forEach(function(p) {
       var value = props[p] ? props[p].current : host.readValue(el, p);

@@ -34,6 +34,8 @@
       function sentence(noun, action) {
         return count + ' ' + noun + (plural ? 's were ' : ' was ') + action + '.';
       }
+      if (reason === 'rest') return 'Captured underlying styles at rest with animation and transition effects temporarily detached.';
+      if (reason === 'matrix') return sentence('transform', 'captured as a computed matrix because the authored value could not be resolved safely');
       if (reason === 'container') return count + (plural ? ' rules inside container queries were' :
         ' rule inside a container query was') + ' not checked against this element.';
       if (reason === 'uncertain cascade') return sentence('competing selector result', 'omitted because specificity could not be verified');
@@ -86,7 +88,7 @@
         var name = key.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
         (host.longhands[name] || [name]).forEach(function(p) { properties.add(p); });
       });
-      var winners = Object.create(null), uncertain = new Set();
+      var winners = Object.create(null), uncertain = new Set(), conditional = new Set();
       function consider(ctx, selector) {
         var spec = ctx && host.specificity(selector);
         properties.forEach(function(p) {
@@ -106,12 +108,17 @@
       }
       consider(null);
       rules.forEach(function(ctx) {
-        if (!ctx.conditionsActive || ctx.inContainer) return;
+        if (!ctx.conditionsActive) return;
         host.splitSelectors(ctx.resolvedSelector).forEach(function(part) {
           var matches;
           try { matches = element.matches(part.trim()); }
           catch (e) { incomplete = true; note('unreadable selector'); return; }
-          if (matches) consider(ctx, part.trim());
+          if (!matches) return;
+          if (ctx.inContainer) {
+            properties.forEach(function(p) {
+              if (host.declaration(ctx.rule, p)) conditional.add(p);
+            });
+          } else consider(ctx, part.trim());
         });
       });
       var used = new Set();
@@ -127,19 +134,23 @@
         if (parts.some(function(p) { return uncertain.has(p); })) sources[name] = 'uncertain specificity';
         else if (!first || !parts.every(function(p) { return winners[p] && winners[p].ctx === first.ctx; })) {
           if (parts.some(function(p) { return winners[p]; })) sources[name] = 'mixed or incomplete longhand sources';
-        } else if (incomplete) sources[name] = 'incomplete cascade';
+        } else if (incomplete || parts.some(function(p) { return conditional.has(p); })) sources[name] = 'incomplete cascade';
         else {
           sources[name] = first.ctx ? ruleIndex(first.ctx) : 'inline';
           // Computed grid sizes lose repeat() and include implicit tracks.
           var raw = first.decl.value;
-          if (/^grid-template-(columns|rows)$/.test(name) && !first.decl.via &&
-              !/\b(var|env|attr)\(/i.test(raw) && host.css.parseTrackList(raw)) {
+          if (!first.decl.via && !/\b(var|env|attr)\(/i.test(raw) &&
+              (/^(transform|translate|rotate|scale)$/.test(name) ||
+               (/^grid-template-(columns|rows)$/.test(name) && host.css.parseTrackList(raw)))) {
             var patch = {};
             patch[key] = raw;
             if (!board.sanitizeStyle(patch).dropped.length) style[key] = raw;
           }
         }
       });
+      if (/^matrix(3d)?\(/.test(style.transform || '') &&
+          (!winners.transform || sources.transform === 'incomplete cascade' || uncertain.has('transform') ||
+           winners.transform.decl.value !== style.transform)) note('matrix');
       return indices;
     }
 
@@ -209,6 +220,7 @@
       var rect = el.getBoundingClientRect();
       if (!rect.width || !rect.height) throw new Error('The component has no measurable box.');
 
+      meta.componentWidth = rect.width;
       target.width = Math.round(rect.width);
       target.name = el.localName;
       var scan = host.scanUtilities();
@@ -240,12 +252,28 @@
         return index;
       }
 
+      // Board text nodes render as spans. A span around formatting
+      // whitespace would become an extra grid/flex item or line box.
+      function discardedSpace(text, css) {
+        if (/[^ \t\r\n\f]/.test(text.nodeValue)) return false;
+        if (/(^|[- ])(flex|grid)$/.test(css.display)) return true;
+        if (!/^(block|flow-root|list-item)$/.test(css.display) ||
+            !/^(normal|nowrap)?$/.test(css.whiteSpace || '')) return false;
+        function boundary(side) {
+          var n = text[side];
+          while (n && n.nodeType === 8) n = n[side];
+          return !n || (n.nodeType === 1 && /^(block|flow-root|grid|flex|table|list-item)$/.test(getComputedStyle(n).display));
+        }
+        return boundary('previousSibling') || boundary('nextSibling');
+      }
+
       function visit(element, parent, depth) {
         if (element.nodeType !== 1 && element.nodeType !== 3) return null;
         if (element.nodeType === 1) {
           var skip = unsupported(element);
           if (skip) { note(skip); return null; }
         }
+        if (element.nodeType === 3 && discardedSpace(element, parent.css)) return null;
         if (++count > policy.maxNodes) throw new Error('The snapshot exceeds ' + policy.maxNodes + ' nodes.');
         if (depth > policy.maxDepth) throw new Error('The snapshot exceeds ' + policy.maxDepth + ' levels.');
         var n = { id: 's' + count, style: {} };
@@ -270,7 +298,7 @@
           n.style = styles(css, parent && parent.css, note, prov);
           captureAnimation(element,n,css);
           prov.rules = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex,
-            scan.unreadable || notes.container || notes['unreadable selector']);
+            scan.unreadable || notes['unreadable selector']);
           if (element.localName === 'img') {
             n.kind = 'image';
             n.text = element.alt;
@@ -297,7 +325,21 @@
         return n;
       }
 
-      var doc = board.create({ name: 'Redesign ' + el.localName, fidelity: 'hifi', root: visit(el, null, 0) });
+      // Pausing freezes an arbitrary sample. Remove the effects only
+      // during the synchronous walk, without cancelling or seeking them.
+      var detached = [], doc;
+      try {
+        if (el.getAnimations) el.getAnimations({ subtree: true }).forEach(function(animation) {
+          var effect = animation.effect;
+          if (!effect || !effect.target) return;
+          detached.push({ effect: effect, target: effect.target });
+          effect.target = null;
+          note('rest');
+        });
+        doc = board.create({ name: 'Redesign ' + el.localName, fidelity: 'hifi', root: visit(el, null, 0) });
+      } finally {
+        detached.forEach(function(item) { item.effect.target = item.target; });
+      }
       doc.target = target;
       doc.redesign = meta;
       meta.baseline = doc.root;

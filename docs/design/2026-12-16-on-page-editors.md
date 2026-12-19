@@ -15,6 +15,14 @@ The bar is a designer choosing this over Figma or Webflow for edits on a live pa
 
 **Redesign** edits a static hi-fi copy. **Open in Redesign** appears beside grid tracks, areas and placement, clip paths, masks, blend modes, filters, transforms, perspective and motion. It opens the matching tool under Properties on the captured node. For Layers, Arrange, rich text and image replacement, use Design ▾ on the containing component. The board owns history and Send to AI. Page scripts and interactions stay outside the snapshot.
 
+| Edit kind | Preview | Undo history | What the AI receives |
+|---|---|---|---|
+| Typed CSS, including grid, effects and motion, palette, resize, offset, paste | Live selection in the chosen scope or width preview | Inspect | Grouped property changes, scope and source evidence |
+| Shared or new rule | Live matching elements | Inspect | Rule or selector, declarations and reach |
+| Delete | Hidden live element | Inspect | Removal request with selector and markup excerpt |
+| Visual grid, effects, motion, clip, mask and board style fields | Captured component | Board | Property changes by node and breakpoint with captured sources |
+| Text, images, arrangement and keyframes | Captured component | Board | Content, assets, positions and animation definitions in the design diff and saved files |
+
 Every feature chooses a path. When an edit cannot round-trip exactly, offer the design path and explain the limitation. Never invent a source edit.
 
 ## Decisions (user, 2026-12-17)
@@ -27,7 +35,7 @@ Every feature chooses a path. When an edit cannot round-trip exactly, offer the 
 
 **Queue.** Each element has a ledger. The selected element’s `state.changes` holds one CSS change per property and scope. `state.originalValues` uses the key `property|scope`. The ledger also keeps ordered requests. The field lists below cover both.
 
-**History.** Elements share `state.history` and `state.redo`.
+**Inspect history.** Live elements share `state.history` and `state.redo`.
 
 **AI handoff.** Keep selectors, paths and verified source locations. Omit
 internal screenshot and rule edit IDs. When no declaration exists, omit the
@@ -194,7 +202,7 @@ Undo walks `subs` in reverse. Request steps store `requests`.
 
 **Attachment JSON** is what `indicator.js` sends and `overlay_format.go` reads:
 - `style-edit`: `{type, elements: [{selector, tag, id, classes, text}], changes: [change entries above], narrowOnly?: bool}`. These element descriptions are written for the AI. `elementRef` (`{xpath, fingerprint}`) is used only in frame messages.
-- In a per-element change, print the authored value for the edited property and scope as the old value. A fallback base declaration or a different shorthand cannot supply that value. When computed text differs, put it on a separate `now:` line with the recorded width and winning media condition when known. Only flag a hidden base when every whole-pixel interval has a proven media winner. Keep distinct observations separate during grouping.
+- In a per-element change, print the authored value for the edited property and scope as the old value. A fallback base declaration or a different shorthand cannot supply that value. Label a computed fallback with "(computed)". When computed text differs, put it on a separate `now:` line with the recorded width and winning media condition when known. Only flag a hidden base when every whole-pixel interval has a proven media winner. Keep distinct observations separate during grouping.
 - A handle resize records CSS width or height and the computed `box-sizing` on the change. Content dimensions exclude padding and borders.
 - Count page-owned inline stylesheets in DOM order. With multiple blocks, include the ordinal and total. Number repeated selectors in CSSOM order within the same block, including nested rules.
 - Resolve utility candidates in the element's ancestry and check the final class change on the element. Report unresolved values as unmapped. Restore the exact style attribute after the class check. Decode base64 source maps as strict UTF-8.
@@ -265,7 +273,7 @@ The page then shows what the source change will do: elements where a stronger ru
 
 **Scope** sets the scope for per-element changes and both rule actions. **Apply to the rule** edits the readable declaration that wins in that scope for every selected element. **Add to a rule** lists matching rules in the same scope. Both use the resolved selector after CSS nesting. When no such rule exists, keep the per-element scoped preview. If a stylesheet cannot be read, explain why its rules are unavailable.
 
-- Compare the whole enclosing chain for both actions. Base and standalone state edits require zero media or container queries, even when a query currently matches. A media or container edit requires exactly one query matching the chosen scope. An additional query, even an identical one, disqualifies the rule. Ignore layers. Ignore active `@supports` blocks in every scope, including a query combined with a state or pseudo-element. A failed or unverified `@supports` disqualifies the rule. For a Base per-element edit, name the unconditional declaration or say that no base rule sets the property. Report winning media rules separately under `overridden at`.
+- Compare the whole enclosing chain for both actions. Base and standalone state edits require zero media or container queries, even when a query currently matches. A media or container edit requires exactly one query matching the chosen scope. An additional query, even an identical one, disqualifies the rule. Ignore layers. Ignore active `@supports` blocks in every scope, including a query combined with a state or pseudo-element. A failed or unverified `@supports` disqualifies the rule. For a Base per-element edit, name the unconditional declaration or use "no declaration identified for this exact scope; add one for <target>". Report winning media rules separately under `overridden at`.
 - In a state scope, the state must occur on the compound matching the element. Remove that pseudo-class for matching and keep it for specificity. An ancestor's state or a different state does not qualify. Refresh the forced-state view from the edited rule.
 - In `mq:<condition>`, compare the complete media condition after whitespace normalization. Match base-state selectors even when the window is outside the breakpoint. Edit the CSSRule in place and show “Edits the rule inside @media (min-width: 768px); visible when the window matches it”. For a forced state or inactive breakpoint, check the winning declaration in the chosen scope at preview and Attach.
 - List each distinct `cq:<name>|<condition>` with a matching selector once. An empty name gives an unnamed query. Require a size or inline-size ancestor for every selected element, with the exact name when specified. Disable unavailable options and explain, for example, “No container named card around this element”. A per-element edit nests its scoped selector inside the full `@container` query in `#__devtool_scoped_edits`. Its attachment says `applies: only inside @container card (min-width: 400px); write it in a @container rule for this element`. Rule edits require the exact name and condition. The panel indicates whether the query currently matches.
@@ -334,13 +342,13 @@ Each property's 24px **Rules** button opens a kit popover. Use the same readable
 - **Go fields:**
   - `attachmentInfo.StyleElements []styleElement`;
   - `StyleSelection {Selected int}`;
-  - a new attachment type `style-rule-edit` with `Selector string, Source *styleSource, Changes []styleChange, Matches int, Unreadable int, Members []styleElement`. Its line reads `style-rule-edit: .card (styles 12 elements; the user chose to change the rule)`.
+  - a new attachment type `style-rule-edit` with `Selector string, Source *styleSource, Changes []styleChange, Matches int, Unreadable int, Members []styleElement`. For verified changes, report reach, checked, confirmed, overrides and unchecked counts on separate labelled lines.
 
 ### Mixed values
 
 - **A scalar row** whose elements differ shows `Mixed`. Typing sets all of them.
 - **Scrubbing** adds the same delta only when every value has the same unit. Otherwise it is refused with `Mixed units; type a value to set all`.
-- **A structured row** (shadow, gradient, tracks, font) shows `Mixed: 3 different values` and offers two choices:
+- **A structured row** (shadow, gradient, font) shows `Mixed: 3 different values` and offers two choices:
   - **Set all to this element's value**, using the primary (first-selected) element, as one step;
   - **Edit one at a time**, which narrows the selection to the primary.
 - Lists are never merged.
@@ -423,7 +431,7 @@ Shadow offsets, blur and spread occupy two columns.
 3. Write `serialise(parse(S0))` through that path and read C1.
 4. Restore the inline declaration exactly as it was, value and priority.
 
-**Transitions are paused for the probe** (open and emit). Before step 2, read the computed `transition-property` list. If it includes `all`, refuse with `animating; edit when it settles` while `getAnimations()` reports any running transition. Remove only entries covering the probed property, including `all` and shorthands such as `padding` for `padding-top` or `border` for `border-top-color`. Use `none` if nothing remains. Keep the corresponding duration, delay, timing function and behavior entries, cycling shorter lists by their original indexes, and write the filtered longhands inline with `!important`. Leave unrelated lists untouched. After step 4, flush the restored value before restoring the exact original style attribute, including its absence. A transition on the probed property otherwise leaves the computed value at its start value right after a write. The probe then read "the sentinel changed nothing" and refused the editor on every element that animates that property, such as a card with `transition: box-shadow .2s`. `TestE2E_Inspect_EditorsOpenOnTransitionedProperties` proves this in Chrome for box-shadow, transform and filter. It also checks that the element's inline style is unchanged afterwards.
+**Transitions are paused for the probe** (open and emit). Before step 2, read the computed `transition-property` list. If it includes `all`, refuse with `animating; edit when it settles` while `getAnimations()` reports any running transition. Remove only entries covering the probed property, including `all` and shorthands such as `padding` for `padding-top` or `border` for `border-top-color`. Use `none` if nothing remains. Keep the corresponding duration, delay, timing function and behavior entries, cycling shorter lists by their original indexes, and write the filtered longhands inline with `!important`. Leave unrelated lists untouched. After step 4, flush the restored value before restoring the exact original style attribute, including its absence. A transition on the probed property otherwise leaves the computed value at its start value right after a write. The probe then read "the sentinel changed nothing" and refused the editor on every element that animates that property, such as a card with `transition: box-shadow .2s`. `TestE2E_Inspect_EditorsOpenOnTransitionedProperties` proves this in Chrome for live shadow edits. It also checks that the element's inline style is unchanged afterwards.
 
 **The outcome.** The visual editor is offered only if both hold:
 - **C1 equals C0.** The oracle is the page's own value as the browser rendered it, not a value the editor produced.
@@ -513,7 +521,7 @@ The background row and each layer header pair a swatch with a short summary such
 
 ### 2c. Grid tracks and gap
 
-**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
 **Properties.** The editor handles `grid-template-columns` and `grid-template-rows` with the same model and overlay, and `column-gap` and `row-gap` each on their own. Editing a gap authored through the `gap` shorthand emits the longhand and names the shorthand, as gradients do.
 
@@ -561,9 +569,7 @@ Each track is one of:
 
 **Gap handles.** Gap handles sit in each gap, and are shown at an 8 px hit width even when `gap: 0`.
 
-**repeat().** Editing one track inside a `repeat()` writes it out in full, keeping the line names per track, with a notice. The AI line reads `    tracks: repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr`.
-
-**Go field:** `styleChange.TracksNote`.
+**repeat().** Editing one track inside a `repeat()` writes it out in full, keeping the line names per track, with a notice. The board diff shows the old and new track lists.
 
 ### Tests (all three editors)
 
@@ -590,7 +596,7 @@ Each track is one of:
 - **Right-to-left.**
 - **Empty-start defaults.**
 
-**The sweep:** kinds shadow, text-shadow, gradient, grid track and gap.
+The live sweep covers shadows and gradients. Board tests cover visual grid edits.
 
 **chromee2e:**
 - A two-layer shadow.
@@ -798,7 +804,7 @@ Reserve 12px beyond board grid edges for placement handles before positioning li
 
 Open Layout and Spacing for containers, Typography and Spacing for text. With no authored spacing, an active background image or effect can take the second slot. Also open sections with changes. The 32px headers show set/total counts. Authored declarations stay visible even when equal to initial values. Non-static positioning reveals offsets. Flex and grid unlock their layout controls. A **Show N default properties** button reveals the remaining rows below a divider. Property search opens matching sections and defaults. Padding, margin and border radius each switch between a shared row and individual sides. Show the unit menu only for a single numeric value.
 
-**Controls.** Panel labels use 12px proportional sans-serif text and palette labels use 11px. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Structured values use a button with a summary, such as `2 shadows` or `blur 2px · saturate 120%`. The tooltip and editor retain the full CSS. F2 focuses the raw field. Values that fail visual validation keep their text fallback.
+**Controls.** Panel labels use 12px proportional sans-serif text and palette labels use 11px. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Live shadows and gradients have summary buttons. Grid and effects rows keep a plain CSS input and **Open in Redesign**. The tooltip and editor retain the full CSS. F2 focuses the raw field. Values that fail visual validation keep their text fallback.
 
 **Floating quick palette.** After choosing **Float** (§20), the 288px palette has a 16px grip rail and a 28px alignment button opening a nine-cell pad. Measure after mounting and coalesce scroll and resize updates per animation frame. Protect the selection union with 12px clearance and 28px above for rotation. Keep 8px clear of the panel, menus and launcher and 12px inside the viewport. Reject overlap with text line rectangles, controls, media, siblings and painted cards. Ignore agnt UI and ancestor surfaces. Dock if the 250-rectangle content budget is exhausted.
 
@@ -815,7 +821,7 @@ Children so the final row can scroll fully into view.
 
 ### Sheet controls and edit scope
 
-Transition and animation expand one enabled layer at a time. Empty line-name fields open with **+ Line names**. Keyframes separates the AI request from applying a shared live change. The timeline uses one playhead slider and a labelled stop selector. The grid placement CSS footer submits through the same placement checks as the line controls.
+In board Properties, transition and animation expand one enabled layer at a time. Empty line-name fields open with **+ Line names**. Keyframes edits stops on the board copy. The grid placement CSS disclosure submits through the same placement checks as the line controls.
 
 Highlight the current width and show the original and edited values for the corresponding scope. The Scope sheet highlights the chosen rule by CSS rule identity. Generated utilities and preflight resets carry their reason for being unavailable. The full stylesheet location remains in the tooltip.
 
@@ -823,7 +829,7 @@ Highlight the current width and show the original and edited values for the corr
 
 **Panel width.** The panel can be resized from the edge facing the page, through a 6 px grip, between 320 and 560 px. The width is stored with the panel position.
 
-**Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. On opening tracks, areas or placement over a grid, compare both sides above and below the grid, minimising intersection while retaining 240px of sheet height when possible. **Move left** and **Move right** let the user override placement. Shift overlay labels clear of the panel.
+**Placement.** Keep a clear saved position. On resize, preserve the preferred edge inset, clamp to the viewport and realign open menus. When the selection overlaps it, compare both sides at full panel height. Minimise covered area, counting the left third three times and adding cost for obscured grid boundaries, especially the first boundary, and fully hidden named areas. Prefer clear top handles on ties. Board Properties uses a side gutter or available space above or below the component.
 **Handle drags.** Keep the panel and open editor sheet mounted but hidden. On the docked edge show a strip up to 56 CSS pixels wide, clear of the dragged box. Show the live preview value for resize and offset. Undo in the strip cancels the current preview. Release commits through the existing editor. Pointer cancellation, Escape and window blur roll back the preview. Restore position, size, scroll and the same open sheet in either case. If neither end of the dock can fit the values and Undo clear of the element, cancel the preview and explain how to make space. These gestures use the existing edit kinds and scope keys.
 
 **Launcher.** Map the live launcher rectangle into the page viewport. When the panel spans its horizontal position, reserve 8px above the launcher, including during sheet growth, moves and resizing.
@@ -878,10 +884,10 @@ For longer values:
 - the title holds the whole value.
 
 For the panel:
-- every open menu and popover is inside both the viewport and the panel's content box (never over the title bar or Scope row). This includes the shadow, gradient, grid and font popovers, each opened at a panel width of 320;
+- every open menu and popover is inside both the viewport and the panel's content box (never over the title bar or Scope row). This includes the shadow, gradient and font popovers, each opened at a panel width of 320;
 - no row overflows.
 
-`TestE2E_Inspect_PopoversStayInThePanel` opens every popover kind (font picker, unit menu, shadow, gradient, grid, grid areas, Select matching, filter, transform and motion) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover must lie inside the content box. Check unit menus for a width of 72–96px and other popovers for matching horizontal edges within 1px. Against the editor before the reveal fix, the folded case fails.
+`TestE2E_Inspect_PopoversStayInThePanel` opens live popovers (font picker, unit menu, shadow, gradient and Select matching) with a real mouse click. It runs with the panel pinned high, in the middle and low, at 1280×800 and 1280×600. The trigger row sits at the top, middle and bottom of the content box, and once in a folded section opened by a script click. Every popover must lie inside the content box. Check unit menus for a width of 72–96px and other popovers for matching horizontal edges within 1px. Against the editor before the reveal fix, the folded case fails.
 
 **jsdom** covers:
 - tab order;
@@ -903,7 +909,7 @@ For the panel:
 | E3 | Gradients (2b) | E2a | M |
 | E4 | Grid tracks, gap, overlay (2c) | E2a | L |
 | E6 | Show at this width with the channel protocol (4) | E1 | L |
-| E7b | Rule edits in place with revalidation; Mixed for the structured rows of shadow, gradient, grid and font | E7a, E2b, E3, E4, E5 | L |
+| E7b | Rule edits in place with revalidation; Mixed for the structured rows of shadow, gradient and font | E7a, E2b, E3, E4, E5 | L |
 
 Each parser and serialiser (shadow, gradient, grid) is built and sized in its own slice (E2b, E3, E4), not in E2a.
 
@@ -978,7 +984,7 @@ after delivery.
 ### Attachment wording and mapping outcomes
 
 - Compute remaining overrides per element before grouping. Exclude only an edit of the same property at the exact winning media scope. Suppress the hidden warning when no unchanged range remains.
-- Both message paths use the number of elements in the block, even for subsets of a selection. Keyframes always carry a mapped file and line or an explicit unmapped reason.
+- Both message paths use the number of elements in the block, even for subsets of a selection. Board keyframe definitions travel with the edited node in the board JSON.
 - When the browser blocks CSSOM access, include each available href as “unverified (sheet not readable)”. Withhold the winning selector even if another readable rule matches. Editing a specific readable rule still uses its own verified identity.
 - A missing map prompts a panel hint based on a runtime, script or generator banner. Prefer Next.js over its webpack runtime. Without evidence show generic build guidance. A stylesheet URL never establishes an original source path.
 
@@ -1174,7 +1180,7 @@ define the exact wording.
 
 ## 12. Filter, transform and motion editors
 
-**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
 The board loads `effects` on first use. Filter and transform show one expanded function at a time. Select a summary to expand it, or add a function to open its controls. A failed guard leaves a notice. Preserve untouched functions and units from the captured CSS. The browser may already have normalised that CSS.
 
@@ -1196,7 +1202,7 @@ Use the CSS field to edit their contents.
 
 ### Transform
 
-Opening a transform row loads `transform3d` alongside `effects` (§10).
+Opening the board Transform tool loads `transform3d` alongside `effects` (§10).
 The list edits translate, rotate, scale and skew, their axis variants,
 `perspective()`, `rotate3d()`, `translate3d()` and `scale3d()`. Layer order
 and units are significant. The individual translate, rotate and scale rows
@@ -1239,13 +1245,10 @@ Animation **Preview** temporarily sets animation-name to none on the board node,
 
 ## 13. Grid template areas
 
-**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
-On a grid or inline grid, click the `grid-template-areas` summary or choose
-**Areas** in the grid track editor to open the same panel popover. The first
-click loads the `grid-areas` extension through §10.
-
-The editor reads the value in I6 order and uses the §2.0 preview guards.
+Choose **Grid › Areas** in board Properties to load the grid-areas extension.
+The editor reads the captured declaration and commits through the board adapter.
 It parses single- or double-quoted rows. A run of dots is one empty cell.
 With no map, the matrix starts from computed row and column sizes, ignoring
 line names. An empty axis gets one starter cell. An authored map keeps its
@@ -1267,7 +1270,7 @@ One cell per axis is the minimum. If an axis outgrows a fixed track list
 (including numeric repeats), **Add a track** appends one `1fr` track through
 the grid editor as a separate step. Track sizes remain in the grid editor.
 
-The **Areas** tab keeps **CSS** in the footer. The **Children** tab keeps
+The editor keeps raw CSS in one disclosure. The **Children** tab keeps
 **Assign children** in the footer. Short sheets put both tabs in the
 header row beside **Close**.
 
@@ -1280,7 +1283,7 @@ Unedited CSS retains the captured spelling. Edited maps use one double-quoted st
 
 ## 14. Grid placement
 
-**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
 **Open in Redesign** on a grid child's `grid-column`, `grid-row` or `grid-area` row captures its grid and loads `grid-place` through §10. Edit one item at a time. The CSS field remains available in Properties.
 
@@ -1312,12 +1315,11 @@ The board diff records the changed axes or area on the child.
 
 ## 15. Masks, clipping and blending
 
-**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
-The Effects summaries for `clip-path` and `mask-image` load the `clip` extension
-on first use (§10). Both read the authored value and run the open and emit
-guards (§2.0). An unsupported value stays visible in a read-only field.
-Opening an empty editor queues nothing.
+The board’s Shape tools load the clip extension on first use. **Clip** edits
+geometry and **Mask** uses the board image editor. Open **CSS** for a raw
+value. The board allowlist applies to both paths.
 
 ### Clipping
 
@@ -1395,14 +1397,14 @@ Colour and paste use the Inspect ledger. Auto repeat and rich text use board his
 
 ### Auto repeat
 
-**Redesign only (§22.6).** Inspect shows the value and **Open in Redesign**. The board adapter owns writes, undo and the design handoff.
+**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
-The track sheet requests `autorepeat` on opening an automatic repeat or
+The board track editor requests `autorepeat` on opening an automatic repeat or
 choosing **Auto repeat** to add or convert a track. A card represents one `minmax()` track, with
 `auto-fill` or `auto-fit` and at least one fixed bound. Opening never
 writes a replacement for a spelling the track serializer cannot preserve.
 Nested repeats, internal names and multiple template tracks stay in CSS.
-The shared grid probe runs on preview and commit. Restore the pre-preview
+The board adapter validates changes before commit. Restore the pre-preview
 declaration before recording history. Count resolved tracks from the
 browser, including collapsed tracks. Redraw on resize. The count describes
 the whole axis at this width. It cannot prove the explicit line numbers
@@ -1442,7 +1444,7 @@ Double-click or press Enter on a board node to edit rich text (§22.1). Inspect 
 ## 19. Inspect visual regression checks
 
 `TestE2E_InspectScreenshots` captures the default panel, unit menu, shadow,
-gradient, the board Properties panel showing grid tracks, font and edit target pickers, and floating
+gradient, the board Properties panel showing grid tracks, placement, path clipping and masks, font and edit target pickers, and floating
 and docked quick palette. Each state runs at panel widths of 320, 360 and
 560 CSS pixels and shell zooms of 1.0 and 1.5 in a 1920 × 1080 viewport.
 The docked capture shows the panel row after a blocked Float request. The test waits for
@@ -1563,7 +1565,7 @@ attachment once. The terminal keeps separate parts separate even when the alert 
 
 **Placement.** A component target with `relation: "replace"` requires a unique selector. Measure its border box before writing. Put the shadow host immediately before it, mark the original and check both the hide rule and the resulting geometry. Remove the marker from the actual node, including detached nodes, on recovery, route departure, eviction, full screen and close. Require an observable identity (id, key, href, src or a data attribute, including descendants). Serialize the subtree in document order with tag, classes, child count, id, key, href, src, srcset, alt, name, role, aria-label and sorted data-* attributes, excluding the replacement marker on the root. Include full subtree text and the ordinal among siblings with identical presentation. Store a SHA-256 digest when Web Crypto is available. Recheck the live selector and full serialization after asynchronous work before hiding anything. Otherwise compare the full serialization in page memory and save only a random lookup token. This keeps omitted page data out of the board. Refuse expired tokens and legacy fingerprints with a request to capture again. An ordinal can disqualify a match but cannot resolve duplicate identities. Recheck changes to identity attributes, text and siblings even while placed. Missing, changed or ambiguous identity leaves the original visible and reports the missing target. Application records with identical keys and identical markup cannot be distinguished. Target path and selector limits count Unicode code points (300 and 400 respectively).
 
-**Capture.** Read the light DOM and computed styles at one viewport width. Semantic elements become tagged frames, mixed text becomes inline text nodes, and images keep typed image identity. Use positive tag, attribute, image and style lists at capture and rendering. Keep class names only as provenance. Record sanitized computed values for omitted board properties in node provenance. Count container rules once per capture and explain omissions in plain language, for example “5 rules inside container queries were not checked against this element.” Report exclusions, including form state, scripts, styles, frames, custom elements, known shadow hosts, canvas and SVG. Closed roots created through attachShadow after injection are tracked by host alone. Earlier or declarative closed roots are opaque and cannot reliably be identified by page JavaScript.
+**Capture.** Read the light DOM and computed styles at one viewport width. Skip formatting whitespace in grid and flex containers and collapsed spaces at block boundaries. Keep inline spaces. Read transforms from the readable cascade and note computed matrix fallbacks. Temporarily detach animation and transition effects during the synchronous walk and restore their targets on every exit. Semantic elements become tagged frames, mixed text becomes inline text nodes, and images keep typed image identity. Use positive tag, attribute, image and style lists at capture and rendering. Keep class names only as provenance. Record sanitized computed values for omitted board properties in node provenance. Count container rules once per capture and explain omissions in plain language, for example “5 rules inside container queries were not checked against this element.” Report exclusions, including form state, scripts, styles, frames, custom elements, known shadow hosts, canvas and SVG. Closed roots created through attachShadow after injection are tracked by host alone. Earlier or declarative closed roots are opaque and cannot reliably be identified by page JavaScript.
 
 **Evidence and limits.** Index selector matches by stable node id using Inspect’s readable-rule scan and source-map batch. Keep only contributions from the readable cascade (§22.4). Where a competing selector’s specificity cannot be verified, omit that property’s source and explain the omission. Count unreadable sheets and mark missing source locations unmapped. Preserve a frozen sanitized baseline and provenance outside the board’s undo snapshots. Refuse captures exceeding 2,000 nodes, depth 32, 2,000 characters in one text or alt value, or 512 KiB of UTF-8 JSON including metadata. Captured sizes describe one layout. Responsive intent outside explicit overrides remains unknown.
 
@@ -1587,7 +1589,7 @@ Show effective board declarations from base through the selected breakpoint. Whe
 
 On save derive `redesign.diff` from the normalized frozen baseline and the saved document. Discard the derived field on load and regenerate it for each request. Reject missing baselines and ambiguous ids. Index by stable id and record `changes` in baseline order followed by additions, plus the `unchanged` count. Positions carry parent id and zero-based index. Compare ranks among siblings that stayed with the same parent to exclude shifts caused solely by insertions and deletions. Report both changed positions in a swap. Compare text, semantic markup and image references as old/new pairs. Within a text block, report a single `content` pair of escaped text and allowlisted inline HTML on the block. Omit inline wrapper and text-node churn. Keep structural changes to blocks and explicit style changes on surviving inline nodes separate. Compare declarations per CSS property and breakpoint, with null for base and for absent values. Added and removed nodes have their full definitions in the document and baseline respectively.
 
-Send to AI references the saved HTML and JSON. Refuse a stale request if the board changes during the save. List each changed id with original selector, classes, matched selectors and mapped file and line or “unmapped”. Standalone text uses the parent selector and original child index. For absent declarations show the effective base, inherited or computed value when captured, for example `base color (inherited: "rgb(15, 23, 42)") → "#6d28d9"`. Use `(not set)` for unavailable or cleared values. Keep page data quoted and labelled as page content. Shorten long values in the message only. Refuse messages over 65,536 UTF-8 bytes. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
+Send to AI references the saved HTML and JSON. Refuse a stale request if the board changes during the save. List each changed id with original selector, classes and available markup evidence or omission reason. Keep unrelated contributing rules in JSON. Standalone text uses the parent selector and original child index. For absent declarations show the effective base, inherited or computed value when captured, for example `base color (inherited: "rgb(15, 23, 42)") → "#6d28d9"`. Use `(not set)` for unavailable or cleared values. Keep page data quoted and labelled as page content. Shorten long values in the message only. Refuse messages over 65,536 UTF-8 bytes. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
 
 ### 22.4 Snapshot source evidence
 
@@ -1613,7 +1615,7 @@ Use the board style allowlist for normal declarations, breakpoint overrides and 
 
 A node can own one `keyframes` definition with a name and an array of stops. Each stop contains an offset and a style object. Accept from, to, or a number from 0 through 100 with optional percent sign. Compile a validated identifier as `agb-<node id>-<name>` and bind the animation name in that node's rules. Stops are shared across breakpoints. Capture only a single identifiable document-timeline animation with one readable definition. Explain omissions. The board never edits the page's keyframes.
 
-For each captured property, `provenance[id].sources` records the winning rule index, inline origin or an uncertainty reason. A shorthand requires agreement across its longhands. A CSS-only node line names each old and new value and identifies that property's original rule and file:line when proven. Otherwise state why it is unmapped. The source describes the captured viewport. A board override does not prove that the original stylesheet has a corresponding breakpoint. Structural and content changes keep the design handoff in §22.3.
+For each captured property, `provenance[id].sources` records the winning rule index, inline origin or an uncertainty reason. A shorthand requires agreement across its longhands. Every changed declaration, including one on a moved or edited block, names each old and new value and identifies that property's original rule and file:line when proven. Otherwise state why it is unmapped. The source describes the captured viewport. Start with base edits even on wide components. For explicit overrides list the captured component width and each container breakpoint id and minimum width. Ask for a scoped override unless the source condition is verified. Structural and content changes keep the design handoff in §22.3.
 
 ### 22.7 Inspect handoff and review baselines
 

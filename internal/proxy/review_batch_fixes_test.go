@@ -280,6 +280,18 @@ func TestProxyError_ClientCancelRecordedAs499(t *testing.T) {
 	assert.Equal(t, StatusClientClosedRequest, entries[0].StatusCode)
 }
 
+func TestProxyError_ClientCancelDiagnostic(t *testing.T) {
+	ps := newBatchProxy(t, "http://127.0.0.1:1234")
+	r := httptest.NewRequest(http.MethodGet, "http://localhost:8123/preview", nil)
+	ps.errorHandler(httptest.NewRecorder(), r, context.Canceled)
+	diags := diagnostics(ps)
+	require.NotEmpty(t, diags)
+	last := diags[len(diags)-1]
+	assert.Equal(t, "client_canceled", last.Event)
+	assert.Equal(t, DiagnosticInfo, last.Level)
+	assert.EqualValues(t, StatusClientClosedRequest, last.Data["status_code"])
+}
+
 // The proxy-error diagnostic scrubs a share token from the URL, and is sent
 // to trusted connections only.
 func TestProxyErrorDiagnostic_ScrubbedAndTrustedOnly(t *testing.T) {

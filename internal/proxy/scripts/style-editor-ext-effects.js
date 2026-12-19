@@ -320,7 +320,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     function outside(e) {
       var path = e.composedPath ? e.composedPath() : [e.target];
       if (rings && path.indexOf(rings.node) >= 0) return;
-      if (path.indexOf(pop) < 0 && path.indexOf(anchor) < 0) close(false);
+      if (path.indexOf(host.overlayRoot ? panel : pop) < 0 && path.indexOf(anchor) < 0) close(false);
     }
     function escape(e) {
       if (e && (e.key !== 'Escape' || pop._closeUnitMenu)) return;
@@ -507,7 +507,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     function cardFor(item, i, title, fixed, primary) {
       if (!item.id) item.id = 'effect-' + (++seq);
       var card = body.appendChild(ui.layerCard({
-        title: kind === 'motion' ? title : item.raw, on: !item.off,
+        title: kind === 'motion' || host.overlayRoot ? title : item.raw, on: !item.off,
         expanded: activeEffectId === item.id,
         select: function() {
           if (!item.off && activeEffectId !== item.id) {
@@ -700,7 +700,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           var layer = card.parentNode;
           layer.toggle.remove();
           layer.removeButton.remove();
-          node(card, 'code', item.raw);
+          if (!host.overlayRoot) node(card, 'code', item.raw);
           node(card, 'div', 'Kept as written. Edit in the CSS field.');
         }
         if (kind === 'filter') {

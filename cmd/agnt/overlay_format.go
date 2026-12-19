@@ -1507,22 +1507,25 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		condition, pseudo, combined := strings.Cut(scope, " · ")
 		old := ch.Original
+		label := ""
 		if src := ch.Source; ch.Kind != "revert" && src != nil && !src.Base &&
 			(src.Media == "" || src.Media == condition) && (src.Container == "" || src.Container == condition) &&
 			src.Via == "" && src.Value != "" {
 			old = src.Value
+		} else if ch.Kind != "revert" && old != "" && !ch.MatchesSource {
+			label = " (computed)"
 		}
 		current, guidance := ch.Current, ""
 		if ch.Kind == "revert" {
 			current, guidance = revertRule(ch, target)
 		}
-		fmt.Fprintf(&b, "  %s: %s → %s%s%s\n", ch.Property, old, current, suffix, how)
+		fmt.Fprintf(&b, "  %s: %s → %s%s%s\n", ch.Property, old+label, current, suffix, how)
 		rendered := ch.Rendered
 		if rendered == "" {
 			rendered = ch.Original
 		}
 		if !ch.MatchesSource && rendered != "" && rendered != old {
-			b.WriteString("    now: " + rendered)
+			b.WriteString("    now: " + rendered + " (computed)")
 			if ch.RenderedAt != "" {
 				b.WriteString(" at " + ch.RenderedAt)
 			}
@@ -1584,11 +1587,12 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				prop = src.Via
 				via = fmt.Sprintf(" (%s is set through the %s shorthand)", ch.Property, src.Via)
 			}
-			base := ""
+			label := "rule"
 			if src.Base {
-				base = fmt.Sprintf("; there is no %s rule for it yet", scope)
+				b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
+				label = "base"
 			}
-			b.WriteString(fmt.Sprintf("    rule: %s sets %s: %s%s%s%s\n", where, prop, src.Value, imp, via, base))
+			fmt.Fprintf(&b, "    %s: %s sets %s: %s%s%s\n", label, where, prop, src.Value, imp, via)
 		case src != nil && src.Unreadable > 0:
 			for _, href := range src.UnreadableHrefs {
 				fmt.Fprintf(&b, "    rule: %s — unverified (sheet not readable)\n", href)
@@ -1596,12 +1600,8 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			if len(src.UnreadableHrefs) == 0 {
 				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)\n", src.Unreadable)
 			}
-		case src != nil && src.None && !classEdit && scope == "inline":
-			b.WriteString("    rule: no base rule sets it; add one for " + target + "\n")
-		case src != nil && src.None && !classEdit:
-			b.WriteString("    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for " + target + "\n")
 		default:
-			b.WriteString("    rule: no stylesheet rule identified\n")
+			b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
 		}
 		if !(src != nil && src.None && src.Selector == "" && src.Unreadable == 0 &&
 			mapping != nil && mapping.Kind == "unmapped" && mapping.Reason == "no generated utility sets "+ch.Property+": "+ch.Current) {
@@ -1728,21 +1728,21 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		if ch.VerifiedCount != nil {
 			verified := *ch.VerifiedCount
 			checked := verified + ch.OverriddenCount
-			fmt.Fprintf(&b, "    Of the %d %s this rule styles, Inspect checked %d and confirmed this change on %d", matches, elemWord, checked, verified)
+			fmt.Fprintf(&b, "    reach: %d %s\n    checked: %d\n    confirmed: %d", matches, elemWord, checked, verified)
 			for _, loss := range ch.OverriddenBy {
 				if loss.Selector == "unknown rule" {
-					fmt.Fprintf(&b, ", unverified on %s (could not confirm which declaration wins)", loss.Element)
+					fmt.Fprintf(&b, "\n    unverified on: %s (could not confirm which declaration wins)", loss.Element)
 				} else {
-					fmt.Fprintf(&b, ", overridden on %s (%s wins, %s)", loss.Element, loss.Selector, loss.Sheet)
+					fmt.Fprintf(&b, "\n    overridden on: %s (%s wins, %s)", loss.Element, loss.Selector, loss.Sheet)
 				}
 			}
 			if more := ch.OverriddenCount - len(ch.OverriddenBy); more > 0 {
-				fmt.Fprintf(&b, ", %d more unconfirmed", more)
+				fmt.Fprintf(&b, "\n    more unconfirmed: %d", more)
 			}
 			if remaining := matches - checked; remaining > 0 {
-				fmt.Fprintf(&b, ", %d unchecked", remaining)
+				fmt.Fprintf(&b, "\n    unchecked: %d", remaining)
 			}
-			b.WriteString(".\n")
+			b.WriteString("\n")
 			ch.OverriddenBy, ch.OverriddenCount = nil, 0
 		}
 		b.WriteString(widths(ch))

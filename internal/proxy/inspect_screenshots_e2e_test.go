@@ -31,7 +31,13 @@ type inspectShot struct {
 func inspectScreenshotPage() string {
 	// Selecting the viewport-sized box leaves no free rectangle for the bank.
 	fixture := strings.ReplaceAll(shotsPage, "Georgia, serif", "system-ui, sans-serif")
-	return strings.Replace(fixture, "</body>", `<div id="cover" style="position:fixed;inset:0;display:none"></div></body>`, 1)
+	return strings.Replace(fixture, "</body>", `<div id="placement" style="display:grid;width:500px;grid-template-columns:160px 1fr;grid-template-rows:48px 48px">
+  <div id="placed" style="grid-column:1 / 3;grid-row:1 / 2">Heading</div>
+  <div>Body</div>
+</div>
+<div id="path" style='width:348px;height:160px;clip-path:path("M 12 54 C 90 4 210 95 336 20 L 336 144 L 12 144 Z")'></div>
+<div id="mask" style="width:348px;height:160px;mask-image:linear-gradient(black, transparent)"></div>
+<div id="cover" style="position:fixed;inset:0;display:none"></div></body>`, 1)
 }
 
 func TestE2E_InspectScreenshots(t *testing.T) {
@@ -41,6 +47,9 @@ func TestE2E_InspectScreenshots(t *testing.T) {
 		{"shadow", "c1", `[data-property-row="box-shadow"] [data-shadow-button]`, "[data-shadow-editor][data-menu-mode=sheet]"},
 		{"gradient", "hero", `[data-property-row="background-image"] [data-gradient-button]`, "[data-gradient-editor][data-menu-mode=sheet]"},
 		{"grid-tracks", "grid", `[data-redesign-property="grid-template-columns"]`, "[data-grid-editor]"},
+		{"grid-placement", "placed", `[data-redesign-property="grid-column"]`, "[data-grid-place-editor]"},
+		{"path-clip", "path", `[data-redesign-property="clip-path"]`, "[data-clip-editor]"},
+		{"mask", "mask", `[data-redesign-property="mask-image"]`, "[aria-label='Mask Y']"},
 		{"font-picker", "title", `[data-property-row="font-family"] [data-font-button]`, "[data-font-picker]"},
 		{"edit-target", "c1", "[data-edit-target]", "[data-target-popover]"},
 		{"palette-floating", "grid", "[data-palette-float]", "#__devtool-palette:not([data-palette-home] #__devtool-palette)"},
@@ -115,14 +124,47 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
 	// Wait for layout and palette placement to settle, including sheet growth.
 	// CDP clips in shell pixels, while the editor lives in the zoomed iframe.
 	var clip page.Viewport
-	require.NoError(t, cdp.Run(ctx, cdp.PollFunction(`function(selector, width) {
+	require.NoError(t, cdp.Run(ctx, cdp.PollFunction(`function(selector, width, redesign) {
   var el = __i.croot().querySelector(selector), cw = __i.cw();
-  if (selector === '[data-grid-editor]') {
+  if (redesign) {
     var board = cw.document.querySelector('[data-agnt-board]');
-    var grid = board && board.shadowRoot.querySelector(selector);
-    if (!grid) return false;
-    el = grid.closest('.fp');
+    var tool = board && board.shadowRoot.querySelector(selector);
+    if (!tool) return false;
+    el = tool.closest('.fp');
     if (!el || !el.offsetWidth) return false;
+    if (!el.__prepared) {
+      el.style.width = width+'px';
+      var style = cw.document.createElement('style');
+      style.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}';
+      board.shadowRoot.appendChild(style);
+      tool.closest('[data-board-editor]').scrollIntoView({block:'start'});
+      el.__prepared = true;
+      return false;
+    }
+    var editor = tool.closest('[data-board-editor]');
+    if (Math.abs(el.getBoundingClientRect().width-width) > 1) return false;
+    if (editor.querySelectorAll('[data-board-css]').length !== 1 || editor.querySelector('[data-board-css]').open)
+      throw Error('Expected one collapsed CSS disclosure');
+    var required = selector === '[data-grid-place-editor]' ? ['Start','End'] :
+      selector === '[data-clip-editor]' ? ['Anchor X 1','Anchor Y 1','Anchor X 2','Anchor Y 2'] :
+      selector === "[aria-label='Mask Y']" ? ['Mask X','Mask Y'] : [];
+    const measure = cw.document.createElement('canvas').getContext('2d');
+    for (const name of required) {
+      const input = editor.querySelector('input[aria-label="'+name+'"]');
+      if (!input || !input.offsetWidth) return false;
+      const box = input.getBoundingClientRect(), field = input.parentElement.getBoundingClientRect();
+      const css = cw.getComputedStyle(input);
+      measure.font = css.fontSize+' '+css.fontFamily;
+      const text = measure.measureText(input.value).width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
+      if (text > input.clientWidth + 1 || input.scrollWidth > input.clientWidth + 1 || box.left < field.left-1 || box.right > field.right+1 ||
+          box.left < el.getBoundingClientRect().left || box.right > el.getBoundingClientRect().right)
+        throw Error('Clipped input '+name+' at '+width);
+    }
+    for (const label of editor.querySelectorAll('[data-ui-kit=caption]')) {
+      if (!/^(Start|End|X|Y)$/.test(label.textContent)) continue;
+      if (label.getBoundingClientRect().height > parseFloat(cw.getComputedStyle(label).lineHeight)+1 ||
+          label.scrollWidth > label.clientWidth+1) throw Error('Wrapped label '+label.textContent);
+    }
   } else if (!el || !__i.panel() || cw.getComputedStyle(el).visibility !== 'visible' ||
       __i.panel().getBoundingClientRect().width !== width) return false;
   var r = el.getBoundingClientRect();
@@ -134,7 +176,7 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
   var key = JSON.stringify(rect);
   if (el.__shotKey !== key) { el.__shotKey = key; el.__shotSince = performance.now(); }
   return performance.now() - el.__shotSince >= 200 && rect;
-}`, &clip, cdp.WithPollingArgs(state.surface, width), cdp.WithPollingTimeout(25*time.Second))),
+}`, &clip, cdp.WithPollingArgs(state.surface, width, strings.HasPrefix(state.trigger, "[data-redesign-property")), cdp.WithPollingTimeout(25*time.Second))),
 		"expected visible, stable %s at panel width %d", state.surface, width)
 	var data []byte
 	require.NoError(t, cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {

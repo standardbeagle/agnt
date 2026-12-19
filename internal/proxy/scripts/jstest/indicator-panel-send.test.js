@@ -28,6 +28,19 @@ function compose(ind, root) {
 // the full parallel tier that can pass vitest's 5s default, so the ceiling is
 // a generous liveness bound, not a latency budget.
 describe('panel send', { timeout: 30_000 }, () => {
+  it('keeps client cancellations out of the toast while still showing upstream errors', async () => {
+    rt = await loadIndicator({role:'chrome'});
+    const sock = rt.sockets[0];
+    sock.open();
+    const diagnostic = payload => sock.onmessage({data:JSON.stringify({type:'proxy_diagnostic',payload})});
+    const toast = rt.root.querySelector('#__devtool-micro-toast');
+    const before = toast.textContent;
+    diagnostic({event:'client_canceled',level:'info',message:'Client canceled the request'});
+    expect(toast.textContent).toBe(before);
+    diagnostic({event:'connection_refused',level:'error',message:'Upstream refused'});
+    expect(toast.textContent).toContain('Upstream refused');
+  });
+
   it('keeps the message, attachments and panel when the socket is not open', async () => {
     rt = await loadIndicator();
     const { ind, root } = rt;

@@ -1,5 +1,5 @@
 style-edit: #grid
   element: <div id="grid">
-  grid-template-areas: none → "header  header" "sidebar main" "footer  footer" (base style)
+  grid-template-areas: none (computed) → "header  header" "sidebar main" "footer  footer" (base style)
     areas: "header  header" / "sidebar main" / "footer  footer" (3 rows × 2 columns)
-    rule: no stylesheet rule identified
+    rule: no declaration identified for this exact scope; add one for this element

@@ -67,6 +67,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       }
     });
     return {
+      parseColor:host.parseColor, formatColor:host.formatColor,
       warn:kit.warn, ui:ui, css:host.css, TOKENS:host.TOKENS, SE_Z:host.SE_Z, groups:host.groups, segments:host.segments,
       overlayRoot:el.getRootNode(), overlayZ:host.SE_Z.overlay, grid:grid, dragStrip:dragStrip,
       panel:function() { return panel; }, selectedElement:function() { return el; },
@@ -92,7 +93,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     };
   }
 
-  function imageEditor(panel, prop, kit, adapter, bound) {
+  function imageEditor(panel, prop, kit, adapter, bound, raw) {
     var mask = prop === 'mask-image' && host.bindExtension('clip',bound).mask;
     var value = adapter.read(prop) || 'none';
     var model = host.css.parseBackgroundImage(value);
@@ -143,6 +144,8 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         save(next);
       });
       if (layer.kind === 'gradient') {
+        var preview = card.appendChild(ui.swatch(host.css.serialiseBackgroundImage([layer]), 28));
+        preview.style.width = '100%';
         if (layer.type === 'linear') {
           var angle = field(card,'Gradient angle',layer.angle);
           angle.onchange = function() { replace(Object.assign({},layer,{angle:angle.value})); };
@@ -150,17 +153,19 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         layer.stops.forEach(function(stop,index) {
           var color = field(card,'Stop ' + (index + 1) + ' colour',stop.color);
           var position = field(card,'Stop ' + (index + 1) + ' position',stop.pos);
-          color.onchange = position.onchange = function() {
+          function updateStop(nextColor) {
             var stops = layer.stops.slice();
-            stops[index] = Object.assign({},stop,{color:color.value,pos:position.value});
+            stops[index] = Object.assign({},stop,{color:nextColor,pos:position.value});
             replace(Object.assign({},layer,{stops:stops}));
-          };
+          }
+          color.onchange = position.onchange = function() { updateStop(color.value); };
+          if (mask) mask.alphaField(card,stop.color,updateStop);
         });
       }
       if (mask) mask.fields(card,layer,replace,kit.warn,function() {});
     });
     if (mask) ['size','position','repeat','mode','composite','origin','clip'].forEach(function(key) {
-      var p = 'mask-' + key, f = field(panel,p,adapter.read(p));
+      var p = 'mask-' + key, f = field(raw,p,adapter.read(p));
       f.onchange = function() { adapter.commit(p,f.value); };
     });
   }
@@ -210,6 +215,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     var groups = slot.appendChild(document.createElement('div'));
     var more = slot.appendChild(document.createElement('details'));
     var summary = more.appendChild(document.createElement('summary'));
+    more.dataset.moreTools = '';
     summary.textContent = 'More tools';
     summary.style.cursor = 'pointer';
     var editor = document.createElement('div'), generation = 0, active, initial;
@@ -265,6 +271,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         render(prop);
       }
       function render(prop) {
+        editor.dataset.boardEditor = prop;
         kit.dismiss();
         panel.textContent = '';
         var request = ++generation;
@@ -272,12 +279,15 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           if (request !== generation || !kit.resolve() || !slot.open) return;
           if (kind === 'frames') return frames(panel,kit,adapter);
           if (!kit.element || !kit.element.isConnected) return kit.warn('The selected node is not rendered at this width.');
-          var input = field(panel,prop + ' CSS',adapter.read(prop));
+          var raw = panel.appendChild(document.createElement('details'));
+          raw.dataset.boardCss = '';
+          raw.appendChild(document.createElement('summary')).textContent = 'CSS';
+          var input = field(raw,prop + ' CSS',adapter.read(prop));
           input.placeholder = kit.computed.getPropertyValue(prop);
           input.onchange = function() { adapter.commit(prop,input.value); };
           input.setCommittedValue = function(value) { input.value = value; };
           var bound = visualHost(kit,adapter,panel,function() { keyframes.click(); });
-          if (kind === 'image') return imageEditor(panel,prop,kit,adapter,bound);
+          if (kind === 'image') return imageEditor(panel,prop,kit,adapter,bound,raw);
           if (kind === 'clip' || kind === 'placement' || kind === 'areas' || kind === 'tracks') {
             for (var node = kit.element; node; node = node.parentElement) {
               var css = getComputedStyle(node);
@@ -288,16 +298,29 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
             }
           }
           if (kind === 'tracks') {
-            panel.textContent = '';
-            var control = panel.appendChild(host.grid.tracks(prop,adapter.read(prop),function(value) {
+            raw.lastChild.remove();
+            var control = raw.appendChild(host.grid.tracks(prop,adapter.read(prop),function(value) {
               bound.commit(prop,value);
             },bound));
             var gridButton = control.querySelector('[data-grid-button]');
             if (gridButton) gridButton.click();
+            else raw.open = true;
             return;
           }
           var api = host.bindExtension(dependencies[0],bound);
-          if (kind === 'areas' || kind === 'placement') return api.open(anchor,prop);
+          if (kind === 'areas' || kind === 'placement') {
+            api.open(anchor,prop);
+            var nativeCSS = panel.querySelector('[data-editor-css]');
+            if (nativeCSS && nativeCSS.querySelector('input').disabled) nativeCSS.parentNode.remove();
+            else if (nativeCSS) {
+              raw.lastChild.remove();
+              var footer = nativeCSS.parentNode;
+              nativeCSS.firstChild.remove();
+              raw.appendChild(nativeCSS);
+              footer.parentNode.replaceChild(raw,footer);
+            }
+            return;
+          }
           anchor.refreshSummary = function() { anchor.title = input.value; };
           api.open(kind,prop,anchor,input,function(value) { bound.commit(prop,value); },kit.warn,
             kind === 'transform' ? host.bindExtension('transform3d',bound) : null);

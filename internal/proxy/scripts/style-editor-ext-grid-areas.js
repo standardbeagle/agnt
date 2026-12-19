@@ -215,7 +215,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     }
 
     function outside(e) {
-      if (e.composedPath().indexOf(pop) < 0) close();
+      if (e.composedPath().indexOf(host.overlayRoot ? panel : pop) < 0) close();
     }
 
     function sizes(axis) {

@@ -1,6 +1,6 @@
 style-edit: #c1
   padding: 8px → 20px (@media (min-width: 1024px) · :hover)
-    now: 4px
+    now: 4px (computed)
     applies: write it in a :hover rule inside @media (min-width: 1024px) for this element
     widths: 1024px and up
     rule: .card:hover in /styles.css (inside @media (min-width: 1024px)) sets padding: 8px

@@ -1,34 +1,34 @@
 style-edit: #card
   element: <div id="card">
-  clip-path: none → polygon(50% 0%, 100% 100%, 0% 100%) (base style)
-    rule: no stylesheet rule identified
-  mask-image: none → linear-gradient(180deg, white, transparent) (base style)
+  clip-path: none (computed) → polygon(50% 0%, 100% 100%, 0% 100%) (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-image: none (computed) → linear-gradient(180deg, white, transparent) (base style)
     mask: pointer hits are unchanged
-    rule: no stylesheet rule identified
-  clip-path: none → path("M0 0 L10 10 Z") (base style)
-    rule: no stylesheet rule identified
-  clip-path: none → shape(from 0 0, line to 10px 10px, close) (base style)
-    rule: no stylesheet rule identified
-  mask-image: none → url("/a.png") (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  clip-path: none (computed) → path("M0 0 L10 10 Z") (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  clip-path: none (computed) → shape(from 0 0, line to 10px 10px, close) (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-image: none (computed) → url("/a.png") (base style)
     mask: pointer hits are unchanged
-    rule: no stylesheet rule identified
-  mix-blend-mode: normal → multiply (base style)
-    rule: no stylesheet rule identified
-  background-blend-mode: normal → screen, overlay (base style)
-    rule: no stylesheet rule identified
-  isolation: auto → isolate (base style)
-    rule: no stylesheet rule identified
-  mask-size: auto → cover (base style)
-    rule: no stylesheet rule identified
-  mask-position: 0% 0% → 50% 50% (base style)
-    rule: no stylesheet rule identified
-  mask-repeat: repeat → no-repeat (base style)
-    rule: no stylesheet rule identified
-  mask-mode: match-source → alpha (base style)
-    rule: no stylesheet rule identified
-  mask-composite: add → exclude (base style)
-    rule: no stylesheet rule identified
-  mask-origin: border-box → content-box, border-box (base style)
-    rule: no stylesheet rule identified
-  mask-clip: border-box → content-box, border-box (base style)
-    rule: no stylesheet rule identified
+    rule: no declaration identified for this exact scope; add one for this element
+  mix-blend-mode: normal (computed) → multiply (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  background-blend-mode: normal (computed) → screen, overlay (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  isolation: auto (computed) → isolate (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-size: auto (computed) → cover (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-position: 0% 0% (computed) → 50% 50% (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-repeat: repeat (computed) → no-repeat (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-mode: match-source (computed) → alpha (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-composite: add (computed) → exclude (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-origin: border-box (computed) → content-box, border-box (base style)
+    rule: no declaration identified for this exact scope; add one for this element
+  mask-clip: border-box (computed) → content-box, border-box (base style)
+    rule: no declaration identified for this exact scope; add one for this element

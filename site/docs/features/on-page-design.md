@@ -69,7 +69,7 @@ or scroll the page to make space.
 
 ## Redesign a component
 
-Choose **Open in Redesign** beside a grid, clip, mask, blend, filter, transform or motion value. Inspect attaches pending changes and opens the tool on the matching copy. Choose one element first. For placement, select a direct grid child. The snapshot includes its grid and siblings. To edit a parent too, start with the parent and select the child in **Layers** on the board.
+Type CSS directly in Inspect to keep your selection and scope, including hover and media queries. For visual controls, choose **Open in Redesign** beside a grid, clip, mask, blend, filter, transform or motion value. Inspect attaches pending changes and opens the tool on the matching copy. Choose one element first. For placement, select a direct grid child. The snapshot includes its grid and siblings. To edit a parent too, start with the parent and select the child in **Layers** on the board.
 
 For a whole component, select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
 
@@ -77,7 +77,7 @@ Inspect needs a unique ID, item key, link or image source to recognize the origi
 
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The capture notice gives the original window and component widths. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
 
-Select one item and look for **Editing the redesign board** in Properties. Expand a group to edit colour, typography, spacing, borders, size, flex or grid. The fields show the board values at the current breakpoint. Clear a field to remove its declaration at that width. Undo and redo work on the board. For CSS-only changes, **Send to AI** includes verified source locations where available.
+Select one item and look for **Editing the redesign board** in Properties. Expand a group to edit colour, typography, spacing, borders, size, flex or grid. Edits start in the base style, even on wide components. Select a breakpoint explicitly to edit an override. Breakpoints use the component container’s width. Clear a field to remove its declaration at that width. Undo and redo work on the board. For each CSS change, **Send to AI** includes verified source locations where available.
 
 Open **Properties › Design tools**. The board shows the families used by the selected item. Choose **More tools** to add a new effect or animation. **Open in Redesign** takes you straight to the requested editor, even if the item has no settings for it yet.
 
@@ -105,7 +105,7 @@ On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also f
 
 Select an image and choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
 
-**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. Inspect looks up file and line only for rules that win a captured property among the readable styles. For CSS-only changes, each property shows its old and new values and the original winning rule, or a reason the source could not be verified. Moves and content edits stay together as design changes. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
+**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. Inspect looks up file and line only for rules that win a captured property among the readable styles. Even when the same node moves or its content changes, each edited property shows its old and new values and the original winning rule, or a reason the source could not be verified. Moves and content edits stay together as design changes. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
 
 **Publishing a board** includes uploaded and embedded images. Replace any image loaded from the preview with an upload before publishing. Otherwise viewers see “Image unavailable”. The publish result tells you how many images and absolute web links were removed. Board files and their folders must be real files and directories. A symlink stops the operation and the error identifies it.
 
@@ -268,7 +268,7 @@ style-edit: html > body > main > section > h1
     rule: .hero-title in /styles.css sets font-weight: 800
     source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
   color: #8a8f98 → #1b2a4a (base style)
-    now: rgb(138, 143, 152)
+    now: rgb(138, 143, 152) (computed)
     token: the new value equals var(--ink), a token named for this kind of property; write the token
     rule: .hero-title in /styles.css sets color: #8a8f98
     source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
@@ -411,8 +411,7 @@ For Tailwind CLI use `--map`, for PostCSS use `map: true` and for Sass CLI
 use `--source-map`.
 
 When a stylesheet is unreadable, your AI gets its URL marked **unverified
-(sheet not readable)**. Inspect cannot confirm which rule won. Keyframe edits
-include the mapped source location or the reason mapping failed.
+(sheet not readable)**. Inspect cannot confirm which rule won. Keyframe edits travel with the redesigned node in the board JSON.
 
 When several utilities fit, Inspect first checks the element’s own classes,
 then siblings and ancestors, then the original stylesheet. A matching

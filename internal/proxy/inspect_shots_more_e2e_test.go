@@ -405,9 +405,6 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	// earlier reviews. Give the scope hints and layer controls room together.
 	do(t, `se.close();
 	  w.document.querySelectorAll('#title, #hero, .wrap, #layout, #list').forEach(n => n.style.display = 'none');
-	  // The card fixture's unchecked container query would make the
-	  // collection's authored auto-fill declaration unverifiable.
-	  el('card-container-query').remove();
 	  w.document.body.append(el('collection').content);
 	  w.scrollTo(0,0);`)
 	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1440)))
@@ -556,6 +553,18 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		saveShot(t, "39-palette-home")
 	})
 
+	// Start the handoff on a fresh document. The previous reviews share
+	// the console and error buffers, including warnings from earlier edits.
+	require.NoError(t, cdp.Run(ctx, cdp.Reload(), cdp.Poll(`(() => {
+	  const w = document.querySelector('iframe')?.contentWindow;
+	  const se = w?.__devtool_style_editor;
+	  if (!se || !w.document.getElementById('collection') || !window.__devtool_indicator?.state.panel) return false;
+	  if (se.ensure && !se.isLoaded()) { se.ensure().catch(()=>{}); return false; }
+	  return !!w.__devtool_palette && !!w.__devtool_transform;
+	})()`, nil), cdp.Evaluate(inspectJS, &ignored)))
+	do(t, `w.document.querySelectorAll('#title, #hero, .wrap, #layout, #list').forEach(n => n.style.display = 'none');
+	  w.document.body.append(el('collection').content);`)
+
 	// Two small landscape prints, one for the live card and one for the
 	// file drop. Keep both local so image loading needs no extra server.
 	do(t, `se.close();
@@ -659,6 +668,14 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		  composer.dispatchEvent(new Event('input'));
 		  composer.scrollTop = 0;`)
 		viewShot(t, "44-redesign-message")
+		var problems []string
+		evalJSON(ctx, t, helpers+`
+		  const errors = w.__devtool_errors.getAllErrors();
+		  const messages = Object.values(errors).flat().map(entry => entry.message);
+		  const toast = __i.root().querySelector('#__devtool-micro-toast')?.textContent;
+		  if (toast?.includes('Client canceled')) messages.push(toast);
+		  return messages;`, &problems)
+		require.Empty(t, problems, "Redesign handoff should leave the error buffer and cancellation toast clear")
 		require.Contains(t, texts.Redesign, "#6d28d9")
 		require.Contains(t, texts.Redesign, `content "Morning tide" → "<strong>Evening</strong> tide"`)
 		require.Contains(t, texts.Redesign, "base color (inherited: ")

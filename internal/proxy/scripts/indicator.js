@@ -4118,13 +4118,15 @@
       if (sc.kind === 'revert') suffix += ' — revert the earlier change';
       var src = sc.source;
       var parts = scope.split(' · ');
-      var old = sc.kind !== 'revert' && src && !src.base && !src.via &&
-        (!src.media || src.media === parts[0]) && (!src.container || src.container === parts[0]) && src.value || sc.original;
+      var authored = sc.kind !== 'revert' && src && !src.base && !src.via &&
+        (!src.media || src.media === parts[0]) && (!src.container || src.container === parts[0]) && src.value;
+      var old = authored || sc.original;
+      var label = !authored && sc.kind !== 'revert' && old && !sc.matchesSource ? ' (computed)' : '';
       var revert = sc.kind === 'revert' ? window.__devtool_style_descriptions.revert(sc, subject) : null;
       var current = revert ? revert.current : sc.current;
-      lines.push('  ' + sc.property + ': ' + old + ' \u2192 ' + current + suffix + how);
+      lines.push('  ' + sc.property + ': ' + old + label + ' \u2192 ' + current + suffix + how);
       var rendered = sc.rendered || sc.original;
-      if (!sc.matchesSource && rendered && rendered !== old) lines.push('    now: ' + rendered + (sc.renderedAt ? ' at ' + sc.renderedAt : ''));
+      if (!sc.matchesSource && rendered && rendered !== old) lines.push('    now: ' + rendered + ' (computed)' + (sc.renderedAt ? ' at ' + sc.renderedAt : ''));
       if (sc.resize === 'resize' && sc.box) lines.push('    box: ' + sc.box);
       if (sc.fixedNote) {
         lines.push('    ' + sc.fixedNote);
@@ -4161,21 +4163,17 @@
         lines.push('    note: ' + subject + (n > 1 ? ' also override' : ' also overrides') + ' the rule edit for ' + sc.overridesRuleSelector + ' below');
       }
       if (src && src.selector) {
-        lines.push('    rule: ' + styleRuleLocation(src) +
+        if (src.base) lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
+        lines.push((src.base ? '    base: ' : '    rule: ') + styleRuleLocation(src) +
           ' sets ' + (src.via || sc.property) + ': ' + src.value +
           (src.important ? ' !important' : '') +
-          (src.via ? ' (' + sc.property + ' is set through the ' + src.via + ' shorthand)' : '') +
-          (src.base ? '; there is no ' + scope + ' rule for it yet' : ''));
+          (src.via ? ' (' + sc.property + ' is set through the ' + src.via + ' shorthand)' : ''));
       } else if (src && src.unreadable > 0) {
         var hrefs = src.unreadableHrefs || [];
         hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)'); });
         if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')');
-      } else if (src && src.none && !classEdit && scope === 'inline') {
-        lines.push('    rule: no base rule sets it; add one for ' + subject);
-      } else if (src && src.none && !classEdit) {
-        lines.push('    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for ' + subject);
       } else {
-        lines.push('    rule: no stylesheet rule identified');
+        lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
       }
       if (mapping && !(src && src.none && !src.selector && !src.unreadable &&
           mapping.kind === 'unmapped' && mapping.reason === 'no generated utility sets ' + sc.property + ': ' + sc.current)) {
@@ -4245,16 +4243,14 @@
       lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
       if (typeof sc.verifiedCount === 'number') {
         var losses = sc.overriddenBy || [], checked = sc.verifiedCount + (sc.overriddenCount || 0);
-        var report = '    Of the ' + matches + ' ' + elemWord + ' this rule styles, Inspect checked ' + checked +
-          ' and confirmed this change on ' + sc.verifiedCount;
+        lines.push('    reach: ' + matches + ' ' + elemWord, '    checked: ' + checked, '    confirmed: ' + sc.verifiedCount);
         losses.forEach(function(loss) {
-          report += loss.selector === 'unknown rule' ?
-            ', unverified on ' + loss.element + ' (could not confirm which declaration wins)' :
-            ', overridden on ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')';
+          lines.push(loss.selector === 'unknown rule' ?
+            '    unverified on: ' + loss.element + ' (could not confirm which declaration wins)' :
+            '    overridden on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
         });
-        if (sc.overriddenCount > losses.length) report += ', ' + (sc.overriddenCount - losses.length) + ' more unconfirmed';
-        if (matches > checked) report += ', ' + (matches - checked) + ' unchecked';
-        lines.push(report + '.');
+        if (sc.overriddenCount > losses.length) lines.push('    more unconfirmed: ' + (sc.overriddenCount - losses.length));
+        if (matches > checked) lines.push('    unchecked: ' + (matches - checked));
         sc = Object.assign({}, sc, { overriddenBy: [], overriddenCount: 0 });
       }
       widths(sc);
@@ -5686,6 +5682,7 @@
       thread.handleRead(message);
     } else if (message.type === 'proxy_diagnostic') {
       var payload = message.payload || message;
+      if (payload.event === 'client_canceled') return;
       var level = payload.level || 'info';
       var diagMsg = payload.message || 'diagnostic';
       var color = level === 'error' ? TOKENS.colors.error : TOKENS.colors.active;

@@ -7,7 +7,7 @@ style-edit: #c1 (+2 more)
     token: the new value equals var(--space-5), a token named for this kind of property; write the token
     rule: .card in /styles.css sets padding: 4px
     shared: that rule also styles 3 other elements. Give only these 3 elements a separate class or rule.
-  width: auto → 240px (base style), resized with the handles
+  width: auto (computed) → 240px (base style), resized with the handles
     box: border-box
     was auto; now a fixed 240px
-    rule: no base rule sets it; add one for these 3 elements
+    rule: no declaration identified for this exact scope; add one for these 3 elements

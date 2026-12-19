@@ -1703,7 +1703,7 @@
     return ring && ring.parentNode;
   }
 
-  function panelBounds(x) {
+  function panelBounds(x, width) {
     var bounds = { top: 0, bottom: window.innerHeight - 8 };
     var bug = launcher();
     if (!bug) return bounds;
@@ -1719,7 +1719,7 @@
       left = box.left + frame.clientLeft * scale;
       top = box.top + frame.clientTop * scale;
     }
-    if (x >= (r.right - left) / scale + 8 || x + state.panelWidth <= (r.left - left) / scale - 8) return bounds;
+    if (x >= (r.right - left) / scale + 8 || x + (width || state.panelWidth) <= (r.left - left) / scale - 8) return bounds;
     var above = (r.top - top) / scale - 8, below = (r.bottom - top) / scale + 8;
     // A dragged launcher near the top leaves more room below it.
     if (above < PANEL_MIN_H && bounds.bottom - below > above) bounds.top = Math.max(0, below);
@@ -3076,7 +3076,7 @@
     }
     return { convertUnit: convert, turns: turns, popover: popover, popoverHeader: popoverHeader, toolbar: toolbar, body: body,
       iconButton: iconButton, button: button, segmented: segmented, caption: caption, layerCard: layerCard,
-      field: field, sliderField: sliderField, colorButton: colorButton, focus: focus,
+      field: field, sliderField: sliderField, swatch: swatch, colorButton: colorButton, focus: focus,
       control: control, row: row, stack: stack, shadow: shadow, mono: mono, checker: checker };
   })(TOKENS.colors);
 
@@ -4302,7 +4302,7 @@
     if (gridChild(element)) {
       ['grid-column', 'grid-row', 'grid-area'].forEach(function(prop) {
         add(prop, 'Layout', 'auto');
-        seen[prop].isDefault = false;
+        if (!/^(auto\s*\/\s*)*auto$/.test(seen[prop].value)) seen[prop].isDefault = false;
       });
     }
     Object.keys(SIDE_GROUPS).forEach(function(prop) {
@@ -9775,6 +9775,7 @@
   function contextualProperty(prop, cs) {
     if (/^(top|right|bottom|left)$/.test(prop)) return !!cs.position && cs.position !== 'static';
     if (/^flex-/.test(prop)) return /flex$/.test(cs.display);
+    if (/^grid-(column|row|area)$/.test(prop)) return false;
     if (/^grid-/.test(prop)) return /grid$/.test(cs.display);
     return /^(gap|row-gap|column-gap|justify-|align-|place-)/.test(prop) && /(flex|grid)$/.test(cs.display);
   }
@@ -9929,6 +9930,7 @@
           // selector (refreshRowForProperty) without relying on inline
           // style-string matching, which is brittle across re-renders.
           row.dataset.propertyRow = entry.property;
+          if (entry.isDefault) row.dataset.defaultProperty = '';
           row.style.cssText = [
             'display: flex',
             'align-items: center',
@@ -20161,7 +20163,7 @@
       outsideDownHandler = function(e) {
         var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
         if (path) {
-          if (path.indexOf(popover) !== -1 || path.indexOf(gridBtn) !== -1 ||
+          if (path.indexOf(gridState.panel) !== -1 || path.indexOf(popover) !== -1 || path.indexOf(gridBtn) !== -1 ||
               (gridOverlay && path.indexOf(gridOverlay) !== -1)) {
             return;
           }
@@ -20204,16 +20206,22 @@
     if (/^(clip-path|mix-blend-mode|background-blend-mode|isolation|(backdrop-)?filter|transform(-origin|-style)?|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(prop)) return prop;
   }
 
-  function redesignControl(prop, value, tool) {
+  function redesignControl(prop, value, tool, onChange, mixed) {
     var wrap = document.createElement('div');
     wrap.style.cssText = ui.row + 'flex-wrap:wrap;width:100%;min-width:0';
-    var text = wrap.appendChild(document.createElement('span'));
-    text.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 50px';
-    text.title = text.textContent = value || '—';
+    var input = wrap.appendChild(TextInput(mixed ? '' : value, onChange));
+    input.style.cssText += ';flex:1 1 80px;min-width:0';
+    input.setAttribute('aria-label', prop);
+    if (mixed) {
+      input.placeholder = 'Mixed';
+      input.dataset.mixedInput = '1';
+    }
+    wrap.setCommittedValue = input.setCommittedValue;
     var open = wrap.appendChild(ui.button('Open in Redesign', function(e) {
       e.stopPropagation();
       startRedesign(open, tool);
     }));
+    open.style.cssText += ';font-size:11px;height:24px;padding:0 5px';
     open.dataset.redesignProperty = prop;
     return wrap;
   }
@@ -20479,7 +20487,7 @@
   function renderControlForRow(property, value, onChange, multiInfo) {
     if (state.editTarget && multiInfo && !multiInfo.mixed) value = multiInfo.primaryValue;
     var tool = redesignTool(property);
-    if (tool) return redesignControl(property, multiInfo && multiInfo.mixed ? 'Mixed' : value, tool);
+    if (tool) return redesignControl(property, value, tool, onChange, multiInfo && multiInfo.mixed);
     if (!multiInfo || !multiInfo.mixed) {
       if (STRUCTURED_PROPERTIES[property] || /^(transform-origin|transform-style|perspective(-origin)?|backface-visibility|translate|rotate|scale)$/.test(property)) {
         return compoundControl(property, multiInfo && multiInfo.primaryValue || value, onChange);
@@ -24771,6 +24779,8 @@
     captureContextHTML: captureContextHTML,
     sendReactPropsToAgent: sendReactPropsToAgent,
     dragStrip: dragStrip,
+    _panelBounds: panelBounds,
+    _launcher: launcher,
     _loadExtension: loadExtension,
     _placeMenu: placeMenu,
     _normaliseCssValue: normaliseCssValue,

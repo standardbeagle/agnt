@@ -356,7 +356,7 @@ func (ps *ProxyServer) errorHandler(w http.ResponseWriter, r *http.Request, err 
 		// touch the connection pool.
 		userMsg = "Client canceled the request before the response completed."
 		diagEvent = "client_canceled"
-		diagLevel = DiagnosticWarning
+		diagLevel = DiagnosticInfo
 	} else if strings.Contains(errStr, "context canceled") {
 		userMsg = fmt.Sprintf("Proxy Error: Request canceled. The proxy may be shutting down, or the target server (%s) is unavailable.", ps.TargetURL.String())
 		diagEvent = "context_canceled"
@@ -394,7 +394,7 @@ func (ps *ProxyServer) errorHandler(w http.ResponseWriter, r *http.Request, err 
 		Data: map[string]any{
 			"raw_error":    errStr,
 			"is_transient": isTransient,
-			"status_code":  http.StatusBadGateway,
+			"status_code":  logStatus,
 		},
 	})
 

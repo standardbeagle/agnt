@@ -1449,6 +1449,13 @@
     '.dlg .grid button[disabled] { opacity: .6; cursor: default; }',
     // On the page: the tools float, and only they take the pointer.
     '.seg button[aria-disabled="true"] { color: #9ca3af; background: #f9fafb; }',
+    '.ed.redesign { grid-template-columns: minmax(0,1fr) min(420px, 52vw); }',
+    '.redesign .insp { margin-bottom: 80px; }',
+    '.fp.design-props { width: min(380px, calc(100vw - 24px)); box-sizing:border-box; }',
+    '[data-board-editor] [data-ui-kit=caption] { overflow-wrap:normal; word-break:normal; }',
+    '[data-board-editor] [data-ui-kit=segmented] { max-width:100%; flex-wrap:wrap !important; min-width:0 !important; height:auto !important; }',
+    '[data-board-editor] summary { cursor:pointer; font-weight:600; padding:6px 0; }',
+    '@media (max-width: 720px) { .ed.redesign { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) minmax(0,55vh); } }',
     '.ed.onpage { display: contents; }',
     '.fp { position: fixed; display: flex; flex-direction: column; width: 236px; max-height: calc(100vh - 150px); background: #fff; border: 1px solid #d9dde5; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.22); overflow: hidden; pointer-events: auto; }',
     '.fp[hidden] { display: none; }',
@@ -1467,7 +1474,7 @@
     '.onpage ~ .dlg { pointer-events: auto; }',
     '.spot-stage { display: block; }',
     '.spot-stage .frame { margin: 0 auto; box-shadow: none; outline: 2px dashed #4f46e5; outline-offset: 0; min-height: 80px; }',
-    '@media (max-width: 720px) { .fp, .fp.more { left: 8px !important; right: 8px !important; top: auto !important; bottom: var(--above-dock, 76px) !important; width: auto; max-width: none; max-height: 42vh; } }'
+    '@media (max-width: 720px) { .fp, .fp.more, .fp.design-props { left: 8px !important; right: 8px !important; top: auto !important; bottom: var(--above-dock, 76px) !important; width: auto; max-width: none; max-height: 42vh; } }'
   ].join('\n');
 
   function el(tag, attrs, children) {
@@ -1566,13 +1573,14 @@
   // showDoc puts a document just read from disk into the editor, on the page
   // when it belongs to a place on this one.
   function showDoc(doc, full) {
+    var changeChrome = !!ed.doc.redesign !== !!doc.redesign;
     ed.doc = doc;
     ed.view = null;
     ed.selected = null;
     ed.sent = false;
     ed.target = doc.target || null;
     var onPage = !full && trySpot(ed.target);
-    if (onPage || ed.onPage) { ed.onPage = onPage; buildView(); }
+    if (onPage || ed.onPage || changeChrome) { ed.onPage = onPage; buildView(); }
     commit(true);
     ed.dirty = false;
     storeDraft();
@@ -1616,14 +1624,38 @@
   // The same editor state in two views. Switching rebuilds only the view, so
   // undo, the selection and unsaved work carry over.
   function buildView() {
+    var active = ed.selected && ed.shadow.querySelector('[data-board-tools][open] [data-board-editor]');
+    if (active && active.dataset.boardEditor) ed.initialTool = { id: ed.selected, tool: active.dataset.boardEditor };
     dropView();
     ed.shadow.textContent = '';
     ed.shadow.appendChild(el('style', { text: EDITOR_CSS }));
     ed.host.style.cssText = 'position:fixed;inset:0;z-index:' + Z.overlay + ';' + (ed.onPage ? 'pointer-events:none;' : '');
     if (ed.onPage) { ed.host.id = '__devtool-board'; ed.showAll = false; ed.fit = true; ed.zoom = null; buildOnPage(); }
     else { ed.host.removeAttribute('id'); buildChrome(); }
+    if (ed.doc.redesign) {
+      var editor = window.__devtool_style_editor;
+      var bug = editor && editor._launcher && editor._launcher();
+      if (bug) {
+        ed.launchObserver = new MutationObserver(fitProperties);
+        ed.launchObserver.observe(bug, { attributes: true, attributeFilter: ['style'] });
+      }
+      window.addEventListener('resize', fitProperties);
+      fitProperties();
+    }
+  }
+  function fitProperties() {
+    if (!ed || !ed.doc.redesign) return;
+    if (ed.onPage) return clearOfSelection();
+    var editor = window.__devtool_style_editor;
+    if (!editor || !editor._panelBounds) return;
+    var r = ed.insp.getBoundingClientRect();
+    var limits = editor._panelBounds(r.left, r.width);
+    ed.insp.style.marginBottom = Math.max(0, window.innerHeight - limits.bottom) + 'px';
+    ed.insp.style.marginTop = Math.max(0, limits.top - ed.shadow.querySelector('.bar').getBoundingClientRect().bottom) + 'px';
   }
   function dropView() {
+    if (ed.launchObserver) ed.launchObserver.disconnect();
+    window.removeEventListener('resize', fitProperties);
     if (ed.editing) ed.editing(false, true);
     var spot = ed.spot, shell = ed.shell, fit = ed.dockFit;
     ed.spot = ed.shell = ed.dockFit = null;
@@ -1836,9 +1868,9 @@
     var onPage = ed.onPage;
     ed.zoomLabel = null;
     var bar = el('div', { class: 'bar' }, [
-      name, ed.pageSel,
-      el('button', { class: 'btn', text: 'Pages', title: 'Add, rename and remove pages', onclick: showPages }),
-      ed.playBtn, bpSeg, fidSeg,
+      name, ed.doc.redesign ? null : ed.pageSel,
+      ed.doc.redesign ? null : el('button', { class: 'btn', text: 'Pages', title: 'Add, rename and remove pages', onclick: showPages }),
+      ed.doc.redesign ? null : ed.playBtn, bpSeg, ed.doc.redesign ? null : fidSeg,
       onPage ? null : el('div', { class: 'seg', role: 'group', 'aria-label': 'Zoom' }, [
         el('button', { text: '−', title: 'Zoom out (Ctrl+−)', 'aria-label': 'Zoom out', onclick: function() { stepZoom(-1); } }),
         ed.zoomLabel = el('button', { 'data-zoom': '', text: 'Fit', title: 'Fit to the canvas (Ctrl+0); Ctrl+1 for 100%', onclick: function() { setZoom(ed.zoom ? null : 1); } }),
@@ -1883,7 +1915,7 @@
     if (onPage) return { bar: bar, pal: pal };
     ed.stage = el('div', { class: 'stage' });
     wireStage(ed.stage);
-    s.appendChild(el('div', { class: 'ed' }, [bar, pal, ed.stage, ed.insp]));
+    s.appendChild(el('div', { class: ed.doc.redesign ? 'ed redesign' : 'ed' }, [bar, ed.doc.redesign ? null : pal, ed.stage, ed.insp]));
     return null;
   }
 
@@ -1896,7 +1928,7 @@
     var board = ed;
     ed.panels = {
       blocks: floating('Blocks', parts.pal, 'left'),
-      props: floating('Properties', ed.insp, 'right'),
+      props: floating('Properties', ed.insp, 'right', ed.doc.redesign ? 'design-props' : ''),
       more: floating('Board', parts.bar, 'left', 'more')
     };
     ed.shadow.appendChild(el('div', { class: 'ed onpage' }, [ed.panels.blocks, ed.panels.more, ed.panels.props]));
@@ -1972,13 +2004,31 @@
   // cover the selected element, unless the user put them where they are.
   function clearOfSelection() {
     var box = ed.panels && ed.panels.props;
-    var f = ed.frames[0], x = f && f.ids[ed.selected];
+    var f = ed.frames && ed.frames[0], x = f && f.ids[ed.selected];
     if (!box || box.hidden || box.hasAttribute('data-moved') || !x || window.innerWidth <= 720) return;
-    var r = x.getBoundingClientRect(), w = box.offsetWidth + 12, vw = window.innerWidth;
+    var r = (ed.doc.redesign ? f.frame : x).getBoundingClientRect(), w = box.offsetWidth + 12, vw = window.innerWidth;
     var rightClear = r.right <= vw - w, leftClear = r.left >= w;
     var left = !rightClear && leftClear && ed.panels.blocks.hidden && ed.panels.more.hidden;
     box.style.left = left ? '12px' : 'auto';
     box.style.right = left ? 'auto' : '12px';
+    if (!ed.doc.redesign) return;
+    var editor = window.__devtool_style_editor;
+    var limits = editor && editor._panelBounds && editor._panelBounds(box.getBoundingClientRect().left, box.offsetWidth);
+    var floor = Math.min(window.innerHeight - 88, limits ? limits.bottom : window.innerHeight);
+    var ceiling = Math.max(12, limits ? limits.top : 0);
+    var top = Math.max(72, ceiling);
+    // A full-width component leaves no side gutter. Use the larger
+    // vertical gap and keep the bottom dock clear.
+    if (!rightClear && !left) {
+      var below = floor - r.bottom - 12, above = r.top - ceiling - 12;
+      if (below >= above && below >= 160) top = Math.max(ceiling, r.bottom + 12);
+      else if (above >= 160) {
+        top = ceiling;
+        floor = Math.min(floor, r.top - 12);
+      }
+    }
+    box.style.top = top + 'px';
+    box.style.maxHeight = Math.max(0, floor - top) + 'px';
   }
 
   function buildDock() {
@@ -2036,9 +2086,10 @@
     d.add.setAttribute('aria-pressed', String(!P.blocks.hidden));
     d.props.setAttribute('aria-pressed', String(!P.props.hidden));
     d.more.setAttribute('aria-pressed', String(!P.more.hidden));
+    if (ed.doc.redesign) clearOfSelection();
     var w = ed.spot.width(), bp = currentBreakpoint();
-    d.size.querySelector('.agnt-btn-label').textContent = 'Preview · ' + bp.label + ' · ' + (ed.fit ? w : Math.min(bp.width, w)) + 'px';
-    d.size.title = Place.label(ed.target) + '. ' + (ed.fit ? 'This place is ' + w + 'px wide, so the board shows its ' + bp.label + ' layout.' :
+    d.size.querySelector('.agnt-btn-label').textContent = 'Preview · ' + (ed.doc.redesign && ed.fit ? 'Base' : bp.label) + ' · ' + (ed.fit ? w : Math.min(bp.width, w)) + 'px';
+    d.size.title = Place.label(ed.target) + '. ' + (ed.fit ? 'This place is ' + w + 'px wide. Editing ' + (ed.doc.redesign ? 'base styles' : bp.label) + '.' :
       'Showing ' + bp.label + ' inside a place ' + w + 'px wide.') + ' Click for other widths.';
   }
 
@@ -2070,6 +2121,7 @@
   // reaches, exactly as the container query decides.
   function layoutAt(w) {
     var out = ed.doc.breakpoints[0];
+    if (ed.doc.redesign) return out;
     ed.doc.breakpoints.forEach(function(bp, i) { if (i > 0 && (bp.minWidth || bp.width) <= w && (bp.minWidth || bp.width) >= (out.minWidth || 0)) out = bp; });
     return out;
   }
@@ -2117,7 +2169,7 @@
     seg.textContent = '';
     var room = ed.onPage && ed.spot ? ed.spot.width() : 0;
     if (room) {
-      seg.appendChild(el('button', { 'data-bp': 'fit', text: 'Fits here ' + room, title: 'As wide as its place on the page: ' + layoutAt(room).label + ' layout',
+      seg.appendChild(el('button', { 'data-bp': 'fit', text: 'Fits here ' + room, title: 'As wide as its place on the page: ' + (ed.doc.redesign ? 'edit base styles' : layoutAt(room).label + ' layout'),
         onclick: function() { ed.fit = true; paint(); } }));
     }
     ed.doc.breakpoints.forEach(function(bp) {
@@ -3113,7 +3165,7 @@
     if (!sel) {
       p.appendChild(el('h3', { text: 'Board' }));
       if (ed.doc.redesign) p.appendChild(el('div', { class: 'note', text: ed.doc.redesign.summary }));
-      p.appendChild(el('div', { class: 'note', text: 'Click an element to edit it. Add stencils from the left: click adds into the selected container, drag drops anywhere. Layout is real CSS: what you see is what the HTML export and your AI get.' }));
+      p.appendChild(el('div', { class: 'note', text: ed.doc.redesign ? 'Click an element to edit the redesign.' : 'Click an element to edit it. Add stencils from the left: click adds into the selected container, drag drops anywhere. Layout is real CSS: what you see is what the HTML export and your AI get.' }));
       p.appendChild(el('div', { class: 'note', text: 'Keys: Delete, Ctrl+D duplicate, Alt+↑/↓ reorder, Ctrl+Z / Ctrl+Shift+Z, Esc deselect.' }));
       appendTree(p);
       return;
@@ -3233,7 +3285,9 @@
       p.appendChild(chips([
         { label: '↑ Up', fn: function() { nudge(-1); } }, { label: '↓ Down', fn: function() { nudge(1); } },
         { label: 'Duplicate', fn: duplicateSelected }, { label: 'Wrap in stack', fn: wrapSelected }, { label: 'Delete', fn: removeSelected }
-      ].concat(n.kind === 'instance' ? [] : [{ label: 'Make component', fn: makeComponent }]), function(it) { it.fn(); }));
+      ].concat(ed.doc.redesign || n.kind === 'instance' ? [] : [{ label: 'Make component', fn: makeComponent }]), function(it) { it.fn(); }));
+    }
+    if (sel.parent && !ed.doc.redesign) {
       // Prototype link: clicking this element in Play (or in the export)
       // goes to the page.
       p.appendChild(el('label', { text: 'Links to' }));
@@ -3494,7 +3548,15 @@
       host.appendChild(r.root);
       document.body.appendChild(host);
       var done = function() { host.remove(); };
-      return h2c(host, { backgroundColor: '#ffffff', scale: 1, logging: false, width: bp.width, windowWidth: Math.max(bp.width, window.innerWidth) })
+      // html2canvas clones the document. Avoid reloading unrelated page
+      // assets and tooling in its short-lived preview frame.
+      return h2c(host, { backgroundColor: '#ffffff', scale: 1, logging: false, width: bp.width,
+        windowWidth: Math.max(bp.width, window.innerWidth),
+        ignoreElements: function(node) {
+          return node !== host && (node.parentNode === document.body ||
+            (node.parentNode === document.documentElement && node !== document.head && node !== document.body));
+        }
+      })
         .then(function(c) { done(); return c.toDataURL('image/png'); }, function(e) { done(); throw e; });
     });
   }
@@ -3716,6 +3778,16 @@
       if (typeof v === 'string' && v.length > 160) return JSON.stringify(v.slice(0, 157) + '…') + ' (full value in JSON)';
       return JSON.stringify(v);
     }
+    var hasOverrides = false;
+    walk(doc.root, function(n) { if (n.at && Object.keys(n.at).length) hasOverrides = true; });
+    if (hasOverrides) {
+      var width = meta.componentWidth || (doc.target && doc.target.width);
+      lines.push('Captured component width: ' + (width ? width + 'px' : 'unknown') + '. Breakpoints use container width, not viewport width.');
+      doc.breakpoints.forEach(function(bp, i) {
+        lines.push('Breakpoint ' + quote(bp.id) + ': min-width ' + (i ? bp.minWidth || bp.width : 0) + 'px' + (i ? '' : ' (base)'));
+      });
+      lines.push('For breakpoint edits, add a scoped override unless a matching source condition is verified.');
+    }
     function position(p) { return (p.parent || 'root') + '[' + p.index + ']'; }
     function assetValue(value) {
       var data = /^data:image\/(png|jpeg|gif|webp);base64,(.*)$/i.exec(value);
@@ -3735,15 +3807,14 @@
       if (!p || !p.selector || !Array.isArray(p.rules) || !Array.isArray(p.classes)) {
         throw new Error('Missing original selector, classes or rule list for node ' + id + '.');
       }
-      var rules = p.rules.map(function(i) {
-        var r = meta.rules && meta.rules[i];
-        if (!r || !r.selector) throw new Error('Missing matched rule ' + i + ' for node ' + id + '.');
-        return JSON.stringify(r.selector) + (r.conditions ? ' ' + JSON.stringify(r.conditions) : '') + ' @ ' +
-          (r.source && r.source !== 'unmapped' && r.line ? JSON.stringify(r.source + ':' + r.line) :
-            r.source === 'unmapped: did not finish within 15s' ? r.source : 'unmapped');
+      p.rules.forEach(function(i) {
+        if (!meta.rules || !meta.rules[i] || !meta.rules[i].selector) throw new Error('Missing matched rule ' + i + ' for node ' + id + '.');
       });
+      var api = window.__devtool_provenance;
+      var markup = p.markup && api && api.formatMarkupLine && api.formatMarkupLine(p.markup);
       return JSON.stringify(p.selector) + (p.childIndex == null ? '' : ' child ' + p.childIndex) +
-        ' classes ' + JSON.stringify(p.classes) + ' rules ' + (rules.join(', ') || 'none recorded');
+        ' classes ' + JSON.stringify(p.classes) + (p.markup ? ' markup ' + quote(markup ? markup.replace(/^markup: /, '') : p.markup) :
+          p.markupOmission ? ' markup omitted: ' + quote(p.markupOmission) : '');
     }
     function sourceFor(id, property) {
       var p = meta.provenance[id], ref = p.sources && p.sources[property];
@@ -3758,18 +3829,19 @@
           rule.source === 'unmapped: did not finish within 15s' ? ' ' + rule.source : ' unmapped: no source location');
     }
     diff.changes.forEach(function(c) {
+      var original = c.added ? 'new node' : evidence(c.id);
       var parts = [];
       if (c.added) parts.push('added ' + quote(c.kind) + ' at ' + position(c.added));
       if (c.removed) parts.push('removed ' + quote(c.kind) + ' at ' + position(c.removed));
       if (c.moved) parts.push('moved ' + position(c.moved.old) + ' → ' + position(c.moved.new));
       (c.styles || []).forEach(function(s) {
         parts.push((s.breakpoint || 'base') + ' ' + s.property + ' ' + delta(s) +
-          (Object.keys(c).length === 2 ? ' (' + sourceFor(c.id, s.property) + ')' : ''));
+          ' (captured from ' + sourceFor(c.id, s.property) + ')');
       });
       Object.keys(c).forEach(function(k) {
         if (k !== 'moved' && c[k] && c[k].old !== undefined) parts.push(k + ' ' + delta(c[k], k === 'asset'));
       });
-      lines.push('- ' + c.id + ' | ' + (c.added ? 'new node' : evidence(c.id)) + ' | ' + parts.join(', '));
+      lines.push('- ' + c.id + ' | ' + original + ' | ' + parts.join(', '));
     });
     var message = lines.filter(Boolean).join('\n');
     if (new Blob([message]).size > 65536) throw new Error('The per-node message exceeds 65,536 bytes. Send a smaller redesign.');

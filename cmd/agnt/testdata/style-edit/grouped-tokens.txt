@@ -7,14 +7,14 @@ style-edit: #a (+1 more)
     token: the new value equals var(--gap) (8px, :root in /tokens.css, used by an ancestor) and var(--space-2) (8px, :root in /tokens.css, used by 1 sibling). No unique token is supported by the evidence. Keep the edited value.
     rule: .row sets gap: 4px
     shared: that rule also styles 1 other element. Give only these 2 elements a separate class or rule.
-  padding: 16px → 24px (:hover)
+  padding: 16px (computed) → 24px (:hover)
     applies: only :hover — the hover: variant class covers it
-    rule: no stylesheet rule identified
+    rule: no declaration identified for this exact scope; add one for these 2 elements
     source: swap class hover:p-4 → hover:p-6 on these 2 elements (Tailwind utility; .hover\:p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
-  padding: 0px → 13px (base style)
-    rule: no stylesheet rule identified
+  padding: 0px (computed) → 13px (base style)
+    rule: no declaration identified for this exact scope; add one for these 2 elements
     source: add class p-[13px] on these 2 elements (Tailwind utility; .p-\[13px\] sets padding: 13px). Edit the class in the markup, not the stylesheet
-  color: red → blue (@container card (width > 10px) · ::before)
+  color: red (computed) → blue (@container card (width > 10px) · ::before)
     applies: write it in a ::before rule inside @container card (width > 10px) for these 2 elements
     note: these 2 elements also override the rule edit for .row below
-    rule: no stylesheet rule sets it (it is inherited or the browser default); add one for these 2 elements
+    rule: no declaration identified for this exact scope; add one for these 2 elements

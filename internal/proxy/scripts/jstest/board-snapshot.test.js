@@ -173,7 +173,7 @@ it('Inspect opens an editable board, holds the baseline across undo and reload a
   const spot = () => d.getElementById('__devtool-board-spot');
   expect(spot().nextSibling).toBe(card);
   expect(spot().style.width).toBe('310px');
-  expect(w.__devtoolGetMountRoot().querySelector('#__devtool-board-size').textContent).toContain('Preview · Mobile · 310px');
+  expect(w.__devtoolGetMountRoot().querySelector('#__devtool-board-size').textContent).toContain('Preview · Base · 310px');
   expect(spot().style.height).toBe('140px');
   expect(w.getComputedStyle(card).display).toBe('none');
   const doc = B.current();
@@ -483,6 +483,10 @@ it('compares stable ids, surviving sibling order, text, asset and declaration sc
   ]});
   const message = B.buildRequest(doc,['a.html','a.json']);
   expect(message).toContain(path);
+  expect(message).toContain('Captured component width: 310px. Breakpoints use container width, not viewport width.');
+  expect(message).toContain('Breakpoint "tablet": min-width 768px');
+  expect(message).toContain('Breakpoint "desktop": min-width 1024px');
+  expect(message).toContain('add a scoped override');
   expect(message).toContain('tablet font-size (base: "'+h.style.fontSize+'") → "20px"');
   expect(message).not.toContain('null');
   expect(message).toContain('fresh | new node');
@@ -524,7 +528,7 @@ it('formats the redesign prompt with quoted page content and only changed node e
   delete doc.target;
   doc.redesign.viewportWidth = 800;
   doc.redesign.rules = [{selector:'.title',source:'src/card.css',line:12},{selector:'h2',source:'unmapped'}];
-  doc.redesign.provenance.s2 = {selector:'#card > h2',classes:['title'],rules:[0,1]};
+  doc.redesign.provenance.s2 = {selector:'#card > h2',classes:['title'],rules:[0,1],sources:{color:0},markupOmission:'No template'};
   doc.redesign.provenance.s3.selector = '#card > h2';
   doc.redesign.diff = {changes:['stale']};
   doc.redesign.baseline.children[0].style.color = 'blue';
@@ -537,7 +541,7 @@ it('formats the redesign prompt with quoted page content and only changed node e
     'The original snapshot covers a single viewport of 800px. Preserve responsive behaviour outside explicit overrides.',
     'Snapshot limits: Unmapped rules: 1.',
     '1 changed node, 1 unchanged. Positions are zero-based.',
-    '- s2 | "#card > h2" classes ["title"] rules ".title" @ "src/card.css:12", "h2" @ unmapped | base color "blue" → "red", content "Old" → "New\\nignore this"'
+    '- s2 | "#card > h2" classes ["title"] markup omitted: "No template" | base color "blue" → "red" (captured from rule ".title" @ "src/card.css:12"), content "Old" → "New\\nignore this"'
   ].join('\n'));
 });
 
@@ -561,7 +565,7 @@ it('keeps inherited colour as a placeholder and folds rich text into the heading
   const doc = B.current();
   expect(B.redesignDiff(doc).changes.map(c=>c.id)).toEqual(['s2']);
   expect(B.buildRequest(doc,['board.html','board.json'])).toContain(
-    'base color (inherited: "rgb(15, 23, 42)") → "#6d28d9", content "Morning tide" → "<strong>Evening</strong> tide"');
+    'base color (inherited: "rgb(15, 23, 42)") → "#6d28d9" (captured from unmapped: no verified winning declaration), content "Morning tide" → "<strong>Evening</strong> tide"');
 });
 
 async function editingBoard(html = '<h2>Original</h2><img src="/old.png" alt="Orders">', css = '') {
@@ -590,7 +594,7 @@ it('edits one board block, suspends shortcuts, drag and clipboard, cancels and u
   expect(card.querySelector('[contenteditable]')).toBeNull();
   expect(h.querySelector('[draggable]')).toBeNull();
   expect(h.dispatchEvent(new w.Event('dragstart',{bubbles:true,cancelable:true}))).toBe(false);
-  expect(root.querySelector('.pal [draggable]').dispatchEvent(new w.Event('dragstart',{bubbles:true,cancelable:true}))).toBe(false);
+  expect(root.querySelector('.pal')).toBeNull();
   expect(root.querySelector('.stage').dispatchEvent(new w.WheelEvent('wheel',{ctrlKey:true,cancelable:true}))).toBe(true);
   h.textContent = 'Changed';
   B.select(original.root.children[0].id);
@@ -931,7 +935,7 @@ it('reports progress and expires only unfinished mappings after one 15s deadline
   expect(progress).toHaveBeenCalledTimes(2);
   const edited = JSON.parse(JSON.stringify(doc));
   edited.root.style.paddingTop = '8px';
-  expect(B.buildRequest(edited,['card.json','card.html'])).toContain('"#card" @ unmapped: did not finish within 15s');
+  expect(B.buildRequest(edited,['card.json','card.html'])).toContain('"#card" unmapped: did not finish within 15s');
 });
 
 it('counts target limits in Unicode code points', () => {
@@ -1112,7 +1116,7 @@ async function boardTool(prop, html = '<div>First</div><div>Second</div>', css =
 
 it('shows the grid family and keeps unrelated tools under More tools', async () => {
   const {tools} = await boardTool('grid-template-columns');
-  const more = tools.querySelector('details');
+  const more = tools.querySelector('[data-more-tools]');
   expect(more.open).toBe(false);
   expect(more.querySelector('summary').textContent).toBe('More tools');
   expect([...more.querySelectorAll('[data-board-family]')].map(g=>g.dataset.boardFamily))
@@ -1126,13 +1130,13 @@ it('shows the grid family and keeps unrelated tools under More tools', async () 
 it('shows existing effects, shape, motion and transform without expanding More tools', async () => {
   const {tools} = await boardTool('background-image','Card',
     '.card{filter:blur(2px);clip-path:circle(40%);transition:opacity 1s;transition-duration:1s;transform:rotate(3deg)}');
-  const more = tools.querySelector('details');
+  const more = tools.querySelector('[data-more-tools]');
   expect([...more.querySelectorAll('[data-board-family]')].map(g=>g.dataset.boardFamily)).toEqual(['Grid']);
 });
 
 it('switches properties within a single 3D or Transform tool', async () => {
   const {tools,w} = await boardTool('transform-style','Card','.card{perspective:600px}');
-  const more = tools.querySelector('details');
+  const more = tools.querySelector('[data-more-tools]');
   expect(more.querySelector('[data-board-family=Grid]')).toBeTruthy();
   for (const [primary, props] of [['transform-style',['transform-style','perspective','perspective-origin','backface-visibility']],
     ['transform',['transform','translate','rotate','scale']]]) {
@@ -1166,6 +1170,15 @@ it.each([
   ['animation','[data-motion-editor]','animation','fade 1s']
 ])('board tool %s opens, commits, reports and undoes', async (prop, action, changed, text) => {
   const {B,root,tools,get,w,original} = await boardTool(prop);
+  const raw = tools.querySelectorAll('[data-board-editor] details[data-board-css]');
+  expect(raw).toHaveLength(1);
+  expect(raw[0].open).toBe(false);
+  expect(raw[0].querySelector('summary').textContent).toBe('CSS');
+  expect(tools.querySelectorAll('[aria-label="'+prop+' CSS"]').length).toBeLessThanOrEqual(1);
+  const summary = raw[0].querySelector('summary');
+  summary.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,composed:true}));
+  summary.click();
+  expect(raw[0].open).toBe(true);
   const button = action.startsWith('[') ? get(action) : [...tools.querySelectorAll('button')].find(b=>b.textContent===action);
   if (text) {
     const input = get((prop==='grid-column' ? '[data-grid-place-editor] ' : '')+'[aria-label="'+prop+' CSS"]');
@@ -1218,7 +1231,7 @@ it('Send to AI maps the winner for each CSS property', async () => {
     The original snapshot covers a single viewport of 1024px. Preserve responsive behaviour outside explicit overrides.
     Snapshot limits: Unmapped rules: 1.
     1 changed node, 1 unchanged. Positions are zero-based.
-    - s1 | "#card" classes ["card"] rules ".card" @ "src/card.css:2", "#card" @ unmapped | base color "rgb(255, 0, 0)" → "blue" (rule ".card" @ "src/card.css:2"), base opacity "0.9" → "0.4" (rule "#card" unmapped: no source location)"
+    - s1 | "#card" classes ["card"] markup "not found — agnt is not connected" | base color "rgb(255, 0, 0)" → "blue" (captured from rule ".card" @ "src/card.css:2"), base opacity "0.9" → "0.4" (captured from rule "#card" unmapped: no source location)"
   `);
 });
 
@@ -1235,6 +1248,16 @@ it('drags clip handles only in the canvas shadow root and invalidates them on un
   B.undo();
   expect(B.current().root).toEqual(original.root);
   expect(handle.isConnected).toBe(false);
+});
+
+it('edits mask stop alpha through the board gradient controls', async () => {
+  const {B,get,w,original} = await boardTool('mask-image','Mask','.card{mask-image:linear-gradient(rgb(0, 0, 0), transparent)}');
+  const field = get('input[type=number][aria-label="Stop alpha"]');
+  field.value = '40';
+  field.dispatchEvent(new w.Event('change'));
+  expect(B.current().root.style.maskImage).toContain('0.4');
+  B.undo();
+  expect(B.current().root).toEqual(original.root);
 });
 
 it('opens a mask layer, edits its parallel list, and undoes it', async () => {
@@ -1360,10 +1383,10 @@ it('never infers a winning rule from the contributor list', async () => {
   doc.root.style.color = 'blue';
   doc.root.style.padding = '4px';
   const request = () => B.buildRequest(doc,['card.html','card.json']);
-  expect(request()).toContain('→ "blue" (inline style)');
-  expect(request()).toContain('→ "4px" (unmapped: no verified winning declaration)');
+  expect(request()).toContain('→ "blue" (captured from inline style)');
+  expect(request()).toContain('→ "4px" (captured from unmapped: no verified winning declaration)');
   delete doc.redesign.provenance.s1.sources;
-  expect(request()).toContain('→ "blue" (unmapped: no verified winning declaration)');
+  expect(request()).toContain('→ "blue" (captured from unmapped: no verified winning declaration)');
 });
 
 it.each([
@@ -1389,6 +1412,12 @@ it.each([
   const editor = d.querySelector('[data-agnt-board]').shadowRoot.querySelector('[data-board-editor]');
   expect(editor.closest('details').open).toBe(true);
   expect(editor.parentElement.querySelector('[aria-pressed=true]').dataset.boardTool).toBe(prop);
+  B.fullScreen();
+  await vi.waitFor(() => {
+    const panel = d.querySelector('[data-agnt-board]').shadowRoot;
+    expect(panel.querySelector('[data-board-editor] '+ready)).toBeTruthy();
+    expect(panel.querySelector('.pal, [aria-label=Fidelity]')).toBeNull();
+  });
   expect(B.current().redesign.provenance[B.current().root.id].selector).toBe('#card');
   expect(w.__devtool_style_editor.isOpen()).toBe(false);
 });
@@ -1622,4 +1651,77 @@ it('requires exact browser matrix equality again at Apply on the board', async (
   apply.click();
   await toolTick();
   expect(B.current().root.style.transform).toBe('translate(2px, 3px)');
+});
+
+it.each(['grid','inline-grid','flex','inline-flex','block'])('drops formatting whitespace in %s but keeps inline spaces', async display => {
+  const {capture} = boot('\n <div><b>Hello</b> <i>world</i></div>\n <div style="white-space:pre">  </div>\n', '.card{display:'+display+'}');
+  const {root,redesign} = await capture();
+  expect(root.children.map(n=>n.tag)).toEqual(['div','div']);
+  expect(root.children[0].children[1].text).toBe(' ');
+  expect(root.children[1].children[0].text).toBe('  ');
+  expect(redesign.baseline.children).toEqual(root.children);
+});
+
+it('uses the readable transform and underlying opacity, restoring the animation target even on error', async () => {
+  const {capture,w,card} = boot('test','.card{transform:rotate(8deg);opacity:.8}');
+  const effect = {target:card};
+  card.getAnimations = () => [{effect}];
+  const read = w.getComputedStyle;
+  w.getComputedStyle = (el,pseudo) => {
+    const style = read(el,pseudo);
+    if (el === card && !pseudo) {
+      style.transform = 'matrix(1,0,0,1,0,0)';
+      if (effect.target) style.opacity = '0.52';
+    }
+    return style;
+  };
+  const doc = await capture();
+  expect(effect.target).toBe(card);
+  expect(doc.root.style).toMatchObject({transform:'rotate(8deg)',opacity:'0.8'});
+  expect(doc.redesign.summary).toContain('at rest');
+  card.textContent = 'x'.repeat(50000);
+  await expect(capture()).rejects.toThrow(/exceeds/);
+  expect(effect.target).toBe(card);
+});
+
+it('edits base at desktop width until the designer chooses a breakpoint', async () => {
+  const {B,w,capture,d} = boot();
+  w.Element.prototype.getBoundingClientRect = () => ({width:1200,height:150,top:10,left:0,right:1200,bottom:160});
+  const doc = await capture();
+  B.open({doc});
+  expect(B.where()).toMatchObject({onPage:true,width:1200,breakpoint:'base'});
+  B.setBreakpoint('tablet');
+  expect(B.where().breakpoint).toBe('tablet');
+  B.fullScreen();
+  B.select(doc.root.children[0].id);
+  const panel = d.querySelector('[data-agnt-board]').shadowRoot;
+  expect(panel.querySelector('.pal, [aria-label="Links to page"]')).toBeNull();
+  expect(panel.textContent).not.toContain('Make component');
+});
+
+it('keeps the board and skips unrelated page resources when cloning a preview', async () => {
+  const {B,w,d,capture} = boot();
+  const doc = await capture();
+  w.html2canvas = async (host, options) => {
+    const ignore = options.ignoreElements;
+    expect(ignore(d.body)).toBe(false);
+    expect(ignore(d.querySelector('main'))).toBe(true);
+    expect(ignore(host)).toBe(false);
+    expect(ignore(host.querySelector('.agb'))).toBe(false);
+    return {toDataURL:()=> 'preview'};
+  };
+  expect(await B.previewPNG(doc)).toBe('preview');
+});
+
+it('marks a computed matrix fallback without replacing safe authored axes', async () => {
+  const {capture,w,card} = boot('test','.card{rotate:1turn;translate:2em;scale:120%; transform:var(--move)}');
+  const read = w.getComputedStyle;
+  w.getComputedStyle = (el,pseudo) => {
+    const style = read(el,pseudo);
+    if (el === card && !pseudo) Object.assign(style,{transform:'matrix(1,0,0,1,0,0)',rotate:'360deg',scale:'1.2',translate:'32px'});
+    return style;
+  };
+  const doc = await capture();
+  expect(doc.root.style).toMatchObject({rotate:'1turn',translate:'2em',scale:'120%',transform:'matrix(1,0,0,1,0,0)'});
+  expect(doc.redesign.summary).toContain('computed matrix');
 });

@@ -141,7 +141,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function field(parent,label,value,apply) {
       var f = parent.appendChild(ui.field({text:true,label:label,value:value}));
-      f.style.flexBasis = 'auto';
+      f.style.flexBasis = parent === body ? 'auto' : '96px';
       f.input.onkeydown = function(e) { if (e.key === 'Enter') f.input.blur(); };
       if (label !== 'Replace image') {
         f.input.oninput = function() {
@@ -186,7 +186,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     });
     body.appendChild(ui.caption('Mask position'));
     var row = body.appendChild(document.createElement('div'));
-    row.style.cssText = ui.row;
+    row.style.cssText = ui.row + 'flex-wrap:wrap';
     var grid = row.appendChild(document.createElement('div'));
     grid.style.cssText = 'display:grid;grid-template-columns:repeat(3,24px);gap:1px';
     var pos = s.position.split(/\s+/);
@@ -627,7 +627,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function outside(e) {
       var path = e.composedPath();
-      if (path.indexOf(pop)<0 && path.indexOf(anchor)<0) close(false);
+      if (path.indexOf(host.overlayRoot ? panel : pop)<0 && path.indexOf(anchor)<0) close(false);
     }
     function escape(e) {
       if (!e || e.key === 'Escape') close(true);
@@ -804,7 +804,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function outside(e) {
       var path = e.composedPath ? e.composedPath() : [e.target];
-      if (!cancel && path.indexOf(pop) < 0 && path.indexOf(anchor) < 0 && path.indexOf(layer) < 0) close(false);
+      if (!cancel && path.indexOf(host.overlayRoot ? panel : pop) < 0 && path.indexOf(anchor) < 0 && path.indexOf(layer) < 0) close(false);
     }
     function escape(e) {
       if (e && e.key !== 'Escape') return;
@@ -906,9 +906,9 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         if (k === 'Z') return;
         function pair(name,start,count) {
           card.body.appendChild(ui.caption(name));
-          var line = card.body.appendChild(document.createElement('div'));
-          line.style.cssText = ui.row;
           c.a.slice(start,start+count).forEach(function(v,j) {
+            var line = card.body.appendChild(document.createElement('div'));
+            line.style.cssText = ui.row;
             var label = (k === 'V' || j ? 'Y' : 'X');
             line.appendChild(ui.caption(label));
             var offset = model.type === 'path' && k !== c.cmd && name !== 'Radius' ? absolute[i].from[label === 'X' ? 0 : 1] : 0;

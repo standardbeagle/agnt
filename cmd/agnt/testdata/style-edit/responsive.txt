@@ -2,11 +2,12 @@ style-edit: .card
   elements (2):
     #a <div id="a">
     #b <div id="b">
-  padding-left: 4px → 6px (base style)
+  padding-left: 4px (computed) → 6px (base style)
     rule: .card in /styles.css sets padding: 2px 4px (padding-left is set through the padding shorthand)
-  opacity: 1 → 0.5 (:hover)
+  opacity: 1 (computed) → 0.5 (:hover)
     applies: only :hover; write it in a :hover rule for these 2 elements, leaving the base rule alone
-    rule: .card in /styles.css sets opacity: var(--visible); there is no :hover rule for it yet
+    rule: no declaration identified for this exact scope; add one for these 2 elements
+    base: .card in /styles.css sets opacity: var(--visible)
   margin: 10px → 8px (base style) — revert the earlier change
     rule: restore margin: 8px in .card in /styles.css
   background-color: white → #ede9fe (base style)
@@ -17,10 +18,10 @@ style-edit: .card
     applies: only :hover; write it in a :hover rule for these 2 elements, leaving the base rule alone
     rule: .card:hover in /styles.css sets line-height: 1.5
   letter-spacing: 0px → 1px (base style)
-    now: normal
+    now: normal (computed)
     rule: .card in /styles.css sets letter-spacing: 0px
   font-size: 16px → 17px (base style)
-    now: 18px at 1440px from @media (min-width: 1024px)
+    now: 18px (computed) at 1440px from @media (min-width: 1024px)
     hidden: base value overridden by unchanged rules — below 1024px by @media (width < 1024px), 1024px and up by @media (min-width: 1024px)
     rule: .card in /styles.css sets font-size: 16px
     shared: that rule also styles 1 other element. Keep the base change limited to these 2 elements. It will stay hidden while the breakpoint rules win.
