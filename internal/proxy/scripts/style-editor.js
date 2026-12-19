@@ -8157,10 +8157,12 @@
     }
     var probe = context.appendChild(el.ownerDocument.createElement('div'));
     var style = probe.style;
-    style.font = css.font;
-    style.fontSize = css.fontSize;
-    style.lineHeight = css.lineHeight;
-    style.color = css.color;
+    // Copy metrics as longhands so the rendered font shorthand cannot
+    // reapply the winning size over the authored size being tested.
+    ['font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch',
+      'font-variant', 'line-height', 'color'].forEach(function(name) {
+      if (name !== property) style.setProperty(name, css.getPropertyValue(name));
+    });
     value.replace(/var\(\s*(--[\w-]+)/g, function(_, name) {
       style.setProperty(name, css.getPropertyValue(name));
       return _;

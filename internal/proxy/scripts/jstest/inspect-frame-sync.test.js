@@ -1096,6 +1096,8 @@ it.each([['640',true,''],['639',false,''],
   };
   t.se.editProperty('font-size','17px');
   const change = t.se.attachChanges().changes[0];
+  expect(change).toMatchObject({source:{value:'16px'},original:'18px'});
+  expect(change.matchesSource).toBeFalsy();
   expect(!!change.hiddenBase).toBe(hidden);
   if (extra && !hidden) expect(change.overriddenAt).toBeUndefined();
   expect(change.renderedAt).toBe(extra && !hidden ? '1440px' : '1440px from @media (min-width: 640px)');
