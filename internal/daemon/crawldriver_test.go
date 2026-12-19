@@ -71,7 +71,7 @@ func testCrawlDriver(t *testing.T) (*crawlDriver, *fakeCrawlEnv) {
 	daemon := NewForTest(t, DaemonConfig{})
 	r := newCrawlRun(context.Background(), 42)
 	r.d = daemon
-	r.project = t.TempDir()
+	r.project = normalizePath(t.TempDir()) // as startCrawl does; Windows lowercases it
 	r.dir = r.project
 	r.cfg = &config.AgntConfig{Crawl: &config.CrawlConfig{Reset: "reset", SeedTimeout: 60, NoSignIn: true}}
 	r.report = crawlsafe.Report{State: crawlsafe.Breakable}

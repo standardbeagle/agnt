@@ -878,8 +878,10 @@ it('uploads one dropped image to the existing typed node and refuses stale resul
     Object.defineProperty(event,'dataTransfer',{value:{files}});
     root.querySelector('article img').dispatchEvent(event);
   }
+  const uploads = () => socket.sent.map(f=>f.data||f).filter(x=>x.action==='asset_put');
+  const uploaded = count => vi.waitFor(()=>expect(uploads()).toHaveLength(count));
   function reply(index,path) {
-    const data = socket.sent.map(f=>f.data||f).filter(x=>x.action==='asset_put')[index];
+    const data = uploads()[index];
     socket.onmessage({data:JSON.stringify({type:'board_response',request_id:data.request_id,result:{path}})});
   }
   drop([file,file]);
@@ -889,7 +891,7 @@ it('uploads one dropped image to the existing typed node and refuses stale resul
   expect(root.querySelector('.toast').textContent).toMatch(/current image upload/);
   B.saveCurrent();
   expect(root.querySelector('.toast').textContent).toMatch(/before saving/);
-  await tick();
+  await uploaded(1);
   const path = 'assets/'+'a'.repeat(32)+'.png';
   reply(0,path);
   await tick();
@@ -898,14 +900,14 @@ it('uploads one dropped image to the existing typed node and refuses stale resul
   expect(B.toHTML(B.current())).toContain('src="'+path+'"');
   expect(B.current().redesign.baseline).toEqual(original.root);
   drop([file]);
-  await tick();
+  await uploaded(2);
   B.undo();
   reply(1,path);
   await tick();
   expect(root.querySelector('.toast').textContent).toMatch(/removed during upload/);
   expect(B.current().root).toEqual(original.root);
   drop([file]);
-  await tick();
+  await uploaded(3);
   reply(2,'assets/no.png');
   await tick();
   expect(root.querySelector('.toast').textContent).toMatch(/invalid board asset/);
