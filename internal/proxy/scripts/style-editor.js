@@ -2759,6 +2759,17 @@
       redesign.setAttribute('role', 'menuitem');
       redesign.style.textAlign = 'left';
       designMenu.appendChild(redesign);
+      var figma = ui.button('Send to Figma', function() {
+        var element = state.selectedElement;
+        designMenu.style.display = 'none';
+        designToggle.setAttribute('aria-expanded', 'false');
+        designToggle.focus();
+        loadExtension('figma-export').then(function(api) { api.open(element); }, function() {});
+      });
+      figma.id = '__devtool-style-figma-btn';
+      figma.setAttribute('role', 'menuitem');
+      figma.style.textAlign = 'left';
+      designMenu.appendChild(figma);
       designMenu.appendChild(besideBtn);
       bottomBar.style.position = bottomBar.style.position || 'relative';
       bottomBar.appendChild(designMenu);

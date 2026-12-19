@@ -13,8 +13,8 @@ import (
 
 func TestEmbeddedEditorExtensions(t *testing.T) {
 	files, err := filepath.Glob("style-editor-ext-*.js")
-	// The board importer shares Inspect's lazy transport.
-	files = append(files, "board-snapshot.js")
+	// The board importer and the Figma export share Inspect's lazy transport.
+	files = append(files, "board-snapshot.js", "figma-capture.js", "figma-export.js", "figma-plan.js")
 	sort.Slice(files, func(i, j int) bool {
 		return strings.TrimPrefix(files[i], "style-editor-ext-") < strings.TrimPrefix(files[j], "style-editor-ext-")
 	})

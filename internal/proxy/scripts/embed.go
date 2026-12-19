@@ -181,6 +181,15 @@ var (
 	//go:embed board-snapshot.js
 	boardSnapshotJS string
 
+	//go:embed figma-capture.js
+	figmaCaptureJS string
+
+	//go:embed figma-plan.js
+	figmaPlanJS string
+
+	//go:embed figma-export.js
+	figmaExportJS string
+
 	//go:embed board.js
 	boardJS string
 
@@ -994,6 +1003,9 @@ var styleEditorExtensions = map[string]string{
 	"board-inspect":  boardInspectJS,
 	"board-tools":    boardToolsJS,
 	"board-snapshot": boardSnapshotJS,
+	"figma-capture":  figmaCaptureJS,
+	"figma-plan":     figmaPlanJS,
+	"figma-export":   figmaExportJS,
 	"clip":           styleEditorClipJS,
 	"effects":        styleEditorEffectsJS,
 	"grid-areas":     styleEditorGridAreasJS,
