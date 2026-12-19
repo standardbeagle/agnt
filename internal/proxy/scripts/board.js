@@ -3811,10 +3811,11 @@
         if (!meta.rules || !meta.rules[i] || !meta.rules[i].selector) throw new Error('Missing matched rule ' + i + ' for node ' + id + '.');
       });
       var api = window.__devtool_provenance;
-      var markup = p.markup && api && api.formatMarkupLine && api.formatMarkupLine(p.markup);
+      var markup = p.markup;
+      if (markup && api && api.formatMarkupLine) markup = api.formatMarkupLine(markup).replace(/^markup: /, '');
       return JSON.stringify(p.selector) + (p.childIndex == null ? '' : ' child ' + p.childIndex) +
-        ' classes ' + JSON.stringify(p.classes) + (p.markup ? ' markup ' + quote(markup ? markup.replace(/^markup: /, '') : p.markup) :
-          p.markupOmission ? ' markup omitted: ' + quote(p.markupOmission) : '');
+        ' classes ' + JSON.stringify(p.classes) + (markup ? ' markup ' + quote(markup) :
+          p.markupOmission && p.markupOmission !== 'proxy has no project directory' ? ' markup omitted: ' + quote(p.markupOmission) : '');
     }
     function sourceFor(id, property) {
       var p = meta.provenance[id], ref = p.sources && p.sources[property];

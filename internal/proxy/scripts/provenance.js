@@ -474,7 +474,7 @@
       return reason;
     }
     function addReason(reason, prefix = '') {
-      if (reasonOnce(reason)) parts.push(prefix + reason);
+      if (reason !== 'proxy has no project directory' && reasonOnce(reason)) parts.push(prefix + reason);
     }
     function candidates(label, claim) {
       const reason = reasonOnce(claim.reason);

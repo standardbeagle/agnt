@@ -46,7 +46,7 @@ it('matches the Go markup and token lines in element and style attachments', asy
   sockets.forEach(s => s.open());
   ind.togglePanel(true);
   let expected = '';
-  for (const name of ['mapped','inferred','candidates','not-found','content','tokens',
+  for (const name of ['mapped','inferred','candidates','not-found','no-project','content','tokens',
     'partial','partial-total','partial-miss','partial-shared','theme-notes','theme-assumed','content-enclosing','tokens-variations','tokens-error','wordpress-plugin']) {
     const base = 'cmd/agnt/testdata/style-edit/markup-' + name;
     const data = JSON.parse(read(base + '.json'));
@@ -56,7 +56,7 @@ it('matches the Go markup and token lines in element and style attachments', asy
     ind.addAttachment('element', data);
     for (const format of [ind.formatStyleEdit, ind.formatStyleRuleEdit]) {
       const block = format(data);
-      expect(block.split('\n').filter(l => /^  (markup|tokens):/.test(l))).toEqual([lines.split('\n')[0]]);
+      expect(block.split('\n').filter(l => /^  (markup|tokens):/.test(l))).toEqual(lines ? [lines.split('\n')[0]] : []);
     }
   }
   root.querySelector('.__devtool-send').click();

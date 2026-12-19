@@ -1471,7 +1471,7 @@ func TestFormatOversizedPanelRefusal(t *testing.T) {
 }
 
 func TestFormatMarkupGolden(t *testing.T) {
-	for _, name := range []string{"mapped", "inferred", "candidates", "not-found", "content", "tokens",
+	for _, name := range []string{"mapped", "inferred", "candidates", "not-found", "no-project", "content", "tokens",
 		"partial", "partial-total", "partial-miss", "partial-shared", "theme-notes", "theme-assumed", "content-enclosing", "tokens-variations", "tokens-error", "wordpress-plugin", "new-rule"} {
 		t.Run(name, func(t *testing.T) {
 			base := filepath.Join("testdata", "style-edit", "markup-"+name)
@@ -1510,7 +1510,7 @@ func TestFormatMarkupGolden(t *testing.T) {
 					}
 				}
 				expected := string(want)
-				if kind != "element" {
+				if kind != "element" && expected != "" {
 					expected = strings.Split(expected, "\n")[0] + "\n"
 				}
 				if got != expected {

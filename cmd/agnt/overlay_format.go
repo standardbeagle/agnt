@@ -1854,7 +1854,7 @@ func formatMarkupLine(m provenance.Markup) string {
 		return reason
 	}
 	addReason := func(reason, prefix string) {
-		if reasonOnce(reason) != "" {
+		if reason != "proxy has no project directory" && reasonOnce(reason) != "" {
 			parts = append(parts, prefix+reason)
 		}
 	}

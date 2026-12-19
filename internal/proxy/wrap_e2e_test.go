@@ -118,15 +118,19 @@ func startWrapProxyIn(t *testing.T, backend *httptest.Server, project string) *P
 	if err != nil {
 		t.Fatalf("NewProxyServer: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
-	if err := ps.Start(ctx); err != nil {
+	// Start uses its context as the HTTP server's BaseContext. Only the
+	// readiness wait should expire after 10s, or later reloads are canceled.
+	if err := ps.Start(t.Context()); err != nil {
 		t.Fatalf("proxy start: %v", err)
 	}
-	t.Cleanup(func() { ps.Stop(ctx) })
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ps.Stop(ctx)
+	})
 	select {
 	case <-ps.Ready():
-	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
 		t.Fatal("proxy not ready")
 	}
 	return ps

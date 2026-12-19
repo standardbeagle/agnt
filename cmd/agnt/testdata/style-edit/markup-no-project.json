@@ -1,0 +1,12 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "file": {
+      "status": "not_found",
+      "method": "provenance",
+      "reason": "proxy has no project directory"
+    }
+  }
+}

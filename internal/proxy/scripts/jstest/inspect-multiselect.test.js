@@ -1137,6 +1137,19 @@ it('rejects sibling cards for single and multiple selections and docks on a bloc
   }
 });
 
+it('floats below Inspect when the grid edge is blocked, docking if the gap closes', async () => {
+  const {win, el} = await boot();
+  const rect = (x,y,w,h) => new win.DOMRect(x,y,w,h);
+  el('c2').getBoundingClientRect = () => rect(32,420,500,96);
+  el('c3').getBoundingClientRect = () => rect(32,516,348,160);
+  el('c4').getBoundingClientRect = () => rect(32,118,1216,140);
+  const position = () => win.__devtool_palette.computePosition(rect(32,360,1216,60),
+    1280,720,180,[rect(700,10,560,504)],[el('c1')],288);
+  expect(position()).toEqual({x:496,y:522});
+  el('c3').getBoundingClientRect = () => rect(32,516,1216,160);
+  expect(position()).toBeNull();
+});
+
 it('nudges along the same edge to clear a text fragment and rejects distant or obstructed space', async () => {
   const { win, el } = await boot();
   const target = el('c1');

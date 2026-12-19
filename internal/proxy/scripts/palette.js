@@ -263,14 +263,22 @@
       });
       if (score < lowest) { lowest = score; best = { x: x, y: y }; }
     }
-    for (var i = 0; i < 3; i++) {
-      var x = s.left + i * (s.right - s.left - w) / 2;
-      var y = s.top + i * (s.bottom - s.top - h) / 2;
-      consider(x, g.bottom, true, i * 6);
-      consider(x, g.top - h, true, 12 + i * 6);
-      consider(g.right, y, false, 24 + i * 6);
-      consider(g.left - w, y, false, 24 + i * 6);
+    function tryEdges(edge) {
+      for (var i = 0; i < 3; i++) {
+        var x = s.left + i * (s.right - s.left - w) / 2;
+        var y = s.top + i * (s.bottom - s.top - h) / 2;
+        consider(x, edge.bottom, true, i * 6);
+        consider(x, edge.top - h, true, 12 + i * 6);
+        consider(edge.right, y, false, 24 + i * 6);
+        consider(edge.left - w, y, false, 24 + i * 6);
+      }
     }
+    tryEdges(g);
+    // A wide selection can span both page content and the Inspect panel.
+    // Try just beyond the UI edges if all adjacent slots are blocked.
+    if (!best) guards.forEach(function(edge) {
+      if (edge !== g) tryEdges(edge);
+    });
     return best;
   }
 

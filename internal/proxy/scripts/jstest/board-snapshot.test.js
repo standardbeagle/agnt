@@ -522,6 +522,21 @@ it('uses computed defaults and reports absent values on older snapshots without 
   expect(request()).toContain('base opacity (not set) → "0.5"');
 });
 
+it('omits unavailable project mapping while retaining real markup lookup failures', async () => {
+  const {B,capture} = boot();
+  const doc = JSON.parse(JSON.stringify(await capture()));
+  doc.root.style.color = 'red';
+  const p = doc.redesign.provenance.s1;
+  const request = () => B.buildRequest(doc,['card.json','card.html']);
+  p.markup = {file:{method:'provenance',status:'not_found',reason:'proxy has no project directory'}};
+  expect(request()).toContain('classes ["card"] | base color');
+  p.markup.file.reason = 'lookup timed out';
+  expect(request()).toContain('markup "not found — lookup timed out"');
+  delete p.markup;
+  p.markupOmission = 'proxy has no project directory';
+  expect(request()).toContain('classes ["card"] | base color');
+});
+
 it('formats the redesign prompt with quoted page content and only changed node evidence', async () => {
   const {B,capture} = boot('<h2 class="title">Old</h2>');
   const doc = JSON.parse(JSON.stringify(await capture()));
