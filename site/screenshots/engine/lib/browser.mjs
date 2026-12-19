@@ -19,7 +19,8 @@ import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, raiseHint, readyWaits, waitForURL, write
 import {DEFAULT_STOP_GRACE_MS, childGroups, closeBrowser, installTeardown, launchTracked, onSignalCleanup, spawnGroup, stopTracked,
   trackNewGroups} from './procs.mjs';
 import {trimTakeHead} from './browser-marks.mjs';
-import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, imageDiff, installStage, installZoom, productChrome,
+import {snapshotPixels, diffPixels, rawPicture} from './pngpix.mjs';
+import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, installStage, installZoom, productChrome,
   rectInside, uncamera, unionRect, wipeDividerX, wipeSplitFor} from './stage.mjs';
 import {SAY_BREATH_MS} from './narration.mjs';
 
@@ -411,10 +412,11 @@ export class BrowserDriver {
   }
   async unpill() { await this.stage(); await this.page.evaluate(() => window.__agntStage.unpill()); }
 
-  // Grab the current viewport as a JPEG data URL with the stage overlays and
-  // transient product chrome (toasts, the exec micro-toast) hidden — for a
-  // before/after later in the take. {indicator:true} hides agnt's indicator
-  // too.
+  // Grab the current viewport as a PNG data URL (a CDP screenshot) with the
+  // stage overlays and transient product chrome (toasts, the exec
+  // micro-toast) hidden — for a before/after later in the take.
+  // {indicator:true} hides agnt's indicator too. Diffs are computed in Node
+  // (lib/pngpix.mjs), so they work under any page CSP.
   async snapshot({indicator = false} = {}) {
     await this.stage();
     const ids = ['__agnt_stage_cursor', '__agnt_stage_hud', '__agnt_stage_term', '__agnt_stage_pill', '__agnt_stage_labels', '__agnt_stage_badge'];
@@ -422,16 +424,30 @@ export class BrowserDriver {
     try { const c = this.cf(); if (c !== frames[0]) frames.push(c); } catch { /* raw page */ }
     await this.page.evaluate((xs) => xs.forEach((id) => { const e = document.getElementById(id); if (e) e.style.visibility = 'hidden'; }), ids);
     for (const f of frames) await f.evaluate(productChrome, [true, indicator]).catch(() => {});
-    const buf = await this.page.screenshot({type: 'jpeg', quality: 85});
+    const buf = await this.page.screenshot({type: 'png'});
     for (const f of frames) await f.evaluate(productChrome, [false, indicator]).catch(() => {});
     await this.page.evaluate((xs) => xs.forEach((id) => { const e = document.getElementById(id); if (e) e.style.visibility = ''; }), ids);
-    return 'data:image/jpeg;base64,' + buf.toString('base64');
+    return 'data:image/png;base64,' + buf.toString('base64');
   }
 
   // Where two snapshots differ: {fraction} inside `rect` (viewport px) and
-  // the {bbox} of every changed pixel. Computed in the page (canvas).
-  diff(a, b, rect = null) {
-    return this.page.evaluate(imageDiff, [a, b, rect, this.viewport.width, this.viewport.height]);
+  // the {bbox} of every changed pixel. Computed in Node from the PNGs, never
+  // in the page (a page CSP such as img-src 'self' cannot break it).
+  async diff(a, b, rect = null) {
+    return diffPixels(snapshotPixels(a), snapshotPixels(b), rect, this.viewport.width, this.viewport.height);
+  }
+
+  // A snapshot as the stage should draw it: the data URL when this page may
+  // load data: images, else raw pixels the stage paints onto a canvas (a
+  // page CSP like the design library's img-src 'self' blocks the URL).
+  async _picture(url) {
+    if (!url) return url;
+    const ok = await this.page.evaluate(() => new Promise((res) => {
+      const i = new Image();
+      i.onload = () => res(true); i.onerror = () => res(false);
+      i.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    }));
+    return ok ? url : rawPicture(url);
   }
 
   // Resolve a wipe/compare subject: a target (selector / Locator / rect) →
@@ -454,7 +470,8 @@ export class BrowserDriver {
     const {rect} = await this._subject(subject, before, a, {frame});
     const r = rect ? {x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad} : null;
     const L = compareLayout(this.viewport, r);
-    await this.page.evaluate(([b, aa, lb, la, LL]) => window.__agntStage.compare(b, aa, lb, la, LL), [before, a, labels[0], labels[1], L]);
+    const [pb, pa] = [await this._picture(before), await this._picture(a)];
+    await this.page.evaluate(([b, aa, lb, la, LL]) => window.__agntStage.compare(b, aa, lb, la, LL), [pb, pa, labels[0], labels[1], L]);
     this.sfx('whoosh');
   }
 
@@ -499,8 +516,9 @@ export class BrowserDriver {
     }
     this._wipeP = to < 1 ? to : undefined;
     this.sfx('whoosh');
+    const pic = await this._picture(before);
     await this.page.evaluate(([b, l1, l2, t, f, tt, at]) => window.__agntStage.wipe(b, l1, l2, t, f, tt, at),
-      [before, labels[0], labels[1], ms, from, to, labelsAt]);
+      [pic, labels[0], labels[1], ms, from, to, labelsAt]);
     await this.sleep(ms + hold + (to >= 1 ? 280 : 0));
   }
 

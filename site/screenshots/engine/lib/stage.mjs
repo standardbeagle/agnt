@@ -137,35 +137,6 @@ export function productChrome([hide, indicator]) {
   }
 }
 
-// Fraction of differing pixels between two image data URLs inside `rect`
-// (viewport px; whole frame when null), plus the bounding box of the
-// difference over the whole frame. In-page (canvas), so no image library.
-export async function imageDiff([a, b, rect, w, h]) {
-  const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
-  const [ia, ib] = await Promise.all([load(a), load(b)]);
-  const S = 4;                            // sample every 4th px
-  const cw = Math.ceil(w / S), ch = Math.ceil(h / S);
-  const px = (img) => {
-    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
-    const g = c.getContext('2d'); g.drawImage(img, 0, 0, cw, ch);
-    return g.getImageData(0, 0, cw, ch).data;
-  };
-  const da = px(ia), db = px(ib);
-  let n = 0, hit = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
-  const r = rect || {x: 0, y: 0, width: w, height: h};
-  for (let y = 0; y < ch; y++) {
-    for (let x = 0; x < cw; x++) {
-      const k = (y * cw + x) * 4;
-      const d = Math.abs(da[k] - db[k]) + Math.abs(da[k + 1] - db[k + 1]) + Math.abs(da[k + 2] - db[k + 2]);
-      const diff = d > 60;
-      if (diff) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-      const vx = x * S, vy = y * S;
-      if (vx >= r.x && vx < r.x + r.width && vy >= r.y && vy < r.y + r.height) { n++; if (diff) hit++; }
-    }
-  }
-  return {fraction: n ? hit / n : 0, bbox: x1 < 0 ? null : {x: x0 * S, y: y0 * S, width: (x1 - x0 + 1) * S, height: (y1 - y0 + 1) * S}};
-}
-
 // Install (idempotent) the cursor element and camera state in the top frame.
 export function installStage(z) {
   if (window.__agntStage) return;
@@ -174,6 +145,18 @@ export function installStage(z) {
   const MONO = "'JetBrains Mono','DejaVu Sans Mono',monospace";
   // Legible on a 1080p frame: >= 26 px after the UI zoom.
   const LEG = Math.ceil((26 / z) * 2) / 2;
+  // A snapshot as an element: an <img> for a data URL, or a <canvas> painted
+  // from raw pixels ({w, h, rgba: base64}) when the page's CSP forbids data:
+  // images (putImageData is not an image load). Sized and placed by the caller.
+  const picture = (src) => {
+    if (typeof src === 'string') { const im = document.createElement('img'); im.src = src; return im; }
+    const c = document.createElement('canvas');
+    c.width = src.w; c.height = src.h;
+    const bin = atob(src.rgba), px = new Uint8ClampedArray(bin.length);
+    for (let i = 0; i < bin.length; i++) px[i] = bin.charCodeAt(i);
+    c.getContext('2d').putImageData(new ImageData(px, src.w, src.h), 0, 0);
+    return c;
+  };
   const toneColor = (tone) => tone === 'good' ? '#22c55e' : tone === 'bad' ? '#ef4444' : tone === 'warn' ? '#f59e0b' : '#4f8cff';
   const cur = document.createElement('div');
   cur.id = '__agnt_stage_cursor';
@@ -256,16 +239,15 @@ export function installStage(z) {
         document.body.appendChild(layer);
       }
       const box = document.createElement('div');
-      // The layer is absolute on <body>, so it sits in document space. On a
-      // raw top-level page that scrolls (the app frame's top page never does)
-      // that space is offset from the viewport: measure where the layer's
-      // origin actually is and place the box relative to it.
-      let ox = 0, oy = 0;
-      // Under a camera move <body> is transformed and the measured origin
-      // includes it (r is already un-cameraed), so fall back to the scroll.
-      if (!document.body.style.transform) { const L = layer.getBoundingClientRect(); ox = -L.left / z; oy = -L.top / z; }
-      else { ox = window.scrollX; oy = window.scrollY; }
-      box.style.cssText = `position:absolute;left:${(r.x - 4) / z + ox}px;top:${(r.y - 4) / z + oy}px;width:${(r.width + 8) / z}px;` +
+      // Place the box from where the layer's origin really is on screen, not
+      // where it would be on an unscrolled, un-cameraed page: on a raw
+      // top-level page that scrolls, or under a camera move (r is in
+      // un-cameraed viewport px), that origin is elsewhere. On screen a layer
+      // px sits at origin + s*z*px, and r maps back to the screen as r*s + t.
+      const cam = this.cam || {s: 1, tx: 0, ty: 0};
+      const L = layer.getBoundingClientRect();
+      const lx = (vx) => (vx * cam.s + cam.tx - L.left) / (cam.s * z), ly = (vy) => (vy * cam.s + cam.ty - L.top) / (cam.s * z);
+      box.style.cssText = `position:absolute;left:${lx(r.x - 4)}px;top:${ly(r.y - 4)}px;width:${(r.width + 8) / z}px;` +
         `height:${(r.height + 8) / z}px;border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;` +
         'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;';
       layer.appendChild(box);
@@ -478,8 +460,7 @@ export function installStage(z) {
         const frame = document.createElement('div');
         frame.style.cssText = `position:relative;width:${tile.width / z}px;height:${tile.height / z}px;overflow:hidden;` +
           `border:3px solid ${border};border-radius:14px;background:#11141b;box-shadow:0 20px 50px rgba(0,0,0,.5);`;
-        const im = document.createElement('img');
-        im.src = src;
+        const im = picture(src);
         im.style.cssText = `position:absolute;left:${img.left / z}px;top:${img.top / z}px;width:${img.width / z}px;height:${img.height / z}px;max-width:none;`;
         frame.appendChild(im);
         col.appendChild(tag); col.appendChild(frame); wrap.appendChild(col);
@@ -505,8 +486,7 @@ export function installStage(z) {
         wrap.id = '__agnt_stage_compare';
         wrap.dataset.wipe = '1';
         wrap.style.cssText = `position:fixed;top:0;bottom:0;left:${PX}px;width:${W}px;overflow:hidden;z-index:2147483646;pointer-events:none;`;
-        const img = document.createElement('img');
-        img.src = before;
+        const img = picture(before);
         img.className = 'w-img';
         img.style.cssText = `position:absolute;left:${-PX}px;top:0;width:${innerWidth / z}px;height:${H}px;object-fit:cover;clip-path:inset(0 0 0 0);`;
         const bar = document.createElement('div');
@@ -677,6 +657,7 @@ export function installStage(z) {
       setTimeout(() => { if (h.dataset.leaving) h.remove(); }, 320);
     },
     camera(s, tx, ty, ms, easing) {
+      this.cam = {s, tx, ty};   // where labels find the camera (it is applied to <body>)
       const b = document.body;
       b.style.transformOrigin = '0 0';
       b.style.transition = ms ? `transform ${ms}ms ${easing || 'cubic-bezier(.65,0,.35,1)'}` : 'none';

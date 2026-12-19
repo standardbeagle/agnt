@@ -15,7 +15,9 @@ export async function setup(d) {
   const secs = Math.round((Date.parse(lc.ended_at) - Date.parse(lc.started_at)) / 1000);
   if (!(secs > 0)) throw new Error('no finished crawl: run precrawl.mjs first (' + JSON.stringify(st).slice(0, 200) + ')');
   const s0 = await buttonStates(d);
-  return {st, secs, s0};
+  const all = await designlib(d, 'STATES', {});     // every component: the library-wide count
+  if (!(all.summary?.planned > s0.summary.planned)) throw new Error('library-wide states: ' + JSON.stringify(all.summary));
+  return {st, secs, s0, total: all.summary.planned};
 }
 
 export default async function run(d) {
@@ -35,17 +37,16 @@ async function film(d) {
   d.beat('hover');
   await d.label('.btn--ghost', 'hover', {tone: 'bad'});
   await vo1;
+  // Name the product at the glitch, before the full introduction.
+  await d.badge('agnt', 'shows your AI every state it missed', {mode: 'stamp', at: 'bottom', holdMs: 2600, sfx: false});
 
   // ── A button isn't one look.
   await d.clearLabels();
   const vo2 = d.say('n2', {wait: false});
   await d.moveTo(80, 900);
   await d.unfocus({ms: 700});
-  await d.label('.btn--ghost', 'hover', {tone: 'warn'});
   await d.sleep(500);
   await d.label('.btn:disabled', 'disabled', {tone: 'warn'});
-  await d.sleep(800);
-  await d.label('.btn--lg', 'size: large', {tone: 'warn'});
   await vo2;
 
   // ── The crawl.
@@ -53,15 +54,14 @@ async function film(d) {
   await d.unfocus({ms: 500, wait: false});
   await d.lane(LANE, {fit: 'scale'});
   const vo3 = d.say('n3', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await show({t: 'user', s: 'check every state of our components'}, call('design_library {action:"crawl", states:true}'));
   await vo3;
-  const {st, secs, s0} = d.prep;
+  const {st, secs, s0, total} = d.prep;
   const sum = s0.summary;
   if (!(sum.pure > 0) || sum.not_rendered !== 0) throw new Error('unexpected button coverage: ' + JSON.stringify(sum));
   if (storyKinds(s0.findings) !== 'contrast,no_match,no_visible_focus') throw new Error('expected the three story findings, got ' + storyKinds(s0.findings));
   const pages = st.last_crawl?.visited;
-  await show({t: 'ok', s: `${pages} pages · ${sum.planned} button states rendered · ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s`},
+  await show({t: 'ok', s: `${pages} pages · ${total} states rendered · ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s`},
     {t: 'err', s: `${s0.findings.length} findings`});
   await d.sleep(1300);
   d.mark('app-end');

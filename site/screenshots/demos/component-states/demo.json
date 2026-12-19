@@ -8,10 +8,6 @@
   "fps": 30,
   "captionBand": 100,
   "quietIndicator": true,
-  "lint": {
-    "strict": true,
-    "maxOutro": 3.5
-  },
   "env": {
     "PROXY_ID": "kiln",
     "PROXY_URL": "http://127.0.0.1:18231/",
@@ -67,7 +63,7 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 3.2,
+      "dur": 3.0,
       "kicker": "agnt \u00b7 design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
@@ -94,7 +90,7 @@
       },
       {
         "id": "n2",
-        "text": "A button isn't one look. It has a hover, a keyboard focus, a disabled state, sizes and variants. Nobody clicks through all of them."
+        "text": "A button isn't one look. Nobody clicks through every state."
       },
       {
         "id": "n3",
@@ -102,23 +98,23 @@
       },
       {
         "id": "n4",
-        "text": "agnt reads each component's states straight from its CSS, then renders every one in a sealed, throwaway browser. No stories to write."
+        "text": "agnt reads each component's states straight from its CSS, then renders every one in a sealed, throwaway browser: 125 across the library. No stories to write."
       },
       {
         "id": "n5",
-        "text": "Here is the button. Each row is a variant. Each column is a state agnt found in the CSS, rendered for real."
+        "text": "Here is the button: every variant, against every state agnt finds in its CSS, each one rendered for real."
       },
       {
         "id": "n6",
-        "text": "Three findings. Keyboard focus leaves no visible ring on any button. The ghost button's hover text drops to a contrast of one point eight to one. And a hover rule that never matches anything on these pages."
+        "text": "Three findings. Keyboard focus leaves no visible ring on any button. The ghost button's hover text drops to a contrast of one point eight to one. And a hover rule written for links inside cards, where no link sits."
       },
       {
         "id": "n7",
-        "text": "Each finding names the rule to change. Claude fixes the focus ring and the ghost hover colour, and asks agnt to recheck just those two findings."
+        "text": "Each finding names the rule to change. Claude adds a focus-visible ring, darkens the ghost hover text, and asks agnt to recheck just those two findings."
       },
       {
         "id": "n8",
-        "text": "After the recheck, the matrix renders again: focus rings, readable hover text. Both findings resolved."
+        "text": "After the recheck, the same cells render again: focus rings, readable hover text. Both findings resolved. The card rule stays open, for you to review."
       },
       {
         "id": "n9a",
@@ -133,5 +129,8 @@
         }
       }
     ]
+  },
+  "lint": {
+    "strict": true
   }
 }
