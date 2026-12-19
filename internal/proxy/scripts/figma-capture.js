@@ -181,6 +181,8 @@
           limits: [],
           images: {}
         };
+        var unconfirmed = 'Several rules set this value and the one in use could not be confirmed.',
+          SIZES = /^(?:width|height|grid-template-(?:columns|rows))$/;
         var seq = 0,
           count = 0,
           skipped = 0,
@@ -241,8 +243,8 @@
         }
 
         function record(ctx, selector, property, value, id) {
-          var key =
-            (ctx ? sheets.indexOf(ctx.sheet) + ':' + ctx.order : 'inline:' + id) + ':' + selector + ':' + property;
+          // One declaration, whichever branch of its rule's selector matched.
+          var key = (ctx ? sheets.indexOf(ctx.sheet) + ':' + ctx.order : 'inline:' + id) + ':' + property;
           if (!snap.decls[key]) {
             var d = (snap.decls[key] = {
               selector: selector,
@@ -269,6 +271,7 @@
             scope = Object.assign(Object.create(null), parent && parent.scope);
           var winners = new Map(),
             uncertain = new Set(),
+            unsure = [],
             incomplete = !!scan.unreadable;
           var values = Object.create(null);
           props.forEach(function (k) {
@@ -327,7 +330,7 @@
               try {
                 if (!element.matches(match ? selector.slice(0, match.index) || '*' : selector)) return;
               } catch (e) {
-                incomplete = true;
+                incomplete = snap.unreadable = true;
                 return;
               }
               consider(ctx, selector);
@@ -336,12 +339,17 @@
           winners.forEach(function (w, k) {
             if (incomplete || uncertain.has(k)) {
               delete scope[k];
+              if (!incomplete && SIZES.test(k) && w.decl.value !== css[k]) {
+                unsure.push(k);
+                if (/^n/.test(id)) note(id, k, unconfirmed, redact(w.decl.value), 'Kept the measured size.', 'approximates');
+                return;
+              }
               // A literal loses nothing. Only a lost variable is worth a note.
               if (!k.startsWith('--') && /^n/.test(id) && /var\(/.test(w.decl.value))
                 note(
                   id,
                   k,
-                  'Several rules set this value and the one in use could not be confirmed.',
+                  incomplete ? 'A rule that agnt cannot read may set it too.' : unconfirmed,
                   redact(w.decl.value),
                   'Kept the current value without a variable.',
                   'approximates'
@@ -425,6 +433,11 @@
                   'Converted the color to sRGB.',
                   'approximates'
                 );
+              // Unset colors read back as the text color. Keep them equal to it.
+              if (key === 'color')
+                Object.keys(extra).forEach(function (k) {
+                  if (extra[k] === css.color) extra[k] = srgb;
+                });
               css[key] = srgb;
             }
           });
@@ -435,7 +448,7 @@
             css.position !== 'static' || (parent && /flex|grid/.test(parent.css.display))
               ? +css['z-index'] || 0
               : 0;
-          return { id: id, css: css, extra: extra, declared: declared, scope: scope, values: values, paint: paint };
+          return { id: id, css: css, extra: extra, declared: declared, scope: scope, values: values, paint: paint, unsure: unsure };
         }
 
         function box(r) {
@@ -447,16 +460,73 @@
           };
         }
 
+        // The angle of an element that is only rotated. Scale, skew and 3D have none.
+        function turned(style) {
+          var m = /^matrix\(([^)]+)\)$/.exec(style.transform),
+            v = m ? m[1].split(',').map(Number) : [1, 0, 0, 1],
+            spin = style.rotate && style.rotate !== 'none' ? /^(-?[\d.]+)deg$/.exec(style.rotate) : [0, 0];
+          if (
+            (!m && style.transform && style.transform !== 'none') ||
+            !spin ||
+            (style.scale && style.scale !== 'none') ||
+            Math.abs(v[0] - v[3]) + Math.abs(v[1] + v[2]) + Math.abs(v[0] * v[0] + v[1] * v[1] - 1) > 1e-5
+          )
+            return 0;
+          return Math.round(((Math.atan2(v[1], v[0]) * 180) / Math.PI + +spin[1]) * 1e4) / 1e4 % 360;
+        }
+
+        function turnAt(x, y, degrees) {
+          var t = (degrees * Math.PI) / 180;
+          return { x: x, y: y, a: Math.cos(t), b: Math.sin(t) };
+        }
+
+        // The browser measures the rectangle around a rotated box. This is the box
+        // itself, as it lies before the rotations it is inside of.
+        function upright(r, w, h) {
+          var x = r.x + r.w / 2,
+            y = r.y + r.h / 2;
+          turns.forEach(function (t) {
+            var dx = x - t.x,
+              dy = y - t.y;
+            x = t.x + dx * t.a + dy * t.b;
+            y = t.y - dx * t.b + dy * t.a;
+          });
+          return { x: x - w / 2, y: y - h / 2, w: w, h: h };
+        }
+
+        function layoutSize(element, style) {
+          var size = function (k, a, b) {
+            if (!/px$/.test(style[k]) || style.display === 'inline')
+              return element[k === 'width' ? 'offsetWidth' : 'offsetHeight'] || 0;
+            if (style.boxSizing === 'border-box') return parseFloat(style[k]);
+            return [k, 'padding-' + a, 'padding-' + b, 'border-' + a + '-width', 'border-' + b + '-width'].reduce(
+              function (sum, name) {
+                return sum + (parseFloat(style.getPropertyValue(name)) || 0);
+              },
+              0
+            );
+          };
+          return { w: size('width', 'left', 'right'), h: size('height', 'top', 'bottom') };
+        }
+
+        function measured(element, style, turn) {
+          var r = box(element.getBoundingClientRect());
+          if (!turn && !turns.length) return r;
+          var size = layoutSize(element, style);
+          return upright(r, size.w, size.h);
+        }
+
         function generatedBox(el, c, label) {
           var absolute = c.position === 'absolute';
           while (
             absolute &&
             el &&
             getComputedStyle(el).position === 'static' &&
-            getComputedStyle(el).transform === 'none'
+            getComputedStyle(el).transform === 'none' &&
+            !/deg/.test(getComputedStyle(el).rotate || '')
           )
             el = el.parentElement;
-          var r = el ? box(el.getBoundingClientRect()) : { x: -origin.x, y: -origin.y };
+          var r = el ? measured(el, getComputedStyle(el)) : { x: -origin.x, y: -origin.y };
           var px = function (k) {
             return parseFloat(c[k]) || 0;
           };
@@ -671,20 +741,48 @@
           check();
           var range = document.createRange();
           range.selectNodeContents(child);
-          var tops = [];
-          Array.from(range.getClientRects()).forEach(function (r) {
+          var tops = [],
+            rects = Array.from(range.getClientRects()).map(box),
+            all = box(range.getBoundingClientRect());
+          if (turns.length && rects.length) {
+            var c = 1,
+              s = 0;
+            turns.forEach(function (t) {
+              var next = c * t.a - s * t.b;
+              s = c * t.b + s * t.a;
+              c = next;
+            });
+            c = Math.abs(c);
+            s = Math.abs(s);
+            range.collapse(true);
+            // A caret has no width, so the rectangle around it gives the height of the line.
+            var caret = range.getBoundingClientRect(),
+              h = Math.hypot(caret.width, caret.height);
+            rects = rects.map(function (r) {
+              return upright(r, Math.max(0, c > s ? (r.w - h * s) / c : (r.h - h * c) / s), h);
+            });
+            var left = Math.min.apply(null, rects.map(function (r) { return r.x; })),
+              top = Math.min.apply(null, rects.map(function (r) { return r.y; }));
+            all = {
+              x: left,
+              y: top,
+              w: Math.max.apply(null, rects.map(function (r) { return r.x + r.w; })) - left,
+              h: Math.max.apply(null, rects.map(function (r) { return r.y + r.h; })) - top
+            };
+          }
+          rects.forEach(function (r) {
             if (
               !tops.some(function (y) {
-                return Math.abs(y - r.top) <= 2;
+                return Math.abs(y - r.y) <= 2;
               })
             )
-              tops.push(r.top);
+              tops.push(r.y);
           });
           var space = state.css['white-space'],
             text = child.data;
           if (space === 'pre-line') text = text.replace(/[ \t]*\n[ \t]*/g, '\n').replace(/[ \t]+/g, ' ');
           else if (!/^(pre|break-spaces)/.test(space)) text = text.replace(/[ \t\r\n\f]+/g, ' ');
-          return { text: text, box: box(range.getBoundingClientRect()), lines: tops.length };
+          return { text: text, box: all, lines: tops.length };
         }
 
         function visit(element, parent, children) {
@@ -701,7 +799,8 @@
             state = cascade(element, id, parent, '', style),
             css = state.css;
           var attrs = {},
-            rect = box(element.getBoundingClientRect());
+            turn = turned(style),
+            rect = measured(element, style, turn);
           ['data-component', 'data-testid', 'alt', 'aria-label', 'type', 'role'].forEach(function (k) {
             if (element.hasAttribute(k)) attrs[k] = element.getAttribute(k);
           });
@@ -718,8 +817,8 @@
             paint: state.paint,
             children: []
           };
-          if (css.transform && css.transform !== 'none')
-            n.size = { w: element.offsetWidth || rect.w, h: element.offsetHeight || rect.h };
+          if (state.unsure.length) n.unsure = state.unsure;
+          if (turn) n.turn = turn;
           var control = /^(input|textarea|select)$/.test(tag),
             label = tag === 'input' && /^(button|submit|reset)$/.test(type);
           if (control)
@@ -736,10 +835,17 @@
               'approximates'
             );
           if (css.visibility === 'hidden' || css.opacity === '0' || (element === el && hiddenAncestor)) {
+            // Only its box stays, because its siblings are laid out around it.
             n.hidden = true;
             css['background-image'] = 'none';
-            delete attrs.alt;
+            n.idAttr = '';
+            n.classes = [];
+            n.attrs = n.declared = {};
+            n.extra = {};
             if (n.field) n.field.placeholder = '';
+            snap.limits = snap.limits.filter(function (l) {
+              return l.node !== id;
+            });
             note(contents ? parent.id : id, 'visibility', 'Hidden content was left out.');
             return;
           }
@@ -820,6 +926,7 @@
               !/^(normal|none|)$/.test(getComputedStyle(element, '::marker').content))
           )
             note(id, '::marker', 'List markers are not supported.');
+          if (turn) turns.push(turnAt(rect.x + rect.w / 2, rect.y + rect.h / 2, turn));
           if (contents) {
             ['before', 'after'].forEach(function (key) {
               var content = getComputedStyle(element, '::' + key).content;
@@ -842,16 +949,19 @@
             if (child.nodeType === 1) visit(child, state, dest);
             if (child.nodeType === 3) dest.push(textNode(child, state));
           });
+          if (turn) turns.pop();
         }
         var detached = [],
           roots = [],
+          turns = [],
           hiddenAncestor = false;
         try {
           // Detach only for the synchronous read. Pausing would capture a random animation frame.
           if (el.getAnimations)
             el.getAnimations({ subtree: true }).forEach(function (animation) {
               var effect = animation.effect;
-              if (!effect || !effect.target) return;
+              // A finished animation holds its last frame, such as a card that has faded in.
+              if (!effect || !effect.target || animation.playState === 'finished') return;
               detached.push({ effect: effect, target: effect.target });
               effect.target = null;
             });
@@ -859,6 +969,7 @@
           if (!origin.width || !origin.height || getComputedStyle(el).display === 'contents')
             throw Error('The component has no measurable box.');
           var ancestors = [],
+            around = 0,
             parent;
           for (var ancestor = el.parentElement; ancestor; ancestor = ancestor.parentElement)
             ancestors.unshift(ancestor);
@@ -867,16 +978,29 @@
             if (style.opacity === '0' || style.visibility === 'hidden' || style.contentVisibility === 'hidden')
               hiddenAncestor = true;
             parent = cascade(a, 'a' + i, parent, '', style);
+            around += turned(style);
           });
+          if (around % 360) {
+            // The component is exported upright, with its own box at the origin.
+            var rootStyle = getComputedStyle(el),
+              size = layoutSize(el, rootStyle),
+              self = turnAt(0, 0, turned(rootStyle)),
+              w = Math.abs(self.a) * size.w + Math.abs(self.b) * size.h,
+              h = Math.abs(self.b) * size.w + Math.abs(self.a) * size.h;
+            origin = { left: origin.left + (origin.width - w) / 2, top: origin.top + (origin.height - h) / 2 };
+            turns.push(turnAt(w / 2, h / 2, around));
+          }
           visit(el, parent, roots);
           if (!roots.length) throw Error('The component has no measurable box.');
           snap.root = roots[0];
-          if (scan.unreadable) {
-            snap.unreadable = true;
+          if (scan.unreadable) snap.unreadable = true;
+          if (snap.unreadable) {
             note(
               snap.root.id,
               'stylesheet',
-              'A stylesheet from another site cannot be read, so agnt cannot tell which sizes it sets.',
+              scan.unreadable
+                ? 'A stylesheet from another site cannot be read, so agnt cannot tell which sizes it sets.'
+                : 'A selector cannot be read, so agnt cannot tell which sizes its rule sets.',
               '',
               'Used the measured sizes for grid tracks, and no variables.',
               'approximates'

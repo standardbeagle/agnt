@@ -28,8 +28,10 @@ async function open(error, reachable = true) {
   vi.stubGlobal('__devtool_indicator', panel);
   vi.stubGlobal('__devtool_toast', { show: vi.fn() });
   const long = 'Text'.repeat(1500);
-  const snapshot = { name: 'A"\nB', path: '/page', customProps: [] };
+  const snapshot = { name: 'raw', path: '/page', customProps: [] };
   const plan = {
+    name: 'A"\nB',
+    vars: [{ name: 'brand' }],
     root: { children: [{ text: { chars: long } }, { id: 's3', name: 'field', children: [{ text: { chars: 'Last' } }, { id: 's4', name: 'box' }, { id: 's5', name: 'box' }] }] },
     stats: { nodes: 3 },
     limits: [{ planNode: 's3', layer: 'field', property: 'width', did: 'Kept.', why: 'Because.', tier: 'approximates' }, { planNode: 's4', layer: 'box', property: 'mask', css: 'url(a)', did: 'Left out.', why: 'Because.', tier: 'does not map' }]
@@ -62,6 +64,9 @@ it('dialog lists all text and nothing is sent before the button', async () => {
   expect(dialog.querySelector('input').value).toBe(link);
   expect(send.mock.calls.map((c) => c[1].action)).toEqual(['last']);
   expect(panel.setMessage).not.toHaveBeenCalled();
+  expect(dialog.textContent).toContain('CSS variables: brand');
+  // The counts sit above the text, where they show without scrolling.
+  expect(dialog.textContent.indexOf('1 values approximated · 1 left out')).toBeLessThan(dialog.textContent.indexOf('Route:'));
 });
 it('a loss names its layer by the text it shows', async () => {
   const { dialog } = await open();

@@ -160,10 +160,72 @@ it('unbound var() is a limit', () => {
   n.declared['background-color'] = { value: 'var(--a, #123)' };
   expect(plan(n).limits[0].why).toMatch(/fallback/);
 });
+it('a frame around a hugging layer hugs it too, and keeps both variables', () => {
+  const tag = el(
+    {
+      display: 'block',
+      'outline-style': 'solid',
+      'outline-width': '2px',
+      'outline-color': '#123456',
+      'margin-left': '4px',
+      'margin-top': '3px'
+    },
+    [text('New')],
+    { declared: { 'outline-color': { value: 'var(--ink)', declId: 'd1', varDecl: 'ink' } } }
+  );
+  const p = plan(row([tag], { 'align-items': 'flex-start' }), {
+    customProps: [{ name: '--ink', declId: 'ink', value: '#123456', kind: 'color', resolved: '#123456', selector: ':root' }]
+  });
+  const margin = p.root.children[0],
+    outline = margin.children[0];
+  expect([margin.name, outline.name]).toEqual(['margin', 'outline']);
+  for (const n of [margin, outline, outline.children[0]]) expect(n.sizingH).toBe('HUG');
+  expect(outline.strokes[0].var).toBe('ink');
+  expect(p.limits.filter((l) => /^(outline-color|width)$/.test(l.property))).toEqual([]);
+});
+it('hidden layers carry no name, and text painted in another color is listed', () => {
+  const p = plan(
+    el({}, [
+      el({ visibility: 'hidden' }, [], { hidden: true, classes: ['secret-offer'] }),
+      el({ color: '#111' }, [text('Hi')], { extra: { '-webkit-text-fill-color': '#f00' } })
+    ])
+  );
+  expect(p.root.children[0].name).toBe('hidden');
+  expect(p.limits).toContainEqual(expect.objectContaining({ property: '-webkit-text-fill-color', css: '#f00' }));
+});
+it('a size that several rules set keeps what the browser measured', () => {
+  const box = el({ width: '40px' }, [text('Hi')], { unsure: ['width'] });
+  expect(plan(row([box])).root.children[0].sizingH).toBe('FIXED');
+  const grid = el({ display: 'grid', 'grid-template-columns': '30px 70px' }, [el(), el()], {
+    unsure: ['grid-template-columns']
+  });
+  expect(plan(grid).root.layout.cols).toEqual([
+    { type: 'FIXED', value: 30 },
+    { type: 'FIXED', value: 70 }
+  ]);
+});
 it('rotated child geometry', () => {
-  const p = plan(row([el({ transform: 'matrix(0, 1, -1, 0, 0, 0)' }, [], { size: { w: 20, h: 100 } })]));
+  const p = plan(row([el({}, [], { turn: 90, box: { x: 40, y: -40, w: 20, h: 100 } })]));
   expect(p.root.layout).toBeNull();
   expect(p.root.children[0]).toMatchObject({ rotation: -90, x: 100, y: 0, w: 20, h: 100 });
+});
+it('wrapped text starts where its first line starts', () => {
+  const words = { text: 'on three lines', lines: 3, box: { x: 0, y: 2, w: 90, h: 68 } };
+  const p = plan(el({ 'font-size': '16px', 'line-height': '24px' }, [words], { box: { x: 0, y: 0, w: 100, h: 72 } }));
+  expect(layers(p.root).find((n) => n.text).box).toEqual({ x: 0, y: 0, w: 100, h: 72 });
+});
+it('what is inside a rotated layer keeps its own size', () => {
+  const tilt = fixture('extras').root.children.filter((c) => c.tag)[1].children.find((c) => c.tag);
+  const [words, mark] = tilt.children.filter((c) => c.tag);
+  expect([tilt.turn, mark.turn]).toEqual([12, -57]);
+  expect([tilt.box.w, words.box.h]).toEqual([210, 72]);
+  // The words start 10 px in, and the mark ends 10 px before the edge.
+  expect(words.box.x - tilt.box.x).toBeCloseTo(10, 2);
+  expect(tilt.box.x + tilt.box.w - mark.box.x - mark.box.w).toBeCloseTo(10, 2);
+  expect(mark.children[0].box.h).toBeLessThan(24);
+  expect(mark.children[0].box.x - mark.box.x).toBeCloseTo(8, 1);
+  const p = build(fixture('extras'));
+  expect(p.limits.filter((l) => /bounding box/.test(l.did))).toEqual([]);
 });
 it('500 cap', () => {
   expect(() => plan(row(Array.from({ length: 500 }, () => el())))).toThrow('Select a smaller component');
@@ -292,7 +354,7 @@ function check(name) {
   for (const el of markup) {
     const layer = direct.find((n) => n.snapshotNodes[0] === el.id);
     if (/grid/.test(el.css.display)) expect(layer.layout.mode).toBe('GRID');
-    if (/flex/.test(el.css.display) && !p.limits.some((l) => l.node === el.id && l.property === 'z-index'))
+    if (/flex/.test(el.css.display) && !p.limits.some((l) => l.node === el.id && /^(z-index|rotate)$/.test(l.property)))
       expect(layer.layout?.mode).toBe(el.css['flex-direction'].startsWith('column') ? 'VERTICAL' : 'HORIZONTAL');
     if (el.img || /url\(img/.test(el.css['background-image'])) expect(layer.fills.some((f) => f.img)).toBe(true);
   }
@@ -324,13 +386,20 @@ it('reports only what a designer would miss', () => {
       .limits.map((l) => l.property)
       .sort();
   expect(properties('pricing')).toEqual(['border-top-style', 'height', 'position']);
-  expect(properties('signup')).toEqual(['color', 'height', 'height', 'margin', 'margin', 'type', 'type']);
+  expect(properties('signup')).toEqual(['color', 'margin', 'margin', 'type', 'type']);
   const margins = build(fixture('signup')).limits.filter((l) => l.property === 'margin');
   expect(margins.map((l) => [l.css, l.did])).toEqual([
     ['12px 0px 0px 0px', 'Added a frame that holds 12 px above.'],
     ['20px 0px 0px 0px', 'Added a frame that holds 20 px above.']
   ]);
-  expect(properties('extras')).toEqual(['margin-right', 'text-shadow', 'z-index', 'z-index']);
+  expect(properties('extras')).toEqual([
+    'margin-right',
+    'rotate',
+    'text-shadow',
+    'transform',
+    'z-index',
+    'z-index'
+  ]);
 });
 it('a setting that draws nothing is not a loss, the same setting in use is', () => {
   const properties = (extra, css) =>
@@ -405,4 +474,10 @@ it('a color variable set on a container is judged on the text that uses it', () 
   const p = plan(root, { customProps });
   expect(layers(p.root).find((n) => n.text).fills[0].var).toBe('d1');
   expect(p.limits.filter((l) => l.property === 'color')).toEqual([]);
+});
+// The whole plan, so a changed size, color or limit shows up as a diff. Accept a wanted one with vitest -u.
+it.each(['pricing', 'features', 'signup', 'extras', 'team'])('%s keeps its recorded plan', async (name) => {
+  await expect(JSON.stringify(build(fixture(name)), null, 1) + '\n').toMatchFileSnapshot(
+    './fixtures/figma/plans/' + name + '.json'
+  );
 });

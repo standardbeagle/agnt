@@ -1,0 +1,4421 @@
+{
+ "v": "agnt.figma/1",
+ "name": "team",
+ "vars": [
+  {
+   "declId": "0:5:--color-text",
+   "name": "color/text",
+   "type": "COLOR",
+   "value": {
+    "r": 0.1216,
+    "g": 0.1608,
+    "b": 0.2157,
+    "a": 1
+   },
+   "description": "--color-text in :root"
+  }
+ ],
+ "images": {
+  "img1": {
+   "mime": "image/png",
+   "w": 24,
+   "h": 24,
+   "bytes": 171
+  },
+  "img2": {
+   "mime": "image/png",
+   "w": 24,
+   "h": 24,
+   "bytes": 103
+  }
+ },
+ "root": {
+  "id": "s1",
+  "type": "FRAME",
+  "role": "direct",
+  "name": "team",
+  "snapshotNodes": [
+   "n1"
+  ],
+  "box": {
+   "x": 0,
+   "y": 0,
+   "w": 560,
+   "h": 370
+  },
+  "w": 560,
+  "h": 370,
+  "sizingH": "FIXED",
+  "sizingV": "HUG",
+  "inv": {
+   "width": {
+    "css": "width",
+    "declId": "0:67:width",
+    "exact": true
+   },
+   "height": {
+    "css": "height",
+    "declId": null,
+    "ambiguous": true
+   },
+   "fills": {
+    "css": "background-color",
+    "declId": "0:67:background",
+    "exact": true
+   },
+   "paddingTop": {
+    "css": "padding-top",
+    "declId": "0:67:padding",
+    "exact": true
+   },
+   "paddingRight": {
+    "css": "padding-right",
+    "declId": "0:67:padding",
+    "exact": true
+   },
+   "paddingBottom": {
+    "css": "padding-bottom",
+    "declId": "0:67:padding",
+    "exact": true
+   },
+   "paddingLeft": {
+    "css": "padding-left",
+    "declId": "0:67:padding",
+    "exact": true
+   },
+   "itemSpacing": {
+    "css": "row-gap",
+    "declId": "0:67:gap",
+    "exact": true
+   }
+  },
+  "minWidth": 0,
+  "minHeight": 0,
+  "fills": [
+   {
+    "type": "SOLID",
+    "color": {
+     "r": 1,
+     "g": 1,
+     "b": 1
+    },
+    "opacity": 1
+   }
+  ],
+  "children": [
+   {
+    "id": "s2",
+    "type": "FRAME",
+    "role": "direct",
+    "name": "team__row",
+    "snapshotNodes": [
+     "n2"
+    ],
+    "box": {
+     "x": 20,
+     "y": 20,
+     "w": 520,
+     "h": 54
+    },
+    "w": 520,
+    "h": 54,
+    "sizingH": "FILL",
+    "sizingV": "HUG",
+    "inv": {
+     "width": {
+      "css": "width",
+      "declId": null,
+      "ambiguous": true
+     },
+     "height": {
+      "css": "height",
+      "declId": null,
+      "ambiguous": true
+     },
+     "fills": {
+      "css": "background-color",
+      "declId": null,
+      "ambiguous": true
+     },
+     "strokes": {
+      "css": "border-top-color",
+      "declId": "0:68:border-top",
+      "exact": true
+     },
+     "paddingTop": {
+      "css": "padding-top",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingRight": {
+      "css": "padding-right",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingBottom": {
+      "css": "padding-bottom",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingLeft": {
+      "css": "padding-left",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "itemSpacing": {
+      "css": "column-gap",
+      "declId": "0:68:gap",
+      "exact": true
+     }
+    },
+    "fills": [],
+    "strokes": [
+     {
+      "type": "SOLID",
+      "color": {
+       "r": 0.898,
+       "g": 0.9059,
+       "b": 0.9216
+      },
+      "opacity": 1
+     }
+    ],
+    "strokeAlign": "INSIDE",
+    "strokesIncludedInLayout": true,
+    "strokeWeight": 1,
+    "radii": [
+     8,
+     8,
+     8,
+     8
+    ],
+    "children": [
+     {
+      "id": "s3",
+      "type": "RECTANGLE",
+      "role": "direct",
+      "name": "team__photo",
+      "snapshotNodes": [
+       "n3"
+      ],
+      "box": {
+       "x": 29,
+       "y": 35,
+       "w": 24,
+       "h": 24
+      },
+      "w": 24,
+      "h": 24,
+      "sizingH": "FIXED",
+      "sizingV": "FIXED",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": "0:69:width",
+        "exact": true
+       },
+       "height": {
+        "css": "height",
+        "declId": "0:69:height",
+        "exact": true
+       },
+       "fills": {
+        "css": "src",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [
+       {
+        "type": "IMAGE",
+        "img": "img1",
+        "scaleMode": "FILL"
+       }
+      ],
+      "radii": [
+       4,
+       4,
+       4,
+       4
+      ],
+      "clipsContent": true,
+      "x": 9,
+      "y": 15
+     },
+     {
+      "id": "s4",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__who",
+      "snapshotNodes": [
+       "n4"
+      ],
+      "box": {
+       "x": 65,
+       "y": 29,
+       "w": 403.3906,
+       "h": 36
+      },
+      "w": 403.3906,
+      "h": 36,
+      "sizingH": "FILL",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-color",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [],
+      "children": [
+       {
+        "id": "s5",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__name",
+        "snapshotNodes": [
+         "n5"
+        ],
+        "box": {
+         "x": 65,
+         "y": 29,
+         "w": 403.3906,
+         "h": 20
+        },
+        "w": 403.3906,
+        "h": 20,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s6",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Crew member 1",
+          "snapshotNodes": [
+           {
+            "id": "n5",
+            "range": [
+             0,
+             13
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 28.5,
+           "w": 104.4219,
+           "h": 20
+          },
+          "w": 104.4219,
+          "h": 20,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:8:color",
+            "var": "0:5:--color-text",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:71:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:71:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:71:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Crew member 1",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 600,
+            "italic": false
+           },
+           "size": 14,
+           "lineHeight": 20,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.1216,
+             "g": 0.1608,
+             "b": 0.2157
+            },
+            "opacity": 1,
+            "var": "0:5:--color-text"
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "s7",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__does",
+        "snapshotNodes": [
+         "n6"
+        ],
+        "box": {
+         "x": 65,
+         "y": 49,
+         "w": 403.3906,
+         "h": 16
+        },
+        "w": 403.3906,
+        "h": 16,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s8",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Paints the sets",
+          "snapshotNodes": [
+           {
+            "id": "n6",
+            "range": [
+             0,
+             15
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 48.5,
+           "w": 82.7813,
+           "h": 16
+          },
+          "w": 82.7813,
+          "h": 16,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:72:color",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:72:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:72:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:72:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Paints the sets",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 400,
+            "italic": false
+           },
+           "size": 12,
+           "lineHeight": 16,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.4196,
+             "g": 0.4471,
+             "b": 0.502
+            },
+            "opacity": 1
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 20
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 0,
+       "paddingRight": 0,
+       "paddingBottom": 0,
+       "paddingLeft": 0
+      },
+      "x": 45,
+      "y": 9
+     },
+     {
+      "id": "s9",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__open",
+      "snapshotNodes": [
+       "n7"
+      ],
+      "box": {
+       "x": 480.3906,
+       "y": 35,
+       "w": 50.6094,
+       "h": 24
+      },
+      "w": 50.6094,
+      "h": 24,
+      "sizingH": "HUG",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-image",
+        "declId": "0:73:background",
+        "exact": true
+       },
+       "paddingTop": {
+        "css": "padding-top",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingRight": {
+        "css": "padding-right",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingBottom": {
+        "css": "padding-bottom",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingLeft": {
+        "css": "padding-left",
+        "declId": "0:73:padding",
+        "exact": true
+       }
+      },
+      "fills": [
+       {
+        "type": "GRADIENT_LINEAR",
+        "gradientTransform": [
+         [
+          0,
+          1,
+          0
+         ],
+         [
+          -2.1087,
+          0,
+          1.5544
+         ]
+        ],
+        "gradientStops": [
+         {
+          "color": {
+           "r": 0.8588,
+           "g": 0.9529,
+           "b": 1,
+           "a": 1
+          },
+          "position": 0
+         },
+         {
+          "color": {
+           "r": 0.7412,
+           "g": 0.898,
+           "b": 0.9765,
+           "a": 1
+          },
+          "position": 1
+         }
+        ]
+       }
+      ],
+      "radii": [
+       6,
+       6,
+       6,
+       6
+      ],
+      "children": [
+       {
+        "id": "s10",
+        "type": "TEXT",
+        "role": "merged-text",
+        "name": "Open",
+        "snapshotNodes": [
+         {
+          "id": "n7",
+          "range": [
+           0,
+           4
+          ]
+         }
+        ],
+        "box": {
+         "x": 490.3906,
+         "y": 38.5,
+         "w": 30.6094,
+         "h": 16
+        },
+        "w": 30.6094,
+        "h": 16,
+        "sizingH": "HUG",
+        "sizingV": "HUG",
+        "inv": {
+         "fills": {
+          "css": "color",
+          "declId": "0:73:color",
+          "exact": true
+         },
+         "chars": {
+          "css": "text",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fontName": {
+          "css": "font-family",
+          "declId": "0:73:font",
+          "ambiguous": true
+         },
+         "fontSize": {
+          "css": "font-size",
+          "declId": "0:73:font",
+          "exact": true
+         },
+         "lineHeight": {
+          "css": "line-height",
+          "declId": "0:73:font",
+          "exact": true
+         }
+        },
+        "text": {
+         "chars": "Open",
+         "ranges": [],
+         "align": "CENTER",
+         "textAutoResize": "WIDTH_AND_HEIGHT",
+         "font": {
+          "families": [
+           "Inter"
+          ],
+          "weight": 500,
+          "italic": false
+         },
+         "size": 12,
+         "lineHeight": 16,
+         "letterSpacing": 0,
+         "textCase": "ORIGINAL",
+         "decoration": "NONE"
+        },
+        "fills": [
+         {
+          "type": "SOLID",
+          "color": {
+           "r": 0.0275,
+           "g": 0.349,
+           "b": 0.5216
+          },
+          "opacity": 1
+         }
+        ],
+        "x": 10,
+        "y": 3.5
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 4,
+       "paddingRight": 10,
+       "paddingBottom": 4,
+       "paddingLeft": 10,
+       "counterAxisAlignItems": "CENTER",
+       "primaryAxisAlignItems": "CENTER"
+      },
+      "x": 460.3906,
+      "y": 15,
+      "note": "3 values differ from the page: background-image, transition-duration, transition-property"
+     }
+    ],
+    "layout": {
+     "mode": "HORIZONTAL",
+     "paddingTop": 8,
+     "paddingRight": 8,
+     "paddingBottom": 8,
+     "paddingLeft": 8,
+     "itemSpacing": 12,
+     "primaryAxisAlignItems": "MIN",
+     "counterAxisAlignItems": "CENTER"
+    },
+    "x": 20,
+    "y": 20
+   },
+   {
+    "id": "s11",
+    "type": "FRAME",
+    "role": "direct",
+    "name": "team__row",
+    "snapshotNodes": [
+     "n8"
+    ],
+    "box": {
+     "x": 20,
+     "y": 82,
+     "w": 520,
+     "h": 54
+    },
+    "w": 520,
+    "h": 54,
+    "sizingH": "FILL",
+    "sizingV": "HUG",
+    "inv": {
+     "width": {
+      "css": "width",
+      "declId": null,
+      "ambiguous": true
+     },
+     "height": {
+      "css": "height",
+      "declId": null,
+      "ambiguous": true
+     },
+     "fills": {
+      "css": "background-color",
+      "declId": null,
+      "ambiguous": true
+     },
+     "strokes": {
+      "css": "border-top-color",
+      "declId": "0:68:border-top",
+      "exact": true
+     },
+     "paddingTop": {
+      "css": "padding-top",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingRight": {
+      "css": "padding-right",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingBottom": {
+      "css": "padding-bottom",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingLeft": {
+      "css": "padding-left",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "itemSpacing": {
+      "css": "column-gap",
+      "declId": "0:68:gap",
+      "exact": true
+     }
+    },
+    "fills": [],
+    "strokes": [
+     {
+      "type": "SOLID",
+      "color": {
+       "r": 0.898,
+       "g": 0.9059,
+       "b": 0.9216
+      },
+      "opacity": 1
+     }
+    ],
+    "strokeAlign": "INSIDE",
+    "strokesIncludedInLayout": true,
+    "strokeWeight": 1,
+    "radii": [
+     8,
+     8,
+     8,
+     8
+    ],
+    "children": [
+     {
+      "id": "s12",
+      "type": "RECTANGLE",
+      "role": "direct",
+      "name": "team__photo",
+      "snapshotNodes": [
+       "n9"
+      ],
+      "box": {
+       "x": 29,
+       "y": 97,
+       "w": 24,
+       "h": 24
+      },
+      "w": 24,
+      "h": 24,
+      "sizingH": "FIXED",
+      "sizingV": "FIXED",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": "0:69:width",
+        "exact": true
+       },
+       "height": {
+        "css": "height",
+        "declId": "0:69:height",
+        "exact": true
+       },
+       "fills": {
+        "css": "src",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [
+       {
+        "type": "IMAGE",
+        "img": "img2",
+        "scaleMode": "FILL"
+       }
+      ],
+      "radii": [
+       4,
+       4,
+       4,
+       4
+      ],
+      "clipsContent": true,
+      "x": 9,
+      "y": 15
+     },
+     {
+      "id": "s13",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__who",
+      "snapshotNodes": [
+       "n10"
+      ],
+      "box": {
+       "x": 65,
+       "y": 91,
+       "w": 403.3906,
+       "h": 36
+      },
+      "w": 403.3906,
+      "h": 36,
+      "sizingH": "FILL",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-color",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [],
+      "children": [
+       {
+        "id": "s14",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__name",
+        "snapshotNodes": [
+         "n11"
+        ],
+        "box": {
+         "x": 65,
+         "y": 91,
+         "w": 403.3906,
+         "h": 20
+        },
+        "w": 403.3906,
+        "h": 20,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s15",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Crew member 2",
+          "snapshotNodes": [
+           {
+            "id": "n11",
+            "range": [
+             0,
+             13
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 90.5,
+           "w": 107.2344,
+           "h": 20
+          },
+          "w": 107.2344,
+          "h": 20,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:8:color",
+            "var": "0:5:--color-text",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:71:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:71:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:71:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Crew member 2",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 600,
+            "italic": false
+           },
+           "size": 14,
+           "lineHeight": 20,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.1216,
+             "g": 0.1608,
+             "b": 0.2157
+            },
+            "opacity": 1,
+            "var": "0:5:--color-text"
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "s16",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__does",
+        "snapshotNodes": [
+         "n12"
+        ],
+        "box": {
+         "x": 65,
+         "y": 111,
+         "w": 403.3906,
+         "h": 16
+        },
+        "w": 403.3906,
+        "h": 16,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s17",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Cuts the sound",
+          "snapshotNodes": [
+           {
+            "id": "n12",
+            "range": [
+             0,
+             14
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 110.5,
+           "w": 85.8438,
+           "h": 16
+          },
+          "w": 85.8438,
+          "h": 16,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:72:color",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:72:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:72:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:72:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Cuts the sound",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 400,
+            "italic": false
+           },
+           "size": 12,
+           "lineHeight": 16,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.4196,
+             "g": 0.4471,
+             "b": 0.502
+            },
+            "opacity": 1
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 20
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 0,
+       "paddingRight": 0,
+       "paddingBottom": 0,
+       "paddingLeft": 0
+      },
+      "x": 45,
+      "y": 9
+     },
+     {
+      "id": "s18",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__open",
+      "snapshotNodes": [
+       "n13"
+      ],
+      "box": {
+       "x": 480.3906,
+       "y": 97,
+       "w": 50.6094,
+       "h": 24
+      },
+      "w": 50.6094,
+      "h": 24,
+      "sizingH": "HUG",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-image",
+        "declId": "0:73:background",
+        "exact": true
+       },
+       "paddingTop": {
+        "css": "padding-top",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingRight": {
+        "css": "padding-right",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingBottom": {
+        "css": "padding-bottom",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingLeft": {
+        "css": "padding-left",
+        "declId": "0:73:padding",
+        "exact": true
+       }
+      },
+      "fills": [
+       {
+        "type": "GRADIENT_LINEAR",
+        "gradientTransform": [
+         [
+          0,
+          1,
+          0
+         ],
+         [
+          -2.1087,
+          0,
+          1.5544
+         ]
+        ],
+        "gradientStops": [
+         {
+          "color": {
+           "r": 0.8588,
+           "g": 0.9529,
+           "b": 1,
+           "a": 1
+          },
+          "position": 0
+         },
+         {
+          "color": {
+           "r": 0.7412,
+           "g": 0.898,
+           "b": 0.9765,
+           "a": 1
+          },
+          "position": 1
+         }
+        ]
+       }
+      ],
+      "radii": [
+       6,
+       6,
+       6,
+       6
+      ],
+      "children": [
+       {
+        "id": "s19",
+        "type": "TEXT",
+        "role": "merged-text",
+        "name": "Open",
+        "snapshotNodes": [
+         {
+          "id": "n13",
+          "range": [
+           0,
+           4
+          ]
+         }
+        ],
+        "box": {
+         "x": 490.3906,
+         "y": 100.5,
+         "w": 30.6094,
+         "h": 16
+        },
+        "w": 30.6094,
+        "h": 16,
+        "sizingH": "HUG",
+        "sizingV": "HUG",
+        "inv": {
+         "fills": {
+          "css": "color",
+          "declId": "0:73:color",
+          "exact": true
+         },
+         "chars": {
+          "css": "text",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fontName": {
+          "css": "font-family",
+          "declId": "0:73:font",
+          "ambiguous": true
+         },
+         "fontSize": {
+          "css": "font-size",
+          "declId": "0:73:font",
+          "exact": true
+         },
+         "lineHeight": {
+          "css": "line-height",
+          "declId": "0:73:font",
+          "exact": true
+         }
+        },
+        "text": {
+         "chars": "Open",
+         "ranges": [],
+         "align": "CENTER",
+         "textAutoResize": "WIDTH_AND_HEIGHT",
+         "font": {
+          "families": [
+           "Inter"
+          ],
+          "weight": 500,
+          "italic": false
+         },
+         "size": 12,
+         "lineHeight": 16,
+         "letterSpacing": 0,
+         "textCase": "ORIGINAL",
+         "decoration": "NONE"
+        },
+        "fills": [
+         {
+          "type": "SOLID",
+          "color": {
+           "r": 0.0275,
+           "g": 0.349,
+           "b": 0.5216
+          },
+          "opacity": 1
+         }
+        ],
+        "x": 10,
+        "y": 3.5
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 4,
+       "paddingRight": 10,
+       "paddingBottom": 4,
+       "paddingLeft": 10,
+       "counterAxisAlignItems": "CENTER",
+       "primaryAxisAlignItems": "CENTER"
+      },
+      "x": 460.3906,
+      "y": 15,
+      "note": "3 values differ from the page: background-image, transition-duration, transition-property"
+     }
+    ],
+    "layout": {
+     "mode": "HORIZONTAL",
+     "paddingTop": 8,
+     "paddingRight": 8,
+     "paddingBottom": 8,
+     "paddingLeft": 8,
+     "itemSpacing": 12,
+     "primaryAxisAlignItems": "MIN",
+     "counterAxisAlignItems": "CENTER"
+    },
+    "x": 20,
+    "y": 82
+   },
+   {
+    "id": "s20",
+    "type": "FRAME",
+    "role": "direct",
+    "name": "team__row",
+    "snapshotNodes": [
+     "n14"
+    ],
+    "box": {
+     "x": 20,
+     "y": 144,
+     "w": 520,
+     "h": 54
+    },
+    "w": 520,
+    "h": 54,
+    "sizingH": "FILL",
+    "sizingV": "HUG",
+    "inv": {
+     "width": {
+      "css": "width",
+      "declId": null,
+      "ambiguous": true
+     },
+     "height": {
+      "css": "height",
+      "declId": null,
+      "ambiguous": true
+     },
+     "fills": {
+      "css": "background-color",
+      "declId": null,
+      "ambiguous": true
+     },
+     "strokes": {
+      "css": "border-top-color",
+      "declId": "0:68:border-top",
+      "exact": true
+     },
+     "paddingTop": {
+      "css": "padding-top",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingRight": {
+      "css": "padding-right",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingBottom": {
+      "css": "padding-bottom",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingLeft": {
+      "css": "padding-left",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "itemSpacing": {
+      "css": "column-gap",
+      "declId": "0:68:gap",
+      "exact": true
+     }
+    },
+    "fills": [],
+    "strokes": [
+     {
+      "type": "SOLID",
+      "color": {
+       "r": 0.898,
+       "g": 0.9059,
+       "b": 0.9216
+      },
+      "opacity": 1
+     }
+    ],
+    "strokeAlign": "INSIDE",
+    "strokesIncludedInLayout": true,
+    "strokeWeight": 1,
+    "radii": [
+     8,
+     8,
+     8,
+     8
+    ],
+    "children": [
+     {
+      "id": "s21",
+      "type": "RECTANGLE",
+      "role": "direct",
+      "name": "team__photo",
+      "snapshotNodes": [
+       "n15"
+      ],
+      "box": {
+       "x": 29,
+       "y": 159,
+       "w": 24,
+       "h": 24
+      },
+      "w": 24,
+      "h": 24,
+      "sizingH": "FIXED",
+      "sizingV": "FIXED",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": "0:69:width",
+        "exact": true
+       },
+       "height": {
+        "css": "height",
+        "declId": "0:69:height",
+        "exact": true
+       },
+       "fills": {
+        "css": "src",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [
+       {
+        "type": "IMAGE",
+        "img": "img1",
+        "scaleMode": "FILL"
+       }
+      ],
+      "radii": [
+       4,
+       4,
+       4,
+       4
+      ],
+      "clipsContent": true,
+      "x": 9,
+      "y": 15
+     },
+     {
+      "id": "s22",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__who",
+      "snapshotNodes": [
+       "n16"
+      ],
+      "box": {
+       "x": 65,
+       "y": 153,
+       "w": 403.3906,
+       "h": 36
+      },
+      "w": 403.3906,
+      "h": 36,
+      "sizingH": "FILL",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-color",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [],
+      "children": [
+       {
+        "id": "s23",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__name",
+        "snapshotNodes": [
+         "n17"
+        ],
+        "box": {
+         "x": 65,
+         "y": 153,
+         "w": 403.3906,
+         "h": 20
+        },
+        "w": 403.3906,
+        "h": 20,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s24",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Crew member 3",
+          "snapshotNodes": [
+           {
+            "id": "n17",
+            "range": [
+             0,
+             13
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 152.5,
+           "w": 107.4063,
+           "h": 20
+          },
+          "w": 107.4063,
+          "h": 20,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:8:color",
+            "var": "0:5:--color-text",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:71:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:71:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:71:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Crew member 3",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 600,
+            "italic": false
+           },
+           "size": 14,
+           "lineHeight": 20,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.1216,
+             "g": 0.1608,
+             "b": 0.2157
+            },
+            "opacity": 1,
+            "var": "0:5:--color-text"
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "s25",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__does",
+        "snapshotNodes": [
+         "n18"
+        ],
+        "box": {
+         "x": 65,
+         "y": 173,
+         "w": 403.3906,
+         "h": 16
+        },
+        "w": 403.3906,
+        "h": 16,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s26",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Hangs the lights",
+          "snapshotNodes": [
+           {
+            "id": "n18",
+            "range": [
+             0,
+             16
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 172.5,
+           "w": 91.625,
+           "h": 16
+          },
+          "w": 91.625,
+          "h": 16,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:72:color",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:72:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:72:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:72:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Hangs the lights",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 400,
+            "italic": false
+           },
+           "size": 12,
+           "lineHeight": 16,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.4196,
+             "g": 0.4471,
+             "b": 0.502
+            },
+            "opacity": 1
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 20
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 0,
+       "paddingRight": 0,
+       "paddingBottom": 0,
+       "paddingLeft": 0
+      },
+      "x": 45,
+      "y": 9
+     },
+     {
+      "id": "s27",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__open",
+      "snapshotNodes": [
+       "n19"
+      ],
+      "box": {
+       "x": 480.3906,
+       "y": 159,
+       "w": 50.6094,
+       "h": 24
+      },
+      "w": 50.6094,
+      "h": 24,
+      "sizingH": "HUG",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-image",
+        "declId": "0:73:background",
+        "exact": true
+       },
+       "paddingTop": {
+        "css": "padding-top",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingRight": {
+        "css": "padding-right",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingBottom": {
+        "css": "padding-bottom",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingLeft": {
+        "css": "padding-left",
+        "declId": "0:73:padding",
+        "exact": true
+       }
+      },
+      "fills": [
+       {
+        "type": "GRADIENT_LINEAR",
+        "gradientTransform": [
+         [
+          0,
+          1,
+          0
+         ],
+         [
+          -2.1087,
+          0,
+          1.5544
+         ]
+        ],
+        "gradientStops": [
+         {
+          "color": {
+           "r": 0.8588,
+           "g": 0.9529,
+           "b": 1,
+           "a": 1
+          },
+          "position": 0
+         },
+         {
+          "color": {
+           "r": 0.7412,
+           "g": 0.898,
+           "b": 0.9765,
+           "a": 1
+          },
+          "position": 1
+         }
+        ]
+       }
+      ],
+      "radii": [
+       6,
+       6,
+       6,
+       6
+      ],
+      "children": [
+       {
+        "id": "s28",
+        "type": "TEXT",
+        "role": "merged-text",
+        "name": "Open",
+        "snapshotNodes": [
+         {
+          "id": "n19",
+          "range": [
+           0,
+           4
+          ]
+         }
+        ],
+        "box": {
+         "x": 490.3906,
+         "y": 162.5,
+         "w": 30.6094,
+         "h": 16
+        },
+        "w": 30.6094,
+        "h": 16,
+        "sizingH": "HUG",
+        "sizingV": "HUG",
+        "inv": {
+         "fills": {
+          "css": "color",
+          "declId": "0:73:color",
+          "exact": true
+         },
+         "chars": {
+          "css": "text",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fontName": {
+          "css": "font-family",
+          "declId": "0:73:font",
+          "ambiguous": true
+         },
+         "fontSize": {
+          "css": "font-size",
+          "declId": "0:73:font",
+          "exact": true
+         },
+         "lineHeight": {
+          "css": "line-height",
+          "declId": "0:73:font",
+          "exact": true
+         }
+        },
+        "text": {
+         "chars": "Open",
+         "ranges": [],
+         "align": "CENTER",
+         "textAutoResize": "WIDTH_AND_HEIGHT",
+         "font": {
+          "families": [
+           "Inter"
+          ],
+          "weight": 500,
+          "italic": false
+         },
+         "size": 12,
+         "lineHeight": 16,
+         "letterSpacing": 0,
+         "textCase": "ORIGINAL",
+         "decoration": "NONE"
+        },
+        "fills": [
+         {
+          "type": "SOLID",
+          "color": {
+           "r": 0.0275,
+           "g": 0.349,
+           "b": 0.5216
+          },
+          "opacity": 1
+         }
+        ],
+        "x": 10,
+        "y": 3.5
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 4,
+       "paddingRight": 10,
+       "paddingBottom": 4,
+       "paddingLeft": 10,
+       "counterAxisAlignItems": "CENTER",
+       "primaryAxisAlignItems": "CENTER"
+      },
+      "x": 460.3906,
+      "y": 15,
+      "note": "3 values differ from the page: background-image, transition-duration, transition-property"
+     }
+    ],
+    "layout": {
+     "mode": "HORIZONTAL",
+     "paddingTop": 8,
+     "paddingRight": 8,
+     "paddingBottom": 8,
+     "paddingLeft": 8,
+     "itemSpacing": 12,
+     "primaryAxisAlignItems": "MIN",
+     "counterAxisAlignItems": "CENTER"
+    },
+    "x": 20,
+    "y": 144
+   },
+   {
+    "id": "s29",
+    "type": "FRAME",
+    "role": "direct",
+    "name": "team__row",
+    "snapshotNodes": [
+     "n20"
+    ],
+    "box": {
+     "x": 20,
+     "y": 206,
+     "w": 520,
+     "h": 54
+    },
+    "w": 520,
+    "h": 54,
+    "sizingH": "FILL",
+    "sizingV": "HUG",
+    "inv": {
+     "width": {
+      "css": "width",
+      "declId": null,
+      "ambiguous": true
+     },
+     "height": {
+      "css": "height",
+      "declId": null,
+      "ambiguous": true
+     },
+     "fills": {
+      "css": "background-color",
+      "declId": null,
+      "ambiguous": true
+     },
+     "strokes": {
+      "css": "border-top-color",
+      "declId": "0:68:border-top",
+      "exact": true
+     },
+     "paddingTop": {
+      "css": "padding-top",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingRight": {
+      "css": "padding-right",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingBottom": {
+      "css": "padding-bottom",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingLeft": {
+      "css": "padding-left",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "itemSpacing": {
+      "css": "column-gap",
+      "declId": "0:68:gap",
+      "exact": true
+     }
+    },
+    "fills": [],
+    "strokes": [
+     {
+      "type": "SOLID",
+      "color": {
+       "r": 0.898,
+       "g": 0.9059,
+       "b": 0.9216
+      },
+      "opacity": 1
+     }
+    ],
+    "strokeAlign": "INSIDE",
+    "strokesIncludedInLayout": true,
+    "strokeWeight": 1,
+    "radii": [
+     8,
+     8,
+     8,
+     8
+    ],
+    "children": [
+     {
+      "id": "s30",
+      "type": "RECTANGLE",
+      "role": "direct",
+      "name": "team__photo",
+      "snapshotNodes": [
+       "n21"
+      ],
+      "box": {
+       "x": 29,
+       "y": 221,
+       "w": 24,
+       "h": 24
+      },
+      "w": 24,
+      "h": 24,
+      "sizingH": "FIXED",
+      "sizingV": "FIXED",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": "0:69:width",
+        "exact": true
+       },
+       "height": {
+        "css": "height",
+        "declId": "0:69:height",
+        "exact": true
+       },
+       "fills": {
+        "css": "src",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [
+       {
+        "type": "IMAGE",
+        "img": "img2",
+        "scaleMode": "FILL"
+       }
+      ],
+      "radii": [
+       4,
+       4,
+       4,
+       4
+      ],
+      "clipsContent": true,
+      "x": 9,
+      "y": 15
+     },
+     {
+      "id": "s31",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__who",
+      "snapshotNodes": [
+       "n22"
+      ],
+      "box": {
+       "x": 65,
+       "y": 215,
+       "w": 403.3906,
+       "h": 36
+      },
+      "w": 403.3906,
+      "h": 36,
+      "sizingH": "FILL",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-color",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [],
+      "children": [
+       {
+        "id": "s32",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__name",
+        "snapshotNodes": [
+         "n23"
+        ],
+        "box": {
+         "x": 65,
+         "y": 215,
+         "w": 403.3906,
+         "h": 20
+        },
+        "w": 403.3906,
+        "h": 20,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s33",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Crew member 4",
+          "snapshotNodes": [
+           {
+            "id": "n23",
+            "range": [
+             0,
+             13
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 214.5,
+           "w": 107.8281,
+           "h": 20
+          },
+          "w": 107.8281,
+          "h": 20,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:8:color",
+            "var": "0:5:--color-text",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:71:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:71:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:71:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Crew member 4",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 600,
+            "italic": false
+           },
+           "size": 14,
+           "lineHeight": 20,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.1216,
+             "g": 0.1608,
+             "b": 0.2157
+            },
+            "opacity": 1,
+            "var": "0:5:--color-text"
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "s34",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__does",
+        "snapshotNodes": [
+         "n24"
+        ],
+        "box": {
+         "x": 65,
+         "y": 235,
+         "w": 403.3906,
+         "h": 16
+        },
+        "w": 403.3906,
+        "h": 16,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s35",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Runs the front desk",
+          "snapshotNodes": [
+           {
+            "id": "n24",
+            "range": [
+             0,
+             9
+            ]
+           },
+           {
+            "id": "n25",
+            "range": [
+             9,
+             14
+            ]
+           },
+           {
+            "id": "n24",
+            "range": [
+             14,
+             19
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 234.5,
+           "w": 112.25,
+           "h": 16
+          },
+          "w": 112.25,
+          "h": 16,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:72:color",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:72:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:72:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:72:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Runs the front desk",
+           "ranges": [
+            {
+             "range": [
+              9,
+              14
+             ],
+             "fills": [
+              {
+               "type": "SOLID",
+               "color": {
+                "r": 0.4196,
+                "g": 0.4471,
+                "b": 0.502
+               },
+               "opacity": 1
+              }
+             ],
+             "font": {
+              "families": [
+               "Inter"
+              ],
+              "weight": 700,
+              "italic": false
+             },
+             "size": 12,
+             "lineHeight": 16,
+             "letterSpacing": 0,
+             "textCase": "ORIGINAL",
+             "decoration": "NONE"
+            }
+           ],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 400,
+            "italic": false
+           },
+           "size": 12,
+           "lineHeight": 16,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.4196,
+             "g": 0.4471,
+             "b": 0.502
+            },
+            "opacity": 1
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 20
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 0,
+       "paddingRight": 0,
+       "paddingBottom": 0,
+       "paddingLeft": 0
+      },
+      "x": 45,
+      "y": 9
+     },
+     {
+      "id": "s36",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__open",
+      "snapshotNodes": [
+       "n26"
+      ],
+      "box": {
+       "x": 480.3906,
+       "y": 221,
+       "w": 50.6094,
+       "h": 24
+      },
+      "w": 50.6094,
+      "h": 24,
+      "sizingH": "HUG",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-image",
+        "declId": "0:73:background",
+        "exact": true
+       },
+       "paddingTop": {
+        "css": "padding-top",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingRight": {
+        "css": "padding-right",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingBottom": {
+        "css": "padding-bottom",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingLeft": {
+        "css": "padding-left",
+        "declId": "0:73:padding",
+        "exact": true
+       }
+      },
+      "fills": [
+       {
+        "type": "GRADIENT_LINEAR",
+        "gradientTransform": [
+         [
+          0,
+          1,
+          0
+         ],
+         [
+          -2.1087,
+          0,
+          1.5544
+         ]
+        ],
+        "gradientStops": [
+         {
+          "color": {
+           "r": 0.8588,
+           "g": 0.9529,
+           "b": 1,
+           "a": 1
+          },
+          "position": 0
+         },
+         {
+          "color": {
+           "r": 0.7412,
+           "g": 0.898,
+           "b": 0.9765,
+           "a": 1
+          },
+          "position": 1
+         }
+        ]
+       }
+      ],
+      "radii": [
+       6,
+       6,
+       6,
+       6
+      ],
+      "children": [
+       {
+        "id": "s37",
+        "type": "TEXT",
+        "role": "merged-text",
+        "name": "Open",
+        "snapshotNodes": [
+         {
+          "id": "n26",
+          "range": [
+           0,
+           4
+          ]
+         }
+        ],
+        "box": {
+         "x": 490.3906,
+         "y": 224.5,
+         "w": 30.6094,
+         "h": 16
+        },
+        "w": 30.6094,
+        "h": 16,
+        "sizingH": "HUG",
+        "sizingV": "HUG",
+        "inv": {
+         "fills": {
+          "css": "color",
+          "declId": "0:73:color",
+          "exact": true
+         },
+         "chars": {
+          "css": "text",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fontName": {
+          "css": "font-family",
+          "declId": "0:73:font",
+          "ambiguous": true
+         },
+         "fontSize": {
+          "css": "font-size",
+          "declId": "0:73:font",
+          "exact": true
+         },
+         "lineHeight": {
+          "css": "line-height",
+          "declId": "0:73:font",
+          "exact": true
+         }
+        },
+        "text": {
+         "chars": "Open",
+         "ranges": [],
+         "align": "CENTER",
+         "textAutoResize": "WIDTH_AND_HEIGHT",
+         "font": {
+          "families": [
+           "Inter"
+          ],
+          "weight": 500,
+          "italic": false
+         },
+         "size": 12,
+         "lineHeight": 16,
+         "letterSpacing": 0,
+         "textCase": "ORIGINAL",
+         "decoration": "NONE"
+        },
+        "fills": [
+         {
+          "type": "SOLID",
+          "color": {
+           "r": 0.0275,
+           "g": 0.349,
+           "b": 0.5216
+          },
+          "opacity": 1
+         }
+        ],
+        "x": 10,
+        "y": 3.5
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 4,
+       "paddingRight": 10,
+       "paddingBottom": 4,
+       "paddingLeft": 10,
+       "counterAxisAlignItems": "CENTER",
+       "primaryAxisAlignItems": "CENTER"
+      },
+      "x": 460.3906,
+      "y": 15,
+      "note": "3 values differ from the page: background-image, transition-duration, transition-property"
+     }
+    ],
+    "layout": {
+     "mode": "HORIZONTAL",
+     "paddingTop": 8,
+     "paddingRight": 8,
+     "paddingBottom": 8,
+     "paddingLeft": 8,
+     "itemSpacing": 12,
+     "primaryAxisAlignItems": "MIN",
+     "counterAxisAlignItems": "CENTER"
+    },
+    "x": 20,
+    "y": 206
+   },
+   {
+    "id": "s38",
+    "type": "FRAME",
+    "role": "direct",
+    "name": "team__row",
+    "snapshotNodes": [
+     "n27"
+    ],
+    "box": {
+     "x": 20,
+     "y": 268,
+     "w": 520,
+     "h": 54
+    },
+    "w": 520,
+    "h": 54,
+    "sizingH": "FILL",
+    "sizingV": "HUG",
+    "inv": {
+     "width": {
+      "css": "width",
+      "declId": null,
+      "ambiguous": true
+     },
+     "height": {
+      "css": "height",
+      "declId": null,
+      "ambiguous": true
+     },
+     "fills": {
+      "css": "background-color",
+      "declId": null,
+      "ambiguous": true
+     },
+     "strokes": {
+      "css": "border-top-color",
+      "declId": "0:68:border-top",
+      "exact": true
+     },
+     "paddingTop": {
+      "css": "padding-top",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingRight": {
+      "css": "padding-right",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingBottom": {
+      "css": "padding-bottom",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "paddingLeft": {
+      "css": "padding-left",
+      "declId": "0:68:padding",
+      "exact": true
+     },
+     "itemSpacing": {
+      "css": "column-gap",
+      "declId": "0:68:gap",
+      "exact": true
+     }
+    },
+    "fills": [],
+    "strokes": [
+     {
+      "type": "SOLID",
+      "color": {
+       "r": 0.898,
+       "g": 0.9059,
+       "b": 0.9216
+      },
+      "opacity": 1
+     }
+    ],
+    "strokeAlign": "INSIDE",
+    "strokesIncludedInLayout": true,
+    "strokeWeight": 1,
+    "radii": [
+     8,
+     8,
+     8,
+     8
+    ],
+    "children": [
+     {
+      "id": "s39",
+      "type": "RECTANGLE",
+      "role": "direct",
+      "name": "team__photo",
+      "snapshotNodes": [
+       "n28"
+      ],
+      "box": {
+       "x": 29,
+       "y": 283,
+       "w": 24,
+       "h": 24
+      },
+      "w": 24,
+      "h": 24,
+      "sizingH": "FIXED",
+      "sizingV": "FIXED",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": "0:69:width",
+        "exact": true
+       },
+       "height": {
+        "css": "height",
+        "declId": "0:69:height",
+        "exact": true
+       },
+       "fills": {
+        "css": "src",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [
+       {
+        "type": "IMAGE",
+        "img": "img2",
+        "scaleMode": "FILL"
+       }
+      ],
+      "radii": [
+       4,
+       4,
+       4,
+       4
+      ],
+      "clipsContent": true,
+      "x": 9,
+      "y": 15
+     },
+     {
+      "id": "s40",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__who",
+      "snapshotNodes": [
+       "n29"
+      ],
+      "box": {
+       "x": 65,
+       "y": 277,
+       "w": 403.3906,
+       "h": 36
+      },
+      "w": 403.3906,
+      "h": 36,
+      "sizingH": "FILL",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-color",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "fills": [],
+      "children": [
+       {
+        "id": "s41",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__name",
+        "snapshotNodes": [
+         "n30"
+        ],
+        "box": {
+         "x": 65,
+         "y": 277,
+         "w": 403.3906,
+         "h": 20
+        },
+        "w": 403.3906,
+        "h": 20,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s42",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Crew member 5",
+          "snapshotNodes": [
+           {
+            "id": "n30",
+            "range": [
+             0,
+             13
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 276.5,
+           "w": 107.0781,
+           "h": 20
+          },
+          "w": 107.0781,
+          "h": 20,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:8:color",
+            "var": "0:5:--color-text",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:71:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:71:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:71:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Crew member 5",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 600,
+            "italic": false
+           },
+           "size": 14,
+           "lineHeight": 20,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.1216,
+             "g": 0.1608,
+             "b": 0.2157
+            },
+            "opacity": 1,
+            "var": "0:5:--color-text"
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "s43",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__does",
+        "snapshotNodes": [
+         "n31"
+        ],
+        "box": {
+         "x": 65,
+         "y": 297,
+         "w": 403.3906,
+         "h": 16
+        },
+        "w": 403.3906,
+        "h": 16,
+        "sizingH": "FILL",
+        "sizingV": "HUG",
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:9:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:9:padding",
+          "exact": true
+         }
+        },
+        "minWidth": 0,
+        "minHeight": 0,
+        "fills": [],
+        "children": [
+         {
+          "id": "s44",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Calls the cues",
+          "snapshotNodes": [
+           {
+            "id": "n31",
+            "range": [
+             0,
+             14
+            ]
+           }
+          ],
+          "box": {
+           "x": 65,
+           "y": 296.5,
+           "w": 79.7031,
+           "h": 16
+          },
+          "w": 79.7031,
+          "h": 16,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:72:color",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:72:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:72:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:72:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Calls the cues",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 400,
+            "italic": false
+           },
+           "size": 12,
+           "lineHeight": 16,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.4196,
+             "g": 0.4471,
+             "b": 0.502
+            },
+            "opacity": 1
+           }
+          ],
+          "x": 0,
+          "y": -0.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 0,
+         "paddingRight": 0,
+         "paddingBottom": 0,
+         "paddingLeft": 0,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 20
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 0,
+       "paddingRight": 0,
+       "paddingBottom": 0,
+       "paddingLeft": 0
+      },
+      "x": 45,
+      "y": 9
+     },
+     {
+      "id": "s45",
+      "type": "FRAME",
+      "role": "direct",
+      "name": "team__open",
+      "snapshotNodes": [
+       "n32"
+      ],
+      "box": {
+       "x": 480.3906,
+       "y": 283,
+       "w": 50.6094,
+       "h": 24
+      },
+      "w": 50.6094,
+      "h": 24,
+      "sizingH": "HUG",
+      "sizingV": "HUG",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       },
+       "fills": {
+        "css": "background-image",
+        "declId": "0:73:background",
+        "exact": true
+       },
+       "paddingTop": {
+        "css": "padding-top",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingRight": {
+        "css": "padding-right",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingBottom": {
+        "css": "padding-bottom",
+        "declId": "0:73:padding",
+        "exact": true
+       },
+       "paddingLeft": {
+        "css": "padding-left",
+        "declId": "0:73:padding",
+        "exact": true
+       }
+      },
+      "fills": [
+       {
+        "type": "GRADIENT_LINEAR",
+        "gradientTransform": [
+         [
+          0,
+          1,
+          0
+         ],
+         [
+          -2.1087,
+          0,
+          1.5544
+         ]
+        ],
+        "gradientStops": [
+         {
+          "color": {
+           "r": 0.8588,
+           "g": 0.9529,
+           "b": 1,
+           "a": 1
+          },
+          "position": 0
+         },
+         {
+          "color": {
+           "r": 0.7412,
+           "g": 0.898,
+           "b": 0.9765,
+           "a": 1
+          },
+          "position": 1
+         }
+        ]
+       }
+      ],
+      "radii": [
+       6,
+       6,
+       6,
+       6
+      ],
+      "children": [
+       {
+        "id": "s46",
+        "type": "TEXT",
+        "role": "merged-text",
+        "name": "Open",
+        "snapshotNodes": [
+         {
+          "id": "n32",
+          "range": [
+           0,
+           4
+          ]
+         }
+        ],
+        "box": {
+         "x": 490.3906,
+         "y": 286.5,
+         "w": 30.6094,
+         "h": 16
+        },
+        "w": 30.6094,
+        "h": 16,
+        "sizingH": "HUG",
+        "sizingV": "HUG",
+        "inv": {
+         "fills": {
+          "css": "color",
+          "declId": "0:73:color",
+          "exact": true
+         },
+         "chars": {
+          "css": "text",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fontName": {
+          "css": "font-family",
+          "declId": "0:73:font",
+          "ambiguous": true
+         },
+         "fontSize": {
+          "css": "font-size",
+          "declId": "0:73:font",
+          "exact": true
+         },
+         "lineHeight": {
+          "css": "line-height",
+          "declId": "0:73:font",
+          "exact": true
+         }
+        },
+        "text": {
+         "chars": "Open",
+         "ranges": [],
+         "align": "CENTER",
+         "textAutoResize": "WIDTH_AND_HEIGHT",
+         "font": {
+          "families": [
+           "Inter"
+          ],
+          "weight": 500,
+          "italic": false
+         },
+         "size": 12,
+         "lineHeight": 16,
+         "letterSpacing": 0,
+         "textCase": "ORIGINAL",
+         "decoration": "NONE"
+        },
+        "fills": [
+         {
+          "type": "SOLID",
+          "color": {
+           "r": 0.0275,
+           "g": 0.349,
+           "b": 0.5216
+          },
+          "opacity": 1
+         }
+        ],
+        "x": 10,
+        "y": 3.5
+       }
+      ],
+      "layout": {
+       "mode": "VERTICAL",
+       "paddingTop": 4,
+       "paddingRight": 10,
+       "paddingBottom": 4,
+       "paddingLeft": 10,
+       "counterAxisAlignItems": "CENTER",
+       "primaryAxisAlignItems": "CENTER"
+      },
+      "x": 460.3906,
+      "y": 15,
+      "note": "3 values differ from the page: background-image, transition-duration, transition-property"
+     }
+    ],
+    "layout": {
+     "mode": "HORIZONTAL",
+     "paddingTop": 8,
+     "paddingRight": 8,
+     "paddingBottom": 8,
+     "paddingLeft": 8,
+     "itemSpacing": 12,
+     "primaryAxisAlignItems": "MIN",
+     "counterAxisAlignItems": "CENTER"
+    },
+    "x": 20,
+    "y": 268
+   },
+   {
+    "id": "s47",
+    "type": "FRAME",
+    "role": "direct",
+    "name": "team__foot",
+    "snapshotNodes": [
+     "n33"
+    ],
+    "box": {
+     "x": 20,
+     "y": 330,
+     "w": 520,
+     "h": 20
+    },
+    "w": 520,
+    "h": 20,
+    "sizingH": "FILL",
+    "sizingV": "FIXED",
+    "inv": {
+     "width": {
+      "css": "width",
+      "declId": null,
+      "ambiguous": true
+     },
+     "height": {
+      "css": "height",
+      "declId": null,
+      "ambiguous": true
+     },
+     "fills": {
+      "css": "background-color",
+      "declId": null,
+      "ambiguous": true
+     },
+     "itemSpacing": {
+      "css": "column-gap",
+      "declId": "0:74:gap",
+      "exact": true
+     }
+    },
+    "fills": [],
+    "children": [
+     {
+      "id": "s48",
+      "type": "FRAME",
+      "role": "wrapper",
+      "name": "outline",
+      "snapshotNodes": [
+       "n35"
+      ],
+      "box": {
+       "x": 451.4219,
+       "y": 330,
+       "w": 40.7813,
+       "h": 20
+      },
+      "w": 40.7813,
+      "h": 20,
+      "sizingH": "HUG",
+      "sizingV": "FILL",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "layout": {
+       "mode": "VERTICAL"
+      },
+      "children": [
+       {
+        "id": "s49",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__tag",
+        "snapshotNodes": [
+         "n35"
+        ],
+        "box": {
+         "x": 451.4219,
+         "y": 330,
+         "w": 40.7813,
+         "h": 20
+        },
+        "w": 40.7813,
+        "h": 20,
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:75:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:75:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:75:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:75:padding",
+          "exact": true
+         }
+        },
+        "fills": [],
+        "radii": [
+         4,
+         4,
+         4,
+         4
+        ],
+        "children": [
+         {
+          "id": "s50",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "First",
+          "snapshotNodes": [
+           {
+            "id": "n35",
+            "range": [
+             0,
+             5
+            ]
+           }
+          ],
+          "box": {
+           "x": 459.4219,
+           "y": 331.5,
+           "w": 24.7813,
+           "h": 16
+          },
+          "w": 24.7813,
+          "h": 16,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:8:color",
+            "var": "0:5:--color-text",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:75:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:75:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:75:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "First",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 400,
+            "italic": false
+           },
+           "size": 12,
+           "lineHeight": 16,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.1216,
+             "g": 0.1608,
+             "b": 0.2157
+            },
+            "opacity": 1,
+            "var": "0:5:--color-text"
+           }
+          ],
+          "x": 8,
+          "y": 1.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 2,
+         "paddingRight": 8,
+         "paddingBottom": 2,
+         "paddingLeft": 8,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 0,
+        "sizingH": "HUG",
+        "sizingV": "FILL",
+        "note": "2 values differ from the page: outline-style, outline"
+       }
+      ],
+      "x": 431.4219,
+      "y": 0,
+      "strokes": [
+       {
+        "type": "SOLID",
+        "color": {
+         "r": 0.0549,
+         "g": 0.6471,
+         "b": 0.9137
+        },
+        "opacity": 1
+       }
+      ],
+      "strokeAlign": "OUTSIDE",
+      "strokeWeight": 2,
+      "radii": [
+       4,
+       4,
+       4,
+       4
+      ],
+      "dashPattern": [
+       6,
+       4
+      ]
+     },
+     {
+      "id": "s51",
+      "type": "FRAME",
+      "role": "wrapper",
+      "name": "outline",
+      "snapshotNodes": [
+       "n34"
+      ],
+      "box": {
+       "x": 500.2031,
+       "y": 330,
+       "w": 39.7969,
+       "h": 20
+      },
+      "w": 39.7969,
+      "h": 20,
+      "sizingH": "HUG",
+      "sizingV": "FILL",
+      "inv": {
+       "width": {
+        "css": "width",
+        "declId": null,
+        "ambiguous": true
+       },
+       "height": {
+        "css": "height",
+        "declId": null,
+        "ambiguous": true
+       }
+      },
+      "layout": {
+       "mode": "VERTICAL"
+      },
+      "children": [
+       {
+        "id": "s52",
+        "type": "FRAME",
+        "role": "direct",
+        "name": "team__tag",
+        "snapshotNodes": [
+         "n34"
+        ],
+        "box": {
+         "x": 500.2031,
+         "y": 330,
+         "w": 39.7969,
+         "h": 20
+        },
+        "w": 39.7969,
+        "h": 20,
+        "inv": {
+         "width": {
+          "css": "width",
+          "declId": null,
+          "ambiguous": true
+         },
+         "height": {
+          "css": "height",
+          "declId": null,
+          "ambiguous": true
+         },
+         "fills": {
+          "css": "background-color",
+          "declId": null,
+          "ambiguous": true
+         },
+         "paddingTop": {
+          "css": "padding-top",
+          "declId": "0:75:padding",
+          "exact": true
+         },
+         "paddingRight": {
+          "css": "padding-right",
+          "declId": "0:75:padding",
+          "exact": true
+         },
+         "paddingBottom": {
+          "css": "padding-bottom",
+          "declId": "0:75:padding",
+          "exact": true
+         },
+         "paddingLeft": {
+          "css": "padding-left",
+          "declId": "0:75:padding",
+          "exact": true
+         }
+        },
+        "fills": [],
+        "radii": [
+         4,
+         4,
+         4,
+         4
+        ],
+        "children": [
+         {
+          "id": "s53",
+          "type": "TEXT",
+          "role": "merged-text",
+          "name": "Last",
+          "snapshotNodes": [
+           {
+            "id": "n34",
+            "range": [
+             0,
+             4
+            ]
+           }
+          ],
+          "box": {
+           "x": 508.2031,
+           "y": 331.5,
+           "w": 23.7969,
+           "h": 16
+          },
+          "w": 23.7969,
+          "h": 16,
+          "sizingH": "HUG",
+          "sizingV": "HUG",
+          "inv": {
+           "fills": {
+            "css": "color",
+            "declId": "0:8:color",
+            "var": "0:5:--color-text",
+            "exact": true
+           },
+           "chars": {
+            "css": "text",
+            "declId": null,
+            "ambiguous": true
+           },
+           "fontName": {
+            "css": "font-family",
+            "declId": "0:75:font",
+            "ambiguous": true
+           },
+           "fontSize": {
+            "css": "font-size",
+            "declId": "0:75:font",
+            "exact": true
+           },
+           "lineHeight": {
+            "css": "line-height",
+            "declId": "0:75:font",
+            "exact": true
+           }
+          },
+          "text": {
+           "chars": "Last",
+           "ranges": [],
+           "align": "LEFT",
+           "textAutoResize": "WIDTH_AND_HEIGHT",
+           "font": {
+            "families": [
+             "Inter"
+            ],
+            "weight": 400,
+            "italic": false
+           },
+           "size": 12,
+           "lineHeight": 16,
+           "letterSpacing": 0,
+           "textCase": "ORIGINAL",
+           "decoration": "NONE"
+          },
+          "fills": [
+           {
+            "type": "SOLID",
+            "color": {
+             "r": 0.1216,
+             "g": 0.1608,
+             "b": 0.2157
+            },
+            "opacity": 1,
+            "var": "0:5:--color-text"
+           }
+          ],
+          "x": 8,
+          "y": 1.5
+         }
+        ],
+        "layout": {
+         "mode": "VERTICAL",
+         "paddingTop": 2,
+         "paddingRight": 8,
+         "paddingBottom": 2,
+         "paddingLeft": 8,
+         "counterAxisAlignItems": "MIN"
+        },
+        "x": 0,
+        "y": 0,
+        "sizingH": "HUG",
+        "sizingV": "FILL",
+        "note": "2 values differ from the page: outline-style, outline"
+       }
+      ],
+      "x": 480.2031,
+      "y": 0,
+      "strokes": [
+       {
+        "type": "SOLID",
+        "color": {
+         "r": 0.0549,
+         "g": 0.6471,
+         "b": 0.9137
+        },
+        "opacity": 1
+       }
+      ],
+      "strokeAlign": "OUTSIDE",
+      "strokeWeight": 2,
+      "radii": [
+       4,
+       4,
+       4,
+       4
+      ],
+      "dashPattern": [
+       6,
+       4
+      ]
+     }
+    ],
+    "layout": {
+     "mode": "HORIZONTAL",
+     "paddingTop": 0,
+     "paddingRight": 0,
+     "paddingBottom": 0,
+     "paddingLeft": 0,
+     "itemSpacing": 8,
+     "primaryAxisAlignItems": "MAX",
+     "counterAxisAlignItems": "MIN"
+    },
+    "x": 20,
+    "y": 330,
+    "note": "2 values differ from the page: flex-direction, height"
+   }
+  ],
+  "layout": {
+   "mode": "VERTICAL",
+   "paddingTop": 20,
+   "paddingRight": 20,
+   "paddingBottom": 20,
+   "paddingLeft": 20,
+   "itemSpacing": 8,
+   "primaryAxisAlignItems": "MIN",
+   "counterAxisAlignItems": "MIN"
+  },
+  "y": 0,
+  "x": 0
+ },
+ "limits": [
+  {
+   "node": "n7",
+   "layer": "team__open",
+   "planNode": "s9",
+   "property": "background-image",
+   "css": "linear-gradient(oklch(0.95 0.03 230), oklch(0.9 0.05 230))",
+   "tier": "approximates",
+   "did": "Converted the color to sRGB.",
+   "why": "The page uses a wider color space."
+  },
+  {
+   "node": "n13",
+   "layer": "team__open",
+   "planNode": "s18",
+   "property": "background-image",
+   "css": "linear-gradient(oklch(0.95 0.03 230), oklch(0.9 0.05 230))",
+   "tier": "approximates",
+   "did": "Converted the color to sRGB.",
+   "why": "The page uses a wider color space."
+  },
+  {
+   "node": "n19",
+   "layer": "team__open",
+   "planNode": "s27",
+   "property": "background-image",
+   "css": "linear-gradient(oklch(0.95 0.03 230), oklch(0.9 0.05 230))",
+   "tier": "approximates",
+   "did": "Converted the color to sRGB.",
+   "why": "The page uses a wider color space."
+  },
+  {
+   "node": "n26",
+   "layer": "team__open",
+   "planNode": "s36",
+   "property": "background-image",
+   "css": "linear-gradient(oklch(0.95 0.03 230), oklch(0.9 0.05 230))",
+   "tier": "approximates",
+   "did": "Converted the color to sRGB.",
+   "why": "The page uses a wider color space."
+  },
+  {
+   "node": "n32",
+   "layer": "team__open",
+   "planNode": "s45",
+   "property": "background-image",
+   "css": "linear-gradient(oklch(0.95 0.03 230), oklch(0.9 0.05 230))",
+   "tier": "approximates",
+   "did": "Converted the color to sRGB.",
+   "why": "The page uses a wider color space."
+  },
+  {
+   "node": "n33",
+   "layer": "team__foot",
+   "planNode": "s47",
+   "property": "flex-direction",
+   "css": "row-reverse",
+   "tier": "approximates",
+   "did": "Reordered the layers.",
+   "why": "The page displays these elements in a different order."
+  },
+  {
+   "node": "n35",
+   "layer": "team__tag",
+   "planNode": "s49",
+   "property": "outline-style",
+   "css": "dashed",
+   "tier": "approximates",
+   "did": "Used uniform dashes.",
+   "why": "Figma draws this pattern differently."
+  },
+  {
+   "node": "n35",
+   "layer": "team__tag",
+   "planNode": "s49",
+   "property": "outline",
+   "css": "dashed",
+   "tier": "approximates",
+   "did": "Added a frame around the layer.",
+   "why": "The outline sits directly against the layer."
+  },
+  {
+   "node": "n34",
+   "layer": "team__tag",
+   "planNode": "s52",
+   "property": "outline-style",
+   "css": "dashed",
+   "tier": "approximates",
+   "did": "Used uniform dashes.",
+   "why": "Figma draws this pattern differently."
+  },
+  {
+   "node": "n34",
+   "layer": "team__tag",
+   "planNode": "s52",
+   "property": "outline",
+   "css": "dashed",
+   "tier": "approximates",
+   "did": "Added a frame around the layer.",
+   "why": "The outline sits directly against the layer."
+  },
+  {
+   "node": "n33",
+   "layer": "team__foot",
+   "planNode": "s47",
+   "property": "height",
+   "css": "auto",
+   "tier": "approximates",
+   "did": "Kept the measured size.",
+   "why": "Its contents stretch to fill it, so Figma needs one size to start from."
+  },
+  {
+   "node": "n7",
+   "layer": "team__open",
+   "planNode": "s9",
+   "property": "transition-duration",
+   "css": "0.12s",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n7",
+   "layer": "team__open",
+   "planNode": "s9",
+   "property": "transition-property",
+   "css": "background",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n13",
+   "layer": "team__open",
+   "planNode": "s18",
+   "property": "transition-duration",
+   "css": "0.12s",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n13",
+   "layer": "team__open",
+   "planNode": "s18",
+   "property": "transition-property",
+   "css": "background",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n19",
+   "layer": "team__open",
+   "planNode": "s27",
+   "property": "transition-duration",
+   "css": "0.12s",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n19",
+   "layer": "team__open",
+   "planNode": "s27",
+   "property": "transition-property",
+   "css": "background",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n26",
+   "layer": "team__open",
+   "planNode": "s36",
+   "property": "transition-duration",
+   "css": "0.12s",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n26",
+   "layer": "team__open",
+   "planNode": "s36",
+   "property": "transition-property",
+   "css": "background",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n32",
+   "layer": "team__open",
+   "planNode": "s45",
+   "property": "transition-duration",
+   "css": "0.12s",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  },
+  {
+   "node": "n32",
+   "layer": "team__open",
+   "planNode": "s45",
+   "property": "transition-property",
+   "css": "background",
+   "tier": "does not map",
+   "did": "Left out this setting.",
+   "why": "This layer has no matching Figma setting."
+  }
+ ],
+ "stats": {
+  "nodes": 53,
+  "wrappers": 2,
+  "frozenParents": 0,
+  "autoLayout": 31,
+  "grid": 0,
+  "text": 17,
+  "images": 5
+ }
+}

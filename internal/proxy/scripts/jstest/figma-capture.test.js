@@ -71,6 +71,22 @@ it('a closed details and content-visibility hide their contents', async () => {
   expect(JSON.stringify(snapshot)).toContain('More');
   expect(snapshot.limits.filter((l) => l.property === 'content-visibility')).toHaveLength(1);
 });
+it('a hidden element keeps its box and nothing that names it', async () => {
+  const { capture } = boot(
+    '<p>shown</p><div id="secret-id" class="secret-class" style="visibility:hidden" aria-label="secret label">secret text</div>'
+  );
+  const { snapshot } = await capture();
+  expect(JSON.stringify(snapshot)).not.toContain('secret');
+  expect(snapshot.root.children.filter((n) => n.hidden)).toHaveLength(1);
+});
+it('one declaration is one variable, whichever selector branch matched', async () => {
+  const { capture } = boot(
+    '<p class="a">one</p><p class="b">two</p>',
+    '.a, .b { --ink: #123456 } p { color: var(--ink) }'
+  );
+  const { snapshot } = await capture();
+  expect(snapshot.customProps.map((t) => t.name)).toEqual(['--ink']);
+});
 it('pre-line keeps line breaks and collapses the rest', async () => {
   const { capture } = boot('<p style="white-space:pre-line">One   two  \n   three</p>');
   const { snapshot } = await capture();

@@ -82,6 +82,10 @@ section { margin-bottom: 32px; }
 /* extras the spec asks for */
 .extras { display: flex; align-items: center; gap: 24px; }
 .banner { display: flex; align-items: center; height: 72px; padding: 0 24px; border-radius: 12px; background: linear-gradient(90deg, rgba(79,70,229,.9) 0%, rgba(79,70,229,0) 70%), #f59e0b; color: #ffffff; text-shadow: 0 2px 2px rgba(0,0,0,.5); font-size: 20px; line-height: 28px; font-weight: 700; }
+.tilt { padding: 16px 0 }
+.tilt__note { display: flex; align-items: center; gap: 10px; width: 210px; padding: 6px 10px; background: #fef3c7; transform: rotate(12deg) }
+.tilt__text { flex: 1; }
+.tilt__mark { display: block; padding: 2px 8px; background: #1f2937; color: #ffffff; rotate: -57deg }
 .stack { display: flex; align-items: center; }
 .stack__chip { position: relative; width: 56px; height: 56px; margin-right: -16px; border: 2px solid #ffffff; border-radius: 28px; }
 .stack__chip:nth-child(1) { background: #ef4444; z-index: 3; }
@@ -149,6 +153,7 @@ section { margin-bottom: 32px; }
 
 <section class="extras" id="extras">
   <div class="banner">Two backgrounds</div>
+  <div class="tilt"><div class="tilt__note"><p class="tilt__text">Tilted by 12 degrees, on two lines</p><span class="tilt__mark">New</span></div></div>
   <div class="stack"><div class="stack__chip"></div><div class="stack__chip"></div><div class="stack__chip"></div></div>
 </section>
 <section class="team" id="team">

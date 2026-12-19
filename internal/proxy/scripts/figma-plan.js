@@ -25,6 +25,7 @@
       });
     };
     var authored = function (n, k) {
+      if (n.unsure && n.unsure.includes(k)) return n.css[k];
       return n.declared && n.declared[k] && n.declared[k].value;
     };
     var onlyVar = /^var\(\s*(--[\w-]+)\s*\)$/;
@@ -135,6 +136,7 @@
     var UTILITY =
       /^(?:-?(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|w|h|min|max|flex|grid|gap|space|divide|text|font|leading|tracking|bg|from|via|to|border|rounded|shadow|ring|outline|items|justify|content|self|place|col|row|order|z|top|left|right|bottom|inset|overflow|whitespace|break|truncate|transition|duration|ease|delay|animate|opacity|cursor|select|pointer|sr|not|d|align|float|clear|object|aspect|fill|stroke|underline|uppercase|lowercase|capitalize|italic|antialiased|visible|invisible|static|fixed|absolute|relative|sticky|hidden|block|inline|table|contents|list|decoration|indent|backdrop|blur|filter|transform|scale|rotate|translate|skew|origin|appearance|resize|snap|scroll|touch|will|container|columns|basis|grow|shrink|position|display|mw|mh|vw|vh|fs|fw|lh|ms|me|ps|pe|rounded|lg|md|sm|xl)(?:-|$))/;
     function label(n) {
+      if (n.hidden && n !== snap.root) return 'hidden';
       var a = n.attrs || {};
       var cls = (n.classes || []).filter(function (s) {
         return /^[a-z][\w-]*$/i.test(s) && !UTILITY.test(s.toLowerCase()) && !/[a-f0-9]{7,}|\d{3,}/i.test(s);
@@ -476,26 +478,21 @@
     function transform(n, p) {
       var c = n.css;
       var raw = c.transform;
-      if (!raw || raw === 'none') return;
-      var match = raw.match(/^matrix\(([^)]+)\)$/);
-      var matrix = match && match[1].split(',').map(Number);
-      if (matrix) {
-        var a = matrix[0],
-          b = matrix[1],
-          x = matrix[2],
-          d = matrix[3];
-        if (Math.abs(a - d) + Math.abs(b + x) + Math.abs(a * a + b * b - 1) < 1e-5) {
-          if (a === 1 && !b) return;
-          if (n.size) {
-            p.w = n.size.w;
-            p.h = n.size.h;
-            p.rotation = (-Math.atan2(b, a) * 180) / Math.PI;
-            p.x += (n.box.w - a * p.w - x * p.h) / 2;
-            p.y += (n.box.h - b * p.w - d * p.h) / 2;
-            return;
-          }
-        }
+      if (n.turn) {
+        // The box lies upright here. Figma places a rotated layer by its own top left corner.
+        var t = (n.turn * Math.PI) / 180,
+          a = Math.cos(t),
+          b = Math.sin(t);
+        p.w = n.box.w;
+        p.h = n.box.h;
+        p.box = Object.assign({}, n.box);
+        p.rotation = -n.turn;
+        p.x += (p.w - a * p.w + b * p.h) / 2;
+        p.y += (p.h - b * p.w - a * p.h) / 2;
+        return;
       }
+      // The measured box already includes a translation, and a full turn changes nothing.
+      if (!raw || raw === 'none' || /^matrix\(1, ?0, ?0, ?1,/.test(raw)) return;
       limit(
         n,
         'transform',
@@ -564,7 +561,8 @@
         lines = 1;
       var ranges = [],
         refs = [],
-        boxes = [];
+        boxes = [],
+        first;
       runs.forEach(function (r) {
         var s = r.text;
         if (!preserve && !n.field && (!chars || chars.endsWith(' '))) s = s.replace(/^ +/, '');
@@ -575,7 +573,10 @@
         refs.push({ id: r.owner.id, range: range, pseudo: r.owner !== n ? r.owner.generated : undefined });
         if (r.owner !== n)
           ranges.push(Object.assign({ range: range, fills: [solid(r.owner, 'color')] }, font(r.owner)));
-        if (r.box && r.box.h) boxes.push(r.box);
+        if (r.box && r.box.h) {
+          if (!boxes.length) first = r;
+          boxes.push(r.box);
+        }
         lines = Math.max(lines, r.lines || 1);
       });
       if (!preserve && !n.field) chars = chars.trimEnd();
@@ -590,6 +591,8 @@
       var c = style.css,
         f = font(style),
         lh = +f.lineHeight || f.size * 1.2;
+      // The glyphs of one line are shorter than the line. A wrapped run spans several.
+      var glyphs = first ? first.box.h - ((first.lines || 1) - 1) * lh : 0;
       var min = function (k) {
           return Math.min.apply(
             null,
@@ -613,14 +616,14 @@
       lines = Math.max(
         lines,
         chars.split('\n').length,
-        boxes.length ? 1 + Math.round((max('y', 'h') - min('y') - boxes[0].h) / lh) : 1
+        boxes.length ? 1 + Math.round((max('y', 'h') - min('y') - glyphs) / lh) : 1
       );
       var clamp = px(c['-webkit-line-clamp']) || (c['text-overflow'] === 'ellipsis' ? 1 : 0);
       var wrap = lines > 1 || !!clamp;
       var anonymousRow = /flex/.test(c.display) && !(c['flex-direction'] || '').startsWith('column');
       var box = {
         x: boxes.length ? min('x') : n.box.x + pad[3],
-        y: boxes.length ? min('y') - (lh - boxes[0].h) / 2 : n.box.y + pad[0],
+        y: boxes.length ? min('y') - (lh - glyphs) / 2 : n.box.y + pad[0],
         w: (!wrap || anonymousRow) && boxes.length ? max('x', 'w') - min('x') : width,
         h: lh * (clamp ? Math.min(lines, clamp) : lines)
       };
@@ -920,7 +923,7 @@
       var q = node(n, 'FRAME', 'wrapper', kind);
       stats.wrappers++;
       if (kind === 'outline') wrapped.add(n);
-      wrappers.set(n, q);
+      wrappers.set(n, (wrappers.get(n) || []).concat(q));
       q.w += m[1] + m[3];
       q.h += m[0] + m[2];
       q.box = { x: n.box.x - m[3], y: n.box.y - m[0], w: q.w, h: q.h };
@@ -938,7 +941,9 @@
           delta = pair[1];
         q.inv[key] = inverse(n, key, !!delta || !(p.inv[key] && p.inv[key].exact));
       });
-      p.sizingH = p.sizingV = 'FILL';
+      // A frame that hugs a layer needs a layer that does not fill it.
+      p.sizingH = q.sizingH === 'HUG' ? 'HUG' : 'FILL';
+      p.sizingV = q.sizingV === 'HUG' ? 'HUG' : 'FILL';
       q.x = p.x - m[3];
       q.y = p.y - m[0];
       p.x = m[3];
@@ -1182,7 +1187,7 @@
       return ['transform', 'rotate', 'scale', 'translate'].find(function (k) {
         var v = n.css[k] || (n.extra || {})[k];
         return v && v !== 'none';
-      });
+      }) || (n.turn && 'transform');
     }
 
     function build(n) {
@@ -1520,6 +1525,7 @@
               ? 'image'
               : 'frame';
       var values = Object.assign({}, c, n.extra);
+      if (n.turn) delete values.rotate;
       if (outline(c) && !wrapped.has(n))
         limit(
           n,
@@ -1619,7 +1625,7 @@
           return writes.has(q) && writes.get(q).has(key);
         };
         if (
-          bound(wrappers.get(n)) ||
+          (wrappers.get(n) || []).some(bound) ||
           bound(p) ||
           (p.children || []).some(function (q) {
             return q.text && bound(q);
@@ -1704,7 +1710,11 @@
       JSON.stringify(
         {
           v: 'agnt.figma/1',
-          name: snap.name,
+          name:
+            root.name
+              .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+              .trim()
+              .slice(0, 60) || snap.name,
           vars: vars,
           images: images,
           root: root,
@@ -1730,7 +1740,7 @@
   );
   ignore(
     'derived',
-    'inline-size block-size min-inline-size min-block-size max-inline-size max-block-size perspective-origin transform-origin -webkit-text-fill-color -webkit-text-stroke-color'
+    'inline-size block-size min-inline-size min-block-size max-inline-size max-block-size perspective-origin transform-origin -webkit-text-stroke-color'
   );
   ignore(
     'irrelevant',

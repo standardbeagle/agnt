@@ -104,20 +104,36 @@
         'p',
         'This sends the text, images and structure below to Figma, under your Figma account, when your AI builds it. Typed form values are left out.'
       );
+      var approx = plan.limits.filter(function (l) {
+        return l.tier === 'approximates';
+      }).length;
       add(
         body,
         'strong',
-        plan.stats.nodes + ' layers · ' + result.images.length + ' images · ' + vectors + ' inline SVGs'
+        plan.stats.nodes + ' layers · ' + result.images.length + ' images · ' + vectors + ' inline SVGs',
+        'display:block'
       );
-      add(body, 'div', 'Name: ' + snap.name);
+      if (plan.limits.length) {
+        var jump = add(
+          body,
+          'button',
+          approx + ' values approximated · ' + (plan.limits.length - approx) + ' left out. See the list',
+          'padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer'
+        );
+        jump.type = 'button';
+        jump.onclick = function () {
+          losses.scrollIntoView();
+        };
+      } else add(body, 'div', 'Everything carries over.');
+      add(body, 'div', 'Name: ' + plan.name);
       add(body, 'div', 'Route: ' + snap.path);
       add(
         body,
         'div',
         'CSS variables: ' +
-          (snap.customProps
-            .map(function (t) {
-              return t.name;
+          (plan.vars
+            .map(function (v) {
+              return v.name;
             })
             .join(', ') || 'None')
       );
@@ -135,15 +151,13 @@
         image.src = asset.dataURL;
         add(row, 'span', info.mime + ' · ' + info.w + ' × ' + info.h + ' px · ' + info.bytes + ' bytes');
       });
-      add(body, 'h3', 'What will not carry over');
-      var groups = new Map(),
-        approx = 0;
+      if (!plan.limits.length) return;
+      var losses = add(body, 'h3', 'What will differ in Figma');
+      var groups = new Map();
       plan.limits.forEach(function (l) {
         if (!groups.has(l.planNode)) groups.set(l.planNode, []);
         groups.get(l.planNode).push(l);
-        if (l.tier === 'approximates') approx++;
       });
-      add(body, 'p', approx + ' approximations · ' + (plan.limits.length - approx) + ' omissions');
       groups.forEach(function (entries) {
         var details = add(body, 'details');
         add(details, 'summary', labels[entries[0].planNode] + ' · ' + entries.length, 'cursor:pointer');
@@ -288,7 +302,7 @@
             if (!dialog.isConnected) return;
             var snap = result.snapshot,
               plan = apis[1].build(snap);
-            title.textContent = 'Send ' + snap.name + ' to Figma';
+            title.textContent = 'Send ' + plan.name + ' to Figma';
             review(body, result, plan);
             var label = add(form, 'label', 'Figma design file link', 'display:block;font-weight:600');
             var input = add(
@@ -343,14 +357,14 @@
               input.readOnly = true;
               error.textContent = '';
               request('save', {
-                name: snap.name,
+                name: plan.name,
                 fileUrl: input.value.trim(),
                 snapshot: snap,
                 plan: plan,
                 images: result.images
               }).then(
                 function (saved) {
-                  if (dialog.isConnected) handoff(message(snap.name, saved));
+                  if (dialog.isConnected) handoff(message(plan.name, saved));
                 },
                 function (e) {
                   prepare.disabled = false;
