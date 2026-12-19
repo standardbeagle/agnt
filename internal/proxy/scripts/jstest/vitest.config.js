@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import { defineConfig } from 'vitest/config';
 
 // jsdom, not a real browser: these tests read stylesheets, computed styles and
@@ -15,6 +16,7 @@ function workerCount() {
 
 export default defineConfig({
   test: {
+    maxWorkers: Math.max(1, Math.min(8, Number(process.env.FLEET_RUN_CORES) || os.availableParallelism())),
     environment: 'jsdom',
     include: ['*.test.js'],
     restoreMocks: true,
