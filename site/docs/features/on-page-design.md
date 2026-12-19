@@ -252,6 +252,13 @@ of them. A dashed amber outline means another declaration wins. Open
 of overrides for each property. Choose **Edit individually** under **Selected
 elements** to resume individual edits.
 
+If the page reloads CSS before you attach a rule edit, Inspect checks
+whether it can still identify the rule. Rewriting the same inline stylesheet
+with identical text can preserve the rule edit. If the rule changes or
+disappears, Inspect tells you how many selected elements keep the preview.
+Your AI gets individual changes for those elements. Other matches stay
+under the page’s control.
+
 ### Grid areas
 
 Select a grid and click the `grid-template-areas` summary or choose **Areas**
@@ -487,7 +494,9 @@ element. If a change makes the copy unsafe or the page adds, removes or
 reorders items in either list, Inspect clears the preview and keeps the move
 queued. The copy reuses the original media sizes. Adding new media ends
 the preview. At **Attach**, Inspect checks both lists and the drop position.
-If they changed, Inspect skips the move and asks you to drop again.
+Replacing list items counts as a change even when the new items look
+identical. If either list or the drop position changed, Inspect skips the
+move and asks you to drop again.
 You can still undo that step. Open **CHANGED** and
 choose **Undo** beside a move to remove just that request. Later edits stay
 in place.

@@ -435,3 +435,52 @@ func TestE2E_Inspect_PickUnderPanelLedgerAndSource(t *testing.T) {
 		})
 	}
 }
+
+// inspectScenario drives the preloaded editor in the content frame and reads
+// the posted attachments from the shell, after asynchronous source mapping.
+type inspectScenario struct {
+	t   *testing.T
+	ctx context.Context
+}
+
+const inspectBindings = `
+  var cw = __i.cw(), se = cw.__devtool_style_editor, el = __i.page;
+  var ind = window.__devtool_indicator, root = __i.croot();
+  function padding(id) { return cw.getComputedStyle(el(id)).paddingTop; }
+  function visible(selector, text) {
+    var n = root.querySelector(selector);
+    return !!(n && n.getClientRects().length && n.textContent.includes(text));
+  }
+`
+
+func (s inspectScenario) check(body string) {
+	s.t.Helper()
+	var ok bool
+	evalJSON(s.ctx, s.t, inspectBindings+body, &ok)
+	require.True(s.t, ok, body)
+}
+
+func (s inspectScenario) wait(body string) {
+	s.t.Helper()
+	require.NoError(s.t, cdp.Run(s.ctx, cdp.Poll("(function(){"+inspectBindings+body+"})()", nil,
+		cdp.WithPollingTimeout(5*time.Second))), body)
+}
+
+func (s inspectScenario) attach() {
+	s.t.Helper()
+	s.check(`var btn = __i.panel().querySelector('#__devtool-style-attach-btn');
+	  if (!btn || btn.disabled) return false;
+	  btn.click(); return true;`)
+}
+
+func (s inspectScenario) attachments(count int) []string {
+	s.t.Helper()
+	s.wait(fmt.Sprintf("return ind.state.attachments.length >= %d;", count))
+	var blocks []string
+	evalJSON(s.ctx, s.t, inspectBindings+`
+	  return ind.state.attachments.map(function(a) {
+	    return a.type === 'style-edit' ? ind.formatStyleEdit(a.data) : ind.formatStyleRuleEdit(a.data);
+	  });`, &blocks)
+	require.Len(s.t, blocks, count)
+	return blocks
+}

@@ -241,7 +241,7 @@ Show the full count and outline the first 200 matches, explicitly reporting the 
 - **Apply to the rule** is offered when every selected element takes the property's value from the same rule.
 - **Add to a rule** is offered for a property no shared rule declares yet. It lists readable rules in the chosen scope that match every selected element. They are ordered by how few other elements each also matches, and the user picks one.
 - **Effective on every member.** For a live rule, agnt checks each member by removing the declaration briefly and restoring it in the same synchronous task. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `This rule doesn't win on 2 of the 5 selected elements` and offers per-element edits for those two instead. For forced states and inactive conditions, use the scoped declaration check below.
-- Rule identity is the `CSSRule` object itself, held in the editor. It is not a selector string or an index path, either of which would be retargeted by HMR or by inserted sheets.
+- Rule identity is the `CSSRule` object held in the editor. A selector or index alone cannot identify a replacement. See the identical inline stylesheet case under Revalidation.
 - **Cross-origin sheets.** Only readable rules can be targets. A sheet the browser refuses to expose (for example, a font CDN) leaves Apply and Add available for readable matches. If no readable candidate remains, explain that the sheet cannot be read. Otherwise show a muted note alongside the action, for example `1 cross-origin stylesheet could not be read; the edit was checked on the page`. Use the same per-member checks at preview and Attach. A stronger declaration in an unreadable sheet can still win a live check.
 - The rule attachment carries the unreadable sheet count as `unreadable`. For a positive count both formatters print a note after the header, for example `  note: 2 cross-origin stylesheets could not be read; the change was verified on the page`. Count sheets once across selected elements.
 
@@ -289,6 +289,7 @@ Undo, redo, row reset, Reset All, re-selection and Attach preserve the scope. Re
   - the rule still belongs to a sheet in the document (`document.styleSheets` or `adoptedStyleSheets`);
   - its `selectorText` and enclosing condition text are unchanged;
   - the declaration still holds the value agnt wrote. Both sides are compared after the CSSOM normalises them: the value agnt wrote is re-read from a scratch declaration on agnt's own detached `CSSStyleSheet`, so `#fff` and `rgb(255, 255, 255)`, or `0` and `0px`, are equal and do not fail the check.
+- **Identical inline stylesheet.** Rewriting the text of a `<style>` node can create a fresh sheet even when the text is identical. For a pending base **Apply to the rule** or **Add to a rule** edit, keep the rule edit only when the same node has a new sheet, the exact original text, media, ID and sheet position, and the same pre-edit CSS text at the same top-level rule position. Verify the replacement rule belongs to the live document before replaying the declaration. Undo and redo follow the replacement. Replacing the node itself, editing the original CSSOM or failing any check takes the conversion path below.
 - **After Attach.** † An attached rule edit belongs to the AI, which will rewrite the rule and so set off HMR. Revalidation therefore stops for it, and it is never converted. Only rule edits not yet attached are revalidated.
 - **If it fails** (HMR replaced or rewrote the sheet before Attach), the conversion happens at once:
   - the edit becomes per-element changes on the members still on the page where the rule edit was winning when it was made, each with an agnt preview, so the page keeps showing it (I1). Members where it was losing are left unchanged, so the conversion never forces a value that the page wasn't showing;
@@ -925,7 +926,7 @@ The two Inspect demos are re-rendered in E1 and in E7b.
 |---|---|
 | A misread value is rewritten | The probe guard on the element itself (no clone), on open and on emit. Field-semantics tables independent of the serialiser. Refusal tables. All mutation-checked |
 | The AI changes elements the user did not see change | Per-element edits by default, with `shared:`. Rule edits are opt-in and previewed in place on the real rule, so the page shows the true effect. Generated utilities identified synchronously cannot be edited in place. Broad matches require confirmation |
-| HMR retargets a rule edit | Identity is the `CSSRule` object. A `MutationObserver` revalidates it at once, as do Attach and each edit. A stale rule edit becomes previewed per-element changes, with undo mapped to them |
+| HMR retargets a rule edit | Identity follows the `CSSRule` object except for an identical inline stylesheet rewrite. A `MutationObserver` revalidates it at once, as do Attach and each edit. A stale rule edit becomes previewed per-element changes, with undo mapped to them |
 | The responsive hand-off loses, duplicates or revives edits | The main window owns the queue. A private MessageChannel, epochs, idempotent op ids, a commit-order `seq` with no merging, barriers, stale-base rejection, and resync from the main window instead of rollback in the frame |
 | The font picker triggers requests or shows fonts that are not there | Families are drawn only from loaded `FontFace` entries or measured installed fonts. Any load needs a confirm. A zero-request assertion across origins and unicode-range subsets |
 | A 200-element edit floods the terminal or loses elements | Identical changes are grouped and every element is listed compactly, about 20 KB at the cap. Messages over 64 KB are refused, and the attachments can be sent one at a time |
@@ -1488,3 +1489,12 @@ and animation. The block carries `name`, `selector`, `sheet`, `ruleCount`,
 `notes`. Fork defaults on when another element uses the name. The source
 extension maps the at-rule prelude. Both formatters use the shared
 `keyframes` fixture.
+
+## 17. Browser checks for queued edits
+
+The `chromee2e` tests in `internal/proxy` read the page and the message panel’s formatted attachments together.
+
+- `inspect_hmr_e2e_test.go` rewrites a style node. Changed CSS preserves the preview only for selected elements where the rule won. An identical rewrite keeps the shared rule.
+- `inspect_frame_retry_e2e_test.go` drops one acknowledgement on the live port. The retry receives the recorded answer. A fresh frame document and epoch restore both previews with one history step and one grouped change.
+- `inspect_history_e2e_test.go` covers automatic Attach on Re-select, undo on the previous element, the visible refusal to redo on another element, and undo and redo of a separate revert request.
+- `inspect_rerender_e2e_test.go` replaces list children with identical markup. The stale move stays queued until Attach, which excludes it while sending an independent edit.

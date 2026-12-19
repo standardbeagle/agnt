@@ -5892,6 +5892,9 @@
       };
     }
 
+    var reload = !existingRe && !scope && !opts.targeted && !newRule &&
+      inlineRuleSnapshot(loc.sheet, rule);
+
     // Apply in place on the CSSRule itself (never a scoped copy rule).
     rule.style.setProperty(property, newValStr, priority);
 
@@ -5952,6 +5955,7 @@
       re = {
         id: 're-' + (state.ruleEditSeq++),
         rule: rule,
+        reload: reload,
         sheetFingerprint: fingerprintSheet(loc.sheet),
         selector: writtenSel,
         resolvedSelector: resolvedSel,
@@ -6196,6 +6200,39 @@
     }
   }
 
+  // Reassigning the same <style> text creates new CSSRule objects. Only
+  // follow the same top-level slot on that very node, never a selector match.
+  function inlineRuleSnapshot(sheet, rule) {
+    var node = sheet.ownerNode;
+    if (!node || node.tagName !== 'STYLE') return null;
+    var index = Array.prototype.indexOf.call(sheet.cssRules, rule);
+    if (index < 0) return null;
+    return { node: node, text: node.textContent, media: node.media,
+      index: index, css: rule.cssText, sheet: sheet };
+  }
+
+  function recoverInlineRule(re) {
+    var snap = re.reload;
+    if (!snap) return false;
+    var node = snap.node, sheet = node.sheet;
+    if (!sheet || sheet === snap.sheet || node.textContent !== snap.text ||
+        node.media !== snap.media || fingerprintSheet(sheet) !== re.sheetFingerprint) return false;
+    var rule = sheet.cssRules[snap.index];
+    if (!rule || rule.cssText !== snap.css || !isRuleInDocument(rule)) return false;
+    rule.style.setProperty(re.property, re.current, re.priority);
+    snap.sheet = sheet;
+    re.rule = rule;
+    state.history.forEach(function(entry) {
+      if (entry.ruleEditId !== re.id) return;
+      entry.subs.forEach(function(sub) {
+        if (sub.type !== 'ruleEdit') return;
+        sub.rule = sub.ruleMatchSnap.rule = rule;
+        sub.ruleMatchSnap.sheet = sheet;
+      });
+    });
+    return true;
+  }
+
   function isRuleEditStillValid(re) {
     if (!re || !re.rule || !re.rule.style) return false;
     var loc = isRuleInDocument(re.rule);
@@ -6405,7 +6442,7 @@
     for (var i = 0; i < state.ruleEdits.length; i++) {
       var re = state.ruleEdits[i];
       if (!re || re.attached || re.converted) continue;
-      if (!isRuleEditStillValid(re)) {
+      if (!isRuleEditStillValid(re) && !recoverInlineRule(re)) {
         if (convertRuleEditToPerElement(re)) convertedAny = true;
       }
     }

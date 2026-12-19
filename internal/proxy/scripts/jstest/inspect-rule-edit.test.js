@@ -608,6 +608,48 @@ describe('E7b: In-place rule edits', () => {
     expect(t.se.getChanges(t.el('c2'))).toHaveLength(0);
   });
 
+  it.each(['identical', 'other text', 'CSSOM', 'media', 'same sheet', 'other node', 'sheet identity', 'disabled', 'deleted'])(
+    'style text replacement: %s', async mode => {
+      const t = await boot();
+      t.se.open(t.el('c1'));
+      await tick();
+      const style = t.el('main-sheet');
+      const old = findCardRule(t.win);
+      const original = old.style.cssText;
+      expect(t.se.applyToRule('padding', '20px', { confirmedUtility: true }).ok).toBe(true);
+      if (mode === 'other node') style.replaceWith(style.cloneNode(true));
+      else if (mode === 'same sheet') {
+        old.style.cssText = original;
+        t.se.revalidateRuleEdits('poll');
+      } else style.textContent += mode === 'other text' ? '/* changed */' : '';
+      if (mode === 'CSSOM') findCardRule(t.win).style.padding = '12px';
+      if (mode === 'media') style.media = 'print';
+      if (mode === 'sheet identity') style.id = 'renamed';
+      if (mode === 'disabled') style.sheet.disabled = true;
+      if (mode === 'deleted') {
+        while (style.sheet.cssRules.length > 2) style.sheet.deleteRule(2);
+      }
+      await tick(30);
+      if (mode === 'deleted') {
+        expect(t.el('c1').style.padding).toBe('20px');
+        return;
+      }
+      const rule = findCardRule(t.win);
+      if (mode === 'identical') {
+        expect(rule).not.toBe(old);
+        expect(rule.style.padding).toBe('20px');
+        expect(t.el('c1').style.padding).toBe('');
+        expect(t.se.undo()).toBe(true);
+        expect(rule.style.padding).toBe('4px');
+        expect(t.se.redo()).toBe(true);
+        expect(rule.style.padding).toBe('20px');
+      } else {
+        expect(rule.style.padding).toBe(mode === 'CSSOM' ? '12px' : '4px');
+        expect(t.el('c1').style.padding).toBe('20px');
+        expect(toasts(t)).toContain('The stylesheet was reloaded');
+      }
+    });
+
   it('MutationObserver waits for a new <link rel="stylesheet"> load event before revalidating', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
