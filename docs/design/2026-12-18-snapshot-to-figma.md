@@ -1,6 +1,6 @@
 # Snapshot to Figma: a component, then the whole app, as real Figma structure
 
-Status: draft, 2026-12-18; Phase 0 run 2026-12-19. No product code is built. It depends on the
+Status: Phase 0 run and Phase 1 approved, 2026-12-19. It depends on the
 "Redesign this component" snapshot path, which another worker is building now;
 this spec is written against that path's described design, and § 11 lists the
 interface questions it leaves open instead of guessing the code. Competitive
@@ -70,8 +70,19 @@ Four rules hold everywhere in this spec:
 look-alike pages the same tree. Route B passes every structural gate. Neither
 route meets the pixel gate as written, because the differ allows no rounding.
 
-**Asked of the user now:** how fidelity is measured (§ 12, Phase 0, "Result").
-Phase 1 waits for that answer.
+**Decided after Phase 0 (user, 2026-12-19):**
+
+- **F.** **Route B** (our own mapping) is chosen, and **Phase 1 is approved**.
+- **G.** The pixel gate allows **8 levels per colour channel**, **masks all
+  text**, and keeps the **3%** ceiling. **This loosened the gate after the
+  probe's results were known.** As first written (no tolerance, only
+  substituted text masked), both routes failed it: 62% on the card.
+  Masking hides text errors, so Phase 1 checks every text layer's content,
+  font, size and position from the Figma layers instead.
+- **H.** The **build plan goes in the `use_figma` call itself**. How the plan
+  travels is revisited only for the whole-site file (Phase 5).
+- **E stands.** Structure comes from the DOM and CSS, never from the look. The
+  twin pairs are a regression test from Phase 1 on.
 
 ## 0. What exists today
 
@@ -1066,11 +1077,13 @@ result decides between routes A, B and C (§ 2), or stops the project.
 - Neither passes the 3% ceiling as written. `differ.go` allows no difference
   per channel, so one level of rounding in a gradient counts; the card scores
   62% on both routes.
-- **Proposed rule, not yet approved:** a tolerance of 8 per channel, all text
-  masked, and the 3% ceiling unchanged. Both routes then score about 2% on the
-  card and 0.3% on the page.
+- **Approved by the user afterwards (decision G):** a tolerance of 8 per
+  channel, all text masked, and the 3% ceiling unchanged. Both routes then
+  score about 2% on the card and 0.3% on the page. The gate was loosened with
+  those numbers in hand, so passing it is weaker evidence than passing a gate
+  fixed in advance. The text check in Phase 1 covers what the mask hides.
 
-### Phase 1: one component, out (free, proposal)
+### Phase 1: one component, out (free, approved 2026-12-19)
 
 Plan builder (JS, beside the snapshot), runner script, `map.json`,
 `limits.json`, notes frame. Flex, paint, borders, effects, text, images, SVG.
@@ -1244,8 +1257,7 @@ From the research ([design editors](../research/2026-12-18-design-editors.md)):
 
 ## 14. Questions for the user
 
-A–E are answered under Decisions at the top. Phase 0 has run; open now is how
-fidelity is measured (§ 12, Phase 0, "Result").
+A–H are answered under Decisions at the top. None is open for Phase 1.
 
 ## Non-goals
 
