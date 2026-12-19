@@ -400,6 +400,10 @@
         selector: currentSelector(),
         change: { property: camelToKebab(prop), value: value, before: before, inlineBefore: prevValue }
       });
+      if (getSelectedElements().length > 1) {
+        syncControlValue(prop, value, true);
+        refreshAlignPad();
+      }
     }
   }
 
@@ -469,10 +473,19 @@
     input.style.width = Math.max(6, (input.value || input.placeholder).length + 2) + 'ch';
   }
 
+  // Use the panel's authored values so equal pixel sizes with different
+  // units, and changes to just one side of a shorthand, agree in both places.
+  function isMixed(prop) {
+    var editor = window.__devtool_style_editor;
+    return getSelectedElements().length > 1 && editor && editor.isMixed && editor.isMixed(camelToKebab(prop));
+  }
+
   function showPadding(input, element) {
-    var padding = computedValue(element, 'padding');
+    var mixed = isMixed('padding');
+    input.placeholder = mixed ? 'Mixed' : '';
+    var padding = mixed ? '' : computedValue(element, 'padding');
     input.value = padding.replace(/px\b/g, '');
-    input.title = 'padding: ' + padding;
+    input.title = 'padding: ' + (padding || input.placeholder);
     sizeField(input);
   }
 
@@ -484,8 +497,17 @@
     var gradient = /(?:linear|radial|conic)-gradient\(/i.test(image);
     var hex = colorToHex(color);
     var preview = input.parentNode;
+    var mixed = isMixed(prop) || (prop === 'backgroundColor' && isMixed('backgroundImage'));
+    preview.parentNode.firstChild.textContent = mixed ? 'Mixed' : prop === 'color' ? 'text' : 'fill';
+    preview.style.background = '';
     input.disabled = gradient;
     input.value = hex || '#000000';
+    if (mixed) {
+      input.style.opacity = '0';
+      preview.style.background = 'linear-gradient(135deg,#79889c 50%,white 50%)';
+      preview.title = input.title = prop + ': Mixed';
+      return;
+    }
     input.style.opacity = gradient || !hex ? '0' : '1';
     preview.style.backgroundImage = gradient ? image : (hex ? 'none' :
       'repeating-conic-gradient(#ddd 0% 25%, #fff 25% 50%)');
@@ -565,10 +587,13 @@
     }
     function mark() {
       var a = axes(), el = state.selectedElement || element;
+      var mixed = isMixed(a.x) || isMixed(a.y) || isMixed('display') || (!isGrid() && isMixed('flexDirection'));
+      trigger.title = mixed ? 'Align children · Mixed' : 'Align children';
+      trigger.setAttribute('aria-label', trigger.title);
       var jx = norm(computedValue(el, a.x)), jy = norm(computedValue(el, a.y));
       for (var i = 0; i < pad.children.length; i++) {
         var c = pad.children[i];
-        var on = vals()[c.dataset.col] === jx && vals()[c.dataset.row] === jy;
+        var on = !mixed && vals()[c.dataset.col] === jx && vals()[c.dataset.row] === jy;
         trigger.children[i].style.background = on ? paletteTheme.primary : '#79889c';
         c.style.background = on ? activeFill : paletteTheme.surface;
         c.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -622,8 +647,16 @@
     'gap': 'Space between children (px)'
   };
 
-  function showDisplay(input, element) {
-    var value = computedValue(element, 'display');
+  function showSelect(input, element, prop) {
+    var mixed = input.querySelector('option:disabled');
+    if (mixed) mixed.remove();
+    if (isMixed(prop)) {
+      mixed = input.appendChild(document.createElement('option'));
+      mixed.textContent = 'Mixed';
+      mixed.disabled = mixed.selected = true;
+      return;
+    }
+    var value = computedValue(element, prop);
     input.value = value;
     if (value && input.value !== value) {
       var option = input.appendChild(document.createElement('option'));
@@ -634,6 +667,8 @@
 
   // Round only the display. The input event sends the user's own text.
   function showNumber(input, descriptor, element, shown) {
+    if (isMixed(descriptor.prop)) shown = 'Mixed';
+    input.title = descriptor.prop + ': ' + shown;
     var value = parseFloat(shown);
     if (descriptor.prop === 'lineHeight' && /px$/.test(String(shown))) {
       var fs = parseFloat(computedValue(element, 'fontSize'));
@@ -700,7 +735,6 @@
         input.max = String(descriptor.max);
         input.step = String(descriptor.step);
         showNumber(input, descriptor, element, shown);
-        if (shown) input.title = descriptor.prop + ': ' + shown;
         input.addEventListener('input', function() {
           var v = input.value;
           sizeField(input);
@@ -720,7 +754,9 @@
         // Replace the label span with the button text so the toggle reads
         // as a single character (B / I) instead of label + button.
         wrap.removeChild(label);
-        var isOn = toggleOn(descriptor, element);
+        var mixed = isMixed(descriptor.prop);
+        var isOn = !mixed && toggleOn(descriptor, element);
+        if (mixed) input.textContent += ' · Mixed';
         input.style.cssText = [
           'border:1px solid #79889c',
           'border-radius:3px',
@@ -735,9 +771,9 @@
         input.addEventListener('click', function() {
           var nowOn = toggleOn(descriptor, state.selectedElement);
           var next = nowOn ? descriptor.offValue : descriptor.onValue;
-          applyStyle(descriptor.prop, next);
           input.style.background = next === descriptor.onValue ? activeFill : paletteTheme.surface;
           input.style.color = next === descriptor.onValue ? activeText : paletteTheme.text;
+          applyStyle(descriptor.prop, next);
         });
         wrap.appendChild(input);
         break;
@@ -768,7 +804,7 @@
           if (opt === shown) option.selected = true;
           input.appendChild(option);
         });
-        if (descriptor.prop === 'display') showDisplay(input, element);
+        showSelect(input, element, descriptor.prop);
         input.addEventListener('change', function() {
           applyStyle(descriptor.prop, input.value);
         });
@@ -977,6 +1013,7 @@
           slider.max = field.max;
           slider.step = field.step;
           slider.value = field.value;
+          slider.hidden = field.placeholder === 'Mixed';
           slider.setAttribute('aria-label', 'Opacity slider');
           slider.style.cssText = 'min-width:0;width:100%;height:28px;margin:0;accent-color:' + paletteTheme.primary;
           slider.oninput = function() {
@@ -1007,30 +1044,44 @@
     // Mount into the devtool shadow root (style isolation from host page);
     // falls back to document.body when shadow-root.js is unavailable.
     var mount = pageDom.agntRoot(); // agnt's own UI root, not the page
-    installDock(palette, bank, element);
+    observePanel(palette, bank);
     showScopeBadge();
     var home = mount.querySelector('[data-palette-home]');
     var toggle = mount.querySelector('[data-palette-float]');
-    function place() {
+    function place(away) {
+      palette.retryFloat = null;
       if (toggle) {
-        toggle.textContent = floating ? '↙' : '↗';
-        toggle.setAttribute('aria-pressed', String(floating));
-        toggle.style.background = floating ? activeFill : paletteTheme.surface;
-        toggle.style.color = floating ? activeText : paletteTheme.text;
-        toggle.title = floating ? 'Return the quick palette to the panel' : 'Float the quick palette beside the selection';
+        toggle.textContent = away ? '↙' : '↗';
+        toggle.setAttribute('aria-pressed', String(away));
+        toggle.style.background = away ? activeFill : paletteTheme.surface;
+        toggle.style.color = away ? activeText : paletteTheme.text;
+        toggle.title = away ? 'Return the quick palette to the panel' : 'Float the quick palette beside the selection';
       }
-      palette.undock();
+      palette.style.visibility = '';
       palette.style.left = palette.style.top = '';
       state.userMoved = false;
-      (home && !floating ? home : mount).appendChild(palette);
+      (home && !away ? home : mount).appendChild(palette);
     }
+    palette.returnToPanel = function() {
+      if (!home) {
+        palette.style.visibility = 'hidden';
+        return;
+      }
+      place(false);
+      // A layout move can replace a blocked source with a visible copy.
+      var blocked = visualTarget(element);
+      palette.retryFloat = function() {
+        if (floating && visualTarget(element) !== blocked) place(true);
+      };
+      if (toggle) toggle.title = 'No clear space beside the selection. Try floating again after moving the panel.';
+    };
     palette.toggleFloat = function() {
-      floating = !floating;
+      floating = palette.parentNode === home;
       try { window.localStorage.setItem(floatKey, floating ? '1' : '0'); } catch (e) { /* session only */ }
-      place();
+      place(floating);
       repositionToElement();
     };
-    place();
+    place(floating);
 
     // Measure the full bank after mounting, including wrapped controls.
     repositionToElement();
@@ -1064,7 +1115,6 @@
   function teardown(notify) {
     var hadSelection = !!state.selectedElement;
     if (state.paletteEl && state.paletteEl.parentNode) {
-      state.paletteEl.undock();
       if (state.paletteEl.panelObserver) state.paletteEl.panelObserver.disconnect();
       if (state.paletteEl.observer) state.paletteEl.observer.disconnect();
       if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('palette-align');
@@ -1097,96 +1147,7 @@
     });
   }
 
-  function installDock(palette, bank, element) {
-    var pill = document.createElement('button');
-    pill.type = 'button';
-    pill.dataset.palettePill = '';
-    pill.title = 'Quick style palette';
-    pill.style.cssText = 'display:none;align-items:center;gap:6px;width:62px;height:28px;box-sizing:border-box;padding:0 6px;border-radius:99px;cursor:pointer;font:500 12px system-ui,sans-serif;box-shadow:0 4px 12px #0002;border:1px solid #79889c;color:' + paletteTheme.text + ';background:' + paletteTheme.surface;
-    var label = document.createElement('span');
-    label.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-    label.textContent = 'Quick';
-    var chip = document.createElement('span');
-    chip.dataset.paletteBackground = '';
-    chip.style.cssText = 'width:16px;height:16px;border-radius:3px;border:1px solid #79889c';
-    palette.refreshBackground = function() {
-      var color = computedValue(element, 'backgroundColor');
-      var image = computedValue(element, 'backgroundImage');
-      var transparent = !color || color === 'transparent' || /^rgba\(.*,[ ]*0\)$/.test(color);
-      chip.style.backgroundColor = color;
-      chip.style.backgroundImage = image && image !== 'none' ? image : transparent ?
-        'repeating-conic-gradient(#cbd5e1 0% 25%, white 0% 50%)' : 'none';
-      chip.style.backgroundSize = transparent && (!image || image === 'none') ? '8px 8px' : 'cover';
-    };
-    palette.refreshBackground();
-    pill.appendChild(label);
-    chip.style.display = 'none';
-    pill.appendChild(chip);
-    pill.appendChild(document.createTextNode('▾'));
-    palette.insertBefore(pill, bank);
-    var timer, expanded = false, slot;
-    function expand(on) {
-      clearTimeout(timer);
-      if (!palette.hasAttribute('data-docked')) return;
-      expanded = on;
-      bank.style.visibility = on ? 'visible' : 'hidden';
-      pill.setAttribute('aria-expanded', String(on));
-      var stack = window.__devtoolOverlayStack;
-      if (stack) {
-        stack.pop('palette-expand');
-        if (on) stack.push('palette-expand', function() { expand(false); });
-      }
-    }
-    pill.onfocus = pill.onclick = function() { expand(true); };
-    palette.onmouseenter = function() {
-      clearTimeout(timer);
-      if (!expanded) timer = setTimeout(function() { expand(true); }, 120);
-    };
-    palette.onmouseleave = function() {
-      clearTimeout(timer);
-      timer = setTimeout(function() {
-        if (!palette.contains(palette.getRootNode().activeElement) || pill === palette.getRootNode().activeElement) expand(false);
-      }, 200);
-    };
-    palette.onfocusout = function(e) { if (!palette.contains(e.relatedTarget)) expand(false); };
-    palette.undock = function() {
-      expand(false);
-      if (slot) slot.style.display = 'none';
-      palette.removeAttribute('data-docked');
-      pill.style.display = 'none';
-      bank.style.position = 'relative';
-      bank.style.visibility = '';
-      bank.style.left = bank.style.top = bank.style.right = bank.style.maxHeight = bank.style.overflowY = '';
-    };
-    palette.dock = function(panel, p, map, guards) {
-      slot = panel && panel.querySelector('[data-palette-slot]');
-      var x = p ? p.right - 70 : 64, y = p ? p.top - 40 : window.innerHeight - 48;
-      var above = { left:x, top:y, right:x + 62, bottom:y + 28 };
-      var inside = p && (p.top < 56 || map.full || map.content.concat(guards).some(function(r) { return intersects(above, r); }));
-      if (slot) slot.style.display = inside ? 'block' : 'none';
-      if (inside && slot) {
-        var box = slot.getBoundingClientRect();
-        if (box.width) x = box.left;
-        y = box.top || p.top + 6;
-      }
-      palette.dataset.docked = inside ? 'inside' : p ? 'above' : 'corner';
-      palette.style.left = x + 'px';
-      palette.style.top = y + 'px';
-      pill.style.display = 'flex';
-      palette.refreshBackground();
-      bank.style.position = 'absolute';
-      bank.style.left = p ? 'auto' : '0';
-      bank.style.right = p ? (inside ? x + 62 - p.right + 8 : 0) + 'px' : 'auto';
-      bank.style.top = (p ? (inside ? 34 : 48) : -bank.offsetHeight) + 'px';
-      if (palette.syncSheet && palette.syncSheet()) return;
-      if (p) {
-        bank.style.maxHeight = Math.max(0, p.bottom - y - parseFloat(bank.style.top) - 8) + 'px';
-        bank.style.overflowY = 'auto';
-      }
-      if (!expanded && bank.contains(palette.getRootNode().activeElement)) expand(true);
-      bank.style.visibility = expanded ? 'visible' : 'hidden';
-      pill.setAttribute('aria-expanded', String(expanded));
-    };
+  function observePanel(palette, bank) {
     var panel = pageDom.agntRoot().querySelector('#__devtool-style-panel');
     if (panel && window.MutationObserver) {
       palette.syncSheet = function() {
@@ -1194,10 +1155,6 @@
         var pseudo = /::(?:before|after)$/.test(state.scopeLabel);
         var hide = pseudo || !!sheet;
         palette.style.display = hide ? 'none' : '';
-        if (hide) {
-          expand(false);
-          if (slot) slot.style.display = 'none';
-        }
         return hide;
       };
       palette.panelObserver = new MutationObserver(function(records) {
@@ -1223,6 +1180,7 @@
     var palette = state.paletteEl;
     if (!palette || !palette.isConnected || !pageDom.doc() || !state.selectedElement || state.userMoved || state.dragging) return;
     if (palette.syncSheet && palette.syncSheet()) return;
+    if (palette.retryFloat) palette.retryFloat();
     if (palette.parentElement && palette.parentElement.hasAttribute('data-palette-home')) return;
     var bank = palette.querySelector('[data-palette-bank]');
     var targets = getSelectedElements().filter(function(el) { return el && el.isConnected; }).map(visualTarget);
@@ -1242,8 +1200,8 @@
     var map = obstacleMap(targets, window.innerWidth, window.innerHeight);
     var pos = computeMultiPosition(rects, window.innerWidth, window.innerHeight, bank.scrollHeight ? bank.scrollHeight + 2 : PALETTE_HEIGHT_GUESS,
       p ? obstacles.concat(p) : obstacles, targets, bank.offsetWidth, map);
-    if (!pos) return palette.dock(panel, p, map, obstacles.concat(rects));
-    if (palette.hasAttribute('data-docked')) palette.undock();
+    if (!pos) return palette.returnToPanel();
+    palette.style.visibility = '';
     palette.style.left = pos.x + 'px';
     palette.style.top = pos.y + 'px';
   }
@@ -1315,11 +1273,6 @@
       e.preventDefault();
       state.dragging = true;
       var rect = handle.parentNode.getBoundingClientRect();
-      if (state.paletteEl.hasAttribute('data-docked')) {
-        state.paletteEl.undock();
-        state.paletteEl.style.left = rect.left + 'px';
-        state.paletteEl.style.top = rect.top + 'px';
-      }
       state.dragOffsetX = e.clientX - rect.left;
       state.dragOffsetY = e.clientY - rect.top;
       handle.style.cursor = 'grabbing';
@@ -1434,11 +1387,11 @@
   // applyingRemote suppresses the outbound dispatch we'd otherwise emit
   // from applyStyle, so two surfaces synced one way don't ricochet back.
   // ---------------------------------------------------------------------------
-  function syncControlValue(property, value) {
+  function syncControlValue(property, value, typing) {
     if (!state.paletteEl) return;
-    if (/^background/.test(property)) state.paletteEl.refreshBackground();
     // Find the descriptor whose `prop` matches the incoming property; that
     // is the only control that needs its rendered value patched.
+    var descriptors = controlsFor(state.selectedElement);
     var ctls = state.paletteEl.querySelectorAll('[data-palette-ctl]');
     for (var i = 0; i < ctls.length; i++) {
       var input = ctls[i].querySelector('input, select, button');
@@ -1446,7 +1399,6 @@
       // Reverse-lookup: descriptor.prop is on the wrap via dataset.paletteCtl
       // → controlsForType id. We can't introspect descriptors back from DOM
       // directly, so instead we iterate the descriptor list and match by id.
-      var descriptors = controlsFor(state.selectedElement);
       var descriptor = null;
       for (var di = 0; di < descriptors.length; di++) {
         if (descriptors[di].id === ctls[i].dataset.paletteCtl) {
@@ -1454,16 +1406,24 @@
           break;
         }
       }
-      if (!descriptor) continue;
+      if (!descriptor || !descriptor.prop) continue;
+      // Preserve partial numbers and spaces between sides while typing.
+      if (typing && descriptor.prop === property && descriptor.kind === 'scrubber') {
+        input.placeholder = '';
+        input.title = property + ': ' + value;
+        var range = ctls[i].querySelector('input[type=range]');
+        if (range) range.hidden = false;
+        continue;
+      }
       if (descriptor.prop === 'backgroundColor' && (property === 'backgroundImage' || property === 'background')) {
         showSwatch(input, state.selectedElement, descriptor.prop);
         continue;
       }
-      if (descriptor.prop === 'padding' && /^padding/.test(property)) {
+      if (descriptor.prop === 'padding' && (!property || /^padding/.test(property))) {
         showPadding(input, state.selectedElement);
         continue;
       }
-      if (descriptor.prop !== property) continue;
+      if (property && descriptor.prop !== property) continue;
 
       // Patch the input value without firing change events that would
       // re-dispatch and create a feedback loop.
@@ -1474,14 +1434,18 @@
       if (input.tagName === 'INPUT' && input.type === 'number') {
         showNumber(input, descriptor, state.selectedElement, shownV);
         var slider = ctls[i].querySelector('input[type=range]');
-        if (slider) slider.value = input.value;
+        if (slider) {
+          slider.hidden = input.placeholder === 'Mixed';
+          slider.value = input.value;
+        }
       } else if (input.tagName === 'INPUT' && input.type === 'color') {
         showSwatch(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'SELECT') {
-        if (descriptor.prop === 'display') showDisplay(input, state.selectedElement);
-        else input.value = shownV;
+        showSelect(input, state.selectedElement, descriptor.prop);
       } else if (input.tagName === 'BUTTON' && descriptor.kind === 'toggle') {
-        var on = toggleOn(descriptor, state.selectedElement);
+        var mixed = isMixed(descriptor.prop);
+        input.textContent = descriptor.label + (mixed ? ' · Mixed' : '');
+        var on = !mixed && toggleOn(descriptor, state.selectedElement);
         input.style.background = on ? activeFill : paletteTheme.surface;
         input.style.color = on ? activeText : paletteTheme.text;
       }
@@ -1499,7 +1463,6 @@
       group.style.display = pseudo ? 'none' : 'flex';
       group.inert = pseudo;
     });
-    state.paletteEl.querySelector('[data-palette-background]').hidden = pseudo;
     var b = state.paletteEl.querySelector('[data-palette-scope]');
     var count = getSelectedElements().length;
     if (!state.scopeLabel && count < 2) { if (b) b.remove(); return; }
@@ -1542,6 +1505,10 @@
       if (e.detail.kind === 'scope') {
         state.scopeLabel = e.detail.label || '';
         showScopeBadge();
+        if (getSelectedElements().length > 1) {
+          syncControlValue();
+          refreshAlignPad();
+        }
         scheduleReposition();
         return;
       }

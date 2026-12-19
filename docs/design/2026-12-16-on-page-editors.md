@@ -838,7 +838,7 @@ Open Layout and Spacing for containers, Typography and Spacing for text. With no
 
 **Floating quick palette.** After choosing **Float** (§20), the 288px palette has a 16px grip rail and a 28px alignment button opening a nine-cell pad. Measure after mounting and coalesce scroll and resize updates per animation frame. Protect the selection union with 12px clearance and 28px above for rotation. Keep 8px clear of the panel, menus and launcher and 12px inside the viewport. Reject overlap with text line rectangles, controls, media, siblings and painted cards. Ignore agnt UI and ancestor surfaces. Dock if the 250-rectangle content budget is exhausted.
 
-Try start, centre and end along each side, with one parallel nudge for a clip of at most 48px. Reject distances over 160px. Rank clear locations by side bias (0 below, 12 above, 24 beside), plus 1.5 times edge distance, 0.02 times transparent container overlap area and 0/6/12 for alignment. If none fit, dock a 28px **Quick** button above the panel when clear and the panel top is at least 56px down. Otherwise reserve space within its title bar. Hide the entire palette while any kit sheet is open. Show the computed display value even when it is outside the preset choices. Hover, focus or click expands over the panel. Escape collapses it. With the panel closed use the lower left corner clear of the launcher. Dragging pins the palette until re-selection or double-clicking its grip.
+Try start, centre and end along each side, with one parallel nudge for a clip of at most 48px. Reject distances over 160px. Rank clear locations by side bias (0 below, 12 above, 24 beside), plus 1.5 times edge distance, 0.02 times transparent container overlap area and 0/6/12 for alignment. If none fit, return the bank to its panel row and reset the toggle to show its actual position. Retry the saved Float preference at the next selection. Without a panel, keep the obstructed bank hidden. Hide the palette while any kit sheet is open. Show the computed display value even outside the preset choices. Dragging pins the palette until re-selection or double-clicking its grip.
 
 ### Visual system
 
@@ -1631,7 +1631,7 @@ After Attach, undo restores the text on the page and queues a revert.
 gradient and grid track sheets, font and edit target pickers, and floating
 and docked quick palette. Each state runs at panel widths of 320, 360 and
 560 CSS pixels and shell zooms of 1.0 and 1.5 in a 1920 × 1080 viewport.
-The docked capture shows the collapsed Quick button. The test waits for
+The docked capture shows the panel row after a blocked Float request. The test waits for
 fonts and stable geometry and clips to the visible surface in shell coordinates.
 
 Each `<state>-w<width>-z<zoom>.png` must match the reference dimensions.
@@ -1694,6 +1694,20 @@ and the active row fit together.
 Use the §5 placement algorithm when Float is selected and
 return the same controls to the header when cleared. Hide the palette for
 generated boxes and open sheets. Review both placements at narrow widths.
+Use the same multi-selection comparison as the property rows, including
+authored units. Show **Mixed** for differing values. Hide the opacity slider
+until a value is shared. **More** exposes layout controls in the panel.
+
+### Scope and preview widths
+
+Distinguish the selector field from the choices under **What to edit**.
+Group the applicable choices under Base, States, Pseudo-elements, Widths,
+Containers and Actions. Use two columns for states and keep their descriptions
+available on hover and to screen readers.
+
+For redesigns, report the window and measured component widths at capture.
+The board toolbar labels its current breakpoint and width as **Preview**.
+Keep the capture measurements out of the AI message’s list of limitations.
 
 ## 21. Attach and the queue
 
@@ -1718,7 +1732,10 @@ Undo dismisses it. Reset All and closing Inspect clear excluded moves.
 
 ### 21.3. Review changes
 
-The footer opens one kit sheet grouped by selector and scope. Include
+Disable and mute the footer Attach button at zero changes. Hide it during
+review so only the sheet offers Attach. Give each selector and scope a
+heading, with one line per change and coloured text badges for status.
+Focusing a row reveals the full value and any reasons. Include
 requests, rule edits, width-only changes and keyframes. Mark stale exclusions,
 missing mappings and moves without previews. Cancel keeps the queue.
 **Attach** checks for changes during review and asks for another look if

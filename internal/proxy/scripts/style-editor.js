@@ -1329,7 +1329,7 @@
       hint(option('elements', 'Selected elements', function() { chooseTarget(null); }), 'Edits only these elements');
       heading('A selector');
       var input = document.createElement('input');
-      input.style.cssText = ui.control + 'flex:none';
+      input.style.cssText = ui.control + 'flex:none;font:13px monospace;border:1px solid #79889c;border-left:3px solid ' + TOKENS.colors.primary;
       input.dataset.targetSelector = '';
       input.placeholder = 'Type a selector';
       input.setAttribute('aria-label', 'CSS selector');
@@ -1407,18 +1407,36 @@
       if (state.editTarget && state.editTarget.match) {
         body.appendChild(ui.caption('Changing scope unpins this rule and returns to selected elements.'));
       }
-      var firstScope;
+      var firstScope, section, choices;
       scopeOptions(function(value, label, description, reason) {
+        var name = value === 'base' ? 'Base' : value.indexOf('clear-') === 0 ? 'Actions' :
+          value.indexOf('::') === 0 ? 'Pseudo-elements' : value.charAt(0) === ':' ? 'States' :
+          value.indexOf('cq:') === 0 ? 'Containers' : 'Widths';
+        if (name !== section) {
+          section = name;
+          var title = body.appendChild(document.createElement('h4'));
+          title.style.cssText = 'margin:4px 0 0;font:600 11px system-ui;color:' + TOKENS.colors.textMuted;
+          title.textContent = name;
+          choices = body.appendChild(document.createElement('div'));
+          choices.dataset.scopeGroup = name;
+          choices.style.cssText = 'flex:none;display:grid;gap:4px;grid-template-columns:' +
+            (name === 'States' ? 'repeat(2,minmax(0,1fr))' : 'minmax(0,1fr)');
+        }
         var b = option('condition', label, function() { pickScope(value); button.focus(); });
+        choices.appendChild(b);
         b.dataset.scopeChoice = value;
         b.value = value;
         if (!firstScope) firstScope = b;
         if (reason) { b.disabled = true; b.title = reason; }
         if (value === state.scope || scopeParts(scopeState(state.scope)).indexOf(value) >= 0 || value === scopeCondition(state.scope)) {
           b.setAttribute('aria-pressed', 'true');
-          b.style.background = '#eef2ff';
+          b.style.cssText += ';background:#eef2ff;color:#3730a3;border-color:#6366f1';
         }
-        hint(b, reason || description);
+        if (name === 'States') {
+          b.style.cssText += ';text-align:center;border-radius:14px;min-height:28px';
+          b.title = description;
+          b.setAttribute('aria-description', description);
+        } else hint(b, reason || description);
       });
       mountRuleEditDialog(pop, button);
       jump.focus();
@@ -2650,6 +2668,11 @@
       // Kit popovers always become sheets. Hide the quick row before
       // placeMenu measures the content box and the grid picks a corner.
       '#__devtool-style-panel:has(> [data-ui-kit=popover]) :is([data-palette-home],[data-quick-toggle]) { display:none; }',
+      '#__devtool-style-panel:has([data-review-send]) #__devtool-style-attach-btn { visibility:hidden }',
+      '[data-review-row]:not(:focus) > :first-child { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }',
+      '[data-review-row]:not(:focus) [data-review-detail] { display:none }',
+      '[data-review-row]:focus { flex-wrap:wrap;white-space:pre-wrap }',
+      '#__devtool-style-attach-btn:disabled { background:transparent!important;color:' + TOKENS.colors.textMuted + '!important;cursor:default!important }',
       '[data-palette-home]:has(#__devtool-palette) [data-quick-tools] { position:absolute;right:0;top:12px;z-index:1 }',
       '[data-palette-home]:not(:has(#__devtool-palette)) [data-palette-more] { display:none }',
       '[data-inspect-header]:not([data-short]) [data-quick-toggle], [data-inspect-header][data-short]:has([data-quick-toggle][aria-expanded=false]) [data-palette-home] { display:none }',
@@ -2766,10 +2789,6 @@
     titleBar.appendChild(closeBtn);
 
     panel.appendChild(titleBar);
-    var slot = document.createElement('div');
-    slot.dataset.paletteSlot = '';
-    slot.style.cssText = 'display:none;flex:none;width:62px;height:28px';
-    titleBar.insertBefore(slot, selectMatchingBtn);
     titleBar.style.gap = '3px';
     var header = panel.appendChild(document.createElement('div'));
     header.dataset.inspectHeader = '';
@@ -2897,6 +2916,7 @@
       'cursor: pointer',
       'transition: background 0.15s ease'
     ].join(';');
+    attachBtn.disabled = true;
     attachBtn.textContent = 'Attach Changes (0)';
     attachBtn.onclick = function() { reviewChanges(attachBtn); };
     attachBtn.onmouseenter = function() { attachBtn.style.background = TOKENS.colors.primaryDark; };
@@ -22432,8 +22452,10 @@
     if (extensions.widths && !extensions.source) refreshSourceRows();
     var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
     if (btn) {
+      var count = totalPendingChanges();
+      btn.disabled = !count;
       if (mappingSends.length) mappingProgress();
-      else btn.textContent = 'Attach Changes (' + totalPendingChanges() + ')';
+      else btn.textContent = 'Attach Changes (' + count + ')';
     }
   }
 
@@ -23012,15 +23034,24 @@
       }
       var label = ch.moveLabel || (ch.kind === 'revert' ? 'revert: put back ' : ch.kind === 'remove' ? 'remove element · ' : '') +
         ch.property + ' ' + (ch.original === undefined ? '' : ch.original + ' → ') + ch.current;
-      if (stale) label += ' · stale, excluded';
-      else if (excluded) label += ' · excluded (overridden on every match)';
-      else if (gone) label += ' · element left the page';
+      var statuses = [];
+      function status(kind, detail) {
+        statuses.push({ kind: kind, detail: detail || '' });
+      }
+      if (stale) status('stale', ', excluded');
+      else if (excluded) status('excluded', ' (overridden on every match)');
+      else if (gone) status('element left the page');
       if (ch.sourceMap && ch.sourceMap.kind === 'unmapped') {
-        label += ' · unmapped' + (ch.sourceMap.reason ? ' (' + ch.sourceMap.reason + ')' : '');
+        status('unmapped', ch.sourceMap.reason ? ' (' + ch.sourceMap.reason + ')' : '');
       }
       var ended = ch.kind === 'move' && !activeMoves.some(function(m) { return m.change === ch; });
-      if ((ch.preview === 'none' || ended) && label.indexOf('not previewed') < 0) label += ' · not previewed';
-      group.rows.push(label);
+      if (ch.preview === 'none' || ended) {
+        var suffix = ' · not previewed';
+        var split = ch.preview === 'none' ? label.lastIndexOf(suffix) : -1;
+        status('not previewed', split < 0 ? '' : label.slice(split + suffix.length));
+        if (split >= 0) label = label.slice(0, split);
+      }
+      group.rows.push({ label: label, statuses: statuses });
     }
     if (state.frameClient) {
       state.frameClient.syncedChanges.forEach(function(ch) { add(ch.selector || (ch.elementRef && ch.elementRef.selector) || state.selector, ch); });
@@ -23059,8 +23090,30 @@
     if (changed) body.appendChild(ui.caption('The changes have updated. Check them again before attaching.'));
     if (!groups.length) body.appendChild(ui.caption('No pending changes.'));
     groups.forEach(function(group) {
-      body.appendChild(document.createElement('strong')).textContent = group.heading;
-      group.rows.forEach(function(row) { body.appendChild(document.createElement('div')).textContent = row; });
+      var header = body.appendChild(document.createElement('strong'));
+      header.textContent = group.heading;
+      header.style.cssText = 'flex:none;padding:6px 0 3px;border-bottom:1px solid ' + TOKENS.colors.border + ';overflow-wrap:anywhere';
+      group.rows.forEach(function(row) {
+        var line = body.appendChild(document.createElement('div'));
+        line.dataset.reviewRow = '';
+        line.tabIndex = 0;
+        line.style.cssText = 'flex:none;display:flex;align-items:center;gap:4px;cursor:help';
+        line.title = [row.label].concat(row.statuses.map(function(s) { return s.kind + s.detail; })).join(' · ');
+        line.appendChild(document.createElement('span')).textContent = row.label;
+        row.statuses.forEach(function(status) {
+          var chip = line.appendChild(document.createElement('span'));
+          chip.dataset.reviewStatus = status.kind;
+          chip.textContent = status.kind;
+          if (status.detail) {
+            var detail = chip.appendChild(document.createElement('span'));
+            if (status.kind !== 'stale') detail.dataset.reviewDetail = '';
+            detail.textContent = status.detail;
+          }
+          chip.style.cssText = 'flex:0 0 auto;max-width:100%;box-sizing:border-box;font:600 11px/18px system-ui;padding:0 6px;border-radius:9px;' +
+            (status.kind === 'unmapped' ? 'background:#e0e7ff;color:#3730a3' :
+              status.kind === 'not previewed' ? 'background:#fef3c7;color:#92400e' : 'background:#fee2e2;color:#991b1b');
+        });
+      });
     });
     var back = actions.appendChild(ui.button('Cancel', cancel));
     back.dataset.reviewCancel = '';
@@ -25520,6 +25573,7 @@
     findCandidateRules: findCandidateRulesForSelection,
     revalidateRuleEdits: revalidateRuleEdits,
     getSelection: getSelection,
+    isMixed: function(property) { return inspectMultiProperty(property).mixed; },
     setSelection: setSelection,
     addToSelection: addToSelection,
     removeFromSelection: removeFromSelection,

@@ -461,7 +461,7 @@ it('anchors the outline, grip, palette, handles and box model to the visible cop
   se.undo();
   await frame();
   expect(style('[data-selection-outline]').top).toBe('0px');
-  expect(root.querySelector('#__devtool-palette').dataset.docked).toBe('corner');
+  expect(root.querySelector('[data-palette-home] #__devtool-palette')).toBeTruthy();
   expect(style('[data-transform-frame]').width).toBe('0px');
 });
 
@@ -746,7 +746,7 @@ it.each(['main div + div', 'main div ~ div', 'main > :not([hidden]) ~ :not([hidd
       se.setSelection([parent.lastElementChild]);
       expect(root.querySelector('[data-layout-notice]')).toBeNull();
       root.querySelector('#__devtool-style-attach-btn').click();
-      expect(root.querySelector('[aria-label="Review changes"]').textContent).toContain(notice);
+      expect(root.querySelector('[data-review-status="not previewed"]').textContent).toContain(notice);
       root.querySelector('[data-review-send]').click();
       expect(attached[0].changes[0].fixedNote).toContain(notice);
       return;
@@ -1015,7 +1015,7 @@ it('reviews a stale move without draining it, then drops again against replaceme
   review();
   b.replaceWith(b.cloneNode(true));
   send();
-  expect(root.querySelector('[aria-label="Review changes"]').textContent).toContain('stale, excluded');
+  expect(root.querySelector('[data-review-status=stale]').textContent).toContain('stale, excluded');
   root.querySelector('[data-review-cancel]').click();
   expect(se.getChanges()).toHaveLength(1);
   review();

@@ -43,6 +43,7 @@ it('imports inert semantic frames and mixed text, with safe typed images only', 
   expect(meta.summary).toContain('2 images were left unresolved');
   expect(meta.unresolved).toHaveLength(2);
   expect(meta.viewportWidth).toBe(w.innerWidth);
+  expect(meta.summary).toContain('Captured at a ' + w.innerWidth + 'px window. Component width at capture was 310px.');
   expect(r.children[1].snapshotSrc).toBe('http://proxy.test/ok.png');
   expect(r.children[2].snapshotSrc).toContain('data:image/png');
   expect(B.validate(doc)).toEqual([]);
@@ -123,6 +124,7 @@ it('Inspect opens an editable board, holds the baseline across undo and reload a
   const spot = () => d.getElementById('__devtool-board-spot');
   expect(spot().nextSibling).toBe(card);
   expect(spot().style.width).toBe('310px');
+  expect(w.__devtoolGetMountRoot().querySelector('#__devtool-board-size').textContent).toContain('Preview · Mobile · 310px');
   expect(spot().style.height).toBe('140px');
   expect(w.getComputedStyle(card).display).toBe('none');
   const doc = B.current();

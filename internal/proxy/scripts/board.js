@@ -1927,7 +1927,7 @@
     d.props.setAttribute('aria-pressed', String(!P.props.hidden));
     d.more.setAttribute('aria-pressed', String(!P.more.hidden));
     var w = ed.spot.width(), bp = currentBreakpoint();
-    d.size.querySelector('.agnt-btn-label').textContent = bp.label + ' · ' + (ed.fit ? w : Math.min(bp.width, w)) + 'px';
+    d.size.querySelector('.agnt-btn-label').textContent = 'Preview · ' + bp.label + ' · ' + (ed.fit ? w : Math.min(bp.width, w)) + 'px';
     d.size.title = Place.label(ed.target) + '. ' + (ed.fit ? 'This place is ' + w + 'px wide, so the board shows its ' + bp.label + ' layout.' :
       'Showing ' + bp.label + ' inside a place ' + w + 'px wide.') + ' Click for other widths.';
   }
@@ -3520,7 +3520,7 @@
 
   function redesignRequest(doc, html, json, stack) {
     var meta = doc.redesign, diff = redesignDiff(doc);
-    var limits = (meta.summary || '').replace(/^Static snapshot at \d+px\.\s*/, '')
+    var limits = (meta.summary || '').replace(/^(?:Static snapshot at \d+px|Captured at a \d+px window\. Component width at capture was [\d.]+px)\.\s*/, '')
       .replace(/Some rule sources are unmapped\.$/, '').replace(/\s+/g, ' ').trim();
     var unmapped = (meta.rules || []).filter(function(r) {
       return !r.source || r.source === 'unmapped' || !r.line;

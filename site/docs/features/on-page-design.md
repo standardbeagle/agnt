@@ -31,7 +31,7 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. Open **Box model** to see the diagram when space is tight. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Choose **More** under **Scope** for all controls. On short panels, open **Quick ▸** first. Choose **↗ Float** in the corner to put them beside your selection. If there’s no clear space, open **Quick** above the panel or in its title bar. Choose **↙** to return the controls to the panel. Inspect remembers your choice. The palette hides while a sheet is open. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
+| Quick palette | Under **Scope** by default. On a short panel, open **Quick ▸**. Choose **↗** to float beside the selection or **↙** to dock. If space is tight, the controls stay in the panel. | Edit common values such as padding or text size. **Mixed** means the selected values differ. **More** reveals display, opacity and **Delete**, plus alignment and gap for flex and grid, and direction for flex. |
 | Resize handles | Around the element | Drag a corner or an edge. Small elements and list items show just the corners. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the pointer in a box in the title bar) picks another element.
@@ -74,7 +74,7 @@ or scroll the page to make space.
 
 Select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
 
-Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The copy shows one window width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
+Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The capture notice gives the original window and component widths. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
 
 Select one item and look for **Editing the redesign board** in Properties. Expand a group to edit colour, typography, spacing, borders, size, flex or grid. The fields show the board values at the current breakpoint. Clear a field to remove its declaration at that width. Undo and redo work on the board. Live stylesheets and rule edits are disabled here.
 
@@ -104,7 +104,9 @@ For the quick palette, fields and tokens, see [Edit one element](on-page-design/
 
 ### Panel and editor sheets
 
-Use **Scope** to select several states on the same element. For example,
+Open **Scope**. Under **What to edit**, choose the selected elements, type a
+selector or pick a rule. Under **Where to apply edits**, choose **Base**
+to reset the scope or combine states. For example,
 choose **Hover** and **Keyboard focus** to preview `:hover:focus-visible`.
 Choose a state again to remove it. You can add one width or container
 condition and finish with `::before` or `::after`. Inspect looks for a rule
@@ -114,27 +116,21 @@ explains why and keeps the previous scope.
 In `::before` or `::after` scope, the box diagram names and measures that
 pseudo-element. Inspect tells you if it has no box.
 
-- **Panel**: drag the panel's edge facing the page to make it 320–560px
-  wide. It remembers the width and leaves space for the agnt launcher.
-  On wide selections the panel favours keeping the left edge visible.
-  When you open grid tracks, areas or placement, Inspect adjusts the panel to
-  cover less of the grid. Use **Move left** or **Move right** to switch sides.
-  Choose **+ Line names** to name a track boundary. Grid labels move clear.
-  Below 400px each row puts its token menu and
-  reset on a second line. Short labels such as `radius bottom-left` keep
-  corners and edges distinct. Other long names shorten in the middle.
-  Hover over a label to see the full CSS property name. Number fields grow
-  with their value. Choose units from the `px ▾` menu and use Up/Down to
-  step a value (Shift for ten). A keyword like `normal`, `auto` or `none`
-  stays in the empty field until you enter a number. This enables the slider.
-  The panel normally uses at most 70vh and fits below its top edge with
-  8px to spare at the bottom of the window. An editor sheet can expand the
-  panel upward to make room for about 320px of content. Closing the sheet
-  restores the previous size and position unless you moved the panel.
-  Use **×** in the sheet header to return to the panel. A fade at the top
-  or bottom means there’s more to scroll in that direction. The unit menu opens beside its button when space allows. Use **← Back**
-  when it takes the full panel. Transition and animation show one layer at a
-  time. Select a summary to open another layer.
+1. **Resize the panel.** Drag the edge facing the page. Inspect remembers
+   the width from 320 to 560px. Below 400px, token and reset controls move
+   to a second line. Hover over a shortened name for the full CSS property.
+2. **Keep the grid visible.** Inspect shifts the panel when you edit grid
+   tracks, areas or placement. Choose **Move left** or **Move right** to
+   switch sides. Use **+ Line names** to name a track boundary.
+3. **Set a value.** Choose a unit from **px ▾**. Press Up or Down to step
+   by one, or hold Shift to step by ten. A keyword such as `auto` stays
+   until you enter a number, which enables the slider.
+4. **Navigate a sheet.** A faded edge means more content in that direction.
+   Select a layer summary to switch transitions or animations. Choose
+   **← Back** to leave a full-panel unit menu.
+5. **Return to the panel.** Choose **×** in the sheet header. If the panel
+   grew to fit the sheet, it returns to its previous position and size
+   unless you moved it.
 
 ### Fonts and effects
 
@@ -427,33 +423,23 @@ content to avoid loading or playing them twice. Inspect allows up to one
 pixel of size difference on each axis. If a destination style hides the copy,
 Inspect removes the preview and explains why.
 
-Inspect queues nothing when it can’t show the move accurately.
+#### Why a move cannot be previewed
 
-- If any child of a flex or grid container already has a nonzero CSS
-  `order`, change the order values instead. Moving the element in the
-  source would leave those values in effect.
-- If any grid item has an explicit row, column or named area, edit
-  **Grid areas** or the **grid-column** or **grid-row** setting instead.
-  Inspect also rolls back a flex or grid preview if the item stays in
-  place relative to its new neighbour.
-- CSS order leaves zebra stripes such as `li:nth-child(odd)` on the original
-  children. A hidden original also counts. Inspect refuses moves when
-  positional selectors, `:empty` or `:has()` match a child in either list.
-- For sibling rules using `+` or `~`, Inspect queues the move and leaves the
-  page in place. The row, notice and AI message say **not previewed**.
-  You can still undo, redo and attach the move.
-- A copy loses its IDs and disables form controls. Inspect refuses the
-  copy if CSS styles the element or its contents through those IDs or
-  form states such as `:disabled` or `:checked`. The notice names the
-  first selector and counts any others.
-- Inspect also refuses copies with local SVG definitions or references
-  such as `<use href="#icon">` that depend on those IDs.
+Inspect leaves the queue unchanged except for the sibling rule case below.
 
-Inspect checks that the preview is visible between its neighbours, including
-after redo. Media placeholders must keep their size and layout properties.
-If a destination style hides the copy or moves it out of place, Inspect
-restores the original and tells you why. If a later edit breaks the preview,
-the move stays queued and Inspect tells you the preview ended.
+| What blocks the preview | What happens or what to edit |
+| --- | --- |
+| A flex or grid child has nonzero `order` | Edit the order values. They still apply after a source move. |
+| A grid item has an explicit position | Edit **Grid areas**, **grid-column** or **grid-row**. |
+| A position selector, `:empty` or `:has()` matches | CSS still counts the original children, including hidden ones. |
+| A sibling selector uses `+` or `~` | Inspect queues the move as **not previewed**. You can undo, redo or attach it. |
+| Styles depend on IDs or form states | The copy loses IDs and disables controls. Inspect names the first affected selector. |
+| Local SVG definitions or references depend on IDs | The copy cannot preserve links such as `<use href="#icon">`. |
+| The item stays put, disappears or lands outside its neighbours | Inspect restores the original, including on redo. |
+| A media placeholder changes size or layout | Inspect rolls back the preview. |
+
+If a later edit breaks a preview, Inspect keeps the move queued and tells
+you the preview ended.
 
 The outline, grip, quick palette, resize handles and box model follow the
 copy. Keep editing the selected element to see your changes at its new
@@ -491,7 +477,8 @@ intact and queues a request to put the element back.
 ## Send to your AI
 
 - **Attach Changes** opens a review grouped by element and scope. Check
-  which changes are excluded, unmapped or missing a preview. **Cancel**
+  which changes are excluded, unmapped or missing a preview. Click a row
+  or focus it with Tab to read the full value and status details. **Cancel**
   keeps your edits. **Attach** adds the included changes to the message
   panel, where you can add instructions before sending to your AI. Changes you have
   not attached are attached for you when you pick another element, close the

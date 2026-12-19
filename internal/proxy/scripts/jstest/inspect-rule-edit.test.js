@@ -1448,8 +1448,11 @@ describe('Scope picker', () => {
     button.click();
     const sheet = t.panel().querySelector('[data-target-popover]');
     expect(sheet.querySelector('[data-ui-kit=toolbar]')).toBeNull();
+    expect([...sheet.querySelectorAll('h4')].map(h => h.textContent)).toEqual(expect.arrayContaining(['Base','States','Widths']));
+    expect(sheet.querySelector('[data-scope-group=States]').style.gridTemplateColumns).toContain('repeat(2');
+    expect(sheet.querySelector('[data-target-selector]').style.fontFamily).toBe('monospace');
     expect(sheet.querySelector('[data-target-kind=elements]').textContent).toContain('Edits only these elements');
-    expect(sheet.querySelector('[data-scope-choice=":hover"]').textContent).toContain('pointer');
+    expect(sheet.querySelector('[data-scope-choice=":hover"]').title).toContain('pointer');
     expect(sheet.querySelector('[data-target-kind=rule][aria-current=true]').textContent).toContain('Changes the .card rule for every match');
     expect([...sheet.querySelectorAll('h3')].map(h => h.textContent)).toEqual(
       ['What to edit', 'A selector', 'A rule', 'Overridden on', 'Where to apply edits']);

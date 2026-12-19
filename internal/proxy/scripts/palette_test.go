@@ -189,8 +189,7 @@ func TestPalettePositioningSpec(t *testing.T) {
 		"guards.push(g)",
 		"guards.some(function(r) { return intersects(c, r); })) return",
 		"if (distance > 160) return",
-		"if (!pos) return palette.dock(",
-		"pill.style.display = 'flex'",
+		"if (!pos) return palette.returnToPanel()",
 	} {
 		if !strings.Contains(paletteJS, rule) {
 			t.Errorf("missing palette placement rule %q", rule)
@@ -287,9 +286,9 @@ func TestPaletteAdditiveNotReplacement(t *testing.T) {
 		}
 	}
 
-	// Two sanctioned uses of the style editor's API, each read-or-queue only:
+	// Permitted editor calls only read selection state or queue a removal.
 	// Delete queues the removal (the user's decision, 2026-12-17) so the AI is
-	// told, and placement reads the multi-selection to keep clear of it.
+	// told. Placement and mixed readouts use the editor's multi-selection.
 	// Anything else from that namespace is a takeover.
 	for i, rest := 0, paletteJS; ; i++ {
 		at := strings.Index(rest, "window.__devtool_style_editor")
@@ -301,7 +300,7 @@ func TestPaletteAdditiveNotReplacement(t *testing.T) {
 			end = len(rest)
 		}
 		use := rest[at:end]
-		if !strings.Contains(use, "queueRemove") && !strings.Contains(use, "getSelection") {
+		if !strings.Contains(use, "queueRemove") && !strings.Contains(use, "getSelection") && !strings.Contains(use, "editor.isMixed(") {
 			t.Errorf("palette use %d of window.__devtool_style_editor is neither Delete's queueRemove nor a selection read:\n%s", i+1, use)
 		}
 		rest = rest[at+1:]

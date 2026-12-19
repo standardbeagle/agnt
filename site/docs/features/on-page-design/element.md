@@ -35,7 +35,12 @@ choice. Open **⋯** to copy or paste styles. Choose **↗ Float** in the corner
 to move the palette beside the selection. Drag its grip to pin it.
 Double-click the grip for automatic placement. Choose **↙** to
 return the palette to the panel. Inspect remembers the setting.
-Escape collapses an expanded pill. A checkerboard means transparent fill.
+If there’s no clear space, the palette returns to the panel. Inspect tries
+your Float preference again on the next selection. **More** includes
+alignment and gap for flex and grid, plus flex direction. The palette hides
+while a sheet is open. **Mixed** marks values that differ across a selection.
+
+A checkerboard means transparent fill.
 For a gradient, open **Background** in the panel. Line height shows `normal`
 until you enter a number.
 

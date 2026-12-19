@@ -464,7 +464,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		  q('[data-target-popover] [data-popover-scroll]').scrollTop -= 32;`)
 		wait(t, `inSheet(q('[data-scope-choice=":hover"][aria-pressed=true]')) &&
 		  inSheet(q('[data-scope-choice="mq:(min-width: 1024px)"]')) &&
-		  q('[data-scope-choice=":hover"]').innerText.includes('While the pointer is over the element') &&
+		  q('[data-scope-choice=":hover"]').title.includes('While the pointer is over the element') &&
 		  q('[data-target-popover]').innerText.includes('Only at 1024px and up')`)
 		saveShot(t, "24-combined-scope")
 		do(t, `q('[data-target-popover] [data-popover-close]').click();`)

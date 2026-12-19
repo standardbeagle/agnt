@@ -1387,14 +1387,18 @@ it('toggles compound states in one picker and attributes only the exact subject'
 it('review groups by scope, Cancel keeps edits, and row Undo dismisses only the revert', async () => {
   const t = await boot();
   t.se.open(t.el('a'));
+  const footer = t.panel().querySelector('#__devtool-style-attach-btn');
+  expect(footer.disabled).toBe(true);
   t.se.editProperty('padding','20px');
+  expect(footer.disabled).toBe(false);
   t.se.getChanges()[0].sourceMap = {kind:'unmapped', reason:'no source file'};
   t.se.setScope(':hover');
   t.se.editProperty('color','red');
   t.panel().querySelector('#__devtool-style-attach-btn').click();
   const dialog = t.panel().querySelector('[aria-label="Review changes"]');
   expect(dialog.dataset.menuMode).toBe('sheet');
-  expect(dialog.textContent).toContain('unmapped (no source file)');
+  expect(dialog.querySelectorAll('[data-review-row]')).toHaveLength(2);
+  expect(dialog.querySelector('[data-review-status=unmapped]').textContent).toContain('unmapped (no source file)');
   expect(dialog.querySelectorAll('strong')).toHaveLength(2);
   expect(dialog.textContent).toMatch(/#a · base.*padding.*20px.*#a · :hover.*color/);
   dialog.querySelector('[data-review-cancel]').click();

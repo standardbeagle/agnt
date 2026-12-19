@@ -996,6 +996,8 @@ describe('Multi-select quick palette positioning', () => {
   it('starts under the picker, persists Float across reopen and returns home', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));
+    stubBox(t.el('c1'), 300, 480, 200, 80);
+    stubBox(t.el('c2'), 540, 480, 200, 80);
     const home = () => t.panel().querySelector('[data-palette-home]');
     const toggle = () => t.panel().querySelector('[data-palette-float]');
     const actions = t.panel().querySelector('[data-style-actions]');
@@ -1081,35 +1083,25 @@ describe('Multi-select quick palette positioning', () => {
     expect(pSide.bottom).toBeLessThanOrEqual(800);
   });
 
-  it('docks within the panel on a dense page and expands over its content', async () => {
+  it('returns to the same panel row when no floating location fits', async () => {
     const t = await boot();
     stubBox(t.el('c1'), 0, 0, 1000, 400);
     stubBox(t.el('c2'), 0, 400, 1000, 400);
     t.se.open(t.el('c1'));
     t.panel().querySelector('[data-palette-float]').click();
-    const p = stubBox(t.panel(), 600, 20, 360, 500);
+    stubBox(t.panel(), 600, 20, 360, 500);
     t.se.setSelection([t.el('c1'), t.el('c2')]);
     await tick(10);
     const pal = t.root.querySelector('#__devtool-palette');
-    const pill = pal.querySelector('[data-palette-pill]');
-    const bank = pal.querySelector('[data-palette-bank]');
-    expect(pal.dataset.docked).toBe('inside');
-    expect(pill.style.height).toBe('28px');
-    expect(pill.textContent).toBe('Quick▾');
-    expect(t.panel().querySelector('[data-selector-display]').parentNode.querySelector('[data-palette-slot]')).toBeTruthy();
+    expect(pal.parentElement.hasAttribute('data-palette-home')).toBe(true);
+    expect(t.panel().querySelector('[data-palette-float]').getAttribute('aria-pressed')).toBe('false');
+    expect(t.root.querySelector('[data-palette-pill],[data-palette-slot]')).toBeNull();
     t.panel().querySelector('[data-scope-picker]').click();
     await tick(10);
     expect(pal.style.display).toBe('none');
     t.panel().querySelector('[data-target-popover] [data-popover-close]').click();
     await tick(10);
     expect(pal.style.display).toBe('');
-    expect(bank.style.visibility).toBe('hidden');
-    pill.click();
-    expect(bank.style.visibility).toBe('visible');
-    expect(parseFloat(pal.style.left) + 62 - parseFloat(bank.style.right) - parseFloat(bank.style.width)).toBeGreaterThanOrEqual(p.left);
-    expect(parseFloat(pal.style.top) + parseFloat(bank.style.top) + parseFloat(bank.style.maxHeight)).toBeLessThanOrEqual(p.bottom);
-    pill.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles:true, composed:true }));
-    expect(bank.style.visibility).toBe('hidden');
   });
 });
 
@@ -1136,8 +1128,7 @@ it('rejects sibling cards for single and multiple selections and docks on a bloc
   for (const selection of [[el('c1')], [el('c1'), el('c2')]]) {
     se.setSelection(selection);
     await tick(10);
-    expect(root.querySelector('#__devtool-palette').dataset.docked).toBe('inside');
-    expect(parseFloat(palette().left) + 62).toBeLessThanOrEqual(350);
+    expect(root.querySelector('[data-palette-home] #__devtool-palette')).toBeTruthy();
   }
 });
 
@@ -1156,21 +1147,34 @@ it('nudges along the same edge to clear a text fragment and rejects distant or o
   expect(pos()).toBeNull();
 });
 
-it('uses free space above the panel for the pill and keeps the expanded bank right-aligned', async () => {
+it('shows mixed quick values, then common values after editing', async () => {
   const t = await boot();
-  for (const node of t.win.document.body.children) node.getBoundingClientRect = () => new t.win.DOMRect();
-  t.el('c1').getBoundingClientRect = () => new t.win.DOMRect(0, 0, 600, 768);
-  t.se.open(t.el('c1'));
-  t.panel().querySelector('[data-palette-float]').click();
-  t.panel().getBoundingClientRect = () => new t.win.DOMRect(630, 90, 360, 520);
-  t.win.dispatchEvent(new t.win.Event('resize'));
-  await tick(20);
-  const pal = t.root.querySelector('#__devtool-palette');
-  expect(pal.dataset.docked).toBe('above');
-  expect(pal.style.top).toBe('50px');
-  pal.querySelector('[data-palette-pill]').focus();
-  const bank = pal.querySelector('[data-palette-bank]');
-  expect(bank.style.visibility).toBe('visible');
-  expect(bank.style.left).toBe('auto');
-  expect(bank.style.right).toBe('0px');
+  const a = t.el('c1'), b = t.el('c2');
+  a.style.cssText = 'padding:16px;opacity:.5;background-color:red;display:block';
+  b.style.cssText = 'padding:16px 12px;opacity:1;background-color:blue;display:grid';
+  t.se.open(a);
+  t.se.setSelection([a,b]);
+  const ctl = id => t.root.querySelector('[data-palette-ctl="' + id + '"]');
+  const pad = () => ctl('padding').querySelector('input');
+  expect(pad().value).toBe('');
+  expect(pad().placeholder).toBe('Mixed');
+  expect(ctl('opacity').querySelector('input').placeholder).toBe('Mixed');
+  expect(ctl('opacity').querySelector('input[type=range]').hidden).toBe(true);
+  expect(ctl('background-color').textContent).toContain('Mixed');
+  expect(ctl('display').querySelector('select').selectedOptions[0].textContent).toBe('Mixed');
+  t.se.editProperty('padding','24px');
+  expect(pad().value).toBe('24');
+  expect(pad().placeholder).toBe('');
+  t.se.undo();
+  expect(pad().placeholder).toBe('Mixed');
+  t.se.setSelection([a]);
+  expect(pad().value).toBe('16');
+  b.style.padding = '1rem';
+  t.se.setSelection([a,b]);
+  expect(pad().placeholder).toBe('Mixed');
+  palEdit(t, 'padding', '8 ');
+  expect(pad().value).toBe('8 ');
+  expect(pad().placeholder).toBe('');
+  palEdit(t, 'padding', '8 12');
+  expect([a.style.padding,b.style.padding]).toEqual(['8px 12px','8px 12px']);
 });

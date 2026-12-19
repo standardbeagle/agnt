@@ -241,7 +241,7 @@
         window.clearTimeout(timer);
         checkTarget();
         var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
-        meta.summary = 'Static snapshot at ' + meta.viewportWidth + 'px.' +
+        meta.summary = 'Captured at a ' + meta.viewportWidth + 'px window. Component width at capture was ' + rect.width + 'px.' +
           (skipped.length ? ' ' + skipped.join(' ') : '') +
           (meta.unreadableSheets ? ' Unreadable stylesheets: ' + meta.unreadableSheets + '.' : '') +
           (meta.rules.some(function(r) { return !r.line; }) ? ' Some rule sources are unmapped.' : '');

@@ -1001,16 +1001,14 @@ it('groups palette controls, keeps trash with opacity and previews gradients', a
   const trash = groups[2].lastChild.querySelector('button');
   expect(trash.querySelector('svg')).toBeTruthy();
   expect([trash.style.width, trash.style.height]).toEqual(['24px', '24px']);
-  const chip = pal.parentNode.querySelector('[data-palette-background]');
-  expect(chip.style.backgroundImage).toContain('linear-gradient');
+  const fill = groups[0].querySelector('[data-palette-ctl=background-color] input');
+  expect(fill.parentNode.style.backgroundImage).toContain('linear-gradient');
+  expect(fill.disabled).toBe(true);
   el.style.backgroundImage = 'none';
-  el.style.backgroundColor = 'red';
-  pal.parentNode.refreshBackground();
-  expect(chip.style.backgroundImage).toBe('none');
-  expect(chip.style.backgroundColor).toBe('rgb(255, 0, 0)');
-  el.style.backgroundColor = 'transparent';
-  pal.parentNode.refreshBackground();
-  expect(chip.style.backgroundImage).toContain('repeating-conic-gradient');
+  t.se.editProperty('background-color','red');
+  expect(fill.value).toBe('#ff0000');
+  t.se.editProperty('background-color','transparent');
+  expect(fill.parentNode.style.backgroundImage).toContain('repeating-conic-gradient');
   const slider = groups[2].querySelector('input[type=range]');
   slider.value = '0.45';
   slider.dispatchEvent(new t.win.Event('input'));
@@ -1112,7 +1110,6 @@ it('hides the host palette controls while editing generated content', async () =
   t.win.getComputedStyle = el => read(el);
   t.se.open(t.el('a'));
   const bank = t.root.querySelector('[data-palette-bank]');
-  const chip = t.root.querySelector('[data-palette-background]');
   const groups = [...bank.querySelectorAll('[data-palette-group]')];
   expect(groups.length).toBeGreaterThan(0);
   for (const pseudo of ['::before','::after']) {
@@ -1120,11 +1117,9 @@ it('hides the host palette controls while editing generated content', async () =
     expect(bank.parentNode.style.display).toBe('none');
     expect(t.panel().querySelector('#__devtool-style-content').firstChild.placeholder).toBe('Find a property');
     expect(bank.querySelector('[data-palette-scope]').textContent).toBe('Edit '+pseudo+' in the panel');
-    expect(chip.hidden).toBe(true);
     expect(groups.every(g => g.inert && g.style.display === 'none')).toBe(true);
   }
   t.se.setScope('base');
-  expect(chip.hidden).toBe(false);
   expect(groups.every(g => !g.inert && g.style.display === 'flex')).toBe(true);
 });
 

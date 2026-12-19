@@ -43,8 +43,8 @@ func TestE2E_InspectScreenshots(t *testing.T) {
 		{"grid-tracks", "grid", `[data-property-row="grid-template-columns"] [data-grid-button]`, "[data-grid-editor][data-menu-mode=sheet]"},
 		{"font-picker", "title", `[data-property-row="font-family"] [data-font-button]`, "[data-font-picker]"},
 		{"edit-target", "c1", "[data-edit-target]", "[data-target-popover]"},
-		{"palette-floating", "grid", "[data-palette-float]", "#__devtool-palette:not([data-docked])"},
-		{"palette-docked", "cover", "[data-palette-float]", "#__devtool-palette[data-docked]"},
+		{"palette-floating", "grid", "[data-palette-float]", "#__devtool-palette:not([data-palette-home] #__devtool-palette)"},
+		{"palette-docked", "cover", "[data-palette-float]", "[data-palette-home] #__devtool-palette"},
 	}
 	fixture := inspectScreenshotPage()
 	dir := filepath.Join("testdata", "screenshots")
