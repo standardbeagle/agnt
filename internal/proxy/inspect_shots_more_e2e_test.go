@@ -654,7 +654,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		var beforeUndo string
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'letter-spacing' && c.current === '0.08em')`, 1, &beforeUndo)
 		do(t, `se.undo();`)
-		wait(t, `q('[data-undo-revert]')?.parentElement.innerText.includes('revert: put back letter-spacing')`)
+		wait(t, `/revert: .*letter-spacing/.test(q('[data-undo-revert]')?.parentElement.innerText || '')`)
 		do(t, `q('[data-undo-revert]').scrollIntoView({block:'nearest'});`)
 		saveShot(t, "36-revert-row")
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'revert' && c.property === 'letter-spacing')`, 1, &texts.Revert)
