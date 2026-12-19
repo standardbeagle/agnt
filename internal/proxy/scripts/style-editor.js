@@ -4391,6 +4391,8 @@
         label = sheet.href;
       }
     } else {
+      // A torn-down window (a late frame after the page unloads) has no document.
+      if (typeof document === 'undefined' || !document) return 'an unidentified stylesheet';
       var blocks = Array.prototype.filter.call(document.querySelectorAll('style'), function(node) {
         return node.sheet && !isAgntSheet({ ownerNode: node });
       });
