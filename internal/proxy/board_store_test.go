@@ -258,3 +258,53 @@ func TestBoardTargetCodePoints(t *testing.T) {
 	target.Selector += "😀"
 	assert.Error(t, target.Check())
 }
+
+func TestBoardStoreRefusesSymlinks(t *testing.T) {
+	for _, component := range []string{".agnt", ".agnt/designs", ".agnt/designs/assets", ".agnt/designs/card.json", ".agnt/designs/card.html", ".agnt/designs/card.png", "asset"} {
+		t.Run(component, func(t *testing.T) {
+			root := t.TempDir()
+			s := boardStore{root: root}
+			_, err := s.save("card", json.RawMessage(boardDoc), "original", tinyPNGDataURL)
+			require.NoError(t, err)
+			asset, err := s.putAsset(tinyPNGDataURL)
+			require.NoError(t, err)
+			dir := filepath.Join(root, ".agnt", "designs")
+			path := filepath.Join(root, component)
+			if component == "asset" {
+				path = filepath.Join(dir, asset)
+			}
+			outside := filepath.Join(t.TempDir(), "original")
+			require.NoError(t, os.Rename(path, outside))
+			if err := os.Symlink(outside, path); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			refused := func(err error) {
+				t.Helper()
+				assert.ErrorContains(t, err, "symlink")
+				assert.ErrorContains(t, err, filepath.Base(path))
+			}
+			if component == "asset" || !strings.Contains(component, "card.") {
+				_, err = s.putAsset(tinyPNGDataURL)
+				refused(err)
+				_, err = s.getAsset(asset)
+				refused(err)
+			}
+			if component != "asset" {
+				_, err = s.get("card")
+				refused(err)
+				saved, err := s.save("card", json.RawMessage(boardDoc), "changed", tinyPNGDataURL)
+				refused(err)
+				assert.Empty(t, saved.Files)
+				refused(s.remove("card"))
+				for _, ext := range []string{".json", ".html", ".png"} {
+					assert.FileExists(t, filepath.Join(dir, "card"+ext))
+				}
+				html, err := os.ReadFile(filepath.Join(dir, "card.html"))
+				require.NoError(t, err)
+				assert.Equal(t, "original", string(html))
+			}
+			_, err = os.Readlink(path)
+			require.NoError(t, err)
+		})
+	}
+}

@@ -434,7 +434,7 @@ it('compares stable ids, surviving sibling order, text, asset and declaration sc
   ]});
   const message = B.buildRequest(doc,['a.html','a.json']);
   expect(message).toContain(path);
-  expect(message).toContain('tablet font-size (base: '+h.style.fontSize+') → "20px"');
+  expect(message).toContain('tablet font-size (base: "'+h.style.fontSize+'") → "20px"');
   expect(message).not.toContain('null');
   expect(message).toContain('fresh | new node');
   const missing = JSON.parse(JSON.stringify(doc));
@@ -460,7 +460,11 @@ it('uses computed defaults and reports absent values on older snapshots without 
   expect(p.style.opacity).toBeUndefined();
   p.style.opacity = '0.5';
   const request = () => B.buildRequest(doc,['board.html','board.json']);
-  expect(request()).toContain('base opacity (computed: 1) → "0.5"');
+  expect(request()).toContain('base opacity (computed: "1") → "0.5"');
+  const old = 'old "value"\nsecond line';
+  doc.redesign.provenance[p.id].computed.opacity = old;
+  expect(request()).toContain('base opacity (computed: ' + JSON.stringify(old) + ') → "0.5"');
+  expect(request()).not.toContain(old);
   delete doc.redesign.provenance[p.id].computed;
   expect(request()).toContain('base opacity (not set) → "0.5"');
 });
@@ -508,7 +512,7 @@ it('keeps inherited colour as a placeholder and folds rich text into the heading
   const doc = B.current();
   expect(B.redesignDiff(doc).changes.map(c=>c.id)).toEqual(['s2']);
   expect(B.buildRequest(doc,['board.html','board.json'])).toContain(
-    'base color (inherited: rgb(15, 23, 42)) → "#6d28d9", content "Morning tide" → "<strong>Evening</strong> tide"');
+    'base color (inherited: "rgb(15, 23, 42)") → "#6d28d9", content "Morning tide" → "<strong>Evening</strong> tide"');
 });
 
 async function editingBoard(html = '<h2>Original</h2><img src="/old.png" alt="Orders">', css = '') {
@@ -933,7 +937,7 @@ it('refuses an equal-looking sibling at a different ordinal', () => {
   expect(P.resolve(target)).toBeNull();
 });
 
-it.each(['id','data-id','data-key','key','href','src'])('verifies %s even with identical text', attr => {
+it.each(['id','data-id','data-key','key','href','src','srcset','alt','name','role','aria-label','data-record'])('verifies %s even with identical text', attr => {
   const {card,P} = boot();
   card.setAttribute(attr, 'old');
   const target = {selector:'article',relation:'replace',fingerprint:P.fingerprint(card)};
@@ -943,4 +947,73 @@ it.each(['id','data-id','data-key','key','href','src'])('verifies %s even with i
   expect(P.resolve(target, reason => reasons.push(reason))).toBeNull();
   expect(reasons[0]).toContain('changed');
   expect(P.resolve({...target,fingerprint:undefined})).toBeNull();
+});
+
+it('unhides immediately when a descendant data key changes and reports why', async () => {
+  const {B,P,card,capture} = boot('<span data-record="old">Same</span>');
+  const doc = await capture();
+  B.open({doc});
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(true);
+  card.firstChild.dataset.record = 'new';
+  await tick();
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
+  const reasons = [];
+  expect(P.resolve(doc.target, reason => reasons.push(reason))).toBeNull();
+  expect(reasons).toEqual(['The component’s identity, content or position has changed.']);
+});
+
+it('uses the full serialization without Web Crypto and refuses an unavailable local identity', async () => {
+  const {card,capture,P,B,w} = boot('<span data-record="one">Text</span>');
+  Object.defineProperty(w.crypto, 'subtle', {value:undefined});
+  const doc = await capture();
+  expect(doc.target.fingerprint).toMatch(/^local:[0-9a-f]{32}$/);
+  expect(P.fingerprint(card)).toContain('data-record');
+  expect(P.fingerprint(card)).toContain('Text');
+  expect(P.resolve(doc.target)).toBe(card);
+  doc.target.fingerprint = 'local:' + '0'.repeat(32);
+  B.open({doc});
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
+  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('original identity is unavailable');
+});
+
+it('rechecks the live candidate after an asynchronous SHA-256 comparison', async () => {
+  const {card,capture,P,B,w} = boot();
+  const {webcrypto, createHash} = await import('node:crypto');
+  w.TextEncoder = TextEncoder;
+  let resume;
+  const digest = vi.fn((algorithm, bytes) => webcrypto.subtle.digest(algorithm, bytes));
+  Object.defineProperty(w.crypto, 'subtle', {value:{digest}});
+  const expected = 'sha256:' + createHash('sha256').update(P.fingerprint(card)).digest('hex');
+  const doc = await capture();
+  expect(doc.target.fingerprint).toBe(expected);
+  // Simulate opening a saved board whose digest has never been seen here.
+  card.textContent = 'Next';
+  doc.target.fingerprint = 'sha256:' + createHash('sha256').update(P.fingerprint(card)).digest('hex');
+  digest.mockImplementationOnce((algorithm, bytes) => new Promise(resolve => {
+    resume = () => resolve(webcrypto.subtle.digest(algorithm, bytes));
+  }));
+  B.open({doc});
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
+  card.textContent = 'Moved';
+  resume();
+  await tick();
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
+  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('identity, content or position has changed');
+  card.textContent = 'Next';
+  await tick();
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(true);
+});
+
+it('restores the original if its selector becomes ambiguous while placed', async () => {
+  const {card,main,B,w,capture} = boot();
+  const doc = await capture();
+  B.open({doc});
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(true);
+  main.insertAdjacentHTML('beforeend','<article id="card" data-record="other">Other</article>');
+  await tick();
+  expect(main.querySelector('[data-agnt-board-replace]')).toBeNull();
+  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('selector matches several components');
+  main.replaceChildren();
+  await tick();
+  expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('selector matches no component');
 });

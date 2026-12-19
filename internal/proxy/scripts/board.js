@@ -1415,6 +1415,12 @@
     return last ? last.charAt(0).toUpperCase() + last.slice(1) : 'Home';
   }
 
+  // A saved replacement can need an asynchronous identity check. Start
+  // its spot on this route so it can verify or show the refusal reason.
+  function trySpot(target) {
+    return !!target && (target.relation === 'replace' && Place.samePath(target) || Place.canPlace(target));
+  }
+
   // open({ doc | slug | template, name, target, full }). With a target (given,
   // or saved in the board) that is on this page, the board opens there;
   // otherwise, and with full: true, it opens full screen.
@@ -1440,7 +1446,7 @@
       var board = ed;
       fontWait.then(function() { if (ed === board) paint(); });
     }
-    ed.onPage = !opts.full && !!target && (!!opts.wait || Place.canPlace(target));
+    ed.onPage = !opts.full && !!target && (!!opts.wait || trySpot(target));
     buildView();
     commit(true);
     if (doc.redesign) toast(doc.redesign.summary);
@@ -1470,7 +1476,7 @@
     ed.selected = null;
     ed.sent = false;
     ed.target = doc.target || null;
-    var onPage = !full && Place.canPlace(ed.target);
+    var onPage = !full && trySpot(ed.target);
     if (onPage || ed.onPage) { ed.onPage = onPage; buildView(); }
     commit(true);
     ed.dirty = false;
@@ -1684,7 +1690,7 @@
     var tries = 0;
     (function wait() {
       if (ed) return;
-      if (Place.canPlace(d.doc.target)) {
+      if (trySpot(d.doc.target)) {
         openDraft(d);
         toast('The page reloaded. Your board is back where it was.');
       } else if (++tries < 40) setTimeout(wait, 250);
@@ -3557,7 +3563,7 @@
     function delta(p, asset) {
       var format = asset ? assetValue : quote;
       var old = p.old == null ? '(not set)' : format(p.old);
-      if (p.effective) old = '(' + p.source + ': ' + JSON.stringify(p.effective).slice(1, -1) + ')';
+      if (p.effective) old = '(' + p.source + ': ' + quote(p.effective) + ')';
       return old + ' → ' + (p.new == null ? '(not set)' : format(p.new));
     }
     function evidence(id) {

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -16,6 +17,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/standardbeagle/agnt/internal/boardpath"
 )
 
 // Boards are the wireframes and hi-fi designs drawn in the browser
@@ -96,11 +99,27 @@ type boardStore struct {
 	root string // project root; boards live in root/.agnt/designs
 }
 
-func (s boardStore) dir() (string, error) {
+func (s boardStore) dir(slug string) (string, error) {
 	if s.root == "" {
 		return "", errors.New("this proxy has no project directory, so boards cannot be saved")
 	}
-	return filepath.Join(s.root, ".agnt", BoardDirName), nil
+	dir := filepath.Join(s.root, ".agnt", BoardDirName)
+	if slug == "" {
+		return dir, boardpath.Check(s.root)
+	}
+	// Check all siblings before replacing or removing the first file.
+	return dir, boardpath.Check(s.root, slug+".json", slug+".html", slug+".png")
+}
+
+// Keep filesystem mutations confined to the project even if a parent
+// directory is swapped between the component checks and the operation.
+func (s boardStore) mkdir(subdir string) error {
+	project, err := os.OpenRoot(s.root)
+	if err != nil {
+		return err
+	}
+	defer project.Close()
+	return project.MkdirAll(filepath.Join(".agnt", BoardDirName, subdir), 0o755)
 }
 
 func checkBoardSlug(slug string) error {
@@ -196,7 +215,7 @@ func validateBoardTarget(raw []byte) error {
 }
 
 func (s boardStore) list() ([]BoardSummary, error) {
-	dir, err := s.dir()
+	dir, err := s.dir("")
 	if err != nil {
 		return nil, err
 	}
@@ -212,6 +231,9 @@ func (s boardStore) list() ([]BoardSummary, error) {
 		slug, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok || e.IsDir() || checkBoardSlug(slug) != nil {
 			continue
+		}
+		if _, err := s.dir(slug); err != nil {
+			return nil, err
 		}
 		info, err := e.Info()
 		if err != nil || info.Size() > maxBoardDocBytes {
@@ -236,7 +258,7 @@ func (s boardStore) get(slug string) (json.RawMessage, error) {
 	if err := checkBoardSlug(slug); err != nil {
 		return nil, err
 	}
-	dir, err := s.dir()
+	dir, err := s.dir(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -297,15 +319,21 @@ func (s boardStore) save(slug string, doc json.RawMessage, html, pngDataURL stri
 			return BoardSaved{}, errors.New("preview is not a PNG")
 		}
 	}
-	dir, err := s.dir()
+	dir, err := s.dir(slug)
 	if err != nil {
 		return BoardSaved{}, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := s.mkdir(""); err != nil {
 		return BoardSaved{}, fmt.Errorf("cannot create .agnt/designs: %v", err)
 	}
+	if _, err := s.dir(slug); err != nil {
+		return BoardSaved{}, err
+	}
 	if _, err := os.Stat(filepath.Join(dir, slug+".json")); errors.Is(err, os.ErrNotExist) {
-		existing, _ := s.list()
+		existing, err := s.list()
+		if err != nil {
+			return BoardSaved{}, err
+		}
 		if len(existing) >= maxBoards {
 			return BoardSaved{}, fmt.Errorf("the project already has %d boards, the limit; delete one first", maxBoards)
 		}
@@ -319,7 +347,7 @@ func (s boardStore) save(slug string, doc json.RawMessage, html, pngDataURL stri
 	rel := filepath.ToSlash(filepath.Join(".agnt", BoardDirName))
 	saved := BoardSaved{Slug: slug}
 	write := func(name string, data []byte) error {
-		if err := writeFileAtomic(filepath.Join(dir, name), data); err != nil {
+		if err := s.writeFileAtomic(name, data); err != nil {
 			return fmt.Errorf("cannot write %s: %v", name, err)
 		}
 		saved.Files = append(saved.Files, rel+"/"+name)
@@ -356,7 +384,7 @@ func (s boardStore) stat(slug string) (BoardStat, error) {
 	if err := checkBoardSlug(slug); err != nil {
 		return BoardStat{}, err
 	}
-	dir, err := s.dir()
+	dir, err := s.dir(slug)
 	if err != nil {
 		return BoardStat{}, err
 	}
@@ -392,24 +420,27 @@ func (s boardStore) putAsset(dataURL string) (string, error) {
 	if !kind.sig(data) {
 		return "", fmt.Errorf("the file is not a %s image", strings.TrimPrefix(media, "image/"))
 	}
-	dir, err := s.dir()
+	dir, err := s.dir("")
 	if err != nil {
 		return "", err
 	}
 	adir := filepath.Join(dir, boardAssetDir)
-	if err := os.MkdirAll(adir, 0o755); err != nil {
+	if err := s.mkdir(boardAssetDir); err != nil {
 		return "", fmt.Errorf("cannot create .agnt/designs/assets: %v", err)
 	}
 	sum := sha256.Sum256(data)
 	name := hex.EncodeToString(sum[:16]) + "." + kind.ext
 	rel := boardAssetDir + "/" + name
+	if err := boardpath.Check(s.root, rel); err != nil {
+		return "", err
+	}
 	if _, err := os.Stat(filepath.Join(adir, name)); err == nil {
 		return rel, nil // the same image is already stored
 	}
 	if entries, err := os.ReadDir(adir); err == nil && len(entries) >= maxBoardAssets {
 		return "", fmt.Errorf("the project already has %d board images, the limit", maxBoardAssets)
 	}
-	if err := writeFileAtomic(filepath.Join(adir, name), data); err != nil {
+	if err := s.writeFileAtomic(rel, data); err != nil {
 		return "", fmt.Errorf("cannot write the image: %v", err)
 	}
 	return rel, nil
@@ -420,8 +451,11 @@ func (s boardStore) getAsset(rel string) (string, error) {
 	if !boardAssetRe.MatchString(rel) {
 		return "", fmt.Errorf("%q is not a board image path", rel)
 	}
-	dir, err := s.dir()
+	dir, err := s.dir("")
 	if err != nil {
+		return "", err
+	}
+	if err := boardpath.Check(s.root, rel); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, filepath.FromSlash(rel))
@@ -444,15 +478,23 @@ func (s boardStore) remove(slug string) error {
 	if err := checkBoardSlug(slug); err != nil {
 		return err
 	}
-	dir, err := s.dir()
+	dir, err := s.dir(slug)
 	if err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(dir, slug+".json")); errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("no board named %q in .agnt/designs", slug)
 	}
+	project, err := os.OpenRoot(s.root)
+	if err != nil {
+		return err
+	}
+	defer project.Close()
 	for _, ext := range []string{".json", ".html", ".png"} {
-		if err := os.Remove(filepath.Join(dir, slug+ext)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := boardpath.Check(s.root, slug+ext); err != nil {
+			return err
+		}
+		if err := project.Remove(filepath.Join(".agnt", BoardDirName, slug+ext)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -461,30 +503,41 @@ func (s boardStore) remove(slug string) error {
 
 // writeFileAtomic writes via a temp file and rename so a reader (the AI, an
 // editor, git) never sees half a board.
-func writeFileAtomic(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".board-*")
+func (s boardStore) writeFileAtomic(rel string, data []byte) error {
+	if err := boardpath.Check(s.root, rel); err != nil {
+		return err
+	}
+	project, err := os.OpenRoot(s.root)
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
+	defer project.Close()
+	dir, err := project.OpenRoot(filepath.Join(".agnt", BoardDirName, filepath.Dir(rel)))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	name := ".board-" + rand.Text()
+	tmp, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer dir.Remove(name)
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(name)
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
 		return err
 	}
-	if err := os.Chmod(name, 0o644); err != nil {
-		_ = os.Remove(name)
+	if err := boardpath.Check(s.root, rel); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return nil
+	return dir.Rename(name, filepath.Base(rel))
 }
 
 // handleBoardRequest serves the browser's board_request frames: list, get,

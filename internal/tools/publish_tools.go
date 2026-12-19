@@ -34,6 +34,7 @@ type PublishInput struct {
 // rotate — it is the plaintext share token, returned exactly once and never
 // recoverable afterward.
 type PublishOutput struct {
+	Warning  string                      `json:"warning,omitempty"`
 	Action   string                      `json:"action"`
 	ID       string                      `json:"id,omitempty"`
 	Token    string                      `json:"token,omitempty"`     // returned once (create/rotate)
@@ -128,13 +129,14 @@ func makePublishHandler(dt *DaemonTools) func(context.Context, *mcp.CallToolRequ
 			if len(input.Walkthrough) == 0 && input.Board == "" {
 				return fail[PublishOutput]("publish create: walkthrough or board is required")
 			}
+			var warning string
 			walkthrough := input.Walkthrough
 			if input.Board != "" {
 				if input.Upstream != "" {
 					return fail[PublishOutput]("publish create: a board is self-contained and cannot take an upstream")
 				}
 				var err error
-				if walkthrough, err = boardArtifact(getProjectPath(), input.Board, walkthrough); err != nil {
+				if walkthrough, warning, err = boardArtifact(getProjectPath(), input.Board, walkthrough); err != nil {
 					return fail[PublishOutput]("publish create: " + err.Error())
 				}
 			}
@@ -146,7 +148,7 @@ func makePublishHandler(dt *DaemonTools) func(context.Context, *mcp.CallToolRequ
 			if err != nil {
 				return fail[PublishOutput]("publish create failed: " + err.Error())
 			}
-			out := PublishOutput{Action: action, ID: res.ID, Token: res.Token, ShareURL: res.ShareURL, Digest: res.Digest}
+			out := PublishOutput{Action: action, ID: res.ID, Token: res.Token, ShareURL: res.ShareURL, Digest: res.Digest, Warning: warning}
 			return renderPublish(out, input.Raw), out, nil
 
 		case "rotate":
@@ -304,6 +306,9 @@ func renderPublish(out PublishOutput, raw bool) *mcp.CallToolResult {
 		sb.WriteString(fmt.Sprintf("Share %s\n", out.ID))
 		sb.WriteString(fmt.Sprintf("  token (SHOWN ONCE — save it now): %s\n", out.Token))
 		sb.WriteString(fmt.Sprintf("  url: %s\n", out.ShareURL))
+		if out.Warning != "" {
+			fmt.Fprintf(&sb, "  Warning: %s\n", out.Warning)
+		}
 		if out.Digest != "" {
 			sb.WriteString(fmt.Sprintf("  digest: %s\n", out.Digest))
 		}

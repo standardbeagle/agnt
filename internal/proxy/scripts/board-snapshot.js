@@ -140,7 +140,7 @@
       checkTarget();
       var rect = el.getBoundingClientRect();
       if (!rect.width || !rect.height) throw new Error('The component has no measurable box.');
-      target.fingerprint = place.fingerprint(el);
+
       target.width = Math.round(rect.width);
       target.name = el.localName;
       var scan = host.scanUtilities();
@@ -240,9 +240,10 @@
           }, 15000);
         })]);
       }
-      return mapped.then(function() {
+      return Promise.all([mapped, place.seal(target.fingerprint)]).then(function(results) {
         window.clearTimeout(timer);
         checkTarget();
+        target.fingerprint = results[1];
         var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
         meta.summary = 'Captured at a ' + meta.viewportWidth + 'px window. Component width at capture was ' + rect.width + 'px.' +
           (skipped.length ? ' ' + skipped.join(' ') : '') +

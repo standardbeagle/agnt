@@ -73,7 +73,7 @@
       out.push('target.relation must be before, after, inside or replace');
     }
     if (t.relation === 'replace' && t.fingerprint != null &&
-        (typeof t.fingerprint !== 'string' || !/^[0-9a-f]{1,8}-[0-9a-f]{1,8}$/.test(t.fingerprint))) {
+        (typeof t.fingerprint !== 'string' || !/^(?:sha256:[0-9a-f]{64}|local:[0-9a-f]{32}|[0-9a-f]{1,8}-[0-9a-f]{1,8})$/.test(t.fingerprint))) {
       out.push('Invalid replacement fingerprint');
     }
     return out;
@@ -183,60 +183,96 @@
     return target;
   }
 
-  // Keep page text out of the target. A selector alone can silently switch
-  // identities when a list changes order. Reject indistinguishable siblings.
-  function hash(value) {
-    var h = 2166136261;
-    for (var i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
-    return (h >>> 0).toString(16);
-  }
-  var identityAttrs = ['id', 'data-key', 'data-id', 'key', 'href', 'src'];
+  // Keep the key separate: a change in presentation cannot break a tie.
+  var identityAttrs = ['id', 'key', 'href', 'src', 'srcset', 'alt', 'name', 'role', 'aria-label'];
   function identity(el) {
-    var parts = [];
+    var parts = [], keys = [];
     function collect(node) {
-      identityAttrs.forEach(function(attr) {
+      var attrs = [];
+      node.getAttributeNames().sort().forEach(function(attr) {
+        if (attr === 'data-agnt-board-replace' && node === el) return;
+        if (identityAttrs.indexOf(attr) < 0 && attr.indexOf('data-') !== 0) return;
         var value = node.getAttribute(attr);
-        if (value && value.trim()) parts.push([node === el, node.localName, attr, value]);
+        if (value && value.trim() && /^(id|key|href|src|data-.+)$/.test(attr)) {
+          keys.push([node === el, node.localName, attr, value]);
+        }
+        attrs.push([attr, value]);
       });
+      parts.push([node.localName, node.getAttribute('class'), node.childElementCount, attrs]);
     }
     collect(el);
-    var descendants = el.querySelectorAll('[id],[data-key],[data-id],[key],[href],[src]');
+    var descendants = el.querySelectorAll('*');
     for (var i = 0; i < descendants.length; i++) collect(descendants[i]);
-    return parts.length ? JSON.stringify(parts) : '';
+    return keys.length ? { keys: JSON.stringify(keys), parts: parts } : null;
   }
   function presentation(el) {
     return JSON.stringify([el.localName, el.id, el.getAttribute('class'), el.childElementCount, el.textContent]);
   }
-  function fingerprint(el) {
-    var key = identity(el);
+  function fingerprint(el, key) {
+    key = key || identity(el);
     if (!key) return '';
     var view = presentation(el), index = 0;
     for (var prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) {
       if (prev.id !== SPOT_ID && presentation(prev) === view) index++;
     }
-    return hash(JSON.stringify([key, index])) + '-' + hash(view);
+    return JSON.stringify([key.parts, index, el.textContent]);
   }
-  function replacementProblem(el, t) {
-    var key = identity(el);
-    if (!key || !t.fingerprint) return 'The component has no saved identity to verify.';
-    if (fingerprint(el) !== t.fingerprint) return 'The component’s identity, content or position has changed.';
+
+  // Never persist omitted subtree text or arbitrary data-* values in a board.
+  // The cache holds exact serializations. A local token only locates one,
+  // and cannot establish equality by itself.
+  var verified = new Map();
+  function remember(id, value) {
+    if (!verified.has(id) && verified.size >= 16) verified.delete(verified.keys().next().value);
+    verified.set(id, value);
+    return id;
+  }
+  function identityHex(bytes) {
+    return Array.from(bytes, function(b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function seal(value) {
+    if (!window.crypto.subtle) {
+      var token = 'local:' + identityHex(window.crypto.getRandomValues(new Uint8Array(16)));
+      return Promise.resolve(remember(token, value));
+    }
+    return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)).then(function(buf) {
+      return remember('sha256:' + identityHex(new Uint8Array(buf)), value);
+    });
+  }
+  function replacementProblem(el, t, verify) {
+    var key = identity(el), id = t.fingerprint;
+    if (!key || !id) return 'The component has no saved identity to verify.';
+    var value = fingerprint(el, key);
+    // Capture uses the serialization directly until seal() completes.
+    var saved = id.charAt(0) === '[' ? id : verified.get(id);
+    if (!saved) {
+      if (id.indexOf('sha256:') !== 0 || !window.crypto.subtle) return 'The original identity is unavailable. Capture this component again.';
+      if (verify) return verify(value);
+      return 'Checking the original component identity.';
+    }
+    if (saved !== value) return 'The component’s identity, content or position has changed.';
     // An ordinal can disqualify a moved item, never break an identity tie.
     var peers = document.getElementsByTagName(el.localName);
     for (var i = 0; i < peers.length; i++) {
       var peer = peers[i];
-      if (peer !== el && peer.id === el.id && identity(peer) === key) return 'Several components have the same identity.';
+      if (peer === el || peer.id !== el.id) continue;
+      var other = identity(peer);
+      if (other && other.keys === key.keys) return 'Several components have the same identity.';
     }
     return '';
   }
 
-  function resolve(t, report) {
+  function resolve(t, report, verify) {
     var P = page();
     if (!P || !t) return null;
     var el = null;
     if (t.selector) {
       try {
         var all = document.querySelectorAll(t.selector);
-        if (t.relation === 'replace' && all.length !== 1) return null;
+        if (t.relation === 'replace' && all.length !== 1) {
+          if (report) report(all.length ? 'The original selector matches several components.' : 'The original selector matches no component.');
+          return null;
+        }
         for (var i = 0; i < all.length && !el; i++) if (!P.isOwnNode(all[i])) el = all[i];
       } catch (e) { el = null; }
     }
@@ -245,7 +281,7 @@
     if (t.relation !== 'inside' && (el === document.body || !el.parentElement)) return null;
     if (t.relation === 'inside' && !canHold(el)) return null;
     if (t.relation === 'replace') {
-      var problem = replacementProblem(el, t);
+      var problem = replacementProblem(el, t, verify);
       if (problem) {
         if (report) report(problem);
         return null;
@@ -381,8 +417,10 @@
     var failure = '';
     var replace = target.relation === 'replace', marker = 'data-agnt-board-replace';
 
+    var reported;
     function set(next) {
-      if (state === next) return;
+      if (state === next && reported === failure) return;
+      reported = failure;
       state = next;
       if (cb.onState) cb.onState(state, failure);
     }
@@ -411,11 +449,29 @@
       unmark();
       anchor = null;
     }
+    // A reopened board may need an asynchronous digest. Completion only
+    // schedules a fresh resolution, never a hide of a captured DOM node.
+    var checking = false, rejected = null, digestError = '';
+    function verify(value) {
+      if (checking) return 'Checking the original component identity.';
+      if (rejected === value) return digestError;
+      checking = true;
+      seal(value).then(function(id) {
+        if (id !== target.fingerprint) {
+          rejected = value;
+          digestError = 'The component’s identity, content or position has changed.';
+        }
+      }, function() {
+        rejected = value;
+        digestError = 'Cannot verify the original component identity.';
+      }).then(function() { checking = false; queue(); });
+      return 'Checking the original component identity.';
+    }
     function put() {
       // Out first: the spot must not shift an nth-of-type in the selector.
       takeOut();
       failure = replace ? 'The original selector no longer identifies one component.' : '';
-      var el = resolve(target, function(reason) { failure = reason; });
+      var el = resolve(target, function(reason) { failure = reason; }, verify);
       if (!el) return false;
       if (replace) {
         if (el.hasAttribute(marker)) { failure = 'The component already has a replacement marker.'; return false; }
@@ -441,6 +497,7 @@
     }
     function inPlace() {
       if (!anchor || !anchor.isConnected || !host.isConnected) return false;
+      if (replace && document.querySelectorAll(target.selector).length > 1) return false;
       if (replace && (host.nextSibling !== anchor || !anchor.hasAttribute(marker) ||
           !style || !style.isConnected || replacementProblem(anchor, target))) return false;
       if (target.kind === 'page' && (!anchor.hasAttribute(REGION_ATTR) || !style || !style.isConnected)) return false;
@@ -491,7 +548,7 @@
       }
       if (!inPlace()) queue();
     }) : null;
-    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: replace, attributeFilter: replace ? [marker, 'class'].concat(identityAttrs) : [REGION_ATTR] });
+    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: replace, attributeFilter: replace ? undefined : [REGION_ATTR] });
     var ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(host);
     window.addEventListener('resize', measure);
@@ -687,7 +744,7 @@
     normalizeTarget: normalizeTarget, targetProblems: targetProblems, sameTarget: sameTarget, samePath: samePath,
     label: label, request: request,
     closedHost: function(el) { return closedHosts.has(el); },
-    fingerprint: fingerprint, pageTarget: pageTarget, componentTarget: componentTarget, canPlace: canPlace, canHold: canHold, resolve: resolve,
+    fingerprint: fingerprint, seal: seal, pageTarget: pageTarget, componentTarget: componentTarget, canPlace: canPlace, canHold: canHold, resolve: resolve,
     spot: spot, lookTokens: lookTokens,
     pick: pick, isPicking: function() { return !!picking; }, relationAt: relationAt
   };
