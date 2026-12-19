@@ -1262,6 +1262,9 @@ func sourceLine(ch styleChange, count int) string {
 		}
 		return prefix + action + " on " + on + " (" + framework + "utility; " + styleClassSelector(target) + " sets " + ch.Property + ": " + m.Value + "). Edit the class in the markup, not the stylesheet\n"
 	default:
+		if m.NestedLine != "" {
+			return fmt.Sprintf("%s%s:%d (nested rule; the selector in source is written relative to its parent) %s\n", prefix, m.File, m.Line, m.NestedLine)
+		}
 		selector := m.Selector
 		if selector == "" {
 			selector = "selector not in the map"

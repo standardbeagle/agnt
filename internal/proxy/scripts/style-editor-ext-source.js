@@ -89,7 +89,7 @@
 
     // Comments are already blanked. Ignore quoted delimiters and escaped
     // punctuation without shifting the UTF-16 columns used by source maps.
-    function blocks(css, visit) {
+    function blocks(css, visit, close) {
       var masked = mask(css), stack = [], start = 0, depth = 0;
       for (var i = 0; i < masked.length; i++) {
         var c = masked[i];
@@ -100,9 +100,12 @@
         if (c === '{') {
           while (start < i && /\s/.test(css[start])) start++;
           var prelude = css.slice(start, i).trim();
-          if (visit) visit(prelude, start, stack);
+          if (visit) visit(prelude, start, stack, i);
           stack.push(prelude);
-        } else if (c === '}') stack.pop();
+        } else if (c === '}') {
+          if (close) close(stack.length, i);
+          stack.pop();
+        }
         start = i + 1;
       }
       return stack;
@@ -160,15 +163,27 @@
         var source = rows.join('\n'), masked = mask(source);
         var start = hit.column;
         for (var line = 0; line < hit.line; line++) start += rows[line].length + 1;
-        while (start && !/[;{}]/.test(masked[start - 1])) start--;
-        var parents = blocks(source.slice(0, start));
-        var match = /^([^;{}]+)\{/.exec(masked.slice(start));
-        if (!match || !match[1].trim() || /[&@]/.test(match[1])) return miss(unreadable);
-        result.selector = source.slice(start, start + match[1].length).trim().replace(/[\r\n]+/g, ' ');
-        if (/^["']/.test(result.selector)) return miss(unreadable);
-        for (var i = parents.length - 1; i >= 0; i--) {
-          if (parents[i].charAt(0) !== '@') return miss(result.selector + ' is nested inside ' +
-            parents[i] + ' in ' + path + '; its full selector cannot be read from the source map');
+        // Resolve the mapped offset against complete blocks. A nested
+        // media query can itself be the start emitted by the preprocessor.
+        var candidate, found;
+        while (start < masked.length && /\s/.test(masked[start])) start++;
+        blocks(source, function(prelude, offset, parents, brace) {
+          if (offset > start || !prelude || /^["']/.test(prelude)) return;
+          var nested = parents.some(function(p) { return p.charAt(0) !== '@'; });
+          if (prelude.charAt(0) === '@' && !(nested && /^@media\b/.test(prelude))) return;
+          if (!nested && /&/.test(masked.slice(offset, brace))) return;
+          candidate = { selector: prelude, depth: parents.length + 1, nested: nested, brace: brace, offset: offset };
+        }, function(depth, end) {
+          if (!candidate || candidate.depth !== depth) return;
+          if (start <= candidate.brace || (candidate.nested && start < end)) found = candidate;
+          candidate = null;
+        });
+        if (!found) return miss(unreadable);
+        result.selector = found.selector.replace(/[\r\n]+/g, ' ');
+        if (found.nested) {
+          var selectorLine = source.slice(0, found.offset).split('\n').length - 1;
+          result.nestedLine = content.split(/\r\n?|\n/)[selectorLine];
+          return result;
         }
       }
       if (/\.module\.(css|scss|sass|less)$/.test(path) && result.selector !== selector) {
@@ -332,7 +347,7 @@
       return [snapshot(node), snapshot(node, '::before'), snapshot(node, '::after')];
     }
 
-    function checkClass(el, edits, rules) {
+    function checkClass(edits, rules) {
       var states = [];
       edits.forEach(function(edit) {
         var state = /^:[^:]/.test(edit.ch.scope) ? edit.ch.scope : '';
@@ -342,7 +357,7 @@
       // the same complete set of class changes.
       function compareAll() {
         for (var i = 0; i < states.length; i++) {
-          var mismatch = compareClasses(el, edits, rules, states[i]);
+          var mismatch = compareClasses(edits, rules, states[i]);
           if (mismatch) return mismatch;
         }
         return null;
@@ -377,15 +392,23 @@
       return failed ? miss('the page is animating here; edit again when it settles') : result;
     }
 
-    function compareClasses(el, edits, rules, pseudo) {
+    function compareClasses(edits, rules, pseudo) {
       var firstEdit = edits[0], ch = firstEdit.ch, from = firstEdit.from, to = firstEdit.to;
       var prop = ch.property, scope = ch.scope, combined = edits.length > 1;
-      var classes = el.getAttribute('class'), pausedInline;
-      var omitted = [], inlineProps = [], touched = new Set(['all']);
+      var el = firstEdit.el, targets = new Map(), omissions = new Map(), touched = new Set(['all']);
       edits.forEach(function(edit) {
-        var change = edit.ch, key = change.property;
-        if (!change.scope || change.scope === 'inline') inlineProps.push(key);
-        else if (host.getScoped(el, change.scope, key)) omitted.push(change);
+        var node = edit.el, change = edit.ch, key = change.property;
+        if (!targets.has(node)) targets.set(node, {
+          classes: node.getAttribute('class'), edits: [], props: [],
+          force: node.getAttribute(host.forceAttribute), oid: node.getAttribute(host.oidAttribute)
+        });
+        var target = targets.get(node);
+        target.edits.push(edit);
+        if (!change.scope || change.scope === 'inline') target.props.push(key);
+        else if (host.getScoped(node, change.scope, key)) {
+          if (!omissions.has(target.oid)) omissions.set(target.oid, []);
+          omissions.get(target.oid).push(change);
+        }
         function include(k) {
           touched.add(k);
           (host.longhands[k] || []).forEach(function(longhand) { touched.add(longhand); });
@@ -396,26 +419,26 @@
           for (var j = 0; j < style.length; j++) include(style[j]);
         });
       });
-      var nodes = [], count = 0;
+      var union = new Set(), roots = new Set(), truncated = [];
       function addTree(root) {
+        if (roots.has(root)) return;
+        roots.add(root);
+        union.add(root);
         var children = root.querySelectorAll('*');
-        count += 1 + children.length;
-        if (count > 200) return;
-        nodes.push(root);
-        for (var j = 0; j < children.length; j++) nodes.push(children[j]);
+        for (var j = 0; j < children.length; j++) union.add(children[j]);
       }
-      addTree(el);
-      if (el.parentElement) {
-        nodes.push(el.parentElement);
-        count++;
-      }
-      var truncated = false;
-      ['previousElementSibling', 'nextElementSibling'].forEach(function(key) {
-        var sibling = el[key];
-        for (var j = 0; sibling && j < 50; j++, sibling = sibling[key]) addTree(sibling);
-        if (sibling) truncated = true;
+      targets.forEach(function(target, node) {
+        addTree(node);
+        if (node.parentElement) union.add(node.parentElement);
+        ['previousElementSibling', 'nextElementSibling'].forEach(function(key) {
+          var sibling = node[key];
+          for (var j = 0; sibling && j < 50; j++, sibling = sibling[key]) addTree(sibling);
+          if (sibling) truncated.push(node);
+        });
       });
-      if (count > 200) return miss('this comparison covers ' + count + ' nodes; Inspect can check at most 200');
+      if (union.size > 200) return miss('this comparison covers ' + union.size + ' nodes; Inspect can check at most 200');
+      var nodes = Array.from(union);
+      var actionTogether = targets.size > 1 ? 'the combined class changes' : 'the class changes for this element together';
 
       function compareStyles(node, before, after, box) {
         var diffs = Object.keys(before).concat(Object.keys(after)).filter(function(k) {
@@ -439,7 +462,7 @@
           })[0];
           var ownScope = owner ? owner.ch.scope : (pseudo || scope);
           var winner = host.authored(node, diff, '', box || (!ownScope || ownScope === 'inline' ? '' : ownScope));
-          var action = combined ? 'the class changes for this element together' :
+          var action = combined ? actionTogether :
             (from ? 'swapping ' + from + ' → ' : 'adding ') + to;
           return miss(action +
             ' would not reproduce the preview (' + where + diff + ' would be ' + (after[diff] || 'unset') +
@@ -447,7 +470,8 @@
         }
       }
 
-      if (truncated) {
+      function beyondLimit(el) {
+        var classes = targets.get(el).classes, edits = targets.get(el).edits;
         var candidate = document.createElement('span');
         if (classes !== null) candidate.className = classes;
         edits.forEach(function(edit) {
@@ -466,6 +490,10 @@
           })) return miss(selector + ' can reach beyond the 50 siblings checked on each side');
         }
       }
+      for (var t = 0; t < truncated.length; t++) {
+        var risk = beyondLimit(truncated[t]);
+        if (risk) return risk;
+      }
       if (!document.getAnimations && nodes.some(function(node) {
         return node.getAnimations && node.getAnimations().some(function(anim) {
           return anim.playState === 'running' || anim.pending;
@@ -478,16 +506,25 @@
           return touched.has(k.trim());
         });
       }).map(function(node) { return { node: node, style: node.getAttribute('style') }; });
-      var forced, previous, force, oid;
+      var forced, previous;
+      function forcedCSS() {
+        var css = '';
+        targets.forEach(function(target, node) {
+          if (target.edits.some(function(edit) { return edit.ch.scope === pseudo; })) css += host.hoverCss(node, pseudo);
+        });
+        return css;
+      }
       try {
         paused.forEach(function(saved) {
           saved.node.style.setProperty('transition-property', 'none', 'important');
         });
-        pausedInline = el.getAttribute('style');
+        targets.forEach(function(target, node) { target.inline = node.getAttribute('style'); });
         if (pseudo) {
-          force = el.getAttribute(host.forceAttribute);
-          oid = el.getAttribute(host.oidAttribute);
-          el.setAttribute(host.forceAttribute, pseudo.slice(1));
+          targets.forEach(function(target, node) {
+            if (target.edits.some(function(edit) { return edit.ch.scope === pseudo; })) {
+              node.setAttribute(host.forceAttribute, pseudo.slice(1));
+            }
+          });
           forced = document.getElementById('__devtool_forced_state');
           if (forced) previous = forced.textContent;
           else {
@@ -495,21 +532,23 @@
             forced.id = '__devtool_forced_state';
             document.head.insertBefore(forced, document.getElementById('__devtool_scoped_edits'));
           }
-          forced.textContent = host.hoverCss(el, pseudo);
+          forced.textContent = forcedCSS();
         }
         var checks = classAttributeChecks(rules, nodes);
         var before = nodes.map(snapshotNode);
-        if (omitted.length) host.flushScoped(el.getAttribute(host.oidAttribute), omitted);
-        inlineProps.forEach(function(key) {
-          el.style.removeProperty(key);
-          (host.longhands[key] || []).forEach(function(k) { el.style.removeProperty(k); });
+        if (omissions.size) host.flushScoped(omissions);
+        targets.forEach(function(target, node) {
+          target.props.forEach(function(key) {
+            node.style.removeProperty(key);
+            (host.longhands[key] || []).forEach(function(k) { node.style.removeProperty(k); });
+          });
         });
         for (var n = 0; n < edits.length; n++) {
           var edit = edits[n];
-          if (!edit.from) el.classList.add(edit.to);
-          else if (!el.classList.replace(edit.from, edit.to)) return miss('the authored rule changed or is unavailable');
+          if (!edit.from) edit.el.classList.add(edit.to);
+          else if (!edit.el.classList.replace(edit.from, edit.to)) return miss('the authored rule changed or is unavailable');
         }
-        if (pseudo) forced.textContent = host.hoverCss(el, pseudo);
+        if (pseudo) forced.textContent = forcedCSS();
         var conflicts = checks.filter(function(check) {
           return nodes.some(function(node, i) {
             return check.before[i] !== matchesClassSelector(node, check.hostSelector);
@@ -527,20 +566,24 @@
         }
         if (conflicts.length) {
           var first = conflicts[0];
-          if (combined) return miss('the class changes for this element together would change which nodes match ' + first.selector);
+          if (combined) return miss(actionTogether + ' would change which nodes match ' + first.selector);
           return miss((from && first.before.some(Boolean) ? from : to) + ' is also matched by ' + first.selector +
             (conflicts.length > 1 ? ' (and ' + (conflicts.length - 1) + ' more)' : '') +
             (from ? '; swapping would change that rule too' : '; adding it could change more than ' + prop));
         }
       } finally {
-        restore(el, 'class', classes);
-        if (inlineProps.length) restore(el, 'style', pausedInline);
-        if (omitted.length) host.flushScoped();
+        targets.forEach(function(target, node) {
+          restore(node, 'class', target.classes);
+          if (target.props.length && target.inline !== undefined) restore(node, 'style', target.inline);
+          if (pseudo) {
+            restore(node, host.forceAttribute, target.force);
+            restore(node, host.oidAttribute, target.oid);
+          }
+        });
+        if (omissions.size) host.flushScoped();
         if (pseudo) {
           if (forced && previous === undefined) forced.remove();
           else if (forced) forced.textContent = previous;
-          restore(el, host.forceAttribute, force);
-          restore(el, host.oidAttribute, oid);
         }
         // Flush restored styles before transitions resume in this same task.
         void document.documentElement.offsetWidth;
@@ -650,7 +693,7 @@
 
       function proven(ctx, mapped) {
         var info = sheets.get(ctx.sheet);
-        if (mapped && (mapped.kind === 'module' || mapped.kind === 'unmapped')) return false;
+        if (mapped && (mapped.nestedLine !== undefined || mapped.kind === 'module' || mapped.kind === 'unmapped')) return false;
         return (mapped && mapped.kind === 'directive') || (info.marker && (ctx.utilities || (!mapped && info.pure)));
       }
 
@@ -725,10 +768,10 @@
               return miss('this container condition is not active here; the swap cannot be checked on the page');
             }
           }
-          var edit = { ch: ch, from: name, to: target.name, slot: slot,
+          var edit = { el: el, ch: ch, from: name, to: target.name, slot: slot,
             styles: from ? [from.rule.style, target.ctx.rule.style] : [target.ctx.rule.style] };
           if (!attaching || !slot) {
-            var mismatch = checkClass(el, [edit], rules);
+            var mismatch = checkClass([edit], rules);
             if (mismatch) return mismatch;
           }
           var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
@@ -783,7 +826,7 @@
           if (ch.kind === 'new-rule' && (ctx.utilities || sheets.get(ctx.sheet).marker || (mapped && mapped.kind === 'directive'))) {
             ch.evidence.generated = true;
           }
-          if (mapped && (mapped.kind === 'module' || mapped.kind === 'unmapped')) return mapped;
+          if (mapped && (mapped.nestedLine !== undefined || mapped.kind === 'module' || mapped.kind === 'unmapped')) return mapped;
           var fallback = mapped && mapped.kind !== 'directive' ? mapped : miss(noMap);
           var evidence = proven(ctx, mapped);
           if (ctx.utilities && !evidence) return miss(unprovenLayer);
@@ -811,11 +854,23 @@
         } catch (err) { return failed(err); }
       }
       mapper.prove = function() {
-        groups.forEach(function(edits, el) {
+        function prove(edits) {
+          try { return checkClass(edits, rules); }
+          catch (err) { return failed(err); }
+        }
+        var joint;
+        if (attaching && groups.size > 1) {
+          var all = [], names = [];
+          groups.forEach(function(edits, el) {
+            names.push(el.id ? '#' + el.id : host.safeGenerateSelector(el));
+            all = all.concat(edits);
+          });
+          joint = prove(all);
+          if (joint) joint = miss('Checking class changes together on ' + names.join(', ') + ': ' + joint.reason);
+        }
+        groups.forEach(function(edits) {
           if (!attaching && edits.length === 1) return;
-          var mismatch;
-          try { mismatch = checkClass(el, edits, rules); }
-          catch (err) { mismatch = failed(err); }
+          var mismatch = joint || prove(edits);
           edits.forEach(function(edit) {
             var slot = edit.slot;
             Object.keys(slot).forEach(function(key) { delete slot[key]; });

@@ -177,3 +177,20 @@ export function bootLayout(html, load = true) {
   const root = win.__devtoolGetMountRoot();
   return Object.assign(rt, { win, se, root, attached, el: id => win.document.getElementById(id) });
 }
+
+// jsdom has no layout. Model stacked flow for the move proof, including
+// placeholder dimensions and fresh clones created by rebuild and redo.
+export function stubMoveRects(win) {
+  const proto = win.Element.prototype;
+  const original = proto.getBoundingClientRect;
+  const client = proto.getClientRects;
+  const page = el => el.getRootNode() === win.document && !el.id.startsWith('__devtool');
+  proto.getBoundingClientRect = function() {
+    if (!page(this)) return original.call(this);
+    const index = this.parentElement ? Array.from(this.parentElement.children).indexOf(this) : 0;
+    const media = this.style?.outline?.includes('dashed');
+    return new win.DOMRect(0, this.parentElement?.localName === 'body' ? 0 : index * 100, media ? parseFloat(this.style.width) : 80,
+      media ? parseFloat(this.style.height) : 30);
+  };
+  proto.getClientRects = function() { return page(this) ? [this.getBoundingClientRect()] : client.call(this); };
+}

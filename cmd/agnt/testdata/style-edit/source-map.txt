@@ -21,6 +21,9 @@ style-edit: #button
     rule: .card sets width: 20px
     source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map
     shared: that rule also styles 3 other element(s); the user changed only these 1. Keep the other elements as they are: give these 1 their own class or rule.
+  opacity: 1 → 0.5 (base style)
+    rule: no stylesheet rule identified
+    source: src/cards.scss:8 (nested rule; the selector in source is written relative to its parent)   &:hover {
   height: auto → 40px (base style)
     rule: no stylesheet rule identified
     source: unmapped: the stylesheet is on another origin

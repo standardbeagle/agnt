@@ -3986,6 +3986,8 @@
         ' on ' + on + ' (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; ' + classSelector(target) +
         ' sets ' + ch.property + ': ' + m.value + '). Edit the class in the markup, not the stylesheet';
     }
+    if (m.nestedLine) return prefix + m.file + ':' + m.line +
+      ' (nested rule; the selector in source is written relative to its parent) ' + m.nestedLine;
     return prefix + (m.selector || 'selector not in the map') + ' in ' + m.file + ':' + m.line + ':' + m.column +
       (m.kind === 'module' ? ' (CSS module; generated class ' + m.generated + ')' : '') +
       ", from the stylesheet's source map";

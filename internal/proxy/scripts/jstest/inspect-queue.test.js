@@ -192,6 +192,13 @@ const KINDS = [
     name: copy ? 'layout move with a copy' : 'layout move with CSS order',
     setup: async (t) => {
       t.win.eval(shipped('style-editor-ext-layout.js'));
+      if (copy) {
+        const proto = t.win.Element.prototype, original = proto.getBoundingClientRect;
+        proto.getBoundingClientRect = function() {
+          return this.hasAttribute("data-devtool-move-copy") ? new t.win.DOMRect(420,200,20,40) : original.call(this);
+        };
+        proto.getClientRects = function() { return [this.getBoundingClientRect()]; };
+      }
       if (!copy) {
         t.win.document.body.style.display = 'flex';
         // jsdom computes order but has no flex layout.

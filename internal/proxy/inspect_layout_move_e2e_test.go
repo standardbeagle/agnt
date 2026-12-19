@@ -188,3 +188,24 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	require.True(t, result.CopyLast)
 	require.Equal(t, []string{"one"}, result.Values)
 }
+
+func TestE2E_InspectCopyDropSlot(t *testing.T) {
+	page := `<!doctype html><style>.archive .item{display:none}div{height:40px}</style>
+<main><div id="item" class="item">Move</div></main>
+<section class="archive" id="target"><div id="first">First</div><div id="last">Last</div></section>`
+	ctx := startInspectFixture(t, 1280, 800, page, "item")
+	var ok bool
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async function() {
+	  var se=__i.cw().__devtool_style_editor, item=__i.page('item'), target=__i.page('target'), last=__i.page('last');
+	  se.open(item);
+	  var layout=await se._loadExtension('layout');
+	  if (layout.move(item,target,last) || se.getChanges().length || target.children.length!==2 ||
+	      !__i.panel().querySelector('[data-layout-notice]').textContent.includes('display:none')) return false;
+	  target.className='';
+	  if (!layout.move(item,target,last)) return false;
+	  var copy=target.querySelector('[data-devtool-move-copy]'), rect=copy.getBoundingClientRect();
+	  return rect.width>0 && rect.height>0 && copy.nextElementSibling===last &&
+	    rect.top>=__i.page('first').getBoundingClientRect().bottom && rect.bottom<=last.getBoundingClientRect().top;
+	})()`, &ok, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })))
+	require.True(t, ok)
+}

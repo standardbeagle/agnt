@@ -6932,7 +6932,7 @@
 
   // A source probe can omit several previews without reordering declarations
   // or changing the editor's ledger.
-  function flushScoped(skipOid, omitted) {
+  function flushScoped(omissions) {
     var el = document.getElementById(SCOPED_STYLE_ID);
     if (!el) {
       el = document.createElement('style');
@@ -6942,10 +6942,11 @@
     var css = '';
     for (var oid in scopedRules) {
       var byScope = scopedRules[oid];
+      var omitted = omissions && omissions.get(oid);
       for (var label in byScope) {
         var body = '';
         for (var prop in byScope[label]) {
-          if (oid === skipOid && omitted.some(function(ch) { return label === ch.scope && prop === ch.property; })) continue;
+          if (omitted && omitted.some(function(ch) { return label === ch.scope && prop === ch.property; })) continue;
           body += prop + ': ' + byScope[label][prop] + ' !important; ';
         }
         if (!body) continue;
@@ -21059,7 +21060,9 @@
     hint.textContent = m.file ? '→ ' + m.file.split('/').pop() + ':' + m.line :
       m.to || m.add ? '→ class ' + (m.to || m.add) : 'unmapped';
     if (width) hint.textContent = width + (changes[0].sourceMap ? ' · ' + hint.textContent : '');
-    hint.title = m.reason || m.file || hint.textContent;
+    hint.title = m.nestedLine ? m.file + ':' + m.line +
+      ' (nested rule; the selector in source is written relative to its parent) ' + m.nestedLine :
+      m.reason || m.file || hint.textContent;
     hint.dataset.previousWrap = row.style.flexWrap;
     row.style.flexWrap = 'wrap';
     row.appendChild(hint);

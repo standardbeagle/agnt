@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { bootLayout, shipped } from './load-bundle.js';
+import { bootLayout, shipped, stubMoveRects } from './load-bundle.js';
 
 let rt;
 afterEach(() => {
@@ -10,6 +10,7 @@ afterEach(() => {
 
 async function open() {
   rt = bootLayout('<body><main id="list"><div id="a">A</div> <!-- gap --><div id="b">B</div></main><section id="target"></section><img id="void"></body>');
+  stubMoveRects(rt.win);
   const { se, el } = rt;
   se.open(el('a'));
   const layout = await se._loadExtension('layout');
@@ -105,6 +106,7 @@ it('isolates form controls, id references and media in a copy', async () => {
 
 it('keeps a copied radio out of the original group and form even at the root', async () => {
   rt = bootLayout('<form id="f"><input id="r" type="radio" name="choice" value="one" checked><span>Next</span></form>');
+  stubMoveRects(rt.win);
   const { win, el, se } = rt;
   se.open(el('r'));
   const layout = await se._loadExtension('layout');
@@ -133,6 +135,7 @@ it.each(['destination', 'anchor'])('refuses redo after a change to the %s', asyn
 
 it('prefers the left gutter to a heading above a wide selection', async () => {
   rt = bootLayout('<h2 id="title">Heading</h2><span id="a">Badge</span>');
+  stubMoveRects(rt.win);
   rt.el('title').getBoundingClientRect = () => new rt.win.DOMRect(70, 60, 930, 40);
   rt.el('a').getBoundingClientRect = () => new rt.win.DOMRect(70, 100, 930, 16);
   rt.se.open(rt.el('a'));
@@ -336,6 +339,7 @@ it.each([
 
 it('supports the first grip gesture across registration and cancels with Escape', async () => {
   rt = bootLayout('<main><div id="a">A</div><div id="b">B</div></main>', false);
+  stubMoveRects(rt.win);
   const { win, se, root, el } = rt;
   const grip = () => root.querySelector('[data-layout-move-grip]');
   const pointer = (target, type, y) => target.dispatchEvent(new win.MouseEvent(type, {
@@ -391,12 +395,15 @@ it('supports the first grip gesture across registration and cancels with Escape'
 
 it('anchors the outline, grip, palette, handles and box model to the visible copy', async () => {
   rt = bootLayout('<main id="list"><div id="a">A</div><div>B</div></main>');
+  stubMoveRects(rt.win);
   const { win, se, el, root } = rt;
   win.eval(shipped('palette.js'));
   win.eval(shipped('transform.js'));
   win.document.head.appendChild(win.document.createElement('style')).textContent =
     '[data-devtool-move-copy]{width:130px;height:56px}';
   const a = el('a');
+  a.getBoundingClientRect = () => new win.DOMRect();
+  a.getClientRects = () => [];
   const rect = { left: 80, top: 220, width: 130, height: 56, right: 210, bottom: 276 };
   const getRect = win.Element.prototype.getBoundingClientRect;
   win.Element.prototype.getBoundingClientRect = function() {
@@ -469,6 +476,7 @@ it('shares scoped and resize rules but resolves an oid only to the original', as
 
 it('opens the shadow editor after a move and probes only the visible copy', async () => {
   rt = bootLayout('<main id="list"><div id="a" style="box-shadow:none;color:rgb(10,20,30)">A</div><div>B</div></main>');
+  stubMoveRects(rt.win);
   const { win, root, se, el } = rt;
   const a = el('a'), parent = el('list');
   a.getClientRects = () => a.hasAttribute('data-devtool-move-source') ? [] : [{}];
@@ -757,4 +765,123 @@ it('checks a stale move before observer delivery without losing a valid edit', a
   win.__devtool_toast = {show:vi.fn()};
   expect(se.undo()).toBe(true);
   expect(win.__devtool_toast.show).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['.archive .item{display:none}', 'display:none'],
+  ['[inert]{visibility:hidden}', 'visibility:hidden'],
+  ['[aria-hidden]{opacity:0}', 'opacity:0'],
+  ['.archive{opacity:0}', 'an ancestor has opacity:0']
+])('rolls back an invisible copy under %s', async (css, reason) => {
+  const {win,layout,a,el,se,root} = await open();
+  a.className = 'item';
+  el('target').className = 'archive';
+  win.document.head.appendChild(win.document.createElement('style')).textContent = css;
+  expect(layout.move(a,el('target'),null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('copy would not be visible at the drop position because');
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain(reason);
+  expect(se.getChanges()).toEqual([]);
+  expect(a.hasAttribute('data-devtool-move-source')).toBe(false);
+  expect(el('target').children).toHaveLength(0);
+});
+
+it.each(['zero','before','after','document'])('refuses a copy outside its slot (%s)', async mode => {
+  const {win,layout,a,el,root} = await open();
+  const target = el('target');
+  target.innerHTML = '<div></div><div></div>';
+  const insert = target.insertBefore;
+  target.insertBefore = function(node,anchor) {
+    if (mode === 'zero') node.getClientRects = () => [{width:0,height:1}];
+    if (mode === 'before' || mode === 'after') node.getBoundingClientRect = () =>
+      new win.DOMRect(0,mode === 'before' ? -100 : 300,80,30);
+    return insert.call(this,node,mode === 'document' ? null : anchor);
+  };
+  expect(layout.move(a,target,target.lastChild)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain(
+    mode === 'zero' ? 'non-empty' : mode === 'document' ? 'document neighbours' : 'visual order');
+});
+
+it('rechecks visibility on redo and rebuild', async () => {
+  const {win,layout,a,parent,se,root} = await open();
+  const style = win.document.head.appendChild(win.document.createElement('style'));
+  expect(layout.move(a,parent,null)).toBe(true);
+  se.undo();
+  style.textContent = '[inert]{display:none}';
+  se.redo();
+  expect(se.getChanges()).toEqual([]);
+  style.textContent = '[inert].gone{display:none}';
+  expect(layout.move(a,parent,null)).toBe(true);
+  a.className = 'gone';
+  await new Promise(resolve => win.requestAnimationFrame(resolve));
+  expect(parent.querySelector('[inert]')).toBeNull();
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('display:none');
+  expect(se.getChanges()).toHaveLength(1);
+});
+
+it('preserves media layout and refuses a mismatched placeholder', async () => {
+  const {win,layout,a,parent,se,root} = await open();
+  a.innerHTML = '<img style="display:inline-block;margin:3px;box-sizing:border-box;flex:2 1 10px;align-self:end;order:2;grid-row-start:3">';
+  expect(layout.move(a,parent,null)).toBe(true);
+  const box = parent.lastChild.firstChild;
+  for (const key of ['display','margin-left','box-sizing','flex-grow','flex-basis','align-self','order','grid-row-start']) {
+    expect(box.style.getPropertyValue(key),key).toBe(win.getComputedStyle(a.firstChild).getPropertyValue(key));
+  }
+  se.undo();
+  const original = win.Element.prototype.getBoundingClientRect;
+  win.Element.prototype.getBoundingClientRect = function() {
+    return this.style?.outline?.includes('dashed') ? new win.DOMRect(0,0,1,1) : original.call(this);
+  };
+  expect(layout.move(a,parent,null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('preserve its size');
+});
+
+it('checks a hidden order preview even when the neighbour crossing succeeded', async () => {
+  const {win,layout,a,b,parent,root} = await open();
+  parent.style.display = 'flex';
+  a.style.opacity = '0';
+  a.getBoundingClientRect = () => new win.DOMRect(win.getComputedStyle(a).order === '1' ? 100 : 0,0,40,20);
+  b.getBoundingClientRect = () => new win.DOMRect(50,0,40,20);
+  expect(layout.move(a,parent,null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('opacity:0');
+  expect(win.document.querySelector('[data-devtool="layout-order"]')).toBeNull();
+});
+
+it('refuses a copy outside an otherwise empty destination', async () => {
+  const {win,layout,a,el,root} = await open();
+  el('target').getBoundingClientRect = () => new win.DOMRect(500,500,100,100);
+  expect(layout.move(a,el('target'),null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('does not intersect');
+});
+
+it('detects an overridden media participation property', async () => {
+  const {win,layout,a,parent,root} = await open();
+  a.innerHTML = '<img style="order:3">';
+  const computed = win.getComputedStyle;
+  win.getComputedStyle = (node, pseudo) => {
+    const style = computed(node,pseudo);
+    if (node.style?.outline?.includes('dashed')) {
+      return { getPropertyValue: key => key === 'order' ? '5' : style.getPropertyValue(key) };
+    }
+    return style;
+  };
+  expect(layout.move(a,parent,null)).toBe(false);
+  expect(root.querySelector('[data-layout-notice]').textContent).toContain('preserve order');
+});
+
+it('accepts a copy that wraps onto the next line of a horizontal list', async () => {
+  const {win,layout,a,el} = await open();
+  const target = el('target');
+  target.style.cssText = 'display:flex;flex-wrap:wrap';
+  target.innerHTML = '<div></div><div></div>';
+  // Two items fill the first line; the copy wraps under them.
+  const [x, y] = target.children;
+  x.getBoundingClientRect = () => new win.DOMRect(0, 0, 80, 30);
+  y.getBoundingClientRect = () => new win.DOMRect(90, 0, 80, 30);
+  const insert = target.insertBefore;
+  target.insertBefore = function(node, anchor) {
+    node.getBoundingClientRect = () => new win.DOMRect(0, 40, 80, 30);
+    node.getClientRects = () => [node.getBoundingClientRect()];
+    return insert.call(this, node, anchor);
+  };
+  expect(layout.move(a, target, null)).toBe(true);
 });

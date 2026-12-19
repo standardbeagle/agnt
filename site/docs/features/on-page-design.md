@@ -433,6 +433,12 @@ Inspect queues nothing when it can’t show the move accurately.
 - Inspect also refuses copies with local SVG definitions or references
   such as `<use href="#icon">` that depend on those IDs.
 
+Inspect checks that the preview is visible between its neighbours, including
+after redo. Media placeholders must keep their size and layout properties.
+If a destination style hides the copy or moves it out of place, Inspect
+restores the original and tells you why. If a later edit breaks the preview,
+the move stays queued and Inspect tells you the preview ended.
+
 The outline, grip, quick palette, resize handles and box model follow the
 copy. Keep editing the selected element to see your changes at its new
 position. A copy preview allows one move at a time in each affected list,
@@ -603,8 +609,9 @@ Inspect reads the full selector or selector list even if the mapped column
 lands in the middle. Inspect counts matches inside the same sequence of
 `@media`, `@container`, `@supports` and `@layer` blocks, allowing different
 spacing around combinators and commas. It reports the count if there isn't exactly one match.
-A source selector inside another style rule stays unmapped even without
-`&`, because the map alone cannot tell Inspect the full selector.
+For nested SCSS and Less rules, Inspect shows the mapped file and line.
+When the map includes source text, it quotes the original line and explains
+that the selector is relative to its parent.
 Inspect cannot match equivalent media queries written differently.
 In Vite, set `css.devSourcemap` to `true` in your development configuration.
 
@@ -614,10 +621,10 @@ why. Your AI gets the same explanation with the edit.
 
 ## Limits
 
-- Inspect checks up to 200 nodes to verify a class swap. Larger comparisons
-  leave the edit unmapped.
-- Nested source selectors and selectors that repeat in the same context
-  in a generated stylesheet stay unmapped.
+- At Attach, Inspect also tries class changes on different elements together.
+  If they interact, the explanation names the elements checked. The combined
+  check covers up to 200 distinct nodes. Larger comparisons stay unmapped.
+- Selectors that repeat in the same context in a generated stylesheet stay unmapped.
 - Inspect refuses copy previews for custom elements, including any inside
   the moved element. Creating a copy could run their code.
 - If an editor fails to load, try again. Reload the page if it keeps failing.

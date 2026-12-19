@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it } from 'vitest';
-import { bootLayout } from './load-bundle.js';
+import { bootLayout, stubMoveRects } from './load-bundle.js';
 
 let rt;
 afterEach(() => {
@@ -14,6 +14,8 @@ const key = (node, key, altKey = false) => node.dispatchEvent(new rt.win.Keyboar
 
 async function open(extra = '') {
   rt = bootLayout('<body><aside id="unrelated"></aside><main><div id="a" class="one two three"><p id="b"><i id="c">Text</i></p></div><div id="d">Hello</div><div id="__devtool-test"></div><div data-devtool-test>omit</div>' + extra + '</main></body>');
+  // Moves prove the copy renders at its slot; jsdom has no layout.
+  stubMoveRects(rt.win);
   rt.se.open(rt.el('a'));
   toggle();
   await Promise.resolve();

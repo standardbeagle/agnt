@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { bootLayout, shipped } from './load-bundle.js';
+import { bootLayout, shipped, stubMoveRects } from './load-bundle.js';
 
 let rt;
 afterEach(() => rt.close());
@@ -220,6 +220,7 @@ it('draws the areas overlay at the copy after moving a grid', async () => {
   const dest = rt.win.document.body.appendChild(rt.win.document.createElement('section'));
   rt.win.eval(shipped('style-editor-ext-layout.js'));
   const layout = await rt.se._loadExtension('layout');
+  stubMoveRects(rt.win);
   expect(layout.move(grid, dest, null)).toBe(true);
   const copy = dest.firstChild;
   grid.getClientRects = () => [];

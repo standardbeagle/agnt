@@ -948,7 +948,9 @@ The grip minimises overlap with siblings and text-bearing elements sampled at th
 2. For every other move, insert a copy at the drop point and hide the original in place. Any script can manage the list, even when no framework markers are present. Framework detection only informs the request. Name a detected framework and ask to “move it where the component renders this list (for a list rendered from data, such as .map() or v-for, reorder the data)”. Otherwise say “The preview showed a copy at the new place; the page itself was not rearranged.”
 3. Before either an order or a copy preview, walk readable CSS rules. CSS order leaves the DOM sequence intact and a hidden original still counts for selectors. Refuse and name the first structural selector matching any child of either parent, including the moved element. Check child and type positions (first, last, only, nth and nth-last), `:empty`, `:has()`, and sibling combinators `+` and `~`. For a copy, also refuse matching selectors that depend on an ID in the subtree or form control states (`:disabled`, `:enabled`, `:checked`, `:default`, `:required`, `:optional`, `:read-only`, `:read-write`, `:placeholder-shown`, `:indeterminate`). Name the first selector and count the rest. Also refuse local SVG definitions and references such as `<use href="#icon">` that depend on renamed IDs. Queue nothing on refusal.
 4. Before cloning, refuse any element with a hyphen in its tag name, including the moved root. Show “This element contains `<my-widget>`, whose own code would run for a preview copy; nothing was queued.” This check applies only to copies.
-5. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace images, iframes, video, audio, objects, embeds and canvases with empty, dashed blocks of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
+5. Mark the copy `data-devtool-move-copy`, `aria-hidden="true"` and `inert`. Rename IDs to `data-devtool-id`, remove ID references and autofocus, and disable form controls and fieldsets after stripping their names and form associations. Replace images, iframes, video, audio, objects, embeds and canvases with empty, dashed placeholders of the same rendered size. Hide the original with a preview stylesheet applying `display: none !important` to `[data-devtool-move-source]`. Leave its position and inline styles untouched.
+
+6. On insertion, rebuild and redo, require a non-empty client rectangle. Reject hidden or collapsed visibility, zero opacity and display none on the preview or any ancestor. Check the recorded document neighbours for copies and the visual slot between adjacent boxes for both preview techniques. Preserve media display, margins, box sizing, alignment, flex factors, grid placement and order from before hiding the original. Verify computed values and dimensions after insertion. On failure restore the page and explain the first failed check. A failed rebuild retires the preview and keeps the queued request.
 
 The original stays selected and owns the edit history. During a copy preview the selection outline, grip, quick palette, transform handles and box model follow the copy. Visual editors probe the copy. Mirror the original's inline style, styling oid and forced state immediately. Watch the original subtree for text, attribute and child changes. Cache media sizes by original node before hiding it. Reuse those sizes on rebuild and end the preview if an unmeasured media node appears. Recheck the copy restrictions and rebuild the sanitized copy at most once per animation frame. If a change makes the copy unsafe, end the preview with the same notice as a list re-render. The shared oid lets scoped edits and resize rules style both nodes. Page lookups exclude the copy and its descendants.
 
@@ -1098,6 +1100,10 @@ task, read computed properties again and restore the exact class and style
 attribute strings and scoped previews before paint. Page MutationObservers
 see the class changes. A joint mismatch marks every proposal for that element
 unmapped and names the first differing node and property.
+At Attach, also apply every proposed class change across elements together.
+Compare the union of those neighbourhoods, counting shared nodes once toward
+the 200-node limit. Omit all affected scoped previews in one stylesheet update.
+A failure marks the batch unmapped and names the elements checked together.
 Require identical computed styles. Report the first difference and the winning
 selector when the CSSOM identifies it, for example
 `unmapped: swapping p-4 → p-6 would not reproduce the preview (padding-top would be 8px; .p-2 wins)`.
@@ -1132,15 +1138,14 @@ mapping at the rule on that line”.
 
 Join `sourceRoot` and the named source, stripping only a `webpack://<name>/`
 prefix and leading `./`. Report one-based `line` and `column`. Read the
-original `selector` or selector list by scanning back from that position to
-the previous `{`, `}`, `;` or file start and forward to the opening brace in
-`sourcesContent`. Ignore block comments, line comments in SCSS and Less, and
-delimiters inside quoted strings. Preserve quoted selector values. Refuse
-empty selectors or text that crosses a rule boundary or includes a nesting
-reference. Scan the enclosing blocks at the mapped position too. Any enclosing
-style rule makes the selector dependent on its parent, even without `&`.
-Report, for example, `unmapped: .title is nested inside .card in src/x.module.scss; its full selector cannot be read from the source map`.
-A different selector in a `.module.css`, `.module.scss`,
+original `selector` or selector list from the block at the mapped position
+in `sourcesContent`. Ignore comments and delimiters in strings. For a rule
+inside another style rule, including an implicit descendant, `&:hover` or
+a nested `@media`, keep the mapped location and the exact original line in
+`nestedLine`. Both formatters show `file:line` and “nested rule; the selector
+in source is written relative to its parent”. Never expand that selector.
+Refuse a position outside a rule block. For a top-level rule,
+a different selector in a `.module.css`, `.module.scss`,
 `.module.sass` or `.module.less` file gives `module` with the generated selector
 in `generated`. Other locations give `sourcemap`. Without original content,
 classify by filename and omit the selector (“selector not in the map”).

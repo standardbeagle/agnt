@@ -166,7 +166,11 @@
 
     var gridReason = 'These grid items are placed with grid-row/grid-column (or named areas); document order does not move them. Edit their placement (Grid areas, or the grid-column row) instead; nothing was queued.';
 
-    function standIn(el, sizes, capture) {
+    var participation = ['display', 'box-sizing', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+      'flex-grow', 'flex-shrink', 'flex-basis', 'align-self', 'justify-self', 'order',
+      'grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end', 'vertical-align'];
+
+    function standIn(el, sizes, capture, boxes) {
       // Build in a template's inert document so media cannot start loading
       // while we remove it, even before the copy reaches the page.
       var staging = document.createElement('template').content.ownerDocument;
@@ -175,14 +179,24 @@
       var originals = el.querySelectorAll(media);
       var measured = el.matches(media) ? [el] : originals;
       for (var i = 0; i < measured.length; i++) {
-        if (capture) sizes.set(measured[i], measured[i].getBoundingClientRect());
-        else if (!sizes.has(measured[i])) return null;
+        if (capture) {
+          var css = getComputedStyle(measured[i]), props = {};
+          participation.forEach(function(key) {
+            var value = css.getPropertyValue(key);
+            props[key] = value === '0' && key.indexOf('margin-') === 0 ? '0px' : value;
+          });
+          sizes.set(measured[i], { rect: measured[i].getBoundingClientRect(), props: props });
+        } else if (!sizes.has(measured[i])) return null;
       }
       function placeholder(original) {
         var box = staging.createElement('div');
-        var rect = sizes.get(original);
-        box.style.cssText = 'display:block;box-sizing:border-box;outline:1px dashed #cbd5e1;width:' +
+        var saved = sizes.get(original), rect = saved.rect;
+        box.style.cssText = 'outline:1px dashed #cbd5e1;padding:0;border:0;width:' +
           rect.width + 'px;height:' + rect.height + 'px';
+        participation.forEach(function(key) {
+          if (saved.props[key]) box.style.setProperty(key, saved.props[key]);
+        });
+        boxes.push({ node: box, saved: saved });
         if (original.id) box.id = original.id;
         return box;
       }
@@ -268,7 +282,7 @@
 
     // before is the target sibling, or null to append. Keep node references
     // in the callbacks only.
-    function move(el, parent, before) {
+    function move(el, parent, before, dropAcross) {
       var old = el.parentElement;
       var order = old === parent && !!old && ordered(old);
       if (!allowed(el, parent)) return false;
@@ -335,9 +349,75 @@
           preview.remove();
         }
       }
+      function slotProblem(node, boxes) {
+        for (var ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+          var css = getComputedStyle(ancestor);
+          var subject = ancestor === node ? 'it' : 'an ancestor';
+          if (css.display === 'none') return subject + ' has display:none';
+          if (/^(hidden|collapse)$/.test(css.visibility)) return subject + ' has visibility:' + css.visibility;
+          if (css.opacity && Number(css.opacity) === 0) return subject + ' has opacity:0';
+        }
+        if (!Array.prototype.some.call(node.getClientRects(), function(r) {
+          return r.width > 0 && r.height > 0;
+        })) return 'it has no non-empty client rectangle';
+        for (var i = 0; i < boxes.length; i++) {
+          var item = boxes[i], actual = getComputedStyle(item.node), saved = item.saved;
+          for (var k = 0; k < participation.length; k++) {
+            var key = participation[k];
+            if (saved.props[key] && actual.getPropertyValue(key) !== saved.props[key]) {
+              return 'the media placeholder cannot preserve ' + key;
+            }
+          }
+          var size = item.node.getBoundingClientRect();
+          if (size.width !== saved.rect.width || size.height !== saved.rect.height) {
+            return 'the media placeholder cannot preserve its size';
+          }
+        }
+        // CSS order leaves the DOM intact. Copies must occupy the actual
+        // insertion slot, ignoring the hidden original and instrumentation.
+        if (!order) {
+          var sequence = Array.prototype.filter.call(parent.children, function(child) {
+            return child === node || (child !== el && !marked(child));
+          });
+          if (sequence[index] !== node || sequence[index - 1] !== list[index - 1] ||
+              sequence[index + 1] !== list[index + 1]) return 'its document neighbours changed';
+        }
+        var layout = getComputedStyle(parent), rect = node.getBoundingClientRect();
+        if (list.length === 1) {
+          var bounds = parent.getBoundingClientRect();
+          if (!(rect.left < bounds.right && rect.right > bounds.left && rect.top < bounds.bottom && rect.bottom > bounds.top)) {
+            return 'its box does not intersect the destination';
+          }
+        }
+        var across = dropAcross === undefined ? horizontal(parent, node) : dropAcross;
+        var reverse = /flex$/.test(layout.display) && /reverse$/.test(layout.flexDirection);
+        if (across && layout.direction === 'rtl') reverse = !reverse;
+        for (var step = -1; step <= 1; step += 2) {
+          var neighbour = list[index + step];
+          if (!neighbour) continue;
+          var other = neighbour.getBoundingClientRect();
+          if (!(other.width > 0 && other.height > 0)) return 'a neighbouring item has no visible box';
+          var earlier = (step < 0) !== reverse ? other : rect;
+          var later = earlier === rect ? other : rect;
+          if (!inOrder(earlier, later, across)) {
+            return 'its box is out of visual order with ' + shortName(neighbour);
+          }
+        }
+        return '';
+      }
+      // Wrapped rows (flex-wrap, grid auto-placement) put a neighbour on
+      // another line: then line order decides. 1px absorbs sub-pixel layout.
+      function inOrder(earlier, later, across) {
+        if (!across) return earlier.bottom <= later.top + 1;
+        var sameLine = earlier.top < later.bottom - 1 && later.top < earlier.bottom - 1;
+        return sameLine ? earlier.right <= later.left + 1 : earlier.bottom <= later.top + 1;
+      }
+      function copyReason(problem) {
+        return 'The copy would not be visible at the drop position because ' + problem + '. ';
+      }
       function applyCopy() {
-        var sizes = new WeakMap();
-        copy = standIn(el, sizes, true);
+        var sizes = new WeakMap(), boxes = [];
+        copy = standIn(el, sizes, true, boxes);
         active = { source: el, copy: copy, old: old, parent: parent };
         copies.push(active);
         // Mirror editor styling inputs immediately. Keep the sanitized identity and inert
@@ -348,21 +428,24 @@
           if (value === null) copy.removeAttribute(name);
           else copy.setAttribute(name, value);
         }
-        function stale() {
+        function stale(problem) {
           endPreview();
           host.showNotice(content || host.panel(),
-            'The page re-rendered this list; the move is still queued but no longer previewed.');
+            (problem ? copyReason(problem) + 'The' : 'The page re-rendered this list; the') + ' move is still queued but no longer previewed.');
         }
         function rebuild() {
           rebuildFrame = null;
           if (!canPreview(el, parent, false, true)) return stale();
-          var fresh = standIn(el, sizes, false);
+          boxes = [];
+          var fresh = standIn(el, sizes, false, boxes);
           if (!fresh) return stale();
           // Our replacement must not invalidate the destination list.
           observer.disconnect();
           parent.replaceChild(fresh, copy);
           active.copy = copy = fresh;
           observe();
+          var problem = slotProblem(copy, boxes);
+          if (problem) return stale(problem);
           host.previewChanged(el);
         }
         observer = new MutationObserver(function(records) {
@@ -379,7 +462,11 @@
               rebuildFrame = window.requestAnimationFrame(rebuild);
             }
           }
-          if (edited) host.previewChanged(el);
+          if (edited) {
+            var problem = slotProblem(copy, boxes);
+            if (problem) return stale(problem);
+            host.previewChanged(el);
+          }
         });
         function watch(node) {
           for (; node; node = node.parentNode) observer.observe(node, { childList: true });
@@ -400,6 +487,11 @@
         if (getComputedStyle(el).display !== 'none') {
           restore();
           return refuse('The page overrides the copy preview. Nothing was queued.');
+        }
+        var problem = slotProblem(copy, boxes);
+        if (problem) {
+          restore();
+          return refuse(copyReason(problem) + 'Nothing was queued.');
         }
         window.addEventListener('pagehide', endPreview);
         document.addEventListener('devtool:selection-change', selectionChanged);
@@ -442,6 +534,11 @@
         if ((start.left === end.left && start.top === end.top) || (!passed('left') && !passed('top'))) {
           restore();
           return refuse(grid ? gridReason : 'CSS order did not move this item relative to its neighbours; nothing was queued.');
+        }
+        var problem = slotProblem(el, []);
+        if (problem) {
+          restore();
+          return refuse('The order preview would not be visible at the drop position because ' + problem + '. Nothing was queued.');
         }
         return true;
       }
@@ -712,7 +809,7 @@
       var siblings = children(parent).filter(function(n) { return n !== el; });
       var before = after ? siblings[siblings.indexOf(target) + 1] || null : target;
       return {
-        parent: parent, before: before,
+        parent: parent, before: before, across: across,
         text: before ? 'before ' + dropName(before) : 'after ' + dropName(target) + ' (last)',
         x: across && far ? rect.right : rect.left, y: !across && far ? rect.bottom : rect.top,
         width: across ? 2 : rect.width, height: across ? rect.height : 2
@@ -768,7 +865,7 @@
         cancel();
         if (!line) return;
         if (!point) refuse('Choose a valid layout position. Nothing was queued.');
-        else move(el, point.parent, point.before);
+        else move(el, point.parent, point.before, point.across);
       }
       function cancel(e) {
         if (e && e.type === 'keydown' && e.key !== 'Escape') return;

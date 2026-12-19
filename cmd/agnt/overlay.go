@@ -725,19 +725,20 @@ type styleChange struct {
 
 // styleSourceMap mirrors the editor's sourceMap object (§11).
 type styleSourceMap struct {
-	Kind      string   `json:"kind"`
-	Framework string   `json:"framework"`
-	From      string   `json:"from"`
-	To        string   `json:"to"`
-	Add       string   `json:"add"`
-	Value     string   `json:"value"`
-	Reason    string   `json:"reason"`
-	File      string   `json:"file"`
-	Selector  string   `json:"selector"`
-	Generated string   `json:"generated"`
-	Line      int      `json:"line"`
-	Column    int      `json:"column"`
-	Classes   []string `json:"classes"`
+	Kind       string   `json:"kind"`
+	Framework  string   `json:"framework"`
+	From       string   `json:"from"`
+	To         string   `json:"to"`
+	Add        string   `json:"add"`
+	Value      string   `json:"value"`
+	Reason     string   `json:"reason"`
+	File       string   `json:"file"`
+	Selector   string   `json:"selector"`
+	Generated  string   `json:"generated"`
+	NestedLine string   `json:"nestedLine,omitempty"`
+	Line       int      `json:"line"`
+	Column     int      `json:"column"`
+	Classes    []string `json:"classes"`
 }
 
 type styleOverride struct {

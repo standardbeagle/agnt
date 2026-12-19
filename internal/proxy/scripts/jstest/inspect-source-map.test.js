@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { bootLayout, shipped } from './load-bundle.js';
+import { bootLayout, shipped, stubMoveRects } from './load-bundle.js';
 
 let rt;
 afterEach(() => {
@@ -388,10 +388,10 @@ it('matches serialized combinators and commas in the generated selector', async 
   expect(api.batch()({rule,property:'padding'})).toMatchObject({kind:'module',selector:'.primary'});
 });
 
-it.each(['.x{padding:2px}', '@layer utilities{.x{padding:2px}.p-6{padding:24px}}'])('refuses an implicit nested source selector in %s', async css => {
+it.each(['.x{padding:2px}', '@layer utilities{.x{padding:2px}.p-6{padding:24px}}'])('locates an implicit nested source selector in %s', async css => {
   const m = {...raw,sources:['x.module.scss'],sourcesContent:['.card { .title { color: red } }'],mappings:'AAAQ'};
   const {map} = await boot(sheet(inline(m),css));
-  expect(map()).toEqual({kind:'unmapped',reason:'.title is nested inside .card in src/x.module.scss; its full selector cannot be read from the source map'});
+  expect(map()).toMatchObject({kind:'sourcemap',selector:'.title',nestedLine:m.sourcesContent[0]});
 });
 
 it('cancels an oversized stylesheet stream without a content length', async () => {
@@ -768,6 +768,7 @@ it('compares percentages like for like without retiring a copy preview', async (
   list.appendChild(win.document.createElement('div'));
   se.open(el);
   const layout = await se._loadExtension('layout');
+  stubMoveRects(win);
   expect(layout.move(el,list,null)).toBe(true);
   const observer = new win.MutationObserver(() => {});
   observer.observe(list,{childList:true});
@@ -811,4 +812,61 @@ it('avoids placement at a mapped Tailwind directive without a layer or banner', 
   se.editProperty('padding','24px');
   await se.attachStyleEdits();
   expect(attached[0].placement).toContain("project's own CSS file");
+});
+
+it.each(['&:hover','.b','@media (min-width: 600px)'])('maps the nested SCSS line for %s', async selector => {
+  const line = '  '+selector+' {';
+  const m = {...raw,sources:['cards.scss'],sourcesContent:['.a {\n'+line+'\n padding:2px;\n }\n}']};
+  const media = selector.startsWith('@');
+  const css = media ? selector+'{\n.a{padding:2px}}' :
+    (selector === '.b' ? '.a .b' : '.a:hover')+'{padding:2px}';
+  if (media) m.mappings = ';AACE';
+  const {api,win} = await boot(sheet(inline(m),css));
+  const first = win.document.getElementById('css').sheet.cssRules[0];
+  const rule = media ? first.cssRules[0] : first;
+  expect(api.batch()({rule,property:'padding'})).toMatchObject({
+    kind:'sourcemap',file:'src/cards.scss',line:2,column:3,selector,nestedLine:line
+  });
+});
+
+it.each([true,false])('checks sibling swaps at Attach (interaction %s)', async interact => {
+  const rule = interact ? '[class~="p-6"] + [class~="m-6"]{opacity:.5}' : '';
+  const {se,el,attached,win} = await boot('/*! tailwindcss */'+pair+'.m-4{margin:16px}.m-6{margin:24px}</style><style>'+rule,'p-4');
+  const b = el.parentNode.appendChild(win.document.createElement('div'));
+  b.id = 'b';
+  b.className = 'm-4';
+  se.open(el);
+  se.editProperty('padding','24px');
+  se.setSelection([b]);
+  se.editProperty('margin','24px');
+  const before = [el.outerHTML,b.outerHTML];
+  await se.attachStyleEdits();
+  const maps = attached.flatMap(item => item.changes.map(ch => ch.sourceMap));
+  expect(maps).toHaveLength(2);
+  for (const m of maps) {
+    if (interact) expect(m).toMatchObject({kind:'unmapped',reason:expect.stringMatching(/together on #a, #b.*opacity/)});
+    else expect(m.kind,m.reason).toBe('class-swap');
+  }
+  expect([el.outerHTML,b.outerHTML]).toEqual(before);
+});
+
+it.each(['.a {}\n  $x: 2px;\n.b {}','.a {\n  &:hover {'])('refuses an unverified nested location in %s', async content => {
+  const {map} = await boot(sheet(inline({...raw,sources:['cards.less'],sourcesContent:[content]})));
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('original selector')});
+});
+
+it('applies the 200-node cap to the union of separate swap neighbourhoods', async () => {
+  const {api,el,se,win} = await boot('/*! tailwindcss */'+pair,'p-4');
+  const doc = win.document, other = el.cloneNode();
+  other.id = 'b';
+  const slots = [{},{}], prove = api.batch(true);
+  for (const [i,node] of [el,other].entries()) {
+    doc.body.appendChild(doc.createElement('section')).appendChild(node);
+    node.innerHTML = '<i></i>'.repeat(99);
+    const source = se.authoredSource(node,'padding','','inline');
+    node.style.padding = '24px';
+    prove({property:'padding',scope:'inline',current:'24px',source},node,slots[i]);
+  }
+  prove.prove();
+  for (const slot of slots) expect(slot.reason).toContain('202 nodes');
 });

@@ -14,6 +14,8 @@
      "sourceMap":{"kind":"module","file":"src/components/Button.module.css","line":12,"column":3,"selector":".primary","generated":".Button_primary__a1b2c"}},
     {"property":"width","original":"20px","current":"40px","source":{"selector":".card","value":"20px","shared":3},
      "sourceMap":{"kind":"sourcemap","file":"src/styles/cards.scss","line":40,"column":1,"selector":".card"}},
+    {"property":"opacity","original":"1","current":"0.5",
+     "sourceMap":{"kind":"sourcemap","file":"src/cards.scss","line":8,"column":3,"selector":"&:hover","nestedLine":"  &:hover {"}},
     {"property":"height","original":"auto","current":"40px",
      "sourceMap":{"kind":"unmapped","reason":"the stylesheet is on another origin"}},
     {"property":"gap","original":"0px","current":"8px",
