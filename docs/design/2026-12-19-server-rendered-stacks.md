@@ -1400,6 +1400,9 @@ is zero.
 5. **D5, WordPress test theme:** kept in this repository with its own
    GPL-2.0-or-later `LICENSE` file, in its own directory; test data, never
    built into agnt.
+   The dev mu-plugin that agnt prints (`internal/provenance/wpplugin`) is
+   MIT, decided 2026-12-19: MIT is GPL-compatible, which is what WordPress
+   asks of plugins, and it keeps GPL code out of the Apache-2.0 binary.
 6. **D6, hint actions:** **Copy**, **Dismiss** and **Ask AI to add it**,
    which drafts the request for the AI. agnt edits nothing itself.
 7. **D7:** all of this is free.

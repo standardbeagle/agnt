@@ -1,4 +1,4 @@
-// Package wpplugin distributes the separate GPL WordPress mu-plugin.
+// Package wpplugin distributes the WordPress mu-plugin (MIT, which is GPL-compatible as WordPress requires).
 package wpplugin
 
 import _ "embed"
