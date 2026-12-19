@@ -159,7 +159,12 @@ it('keeps disabled functions when undoing an adjustment after Attach', async () 
   await t.open();
   expect(t.q('[data-filter-on=false]')).toBeTruthy();
   expect(t.q('[data-filter-field=sepia]').value).toBe('30');
-  expect(t.change()).toBeUndefined();
+  expect(t.el.style.filter).toBe('sepia(30%)');
+  expect(t.se.getChanges()).toMatchObject([{
+    kind: 'revert', property: 'filter', original: 'sepia(40%)', current: 'sepia(30%)',
+  }]);
+  t.q('[data-filter-toggle]').click();
+  expect(t.el.style.filter).toBe('blur(2px) sepia(30%)');
 });
 
 it('refuses an adjustment when the preview path stops working', async () => {
