@@ -40,6 +40,41 @@ func TestE2E_Inspect_RedesignCard(t *testing.T) {
  })()`, nil)))
 }
 
+func TestE2E_Inspect_RedesignHandoff(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, `<!doctype html><style>
+ article {width:320px}
+ .title {color:blue}
+ .desc {font-weight:bold}
+ </style><main><article id="card"><h2 class="title">Orders</h2><p class="desc">Pending</p></article></main>`, "card")
+	var changes []string
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`(function(){
+ var w=__i.cw();
+ w.__devtool_style_editor.open(__i.page('card'));
+ __i.panel().querySelector('#__devtool-style-redesign-btn').click();
+ window.props=function(){return w.document.querySelector('[data-agnt-board]').shadowRoot};
+ })()`, nil),
+		cdp.Poll(`!!__i.cw().document.getElementById('__devtool-board-spot')`, nil),
+		cdp.Evaluate(`(function(){
+ var b=__i.cw().__devtool_board;
+ b.select(b.current().root.children[0].id);
+ })()`, nil),
+		cdp.Poll(`!!props().querySelector('[data-board-inspect] input[aria-label=color]')`, nil),
+		cdp.Evaluate(`(function(){
+ var w=__i.cw(), b=w.__devtool_board;
+ var field=props().querySelector('[data-board-inspect] input[aria-label=color]');
+ field.value='#123456';
+ field.dispatchEvent(new w.Event('change',{bubbles:true}));
+ Array.from(props().querySelectorAll('.insp button')).find(function(btn){return btn.textContent==='↓ Down'}).click();
+ var doc=b.current();
+ if (doc.root.children[1].tag!=='h2' || w.getComputedStyle(__i.page('card').firstChild).color!=='rgb(0, 0, 255)') return [];
+ return b.buildRequest(doc,['card.html','card.json']).split('\n').filter(function(line){return line.startsWith('- ')});
+ })()`, &changes)))
+	require.Len(t, changes, 2)
+	require.Regexp(t, `^- s2 \| ".+" classes \["title"\] rules .*"\.title" @ unmapped.* \| moved s1\[0\] → s1\[1\], base color "rgb\(0, 0, 255\)" → "#123456"$`, changes[0])
+	require.Regexp(t, `^- s4 \| ".+" classes \["desc"\] rules .*"\.desc" @ unmapped.* \| moved s1\[1\] → s1\[0\]$`, changes[1])
+}
+
 func TestE2E_Inspect_RedesignContent(t *testing.T) {
 	project := t.TempDir()
 	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="

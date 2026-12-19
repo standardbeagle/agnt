@@ -79,6 +79,8 @@ Select a card or section in Inspect and choose **Design ▾ › Redesign this el
 
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The copy shows one window width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
 
+Select one item and look for **Editing the redesign board** in Properties. Expand a group to edit colour, typography, spacing, borders, size, flex or grid. The fields show the board values at the current breakpoint. Clear a field to remove its declaration at that width. Undo and redo work on the board. Live stylesheets and rule edits are disabled here.
+
 Double-click text in the copy or select it and press **Enter**. Select words and use the inline toolbar for bold, italic or a link. Links accept HTTP, HTTPS and relative paths. Use the list buttons, cycle heading levels or insert a line break. Pasting keeps basic formatting and strips scripts and inline styles.
 
 | Action | Shortcut |
@@ -92,6 +94,10 @@ Double-click text in the copy or select it and press **Enter**. Select words and
 On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also finishes the edit. Undo restores the whole session in one step. If a block contains images or other sections, choose the text itself.
 
 Select an image and choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
+
+**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. A matched rule shows its file and line when available. **Unmapped** means the original location could not be verified. Review captured page content before sharing.
+
+The request asks your AI to use the HTML as a visual reference and update the existing components, keeping behaviour, translation keys, Link components and design tokens. Press **Send** when ready.
 
 Choose **Full screen** or close the board to reveal the original. **Save** keeps the design in your project. **Send to AI** prepares a request to update the existing component while keeping its behaviour. Review the captured content before sharing it.
 
