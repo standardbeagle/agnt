@@ -36,6 +36,14 @@ and whole-site crawling. Install Chrome or Chromium on the daemon host.
 
 ## Build it
 
+> **Before crawling** use a local test app with disposable data. Chrome
+> starts signed out and may see only the sign-in page on protected routes.
+> Page loads are guarded, but same-origin GET handlers and WebSockets can
+> change server data. State changes run with the network sealed. The
+> [local library](#limits) keeps readings and screenshots. A `no_shots: true`
+> crawl removes stored images. State checks allow 64 renders per family
+> and 600 per crawl. Kiln took about 140 seconds for 125 checks.
+
 With your dev server running behind an agnt proxy, ask your AI assistant:
 
 > Build the design library for this app.
@@ -84,7 +92,7 @@ design_library {action: "status"}
 design_library {action: "states", family: "button"}
 ```
 
-State checks can exceed the default 120-second wait. Allow enough time or
+State checks can exceed the default 300-second wait. Allow enough time or
 poll status until the crawl stops. Open **Components → Matrix** to see
 which core states were checked on real variants. Open **How we counted**
 for possible states. These include synthetic combinations of modifiers,
@@ -98,7 +106,11 @@ combinations.
 
 After a fix, call `design_library {action: "recheck", finding: ["id1", "id2"]}`
 with the IDs from your findings. The `recheck` block describes the checks
-repeated. `family_findings` lists remaining issues in those families.
+repeated and their before and after measurements. `recheck.not_rechecked`
+explains omissions. `findings` lists open issues in the selected `scope`.
+Use `detail: "fix"` on `states` for concise findings. Citations refer to
+served CSS. For bundled styles or Tailwind, search for the selector or
+declaration in your project. agnt does not resolve source maps.
 
 ## Export DESIGN.md
 
