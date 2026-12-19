@@ -1,0 +1,1 @@
+  markup: template wp-content/themes/acme/single.php, inferred from the template hierarchy; a plugin can change it through template_include. Element likely in wp-content/themes/acme/parts/card.php:9 (text match, 1 of 1)

@@ -1,0 +1,30 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "file": {
+      "status": "candidates",
+      "method": "text-match",
+      "reason": "text match in template files; likely; confirm before editing",
+      "items": [
+        {
+          "path": "parts/card.php",
+          "line": 14,
+          "score": 5
+        },
+        {
+          "path": "parts/teaser.php",
+          "line": 6,
+          "score": 5
+        }
+      ],
+      "count": 2,
+      "search": {
+        "complete": true,
+        "searched": 8,
+        "total": 8
+      }
+    }
+  }
+}

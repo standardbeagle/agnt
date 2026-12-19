@@ -84,6 +84,8 @@ var designComponents = []depLabel{
 
 func frameworkLabel(fw string) string {
 	switch fw {
+	case "wordpress":
+		return "WordPress"
 	case "rails":
 		return "Ruby on Rails"
 	case "django":

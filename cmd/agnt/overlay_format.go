@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/overlay"
+	"github.com/standardbeagle/agnt/internal/provenance"
 )
 
 // formatProxyEventText dispatches a proxy event to the appropriate formatter
@@ -263,7 +265,18 @@ func panelBodyBlocks(proxyID, pageURL, message string, auditReports []string, at
 	}
 
 	blocks := []string{b.String()}
+	hintShown := false
 	for _, att := range attachments {
+		// Print the page hint once without changing the attachment records.
+		if markup, ok := att.RawData["markup"].(map[string]interface{}); ok && markup["hint"] != nil {
+			if hintShown {
+				att.RawData = maps.Clone(att.RawData)
+				markup = maps.Clone(markup)
+				delete(markup, "hint")
+				att.RawData["markup"] = markup
+			}
+			hintShown = true
+		}
 		b.Reset()
 		switch att.Type {
 		case "screenshot":
@@ -284,6 +297,7 @@ func panelBodyBlocks(proxyID, pageURL, message string, auditReports []string, at
 		case "element":
 			b.WriteString("\nelement: " + att.Selector + "\n")
 			formatElementMeta(&b, att)
+			writeProvenance(&b, att)
 
 		case "sketch":
 			b.WriteString("\nsketch: ")
@@ -1459,6 +1473,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 	} else if el := att.StyleElement; el != nil {
 		b.WriteString("  element: " + describeStyleElement(el) + "\n")
 	}
+	writeProvenance(&b, att)
 	widths := widthLines()
 	for _, ch := range att.StyleChanges {
 		scope := ch.Scope
@@ -1725,6 +1740,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		changes = nil
 	} else {
 		b.WriteString(fmt.Sprintf("style-rule-edit: %s (styles %d %s; the user chose to change the rule)\n", selector, matches, elemWord))
+		writeProvenance(&b, att)
 		if re != nil && re.Unreadable > 0 {
 			sheet := "stylesheet"
 			if re.Unreadable != 1 {
@@ -1818,4 +1834,133 @@ func describeStyleElement(el *styleElement) string {
 		tag += fmt.Sprintf(" %q", el.Text)
 	}
 	return tag
+}
+
+// Match provenance.js. Candidate counts cover even results omitted by the cap.
+func markupLocations(c *provenance.Claim) string {
+	var locations []string
+	for _, item := range c.Items {
+		location := item.Path
+		if item.Line > 0 {
+			location += ":" + strconv.Itoa(item.Line)
+		}
+		locations = append(locations, location)
+	}
+	return strings.Join(locations, ", ")
+}
+
+func formatMarkupLine(m provenance.Markup) string {
+	var parts []string
+	e, f, l, t := m.Enclosing, m.File, m.Line, m.Theme
+	content := m.Content != nil && m.Content.Source != nil
+	switch {
+	case content:
+		post := "a post"
+		if id := m.Content.Source.ID; id > 0 {
+			post = "post " + strconv.Itoa(id)
+		} else if strings.Contains(m.Content.Reason, "query") {
+			post += " in a query loop"
+		}
+		parts = append(parts, "inside the post-content output of "+post+" (database); edit it in the block editor, or in the block or plugin that renders it")
+	case e != nil && e.Method == "wp-hierarchy" && len(e.Chain) > 0:
+		parts = append(parts, "template "+e.Chain[0]+", inferred from the template hierarchy; a plugin can change it through template_include")
+	case e != nil && len(e.Items) > 0:
+		parts = append(parts, fmt.Sprintf("template candidates (%d): %s (%s)", e.Count, markupLocations(e), e.Reason))
+	case e != nil && e.Status == provenance.NotFound:
+		parts = append(parts, e.Reason)
+	case t != nil && t.Path == "":
+		if len(t.Items) > 0 {
+			parts = append(parts, fmt.Sprintf("theme candidates (%d): %s (%s)", t.Count, markupLocations(t), t.Reason))
+		} else {
+			parts = append(parts, t.Reason)
+		}
+	}
+	if h := m.Hint; h != nil {
+		parts = append(parts, "to add template mapping, put "+h.Setting+" in "+h.File)
+	}
+	switch {
+	case f != nil && f.Path != "":
+		how := f.Method
+		if how == "rails-annotation" {
+			how = "Rails view annotation: the element is in this file's output"
+		} else if f.Status == provenance.Inferred {
+			how = "inferred: " + f.Reason
+		}
+		description := f.Path + " (" + how + ")"
+		if l != nil && l.Count == 1 && len(l.Items) == 1 && l.Items[0].Line > 0 {
+			description += fmt.Sprintf(", likely line %d (text match, 1 match)", l.Items[0].Line)
+		} else if l != nil && l.Status == provenance.NotFound {
+			description += "; no line found by text match"
+		}
+		if e != nil && len(e.Chain) > 1 {
+			var parents []string
+			for i := len(e.Chain) - 2; i >= 0; i-- {
+				parents = append(parents, e.Chain[i])
+			}
+			description += "; inside " + strings.Join(parents, " ← ")
+		}
+		parts = append(parts, description)
+	case f != nil && f.Count == 1:
+		parts = append(parts, "Element likely in "+markupLocations(f)+" (text match, 1 of 1)")
+	case f != nil && f.Count > 1:
+		parts = append(parts, fmt.Sprintf("Text search found %d candidates: %s", f.Count, markupLocations(f)))
+	case f != nil && !content:
+		parts = append(parts, "not found — "+f.Reason)
+	}
+	for _, c := range []*provenance.Claim{t, e, f, l} {
+		if c != nil && c.Search != nil && !c.Search.Complete {
+			parts = append(parts, "Partial search: "+c.Reason)
+		}
+	}
+	parts = append(parts, m.Notes...)
+	if len(parts) == 0 {
+		return ""
+	}
+	return "markup: " + strings.Join(parts, ". ")
+}
+
+type attachmentToken struct {
+	Name            string
+	Claim           provenance.Claim
+	Declared        string
+	ComputedMatches *bool
+}
+
+func writeProvenance(b *strings.Builder, att attachmentInfo) {
+	if raw := att.RawData["markup"]; raw != nil {
+		var m provenance.Markup
+		data, err := json.Marshal(raw)
+		if err != nil || json.Unmarshal(data, &m) != nil || m.Validate() != nil {
+			b.WriteString("  markup: not found — invalid provenance record\n")
+		} else if line := formatMarkupLine(m); line != "" {
+			b.WriteString("  " + line + "\n")
+		}
+	}
+	if att.Type != "element" || att.RawData["tokens"] == nil {
+		return
+	}
+	var tokens []attachmentToken
+	data, err := json.Marshal(att.RawData["tokens"])
+	if err != nil || json.Unmarshal(data, &tokens) != nil {
+		b.WriteString("  tokens: invalid token records\n")
+		return
+	}
+	for _, token := range tokens {
+		c := token.Claim
+		value := c.Reason
+		if c.Path != "" {
+			value = c.Path
+			if c.Line > 0 {
+				value += ":" + strconv.Itoa(c.Line)
+			}
+			if c.Pointer != "" {
+				value += " " + c.Pointer
+			}
+			value += " = " + token.Declared + " (inferred, origin unknown)"
+		}
+		if token.ComputedMatches != nil && !*token.ComputedMatches {
+			value += "; the active value differs from this file: a child theme, style variation or Site Editor change overrides it"
+		}
+		fmt.Fprintf(b, "  tokens: %s — %s\n", token.Name, value)
+	}
 }

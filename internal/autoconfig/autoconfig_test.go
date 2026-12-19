@@ -355,3 +355,26 @@ func TestGenerate_NestedAppAutostartsWithItsOwnDirectory(t *testing.T) {
 	assert.Equal(t, "src/Track.Api", cfg.Scripts["api"].Cwd, "without a cwd the command fails: no project file at the root")
 	assert.NotContains(t, cfg.Scripts, "dev", "the solution root itself is not runnable")
 }
+
+func TestGenerate_WordPressTarget(t *testing.T) {
+	for _, target := range []string{"https://lorem.ddev.site", "https://ipsum.lndo.site"} {
+		kdl, ok := Generate(&project.Project{Proxies: []project.PortProxy{{Name: "wordpress", Target: target}}})
+		require.True(t, ok)
+		require.Contains(t, kdl, `target "`+target+`"`)
+		require.NotContains(t, kdl, "port 0")
+		require.Equal(t, target, parseGenerated(t, kdl).Proxies["wordpress"].Target)
+	}
+}
+
+func TestGenerate_WordPressAttach(t *testing.T) {
+	for _, name := range []string{"index.html", "package.json"} {
+		root := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(root, "wp-config.php"), nil, 0600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(`{"scripts":{"dev":"wp-scripts start"}}`), 0600))
+		p, err := project.Detect(root)
+		require.NoError(t, err)
+		kdl, _ := Generate(p)
+		require.NotContains(t, kdl, "proxies {")
+		require.NotContains(t, kdl, "http.server")
+	}
+}

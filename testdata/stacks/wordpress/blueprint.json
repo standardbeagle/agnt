@@ -1,0 +1,17 @@
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "preferredVersions": { "wp": "7.2", "php": "8.3" },
+  "login": false,
+  "steps": [
+    { "step": "activateTheme", "themeFolderName": "agnt-fixture-block" },
+    { "step": "activatePlugin", "pluginPath": "agnt-fixture-types/types.php" },
+    {
+      "step": "runPHP",
+      "code": "<?php require '/wordpress/wp-load.php'; require WP_PLUGIN_DIR . '/agnt-fixture-types/seed.php';"
+    },
+    {
+      "step": "runPHP",
+      "code": "<?php require '/wordpress/wp-load.php'; flush_rewrite_rules();"
+    }
+  ]
+}

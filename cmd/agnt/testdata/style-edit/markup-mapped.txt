@@ -1,0 +1,1 @@
+  markup: app/views/posts/_card.html.erb (Rails view annotation: the element is in this file's output), likely line 14 (text match, 1 match); inside app/views/posts/index.html.erb ← app/views/layouts/application.html.erb

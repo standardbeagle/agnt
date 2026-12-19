@@ -1,0 +1,1 @@
+  markup: inside the post-content output of post 42 (database); edit it in the block editor, or in the block or plugin that renders it. a Site Editor customisation, if any, overrides this file. post-content output can include dynamic blocks and plugin filters

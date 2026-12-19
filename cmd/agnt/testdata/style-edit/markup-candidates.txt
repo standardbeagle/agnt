@@ -1,0 +1,1 @@
+  markup: Text search found 2 candidates: parts/card.php:14, parts/teaser.php:6

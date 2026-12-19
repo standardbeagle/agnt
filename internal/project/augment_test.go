@@ -69,7 +69,7 @@ func TestDetect_ComposeAccumulatesOntoDotnet(t *testing.T) {
 	if api.Name != "api" || api.Cwd != "src/Track.Api" || api.Port != 5000 || !api.Manual {
 		t.Errorf("api server = %+v, want the nested app registered but not autostarted", api)
 	}
-	want := []PortProxy{{"db", 5432}, {"track-api", 5000}, {"track-web", 5173}}
+	want := []PortProxy{{Name: "db", Port: 5432}, {Name: "track-api", Port: 5000}, {Name: "track-web", Port: 5173}}
 	if len(p.Proxies) != len(want) {
 		t.Fatalf("proxies = %+v, want %+v", p.Proxies, want)
 	}

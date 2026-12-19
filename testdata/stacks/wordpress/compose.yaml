@@ -1,0 +1,47 @@
+x-wp: &wp
+  environment:
+    WORDPRESS_DB_HOST: db
+    WORDPRESS_DB_NAME: fixture
+    WORDPRESS_DB_USER: fixture
+    WORDPRESS_DB_PASSWORD: ${FIXTURE_PASSWORD:?run capture.sh}
+    HOME: /tmp
+  volumes:
+    - site:/var/www/html
+    - ./themes/agnt-fixture-block:/var/www/html/wp-content/themes/agnt-fixture-block:ro
+    - ./themes/agnt-fixture-classic:/var/www/html/wp-content/themes/agnt-fixture-classic:ro
+    - ./themes/agnt-fixture-classic-child:/var/www/html/wp-content/themes/agnt-fixture-classic-child:ro
+    - ./plugins/agnt-fixture-types:/var/www/html/wp-content/plugins/agnt-fixture-types:ro
+
+services:
+  db:
+    image: mariadb:11.4.14
+    environment:
+      MARIADB_ROOT_PASSWORD: ${FIXTURE_PASSWORD:?run capture.sh}
+      MARIADB_DATABASE: fixture
+      MARIADB_USER: fixture
+      MARIADB_PASSWORD: ${FIXTURE_PASSWORD:?run capture.sh}
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 40
+  wordpress:
+    <<: *wp
+    image: wordpress:${WP_IMAGE_TAG:-7.2.0-php8.3-apache}
+    ports: ["127.0.0.1:9481:80"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f wp-config.php && php -r 'exit(fsockopen(\"127.0.0.1\", 80) ? 0 : 1);'"]
+      interval: 2s
+      timeout: 5s
+      retries: 40
+  cli:
+    <<: *wp
+    image: wordpress:cli-3.0.1-php8.3
+    user: "33:33"
+    profiles: [seed]
+
+volumes:
+  site:

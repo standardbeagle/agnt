@@ -293,6 +293,9 @@ var (
 	//go:embed api.js
 	apiJS string
 
+	//go:embed provenance.js
+	provenanceJS string
+
 	//go:embed page-structure.js
 	pageStructureJS string
 
@@ -437,6 +440,7 @@ var moduleOrder = []moduleEntry{
 	// Shared role: the content frame analyses and draws, the shell formats
 	// the text the AI gets.
 	{"page-structure", []string{"utils", "page-dom", "layout"}},
+	{"provenance", []string{"core"}},
 	{"interactive", []string{"utils"}},
 	{"capture", []string{"utils"}},
 	{"accessibility", []string{"utils", "page-dom"}},
@@ -571,7 +575,7 @@ var moduleOrder = []moduleEntry{
 	{"outbox", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
 	// mocks is the panel's Mocks tab.
 	{"mocks", []string{"core", "ui-tokens", "ui-kit", "shadow-root"}},
-	{"indicator", []string{"core", "utils", "sketch", "design", "style-editor-loader", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "indicator-structure", "persona-chip"}},
+	{"indicator", []string{"core", "utils", "sketch", "design", "style-editor-loader", "toast", "framework-detector", "api-tracker", "shadow-root", "indicator-bridge", "indicator-styles", "indicator-data", "indicator-tabs", "indicator-layout", "indicator-thread", "indicator-structure", "provenance", "persona-chip"}},
 	// agent-loop renders the in-page read-out of the incident pipeline (the
 	// "caught by agnt · sent to agent" cards, the verified-fixed re-check) and
 	// the chaos HUD, from the daemon's agent_loop frames and the proxy's
@@ -596,7 +600,7 @@ var moduleOrder = []moduleEntry{
 	{"responsive-mode", []string{"responsive"}},
 	{"api", []string{
 		"core", "frames", "utils", "overlay", "inspection", "tree", "visual",
-		"layout", "page-structure", "interactive", "capture", "accessibility",
+		"layout", "page-structure", "provenance", "interactive", "capture", "accessibility",
 		"audit-quality", "audit-api", "audit-loading", "audit-animations", "audit-design", "audit-report", "interaction", "mutation",
 		"voice", "indicator", "sketch", "board", "design", "walkthrough", "palette",
 		"diagnostics", "session", "store", "content",
@@ -727,6 +731,7 @@ var moduleScript = map[string]string{
 	"visual":                visualJS,
 	"layout":                layoutJS,
 	"page-structure":        pageStructureJS,
+	"provenance":            provenanceJS,
 	"interactive":           interactiveJS,
 	"capture":               captureJS,
 	"accessibility":         accessibilityJS,

@@ -2159,6 +2159,13 @@
     }
   }
 
+  function draftTemplateSetting(text) {
+    var textarea = getInMount('__devtool-message');
+    textarea.value = textarea.value ? textarea.value + '\n\n' + text : text;
+    textarea.oninput();
+    textarea.focus();
+  }
+
   function renderComposeTab(container) {
     // Compose area (exact copy of original)
     var compose = document.createElement('div');
@@ -2274,6 +2281,16 @@
         handleSend();
       }
     };
+    if (window.__devtool_provenance) {
+      van.add(card, function() {
+        var hints = document.createElement('div');
+        for (var att of store.attachments.val) {
+          var row = window.__devtool_provenance.hintRow(att.data && att.data.markup, draftTemplateSetting, I);
+          if (row) { hints.appendChild(row); break; }
+        }
+        return hints;
+      });
+    }
     card.appendChild(textarea);
 
     // Attachment chips container - REACTIVE with VanJS
@@ -3835,8 +3852,6 @@
     // An attached element must stay visible beside the open popover.
     if (type === 'element' && state.isExpanded) panelLayout.apply();
     return id;
-
-    return attachment.id;
   }
 
   // removeAttachment - now uses reactive store (VanJS)
@@ -4078,6 +4093,16 @@
     };
   }
 
+  function appendProvenance(lines, data, includeTokens) {
+    var api = window.__devtool_provenance;
+    if (!api) return;
+    var markup = api.formatMarkupLine(data.markup);
+    if (markup) lines.push('  ' + markup);
+    if (includeTokens) {
+      api.formatTokenLines(data.tokens).forEach(function(line) { lines.push('  ' + line); });
+    }
+  }
+
   // formatStyleEditBlock formats a style-edit attachment identically to
   // cmd/agnt/overlay_format.go's formatStyleEditAttachment (invariant I4).
   function formatStyleEditBlock(data) {
@@ -4105,6 +4130,7 @@
     } else if (d.element && d.element.tag) {
       lines.push('  element: ' + describeStyleElementTag(d.element));
     }
+    appendProvenance(lines, d);
     var widths = widthLines(lines);
     var n = d.elements && d.elements.length || 1;
     var subject = n > 1 ? 'these ' + n + ' elements' : 'this element';
@@ -4240,6 +4266,7 @@
       lines.push('  place: ' + d.placement);
     } else {
       lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
+      appendProvenance(lines, d);
       if (d.unreadable > 0) {
         lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
           ' could not be read. Their declarations are unverified.');
@@ -4316,23 +4343,61 @@
     } while (true);
   }
 
+  // Track only unfinished picks. Never serialize a Promise or a DOM element.
+  var pendingPicks = new Map();
+  function resolvePick(id, element, api) {
+    if (!api) return;
+    var timer;
+    var deadline = new Promise(function(_, reject) {
+      timer = setTimeout(function() { reject(new Error('provenance did not finish within 5s')); }, 5000);
+    });
+    var work = Promise.resolve().then(function() {
+      return Promise.all([api.forElement(element), api.tokensFor(element)]);
+    });
+    var done = Promise.race([work, deadline]).catch(function(error) {
+      return [{file: {status: 'not_found', method: 'provenance', reason: error.message || 'lookup failed'}}, []];
+    }).then(function(result) {
+      clearTimeout(timer);
+      pendingPicks.delete(id);
+      store.attachments.val = store.attachments.val.map(function(a) {
+        if (a.id !== id) return a;
+        var data = Object.assign({}, a.data, {markup: result[0], tokens: result[1]});
+        return Object.assign({}, a, {data: data});
+      });
+      state.attachments = store.attachments.val;
+    });
+    pendingPicks.set(id, done);
+  }
+
   // Send message - assembles everything into a structured message
-  var waitingForStyles = false;
+  var waitingForAttachments = false;
   function handleSend() {
-    if (waitingForStyles) return;
+    if (waitingForAttachments) return;
     var page = targetWindow();
     var editor = page && page.__devtool_style_editor;
     var mapping = editor && editor.pendingAttachments && editor.pendingAttachments();
-    if (mapping) {
-      waitingForStyles = true;
-      return mapping.then(function() { waitingForStyles = false; handleSend(); });
+    var waits = state.attachments.map(function(a) { return pendingPicks.get(a.id); }).filter(Boolean);
+    if (mapping) waits.push(mapping);
+    if (waits.length) {
+      waitingForAttachments = true;
+      return Promise.all(waits).then(function() { waitingForAttachments = false; handleSend(); });
     }
     var textarea = getInMount('__devtool-message');
     var userMessage = textarea ? textarea.value.trim() : '';
 
     if (!userMessage && state.attachments.length === 0) return;
 
+    var hintShown = false;
     var blocks = state.attachments.map(function(att) {
+      // Keep the records intact for the overlay, but print the page hint once.
+      if (att.data && att.data.markup && att.data.markup.hint) {
+        if (hintShown) {
+          var markup = Object.assign({}, att.data.markup);
+          delete markup.hint;
+          att = Object.assign({}, att, {data: Object.assign({}, att.data, {markup: markup})});
+        }
+        hintShown = true;
+      }
       var parts = [];
       if (att.type === 'screenshot') {
         var desc = '- Screenshot';
@@ -4343,6 +4408,7 @@
         parts.push(desc);
       } else if (att.type === 'element') {
         parts.push('- Element: `' + att.data.selector + '` (' + att.data.tag + ')');
+        appendProvenance(parts, att.data, true);
         var ps = window.__devtool_page_structure;
         if (att.data.context && ps && ps.formatElementContext) {
           var ctxText = ps.formatElementContext(att.data.context, '  ');
@@ -4850,7 +4916,8 @@
           try { var ls = getEventListeners(hovered); var lt = Object.keys(ls); if (lt.length) meta.listeners = lt; } catch (e) {}
         }
 
-        addAttachment('element', meta);
+        var id = addAttachment('element', meta);
+        resolvePick(id, hovered, pageWin.__devtool_provenance);
       }
 
       togglePanel(true);

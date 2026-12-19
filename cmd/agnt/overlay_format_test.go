@@ -1477,3 +1477,50 @@ func TestFormatOversizedPanelRefusal(t *testing.T) {
 		t.Fatal("queued oversized message")
 	}
 }
+
+func TestFormatMarkupGolden(t *testing.T) {
+	for _, name := range []string{"mapped", "inferred", "candidates", "not-found", "content", "tokens"} {
+		t.Run(name, func(t *testing.T) {
+			base := filepath.Join("testdata", "style-edit", "markup-"+name)
+			raw, err := os.ReadFile(base + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(base + ".txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var data map[string]interface{}
+			if err := json.Unmarshal(raw, &data); err != nil {
+				t.Fatal(err)
+			}
+			att := attachmentInfo{Type: "element", Selector: ".card", Tag: "article", RawData: data}
+			for _, kind := range []string{"element", "style-edit", "style-rule-edit"} {
+				att.Type = kind
+				block := panelBodyBlocks("", "", "", nil, []attachmentInfo{att})[1]
+				var got string
+				for _, line := range strings.Split(block, "\n") {
+					if strings.HasPrefix(line, "  markup: ") || strings.HasPrefix(line, "  tokens: ") {
+						got += line + "\n"
+					}
+				}
+				expected := string(want)
+				if kind != "element" {
+					expected = strings.Split(expected, "\n")[0] + "\n"
+				}
+				if got != expected {
+					t.Errorf("%s got %q, want %q", kind, got, expected)
+				}
+			}
+		})
+	}
+}
+
+func TestFormatMarkupHintOnce(t *testing.T) {
+	markup := map[string]interface{}{"hint": map[string]interface{}{"setting": "config.annotate = true", "file": "config/development.rb"}}
+	att := attachmentInfo{Type: "element", RawData: map[string]interface{}{"markup": markup}}
+	message := formatPanelMessageBody("", "", "", nil, []attachmentInfo{att, att})
+	if strings.Count(message, "config.annotate = true") != 1 || markup["hint"] == nil {
+		t.Fatalf("expected one page hint without mutating the attachments: %s", message)
+	}
+}

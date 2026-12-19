@@ -32,6 +32,7 @@ func augment(p *Project) {
 	augmentNestedApps(p)
 	augmentHugo(p)
 	augmentMkdocs(p)
+	augmentWordPress(p)
 }
 
 // nestedAppRoots are the glob prefixes searched for per-app sources under a

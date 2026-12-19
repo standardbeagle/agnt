@@ -1,0 +1,39 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "theme": {
+      "status": "inferred",
+      "method": "wp-theme-assets",
+      "reason": "theme stylesheet loaded from this directory",
+      "path": "wp-content/themes/acme"
+    },
+    "enclosing": {
+      "status": "inferred",
+      "method": "wp-hierarchy",
+      "reason": "template hierarchy; template_include can change it",
+      "chain": [
+        "wp-content/themes/acme/single.php"
+      ]
+    },
+    "file": {
+      "status": "candidates",
+      "method": "text-match",
+      "reason": "text match in template files; likely; confirm before editing",
+      "items": [
+        {
+          "path": "wp-content/themes/acme/parts/card.php",
+          "line": 9,
+          "score": 5
+        }
+      ],
+      "count": 1,
+      "search": {
+        "complete": true,
+        "searched": 8,
+        "total": 8
+      }
+    }
+  }
+}

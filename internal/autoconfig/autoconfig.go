@@ -26,7 +26,7 @@ func Generate(p *project.Project) (string, bool) {
 	if p == nil {
 		return "", false
 	}
-	if isRootStaticSite(p) {
+	if p.Metadata["cms"] != "wordpress" && isRootStaticSite(p) {
 		return generateStaticSiteConfig(p), true
 	}
 
@@ -34,7 +34,7 @@ func Generate(p *project.Project) (string, bool) {
 	// compose, Procfile, nested apps); the legacy per-type guess fills in
 	// only when they found nothing.
 	servers := p.Servers
-	if len(servers) == 0 && len(p.Proxies) == 0 {
+	if len(servers) == 0 && len(p.Proxies) == 0 && p.Metadata["wp_attach"] != "true" {
 		if legacy := serverCommand(p); legacy != nil {
 			servers = []project.Server{{Name: "dev", Run: shellString(legacy), Proxy: true}}
 		}
@@ -104,7 +104,11 @@ func Generate(p *project.Project) (string, bool) {
 		if taken[name] {
 			name += "-proxy"
 		}
-		fmt.Fprintf(&proxies, "    %s {\n        port %d\n    }\n", name, px.Port)
+		if px.Target != "" {
+			fmt.Fprintf(&proxies, "    %s {\n        target %q\n    }\n", name, px.Target)
+		} else {
+			fmt.Fprintf(&proxies, "    %s {\n        port %d\n    }\n", name, px.Port)
+		}
 	}
 	if proxies.Len() > 0 {
 		b.WriteString("\nproxies {\n")

@@ -85,10 +85,11 @@ type Server struct {
 	Manual bool `json:"manual,omitempty"`
 }
 
-// PortProxy is a proxy to a fixed local port with no owning script.
+// PortProxy names a fixed local port or a stack-managed URL without an owning script.
 type PortProxy struct {
-	Name string `json:"name"`
-	Port int    `json:"port"`
+	Name   string `json:"name"`
+	Port   int    `json:"port"`
+	Target string `json:"target,omitempty"`
 }
 
 // hasServer reports whether any server is already declared. Augmenters use

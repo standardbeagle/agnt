@@ -255,6 +255,7 @@ var wsMessageHandlers = map[string]func(c *wsConnState, msg *wsMessage){
 	"session_request":         (*wsConnState).handleSessionRequestMsg,
 	"store_request":           (*wsConnState).handleStoreRequestMsg,
 	"board_request":           (*wsConnState).handleBoardRequestMsg,
+	"provenance_request":      (*wsConnState).handleProvenanceRequestMsg,
 	"chaos_request":           (*wsConnState).handleChaosRequestMsg,
 	"security_request":        (*wsConnState).handleSecurityRequestMsg,
 	"outbox_request":          (*wsConnState).handleOutboxRequestMsg,

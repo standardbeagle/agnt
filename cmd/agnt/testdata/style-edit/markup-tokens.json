@@ -1,0 +1,37 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "file": {
+      "status": "not_found",
+      "method": "text-match",
+      "reason": "too little distinctive text or classes to search"
+    }
+  },
+  "tokens": [
+    {
+      "name": "--wp--preset--color--ink",
+      "claim": {
+        "method": "wp-theme-json",
+        "status": "inferred",
+        "reason": "defined in theme.json; active origin unknown",
+        "path": "theme.json",
+        "line": 6,
+        "pointer": "/settings/color/palette/0"
+      },
+      "declared": "#254065",
+      "computedMatches": false
+    },
+    {
+      "name": "--wp--preset--spacing--small",
+      "claim": {
+        "method": "wp-theme-json",
+        "status": "not_found",
+        "reason": "WordPress default or generated preset"
+      },
+      "declared": "",
+      "computedMatches": null
+    }
+  ]
+}

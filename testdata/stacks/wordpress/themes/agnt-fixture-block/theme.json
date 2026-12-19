@@ -1,0 +1,16 @@
+{
+  "version": 3,
+  "customTemplates": [{ "name": "page-wide", "title": "Agnt Fixture Wide", "postTypes": ["page"] }],
+  "settings": {
+    "color": { "palette": [
+      { "slug": "ink", "name": "Ink", "color": "#254065" }
+    ] },
+    "typography": { "fontSizes": [
+      { "slug": "lead", "name": "Lead", "size": "2rem" }
+    ] },
+    "spacing": { "spacingSizes": [
+      { "slug": "gutter", "name": "Gutter", "size": "1rem" }
+    ] },
+    "custom": { "card": { "lineHeight": "1.5" } }
+  }
+}

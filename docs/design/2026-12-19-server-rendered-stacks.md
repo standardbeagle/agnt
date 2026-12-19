@@ -218,7 +218,7 @@ proves both (§ 10, Phase 1c).
     classic theme stores a file path (`templates/full-width.php`), a block
     theme a template slug (`page-no-title` → `templates/page-no-title.html`);
     agnt handles both, and compares the body class only in its sanitised form
-    (`page-template-templates-full-width-php`).
+    (`page-template-templatesfull-width-php`: `sanitize_html_class` drops the `/`, as WordPress 7.2's output shows).
   - the lookup runs at most once per document revision and is cached with the
     § 4.1 walk.
   When REST is unavailable (disabled, type not shown in REST, unpublished

@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "title": "Agnt Fixture Dark",
+  "settings": { "color": { "palette": [
+    { "slug": "ink", "name": "Ink", "color": "#dae8ff" }
+  ] } }
+}

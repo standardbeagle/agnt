@@ -1,0 +1,185 @@
+{
+  "agnt-fixture-block": {
+    "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-block", "reason": "theme"},
+    "sourceClaims": ["wp-body-class-template-pattern", "wp-locate-template-child-per-name", "wp-template-part-render", "wp-block-post-content"],
+    "rule": {"status": "mapped", "method": "static-root", "path": "wp-content/themes/agnt-fixture-block/assets/css/extra.css", "line": 1},
+    "tokens": {
+      "--wp--preset--color--ink": {"status": "inferred", "method": "wp-theme-json", "reason": "theme.json", "path": "wp-content/themes/agnt-fixture-block/theme.json", "line": 6, "pointer": "/settings/color/palette/0", "declared": "#254065", "variations": [{"path": "wp-content/themes/agnt-fixture-block/styles/dark.json", "pointer": "/settings/color/palette/0", "line": 5, "declared": "#dae8ff"}]},
+      "--wp--preset--font-size--lead": {"status": "inferred", "method": "wp-theme-json", "reason": "theme.json", "path": "wp-content/themes/agnt-fixture-block/theme.json", "line": 9, "pointer": "/settings/typography/fontSizes/0", "declared": "2rem"},
+      "--wp--preset--spacing--gutter": {"status": "inferred", "method": "wp-theme-json", "reason": "theme.json", "path": "wp-content/themes/agnt-fixture-block/theme.json", "line": 12, "pointer": "/settings/spacing/spacingSizes/0", "declared": "1rem"},
+      "--wp--custom--card--line-height": {"status": "inferred", "method": "wp-theme-json", "reason": "theme.json", "path": "wp-content/themes/agnt-fixture-block/theme.json", "line": 14, "pointer": "/settings/custom/card/lineHeight", "declared": "1.5"}
+    },
+    "files": {
+      "banner": {"status": "candidates", "method": "text-match", "reason": "text", "items": [{"path": "wp-content/themes/agnt-fixture-block/parts/header.html", "line": 2}], "count": 1},
+      "card": {"status": "candidates", "method": "text-match", "reason": "text", "items": [{"path": "wp-content/themes/agnt-fixture-block/parts/card.html", "line": 2}], "count": 1},
+      "generic": {"status": "not_found", "method": "text-match", "reason": "too little"},
+      "utility": {"status": "not_found", "method": "text-match", "reason": "too little"},
+      "content": {"status": "not_found", "method": "text-match", "reason": "too little"}
+    },
+    "pages": {
+      "front": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/front-page.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "content": 1},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "post-content", "source": {"kind": "wp-post", "id": 101}}
+      },
+      "posts": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/index.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 2, "content": 2},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "query", "source": {"kind": "wp-post", "id": 0}}
+      },
+      "single": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/single.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "content": 1},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "post-content", "source": {"kind": "wp-post", "id": 103}}
+      },
+      "page": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/page.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "content": 1},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "post-content", "source": {"kind": "wp-post", "id": 104}}
+      },
+      "assigned": {
+        "templateClass": "page-template-page-wide",
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/page-wide.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "content": 1},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "post-content", "source": {"kind": "wp-post", "id": 105}}
+      },
+      "book": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/single.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "content": 1},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "post-content", "source": {"kind": "wp-post", "id": 106}}
+      },
+      "note": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/single.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "content": 1},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "post-content", "source": {"kind": "wp-post", "id": 107}}
+      },
+      "category": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/archive.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 2, "content": 2},
+        "content": {"status": "inferred", "method": "wp-post-content", "reason": "query", "source": {"kind": "wp-post", "id": 0}}
+      },
+      "404": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-block/templates/index.html"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1}
+      }
+    }
+  },
+  "agnt-fixture-classic": {
+    "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-classic", "reason": "theme"},
+    "sourceClaims": ["wp-body-class-template-pattern", "wp-locate-template-child-per-name"],
+    "rule": {"status": "mapped", "method": "static-root", "path": "wp-content/themes/agnt-fixture-classic/style.css", "line": 5},
+    "files": {
+      "banner": {"status": "candidates", "method": "text-match", "reason": "text", "items": [{"path": "wp-content/themes/agnt-fixture-classic/header.php", "line": 10}], "count": 1},
+      "card": {"status": "candidates", "method": "text-match", "reason": "text", "items": [{"path": "wp-content/themes/agnt-fixture-classic/template-parts/content-card.php", "line": 1}], "count": 1},
+      "generic": {"status": "not_found", "method": "text-match", "reason": "too little"},
+      "utility": {"status": "not_found", "method": "text-match", "reason": "too little"},
+      "content": {"status": "not_found", "method": "text-match", "reason": "too little"}
+    },
+    "pages": {
+      "front": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/page.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "posts": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/index.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 2, "content": 2},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "single": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/single-post.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "page": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/page.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "assigned": {
+        "templateClass": "page-template-templatesfull-width-php",
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/templates/full-width.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "book": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/single.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "note": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/single.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "category": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/archive.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 2, "content": 2},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "404": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/index.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1}
+      }
+    }
+  },
+  "agnt-fixture-classic-child": {
+    "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-classic-child", "reason": "theme"},
+    "sourceClaims": ["wp-body-class-template-pattern", "wp-locate-template-child-per-name"],
+    "rule": {"status": "mapped", "method": "static-root", "path": "wp-content/themes/agnt-fixture-classic/style.css", "line": 5},
+    "files": {
+      "banner": {"status": "candidates", "method": "text-match", "reason": "text", "items": [{"path": "wp-content/themes/agnt-fixture-classic/header.php", "line": 10}], "count": 1},
+      "card": {"status": "candidates", "method": "text-match", "reason": "text", "items": [{"path": "wp-content/themes/agnt-fixture-classic/template-parts/content-card.php", "line": 1}], "count": 1},
+      "generic": {"status": "not_found", "method": "text-match", "reason": "too little"},
+      "utility": {"status": "not_found", "method": "text-match", "reason": "too little"},
+      "content": {"status": "not_found", "method": "text-match", "reason": "too little"}
+    },
+    "pages": {
+      "front": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/page.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "posts": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic-child/index.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 2, "content": 2},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "single": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/single-post.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "page": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/page.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "assigned": {
+        "templateClass": "page-template-templatesfull-width-php",
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/templates/full-width.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "book": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/single.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "note": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/single.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 1, "content": 1},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "category": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic/archive.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1, "card": 2, "content": 2},
+        "content": {"status": "not_found", "method": "wp-post-content", "reason": "post-content"}
+      },
+      "404": {
+        "enclosing": {"status": "inferred", "method": "wp-hierarchy", "chain": ["wp-content/themes/agnt-fixture-classic-child/index.php"], "reason": "template_include"},
+        "elements": {"banner": 1, "generic": 1, "utility": 1}
+      }
+    }
+  }
+}

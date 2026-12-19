@@ -304,6 +304,21 @@ models:
 testwalk:
 	testwalk
 
+.PHONY: test-stacks bench-provenance
+test-stacks:
+	@set -e; \
+	if command -v node >/dev/null && command -v npx >/dev/null; then \
+		testdata/stacks/wordpress/capture.sh Playground --test; \
+	else echo "SKIPPED WordPress Playground (requires Node and npx)"; fi; \
+	if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then \
+		ENGINE=docker testdata/stacks/wordpress/capture.sh Apache --test; \
+	elif command -v podman >/dev/null && podman compose version >/dev/null 2>&1; then \
+		ENGINE=podman testdata/stacks/wordpress/capture.sh Apache --test; \
+	else echo "SKIPPED WordPress Apache (requires Docker or Podman with Compose)"; fi
+
+bench-provenance:
+	go test -p 1 -run '^$$' -bench '^BenchmarkSnapshotProvenance$$' -benchmem ./internal/provenance/
+
 # Run benchmarks only: -run '^$$' keeps the ordinary tests out of the timing.
 #   make bench PKG=./internal/incident BENCH=Bus_EndToEnd
 #   make bench PKG=./internal/overlay BENCH=Panel COUNT=5

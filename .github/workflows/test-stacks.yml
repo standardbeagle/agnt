@@ -1,0 +1,83 @@
+name: Stack fixtures
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+    - cron: '41 5 * * 0'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'testdata/stacks/**'
+      - 'internal/provenance/**'
+      - 'internal/proxy/provenance_ws.go'
+      - 'internal/proxy/scripts/provenance.js'
+      - '.github/workflows/test-stacks.yml'
+      - 'Makefile'
+  pull_request:
+    paths:
+      - 'testdata/stacks/**'
+      - 'internal/provenance/**'
+      - 'internal/proxy/provenance_ws.go'
+      - 'internal/proxy/scripts/provenance.js'
+      - '.github/workflows/test-stacks.yml'
+      - 'Makefile'
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  WP_VERSION: ${{ github.event.schedule == '41 5 * * 0' && 'latest' || '7.2' }}
+  PHP_VERSION: ${{ github.event.schedule == '41 5 * * 0' && 'latest' || '8.3' }}
+
+jobs:
+  wordpress-playground:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Capture and compare Playground for all three themes
+        env:
+          AGNT_WP_DRIFT: ${{ runner.temp }}/wp-drift
+        run: testdata/stacks/wordpress/capture.sh Playground --test
+      - name: Report weekly Playground drift
+        if: failure() && github.event.schedule == '41 5 * * 0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if test -s "$RUNNER_TEMP/wp-drift"; then
+            echo "Playground · $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$RUNNER_TEMP/wp-drift"
+            gh issue create --title "WordPress fixture drift $(date -u +%F)" --body-file "$RUNNER_TEMP/wp-drift"
+          fi
+
+  wordpress-apache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Capture and compare Apache for all three themes
+        env:
+          AGNT_WP_DRIFT: ${{ runner.temp }}/wp-drift
+        run: testdata/stacks/wordpress/capture.sh Apache --test
+      - name: Report weekly Apache drift
+        if: failure() && github.event.schedule == '41 5 * * 0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if test -s "$RUNNER_TEMP/wp-drift"; then
+            echo "Apache · $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$RUNNER_TEMP/wp-drift"
+            gh issue create --title "WordPress fixture drift $(date -u +%F)" --body-file "$RUNNER_TEMP/wp-drift"
+          fi

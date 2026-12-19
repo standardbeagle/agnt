@@ -1,0 +1,39 @@
+{
+  "type": "element",
+  "selector": ".card",
+  "tag": "article",
+  "markup": {
+    "enclosing": {
+      "status": "mapped",
+      "method": "rails-annotation",
+      "chain": [
+        "app/views/layouts/application.html.erb",
+        "app/views/posts/index.html.erb",
+        "app/views/posts/_card.html.erb"
+      ]
+    },
+    "file": {
+      "status": "mapped",
+      "method": "rails-annotation",
+      "path": "app/views/posts/_card.html.erb"
+    },
+    "line": {
+      "status": "candidates",
+      "method": "text-match",
+      "reason": "text match",
+      "items": [
+        {
+          "path": "app/views/posts/_card.html.erb",
+          "line": 14,
+          "score": 5
+        }
+      ],
+      "count": 1,
+      "search": {
+        "complete": true,
+        "searched": 1,
+        "total": 1
+      }
+    }
+  }
+}
