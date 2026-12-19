@@ -4102,6 +4102,7 @@
         definition: entry.definition,
         depth: entry.depth
       });
+      if (entry.styleSheet) Object.defineProperty(result[result.length - 1], '_sheet', { value: entry.styleSheet });
     }
 
     // Sort: closest scope first (lowest depth), alphabetical within same depth
@@ -4177,6 +4178,7 @@
             scopeElement: matchedEl,
             scopeSelector: scopeLabel(matchedEl),
             definition: { selector: rule.selectorText, sheet: sheetLabel(rule.parentStyleSheet, rule) },
+            styleSheet: rule.parentStyleSheet,
             depth: matchedAncestorIndex
           };
         }
@@ -5187,12 +5189,18 @@
     return /^#[0-9a-f]{3,8}$|^rgba?\(|^hsla?\(|^oklch\(|^[a-z]+$/i.test(String(v).trim()) && !/^\d/.test(String(v).trim());
   }
 
+  function revertLabel(ch) {
+    var action = window.__devtool_style_descriptions.revert(ch, ch.selector);
+    return 'revert: ' + (ch.fixedNote || action.guidance || ch.property + ' on ' + ch.selector + ' → ' + action.current) +
+      (ch.scope && ch.scope !== 'inline' ? ' · ' + ch.scope : '');
+  }
+
   // tokenFor names the design token (CSS custom property in scope on the
   // element) whose value equals `value` and fits the property: a colour
   // property only takes a colour token, and a name that suits the property
   // (--space-4 for padding) wins over one that only shares the value.
-  // Ties carry up to five names and the total, never an arbitrary winner.
-  function tokenFor(element, value, property) {
+  // Ties carry each name and its evidence, never an arbitrary winner.
+  function tokenFor(element, value, property, scope, originalSource) {
     if (!element || !value || /var\(/.test(value)) return '';
     var want = normalizeTokenValue(value);
     if (!want) return '';
@@ -5203,24 +5211,54 @@
     for (var h = 0; property && h < TOKEN_HINTS.length; h++) {
       if (TOKEN_HINTS[h][0].test(property)) { hint = TOKEN_HINTS[h][1]; break; }
     }
-    var names = [], definitions = [], count = 0, bestScore = -1;
-    for (var i = 0; i < vars.length; i++) {
-      if (normalizeTokenValue(vars[i].value) !== want) continue;
-      if (isColorProp !== looksLikeColor(vars[i].value)) continue;
-      var score = hint && hint.test(vars[i].name) ? 1 : 0;
-      if (score < bestScore) continue;
-      if (score > bestScore) { names = []; definitions = []; count = 0; bestScore = score; }
-      count++;
-      if (names.length < 5) {
-        names.push(vars[i].name);
-        var site = vars[i].definition || {};
-        definitions.push({ value: vars[i].value, selector: site.selector || 'definition unavailable', sheet: site.sheet || '' });
+    var computed = getComputedStyle(element);
+    var candidates = vars.filter(function(v) {
+      if (normalizeTokenValue(v.value) !== want || isColorProp !== looksLikeColor(v.value)) return false;
+      var resolved = computed.getPropertyValue(v.name).trim();
+      return !resolved || normalizeTokenValue(resolved) === want;
+    });
+    if (!candidates.length) return '';
+    var source = originalSource || authoredSourceFor(element, property, scope === 'inline' ? '' : scope);
+    var uses = Object.create(null);
+    function record(value, where) {
+      var ref = /^var\(\s*(--[\w-]+)\s*(?:,|\))/.exec(value || '');
+      if (!ref) return;
+      var usage = uses[ref[1]] || (uses[ref[1]] = { siblings: 0 });
+      if (where === 'sibling') usage.siblings++;
+      else usage[where] = true;
+    }
+    record(source && source.value, 'here');
+    if (candidates.length > 1 && (!scope || scope === 'inline')) {
+      for (var parent = element.parentElement; parent; parent = parent.parentElement) {
+        record(parent.style.getPropertyValue(property), 'ancestor');
+      }
+      var siblings = element.parentElement ? element.parentElement.children : [];
+      for (var j = 0; j < siblings.length; j++) {
+        if (siblings[j] !== element) record(siblings[j].style.getPropertyValue(property), 'sibling');
       }
     }
-    // A length token whose name says nothing about this property is a
-    // coincidence of value, not a match.
+    var names = [], definitions = [], bestScore = -1;
+    candidates.forEach(function(v) {
+      var site = v.definition || {}, usage = uses[v.name] || {};
+      var family = hint && hint.test(v.name);
+      var spacing = /^(padding|margin|gap|row-gap|column-gap)/.test(property) &&
+        /^--(space|spacing|gap|gutter|pad|padding|margin)(-|$)/.test(v.name);
+      var sameSheet = v._sheet && source && source._rule && source._rule.parentStyleSheet === v._sheet;
+      var score = usage.here ? 5 : usage.siblings || usage.ancestor ? 4 : sameSheet && family ? 3 :
+        spacing ? 2 : family ? 1 : 0;
+      if (score < bestScore) return;
+      if (score > bestScore) { names = []; definitions = []; bestScore = score; }
+      names.push(v.name);
+      var definition = { value: v.value, selector: site.selector || 'definition unavailable', sheet: site.sheet || '' };
+      var facts = [];
+      if (usage.siblings) facts.push('used by ' + usage.siblings + (usage.siblings === 1 ? ' sibling' : ' siblings'));
+      if (usage.ancestor) facts.push('used by an ancestor');
+      if (sameSheet) facts.push('same stylesheet');
+      if (facts.length) definition.evidence = facts.join(', ');
+      definitions.push(definition);
+    });
     if (!isColorProp && hint && bestScore === 0) return '';
-    return count > 1 ? { names: names, definitions: definitions, count: count } : names[0] || '';
+    return names.length > 1 ? { names: names, definitions: definitions, count: names.length } : names[0] || '';
   }
 
   function sourceText(element) {
@@ -6786,7 +6824,7 @@
         for (var ci = 0; ci < ledger.changes.length; ci++) {
           if (ledger.changes[ci].property === re.property && ledger.changes[ci].scope === label) {
             ledger.changes[ci].current = re.current;
-            ledger.changes[ci].token = tokenFor(el, re.current, re.property);
+            ledger.changes[ci].token = tokenFor(el, re.current, re.property, re.scope, re.source);
             delete ledger.changes[ci].overridesRuleEdit;
             delete ledger.changes[ci].overridesRuleSelector;
             updated = true;
@@ -6799,7 +6837,7 @@
             scope: label,
             original: re.original || ledger.originalValues[key].value,
             current: re.current,
-            token: tokenFor(el, re.current, re.property),
+            token: tokenFor(el, re.current, re.property, re.scope, re.source),
             source: re.source
           });
         }
@@ -7711,7 +7749,7 @@
         });
       }
       var box = /^(width|height)$/.test(k) ? rowStyle(visualTarget(el)).boxSizing || 'unknown' : '';
-      var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : tokenFor(el, info.props[k], k));
+      var token = info.tokens && info.tokens[k] ? info.tokens[k] : (k === 'transform' ? null : tokenFor(el, info.props[k], k, label));
       var fixedNote = info.fixedNotes && info.fixedNotes[k] ? String(info.fixedNotes[k]) : '';
       var found = false;
       for (var c = 0; c < ledger.changes.length; c++) {
@@ -8625,7 +8663,7 @@
         if (opts && opts.shadowModel !== undefined) {
           setSavedShadowModel(el, property, label, opts.shadowModel);
         }
-        var stoken = tokenFor(el, newValue, property);
+        var stoken = tokenFor(el, newValue, property, label);
         var sfound = false;
         for (var si = 0; si < ledger.changes.length; si++) {
           if (ledger.changes[si].property === property && ledger.changes[si].scope === label) {
@@ -9083,7 +9121,7 @@
     var scopedTracksNote = opts && opts.tracksNote ? String(opts.tracksNote) : '';
     var hasScopedTracksNoteOpt = !!(opts && opts.tracksNote !== undefined);
     var nextScopedLayersOff = (opts && opts.layersOff && opts.layersOff.length) ? cloneLayersOff(opts.layersOff) : null;
-    var token = tokenFor(element, newValue, property);
+    var token = tokenFor(element, newValue, property, label);
     var found = false;
     for (var i = 0; i < state.changes.length; i++) {
       if (state.changes[i].property === property && state.changes[i].scope === label) {
@@ -9498,7 +9536,7 @@
                 scope: entry.scope,
                 original: sOrig.value,
                 current: entry.prevScoped || sOrig.value,
-                token: tokenFor(el, entry.prevScoped || sOrig.value, entry.property),
+                token: tokenFor(el, entry.prevScoped || sOrig.value, entry.property, entry.scope, sOrig.source),
                 source: sOrig.source
               };
               if (entry.prevFontNote) reScoped.fontNote = entry.prevFontNote;
@@ -10241,8 +10279,7 @@
             revert.style.cssText = 'display:flex;align-items:center;gap:6px;overflow-wrap:anywhere';
             var description = revert.appendChild(document.createElement('span'));
             description.style.cssText = 'min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
-            description.title = description.textContent = 'revert: put back ' + change.property + ' on ' + change.selector +
-              (change.scope === 'inline' ? '' : ' · ' + change.scope) + ' → ' + change.current;
+            description.title = description.textContent = revertLabel(change);
             var dismiss = revert.appendChild(ui.button('Undo', function() { dismissRevert(ledger, change); }));
             dismiss.dataset.undoRevert = '';
             dismiss.style.cssText += ';margin-left:auto;' + undoLine;
@@ -22944,7 +22981,7 @@
         scope: re.scope,
         original: re.original,
         current: re.current,
-        token: tokEl ? tokenFor(tokEl, re.current, re.property) : '',
+        token: tokEl ? tokenFor(tokEl, re.current, re.property, re.scope, re.source) : '',
         fontNote: re.fontNote, tracksNote: re.tracksNote, layersOff: re.layersOff, threeDNote: re.threeDNote,
         verifiedCount: verifiedCount, overriddenBy: re.overrides.slice(0, 20), overriddenCount: re.overrides.length,
         hiddenBase: re.hiddenBase, widths: re.widths, overriddenAt: re.overriddenAt, seenAt: re.seenAt,
@@ -23032,7 +23069,7 @@
         group = byHeading[heading] = { heading: heading, rows: [] };
         groups.push(group);
       }
-      var label = ch.moveLabel || (ch.kind === 'revert' ? 'revert: put back ' : ch.kind === 'remove' ? 'remove element · ' : '') +
+      var label = ch.kind === 'revert' ? revertLabel(ch) : ch.moveLabel || (ch.kind === 'remove' ? 'remove element · ' : '') +
         ch.property + ' ' + (ch.original === undefined ? '' : ch.original + ' → ') + ch.current;
       var statuses = [];
       function status(kind, detail) {
@@ -24017,7 +24054,7 @@
       state.history.push(hScoped);
       if (state.history.length > 200) state.history.shift();
 
-      var sTok = tokenFor(targetEl, newValue, property);
+      var sTok = tokenFor(targetEl, newValue, property, scope);
       var sFound = false;
       for (var si = 0; si < ledger.changes.length; si++) {
         if (ledger.changes[si].property === property && ledger.changes[si].scope === scope) {

@@ -248,3 +248,13 @@ func TestBoardStore_ReplaceNearLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, raw, string(got))
 }
+
+func TestBoardTargetCodePoints(t *testing.T) {
+	target := BoardTarget{Kind: "component", Relation: "before", Path: "/" + strings.Repeat("😀", 299), Selector: strings.Repeat("😀", 400)}
+	assert.NoError(t, target.Check())
+	longPath := target
+	longPath.Path += "😀"
+	assert.Error(t, longPath.Check())
+	target.Selector += "😀"
+	assert.Error(t, target.Check())
+}

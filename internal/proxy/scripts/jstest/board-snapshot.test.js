@@ -880,3 +880,67 @@ it('reports progress and expires only unfinished mappings after one 15s deadline
   edited.root.style.paddingTop = '8px';
   expect(B.buildRequest(edited,['card.json','card.html'])).toContain('"#card" @ unmapped: did not finish within 15s');
 });
+
+it('counts target limits in Unicode code points', () => {
+  const {P} = boot();
+  const t = {kind:'component',relation:'before',path:'/'+'😀'.repeat(299),selector:'😀'.repeat(400)};
+  expect(P.normalizeTarget(t)).toEqual(t);
+  for (const field of ['path','selector']) expect(P.normalizeTarget({...t,[field]:t[field]+'😀'})).toBeNull();
+});
+
+it('unhides a reused slot when its linked item or key changes', async () => {
+  const {B,main,card,capture,P} = boot('<a href="/one">Same</a>');
+  card.removeAttribute('id');
+  card.dataset.key = 'one';
+  const doc = await capture();
+  B.open({doc});
+  expect(B.onPage()).toBe(true);
+  expect(B.where().state).toBe('placed');
+  const original = card.cloneNode(true);
+  card.querySelector('a').href = '/two';
+  await tick();
+  expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
+  expect(B.where().state).toBe('missing');
+  const copy = original.cloneNode(true);
+  copy.removeAttribute('data-agnt-board-replace');
+  copy.dataset.key = 'two';
+  main.replaceChildren(copy);
+  await tick();
+  expect(copy.hasAttribute('data-agnt-board-replace')).toBe(false);
+  expect(P.resolve(doc.target)).toBeNull();
+  copy.dataset.key = 'one';
+  expect(P.resolve(doc.target)).toBe(copy);
+  main.append(copy.cloneNode(true));
+  expect(P.resolve({...doc.target,selector:'article:first-child'})).toBeNull();
+  copy.removeAttribute('data-key');
+  copy.textContent = 'Same';
+  expect(P.fingerprint(copy)).toBe('');
+});
+
+it('refuses an equal-looking sibling at a different ordinal', () => {
+  const {P,card,main} = boot();
+  card.removeAttribute('id');
+  card.dataset.id = 'one';
+  const first = P.fingerprint(card);
+  const peer = card.cloneNode(true);
+  peer.dataset.id = 'two';
+  main.prepend(peer);
+  expect(P.fingerprint(card)).not.toBe(first);
+  const selector = 'article:last-child';
+  const target = {kind:'component',relation:'replace',path:'/',selector,fingerprint:P.fingerprint(card)};
+  expect(P.resolve(target)).toBe(card);
+  peer.dataset.id = 'one';
+  expect(P.resolve(target)).toBeNull();
+});
+
+it.each(['id','data-id','data-key','key','href','src'])('verifies %s even with identical text', attr => {
+  const {card,P} = boot();
+  card.setAttribute(attr, 'old');
+  const target = {selector:'article',relation:'replace',fingerprint:P.fingerprint(card)};
+  expect(P.resolve(target)).toBe(card);
+  card.setAttribute(attr,'new');
+  const reasons = [];
+  expect(P.resolve(target, reason => reasons.push(reason))).toBeNull();
+  expect(reasons[0]).toContain('changed');
+  expect(P.resolve({...target,fingerprint:undefined})).toBeNull();
+});

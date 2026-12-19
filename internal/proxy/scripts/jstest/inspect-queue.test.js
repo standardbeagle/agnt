@@ -946,7 +946,7 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       }
       expect(sentEdits()).toHaveLength(0);
       expect(toasts(t), `${k.name}: and says the attachment still carries it`).toContain('already attached');
-      expect(t.panel().querySelector('[data-undo-revert]').parentNode.textContent).toContain('revert: put back');
+      expect(t.panel().querySelector('[data-undo-revert]').parentNode.textContent).toContain('revert: ');
       ran.add('queued revert');
       ran.add('undo after Attach');
     });
@@ -988,6 +988,18 @@ describe('Inspect: state-consistency sweep (page, queue and AI agree)', () => {
       ran.add('leaving the page');
     });
   }
+
+  it('describes removal of an added declaration identically in CHANGED and the request', async () => {
+    const t = await boot({ withIndicator: true });
+    t.se.open(t.el('a'));
+    t.se.editProperty('letter-spacing', '2px');
+    attach(t);
+    undo(t);
+    const action = t.panel().querySelector('[data-undo-revert]').parentNode.querySelector('span').textContent;
+    expect(action).toBe('revert: remove the letter-spacing declaration you added for #a');
+    attach(t);
+    expect(t.format(t.attached[1].data)).toContain(action.slice('revert: '.length).replace('#a','this element'));
+  });
 
   it('undo after Attach queues a revert with its own undo, redo and attachment', async () => {
     const t = await boot({ withIndicator: true });

@@ -53,7 +53,7 @@
   // ==========================================================================
 
   var MAX_PATH = 300, MAX_SELECTOR = 400, MAX_NAME = 80;
-  var CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
+  var CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
   // targetProblems says what is wrong with a saved target, in words.
   function targetProblems(t) {
@@ -61,11 +61,11 @@
     if (typeof t !== 'object' || Array.isArray(t)) return ['target is not an object'];
     var out = [];
     if (t.kind !== 'page' && t.kind !== 'component') out.push('target.kind must be page or component');
-    if (typeof t.path !== 'string' || t.path.charAt(0) !== '/' || t.path.length > MAX_PATH || CONTROL.test(t.path)) {
+    if (typeof t.path !== 'string' || t.path.charAt(0) !== '/' || Array.from(t.path).length > MAX_PATH || CONTROL.test(t.path)) {
       out.push('target.path must be a path such as /dashboard');
     }
     if (t.selector != null && t.selector !== '' || t.kind === 'component') {
-      if (typeof t.selector !== 'string' || !t.selector.trim() || t.selector.length > MAX_SELECTOR || CONTROL.test(t.selector)) {
+      if (typeof t.selector !== 'string' || !t.selector.trim() || Array.from(t.selector).length > MAX_SELECTOR || CONTROL.test(t.selector)) {
         out.push('target.selector must be a CSS selector of at most ' + MAX_SELECTOR + ' characters');
       }
     }
@@ -88,7 +88,7 @@
     out.relation = t.kind === 'page' ? 'inside' : t.relation;
     if (out.relation === 'replace' && t.fingerprint) out.fingerprint = t.fingerprint;
     if (typeof t.name === 'string') {
-      var name = t.name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+      var name = Array.from(t.name.replace(/\s+/g, ' ').trim()).slice(0, MAX_NAME).join('');
       if (name && !CONTROL.test(name)) out.name = name;
     }
     // layoutOnly: the path's page has content of its own; the new page only
@@ -177,8 +177,10 @@
   function componentTarget(el, relation) {
     var P = page();
     if (!P || !el) return null;
-    return normalizeTarget({ kind: 'component', path: window.location.pathname || '/', selector: P.selectorFor(el),
+    var target = normalizeTarget({ kind: 'component', path: window.location.pathname || '/', selector: P.selectorFor(el),
       relation: relation, name: P.targetName(el) });
+    if (target && relation === 'replace') target.fingerprint = fingerprint(el);
+    return target;
   }
 
   // Keep page text out of the target. A selector alone can silently switch
@@ -188,23 +190,46 @@
     for (var i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
     return (h >>> 0).toString(16);
   }
-  function fingerprint(el) {
-    return hash(JSON.stringify([el.localName, el.id, el.getAttribute('class'), el.childElementCount])) +
-      '-' + hash(el.textContent);
+  var identityAttrs = ['id', 'data-key', 'data-id', 'key', 'href', 'src'];
+  function identity(el) {
+    var parts = [];
+    function collect(node) {
+      identityAttrs.forEach(function(attr) {
+        var value = node.getAttribute(attr);
+        if (value && value.trim()) parts.push([node === el, node.localName, attr, value]);
+      });
+    }
+    collect(el);
+    var descendants = el.querySelectorAll('[id],[data-key],[data-id],[key],[href],[src]');
+    for (var i = 0; i < descendants.length; i++) collect(descendants[i]);
+    return parts.length ? JSON.stringify(parts) : '';
   }
-  function uniqueReplacement(el, t) {
-    var key = fingerprint(el);
-    if (t.fingerprint && key !== t.fingerprint) return false;
+  function presentation(el) {
+    return JSON.stringify([el.localName, el.id, el.getAttribute('class'), el.childElementCount, el.textContent]);
+  }
+  function fingerprint(el) {
+    var key = identity(el);
+    if (!key) return '';
+    var view = presentation(el), index = 0;
+    for (var prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) {
+      if (prev.id !== SPOT_ID && presentation(prev) === view) index++;
+    }
+    return hash(JSON.stringify([key, index])) + '-' + hash(view);
+  }
+  function replacementProblem(el, t) {
+    var key = identity(el);
+    if (!key || !t.fingerprint) return 'The component has no saved identity to verify.';
+    if (fingerprint(el) !== t.fingerprint) return 'The component’s identity, content or position has changed.';
+    // An ordinal can disqualify a moved item, never break an identity tie.
     var peers = document.getElementsByTagName(el.localName);
     for (var i = 0; i < peers.length; i++) {
       var peer = peers[i];
-      if (peer !== el && peer.id === el.id && peer.getAttribute('class') === el.getAttribute('class') &&
-          peer.childElementCount === el.childElementCount && fingerprint(peer) === key) return false;
+      if (peer !== el && peer.id === el.id && identity(peer) === key) return 'Several components have the same identity.';
     }
-    return true;
+    return '';
   }
 
-  function resolve(t) {
+  function resolve(t, report) {
     var P = page();
     if (!P || !t) return null;
     var el = null;
@@ -219,7 +244,13 @@
     if (!el || el === document.documentElement || el === document.head) return null;
     if (t.relation !== 'inside' && (el === document.body || !el.parentElement)) return null;
     if (t.relation === 'inside' && !canHold(el)) return null;
-    if (t.relation === 'replace' && !uniqueReplacement(el, t)) return null;
+    if (t.relation === 'replace') {
+      var problem = replacementProblem(el, t);
+      if (problem) {
+        if (report) report(problem);
+        return null;
+      }
+    }
     return el;
   }
 
@@ -383,12 +414,11 @@
     function put() {
       // Out first: the spot must not shift an nth-of-type in the selector.
       takeOut();
-      var el = resolve(target);
-      failure = replace ? 'The original component is missing or no longer matches uniquely.' : '';
+      failure = replace ? 'The original selector no longer identifies one component.' : '';
+      var el = resolve(target, function(reason) { failure = reason; });
       if (!el) return false;
       if (replace) {
         if (el.hasAttribute(marker)) { failure = 'The component already has a replacement marker.'; return false; }
-        target.fingerprint = fingerprint(el);
         var rect = el.getBoundingClientRect();
         if (!rect.width || !rect.height) { failure = 'The original has no measurable box.'; return false; }
       }
@@ -412,7 +442,7 @@
     function inPlace() {
       if (!anchor || !anchor.isConnected || !host.isConnected) return false;
       if (replace && (host.nextSibling !== anchor || !anchor.hasAttribute(marker) ||
-          !style || !style.isConnected || fingerprint(anchor) !== target.fingerprint)) return false;
+          !style || !style.isConnected || replacementProblem(anchor, target))) return false;
       if (target.kind === 'page' && (!anchor.hasAttribute(REGION_ATTR) || !style || !style.isConnected)) return false;
       return host.parentNode === (target.relation === 'inside' ? anchor : anchor.parentNode);
     }
@@ -439,7 +469,7 @@
       }
       if (state === 'evicted') return;
       if (!missingSince) missingSince = now;
-      if (now - missingSince >= MISSING_MS || !state) set('missing');
+      if (replace || now - missingSince >= MISSING_MS || !state) set('missing');
     }
     function queue() {
       if (queued || done) return;
@@ -461,7 +491,7 @@
       }
       if (!inPlace()) queue();
     }) : null;
-    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: replace, attributeFilter: replace ? [marker, 'class', 'id'] : [REGION_ATTR] });
+    if (mo) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: replace, attributeFilter: replace ? [marker, 'class'].concat(identityAttrs) : [REGION_ATTR] });
     var ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(host);
     window.addEventListener('resize', measure);

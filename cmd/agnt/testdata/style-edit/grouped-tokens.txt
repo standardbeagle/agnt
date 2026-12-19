@@ -4,7 +4,7 @@ style-edit: #a (+1 more)
     #a <div id="a">
     #b <div id="b">
   gap: 4px → 8px (base style)
-    token: the new value equals var(--gap) (8px, :root in /tokens.css) and var(--space-2) (8px, :root in /tokens.css); pick the one that names this use
+    token: the new value equals var(--gap) (8px, :root in /tokens.css, used by an ancestor) and var(--space-2) (8px, :root in /tokens.css, used by 1 sibling). No unique token is supported by the evidence. Keep the edited value.
     rule: .row sets gap: 4px
     shared: that rule also styles 1 other element. Give only these 2 elements a separate class or rule.
   padding: 16px → 24px (:hover)

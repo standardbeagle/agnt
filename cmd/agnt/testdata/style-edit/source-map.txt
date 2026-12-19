@@ -1,4 +1,9 @@
 style-edit: #button
+  padding: 16px → 24px (base style)
+    rule: no stylesheet rule identified
+    source: remove class p-4 and keep p-6 on this element (utility; .p-6 sets padding: 24px). Edit the class in the markup, not the stylesheet
+  padding: 24px → 16px (base style) — revert the earlier change
+    rule: restore class p-4 and keep p-6 on this element
   margin: 16px → remove class m-4 (base style) — revert the earlier change
     rule: remove class m-4 from this element
   padding: 16px → 8px (base style) — revert the earlier change
@@ -45,4 +50,4 @@ style-edit: #button
     source: unmapped: the stylesheet is on another origin
   gap: 0px → 8px (base style)
     rule: no base rule sets it; add one for this element
-    source: unmapped: 2 utilities set that value (gap-2, gap-sm); pick one
+    source: unmapped: 2 utilities set that value. No unique class swap: gap-2 — same layer, used by 1 sibling; gap-sm — same layer, used by 1 sibling

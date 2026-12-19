@@ -139,9 +139,21 @@ it('matches generated classes, scopes, escaped brackets and exact tokens', async
   expect(map()).toMatchObject({kind:'class-add',add:'p-6'});
 });
 
+it('keeps a matching utility already on the element after checking the swap', async () => {
+  const {map} = await boot('/*! tailwindcss */@layer utilities{.other{padding:24px}.p-6{padding:24px}.p-4{padding:16px}}', 'p-6 p-4');
+  expect(map()).toMatchObject({kind:'class-swap',from:'p-4',to:'p-6',classes:['p-6','p-4']});
+});
+
 it('lists ties and warns when the rule itself is edited', async () => {
   const {map,api,win} = await boot(utilities+'@layer utilities{.other{padding:24px}}', 'p-4');
-  expect(map().reason).toContain('2 utilities set that value (p-6, other)');
+  const reason = map().reason;
+  for (const name of ['p-6','other']) expect(reason).toContain(name+' — same stylesheet, same layer, unused on siblings and ancestors');
+  const sibling = win.document.body.appendChild(win.document.createElement('div'));
+  sibling.className = 'p-6';
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+  sibling.className = 'other p-6';
+  expect(map().reason).toContain('No unique class swap');
+  expect(map().reason).toContain('used by 1 sibling');
   const rule = win.document.querySelector('#css').sheet.cssRules[0].cssRules[0];
   expect(api.batch()({rule,property:'padding'}).reason).toContain(".p-4 looks like a utility; the user still chose to change this rule — change it only if the project's CSS owns it");
 });
@@ -509,6 +521,35 @@ it('records values and definition sites for tied tokens', async () => {
     names:['--gap','--space-2'], count:2,
     definitions: Array(2).fill({value:'8px',selector:':root',sheet:'/tokens.css'})
   });
+});
+
+it('resolves equal token values by authored use, family or a unique local use', async () => {
+  const {se,el,win} = await boot(':root{--gap:8px;--space-2:8px;--size-2:12px;--space-3:12px}');
+  expect(se.tokenFor(el,'12px','gap')).toBe('--space-3');
+  el.style.gap = 'var(--gap)';
+  expect(se.tokenFor(el,'8px','gap')).toBe('--gap');
+  el.style.removeProperty('gap');
+  const sibling = win.document.body.appendChild(win.document.createElement('div'));
+  sibling.style.gap = 'var(--space-2)';
+  expect(se.tokenFor(el,'8px','gap')).toBe('--space-2');
+  el.parentNode.style.gap = 'var(--gap)';
+  expect(se.tokenFor(el,'8px','gap').names).toEqual(['--gap','--space-2']);
+});
+
+it('prefers the property rule reference, then a fitting token from its sheet', async () => {
+  const {el,se} = await boot(':root{--gap:8px} .x{gap:var(--space-2);padding:4px}</style><style>:root{--space-2:8px}');
+  expect(se.tokenFor(el,'8px','gap')).toBe('--space-2');
+  expect(se.tokenFor(el,'8px','padding')).toBe('--gap');
+});
+
+it('does not recommend a token overridden with a different computed value', async () => {
+  const {el,se} = await boot('.x{--gap:8px} #a{--gap:12px}');
+  expect(se.tokenFor(el,'8px','gap')).toBe('');
+});
+
+it('prefers an equally scoped utility from the original sheet', async () => {
+  const {map} = await boot(utilities+'</style><style>/*! tailwindcss */@layer utilities{.other{padding:24px}}', 'p-4');
+  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
 });
 
 it('checks attribute selectors before adding a class', async () => {

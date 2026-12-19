@@ -955,8 +955,8 @@ describe('Inspect: round-3 fixes', () => {
     t.se.open(el);
     t.se.editProperty('padding', '21px');
     expect(t.se.attachChanges().changes[0].token).toEqual({
-      names: ['--space-1', '--space-2', '--space-3', '--space-4', '--space-5'], count: 6,
-      definitions: Array(5).fill({value:'21px',selector:'#a',sheet:'inline style'})
+      names: ['--space-1', '--space-2', '--space-3', '--space-4', '--space-5', '--space-6'], count: 6,
+      definitions: Array(6).fill({value:'21px',selector:'#a',sheet:'inline style'})
     });
   });
 

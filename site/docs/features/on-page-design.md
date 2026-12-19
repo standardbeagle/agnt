@@ -66,6 +66,7 @@ or scroll the page to make space.
 - **Undo an edit** with Ctrl+Z (Cmd+Z on Mac). Before **Attach**, this
   removes the edit from the page and the queue. After **Attach**, it restores
   the page and queues a revert request. The original attachment stays intact.
+  **CHANGED** names the action the AI will receive, such as removing an added declaration.
   To dismiss just the request, click **Undo** beside it in **CHANGED**.
   To restore the edit and cancel the revert, press Ctrl+Shift+Z (Cmd+Shift+Z
   on Mac). In a text field, these shortcuts apply to your typing.
@@ -73,6 +74,8 @@ or scroll the page to make space.
 ## Redesign a component
 
 Select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
+
+Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the identity, position among similar items or content no longer matches, the board leaves the page visible and explains why. Choose another place or continue in full screen.
 
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The capture notice gives the original window and component widths. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
 
@@ -535,8 +538,9 @@ style-edit: html > body > main > section > h1
   **unverified on** means Inspect could not confirm which declaration wins.
   For a live rule, Inspect briefly changes its value to check whether the
   browser follows it, even when another rule sets the same value.
-  If a stylesheet is unreadable, the message separates unverified source
-  details from the count of elements that passed the live check for each property.
+  For each fully checked property the message gives the rule’s total reach,
+  how many elements Inspect checked, where it applied or lost, and how
+  many remain unchecked. Unreadable stylesheets get a separate warning.
 - With multiple inline stylesheets, Inspect numbers the page's `<style>`
   blocks in order. It also numbers repeated selectors within a block.
 - **selected (N)** lists selected elements for a rule edit. **matches (N)**
@@ -618,9 +622,10 @@ If another class wins, the hint names the first differing property and the
 winning selector when readable. For example, replacing `p-4` with `p-6`
 can leave `p-2` winning with 8px of padding.
 
-When several suitable design tokens equal the new value, your AI sees up
-to five names with their values and where they were defined. Inspect gives
-the total when more match. For a per-element edit, the shared-rule warning
+When several tokens match, Inspect checks the original declaration,
+nearby inline styles, the stylesheet and the token’s name. If several
+still fit, your AI sees each definition and any local usage evidence
+and keeps the edited value. For a per-element edit, the shared-rule warning
 counts the other elements outside the group and tells the AI to leave them
 unchanged. When you choose to edit the rule, Inspect says so explicitly.
 
@@ -654,7 +659,11 @@ When a stylesheet is unreadable, your AI gets its URL marked **unverified
 (sheet not readable)**. Inspect cannot confirm which rule won. Keyframe edits
 include the mapped source location or the reason mapping failed.
 
-When more than one class fits or the original rule can't be identified,
+When several utilities fit, Inspect first checks the element’s own classes,
+then siblings and ancestors, then the original stylesheet. A matching
+class you already have stays in place even when you revert. It still
+tests the swap on the page. If several remain, the hint lists each
+class and the evidence for it. If the choice or original rule is unclear,
 Inspect says **unmapped** rather than guessing. Hover over the hint to see
 why. Your AI gets the same explanation with the edit.
 

@@ -6,7 +6,7 @@
   "elements": [{"selector":"#a","tag":"div","id":"a"}, {"selector":"#b","tag":"div","id":"b"}],
   "changes": [{
     "property":"gap", "original":"4px", "current":"8px",
-    "token":{"names":["--gap","--space-2"],"count":2,"definitions":[{"value":"8px","selector":":root","sheet":"/tokens.css"},{"value":"8px","selector":":root","sheet":"/tokens.css"}]},
+    "token":{"names":["--gap","--space-2"],"count":2,"definitions":[{"value":"8px","selector":":root","sheet":"/tokens.css","evidence":"used by an ancestor"},{"value":"8px","selector":":root","sheet":"/tokens.css","evidence":"used by 1 sibling"}]},
     "source":{"selector":".row","value":"4px","shared":2}
   }, {
     "property":"padding", "original":"16px", "current":"24px", "scope":":hover",

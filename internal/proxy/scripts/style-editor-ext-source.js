@@ -794,7 +794,7 @@
           var fromMedia = from && from.sheet.media && from.sheet.media.mediaText || '';
           if ((from ? ctx.conditionText : contextOf(ctx)) !== context || media !== fromMedia) return;
           candidates[cls] = (candidates[cls] || 0) + 1;
-          if (cls === name || el.classList.contains(cls) || !atomic(style, prop) ||
+          if (cls === name || (!from && el.classList.contains(cls)) || !atomic(style, prop) ||
               (style.getPropertyPriority(prop) === 'important') !== !!source.important) return;
           var value = style.getPropertyValue(prop).trim();
           if ((token ? value : normalized(el, prop, value, style)) === wanted) {
@@ -810,8 +810,37 @@
           if (!matches.length && layered) return miss(unprovenLayer);
           if (!matches.length) return miss('no generated utility sets ' + prop + ': ' + ch.current +
             (from ? '; Tailwind only ships classes your source uses, so either use an arbitrary value (the AI chooses the class) or a theme step' : ''));
-          if (matches.length > 1) return miss(matches.length + ' utilities set that value (' +
-            matches.slice(0, 5).map(function(m) { return m.name; }).join(', ') + '); pick one');
+          if (matches.length > 1) {
+            var siblings = el.parentElement ? el.parentElement.children : [];
+            var present = [], local = [], sameSheet = [];
+            var evidence = matches.map(function(m) {
+              var uses = 0, ancestor = false, facts = [];
+              for (var j = 0; j < siblings.length; j++) {
+                if (siblings[j] !== el && siblings[j].classList.contains(m.name)) uses++;
+              }
+              for (var parent = el.parentElement; parent; parent = parent.parentElement) {
+                if (parent.classList.contains(m.name)) ancestor = true;
+              }
+              if (el.classList.contains(m.name)) {
+                present.push(m);
+                facts.push('already on this element');
+              }
+              if (uses || ancestor) local.push(m);
+              if (from && m.ctx.sheet === from.sheet) {
+                sameSheet.push(m);
+                facts.push('same stylesheet');
+              }
+              if (from && from.conditions.some(function(c) { return c.kind === 'layer'; })) facts.push('same layer');
+              if (uses) facts.push('used by ' + uses + (uses === 1 ? ' sibling' : ' siblings'));
+              if (ancestor) facts.push('used by an ancestor');
+              if (!uses && !ancestor) facts.push('unused on siblings and ancestors');
+              return m.name + ' — ' + facts.join(', ');
+            });
+            var supported = present.length ? present : local.length ? local : sameSheet;
+            if (supported.length !== 1) return miss(matches.length +
+              ' utilities set that value. No unique class swap: ' + evidence.join('; '));
+            matches = supported;
+          }
           var target = matches[0];
           var conflict = otherUse(rules, target.ctx, target.name, prop);
           if (conflict) return conflict;

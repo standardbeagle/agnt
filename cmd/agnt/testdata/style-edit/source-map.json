@@ -3,6 +3,8 @@
   "selector":"#button",
   "screenshots":{"before":"ctx_first","after":"ctx_last"},
   "changes":[
+    {"property":"padding","original":"16px","current":"24px","sourceMap":{"kind":"class-swap","from":"p-4","to":"p-6","value":"24px","classes":["p-6","p-4"]}},
+    {"kind":"revert","property":"padding","original":"24px","current":"16px","sourceMap":{"kind":"class-swap","from":"p-4","to":"p-6","classes":["p-6","p-4"]}},
     {"kind":"revert","property":"margin","original":"16px","current":"0px","source":{"none":true},"sourceMap":{"kind":"class-add","add":"m-4"}},
     {"kind":"revert","property":"padding","original":"16px","current":"8px","sourceMap":{"kind":"class-swap","from":"p-2","to":"p-4"}},
     {"kind":"revert","property":"padding-left","original":"16px","current":"8px","source":{"selector":".card","via":"padding","value":"4px 8px","important":true}},
@@ -30,6 +32,6 @@
     {"property":"height","original":"auto","current":"40px","source":{"unreadable":1,"unreadableHrefs":["https://cdn.example/app.css"]},
      "sourceMap":{"kind":"unmapped","reason":"the stylesheet is on another origin"}},
     {"property":"gap","original":"0px","current":"8px","source":{"none":true},
-     "sourceMap":{"kind":"unmapped","reason":"2 utilities set that value (gap-2, gap-sm); pick one"}}
+     "sourceMap":{"kind":"unmapped","reason":"2 utilities set that value. No unique class swap: gap-2 — same layer, used by 1 sibling; gap-sm — same layer, used by 1 sibling"}}
   ]
 }

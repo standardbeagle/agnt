@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1296,6 +1297,9 @@ func tokenLine(ch styleChange) string {
 				if site.Sheet != "" {
 					where += " in " + site.Sheet
 				}
+				if site.Evidence != "" {
+					where += ", " + site.Evidence
+				}
 				vars[i] += " (" + site.Value + ", " + where + ")"
 			}
 		}
@@ -1303,7 +1307,7 @@ func tokenLine(ch styleChange) string {
 		if ch.TokenCount > n {
 			total = fmt.Sprintf(" (%d tokens with this value)", ch.TokenCount)
 		}
-		return prefix + strings.Join(vars[:n-1], ", ") + " and " + vars[n-1] + total + "; pick the one that names this use\n"
+		return prefix + strings.Join(vars[:n-1], ", ") + " and " + vars[n-1] + total + ". No unique token is supported by the evidence. Keep the edited value.\n"
 	}
 	if ch.Token != "" {
 		return prefix + "var(" + ch.Token + "), a token named for this kind of property; write the token\n"
@@ -1331,6 +1335,9 @@ func sourceLine(ch styleChange, count int) string {
 		if m.Kind == "class-swap" {
 			target = m.To
 			action = "swap class " + m.From + " → " + target
+			if slices.Contains(m.Classes, target) {
+				action = "remove class " + m.From + " and keep " + target
+			}
 		}
 		framework := ""
 		if m.Framework == "tailwind" {
@@ -1360,6 +1367,9 @@ func revertRule(ch styleChange, target string) (current, guidance string) {
 		case "class-add":
 			return "remove class " + m.Add, "remove class " + m.Add + " from " + target
 		case "class-swap":
+			if slices.Contains(m.Classes, m.To) {
+				return ch.Current, "restore class " + m.From + " and keep " + m.To + " on " + target
+			}
 			return ch.Current, "swap class " + m.To + " → " + m.From + " on " + target
 		}
 	}
@@ -1739,7 +1749,14 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		fmt.Fprintf(&b, "  place: %s\n", re.Placement)
 		changes = nil
 	} else {
-		b.WriteString(fmt.Sprintf("style-rule-edit: %s (styles %d %s; the user chose to change the rule)\n", selector, matches, elemWord))
+		reach := fmt.Sprintf("styles %d %s; ", matches, elemWord)
+		for _, ch := range changes {
+			if ch.VerifiedCount != nil {
+				reach = ""
+				break
+			}
+		}
+		fmt.Fprintf(&b, "style-rule-edit: %s (%sthe user chose to change the rule)\n", selector, reach)
 		writeProvenance(&b, att)
 		if re != nil && re.Unreadable > 0 {
 			sheet := "stylesheet"
@@ -1776,9 +1793,25 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	}
 	for _, ch := range changes {
 		b.WriteString(fmt.Sprintf("  %s: %s → %s\n", ch.Property, ch.Original, ch.Current))
-		if re != nil && re.Unreadable > 0 && ch.VerifiedCount != nil {
+		if ch.VerifiedCount != nil {
 			verified := *ch.VerifiedCount
-			fmt.Fprintf(&b, "    verified on %d of %d checked elements\n", verified, verified+ch.OverriddenCount)
+			checked := verified + ch.OverriddenCount
+			fmt.Fprintf(&b, "    Of the %d %s this rule styles, Inspect checked %d and confirmed this change on %d", matches, elemWord, checked, verified)
+			for _, loss := range ch.OverriddenBy {
+				if loss.Selector == "unknown rule" {
+					fmt.Fprintf(&b, ", unverified on %s (could not confirm which declaration wins)", loss.Element)
+				} else {
+					fmt.Fprintf(&b, ", overridden on %s (%s wins, %s)", loss.Element, loss.Selector, loss.Sheet)
+				}
+			}
+			if more := ch.OverriddenCount - len(ch.OverriddenBy); more > 0 {
+				fmt.Fprintf(&b, ", %d more unconfirmed", more)
+			}
+			if remaining := matches - checked; remaining > 0 {
+				fmt.Fprintf(&b, ", %d unchecked", remaining)
+			}
+			b.WriteString(".\n")
+			ch.OverriddenBy, ch.OverriddenCount = nil, 0
 		}
 		b.WriteString(widths(ch))
 		appendChangeNotes(&b, ch)

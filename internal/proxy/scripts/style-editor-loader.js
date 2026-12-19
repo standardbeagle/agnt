@@ -22,6 +22,35 @@
 
   if (window.__devtool_style_editor) return; // a real editor or a stand-in is already here
 
+  // Shared by the always-loaded formatter and the lazy CHANGED panel.
+  function styleRuleLocation(src) {
+    var where = src.selector + (src.nestedIn ? ' (nested inside ' + src.nestedIn + ')' : '') +
+      (src.sheet ? ' in ' + src.sheet : '');
+    [src.media, src.container, src.layer, src.supports].forEach(function(label) {
+      if (label) where += ' (inside ' + label + ')';
+    });
+    return where;
+  }
+
+  function revertRule(ch, target) {
+    var src = ch.source;
+    var m = ch.sourceMap;
+    if (m && m.kind === 'class-add') return { current: 'remove class ' + m.add, guidance: 'remove class ' + m.add + ' from ' + target };
+    if (m && m.kind === 'class-swap' && (m.classes || []).indexOf(m.to) >= 0) {
+      return { current: ch.current, guidance: 'restore class ' + m.from + ' and keep ' + m.to + ' on ' + target };
+    }
+    if (m && m.kind === 'class-swap') return { current: ch.current, guidance: 'swap class ' + m.to + ' → ' + m.from + ' on ' + target };
+    if (ch.restorePrevious) return { current: ch.current, guidance: 'restore ' + ch.property + ': ' + ch.current + ' for ' + target };
+    if (!src || (src.unreadable > 0 && !src.selector)) return { current: ch.current, guidance: '' };
+    if (src.none || src.base) return { current: 'remove the added declaration', guidance: 'remove the ' + ch.property + ' declaration you added for ' + target };
+    if (!src.selector) return { current: ch.current, guidance: '' };
+    var where = styleRuleLocation(src);
+    if (!src.value) return { current: 'remove the added declaration', guidance: 'remove the ' + ch.property + ' declaration you added in ' + where };
+    return { current: ch.current, guidance: 'restore ' + (src.via || ch.property) + ': ' + src.value + (src.important ? ' !important' : '') + ' in ' + where };
+  }
+
+  window.__devtool_style_descriptions = { location: styleRuleLocation, revert: revertRule };
+
   var impl = null;      // the real editor's API, once loaded
   var inflight = null;  // the shared load promise
   var pendingPorts = []; // frame-session ports that arrived before the editor loaded

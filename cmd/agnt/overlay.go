@@ -677,6 +677,7 @@ type offLayer struct {
 }
 
 type tokenDefinition struct {
+	Evidence string
 	Value    string
 	Selector string
 	Sheet    string
@@ -920,7 +921,8 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 			for _, raw := range definitions {
 				site, _ := raw.(map[string]interface{})
 				sc.TokenDefinitions = append(sc.TokenDefinitions, tokenDefinition{
-					Value: getStr(site, "value"), Selector: getStr(site, "selector"), Sheet: getStr(site, "sheet"),
+					Evidence: getStr(site, "evidence"),
+					Value:    getStr(site, "value"), Selector: getStr(site, "selector"), Sheet: getStr(site, "sheet"),
 				})
 			}
 			count, _ := tie["count"].(float64)

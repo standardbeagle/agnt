@@ -1,4 +1,4 @@
-style-rule-edit: .card (styles 12 elements; the user chose to change the rule)
+style-rule-edit: .card (the user chose to change the rule)
   note: 2 cross-origin stylesheets could not be read. Their declarations are unverified.
   rule: .card in /styles.css (inside @layer components) (inside @supports (display: grid))
   selected (3):
@@ -6,8 +6,7 @@ style-rule-edit: .card (styles 12 elements; the user chose to change the rule)
     #c2 <div id="c2" class="card"> "Card two"
     #c3 <div id="c3" class="card"> "Card three with a very long heading text…"
   padding: 4px → 20px
-    verified on 3 of 4 checked elements
-    not applied on: #c6 (#c6 wins, /styles.css)
-    token: the new value equals var(--space-5) (20px, :root in /tokens.css), var(--pad) (20px, :root in /tokens.css) and var(--spacing) (20px, :root in /tokens.css); pick the one that names this use
+    Of the 12 elements this rule styles, Inspect checked 4 and confirmed this change on 3, overridden on #c6 (#c6 wins, /styles.css), 8 unchecked.
+    token: the new value equals var(--space-5) (20px, :root in /tokens.css), var(--pad) (20px, :root in /tokens.css) and var(--spacing) (20px, :root in /tokens.css). No unique token is supported by the evidence. Keep the edited value.
     rule: .card in /styles.css (inside @layer components) (inside @supports (display: grid)) sets padding: 4px
     source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map

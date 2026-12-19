@@ -3971,14 +3971,7 @@
     return 'only on the page at narrow width';
   }
 
-  function styleRuleLocation(src) {
-    var where = src.selector + (src.nestedIn ? ' (nested inside ' + src.nestedIn + ')' : '') +
-      (src.sheet ? ' in ' + src.sheet : '');
-    [src.media, src.container, src.layer, src.supports].forEach(function(label) {
-      if (label) where += ' (inside ' + label + ')';
-    });
-    return where;
-  }
+  var styleRuleLocation = window.__devtool_style_descriptions.location;
 
   function classSelector(name) {
     if (window.CSS && CSS.escape) return '.' + CSS.escape(name);
@@ -3997,7 +3990,9 @@
       var swap = m.kind === 'class-swap';
       var target = swap ? m.to : m.add;
       var on = count > 1 ? 'these ' + count + ' elements' : 'this element';
-      return prefix + (swap ? 'swap class ' + m.from + ' → ' + target : 'add class ' + target) +
+      var action = swap ? 'swap class ' + m.from + ' → ' + target : 'add class ' + target;
+      if (swap && (m.classes || []).indexOf(target) >= 0) action = 'remove class ' + m.from + ' and keep ' + target;
+      return prefix + action +
         ' on ' + on + ' (' + (m.framework === 'tailwind' ? 'Tailwind ' : '') + 'utility; ' + classSelector(target) +
         ' sets ' + ch.property + ': ' + m.value + '). Edit the class in the markup, not the stylesheet';
     }
@@ -4046,26 +4041,12 @@
       var vars = token.names.map(function(name, i) {
         var site = token.definitions && token.definitions[i];
         return 'var(' + name + ')' + (site ? ' (' + site.value + ', ' + site.selector +
-          (site.sheet ? ' in ' + site.sheet : '') + ')' : '');
+          (site.sheet ? ' in ' + site.sheet : '') + (site.evidence ? ', ' + site.evidence : '') + ')' : '');
       });
       var total = token.count > vars.length ? ' (' + token.count + ' tokens with this value)' : '';
       var last = vars.pop();
-      lines.push(prefix + vars.join(', ') + ' and ' + last + total + '; pick the one that names this use');
+      lines.push(prefix + vars.join(', ') + ' and ' + last + total + '. No unique token is supported by the evidence. Keep the edited value.');
     }
-  }
-
-  function revertRule(ch, target) {
-    var src = ch.source;
-    var m = ch.sourceMap;
-    if (m && m.kind === 'class-add') return { current: 'remove class ' + m.add, guidance: 'remove class ' + m.add + ' from ' + target };
-    if (m && m.kind === 'class-swap') return { current: ch.current, guidance: 'swap class ' + m.to + ' → ' + m.from + ' on ' + target };
-    if (ch.restorePrevious) return { current: ch.current, guidance: 'restore ' + ch.property + ': ' + ch.current + ' for ' + target };
-    if (!src || (src.unreadable > 0 && !src.selector)) return { current: ch.current, guidance: '' };
-    if (src.none || src.base) return { current: 'remove the added declaration', guidance: 'remove the ' + ch.property + ' declaration you added for ' + target };
-    if (!src.selector) return { current: ch.current, guidance: '' };
-    var where = styleRuleLocation(src);
-    if (!src.value) return { current: 'remove the added declaration', guidance: 'remove the ' + ch.property + ' declaration you added in ' + where };
-    return { current: ch.current, guidance: 'restore ' + (src.via || ch.property) + ': ' + src.value + (src.important ? ' !important' : '') + ' in ' + where };
   }
 
   function appendGridAreas(lines, change) {
@@ -4154,7 +4135,7 @@
       var parts = scope.split(' · ');
       var old = sc.kind !== 'revert' && src && !src.base && !src.via &&
         (!src.media || src.media === parts[0]) && (!src.container || src.container === parts[0]) && src.value || sc.original;
-      var revert = sc.kind === 'revert' ? revertRule(sc, subject) : null;
+      var revert = sc.kind === 'revert' ? window.__devtool_style_descriptions.revert(sc, subject) : null;
       var current = revert ? revert.current : sc.current;
       lines.push('  ' + sc.property + ': ' + old + ' \u2192 ' + current + suffix + how);
       var rendered = sc.rendered || sc.original;
@@ -4265,7 +4246,9 @@
       (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); appendChangeNotes(lines, ch); widths(ch); });
       lines.push('  place: ' + d.placement);
     } else {
-      lines.push('style-rule-edit: ' + selector + ' (styles ' + matches + ' ' + elemWord + '; the user chose to change the rule)');
+      var reach = (d.changes || []).some(function(ch) { return typeof ch.verifiedCount === 'number'; }) ?
+        '' : 'styles ' + matches + ' ' + elemWord + '; ';
+      lines.push('style-rule-edit: ' + selector + ' (' + reach + 'the user chose to change the rule)');
       appendProvenance(lines, d);
       if (d.unreadable > 0) {
         lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
@@ -4290,8 +4273,19 @@
     for (var ci = 0; ci < changes.length; ci++) {
       var sc = changes[ci];
       lines.push('  ' + sc.property + ': ' + sc.original + ' \u2192 ' + sc.current);
-      if (d.unreadable > 0 && typeof sc.verifiedCount === 'number') {
-        lines.push('    verified on ' + sc.verifiedCount + ' of ' + (sc.verifiedCount + (sc.overriddenCount || 0)) + ' checked elements');
+      if (typeof sc.verifiedCount === 'number') {
+        var losses = sc.overriddenBy || [], checked = sc.verifiedCount + (sc.overriddenCount || 0);
+        var report = '    Of the ' + matches + ' ' + elemWord + ' this rule styles, Inspect checked ' + checked +
+          ' and confirmed this change on ' + sc.verifiedCount;
+        losses.forEach(function(loss) {
+          report += loss.selector === 'unknown rule' ?
+            ', unverified on ' + loss.element + ' (could not confirm which declaration wins)' :
+            ', overridden on ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')';
+        });
+        if (sc.overriddenCount > losses.length) report += ', ' + (sc.overriddenCount - losses.length) + ' more unconfirmed';
+        if (matches > checked) report += ', ' + (matches - checked) + ' unchecked';
+        lines.push(report + '.');
+        sc = Object.assign({}, sc, { overriddenBy: [], overriddenCount: 0 });
       }
       widths(sc);
       appendChangeNotes(lines, sc);

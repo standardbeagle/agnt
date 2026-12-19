@@ -283,7 +283,7 @@ Both AI formatters label the listed elements `selected (N)` for existing rules a
 - **Effective on every member.** For a live rule, agnt checks each member by briefly writing a sentinel to the same declaration at the same priority, then restoring the edit in the same synchronous task. Removing the declaration alone would hide a win over an equal fallback. The edit counts as effective on a member only if that changes the member's computed value. This catches a stronger rule that happens to produce the same value. The check runs at preview and again at Attach. If the rule loses on some members, the panel says `Could not verify that this rule wins on 2 of the 5 selected elements` and offers per-element edits for those two instead. For forced states and inactive conditions, use the scoped declaration check below.
 - Rule identity is the `CSSRule` object held in the editor. A selector or index alone cannot identify a replacement. See the identical inline stylesheet case under Revalidation.
 - **Cross-origin sheets.** Only readable rules can be targets. A sheet the browser refuses to expose (for example, a font CDN) leaves Apply and Add available for readable matches. If no readable candidate remains, explain that the sheet cannot be read. Otherwise show a muted note alongside the action, for example `1 cross-origin stylesheet could not be read; the edit was checked on the page`. Use the same per-member checks at preview and Attach. A stronger declaration in an unreadable sheet can still win a live check.
-- The rule attachment carries the unreadable sheet count as `unreadable`. For a positive count both formatters print a note after the header, for example `  note: 2 cross-origin stylesheets could not be read; the change was verified on the page`. Count sheets once across selected elements.
+- The rule attachment carries the unreadable sheet count as `unreadable`. For a positive count both formatters warn that declarations in those sheets are unverified. For each property with a complete live check, combine rule reach, checked count, confirmed count, overrides, unknown winners and the unchecked remainder in one sentence. Checked elements can differ from the selected members listed. Count sheets once across selected elements.
 
 **Previewing a rule edit.** The rule is edited in place, with `rule.style.setProperty(property, value, priority)` on that `CSSRule`, so the preview has exactly the rule's cascade:
 - layer;
@@ -1109,8 +1109,12 @@ after delivery.
 5. Zero matches report “no generated utility sets padding: 24px”. For a swap
    append “Tailwind only ships classes your source uses, so either use an
    arbitrary value (the AI chooses the class) or a theme step”. For several,
-   report “N utilities set that value (a, b, c); pick one” with the full count
-   and up to five names. Duplicate declarations that make a class ambiguous
+   prefer a single candidate already present on the element. Verify the
+   swap as usual, keeping that class on both edit and revert. Otherwise
+   prefer a single candidate used on siblings or ancestors, then a unique
+   candidate in the original sheet if none is used nearby. Keep the same
+   scope, layer and live swap checks. On a tie list each class with the
+   observed usage and sheet or layer evidence. Leave the swap unmapped. Duplicate declarations that make a class ambiguous
    also prevent a swap.
 6. Disable Apply and Add when a sheet has a `--tw-*` declaration and the
    rule is in a utilities layer or the whole sheet has utility and base shape. If only a banner
@@ -1239,11 +1243,13 @@ the instruction to write a rule with the variant note
 A muted line on each changed row shows “→ class p-6”, “→ Button.module.css:12”
 or “unmapped”. A missing map shows the build guidance described above. Hover for the reason. Both message formatters put one
 `source:` line after the change's `rule:` line, including for rule edits.
-When several equally suitable token names match the new value, `token` is
-`{names, definitions, count}` with up to five names, their corresponding
-values, selectors and sheets, and the full count. Show each definition,
-such as `var(--gap) (8px, :root in /tokens.css)`, and ask the AI to pick
-the name that fits this use. One match keeps the existing wording.
+For equal token values prefer the original declaration’s exact reference,
+then a unique token used for that property in sibling or ancestor inline
+styles for base edits. Prefer a fitting name defined in the same sheet
+and spacing names over generic size names for spacing properties. Ties
+carry all equally supported names, definitions and the count in `token`.
+Include the value, selector, sheet and any local usage evidence for each.
+Keep the edited value when the evidence cannot distinguish them.
 
 For a block listing N elements, M is `source.shared + 1 - N`. Omit the
 shared line if none remain or the change edits a class in markup. Otherwise
@@ -1715,7 +1721,7 @@ Keep the capture measurements out of the AI message’s list of limitations.
 
 Keep the original attachment intact. Undo restores the page and queues a
 `revert` for each recorded change, preserving its selector, scope and source.
-CHANGED shows “revert: put back …” with an independent Undo that dismisses
+CHANGED and the attachment share the action description, including removal of an added declaration, class reversal or restoration. CHANGED has an independent Undo that dismisses
 just that request. Redo of the original edit cancels its pending revert.
 A refused redo leaves the request alone. The sweep checks this queue entry
 for each kind. Both formatters use the existing revert label and fixed note.
@@ -1759,7 +1765,7 @@ attachment once. The terminal keeps separate parts separate even when the alert 
 
 **Redesign this element** and **Add a component here** share one footer button, **Design ▾**, so the footer stays one row at 320px and 1.5× zoom. The action uses the shared button kit and loads `board-snapshot.js` through §10’s extension registry. It produces a board document. It adds no Inspect queue kind, scope, history entry or style-edit attachment. The board owns the subsequent edits, drafts, export and Send to AI.
 
-**Placement.** A component target with `relation: "replace"` requires a unique selector. Measure its border box before writing. Put the shadow host immediately before it, mark the original and check both the hide rule and the resulting geometry. Remove the marker from the actual node, including detached nodes, on recovery, route departure, eviction, full screen and close. Persist a fingerprint of tag, id, classes, child count and text hash. Recheck it before hiding a replacement and refuse indistinguishable candidates. A fingerprint describes observable markup. It cannot identify an application record if the page swaps in identical markup.
+**Placement.** A component target with `relation: "replace"` requires a unique selector. Measure its border box before writing. Put the shadow host immediately before it, mark the original and check both the hide rule and the resulting geometry. Remove the marker from the actual node, including detached nodes, on recovery, route departure, eviction, full screen and close. Require an observable identity (id, data-key, data-id, key, href or src, including linked descendants). Fingerprint it with the ordinal among siblings with identical presentation and a hash covering the full subtree text, tag, id, classes and child count. An ordinal can disqualify a match but cannot resolve duplicate identities. Recheck changes to identity attributes, text and siblings even while placed. Missing, changed or ambiguous identity leaves the original visible and reports the missing target. Application records with identical keys and identical markup cannot be distinguished. Target path and selector limits count Unicode code points (300 and 400 respectively).
 
 **Capture.** Read the light DOM and computed styles at one viewport width. Semantic elements become tagged frames, mixed text becomes inline text nodes, and images keep typed image identity. Use positive tag, attribute, image and style lists at capture and rendering. Keep class names only as provenance. Record sanitized computed values for omitted board properties in node provenance. Count container rules once per capture and explain omissions in plain language, for example “5 rules inside container queries were not checked against this element.” Report exclusions, including form state, scripts, styles, frames, custom elements, known shadow hosts, canvas and SVG. Closed roots created through attachShadow after injection are tracked by host alone. Earlier or declarative closed roots are opaque and cannot reliably be identified by page JavaScript.
 
