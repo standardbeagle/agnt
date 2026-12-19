@@ -1,6 +1,6 @@
 # Snapshot to Figma: a component, then the whole app, as real Figma structure
 
-Status: draft, 2026-12-18. Nothing here is built. It depends on the
+Status: draft, 2026-12-18; Phase 0 run 2026-12-19. No product code is built. It depends on the
 "Redesign this component" snapshot path, which another worker is building now;
 this spec is written against that path's described design, and § 11 lists the
 interface questions it leaves open instead of guessing the code. Competitive
@@ -65,8 +65,13 @@ Four rules hold everywhere in this spec:
   not be assumed from the rendering (rule 5). Look-alike pages with different
   markup produce different files. Phase 0 tests this with twin fixtures.
 
-**Asked of the user now:** approve Phase 0 (a probe with throwaway scripts on
-a scratch file, no product code).
+**Phase 0 ran on 2026-12-19**
+([report](../research/2026-12-19-figma-probe.md)). Route A is out: it gives
+look-alike pages the same tree. Route B passes every structural gate. Neither
+route meets the pixel gate as written, because the differ allows no rounding.
+
+**Asked of the user now:** how fidelity is measured (§ 12, Phase 0, "Result").
+Phase 1 waits for that answer.
 
 ## 0. What exists today
 
@@ -101,13 +106,17 @@ the Phase 0 probe, because Figma changes these tools often):
   Figma geometry: frames, rectangles, and text nodes" and asks for library
   components and variant properties; no staff reply.
   ([forum](https://forum.figma.com/suggest-a-feature-11/figma-mcp-generate-figma-design-should-resolve-html-elements-to-existing-library-components-instead-of-raw-frames-51286))
-  Neither page says whether either route produces auto layout. Phase 0 finds out.
+  Neither page says whether either route produces auto layout. Phase 0 found
+  that `html_to_figma` does: flex, grid with spans, and margin wrappers. It
+  also merges plain wrappers, freezes every grid track in pixels, binds no
+  variables, and drops `text-shadow` without saying so.
 - **`use_figma`** (remote only) runs JavaScript against the Figma Plugin API in
   a design file. Its code argument is capped at **50,000 characters**, and its
   description says `setPluginData` and `createImageAsync` are **not
   supported**; images go in through `upload_assets` (PNG/JPG/GIF/WebP/SVG, 60
-  files, 10 MB each). Whether `setSharedPluginData` is supported is not stated
-  (§ 11, Q6).
+  files, 10 MB each). Phase 0 adds: `setSharedPluginData` works; a call that
+  throws leaves nothing behind; a result over 64,000 bytes fails the call and
+  drops its edits.
 - **Read tools**: `get_metadata` returns an XML outline (ids, names, types,
   positions, sizes); `get_design_context` returns reference code (React +
   Tailwind by default) plus a screenshot; `get_variable_defs` lists variables
@@ -280,7 +289,14 @@ of a node; a duplicated layer gets a new id and reads back as **added**, which
 is what it is. If `setSharedPluginData` works under `use_figma` (§ 11, Q6),
 each node also carries `agnt/exportId` and `agnt/planNode`, so a node can be
 traced even if a result is lost or the layer is copied to another file. If it
-does not, the runner uses a **two-step build**:
+does not, the runner uses a **two-step build**. Phase 0 showed that it works,
+so the stored ids are the recovery path and the name suffixes below are the
+fallback. Two facts shape recovery: a call is all or nothing, so a chunk is
+either wholly there or absent; and a **duplicated layer keeps the stored ids**,
+so after the build a layer is matched by its Figma node id and the stored id is
+used only to recover a lost result under the staging frame.
+
+The two-step build:
 
 1. Everything is built under one **staging frame** the first call creates
    (`agnt export <exportId> — building`). Each chunk creates its nodes with a
@@ -398,7 +414,8 @@ and the reverse transform is deterministic.
 Rows marked *(P1 test)* rely on Plugin API behaviour that is documented but
 not yet seen on a real file through `use_figma`; *(P0 probe)* rows are not
 documented at all and are decided by the Phase 0 probe before Phase 1 builds
-on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
+on them. Phase 0 has since settled every row so marked, and the marks are
+replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 (`FIXED`, `HUG`, `FILL`, set after the child is appended), not the older
 `layoutAlign` / `layoutGrow` pair.
 
@@ -406,8 +423,10 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 
 - Each element becomes a FRAME, each text run a TEXT node, each inline `<svg>`
   a vector (`figma.createNodeFromSvg`, with `currentColor` and `<use>`
-  references resolved first), each `<img>` a frame with an IMAGE fill from an
-  uploaded asset. An SVG too large for a chunk is uploaded as an image and
+  references resolved first), each `<img>` a RECTANGLE with an IMAGE fill from
+  an uploaded asset. A rectangle, not a frame, because an `<img>` has no
+  children; with a frame, an `<img>` and a `background-image` gave the same
+  tree (Phase 0 twins). An SVG too large for a chunk is uploaded as an image and
   loses vector editing (listed).
 - **Names**, first that applies: `data-component`; `data-testid` when it reads
   as a name; the element's `id`; the longest class that reads like a component
@@ -418,9 +437,13 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 - **Notes on a node.** A plain Figma frame has no description field (only
   components and styles do). Per-node notes (classes, the CSS behind a
   frozen value, limits) go in a Dev Mode annotation on the node
-  (`node.annotations`, *(P1 test)*: that `use_figma` may set it) and always in
+  (`node.annotations`; Phase 0 confirmed `use_figma` may set it) and always in
   the notes frame (§ 6). A component set's notes also go in its
   description.
+- **Generated layers are marked.** A `::before` box and a `<span>` box have the
+  same layer types, so a `generated` layer also stores its role as shared
+  plugin data and carries an annotation. Its name alone is not enough, because
+  designers rename layers.
 - Wrappers are **not** collapsed: a `div` that only wraps another stays a
   frame, because the diff needs a layer per snapshot node wherever it can have
   one. A "simplify" pass is a non-goal.
@@ -437,13 +460,16 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
   of flow would move its siblings, so the **parent** is built without auto
   layout, children at their computed positions, in paint order:
   **approximates**, with the limit naming the `z-index` that caused it.
+  Absolutely positioned children stay in an auto layout parent, placed after
+  the in-flow children (before them for a negative `z-index`), because CSS
+  paints them on top.
 - **Borders take space.** In CSS a border always insets the content, whatever
   `box-sizing` says; `box-sizing` only changes how the width was computed,
   and agnt uses the computed size. So every bordered auto layout frame sets
   `strokesIncludedInLayout: true` ("children are inset so the strokes sit
   outside their area",
   [docs](https://developers.figma.com/docs/plugins/api/properties/nodes-strokesincludedinlayout/))
-  with `strokeAlign` INSIDE *(P1 test)*.
+  with `strokeAlign` INSIDE (confirmed in Phase 0).
 - **Wrapper invariant.** When a `wrapper` is added (margin, outline), the
   properties that place the element in its parent (sizing, `layoutPositioning`,
   grid anchor and span) move to the outermost wrapper and the element itself
@@ -468,11 +494,11 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 | `display: flex`, `flex-direction: row` / `column` | `layoutMode` HORIZONTAL / VERTICAL | maps |
 | `row-reverse`, `column-reverse` | children added in visual order | approximates (the diff maps reordering back to the reversed DOM order) |
 | main-axis gap: `column-gap` in a row, `row-gap` in a column | `itemSpacing` | maps |
-| `flex-wrap: wrap` + the cross-axis gap | `layoutWrap` WRAP + `counterAxisSpacing` | maps *(P1 test)* |
+| `flex-wrap: wrap` + the cross-axis gap | `layoutWrap` WRAP + `counterAxisSpacing` | maps (confirmed in Phase 0) |
 | `padding` (four sides) | `paddingTop/Right/Bottom/Left` | maps |
 | `justify-content`: start / center / end / space-between | `primaryAxisAlignItems` MIN / CENTER / MAX / SPACE_BETWEEN | maps |
 | `justify-content`: space-around / space-evenly | MIN with computed spacing | approximates |
-| `align-items`: start / center / end / baseline / stretch | `counterAxisAlignItems` MIN / CENTER / MAX / BASELINE; stretch as each child's counter-axis sizing FILL | maps *(P1 test for baseline)* |
+| `align-items`: start / center / end / baseline / stretch | `counterAxisAlignItems` MIN / CENTER / MAX / BASELINE; stretch as each child's counter-axis sizing FILL | maps (baseline confirmed in Phase 0, through nested frames too) |
 | `align-self` other than auto / stretch | none | approximates: positioned by its parent's alignment; limit entry |
 | equal positive `flex-grow` on the growing children, an effective `flex-basis` of 0, and no min or max size that clamps at the snapshot width | main-axis sizing FILL | maps |
 | any other grow, shrink or basis combination | FIXED at the computed size | approximates at the snapshot width (CSS distributes free space from each item's basis; FILL shares it equally) |
@@ -480,7 +506,7 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 | `min-/max-width`, `min-/max-height` | `minWidth` … `maxHeight` | maps |
 | fixed width | FIXED | maps |
 | `fit-content`, `max-content`, content-sized | HUG when the computed size equals the content size, else FIXED | approximates (CSS clamps to the available space; HUG does not) |
-| margins | Figma has no margins: equal sibling margins fold into the parent's `itemSpacing` (inverse `ambiguous`, § 3); others become padding on a wrapper frame named `margin` | approximates; collapsing margins are resolved at the snapshot's computed positions. Phase 0 counts how many wrappers a real component gets |
+| margins | Figma has no margins: equal sibling margins fold into the parent's `itemSpacing` (inverse `ambiguous`, § 3); others become padding on a wrapper frame named `margin` | approximates; collapsing margins are resolved at the snapshot's computed positions. Phase 0's fixture got 3 wrappers for 74 elements. A uniform **negative** margin between flex items can become a negative `itemSpacing`, with `itemReverseZIndex` when earlier items paint on top (seen in Phase 0; the spike froze that parent instead) |
 
 ### 5.3 Grid → grid auto layout
 
@@ -488,12 +514,12 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 |---|---|---|
 | `display: grid` with explicit tracks | `layoutMode` GRID, `gridColumnCount`/`gridRowCount` | maps |
 | track `Npx` | FIXED | maps |
-| track `1fr` (all fr tracks equal) | FLEX | maps *(P1 test)* |
-| unequal `fr` weights (`1fr 2fr`) | FLEX with weights if the API exposes them, else FIXED at computed sizes | *(P0 probe)*; approximates if FIXED |
-| `auto`, `min-content`, `max-content` | HUG if the API has a hug track type, else FIXED | *(P0 probe)*; approximates either way (CSS intrinsic sizing differs) |
+| track `1fr` (all fr tracks equal) | FLEX | maps (confirmed in Phase 0) |
+| unequal `fr` weights (`1fr 2fr`) | FLEX with `value` as the weight (`{type: 'FLEX', value: 2}`) | maps (Phase 0: 1:2 tracks measured 384 and 768 px, as in Chrome) |
+| `auto`, `min-content`, `max-content` | HUG (the track type exists) | approximates (CSS intrinsic sizing differs) |
 | `minmax(a, b)` tracks | the computed size, FIXED | approximates |
-| `repeat(auto-fit / auto-fill, minmax(…))` | the **computed** track count at the snapshot width, FLEX tracks | approximates: the count is frozen at that width; the limit says "reflows to N columns in CSS; fixed at 3 here" |
-| `grid-column` / `grid-row` spans and lines | anchor index + span; spanning children set to Fill (Figma requires it) | maps *(P1 test)* |
+| `repeat(auto-fit / auto-fill, minmax(…))` | the **computed** track count at the snapshot width, FLEX tracks; for `auto-fit`, not counting the empty tracks Chrome reports at 0 px | approximates: the count is frozen at that width; the limit says "reflows to N columns in CSS; fixed at 3 here" |
+| `grid-column` / `grid-row` spans and lines | anchor index + span; spanning children set to Fill (Figma requires it) | maps (confirmed in Phase 0) |
 | `grid-template-areas` | the same spans and anchors | maps; the area **names** are kept only in the node's note |
 | auto-placed children (no explicit position) | Figma's own auto placement, then each child's anchor checked against the computed position | maps when they agree; otherwise anchors are set explicitly and the limit says auto placement was frozen |
 | `grid-auto-flow: dense`, `column` | explicit anchors at computed positions | approximates |
@@ -507,10 +533,10 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 | `background-color` | SOLID fill | maps |
 | `linear-gradient` / `radial-gradient` / `conic-gradient` | GRADIENT_LINEAR / RADIAL / ANGULAR | maps; repeating gradients and hard colour stops at equal positions approximate |
 | `background-image: url(…)` | IMAGE fill via `upload_assets`; `background-size: cover/contain` → FILL/FIT | maps; `background-position` offsets and `background-repeat` approximate |
-| several backgrounds | several fills, in paint order (CSS paints the first layer on top; the Phase 1 test pins which end of Figma's array is on top) | maps *(P1 test)* |
+| several backgrounds | several fills, in paint order (CSS paints the first layer on top; Figma paints the **last** fill on top, so the order is reversed) | maps (confirmed in Phase 0) |
 | uniform `border` | stroke, `strokeAlign` INSIDE | maps |
 | per-side border widths | `strokeTopWeight` … | maps; per-side **colours** do not map (one stroke paint): the dominant side's colour, limit entry |
-| `border-style: dashed` | `dashPattern` | approximates; dotted, double, groove, ridge, inset, outset do not map |
+| `border-style: dashed` | `dashPattern`; Chrome draws dashes of 3× and gaps of 2× the width below 3 px, 2× and 1× from 3 px | approximates (the phase at corners differs); dotted, double, groove, ridge, inset, outset do not map |
 | `border-radius` in px per corner | `topLeftRadius` … | maps; percentages are converted at the computed size (approximates), elliptical radii (`a / b`) approximate |
 | `box-shadow` (incl. inset, spread, several) | DROP_SHADOW / INNER_SHADOW effects | maps |
 | `filter: blur()` / `backdrop-filter: blur()` | LAYER_BLUR / BACKGROUND_BLUR | maps; other filter functions do not map |
@@ -530,9 +556,9 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 | unitless `line-height` (`1.5`) | px at the computed size | approximates (the ratio does not follow a font-size change; inverse not exact) |
 | `line-height: normal` | AUTO | approximates (the font's metrics decide both, differently) |
 | `text-align`, `text-transform`, `text-decoration` | `textAlignHorizontal`, `textCase`, `textDecoration` | maps; decoration colour, style and thickness approximate |
-| `text-overflow: ellipsis` + one line | `textTruncation` ENDING, `maxLines` 1 | maps; `-webkit-line-clamp` → `maxLines` *(P1 test)* |
+| `text-overflow: ellipsis` + one line | `textTruncation` ENDING, `maxLines` 1 | maps; `-webkit-line-clamp` → `maxLines` (confirmed in Phase 0). Both need `textAutoResize` HEIGHT: with NONE, `maxLines` is ignored |
 | inline runs (`<strong>`, `<a>`, spans) inside one text block | one TEXT node with range styles | maps |
-| `text-shadow` on a whole text block | DROP_SHADOW effect on the text node | approximates *(P1 test)*; on part of a text run it does not map |
+| `text-shadow` on a whole text block | DROP_SHADOW effect on the text node | approximates (confirmed in Phase 0); on part of a text run it does not map |
 | `writing-mode`, `font-variant-*`, OpenType features, `hyphens` | none | does not map |
 | `transition`, `animation` | none | does not map (§ 6) |
 
@@ -540,7 +566,8 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 
 - A layer property is bound to a variable **only when the snapshot's
   provenance says its declared value was `var(--x)`** (directly or through a
-  shorthand). A computed colour that merely equals a token's value is not
+  shorthand; in `border: 1px solid var(--line)` the one `var()` feeds the
+  longhand of its own type, here the colour). A computed colour that merely equals a token's value is not
   bound; that guess is exactly what a designer cannot see through.
 - **Identity is the declaration, not the name.** The same custom property can
   hold different values in different scopes (`:root` and `.dark`, or a
@@ -564,7 +591,8 @@ on them. Child sizing uses `layoutSizingHorizontal` / `layoutSizingVertical`
 - Variables go in one collection, `agnt / <project>`, named from the property
   (`--color-primary` → `color/primary`, so Figma groups by `/`). Two distinct
   declarations of one name get the declaring selector appended
-  (`space/gap · .card`). Types: COLOR
+  (`space/gap · _card`). Figma refuses `.`, `{` and `}` in variable names, so
+  those become `_`; the exact selector goes in the description. Types: COLOR
   for colours, FLOAT for lengths in px (rem converted at the root font size,
   and the conversion noted), STRING for font families.
 - `var(--a)` whose value is `var(--b)` → a variable **alias**.
@@ -693,8 +721,9 @@ them:
    stays a size the MCP client carries intact (§ 8). `get_design_context` is
    used only for its screenshot; its generated code is a React and Tailwind
    rendering of the design, not its property values, and is not diffed.
-   Phase 0 records whether `get_metadata` and `get_design_context` alone carry
-   exact values; if they do, the read script is dropped.
+   Phase 0 settled that the read script is needed: `get_metadata` rounds sizes
+   and has no styles, and `get_design_context` omits sizing modes, dash
+   patterns and stored ids.
 3. **Match.** Each read node is matched to its correspondence record (§ 3).
    Nodes under the export root with no record are **added**; recorded nodes
    that are gone are **removed**; a node whose parent changed is **moved**.
@@ -766,8 +795,9 @@ them:
 - **`use_figma` size.** The runner plus one plan chunk must fit in 50,000
   characters. Chunks are subtrees; a node over the budget alone (a huge SVG)
   is uploaded as an asset instead and listed. The read script is chunked the
-  same way, and each read chunk is capped (by node count, set from the Phase 0
-  measurement of how large a result the client returns intact).
+  same way. Phase 0 measured about 850 bytes of plan and 600 bytes of read
+  per node, and a hard limit of 64,000 bytes on a result, so start at 50 nodes
+  a build chunk and 100 a read chunk, and check the byte size, not the count.
 - **Access check first.** Before a build the AI calls `whoami`. A seat that
   cannot edit design files (Dev, View or Collab) gets a refusal that says what
   is needed (a Full seat and edit access), not a failed half-build. The first
@@ -882,7 +912,7 @@ These need answers from the snapshot path before Phase 1 code is written.
    CSS? § 6 assumes they can be told apart from real elements.
 6. **Figma plugin data.** Does `use_figma` support `setSharedPluginData`?
    (Its description rules out `setPluginData` only.) Phase 0 answers this; § 3
-   works either way.
+   works either way. **Answered: yes** (2026-12-19). Copies of a layer keep it.
 7. **Where the export lives.** A new MCP tool (`figma_export`), or an action
    on an existing one (`design_library`, the board tools)? The board tools
    seem closest for the single component; `design_library` for the Pro paths.
@@ -892,6 +922,7 @@ These need answers from the snapshot path before Phase 1 code is written.
 9. **Figma call accounting.** Does `use_figma` count toward the per-seat call
    limits? The tools page exempts `generate_figma_design` only. Phase 0
    records what the probe's calls did to the count, if Figma shows it.
+   **Still unknown** (2026-12-19): Figma shows no count.
 
 ## 12. Phases, named tests, done-when
 
@@ -1027,6 +1058,17 @@ result decides between routes A, B and C (§ 2), or stops the project.
   - the fixture is kept unchanged, so the decision is re-scored if
     `generate_figma_design` becomes available in the client; the report says
     which route A variants were measured.
+
+**Result (2026-12-19): stopped for the user.**
+[Report](../research/2026-12-19-figma-probe.md).
+- Route A fails the twin gate and score 6. Route B passes the smoke test, all
+  five twin pairs, the unchanged read-back, the edits and the interruption.
+- Neither passes the 3% ceiling as written. `differ.go` allows no difference
+  per channel, so one level of rounding in a gradient counts; the card scores
+  62% on both routes.
+- **Proposed rule, not yet approved:** a tolerance of 8 per channel, all text
+  masked, and the 3% ceiling unchanged. Both routes then score about 2% on the
+  card and 0.3% on the page.
 
 ### Phase 1: one component, out (free, proposal)
 
@@ -1202,7 +1244,8 @@ From the research ([design editors](../research/2026-12-18-design-editors.md)):
 
 ## 14. Questions for the user
 
-A–D are answered under Decisions at the top. Phase 0 approval is still open.
+A–E are answered under Decisions at the top. Phase 0 has run; open now is how
+fidelity is measured (§ 12, Phase 0, "Result").
 
 ## Non-goals
 
