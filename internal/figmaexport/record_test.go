@@ -188,8 +188,73 @@ func TestNotes_NamesLayersByTheTextAroundThem(t *testing.T) {
 	row.Children = append(row.Children, &Node{ID: "s10", Name: "f1", Type: "FRAME"})
 	require.Equal(t, `f1 near "Workspace" (1 of 2)`, e.labels()["s9"])
 	require.Equal(t, `f1 near "Workspace" (2 of 2)`, e.labels()["s10"])
+	e.limit(row.Children[2], "note", "", "Left it out.", "No match.", "approximates")
+	require.Equal(t, "note - Left it out. No match.", entry(e.Limits[1]))
 	e.limit(row.Children[2], "type", "text", "Left out the field value", "Never copied.", "does not map")
 	require.Contains(t, e.done(), `f1 near "Workspace" (1 of 2) and 1 more layer - type`)
+}
+
+func TestNotes_ExplainOnceForManyLayers(t *testing.T) {
+	e := Export{Plan: fixture(100), State: State{Nodes: map[string]Correspondence{}}}
+	for _, n := range e.Plan.Root.Children {
+		e.limit(n, "mask", "x", "Omitted.", "Unsupported.", "does not map")
+	}
+	var names, why int
+	for _, j := range e.notes() {
+		for _, b := range j.payload["blocks"].([]block) {
+			names += len(b[4].([]link))
+			why += strings.Count(b[1].(string), "mask: x")
+		}
+	}
+	require.Equal(t, []int{99, 1}, []int{names, why})
+}
+
+func TestChecks_FitTheResultLimit(t *testing.T) {
+	p := fixture(150)
+	for _, n := range p.Root.Children {
+		text := textNode()
+		for range 10 {
+			text.Text.Ranges = append(text.Text.Ranges, Run{Style: text.Text.Style, Range: []int{0, 1}})
+		}
+		n.Type, n.Text = "TEXT", text.Text
+	}
+	nodes := flatten(p.Root)
+	var all []*Node
+	for _, group := range readable(nodes) {
+		runs := 0
+		for _, n := range group {
+			runs += len(styles(n))
+		}
+		require.LessOrEqual(t, runs*200, 50000)
+		all = append(all, group...)
+	}
+	require.Equal(t, nodes, all)
+}
+
+func TestCheck_ComparesRotatedLayersAndFixedFrames(t *testing.T) {
+	p := fixture(3)
+	p.Root.Children[0].Rotation = 45
+	frame := p.Root.Children[1]
+	frame.Layout = &Layout{Mode: "VERTICAL"}
+	text := textNode()
+	text.ID = "s4"
+	frame.Children = []*Node{text}
+	e := Export{Plan: p, State: State{Fonts: []Resolved{{Family: "Inter", Style: "Regular", Why: "family"}}}}
+	skip := e.exceptions(indexTree(flatten(p.Root)))
+	require.False(t, skip["s2"].position || skip["s2"].size, "a rotated layer")
+	require.False(t, skip["s3"].position || skip["s3"].size, "a frame of fixed size around a replaced font")
+	require.True(t, skip["s4"].size, "the text itself")
+}
+
+// The numbers are what Figma answered for a badge at 12 degrees with text in it.
+func TestCheck_ExpectsWhatFigmaReportsForRotatedLayers(t *testing.T) {
+	badge := &Node{ID: "s2", Rotation: -12, Box: &Box{246.4375, 18, 149.5781, 36}}
+	badge.Children = []*Node{{ID: "s3", Box: &Box{256.4375, 24, 130.9048, 24}}}
+	idx := indexTree([]*Node{badge, badge.Children[0]})
+	for id, want := range map[string][]float64{"s2": {244.685, 2.8, 154.207, 66.4}, "s3": {255.713, 10.748, 133.127, 50.712}} {
+		b := idx.bounds(flatten(badge)[map[string]int{"s2": 0, "s3": 1}[id]])
+		require.InDeltaSlice(t, want, []float64{b.X, b.Y, b.W, b.H}, 0.7, id)
+	}
 }
 
 func TestDiscard_OnlyWhileBuilding(t *testing.T) {

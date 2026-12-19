@@ -67,6 +67,7 @@ function make(p, parent) {
         : figma.createFrame()
   const set = setter(p, n)
   mark(n, p.id, p.role)
+  put(n, 'u', get(parent, 'p'))
   // Imported vectors are not separate plan layers. Track their ownership
   // so cleanup cannot remove a designer's additions inside an icon.
   if (p.svg) {

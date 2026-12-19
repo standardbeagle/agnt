@@ -80,7 +80,8 @@ func TestPixelDifference(t *testing.T) {
 
 // TestFidelityGate scores a real export. It needs a screenshot from Figma, so
 // it runs by hand: AGNT_FIGMA_GATE names a directory with <name>/chrome.png,
-// <name>/figma.png and <name>/plan.json.
+// <name>/figma.png and <name>/plan.json. Put the page's background behind a
+// component that has none of its own, because Figma returns it transparent.
 func TestFidelityGate(t *testing.T) {
 	dir := os.Getenv("AGNT_FIGMA_GATE")
 	if dir == "" {
@@ -100,28 +101,19 @@ func TestFidelityGate(t *testing.T) {
 				require.NoError(t, err)
 				return img
 			}
-			type box struct{ X, Y, W, H float64 }
-			type node struct {
-				Type     string
-				Box      box
-				Children []node
-			}
-			var plan struct{ Root node }
+			var plan Plan
 			raw, err := os.ReadFile(path)
 			require.NoError(t, err)
 			require.NoError(t, json.Unmarshal(raw, &plan))
 			var masks []image.Rectangle
-			var walk func(node)
-			walk = func(n node) {
-				if n.Type == "TEXT" {
+			nodes := flatten(plan.Root)
+			idx := indexTree(nodes)
+			for _, n := range nodes {
+				if b := idx.bounds(n); n.Type == "TEXT" {
 					// One pixel of margin: glyph edges reach past the line box.
-					masks = append(masks, image.Rect(int(n.Box.X)-1, int(n.Box.Y)-1, int(n.Box.X+n.Box.W)+2, int(n.Box.Y+n.Box.H)+2))
-				}
-				for _, c := range n.Children {
-					walk(c)
+					masks = append(masks, image.Rect(int(b.X)-1, int(b.Y)-1, int(b.X+b.W)+2, int(b.Y+b.H)+2))
 				}
 			}
-			walk(plan.Root)
 			chrome, figma := load("chrome.png"), load("figma.png")
 			require.Equal(t, chrome.Bounds().Size(), figma.Bounds().Size())
 			strict, _ := pixelDifference(chrome, figma, 0, masks)

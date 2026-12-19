@@ -1,5 +1,5 @@
 const anchor = (P.notes && (await find(P.notes))) || (P.stage && (await find(P.stage)))
-page = anchor ? anchor.parent : await target()
+page = anchor ? anchor.parent : await target(true)
 if (page.type !== 'PAGE') fail('page')
 await figma.setCurrentPageAsync(page)
 const roots = page.children.filter(n => owned(n) && ['staging', 'notes'].includes(get(n, 'p')))

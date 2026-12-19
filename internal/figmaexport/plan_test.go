@@ -74,13 +74,7 @@ func TestPlan_ValidatesUntrustedInput(t *testing.T) {
 		},
 		"count": func(p *Plan) { *p = fixture(501) },
 		"depth": func(p *Plan) {
-			n := p.Root
-			for i := 3; i < 69; i++ {
-				c := fixture(1).Root
-				c.ID = fmt.Sprintf("s%d", i)
-				n.Children = []*Node{c}
-				n = c
-			}
+			*p = nested(66)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -90,6 +84,24 @@ func TestPlan_ValidatesUntrustedInput(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+// nested is a valid plan apart from its depth.
+func nested(depth int) Plan {
+	p := fixture(1)
+	n := p.Root
+	for i := 2; i <= depth; i++ {
+		c := fixture(1).Root
+		c.ID = fmt.Sprintf("s%d", i)
+		n.Children = []*Node{c}
+		n = c
+	}
+	return p
+}
+
+func TestPlan_DepthIsWhatRefusesADeepPlan(t *testing.T) {
+	_, err := Save(t.TempDir(), request(nested(20)))
+	require.NoError(t, err)
 }
 
 func TestPlan_RefusesPasswordValue(t *testing.T) {

@@ -21,7 +21,11 @@ func plural(n int, noun string) string {
 }
 
 func entry(l Limit) string {
-	return l.Property + ": " + l.CSS + " - " + strings.TrimSuffix(l.Did, ".") + ". " + l.Why
+	name := l.Property
+	if l.CSS != "" {
+		name += ": " + l.CSS
+	}
+	return name + " - " + strings.TrimSuffix(l.Did, ".") + ". " + l.Why
 }
 
 // labels names each layer the way a designer can find it: by the text it shows
@@ -162,8 +166,9 @@ func (e *Export) notes() []job {
 		}
 		add(heading, 18, heading, nil)
 		for _, g := range e.grouped(tier) {
-			// Every layer is named and linked, 40 to a block, with the same explanation below.
-			for layers := range slices.Chunk(g.layers, 40) {
+			// Every layer is named and linked, 40 to a block. The explanation follows the last of them.
+			chunks := slices.Collect(slices.Chunk(g.layers, 40))
+			for i, layers := range chunks {
 				var heading string
 				var links []link
 				for _, id := range layers {
@@ -175,6 +180,10 @@ func (e *Export) notes() []job {
 					links = append(links, link{start, units(heading), e.Nodes[id].FigmaNodeID})
 				}
 				text := heading
+				if i < len(chunks)-1 {
+					add(text, 14, heading, links)
+					continue
+				}
 				for _, line := range g.entries {
 					if len(ascii(text))+len(ascii(line)) > 18000 && text != heading {
 						add(text, 14, heading, links)

@@ -139,7 +139,7 @@ func (e *Export) schedule() ([]job, error) {
 	}
 	jobs = append(jobs, builds...)
 	checked := true
-	for i, group := range slices.Collect(slices.Chunk(nodes, 200)) {
+	for i, group := range readable(nodes) {
 		j := e.newJob("check", i+1)
 		j.nodes = group
 		j.payload["root"] = e.Nodes[root.ID].FigmaNodeID
@@ -164,7 +164,31 @@ func (e *Export) schedule() ([]job, error) {
 		images = append(images, e.Resources.Images[id])
 	}
 	j.payload["images"] = images
+	all := []string{}
+	for _, n := range nodes {
+		all = append(all, n.ID)
+	}
+	for i := range e.NoteIDs {
+		all = append(all, fmt.Sprintf("note%d", i+1))
+	}
+	j.payload["all"] = all
 	return append(jobs, j), nil
+}
+
+// readable splits the layers so that a check's result fits use_figma's 64,000 bytes.
+func readable(nodes []*Node) [][]*Node {
+	var out [][]*Node
+	size := 0
+	for _, n := range nodes {
+		row := 100 + 200*len(styles(n))
+		if len(out) == 0 || len(out[len(out)-1]) == 200 || size+row > 50000 {
+			out = append(out, nil)
+			size = 0
+		}
+		out[len(out)-1] = append(out[len(out)-1], n)
+		size += row
+	}
+	return out
 }
 
 func (e *Export) current() (job, int, int, error) {
@@ -180,7 +204,7 @@ func (e *Export) current() (job, int, int, error) {
 	return job{}, 0, 0, errors.New("no outstanding step")
 }
 
-const firstInstructions = "You need the Figma remote MCP server connected with use_figma and upload_assets. If either is missing, stop and tell the user to connect the Figma MCP server in their AI client. Do not try another route. Call whoami. If no plan has a Full seat, stop and tell the user writing needs a Full seat on a paid plan and edit access. Load Figma's figma-use skill if offered. Call create_session if offered and pass its id. "
+const firstInstructions = "You need the Figma remote MCP server connected with use_figma%s. If it is missing, stop and tell the user to connect the Figma MCP server in their AI client. Do not build the component any other way. Call whoami. If no plan has a Full seat, stop and tell the user writing needs a Full seat on a paid plan and edit access. Load Figma's figma-use skill if offered. Call create_session if offered and pass the id it returns as sessionId in every later Figma call. "
 const retry = " If the call failed or the result was lost, call next again. The same step is safe to run twice."
 
 func (e *Export) issue(j job, index, total int) (Step, error) {
@@ -206,7 +230,11 @@ func (e *Export) issue(j job, index, total int) (Step, error) {
 			return Step{}, fmt.Errorf("%s exceeds the 50000 character Figma limit. Select a smaller component", j.key)
 		}
 		if j.kind == "begin" {
-			s.Say = firstInstructions
+			upload := ""
+			if len(e.Plan.Images) > 0 {
+				upload = " and upload_assets"
+			}
+			s.Say = fmt.Sprintf(firstInstructions, upload)
 		}
 		s.Say += "Send code to use_figma exactly as given with fileKey and description. Do not edit, reformat or shorten it. Then call figma_export record with slug, step and the returned string exactly." + retry
 	}

@@ -122,6 +122,21 @@ func TestFigmaRunnerJS(t *testing.T) {
 			require.Zero(t, bad.Calls)
 		}
 		input["code"] = s.Code
+		if s.Step == "finish" {
+			for _, edit := range []object{{"change": "delete", "target": "s60"}, {"change": "move", "target": "s60", "to": "s4"}, {"change": "delete", "target": "note1"}} {
+				edit["state"], edit["code"] = input["state"], s.Code
+				require.Contains(t, fake(t, edit).Error, "Nothing was changed", "%v", edit)
+			}
+		}
+		if s.Step == "begin" {
+			e, err := Load(root, slug)
+			require.NoError(t, err)
+			e.PageNode = "9:9"
+			j, _, _, err := e.current()
+			require.NoError(t, err)
+			code, _ := assemble(j.kind, j.payload)
+			require.Contains(t, fake(t, object{"code": code}).Error, "no longer exists")
+		}
 		res := fake(t, input)
 		require.Empty(t, res.Error, s.Step)
 		delete(input, "upload")
@@ -131,6 +146,8 @@ func TestFigmaRunnerJS(t *testing.T) {
 				input["change"], input["target"] = edit, "s51"
 				require.Contains(t, fake(t, input).Error, "Ambiguous")
 			}
+			input["change"], input["to"] = "move", "s4"
+			require.Contains(t, fake(t, input).Error, "Ambiguous")
 			input["change"] = "partial"
 			partial := fake(t, input)
 			require.Empty(t, partial.Error)

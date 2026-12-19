@@ -135,6 +135,7 @@ page = lookup('1:1')
 if (input.upload) for (const { id, sha1 } of input.upload) lookup(id).fills = [{ type: 'IMAGE', imageHash: sha1 }]
 const target = Object.values(nodes).find(n => input.target && n.data.p === input.target)
 if (input.change === 'delete') remove(target.id)
+if (input.change === 'move') attach(Object.values(nodes).find(n => n.data.p === input.to).id, target.id)
 if (input.change === 'duplicate') {
   const copy = create(target.type, lookup(target.parent))
   nodes[copy.id].data = { ...target.data }

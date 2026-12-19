@@ -44,27 +44,27 @@ type skip struct{ position, size bool }
 
 func (e *Export) exceptions(idx treeIndex) map[string]skip {
 	out := map[string]skip{}
-	var visit func(*Node, bool, bool) bool
-	visit = func(n *Node, shifted, rotated bool) bool {
-		rotated = rotated || n.Rotation != 0
+	var visit func(*Node, bool) bool
+	visit = func(n *Node, shifted bool) bool {
 		sub := false
 		for _, s := range styles(n) {
 			if e.Fonts[idx.fonts[ascii(s.Font)]].Why != "exact" {
 				sub = true
 			}
 		}
-		skipSize := rotated || sub
-		skipPos := rotated || sub || shifted
+		font := sub
 		for _, c := range n.Children {
 			auto := n.Layout != nil && n.Layout.Mode != "NONE" && c.LayoutPositioning != "ABSOLUTE"
-			if visit(c, shifted || auto && sub, rotated) && auto {
+			if visit(c, shifted || auto && sub) && auto {
 				sub = true
 			}
 		}
-		out[n.ID] = skip{skipPos, skipSize || sub && (n.SizingH == "HUG" || n.SizingV == "HUG")}
-		return sub
+		// A frame of fixed size stays as it is, whatever its text does.
+		resized := font || sub && (n.SizingH == "HUG" || n.SizingV == "HUG")
+		out[n.ID] = skip{resized || shifted, resized}
+		return resized
 	}
-	visit(e.Plan.Root, false, false)
+	visit(e.Plan.Root, false)
 	return out
 }
 
@@ -119,6 +119,39 @@ func parseRuns(v any) ([]textRun, bool) {
 	return out, ok
 }
 
+func (idx treeIndex) box(n *Node) Box {
+	if n.Box != nil {
+		return *n.Box
+	}
+	b := Box{n.X, n.Y, n.W, n.H}
+	for a := idx.parent[n.ID]; a != nil; a = idx.parent[a.ID] {
+		b.X += a.X
+		b.Y += a.Y
+	}
+	return b
+}
+
+// bounds is the upright rectangle around a layer, which is what Figma reports.
+// The plan keeps each box as it lies before it and its parents are rotated.
+func (idx treeIndex) bounds(n *Node) Box {
+	b := idx.box(n)
+	x, y, turn := b.X+b.W/2, b.Y+b.H/2, 0.0
+	for a := n; a != nil; a = idx.parent[a.ID] {
+		if a.Rotation == 0 {
+			continue
+		}
+		t := -a.Rotation * math.Pi / 180
+		p := idx.box(a)
+		cx, cy := p.X+p.W/2, p.Y+p.H/2
+		dx, dy := x-cx, y-cy
+		x, y = cx+dx*math.Cos(t)-dy*math.Sin(t), cy+dx*math.Sin(t)+dy*math.Cos(t)
+		turn += t
+	}
+	c, s := math.Abs(math.Cos(turn)), math.Abs(math.Sin(turn))
+	w, h := b.W*c+b.H*s, b.W*s+b.H*c
+	return Box{x - w/2, y - h/2, w, h}
+}
+
 func (e *Export) compare(group []*Node, rows [][]any) error {
 	nodes := flatten(e.Plan.Root)
 	if len(e.Fonts) != len(fonts(nodes)) || len(group) != len(rows) {
@@ -168,14 +201,7 @@ func (e *Export) compare(group []*Node, rows [][]any) error {
 			}
 			actual[i] = num
 		}
-		b := n.Box
-		if b == nil {
-			b = &Box{n.X, n.Y, n.W, n.H}
-			for a := idx.parent[id]; a != nil; a = idx.parent[a.ID] {
-				b.X += a.X
-				b.Y += a.Y
-			}
-		}
+		b := idx.bounds(n)
 		skip := exceptions[id]
 		if !skip.position && (math.Abs(actual[0]-b.X) > 2 || math.Abs(actual[1]-b.Y) > 2) {
 			mismatch("position", fmt.Sprintf("%.0f px across, %.0f px down", b.X, b.Y), fmt.Sprintf("%.0f across, %.0f down", actual[0], actual[1]), "Figma laid out the layers around it differently.")
