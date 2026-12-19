@@ -737,7 +737,7 @@
           }
           // Only the merge knows the final assignment (promotion,
           // focus folding and class ownership depend on other pages).
-          const record = {rule, selector, requires,
+          const record = {rule, rulePath:ctx.rulePath, selector, requires,
             eligible: eligible?.length ? eligible : undefined,
             subjectClasses: requires ? names : undefined,
             declaration: requires ? ctx.authored.style?.cssText.slice(0, 512) : undefined,
@@ -896,7 +896,7 @@
             const part = t.local.map(n => n.negated ? ':not(' + n.content + ')' : n.content).join('');
             for (const env of ctx.environments) {
               if (!dims.length && !env.length) continue;
-              record('global', {selector, part, rule, matched: 1, templates: dims.concat(env),
+              record('global', {selector, part, rule, rulePath:ctx.rulePath, matched: 1, templates: dims.concat(env),
                 pseudoElement: t.pseudoElement, selectorIndex: ctx.selectorIndex || undefined, ...witnessAt(ctx)});
             }
             owned = true;
@@ -1043,7 +1043,7 @@
                     count('nestingCut', bases.length - index);
                     break;
                   }
-                  selectorRule(branch, {...ctx, authored: r, selectorIndex: branches - 1}, scope.root, keys.get(id));
+                  selectorRule(branch, {...ctx, authored: r, rulePath:key, selectorIndex: branches - 1}, scope.root, keys.get(id));
                   // Only descendants consume the parent table. Classify
                   // every branch above, even after this table is full.
                   if (r.cssRules?.length) {
@@ -1240,5 +1240,6 @@
     const bytes = encoder.encode(JSON.stringify(result)).length + omittedBytes;
     return bytes > maxBytes ? {...accounting, oversize: bytes} : result;
   }
-  window.__agnt_cssstates = {version: 1, extract, sheetIdentity, hash, selectorList, nested};
+  const livePseudos=[...pseudos,'default','defined'].map(p=>':'+p).filter(p=>globalThis.CSS?.supports?.('selector('+p+')'));
+  window.__agnt_cssstates = {version: 1, extract, sheetIdentity, hash, selectorList, nested, livePseudos};
 })();

@@ -237,7 +237,7 @@ func TestStates_ReportByNameAndEvidenceRoles(t *testing.T) {
 	g := designlib.NewStateGraph()
 	for i, label := range []string{"Save", "Share", "Export", "Print"} {
 		for _, a := range []designlib.Assignment{designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on")} {
-			g.Add(designlib.Evidence{Env: designlib.Environment{Chrome: "Chrome", ViewportW: 1280}, Intent: "probe", Label: label, MatchedRules: []designlib.MatchedRule{{Selector: ".btn", SourceFile: "http://localhost:4953/css/kiln.css"}}, Example: designlib.ExampleIdentity{Family: id, BaseFP: id, Selector: "#" + label, Route: "/"}, Assignment: a, Key: a.LogicalKey(), Origin: "rendered", Render: "pure", Reachable: "unknown", Longhands: map[string]string{"color": "red"}, PadRect: designlib.Rect{W: 50, H: 30}})
+			g.Add(designlib.Evidence{Env: designlib.Environment{Chrome: "Chrome", ViewportW: 1280}, Intent: "probe", Label: label, MatchedRules: []designlib.MatchedRule{{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".btn", SourceFile: "http://localhost:4953/css/kiln.css"}}, Example: designlib.ExampleIdentity{Family: id, BaseFP: id, Selector: "#" + label, Route: "/"}, Assignment: a, Key: a.LogicalKey(), Origin: "rendered", Render: "pure", Reachable: "unknown", Longhands: map[string]string{"color": "red"}, PadRect: designlib.Rect{W: 50, H: 30}})
 		}
 		g.Report(id, g.Evidence, designlib.Finding{Kind: "no_visible_focus", Rule: ".btn:focus", Message: "focus", Contract: "focus", Source: "http://localhost:4953/css/kiln.css", Line: 19, Evidence: []int{2 * i, 2*i + 1}})
 	}

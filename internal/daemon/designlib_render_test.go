@@ -366,7 +366,7 @@ func TestStates_RenderCompoundMedia(t *testing.T) {
 }
 
 func TestStates_RenderRuleIdentity(t *testing.T) {
-	w := designlib.MatchedRule{Selector: ".btn:hover", Index: 1, At: []string{"@container card (width > 300px)"}}
+	w := designlib.MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".btn:hover", Index: 1, At: []string{"@container card (width > 300px)"}}
 	s := renderState{witness: w, changes: []renderChange{{Kind: "container", Anchor: "card"}}}
 	for _, change := range []func(*designlib.MatchedRule){
 		func(r *designlib.MatchedRule) { r.Selector = ".other" },
@@ -415,7 +415,7 @@ func TestStates_FractionalDocumentEdge(t *testing.T) {
 }
 
 func TestStates_TransientEvidenceBudget(t *testing.T) {
-	e := designlib.Evidence{Render: "impure: page mutated", Longhands: map[string]string{"color": strings.Repeat("x", designlib.MaxEvidenceBytes)}, Witness: &designlib.MatchedRule{Selector: ".btn"}, Env: designlib.Environment{Media: map[string]string{"hover": "hover"}}}
+	e := designlib.Evidence{Render: "impure: page mutated", Longhands: map[string]string{"color": strings.Repeat("x", designlib.MaxEvidenceBytes)}, Witness: &designlib.MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".btn"}, Env: designlib.Environment{Media: map[string]string{"hover": "hover"}}}
 	finalizeEvidence(&e, "impure: console error")
 	require.Equal(t, "not_rendered: evidence budget", e.Render)
 	require.NotNil(t, e.Witness)
@@ -579,6 +579,9 @@ func TestStates_RenderWidthIntersection(t *testing.T) {
 }
 
 func TestStates_RenderRuleContextOrder(t *testing.T) {
+	container, ok := ruleContext(&css.Rule{ContainerQueries: []*css.ContainerQuery{{Name: "card", Text: "card\t\n(width > 2px)"}}})
+	require.True(t, ok)
+	require.Equal(t, []string{"@container card (width > 2px)"}, container)
 	r := &css.Rule{Media: []*css.Media{{Text: "screen", Source: css.MediaSourceMediaRule}, {Text: "print", Source: css.MediaSourceImportRule}, {Text: "screen", Source: css.MediaSourceLinkedSheet}}, Supports: []*css.Supports{{Text: "(display: grid)"}}}
 	for _, order := range [][]css.RuleType{nil, {css.RuleTypeMediaRule}, {css.RuleTypeMediaRule, css.RuleTypeMediaRule}} {
 		r.RuleTypes = order
@@ -594,7 +597,7 @@ func TestStates_RenderRuleContextOrder(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, at, withSheet)
 	require.Equal(t, `.a [data-x="a  b"]`, cssWhitespace(".a\n\t[data-x=\"a  b\"]"))
-	rules := []designlib.MatchedRule{{Selector: ".x"}, {Selector: ".x"}}
+	rules := []designlib.MatchedRule{{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".x"}, {RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".x"}}
 	require.True(t, canonicalValid(rules, 1))
 	rules[0].At = []string{strings.Repeat("a", 201)}
 	require.False(t, canonicalValid(rules, 1))
@@ -713,7 +716,7 @@ func TestStates_SealWaitsForAttachment(t *testing.T) {
 
 func TestStates_RenderEvidenceBudgetFallback(t *testing.T) {
 	a := designlib.NewAssignment("self.class.is-on=on")
-	w := &designlib.MatchedRule{Selector: ".is-on"}
+	w := &designlib.MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".is-on"}
 	for range 64 {
 		w.At = append(w.At, strings.Repeat(">", 200))
 	}
@@ -813,10 +816,10 @@ func TestStates_SelectorEscapeAndHitCoordinates(t *testing.T) {
 
 func TestStates_RenderDiagnosticLimit(t *testing.T) {
 	a := designlib.NewAssignment("self.class.a=on")
-	e := designlib.Evidence{Example: designlib.ExampleIdentity{Family: testFamily, BaseFP: testFamily, Route: "/", Selector: "#b"}, Origin: "rendered", Reachable: "unknown", Assignment: a, Key: a.LogicalKey(), Render: "not_rendered: covered", Witness: &designlib.MatchedRule{Selector: ".a"}, Env: designlib.Environment{Media: map[string]string{"hover": "hover"}}}
+	e := designlib.Evidence{Example: designlib.ExampleIdentity{Family: testFamily, BaseFP: testFamily, Route: "/", Selector: "#b"}, Origin: "rendered", Reachable: "unknown", Assignment: a, Key: a.LogicalKey(), Render: "not_rendered: covered", Witness: &designlib.MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".a"}, Env: designlib.Environment{Media: map[string]string{"hover": "hover"}}}
 	for i := range 16 {
 		e.Diagnostics = append(e.Diagnostics, fmt.Sprintf("impure: reason %d", i))
-		e.MatchedRules = append(e.MatchedRules, designlib.MatchedRule{Selector: strings.Repeat(">", 200)})
+		e.MatchedRules = append(e.MatchedRules, designlib.MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: strings.Repeat(">", 200)})
 	}
 	// Refusal cleanup precedes sizing. Discarded matched rules must
 	// never displace the actual reason or the last diagnostic.
@@ -908,7 +911,7 @@ func TestStates_RenderRuleAttribution(t *testing.T) {
 
 func TestStates_RenderRefusalRoundTrip(t *testing.T) {
 	a := designlib.NewAssignment("self.keyboard-focus=on")
-	rule := designlib.MatchedRule{Selector: ".btn"}
+	rule := designlib.MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".btn"}
 	e := designlib.Evidence{Assignment: a, Key: a.LogicalKey(), Origin: "rendered", Reachable: "unknown", Example: designlib.ExampleIdentity{Family: "12345678", BaseFP: "11223344", Route: "/", Selector: ".btn"}, Render: "pure", Measurement: &designlib.StateMeasurement{Width: 30}, Subject: designlib.Rect{W: 2, H: 2}, PadRect: designlib.Rect{W: 32, H: 32}, Shot: "shot", Clamped: []string{"top"}, Longhands: map[string]string{"color": "red"}, MatchedRules: []designlib.MatchedRule{rule}, Witness: &rule, CanonicalWitness: &rule}
 	finalizeEvidence(&e, "not_rendered: screenshot failed")
 	require.True(t, e.FitsStorage())
@@ -1063,4 +1066,49 @@ func TestStates_R9BaselineDigest(t *testing.T) {
 		require.NotEqual(t, digest(name, "a"), digest(name, "b"))
 	}
 	require.Empty(t, digest("class", strings.Repeat("a", 65537)))
+}
+
+func TestStates_SealBlockedSubmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := guardedCrawl("http://app.test", nil, nil)
+		g.seal("ctx", func(string, string) {})
+		release := make(chan struct{})
+		defer close(release)
+		send := func(_, _ string, _ any, _ *target.Info, done func() error) error {
+			select {
+			case <-release:
+			case <-time.After(time.Minute):
+			}
+			return done()
+		}
+		main := g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "ctx", TargetID: "page", Type: "page"}, send)
+		close(main.ready)
+		start := time.Now()
+		require.ErrorIs(t, g.sealChildren(t.Context(), "ctx", "page"), errSealIncomplete)
+		require.Equal(t, 5*time.Second, time.Since(start))
+		require.False(t, main.sealed.Load())
+	})
+}
+
+func TestStates_SealDetachBeforeWorkerSubmission(t *testing.T) {
+	g := guardedCrawl("http://app.test", nil, nil)
+	id := cdp.BrowserContextID("sealed")
+	g.rendering.Store(id, new(renderStatus))
+	g.seal(id, func(string, string) {})
+	g.seal("other", func(string, string) {})
+	socket := &scriptedGuardSocket{events: []string{
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"browserContextId":"sealed","targetId":"w","type":"worker"},"waitingForDebugger":true}}`,
+	}}
+	for i := 2; i <= 6; i++ {
+		socket.events = append(socket.events, fmt.Sprintf(`{"id":%d,"result":{}}`, i))
+	}
+	socket.events = append(socket.events, `{"id":7,"result":{"result":{"value":true}}}`,
+		`{"method":"Target.detachedFromTarget","params":{"sessionId":"w"}}`,
+		`{"id":8,"result":{}}`)
+	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+	require.Len(t, socket.sent, 8)
+	seal, _ := g.sealed.Load(id)
+	require.True(t, seal.(*renderSeal).uncertain.Load())
+	other, _ := g.sealed.Load(cdp.BrowserContextID("other"))
+	require.False(t, other.(*renderSeal).uncertain.Load())
 }

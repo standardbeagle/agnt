@@ -224,7 +224,7 @@ func TestFinding_SeverityAndTargetMeasurement(t *testing.T) {
 		}
 		state.Longhands["padding-top"] = "0px"
 		state.Measurement.Height = height
-		state.MatchedRules = []MatchedRule{{Selector: ".btn--link", Declarations: []Declaration{{"padding", "0", 27}}}}
+		state.MatchedRules = []MatchedRule{{RuleKey: "link", Source: "/app.css:1", Selector: ".btn--link", Declarations: []Declaration{{"padding", "0", 27}}}}
 		state.Witness = &state.MatchedRules[0]
 		require.True(t, state.FitsStorage())
 		graph.Add(base)

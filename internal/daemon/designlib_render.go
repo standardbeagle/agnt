@@ -135,6 +135,9 @@ type renderSession struct {
 	captureTimeout             time.Duration
 	route                      string
 	baseRead                   designlib.Evidence
+	background                 []byte
+	backgroundRect             designlib.Rect
+	baseSubject                designlib.Rect
 	request, resource, console atomic.Bool
 	unattributed               atomic.Bool
 }
@@ -177,9 +180,11 @@ func (p *renderPage) listen(event any) {
 			p.sheetOverflow.Store(true)
 		} else {
 			p.activeSheets[e.Header.StyleSheetID] = true
-			if len(e.Header.SourceURL) <= designlib.MaxSheetFieldBytes {
-				p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{node: e.Header.OwnerNode, url: e.Header.SourceURL, startLine: int64(e.Header.StartLine), constructed: e.Header.IsConstructed})
+			url := e.Header.SourceURL
+			if len(url) > designlib.MaxSheetFieldBytes {
+				url = "" // A long data URL still has a resolvable owner node.
 			}
+			p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{node: e.Header.OwnerNode, url: url, startLine: int64(e.Header.StartLine), constructed: e.Header.IsConstructed})
 		}
 		p.sheetsChanged.Store(true)
 	case *css.EventStyleSheetRemoved:
@@ -571,6 +576,26 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 	if len(s.changes) == 0 {
 		return ""
 	}
+	if len(env.Media) > 0 || env.Touch {
+		// Media re-colours the whole document. Its own capture is the
+		// reference for comparisons in that environment. Never compare
+		// forced-colour focus to a normal-colour backdrop.
+		p.background = nil
+		if slices.ContainsFunc(s.changes, func(c renderChange) bool { return c.Kind != "media" }) {
+			if p.evaluate("renderState.settle(100)", nil) != nil {
+				return "media baseline unsettled"
+			}
+			var before designlib.Evidence
+			media := renderState{assignment: slices.DeleteFunc(slices.Clone(s.assignment), func(pair string) bool { return !strings.HasPrefix(pair, "media.") }), media: s.media}
+			p.readPaint(media, &before, true)
+			if reason, refused := strings.CutPrefix(before.Render, "not_rendered: "); refused {
+				return reason
+			}
+			if before.Render != "pure" || len(before.Diagnostics) > 0 {
+				return "media baseline unavailable"
+			}
+		}
+	}
 	changes, _ := json.Marshal(s.changes)
 	var result struct {
 		Reason  string
@@ -655,15 +680,22 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 		if watch.Unknown || p.sheetOverflow.Load() {
 			reasons = append(reasons, "impure: stylesheet unavailable")
 		}
-		if len(s.assignment) == 0 && reference == nil {
-			// Hidden examples still have a private style proof. Keep it
-			// separate from refusal cleanup and wire attribution shedding.
-			p.baseRead = designlib.Evidence{Longhands: e.Longhands, MatchedRules: slices.Clone(e.MatchedRules)}
-		}
 		if p.badBase {
 			reasons = append(reasons, "impure: base differs")
 		}
-		finalizeEvidence(e, reasons...)
+		resolveVerdict(e, reasons...)
+		if len(s.assignment) == 0 && reference == nil {
+			// Retain the actual verdict (including secondary impurities)
+			// before wire limits or shot storage can discard a valid read.
+			p.baseRead = *e
+			p.baseRead.MatchedRules = slices.Clone(e.MatchedRules)
+			p.baseRead.Diagnostics = slices.Clone(e.Diagnostics)
+		}
+		if reference == nil {
+			// A comparison is never published as an evidence record.
+			e.ClearRefusal()
+			trimEvidence(e)
+		}
 		p.retired = p.retired || e.Render != "pure"
 	}()
 	if !p.sameRoute() {
@@ -696,6 +728,12 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 // specific impurity wins over bundle fidelity. Keep the remaining reasons
 // in order and apply the byte limit to the final wire representation.
 func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
+	resolveVerdict(e, reasons...)
+	e.ClearRefusal()
+	trimEvidence(e)
+}
+
+func resolveVerdict(e *designlib.Evidence, reasons ...string) {
 	rank := func(reason string) int {
 		switch {
 		case strings.HasPrefix(reason, "not_rendered: "):
@@ -725,7 +763,9 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 			e.Diagnostics = append(e.Diagnostics, r)
 		}
 	}
-	e.ClearRefusal()
+}
+
+func trimEvidence(e *designlib.Evidence) {
 	if len(e.Diagnostics) > 16 {
 		e.Diagnostics = e.Diagnostics[:16]
 	}
@@ -779,6 +819,7 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 type renderSample struct {
 	evidence    designlib.Evidence
 	png         []byte
+	background  []byte
 	sheetDigest string
 	baseDigest  string
 }
@@ -920,9 +961,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 				r.audit.inspect(p, s, &e, shot)
 			}
 			if isBase {
-				private := e
-				private.Longhands, private.MatchedRules = p.baseRead.Longhands, p.baseRead.MatchedRules
-				r.base = renderSample{private, shot, p.sheetDigest, p.baseDigest}
+				r.base = renderSample{evidence: p.baseRead, png: shot, background: p.background, sheetDigest: p.sheetDigest, baseDigest: p.baseDigest}
 			} else if !p.retired && r.reuse && !s.touch && i+1 < len(b.states) && !p.reset(r.base) {
 				r.resetFailed++
 			}
@@ -938,8 +977,10 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			finalizeEvidence(&e, "impure: base differs")
 		}
 		if r.visitor.shots && len(shot) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") {
+			// Pixel proof is already complete. As in no_shots mode,
+			// failure to retain a PNG does not invalidate computed styles.
 			if len(shot) > designlib.MaxShotBytes {
-				finalizeEvidence(&e, "not_rendered: shot budget")
+				e.ShotUnavailable = "shot budget"
 			} else {
 				e.Shot = designlib.StateShotKey(shot)
 			}
@@ -947,6 +988,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 		finalizeEvidence(&e)
 		if e.Shot != "" && !e.FitsStorage() {
 			e.Shot = ""
+			e.ShotUnavailable = "shot storage failed"
 		}
 		if e.Shot != "" {
 			if err := r.visitor.store.PutShot(e.Shot, shot); err != nil {
@@ -954,12 +996,9 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 				if errors.Is(err, designlib.ErrShotBudget) {
 					why = "shot budget"
 				}
-				finalizeEvidence(&e, "not_rendered: "+why)
+				e.Shot = ""
+				e.ShotUnavailable = why
 			}
-		}
-		if isBase {
-			r.base.evidence.Render = e.Render
-			r.base.evidence.Diagnostics = slices.Clone(e.Diagnostics)
 		}
 		out = append(out, e)
 	}

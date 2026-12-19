@@ -35,6 +35,7 @@ type renderBox struct {
 	X, Y, Width, Height                                float64
 	Left, Top, Right, Bottom                           float64
 	FrameUnavailable, Invisible, Transformed, HasFrame bool
+	WrapperScrolled, Masked                            bool
 	Inside, Connected, Intersects, Clipped             bool
 	DocLeft, DocTop, DocWidth, DocHeight               float64
 	Viewport                                           int
@@ -101,6 +102,18 @@ func subjectRect(box renderBox, rect designlib.Rect) designlib.Rect {
 	return designlib.Rect{X: x - rect.X, Y: y - rect.Y, W: right - x, H: bottom - y}
 }
 
+// A response without these cannot serve as either side of the fidelity gate.
+// The list is only what the findings read, all of it long stable in Chrome:
+// the digest covers every tracked name that came back, so a property that one
+// side lost still differs, while a name Chrome renames must not refuse every
+// state of every app.
+var requiredLonghands = strings.Fields(`
+background-color background-image box-shadow color cursor filter height opacity
+outline-color outline-offset outline-style outline-width pointer-events transform visibility width
+border-top-width border-right-width border-bottom-width border-left-width
+padding-top padding-right padding-bottom padding-left
+font-size font-weight line-height text-decoration-line`)
+
 // Both sides of the fidelity check use Chrome's same computed-style API.
 // Retain only a digest on each crawl observation, never a partial map.
 func trackedStyles(ctx context.Context, id cdp.NodeID) (map[string]string, error) {
@@ -122,7 +135,7 @@ func trackedStyles(ctx context.Context, id cdp.NodeID) (map[string]string, error
 		}
 		out[prop.Name] = value
 	}
-	if len(out) == 0 {
+	if slices.ContainsFunc(requiredLonghands, func(name string) bool { return out[name] == "" }) {
 		return nil, errors.New("computed style unavailable")
 	}
 	return out, nil
@@ -172,7 +185,7 @@ func ruleContext(r *css.Rule) ([]string, bool) {
 		}
 	}
 	for _, q := range r.ContainerQueries {
-		add(css.RuleTypeContainerRule, "@container "+strings.TrimSpace(q.Name+" "+strings.TrimPrefix(q.Text, q.Name+" ")))
+		add(css.RuleTypeContainerRule, "@container "+strings.TrimSpace(q.Name+" "+strings.TrimPrefix(cssWhitespace(q.Text), q.Name+" ")))
 	}
 	for _, q := range r.Supports {
 		add(css.RuleTypeSupportsRule, "@supports "+q.Text)
@@ -378,6 +391,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	type position struct {
 		sheet        css.StyleSheetID
 		line, column int64
+		unlocated    string
 	}
 	positions := map[position]int{}
 	left := 4096
@@ -408,6 +422,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				at[i] = text
 			}
 			if len(r.SelectorList.Text) > designlib.MaxEvidenceBytes {
+				failure = "selector budget"
 				return false
 			}
 			src, owner := p.sourceFor(r)
@@ -419,9 +434,16 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				failure = "ambiguous rule source"
 				return false
 			}
-			pos := position{src.Sheet, src.Line, src.Column}
+			pos := position{sheet: src.Sheet, line: src.Line, column: src.Column}
+			if src.Line < 0 {
+				// A rule may appear in both the element and pseudo lists.
+				// Without ranges only an unambiguous CSSOM path can
+				// identify it. ruleSources rejects multiple candidates.
+				key, _ := json.Marshal(src)
+				pos.unlocated = string(key)
+			}
 			index, seen := positions[pos]
-			if !seen || src.Line < 0 {
+			if !seen {
 				if len(sources) >= designlib.MaxMatchedRules {
 					return false
 				}
@@ -437,7 +459,11 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 					return false
 				}
 				sel := cssWhitespace(r.SelectorList.Selectors[idx].Text)
-				if len(e.MatchedRules) >= designlib.MaxMatchedRules || len(at) > 64 || len(sel) > designlib.MaxSelectorLen || sel == "" || sel != designlib.StateText(sel, designlib.MaxSelectorLen) || len(pseudo) > 200 {
+				if len(sel) > designlib.MaxSelectorLen {
+					failure = "selector budget"
+					return false
+				}
+				if len(e.MatchedRules) >= designlib.MaxMatchedRules || len(at) > 64 || sel == "" || sel != designlib.StateText(sel, designlib.MaxSelectorLen) || len(pseudo) > 200 {
 					return false
 				}
 				sourceIndex = append(sourceIndex, index)
@@ -459,7 +485,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 	if len(sources) > 0 {
 		data, _ := json.Marshal(sources)
 		var resolved []designlib.MatchedRule
-		expr := "renderState.ruleSources(" + string(data) + "," + strconv.FormatBool(s.removal != nil) + ")"
+		expr := "renderState.ruleSources(" + string(data) + ")"
 		if p.evaluate(expr, &resolved) != nil || len(resolved) != len(sources) {
 			return "ambiguous rule source"
 		}
@@ -545,7 +571,7 @@ func confirmWitness(s renderState, rules []designlib.MatchedRule) string {
 		return ""
 	}
 	for _, r := range rules {
-		if !w.SameSelector(r) {
+		if !w.SameSelector(r) || w.Source != r.Source {
 			continue
 		}
 		if !container || slices.ContainsFunc(r.At, func(a string) bool { return strings.HasPrefix(a, "@container ") }) {
@@ -581,7 +607,7 @@ func (p *renderPage) coverage(box renderBox) string {
 			return "hit test unavailable"
 		}
 		if frame != p.world.frame {
-			return "covered by frame or overlay"
+			return "unidentified frame or overlay"
 		}
 		if seen[id] {
 			continue
@@ -598,12 +624,19 @@ func (p *renderPage) coverage(box renderBox) string {
 			return "hit test unavailable"
 		}
 		result, exception, err := runtime.CallFunctionOn("function(){return renderState.coveringSelector(this)}").WithObjectID(hit.ObjectID).WithReturnByValue(true).Do(p.ctx)
-		var cover string
-		if err != nil || exception != nil || result == nil || result.Type != runtime.TypeString || json.Unmarshal(result.Value, &cover) != nil {
+		var cover struct{ Reason, Label, Identity string }
+		if err != nil || exception != nil || result == nil || result.Type != runtime.TypeObject || json.Unmarshal(result.Value, &cover) != nil {
 			return "hit test unavailable"
 		}
-		if cover != "" {
-			return "covered by " + designlib.StateText(cover, 189)
+		if cover.Reason != "" {
+			return cover.Reason
+		}
+		if cover.Label != "" {
+			if cover.Identity == "" {
+				return "hit test unavailable"
+			}
+			p.baseDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(p.baseDigest+cover.Identity)))
+			return "covered by " + designlib.StateText(cover.Label, 189)
 		}
 	}
 	return ""
@@ -653,11 +686,24 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 		if p.baseDigest != p.baseline {
 			p.badBase = true
 		}
+		var state struct{ Value, Reason string }
+		if err := p.evaluate("renderState.startingState()", &state); err != nil || state.Value == "" {
+			if state.Reason == "starting state budget" {
+				return box, "not_rendered: starting state budget"
+			}
+			return box, "not_rendered: starting state unreadable"
+		}
+		// The crawl digest above is subject-only. This second, private
+		// digest compares disposable contexts, including inactive anchors.
+		p.baseDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(p.baseDigest+state.Value)))
 	} else if err != nil {
 		return box, "not_rendered: " + err.Error()
 	}
 	if err := p.evaluate(fmt.Sprintf("renderState.geometry(%g)", shotPadding(props)), &box); err != nil || box.FrameUnavailable {
 		return box, "not_rendered: frame unavailable"
+	}
+	if box.WrapperScrolled {
+		return box, "not_rendered: wrapper scrolled"
 	}
 	if !box.Connected {
 		return box, "not_rendered: example unavailable"
@@ -681,6 +727,24 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if box.Transformed {
 		return box, "not_rendered: transformed ancestor"
 	}
+	if box.Masked {
+		// A hit test cannot distinguish an empty mask from a partial
+		// clip. Compare paint inside the visible border box first.
+		rect := paddedRect(box, nil)
+		sub := subjectRect(box, rect)
+		sub.X += rect.X
+		sub.Y += rect.Y
+		if sub.W > 0 && sub.H > 0 && sub.W <= 10000 && sub.H <= 10000 && sub.W*sub.H <= designlib.MaxStatePixels &&
+			float64(sub.X) >= box.Left && float64(sub.Y) >= box.Top && float64(sub.X+sub.W) <= box.Right && float64(sub.Y+sub.H) <= box.Bottom {
+			visible, err := screenshot(sub).Do(p.ctx)
+			if err != nil {
+				return box, "not_rendered: screenshot failed"
+			}
+			if _, reason := p.paintProof(sub, designlib.Rect{W: sub.W, H: sub.H}, visible); reason != "" {
+				return box, "not_rendered: " + reason
+			}
+		}
+	}
 	if box.Clipped {
 		return box, "not_rendered: clipped by frame or ancestor"
 	}
@@ -700,6 +764,10 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	// must still fit the visible frame and every ancestor clip.
 	if float64(rect.X) < box.Left || float64(rect.Y) < box.Top || float64(rect.X+rect.W) > box.Right || float64(rect.Y+rect.H) > box.Bottom {
 		return box, "not_rendered: incomplete padding"
+	}
+	var foreign bool
+	if err := p.evaluate(fmt.Sprintf("renderState.foreignFrame(%d,%d,%d,%d)", rect.X, rect.Y, rect.W, rect.H), &foreign); err != nil || foreign {
+		return box, "not_rendered: unobserved frame"
 	}
 	e.Measurement = p.stateMeasurement(s, box, props)
 	pad := shotPadding(props)
@@ -731,6 +799,38 @@ func screenshot(rect designlib.Rect) *page.CaptureScreenshotParams {
 	return page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).WithCaptureBeyondViewport(false).WithClip(clip)
 }
 
+func (p *renderPage) paintProbe(rect designlib.Rect, invert bool) []byte {
+	var applied bool
+	err := p.evaluate(fmt.Sprintf("renderState.suppress(true,%t)", invert), &applied)
+	var shot []byte
+	if err == nil && applied {
+		shot, err = screenshot(rect).Do(p.ctx)
+	}
+	if p.evaluate("renderState.suppress(false)", nil) != nil || err != nil {
+		return nil
+	}
+	return shot
+}
+
+func (p *renderPage) paintProof(rect, subject designlib.Rect, visible []byte) ([]byte, string) {
+	background := p.paintProbe(rect, false)
+	changed, err := designlib.SubjectPaintChanged(visible, background, rect, subject)
+	if err == nil && !changed {
+		// A colour identical to the backdrop can still be opaque paint.
+		// Only a successful change inside the box can prove that case.
+		if inverted := p.paintProbe(rect, true); len(inverted) > 0 {
+			changed, err = designlib.SubjectPaintChanged(inverted, background, rect, subject)
+		}
+	}
+	if err != nil {
+		return nil, "paint proof unavailable"
+	}
+	if !changed {
+		return nil, "not visible"
+	}
+	return background, ""
+}
+
 func (p *renderPage) checkBaseStyle() bool {
 	var style *designlib.Style
 	if p.evaluate("renderState.baseStyle()", &style) != nil || style == nil {
@@ -755,13 +855,9 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 		e.Render = "not_rendered: baseline unavailable"
 		return
 	}
-	var shot []byte
-	if len(base.png) > 0 {
-		shot = p.read(renderState{}, e)
-	} else {
-		// A hidden example must reproduce the original geometry refusal.
-		_, e.Render = p.measure(renderState{}, e)
-	}
+	// A hidden example must reproduce the original refusal, including
+	// cases where only the paint comparison proves invisibility.
+	shot := p.read(renderState{}, e)
 	// A failed observation cannot establish a difference. Compare only
 	// completed captures and affirmative changes in eligibility.
 	if e.Render != "" && e.Render != "pure" && !baselineGeometry(e.Render) {
@@ -787,12 +883,15 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 	e.Render = "pure"
 	if base.baseDigest != p.baseDigest || base.sheetDigest != p.sheetDigest ||
 		!sameRuleIdentity(base.evidence.MatchedRules, e.MatchedRules) ||
-		!reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || base.evidence.PadRect != e.PadRect {
+		!reflect.DeepEqual(base.evidence.Longhands, e.Longhands) || base.evidence.PadRect != e.PadRect || base.evidence.Subject != e.Subject {
 		e.Render = "not_rendered: baseline mismatch"
 		return
 	}
 	if len(base.png) > 0 {
 		diff, err := designlib.PixelsDiffer(base.png, shot, 8)
+		if err == nil && !diff && len(base.background) > 0 {
+			diff, err = designlib.PixelsDiffer(base.background, p.background, 8)
+		}
 		if err != nil {
 			e.Render = "not_rendered: pixel comparison failed"
 		} else if diff {
@@ -802,6 +901,10 @@ func (p *renderPage) checkBaseline(base renderSample, e *designlib.Evidence) {
 }
 
 func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
+	return p.readPaint(s, e, len(s.assignment) == 0)
+}
+
+func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackground bool) []byte {
 	before, why := p.measure(s, e)
 	if why != "" {
 		e.Render = why
@@ -824,13 +927,15 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 		e.Render = "not_rendered: screenshot failed"
 		return nil
 	}
+	background, paintReason := p.paintProof(rect, e.Subject, first)
 	var post designlib.Evidence
+	start := p.baseDigest
 	after, why := p.measure(s, &post)
 	measurementChanged := !reflect.DeepEqual(e.Measurement, post.Measurement)
 	if measurementChanged {
 		e.Measurement = nil
 	}
-	if measurementChanged || why != "" || after != before || e.PadRect != post.PadRect || !sameRuleIdentity(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
+	if start != p.baseDigest || measurementChanged || why != "" || after != before || e.PadRect != post.PadRect || !sameRuleIdentity(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
 		e.Diagnostics = append(e.Diagnostics, "impure: observation changed")
 		if why != "" {
 			if strings.HasPrefix(why, "not_rendered: ") {
@@ -847,8 +952,30 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 		return nil
 	case diff:
 		e.Render = "impure: unstable pixels"
+	case paintReason != "":
+		e.Render = "not_rendered: " + paintReason
+		return nil
 	default:
 		e.Render = "pure"
+	}
+	// The padding is a comparison area, not a subject segmentation.
+	// For registered comparisons, including a focus ring that expands
+	// the clip, reject independent paint changes in the shared area.
+	subject := e.Subject
+	subject.X += rect.X
+	subject.Y += rect.Y
+	if recordBackground {
+		p.background, p.backgroundRect, p.baseSubject = background, rect, subject
+	} else if len(p.background) > 0 && (subject == p.baseSubject || s.intent == "probe" && s.assignment.Value(keyboardID) == "on") {
+		changed, err := designlib.FocusPaintChanged(p.background, background, p.backgroundRect, rect)
+		if err != nil {
+			e.Render = "not_rendered: background comparison failed"
+			return nil
+		}
+		if changed {
+			e.Render = "not_rendered: surroundings changed"
+			return nil
+		}
 	}
 	return first
 }

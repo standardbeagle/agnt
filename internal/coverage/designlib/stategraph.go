@@ -114,6 +114,12 @@ func (m MatchedRule) SameSelector(other MatchedRule) bool {
 
 // Valid checks the wire bounds before a rule is used as evidence.
 func (m MatchedRule) Valid() bool {
+	return strings.TrimSpace(m.RuleKey) != "" && strings.TrimSpace(m.Source) != "" && m.ValidSelector()
+}
+
+// ValidSelector checks a request before a rule is bound. Stored proof
+// always requires the key and CSSOM source as well.
+func (m MatchedRule) ValidSelector() bool {
 	if !boundedText(m.RuleKey, 200) || !boundedText(m.Source, 600) || !boundedText(m.SourceFile, 512) || m.Line < 0 || len(m.Declarations) > 32 {
 		return false
 	}
@@ -126,11 +132,41 @@ func (m MatchedRule) Valid() bool {
 		return false
 	}
 	for _, at := range m.At {
-		if !boundedText(at, 200) {
+		if strings.TrimSpace(at) == "" || !boundedText(at, 200) {
 			return false
 		}
 	}
 	return true
+}
+
+// S1 starts with CSSOM strings. Its selector parser elides space around
+// explicit combinators and commas. Preserve descendant spaces, quoted
+// strings and escapes. Storage cannot re-run Chrome's CSS parser.
+func sameWitnessText(a, b string) bool {
+	compact := func(s string) string {
+		var out strings.Builder
+		var quote byte
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c == '\\' && i+1 < len(s) {
+				out.WriteString(s[i : i+2])
+				i++
+				continue
+			}
+			if quote != 0 {
+				if c == quote {
+					quote = 0
+				}
+			} else if c == '"' || c == '\'' {
+				quote = c
+			} else if c == ' ' && (i > 0 && strings.IndexByte(">+~,", s[i-1]) >= 0 || i+1 < len(s) && strings.IndexByte(">+~,", s[i+1]) >= 0) {
+				continue
+			}
+			out.WriteByte(c)
+		}
+		return out.String()
+	}
+	return a == b || compact(a) == compact(b)
 }
 
 type Evidence struct {
@@ -149,6 +185,7 @@ type Evidence struct {
 	MatchedRules     []MatchedRule     `json:"matched_rules,omitempty"`
 	Longhands        map[string]string `json:"longhands,omitempty"`
 	Shot             string            `json:"shot,omitempty"`
+	ShotUnavailable  string            `json:"shot_unavailable,omitempty"`
 	PadRect          Rect              `json:"pad_rect"`
 	Diagnostics      []string          `json:"diagnostics,omitempty"`
 	Render           string            `json:"render"`
@@ -332,6 +369,7 @@ func (e *Evidence) ClearRefusal() {
 	e.Clamped = nil
 	e.PadRect = Rect{}
 	e.Shot = ""
+	e.ShotUnavailable = ""
 	e.Longhands = nil
 	e.MatchedRules = nil
 	e.CanonicalWitness = nil
@@ -409,6 +447,9 @@ func (e Evidence) FitsStorage() bool {
 	if e.Shot != "" && (!e.Measured() || !stateShotRe.MatchString(e.Shot) || r.W*r.H == 0) {
 		return false
 	}
+	if e.ShotUnavailable != "" && (!e.Measured() || e.Shot != "" || e.ShotUnavailable != "shot budget" && e.ShotUnavailable != "shot storage failed") {
+		return false
+	}
 	if len(e.MatchedRules) > MaxMatchedRules || len(e.Longhands) > 200 {
 		return false
 	}
@@ -417,7 +458,8 @@ func (e Evidence) FitsStorage() bool {
 		return false
 	}
 	if c := e.CanonicalWitness; c != nil {
-		if proof == nil || !c.Valid() || c.RuleKey != proof.RuleKey || c.Index != proof.Index || c.PseudoElement != proof.PseudoElement || len(c.At) != len(proof.At) {
+		if proof == nil || !c.Valid() || c.RuleKey != proof.RuleKey || c.Source != proof.Source || c.Index != proof.Index || c.PseudoElement != proof.PseudoElement ||
+			!sameWitnessText(c.Selector, proof.Selector) || !slices.EqualFunc(c.At, proof.At, sameWitnessText) {
 			return false
 		}
 		proof = c
@@ -425,7 +467,9 @@ func (e Evidence) FitsStorage() bool {
 	if e.Origin == "rendered" && len(e.Assignment) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") && proof == nil && e.Intent == "" {
 		return false
 	}
-	if proof != nil && e.Measured() && !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) {
+	if proof != nil && e.Measured() && !slices.ContainsFunc(e.MatchedRules, func(m MatchedRule) bool {
+		return proof.Source == m.Source && proof.SameSelector(m)
+	}) {
 		return false
 	}
 	for _, m := range e.MatchedRules {

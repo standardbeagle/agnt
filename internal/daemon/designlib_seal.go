@@ -273,20 +273,35 @@ func (g *renderSeals) detach(session string) {
 }
 
 func (s *renderTarget) ack(ctx context.Context, command func(func() error) error) error {
+	if command == nil || ctx.Err() != nil {
+		return errSealIncomplete
+	}
+	// Submission can wait behind another guard write, then spend a full
+	// socket deadline of its own. The barrier covers both waits. Neither
+	// the sender nor a late reader callback may block on a retired barrier.
+	submitted := make(chan error, 1)
 	done := make(chan struct{})
-	if command == nil || command(func() error { close(done); return nil }) != nil {
-		return errSealIncomplete
+	go func(result chan<- error, reply chan<- struct{}) {
+		result <- command(func() error { close(reply); return nil })
+	}(submitted, done)
+	for submitted != nil || done != nil {
+		select {
+		case err := <-submitted:
+			if err != nil {
+				return errSealIncomplete
+			}
+			submitted = nil
+		case <-done:
+			done = nil
+		case <-s.failed:
+			return errSealIncomplete
+		case <-s.detached:
+			return errSealIncomplete
+		case <-ctx.Done():
+			return errSealIncomplete
+		}
 	}
-	select {
-	case <-done:
-		return nil
-	case <-s.failed:
-		return errSealIncomplete
-	case <-s.detached:
-		return errSealIncomplete
-	case <-ctx.Done():
-		return errSealIncomplete
-	}
+	return nil
 }
 
 // Fetch/Network setup precedes ready. A round trip on each flattened

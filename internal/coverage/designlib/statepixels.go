@@ -41,6 +41,24 @@ func PixelsDiffer(a, b []byte, threshold uint8) (bool, error) {
 	return changedPixels(x, y, x.Bounds(), image.Point{}, threshold), nil
 }
 
+// SubjectPaintChanged requires at least one changed pixel in the border
+// box. A shadow in the padding alone cannot establish subject visibility.
+func SubjectPaintChanged(visible, hidden []byte, clip, subject Rect) (bool, error) {
+	x, err := decodeStatePNG(visible)
+	if err != nil {
+		return false, err
+	}
+	y, err := decodeStatePNG(hidden)
+	if err != nil {
+		return false, err
+	}
+	area := image.Rect(subject.X, subject.Y, subject.X+subject.W, subject.Y+subject.H)
+	if x.Bounds() != image.Rect(0, 0, clip.W, clip.H) || y.Bounds() != x.Bounds() || area.Empty() || !area.In(x.Bounds()) {
+		return false, errors.New("subject screenshot dimensions")
+	}
+	return changedPixels(x, y, area, image.Point{}, 0), nil
+}
+
 // FocusPaintChanged compares the shared document area. A new outline can
 // expand the screenshot. Comparing PNG dimensions would treat extra padding
 // as a change, even for a fully transparent outline.

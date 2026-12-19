@@ -370,17 +370,28 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 	send := func(session, method string, params any, setup *target.Info, then func() error) error {
 		mu.Lock()
 		defer mu.Unlock()
-		next++
 		cmd := command{method: method, setup: setup, then: then}
 		if method == "Runtime.evaluate" {
 			cmd.worker = g.session(session)
+			if cmd.worker == nil {
+				// Detach raced the barrier or an earlier setup reply.
+				// No live worker can acknowledge this command. Its barrier
+				// wakes on detached. Never enqueue an ownerless reply.
+				if setup != nil && setup.BrowserContextID != "" {
+					g.markUncertain(setup.BrowserContextID)
+				}
+				return nil
+			}
 		}
+		next++
 		pending[next] = cmd
 		msg := map[string]any{"id": next, "method": method, "params": params}
 		if session != "" {
 			msg["sessionId"] = session
 		}
-		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if err := ws.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			return err
+		}
 		return ws.WriteJSON(msg)
 	}
 	attach := target.SetAutoAttach(true, true).WithFlatten(true)

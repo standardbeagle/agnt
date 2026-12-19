@@ -92,7 +92,7 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	base.Shot = strings.Repeat("b", 64)
 	hover := graphEvidence("self.pseudo.hover=on")
 	hover.Shot = strings.Repeat("a", 64)
-	hover.MatchedRules = []MatchedRule{{Selector: ".btn--ghost:hover"}, {Selector: "</code><script>"}}
+	hover.MatchedRules = []MatchedRule{{RuleKey: "ghost", Source: "/app.css:1", Selector: ".btn--ghost:hover"}, {RuleKey: "script", Source: "/app.css:2", Selector: "</code><script>"}}
 	hover.Witness = &hover.MatchedRules[0]
 	hover.Measurement = &StateMeasurement{Width: 110, Height: 40}
 	hover.Measurement.SetContrast("#b8c2d0", "#ffffff", 14, 600)

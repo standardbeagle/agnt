@@ -97,7 +97,7 @@ func graphEvidence(pairs ...string) Evidence {
 	a := NewAssignment(pairs...)
 	e := Evidence{Example: ExampleIdentity{Route: "/", Selector: "#b", Family: "01234567", BaseFP: "12345678"}, Assignment: a, Key: a.LogicalKey(), Env: Environment{ViewportW: 1280, Chrome: "Chrome/123"}, Render: "pure", Origin: "rendered", Reachable: "unknown", Longhands: map[string]string{"color": "red"}, PadRect: Rect{W: 3, H: 3}}
 	if len(a) > 0 {
-		e.Witness = &MatchedRule{Selector: "#b"}
+		e.Witness = &MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: "#b"}
 		e.MatchedRules = []MatchedRule{*e.Witness}
 	}
 	return e
@@ -319,8 +319,8 @@ func TestStates_RenderRefusalEdgesAndProvenance(t *testing.T) {
 	require.NoError(t, g.checkGraph(nil, true))
 	require.Empty(t, g.Edges)
 	e.Render = "pure"
-	e.Witness = &MatchedRule{Selector: ".a>.b"}
-	e.CanonicalWitness = &MatchedRule{Selector: ".a > .b"}
+	e.Witness = &MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".a>.b"}
+	e.CanonicalWitness = &MatchedRule{RuleKey: "rule", Source: "inline:fixture:0.0", Selector: ".a > .b"}
 	e.MatchedRules = []MatchedRule{*e.CanonicalWitness}
 	require.True(t, e.FitsStorage())
 	e.CanonicalWitness.Index = 2
@@ -645,4 +645,35 @@ func TestStates_FileBudgetShedsGraph(t *testing.T) {
 	require.False(t, saved.data.Crawl.StatesRendered)
 	require.Equal(t, "state graph file budget", saved.data.Crawl.StatesSkipped)
 	require.Equal(t, 1, saved.data.Crawl.Skipped["state graph file budget"])
+}
+
+func TestStates_RenderStoredWitnessProof(t *testing.T) {
+	for _, change := range []func(*Evidence){
+		func(e *Evidence) {
+			e.Witness.RuleKey = ""
+			e.CanonicalWitness.RuleKey = ""
+			e.MatchedRules[0].RuleKey = ""
+		},
+		func(e *Evidence) {
+			e.Witness.Source = ""
+			e.CanonicalWitness.Source = ""
+			e.MatchedRules[0].Source = ""
+		},
+		func(e *Evidence) { e.Witness.Selector = ".different" },
+		func(e *Evidence) { e.Witness.Selector = ".a.b" },
+		func(e *Evidence) { e.Witness.At = []string{"@media print"} },
+		func(e *Evidence) { e.MatchedRules[0].Source = "sheet.7" },
+		func(e *Evidence) { e.MatchedRules = append(e.MatchedRules, MatchedRule{Selector: ".x"}) },
+	} {
+		e := graphEvidence("x=1")
+		e.Witness.At = []string{"@media screen"}
+		e.Witness.Selector = ".a .b"
+		c := *e.Witness
+		e.CanonicalWitness = &c
+		e.MatchedRules = []MatchedRule{c}
+		require.True(t, e.FitsStorage())
+		change(&e)
+		require.False(t, e.FitsStorage())
+	}
+	require.False(t, sameWitnessText(`[data-x="a > b"]`, `[data-x="a>b"]`))
 }

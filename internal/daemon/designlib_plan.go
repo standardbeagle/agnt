@@ -88,7 +88,7 @@ func attributeOperation(tag string) (op, value string) {
 // Only the graph's canonical evidence key uses escaped id=value strings.
 func witnessState(v designlib.VariantStates, w designlib.StateWitness, groups [][]string) (renderState, bool) {
 	s := renderState{
-		witness: designlib.MatchedRule{Selector: w.Selector, Index: w.SelectorIndex, At: slices.Clone(w.At), PseudoElement: w.PseudoElement},
+		witness: designlib.MatchedRule{Source: w.RulePath, Selector: w.Selector, Index: w.SelectorIndex, At: slices.Clone(w.At), PseudoElement: w.PseudoElement},
 		atHash:  w.AtHash,
 		invalid: w.AtTruncated || len(w.Selector) > designlib.MaxSelectorLen,
 	}
@@ -236,7 +236,7 @@ func (s *renderState) bindRule(w designlib.StateWitness, keys []string) {
 		}
 		s.witness.RuleKey = keys[w.Rule]
 	}
-	if w.Confidence != "" && !s.witness.Valid() {
+	if w.Confidence != "" && !s.witness.ValidSelector() {
 		s.invalid = true
 	}
 }

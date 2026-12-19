@@ -8,6 +8,7 @@ import { webcrypto } from 'node:crypto';
 
 const read = path => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
 const attribute = read('coverage/designlib/states.go').match(/const StateAttributePattern = `([^`]+)`/)[1];
+const states = read('coverage/designlib/js/css-states.js').replace('__STATE_ATTRIBUTE__', attribute);
 const source = read('daemon/designlib_render.js').replace('__STATE_ATTRIBUTE__', attribute);
 const freeze = read('daemon/designlib_render.go').match(/const freezeCSS = `([^`]+)`/)[1];
 let win, state;
@@ -40,8 +41,9 @@ beforeEach(() => {
   win.Element.prototype.scrollIntoView ??= () => {};
   win.TextEncoder ??= TextEncoder;
   Object.defineProperty(win, 'crypto', {value: webcrypto});
-  // The isolated world supplies the page adapter before loading renderState.
+  // Use the same sheet identity and selector helpers as the isolated world.
   win.__devtool_page = {query: selector => win.document.querySelector(selector)};
+  win.eval(states);
   win.eval(source);
   state = win.renderState;
   expect(state.init('button', freeze)).toBe(true);
@@ -50,6 +52,17 @@ beforeEach(() => {
 afterEach(() => win.close());
 
 const attr = (Name, Operation, Value) => ({Kind: 'attr', Anchor: 'self', Name, Operation, Value});
+
+it('includes a preceding checkbox property even when its attributes stay fixed', () => {
+  const peer = win.document.createElement('input');
+  peer.type = 'checkbox';
+  state.element.before(peer);
+  const initial = state.startingState().value;
+  expect(initial).toBeTruthy();
+  peer.checked = true;
+  expect(peer.hasAttribute('checked')).toBe(false);
+  expect(state.startingState().value).not.toBe(initial);
+});
 
 it('preserves existing tokens, excludes renderer writes and sees page reactions', async () => {
   expect(state.apply([attr('data-tags', '~=', 'added')]).reason).toBeUndefined();

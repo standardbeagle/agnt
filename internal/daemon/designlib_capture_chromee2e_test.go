@@ -33,6 +33,18 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	g := f.crawlQuery(t, designQuery{})
 	t.Logf("Kiln crawl %d pages, %s in %s", f.store.Summary().Pages, g.StateGap(), time.Since(started))
 	require.Equal(t, 3, f.store.Summary().Pages)
+	planned, pure := 0, 0
+	for _, counts := range g.Skipped {
+		planned += counts.Planned
+		pure += counts.RenderedPure
+	}
+	for _, e := range g.Evidence {
+		if e.Origin == "rendered" && e.Render != "pure" {
+			t.Logf("Kiln %s %s %v: %s %v", e.Example.Route, e.Example.Selector, e.Assignment, e.Render, e.Diagnostics)
+		}
+	}
+	require.Equal(t, 125, planned)
+	require.Equal(t, planned, pure)
 	var family string
 	for id, list := range g.Findings {
 		for _, finding := range list {

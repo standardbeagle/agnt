@@ -172,9 +172,14 @@ globalThis.renderState = (() => {
           // CSSOM serializes a leading combinator with an implicit &.
           // Bind nesting to the entire parent list, just as CSS does.
           let branch=nested(part,parent);
-          if (scopes && !parent) {
-            if (/^[>+~]/.test(branch)) branch=':scope '+branch;
-            else if (branch.includes('&')) branch=nested(branch,':scope');
+          if (!parent) {
+            if (scopes && /^[>+~]/.test(branch)) branch=':scope '+branch;
+            else if (/&/.test(branch)) {
+              // Top-level & also binds to :scope. Leave quoted and
+              // escaped ampersands alone (nested would add a parent).
+              branch=branch.replace(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|&/g,
+                token=>token==='&' ? ':scope' : token);
+            }
           }
           length+=branch.length+1;
           if (length>65536) throw Error('budget');
@@ -257,8 +262,7 @@ globalThis.renderState = (() => {
           else node.setAttribute(name,v);
         });
       } else if (k === 'pseudo' || k === 'keyboard-focus') {
-        // :not(:focus-visible) still allows :focus on the same subject.
-        const names=k === 'keyboard-focus' ? (v==='on' ? ['focus','focus-visible'] : ['focus-visible']) : [name];
+        const names=k === 'keyboard-focus' ? ['focus','focus-visible'] : [name];
         for (const n of names)
           checks.push([a+' :'+n,()=>node.isConnected && node.matches(':'+n)===(v==='on')]);
         if (v === 'on') {
@@ -370,11 +374,11 @@ globalThis.renderState = (() => {
     owners.set(id,sheet);
     return sheet===freeze ? 'freeze' : 'author';
   }
-  // A removal changes the sheet digest. Keep the preceding witness's
-  // identities for that edit, but still resolve the live matching rules.
-  let identify;
-  function ruleSources(matches, editing) {
-    if (!editing) identify=__agnt_cssstates.sheetIdentity();
+  // Keep sheet identities across declaration experiments and app edits.
+  // Resolve the live selector and index every time. The independent watch
+  // still vetoes purity for an edit anywhere in the sheet.
+  const identify=__agnt_cssstates.sheetIdentity();
+  function ruleSources(matches) {
     const index=new Map(), byURL=new Map();
     let remaining=50000;
     function visit(sheet,depth) {
@@ -439,17 +443,79 @@ globalThis.renderState = (() => {
       return JSON.stringify(path.reverse());
     }
     for (const [candidates,items] of groups) {
-      if (candidates.length===items.length) {
+      if (candidates.length===items.length && (items.length===1 || items.every(m=>m.line>=0))) {
         assign(candidates,items);
         continue;
       }
-      // Only a subset may be active under different conditions. Never
-      // guess among indistinguishable rules in an incomplete group.
+      // insertRule can omit source ranges, even for wholly active groups.
+      // Partition by the full CSSOM path before requiring positions.
       const byPath=Map.groupBy(candidates,c=>context(c.rule));
       for (const [path,matches] of Map.groupBy(items,m=>JSON.stringify(m.at || [])))
         assign(byPath.get(path) || [],matches);
     }
     return result;
+  }
+  // Use the *predicates* in author selectors. A generated ID or data
+  // timestamp must not invalidate a replacement unless CSS distinguishes
+  // the two values. CSSOM normalizes attribute strings and escapes. Let
+  // matches handle case folding, operators and escaped names, including
+  // tests inside :not(), :is(), :host() and inactive conditional rules.
+  function statePredicates() {
+    const tests=new Set(), seen=new Set();
+    let remaining=50000;
+    function add(text) {
+      // Consume quoted strings and escapes as units, never as selectors.
+      const tokens=/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\]|[.#](?:[-\w\P{ASCII}]|\\(?:[\da-fA-F]{1,6}\s?|.))+/gu;
+      for (const [token] of text.matchAll(tokens)) {
+        if ('[.#'.includes(token[0])) tests.add(token);
+        if (tests.size>8192) throw RangeError();
+      }
+    }
+    function visit(list,depth) {
+      if (depth>64) throw RangeError();
+      for (const rule of list) {
+        if (--remaining<0) throw RangeError();
+        if (rule instanceof CSSStyleRule) add(rule.selectorText);
+        if (globalThis.CSSScopeRule && rule instanceof CSSScopeRule) add(scopeText(rule));
+        if (rule instanceof CSSImportRule) sheet(rule.styleSheet,depth+1);
+        else if (rule.cssRules) visit(rule.cssRules,depth+1);
+      }
+    }
+    function sheet(s,depth) {
+      if (!s || s.disabled || seen.has(s) || s===freeze || sizeSheets.has(s)) return;
+      seen.add(s);
+      visit(s.cssRules,depth);
+    }
+    for (const root of roots)
+      for (const s of [...root.styleSheets,...root.adoptedStyleSheets]) sheet(s,0);
+    return [...tests].sort();
+  }
+  let predicates;
+  function startingState() {
+    try {
+      predicates ??= statePredicates();
+      const values=[];
+      let nodes=512, work=2000000, units=65536;
+      function record(n,self=false) {
+        if (--nodes<0 || (work-=predicates.length+__agnt_cssstates.livePseudos.length)<0) throw RangeError();
+        const matches=[];
+        for (let i=0;i<predicates.length;i++) if (n.matches(predicates[i])) matches.push(i);
+        // Properties need not reflect to attributes (e.g. a dirty checkbox).
+        const live=__agnt_cssstates.livePseudos.filter(p=>n.matches(p));
+        const value=JSON.stringify([n.localName,n.getRootNode()!==document,self,matches,live,
+          n.checked===true,n.indeterminate===true,n.disabled===true,n.open===true,n.selected===true]);
+        if ((units-=value.length+1)<0) throw RangeError();
+        values.push(value);
+      }
+      record(el,true);
+      for (let n=parentOf(el);n;n=parentOf(n)) record(n);
+      values.push('|');
+      // resolve() walks preceding DOM siblings, even for a slotted subject.
+      for (let n=el.previousElementSibling;n;n=n.previousElementSibling) record(n);
+      return {value:values.join('\n')};
+    } catch (err) {
+      return {reason:err instanceof RangeError ? 'starting state budget' : 'starting state unreadable'};
+    }
   }
   function verify() {
     for (const [what, test] of checks) {
@@ -503,7 +569,9 @@ globalThis.renderState = (() => {
         const tag=root.host?.localName, id=root.host?.id;
         remaining-=(tag?.length || 0)+(id?.length || 0);
         if (remaining<0 || result.length>50000) return null;
-        result.push(root,tag,id,root.styleSheets.length,root.adoptedStyleSheets.length);
+        // Host IDs can be generated on each load. Selector-visible host
+        // state is compared by startingState, independently of sheet text.
+        result.push(root,tag,root.styleSheets.length,root.adoptedStyleSheets.length);
         for (const sheet of root.styleSheets) if (!visit(sheet)) return null;
         for (const sheet of root.adoptedStyleSheets) if (!visit(sheet)) return null;
       }
@@ -549,16 +617,66 @@ globalThis.renderState = (() => {
   }
   function coveringSelector(hit) {
     if (hit.nodeType!==Node.ELEMENT_NODE) hit=hit.parentElement;
-    for (let n=hit;n;n=parentOf(n)) if (n===el) return '';
-    if (!hit) return 'unknown';
-    if (hit.id) return '#'+CSS.escape(hit.id.slice(0,200));
-    return hit.localName+(hit.classList.length ? '.'+CSS.escape(hit.classList[0].slice(0,200)) : '');
+    for (let n=hit;n;n=parentOf(n)) if (n===el) return {};
+    if (!hit) return {reason:'hit test unavailable'};
+    // A label can collide even before truncation. Keep a private DOM path
+    // across hosts, sibling positions and the cover's full identifying data.
+    const path=[];
+    let left=65536;
+    for (let n=hit;n;n=n.parentElement || n.getRootNode().host) {
+      let index=0;
+      for (let p=n.previousElementSibling;p;p=p.previousElementSibling) index++;
+      if (path.length>=512 || (left-=n.localName.length)<0) return {reason:'cover identity budget'};
+      path.push([n.localName,index,!n.parentElement]);
+    }
+    const attrs=[];
+    for (const {name,value} of hit.attributes) {
+      if ((left-=name.length+value.length)<0) return {reason:'cover identity budget'};
+      attrs.push([name,value]);
+    }
+    attrs.sort(([a],[b])=>a<b ? -1 : a>b ? 1 : 0);
+    const label=hit.id ? '#'+CSS.escape(hit.id.slice(0,200)) :
+      hit.localName+(hit.classList.length ? '.'+CSS.escape(hit.classList[0].slice(0,200)) : '');
+    return {label,identity:JSON.stringify([path,attrs])};
+  }
+  function foreignFrame(x,y,w,h) {
+    const frame=window.frameElement, f=frame.getBoundingClientRect();
+    function intersects(root,ox,oy) {
+      for (const n of root.querySelectorAll('iframe,frame,object,embed')) {
+        if (n===frame) continue;
+        const b=n.getBoundingClientRect();
+        if (b.width && b.height && b.right+ox>x && b.bottom+oy>y && b.left+ox<x+w && b.top+oy<y+h) return true;
+      }
+      return false;
+    }
+    return intersects(parent.document,0,0) ||
+      roots.some(root=>intersects(root,f.left+frame.clientLeft,f.top+frame.clientTop));
+  }
+  // Suppress the entire composited subject without writing a DOM attribute
+  // (which could match an author selector) or changing layout.
+  let suppression;
+  function suppress(on,invert=false) {
+    if (on) {
+      // Forced colours can paint a white control on white paper. Invert
+      // only its existing paint, never introduce a background or undo a
+      // filter. Transparent pixels must stay transparent.
+      if (invert && getComputedStyle(el).filter!=='none') return false;
+      const effect=invert ? {filter:'invert(1)'} : {opacity:0};
+      suppression=el.animate([effect,effect],{duration:1,fill:'both'});
+      suppression.pause();
+      suppression.currentTime=0;
+      return invert ? getComputedStyle(el).filter==='invert(1)' : getComputedStyle(el).opacity==='0';
+    }
+    suppression?.cancel();
+    suppression=undefined;
+    return true;
   }
   const viewport=doc=>doc.compatMode==='BackCompat' ? doc.body : doc.documentElement;
   function geometry(pad=0) {
     const r=el.getBoundingClientRect(), frame=window.frameElement;
     if (!frame || !frame.isConnected || !frame.checkVisibility({visibilityProperty:true,opacityProperty:true}))
       return {frameUnavailable:true};
+    if (parent.scrollX || parent.scrollY) return {wrapperScrolled:true};
     const f=frame.getBoundingClientRect(), doc=document.documentElement;
     const view=viewport(document), outer=viewport(parent.document);
     const ox=f.left+frame.clientLeft, oy=f.top+frame.clientTop;
@@ -581,7 +699,7 @@ globalThis.renderState = (() => {
     let right=Math.min(outer.clientWidth,ox+Math.min(view.clientWidth,frame.clientWidth));
     let bottom=Math.min(outer.clientHeight,oy+Math.min(view.clientHeight,frame.clientHeight));
     let uncertain=f.width!==frame.offsetWidth || f.height!==frame.offsetHeight;
-    let transformed=false, subjectTransform=false;
+    let transformed=false, subjectTransform=false, transparent=false, masked=false;
     function clip(subject,x,y) {
       let positioned='';
       for (let n=subject;n;n=parentOf(n)) {
@@ -603,7 +721,8 @@ globalThis.renderState = (() => {
             /\b(transform|filter|perspective|contain|translate|rotate|scale)\b/.test(s.willChange))) positioned='';
         const escapes=positioned;
         if (!escapes && (s.position==='fixed' || s.position==='absolute')) positioned=s.position;
-        if (s.clipPath!=='none' || s.clip!=='auto' || s.maskImage!=='none') uncertain=true;
+        if (/\bopacity\(0%?\)/.test(s.filter)) transparent=true;
+        if (s.clipPath!=='none' || s.clip!=='auto' || s.maskImage!=='none') masked=true;
         if (n===subject) continue;
         // Root overflow is already bounded by the viewport. Its rect
         // scrolls while its client dimensions remain viewport-relative.
@@ -626,12 +745,12 @@ globalThis.renderState = (() => {
     }
     clip(el,ox,oy);
     clip(frame,0,0);
-    const clipped=uncertain || r.left+ox<left || r.top+oy<top || r.right+ox>right || r.bottom+oy>bottom;
+    const clipped=masked || uncertain || r.left+ox<left || r.top+oy<top || r.right+ox>right || r.bottom+oy>bottom;
     return {x:r.x+ox+parent.scrollX, y:r.y+oy+parent.scrollY,
       left:left+parent.scrollX,top:top+parent.scrollY,right:right+parent.scrollX,bottom:bottom+parent.scrollY,
       docLeft:ox+startX-scrollX+parent.scrollX,docTop:oy-scrollY+parent.scrollY,
       docWidth:scroll.scrollWidth,docHeight:scroll.scrollHeight,
-      invisible:!el.checkVisibility({visibilityProperty:true,opacityProperty:true}),hasFrame:hasFrame(el),transformed,subjectTransform,hitX:r.x+ox,hitY:r.y+oy,
+      invisible:transparent || !el.checkVisibility({visibilityProperty:true,opacityProperty:true}),masked,hasFrame:hasFrame(el),transformed,subjectTransform,hitX:r.x+ox,hitY:r.y+oy,
       width:r.width,height:r.height,inside,intersects,clipped,viewport:innerWidth,connected:el.isConnected};
   }
   return {
@@ -681,7 +800,7 @@ globalThis.renderState = (() => {
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
       return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
     },
-    watch, motion, containers, coveringSelector, bindSheet, bindAdopted, ruleSources,
+    watch, motion, containers, coveringSelector, bindSheet, bindAdopted, ruleSources, startingState, foreignFrame, suppress,
     get element(){return el;}, forced, apply, canonicalRules, verify, settle, geometry
   };
 })();

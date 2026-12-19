@@ -92,6 +92,7 @@ type MediaCondition struct {
 // Rule is an index in the containing page's (or summary's) RuleKeys table.
 // Each All is one conjunction. Separate witnesses are alternatives.
 type StateWitness struct {
+	RulePath       string                 `json:"rulePath,omitempty"` // CSSOM path hashed into RuleKeys[Rule]
 	Declaration    string                 `json:"declaration,omitempty"`
 	Source         string                 `json:"source,omitempty"`
 	Line           int64                  `json:"line,omitempty"`
@@ -667,6 +668,9 @@ func validSelector(text string) bool {
 }
 
 func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) bool {
+	if !boundedText(r.RulePath, 600) {
+		return false
+	}
 	r.Source = StateText(r.Source, 512)
 	r.Declaration = StateText(r.Declaration, 512)
 	if len(r.Eligible) > MaxComponents {
