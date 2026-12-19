@@ -56,6 +56,7 @@ for an explicit audit request, not routine debugging.
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
+| `figma_export` | Send a selected component through your AI's Figma MCP connection (list, next, record, status, discard) |
 | `publish` | Public walkthrough shares — create/status/list/revoke/rotate + owner-scoped feedback read |
 | `demo` | Narrated demo-video authoring — list/record/assemble/inspect/publish via the in-repo engine as a daemon-managed process (repo-checkout capability) |
 
@@ -381,6 +382,30 @@ CSP/SSRF caveats apply. See [public-walkthroughs.md §6](public-walkthroughs.md)
 **Key Files**: `internal/tools/publish_tools.go`, `internal/daemon/hub_publish.go`,
 `internal/daemon/publish_public.go`, `internal/daemon/feedback_events.go`,
 `internal/proxy/public_routes.go`, `internal/publish/feedback_store.go`
+
+## figma_export Tool
+
+Start in **Inspect > Design > Send to Figma**. Review the snapshot, enter
+a Figma Design file link and give the request to your AI. Each send creates
+a new directory under `.agnt/figma/<slug>/`. It contains the snapshot,
+plan, images, limits and the correspondence between plan and Figma layers.
+agnt stores no Figma credentials and makes no requests to Figma.
+
+Use this tool only when asked to send a component or given an export name.
+Writing requires a Full seat on a paid plan and edit access.
+
+| Action | Inputs | Result |
+|---|---|---|
+| `list` | None | Project exports, newest first |
+| `status` | `slug` | State, recorded steps and limit count |
+| `next` | `slug` | Instructions for one `use_figma` or `upload_assets` call, or the finished frame link and limits |
+| `record` | `slug`, `step`, `result` | Accepts the exact returned string or the upload response bodies in order |
+| `discard` | `slug` | Cleanup script for an unfinished export. Run it through `use_figma` and record the result |
+
+Repeat `next` and `record` until done. Send code verbatim. If a result is
+lost, ask for the same step again. Leave staging layers alone until finish.
+The total includes notes once the checks have run. The frame beside the
+component lists approximations and omissions.
 
 ## board Tool
 

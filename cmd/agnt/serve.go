@@ -109,6 +109,7 @@ Available tools:
 - flow: Record a multi-page flow; find duplicate, N+1 and computable API calls and React render storms (Pro)
 - walkthrough: Live in-browser walkthrough step list
 - board: Wireframe and hi-fi design boards in .agnt/designs (list/templates/create/validate/export/open); only when the user asks for one
+- figma_export: Send a browser snapshot to Figma through your Figma MCP connection, only on request
 - publish: Public walkthrough shares (create/status/list/revoke/rotate/feedback)
 - demo: Narrated demo-video authoring (repo-checkout capability)
 - devauth: Dev OIDC personas
@@ -177,6 +178,7 @@ Available tools:
 
 	// Register board tool (wireframe / hi-fi boards in .agnt/designs).
 	tools.RegisterBoardTool(server, dt)
+	tools.RegisterFigmaExportTool(server)
 	return server
 }
 
