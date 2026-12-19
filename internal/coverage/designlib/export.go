@@ -366,12 +366,17 @@ func DesignMD(s *Summary, name string) []byte {
 		observations("corner radii", s.Radii, radii)
 	}
 	b.WriteString("## Components\n\n")
-	inYAML := map[string]bool{}
+	inYAML := map[string]Component{}
 	for _, c := range comps {
-		inYAML[c.Family] = true
+		inYAML[c.Family] = c
 	}
 	for _, c := range s.Components {
-		if inYAML[c.Family] {
+		if exported, ok := inYAML[c.Family]; ok {
+			var names []string
+			for _, v := range exported.Variants {
+				names = append(names, code(v.Name))
+			}
+			fmt.Fprintf(&b, "- **%s** (%s) · family used %d× on %d %s. YAML variants include %s. Example %s on %s.\n", code(c.Name), c.Kind, c.Uses, c.Pages, plural(c.Pages, "page", "pages"), strings.Join(names, ", "), code(exported.Variants[0].Example.Sel), code(exported.Variants[0].Example.Path))
 			var once, drift []string
 			for _, v := range c.Variants {
 				if v.Uses < 2 {
@@ -381,10 +386,10 @@ func DesignMD(s *Summary, name string) []byte {
 				}
 			}
 			if len(once) > 0 {
-				fmt.Fprintf(&b, "- %s · observed once and omitted from YAML · %s.\n", code(c.Name), strings.Join(once, ", "))
+				fmt.Fprintf(&b, "  - Single-use variants omitted from YAML · %s.\n", strings.Join(once, ", "))
 			}
 			if len(drift) > 0 {
-				fmt.Fprintf(&b, "- %s · suspected drift omitted from YAML · %s.\n", code(c.Name), strings.Join(drift, ", "))
+				fmt.Fprintf(&b, "  - Variants with suspected drift omitted from YAML · %s.\n", strings.Join(drift, ", "))
 			}
 			continue
 		}
@@ -405,16 +410,33 @@ func DesignMD(s *Summary, name string) []byte {
 		}
 		fmt.Fprintf(&b, "- %s · %d %s · omitted from YAML (%s).\n", code(c.Name), c.Uses, plural(c.Uses, "use", "uses"), why)
 	}
-	for _, c := range comps {
-		var vn []string
-		for _, v := range c.Variants {
-			vn = append(vn, code(v.Name))
-		}
-		fmt.Fprintf(&b, "- **%s** (%s): %s; used %d× on %d %s; example %s on %s.\n",
-			code(c.Name), c.Kind, strings.Join(vn, ", "), c.Uses, c.Pages, plural(c.Pages, "page", "pages"), code(c.Variants[0].Example.Sel), code(c.Variants[0].Example.Path))
-	}
+	var appendix bytes.Buffer
 	if s.Graph != nil {
 		b.WriteString("\n## States\n\n")
+		plans := map[string]PlanOverview{}
+		names := map[string]string{}
+		b.WriteString("### Coverage by component\n\n")
+		b.WriteString("| Family | Checked in isolation | Untested | Model | Findings |\n|---|---|---|---|---:|\n")
+		for _, c := range s.Components {
+			names[c.Family] = c.Name
+			p := s.Graph.PlanOverview(c)
+			plans[c.Family] = p
+			if p.Core == "" {
+				p.Core, p.Omissions, p.Model = "No plan", "—", "—"
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d |\n", strings.ReplaceAll(code(c.Name), "|", "\\|"), mdFinding(p.Core), mdFinding(p.Omissions), p.Model, len(s.Graph.Findings[c.Family]))
+		}
+		fmt.Fprintf(&b, "\n%s Core checks cover rest, hover, keyboard focus, applicable disabled states and forced colours. Omitted checks were outside the plan. A dash means the count is unavailable.\n\n", SpaceExplanation)
+		for _, c := range s.Components {
+			p := plans[c.Family]
+			if p.SpaceChange != "" {
+				fmt.Fprintf(&b, "- %s · %s.\n", code(c.Name), mdFinding(p.SpaceChange))
+			}
+			if p.Categories != "" {
+				fmt.Fprintf(&b, "- %s · Untested synthetic combinations by category · %s.\n", code(c.Name), p.Categories)
+			}
+		}
+		b.WriteString("\n")
 		fmt.Fprintf(&b, "Graph %s · %s", code(s.Graph.ID), code(s.Graph.Version))
 		if s.Graph.PreviousID != "" {
 			fmt.Fprintf(&b, " · previous %s", code(s.Graph.PreviousID))
@@ -426,16 +448,17 @@ func DesignMD(s *Summary, name string) []byte {
 			}
 		}
 		b.WriteString("\n\n")
-		if r := s.Graph.Recheck; r != nil {
+		if saved := s.Graph.Recheck; saved != nil {
+			r := saved.Describe(names)
 			fmt.Fprintf(&b, "%s\n\n", md(r.Summary()))
 			for _, result := range r.Results {
 				fmt.Fprintf(&b, "- %s · %s · %d of %d previous %s passed.\n", code(result.Finding), md(result.Status), result.Passed, result.Previous, plural(result.Previous, "failure", "failures"))
 				for _, change := range result.Measurements {
-					fmt.Fprintf(&b, "  - %s · %s → %s\n", code("#"+change.EvidenceID), code(change.Previous), code(change.Current))
+					fmt.Fprintf(&appendix, "- %s · %s · %s → %s\n", code(result.Finding), code("#"+change.EvidenceID), code(change.Previous), code(change.Current))
 				}
 			}
 			for _, u := range r.NotRechecked {
-				fmt.Fprintf(&b, "- %s · not rechecked · %s\n", code(u.Finding), md(u.Reason))
+				fmt.Fprintf(&b, "- %s · %s · %s · %s\n", code(u.FamilyName), code(u.Finding), md(u.Status), md(u.Reason))
 			}
 			b.WriteString("\n")
 		}
@@ -444,7 +467,7 @@ func DesignMD(s *Summary, name string) []byte {
 		if s.Complete {
 			crawl = "complete"
 		}
-		fmt.Fprintf(&b, "Crawl %s. %s. %s.\n\n%s\n\n", crawl, all.Breakdown(), all.Records(), CoverageGloss)
+		fmt.Fprintf(&b, "Page inventory %s. %s. %s.\n\n%s\n\n", crawl, all.Breakdown(), all.Records(), CoverageGloss)
 		refs := func(id string, indices []int) string {
 			records, _ := s.Graph.FamilyEvidence(id)
 			var names []string
@@ -467,7 +490,7 @@ func DesignMD(s *Summary, name string) []byte {
 						fmt.Fprintf(&b, "### %s\n\n", severity)
 						heading = true
 					}
-					status := f.Status
+					status := OpenStatus(f.Status)
 					if status == "" {
 						status = "observed"
 					}
@@ -489,11 +512,13 @@ func DesignMD(s *Summary, name string) []byte {
 					}
 					records, _ := s.Graph.FamilyEvidence(c.Family)
 					base, states, _ := f.References(records)
-					fmt.Fprintf(&b, "\n  %s (%d %s, %d %s)\n", refs(c.Family, f.Evidence), len(base), plural(len(base), "baseline", "baselines"), len(states), plural(len(states), "state", "states"))
+					fmt.Fprintf(&b, " · %d %s\n", len(f.Evidence), plural(len(f.Evidence), "record", "records"))
+					fmt.Fprintf(&appendix, "\n### %s · %s · %s\n\n", code(c.Name), code(f.Kind), code(f.ID))
+					fmt.Fprintf(&appendix, "\n  %s (%d %s, %d %s)\n", refs(c.Family, f.Evidence), len(base), plural(len(base), "baseline", "baselines"), len(states), plural(len(states), "state", "states"))
 					if f.ID != "" {
-						fmt.Fprintf(&b, "\n  %s\n", code(fmt.Sprintf(`design_library {action: "states", finding: %q}`, f.ID)))
+						fmt.Fprintf(&appendix, "\n%s\n", code(fmt.Sprintf(`design_library {action: "states", finding: %q}`, f.ID)))
 						mapping, _ := json.Marshal(map[string]any{"finding": f.ID, "baseline_ids": base, "state_ids": states})
-						fmt.Fprintf(&b, "\n  <details><summary>Evidence IDs by role</summary>\n\n  ```json\n  %s\n  ```\n\n  </details>\n\n", mapping)
+						fmt.Fprintf(&appendix, "\n```json\n%s\n```\n\n", mapping)
 					}
 					if u := f.Untested; u != nil && u.Count > 0 {
 						fmt.Fprintf(&b, "\n  <details><summary>%d eligible %s not tested</summary>\n\n", u.Count, plural(u.Count, "example", "examples"))
@@ -515,41 +540,23 @@ func DesignMD(s *Summary, name string) []byte {
 					b.WriteString("### Verification\n\n")
 					changes = true
 				}
-				status := "not rechecked"
+				status := OpenNotRechecked
 				if r.Status == "resolved" {
 					status = "resolved since last crawl"
 				}
 				fmt.Fprintf(&b, "- **%s** · %s · %s · %s (%d of %d passed).", code(c.Name), md(r.Title()), code(r.ID), status, r.Rechecked, r.Previous)
 				if len(r.Evidence) > 0 {
-					fmt.Fprintf(&b, " %s", refs(c.Family, r.Evidence))
+					fmt.Fprintf(&appendix, "- %s · %s\n", code(r.ID), refs(c.Family, r.Evidence))
 				}
 				b.WriteString("\n")
 			}
 		}
-		b.WriteString("\n### Coverage by component\n\n")
-		b.WriteString("| Family | Checked / modelled | Isolated | Core omitted | Synthetic omitted | Other omitted | Findings |\n|---|---:|---:|---:|---:|---:|---:|\n")
-		for _, c := range s.Components {
-			cov := s.Graph.Coverage(c.Family)
-			checked, core, synthetic, other := "—", "—", "—", "—"
-			if n := s.Graph.Skipped[c.Family]; n != nil && n.StateCoverage != nil {
-				checked = fmt.Sprintf("%d / %s", n.Checked(), grouped(n.Possible()))
-				if n.SyntheticOmitted != "" {
-					core = fmt.Sprint(n.SinglesOmitted)
-					synthetic = grouped(n.SyntheticOmitted)
-					other = grouped(n.OtherOmitted())
-				}
-			}
-			fmt.Fprintf(&b, "| %s | %s | %d | %s | %s | %s | %d |\n", strings.ReplaceAll(code(c.Name), "|", "\\|"), checked, cov.Pure, core, synthetic, other, cov.Findings)
-		}
-		b.WriteString("\nOmissions are unplanned states. Synthetic combinations mix conditions and modifiers. Other omissions include bases and non-core single states. A dash means the count is unavailable.\n\n")
+		b.WriteString("\n### Measurement details\n\n")
 		for _, c := range s.Components {
 			coverage := s.Graph.Coverage(c.Family)
 			fmt.Fprintf(&b, "#### %s\n\n%s. %s.", code(c.Name), coverage.Breakdown(), coverage.Records())
-			if counts := s.Graph.Skipped[c.Family]; counts != nil && counts.StateCoverage != nil {
-				fmt.Fprintf(&b, " %s.", counts.PlanSummary())
-				if counts.NotApplicable > 0 {
-					fmt.Fprintf(&b, " Interactive probes not applicable to %d %s.", counts.NotApplicable, plural(counts.NotApplicable, "example", "examples"))
-				}
+			if counts := s.Graph.Skipped[c.Family]; counts != nil && counts.StateCoverage != nil && counts.NotApplicable > 0 {
+				fmt.Fprintf(&b, " Interactive probes not applicable to %d %s.", counts.NotApplicable, plural(counts.NotApplicable, "example", "examples"))
 			}
 			if reasons := coverage.ReasonsText(); reasons != "" {
 				fmt.Fprintf(&b, " Gaps include %s.", code(reasons))
@@ -559,7 +566,7 @@ func DesignMD(s *Summary, name string) []byte {
 			var labels []string
 			for _, e := range s.Graph.Evidence {
 				if e.Example.Family == c.Family && e.Render == "pure" && len(e.Assignment) > 0 && !seen[e.Key] {
-					labels = append(labels, code(StateLabel(e.Assignment)))
+					labels = append(labels, code(matrixState(e.Assignment)))
 					seen[e.Key] = true
 				}
 			}
@@ -599,6 +606,10 @@ func DesignMD(s *Summary, name string) []byte {
 			where = fmt.Sprintf(" Seen at %s on %s.", code(o.Examples[0].Sel), code(o.Examples[0].Path))
 		}
 		fmt.Fprintf(&b, "- Don't (%s, %s): %s. Do: %s.%s\n", kindLabel(o.Kind), o.Confidence, md(o.Why), md(o.Fix), where)
+	}
+	if appendix.Len() > 0 {
+		b.WriteString("\n## Appendix · Evidence IDs and measurements\n\n")
+		b.Write(appendix.Bytes())
 	}
 	return b.Bytes()
 }

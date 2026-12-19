@@ -57,7 +57,7 @@ Actions:
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
   states:  Read findings across families. Retrieve evidence with finding, evidence_ids or status, optionally scoped by family. Use detail: "fix" for fixes or "full" for longhands, edges, reachability and diagnostics. Use the component name or fingerprint for family.
-  recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck for this run and findings for remaining issues.
+  recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck for this run and use states for the full backlog.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
   clear:   Forget the library
@@ -208,7 +208,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 					return errorResult("design_library " + in.Action + " failed: " + msg), out, nil
 				}
 				if in.Action == "recheck" {
-					out.Result, err = client.DesignLibrary("STATES", dt.scopeFilter(nil), map[string]any{"finding": in.Finding, "family": in.Family})
+					out.Result, err = client.DesignLibrary("STATES", dt.scopeFilter(nil), map[string]any{"finding": in.Finding, "family": in.Family, "recheck_only": true})
 					if err != nil {
 						return formatDaemonError(err, "design_library recheck"), out, nil
 					}

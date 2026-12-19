@@ -3,6 +3,7 @@ package designlib
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -304,15 +305,6 @@ func (c *StateCounts) Possible() string {
 	return n.Add(n, big.NewInt(int64(c.Planned))).String()
 }
 
-func (c *StateCounts) PlanSummary() string {
-	possible := c.Possible()
-	unit := "states"
-	if possible == "1" {
-		unit = "state"
-	}
-	return fmt.Sprintf("%d of %s possible %s checked (budget %d per component)", c.Checked(), possible, unit, c.Budget())
-}
-
 // OtherOmitted accounts for bases and non-core conditions such as plain :focus.
 func (c *StateCounts) OtherOmitted() string {
 	all, ok := new(big.Int).SetString(c.NotPlanned, 10)
@@ -324,17 +316,6 @@ func (c *StateCounts) OtherOmitted() string {
 }
 
 func (c *StateCounts) Priority() string { return PlanPriority }
-func (c *StateCounts) Percentage() string {
-	total, ok := new(big.Int).SetString(c.Possible(), 10)
-	if !ok || total.Sign() <= 0 {
-		return ""
-	}
-	ratio, _ := new(big.Rat).SetFrac(big.NewInt(int64(100*c.Checked())), total).Float64()
-	if ratio > 0 && ratio < 0.01 {
-		return "<0.01%"
-	}
-	return fmt.Sprintf("%.2f%%", ratio)
-}
 func (c *StateCounts) Checked() int {
 	n := c.RenderedPure
 	for _, v := range c.RenderedImpure {
@@ -345,4 +326,243 @@ func (c *StateCounts) Checked() int {
 func (c *StateCounts) Budget() int { return MaxFamilyEvidence }
 func (c *StateCounts) Exhausted() bool {
 	return c.Planned == MaxFamilyEvidence || c.Checks != nil && c.Planned+c.Checks.Removals >= MaxFamilyEvidence
+}
+
+// Only count isolated checks on the observed variants. A planned probe
+// that failed to render or suffered interference cannot support "all".
+func coreSummary(component Component, n *StateCounts, records []Evidence) string {
+	if n == nil || n.StateCoverage == nil || n.Planned == 0 {
+		return ""
+	}
+	checked := map[string]map[string]bool{}
+	all := n.SinglesOmitted == 0 && n.Examples == len(component.Variants) && n.NotApplicable == 0 && n.SyntheticOmitted != ""
+
+	for _, e := range records {
+		if e.Origin != "rendered" || len(e.Assignment) > 1 {
+			continue
+		}
+		fp := e.Example.BaseFP
+		if checked[fp] == nil {
+			checked[fp] = map[string]bool{}
+		}
+		key := ""
+		if len(e.Assignment) == 1 {
+			key = e.Assignment[0]
+		}
+		checked[fp][key] = e.Render == "pure" && e.Measurement != nil
+		if key == "self.pseudo.disabled=on" {
+			all = all && checked[fp][key]
+		}
+	}
+	count := 0
+	for _, variant := range component.Variants {
+		row := checked[variant.FP]
+		if row[""] {
+			count++
+		}
+		all = all && row["self.pseudo.hover=on"] && row["self.keyboard-focus=on"] && row["self.attr.aria-disabled==true"] && row["media.forced-colors=active"]
+	}
+	total := len(component.Variants)
+	if all && total > 0 && count == total {
+		if total == 1 {
+			return "One real variant · every applicable core state"
+		}
+		if total == 2 {
+			return "Both real variants · every applicable core state"
+		}
+		return fmt.Sprintf("All %d real variants · every applicable core state", total)
+	}
+	return fmt.Sprintf("%d of %d real %s checked at rest", count, total, plural(total, "variant", "variants"))
+}
+
+const SpaceExplanation = "The model multiplies real examples by class, state and media choices, then removes declared exclusions. Some combinations may never occur."
+
+type PlanOverview struct {
+	Core, Model, Omissions, Categories, SpaceChange string
+	SyntheticByCategory                             map[string]string
+	ForcedPairs                                     map[string]int
+}
+
+// PlanOverview describes the stored sample. Only a full crawl recomputes
+// the inventory, even when a targeted recheck replaces individual rows.
+func (g *StateGraph) PlanOverview(component Component) PlanOverview {
+	id := component.Family
+	n := g.Skipped[id]
+	if n == nil || n.StateCoverage == nil {
+		return PlanOverview{}
+	}
+	records, _ := g.FamilyEvidence(id)
+	p := PlanOverview{Core: coreSummary(component, n, records), SpaceChange: n.SpaceChange}
+	if p.Core == "" {
+		p.Core = "No checks planned"
+	}
+	p.Core += fmt.Sprintf(" · %d isolated", n.RenderedPure)
+	p.Model = grouped(n.Possible()) + " modelled " + countNoun(n.Possible(), "state")
+	if n.SyntheticOmitted == "" {
+		p.Omissions = grouped(n.NotPlanned) + " unplanned"
+		return p
+	}
+	var gaps []string
+	if n.SinglesOmitted > 0 {
+		var singles []string
+		for _, k := range slices.Sorted(maps.Keys(n.OmittedByState)) {
+			singles = append(singles, fmt.Sprintf("%d %s", n.OmittedByState[k], k))
+		}
+		gap := fmt.Sprintf("%d core %s omitted", n.SinglesOmitted, plural(n.SinglesOmitted, "check", "checks"))
+		if len(singles) > 0 {
+			gap += " (" + strings.Join(singles, ", ") + ")"
+		}
+		gaps = append(gaps, gap)
+	}
+	if n.SyntheticOmitted != "0" {
+		gaps = append(gaps, grouped(n.SyntheticOmitted)+" untested synthetic "+countNoun(n.SyntheticOmitted, "combination"))
+	}
+	if other := n.OtherOmitted(); other != "0" {
+		gaps = append(gaps, grouped(other)+" other unplanned "+countNoun(other, "check")+" (bases or single states)")
+	}
+	if len(gaps) == 0 {
+		gaps = append(gaps, "No omissions from the plan")
+	}
+	p.Omissions = strings.Join(gaps, " · ")
+	p.SyntheticByCategory = syntheticGaps(n, g.Dimensions[id], records)
+	var labels []string
+	for _, k := range slices.Sorted(maps.Keys(p.SyntheticByCategory)) {
+		labels = append(labels, grouped(p.SyntheticByCategory[k])+" "+k)
+	}
+	p.Categories = strings.Join(labels, " · ")
+	if p.SyntheticByCategory != nil {
+		p.ForcedPairs = omittedForcedPairs(n.Examples, g.Dimensions[id], records)
+	}
+	return p
+}
+
+func countNoun(n, noun string) string {
+	if n == "1" {
+		return noun
+	}
+	return noun + "s"
+}
+
+// Count the exact two-condition checks without conflating a larger
+// intervention with a test of the pair on the original variant.
+func omittedForcedPairs(examples int, dims []Dimension, records []Evidence) map[string]int {
+	const forced = "media.forced-colors"
+	if !slices.ContainsFunc(dims, func(d Dimension) bool { return d.ID == forced && slices.Contains(d.Values, "active") }) {
+		return nil
+	}
+	out := map[string]int{}
+	for _, d := range dims {
+		if d.ID == forced {
+			continue
+		}
+		for _, value := range d.Values {
+			if value != "base" {
+				out[StatePair(d.ID, value)] = examples
+			}
+		}
+	}
+	for _, e := range records {
+		if e.Origin != "rendered" || len(e.Assignment) != 2 || e.Assignment.Value(forced) != "active" {
+			continue
+		}
+		for _, part := range e.Assignment {
+			if out[part] > 1 {
+				out[part]--
+			} else {
+				delete(out, part)
+			}
+		}
+	}
+	return out
+}
+
+// Partition multi-axis assignments and class interventions by the kinds
+// of changes involved. Exclusivity affects only class choices, so recover
+// their joint count from Possible without enumerating the product.
+func syntheticGaps(n *StateCounts, dims []Dimension, records []Evidence) map[string]string {
+	if n.Examples < 1 || n.SyntheticOmitted == "0" {
+		return nil
+	}
+	const (
+		variant = 1
+		state   = 2
+		media   = 4
+	)
+	category := func(id string) int {
+		switch axisGroup(id) {
+		case "Variant":
+			return variant
+		case "Media":
+			return media
+		default:
+			return state
+		}
+	}
+	possible, ok := new(big.Int).SetString(n.Possible(), 10)
+	if !ok {
+		return nil
+	}
+	choices := map[int]*big.Int{state: big.NewInt(1), media: big.NewInt(1)}
+	singles := map[int]int{}
+	for _, d := range dims {
+		k := category(d.ID)
+		if k != variant {
+			choices[k].Mul(choices[k], big.NewInt(int64(len(d.Values))))
+			singles[k] += len(d.Values) - 1
+		}
+	}
+	size := big.NewInt(int64(n.Examples))
+	divisor := new(big.Int).Mul(size, choices[state])
+	divisor.Mul(divisor, choices[media])
+	if divisor.Sign() <= 0 {
+		return nil
+	}
+	choices[variant] = possible.Quo(possible, divisor)
+	one := big.NewInt(1)
+	for _, v := range choices {
+		v.Sub(v, one)
+	}
+	labels := []string{"", "variant only", "states only", "variant + state", "media only", "variant + media", "state + media", "variant + state + media"}
+	counts := make([]*big.Int, len(labels))
+	for mask := 1; mask < len(labels); mask++ {
+		v := big.NewInt(1)
+		for k, c := range choices {
+			if mask&k != 0 {
+				v.Mul(v, c)
+			}
+		}
+		v.Sub(v, big.NewInt(int64(singles[mask])))
+		counts[mask] = v.Mul(v, size)
+	}
+	planned := 0
+	for _, e := range records {
+		if e.Origin != "rendered" {
+			continue
+		}
+		planned++
+		mask := 0
+		for _, part := range e.Assignment {
+			id, _, _ := strings.Cut(part, "=")
+			mask |= category(id)
+		}
+		if len(e.Assignment) > 1 || mask == variant {
+			counts[mask].Sub(counts[mask], one)
+		}
+	}
+	// Never guess which category a dropped record would have occupied.
+	total := new(big.Int)
+	out := map[string]string{}
+	for i, v := range counts[1:] {
+		if v.Sign() < 0 {
+			return nil
+		}
+		if v.Sign() > 0 {
+			out[labels[i+1]] = v.String()
+		}
+		total.Add(total, v)
+	}
+	if planned != n.Planned || total.String() != n.SyntheticOmitted {
+		return nil
+	}
+	return out
 }

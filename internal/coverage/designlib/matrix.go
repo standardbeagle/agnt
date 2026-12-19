@@ -17,7 +17,8 @@ type matrixView struct {
 	Examples                              []matrixLink
 	Transitions                           []transition
 	Totals                                []axisCount
-	Highlights                            []findingHighlight
+	Plan                                  PlanOverview
+	HasOpacity                            bool
 	FocusSkipped                          map[ExampleIdentity]bool
 	IssueRows                             map[int]Finding
 	CompareURL                            string
@@ -35,7 +36,7 @@ type matrixView struct {
 	Gaps                                  []string
 	Horizontal, Vertical, CompareExamples []matrixLink
 	Filters                               [4][]matrixLink
-	CoreSummary, CompareSelected          string
+	CompareSelected                       string
 	Suggestions                           []string
 	Rows                                  []matrixRow
 
@@ -47,7 +48,7 @@ type matrixView struct {
 
 type matrixLink struct {
 	Label, Href string
-	Raw         string
+	Raw, Group  string
 	Active      bool
 }
 
@@ -59,6 +60,7 @@ type matrixRow struct {
 	Preview                 matrixCell
 	ShotURL, Label          string
 	Diff                    []string
+	Tags                    []axisTag
 }
 
 type transition struct {
@@ -126,15 +128,16 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 
 	if graph != nil {
 		view.Counts = graph.Skipped[id]
-		view.CoreSummary = view.coreSummary(component)
+		view.Plan = graph.PlanOverview(component)
 		for _, finding := range graph.Findings[id] {
+			finding.Status = OpenStatus(finding.Status)
 			if finding.Severity == "high" {
 				view.High++
 			} else {
 				view.Review++
 			}
 			for _, i := range finding.targets(records) {
-				if finding.Kind == "no_visible_focus" && finding.Status != "not rechecked" {
+				if finding.Kind == "no_visible_focus" && finding.Status != OpenNotRechecked {
 					view.FocusSkipped[records[i].Example] = true
 				}
 				if prior, ok := view.IssueRows[i]; !ok || prior.Severity != "high" {
@@ -143,10 +146,6 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 			}
 			view.Findings = append(view.Findings, describeFinding(finding, records, bases, component))
 		}
-		for _, f := range view.Findings {
-			view.Highlights = append(view.Highlights, highlight(component, f))
-		}
-		view.Highlights = topFindings(view.Highlights)
 		view.Limits = ObservationLimits
 	}
 	if counts := view.Counts; counts != nil {
@@ -185,12 +184,7 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 			if token == filter {
 				selectedID, selectedValue = dimension.ID, value
 			}
-			group := 2
-			if strings.HasPrefix(dimension.ID, "self.class.") {
-				group = 1
-			} else if strings.HasPrefix(dimension.ID, "media.") {
-				group = 3
-			}
+			group := map[string]int{"Variant": 1, "State": 2, "Media": 3}[axisGroup(dimension.ID)]
 			view.Filters[group] = append(view.Filters[group], matrixLink{Label: matrixValue(dimension.ID, value), Raw: StatePair(dimension.ID, value), Href: link("filter", token, "records"), Active: token == filter})
 		}
 	}
@@ -214,6 +208,8 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 				row.Findings = append(row.Findings, finding)
 			}
 		}
+		view.HasOpacity = view.HasOpacity || row.Preview.Missing == "opacity below 1"
+		row.Tags = axisTags(record.Assignment)
 		row.Status, row.Reason = renderLabel(record)
 		row.Diff = styleChanges(bases[record.Example], record)
 		view.Rows = append(view.Rows, row)
@@ -265,8 +261,8 @@ func buildMatrix(component Component, states StatesSummary, graph *StateGraph, q
 		if index == horizontal {
 			x = vertical
 		}
-		view.Horizontal = append(view.Horizontal, matrixLink{Label: matrixAxis(dimension.ID), Raw: dimension.ID, Href: axisURL(index, y), Active: horizontal == index})
-		view.Vertical = append(view.Vertical, matrixLink{Label: matrixAxis(dimension.ID), Raw: dimension.ID, Href: axisURL(x, index), Active: vertical == index})
+		view.Horizontal = append(view.Horizontal, matrixLink{Group: axisGroup(dimension.ID), Label: matrixAxis(dimension.ID), Raw: dimension.ID, Href: axisURL(index, y), Active: horizontal == index})
+		view.Vertical = append(view.Vertical, matrixLink{Group: axisGroup(dimension.ID), Label: matrixAxis(dimension.ID), Raw: dimension.ID, Href: axisURL(x, index), Active: vertical == index})
 	}
 	if !view.DefaultGrid {
 		view.compare(dims[horizontal], dims[vertical], records, states.Exclusive, query.Get("example"), component, link)
@@ -294,6 +290,19 @@ func (view *matrixView) compare(horizontal, vertical Dimension, records []Eviden
 		if e.StableID() == example && e.Origin == "rendered" {
 			selected = e.Example
 			break
+		}
+	}
+	// Use the same representative as the first relevant finding card.
+	if selected.Family == "" {
+		for _, f := range view.Findings {
+			if f.StateCell.Number == 0 {
+				continue
+			}
+			e := records[f.StateCell.Number-1]
+			if e.Origin == "rendered" && (e.Assignment.Value(horizontal.ID) != "base" || e.Assignment.Value(vertical.ID) != "base") {
+				selected = e.Example
+				break
+			}
 		}
 	}
 	seen := map[ExampleIdentity]bool{}
@@ -408,7 +417,9 @@ func (v *matrixView) Cell(i int) matrixCell {
 	c := matrixCell{Number: i + 1, Status: status, Label: matrixState(e.Assignment), ShotURL: shotURL(e), ID: e.StableID(), Href: fmt.Sprintf("?matrix=%s#%s", v.Family, e.StableID())}
 	if m := e.Measurement; m != nil && m.Ratio == 0 && m.ContrastReason != "" {
 		c.Missing = m.ContrastReason
-		c.Status += " · Not measured: " + m.ContrastReason
+		if c.Missing != "opacity below 1" {
+			c.Status += " · Not measured: " + m.ContrastReason
+		}
 	}
 	if len(e.Assignment) == 2 && e.Assignment.Value("media.forced-colors") == "active" && e.Assignment.Value("self.keyboard-focus") == "on" && v.FocusSkipped[e.Example] && e.Measured() {
 		c.Note = "Focus loss check skipped. Focus was already invisible in normal colours."
@@ -425,6 +436,15 @@ func (v *matrixView) Cell(i int) matrixCell {
 		}
 	}
 	return c
+}
+
+func (v *matrixView) GridHasOpacity() bool {
+	for _, row := range v.Grid {
+		if slices.ContainsFunc(row.Cells, func(c matrixCell) bool { return c.Missing == "opacity below 1" }) {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *matrixView) variants(component Component) {
@@ -592,54 +612,7 @@ func (v *matrixView) graph(component Component, dimensions []Dimension, edges []
 		return len(b.Diff) - len(a.Diff)
 	})
 	for _, k := range slices.Sorted(maps.Keys(counts)) {
-		group := "State"
-		if strings.HasPrefix(k, "self.class.") {
-			group = "Modifier"
-		} else if strings.HasPrefix(k, "media.") {
-			group = "Media"
-		}
+		group := axisGroup(k)
 		v.Totals = append(v.Totals, axisCount{group, matrixAxis(k), counts[k]})
 	}
-}
-
-// Only count isolated checks on the observed variants. A planned probe
-// that failed to render or suffered interference cannot support "all".
-func (v *matrixView) coreSummary(component Component) string {
-	n := v.Counts
-	if n == nil || n.StateCoverage == nil || n.Planned == 0 {
-		return ""
-	}
-	checked := map[string]map[string]bool{}
-	all := n.SinglesOmitted == 0 && n.Examples == len(component.Variants) && n.NotApplicable == 0 && n.SyntheticOmitted != ""
-
-	for _, e := range v.Frames {
-		if e.Origin != "rendered" || len(e.Assignment) > 1 {
-			continue
-		}
-		fp := e.Example.BaseFP
-		if checked[fp] == nil {
-			checked[fp] = map[string]bool{}
-		}
-		key := ""
-		if len(e.Assignment) == 1 {
-			key = e.Assignment[0]
-		}
-		checked[fp][key] = e.Render == "pure" && e.Measurement != nil
-		if key == "self.pseudo.disabled=on" {
-			all = all && checked[fp][key]
-		}
-	}
-	count := 0
-	for _, variant := range component.Variants {
-		row := checked[variant.FP]
-		if row[""] {
-			count++
-		}
-		all = all && row["self.pseudo.hover=on"] && row["self.keyboard-focus=on"] && row["self.attr.aria-disabled==true"] && row["media.forced-colors=active"]
-	}
-	total := len(component.Variants)
-	if all && total > 0 && count == total {
-		return fmt.Sprintf("%d/%d real %s · every applicable core state", count, total, plural(total, "variant", "variants"))
-	}
-	return fmt.Sprintf("%d/%d real %s checked at rest", count, total, plural(total, "variant", "variants"))
 }

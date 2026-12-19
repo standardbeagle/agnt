@@ -48,6 +48,7 @@ func shotURL(record Evidence) string {
 // every original evidence link and the precise claim in the disclosure.
 func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Evidence, component Component) matrixFinding {
 	id := component.Family
+	f.Status = OpenStatus(f.Status)
 	card := matrixFinding{Finding: f, Severity: "Review", Title: strings.ReplaceAll(f.Kind, "_", " "), Description: f.Message, Selector: f.Rule}
 	selected := -1
 	uses := map[string]int{}

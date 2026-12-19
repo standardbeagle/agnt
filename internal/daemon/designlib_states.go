@@ -761,6 +761,9 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 	}
 	p.Sheets.Refs, p.Sheets.RefsCut = sheets.Refs, sheets.RefsCut
 	if v.measureBaselines {
+		if v.contexts != nil {
+			v.countContexts(ctx, world, obs.URL, p)
+		}
 		v.locatePrerequisites(ctx, p, headers, world, obs.URL)
 	}
 	if n := boundStoredStates(p); n > 0 {

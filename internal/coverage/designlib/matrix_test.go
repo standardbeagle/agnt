@@ -41,14 +41,14 @@ func TestStates_MatrixView(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(overview), "?matrix="+family+"#matrix")
 	html := render(nil)
-	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 pure", "What is this?", `title="self.pseudo.hover=on"`, `data-status="Isolated"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", `id="` + hover.StableID() + `"`} {
+	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 isolated", "What is this?", `title="self.pseudo.hover=on"`, `data-status="Isolated"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", `id="` + hover.StableID() + `"`} {
 		require.Contains(t, html, expected)
 	}
 	require.NotContains(t, render(url.Values{"filter": {"0-1"}}), `id="`+base.StableID()+`"`)
 	unmeasured := graphEvidence("self.attr.data-mode==closed")
 	unmeasured.Render, unmeasured.Longhands = "impure: container resize", nil
 	graph.Add(unmeasured)
-	require.Contains(t, render(nil), "1 impure before measurement — container resize")
+	require.Contains(t, render(nil), "1 with interference before measurement — container resize")
 	for range 38 {
 		graph.Add(base)
 	}
@@ -99,7 +99,7 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	require.NoError(t, err)
 	html := string(doc)
 	require.NotContains(t, html, "<script>")
-	for _, want := range []string{"3 planned · 2 pure · 0 impure · 1 not rendered · 1 finding", "Full claim", "Full contract", "size: lg", `data-status="not rendered"`, "needs ancestor &lt;script&gt;"} {
+	for _, want := range []string{"3 planned · 2 isolated · 0 with interference · 1 not rendered · 1 finding", "Full claim", "Full contract", "size: lg", `data-status="not rendered"`, "needs ancestor &lt;script&gt;"} {
 		require.Contains(t, html, want)
 	}
 	_, article, ok := strings.Cut(html, "<article")
@@ -150,17 +150,17 @@ func TestStates_MatrixCoreChecksAndCompare(t *testing.T) {
 	n.StateCoverage = &StateCoverage{Examples: 1, SyntheticOmitted: "42", NotPlanned: "42"}
 	g.Dimensions = map[string][]Dimension{id: {{ID: "self.pseudo.hover", Values: []string{"base", "on"}}, {ID: "media.forced-colors", Values: []string{"base", "active"}}, {ID: "self.class.btn--lg", Values: []string{"base", "on"}}}}
 	v := buildMatrix(c, StatesSummary{}, g, nil)
-	require.Contains(t, v.CoreSummary, "1/1 real variant · every applicable core state")
+	require.Contains(t, v.Plan.Core, "One real variant · every applicable core state")
 	body, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "demo", "nonce", v)
 	require.NoError(t, err)
-	for _, want := range []string{"Not measured: opacity below 1", "6 of 48 modelled states checked", "42 synthetic combinations", "exempt from WCAG", "Findings only", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong> · <code>#", "<h3>Variants", "<h3>States", "<h3>Media"} {
+	for _, want := range []string{"Not measured: opacity below 1", "6 isolated", "42 untested synthetic combinations", "exempt from WCAG", "Findings only", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong> · <code>#", "<b>Variant", "<b>State", "<b>Media"} {
 		require.Contains(t, string(body), want)
 	}
 	n.SinglesOmitted = 1
-	require.NotContains(t, v.coreSummary(c), "every applicable")
+	require.NotContains(t, coreSummary(c, n, v.Frames), "every applicable")
 	n.SinglesOmitted = 0
 	v.Frames[1].Render = "impure: page mutated"
-	require.NotContains(t, v.coreSummary(c), "every applicable")
+	require.NotContains(t, coreSummary(c, n, v.Frames), "every applicable")
 	v = buildMatrix(c, StatesSummary{}, g, url.Values{"x": {"0"}, "y": {"1"}})
 	require.Equal(t, []string{"hover: off", "hover: on"}, v.GridHeaders)
 	require.Equal(t, "forced-colors: active", v.Grid[1].Label)
@@ -203,7 +203,7 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 	require.Contains(t, v.Grid[1].Cells[1].Note, "already invisible")
 	require.Empty(t, v.Cell(8).Note)
 	require.Contains(t, v.Cell(4).Warning, "Rule didn't match · .card .btn--link:hover")
-	require.Equal(t, "no_visible_focus", v.Highlights[0].Kind)
+	require.Equal(t, "no_visible_focus", v.Findings[0].Kind)
 	require.Contains(t, v.Findings[0].Links[0].Label, "btn--link (/) · base #")
 	require.Len(t, v.Vertical, len(v.Horizontal))
 	require.Contains(t, v.Vertical[0].Href, "x=1&y=0")
@@ -220,6 +220,11 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 		body, err := renderLibrary(s, "Test", "nonce", view)
 		require.NoError(t, err)
 		_, highlights, ok := strings.Cut(string(body), `aria-label="Top findings"`)
+		if view != nil {
+			require.False(t, ok)
+			require.Contains(t, string(body), `href="#findings"`)
+			continue
+		}
 		require.True(t, ok)
 		highlights, _, _ = strings.Cut(highlights, "</ul>")
 		for _, want := range []string{"/test.css:31", "Visible keyboard focus", "btn--link", "?matrix=" + id + "#finding-", "#" + g.Evidence[1].StableID()} {

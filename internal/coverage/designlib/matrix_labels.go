@@ -12,6 +12,8 @@ import (
 // filters, comparisons and the full assignment in the evidence detail.
 func matrixAxis(id string) string {
 	switch {
+	case id == "self.pseudo.focus":
+		return "plain :focus"
 	case id == "self.keyboard-focus":
 		return "keyboard focus"
 	case strings.HasPrefix(id, "self.pseudo."):
@@ -94,4 +96,47 @@ func grouped(s string) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
+}
+
+func axisGroup(id string) string {
+	switch {
+	case strings.HasPrefix(id, "self.class."):
+		return "Variant"
+	case strings.HasPrefix(id, "media."):
+		return "Media"
+	default:
+		return "State"
+	}
+}
+
+type axisTag struct{ Group, Label string }
+
+func axisTags(a Assignment) []axisTag {
+	var tags []axisTag
+	for _, part := range a {
+		id, value, _ := strings.Cut(part, "=")
+		if value != "unknown" {
+			tags = append(tags, axisTag{axisGroup(id), matrixValue(id, value)})
+		}
+	}
+	return tags
+}
+
+type axisLinks struct {
+	Group string
+	Links []matrixLink
+}
+
+func axisGroups(links []matrixLink) []axisLinks {
+	groups := map[string][]matrixLink{}
+	for _, link := range links {
+		groups[link.Group] = append(groups[link.Group], link)
+	}
+	var ordered []axisLinks
+	for _, name := range []string{"Variant", "State", "Media"} {
+		if len(groups[name]) > 0 {
+			ordered = append(ordered, axisLinks{name, groups[name]})
+		}
+	}
+	return ordered
 }

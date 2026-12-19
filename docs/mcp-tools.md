@@ -839,7 +839,16 @@ agnt cannot verify
 Read the styles and components your app actually renders, check how they change
 during interaction, and export the results to `DESIGN.md`.
 
-[Quickstart](#quickstart) · [Concepts](#concepts) · [Reference](#reference)
+[Quickstart](#quickstart) · [State glossary](#state-glossary) · [Findings catalog](#findings-catalog) · [Reference](#reference)
+
+| In the library | In a `design_library` response |
+|---|---|
+| Component and variant | `family_name` identifies the component beside its `family` fingerprint. Compact evidence adds `variant` and `example`. |
+| Matrix | Read `plan.attainment` for real variants and core states, then `plan.omissions` and `plan.synthetic_omitted_by_category`. |
+| Isolated, interference, captured | Evidence `status` is `pure`, `impure` or `captured`. A check that could not finish is `not_rendered`. See the [glossary](#state-glossary). |
+| Compare and Transitions | Full family `dimensions` give the axes. `edges` link evidence IDs one condition apart. |
+| Finding and Evidence | `baseline_ids` and `state_ids` point to `evidence[].id`. Full evidence includes `example.family`, `matched_rules` and `longhands`. |
+| Verification | A completed `recheck` reports the requested work. Use `states` for the stored family totals and open findings. |
 
 ### Quickstart
 
@@ -953,10 +962,10 @@ design_library {action: "states", family: "button"}
 design_library {action: "export", name: "Kiln"}
 ```
 
-Read the targeted result separately from the family totals. This shortened
+This shortened
 example shows a contrast recheck after an earlier full crawl already
 verified the focus fix. Four states were rendered again, including two
-baselines. The family still has one selector finding.
+baselines. The selector finding remains open outside this request.
 
 ```json
 {
@@ -973,16 +982,15 @@ baselines. The family still has one selector finding.
       ]
     }],
     "not_rechecked": [
-      {"reason": "outside this request"},
-      {"reason": "resolved previously, outside this request"}
+      {"family": "75cbb6e7", "family_name": "button", "status": "open, not rechecked", "reason": "outside this request"},
+      {"family": "75cbb6e7", "family_name": "button", "status": "resolved earlier, not rechecked", "reason": "outside this request"}
     ],
     "states_re_rendered": 4,
     "baseline_ids": ["ee4ae1d02c8cc", "e7dff0befc264"],
     "evidence_ids": ["ee4ae1d02c8cc", "eb0c4a500cecc", "e7dff0befc264", "e4cac04390ee6"]
   },
-  "scope": "family-wide",
-  "summary": {"scope": "family-wide", "planned": 64, "finding_count": 1},
-  "findings": [{"kind": "no_match", "status": "not rechecked"}]
+  "scope": "targeted recheck",
+  "findings": []
 }
 ```
 
@@ -1016,7 +1024,7 @@ page inventory on status, summary, export and state results. On `states`,
 `css_extraction_complete` describes extraction across the inventory.
 `plan.plan_sample_complete` means the family has a nonempty sample and
 every planned check rendered in isolation. Thousands of other combinations
-can remain unchecked. Compare `plan.checked` with `plan.possible`.
+can remain unchecked. Read `plan.attainment` for the checks completed in isolation.
 
 #### Why so many possible states?
 
@@ -1024,8 +1032,10 @@ One real variant can have dozens of possible states. Two independent
 on/off modifiers give four combinations. Add hover and there are eight.
 The total spans the real examples and synthetic combinations of classes,
 interaction states and media. Some may never occur in your app. Check
-the Matrix headline for core coverage and the fraction of modelled states
-checked. Expand **How we counted** for the omissions.
+the Matrix headline for real variants, applicable core checks and untested
+synthetic combinations. The model changes when a condition disappears
+from the CSS. For instance, removing a binary axis can halve the total even
+if the same number of checks ran. See [Kiln](#kiln-timing-and-coverage).
 
 Matrix and `states` can suggest `exclusive` groups from BEM modifier names.
 Look for `exclusive_suggestions` on a family. Confirm the classes can never
@@ -1040,7 +1050,9 @@ change the counts.
 
 The limits are fixed at **64 renders per component family and 600 per crawl**.
 They are not configurable. Each declaration removal also costs a slot.
-Captures have separate storage caps of the same sizes.
+Captures cost no render slots. They share evidence storage with render
+attempts, so the graph may omit captures when it fills up. Check
+`captures_cut` in the full family report.
 
 Across families, the planner reserves bases and applicable single checks
 first. These cover keyboard focus, hover, disabled, ARIA disabled and forced
@@ -1053,6 +1065,18 @@ tuples, pairwise combinations and finally removal experiments.
 of two or more conditions. Other single conditions, including plain focus,
 and unplanned bases make up `other_omitted`.
 
+`synthetic_omitted_by_category` partitions unplanned combinations by
+the changes they contain. Variant means a class intervention on an example,
+state covers interactions and other non-media conditions, and media covers
+browser settings. A combination involving all three appears only in
+`variant + state + media`. **How we counted** and
+`omitted_with_forced_colors` also identify exact two-condition checks
+omitted on real examples. For example, `self.attr.aria-invalid==true`
+counts examples without that state paired with active forced colours.
+Those pairs are already included in the categories. Missing category data
+can mean the saved graph lacks the records needed to reconstruct it.
+Large counts use a `_decimal` suffix above 2⁵³−1.
+
 Rendering is opt-in. For a project default and mutually exclusive modifiers,
 see [design-library configuration](configuration.md#design-library-design-library-in-agntkdl).
 Discovery and setup load resources through the guarded proxy. Each state
@@ -1062,14 +1086,14 @@ change runs in a disposable headless browser context with the network sealed.
 #### Kiln timing and coverage
 
 On Linux with headless Chromium, a three-page Kiln crawl took **138.57 s**
-for 125 pure checks. On the same machine, rechecking ghost-button contrast
+for 125 isolated checks. On the same machine, rechecking ghost-button contrast
 took **5.02 s**. That run loaded only `/` and rendered four checks, the base
 and hover for each of Filter and Export. Both hover ratios rose from
 1.80:1 to 9.93:1. The integration test timed the daemon operations,
 including browser startup. MCP checks progress every two seconds.
 Page complexity and machine load affect both times.
 
-Button used its full budget. All seven variants received the core checks.
+All seven button variants received the core checks. Button used its full budget.
 The planner omitted 5,308 synthetic combinations and four other single
 conditions. That accounts for all 5,376 possible states, including the 64
 checked.
@@ -1093,7 +1117,9 @@ It suggests a scale only when at least three repeated steps follow a
 detected grid. At least 85% of uses above 2px must align to 4px. An 8px
 grid requires nearly all those uses to align. `token_counts` separates
 observations outside the suggested scale from exported spacing tokens.
-The Components section names families omitted from YAML and explains why.
+Components reports family-wide usage and lists the reusable variants in YAML
+separately from single-use and drift exclusions. The States section leads
+with per-family coverage. The appendix holds evidence IDs and role mappings.
 Use the graph ID and crawl timestamp to match the export to a result.
 
 #### Off-system values
@@ -1172,12 +1198,12 @@ findings need context. Each finding’s `contract` describes its exact test.
 
 | Kind | Severity | Minimum evidence |
 |---|---|---|
-| `contrast` | High | One pure base/state pair with known opaque text and background. Base passes and state falls below 4.5:1, or 3:1 for large text. |
-| `no_visible_focus` | High | One pure base/keyboard pair on a Tab-reachable control. No outline, tracked change, intersecting ancestor change or stable pixel difference. Check scripted or distant indicators. |
-| `forced_colours` | High | Four pure renders. Base and focus differ normally and look identical with forced colours active. |
+| `contrast` | High | One isolated base/state pair with known opaque text and background. Base passes and state falls below 4.5:1, or 3:1 for large text. |
+| `no_visible_focus` | High | One isolated base/keyboard pair on a Tab-reachable control. No outline, tracked change, intersecting ancestor change or stable pixel difference. Check scripted or distant indicators. |
+| `forced_colours` | High | Four isolated renders. Base and focus differ normally and look identical with forced colours active. |
 | `target_size` | Review | One interactive base under 24 CSS px on either axis, or one passing base and a smaller failing state. Check spacing and inline exceptions. |
 | `disabled_looks_enabled` | Review | One enabled/disabled pair with unchanged colour, opacity, cursor, decoration and pixels. |
-| `no_match` | Review | At least one tested original subject. Every test lacks the same required ancestor, sibling or container. Hover can render successfully while the selector fails. Check `untested` before changing the rule. |
+| `no_match` | Review | At least one tested original subject. Every test lacks the same required ancestor, sibling or container. Hover can render successfully while the selector fails. The message counts matching context elements and routes in the sampled documents. A context can exist elsewhere without containing this subject. Check `untested` before changing the rule. |
 | `rule_no_effect` | Review | At least one matched witness and unmatched partner. Every measured match must have an unchanged pair. |
 | `declaration_no_effect` | Review | At least one successful declaration removal. Every measured match must retain tracked styles and pixels. Check descendants and effects outside the crop. |
 | `off_system` | Review | One eligible state-only value close to a system token, absent at base and from declared tokens. |
@@ -1191,14 +1217,15 @@ findings need context. Each finding’s `contract` describes its exact test.
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
 | `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
 | `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalog](#findings-catalog) kind and `high` or `review`. Coverage totals remain unfiltered. |
-| `detail: "fix"` | Returns paged findings with `id`, `family`, `kind`, `severity`, `measured`, `required`, `next`, `affected` and available `status`, `rule`, `source` and `line`. Omits coverage summary, evidence, plan and verification history. |
+| `detail: "fix"` | Returns paged findings with `id`, `family`, `family_name`, `kind`, `severity`, `measured`, `required`, `next`, `affected` and available `status`, `rule`, `source` and `line`. Includes `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
 | `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
-| `findings` | Stable `id`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url` when available. `finding_count` is the unfiltered count in coverage totals. |
+| `findings` | Stable `id`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url` when available. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
-| `evidence` | Finding evidence comes first. `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
+| `evidence` | Finding evidence comes first. `family_name` accompanies `family` (compact) or `example.family` (full). `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
 | `diff`, `diff_unavailable` | Compact changes from base. An inactive line’s width and colour have no effect. `{}` means unchanged. A missing comparison gives a reason. |
-| `plan` | Family priority, checked and possible states, omissions, uncovered condition pairs and budget use. |
+| `plan` | `attainment`, `omissions`, [omission counts](#render-budgets), `checked`, `possible`, `possible_definition`, priority, uncovered pairs and budget use. `space_change` explains a changed total after a crawl. |
+| `glossary` | One-line link to the [state glossary](#state-glossary), including on compact and fix results. |
 | `not_rendered` | Compact list of incomplete checks and reasons. |
 | `shot` | Open `/__agnt/design-library/shot/<shot>.png` on the trusted proxy. |
 | Full `measurement`, `matched_rules`, `longhands` | CSS pixel dimensions, verified contrast or reason, selectors and computed values. Matched rules include `source_file` (path) and `source_url` (absolute URL). Removal tests identify `also_set_by` and `winning_rule` when known. |
@@ -1224,18 +1251,21 @@ baselines and keeps the previous page inventory.
   read each finding’s status in `results`. A batch can have mixed results.
   If `previous_evidence_retained` is true, the check was inconclusive and
   the displayed evidence is from the preceding graph.
-- Each `recheck.results` entry gives `finding`, `family`, `status` and
+- Each `recheck.results` entry gives `finding`, `family`, `family_name`, `status` and
   `passed` out of `previous` failing states. `measurements` pairs each
   `evidence_id` with `previous_measured`, `current_measured` and `passed`.
   An unavailable measurement cannot prove resolution. `since_last_crawl`
   includes the same pairs for reviewed findings when available.
-- `recheck.not_rechecked` lists `finding`, `family` and `reason` for issues
-  outside the request, inconclusive targets and previous reviews in the
-  participating families. A previous resolution in this list is historical.
-- `findings` includes remaining issues in the selected families, including
-  those marked `not rechecked`. Follow `findings_next_offset` for more.
-- `summary` counts the entire selected scope. Use `since_last_crawl` for
-  comparisons with the preceding graph and compare the two graph IDs.
+- `recheck.not_rechecked` gives `finding`, `family`, `family_name`, `status`
+  and `reason` for issues outside the request, inconclusive targets and
+  previous reviews in the participating families. Count only open entries
+  as outstanding.
+- With `scope: "targeted recheck"`, `findings` lists only the requested
+  issues still open. The completed response omits family totals and the
+  family plan. Use `recheck.results` for the outcome of each requested ID.
+- Call `states` to page through the backlog with `findings_next_offset`.
+  Here `summary` and `plan` describe the stored inventory. A `recheck`
+  block, when present, still refers only to that targeted run.
 
 If the example, base style or required conditions have changed, repeat
 the full crawl.
@@ -1246,7 +1276,8 @@ the full crawl.
 | `newly_checked` | At least one failing state lacked a previous pure measurement. |
 | `new` | Previously measured states now show this finding. |
 | `resolved` | Every previous failure passed a positive check. |
-| `not rechecked` | Outside the requested scope, missing or inconclusive. |
+| `open, not rechecked` | Outside the requested scope, missing or inconclusive. |
+| `resolved earlier, not rechecked` | A previous positive check closed the issue. This run did not retest it. |
 
 Focus resolution needs a changed visible outline and changed pixels.
 Contrast and target size must pass their thresholds. A context mismatch

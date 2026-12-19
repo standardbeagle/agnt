@@ -11,6 +11,7 @@ import (
 )
 
 type familyAudit struct {
+	contexts  contextInventory
 	family    *familyPlan
 	check     *designRecheck
 	remaining *int
@@ -23,6 +24,7 @@ type familyAudit struct {
 // Measure shorter assignments first so a witness's partner is available
 // before its disposable context closes. Only keep one example's PNGs.
 func (a *familyAudit) run(ctx context.Context, r *stateRenderer, g *designlib.StateGraph) error {
+	a.contexts = r.visitor.contexts
 	f := a.family
 	f.coverage.Checks = &designlib.StateChecks{}
 	start := len(g.Evidence)
@@ -433,6 +435,7 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		if rendered == len(gr.tested) {
 			msg = "The " + state + " state rendered. " + msg
 		}
+		msg += a.contexts.describe(relation, selector)
 		next := "If this appearance is intended, check an example " + context + ". Otherwise the rule may be unused on these pages."
 		if untested.Count > 0 {
 			msg += " Untested in that context · " + untested.String() + "."

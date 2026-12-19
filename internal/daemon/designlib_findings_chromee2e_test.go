@@ -396,6 +396,7 @@ func TestFinding_NoMatchNamesUntested(t *testing.T) {
 				require.Contains(t, item.Untested.Names, "Other (/other)")
 				require.Equal(t, 1, item.Untested.Count)
 				require.Contains(t, item.Contract, "needs ancestor .card")
+				require.Contains(t, item.Message, "1 matching element on 1 of 2 routes checked")
 			}
 		}
 	}

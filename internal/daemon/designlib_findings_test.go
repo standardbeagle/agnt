@@ -406,3 +406,13 @@ func TestFinding_RealTargetPreferred(t *testing.T) {
 		}
 	}
 }
+
+func TestFinding_ContextInventory(t *testing.T) {
+	pages := contextInventory{"/": {Counts: map[string]int{".card": 3, "container:article": 2}}, "/other": {}}
+	require.Contains(t, pages.describe("ancestor", ".card"), "3 matching elements on 1 of 2 routes")
+	require.Contains(t, pages.describe("sibling", ".trigger"), "0 matching elements on 0 of 2 routes")
+	require.Contains(t, pages.describe("container", "article"), "2 matching elements")
+	pages["/other"] = contextPage{Partial: true}
+	require.Contains(t, pages.describe("ancestor", ".card"), "Count unavailable")
+	require.Contains(t, pages.describe("ancestor", ".card > .nested"), "count unavailable")
+}

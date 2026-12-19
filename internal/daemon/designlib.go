@@ -21,6 +21,7 @@ import (
 	cdp "github.com/chromedp/chromedp"
 
 	"github.com/standardbeagle/agnt/internal/chromedp"
+	"github.com/standardbeagle/agnt/internal/coverage"
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
@@ -122,6 +123,7 @@ const designLibGate = "the design library is part of agnt Pro (component_extract
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
 
 type designQuery struct {
+	RecheckOnly bool   `json:"recheck_only"`
 	Kind        string `json:"kind"`
 	Severity    string `json:"severity"`
 	recheck     bool
@@ -787,6 +789,7 @@ type designVisitor struct {
 	state            *designCrawlState
 	taken            int
 	cssEnabled       bool
+	contexts         contextInventory
 	measureBaselines bool
 	settledRoutes    map[string]string // transient only, queries and fragments must never enter evidence
 	stateNotes       []string
@@ -909,6 +912,12 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	}
 	if landed := strings.SplitN(obs.URL, "?", 2)[0]; landed != strings.SplitN(path, "?", 2)[0] && len(v.redirects) < 20 {
 		v.redirects = append(v.redirects, path+" -> "+landed)
+	}
+	if v.measureBaselines {
+		if v.contexts == nil {
+			v.contexts = contextInventory{}
+		}
+		v.contexts[coverage.Template(obs.URL)] = contextPage{Partial: true}
 	}
 	states := v.extractStates(navCtx, obs, headers)
 	v.store.AddWithStates(obs, time.Now(), states)

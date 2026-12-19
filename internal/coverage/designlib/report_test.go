@@ -58,7 +58,7 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	require.Contains(t, doc, "8 records")
 	require.Contains(t, doc, states[3])
 	require.Contains(t, doc, "`design_library {action:")
-	require.Contains(t, doc, "Synthetic omitted")
+	require.Contains(t, doc, "## Appendix · Evidence")
 	require.Contains(t, doc, "outline: none")
 	require.Contains(t, doc, ":focus-visible")
 	html, err := renderLibrary(sum, "demo", "nonce", view)
@@ -134,7 +134,7 @@ func TestStates_CoverageEvidenceAndReasons(t *testing.T) {
 	e.CapturedStyle = &Style{}
 	g.Add(e)
 	c := g.Total()
-	require.Equal(t, "3 planned · 0 pure · 2 impure · 1 not rendered", c.Breakdown())
+	require.Equal(t, "3 planned · 0 isolated · 2 with interference · 1 not rendered", c.Breakdown())
 	require.Equal(t, "4 evidence records = 3 planned attempts + 1 captured observation", c.Records())
 	require.Equal(t, "1 evidence record = 1 planned attempt + 0 captured observations", Coverage{Evidence: 1}.Records())
 	sum := &Summary{Pages: 1, Graph: g, Components: []Component{{Name: "Card", Family: e.Example.Family}}}
@@ -305,7 +305,7 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
 	require.NoError(t, err)
 	doc := string(html)
-	for _, s := range []string{"1/1 real variant checked at rest", "1 of 9 modelled states checked", "1 high · 0 review", "How we counted", "1 of 9 possible states checked (budget 64 per component)", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
+	for _, s := range []string{"1 of 1 real variant checked at rest", "9 modelled states", "1 high · 0 review", "How we counted", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
 		_, rest, ok := strings.Cut(doc, s)
 		require.True(t, ok, s)
 		doc = rest
@@ -383,7 +383,7 @@ func TestStates_RecheckRequiresPositiveEvidence(t *testing.T) {
 	require.NoError(t, store.ApplyRecheck(old, fresh, finding, 1))
 	result := store.StateGraph()
 	require.Equal(t, "not rechecked", result.Recheck.Status)
-	require.Equal(t, []UnverifiedFinding{{finding, id, "impure: page mutated"}}, result.Recheck.NotRechecked)
+	require.Equal(t, []UnverifiedFinding{{Finding: finding, Family: id, Status: OpenNotRechecked, Reason: "impure: page mutated"}}, result.Recheck.NotRechecked)
 	require.Equal(t, "unavailable", result.Recheck.Results[0].Measurements[0].Current)
 	summary := &Summary{Pages: 1, Graph: result}
 	html, err := RenderView(summary, "Demo", "nonce")
@@ -478,7 +478,7 @@ func TestDesignMD_ScaleReasonsNamesAndGuidance(t *testing.T) {
 	g.Skipped[id].StateCoverage = &StateCoverage{NotPlanned: "1004", SyntheticOmitted: "1000", SinglesOmitted: 1}
 	s := &Summary{Graph: g, Pages: 1, Components: []Component{{Name: "button", Family: id, Uses: 2, Pages: 1, Variants: []Variant{{Name: "btn--link", Uses: 2}}}}, Spacing: []Token{{Value: "8px", Uses: 2}}, Radii: []Token{{Value: "5px", Uses: 2}}}
 	doc := string(DesignMD(s, "Demo"))
-	for _, want := range []string{`"btn--link":`, "`btn--link`", "No spacing scale suggested. Fewer than three", "No radius scale suggested. 0.0% of uses above 2px align to 4px, below the 85%", "| 2 / 1,006 | 2 | 1 | 1,000 | 3 | 1 |", "1 visual variant on 1 page."} {
+	for _, want := range []string{`"btn--link":`, "`btn--link`", "No spacing scale suggested. Fewer than three", "No radius scale suggested. 0.0% of uses above 2px align to 4px, below the 85%", "1 core check omitted · 1,000 untested synthetic combinations · 3 other unplanned checks (bases or single states) | 1,006 modelled states | 1 |", "1 visual variant on 1 page."} {
 		require.Contains(t, doc, want)
 	}
 	require.NotContains(t, doc, "1 pages")
@@ -517,4 +517,55 @@ func TestStates_RecheckMeasurementHistory(t *testing.T) {
 	require.Equal(t, 1, r.Passed)
 	require.Equal(t, []MeasurementChange{{old.Evidence[1].StableID(), "1.80:1", "9.93:1", true}}, r.Measurements)
 	require.Equal(t, r.Measurements, g.Reviews[family][0].Measurements)
+}
+
+func TestStates_SyntheticOmissionsByCategory(t *testing.T) {
+	// Two exclusive classes give three variant choices, plus one state
+	// and one media axis. The three planned checks include one mixed pair.
+	g := NewStateGraph()
+	b := graphEvidence()
+	id := b.Example.Family
+	c := Component{Family: id, Name: "button", Variants: []Variant{{FP: b.Example.BaseFP, Name: "btn"}}}
+	for _, e := range []Evidence{b, graphEvidence("self.class.btn--sm=on"), graphEvidence("self.attr.aria-invalid==true", "media.forced-colors=active")} {
+		g.Add(e)
+	}
+	g.Dimensions = map[string][]Dimension{id: {
+		{ID: "self.class.btn--sm", Values: []string{"base", "on"}},
+		{ID: "self.class.btn--lg", Values: []string{"base", "on"}},
+		{ID: "media.forced-colors", Values: []string{"base", "active"}},
+		{ID: "self.attr.aria-invalid", Values: []string{"base", "=true"}},
+	}}
+	g.Skipped[id].StateCoverage = &StateCoverage{Examples: 1, Raw: "16", Infeasible: "4", NotPlanned: "9", SyntheticOmitted: "7"}
+	p := g.PlanOverview(c)
+	require.Equal(t, map[string]string{"variant only": "1", "variant + state": "2", "variant + media": "2", "variant + state + media": "2"}, p.SyntheticByCategory)
+	require.Equal(t, map[string]int{"self.class.btn--sm=on": 1, "self.class.btn--lg=on": 1}, p.ForcedPairs)
+	for _, matrix := range []*matrixView{nil, buildMatrix(c, StatesSummary{}, g, nil)} {
+		html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "Example", "nonce", matrix)
+		require.NoError(t, err)
+		require.Contains(t, string(html), "7 untested synthetic combinations")
+		require.Contains(t, string(html), "2 variant &#43; media")
+		require.NotContains(t, string(html), "3 of 12")
+	}
+	g.Evidence = g.Evidence[:2]
+	require.Nil(t, g.PlanOverview(c).SyntheticByCategory)
+}
+
+func TestStates_ExportFamilyAndAppendix(t *testing.T) {
+	g := NewStateGraph()
+	base, hover := graphEvidence(), graphEvidence("self.pseudo.hover=on")
+	g.Add(base)
+	g.Add(hover)
+	id := base.Example.Family
+	g.Report(id, g.Evidence, Finding{Kind: "no_match", Message: "Missing context", Rule: ".card .btn:hover", Contract: "context", Evidence: []int{1}})
+	c := Component{Family: id, Kind: "button", Name: "button", Uses: 14, Pages: 2, Variants: []Variant{{FP: base.Example.BaseFP, Name: "btn", Uses: 13}, {Name: "btn--lg", Uses: 1}}}
+	doc := string(DesignMD(&Summary{Components: []Component{c}, Pages: 2, Graph: g}, "Example"))
+	guide, appendix, ok := strings.Cut(doc, "## Appendix")
+	require.True(t, ok)
+	require.Contains(t, guide, "family used 14×")
+	require.Contains(t, guide, "Single-use variants omitted from YAML · `btn--lg`")
+	require.NotContains(t, guide, "`button` · observed once")
+	for _, value := range []string{hover.StableID(), "```json"} {
+		require.NotContains(t, guide, value)
+		require.Contains(t, appendix, value)
+	}
 }

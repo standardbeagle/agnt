@@ -155,6 +155,7 @@ type viewVariant struct {
 }
 
 type viewComponent struct {
+	Plan PlanOverview
 	Component
 	Variants []viewVariant
 }
@@ -331,11 +332,14 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 	}
 	for ci, c := range s.Components {
 		vc := viewComponent{Component: c}
-		if matrix == nil && s.Graph != nil && len(s.Graph.Findings[c.Family]) > 0 {
-			rows, _ := s.Graph.FamilyEvidence(c.Family)
-			bases := Bases(rows)
-			for _, f := range s.Graph.Findings[c.Family] {
-				d.Highlights = append(d.Highlights, highlight(c, describeFinding(f, rows, bases, c)))
+		if matrix == nil && s.Graph != nil {
+			vc.Plan = s.Graph.PlanOverview(c)
+			if len(s.Graph.Findings[c.Family]) > 0 {
+				rows, _ := s.Graph.FamilyEvidence(c.Family)
+				bases := Bases(rows)
+				for _, f := range s.Graph.Findings[c.Family] {
+					d.Highlights = append(d.Highlights, highlight(c, describeFinding(f, rows, bases, c)))
+				}
 			}
 		}
 		if len(c.Variants) > 1 {
@@ -472,9 +476,9 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		return s[:n] + "…"
 	},
 	"plural":  plural,
-	"grouped": grouped,
-	"date":    func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
-	"join":    func(l []string) string { return strings.Join(l, ", ") },
+	"grouped": grouped, "axisGroups": axisGroups, "spaceExplanation": func() string { return SpaceExplanation },
+	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
+	"join": func(l []string) string { return strings.Join(l, ", ") },
 }).Parse(viewHTML + matrixHTML))
 
 const baseCSS = `
@@ -509,6 +513,7 @@ body:not(:has(:target)) .side a:first-child,body:has(#components :target) .side 
 section{padding-top:28px;scroll-margin-top:60px}
 h2{font-size:20px;margin:0 0 4px}
 .lede{color:var(--muted);margin:0 0 16px;max-width:72ch}
+.plan{display:grid;grid-template-columns:minmax(90px,12%) 1fr;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
 .state-links{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .wrap main>details summary,#states summary{color:var(--accent);cursor:pointer;font-weight:600;padding:4px 0}
 .state-links a{padding:7px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--soft)}
@@ -615,7 +620,7 @@ const viewHTML = `<!DOCTYPE html>
 <p class="lede">What this app is built from, read from the rendered pages{{if .S.Crawl}} the crawl visited{{end}}. Values are what the browser computed; names come from the site's own CSS custom properties where one holds the value.</p>
 {{template "highlights" .Highlights}}
 <div class="stats">
-<div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read · crawl{{if .S.Complete}}  <span class="complete">complete</span>{{else}} partial{{end}}</div></div>
+<div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read · inventory{{if .S.Complete}}  <span class="complete">complete</span>{{else}} partial{{end}}</div></div>
 <div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
 <div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
@@ -630,8 +635,9 @@ const viewHTML = `<!DOCTYPE html>
 {{with .Recheck}}<p>{{.Summary}}</p>{{end}}
 {{with .Total}}<p><strong>{{.Findings}} {{plural .Findings "finding" "findings"}} · {{.Pure}} {{plural .Pure "state" "states"}} checked in isolation</strong>{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}
 <div class="state-links">{{range $.Components}}{{$c:=$.S.Graph.Coverage .Family}}<a href="?matrix={{.Family}}#matrix" {{if $c.Findings}}class="has-findings"{{end}}><b>{{.Name}}</b>{{if $c.Findings}} · {{$c.Findings}} {{plural $c.Findings "finding" "findings"}}{{else if $c.Pure}} · No findings{{end}}{{if not $c.Pure}} · {{$c.ReasonsText}}{{end}} →</a>{{end}}</div>
+<p class="dim">{{spaceExplanation}}</p>
+{{range $.Components}}{{if .Plan.Core}}<div class="plan"><strong>{{.Name}}</strong><div>{{.Plan.Core}} · {{.Plan.Omissions}} · {{.Plan.Model}}{{if .Plan.SpaceChange}}<br>{{.Plan.SpaceChange}}{{end}}{{if .Plan.Categories}}<br><span class="dim">{{.Plan.Categories}}</span>{{end}}</div></div>{{end}}{{end}}
 <details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}
-{{range $.Components}}{{$name:=.Name}}{{with index $.S.Graph.Skipped .Family}}{{if .StateCoverage}}<div>{{$name}} · {{.PlanSummary}}</div>{{end}}{{end}}{{end}}
 </details></section>{{end}}
 <details><summary>DESIGN.md export</summary><p>Colours · {{.S.ColorTokens}}</p><p>Spacing · {{len .Spacing}} observed values</p></details>
 <section id="colors"><h2>Colours</h2>
@@ -679,7 +685,7 @@ const viewHTML = `<!DOCTYPE html>
 </section>
 
 <section id="components"><h2>Components</h2>
-<p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
+<p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with previews where available.</p>
 {{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a>{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
 {{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{if .Pure}}{{.Pure}} {{plural .Pure "state" "states"}} checked in isolation{{else}}{{.ReasonsText}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">

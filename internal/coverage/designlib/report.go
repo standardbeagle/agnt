@@ -14,7 +14,7 @@ import (
 
 // Counts come from the planner, including refusals before a measurement.
 // Legacy graphs can also count omitted attempts without an evidence row.
-const CoverageGloss = "Planned checks are the states selected for testing. Pure means isolated, impure means other changes interfered, and not rendered means the check did not finish. Captured observations come from the page crawl and are counted separately."
+const CoverageGloss = "Planned checks are the states selected for testing. Isolated (pure) means the intended change rendered without interference. Interference (impure) means something else changed. A check marked not rendered did not finish. Captured observations come from the page crawl and are counted separately."
 
 type Coverage struct {
 	NotApplicable int            `json:"interactive_not_applicable,omitempty"`
@@ -79,7 +79,7 @@ func (g *StateGraph) Coverage(family string) Coverage {
 }
 func (c Coverage) Gloss() string { return CoverageGloss }
 func (c Coverage) Breakdown() string {
-	return fmt.Sprintf("%d planned · %d pure · %d impure · %d not rendered", c.Planned, c.Pure, c.Impure, c.NotRendered)
+	return fmt.Sprintf("%d planned · %d isolated · %d with interference · %d not rendered", c.Planned, c.Pure, c.Impure, c.NotRendered)
 }
 func plural(n int, one, many string) string {
 	if n == 1 {
@@ -377,7 +377,7 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 			if old == nil || old.StateCoverage == nil || c.StateCoverage == nil || old.Possible() == c.Possible() {
 				continue
 			}
-			changes := []string{fmt.Sprintf("Possible states changed from %s to %s", old.Possible(), c.Possible())}
+			changes := []string{fmt.Sprintf("Possible states changed from %s to %s", grouped(old.Possible()), grouped(c.Possible()))}
 			if old.Examples != c.Examples {
 				changes = append(changes, fmt.Sprintf("%d → %d examples", old.Examples, c.Examples))
 			}

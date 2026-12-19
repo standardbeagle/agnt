@@ -46,6 +46,9 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button"})
 	require.NoError(t, err)
 	require.Equal(t, "button", states["name"])
+	require.Contains(t, states["plan"].(map[string]any)["attainment"], "All 7 real variants")
+	require.Contains(t, states["plan"].(map[string]any)["synthetic_omitted_by_category"], "state + media")
+	require.Contains(t, states["findings"].([]any)[2].(map[string]any)["message"], "5 matching elements on 3 of 3 routes checked")
 	require.Equal(t, []any{}, states["exclusive_suggestions"])
 	require.Equal(t, true, states["plan"].(map[string]any)["plan_sample_complete"])
 	data, err := designlib.StatesJSON(states)
@@ -106,8 +109,21 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	}
 	require.NotEmpty(t, id)
 	save := func(name string) {
-		result, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button", "finding": id})
+		result, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button", "finding": id, "recheck_only": name == "15-recheck-after"})
 		require.NoError(t, err)
+		if name == "15-recheck-after" {
+			require.Equal(t, "targeted recheck", result["scope"])
+			require.NotContains(t, result, "summary")
+			require.NotContains(t, result, "plan")
+			require.Empty(t, result["findings"])
+			var statuses []any
+			for _, row := range result["recheck"].(map[string]any)["not_rechecked"].([]any) {
+				r := row.(map[string]any)
+				require.Equal(t, "button", r["family_name"])
+				statuses = append(statuses, r["status"])
+			}
+			require.ElementsMatch(t, []any{designlib.ResolvedEarlier, designlib.OpenNotRechecked}, statuses)
+		}
 		data, err := designlib.StatesJSON(result)
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(out, name+".json"), data, 0644))
@@ -203,6 +219,9 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
             return tops.length===7 && Math.max(...tops)-Math.min(...tops)<1;
         })()`, &aligned))
 		require.True(t, aligned, "the seven resolved labels share a baseline")
+		var explains bool
+		run(chromedp.Evaluate(`document.querySelector('.mx-report').innerText.includes('5,376 to 2,688') && document.querySelector('.mx-report').innerText.includes('plain :focus axis removed')`, &explains))
+		require.True(t, explains, "the denominator change is visible without expanding details")
 		return
 	}
 	run(chromedp.Navigate(view))
@@ -213,6 +232,18 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).href`, component+" header a"), &matrixURL))
 	run(chromedp.Navigate(matrixURL))
 	shot("03-matrix-top", "#matrix")
+	// Follow the same in-page links as a reader. Scrolling alone would
+	// leave the previous fragment selected in the sticky navigation.
+	selectTab := func(fragment string) {
+		t.Helper()
+		link := fmt.Sprintf(`#matrix nav a[href$="%s"]`, fragment)
+		var active bool
+		run(chromedp.Click(link, chromedp.ByQuery),
+			chromedp.WaitReady(fragment+":target", chromedp.ByQuery),
+			chromedp.Evaluate(fmt.Sprintf(`getComputedStyle(document.querySelector(%q)).borderBottomWidth === "3px"`, link), &active))
+		require.True(t, active, "selected tab for %s", fragment)
+	}
+	selectTab("#records")
 	shot("04-matrix-evidence", "#records")
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
 	run(chromedp.WaitReady(detail+" details[open]", chromedp.ByQuery))
@@ -221,24 +252,33 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(chromedp.Click("#matrix nav a:nth-child(2)", chromedp.ByQuery), chromedp.WaitReady(".mx-grid-title details[open]", chromedp.ByQuery))
 	shot("06-compare", "#compare")
 	var skipped bool
-	run(chromedp.Evaluate(`document.querySelector("#compare").innerText.includes("Focus loss check skipped")`, &skipped))
+	run(chromedp.Evaluate(`!document.querySelector("#compare caption").innerText.includes("opacity") && document.querySelector("#compare").innerText.includes("Focus loss check skipped") && document.querySelector("#compare>details summary").innerText.includes(document.querySelector('.mx-card .mx-subject').innerText)`, &skipped))
 	require.True(t, skipped, "forced colours needs a visible normal focus indicator")
 	run(chromedp.Navigate(matrixURL))
+	selectTab("#graph")
 	shot("07-graph", "#graph")
 	var aligned bool
 	run(chromedp.Evaluate(`(()=>{
-		const aligned = cells => {
+		document.querySelector("#graph").scrollIntoView();
+ const aligned = cells => {
 			const tops=[...cells].map(cell=>cell.getBoundingClientRect().top);
 			return !tops.length || Math.max(...tops)-Math.min(...tops)<1;
 		};
 		return [...document.querySelectorAll('#graph .mx-pair, #compare tbody tr')].every(row=>aligned(row.querySelectorAll('.mx-frame')))
-			&& document.querySelector('.mx-summary').textContent.includes('7/7 real variants · every applicable core state · 64 of 5,376 modelled states checked')
-			&& document.querySelector('#compare').innerText.includes('Not measured: opacity below 1')
+			&& document.querySelector('.mx-summary').textContent.includes('All 7 real variants · every applicable core state · 64 isolated')
+			&& document.querySelector('.mx-space').innerText.includes('5,308 untested synthetic combinations')
+			&& document.querySelector('.mx-categories').innerText.includes('state + media')
+			&& document.querySelectorAll('#compare .mx-marker').length===14
+			&& document.querySelector('#compare').innerText.split('Not measured: opacity below 1').length===2
+			&& document.querySelector('#matrix>header').getBoundingClientRect().top===0
+			&& document.querySelector('#graph article[data-severity="High"]')
+			&& !document.querySelector('#matrix .mx-highlights')
             && document.querySelector('#compare').innerText.includes("Rule didn't match · .card .btn--link:hover")
             && document.querySelectorAll('section[aria-labelledby="findings"] .mx-card').length===3;
 	})()`, &aligned))
 	require.True(t, aligned, "aligned previews, practical coverage and contrast markers")
 
+	selectTab("#matrix")
 	run(chromedp.EmulateViewport(390, 900))
 	shot("03-matrix-390", "#matrix")
 	var accessible bool
@@ -249,6 +289,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 		chromedp.Evaluate(`(()=>{let a=document.activeElement;return a===document.querySelector('#compare td a') && getComputedStyle(a).outlineStyle==='solid' && [...document.querySelectorAll('#compare td')].every(c=>c.getBoundingClientRect().right<=innerWidth)})()`, &accessible))
 	require.True(t, accessible, "visible keyboard focus and narrow grid")
 	// Check both layouts without changing the dimensions of the tour files.
+	selectTab("#matrix")
 	run(emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}}))
 	for _, width := range []int64{1440, 390} {
 		var fits bool
@@ -256,8 +297,8 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 		var frame []byte
 		run(chromedp.EmulateViewport(width, 900), chromedp.Evaluate(`document.activeElement.blur();window.scrollTo(0,0)`, nil),
 			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
-      document.querySelector("#compare caption").getBoundingClientRect().height < 65 &&
-      [...document.querySelectorAll(".mx-highlights .mx-pill")].every(p=>p.clientHeight<30 && p.scrollWidth<=p.clientWidth) &&
+      document.querySelector("#compare caption").getBoundingClientRect().height < 72 && document.querySelector("#compare tbody").getBoundingClientRect().top < 610 &&
+      getComputedStyle(document.querySelector("#compare .mx-shot"),"::after").boxShadow !== "none" &&
       getComputedStyle(document.querySelector(".mx-frame")).backgroundColor==="rgba(0, 0, 0, 0)" &&
       Math.abs(document.querySelector("#records img").getBoundingClientRect().width - document.querySelector("#records img").naturalWidth)<1 &&
       matchMedia("(prefers-color-scheme: dark)").matches`, &fits),

@@ -45,13 +45,28 @@ func FindingIDs(value any) ([]string, error) {
 	return slices.Compact(ids), nil
 }
 
+const OpenNotRechecked = "open, not rechecked"
+const ResolvedEarlier = "resolved earlier, not rechecked"
+
+// Keep the original verification outcome in saved graphs. Qualify it
+// when presenting findings so older snapshots read the same way.
+func OpenStatus(status string) string {
+	if status == "not rechecked" {
+		return OpenNotRechecked
+	}
+	return status
+}
+
 type UnverifiedFinding struct {
-	Finding string `json:"finding"`
-	Family  string `json:"family"`
-	Reason  string `json:"reason"`
+	FamilyName string `json:"family_name,omitempty"`
+	Status     string `json:"status,omitempty"`
+	Finding    string `json:"finding"`
+	Family     string `json:"family"`
+	Reason     string `json:"reason"`
 }
 
 type RecheckResult struct {
+	FamilyName   string              `json:"family_name,omitempty"`
 	Measurements []MeasurementChange `json:"measurements"`
 	Passed       int                 `json:"passed"`
 	Previous     int                 `json:"previous"`
@@ -85,7 +100,7 @@ func (r Recheck) valid() bool {
 		return false
 	}
 	for _, u := range r.NotRechecked {
-		if !fpRe.MatchString(u.Family) || u.Finding == "" || !boundedText(u.Finding, 64) || !boundedText(u.Reason, 256) {
+		if !boundedText(u.FamilyName, 256) || u.Status != "" && u.Status != OpenNotRechecked && u.Status != ResolvedEarlier || !fpRe.MatchString(u.Family) || u.Finding == "" || !boundedText(u.Finding, 64) || !boundedText(u.Reason, 256) {
 			return false
 		}
 	}
@@ -96,7 +111,7 @@ func (r Recheck) valid() bool {
 		return false
 	}
 	for _, result := range r.Results {
-		if !validChanges(result.Measurements, result.Previous, result.Passed) || result.Previous != len(result.Measurements) || result.Passed < 0 || result.Passed > result.Previous || !validStatus(result.Status) || !fpRe.MatchString(result.Family) || result.Finding == "" || !boundedText(result.Finding, 64) {
+		if !boundedText(result.FamilyName, 256) || !validChanges(result.Measurements, result.Previous, result.Passed) || result.Previous != len(result.Measurements) || result.Passed < 0 || result.Passed > result.Previous || !validStatus(result.Status) || !fpRe.MatchString(result.Family) || result.Finding == "" || !boundedText(result.Finding, 64) {
 			return false
 		}
 	}
@@ -128,8 +143,29 @@ func (r Recheck) Matches(ids []string) bool {
 	return true
 }
 
+// Response-only labels must never mutate a published graph.
+func (r Recheck) Describe(names map[string]string) Recheck {
+	r.Results = slices.Clone(r.Results)
+	r.NotRechecked = slices.Clone(r.NotRechecked)
+	r.Status = OpenStatus(r.Status)
+	for i, v := range r.Results {
+		r.Results[i].FamilyName = names[v.Family]
+		r.Results[i].Status = OpenStatus(v.Status)
+	}
+	for i, v := range r.NotRechecked {
+		r.NotRechecked[i].FamilyName = names[v.Family]
+		if v.Status == "" {
+			r.NotRechecked[i].Status = OpenNotRechecked
+			if v.Reason == "resolved previously, outside this request" {
+				r.NotRechecked[i].Status = ResolvedEarlier
+			}
+		}
+	}
+	return r
+}
+
 func (r Recheck) Summary() string {
-	return fmt.Sprintf("Targeted recheck · %s · %d of %d checks isolated. Other checks are from previous runs.", r.Status, r.Pure, r.Planned)
+	return fmt.Sprintf("Targeted recheck · %s · %d of %d checks isolated. Other checks are from previous runs.", OpenStatus(r.Status), r.Pure, r.Planned)
 }
 
 // Compare only fresh rows. In particular, a passing row retained from an
@@ -250,16 +286,27 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 		}
 		// Scope the residue to the families participating in this run.
 		reasons := map[string]string{}
+		resolved := map[string]bool{}
+		if old.Recheck != nil {
+			for _, u := range old.Recheck.NotRechecked {
+				if u.Family == family && (u.Status == ResolvedEarlier || u.Reason == "resolved previously, outside this request") {
+					resolved[u.Finding] = true
+					reasons[u.Finding] = "outside this request"
+				}
+			}
+		}
 		for _, r := range old.Reviews[family] {
 			reasons[r.ID] = "previous review was inconclusive and outside this request"
 			if r.Status == "resolved" {
-				reasons[r.ID] = "resolved previously, outside this request"
+				resolved[r.ID] = true
+				reasons[r.ID] = "outside this request"
 			}
 		}
 		for _, f := range next.Findings[family] {
 			if f.Status != "not rechecked" {
 				continue
 			}
+			delete(resolved, f.ID)
 			reasons[f.ID] = "outside this request"
 			if len(f.Evidence) == 0 {
 				reasons[f.ID] = "no render evidence"
@@ -284,7 +331,11 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 			}
 		}
 		for _, id := range slices.Sorted(maps.Keys(reasons)) {
-			result.NotRechecked = append(result.NotRechecked, UnverifiedFinding{id, family, reasons[id]})
+			status := OpenNotRechecked
+			if resolved[id] {
+				status = ResolvedEarlier
+			}
+			result.NotRechecked = append(result.NotRechecked, UnverifiedFinding{Finding: id, Family: family, Status: status, Reason: reasons[id]})
 		}
 	}
 	slices.SortFunc(result.NotRechecked, func(a, b UnverifiedFinding) int { return strings.Compare(a.Finding, b.Finding) })

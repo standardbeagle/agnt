@@ -102,6 +102,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			Accounting string `json:"accounting"`
 		}{coverage, scope, coverage.Records()},
 		"scope":                   scope,
+		"glossary":                "Isolated (pure) = rendered without interference. See docs/mcp-tools.md#state-glossary for impure, captured and witness.",
 		"page_inventory_complete": summary.Complete,
 		"css_extraction_complete": states.Complete,
 		"notice":                  designLibNotice,
@@ -160,6 +161,20 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		}
 	}
 	slices.Sort(ids)
+	if r, ok := result["recheck"].(*designlib.Recheck); ok {
+		result["recheck"] = r.Describe(names)
+	}
+	if query.RecheckOnly {
+		r := graph.Recheck
+		if r == nil || len(r.Results) == 0 || len(targets) > 0 && !r.Matches(targets) || query.Family != "" && slices.ContainsFunc(r.Results, func(v designlib.RecheckResult) bool { return v.Family != query.Family }) {
+			return nil, errors.New("recheck result no longer current, read states for the latest graph")
+		}
+		if len(targets) == 0 {
+			for _, v := range r.Results {
+				targets = append(targets, v.Finding)
+			}
+		}
+	}
 	dimensions := func(id string) []designlib.Dimension {
 		family := families[id]
 		family.Family = id
@@ -193,6 +208,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	type findingRow struct {
 		designlib.Finding
 		Family      string   `json:"family"`
+		FamilyName  string   `json:"family_name"`
 		Evidence    []int    `json:"evidence,omitempty"`
 		BaselineIDs []string `json:"baseline_ids"`
 		StateIDs    []string `json:"state_ids"`
@@ -201,6 +217,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	type reviewRow struct {
 		designlib.Review
 		Family      string   `json:"family"`
+		FamilyName  string   `json:"family_name"`
 		Evidence    []int    `json:"evidence,omitempty"`
 		EvidenceIDs []string `json:"evidence_ids"`
 	}
@@ -209,6 +226,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		SourceURL string `json:"source_url,omitempty"`
 	}
 	type recordRow struct {
+		FamilyName   string    `json:"family_name"`
 		MatchedRules []ruleRow `json:"matched_rules,omitempty"`
 		Role         string    `json:"role,omitempty"`
 		RuleMatch    string    `json:"rule_match_status,omitempty"`
@@ -244,17 +262,21 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows, links := graph.FamilyEvidence(id)
 		roles, ruleStatus := map[string]string{}, map[string]string{}
 		for _, f := range graph.Findings[id] {
-			base, states, names := f.References(rows)
+			if query.RecheckOnly && !slices.Contains(targets, f.ID) {
+				continue
+			}
+			f.Status = designlib.OpenStatus(f.Status)
+			base, states, affected := f.References(rows)
 			url := ""
 			if full {
 				url = f.Source
-				f.Affected = names
+				f.Affected = affected
 			} else {
 				f.Affected.Truncated = f.Affected.Count > len(f.Affected.Names)
 			}
 			f.Source = designlib.SourcePath(f.Source)
 			if (query.Kind == "" || f.Kind == query.Kind) && (query.Severity == "" || f.Severity == query.Severity) {
-				findings = append(findings, findingRow{Finding: f, Family: id, BaselineIDs: base, StateIDs: states, SourceURL: url})
+				findings = append(findings, findingRow{Finding: f, Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
 			}
 			if len(targets) > 0 && !slices.Contains(targets, f.ID) {
 				continue
@@ -278,8 +300,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			if len(targets) > 0 && !slices.Contains(targets, r.ID) {
 				continue
 			}
+			r.Status = designlib.OpenStatus(r.Status)
 			refs := designlib.EvidenceIDs(rows, r.Evidence)
-			reviews = append(reviews, reviewRow{Review: r, Family: id, EvidenceIDs: refs})
+			reviews = append(reviews, reviewRow{Review: r, Family: id, FamilyName: names[id], EvidenceIDs: refs})
 			for _, ref := range refs {
 				roles[ref] = "state"
 			}
@@ -328,7 +351,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 				}
 				e.Measurement = &m
 			}
-			row := recordRow{Role: roles[ref], RuleMatch: ruleStatus[ref], Evidence: e, ID: ref, Status: status, Reason: reason}
+			row := recordRow{FamilyName: names[id], Role: roles[ref], RuleMatch: ruleStatus[ref], Evidence: e, ID: ref, Status: status, Reason: reason}
 			if full {
 				for _, rule := range e.MatchedRules {
 					source := rule.SourceFile
@@ -354,7 +377,10 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	if fix {
 		rows := []map[string]any{}
 		for _, f := range findings[start:end] {
-			row := map[string]any{"id": f.ID, "family": f.Family, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
+			row := map[string]any{"id": f.ID, "family": f.Family, "family_name": f.FamilyName, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
+			if f.Kind == "no_match" {
+				row["message"] = f.Message
+			}
 			if f.Status != "" {
 				row["status"] = f.Status
 			}
@@ -375,17 +401,26 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		return result, nil
 	}
 	result["findings"] = findings[start:end]
+	if query.RecheckOnly {
+		// Never present inventory totals or unrelated open findings as
+		// measurements from this narrow verification.
+		result["scope"] = "targeted recheck"
+		delete(result, "summary")
+	}
 	if len(reviews) > 0 {
 		start, end = bounds("since_last_crawl", len(reviews))
 		result["since_last_crawl"] = reviews[start:end]
 	}
-	if family == "" {
+	if family == "" && !query.RecheckOnly {
 		start, end = bounds("families", len(ids))
 		rows := []map[string]any{}
 		for _, id := range ids[start:end] {
 			rec, links := graph.FamilyEvidence(id)
 			c := graph.Coverage(id)
 			row := map[string]any{"coverage": c, "family": id, "name": names[id], "dimensions": len(dimensions(id)), "evidence": len(rec), "edges": len(links), "planned": c.Planned, "finding_count": c.Findings}
+			if p := graph.PlanOverview(components[id]); p.Core != "" {
+				row["attainment"], row["omissions"] = p.Core, p.Omissions
+			}
 			row["exclusive_suggestions"] = append([]string{}, families[id].ExclusiveSuggestions(states.Exclusive)...)
 			if n := len(graph.Reviews[id]); n > 0 {
 				row["since_last_crawl_total"] = n
@@ -407,8 +442,24 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		return 1
 	})
 	start, end = bounds("evidence", len(records))
-	if n := graph.Skipped[family]; n != nil && n.StateCoverage != nil {
+	if n := graph.Skipped[family]; n != nil && n.StateCoverage != nil && !query.RecheckOnly {
 		plan := map[string]any{"plan_sample_complete": n.Planned > 0 && n.RenderedPure == n.Planned, "budget": n.Budget(), "budget_reached": n.Exhausted(), "checked": n.Checked()}
+		if c, ok := components[family]; ok {
+			p := graph.PlanOverview(c)
+			plan["attainment"] = p.Core
+			plan["omissions"] = p.Omissions
+			if len(p.SyntheticByCategory) > 0 {
+				gaps := map[string]any{}
+				for k, v := range p.SyntheticByCategory {
+					putCount(gaps, k, v)
+				}
+				plan["synthetic_omitted_by_category"] = gaps
+				if len(p.ForcedPairs) > 0 {
+					plan["omitted_with_forced_colors"] = p.ForcedPairs
+				}
+			}
+		}
+		plan["possible_definition"] = designlib.SpaceExplanation
 		putCount(plan, "possible", n.Possible())
 		plan["priority"] = designlib.PlanPriority
 		plan["real_singles_omitted"] = n.SinglesOmitted
@@ -430,7 +481,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows := []map[string]any{}
 		for _, r := range records[start:end] {
 			e := r.Evidence
-			row := map[string]any{"id": r.ID, "family": e.Example.Family, "variant": components[e.Example.Family].VariantName(e), "example": e.Name(), "state": e.Assignment, "status": r.Status}
+			row := map[string]any{"id": r.ID, "family": e.Example.Family, "family_name": r.FamilyName, "variant": components[e.Example.Family].VariantName(e), "example": e.Name(), "state": e.Assignment, "status": r.Status}
 			if r.Role != "" {
 				row["role"] = r.Role
 			}
