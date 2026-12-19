@@ -677,3 +677,44 @@ func TestStates_RenderStoredWitnessProof(t *testing.T) {
 	}
 	require.False(t, sameWitnessText(`[data-x="a > b"]`, `[data-x="a>b"]`))
 }
+
+// Pixels from a neighbouring button's rounded corner at a fractional position:
+// the same page, rasterized twice, differs by up to 36 levels on the edge.
+func TestStates_SurroundingsIgnoreAntialiasing(t *testing.T) {
+	shot := func(pixels ...color.NRGBA) []byte {
+		m := image.NewNRGBA(image.Rect(0, 0, len(pixels), 3))
+		for j := range 3 {
+			for i, p := range pixels {
+				m.SetNRGBA(i, j, p)
+			}
+		}
+		var b bytes.Buffer
+		require.NoError(t, png.Encode(&b, m))
+		return b.Bytes()
+	}
+	red, white := color.NRGBA{180, 35, 24, 255}, color.NRGBA{255, 255, 255, 255}
+	edge := func(r, g, b uint8) color.NRGBA { return color.NRGBA{r, g, b, 255} }
+	base := shot(red, red, edge(220, 151, 146), white, white, white)
+	for name, tc := range map[string]struct {
+		state []byte
+		want  bool
+	}{
+		"same":              {base, false},
+		"edge resampled":    {shot(red, red, edge(210, 123, 117), white, white, white), false},
+		"edge moved":        {shot(red, red, red, edge(220, 151, 146), white, white), true},
+		"edge recoloured":   {shot(red, red, edge(190, 180, 170), white, white, white), true},
+		"faint flat tint":   {shot(red, red, edge(220, 151, 146), white, edge(240, 240, 240), white), true},
+		"neighbour repaint": {shot(edge(200, 35, 24), edge(200, 35, 24), edge(220, 151, 146), white, white, white), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := Rect{W: 6, H: 3}
+			got, err := SurroundingsChanged(base, tc.state, r, r)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+			// A focus indicator is judged without the allowance.
+			focus, err := FocusPaintChanged(base, tc.state, r, r)
+			require.NoError(t, err)
+			require.Equal(t, name != "same", focus)
+		})
+	}
+}
