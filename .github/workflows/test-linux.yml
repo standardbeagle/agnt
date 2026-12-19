@@ -72,4 +72,8 @@ jobs:
           node-version: '22'
 
       - name: Test
+        # ubuntu-latest has 4 cores and 16 GB; outside fleet-run the config
+        # defaults to one worker.
+        env:
+          AGNT_JS_WORKERS: "4"
         run: make test-js
