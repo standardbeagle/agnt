@@ -49,6 +49,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
         var row = group.appendChild(document.createElement('label'));
         row.appendChild(ui.caption(prop));
         var field = row.appendChild(ui.field({ label: prop, text: true, value: value }));
+        if (!value && kit.computed) field.input.placeholder = kit.computed.getPropertyValue(prop);
         field.input.onchange = function() {
           if (!adapter.commit(prop, field.input.value)) field.input.value = value;
         };
@@ -60,7 +61,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
           picker.type = 'color';
           picker.setAttribute('aria-label', 'Choose ' + prop);
           picker.style.cssText = 'width:30px;flex:none;padding:2px;border:0;align-self:center;cursor:pointer';
-          var rgb = host.parseColor(value);
+          var rgb = host.parseColor(value || field.input.placeholder);
           if (rgb && rgb.a === 1) {
             picker.value = '#' + [rgb.r, rgb.g, rgb.b].map(function(channel) {
               return ('0' + channel.toString(16)).slice(-2);

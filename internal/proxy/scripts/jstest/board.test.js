@@ -21,6 +21,27 @@ function boot() {
 }
 
 describe('board model', () => {
+  it('quotes inline text and keeps block edits and inline CSS changes distinct', () => {
+    const B = boot();
+    const leaf = {kind:'text',id:'t',inline:true,text:'Old'};
+    const link = {kind:'frame',tag:'a',id:'a',children:[leaf],href:'/old',style:{}};
+    const heading = {kind:'frame',tag:'h2',id:'h',children:[link]};
+    const root = {kind:'frame',tag:'article',id:'r',children:[heading,{kind:'frame',tag:'p',id:'p',children:[]}]};
+    const doc = B.create({root});
+    doc.redesign = {baseline:structuredClone(doc.root)};
+    const current = doc.root.children[0].children[0];
+    current.href = 'javascript:bad()';
+    current.children[0].text = '<script>&';
+    current.style.color = 'red';
+    doc.root.children[1] = {kind:'frame',tag:'aside',id:'new',children:[]};
+    expect(B.redesignDiff(doc).changes).toEqual([
+      {id:'h',content:{old:'<a href="/old">Old</a>',new:'&lt;script&gt;&amp;'}},
+      {id:'a',styles:[{property:'color',breakpoint:null,old:null,new:'red'}]},
+      {id:'p',removed:{parent:'r',index:1},kind:'p'},
+      {id:'new',added:{parent:'r',index:1},kind:'aside'}
+    ]);
+  });
+
   it('sanitizes styles: allow-listed properties, no rule breakouts, no loads, no fixed positioning', () => {
     const B = boot();
     const { style, dropped } = B.sanitizeStyle({

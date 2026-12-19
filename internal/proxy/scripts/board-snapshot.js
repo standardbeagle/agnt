@@ -5,8 +5,7 @@
   window.__devtool_style_editor_ext_register('board-snapshot', function(host) {
     var board = window.__devtool_board, place = window.__devtool_board_place;
     var policy = board.snapshot;
-    var inherited = ('color fontFamily fontSize fontStyle fontWeight lineHeight letterSpacing textAlign ' +
-      'textTransform whiteSpace').split(' ');
+    var inherited = policy.inherited;
     var defaults = {
       display: 'block', boxSizing: 'content-box', position: 'static', top: 'auto', bottom: 'auto', left: 'auto', right: 'auto',
       width: 'auto', height: 'auto', minWidth: 'auto', minHeight: 'auto', maxWidth: 'none', maxHeight: 'none',
@@ -21,7 +20,25 @@
       gridRowStart: 'auto', gridRowEnd: 'auto'
     };
 
-    function styles(css, parent, note) {
+    var computedKeys = inherited.concat(Object.keys(defaults), ['margin', 'padding', 'border', 'borderTop',
+      'borderRight', 'borderBottom', 'borderLeft', 'textDecoration', 'gap', 'gridArea', 'gridColumn',
+      'gridRow', 'gridAutoFlow', 'gridTemplateAreas']);
+
+    function describe(reason, count) {
+      var plural = count !== 1;
+      function sentence(noun, action) {
+        return count + ' ' + noun + (plural ? 's were ' : ' was ') + action + '.';
+      }
+      if (reason === 'container') return count + (plural ? ' rules inside container queries were' :
+        ' rule inside a container query was') + ' not checked against this element.';
+      if (reason === 'unreadable selector') return sentence('selector', 'not readable');
+      if (reason === 'unresolved image') return sentence('image', 'left unresolved because its URL was missing or unsupported');
+      if (reason === 'pseudo') return 'Generated content from ' + count +
+        (plural ? ' pseudo-elements' : ' pseudo-element') + ' was omitted.';
+      return sentence(reason, 'omitted from the snapshot');
+    }
+
+    function styles(css, parent, note, prov) {
       var values = {};
       inherited.forEach(function(k) {
         if (css[k] && (!parent || css[k] !== parent[k])) values[k] = css[k];
@@ -38,7 +55,14 @@
       if (css.textDecorationLine && css.textDecorationLine !== 'none') values.textDecoration = css.textDecorationLine;
       if (css.backgroundImage && css.backgroundImage !== 'none') note('background image');
       var clean = board.sanitizeStyle(values);
-      clean.dropped.forEach(note);
+      clean.dropped.forEach(function(k) { note(k + ' declaration'); });
+      // Preserve omitted values as evidence only. Never fix inherited values
+      // on the child, which would prevent subsequent parent edits cascading.
+      var missing = {};
+      computedKeys.forEach(function(k) {
+        if (!clean.style[k] && css[k]) missing[k] = css[k];
+      });
+      prov.computed = board.sanitizeStyle(missing).style;
       return clean.style;
     }
 
@@ -54,9 +78,10 @@
         if (window.innerWidth !== meta.viewportWidth) throw new Error('The window width changed. Start Redesign again.');
       }
       function unsupported(element) {
-        if (element.shadowRoot || place.closedHost(element) || element.localName.indexOf('-') >= 0) return 'shadow host or custom element';
+        if (element.shadowRoot || place.closedHost(element)) return 'shadow host';
+        if (element.localName.indexOf('-') >= 0) return 'custom element';
         if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
-            !(policy.tag.test(element.localName) || element.localName === 'img')) return element.localName;
+            !(policy.tag.test(element.localName) || element.localName === 'img')) return element.localName + ' element';
         return '';
       }
       var reason = unsupported(el);
@@ -69,6 +94,9 @@
       target.name = el.localName;
       var scan = host.scanUtilities();
       meta.unreadableSheets = scan.unreadable;
+      scan.rules.forEach(function(ctx) {
+        if (ctx.conditionsActive && ctx.inContainer) note('container');
+      });
       var locate = source && source.batch(false, null, null, scan).locationFor;
 
       function ruleIndex(ctx) {
@@ -105,20 +133,19 @@
           var css = getComputedStyle(element);
           ['::before', '::after'].forEach(function(pseudo) {
             var content = getComputedStyle(element, pseudo).content;
-            if (content && content !== 'none' && content !== 'normal') note(pseudo);
+            if (content && content !== 'none' && content !== 'normal') note('pseudo');
           });
           var path = host.safeGenerateSelector(element);
           if (!path) throw new Error('Cannot record a selector for ' + element.localName + '.');
           var prov = meta.provenance[n.id] = { selector: path, classes: Array.prototype.slice.call(element.classList), rules: [] };
           scan.rules.forEach(function(ctx) {
-            if (!ctx.conditionsActive) return;
-            if (ctx.inContainer) { note('unverified container rule'); return; }
+            if (!ctx.conditionsActive || ctx.inContainer) return;
             try {
               if (element.matches(ctx.resolvedSelector)) prov.rules.push(ruleIndex(ctx));
             } catch (e) { note('unreadable selector'); }
           });
           n.staticNode = true;
-          n.style = styles(css, parent && parent.css, note);
+          n.style = styles(css, parent && parent.css, note, prov);
           if (element.localName === 'img') {
             n.kind = 'image';
             n.text = element.alt;
@@ -151,9 +178,9 @@
       meta.baseline = doc.root;
       return Promise.all(pending).then(function() {
         checkTarget();
-        var skipped = Object.keys(notes).map(function(k) { return notes[k] + ' × ' + k; });
+        var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
         meta.summary = 'Static snapshot at ' + meta.viewportWidth + 'px.' +
-          (skipped.length ? ' Skipped ' + skipped.join(', ') + '.' : '') +
+          (skipped.length ? ' ' + skipped.join(' ') : '') +
           (meta.unreadableSheets ? ' Unreadable stylesheets: ' + meta.unreadableSheets + '.' : '') +
           (meta.rules.some(function(r) { return !r.line; }) ? ' Some rule sources are unmapped.' : '');
         var result = board.normalize(doc);

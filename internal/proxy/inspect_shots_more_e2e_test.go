@@ -151,7 +151,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		t.Skip("set AGNT_INSPECT_SHOTS to a directory to write editor screenshots")
 	}
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "list")
+	// The redesign saves its board and uploaded image under the project.
+	ctx := startInspectPageIn(t, 1440, 900, "1", true, shotsMorePage(), "list", 300*time.Second, t.TempDir())
 	var ignored any
 	saveShot := func(t *testing.T, name string) {
 		var buf []byte
@@ -251,6 +252,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		Utility, Module, Rule                                                string
 		NewRule, Keyframes, Grid, Clip, Rotation, Widths                     string
 		Combined, Path, Blend, Colour, Paste, Text, Repeat, Move, Unreadable string
+		Revert, Compound, Redesign, Split                                    string
 	}
 	run(`var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
 	  se.open(cw.document.getElementById('c2')); se._loadExtension('source').then(function(){ window.__srcReady = true; });`)
@@ -304,7 +306,9 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	}
 	review := func(name, id string, show func(*testing.T)) {
 		t.Run(name, func(t *testing.T) {
-			do(t, fmt.Sprintf(`if (se.isOpen()) se.close();
+			do(t, fmt.Sprintf(`window.__devtool_toast?.dismissAll?.();
+			  w.__devtool_toast?.dismissAll?.();
+			  if (se.isOpen()) se.close();
 			  w.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:900,y:20,w:520}));
 			  se.open(el(%q));`, id))
 			wait(t, `q('[data-scope-picker]')`)
@@ -583,7 +587,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		})
 		wait(t, `!root.querySelector('[data-drag-strip]')`)
 	})
-	review("33-unpreviewed-move", "paper", func(t *testing.T) {
+	movePaper := func(t *testing.T) {
+		t.Helper()
 		wait(t, `root.querySelector('[data-layout-move-grip]')?.offsetWidth`)
 		start := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "paper grip")
 		var end hitPoint
@@ -592,6 +597,9 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		drag(t, start, end, func() { wait(t, `root.querySelector('[data-layout-insertion]')`) })
 		wait(t, `q('[data-undo-move]')?.parentElement.innerText.includes('not previewed') &&
 		  se.getChanges().some(c => c.kind === 'move' && c.preview === 'none')`)
+	}
+	review("33-unpreviewed-move", "paper", func(t *testing.T) {
+		movePaper(t)
 		do(t, `q('[data-undo-move]').scrollIntoView({block:'nearest'});`)
 		saveShot(t, "33-unpreviewed-move")
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'move' && c.preview === 'none')`, 1, &texts.Move)
@@ -606,8 +614,176 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		saveShot(t, "34-sourcemap-hint")
 	})
 
+	review("35-review-sheet", "paper", func(t *testing.T) {
+		movePaper(t)
+		do(t, `se.setSelection([el('headline')]);
+		  se.editProperty('letter-spacing','0.05em');
+		  se.setSelection([el('noon')]);
+		  se.setScope(':hover');
+		  se.editProperty('background-color','#fef3c7');`)
+		wait(t, `se.getChanges(el('headline')).some(c => c.sourceMap?.kind === 'unmapped' &&
+		  c.sourceMap.reason !== 'the source map was still loading')`)
+		do(t, `q('#__devtool-style-attach-btn').click();`)
+		wait(t, `['#headline · base','#noon · :hover','unmapped','not previewed'].every(
+		  text => q('[aria-label="Review changes"]')?.innerText.includes(text))`)
+		saveShot(t, "35-review-sheet")
+		do(t, `q('[data-review-cancel]').click();`)
+	})
+	review("36-revert-row", "dusk", func(t *testing.T) {
+		do(t, `se.editProperty('letter-spacing','0.08em');`)
+		var beforeUndo string
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'letter-spacing' && c.current === '0.08em')`, 1, &beforeUndo)
+		do(t, `se.undo();`)
+		wait(t, `q('[data-undo-revert]')?.parentElement.innerText.includes('revert: put back letter-spacing')`)
+		do(t, `q('[data-undo-revert]').scrollIntoView({block:'nearest'});`)
+		saveShot(t, "36-revert-row")
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'revert' && c.property === 'letter-spacing')`, 1, &texts.Revert)
+		require.Contains(t, texts.Revert, "revert the earlier change")
+	})
+	review("37-drop-again", "paper", func(t *testing.T) {
+		movePaper(t)
+		// A list re-render invalidates the original drop anchor.
+		do(t, `el('size').replaceWith(el('size').cloneNode(true));
+		  q('#__devtool-style-attach-btn').click();
+		  q('[data-review-send]').click();`)
+		wait(t, `q('[data-drop-again]')?.parentElement.innerText.includes('stale, excluded')`)
+		do(t, `q('[data-drop-again]').scrollIntoView({block:'nearest'});`)
+		saveShot(t, "37-drop-again")
+	})
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1440)))
+	do(t, `el('noon').tabIndex = 0;`)
+	review("38-compound-state", "noon", func(t *testing.T) {
+		do(t, `se.setScope('mq:(min-width: 1024px) · :hover:focus-visible');
+		  se.editProperty('color','#4338ca');
+		  q('[data-scope-picker]').click();
+		  q('[data-scope-choice=":hover"]').scrollIntoView({block:'start'});
+		  q('[data-target-popover] [data-popover-scroll]').scrollTop -= 32;`)
+		wait(t, `q('[data-scope-picker]').innerText.includes('@media (min-width: 1024px) · :hover:focus-visible') &&
+		  [':hover', ':focus-visible', 'mq:(min-width: 1024px)'].every(value =>
+		    inSheet(q('[data-scope-choice="' + value + '"][aria-pressed=true]')))`)
+		saveShot(t, "38-compound-state")
+		do(t, `q('[data-target-popover] [data-popover-close]').click();`)
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.scope === '@media (min-width: 1024px) · :hover:focus-visible')`, 1, &texts.Compound)
+		require.Contains(t, texts.Compound, ":hover:focus-visible")
+	})
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900)))
+	review("39-palette-home", "headline", func(t *testing.T) {
+		wait(t, `q('[data-palette-home] #__devtool-palette')?.offsetHeight &&
+		  q('[data-palette-home]').getBoundingClientRect().top >= q('[data-scope-picker]').getBoundingClientRect().bottom`)
+		saveShot(t, "39-palette-home")
+	})
+
+	// Two small landscape prints, one for the live card and one for the
+	// file drop. Keep both local so image loading needs no extra server.
+	do(t, `se.close();
+	  const studio = el('studio');
+	  studio.hidden = true;
+	  const gallery = w.document.createElement('main');
+	  gallery.id = 'gallery';
+	  gallery.style.cssText = 'margin:64px 96px;font:16px/1.4 system-ui;color:#1e293b';
+	  studio.before(gallery);
+	  gallery.innerHTML = '<h1>Summer editions</h1><article id="coast"><img alt="Sun over the headland">' +
+	    '<h2>Morning tide</h2><p>Archival pigment print on cotton paper</p><strong>30 × 40 cm · $68</strong></article>';
+	  const card = el('coast');
+	  card.style.cssText = 'width:480px;padding:24px;background:white;border-radius:18px;box-shadow:0 8px 32px #1e293b20';
+	  card.querySelector('h2').style.cssText = 'font-size:30px;font-weight:400;margin:16px 0 0';
+	  card.querySelector('img').style.cssText = 'width:480px;height:240px;display:block;border-radius:10px';
+	  function print(sky, sea, land) {
+	    const canvas = w.document.createElement('canvas');
+	    canvas.width = 480; canvas.height = 240;
+	    const g = canvas.getContext('2d');
+	    g.fillStyle = sky;
+	    g.fillRect(0,0,480,240);
+	    g.fillStyle = '#fff4bf';
+	    g.beginPath();
+	    g.arc(336,98,53,0,2*Math.PI);
+	    g.fill();
+	    g.fillStyle = sea;
+	    g.fillRect(0,132,480,108);
+	    g.fillStyle = land;
+	    g.beginPath();
+	    g.moveTo(0,65);
+	    g.bezierCurveTo(175,110,110,170,410,240);
+	    g.lineTo(0,240);
+	    g.fill();
+	    return canvas.toDataURL('image/png');
+	  }
+	  card.querySelector('img').src = print('#bae6fd','#22b8ac','#155e75');
+	  const data = print('#fb967c','#8871cd','#312e81');
+	  const bytes = w.Uint8Array.from(w.atob(data.split(',')[1]), c => c.charCodeAt(0));
+	  w.sunset = new w.File([bytes],'sunset.png',{type:'image/png'});
+	  w.scrollTo(0,0);`)
+	review("40-redesign-open", "coast", func(t *testing.T) {
+		t.Cleanup(func() {
+			do(t, `ind.togglePanel(false); w.__devtool_board.close();`)
+		})
+		const spot = `__i.page('__devtool-board-spot')?.shadowRoot`
+		const props = `w.document.querySelector('[data-agnt-board]')?.shadowRoot`
+		const heading = spot + `?.querySelector('article h2')`
+		wait(t, `el('coast').querySelector('img').naturalWidth && !se.pendingAttachments()`)
+		do(t, `window.__devtool_indicator_internal.actions.clearAttachments();
+		  q('#__devtool-style-design-menu-btn').click();
+		  q('#__devtool-style-redesign-btn').click();`)
+		wait(t, spot+`?.querySelector('article img')?.naturalWidth &&
+		  w.getComputedStyle(el('coast')).display === 'none' &&
+		  root.querySelector('#__devtool-board-dock [data-agnt-primary]')?.offsetWidth`)
+		viewShot(t, "40-redesign-open")
+
+		p := pointOf(ctx, t, heading, "board heading")
+		require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(p.X, p.Y), cdp.MouseClickXY(p.X, p.Y, cdp.ClickCount(2))))
+		wait(t, heading+`?.isContentEditable && `+props+`?.querySelector('[aria-label="Edit text"]')?.offsetWidth`)
+		// Select within the board shadow tree, independent of the native
+		// double-click selection and platform word boundaries.
+		do(t, `const range = w.document.createRange(), selection = `+spot+`.getSelection();
+		  range.selectNodeContents(`+heading+`);
+		  selection.removeAllRanges();
+		  selection.addRange(range);`)
+		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent("Evening tide")))
+		do(t, `const text = `+spot+`.getSelection().focusNode;
+		  `+spot+`.getSelection().setBaseAndExtent(text,0,text,'Evening'.length);`)
+		ctrl := cdp.KeyModifiers(input.ModifierCtrl)
+		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent("b", ctrl)))
+		wait(t, heading+`.querySelector('strong')?.textContent.trim() === 'Evening' &&
+		  `+props+`.querySelector('[aria-label="Bold"]')?.offsetWidth`)
+		viewShot(t, "41-redesign-text")
+		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent(kb.Enter, ctrl)))
+		wait(t, spot+`?.querySelector('h2:not([contenteditable]) strong')`)
+		do(t, `const transfer = new w.DataTransfer();
+		  transfer.items.add(w.sunset);
+		  `+spot+`.querySelector('article img').dispatchEvent(new w.DragEvent('drop',
+		    {dataTransfer:transfer,bubbles:true,cancelable:true}));`)
+		wait(t, `w.__devtool_board.current().root.children[0].src?.endsWith('.png') &&
+		  `+spot+`?.querySelector('article img')?.naturalWidth === 480`)
+		viewShot(t, "42-redesign-image")
+
+		do(t, `const board = w.__devtool_board;
+		  board.select(board.current().root.children.find(n => n.tag === 'h2').id);`)
+		const colour = props + `?.querySelector('[data-board-inspect] input[aria-label=color]')`
+		wait(t, colour+`?.offsetWidth && `+colour+`.placeholder === w.getComputedStyle(`+heading+`).color`)
+		do(t, `const field = `+colour+`;
+		  field.value = '#6d28d9';
+		  field.dispatchEvent(new w.Event('change',{bubbles:true}));`)
+		wait(t, props+`?.querySelector('[data-board-inspect]')?.innerText.includes('Editing the redesign board') &&
+		  `+colour+`?.value === '#6d28d9' && w.getComputedStyle(`+heading+`).color === 'rgb(109, 40, 217)'`)
+		do(t, colour+`.focus();`)
+		viewShot(t, "43-redesign-inspect")
+
+		do(t, `root.querySelector('#__devtool-board-dock [data-agnt-primary]').click();`)
+		const message = `__i.root().querySelector('#__devtool-message')`
+		wait(t, message+`?.offsetHeight && `+message+`.value.includes('redesign the existing component')`)
+		evalJSON(ctx, t, "return "+message+".value;", &texts.Redesign)
+		do(t, `const composer = `+message+`;
+		  composer.dispatchEvent(new Event('input'));
+		  composer.scrollTop = 0;`)
+		viewShot(t, "44-redesign-message")
+		require.Contains(t, texts.Redesign, "#6d28d9")
+		require.Contains(t, texts.Redesign, `content "Morning tide" → "<strong>Evening</strong> tide"`)
+		require.Contains(t, texts.Redesign, "base color (inherited: ")
+	})
+
 	// Load the non-CORS sheet last. Its presence prevents verification of
 	// winning rules even for unrelated edits in the earlier reviews.
+	do(t, `el('gallery').remove(); el('studio').hidden = false;`)
 	review("unreadable-sheet", "frame", func(t *testing.T) {
 		css := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/css")
@@ -622,6 +798,40 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		do(t, `se.editProperty('font-size','19px');`)
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.source?.unreadableHrefs?.length)`, 1, &texts.Unreadable)
 		require.Contains(t, texts.Unreadable, css.URL+"/finishing.css — unverified (sheet not readable)")
+	})
+
+	t.Run("split-message", func(t *testing.T) {
+		do(t, `se.close();`)
+		wait(t, `!se.pendingAttachments()`)
+		do(t, `window.__devtool_indicator_internal.actions.clearAttachments();
+		  for (const edition of ['dawn','noon','dusk','night']) {
+		    const elements = Array.from({length:200}, (_, i) => ({
+		      selector:'main > section.collection > article#' + edition + '-' + i + '.print',
+		      tag:'article', id:edition + '-' + i, classes:['print','limited-edition'],
+		      text:edition + ' series · signed print ' + (i+1) + ' of 200'
+		    }));
+		    ind.addAttachment('style-edit', {selector:elements[0].selector, elements,
+		      selection:{selected:elements.length},
+		      changes:[{property:'padding',scope:'inline',original:'12px',current:'24px'}]});
+		  }
+		  ind.setMessage('Increase the spacing on all four print series.');
+		  ind.togglePanel(true);`)
+		// Capture the real composer output at the transport boundary.
+		var headers []string
+		evalJSON(ctx, t, helpers+`
+		  const core = window.__devtool_core, send = core.send, headers = [];
+		  try {
+		    core.send = function(type, data) {
+		      if (type !== 'panel_message') return send.apply(this, arguments);
+		      headers.push(data.payload.message.split('\n')[0]);
+		      return true;
+		    };
+		    __i.root().querySelector('.__devtool-send').click();
+		  } finally { core.send = send; }
+		  return headers;`, &headers)
+		require.Greater(t, len(headers), 1)
+		require.Equal(t, fmt.Sprintf("part 1 of %d", len(headers)), headers[0])
+		texts.Split = headers[0]
 	})
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "attachments.txt"), []byte(
@@ -642,7 +852,11 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 			"\n# Heading text\n"+texts.Text+
 			"\n# Auto-fill tracks\n"+texts.Repeat+
 			"\n# Move without preview\n"+texts.Move+
-			"\n# Cross-origin stylesheet\n"+texts.Unreadable), 0o644))
+			"\n# Cross-origin stylesheet\n"+texts.Unreadable+
+			"\n# Automatic revert after Attach\n"+texts.Revert+
+			"\n# Desktop hover and keyboard focus\n"+texts.Compound+
+			"\n# Redesign handoff\n"+texts.Redesign+
+			"\n# Split message header\n"+texts.Split+"\n"), 0o644))
 }
 
 func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
