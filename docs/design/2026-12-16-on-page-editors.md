@@ -1704,7 +1704,7 @@ attachment once. The terminal keeps separate parts separate even when the alert 
 
 ## 22. Redesign a component
 
-**Redesign** sits beside **Design here**. The action uses the shared button kit and loads `board-snapshot.js` through §10’s extension registry. It produces a board document. It adds no Inspect queue kind, scope, history entry or style-edit attachment. The board owns the subsequent edits, drafts, export and Send to AI.
+**Redesign this element** and **Add a component here** share one footer button, **Design ▾**, so the footer stays one row at 320px and 1.5× zoom. The action uses the shared button kit and loads `board-snapshot.js` through §10’s extension registry. It produces a board document. It adds no Inspect queue kind, scope, history entry or style-edit attachment. The board owns the subsequent edits, drafts, export and Send to AI.
 
 **Placement.** A component target with `relation: "replace"` requires a unique selector. Measure its border box before writing. Put the shadow host immediately before it, mark the original and check both the hide rule and the resulting geometry. Remove the marker from the actual node, including detached nodes, on recovery, route departure, eviction, full screen and close. Persist a fingerprint of tag, id, classes, child count and text hash. Recheck it before hiding a replacement and refuse indistinguishable candidates. A fingerprint describes observable markup. It cannot identify an application record if the page swaps in identical markup.
 

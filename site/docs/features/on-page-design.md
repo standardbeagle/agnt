@@ -59,8 +59,8 @@ Release to return to the panel or press **Escape** to cancel. If the strip
 cannot fit beside the element, Inspect cancels the drag. Move the panel
 or scroll the page to make space.
 
-- **Design here** in the footer closes Inspect, attaches pending edits and
-  opens a chooser. Draw a component before or after the selected element,
+- **Design ▾ › Add a component here** in the footer closes Inspect,
+  attaches pending edits and opens a chooser. Draw a component before or after the selected element,
   or inside it at the end of its content. Unavailable positions are disabled.
 - **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
   editor, the palette or the handles, one step at a time, across
@@ -75,7 +75,7 @@ or scroll the page to make space.
 
 ## Redesign a component
 
-Select a card or section in Inspect and choose **Redesign** next to **Design here**. Redesign opens an editable hi-fi copy in the same space. Design here starts a new component beside or inside the selection.
+Select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
 
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. The copy shows one window width. App scripts and interactions stay on the original. Check the capture notice for skipped content and unresolved images.
 

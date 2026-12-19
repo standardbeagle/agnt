@@ -2769,8 +2769,32 @@
     attachBtn.onmouseleave = function() { attachBtn.style.background = TOKENS.colors.primary; };
     bottomBar.appendChild(attachBtn);
 
-    // Design a new component beside the selected element, on the page.
+    // Design actions share one footer button so the footer stays one row:
+    // "Design ▾" opens a small list (Redesign this element, Add a component
+    // here). The two actions keep their ids for scripting and tests.
     if (window.__devtool_board && window.__devtool_board.designBeside) {
+      var designMenu = document.createElement('div');
+      designMenu.setAttribute('data-design-menu', '');
+      designMenu.setAttribute('role', 'menu');
+      designMenu.style.cssText = 'display:none;position:absolute;right:8px;bottom:calc(100% + 4px);flex-direction:column;gap:4px;' +
+        'padding:6px;background:' + TOKENS.colors.surface + ';border:1px solid ' + TOKENS.colors.border + ';border-radius:' +
+        TOKENS.radius.md + ';box-shadow:0 6px 20px rgba(15,23,42,.16);z-index:2;min-width:220px';
+      var designToggle = ui.button('Design \u25be', function(e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        var open = designMenu.style.display === 'none';
+        designMenu.style.display = open ? 'flex' : 'none';
+        designToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      designToggle.id = '__devtool-style-design-menu-btn';
+      designToggle.setAttribute('aria-haspopup', 'menu');
+      designToggle.setAttribute('aria-expanded', 'false');
+      designToggle.title = 'Redesign this element on a static copy, or add a new component beside it';
+      panel.addEventListener('click', function(e) {
+        if (designMenu.style.display !== 'none' && !designMenu.contains(e.target) && e.target !== designToggle) {
+          designMenu.style.display = 'none';
+          designToggle.setAttribute('aria-expanded', 'false');
+        }
+      });
       var besideBtn = document.createElement('button');
       besideBtn.id = '__devtool-style-design-btn';
       besideBtn.style.cssText = [
@@ -2783,7 +2807,9 @@
         'font-weight: 500',
         'cursor: pointer'
       ].join(';');
-      besideBtn.textContent = 'Design here';
+      besideBtn.textContent = 'Add a component here';
+      besideBtn.setAttribute('role', 'menuitem');
+      besideBtn.style.textAlign = 'left';
       besideBtn.title = 'Draw a new component before, after or inside this element. Style changes you have not attached stay on the page.';
       besideBtn.addEventListener('click', function() {
         var chosen = state.selectedElement;
@@ -2791,8 +2817,7 @@
         close();
         window.__devtool_board.designBeside(chosen);
       });
-      bottomBar.appendChild(besideBtn);
-      var redesign = ui.button('Redesign', function() {
+      var redesign = ui.button('Redesign this element', function() {
         var chosen = state.selectedElement;
         if (!chosen || redesign.disabled) return;
         redesign.disabled = true;
@@ -2810,7 +2835,13 @@
       });
       redesign.id = '__devtool-style-redesign-btn';
       redesign.title = 'Edit a static hi-fi copy in place at this window width';
-      bottomBar.appendChild(redesign);
+      redesign.setAttribute('role', 'menuitem');
+      redesign.style.textAlign = 'left';
+      designMenu.appendChild(redesign);
+      designMenu.appendChild(besideBtn);
+      bottomBar.style.position = bottomBar.style.position || 'relative';
+      bottomBar.appendChild(designMenu);
+      bottomBar.appendChild(designToggle);
     }
 
     // Reset All button
