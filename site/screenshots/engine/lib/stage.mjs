@@ -256,7 +256,16 @@ export function installStage(z) {
         document.body.appendChild(layer);
       }
       const box = document.createElement('div');
-      box.style.cssText = `position:absolute;left:${(r.x - 4) / z}px;top:${(r.y - 4) / z}px;width:${(r.width + 8) / z}px;` +
+      // The layer is absolute on <body>, so it sits in document space. On a
+      // raw top-level page that scrolls (the app frame's top page never does)
+      // that space is offset from the viewport: measure where the layer's
+      // origin actually is and place the box relative to it.
+      let ox = 0, oy = 0;
+      // Under a camera move <body> is transformed and the measured origin
+      // includes it (r is already un-cameraed), so fall back to the scroll.
+      if (!document.body.style.transform) { const L = layer.getBoundingClientRect(); ox = -L.left / z; oy = -L.top / z; }
+      else { ox = window.scrollX; oy = window.scrollY; }
+      box.style.cssText = `position:absolute;left:${(r.x - 4) / z + ox}px;top:${(r.y - 4) / z + oy}px;width:${(r.width + 8) / z}px;` +
         `height:${(r.height + 8) / z}px;border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;` +
         'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;';
       layer.appendChild(box);

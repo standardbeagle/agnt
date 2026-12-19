@@ -1,0 +1,137 @@
+{
+  "name": "component-states",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "uiZoom": 1.5,
+  "fps": 30,
+  "captionBand": 100,
+  "quietIndicator": true,
+  "lint": {
+    "strict": true,
+    "maxOutro": 3.5
+  },
+  "env": {
+    "PROXY_ID": "kiln",
+    "PROXY_URL": "http://127.0.0.1:18231/",
+    "UPSTREAM_PORT": 8094
+  },
+  "setup": {
+    "upstream": "./upstream.mjs",
+    "waitFor": "http://127.0.0.1:8094/",
+    "agntConfig": true,
+    "reconcileMs": 60000
+  },
+  "brand": {
+    "image": "../../assets/sb-logo-light.png",
+    "position": "band",
+    "width": 150,
+    "opacity": 0.6
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "type": "coldopen",
+      "from": "app",
+      "at": "mark:beat:hover+0.4",
+      "dur": 2.6,
+      "text": "Your AI built this button. Did it check the hover?",
+      "push": 1.05
+    },
+    {
+      "id": "app",
+      "type": "browser",
+      "script": "./segments/app.mjs",
+      "endAt": "mark:app-end"
+    },
+    {
+      "id": "library",
+      "type": "browser",
+      "raw": true,
+      "contentFrame": "top",
+      "url": "http://127.0.0.1:18231/__agnt/design-library/",
+      "script": "./segments/library.mjs",
+      "endAt": "mark:tagline+0.08",
+      "keep": [
+        [
+          "start",
+          "mark:fix-a+0.8"
+        ],
+        [
+          "mark:fix-b-0.2",
+          "end"
+        ]
+      ]
+    },
+    {
+      "id": "card-outro",
+      "type": "card",
+      "dur": 3.2,
+      "kicker": "agnt \u00b7 design library",
+      "title": "Give your AI eyes.",
+      "chip": "states from your CSS",
+      "sub": "Every state of every component, rendered from your real CSS. Findings name the rule to fix.",
+      "cta": {
+        "cmd": "npx @standardbeagle/agnt",
+        "url": "github.com/standardbeagle/agnt"
+      }
+    }
+  ],
+  "narration": {
+    "provider": "minimax",
+    "voice": "English_captivating_female1",
+    "minimax": {
+      "model": "speech-2.8-hd",
+      "speed": 1.15,
+      "pitch": -1,
+      "timbre": -10
+    },
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Your AI coding assistant built Kiln's component library. Every screen looks finished. Until you hover."
+      },
+      {
+        "id": "n2",
+        "text": "A button isn't one look. It has a hover, a keyboard focus, a disabled state, sizes and variants. Nobody clicks through all of them."
+      },
+      {
+        "id": "n3",
+        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Claude asks agnt to crawl the app, and render every state of every component."
+      },
+      {
+        "id": "n4",
+        "text": "agnt reads each component's states straight from its CSS, then renders every one in a sealed, throwaway browser. No stories to write."
+      },
+      {
+        "id": "n5",
+        "text": "Here is the button. Each row is a variant. Each column is a state agnt found in the CSS, rendered for real."
+      },
+      {
+        "id": "n6",
+        "text": "Three findings. Keyboard focus leaves no visible ring on any button. The ghost button's hover text drops to a contrast of one point eight to one. And a hover rule that never matches anything on these pages."
+      },
+      {
+        "id": "n7",
+        "text": "Each finding names the rule to change. Claude fixes the focus ring and the ghost hover colour, and asks agnt to recheck just those two findings."
+      },
+      {
+        "id": "n8",
+        "text": "After the recheck, the matrix renders again: focus rings, readable hover text. Both findings resolved."
+      },
+      {
+        "id": "n9a",
+        "text": "agnt. <#0.15#> Give your AI..."
+      },
+      {
+        "id": "n9",
+        "at": "card-outro+0.05",
+        "text": "eyes.",
+        "minimax": {
+          "vol": 1.4
+        }
+      }
+    ]
+  }
+}

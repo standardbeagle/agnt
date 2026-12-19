@@ -1,0 +1,69 @@
+// Kiln on screen, then the crawl through the AI's own tool call. A full crawl
+// with state rendering takes minutes, longer than a take can record, so
+// precrawl.mjs runs it just before the takes on the same daemon and project;
+// the film shows that crawl's real answer and its real duration (the same as
+// splicing out the wait).
+import {resetWorkCopy} from '../upstream.mjs';
+import {designlib, buttonStates, storyKinds} from './designlib.mjs';
+
+const LANE = 600;
+
+export async function setup(d) {
+  resetWorkCopy();                                // Kiln's own files; keeps the library
+  const st = await designlib(d, 'STATUS');
+  const lc = st.last_crawl || {};
+  const secs = Math.round((Date.parse(lc.ended_at) - Date.parse(lc.started_at)) / 1000);
+  if (!(secs > 0)) throw new Error('no finished crawl: run precrawl.mjs first (' + JSON.stringify(st).slice(0, 200) + ')');
+  const s0 = await buttonStates(d);
+  return {st, secs, s0};
+}
+
+export default async function run(d) {
+  try { await film(d); } catch (e) { console.error('  FILM FAILED:', e && e.stack); throw e; }
+}
+
+async function film(d) {
+  const log = [];
+  const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 14}); };
+  const call = (s) => ({t: 'call', s});
+
+  // ── It looks finished — until the hover: open on the Export button losing its text.
+  const vo1 = d.say('n1', {wait: false});
+  await d.focus('.btn--ghost', {scale: 2.2, ms: 900});
+  await d.sleep(1400);
+  await d.moveTo('.btn--ghost');                    // a real hover, on camera: the text all but vanishes
+  d.beat('hover');
+  await d.label('.btn--ghost', 'hover', {tone: 'bad'});
+  await vo1;
+
+  // ── A button isn't one look.
+  await d.clearLabels();
+  const vo2 = d.say('n2', {wait: false});
+  await d.moveTo(80, 900);
+  await d.unfocus({ms: 700});
+  await d.label('.btn--ghost', 'hover', {tone: 'warn'});
+  await d.sleep(500);
+  await d.label('.btn:disabled', 'disabled', {tone: 'warn'});
+  await d.sleep(800);
+  await d.label('.btn--lg', 'size: large', {tone: 'warn'});
+  await vo2;
+
+  // ── The crawl.
+  await d.clearLabels();
+  await d.unfocus({ms: 500, wait: false});
+  await d.lane(LANE, {fit: 'scale'});
+  const vo3 = d.say('n3', {wait: false});
+  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await show({t: 'user', s: 'check every state of our components'}, call('design_library {action:"crawl", states:true}'));
+  await vo3;
+  const {st, secs, s0} = d.prep;
+  const sum = s0.summary;
+  if (!(sum.pure > 0) || sum.not_rendered !== 0) throw new Error('unexpected button coverage: ' + JSON.stringify(sum));
+  if (storyKinds(s0.findings) !== 'contrast,no_match,no_visible_focus') throw new Error('expected the three story findings, got ' + storyKinds(s0.findings));
+  const pages = st.last_crawl?.visited;
+  await show({t: 'ok', s: `${pages} pages · ${sum.planned} button states rendered · ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s`},
+    {t: 'err', s: `${s0.findings.length} findings`});
+  await d.sleep(1300);
+  d.mark('app-end');
+  await d.sleep(1500);                              // tail past the cut point, so endAt always falls inside the take
+}

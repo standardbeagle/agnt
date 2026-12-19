@@ -1,0 +1,98 @@
+WEBVTT
+
+00:00:02.567 --> 00:00:04.187
+Your AI coding assistant built
+
+00:00:04.187 --> 00:00:05.536
+Kiln's component library.
+
+00:00:05.536 --> 00:00:07.048
+Every screen looks finished.
+
+00:00:07.048 --> 00:00:07.912
+Until you hover.
+
+00:00:08.477 --> 00:00:09.989
+A button isn't one look.
+
+00:00:09.989 --> 00:00:12.067
+It has a hover, a keyboard focus,
+
+00:00:12.067 --> 00:00:14.398
+a disabled state, sizes and variants.
+
+00:00:14.398 --> 00:00:16.539
+Nobody clicks through all of them.
+
+00:00:17.866 --> 00:00:19.525
+agnt wraps your AI coding tools,
+
+00:00:19.525 --> 00:00:21.755
+and gives them a live view of your browser.
+
+00:00:21.755 --> 00:00:23.518
+Claude asks agnt to crawl the app,
+
+00:00:23.518 --> 00:00:25.696
+and render every state of every component.
+
+00:00:27.607 --> 00:00:30.009
+agnt reads each component's states straight
+
+00:00:30.009 --> 00:00:32.747
+from its CSS, then renders every one in a sealed,
+
+00:00:32.747 --> 00:00:34.926
+throwaway browser. No stories to write.
+
+00:00:35.483 --> 00:00:38.187
+Here is the button. Each row is a variant.
+
+00:00:38.187 --> 00:00:40.312
+Each column is a state agnt found
+
+00:00:40.312 --> 00:00:42.244
+in the CSS, rendered for real.
+
+00:00:42.800 --> 00:00:44.552
+Three findings. Keyboard focus
+
+00:00:44.552 --> 00:00:46.714
+leaves no visible ring on any button.
+
+00:00:46.714 --> 00:00:49.576
+The ghost button's hover text drops to a contrast
+
+00:00:49.576 --> 00:00:52.088
+of one point eight to one. And a hover rule
+
+00:00:52.088 --> 00:00:54.600
+that never matches anything on these pages.
+
+00:00:55.182 --> 00:00:57.593
+Each finding names the rule to change. Claude
+
+00:00:57.593 --> 00:01:00.165
+fixes the focus ring and the ghost hover colour,
+
+00:01:00.165 --> 00:01:02.791
+and asks agnt to recheck just those two findings.
+
+00:01:05.591 --> 00:01:08.270
+After the recheck, the matrix renders again:
+
+00:01:08.270 --> 00:01:10.279
+focus rings, readable hover text.
+
+00:01:10.279 --> 00:01:11.679
+Both findings resolved.
+
+00:01:12.220 --> 00:01:12.933
+agnt.
+
+00:01:13.183 --> 00:01:14.186
+Give your AI...
+
+00:01:14.515 --> 00:01:15.228
+eyes.
+
