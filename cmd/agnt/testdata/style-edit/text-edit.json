@@ -1,0 +1,6 @@
+{
+  "type": "style-edit",
+  "selector": "#a",
+  "element": {"tag": "div", "id": "a", "text": "New"},
+  "changes": [{"kind":"text","property":"text","scope":"inline","original":"Old \"A\" & B\n","current":"New"}]
+}

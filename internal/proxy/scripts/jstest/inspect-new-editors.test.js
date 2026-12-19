@@ -1,0 +1,332 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest';
+import { bootLayout, shipped, stubMoveRects } from './load-bundle.js';
+
+vi.setConfig({ testTimeout: 30000 });
+let t, a, b, messages;
+afterEach(() => t?.close());
+function boot(style = '') {
+  t = bootLayout('<!doctype html><div id="a" style="' + style + '"> A </div><div id="b">B</div><div id="c">C</div><input id="field">', false);
+  stubMoveRects(t.win);
+  messages = [];
+  t.win.__devtool_toast.show = m => messages.push(m.message);
+  for (const name of ['text', 'clipboard', 'colour', 'autorepeat']) t.win.eval(shipped('style-editor-ext-' + name + '.js'));
+  a = t.el('a');
+  b = t.el('b');
+  const gcs = t.win.getComputedStyle.bind(t.win);
+  t.win.getComputedStyle = (el, pseudo) => pseudo ? Object.assign(t.win.document.createElement('div').style, { content: el.dataset.generated || 'none' }) : gcs(el);
+  t.se.open(a);
+}
+const find = sel => t.root.querySelector(sel);
+const tick = () => new Promise(resolve => setTimeout(resolve, 1));
+async function dbl(el) {
+  el.dispatchEvent(new t.win.MouseEvent('dblclick', { bubbles: true }));
+  await tick();
+  return find('[data-text-editor]');
+}
+async function shortcut(code) {
+  t.win.dispatchEvent(new t.win.KeyboardEvent('keydown', { code, altKey: true, metaKey: true }));
+  await tick();
+}
+it('preserves the text node, cancels Escape, commits blur and refuses stale nodes', async () => {
+  boot();
+  const old = a.firstChild;
+  let box = await dbl(a);
+  box.textContent = 'lost';
+  box.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(a.textContent).toBe(' A ');
+  expect(t.se.getChanges()).toEqual([]);
+  box = await dbl(a);
+  box.textContent = '<new>';
+  box.dispatchEvent(new t.win.Event('blur'));
+  expect(a.firstChild).toBe(old);
+  expect(t.se.getChanges()[0]).toMatchObject({ kind: 'text', original: ' A ', current: '<new>' });
+  a.textContent = '<new>';
+  t.se.undo();
+  expect(messages.at(-1)).toContain('replaced');
+  expect(a.textContent).toBe('<new>');
+  expect(t.se.attachChanges()).toBeNull();
+  expect(messages.at(-1)).toContain('replaced');
+});
+it('explains generated, mixed, input and scoped refusals', async () => {
+  boot();
+  b.dataset.generated = '"prefix"';
+  expect(await dbl(b)).toBeNull();
+  expect(messages.at(-1)).toContain('::before');
+  delete b.dataset.generated;
+  b.appendChild(t.win.document.createElement('i'));
+  expect(await dbl(b)).toBeNull();
+  expect(messages.at(-1)).toContain('one text node');
+  expect(await dbl(t.el('field'))).toBeNull();
+  expect(messages.at(-1)).toContain('Form fields');
+  t.se.setScope(':hover');
+  expect(await dbl(a)).toBeNull();
+  expect(messages.at(-1)).toContain('base');
+});
+it('copies changed properties, pastes into hover on several targets and undoes in one step', async () => {
+  boot();
+  t.se.editProperty('padding', '10px');
+  t.se.editProperty('opacity', '0.6');
+  await shortcut('KeyC');
+  t.se.setSelection([b, t.el('c')]);
+  t.se.setScope(':hover');
+  await shortcut('KeyV');
+  for (const el of [b, t.el('c')]) {
+    expect(t.se.getChanges(el).map(c => [c.property, c.scope])).toEqual([['padding', ':hover'], ['opacity', ':hover']]);
+  }
+  t.se.undo();
+  expect(t.se.getChanges(b)).toEqual([]);
+  expect(t.se.getChanges(t.el('c'))).toEqual([]);
+  t.se.redo();
+  expect(t.se.getChanges(b)).toHaveLength(2);
+  expect(t.se.getChanges(t.el('c'))).toHaveLength(2);
+});
+it('copies checklist values and refuses the whole paste with a list', async () => {
+  boot('display:grid;grid-template-columns:100px;opacity:0.5');
+  find('[data-style-clipboard=Copy]').click();
+  await tick();
+  for (const p of ['grid-template-columns', 'opacity']) find('[data-copy-sheet] input[value="' + p + '"]').checked = true;
+  find('[data-copy-sheet] [data-ui-kit=toolbar] button').click();
+  t.se.setSelection([b]);
+  find('[data-style-clipboard=Paste]').click();
+  await tick();
+  expect(messages.at(-1)).toContain('grid-template-columns (requires a grid)');
+  expect(t.se.getChanges(b)).toEqual([]);
+  b.style.display = 'grid';
+  await shortcut('KeyV');
+  expect(b.style.opacity).toBe('0.5');
+  t.se.undo();
+  expect(b.style.opacity).toBe('');
+});
+async function mix() {
+  find('[data-property-control=color] [data-colour-models]').click();
+  await tick();
+  return find('[data-colour-editor]');
+}
+function slide(name, value) {
+  const slider = find('input[type=range][aria-label="' + name + '"]');
+  slider.value = String(value);
+  slider.dispatchEvent(new t.win.Event('input'));
+}
+it('retains OKLCH through gamut clamp and HSL editing', async () => {
+  boot('color:oklch(60% 0.1 40);background-color:white');
+  const sheet = await mix();
+  slide('OKLCH C', 0.45);
+  expect(sheet.textContent).toContain('Outside sRGB');
+  expect(t.se.getChanges()[0].current).toBe('oklch(0.6 0.45 40)');
+  const click = label => [...sheet.querySelectorAll('button')].find(x => x.textContent === label).click();
+  click('HSL');
+  expect(messages.at(-1)).toContain('Clamp');
+  click('Clamp to sRGB');
+  expect(sheet.textContent).not.toContain('Outside sRGB');
+  click('HSL');
+  slide('HSL H', 120);
+  expect(t.se.getChanges()[0].current).toMatch(/^oklch\(/);
+});
+it('reports WCAG thresholds, preserves HSL and withholds uncertain contrast', async () => {
+  boot('color:hsl(0, 0%, 0%);background-color:white;font-size:19px;font-weight:700');
+  await mix();
+  expect(find('[data-contrast]').textContent).toContain('21.00:1');
+  slide('HSL L', 50);
+  expect(t.se.getChanges()[0].current).toMatch(/^hsl\(/);
+  expect(find('[data-contrast]').textContent).toContain('AA ✓ · AAA ×');
+  a.style.fontWeight = '400';
+  slide('HSL L', 51);
+  expect(find('[data-contrast]').textContent).toContain('AA ×');
+  a.style.backgroundImage = 'linear-gradient(red, blue)';
+  slide('HSL L', 52);
+  expect(find('[data-contrast]').textContent).toBe('unknown background');
+  a.style.backgroundImage = 'none';
+  a.style.backgroundColor = 'rgba(0,0,0,0.5)';
+  slide('HSL L', 53);
+  expect(find('[data-contrast]').textContent).toBe('unknown background');
+});
+it('rejects named and multi-track auto repeats and invalid minmax bounds', async () => {
+  boot();
+  const api = await t.se._loadExtension('autorepeat');
+  const model = {items:[api.create()]};
+  const item = model.items[0];
+  item.tracks[0].names = ['start'];
+  expect(api.reason(model)).toContain('line names');
+  item.tracks[0].names = [];
+  item.trailingNames = ['end'];
+  expect(api.reason(model)).toContain('line names');
+  item.trailingNames = [];
+  item.tracks.push(item.tracks[0]);
+  expect(api.reason(model)).toContain('one minmax');
+  item.tracks.pop();
+  item.tracks[0].track.min = {type:'auto'};
+  expect(api.reason(model)).toContain('fixed length');
+  model.items = [api.create(), api.create()];
+  expect(api.reason(model)).toContain('Only one');
+});
+it('checks box requirements, values, priorities and overlap before pasting', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  for (const [property, value, reason] of [
+    ['opacity', 'var(--x)', 'context-dependent'], ['opacity', 'bad', 'unsupported CSS'],
+    ['grid-column-start', '2', 'line numbers'], ['flex-direction', 'row', 'flex container'],
+    ['flex-grow', '1', 'flex item'], ['order', '2', 'flex or grid item'],
+    ['align-items', 'center', 'flex or grid container'], ['gap', '2px', 'flex or grid container'],
+    ['top', '1px', 'positioning'], ['display', 'none', 'cannot verify']
+  ]) {
+    messages.length = 0;
+    api.paste([{property, value}]);
+    expect(messages.at(-1), property).toContain(reason);
+  }
+  a.style.display = 'inline';
+  api.paste([{property:'width', value:'1px'}]);
+  expect(messages.at(-1)).toContain('block or atomic');
+  a.style.display = 'none';
+  api.paste([{property:'opacity', value:'0.5'}]);
+  expect(messages.at(-1)).toContain('no HTML box');
+  a.style.display = 'block';
+  a.style.setProperty('opacity', '1', 'important');
+  api.paste([{property:'opacity', value:'0.5'}]);
+  expect(messages.at(-1)).toContain('important');
+  a.style.paddingLeft = '2px';
+  api.paste([{property:'padding', value:'4px'}]);
+  expect(messages.at(-1)).toContain('partial');
+  api.paste([{property:'padding', value:'4px'}, {property:'padding-left', value:'8px'}]);
+  expect(messages.at(-1)).toContain('longhand');
+  expect(t.se.getChanges()).toEqual([]);
+});
+it('keeps Hex/RGB edits pending until an out-of-gamut OKLCH is clamped', async () => {
+  boot('color:#123456;background:white');
+  const sheet = await mix();
+  const click = label => [...sheet.querySelectorAll('button')].find(x => x.textContent === label).click();
+  click('OKLCH');
+  slide('OKLCH C', 0.5);
+  expect(t.se.getChanges()).toEqual([]);
+  expect(sheet.textContent).toContain('clamp before applying');
+  click('Clamp to sRGB');
+  expect(t.se.getChanges()[0].current).toMatch(/^#/);
+});
+it('refuses shadow content, incomplete Unicode and replay outside base scope', async () => {
+  boot();
+  b.attachShadow({mode:'open'});
+  expect(await dbl(b)).toBeNull();
+  expect(messages.at(-1)).toContain('shadow root');
+  const box = await dbl(a);
+  box.textContent = '\ud800';
+  box.dispatchEvent(new t.win.Event('blur'));
+  expect(messages.at(-1)).toContain('Unicode');
+  for (const s of ['B', ' A ', 'B']) {
+    const input = await dbl(a);
+    input.textContent = s;
+    input.dispatchEvent(new t.win.Event('blur'));
+  }
+  expect(t.se.attachChanges().changes.map(c => c.current)).toEqual(['B', ' A ', 'B']);
+  t.se.undo();
+  t.se.setScope(':hover');
+  t.se.redo();
+  expect(messages.at(-1)).toContain('base element scope');
+  expect(a.textContent).toBe(' A ');
+});
+it('explains automatic line numbers and keeps the placement untouched', async () => {
+  boot('display:grid;grid-template-columns:repeat(auto-fit, minmax(40px, 1fr));grid-template-rows:80px');
+  t.win.eval(shipped('style-editor-ext-grid-place.js'));
+  a.appendChild(b);
+  t.se.setSelection([b]);
+  find('[data-grid-place-button=grid-column]').click();
+  await tick();
+  const sheet = find('[data-grid-place-editor]');
+  expect(sheet.textContent).toContain('line numbers width-dependent');
+  expect(sheet.querySelector('[data-editor-css] input').disabled).toBe(true);
+  expect(t.se.getChanges()).toEqual([]);
+});
+it('adds an auto repeat and restores the original tracks on undo', async () => {
+  boot('display:grid;grid-template-columns:100px');
+  find('[data-property-control=grid-template-columns] [data-grid-button]').click();
+  find('[data-grid-auto-add]').click();
+  await tick();
+  expect(t.se.getChanges()[0].current).toBe('100px repeat(auto-fill, minmax(100px, 1fr))');
+  expect(find('[data-grid-auto-add]').disabled).toBe(true);
+  t.se.undo();
+  expect(a.style.gridTemplateColumns).toBe('100px');
+});
+it('preserves exact auto-repeat tokens and refuses flexible siblings', async () => {
+  boot('display:grid;grid-template-columns:1fr');
+  const api = await t.se._loadExtension('autorepeat');
+  const raw = 'repeat( auto-fill,minmax(10.00rem , 1fr) )';
+  const model = t.se._css.parseTrackList(raw);
+  expect(api.emit(model, raw)).toBe(raw);
+  model.items[0].count = 'auto-fit';
+  expect(api.emit(model, raw)).toBe(raw.replace('fill', 'fit'));
+  model.items.push({kind:'track', names:[], track:{type:'fr', value:1, unit:'fr'}});
+  expect(api.reason(model)).toContain('beside');
+  find('[data-property-control=grid-template-columns] [data-grid-button]').click();
+  const select = find('[data-grid-track-type]');
+  select.value = 'Auto repeat';
+  select.dispatchEvent(new t.win.Event('change'));
+  await tick();
+  expect(t.se.getChanges()[0].current).toBe('repeat(auto-fill, minmax(100px, 1fr))');
+});
+it('rejects an empty clipboard, multiple sources and stale copy sheets', async () => {
+  boot('opacity:0.5');
+  const api = await t.se._loadExtension('clipboard');
+  api.paste();
+  expect(messages.at(-1)).toContain('Copy styles first');
+  api.choose();
+  const submit = find('[data-copy-sheet] [data-ui-kit=toolbar] button');
+  submit.click();
+  expect(messages.at(-1)).toContain('at least one');
+  find('[data-copy-sheet] input[value=opacity]').checked = true;
+  t.se.setSelection([b]);
+  submit.click();
+  expect(messages.at(-1)).toContain('Source selection');
+  t.se.setSelection([a,b]);
+  api.copy();
+  expect(messages.at(-1)).toContain('one source');
+  t.se.setSelection([a]);
+  t.se.setScope('::before');
+  api.choose();
+  expect(messages.at(-1)).toContain('pseudo-element');
+});
+it('rejects impossible RGB inputs and withholds contrast through opacity', async () => {
+  boot('color:rgb(0,0,0);background-color:white');
+  const pop = await mix();
+  const field = pop.querySelector('input[type=number]');
+  field.value = '265';
+  field.dispatchEvent(new t.win.Event('change'));
+  expect(messages.at(-1)).toContain('between');
+  field.value = '8.2';
+  field.dispatchEvent(new t.win.Event('change'));
+  expect(messages.at(-1)).toContain('whole numbers');
+  expect(t.se.getChanges()).toEqual([]);
+  a.parentNode.style.opacity = '0.5';
+  slide('Hex/RGB R', 50);
+  expect(find('[data-contrast]').textContent).toBe('unknown background');
+  expect(t.se.getChanges()[0].current).toBe('rgb(50, 0, 0)');
+});
+it('rejects formatted text and a node changed while the editor was open', async () => {
+  boot();
+  const box = await dbl(a);
+  const span = box.appendChild(t.win.document.createElement('span'));
+  span.textContent = 'marked';
+  box.dispatchEvent(new t.win.Event('blur'));
+  expect(messages.at(-1)).toContain('formatted content');
+  const next = await dbl(a);
+  next.textContent = 'changed';
+  a.firstChild.data = 'page update';
+  next.dispatchEvent(new t.win.Event('blur'));
+  expect(messages.at(-1)).toContain('page replaced or changed');
+  expect(a.textContent).toBe('page update');
+  expect(t.se.getChanges()).toEqual([]);
+});
+it('preserves the alpha channel and HSLA function', async () => {
+  boot('color:hsla(90, 50%, 40%, 0.5);background:white');
+  await mix();
+  slide('HSL H', 180);
+  expect(t.se.getChanges()[0].current).toBe('hsla(180, 50%, 40%, 0.5)');
+  expect(find('[data-contrast]').textContent).toBe('unknown background');
+});
+it('refuses compound values without guessing their colour', async () => {
+  boot('color:var(--brand, red)');
+  const api = await t.se._loadExtension('colour');
+  api.open(find('[data-style-clipboard=Copy]'), 'color', () => {});
+  expect(messages.at(-1)).toContain('Cannot represent');
+  t.se.setSelection([a,b]);
+  api.open(find('[data-style-clipboard=Copy]'), 'color', () => {});
+  expect(messages.at(-1)).toContain('one element');
+});

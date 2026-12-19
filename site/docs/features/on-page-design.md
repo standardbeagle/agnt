@@ -13,7 +13,7 @@ gets each change with the element, the old and new value, and the stylesheet
 rule the value comes from, and writes it into your source.
 
 Nothing is written to your code until your assistant does it. On the page, an
-edit is a preview: an inline style, or a rule in a stylesheet agnt adds.
+edit previews a style, a layout change or the replacement text.
 
 ## Start: Inspect
 
@@ -123,6 +123,13 @@ For the quick palette, fields and tokens, see [Edit one element](on-page-design/
   the element shows its track lines: drag a line to resize the tracks beside
   it, drag inside a gap to change the gap. Two `fr` tracks share their total
   in quarter steps; a track sized by its content is locked with a padlock.
+  Choose **Auto repeat** in the toolbar to add a `minmax()` track, or
+  choose it in a track’s type menu to convert that track. Set the minimum
+  and maximum with their units. **auto-fill** keeps empty tracks and
+  **auto-fit** collapses them. Resize the window to see the resolved count,
+  for example **auto-fill · 4 tracks at this width**. Edit the bounds on
+  the card. The overlay lines are read-only. Use CSS for internal line
+  names, multiple repeated sizes or a spelling the card cannot preserve.
 - **Several elements**: Shift+click while picking adds or removes elements,
   and **Select matching** (or Ctrl+A in the panel) selects by tag and
   classes, with live counts. The selection count stays visible beside
@@ -168,8 +175,48 @@ named area, you can use that name instead.
 Inspect shows which extra track a placement would create. Turn on **Allow
 implicit track** and repeat the edit to accept it. Red outlines mark
 overlapping placements. The AI receives the parent tracks, any accepted
-extra track and the overlapping items. For subgrid or automatic repeats,
-use the CSS input on the row.
+extra track and the overlapping items. Inspect refuses visual placement
+by line number when subgrid or auto repeat prevents it from verifying the
+explicit lines. The current pixel widths alone cannot establish them.
+
+### Colour and contrast
+
+Choose **Mix** next to a colour. Switch among **Hex/RGB**, **HSL** and
+**OKLCH** to adjust the channels and opacity. Edits keep the original
+notation when Inspect can read it. If the browser only exposes RGB, that
+is the notation available to Inspect. **Clamp to sRGB** clips a colour
+outside the sRGB gamut. Check the result in the swatch.
+
+For text and background colours, the ratio and AA and AAA checks use the
+current font size and weight. Large text starts at 24 px, or about 18.67 px
+in bold. **unknown background** means Inspect cannot verify the contrast,
+for example over a gradient, an image or a transparent layer.
+
+### Copy and paste styles
+
+Choose **Copy styles** on one element. Changes in the current scope start
+checked. Choose any other properties you want and select **Copy selected**.
+Ctrl+Alt+C (Cmd+Alt+C on Mac) copies the changed properties directly or
+opens the checklist when there are none.
+
+Select the destination elements, choose the scope and click **Paste styles**
+or press Ctrl+Alt+V (Cmd+Alt+V on Mac). Choose `:hover` first to paste
+into that state. Inspect queues the properties for the destinations and
+one Undo restores the whole paste. If any property cannot be verified,
+Inspect lists the problems and leaves every destination unchanged. For
+example, grid tracks require a grid container. Copy again without those
+properties or choose a compatible selection.
+
+### Edit page text
+
+With Inspect open in base scope, double-click the text on the page. Press
+Enter or click away to save, or Escape to cancel. Inspect can edit one
+plain text node. For a paragraph with nested markup, choose a child that
+contains only text. Form fields and generated `::before` or `::after`
+content cannot be edited this way.
+
+Undo and Redo update the preview. **Attach** includes the element, the
+old and new text and the exact string for the AI to find in the source.
 
 ### Masks and clipping
 

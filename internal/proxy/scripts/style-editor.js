@@ -236,6 +236,7 @@
       beforeScreenshotId: null,
       changes: [],
       requests: [],
+      authoredInline: element.getAttribute('style') || '',
       originalValues: {}
     };
     state.ledgers.push(ledger);
@@ -534,6 +535,18 @@
 
   function extensionHost() {
     return {
+      info: function(message) { showNotice('info', 'Inspect', message); },
+      warn: function(message) { showNotice('warning', 'Inspect', message); },
+      authoredInline: function(el) { return getLedger(el, true).authoredInline; },
+      rgbToHsl: rgbToHsl, hslToRgb: hslToRgb, encodeColor: formatColor,
+      copiedChanges: function() {
+        return state.changes.filter(function(c) { return c.scope === editScopeLabel(); });
+      },
+      queueText: function(el, change) { return queueRequests([{ element: el, change: change }]); },
+      editableSelection: function() {
+        return !state.editTarget && !(state.frameClient && state.frameClient.active) &&
+          !getSelection().some(isElementLockedByFrame);
+      },
       overlayZ: SE_Z.panel - 1, sheetLabel: sheetLabel, parseColor: parseColor, formatColor: formatRgbOrRgba,
       openKeyframes: openKeyframes, scopedOid: scopedOid,
       keyframeNotice: function(text) { showNotice('warning', 'Keyframes', text); },
@@ -689,7 +702,7 @@
   function commitExtensionProperties(prop, edits) {
     var subs = [], targets = getSelection();
     edits.forEach(function(edit) {
-      var single = state.editTarget || (edits.length === 1 && !edit.tracksNote) || (state.frameClient && state.frameClient.active);
+      var single = state.editTarget || (prop !== 'paste' && edits.length === 1 && !edit.tracksNote) || (state.frameClient && state.frameClient.active);
       var options = single ? { commitStep: true } : { collect: subs };
       if (edit.tracksNote) options.tracksNote = edit.tracksNote;
       // Redo supplies the saved layer model on the history subentry.
@@ -715,7 +728,8 @@
     });
     if (!subs.length) return;
     if (!state.redoing) state.redo = [];
-    state.history.push({ id: nextHistoryId(), multi: true, longhands: true, property: prop, scope: editScopeLabel(),
+    state.history.push({ id: nextHistoryId(), multi: true, longhands: true,
+      paste: prop === 'paste' ? { targets: targets, edits: edits } : null, property: prop, scope: editScopeLabel(),
       element: state.selectedElement, subs: subs, at: Date.now() });
     if (state.history.length > 200) state.history.shift();
   }
@@ -2377,6 +2391,19 @@
 
       if (typeof onSelect === 'function') {
         onSelect(element, selector, xpath, screenshotId);
+        // The first click hit the picking overlay. Chrome may not emit
+        // dblclick when the second click lands on a different node.
+        var second = function(ev) {
+          window.removeEventListener('click', second, true);
+          if (state.isOpen && ev.target === element && ev.detail >= 1 &&
+              Math.abs(ev.clientX - e.clientX) <= 5 && Math.abs(ev.clientY - e.clientY) <= 5) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            beginText(element);
+          }
+        };
+        window.addEventListener('click', second, true);
+        setTimeout(function() { window.removeEventListener('click', second, true); }, 500);
       }
     });
 
@@ -2607,6 +2634,16 @@
     titleBar.insertBefore(slot, selectMatchingBtn);
     titleBar.style.gap = '3px';
     panel.appendChild(createScopeBar());
+    var actions = panel.appendChild(ui.toolbar());
+    actions.style.cssText += ';height:30px;gap:6px';
+    ['Copy', 'Paste'].forEach(function(action) {
+      var button = actions.appendChild(ui.button(action + ' styles', function() {
+        styleClipboard(action === 'Copy' ? 'choose' : 'paste');
+      }));
+      button.style.height = '24px';
+      button.title = action + ' styles (Ctrl/Cmd+Alt+' + (action === 'Copy' ? 'C' : 'V') + ')';
+      button.dataset.styleClipboard = action;
+    });
     var ladder = ui.toolbar();
     ladder.dataset.widthLadder = '';
     ladder.style.cssText += 'display:none;height:auto;padding:4px 8px';
@@ -3525,6 +3562,7 @@
     setTimeout(function() {
       state.outsideClickHandler = function(e) {
         if (state.pinned) return;
+        if (extensions.text && extensions.text.active()) return;
         if (!state.panel) return;
         if (state.selecting) return;
         // Use composedPath() for constant-time "is event inside panel" check
@@ -3536,7 +3574,10 @@
         // toasts): only a press on the page is outside.
         if (isAgntUIEvent(e)) return;
         if (e.target.id && e.target.id.indexOf('__devtool') === 0) return;
-        close();
+        // Allow the second press to open the text overlay.
+        clearTimeout(outsideTimer);
+        if (e.detail === 0) close();
+        else outsideTimer = setTimeout(close, 500);
       };
       document.addEventListener('mousedown', state.outsideClickHandler, true);
     }, 0);
@@ -3566,8 +3607,24 @@
     return !!(page && typeof page.isAgntNode === 'function' && page.isAgntNode(target));
   }
 
+  var outsideTimer;
+  function beginText(el) {
+    clearTimeout(outsideTimer);
+    var panel = state.panel, selected = state.selectedElement;
+    loadExtension('text').then(function(api) {
+      if (state.isOpen && panel === state.panel && selected === state.selectedElement) api.open(el);
+    }, function() {});
+  }
+  window.addEventListener('dblclick', function(e) {
+    if (!state.isOpen || !state.panel || state.selecting || isAgntUIEvent(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    beginText(e.target);
+  }, true);
+
   // Remove the panel from the DOM and clean up listeners
   function hidePanel() {
+    clearTimeout(outsideTimer);
     window.removeEventListener('resize', resizePanel);
     if (state.panel && state.panel._launcherObserver) state.panel._launcherObserver.disconnect();
     layersOpen = false;
@@ -7606,11 +7663,22 @@
   var activeMoves = [];
   var moveChecks = new WeakMap();
 
-  function excludeStaleMoves() {
-    var stale = [];
+  function excludeStaleRequests() {
+    var stale = [], staleText = [];
     state.ledgers.forEach(function(ledger) {
+      var expected = ledger.element.firstChild;
+      var text = expected && expected.data;
       for (var i = ledger.requests.length - 1; i >= 0; i--) {
         var change = ledger.requests[i];
+        if (change.kind === 'text') {
+          if (extensions.text.matches(ledger.element, change, text)) {
+            text = change.original;
+          } else {
+            ledger.requests.splice(i, 1);
+            staleText.push(change);
+          }
+          continue;
+        }
         if (change.kind !== 'move') continue;
         var valid = moveChecks.get(change);
         if (valid && valid()) continue;
@@ -7619,6 +7687,13 @@
         endMovePreview(change);
       }
     });
+    if (staleText.length) {
+      state.history = state.history.filter(function(entry) {
+        return entry.kind !== 'text' || staleText.indexOf(entry.requests[0].change) < 0;
+      });
+      updateAttachButton();
+      showNotice('warning', 'Text not attached', 'The page changed the text or replaced the node. Edit the current text again.');
+    }
     if (!stale.length) return;
     state.history.forEach(function(entry) {
       if (entry.requests && stale.indexOf(entry.requests[0].change) >= 0) entry.stale = true;
@@ -7669,6 +7744,7 @@
       var item = items[i];
       var el = item.element;
       var ledger = getLedger(el, true);
+      if (item.change.kind === 'text' && !extensions.text.write(el, item.change, false)) return false;
       if (item.change.kind === 'move') {
         if (isElementLockedByFrame(el) || (state.frameClient && state.frameClient.active)) {
           showNotice('warning', 'Layout move', 'Close responsive editing before moving this element.');
@@ -7719,6 +7795,7 @@
     if (!ledger.requests) return;
     for (var i = ledger.requests.length - 1; i >= 0; i--) {
       var change = ledger.requests[i];
+      if (change.kind === 'text') extensions.text.write(ledger.element, change, true);
       if (change.kind === 'remove') restoreRemoval(ledger.element, change);
       if (change.kind === 'move' && activeMoves.length) restoreMoves(ledger.element);
     }
@@ -8658,6 +8735,10 @@
       if (entry.attached) warnUndoneOnPageOnly('The keyframes edit', entry);
       return true;
     }
+    if (entry.kind === 'text' && !extensions.text.write(entry.element, entry.requests[0].change, true)) {
+      state.history.push(entry);
+      return false;
+    }
     if (entry.requests) {
       for (var qi = 0; qi < entry.requests.length; qi++) {
         var item = entry.requests[qi];
@@ -9158,7 +9239,7 @@
         seenAt: entry.seenAt,
         gridParent: entry.gridParent,
         parentEditChild: entry.parentEditChild,
-        longhands: entry.longhands,
+        paste: entry.paste, longhands: entry.longhands,
         property: entry.property,
         scope: mScope,
         element: entry.element,
@@ -9222,7 +9303,13 @@
         showNotice('warning', 'Nothing redone', 'Redo skipped: the selection has changed.');
         return true;
       }
-      return queueRequests(r.requests, true);
+      if (r.kind === 'text' && (!isInSelection(r.element) || !extensions.text)) {
+        showNotice('warning', 'Nothing redone', 'Select the original text element first.');
+        return false;
+      }
+      if (queueRequests(r.requests, true)) return true;
+      state.redo.push(r);
+      return false;
     }
     if (r.kind === 'rule-edit') {
       var rWhy = '';
@@ -9310,7 +9397,14 @@
           queueMultiResize({ kind: r.dragKind, scope: mScope, items: r.items });
           if (state.selectedElement) notifyTransformMoved(state.selectedElement);
         } else {
-          if (r.longhands) {
+          if (r.paste) {
+            if (r.paste.targets.length !== state.selection.length ||
+                r.paste.targets.some(function(el) { return !isInSelection(el); })) {
+              showNotice('warning', 'Nothing redone', 'The paste selection changed.');
+              return false;
+            }
+            extensions.clipboard.paste(r.paste.edits);
+          } else if (r.longhands) {
             var edits = r.subs.filter(function(sub) { return sub.elementRef === r.element; });
             commitExtensionProperties(r.property, edits);
             if (state.activeShadowRefresh) state.activeShadowRefresh(r.property);
@@ -9439,9 +9533,26 @@
   }
   document.addEventListener('keydown', onSelectAllKey, true);
 
-  // Alt+Shift+I toggles Inspect from the page (matched by key position, so
-  // a Mac's Option character does not matter). A text field keeps the key.
+  function styleClipboard(action) {
+    var selection = getSelection(), scope = editScopeLabel();
+    loadExtension('clipboard').then(function(api) {
+      if (!state.isOpen || !state.panel) return;
+      if (state.selection.length !== selection.length || selection.some(function(el) { return !isInSelection(el); }) ||
+          scope !== editScopeLabel()) return showNotice('warning', 'Inspect', 'Selection or scope changed.');
+      api[action]();
+    }, function() {});
+  }
   function onInspectKey(e) {
+    if (state.isOpen && state.panel && !state.selecting && e.altKey && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+      var code = e.code || 'Key' + String(e.key).toUpperCase();
+      if (code === 'KeyC' || code === 'KeyV') {
+        e.preventDefault();
+        e.stopPropagation();
+        styleClipboard(code === 'KeyC' ? 'copy' : 'paste');
+        return;
+      }
+    }
+    // Match the key position because Option can change the character.
     if (!(e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyI')) return;
     var t = e.target;
     var tag = t && t.tagName ? t.tagName.toLowerCase() : '';
@@ -19023,7 +19134,10 @@
     if (el) {
       var initialGuard = runVisualOpenGuard(el, property, guardOpts);
       if (!initialGuard.ok) {
-        return buildGridTextFallbackRow(value, initialGuard.notice, onChange);
+        var raw = readVisualSourceValue(el, property);
+        var nested = /repeat\(\s*auto-(fit|fill)/i.test(raw) && initialGuard.reason === 'unparseable';
+        return buildGridTextFallbackRow(nested ? raw : value, nested ?
+          'Auto repeat cannot represent nested repeats or unsupported minmax bounds. Edit the CSS as text.' : initialGuard.notice, onChange);
       }
     } else if (!cssApi.parseTrackList(value)) {
       return buildGridTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
@@ -19170,7 +19284,17 @@
       if (ov.parentNode) ov.parentNode.removeChild(ov);
     }
 
+    var autoObserver, restoreAuto;
+    function stopAutoPreview() {
+      if (restoreAuto) {
+        restoreAuto();
+        input.value = input.title = lastApplied;
+      }
+      restoreAuto = null;
+    }
     function closeGridPopover(restoreFocus) {
+      stopAutoPreview();
+      if (autoObserver) autoObserver.disconnect();
       if (typeof activeDragCancel === 'function') {
         activeDragCancel();
         activeDragCancel = null;
@@ -19211,7 +19335,7 @@
         return;
       }
       currentModel = loadTracks(parsed);
-      lastApplied = cssApi.serialiseTrackList(parsed);
+      lastApplied = s0;
       input.value = lastApplied;
       input.title = lastApplied;
       if (typeof renderBodyFn === 'function') renderBodyFn();
@@ -19260,6 +19384,21 @@
       }
 
       currentModel = loadTracks(parsedInitial);
+      if (currentModel.items.some(function(it) { return typeof it.count === 'string'; })) {
+        if (!extensions.autorepeat) {
+          loadExtension('autorepeat').then(function() {
+            if (curEl === state.selectedElement && gridBtn.isConnected && !openPopover) openGridPopover();
+          }, function() {});
+          return;
+        }
+        var why = extensions.autorepeat.reason(currentModel);
+        var raw = guard ? guard.sourceValue : lastApplied;
+        lastApplied = input.value = input.title = raw;
+        if (why || raw !== extensions.autorepeat.emit(parsedInitial, raw)) {
+          downgradeToTextRow(why || 'Auto repeat cannot preserve this exact track spelling. Edit the CSS as text.');
+          return;
+        }
+      }
 
       var popover = document.createElement('div');
       popover.setAttribute('data-grid-editor', '1');
@@ -19270,6 +19409,15 @@
       var hdrActions = ui.popover(popover, property, closeGridPopover);
       var addBtn = hdrActions.appendChild(ui.button('+ Add track'));
       addBtn.setAttribute('data-grid-add', '1');
+      var autoBtn = hdrActions.appendChild(ui.button('Auto repeat', function() {
+        loadExtension('autorepeat').then(function(api) {
+          if (!popover.isConnected) return;
+          var next = withGridTrack(currentModel);
+          next.items[next.items.length - 1] = api.create();
+          commitModel(next, currentModel);
+        }, function() {});
+      }));
+      autoBtn.dataset.gridAutoAdd = '';
       addBtn.style.height = '24px';
       if (curEl && /grid$/.test(getComputedStyle(visualTarget(curEl)).display)) {
         var areas = gridAreasButton();
@@ -19344,8 +19492,16 @@
           restoreBeforeCommit();
         }
 
+        stopAutoPreview();
         var active = activeTracks(nextModel);
-        var out = cssApi.serialiseTrackList(active);
+        var reason = extensions.autorepeat && extensions.autorepeat.reason(active);
+        if (reason) {
+          showPopoverNotice(reason);
+          renderBody();
+          renderOverlay();
+          return false;
+        }
+        var out = extensions.autorepeat ? extensions.autorepeat.emit(active, lastApplied) : cssApi.serialiseTrackList(active);
 
         if (target) {
           var emitRes = runVisualEmitGuard(target, property, active, out, guardOpts);
@@ -19394,7 +19550,7 @@
         commitModel(next, prev);
       });
 
-      function buildSizeEditor(trackSize, allowFr, allowCompound, onSizeChange, dataPrefix) {
+      function buildSizeEditor(trackSize, allowFr, allowCompound, onSizeChange, dataPrefix, convertAuto) {
         var wrapEd = document.createElement('div');
         wrapEd.style.cssText = ui.row + 'flex-wrap:wrap;flex:1';
         var typeSel = document.createElement('select');
@@ -19405,6 +19561,7 @@
         if (allowFr) optsList.push('fr');
         optsList.push('auto', 'min-content', 'max-content');
         if (allowCompound) optsList.push('fit-content', 'minmax');
+        if (convertAuto && !autoBtn.disabled) optsList.push('Auto repeat');
         for (var oi = 0; oi < optsList.length; oi++) {
           var op = document.createElement('option');
           op.value = optsList[oi];
@@ -19414,6 +19571,13 @@
         }
         typeSel.addEventListener('change', function() {
           var nt = typeSel.value;
+          if (nt === 'Auto repeat') {
+            typeSel.value = trackSize.type;
+            loadExtension('autorepeat').then(function(api) {
+              if (typeSel.isConnected) convertAuto(api);
+            }, function() {});
+            return;
+          }
           if (nt === trackSize.type) return;
           onSizeChange(makeDefaultTrackSizeForType(nt));
         });
@@ -19524,6 +19688,7 @@
       function renderBody() {
         bodyEl.innerHTML = '';
 
+        autoBtn.disabled = currentModel.kind === 'subgrid' || currentModel.items.some(function(it) { return typeof it.count === 'string'; });
         if (currentModel.kind === 'subgrid') {
           addBtn.disabled = true;
           addBtn.style.display = 'none';
@@ -19554,7 +19719,7 @@
           (function(itemIdx) {
             var item = currentModel.items[itemIdx];
             var card = bodyEl.appendChild(ui.layerCard({
-              title: item.kind === 'track' ? 'Track ' + (itemIdx + 1) : 'Repeat × ' + item.count,
+              title: item.kind === 'track' ? 'Track ' + (itemIdx + 1) : typeof item.count === 'string' ? 'Auto repeat' : 'Repeat × ' + item.count,
               on: !item.off,
               grip: { index: itemIdx, count: currentModel.items.length, move: function(from, to) {
                 var next = cloneTrackModel(currentModel);
@@ -19599,7 +19764,11 @@
                 var next = cloneTrackModel(currentModel);
                 next.items[itemIdx].track = newSize;
                 commitModel(next, prev);
-              }, 'data-grid-track'));
+              }, 'data-grid-track', function(api) {
+                var next = cloneTrackModel(currentModel);
+                next.items[itemIdx] = api.create(next.items[itemIdx]);
+                commitModel(next, currentModel);
+              }));
 
               trackRow.appendChild(ctrlRow);
               expCursor++;
@@ -19620,7 +19789,31 @@
                 }, card
               ));
 
-              if (typeof item.count === 'number' && expInfo.expandable) {
+              if (typeof item.count === 'string') {
+                var modelFor = function(mode, size) {
+                  var next = cloneTrackModel(currentModel);
+                  next.items[itemIdx].count = mode;
+                  next.items[itemIdx].tracks[0].track = size;
+                  return next;
+                };
+                extensions.autorepeat.card(repBox, item, buildSizeEditor, function(mode, size) {
+                  commitModel(modelFor(mode, size), currentModel);
+                }, function(mode, size) {
+                  stopAutoPreview();
+                  input.value = lastApplied;
+                  if (mode && !item.off) {
+                    var model = activeTracks(modelFor(mode, size));
+                    var out = extensions.autorepeat.emit(model, lastApplied);
+                    var check = runVisualEmitGuard(curEl, property, model, out, guardOpts);
+                    showPopoverNotice(check.notice);
+                    if (check.ok) {
+                      restoreAuto = capturePreviewStateFor(property);
+                      previewLiveProp(property, out);
+                    }
+                  }
+                  renderOverlay();
+                });
+              } else if (expInfo.expandable) {
                 var totalInst = item.count * item.tracks.length;
                 var shownInst = Math.min(totalInst, GRID_OVERLAY_MAX_TRACKS);
                 var repBaseExp = expCursor;
@@ -19659,7 +19852,7 @@
                 }
                 expCursor += totalInst;
               } else {
-                // auto-fill / auto-fit: edit template tracks in the list (keeps repeat)
+                // Fixed repeat beside an auto repeat.
                 for (var sbi = 0; sbi < item.tracks.length; sbi++) {
                   (function(subIdx) {
                     var subRow = document.createElement('div');
@@ -19774,6 +19967,12 @@
             ') does not match resolved explicit tracks (' + resolved.length + ')';
         }
 
+        if (expanded.reason === 'auto-repeat' && resolved && !isWidthScopeInactive()) {
+          currentModel.items.forEach(function(it) {
+            if (typeof it.count === 'string' && !it.off)
+              overlayNotice = it.count + ' · ' + resolved.length + (resolved.length === 1 ? ' track' : ' tracks') + ' at this width';
+          });
+        }
         if (resolved && resolved.length > 0) {
           totalTracks = resolved.length;
         } else if (expanded.expandable) {
@@ -20130,6 +20329,10 @@
 
       placeMenu(gridBtn, popover, hostPanel || state.panel);
       gridPanel(popover, function() { return gridOverlay; });
+      if (curEl && window.ResizeObserver) {
+        autoObserver = new ResizeObserver(function() { if (openPopover === popover) renderOverlay(); });
+        autoObserver.observe(visualTarget(curEl));
+      }
 
       if (window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.push('style-editor-grid-editor', function() {
@@ -20277,7 +20480,7 @@
     }
 
     // 3. Color values -> ColorPicker
-    if (detectColorFormat(v)) {
+    if (detectColorFormat(v) || /^oklch\(/i.test(v)) {
       return { type: 'color', config: { format: detectColorFormat(v) } };
     }
 
@@ -20355,7 +20558,25 @@
       case 'multivalue':
         return MultiValueInput(property, value, onChange);
       case 'color':
-        return ColorPicker(value, onChange);
+        var authored = state.selectedElement && readVisualSourceValue(state.selectedElement, property) || value;
+        var picker;
+        if (/^(oklch|hsla?)\(/i.test(authored) || !parseColor(value) ||
+            state.selectedElement && /hsla?\(/i.test(getLedger(state.selectedElement, true).authoredInline) && /^rgb/.test(authored)) {
+          picker = document.createElement('div');
+          picker.style.cssText = ui.row + 'width:100%';
+          picker.appendChild(ui.colorButton(authored, function() { models.click(); }));
+        } else {
+          picker = ColorPicker(value, onChange);
+        }
+        var models = ui.button('Mix', function() {
+          loadExtension('colour').then(function(api) {
+            if (models.isConnected) api.open(models, property, onChange);
+          }, function() {});
+        });
+        models.dataset.colourModels = '';
+        models.title = 'Hex/RGB, HSL, OKLCH and contrast';
+        (picker.querySelector('[data-color-main-row]') || picker).appendChild(models);
+        return picker;
       case 'numeric':
         return NumericSlider(property, detected.config.value, detected.config.unit, onChange);
       case 'text':
@@ -20738,7 +20959,7 @@
     }
     if (extensions.keyframes) extensions.keyframes.resetAll();
     restoreMoves();
-    state.history = state.history.filter(function(entry) { return !(entry.requests && entry.kind === 'move'); });
+    state.history = state.history.filter(function(entry) { return !(entry.requests && (entry.kind === 'move' || entry.kind === 'text' && !entry.attached)); });
     var ledgersToReset = state.ledgers.length > 0 ? state.ledgers : [{
       element: state.selectedElement,
       changes: state.changes,
@@ -21908,7 +22129,7 @@
         }
         // Repeated moves can have identical endpoints with a different
         // intervening move. Keep every drop in the attachment.
-        var key = ch.kind === 'move' ? 'move:' + li + ':' + ci : changeGroupKey(ch);
+        var key = ch.kind === 'move' || ch.kind === 'text' ? 'request:' + li + ':' + ci : changeGroupKey(ch);
         // Unresolved mappings may differ even for identical computed values.
         if (ch.sourceMap && ch.sourceMap.reason === loadingReason) key += ':' + li;
         var grp = groupByKey[key];
@@ -22150,7 +22371,7 @@
 
   // Build and return a style-edit (or style-rule-edit) attachment from current changes
   function attachChanges() {
-    excludeStaleMoves();
+    excludeStaleRequests();
     if (totalPendingChanges() === 0) {
       return null;
     }
@@ -22190,7 +22411,7 @@
       return;
     }
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
-    excludeStaleMoves();
+    excludeStaleRequests();
     // Revalidate pending rule edits at Attach; any invalidated rule converts
     // immediately to per-element changes and is included below.
     if (hasUnattachedRuleEdits()) {

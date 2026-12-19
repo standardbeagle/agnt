@@ -3332,7 +3332,7 @@
             if (result.stats.totalIssues === 0) {
               return '[' + (result.grade || 'A') + '] No accessibility issues found across ' + (result.stats.rulesChecked || result.stats.passed || 0) + ' checks.';
             }
-            return '[' + (result.grade || '?') + '] ' + criticalCount + ' critical accessibility error' + (criticalCount !== 1 ? 's' : '') + ' found' + (otherCount > 0 ? ': ' + otherCount + ' ' + Object.keys(result.raw?.issuesByType || {}).slice(0, 3).join(', ') : '') + '.';
+            return '[' + (result.grade || '?') + '] ' + criticalCount + ' critical accessibility error' + (criticalCount !== 1 ? 's' : '') + ' found' + (otherCount > 0 ? ': ' + otherCount + ' ' + Object.keys((result.raw && result.raw.issuesByType) || {}).slice(0, 3).join(', ') : '') + '.';
           }
           // Legacy format
           return '[' + (result.grade || '?') + '] ' + result.stats.errors + ' errors, ' + result.stats.warnings + ' warnings';
@@ -4125,9 +4125,18 @@
     var widths = widthLines(lines);
     var n = d.elements && d.elements.length || 1;
     var subject = n > 1 ? 'these ' + n + ' elements' : 'this element';
+    function quoteText(value) {
+      return JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    }
     var seChanges = d.changes || [];
     for (var sci = 0; sci < seChanges.length; sci++) {
       var sc = seChanges[sci];
+      if (sc.kind === 'text' || sc.property === 'text' && sc.kind === 'revert') {
+        lines.push('  text: ' + quoteText(sc.original) + ' → ' + quoteText(sc.current));
+        lines.push('    Find ' + quoteText(sc.original) + ' in the source for this element.');
+        lines.push("    rule: text node in the markup");
+        continue;
+      }
       var scope = sc.scope || 'inline';
       var how = sc.resize === 'move' ? ', moved with the drag handle' : (sc.resize ? ', resized with the handles' : '');
       var suffix = sc.property === 'dom-position' ? '' : ' (' + (scope === 'inline' ? 'base style' : scope) + ')';

@@ -150,6 +150,10 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       var authored = src.via && src._rule ? src._rule.style.getPropertyValue(prop) : src.value;
       var axis = tracks(authored || 'none', map.counts[i]);
       if (!axis || src.unreadable || (src.via && !authored)) {
+        if (/repeat\(\s*auto-(fill|fit)/i.test(authored)) {
+          ctx.error = 'Auto repeat makes line numbers width-dependent. Cannot verify explicit ' + name + ' for placement.';
+          return;
+        }
         ctx.error = 'Cannot verify the explicit ' + name + '. Edit the placement as text.';
         return;
       }

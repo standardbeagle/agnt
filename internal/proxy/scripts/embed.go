@@ -227,6 +227,18 @@ var (
 	//go:embed style-editor-ext-grid-place.js
 	styleEditorGridPlaceJS string
 
+	//go:embed style-editor-ext-text.js
+	styleEditorTextJS string
+
+	//go:embed style-editor-ext-clipboard.js
+	styleEditorClipboardJS string
+
+	//go:embed style-editor-ext-colour.js
+	styleEditorColourJS string
+
+	//go:embed style-editor-ext-autorepeat.js
+	styleEditorAutorepeatJS string
+
 	//go:embed override-store.js
 	overrideStoreJS string
 
@@ -965,6 +977,10 @@ var styleEditorExtensions = map[string]string{
 	"clip":        styleEditorClipJS,
 	"effects":     styleEditorEffectsJS,
 	"grid-areas":  styleEditorGridAreasJS,
+	"text":        styleEditorTextJS,
+	"clipboard":   styleEditorClipboardJS,
+	"colour":      styleEditorColourJS,
+	"autorepeat":  styleEditorAutorepeatJS,
 	"grid-place":  styleEditorGridPlaceJS,
 	"keyframes":   styleEditorKeyframesJS,
 	"layout":      styleEditorLayoutJS,

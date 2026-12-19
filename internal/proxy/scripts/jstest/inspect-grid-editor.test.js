@@ -8,7 +8,7 @@
 // and open/emit guards including probe misread (minmax(0, 1fr) vs 1fr).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { shipped, loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -661,6 +661,7 @@ describe('E4: RTL mirroring, count mismatch, auto-fill, subgrid, and 48-track ca
   it('keeps repeat(auto-fill, ...) read-only on page but editable in the list, shows subgrid read-only, and caps overlay at 48 tracks', async () => {
     const t = await boot();
 
+    t.win.eval(shipped("style-editor-ext-autorepeat.js"));
     // 1. auto-fill: read-only overlay, editable in list
     const elAf = t.el('autoFill');
     stubResolvedTracks(t.win, elAf, 'grid-template-columns', 'repeat(auto-fill, minmax(100px, 1fr))', '100px 100px 100px 100px');
@@ -669,9 +670,16 @@ describe('E4: RTL mirroring, count mismatch, auto-fill, subgrid, and 48-track ca
     press(t.win, t.gridBtn());
     expect(t.overlay().getAttribute('data-grid-overlay-readonly')).toBe('1');
     const minVal = t.popover().querySelector('[data-grid-track-min-value]');
+    expect(t.overlay().textContent).toContain('auto-fill · 4 tracks at this width');
     minVal.value = '150';
+    minVal.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+    expect(elAf.style.gridTemplateColumns).toContain('150px');
+    expect(t.se.getChanges()).toHaveLength(0);
     minVal.dispatchEvent(new t.win.Event('change', { bubbles: true }));
     expect(elAf.style.getPropertyValue('grid-template-columns')).toBe('repeat(auto-fill, minmax(150px, 1fr))');
+
+    t.popover().querySelector('[data-auto-repeat] button:last-child').click();
+    expect(elAf.style.gridTemplateColumns).toBe('repeat(auto-fit, minmax(150px, 1fr))');
 
     // 2. subgrid: shown, not editable
     t.se.close();

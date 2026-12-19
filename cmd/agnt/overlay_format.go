@@ -1410,6 +1410,17 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			scope = "inline"
 		}
 		how := ""
+		if ch.Kind == "text" || ch.Kind == "revert" && ch.Property == "text" {
+			quote := func(value string) string {
+				var buf strings.Builder
+				enc := json.NewEncoder(&buf)
+				enc.SetEscapeHTML(false)
+				_ = enc.Encode(value)
+				return strings.TrimSuffix(buf.String(), "\n")
+			}
+			fmt.Fprintf(&b, "  text: %s → %s\n    Find %s in the source for this element.\n    rule: text node in the markup\n", quote(ch.Original), quote(ch.Current), quote(ch.Original))
+			continue
+		}
 		switch ch.Resize {
 		case "move":
 			how = ", moved with the drag handle"

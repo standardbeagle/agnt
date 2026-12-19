@@ -1126,6 +1126,10 @@ func TestFormatStyleEdit_MoveGolden(t *testing.T) {
 	testStyleEditGolden(t, "move-unpreviewed")
 }
 
+func TestFormatStyleEdit_TextGolden(t *testing.T) {
+	testStyleEditGolden(t, "text-edit")
+}
+
 func TestFormatStyleEditRuleLineForEveryChange(t *testing.T) {
 	for _, src := range []*styleSource{nil, {}, {None: true}, {Unreadable: 1}, {Selector: "the element's style attribute", Value: "8px"}} {
 		ch := styleChange{Property: "padding", Original: "8px", Current: "12px", Source: src}

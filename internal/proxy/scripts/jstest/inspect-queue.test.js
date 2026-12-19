@@ -160,6 +160,20 @@ async function reselectTo(t, id) {
 // Every edit kind: how to make it, the property and scope it lands in, the
 // value, and how to read whether the page shows it.
 const KINDS = [
+  {
+    name: 'text', prop: 'text', scope: 'inline', value: 'New copy', noRow: 'in-place editor',
+    async setup(t) {
+      t.win.eval(shipped('style-editor-ext-text.js'));
+      t.el('a').dispatchEvent(new t.win.MouseEvent('dblclick', { bubbles: true }));
+      await tick();
+    },
+    make(t) {
+      const box = t.root.querySelector('[data-text-editor]');
+      box.textContent = 'New copy';
+      box.dispatchEvent(new t.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    },
+    shows: t => t.el('a').textContent === 'New copy',
+  },
   ...[false, true].map(shared => ({
     name: 'keyframes ' + (shared ? 'fork' : 'in place'), keyframes: true, value: '0%: opacity 1 → 0.6',
     beforeOpen(t) {
