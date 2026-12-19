@@ -29,7 +29,10 @@ title: Edit one element
 
 ## Quick palette and fields
 
-Drag the palette grip to pin it. Double-click the grip for automatic placement.
+Scroll sideways in the row under **Scope** for more quick controls. Choose
+**Float** to move the palette beside the selection. Drag its grip to pin it.
+Double-click the grip for automatic placement. Choose **Float** again to
+return the palette to the panel. Inspect remembers the setting.
 Escape collapses an expanded pill. A checkerboard means transparent fill.
 For a gradient, open **Background** in the panel. Line height shows `normal`
 until you enter a number.

@@ -7,3 +7,12 @@ style-edit: #c1
   opacity: 1 → 0.5 (@container card (min-width: 400px) · ::before)
     applies: write it in a ::before rule inside @container card (min-width: 400px) for this element
     rule: .card::before in /styles.css (inside @container card (min-width: 400px)) sets opacity: 1
+  padding: 4px → 20px (:hover:focus-visible)
+    applies: only :hover:focus-visible; write it in a :hover:focus-visible rule for this element, leaving the base rule alone
+    rule: .card:hover:focus-visible in /styles.css sets padding: 4px
+  padding: 4px → 20px (:focus-within:hover::after)
+    applies: only the :focus-within:hover::after pseudo-element; write it in a :focus-within:hover::after rule for this element
+    rule: .card:focus-within:hover::after in /styles.css sets padding: 4px
+  padding: 4px → 20px (@media (min-width: 1024px) · :hover:focus-visible::before)
+    applies: write it in a :hover:focus-visible::before rule inside @media (min-width: 1024px) for this element
+    rule: .card:hover:focus-visible::before in /styles.css sets padding: 4px

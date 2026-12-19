@@ -122,6 +122,8 @@ func TestE2E_Inspect_PaletteClearOfSiblingCards(t *testing.T) {
 		  if (cw.__devtool_style_editor.isOpen()) cw.__devtool_style_editor.close();
 		  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:1040, y:20, w:380}));
 		  cw.__devtool_style_editor.open(__i.page(%q));
+          if (__i.panel().querySelector('[data-palette-home] #__devtool-palette'))
+            __i.panel().querySelector('[data-palette-float]').click();
 		})()`, id), nil), cdp.Poll(`!!__i.croot().querySelector('#__devtool-palette')`, nil)))
 		var covered []string
 		evalJSON(ctx, t, fmt.Sprintf(`var target = __i.page(%q), doc = target.ownerDocument;
@@ -186,6 +188,11 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		}
 	}
 
+	reopen("grid")
+	shot("quick-home")
+	run("__i.panel().querySelector('[data-palette-float]').click()")
+	shot("quick-floating")
+	run("__i.panel().querySelector('[data-palette-float]').click()")
 	openRow("title", "font-family", "[data-font-button]", "[data-font-picker]")
 	var clipped []string
 	evalJSON(ctx, t, `var inputs = __i.croot().querySelectorAll('#__devtool-palette input');

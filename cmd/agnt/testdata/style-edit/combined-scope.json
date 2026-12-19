@@ -26,6 +26,39 @@
         "container": "@container card (min-width: 400px)",
         "value": "1"
       }
+    },
+    {
+      "property": "padding",
+      "scope": ":hover:focus-visible",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card:hover:focus-visible",
+        "sheet": "/styles.css",
+        "value": "4px"
+      }
+    },
+    {
+      "property": "padding",
+      "scope": ":focus-within:hover::after",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card:focus-within:hover::after",
+        "sheet": "/styles.css",
+        "value": "4px"
+      }
+    },
+    {
+      "property": "padding",
+      "scope": "@media (min-width: 1024px) · :hover:focus-visible::before",
+      "original": "4px",
+      "current": "20px",
+      "source": {
+        "selector": ".card:hover:focus-visible::before",
+        "sheet": "/styles.css",
+        "value": "4px"
+      }
     }
   ]
 }

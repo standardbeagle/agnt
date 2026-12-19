@@ -417,6 +417,7 @@ it('anchors the outline, grip, palette, handles and box model to the visible cop
   };
   const frame = () => new Promise(resolve => win.requestAnimationFrame(resolve));
   se.open(a);
+  root.querySelector('[data-palette-float]').click();
   const layout = await se._loadExtension('layout');
   await frame();
   expect(layout.move(a, el('list'), null)).toBe(true);

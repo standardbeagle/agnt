@@ -374,7 +374,7 @@
       return [snapshot(node), snapshot(node, '::before'), snapshot(node, '::after')];
     }
 
-    function checkClass(edits, rules) {
+    function checkClass(edits, rules, stopped) {
       var states = [];
       edits.forEach(function(edit) {
         var part = host.scopeState(edit.ch.scope);
@@ -383,13 +383,15 @@
       });
       // Distinct forced states cannot be rendered simultaneously. Each sees
       // the same complete set of class changes.
-      function compareAll() {
-        for (var i = 0; i < states.length; i++) {
-          var mismatch = compareClasses(edits, rules, states[i]);
-          if (mismatch) return mismatch;
-        }
-        return null;
+      var index = 0;
+      function next(mismatch) {
+        if (mismatch || index === states.length) return mismatch;
+        return then(compareClasses(edits, rules, states[index++], stopped), next);
       }
+      return next();
+    }
+
+    function withPausedAnimations(compareAll) {
       if (!document.getAnimations) return compareAll();
 
       var saved = [], result, failed = false;
@@ -420,14 +422,14 @@
       return failed ? miss('the page is animating here; edit again when it settles') : result;
     }
 
-    function compareClasses(edits, rules, pseudo) {
+    function compareClasses(edits, rules, pseudo, stopped) {
       var firstEdit = edits[0], ch = firstEdit.ch, from = firstEdit.from, to = firstEdit.to;
       var prop = ch.property, scope = ch.scope, combined = edits.length > 1;
       var el = firstEdit.el, targets = new Map(), omissions = new Map(), touched = new Set(['all']);
       edits.forEach(function(edit) {
         var node = edit.el, change = edit.ch, key = change.property;
         if (!targets.has(node)) targets.set(node, {
-          classes: node.getAttribute('class'), edits: [], props: [],
+          classes: node.getAttribute('class'), style: node.getAttribute('style'), edits: [], props: [],
           force: node.getAttribute(host.forceAttribute), oid: node.getAttribute(host.oidAttribute)
         });
         var target = targets.get(node);
@@ -464,7 +466,7 @@
           if (sibling) truncated.push(node);
         });
       });
-      if (union.size > 200) return miss('this comparison covers ' + union.size + ' nodes; Inspect can check at most 200');
+      if (union.size > 1000) return miss('this comparison covers ' + union.size + ' nodes; Inspect can check at most 1000');
       var nodes = Array.from(union);
       var actionTogether = targets.size > 1 ? 'the combined class changes' : 'the class changes for this element together';
 
@@ -522,100 +524,124 @@
         var risk = beyondLimit(truncated[t]);
         if (risk) return risk;
       }
-      if (!document.getAnimations && nodes.some(function(node) {
-        return node.getAnimations && node.getAnimations().some(function(anim) {
-          return anim.playState === 'running' || anim.pending;
-        });
-      })) return miss('the page is animating here; edit again when it settles');
-
-      // Preserve the exact inline declaration, including shorthand order and priority.
-      var paused = nodes.filter(function(node) {
-        return window.getComputedStyle(node).getPropertyValue('transition-property').split(',').some(function(k) {
-          return touched.has(k.trim());
-        });
-      }).map(function(node) { return { node: node, style: node.getAttribute('style') }; });
-      var forced, previous;
-      function forcedCSS() {
-        var css = '';
+      // No temporary classes, overrides or paused animations cross a paint.
+      var offset = 0;
+      function step() {
+        if (stopped && stopped()) return miss('mapping stopped');
+        var changed = false;
         targets.forEach(function(target, node) {
-          if (target.edits.some(function(edit) { return edit.ch.scope === pseudo; })) css += host.hoverCss(node, pseudo);
+          if (!node.isConnected || node.getAttribute('class') !== target.classes || node.getAttribute('style') !== target.style ||
+              node.getAttribute(host.forceAttribute) !== target.force) changed = true;
         });
-        return css;
+        if (changed) return miss('the element changed during class comparison');
+        var slice = nodes.slice(offset, offset + 16);
+        var result = withPausedAnimations(function() { return compareBatch(slice); });
+        offset += slice.length;
+        if (result || offset >= nodes.length) return result;
+        return new Promise(function(resolve) { window.requestAnimationFrame(resolve); }).then(step);
       }
-      try {
-        paused.forEach(function(saved) {
-          saved.node.style.setProperty('transition-property', 'none', 'important');
-        });
-        targets.forEach(function(target, node) { target.inline = node.getAttribute('style'); });
-        if (pseudo) {
+      return step();
+
+      function compareBatch(nodes) {
+        if (!document.getAnimations && nodes.some(function(node) {
+          return node.getAnimations && node.getAnimations().some(function(anim) {
+            return anim.playState === 'running' || anim.pending;
+          });
+        })) return miss('the page is animating here; edit again when it settles');
+
+        // Preserve the exact inline declaration, including shorthand order and priority.
+        // The class targets change on every pass, even while checking a
+        // later slice of descendants. Keep their transitions off too.
+        var affected = new Set(nodes);
+        targets.forEach(function(target, node) { affected.add(node); });
+        var paused = Array.from(affected).filter(function(node) {
+          return window.getComputedStyle(node).getPropertyValue('transition-property').split(',').some(function(k) {
+            return touched.has(k.trim());
+          });
+        }).map(function(node) { return { node: node, style: node.getAttribute('style') }; });
+        var forced, previous;
+        function forcedCSS() {
+          var css = '';
           targets.forEach(function(target, node) {
-            if (target.edits.some(function(edit) { return edit.ch.scope === pseudo; })) {
-              node.setAttribute(host.forceAttribute, host.forceToken(pseudo));
-            }
+            if (target.edits.some(function(edit) { return edit.ch.scope === pseudo; })) css += host.hoverCss(node, pseudo);
           });
-          forced = document.getElementById('__devtool_forced_state');
-          if (forced) previous = forced.textContent;
-          else {
-            forced = document.createElement('style');
-            forced.id = '__devtool_forced_state';
-            document.head.insertBefore(forced, document.getElementById('__devtool_scoped_edits'));
-          }
-          forced.textContent = forcedCSS();
+          return css;
         }
-        var checks = classAttributeChecks(rules, nodes);
-        var before = nodes.map(snapshotNode);
-        if (omissions.size) host.flushScoped(omissions);
-        targets.forEach(function(target, node) {
-          target.props.forEach(function(key) {
-            node.style.removeProperty(key);
-            (host.longhands[key] || []).forEach(function(k) { node.style.removeProperty(k); });
+        try {
+          paused.forEach(function(saved) {
+            saved.node.style.setProperty('transition-property', 'none', 'important');
           });
-        });
-        for (var n = 0; n < edits.length; n++) {
-          var edit = edits[n];
-          if (!edit.from) edit.el.classList.add(edit.to);
-          else if (!edit.el.classList.replace(edit.from, edit.to)) return miss('the authored rule changed or is unavailable');
-        }
-        if (pseudo) forced.textContent = forcedCSS();
-        var conflicts = checks.filter(function(check) {
-          return nodes.some(function(node, i) {
-            return check.before[i] !== matchesClassSelector(node, check.hostSelector);
-          });
-        });
-        // Prefer the actual computed difference for a joint failure.
-        if (combined || !conflicts.length) {
-          for (var i = 0; i < nodes.length; i++) {
-            var after = snapshotNode(nodes[i]);
-            for (var j = 0; j < after.length; j++) {
-              var mismatch = compareStyles(nodes[i], before[i][j], after[j], ['', '::before', '::after'][j]);
-              if (mismatch) return mismatch;
-            }
-          }
-        }
-        if (conflicts.length) {
-          var first = conflicts[0];
-          if (combined) return miss(actionTogether + ' would change which nodes match ' + first.selector);
-          return miss((from && first.before.some(Boolean) ? from : to) + ' is also matched by ' + first.selector +
-            (conflicts.length > 1 ? ' (and ' + (conflicts.length - 1) + ' more)' : '') +
-            (from ? '; swapping would change that rule too' : '; adding it could change more than ' + prop));
-        }
-      } finally {
-        targets.forEach(function(target, node) {
-          restore(node, 'class', target.classes);
-          if (target.props.length && target.inline !== undefined) restore(node, 'style', target.inline);
+          targets.forEach(function(target, node) { target.inline = node.getAttribute('style'); });
           if (pseudo) {
-            restore(node, host.forceAttribute, target.force);
-            restore(node, host.oidAttribute, target.oid);
+            targets.forEach(function(target, node) {
+              if (target.edits.some(function(edit) { return edit.ch.scope === pseudo; })) {
+                node.setAttribute(host.forceAttribute, host.forceToken(pseudo));
+              }
+            });
+            forced = document.getElementById('__devtool_forced_state');
+            if (forced) previous = forced.textContent;
+            else {
+              forced = document.createElement('style');
+              forced.id = '__devtool_forced_state';
+              document.head.insertBefore(forced, document.getElementById('__devtool_scoped_edits'));
+            }
+            forced.textContent = forcedCSS();
           }
-        });
-        if (omissions.size) host.flushScoped();
-        if (pseudo) {
-          if (forced && previous === undefined) forced.remove();
-          else if (forced) forced.textContent = previous;
+          var checks = classAttributeChecks(rules, nodes);
+          var before = nodes.map(snapshotNode);
+          if (omissions.size) host.flushScoped(omissions);
+          targets.forEach(function(target, node) {
+            target.props.forEach(function(key) {
+              node.style.removeProperty(key);
+              (host.longhands[key] || []).forEach(function(k) { node.style.removeProperty(k); });
+            });
+          });
+          for (var n = 0; n < edits.length; n++) {
+            var edit = edits[n];
+            if (!edit.from) edit.el.classList.add(edit.to);
+            else if (!edit.el.classList.replace(edit.from, edit.to)) return miss('the authored rule changed or is unavailable');
+          }
+          if (pseudo) forced.textContent = forcedCSS();
+          var conflicts = checks.filter(function(check) {
+            return nodes.some(function(node, i) {
+              return check.before[i] !== matchesClassSelector(node, check.hostSelector);
+            });
+          });
+          // Prefer the actual computed difference for a joint failure.
+          if (combined || !conflicts.length) {
+            for (var i = 0; i < nodes.length; i++) {
+              var after = snapshotNode(nodes[i]);
+              for (var j = 0; j < after.length; j++) {
+                var mismatch = compareStyles(nodes[i], before[i][j], after[j], ['', '::before', '::after'][j]);
+                if (mismatch) return mismatch;
+              }
+            }
+          }
+          if (conflicts.length) {
+            var first = conflicts[0];
+            if (combined) return miss(actionTogether + ' would change which nodes match ' + first.selector);
+            return miss((from && first.before.some(Boolean) ? from : to) + ' is also matched by ' + first.selector +
+              (conflicts.length > 1 ? ' (and ' + (conflicts.length - 1) + ' more)' : '') +
+              (from ? '; swapping would change that rule too' : '; adding it could change more than ' + prop));
+          }
+        } finally {
+          targets.forEach(function(target, node) {
+            restore(node, 'class', target.classes);
+            if (target.props.length && target.inline !== undefined) restore(node, 'style', target.inline);
+            if (pseudo) {
+              restore(node, host.forceAttribute, target.force);
+              restore(node, host.oidAttribute, target.oid);
+            }
+          });
+          if (omissions.size) host.flushScoped();
+          if (pseudo) {
+            if (forced && previous === undefined) forced.remove();
+            else if (forced) forced.textContent = previous;
+          }
+          // Flush restored styles before transitions resume in this same task.
+          void document.documentElement.offsetWidth;
+          paused.forEach(function(saved) { restore(saved.node, 'style', saved.style); });
         }
-        // Flush restored styles before transitions resume in this same task.
-        void document.documentElement.offsetWidth;
-        paused.forEach(function(saved) { restore(saved.node, 'style', saved.style); });
       }
     }
 
@@ -683,7 +709,7 @@
 
     var unprovenLayer = 'the utilities layer alone does not identify the generator';
 
-    function batch(attaching) {
+    function batch(attaching, stopped, progress) {
       var groups = new Map();
       var scan = host.scanUtilities();
       var rules = scan.rules, byRule = scan.byRule, sheets = scan.sheets, locations = new Map();
@@ -801,23 +827,18 @@
           }
           var edit = { el: el, ch: ch, from: name, to: target.name, slot: slot,
             styles: from ? [from.rule.style, target.ctx.rule.style] : [target.ctx.rule.style] };
-          if (!attaching || !slot) {
-            var mismatch = checkClass([edit], rules);
-            if (mismatch) return mismatch;
-          }
+
           var result = { kind: from ? 'class-swap' : 'class-add', framework: 'tailwind',
             classes: Array.prototype.slice.call(el.classList), value: target.value };
           if (from) { result.from = name; result.to = target.name; }
           else { result.add = target.name; result.reason = 'no class sets ' + prop; }
           // Each mapping pass owns its slots. Keep Attach pending until
           // every candidate for this element can be tried together.
-          if (slot) {
-            edit.result = result;
-            if (!groups.has(el)) groups.set(el, []);
-            groups.get(el).push(edit);
-            if (attaching) return miss(slot.reason);
-          }
-          return result;
+          if (!slot) return then(checkClass([edit], rules, stopped), function(error) { return error || result; });
+          edit.result = result;
+          if (!groups.has(el)) groups.set(el, []);
+          groups.get(el).push(edit);
+          return miss(slot.reason);
         }
         return pending.some(function(m) { return m && m.then; }) ? Promise.all(pending).then(choose) : choose(pending);
       }
@@ -896,27 +917,37 @@
       }
       mapper.prove = function() {
         function prove(edits) {
-          try { return checkClass(edits, rules); }
-          catch (err) { return failed(err); }
+          try {
+            var result = checkClass(edits, rules, stopped);
+            return result && result.then ? result.catch(failed) : result;
+          } catch (err) { return failed(err); }
         }
-        var joint;
+        var joint, names = [], queue = Array.from(groups.values());
         if (attaching && groups.size > 1) {
-          var all = [], names = [];
+          var all = [];
           groups.forEach(function(edits, el) {
             names.push(el.id ? '#' + el.id : host.safeGenerateSelector(el));
             all = all.concat(edits);
           });
           joint = prove(all);
-          if (joint) joint = miss('Checking class changes together on ' + names.join(', ') + ': ' + joint.reason);
         }
-        groups.forEach(function(edits) {
-          if (!attaching && edits.length === 1) return;
-          var mismatch = joint || prove(edits);
-          edits.forEach(function(edit) {
-            var slot = edit.slot;
-            Object.keys(slot).forEach(function(key) { delete slot[key]; });
-            Object.assign(slot, mismatch || edit.result);
-          });
+        return then(joint, function(error) {
+          if (error) error = miss('Checking class changes together on ' + names.join(', ') + ': ' + error.reason);
+          function next() {
+            if (!queue.length || (stopped && stopped())) return;
+            var edits = queue.shift();
+            return then(error || prove(edits), function(mismatch) {
+              if (stopped && stopped()) return;
+              edits.forEach(function(edit) {
+                var slot = edit.slot;
+                Object.keys(slot).forEach(function(key) { delete slot[key]; });
+                Object.assign(slot, mismatch || edit.result);
+              });
+              if (progress) progress();
+              return next();
+            });
+          }
+          return next();
         });
       };
       return mapper;

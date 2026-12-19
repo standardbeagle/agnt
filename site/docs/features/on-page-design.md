@@ -30,7 +30,7 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Inspect looks for clear space within 160px of the selection. If nearby text, cards, controls or media would be covered, a **Quick** button docks above the panel or in its title bar. The whole palette hides while a sheet is open. Hover, focus or click the button to open the palette over the panel. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
+| Quick palette | Find the quick controls in the row under **Scope**. Scroll sideways for more. Choose **Float** to put them beside your selection. If there’s no clear space, open **Quick** above the panel or in its title bar. Choose **Float** again to return the controls to the panel. Inspect remembers your choice. The palette hides while a sheet is open. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. Small elements and list items show just the corners. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the pointer in a box in the title bar) picks another element.
@@ -77,6 +77,13 @@ or scroll the page to make space.
 For the quick palette, fields and tokens, see [Edit one element](on-page-design/element.md).
 
 ### Panel and editor sheets
+
+Use **Scope** to select several states on the same element. For example,
+choose **Hover** and **Keyboard focus** to preview `:hover:focus-visible`.
+Choose a state again to remove it. You can add one width or container
+condition and finish with `::before` or `::after`. Inspect looks for a rule
+with that exact combination. If the states cannot apply together, Inspect
+explains why and keeps the previous scope.
 
 In `::before` or `::after` scope, the box diagram names and measures that
 pseudo-element. Inspect tells you if it has no box.
@@ -146,10 +153,12 @@ pseudo-element. Inspect tells you if it has no box.
   classes, with live counts. The selection count stays visible beside
   the element name even when the name is long. Each edit applies to all
   selected elements in one undo step. Values that differ show `Mixed`.
-  When you move or resize several elements, Inspect scales each element's
-  value in its own unit, including `%`, `rem`, `fr` and `vw`. If it can't
-  keep a unit, as with `auto`, `calc()` or other keywords, it uses pixels
-  for that value and says so in the message.
+  When resizing a selection, Inspect keeps each element’s unit. It uses
+  that element’s font size for `em`, the root font size for `rem` and the
+  containing block for `%`. A notice lists any element it left unchanged
+  and explains why. Examples include `auto`, `calc()`, a percentage with
+  no clear reference size or a font size that changed during the drag.
+  Undo restores all the resized elements in one step.
 
 ### Grid areas
 
@@ -449,8 +458,10 @@ to put the element back.
   message panel and starts a fresh list for the next edits. Changes you have
   not attached are attached for you when you pick another element, close the
   editor, or leave or reload the page. Inspect excludes stale layout moves
-  with a notice. If a source lookup takes longer than 3 seconds, the edit
-  goes through without a source mapping. Messages over 64 KB are refused.
+  with a notice. The button shows progress such as **Mapping 3 of 5…**.
+  **Send** waits for attachments in progress. After 15 seconds, the AI
+  receives every edit, with `unmapped: mapping did not finish within 15s`
+  on each unfinished lookup. Messages over 64 KB are refused.
   Send their attachments one at a time.
   If the element left the page first (a client-side navigation
   re-rendered it), its changes are still attached, marked as such, and a
@@ -551,8 +562,9 @@ page’s child lists alone. If the browser keeps a percentage, Inspect compares
 it with other percentages.
 Before suggesting a swap or addition, Inspect compares every computed style
 on the element, its parent, up to 50 siblings on either side and the
-descendants of the element and those siblings. Above 200 nodes total,
+descendants of the element and those siblings. Above 1,000 nodes total,
 Inspect reports the count and skips the class suggestion.
+Inspect checks 16 nodes at a time and restores the page between frames.
 The check includes each node’s `::before` and `::after`. Inspect pauses
 running page animations for the comparison and restores their playback
 state and time. It skips the suggestion if that fails, a selector could
@@ -613,7 +625,7 @@ why. Your AI gets the same explanation with the edit.
 
 - At Attach, Inspect also tries class changes on different elements together.
   If they interact, the explanation names the elements checked. The combined
-  check covers up to 200 distinct nodes. Larger comparisons stay unmapped.
+  check covers up to 1,000 distinct nodes. Larger comparisons stay unmapped.
 - Selectors that repeat in the same context in a generated stylesheet stay unmapped.
 - Inspect refuses copy previews for custom elements, including any inside
   the moved element. Creating a copy could run their code.
@@ -633,7 +645,7 @@ why. Your AI gets the same explanation with the edit.
   note saying why.
 - Values from a stylesheet the page’s scripts cannot read (another
   origin without CORS) are edited and sent, but without the rule they came from.
-- Source mapping waits up to 3 seconds at Attach; a lookup still running
+- Source mapping waits up to 15 seconds at Attach. A lookup still running
   then is sent as unmapped, with that reason. Class swaps are offered for
   Tailwind only.
 - Caps fail loudly, with a count: a selection holds at most 200 elements,

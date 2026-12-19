@@ -423,20 +423,59 @@
     return (src && src.value || (prop === 'transform' ? 'none' : 'auto')).trim();
   }
 
+  function resizeBasis(item, axis) {
+    var raw = item.before[axis];
+    var match = /^(?:\d*\.)?\d+(px|em|rem|%)$/i.exec(raw);
+    if (!match) return { error: axis + ' is ' + raw + ', not a simple length or percentage' };
+    var unit = match[1].toLowerCase(), box = visualTarget(item.el), node = box, factor = 1;
+    if (unit === '%') {
+      node = box.parentElement;
+      var parent = node && getComputedStyle(node);
+      // In normal block flow the containing block is the parent's content
+      // box. Grid areas, positioned descendants and auto heights need more
+      // information than a rendered rectangle supplies.
+      if (!parent || !/^(block|inline-block|flow-root|flex|inline-flex)$/.test(parent.display) ||
+          /^(absolute|fixed)$/.test(getComputedStyle(box).position) ||
+          (axis === 'height' && (!node.computedStyleMap || node.computedStyleMap().get('height').unit !== 'px'))) {
+        return { error: 'cannot verify the percentage containing block for ' + axis };
+      }
+      var extra = parent.boxSizing === 'border-box' ? boxExtra(parent, true) : { w: 0, h: 0 };
+      factor = /px$/.test(parent[axis]) ? (parseFloat(parent[axis]) - extra[axis === 'width' ? 'w' : 'h']) / 100 : 0;
+    } else if (unit !== 'px') {
+      if (unit === 'rem') node = box.ownerDocument.documentElement;
+      var size = getComputedStyle(node).fontSize;
+      factor = /px$/.test(size) ? parseFloat(size) : 0;
+    }
+    if (!(factor > 0 && isFinite(factor))) return { error: 'cannot measure the ' + unit + ' basis for ' + axis };
+    return { node: node, factor: factor, unit: unit };
+  }
+
   function scaledSize(item, axis, extra, primaryPx, targetPx) {
     var oldPx = Math.max(0, item.rect[axis] - extra);
     var newPx = oldPx && primaryPx > 0 ? oldPx * targetPx / primaryPx : oldPx + targetPx - primaryPx;
     newPx = Math.max(0, MIN_SIZE - extra, newPx);
-    var old = item.before[axis];
-    var match = /^([+-]?(?:\d*\.)?\d+)(%|rem|em|fr|vw|vh|ch)$/i.exec(old);
-    var value = Math.round(newPx) + 'px';
-    if (match && oldPx > 0 && Number(match[1]) > 0) {
-      value = Number((Number(match[1]) * newPx / oldPx).toPrecision(4)) + match[2];
-      item.notes[axis] = axis + ' was ' + old + ', kept as ' + value;
-    } else if (!/^[\d.]+px$/i.test(old)) {
-      item.notes[axis] = axis + ' was ' + old + ', now ' + value + ' fixed';
-    }
+    var basis = item.bases[axis];
+    var value = (basis.unit === 'px' ? Math.round(newPx) : newPx / basis.factor) + basis.unit;
+    if (basis.unit !== 'px') item.notes[axis] = axis + ' was ' + item.before[axis] + ', kept as ' + value;
     return value;
+  }
+
+  function validateResize(items, store) {
+    var excluded = [];
+    items.forEach(function(item) {
+      Object.keys(item.bases).forEach(function(axis) {
+        if (item.error) return;
+        var before = item.bases[axis], now = resizeBasis(item, axis);
+        if (now.error || before.node !== now.node || before.factor !== now.factor) {
+          item.error = axis + ' basis changed during the drag';
+        }
+      });
+      if (!item.error) return;
+      if (item.props) restorePreview(item.el, item.el.getAttribute(store.OID_ATTR), item.prevRule, item.props);
+      item.props = null;
+      excluded.push((item.el.id ? '#' + item.el.id : item.el.tagName.toLowerCase()) + ' — ' + item.error);
+    });
+    if (excluded.length) notify('warning', excluded.join(' · '), 'Excluded from resize');
   }
 
   // A translate percentage is relative to the translated box. For other
@@ -516,7 +555,14 @@
           prevRule: previous,
           matrix: def.move && /^matrix\(/.test(ecs.transform) ? ecs.transform.slice(7, -1).split(',').map(Number) : [],
           notes: {},
+          bases: {},
           props: null
+        });
+        var item = items[items.length - 1];
+        if (!def.move) ['width', 'height'].forEach(function(axis) {
+          if (!(axis === 'width' ? def.ex : def.ey)) return;
+          var basis = item.bases[axis] = resizeBasis(item, axis);
+          if (basis.error) item.error = basis.error;
         });
       }
     }
@@ -586,6 +632,7 @@
           var ex0 = d.extra || { w: 0, h: 0 };
           for (var ri = 0; ri < d.items.length; ri++) {
             var rItem = d.items[ri];
+            if (rItem.error) continue;
             var rProps = {};
             if (d.def.ex) rProps.width = scaledSize(rItem, 'width', rItem.extra.w, d.rect.width - ex0.w, parseFloat(props.width));
             if (d.def.ey) rProps.height = scaledSize(rItem, 'height', rItem.extra.h, d.rect.height - ex0.h, parseFloat(props.height));
@@ -639,7 +686,10 @@
     // edit: one undo history, one attachment, one message to the AI.
     // Without it (a scripted caller) the resize goes out on release.
     if (d.items && d.items.length > 1) {
-      if (queueMultiEdit(d)) return;
+      if (!d.def.move) validateResize(d.items, getStore());
+      if (!d.items.some(function(item) { return item.props; })) return;
+      if (!queueMultiEdit(d)) notify('error', 'Could not queue the selected elements.', 'Resize not sent');
+      return;
     }
     if (!queueEdit(d)) emitEdit(d);
   }
@@ -888,8 +938,8 @@
 
   // boxExtra: what a content-box element's border box adds to its CSS
   // width/height (padding + border); zero for border-box.
-  function boxExtra(cs) {
-    if (!cs || cs.boxSizing === 'border-box') return { w: 0, h: 0 };
+  function boxExtra(cs, includeBorderBox) {
+    if (!cs || !includeBorderBox && cs.boxSizing === 'border-box') return { w: 0, h: 0 };
     var n = function(v) { return parseFloat(v) || 0; };
     // A border with style none takes no room, whatever its width says.
     var b = function(side) {

@@ -37,7 +37,7 @@ body{margin:100px} main{display:` + display + `;width:320px}
 main div{height:90px;width:140px;background:#eee}
 ` + css + `</style></head><body><main id="list"><div id="alpha">A</div><div id="beta">B</div>` + extra + `</main>` + script + `</body></html>`
 			ctx := startInspectFixture(t, 1280, 900, page, "beta")
-			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('alpha'))`, nil)))
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_style_editor.open(__i.page('alpha')); __i.panel().querySelector('[data-palette-float]').click()`, nil)))
 			grip := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "layout grip")
 			var drop hitPoint
 			evalJSON(ctx, t, `return __i.at(__i.page('beta'),0.8,0.8);`, &drop)
@@ -146,6 +146,7 @@ func TestE2E_Inspect_LayoutGripClearOfThePanel(t *testing.T) {
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){ var cw = __i.cw(), se = cw.__devtool_style_editor;
 	  cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x: 0, y: 0, w: 320}));
 	  se.open(cw.document.getElementById('l1'));
+	  __i.panel().querySelector('[data-palette-float]').click();
 	  // The panel now avoids wide selections on its own; pin it over the
 	  // element's top-left corner, the case this test is about.
 	  var p = __i.panel(); p.style.left = '0px'; p.style.top = '0px';

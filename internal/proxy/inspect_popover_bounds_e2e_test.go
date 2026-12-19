@@ -480,7 +480,8 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	  p.focus({preventScroll:true});
 	  if (cw.getComputedStyle(p).outlineStyle !== 'none') problems.push('pointer focus outline');
 	  var bank = __i.croot().querySelector('[data-palette-bank]');
-	  if (!bank || bank.scrollWidth > bank.clientWidth) problems.push('toolbar missing or overflowing');
+	  if (!bank || !bank.closest('[data-palette-home]') || bank.clientWidth > p.clientWidth ||
+          cw.getComputedStyle(bank).overflowX !== 'auto') problems.push('quick row missing or outside the panel');
 	  else {
 	    var trash = bank.querySelector('[data-palette-ctl="delete"] button').getBoundingClientRect();
 	    var opacity = bank.querySelector('[data-palette-ctl="opacity"] input').getBoundingClientRect();

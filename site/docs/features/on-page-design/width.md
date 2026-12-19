@@ -20,7 +20,9 @@ title: Edit at a width
 ## Other conditions
 
 - Select **Keyboard focus**, **Pressed** or **Focus within** to preview a
-  state. Relevant controls also offer **Checked** or **Disabled**.
+  state. Choose several to preview them together. For example, **Hover**
+  and **Keyboard focus** target `:hover:focus-visible`. Choose a state
+  again to remove it. Relevant controls also offer **Checked** or **Disabled**.
 - Choose `::before` or `::after` for generated content. **Add ::before** or
   **Add ::after** queues `content: ""` for a missing box. Use the panel
   while editing it. The palette and breakpoint bar are hidden.

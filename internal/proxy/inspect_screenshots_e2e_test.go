@@ -37,8 +37,8 @@ func TestE2E_InspectScreenshots(t *testing.T) {
 		{"grid-tracks", "grid", `[data-property-row="grid-template-columns"] [data-grid-button]`, "[data-grid-editor][data-menu-mode=sheet]"},
 		{"font-picker", "title", `[data-property-row="font-family"] [data-font-button]`, "[data-font-picker]"},
 		{"edit-target", "c1", "[data-edit-target]", "[data-target-popover]"},
-		{"palette-floating", "grid", "", "#__devtool-palette:not([data-docked])"},
-		{"palette-docked", "cover", "", "#__devtool-palette[data-docked]"},
+		{"palette-floating", "grid", "[data-palette-float]", "#__devtool-palette:not([data-docked])"},
+		{"palette-docked", "cover", "[data-palette-float]", "#__devtool-palette[data-docked]"},
 	}
 	// Selecting the viewport-sized box leaves no free rectangle for the bank.
 	fixture := strings.ReplaceAll(shotsPage, "Georgia, serif", "system-ui, sans-serif")
@@ -88,11 +88,13 @@ func captureInspectShot(t *testing.T, ctx context.Context, width int, state insp
   __i.page('cover').style.display = id === 'cover' ? 'block' : 'none';
   cw.localStorage.setItem('__devtool_style_editor_pos', JSON.stringify({x:cw.innerWidth-%d-20, y:10, w:%d}));
   se.open(__i.page(id));
+  if (id === 'c1' && !__i.panel().querySelector('[data-palette-home] #__devtool-palette'))
+    throw new Error('Quick palette missing from panel header');
   var button = %q;
   if (button) {
     var trigger = __i.panel().querySelector(button);
     if (!trigger) throw new Error('Missing Inspect control ' + button);
-    trigger.click();
+    if (button !== '[data-palette-float]' || trigger.getAttribute('aria-pressed') !== 'true') trigger.click();
   }
   return Promise.all([document.fonts.ready, cw.document.fonts.ready]).then(function(){return true;});
 })()`, state.element, width, width, state.trigger)

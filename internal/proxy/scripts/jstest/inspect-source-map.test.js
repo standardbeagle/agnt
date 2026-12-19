@@ -156,22 +156,23 @@ it('rechecks the element context on Attach', async () => {
   expect(attached[0].changes[0].sourceMap.kind).toBe('unmapped');
 });
 
-it.each([500,3500])('waits for a %i ms fetch with a three-second deadline', async delay => {
+it.each([500,3500,15500])('waits for a %i ms fetch with a 15-second deadline', async delay => {
   const {se,el,win,attached,root} = await boot(sheet('file.map'));
   se.open(el);
   vi.useFakeTimers();
+  win.Date = Date;
   win.fetch = vi.fn(() => new Promise(resolve => setTimeout(() => resolve({ok:true,text:async () => JSON.stringify(raw)}), delay)));
   se.editProperty('padding','24px');
   const pending = se.attachStyleEdits();
-  expect(root.querySelector('#__devtool-style-attach-btn').textContent).toContain('Mapping to source');
-  await vi.advanceTimersByTimeAsync(Math.min(delay,3000)-1);
+  expect(root.querySelector('#__devtool-style-attach-btn').textContent).toContain('Mapping 0 of 1…');
+  await vi.advanceTimersByTimeAsync(Math.min(delay,15000)-1);
   expect(attached).toHaveLength(0);
   await vi.advanceTimersByTimeAsync(1);
   await pending;
   expect(attached).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(attached[0].changes[0].sourceMap).toMatchObject(delay < 3000 ? {kind:'module'} :
-    {kind:'unmapped',reason:'the source map was still loading'});
+  expect(attached[0].changes[0].sourceMap).toMatchObject(delay < 15000 ? {kind:'module'} :
+    {kind:'unmapped',reason:'mapping did not finish within 15s'});
   expect(win.fetch).toHaveBeenCalledTimes(2);
 });
 
@@ -470,20 +471,29 @@ it.each([
   expect(map()).toEqual({kind:'unmapped',reason:name+' is also matched by '+selector+'; swapping would change that rule too'});
 });
 
-it('checks computed styles at the 200-node limit', async () => {
+it('checks computed styles at the 1000-node limit', async () => {
   const {el,map,win} = await boot(layer, 'p-4');
-  el.innerHTML = '<span></span>'.repeat(198);
+  el.innerHTML = '<span></span>'.repeat(998);
+  let frames = 0;
+  win.requestAnimationFrame = fn => {
+    expect(el.className).toBe('p-4');
+    expect(el.style.cssText).toBe('padding: 24px;');
+    frames++;
+    queueMicrotask(fn);
+  };
+  el.style.padding = '24px';
   const original = win.getComputedStyle;
   win.getComputedStyle = node => node === el.lastChild
     ? {0:'color',length:1,getPropertyValue:()=> el.className === 'p-6' ? 'red' : 'blue'} : original(node);
-  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be red')});
+  expect(await map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be red')});
+  expect(frames).toBeGreaterThan(1);
   expect(el.className).toBe('p-4');
 });
 
-it('reports overflow instead of silently checking only 200 nodes', async () => {
+it('reports overflow instead of silently checking only 1000 nodes', async () => {
   const {el,map} = await boot(layer, 'p-4');
-  el.innerHTML = '<span></span>'.repeat(201);
-  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('203 nodes')});
+  el.innerHTML = '<span></span>'.repeat(1001);
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('1003 nodes')});
 });
 
 it.each(['[class~="row"]', '[class*="col-"]', '[class*="p-"]', '[class="p-4"]', '[class~="p-4"] .absent'])(
@@ -521,13 +531,13 @@ it.each(['parent', 'previous', 'next'])('checks computed styles outside the subt
   const original = win.getComputedStyle;
   win.getComputedStyle = node => node === target
     ? {0:'color',length:1,getPropertyValue:()=> el.className === 'p-6' ? 'red' : 'blue'} : original(node);
-  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be red')});
+  expect(await map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('color would be red')});
 });
 
 it('counts siblings and their subtrees within the comparison limit', async () => {
   const {map,el} = await boot(layer,'p-4');
-  el.insertAdjacentHTML('afterend','<section>'+'<i></i>'.repeat(198)+'</section>');
-  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('201 nodes')});
+  el.insertAdjacentHTML('afterend','<section>'+'<i></i>'.repeat(998)+'</section>');
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('1001 nodes')});
 });
 
 it('requires Tailwind evidence in a utilities layer', async () => {
@@ -749,7 +759,8 @@ it('restores earlier animations when another timeline cannot pause', async () =>
 it('allows unrelated sibling selectors in a long list', async () => {
   const {map,el} = await boot(layer+'</style><style>[class~="other"] ~ .badge{color:red}', 'p-4');
   el.insertAdjacentHTML('afterend','<i></i>'.repeat(51));
-  expect(map()).toMatchObject({kind:'class-swap',to:'p-6'});
+  el.style.padding = '24px';
+  expect(await map()).toMatchObject({kind:'class-swap',to:'p-6'});
 });
 
 it('reads UTF-8 source content and rejects malformed bytes', async () => {
@@ -856,20 +867,20 @@ it.each(['.a {}\n  $x: 2px;\n.b {}','.a {\n  &:hover {'])('refuses an unverified
   expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('original selector')});
 });
 
-it('applies the 200-node cap to the union of separate swap neighbourhoods', async () => {
+it('applies the 1000-node cap to the union of separate swap neighbourhoods', async () => {
   const {api,el,se,win} = await boot('/*! tailwindcss */'+pair,'p-4');
   const doc = win.document, other = el.cloneNode();
   other.id = 'b';
   const slots = [{},{}], prove = api.batch(true);
   for (const [i,node] of [el,other].entries()) {
     doc.body.appendChild(doc.createElement('section')).appendChild(node);
-    node.innerHTML = '<i></i>'.repeat(99);
+    node.innerHTML = '<i></i>'.repeat(499);
     const source = se.authoredSource(node,'padding','','inline');
     node.style.padding = '24px';
     prove({property:'padding',scope:'inline',current:'24px',source},node,slots[i]);
   }
   prove.prove();
-  for (const slot of slots) expect(slot.reason).toContain('202 nodes');
+  for (const slot of slots) expect(slot.reason).toContain('1002 nodes');
 });
 
 it('revalidates external maps independently of the generated CSS', async () => {
@@ -938,4 +949,32 @@ it('only offers the combined utility and replays the conditional force token', a
   const result = api.batch()({scope,property:'opacity',current:'0.5',source:{none:true}},el);
   expect(result,result.reason).toMatchObject({add:'both'});
   expect(calls.mock.calls.find(([key]) => key === 'data-agnt-force-state')).toEqual(['data-agnt-force-state','conditional-hover']);
+});
+
+it('counts completed changes and freezes only unfinished slots at the deadline', async () => {
+  const {se,el,win,root,attached} = await boot(sheet('slow.map'));
+  el.style.color = 'red';
+  se.open(el);
+  vi.useFakeTimers();
+  win.Date = Date;
+  win.fetch = () => new Promise(() => {});
+  se.editProperty('color','blue');
+  se.editProperty('padding','24px');
+  const ready = se.attachStyleEdits();
+  expect(root.querySelector('#__devtool-style-attach-btn').textContent).toBe('Mapping 1 of 2…');
+  await vi.advanceTimersByTimeAsync(15000);
+  await ready;
+  const maps = Object.fromEntries(attached[0].changes.map(c => [c.property,c.sourceMap.reason]));
+  expect(maps.padding).toBe('mapping did not finish within 15s');
+  expect(maps.color).toContain('style attribute');
+});
+
+it('refuses a changed target between comparison frames without restoring stale attributes', async () => {
+  const {win,el,map} = await boot(layer,'p-4');
+  el.innerHTML = '<span></span>'.repeat(40);
+  el.style.padding = '24px';
+  win.requestAnimationFrame = fn => { el.style.opacity = '0.5'; queueMicrotask(fn); };
+  expect((await map()).reason).toContain('changed during class comparison');
+  expect(el.style.opacity).toBe('0.5');
+  expect(el.className).toBe('p-4');
 });

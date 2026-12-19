@@ -512,7 +512,17 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     ind.togglePanel(true);
     ind.addAttachment(fixture.type || 'style-edit', fixture);
     ind.setMessage('Apply grouped edits');
-    press(win, root.querySelector('.__devtool-send'));
+    if (name === 'combined-scope') {
+      let release;
+      const pending = new Promise(resolve => { release = resolve; });
+      win.__devtool_style_editor.pendingAttachments = () => pending;
+      press(win, root.querySelector('.__devtool-send'));
+      press(win, root.querySelector('.__devtool-send'));
+      expect(sockets.flatMap(s => s.sent).filter(m => m.type === 'panel_message')).toHaveLength(0);
+      delete win.__devtool_style_editor.pendingAttachments;
+      release();
+      await tick(1);
+    } else press(win, root.querySelector('.__devtool-send'));
 
     const sent = sockets.flatMap((s) => s.sent).filter((m) => m && m.type === 'panel_message');
     expect(sent).toHaveLength(1);
@@ -701,13 +711,15 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     expect(t.se._historyLength()).toBe(0);
   });
 
-  it('multi-resize scales % and rem, reports fixed auto and undoes all three in one step', { timeout: 30_000 }, async () => {
+  it('multi-resize scales % and rem, excludes auto and undoes both in one step', { timeout: 30_000 }, async () => {
     const t = await boot();
+    t.win.document.documentElement.style.fontSize = '20px';
+    t.win.document.body.style.width = '360px';
     t.el('c1').style.width = '10rem';
     const els = ['c1', 'pct1', 'auto1'].map(t.el);
     const widths = () => els.map((el) => t.se.authoredSourceFor(el, 'width').value);
-    const queued = () => els.map((el) => t.se.getChanges(el).find((c) => c.property === 'width'));
-    const notes = ['width was 10rem, kept as 11rem', 'width was 50%, kept as 55%', 'width was auto, now 220px fixed'];
+    const queued = () => els.slice(0,2).map((el) => t.se.getChanges(el).find((c) => c.property === 'width'));
+    const notes = ['width was 10rem, kept as 11rem', 'width was 50%, kept as 55%'];
     t.se.open(els[0]);
     await tick(10);
     t.se.setSelection(els);
@@ -716,7 +728,7 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     dragHandle(t, 'e', [220, 60], [240, 60]);
     await tick(10);
     expect(t.se._historyLength()).toBe(1);
-    expect(queued().map((c) => c.current)).toEqual(['11rem', '55%', '220px']);
+    expect(queued().map((c) => c.current)).toEqual(['11rem', '55%']);
     expect(queued().map((c) => c.fixedNote)).toEqual(notes);
     for (const c of queued()) expect(overrides(t)).toContain('width: ' + c.current);
     expect(toasts(t)).toContain('auto1');
@@ -732,7 +744,7 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     for (const c of queued()) expect(overrides(t)).toContain('width: ' + c.current);
     attach(t);
     for (const el of els) expect(t.se.getChanges(el)).toEqual([]);
-    expect(t.attached).toHaveLength(3);
+    expect(t.attached).toHaveLength(2);
 
     rt.close();
     rt = null;
@@ -754,9 +766,10 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     for (const note of notes) expect(msg).toContain('    ' + note);
   });
 
-  it('scoped multi-resize rounds to four significant digits and flags a compound height', async () => {
+  it('scoped multi-resize uses the element font and excludes a compound height', async () => {
     const t = await boot();
     const els = ['c1', 'c2'].map(t.el);
+    els[0].style.fontSize = '20px';
     els[0].style.height = '3.14159em';
     els[1].style.height = 'calc(100% - 2rem)';
     const original = els.map((el) => el.style.height);
@@ -768,10 +781,11 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     dragHandle(t, 's', [120, 100], [120, 140]);
     await tick(10);
     const scoped = () => t.win.document.getElementById('__devtool_scoped_edits')?.textContent || '';
-    expect(scoped()).toContain('height: 4.712em');
-    expect(scoped()).toContain('height: 120px');
+    expect(scoped()).toContain('height: 6em');
+    expect(scoped()).not.toContain('height: 120px');
+    expect(toasts(t)).toContain('calc(');
     expect(overrides(t)).not.toContain('height:');
-    expect(els.map((el) => t.se.getChanges(el)[0].current)).toEqual(['4.712em', '120px']);
+    expect(t.se.getChanges(els[1])).toEqual([]);
     expect(t.attached).toEqual([]);
     undo(t);
     expect(scoped()).not.toContain('height:');
@@ -780,8 +794,28 @@ describe('E7a: Handles with several selected and Show at this width', () => {
     redo(t);
     attach(t);
     expect(t.attached.map((a) => a.data.changes[0].fixedNote)).toEqual([
-      'height was 3.14159em, kept as 4.712em', 'height was ' + original[1] + ', now 120px fixed',
+      'height was 3.14159em, kept as 6em',
     ]);
+  });
+
+  it('restores the preview and sends nothing if every basis changes or is unknown', async () => {
+    const t = await boot();
+    const els = ['c1', 'c2'].map(t.el);
+    els[0].style.cssText = 'font-size:20px;width:10em';
+    els[1].style.width = 'max-content';
+    t.se.open(els[0]);
+    t.se.setSelection(els);
+    await tick(10);
+    t.handle('e').dispatchEvent(mouse(t, 'pointerdown', 220, 60, { button: 0 }));
+    t.win.document.dispatchEvent(mouse(t, 'pointermove', 240, 60));
+    expect(overrides(t)).toContain('11em');
+    els[0].style.fontSize = '25px';
+    t.win.document.dispatchEvent(mouse(t, 'pointerup', 240, 60));
+    expect(overrides(t)).not.toContain('width:');
+    expect(toasts(t)).toContain('basis changed');
+    expect(toasts(t)).toContain('max-content');
+    for (const el of els) expect(t.se.getChanges(el)).toEqual([]);
+    expect(t.attached).toEqual([]);
   });
 
   it('multi-move keeps relative translations and restores each transform on undo', async () => {
@@ -876,6 +910,25 @@ describe('Multi-select quick palette positioning', () => {
     return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   }
 
+  it('starts under the picker, persists Float across reopen and returns home', async () => {
+    const t = await boot();
+    t.se.open(t.el('c1'));
+    const home = () => t.panel().querySelector('[data-palette-home]');
+    const toggle = () => t.panel().querySelector('[data-palette-float]');
+    expect(home().previousElementSibling.querySelector('[data-scope-picker]')).toBeTruthy();
+    expect(home().querySelector('[data-palette-bank]')).toBeTruthy();
+    toggle().click();
+    expect(home().children).toHaveLength(0);
+    expect(t.win.localStorage.getItem('__devtool_palette_float')).toBe('1');
+    t.se.close();
+    t.se.open(t.el('c2'));
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(home().children).toHaveLength(0);
+    toggle().click();
+    expect(home().querySelector('#__devtool-palette')).toBeTruthy();
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('places palette outside the union of selected rects: below first, then above, then to the side, inside viewport', async () => {
     const t = await boot();
     t.win.innerWidth = 1280;
@@ -887,6 +940,7 @@ describe('Multi-select quick palette positioning', () => {
     const r1 = stubBox(t.el('c1'), 20, 20, 200, 80);
     const r2 = stubBox(t.el('c2'), 240, 20, 200, 80);
     t.se.open(t.el('c1'));
+    t.panel().querySelector('[data-palette-float]').click();
     await tick(10);
     t.se.setSelection([t.el('c1'), t.el('c2')]);
     await tick(10);
@@ -934,6 +988,7 @@ describe('Multi-select quick palette positioning', () => {
     stubBox(t.el('c1'), 0, 0, 1000, 400);
     stubBox(t.el('c2'), 0, 400, 1000, 400);
     t.se.open(t.el('c1'));
+    t.panel().querySelector('[data-palette-float]').click();
     const p = stubBox(t.panel(), 600, 20, 360, 500);
     t.se.setSelection([t.el('c1'), t.el('c2')]);
     await tick(10);
@@ -969,6 +1024,7 @@ it('rejects sibling cards for single and multiple selections and docks on a bloc
   box(el('c1'), 30, 100, 200, 80);
   box(el('c2'), 240, 100, 200, 80);
   se.open(el('c1'));
+  root.querySelector('[data-palette-float]').click();
   await tick(10);
   const palette = () => root.querySelector('#__devtool-palette').style;
   expect(palette().top).toBe('192px');
@@ -1007,6 +1063,7 @@ it('uses free space above the panel for the pill and keeps the expanded bank rig
   for (const node of t.win.document.body.children) node.getBoundingClientRect = () => new t.win.DOMRect();
   t.el('c1').getBoundingClientRect = () => new t.win.DOMRect(0, 0, 600, 768);
   t.se.open(t.el('c1'));
+  t.panel().querySelector('[data-palette-float]').click();
   t.panel().getBoundingClientRect = () => new t.win.DOMRect(630, 90, 360, 520);
   t.win.dispatchEvent(new t.win.Event('resize'));
   await tick(20);

@@ -1379,7 +1379,7 @@
         body.insertBefore(ui.caption('Change the selection or rule in the main window.'), jump.nextSibling);
       }
       heading('Where to apply edits');
-      body.appendChild(ui.caption('Combine a state or pseudo-element with a width or container in either order.'));
+      body.appendChild(ui.caption('Choose states together. Choose again to remove. Add one pseudo-element and one condition.'));
       if (state.editTarget && state.editTarget.match) {
         body.appendChild(ui.caption('Changing scope unpins this rule and returns to selected elements.'));
       }
@@ -1390,7 +1390,7 @@
         b.value = value;
         if (!firstScope) firstScope = b;
         if (reason) { b.disabled = true; b.title = reason; }
-        if (value === state.scope || value === scopeState(state.scope) || value === scopeCondition(state.scope)) {
+        if (value === state.scope || scopeParts(scopeState(state.scope)).indexOf(value) >= 0 || value === scopeCondition(state.scope)) {
           b.setAttribute('aria-pressed', 'true');
           b.style.background = '#eef2ff';
         }
@@ -2644,7 +2644,17 @@
     titleBar.insertBefore(slot, selectMatchingBtn);
     titleBar.style.gap = '3px';
     panel.appendChild(createScopeBar());
+    var home = panel.appendChild(document.createElement('div'));
+    home.dataset.paletteHome = '';
+    home.style.cssText = 'flex:none;min-width:0';
     var actions = panel.appendChild(ui.toolbar());
+    var floatButton = actions.appendChild(ui.button('Float', function() {
+      var palette = panel.getRootNode().querySelector('#__devtool-palette');
+      if (palette && palette.toggleFloat) palette.toggleFloat();
+    }));
+    floatButton.dataset.paletteFloat = '';
+    floatButton.title = 'Float the quick palette beside the selection';
+    floatButton.style.cssText += ';flex:none;height:24px;padding:0 5px';
     actions.style.cssText += ';height:30px;gap:6px';
     ['Copy', 'Paste'].forEach(function(action) {
       var button = actions.appendChild(ui.button(action + ' styles', function() {
@@ -4790,12 +4800,18 @@
   }
 
   function isPseudoElement(scope) {
-    return scopeState(scope).indexOf('::') === 0;
+    return !!pseudoBox(scope);
+  }
+
+  function pseudoBox(scope) {
+    var part = scopeState(scope);
+    var index = part.indexOf('::');
+    return index < 0 ? '' : part.slice(index);
   }
 
   function rowStyle(el, scope) {
     if (scope === undefined) scope = state.scope;
-    return isPseudoElement(scope) ? getComputedStyle(el, scopeState(scope)) : getComputedStyle(el);
+    return isPseudoElement(scope) ? getComputedStyle(el, pseudoBox(scope)) : getComputedStyle(el);
   }
 
   function ruleScope() {
@@ -4805,9 +4821,9 @@
 
   // Strip only a direct state on the subject compound. An ancestor state,
   // :not(:hover), or another interactive state cannot stand in for it.
-  function selectorForScope(part, scope) {
-    var pseudo = scopeState(scope);
-    var depth = 0, quote = '', start = 0, out = '', found = false;
+  function selectorForScope(part, scope, mode) {
+    var required = scopeParts(scopeState(scope));
+    var depth = 0, quote = '', start = 0, out = '', found = '';
     for (var i = 0; i < part.length; i++) {
       var c = part.charAt(i);
       if (c === '\\') { out += part.slice(i, i + 2); i++; continue; }
@@ -4821,9 +4837,11 @@
       } else if (c === ':') {
         var m = /^:(:before|:after|hover|focus-visible|focus-within|focus|active|checked|disabled|visited)(?![\w-])/i.exec(part.slice(i));
         if (m) {
-          if (depth || m[0].toLowerCase() !== pseudo) return '';
-          if (isPseudoElement(pseudo) && i + m[0].length !== part.length) return '';
-          found = true;
+          var token = m[0].toLowerCase(), index = required.indexOf(token);
+          if (depth || (index < 0 && mode !== 'discover')) return '';
+          if (token.indexOf('::') === 0 && i + token.length !== part.length) return '';
+          if (index >= 0) required.splice(index, 1);
+          found += token;
           if (i === start) out += '*';
           i += m[0].length - 1;
           continue;
@@ -4831,7 +4849,11 @@
       }
       out += c;
     }
-    return pseudo && !found ? '' : out;
+    // Preview includes declarations for subsets of the forced states.
+    // Source ownership always requires the entire subject compound.
+    if (mode === 'discover') return !found || isSelectorScope(found) ? out : '';
+    if (mode === 'preview') return found && !required.some(isBoxToken) ? out : '';
+    return required.length ? '' : out;
   }
 
   function scopeSelectorForRule(ctx, scope) {
@@ -7229,8 +7251,20 @@
   var scopedRules = {}; // oid -> { scopeLabel -> { prop: value } }
   var scopedOidSeq = 1;
 
+  function scopeParts(scope) {
+    return scope.match(/::?[\w-]+/g) || [];
+  }
+
+  function isBoxToken(part) { return part.indexOf('::') === 0; }
+
   function isSelectorScope(scope) {
-    return /^:(hover|focus-visible|active|focus-within|checked|disabled|:before|:after)$/.test(scope);
+    if (!scope || scope.charAt(0) !== ':') return false;
+    var parts = scopeParts(scope);
+    if (parts.join('') !== scope || (parts.indexOf(':disabled') >= 0 && parts.indexOf(':focus-visible') >= 0)) return false;
+    return parts.every(function(part, i) {
+      return /^:(hover|focus-visible|active|focus-within|checked|disabled|:before|:after)$/.test(part) &&
+        parts.indexOf(part) === i && (!isBoxToken(part) || i === parts.length - 1);
+    });
   }
 
   // A single canonical order keeps ledger, frame and history keys identical
@@ -7349,8 +7383,8 @@
         var base = '[' + SCOPE_OID_ATTR + '="' + oid + '"]';
         var pseudo = scopeState(label);
         var selector = base + pseudo;
-        if (pseudo && !isPseudoElement(pseudo)) {
-          selector += ', ' + base + '[' + FORCE_STATE_ATTR + '="' + forceToken(label) + '"]';
+        if (pseudo && !isBoxToken(pseudo)) {
+          selector += ', ' + base + '[' + FORCE_STATE_ATTR + '="' + forceToken(label) + '"]' + pseudoBox(label);
         }
         css += wrapScope(label, selector + ' { ' + body + '}');
       }
@@ -7385,7 +7419,7 @@
   function applyForcedState() {
     var sel = targetMembers();
     var label = editScopeLabel();
-    var force = scopeState(label) && !isPseudoElement(label);
+    var force = scopeState(label) && !isBoxToken(scopeState(label));
     var prev = document.querySelectorAll('[' + FORCE_STATE_ATTR + ']');
     for (var i = 0; i < prev.length; i++) {
       if (sel.indexOf(prev[i]) === -1 || !force) prev[i].removeAttribute(FORCE_STATE_ATTR);
@@ -7901,7 +7935,13 @@
   // pageStateCss copies the declarations of the page's rules for `pseudo`
   // that match the element, onto its forced-state attribute selector.
   function pageStateCss(element, pseudo) {
-    if (isPseudoElement(pseudo)) return '';
+    if (isBoxToken(scopeState(pseudo))) return '';
+    var box = pseudoBox(pseudo);
+    var hostCSS = box ? forcedDeclarations(element, pseudo, scopeState(pseudo).split('::')[0], '') : '';
+    return hostCSS + forcedDeclarations(element, pseudo, scopeState(pseudo), box);
+  }
+
+  function forcedDeclarations(element, pseudo, subject, box) {
     var oid = scopedOid(element);
     var target = '[' + SCOPE_OID_ATTR + '="' + oid + '"][' + FORCE_STATE_ATTR + '="' + forceToken(pseudo) + '"]';
     // Resolve all declarations in one walk, using the same state matching
@@ -7911,7 +7951,7 @@
       if (!ruleInScope(ctx, pseudo) && !ruleInScope(ctx, scopeState(pseudo))) return;
       var style = ctx.rule.style;
       splitSelectorList(ctx.resolvedSelector).forEach(function(part) {
-        var selector = selectorForScope(part.trim(), pseudo);
+        var selector = selectorForScope(part.trim(), subject, 'preview');
         if (!selector || !matchesSelectorSafe(element, selector)) return;
         var spec = selectorSpecificity(part);
         for (var k = 0; k < style.length; k++) {
@@ -7927,7 +7967,7 @@
     var body = Object.keys(winners).map(function(name) {
       return name + ': ' + winners[name].value + ' !important; ';
     }).join('');
-    return body ? wrapScope(pseudo, target + ' { ' + body + '}') : '';
+    return body ? wrapScope(pseudo, target + box + ' { ' + body + '}') : '';
   }
 
   function chooseScope(value) {
@@ -7938,7 +7978,11 @@
     if (value === 'clear-state') return setScope(current);
     if (value === 'base' || (scopeState(value) && !isSelectorScope(value))) return setScope(scopeKey(value));
     if (isSelectorScope(value)) {
-      return setScope(joinScope(current === 'base' ? '' : current, value));
+      var parts = scopeParts(scopeState(state.scope)), index = parts.indexOf(value);
+      if (index >= 0) parts.splice(index, 1);
+      else if (!isBoxToken(value) && parts.some(isBoxToken)) parts.splice(parts.length - 1, 0, value);
+      else parts.push(value);
+      return setScope(joinScope(current === 'base' ? '' : current, parts.join('')));
     }
     return setScope(joinScope(scopeKey(value), scopeState(state.scope)));
   }
@@ -8028,12 +8072,22 @@
   }
 
   function scopeAvailable(scope, elements) {
+    var condition = scopeCondition(scope) || '';
+    if (condition.charAt(0) === ':' || condition.indexOf(SCOPE_JOIN) >= 0) {
+      showNotice('warning', 'Invalid scope', 'Use distinct states, one optional condition and at most one ::before or ::after last. Disabled controls cannot have keyboard focus.');
+      return false;
+    }
     if (scope && scope.indexOf('cq:') === 0 && !containerAvailable(scope, elements)) {
       showNotice('warning', 'Container unavailable', containerWarning(scope));
       return false;
     }
     var pseudo = scopeState(scope);
-    if (pseudo && !elements.every(function(el) { return relevantState(el, scope); })) {
+    var parts = scopeParts(pseudo);
+    var invalid = parts.filter(function(part) {
+      return !elements.every(function(el) { return relevantState(el, part, parts.length > 1 || !!scopeCondition(scope)); });
+    });
+    if (invalid.length) {
+      pseudo = invalid[0];
       var why = pseudo === ':focus-visible' ? 'Keyboard focus requires a focusable element.' :
         pseudo === ':checked' ? 'Checked requires a checkbox, radio button or option.' :
         pseudo === ':disabled' ? 'Disabled requires a form control or fieldset.' :
@@ -8045,8 +8099,8 @@
     return true;
   }
 
-  function relevantState(el, scope) {
-    var combined = scopeCondition(scope);
+  function relevantState(el, scope, strict) {
+    var combined = strict || scopeCondition(scope);
     scope = scopeState(scope);
     if (combined && scope === ':focus-visible') {
       return matchesSelectorSafe(el, 'a[href],area[href],button,input,select,textarea,summary,iframe,[tabindex],[contenteditable],audio[controls],video[controls]') &&
@@ -8056,6 +8110,7 @@
     if (scope === ':checked') return matchesSelectorSafe(el, 'input[type="checkbox"],input[type="radio"],option');
     if (scope === ':disabled') return matchesSelectorSafe(el, 'button,input,select,textarea,fieldset,optgroup,option');
     if (scope === ':focus-within') {
+      if (combined && relevantState(el, ':focus-visible', true)) return true;
       var nodes = el.querySelectorAll('a[href],area[href],button,input,select,textarea,summary,iframe,[tabindex],[contenteditable],audio[controls],video[controls]');
       return Array.prototype.some.call(nodes, function(node) {
         return !node.closest('[hidden],[inert]') && !matchesSelectorSafe(node, ':disabled,input[type="hidden"],[contenteditable="false"]') &&
@@ -8090,7 +8145,10 @@
       [':disabled', 'Disabled', 'Only while disabled'],
       ['::before', '', 'Generated content before the element’s contents'],
       ['::after', '', 'Generated content after the element’s contents']].forEach(function(pair, i) {
-      if (i >= 3 && (!elements.length || !elements.every(function(el) { return relevantState(el, pair[0]); }))) return;
+      var current = scopeState(state.scope);
+      if (i >= 3 && (!elements.length || !elements.every(function(el) {
+        return relevantState(el, pair[0], !!current && current !== pair[0]);
+      }))) return;
       add(pair[0], pair[1] || pseudoOptionLabel(elements, pair[0]), pair[2]);
     });
     add('max', 'Below this window', 'Only up to ' + (w - 1) + 'px');
@@ -8104,8 +8162,10 @@
     var seen = {};
     walkReadableRules(function(ctx) {
       if (!ctx.inContainer || !elements.length) return;
-      var selector = ['', ':hover', ':active', ':focus-visible', ':focus-within', ':checked', ':disabled', '::before', '::after'].map(function(part) {
-        return scopeSelectorForRule(ctx, part);
+      // Offer the query even when its only rule has a compound suffix
+      // and the designer picks the container first.
+      var selector = splitSelectorList(ctx.resolvedSelector).map(function(part) {
+        return selectorForScope(part.trim(), '', 'discover');
       }).filter(Boolean).join(', ');
       if (!selector || !elements.every(function(el) { return matchesSelectorSafe(el, selector); })) return;
       ctx.conditions.forEach(function(cond) {
@@ -21846,22 +21906,39 @@
 
   // Each pass owns fresh placeholders. A slow queue lookup can never overwrite
   // a later edit, a new Attach pass, or a timed-out attachment.
+  var stopHints;
+  function mappingProgress() {
+    var total = 0, done = 0;
+    mappingSends.forEach(function(send) {
+      total += send.slots.length;
+      send.slots.forEach(function(slot) { if (slot.reason !== loadingReason) done++; });
+    });
+    var btn = state.panel && state.panel.querySelector('#__devtool-style-attach-btn');
+    if (btn && total) btn.textContent = 'Mapping ' + done + ' of ' + total + '…';
+  }
+
   function mapPendingSources(attaching) {
+    if (stopHints) { stopHints(); stopHints = null; }
     if (!extensions.source && !extensionLoads.source && !(window.__devtool_style_editor_ext_src || {}).source) return;
-    var pending = [], closed = false, mapper;
+    var pending = [], slots = [], closed = false, mapper;
+    var deadline = Date.now() + 15000;
+    function stopped() { return closed || Date.now() >= deadline; }
     function mapOne(ch, el) {
       var slot = ch.sourceMap = { kind: 'unmapped', reason: loadingReason };
+      slots.push(slot);
       function resolve(m) {
-        if (closed) return;
+        if (stopped()) return;
         delete slot.reason;
         Object.assign(slot, m);
+        if (attaching) mappingProgress();
         if (ch.kind === 'new-rule' && ch.sourceMap === slot) ch.placement = placementText(ch.evidence, slot, ch.matches);
       }
       function reject(err) {
         resolve({ kind: 'unmapped', reason: err.message || 'source mapping failed' });
       }
       function run(api) {
-        if (!mapper) mapper = api.batch(attaching);
+        if (stopped()) return;
+        if (!mapper) mapper = api.batch(attaching, stopped, attaching && mappingProgress);
         return mapper(ch, el, slot);
       }
       try {
@@ -21879,24 +21956,34 @@
     });
     pendingRuleEdits().forEach(function(re) { mapOne(re, null); });
     pendingKeyframes().forEach(function(record) { mapOne(record, null); });
-    if (!pending.length && mapper) mapper.prove();
+    function prove() { if (mapper && !stopped()) return mapper.prove(); }
+    var proof = pending.length ? Promise.all(pending).then(prove) : prove();
     refreshSourceRows();
-    if (!pending.length) return;
+    if (!proof && !stopped()) return;
     var stop;
     var ready = new Promise(function(done) {
       stop = finish;
-      function finish() {
+      function finish(timeout) {
         if (closed) return;
         closed = true;
         clearTimeout(timer);
-        if (mapper) mapper.prove();
+        if (timeout || Date.now() >= deadline) slots.forEach(function(slot) {
+          if (slot.reason === loadingReason) slot.reason = 'mapping did not finish within 15s';
+        });
         refreshSourceRows();
         done();
       }
-      var timer = setTimeout(finish, 3000);
-      Promise.all(pending).then(finish);
+      var timer = setTimeout(function() { finish(true); }, Math.max(0, deadline - Date.now()));
+      Promise.resolve(proof).then(function() { finish(false); }, function(err) {
+        if (closed) return;
+        slots.forEach(function(slot) {
+          if (slot.reason === loadingReason) slot.reason = err.message || 'source mapping failed';
+        });
+        finish(false);
+      });
     });
-    return { ready: ready, stop: stop };
+    if (!attaching) stopHints = stop;
+    return { ready: ready, stop: stop, slots: slots };
   }
 
   var widthProperty = 'padding';
@@ -21995,7 +22082,8 @@
     if (extensions.widths && !extensions.source) refreshSourceRows();
     var btn = state.panel ? state.panel.querySelector('#__devtool-style-attach-btn') : null;
     if (btn) {
-      btn.textContent = mappingSends.length ? 'Mapping to source…' : 'Attach Changes (' + totalPendingChanges() + ')';
+      if (mappingSends.length) mappingProgress();
+      else btn.textContent = 'Attach Changes (' + totalPendingChanges() + ')';
     }
   }
 
@@ -22671,9 +22759,11 @@
       }
     }
     if (!wait) return send();
+    send.slots = wait.slots;
+    send.complete = wait.ready.then(send);
     mappingSends.push(send);
     updateAttachButton();
-    return wait.ready.then(send);
+    return send.complete;
   }
 
   // reactContext: the React component that renders the element and its
@@ -24995,6 +25085,9 @@
     showAtThisWidth: showAtThisWidth,
     attachChanges: attachChanges,
     attachStyleEdits: attachStyleEdits,
+    pendingAttachments: function() {
+      if (mappingSends.length) return Promise.all(mappingSends.map(function(send) { return send.complete; }));
+    },
     isOpen: isOpen,
     startSelection: startSelection,
     createSection: createSection,

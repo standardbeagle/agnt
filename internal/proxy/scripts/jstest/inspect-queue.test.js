@@ -237,11 +237,12 @@ const KINDS = [
     prop: 'padding', scope: 'inline', value: '20px',
     shows: (t) => t.el('a').style.getPropertyValue('padding') === '20px',
   },
-  ...['::before', '::after', ':focus-within', ':checked', ':disabled'].map(scope => ({
+  ...['::before', '::after', ':focus-within', ':checked', ':disabled', ':hover:focus-visible', '@media (max-width: 767px) · :focus-within:hover::before'].map(scope => ({
     name: 'style in ' + scope,
     beforeOpen(t) {
       const el = t.el('a');
-      if (scope === ':focus-within') el.innerHTML = '<button>Focus</button>';
+      if (scope.includes(':focus-visible')) el.tabIndex = 0;
+      if (scope.includes(':focus-within')) el.innerHTML = '<button>Focus</button>';
       if (scope === ':checked' || scope === ':disabled') {
         el.outerHTML = '<input type="checkbox" id="a" class="card" style="width:200px">';
       }
@@ -252,7 +253,7 @@ const KINDS = [
     setup: t => t.se.setScope(scope),
     make: t => t.se.editProperty('padding', '30px'),
     prop: 'padding', scope, value: '30px',
-    shows: t => scoped(t).includes(scope) && scoped(t).includes('padding: 30px'),
+    shows: t => scope.split(' · ').every(part => scoped(t).includes(part)) && scoped(t).includes('padding: 30px'),
   })),
   {
     name: 'add ::before',
@@ -1194,9 +1195,10 @@ describe('Inspect: bug fixes', () => {
     expect(hover.original).toBe('120px');
   });
 
-  it('(d) undoing attached hover, breakpoint and token edits warns that the attachment still carries them', async () => {
-    for (const k of KINDS.filter((x) => /hover|breakpoint|token/.test(x.name))) {
+  it.each(KINDS.filter(k => /hover|breakpoint|token/.test(k.name)))(
+    '(d) undoing attached $name warns that the attachment still carries it', async k => {
       const t = await boot();
+      if (k.beforeOpen) k.beforeOpen(t);
       t.se.open(t.el('a'));
       await tick(10);
       await k.setup(t);
@@ -1205,9 +1207,7 @@ describe('Inspect: bug fixes', () => {
       attach(t);
       undo(t);
       expect(toasts(t), k.name).toContain('already attached');
-      rt.close(); rt = null;
-    }
-  });
+    });
 
   it('(e) Alt+Shift+I opens Inspect from the page and closes it again; a text field keeps the key', async () => {
     const t = await boot();
@@ -1311,3 +1311,36 @@ function scopeChoices(t) {
   t.panel().querySelector('[data-scope-picker]').click();
   return t.panel().querySelector('[data-target-popover]');
 }
+
+it('toggles compound states in one picker and attributes only the exact subject', async () => {
+  const t = await boot(), el = t.el('a');
+  el.tabIndex = 0;
+  const sheet = t.win.document.styleSheets[0];
+  for (const rule of [
+    '@container tile (min-width: 10px) { .card:hover:focus-visible::before { content: "tile"; } }',
+    '.card:focus-visible:hover{padding:11px}', '.card:hover{padding:12px}',
+    '.card:focus-visible{padding:13px}', '.card:hover:active:focus-visible{padding:14px}',
+    'body:hover .card:focus-visible{padding:15px}', '.card:not(:hover):focus-visible{padding:16px}',
+  ]) sheet.insertRule(rule, sheet.cssRules.length);
+  t.se.open(el);
+  const options = scopeChoices(t);
+  expect(options.querySelector('[data-scope-choice^="cq:tile"]')).toBeTruthy();
+  options.querySelector('[value=":hover"]').click();
+  const pick = value => scopeChoices(t).querySelector('[value="' + value + '"]').click();
+  pick(':focus-visible');
+  const scope = ':hover:focus-visible';
+  expect(t.se.editScopeLabel()).toBe(scope);
+  expect(t.se.authoredSource(el,'padding','',scope).selector).toBe('.card:focus-visible:hover');
+  expect(t.win.document.querySelector('#__devtool_forced_state').textContent).toContain('padding: 11px');
+  pick(':hover');
+  expect(t.se.editScopeLabel()).toBe(':focus-visible');
+  for (const invalid of ['::before::after', ':hover:hover', '::before:hover', ':disabled:focus-visible', 'mq:(min-width: 1px) · :hover · :active']) {
+    expect(t.se.setScope(invalid)).toBe(false);
+    expect(t.se.editScopeLabel()).toBe(':focus-visible');
+    expect(toasts(t)).toContain('Invalid scope');
+  }
+  t.se.setScope(':hover:focus-visible::after');
+  t.se.editProperty('opacity','0.4');
+  expect(scoped(t)).toContain('[data-agnt-force-state="hover:focus-visible::after"]::after');
+  expect(t.root.querySelector('#__devtool-palette').style.display).toBe('none');
+});

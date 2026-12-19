@@ -1481,7 +1481,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			fmt.Fprintf(&b, "    applies: only %s — the %svariant class covers it\n", scope, variant)
 		} else if combined && strings.HasPrefix(condition, "@") && strings.HasPrefix(pseudo, ":") {
 			fmt.Fprintf(&b, "    applies: write it in a %s rule inside %s for %s\n", pseudo, condition, target)
-		} else if scope == "::before" || scope == "::after" {
+		} else if strings.HasSuffix(scope, "::before") || strings.HasSuffix(scope, "::after") {
 			fmt.Fprintf(&b, "    applies: only the %s pseudo-element; write it in a %s rule for %s\n", scope, scope, target)
 		} else if strings.HasPrefix(scope, "@container ") {
 			b.WriteString(fmt.Sprintf("    applies: only inside %s; write it in a @container rule for %s\n", scope, target))

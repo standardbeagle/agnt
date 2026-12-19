@@ -4165,7 +4165,7 @@
         lines.push('    applies: only ' + scope + ' — the ' + (variant ? variant + ' ' : '') + 'variant class covers it');
       } else if (parts[1] && parts[0].charAt(0) === '@' && parts[1].charAt(0) === ':') {
         lines.push('    applies: write it in a ' + parts[1] + ' rule inside ' + parts[0] + ' for ' + subject);
-      } else if (scope === '::before' || scope === '::after') {
+      } else if (/::(?:before|after)$/.test(scope)) {
         lines.push('    applies: only the ' + scope + ' pseudo-element; write it in a ' + scope + ' rule for ' + subject);
       } else if (scope.indexOf('@container ') === 0) {
         lines.push('    applies: only inside ' + scope + '; write it in a @container rule for ' + subject);
@@ -4288,7 +4288,16 @@
   }
 
   // Send message - assembles everything into a structured message
+  var waitingForStyles = false;
   function handleSend() {
+    if (waitingForStyles) return;
+    var page = targetWindow();
+    var editor = page && page.__devtool_style_editor;
+    var mapping = editor && editor.pendingAttachments && editor.pendingAttachments();
+    if (mapping) {
+      waitingForStyles = true;
+      return mapping.then(function() { waitingForStyles = false; handleSend(); });
+    }
     var textarea = getInMount('__devtool-message');
     var userMessage = textarea ? textarea.value.trim() : '';
 

@@ -22,6 +22,8 @@
   var pageDom = window.__devtool_page;
 
   var PALETTE_WIDTH = 288;
+  var floatKey = '__devtool_palette_float', floating = false;
+  try { floating = window.localStorage.getItem(floatKey) === '1'; } catch (e) { /* session only */ }
   var PALETTE_HEIGHT_GUESS = 80;
 
   // Shared theme (light/dark) from ui-tokens.js; fallback literals only for
@@ -896,7 +898,13 @@
     ].join(';');
 
     var fieldStyle = document.createElement('style');
-    fieldStyle.textContent = '#__devtool-palette input[type=number]::-webkit-inner-spin-button,' +
+    var homeSelector = '[data-palette-home] #__devtool-palette ';
+    fieldStyle.textContent = homeSelector + '{position:relative!important;z-index:auto!important}' +
+      homeSelector + '[data-palette-bank]{display:flex;flex-direction:row!important;overflow-x:auto;scrollbar-width:thin;' +
+      'max-width:100%!important;width:100%!important;padding:4px 8px!important;box-shadow:none!important;border:0!important;border-radius:0!important;z-index:auto!important}' +
+      homeSelector + '[data-palette-group]{width:258px;padding-top:0!important;border-top:none!important;scroll-snap-align:start}' +
+      homeSelector + '.__devtool-palette-handle,' + homeSelector + '[data-palette-scope]{display:none!important}' +
+      '#__devtool-palette input[type=number]::-webkit-inner-spin-button,' +
       '#__devtool-palette input[type=number]::-webkit-outer-spin-button { appearance:none; margin:0; }';
     palette.appendChild(fieldStyle);
 
@@ -995,7 +1003,27 @@
     var mount = pageDom.agntRoot(); // agnt's own UI root, not the page
     installDock(palette, bank, element);
     showScopeBadge();
-    mount.appendChild(palette);
+    var home = mount.querySelector('[data-palette-home]');
+    var toggle = mount.querySelector('[data-palette-float]');
+    function place() {
+      if (toggle) {
+        toggle.setAttribute('aria-pressed', String(floating));
+        toggle.style.background = floating ? activeFill : paletteTheme.surface;
+        toggle.style.color = floating ? activeText : paletteTheme.text;
+        toggle.title = floating ? 'Return the quick palette to the panel' : 'Float the quick palette beside the selection';
+      }
+      palette.undock();
+      palette.style.left = palette.style.top = '';
+      state.userMoved = false;
+      (home && !floating ? home : mount).appendChild(palette);
+    }
+    palette.toggleFloat = function() {
+      floating = !floating;
+      try { window.localStorage.setItem(floatKey, floating ? '1' : '0'); } catch (e) { /* session only */ }
+      place();
+      repositionToElement();
+    };
+    place();
 
     // Measure the full bank after mounting, including wrapped controls.
     repositionToElement();
@@ -1156,7 +1184,7 @@
     if (panel && window.MutationObserver) {
       palette.syncSheet = function() {
         var sheet = pageDom.agntRoot().querySelector('[data-menu-mode=sheet]');
-        var pseudo = /(?:^| · )::(?:before|after)$/.test(state.scopeLabel);
+        var pseudo = /::(?:before|after)$/.test(state.scopeLabel);
         var hide = pseudo || !!sheet;
         palette.style.display = hide ? 'none' : '';
         if (hide) {
@@ -1188,6 +1216,7 @@
     var palette = state.paletteEl;
     if (!palette || !palette.isConnected || !pageDom.doc() || !state.selectedElement || state.userMoved || state.dragging) return;
     if (palette.syncSheet && palette.syncSheet()) return;
+    if (palette.parentElement && palette.parentElement.hasAttribute('data-palette-home')) return;
     var bank = palette.querySelector('[data-palette-bank]');
     var targets = getSelectedElements().filter(function(el) { return el && el.isConnected; }).map(visualTarget);
     var rects = targets.map(function(el) { return el.getBoundingClientRect(); });
@@ -1456,7 +1485,7 @@
   // palette says so, since its edits go there too.
   function showScopeBadge() {
     if (!state.paletteEl) return;
-    var pseudo = /(?:^| · )::(?:before|after)$/.test(state.scopeLabel);
+    var pseudo = /::(?:before|after)$/.test(state.scopeLabel);
     state.paletteEl.style.display = pseudo ? 'none' : '';
     if (state.paletteEl.syncSheet) state.paletteEl.syncSheet();
     Array.prototype.forEach.call(state.paletteEl.querySelectorAll('[data-palette-group]'), function(group) {
