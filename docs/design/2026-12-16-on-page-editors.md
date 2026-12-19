@@ -1585,6 +1585,34 @@ Selecting one redesign node loads `board-inspect` through §10. Keep one Propert
 
 Show effective board declarations from base through the selected breakpoint. When a node has no declaration, show the rendered board value as a muted placeholder. Leave the input empty until the designer writes a value. Translate camelCase keys to CSS names for display and back on change. Recheck the panel, selection and breakpoint after loading and on commit. Reject unsafe declarations and invalid CSS before changing history. Empty input clears the local declaration. Each accepted change goes through board style sanitation and one board commit. The groups cover colour, typography, spacing, borders, size, flex and grid basics.
 
+The colour, background colour and border colour rows share Inspect’s swatch,
+text field and **Mix** editor with contrast. Typography includes **Aa** and
+text shadow. Borders includes box shadow. Each row opens the tool directly.
+Use the same token matching as Inspect for colours, font size, line height,
+spacing, radii and dimensions. Hide empty menus and list every match.
+The font picker uses the current page’s declared and installed families and
+the capture’s font tokens. Keep the undeclared-family refusal. Flag a
+font that is not loaded. Text shadow inherits, including a child’s explicit
+reset to `none`.
+
+Record resolved custom properties on the component in
+`redesign.provenance[id].tokens`. Use computed values so aliases resolve
+where declared. On descendants check inline declarations and matching
+rules for overrides. An unreadable sheet requires a computed scan and a
+warning about incomplete coverage. Count omitted names and values in Capture
+notes. A null override blocks an unusable value from inheriting the parent’s
+token. Validate metadata on load and freeze it with the baseline. Older
+boards can omit both token fields.
+
+A plain winning `var(--name)` is evidence in `declaredTokens`, keyed by CSS
+property. Show “page uses --name” beside the row. Keep the computed baseline.
+A token choice writes the reference through board history, JSON, diff, HTML
+and Send to AI. The request labels the old page declaration and quotes the
+new token’s captured value for context. It asks the AI to use the token.
+Accept a hand-typed unknown token with a warning that the board cannot draw
+it. Compile only referenced definitions on the board root and redefining
+descendants. Canvas, PNG and HTML share this CSS. Publication reads the HTML.
+
 ### 22.3 Redesign handoff
 
 On save derive `redesign.diff` from the normalized frozen baseline and the saved document. Discard the derived field on load and regenerate it for each request. Reject missing baselines and ambiguous ids. Index by stable id and record `changes` in baseline order followed by additions, plus the `unchanged` count. Positions carry parent id and zero-based index. Compare ranks among siblings that stayed with the same parent to exclude shifts caused solely by insertions and deletions. Report both changed positions in a swap. Compare text, semantic markup and image references as old/new pairs. Within a text block, report a single `content` pair of escaped text and allowlisted inline HTML on the block. Omit inline wrapper and text-node churn. Keep structural changes to blocks and explicit style changes on surviving inline nodes separate. Compare declarations per CSS property and breakpoint, with null for base and for absent values. Added and removed nodes have their full definitions in the document and baseline respectively. Additions report text, assets, keyframes and declarations with null old values, including styles on newly folded inline wrappers. Count base and breakpoint changes for scope guidance. Expand asset paths relative to the saved HTML directory in the message. When category totals exceed changed nodes, append “a node can count twice” inside the summary parentheses.
@@ -1615,7 +1643,7 @@ Keep full-screen controls on one row with secondary actions under **⋯** and Cl
 
 Hi-fi snapshots never request the wireframe font. Wireframes, sketches and ghosts share one face and release it from the document when the last user leaves. Screenshot fixtures explicitly discard synthetic boards between shots. Normal close retains the unsaved draft and notice. Recheck grid tracks followed by the font picker at each width and zoom when refreshing baselines.
 
-Resolve the node and breakpoint again after loading and before committing. Validate all declarations and targets before applying a group, including assignments to children and changes to the parent. A commit replaces the frame. Dismiss the sheet and release its handles when selection changes, during repaint and on close. Refuse handle geometry under transforms or zoom when it cannot be mapped. As in §18, auto-fill and auto-fit remain editable as tracks. Do not infer explicit placement lines from resolved auto-repeat pixels.
+Resolve the node and breakpoint again after loading and before committing. Validate all declarations and targets before applying a group, including assignments to children and changes to the parent. A commit replaces the frame. Release old handles on repaint. Reopen the same tool on the selected node after commit, undo or redo, restoring the expanded layer, disclosures, scroll and keyboard focus. A selection change or closing the board dismisses the sheet. Preview colour drags only on the rendered node and commit once on release. Keep disabled shadow layers with the session’s history by node, breakpoint and property while the active layers agree. Omit them from CSS, saved data and messages. Refuse handle geometry under transforms or zoom when it cannot be mapped. As in §18, auto-fill and auto-fit remain editable as tracks. Do not infer explicit placement lines from resolved auto-repeat pixels.
 
 Use the board style allowlist for normal declarations, breakpoint overrides and every keyframe stop. Keep the 400-character limit, balanced string check and all existing splice and load checks. Only `maskImage` and `backgroundImage` may contain an asset layer. Accept an entire `url("assets/<hash>.<ext>")` or unquoted equivalent matching the existing 32-lowercase-hex raster path. The other image layers are gradients or none. Resolve assets through the board store for preview and retain relative references in the saved CSS.
 

@@ -11,7 +11,7 @@
       width: 'auto', height: 'auto', minWidth: 'auto', minHeight: 'auto', maxWidth: 'none', maxHeight: 'none',
       marginTop: '0px', marginBottom: '0px', marginLeft: '0px', marginRight: '0px',
       paddingTop: '0px', paddingBottom: '0px', paddingLeft: '0px', paddingRight: '0px',
-      backgroundColor: 'rgba(0, 0, 0, 0)', opacity: '1', boxShadow: 'none', borderRadius: '0px',
+      backgroundColor: 'rgba(0, 0, 0, 0)', opacity: '1', boxShadow: 'none', textShadow: 'none', borderRadius: '0px',
       overflowX: 'visible', overflowY: 'visible', objectFit: 'fill',
       flexDirection: 'row', flexWrap: 'nowrap', flexGrow: '0', flexShrink: '1', flexBasis: 'auto',
       alignItems: 'normal', alignSelf: 'auto', alignContent: 'normal', justifyContent: 'normal',
@@ -25,8 +25,9 @@
       gridRowStart: 'auto', gridRowEnd: 'auto'
     };
 
-    var computedKeys = inherited.concat(Object.keys(defaults), ['margin', 'padding', 'border', 'borderTop',
-      'borderRight', 'borderBottom', 'borderLeft', 'textDecoration', 'gap', 'gridArea', 'gridColumn',
+    var nonInherited = Object.keys(defaults).filter(function(key) { return inherited.indexOf(key) < 0; });
+    var computedKeys = inherited.concat(nonInherited, ['margin', 'padding', 'border', 'borderTop',
+      'borderRight', 'borderBottom', 'borderLeft', 'borderColor', 'textDecoration', 'gap', 'gridArea', 'gridColumn',
       'gridRow', 'gridAutoFlow', 'gridTemplateAreas']);
 
     function placeholderKind(reason) {
@@ -41,6 +42,8 @@
       if (placeholderKind(reason)) {
         return count + ' ' + reason + (plural ? (reason === 'canvas' ? 'es' : 's') + ' shown as placeholders.' : ' shown as a placeholder.');
       }
+      if (reason === 'token') return sentence('unsafe or unresolved design token', 'omitted');
+      if (reason === 'long token') return sentence('design token value', 'over the 400-character limit and omitted');
       if (reason === 'rest') return 'Captured underlying styles at rest with animation and transition effects temporarily detached.';
       if (reason === 'matrix') return sentence('transform', 'captured as a computed matrix because the authored value could not be resolved safely');
       if (reason === 'container') return count + (plural ? ' rules inside container queries were' :
@@ -58,7 +61,7 @@
       inherited.forEach(function(k) {
         if (css[k] && (!parent || css[k] !== parent[k])) values[k] = css[k];
       });
-      Object.keys(defaults).forEach(function(k) {
+      nonInherited.forEach(function(k) {
         // Outer margins belong to the host in the surrounding page layout.
         if (!parent && /^margin/.test(k)) return;
         if (css[k] && css[k] !== defaults[k]) values[k] = css[k];
@@ -85,9 +88,40 @@
       return clean.style;
     }
 
+    function customNames(style, names) {
+      for (var i = 0; i < style.length; i++) {
+        if (style[i].indexOf('--') === 0) names.add(style[i]);
+      }
+    }
+
+    // Only enumerate computed properties on the root. For descendants the
+    // readable cascade tells us which names may have changed. An opaque
+    // sheet removes that shortcut.
+    function captureTokens(element, css, parent, prov, names, incomplete, note) {
+      customNames(element.style, names);
+      if (!parent || incomplete) customNames(css, names);
+      var inherited = parent && parent.tokens;
+      if (!names.size) return inherited;
+      var scope = Object.create(inherited);
+      names.forEach(function(name) {
+        var value = css.getPropertyValue(name).trim();
+        if (inherited && inherited[name] === value) return;
+        if (!policy.tokenName(name) || !policy.tokenValue(value)) {
+          note(value.length > 400 ? 'long token' : 'token');
+          if (!inherited || !inherited[name]) return;
+          // An unusable override must still block the parent's definition.
+          value = null;
+        }
+        scope[name] = value;
+        if (!prov.tokens) prov.tokens = {};
+        prov.tokens[name] = value;
+      });
+      return scope;
+    }
+
     // Rank each matching selector separately. An unmatched ID in a
     // selector list must not raise the specificity of the matching branch.
-    function contributingRules(element, style, prov, rules, note, ruleIndex, incomplete) {
+    function contributingRules(element, style, prov, rules, note, ruleIndex, incomplete, names) {
       // A captured shorthand is a serialization of the winning longhands.
       // Scoring it separately would keep a completely overridden reset.
       var properties = new Set();
@@ -121,6 +155,7 @@
           try { matches = element.matches(part.trim()); }
           catch (e) { incomplete = true; note('unreadable selector'); return; }
           if (!matches) return;
+          ctx.tokenNames.forEach(function(name) { names.add(name); });
           if (ctx.inContainer) {
             properties.forEach(function(p) {
               if (host.declaration(ctx.rule, p)) conditional.add(p);
@@ -144,8 +179,15 @@
         } else if (incomplete || parts.some(function(p) { return conditional.has(p); })) sources[name] = 'incomplete cascade';
         else {
           sources[name] = first.ctx ? ruleIndex(first.ctx) : 'inline';
-          // Computed grid sizes lose repeat() and include implicit tracks.
           var raw = first.decl.value;
+          // A token in one longhand cannot stand for the whole shorthand.
+          var declaration = (first.ctx ? first.ctx.rule : element).style;
+          var token = policy.tokenRef(declaration.getPropertyValue(name).trim());
+          if (policy.tokenName(token)) {
+            if (!prov.declaredTokens) prov.declaredTokens = {};
+            prov.declaredTokens[name] = token;
+          }
+          // Computed grid sizes lose repeat() and include implicit tracks.
           if (!first.decl.via && !/\b(var|env|attr)\(/i.test(raw) &&
               (/^(transform|translate|rotate|scale)$/.test(name) ||
                (/^grid-template-(columns|rows)$/.test(name) && host.css.parseTrackList(raw)))) {
@@ -242,6 +284,8 @@
       var scan = host.scanUtilities();
       meta.unreadableSheets = scan.unreadable;
       scan.rules.forEach(function(ctx) {
+        ctx.tokenNames = new Set();
+        customNames(ctx.rule.style, ctx.tokenNames);
         if (!ctx.conditionsActive || !ctx.inContainer) return;
         try {
           if (!el.closest(ctx.resolvedSelector) && !el.querySelector(ctx.resolvedSelector)) return;
@@ -327,12 +371,15 @@
           if (inspect && inspect.element === element) meta.inspectTarget.id = n.id;
           n.staticNode = true;
           n.style = styles(css, parent && parent.css, note, prov);
+          var names = new Set();
           if (!skip) {
             recordMarkup(element, prov);
             captureAnimation(element, n, css);
             prov.rules = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex,
-              scan.unreadable || notes['unreadable selector']);
+              scan.unreadable || notes['unreadable selector'], names);
           }
+          var tokens = captureTokens(element, css, parent, prov, names,
+            scan.unreadable || notes['unreadable selector'] || skip, note);
           if (skip) {
             n.kind = 'image';
             n.text = element.getAttribute('aria-label') || element.getAttribute('title') || skip;
@@ -358,7 +405,7 @@
             n.attrs = policy.attrs(attrs);
             n.children = [];
             Array.prototype.forEach.call(element.childNodes, function(child) {
-              var c = visit(child, { css: css, selector: path }, depth + 1);
+              var c = visit(child, { css: css, selector: path, tokens: tokens }, depth + 1);
               if (c) n.children.push(c);
             });
           }
@@ -405,7 +452,7 @@
         var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
         meta.summary = 'Captured at a ' + meta.viewportWidth + 'px window. Component width at capture was ' + rect.width + 'px.' +
           (skipped.length ? ' ' + skipped.join(' ') : '') +
-          (meta.unreadableSheets ? ' Unreadable stylesheets: ' + meta.unreadableSheets + '.' : '') +
+          (meta.unreadableSheets ? ' Unreadable stylesheets: ' + meta.unreadableSheets + '. The design token list may be incomplete.' : '') +
           (meta.rules.some(function(r) { return !r.line; }) ? ' Some rule sources are unmapped.' : '');
         var result = board.normalize(doc);
         if (new Blob([JSON.stringify(result)]).size > 512 * 1024) {

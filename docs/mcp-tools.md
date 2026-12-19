@@ -430,6 +430,14 @@ Every action but `list` runs the board editor's code in the proxied page
 exactly as a user's save is. An open board reloads within 2 s when its `.json`
 changes. Share a board with `publish {action: "create", board: "<slug>"}`.
 
+Redesign boards keep the component’s resolved custom properties in
+`redesign.provenance[id].tokens` at the root and on nodes with local changes.
+A null entry blocks an unsafe inherited override. `declaredTokens` maps CSS
+property names to token names for verified page declarations. Keep
+`var(--name)` in style edits. The diff and AI request retain the reference.
+The saved HTML and published board include only referenced definitions.
+Disabled shadow layers live only in the open editor.
+
 ```
 board {action: "list"}
 board {action: "create", proxy_id: "dev", slug: "checkout", template: "checkout", name: "Checkout"}

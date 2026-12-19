@@ -64,7 +64,7 @@
     'position top right bottom left inset zIndex overflow overflowX overflowY ' +
     'color background backgroundColor opacity ' +
     'border borderTop borderRight borderBottom borderLeft borderWidth borderStyle borderColor borderRadius ' +
-    'boxShadow outline ' +
+    'boxShadow textShadow outline ' +
     'fontFamily fontSize fontWeight fontStyle lineHeight letterSpacing textAlign textTransform textDecoration whiteSpace ' +
     'animation animationName animationDuration animationTimingFunction animationDelay animationIterationCount ' +
     'animationDirection animationFillMode animationPlayState animationTimeline animationRange animationRangeStart animationRangeEnd animationComposition ' +
@@ -82,6 +82,57 @@
   var BAD_VALUE = /[<>{};\\\n\r\f]|\/\*|\*\/|url\s*\(|image-set\s*\(|cross-fade\s*\(|src\s*\(|expression\s*\(|javascript:|@import|var\s*\(\s*--agnt/i;
   function badValue(v) {
     return BAD_VALUE.test(v) || /["']/.test(v.replace(/"[^"]*"|'[^']*'/g, ''));
+  }
+
+  // Custom properties cross the same CSS boundary as ordinary values.
+  // They are resolved at capture. Never follow references on the host page.
+  function tokenName(name) {
+    return typeof name === 'string' && /^--[\w-]+$/.test(name) &&
+      !/^--(?:agnt|b-|dtal-|sk-|above-dock$|rules-height$|fade(?:-gap)?$)/i.test(name);
+  }
+
+  function tokenValue(value) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 400 || badValue(value)) return false;
+    var plain = value.replace(/"[^"]*"|'[^']*'/g, '');
+    if (/var\s*\(|!\s*important/i.test(plain)) return false;
+    var stack = [];
+    for (var i = 0; i < plain.length; i++) {
+      var c = plain[i];
+      if (c === '(' || c === '[') stack.push(c);
+      if ((c === ')' && stack.pop() !== '(') || (c === ']' && stack.pop() !== '[')) return false;
+    }
+    return !stack.length;
+  }
+
+  function tokenRef(value) {
+    var match = /^var\(\s*(--[\w-]+)\s*\)$/i.exec(value);
+    return match && match[1];
+  }
+
+  function validateTokens(meta) {
+    Object.keys(meta.provenance || {}).forEach(function(id) {
+      var p = meta.provenance[id];
+      ['tokens', 'declaredTokens'].forEach(function(key) {
+        if (!p || p[key] === undefined) return;
+        var values = p[key];
+        if (!values || typeof values !== 'object' || Array.isArray(values) ||
+            Object.keys(values).some(function(k) {
+              return key === 'tokens' ? !tokenName(k) || (values[k] !== null && !tokenValue(values[k])) :
+                !/^[a-z-]+$/.test(k) || !tokenName(values[k]);
+            })) throw new Error('Invalid design token metadata for ' + id + '.');
+      });
+    });
+  }
+
+  // Rebuild inheritance from the current tree, including moved or added nodes.
+  function tokenScopes(doc) {
+    var scopes = Object.create(null), provenance = doc.redesign.provenance || {};
+    walk(doc.root, function(node, parent) {
+      var local = provenance[node.id];
+      var inherited = parent && scopes[parent.id];
+      scopes[node.id] = local && local.tokens ? Object.assign(Object.create(inherited), local.tokens) : inherited;
+    });
+    return scopes;
   }
 
   // Only a whole image layer may reference an asset. Never strip url()
@@ -356,7 +407,7 @@
   // Snapshot frames keep board selection, layout and structural editing.
   // Only inert semantics survive. Never spread attributes from saved JSON.
   var INHERITED = ('color fontFamily fontSize fontStyle fontWeight lineHeight letterSpacing textAlign ' +
-    'textTransform whiteSpace').split(' ');
+    'textTransform textShadow whiteSpace').split(' ');
   var SEMANTIC = /^(article|aside|section|header|footer|main|nav|div|span|p|h[1-6]|strong|b|em|i|u|s|small|mark|sub|sup|code|pre|blockquote|cite|time|figure|figcaption|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption|a|button|address|abbr|label|br|hr)$/;
   function semanticAttrs(attrs) {
     var clean = {};
@@ -482,6 +533,7 @@
       count = 0;
       fix(d.redesign.baseline, 0);
       delete d.redesign.diff;
+      validateTokens(d.redesign);
       freezeCapture(d.redesign);
     } else if (d.redesign) {
       throw new Error('Cannot compare redesign nodes. The original baseline is missing.');
@@ -1049,6 +1101,8 @@
     var base = [];
     var tiers = {};
     var inComponent = {};
+    var used = new Set(), definitions = [];
+    var provenance = doc.redesign && doc.redesign.provenance;
     Object.keys(doc.components || {}).forEach(function(k) { walk(doc.components[k].root, function(n) { inComponent[n.id] = 1; }); });
     allRoots(doc).forEach(function(root) { walk(root, function(n) {
       // The root node is the .agb element itself, so it needs the compound
@@ -1058,6 +1112,10 @@
       // '.agb.hifi [data-k="frame"].boxed'): a style set on a node always shows.
       var own = '.agb.agb.agb.agb';
       var sel = own + '[data-b="' + n.id + '"], ' + own + ' [data-b="' + n.id + '"]' + (inComponent[n.id] ? ', ' + own + ' [data-m="' + n.id + '"]' : '');
+      var local = provenance && provenance[n.id];
+      if (local && local.tokens || (provenance && n === doc.root)) {
+        definitions.push({ selector: sel, tokens: local && local.tokens || {}, root: n === doc.root });
+      }
       var frames = n.keyframes, scoped;
       if (frames && !frameError(frames) && /^[A-Za-z0-9_-]{1,40}$/.test(n.id)) {
         scoped = 'agb-' + n.id + '-' + frames.name;
@@ -1087,6 +1145,11 @@
             return /^data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=]+$/.test(data) ? 'url("' + data + '")' : 'none';
           }).join(', ');
         });
+        if (provenance) Object.keys(clean).forEach(function(k) {
+          var value = clean[k].replace(/"[^"]*"|'[^']*'/g, '');
+          var pattern = /\bvar\(\s*(--[\w-]+)\s*[,)]/gi, match;
+          while ((match = pattern.exec(value))) used.add(match[1]);
+        });
         return clean;
       }
       var s = compiled(n.style);
@@ -1096,6 +1159,19 @@
         if (Object.keys(o).length) (tiers[bp] = tiers[bp] || []).push(sel + '{' + declarations(o) + '}');
       });
     }); });
+    definitions.forEach(function(entry) {
+      var css = '';
+      Object.keys(entry.tokens).forEach(function(name) {
+        var value = entry.tokens[name] === null ? 'initial' : entry.tokens[name];
+        if (used.has(name) && tokenName(name) && tokenValue(value)) css += name + ':' + value + ';';
+      });
+      // Shadow roots inherit custom properties from the surrounding page.
+      // Block accidental matches when reopening a board on a different page.
+      if (entry.root) used.forEach(function(name) {
+        if (tokenName(name) && !Object.prototype.hasOwnProperty.call(entry.tokens, name)) css += name + ':initial;';
+      });
+      if (css) base.push(entry.selector + '{' + css + '}');
+    });
     var out = [BASE_CSS, doc.fidelity === 'hifi' ? HIFI_CSS : WIREFRAME_CSS,
       '.agb{' + tokenVars(doc.tokens || DEFAULT_TOKENS) + '}', base.join('\n')];
     doc.breakpoints.forEach(function(bp, i) {
@@ -1523,6 +1599,7 @@
     '[data-board-editor] [data-ui-kit=segmented] { max-width:100%; flex-wrap:wrap !important; min-width:0 !important; height:auto !important; }',
     '[data-board-editor] :is([data-ui-kit=body],[data-ui-kit=scroll-frame]) { flex:none !important; overflow:visible !important; }',
     '[data-board-editor] [data-ui-kit=body] > * { flex-shrink:0; }',
+    '[data-board-editor] [data-font-list] { max-height:min(36vh,320px); overflow:auto !important; }',
     '[data-all-properties] > summary { cursor:pointer; padding:10px 0; font-weight:600; }',
     '[data-board-editor] summary { cursor:pointer; font-weight:600; padding:6px 0; }',
     '@media (max-width: 720px) { .ed.redesign { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) minmax(0,55vh); } }',
@@ -1703,7 +1780,9 @@
   // undo, the selection and unsaved work carry over.
   function rememberTool() {
     var active = ed.selected && ed.shadow.querySelector('[data-board-tools][open] [data-board-editor]');
-    if (active && active.dataset.boardEditor) ed.initialTool = { id: ed.selected, tool: active.dataset.boardEditor };
+    if (active && active.dataset.boardEditor && active.dataset.nodeId === ed.selected) {
+      ed.initialTool = { id: ed.selected, tool: active.dataset.boardEditor, view: active.remember() };
+    }
   }
   function buildView() {
     rememberTool();
@@ -2425,23 +2504,28 @@
     delete editable.redesign;
     var snap = JSON.stringify(editable);
     if (!initial) {
-      if (ed.history[ed.history.length - 1] !== snap) {
-        ed.history.push(snap);
+      rememberTool();
+      var last = ed.history[ed.history.length - 1];
+      if (last.doc !== snap || last.shadows !== ed.shadows) {
+        ed.history.push({ doc: snap, shadows: ed.shadows });
         if (ed.history.length > 100) ed.history.shift();
         ed.future = [];
       }
       ed.dirty = true;
       ed.sent = false;
     } else {
-      ed.history = [snap];
+      ed.shadows = {};
+      ed.history = [{ doc: snap, shadows: ed.shadows }];
       ed.future = [];
     }
     storeDraft();
     paint();
   }
 
-  function restoreStep(snap) {
-    var doc = JSON.parse(snap);
+  function restoreStep(step) {
+    rememberTool();
+    ed.shadows = step.shadows;
+    var doc = JSON.parse(step.doc);
     if (ed.doc.redesign) doc.redesign = ed.doc.redesign;
     ed.doc = stamped(doc);
   }
@@ -3270,7 +3354,14 @@
       // successful retry both remount Properties on a connected canvas.
       if (initial && initial.id === id && board.onPage && !board.spot.host.isConnected) return;
       board.initialTool = null;
+      var tokens = tokenScopes(board.doc)[id];
+      var provenance = board.doc.redesign.provenance || {};
+      var shadowKey = id + '|' + bp.id + '|';
       api.mount(slot, {
+        view: initial && initial.id === id && initial.view,
+        tokens: tokens || Object.create(null), tokenRef: tokenRef,
+        declared: provenance[id] && provenance[id].declaredTokens,
+        shadowModel: function(prop) { return board.shadows[shadowKey + prop]; },
         initialTool: initial && initial.id === id && initial.tool,
         frame: frame && frame.frame,
         element: element, computed: element && getComputedStyle(element),
@@ -3286,6 +3377,7 @@
           });
         },
         dismiss: dismissBoardTool,
+        onPreview: function(restore) { board.restorePreview = restore; },
         watch: function(close) {
           board.closeTool = close;
           return function() { if (board.closeTool === close) board.closeTool = null; };
@@ -3303,6 +3395,18 @@
           var clean = entries.map(function(entry) { return sanitizeStyle(entry.patch); });
           if (clean.some(function(result) { return result.dropped.length; })) return toast('Unsupported board declaration.', true);
           entries.forEach(function(entry, i) { applyStyle(entry.node, entry.patch, clean[i].style); });
+          // Copy only on a shadow edit. History keeps the old map, while
+          // drafts, exports and messages only ever see the document.
+          entries.forEach(function(entry) {
+            ['boxShadow', 'textShadow'].forEach(function(key) {
+              if (entry.node.id !== id || entry.patch[key] === undefined) return;
+              var k = shadowKey + kebab(key);
+              if (!entry.shadowModel && !board.shadows[k]) return;
+              board.shadows = Object.assign({}, board.shadows);
+              if (entry.shadowModel) board.shadows[k] = entry.shadowModel;
+              else delete board.shadows[k];
+            });
+          });
           if (frames) resolve().keyframes = frames;
           commit();
           return true;
@@ -3312,6 +3416,7 @@
           (board.inspectGroups || (board.inspectGroups = { Colour: true })),
         warn: function(message) { toast(message, true); }
       });
+      slot.dispatchEvent(new CustomEvent('board-properties-ready', { bubbles: true }));
     }).catch(function(error) {
       if (slot.isConnected) slot.appendChild(el('div', { class: 'note', text: 'Cannot open Inspect. ' + error.message }));
     });
@@ -3319,6 +3424,8 @@
   }
 
   function dismissBoardTool() {
+    if (ed.restorePreview) ed.restorePreview();
+    ed.restorePreview = null;
     var close = ed.closeTool;
     ed.closeTool = null;
     if (close) close(false);
@@ -3636,7 +3743,8 @@
         (!ed.spot || document.activeElement !== ed.spot.host))) return;
     e.preventDefault();
     e.stopPropagation();
-    back.click();
+    var editor = back.closest('[data-board-editor]');
+    if (!editor.escape || !editor.escape()) back.click();
   }
 
   function onKey(e) {
@@ -3769,7 +3877,9 @@
       host.appendChild(r.style);
       host.appendChild(r.root);
       document.body.appendChild(host);
-      var done = function() { host.remove(); };
+      // Detach the sheet explicitly. Removing only its ancestor can leave
+      // the off-screen rules registered in document.styleSheets.
+      var done = function() { r.style.remove(); host.remove(); };
       // html2canvas clones the document. Avoid reloading unrelated page
       // assets and tooling in its short-lived preview frame.
       return h2c(host, { backgroundColor: '#ffffff', scale: 1, logging: false, width: bp.width,
@@ -4104,11 +4214,24 @@
       return 'inline ' + data[1].toUpperCase() + ' image (' +
         (bytes < 1024 ? bytes + ' bytes' : Math.round(bytes / 1024) + ' KB') + ')';
     }
-    function delta(p, asset, origin) {
+    var scopes = tokenScopes(doc);
+    function newStyle(id, value) {
+      var name = tokenRef(value);
+      if (!name) return cssValue(value);
+      var captured = scopes[id] && scopes[id][name];
+      return JSON.stringify(value) + ' (design token, ' + (captured ? quote(captured) + ' at capture' : 'value unknown') +
+        '). Use the token. Do not write the value.';
+    }
+    function delta(p, asset, origin, id) {
       var format = asset ? assetValue : p.property ? cssValue : quote;
       var old = p.old == null ? '(not set)' : format(p.old);
       if (p.effective) old = '(' + (origin || p.source) + ': ' + quote(p.effective) + ')';
-      return old + ' → ' + (p.new == null ? '(not set)' : format(p.new));
+      if (id) {
+        var captured = meta.provenance && meta.provenance[id];
+        var declared = captured && captured.declaredTokens;
+        if (declared && declared[p.property]) old += ' (page declares var(' + declared[p.property] + '))';
+      }
+      return old + ' → ' + (p.new == null ? '(not set)' : id ? newStyle(id, p.new) : format(p.new));
     }
     function evidence(id) {
       var p = meta.provenance && meta.provenance[id];
@@ -4155,7 +4278,7 @@
       if (c.moved) parts.push('moved ' + position(c.moved.old) + ' → ' + position(c.moved.new));
       (c.styles || []).forEach(function(s) {
         if (c.added) {
-          parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + cssValue(s.new));
+          parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + newStyle(c.id, s.new));
           return;
         }
         var source = sourceFor(c.id, s.property);
@@ -4168,7 +4291,7 @@
               !/unreadable|not readable|not checked against this element/i.test(meta.summary);
           if (noDeclaration) origin += '; no declaration found on this element';
         }
-        parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + delta(s, false, origin) +
+        parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + delta(s, false, origin, c.id) +
           (noDeclaration ? '' : (/^unmapped:/.test(source) ? ' (source ' : scoped ? ' (at-rest rule: ' : ' (captured from ') + source + ')'));
       });
       Object.keys(c).forEach(function(k) {
@@ -4324,7 +4447,8 @@
 
   var api = {
     // model
-    snapshot: { inherited: INHERITED, tag: SEMANTIC, attrs: semanticAttrs, image: snapshotImage, maxText: MAX_TEXT,
+    snapshot: { tokenName: tokenName, tokenValue: tokenValue, tokenRef: tokenRef,
+      inherited: INHERITED, tag: SEMANTIC, attrs: semanticAttrs, image: snapshotImage, maxText: MAX_TEXT,
       maxNodes: MAX_NODES, maxDepth: MAX_DEPTH },
     create: create, normalize: normalize, validate: validate, sanitizeStyle: sanitizeStyle, frameError: frameError,
     stencil: stencil, container: container, findNode: findNode, describe: describe, slugify: slugify,

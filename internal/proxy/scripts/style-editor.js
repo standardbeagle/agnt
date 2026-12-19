@@ -435,6 +435,7 @@
   function extensionHost() {
     return {
       load: loadExtension,
+      colorPicker: ColorPicker, tokenSelect: tokenSelect, fontPicker: FontPicker, shadowControl: ShadowControl, fontStatus: fontStatus,
       bindExtension: function(name, adapter) { return extensionFactories[name](adapter); },
       info: function(message) { showNotice('info', 'Inspect', message); },
       warn: function(message) { showNotice('warning', 'Inspect', message); },
@@ -2990,7 +2991,7 @@
       if (!inSlider && o.onInput) input.oninput = function() { o.onInput(input.value); };
       f.input = f.appendChild(input);
       if (o.units) {
-        f.suffix = unitButton(f, o.units, o.unit, o.onUnit);
+        f.suffix = unitButton(f, o.units, o.unit, o.onUnit, o.board);
         f.suffix.setAttribute('aria-label', (o.label || 'Value') + ' unit: ' + (o.unit || 'unitless'));
         f.suffix.style.cssText = box + type + 'min-width:38px;height:26px;flex:none;cursor:pointer;border:0;border-left:1px solid ' +
           c.border + ';background:' + c.surfaceAlt + ';padding:0 4px;color:#475569;outline:none';
@@ -4892,11 +4893,17 @@
   // tokensFor lists the tokens in scope on the selected element that fit a
   // property: colour tokens for colour properties; for lengths, the tokens
   // whose names suit the property (TOKEN_HINTS).
-  function tokensFor(property) {
-    var el = state.selectedElement;
+  function tokensFor(property, board) {
+    var el = board ? board.selectedElement() : state.selectedElement;
     if (!el) return [];
     var vars = [];
-    try { vars = discoverCSSVariables(el); } catch (e) { vars = []; }
+    if (board) {
+      for (var name in board.tokens) {
+        if (board.tokens[name]) vars.push({ name: name, value: board.tokens[name] });
+      }
+    } else {
+      try { vars = discoverCSSVariables(el); } catch (e) { vars = []; }
+    }
     var isColorProp = /colou?r$|^fill$|^stroke$/.test(property);
     var hint = null;
     for (var h = 0; h < TOKEN_HINTS.length; h++) {
@@ -4909,13 +4916,13 @@
       if (isColorProp ? !looksLikeColor(v.value) : (looksLikeColor(v.value) || !hint.test(v.name))) continue;
       out.push(v);
     }
-    return out.slice(0, 40);
+    return out;
   }
 
   // tokenSelect: a compact menu of fitting tokens for a row; choosing one
   // applies var(--token). Null when the page has none that fit.
-  function tokenSelect(property, onPick) {
-    var toks = tokensFor(property);
+  function tokenSelect(property, onPick, board) {
+    var toks = tokensFor(property, board);
     if (!toks.length) return null;
     var sel = document.createElement('select');
     sel.title = 'Use a design token';
@@ -10702,7 +10709,9 @@
   // Returns a DOM element containing a native color swatch, hex text input,
   // and an opacity slider when the original value uses rgba/hsla format.
   // onChange receives the new color string in the original format.
-  function ColorPicker(value, onChange) {
+  function ColorPicker(value, onChange, board) {
+    var original = value;
+    if (board) value = board.resolved;
     var format = detectColorFormat(value) || 'hex6';
     var parsed = parseColor(value);
     if (!parsed) {
@@ -10713,6 +10722,7 @@
     var debounceTimer = null;
 
     function debouncedOnChange(newRgba) {
+      if (board) return board.preview(formatColor(newRgba, format));
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(function() {
         if (typeof onChange === 'function') {
@@ -10910,13 +10920,38 @@
       }
     }
 
-    hexInput.addEventListener('keydown', function(e) {
+    if (board) {
+      // Keep the authored text, including a token, until an explicit edit.
+      hexInput.value = original;
+      hexInput.setAttribute('aria-label', board.property);
+      colorInput.setAttribute('aria-label', (hasAlpha ? 'Choose RGB for ' : 'Choose ') + board.property);
+      if (!parseColor(value)) {
+        colorInput.remove();
+        if (value) mainRow.insertBefore(ui.swatch(value, 18), hexInput);
+      }
+      hexInput.onchange = function() { onChange(hexInput.value); };
+      hexInput.onkeydown = function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); hexInput.blur(); }
+      };
+      colorInput.onchange = function() {
+        parsed = parseColor(colorInput.value);
+        if (hasAlpha) parsed.a = Number(opacitySlider.value);
+        onChange(formatColor(parsed, format));
+      };
+      if (opacitySlider) {
+        opacitySlider.setAttribute('aria-label', board.property + ' opacity');
+        opacitySlider.onchange = function() {
+          parsed.a = Number(opacitySlider.value);
+          onChange(formatColor(parsed, format));
+        };
+      }
+    } else hexInput.addEventListener('keydown', function(e) {
       if (e.key === 'Enter') {
         e.preventDefault();
         commitHexInput();
       }
     });
-    hexInput.addEventListener('blur', commitHexInput);
+    if (!board) hexInput.addEventListener('blur', commitHexInput);
 
     // Opacity slider change
     if (opacitySlider) {
@@ -11025,8 +11060,8 @@
   // property: rem from the root's font size, em from the element's own (its
   // parent's for font-size), % from the parent's width (its font size for
   // font-size, its own for line-height).
-  function unitPx(unit, property) {
-    var el = state.selectedElement;
+  function unitPx(unit, property, board) {
+    var el = board ? board.selectedElement() : state.selectedElement;
     var fs = function(n) { try { return parseFloat(getComputedStyle(n).fontSize) || 16; } catch (e) { return 16; } };
     if (unit === 'px' || !unit) return 1;
     if (unit === 'rem') return fs(document.documentElement);
@@ -11042,11 +11077,11 @@
     return UNIT_PX_FACTORS[unit] || 1;
   }
 
-  function convertUnit(value, fromUnit, toUnit, property) {
+  function convertUnit(value, fromUnit, toUnit, property, board) {
     if (fromUnit === toUnit) return value;
     // Convert to px first, then to target unit
-    var pxValue = value * unitPx(fromUnit, property);
-    var result = pxValue / unitPx(toUnit, property);
+    var pxValue = value * unitPx(fromUnit, property, board);
+    var result = pxValue / unitPx(toUnit, property, board);
     // Round to avoid floating point noise
     return Math.round(result * 100) / 100;
   }
@@ -11326,7 +11361,7 @@
     });
   }
 
-  function unitButton(container, units, currentUnit, onChange) {
+  function unitButton(container, units, currentUnit, onChange, board) {
     var owner = null;
     var unitBtn = null;
     var openMenu = null;
@@ -11345,13 +11380,13 @@
         document.removeEventListener('mousedown', outsideDownHandler, true);
         outsideDownHandler = null;
       }
-      if (window.__devtoolOverlayStack) {
+      if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.pop('style-editor-unit-menu');
       }
       if (unitBtn) {
         unitBtn.setAttribute('aria-expanded', 'false');
       }
-      if (state.activeMenuCloser === closeUnitMenu) {
+      if (!board && state.activeMenuCloser === closeUnitMenu) {
         state.activeMenuCloser = null;
       }
       if (restoreFocus && unitBtn && typeof unitBtn.focus === 'function') {
@@ -11422,7 +11457,7 @@
       // handler and Escape entry alive while this listbox owns focus.
       owner = unitBtn.closest('[data-ui-kit=popover]');
       if (owner && owner._closeUnitMenu) owner._closeUnitMenu(false);
-      if (!owner && typeof state.activeMenuCloser === 'function') {
+      if (!board && !owner && typeof state.activeMenuCloser === 'function') {
         state.activeMenuCloser(false);
       }
 
@@ -11490,20 +11525,21 @@
       menu.addEventListener('keydown', handleMenuKeydown);
       menu._closeMenu = function() { closeUnitMenu(true); };
 
-      var hostPanel = (unitBtn && unitBtn.closest && unitBtn.closest('#__devtool-style-panel')) ||
+      var hostPanel = board ? board.panel() : (unitBtn && unitBtn.closest && unitBtn.closest('#__devtool-style-panel')) ||
         (state.panel && unitBtn && state.panel.contains(unitBtn) ? state.panel : null);
       var menuHost = owner || hostPanel || (unitBtn && unitBtn.isConnected ? document.body : container);
       menuHost.appendChild(menu);
 
       openMenu = menu;
       if (owner) owner._closeUnitMenu = closeUnitMenu;
-      else state.activeMenuCloser = closeUnitMenu;
+      else if (!board) state.activeMenuCloser = closeUnitMenu;
       unitBtn.setAttribute('aria-expanded', 'true');
 
-      placeMenu(unitBtn, menu, hostPanel || state.panel);
+      if (board) board.placeMenu(unitBtn, menu);
+      else placeMenu(unitBtn, menu, hostPanel || state.panel);
       setActiveOption(activeOptIndex);
 
-      if (window.__devtoolOverlayStack) {
+      if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.push('style-editor-unit-menu', function() {
           closeUnitMenu(true);
         });
@@ -12138,7 +12174,7 @@
     return false;
   }
 
-  function collectRootFontTokens() {
+  function collectRootFontTokens(board) {
     var tokensMap = {};
     var order = [];
 
@@ -12155,7 +12191,10 @@
       tokensMap[prop] = val;
     }
 
-    var rootEl = document.documentElement;
+    var rootEl = board ? null : document.documentElement;
+    if (board) {
+      for (var key in board.tokens) recordToken(key, board.tokens[key]);
+    }
     if (rootEl) {
       var rootComputed = null;
       try { rootComputed = getComputedStyle(rootEl); } catch (e) { rootComputed = null; }
@@ -12317,8 +12356,8 @@
   // Never calls FontFace.load(), document.fonts.load(), or document.fonts.check().
   // Never calls canvas measureText for any family that has a FontFace in
   // document.fonts (any face, any status) or a @font-face rule.
-  function discoverFontCatalog(currentStack) {
-    var tokens = collectRootFontTokens();
+  function discoverFontCatalog(currentStack, board) {
+    var tokens = collectRootFontTokens(board);
     var familyMap = {};
     var familyOrder = [];
     var fontFaceKeys = {}; // families present in document.fonts (any face, any status)
@@ -12480,7 +12519,7 @@
       var el = pageElements[ei];
       var compFF = '';
       try {
-        compFF = rowStyle(el).getPropertyValue('font-family');
+        compFF = (board ? getComputedStyle(el) : rowStyle(el)).getPropertyValue('font-family');
       } catch (e) { compFF = ''; }
       if (!compFF) continue;
       var parsed = parseFontStack(compFF);
@@ -12611,10 +12650,27 @@
     return true;
   }
 
+  function fontStatus(row, stack) {
+    var name = parseFontStack(stack)[0];
+    if (!name || isGenericFont(name) || FONT_CSS_KEYWORDS[name.toLowerCase()]) return;
+    var faces = [];
+    if (document.fonts && document.fonts.forEach) document.fonts.forEach(function(face) {
+      if (normalizeFontKey(face.family) === normalizeFontKey(name)) faces.push(face);
+    });
+    function loaded() { return faces.every(function(face) { return face.status === 'loaded'; }); }
+    if (faces.length ? loaded() : createCanvasFontMeasurer()(name)) return;
+    var note = row.appendChild(ui.caption(name + ' is not loaded. The board may show a fallback.'));
+    faces.forEach(function(face) {
+      if (face.loaded) face.loaded.then(function() { if (loaded()) note.remove(); }, function() {});
+    });
+  }
+
   // Font picker control for font-family rows.
   // Shows the current font stack text input + an "Aa ▾" button that opens the
   // zero-fetch picker popover placed with placeMenu().
-  function FontPicker(value, onChange) {
+  function FontPicker(value, onChange, board) {
+    var session = board ? { selectedElement: board.selectedElement() } : state;
+    var visual, pendingFamily;
     var lastApplied = String(value || '');
 
     var wrap = document.createElement('div');
@@ -12735,6 +12791,7 @@
       var v = String(input.value || '').trim();
       if (v === lastApplied) return;
       if (!v) {
+        if (board) return commitStackValue('');
         input.value = lastApplied;
         return;
       }
@@ -12750,13 +12807,16 @@
         var singleName = parts[0];
         var singleKey = singleName.toLowerCase();
         if (!isGenericFont(singleName)) {
-          var cat = discoverFontCatalog(lastApplied);
+          var cat = discoverFontCatalog(lastApplied, board);
           var existing = cat.familyMap[singleKey];
           if (existing && existing.declared) {
             if (!allFontFacesLoaded(existing)) {
               // Require in-panel confirm for unloaded declared family
               input.value = lastApplied;
-              openFontPicker(existing);
+              if (board) {
+                pendingFamily = existing;
+                board.show('font-family');
+              } else openFontPicker(existing);
               return;
             }
             commitStackValue(buildFontStack(existing.name, lastApplied), { commitStep: true });
@@ -12776,12 +12836,21 @@
       commitStackValue(v, { commitStep: true });
     }
 
+    if (board) {
+      input.setAttribute('aria-label', 'font-family');
+      input.onchange = commitTypedStack;
+      wrap.openEditor = function(bound) {
+        visual = bound;
+        openFontPicker(pendingFamily);
+        pendingFamily = null;
+      };
+    }
     input.addEventListener('focus', function() {
       input.style.borderColor = TOKENS.colors.primary;
     });
     input.addEventListener('blur', function() {
       input.style.borderColor = TOKENS.colors.border;
-      commitTypedStack();
+      if (!board) commitTypedStack();
     });
     input.addEventListener('keydown', function(e) {
       if (e.key === 'Enter') {
@@ -12804,14 +12873,14 @@
         document.removeEventListener('mousedown', outsideDownHandler, true);
         outsideDownHandler = null;
       }
-      if (window.__devtoolOverlayStack) {
+      if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.pop('style-editor-font-picker');
       }
       fontBtn.setAttribute('aria-expanded', 'false');
-      if (state.activeMenuCloser === closeFontPicker) {
-        state.activeMenuCloser = null;
+      if (session.activeMenuCloser === closeFontPicker) {
+        session.activeMenuCloser = null;
       }
-      if (restoreFocus && typeof fontBtn.focus === 'function') {
+      if (!board && restoreFocus && typeof fontBtn.focus === 'function') {
         try { fontBtn.focus(); } catch (e) { /* ignore */ }
       }
     }
@@ -12824,18 +12893,18 @@
       if (openPicker) {
         closeFontPicker(false);
       }
-      if (typeof state.activeMenuCloser === 'function') {
-        state.activeMenuCloser(false);
+      if (typeof session.activeMenuCloser === 'function') {
+        session.activeMenuCloser(false);
       }
 
       var currentStack = lastApplied;
-      var catalog = discoverFontCatalog(currentStack);
+      var catalog = discoverFontCatalog(currentStack, board);
 
       // Determine starting preview weight from selected element (default 400)
       var activeWeight = 400;
-      if (state.selectedElement) {
+      if (session.selectedElement) {
         try {
-          var cw = parseInt(rowStyle(state.selectedElement).getPropertyValue('font-weight'), 10);
+          var cw = parseInt((board ? getComputedStyle(session.selectedElement) : rowStyle(session.selectedElement)).getPropertyValue('font-weight'), 10);
           if (!isNaN(cw) && cw >= 100 && cw <= 900) {
             activeWeight = Math.round(cw / 100) * 100;
           }
@@ -13432,29 +13501,38 @@
       });
       picker._closeMenu = function() { closeFontPicker(true); };
 
-      var hostPanel = (fontBtn && fontBtn.closest && fontBtn.closest('#__devtool-style-panel')) ||
-        (state.panel && fontBtn && state.panel.contains(fontBtn) ? state.panel : null);
+      var hostPanel = board ? visual.panel() : (fontBtn && fontBtn.closest && fontBtn.closest('#__devtool-style-panel')) ||
+        (session.panel && fontBtn && session.panel.contains(fontBtn) ? session.panel : null);
       var pickerHost = hostPanel || (fontBtn && fontBtn.isConnected ? document.body : wrap);
       pickerHost.appendChild(picker);
 
       openPicker = picker;
-      state.activeMenuCloser = closeFontPicker;
+      session.activeMenuCloser = closeFontPicker;
       fontBtn.setAttribute('aria-expanded', 'true');
 
       // placeMenu reveals the row (folded section, hidden defaults, scrolled
       // away) before placing the picker against it.
-      placeMenu(fontBtn, picker, hostPanel || state.panel);
+      if (board) {
+        visual.placeMenu(fontBtn, picker);
+        visual.watchMenu(closeFontPicker);
+        visual.escape = function() {
+          if (!pendingConfirm) return false;
+          hideConfirm();
+          return true;
+        };
+      } else placeMenu(fontBtn, picker, hostPanel || session.panel);
 
       if (initialConfirmEntry) {
         showConfirmForFamily(initialConfirmEntry);
       }
 
-      if (window.__devtoolOverlayStack) {
+      if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.push('style-editor-font-picker', function() {
           closeFontPicker(true);
         });
       }
 
+      if (board) return;
       outsideDownHandler = function(e) {
         var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
         if (path) {
@@ -13469,7 +13547,8 @@
 
     fontBtn.addEventListener('click', function(ev) {
       ev.stopPropagation();
-      openFontPicker(null);
+      if (board) board.show('font-family');
+      else openFontPicker(null);
     });
 
     return wrap;
@@ -16245,20 +16324,20 @@
   // E2b: box-shadow / text-shadow visual editor
   // ---------------------------------------------------------------------------
 
-  function defaultShadowColorForElement(element) {
+  function defaultShadowColorForElement(element, board) {
     var textCol = '';
     if (element) {
-      try { textCol = rowStyle(element).getPropertyValue('color').trim(); } catch (e) { textCol = ''; }
+      try { textCol = (board ? getComputedStyle(element) : rowStyle(element)).getPropertyValue('color').trim(); } catch (e) { textCol = ''; }
     }
-    if (!textCol && document.body) {
+    if (!board && !textCol && document.body) {
       try { textCol = getComputedStyle(document.body).getPropertyValue('color').trim(); } catch (e2) { textCol = ''; }
     }
     var parsed = parseColor(textCol) || { r: 0, g: 0, b: 0, a: 1 };
     return 'rgba(' + parsed.r + ', ' + parsed.g + ', ' + parsed.b + ', 0.2)';
   }
 
-  function makeDefaultShadowLayer(element, isTextShadow) {
-    var col = defaultShadowColorForElement(element);
+  function makeDefaultShadowLayer(element, isTextShadow, board) {
+    var col = defaultShadowColorForElement(element, board);
     if (isTextShadow) {
       return {
         id: nextShadowLayerId(),
@@ -16283,7 +16362,12 @@
 
   // Reconstruct the full shadow layer list (active + off layers in their exact
   // positions, preserving ids) for (element, property, scope).
-  function loadShadowLayersForSession(element, property, parsedActive, isTextShadow) {
+  function loadShadowLayersForSession(element, property, parsedActive, isTextShadow, board) {
+    if (board) {
+      var previous = board.shadowModel(property);
+      return cloneShadowLayers(previous && shadowModelsEqual(previous.layers, parsedActive, isTextShadow) ?
+        previous.layers : parsedActive.layers);
+    }
     var scopeLabel = editScopeLabel();
     var saved = element ? getSavedShadowModel(element, property, scopeLabel) : null;
     if (saved && shadowModelsEqual(saved, parsedActive, isTextShadow)) {
@@ -16349,23 +16433,25 @@
     return fallbackWrap;
   }
 
-  function ShadowControl(property, value, onChange) {
+  function ShadowControl(property, value, onChange, board) {
+    var session = board ? { selectedElement: board.selectedElement() } : state;
+    var visual;
     var isTextShadow = property === 'text-shadow';
     var guardOpts = makeShadowGuardOpts(isTextShadow);
-    var el = state.selectedElement;
+    var el = session.selectedElement;
 
     // Run open guard when we have a live element; otherwise validate parseability.
-    if (el) {
+    if (el && !board) {
       var initialGuard = runVisualOpenGuard(el, property, guardOpts);
       if (!initialGuard.ok) {
         return buildShadowTextFallbackRow(value, initialGuard.notice, onChange);
       }
-    } else if (!cssApi.parseShadow(value, isTextShadow)) {
+    } else if (!board && !cssApi.parseShadow(value, isTextShadow)) {
       return buildShadowTextFallbackRow(value, 'this value cannot be edited visually; edit it as text', onChange);
     }
 
     var lastApplied = String(value || '').trim();
-    if (!lastApplied) lastApplied = 'none';
+    if (!board && !lastApplied) lastApplied = 'none';
 
     var outer = document.createElement('div');
     outer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;';
@@ -16443,6 +16529,7 @@
     }
 
     function downgradeToTextRow(noticeMsg) {
+      if (board) return visual.panel().appendChild(ui.caption(noticeMsg));
       fallbackToCSS(shadowBtn);
       setRowNotice(noticeMsg);
     }
@@ -16450,25 +16537,33 @@
     function commitTypedShadow() {
       var v = String(input.value || '').trim();
       if (v === lastApplied) return;
-      if (!v) {
+      if (!v && !board) {
         input.value = lastApplied;
         return;
       }
       lastApplied = v;
       input.title = v;
-      if (state.selectedElement) {
+      if (!board && session.selectedElement) {
         var parsedTyped = cssApi.parseShadow(v, isTextShadow);
-        setSavedShadowModel(state.selectedElement, property, editScopeLabel(), parsedTyped ? parsedTyped.layers : null);
+        setSavedShadowModel(session.selectedElement, property, editScopeLabel(), parsedTyped ? parsedTyped.layers : null);
       }
       if (typeof onChange === 'function') {
         onChange(v, { commitStep: true });
       }
     }
 
+    if (board) {
+      input.setAttribute('aria-label', property);
+      input.onchange = commitTypedShadow;
+      outer.openEditor = function(bound) {
+        visual = bound;
+        openShadowPopover();
+      };
+    }
     input.addEventListener('focus', function() { input.style.borderColor = TOKENS.colors.primary; });
     input.addEventListener('blur', function() {
       input.style.borderColor = TOKENS.colors.border;
-      commitTypedShadow();
+      if (!board) commitTypedShadow();
     });
     input.addEventListener('keydown', function(e) {
       if (e.key === 'Enter') {
@@ -16491,7 +16586,7 @@
       var cm = openColorMenu;
       openColorMenu = null;
       if (cm.parentNode) cm.parentNode.removeChild(cm);
-      if (window.__devtoolOverlayStack) {
+      if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.pop('style-editor-shadow-color');
       }
     }
@@ -16511,15 +16606,15 @@
         document.removeEventListener('mousedown', outsideDownHandler, true);
         outsideDownHandler = null;
       }
-      if (window.__devtoolOverlayStack) {
+      if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.pop('style-editor-shadow-editor');
       }
       shadowBtn.setAttribute('aria-expanded', 'false');
-      if (state.activeMenuCloser === closeShadowPopover) {
-        state.activeMenuCloser = null;
+      if (session.activeMenuCloser === closeShadowPopover) {
+        session.activeMenuCloser = null;
       }
-      if (state.activeShadowRefresh === refreshOpenPopover) {
-        state.activeShadowRefresh = null;
+      if (session.activeShadowRefresh === refreshOpenPopover) {
+        session.activeShadowRefresh = null;
       }
       if (restoreFocus && typeof shadowBtn.focus === 'function') {
         try { shadowBtn.focus(); } catch (e) { /* ignore */ }
@@ -16533,14 +16628,14 @@
 
     function refreshOpenPopover(prop) {
       if (prop && prop !== property) return;
-      if (!openPopover || !state.selectedElement) return;
-      var s0 = readVisualSourceValue(state.selectedElement, property);
+      if (!openPopover || !session.selectedElement) return;
+      var s0 = readVisualSourceValue(session.selectedElement, property);
       var parsed = cssApi.parseShadow(s0, isTextShadow);
       if (!parsed) {
         closeShadowPopover(false);
         return;
       }
-      currentLayers = loadShadowLayersForSession(state.selectedElement, property, parsed, isTextShadow);
+      currentLayers = loadShadowLayersForSession(session.selectedElement, property, parsed, isTextShadow);
       lastApplied = cssApi.serialiseShadow({ layers: currentLayers }, isTextShadow);
       input.value = lastApplied;
       input.title = lastApplied;
@@ -16565,15 +16660,15 @@
         closeShadowPopover(true);
         return;
       }
-      if (typeof state.activeMenuCloser === 'function') {
-        state.activeMenuCloser(false);
+      if (typeof session.activeMenuCloser === 'function') {
+        session.activeMenuCloser(false);
       }
 
-      var curEl = state.selectedElement;
+      var curEl = session.selectedElement;
       var parsedInitial = null;
       var openNotice = '';
       if (curEl) {
-        var guard = runVisualOpenGuard(curEl, property, guardOpts);
+        var guard = (board ? visual.openGuard : runVisualOpenGuard)(curEl, property, guardOpts);
         if (!guard.ok) {
           downgradeToTextRow(guard.notice);
           return;
@@ -16588,8 +16683,8 @@
         }
       }
 
-      currentLayers = loadShadowLayersForSession(curEl, property, parsedInitial, isTextShadow);
-      if (curEl) {
+      currentLayers = loadShadowLayersForSession(curEl, property, parsedInitial, isTextShadow, board);
+      if (!board && curEl) {
         setSavedShadowModel(curEl, property, editScopeLabel(), currentLayers);
       }
 
@@ -16627,10 +16722,10 @@
       listEl.setAttribute('data-shadow-list', '1');
 
       function previewLive(layersSnapshot) {
-        var target = state.selectedElement;
+        var target = session.selectedElement;
         if (!target || !target.isConnected) return;
         var out = cssApi.serialiseShadow({ layers: layersSnapshot }, isTextShadow);
-        var scopeLabel = editScopeLabel();
+        var scopeLabel = board ? visual.scopeLabel() : editScopeLabel();
         if (scopeLabel !== 'inline') {
           setScopedValue(target, scopeLabel, property, out);
         } else {
@@ -16641,11 +16736,11 @@
       }
 
       function commitLayers(nextLayers, prevLayersSnapshot, restoreBeforeCommit) {
-        var target = state.selectedElement;
+        var target = session.selectedElement;
         if (target && !target.isConnected) {
           showPopoverNotice('the element left the page');
           closeShadowPopover(false);
-          attachPending();
+          if (!board) attachPending();
           return false;
         }
 
@@ -16658,9 +16753,15 @@
 
         var nextModel = { layers: nextLayers };
         var out = cssApi.serialiseShadow(nextModel, isTextShadow);
+        // Computed shadows often put the colour first. Restoring all
+        // layers without other edits should restore that spelling too.
+        var saved = board && board.shadowModel(property);
+        if (saved && saved.original && guardOpts.equals(nextModel, guardOpts.parse(saved.original))) {
+          out = saved.original;
+        }
 
         if (target) {
-          var emitRes = runVisualEmitGuard(target, property, nextModel, out, guardOpts);
+          var emitRes = (board ? visual.emitGuard : runVisualEmitGuard)(target, property, nextModel, out, guardOpts);
           if (!emitRes.ok) {
             showPopoverNotice(emitRes.notice);
             // Revert UI to previous committed layers
@@ -16677,6 +16778,11 @@
         input.value = out;
         input.title = out;
 
+        if (board) {
+          currentLayers.forEach(function(layer, i) {
+            if (layer.on && layer.id === activeShadowId) visual.expand(i);
+          });
+        }
         var layersOff = computeLayersOff(currentLayers, isTextShadow);
         if (typeof onChange === 'function') {
           onChange(out, {
@@ -16686,7 +16792,7 @@
             prevShadowModel: cloneShadowLayers(prevLayersSnapshot)
           });
         }
-        renderLayers();
+        if (!board) renderLayers();
         return true;
       }
 
@@ -16694,7 +16800,7 @@
         ev.stopPropagation();
         var prev = cloneShadowLayers(currentLayers);
         var next = cloneShadowLayers(currentLayers);
-        next.push(makeDefaultShadowLayer(state.selectedElement, isTextShadow));
+        next.push(makeDefaultShadowLayer(session.selectedElement, isTextShadow, board));
         activeShadowId = next[next.length - 1].id;
         commitLayers(next, prev);
       });
@@ -16707,7 +16813,7 @@
         }
         if (layerIdx < 0) return;
         var layer = currentLayers[layerIdx];
-        var initialColor = layer.color || defaultShadowColorForElement(state.selectedElement);
+        var initialColor = layer.color || defaultShadowColorForElement(session.selectedElement, board);
 
         var menu = document.createElement('div');
         menu.setAttribute('data-shadow-color-menu', '1');
@@ -16725,8 +16831,7 @@
           'box-sizing: border-box'
         ].join(';');
 
-        var cp = ColorPicker(initialColor, function(newColor) {
-          var prev = cloneShadowLayers(currentLayers);
+        function recolor(newColor) {
           var next = cloneShadowLayers(currentLayers);
           for (var li = 0; li < next.length; li++) {
             if (next[li].id === layerId) {
@@ -16734,7 +16839,16 @@
               break;
             }
           }
-          commitLayers(next, prev);
+          return next;
+        }
+        var cp = ColorPicker(initialColor, function(newColor) {
+          if (board) board.restore();
+          commitLayers(recolor(newColor), currentLayers);
+        }, board && {
+          property: 'Shadow colour', resolved: board.resolved(initialColor),
+          preview: function(color) {
+            board.preview(property, cssApi.serialiseShadow({ layers: recolor(color) }, isTextShadow));
+          }
         });
         menu.appendChild(cp);
 
@@ -16753,9 +16867,10 @@
         host.appendChild(menu);
         openColorMenu = menu;
         menu._closeMenu = closeColorMenu;
-        placeMenu(anchorBtn, menu, state.panel);
+        if (board) visual.placeMenu(anchorBtn, menu);
+        else placeMenu(anchorBtn, menu, session.panel);
 
-        if (window.__devtoolOverlayStack) {
+        if (!board && window.__devtoolOverlayStack) {
           window.__devtoolOverlayStack.push('style-editor-shadow-color', function() {
             closeColorMenu();
           });
@@ -16774,12 +16889,12 @@
         var units = ['px', 'rem', 'em', 'vw', 'vh', 'ch'];
         if (units.indexOf(unit) < 0) units.push(unit);
         var row = box.appendChild(ui.field({
-          label: labelText, value: lenObj.value, unit: unit, units: units,
+          board: visual, label: labelText, value: lenObj.value, unit: unit, units: units,
           onUnit: function(u) {
             if (u === unit) return;
             var next = cloneShadowLayers(currentLayers);
             next.forEach(function(item) {
-              if (item.id === layer.id) item[fieldKey] = { value: convertUnit(lenObj.value, unit, u, property), unit: u };
+              if (item.id === layer.id) item[fieldKey] = { value: convertUnit(lenObj.value, unit, u, property, board), unit: u };
             });
             commitLayers(next, currentLayers);
           }
@@ -16833,8 +16948,8 @@
           var draftVal = startVal;
           var moved = false;
 
-          var target = state.selectedElement;
-          var scopeLabel = editScopeLabel();
+          var target = session.selectedElement;
+          var scopeLabel = board ? visual.scopeLabel() : editScopeLabel();
           var origInlineVal = target ? target.style.getPropertyValue(property) : '';
           var origInlinePrio = target ? target.style.getPropertyPriority(property) : '';
           var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, property) : '';
@@ -16964,8 +17079,8 @@
             // Token layer chip (toggled/reordered/removed only; not field-edited)
             if (layer.token) {
               var resolvedVal = '';
-              if (state.selectedElement) {
-                try { resolvedVal = rowStyle(state.selectedElement).getPropertyValue(layer.token).trim(); } catch (e) { resolvedVal = ''; }
+              if (session.selectedElement) {
+                try { resolvedVal = board ? board.tokens[layer.token] : rowStyle(session.selectedElement).getPropertyValue(layer.token).trim(); } catch (e) { resolvedVal = ''; }
               }
               var chip = document.createElement('div');
               chip.setAttribute('data-shadow-token-chip', layer.token);
@@ -17048,19 +17163,31 @@
       });
       popover._closeMenu = function() { closeShadowPopover(true); };
 
-      var hostPanel = (shadowBtn && shadowBtn.closest && shadowBtn.closest('#__devtool-style-panel')) ||
-        (state.panel && shadowBtn && state.panel.contains(shadowBtn) ? state.panel : null);
+      var hostPanel = board ? visual.panel() : (shadowBtn && shadowBtn.closest && shadowBtn.closest('#__devtool-style-panel')) ||
+        (session.panel && shadowBtn && session.panel.contains(shadowBtn) ? session.panel : null);
       var popoverHost = hostPanel || (shadowBtn && shadowBtn.isConnected ? document.body : outer);
       popoverHost.appendChild(popover);
 
       openPopover = popover;
-      state.activeMenuCloser = closeShadowPopover;
-      state.activeShadowRefresh = refreshOpenPopover;
+      session.activeMenuCloser = closeShadowPopover;
+      session.activeShadowRefresh = refreshOpenPopover;
       shadowBtn.setAttribute('aria-expanded', 'true');
 
-      placeMenu(shadowBtn, popover, hostPanel || state.panel);
+      if (board) {
+        visual.placeMenu(shadowBtn, popover);
+        visual.watchMenu(closeShadowPopover);
+        visual.escape = function() {
+          if (popover._closeUnitMenu) popover._closeUnitMenu(true);
+          else if (openColorMenu) { board.restore(); closeColorMenu(); }
+          else if (activeDragCancel) activeDragCancel();
+          else return false;
+          return true;
+        };
+        return;
+      }
+      placeMenu(shadowBtn, popover, hostPanel || session.panel);
 
-      if (window.__devtoolOverlayStack) {
+      if (!board && window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.push('style-editor-shadow-editor', function() {
           if (openColorMenu) {
             closeColorMenu();
@@ -17096,7 +17223,8 @@
 
     shadowBtn.addEventListener('click', function(ev) {
       ev.stopPropagation();
-      openShadowPopover();
+      if (board) board.show(property);
+      else openShadowPopover();
     });
 
     return outer;

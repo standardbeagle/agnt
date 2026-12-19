@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- Redesign Properties shares Inspect’s colour mixer, contrast readout, font
+  picker and box and text shadow editors. Token choices stay as `var(--name)`
+  in the saved design and AI request. The board draws them from the capture.
+  Tools stay open across edits, undo and redo.
+
 ### Fixed
 - **Freeing a port stops only what holds the port.** On Linux, stopping a
   program that was slow to exit also force-killed every other process in its

@@ -138,11 +138,11 @@ window.__devtool_style_editor_ext_register('colour', function(host) {
   function open(anchor, property, commit) {
     if (host.selection().length !== 1) return host.warn('Choose one element to verify its colour notation.');
     var el = host.selectedElement(), scope = host.scopeLabel(), source = host.readValue(el, property);
-    source = spelling(el, property, source);
+    source = host.resolved ? host.resolved(source) : spelling(el, property, source);
     var initial = parse(source);
     if (!initial) return host.warn('Cannot represent this colour or its units exactly. Use a literal RGB, HSL or OKLCH colour.');
     var model = initial.model, v = initial.v, alpha = initial.alpha, current = source;
-    var panel = host.panel(), pop = document.createElement('div'), stack = window.__devtoolOverlayStack;
+    var panel = host.panel(), pop = document.createElement('div'), stack = !host.preview && window.__devtoolOverlayStack;
     var unwatch = host.watchMenu(close, function() { close(); });
     function close() {
       if (stack) stack.pop('colour-models');
@@ -154,7 +154,7 @@ window.__devtool_style_editor_ext_register('colour', function(host) {
     var status = ui.caption('');
     status.dataset.contrast = '';
     var warning, clamp, sample;
-    function update(changed) {
+    function update(changed, preview) {
       if (el !== host.selectedElement() || scope !== host.scopeLabel() || !el.isConnected) return close();
       var color = rgb(model, v), out = outside(color);
       warning.textContent = out ? 'Outside sRGB gamut' : '';
@@ -174,7 +174,8 @@ window.__devtool_style_editor_ext_register('colour', function(host) {
           /^rgb/i.test(source) ? alpha === 1 && !/^rgba/i.test(source) ? 'rgb' : 'rgba' :
             alpha !== 1 || /^#(?:[a-f0-9]{4}|[a-f0-9]{8})$/i.test(source) ? 'hex8' :
             /^#[a-f0-9]{3}$/i.test(source) ? 'hex3' : 'hex6');
-        commit(current);
+        if (preview) host.preview(property, current);
+        else commit(current);
       }
       sample.style.backgroundColor = current;
       sample.title = current;
@@ -198,15 +199,16 @@ window.__devtool_style_editor_ext_register('colour', function(host) {
       var bounds = model === 'OKLCH' ? [1, 0.5, 360] : model === 'HSL' ? [360, 100, 100] : [255, 255, 255];
       bounds.concat(1).forEach(function(max, i) {
         var label = names[i] || 'Alpha';
-        function change(s) {
+        function change(s, preview) {
           if (!s || !(Number(s) >= 0 && Number(s) <= max)) return host.warn('Enter ' + label + ' between 0 and ' + max + '.');
           if (model === 'Hex/RGB' && i < 3 && Number(s) % 1) return host.warn('RGB channels require whole numbers.');
           if (i === 3) alpha = Number(s);
           else v[i] = Number(s);
-          update(true);
+          update(true, preview);
         }
         var slider = body.appendChild(ui.sliderField({ caption: label, label: model + ' ' + label, min: 0, max: max,
-          step: max <= 1 ? 0.001 : 1, value: fmt(i === 3 ? alpha : v[i]), onInput: change }));
+          step: max <= 1 ? 0.001 : 1, value: fmt(i === 3 ? alpha : v[i]), onInput: function(s) { change(s, !!host.preview); } }));
+        if (host.preview) slider.slider.onchange = function() { change(this.value); };
         slider.style.flex = 'none';
         slider.style.height = '28px';
         slider.field.input.onchange = function() {

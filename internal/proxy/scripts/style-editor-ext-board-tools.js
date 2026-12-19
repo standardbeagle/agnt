@@ -76,7 +76,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       var value = source(target, prop).value;
       if (value) return value;
       var css = getComputedStyle(target).getPropertyValue(prop);
-      return css || (/^(clip-path|filter|backdrop-filter|background-image|grid-template-(areas|rows|columns))$/.test(prop) ? 'none' : '');
+      return css || (/^(box-shadow|text-shadow|clip-path|filter|backdrop-filter|background-image|grid-template-(areas|rows|columns))$/.test(prop) ? 'none' : '');
     }
     function emit(target, prop, model, value, opts) {
       if (!kit.nodeFor(target)) return { ok:false, notice:'The board target changed. Reopen this tool.' };
@@ -124,6 +124,9 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     });
     return {
       parseColor:host.parseColor, formatColor:host.formatColor,
+      rgbToHsl:host.rgbToHsl, hslToRgb:host.hslToRgb, encodeColor:host.encodeColor,
+      scopeLabel:function() { return 'inline'; },
+      resolved:adapter.resolved, preview:function(prop, value) { adapter.preview(prop, value); },
       warn:kit.warn, ui:ui, css:host.css, TOKENS:host.TOKENS, SE_Z:host.SE_Z, groups:host.groups, segments:host.segments,
       canvas:canvas, overlayRoot:canvas.root, overlayZ:host.SE_Z.overlay, grid:grid, dragStrip:dragStrip,
       panel:function() { return panel; }, selectedElement:function() { return el; },
@@ -325,6 +328,8 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     summary.textContent = 'More tools';
     summary.style.cursor = 'pointer';
     var editor = document.createElement('div'), generation = 0, active, initial;
+    var openers = {}, saved = kit.view, focus;
+    editor.dataset.nodeId = kit.resolve().id;
     editor.dataset.boardEditor = '';
     var panel = document.createElement('div');
     panel.dataset.boardEditorBody = '';
@@ -332,8 +337,54 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     all.dataset.allProperties = '';
     all.appendChild(document.createElement('summary')).textContent = 'All properties';
     var heading = slot.firstElementChild;
+    var props = slot.closest('.insp');
+    function layers() { return panel.querySelectorAll('[data-ui-kit=layer-header] button[aria-expanded]'); }
+    function controls(el) {
+      return Array.prototype.filter.call(editor.querySelectorAll('button,input,select,textarea,summary'), function(node) {
+        return node.localName === el.tag && node.type === el.type &&
+          (node.getAttribute('aria-label') || node.dataset.fontOption || '') === el.label;
+      });
+    }
+    // Some controls redraw their contents before the commit microtask.
+    // Remember focus when it moves, while the original field still exists.
+    editor.addEventListener('focusin', function(e) {
+      var node = e.target;
+      focus = { tag:node.localName, type:node.type, label:node.getAttribute('aria-label') || node.dataset.fontOption || '' };
+      focus.index = controls(focus).indexOf(node);
+    });
+    editor.remember = function() {
+      var layer = -1;
+      Array.prototype.forEach.call(layers(), function(b, i) { if (b.getAttribute('aria-expanded') === 'true') layer = i; });
+      if (editor.nextLayer != null) layer = editor.nextLayer;
+      var mode = panel.querySelector('[data-colour-editor] [aria-pressed=true]');
+      var list = panel.querySelector('[data-font-list]');
+      var css = panel.querySelector('[data-board-css]');
+      return { focus:focus, scroll:props.scrollTop, all:all.open, layer:layer, mode:mode && mode.textContent,
+        fontScroll:list && list.scrollTop, css:css && css.open,
+        folds:Array.prototype.map.call(editor.querySelectorAll('details:not([data-board-css])'), function(item) { return item.open; }) };
+    };
+    function resume(view) {
+      var layer = layers()[view.layer];
+      if (layer && layer.getAttribute('aria-expanded') === 'false') layer.click();
+      if (view.mode) Array.prototype.forEach.call(panel.querySelectorAll('[data-colour-editor] [aria-pressed]'), function(b) {
+        if (b.textContent === view.mode) b.click();
+      });
+      all.open = view.all;
+      // Adding a mask layer inserts a disclosure ahead of CSS.
+      var css = panel.querySelector('[data-board-css]');
+      if (css) css.open = view.css;
+      Array.prototype.forEach.call(editor.querySelectorAll('details:not([data-board-css])'), function(item, i) {
+        if (i < view.folds.length) item.open = view.folds[i];
+      });
+      var target = view.focus && controls(view.focus)[view.focus.index];
+      if (target) target.focus({preventScroll:true});
+      var list = panel.querySelector('[data-font-list]');
+      if (list) list.scrollTop = view.fontScroll || 0;
+      props.scrollTop = view.scroll;
+    }
     function back() {
       if (!all.parentNode) return;
+      adapter.restore();
       kit.dismiss();
       generation++;
       editor.remove();
@@ -345,6 +396,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       all.remove();
       if (slot.open) {
         if (more.contains(active)) more.open = true;
+        if (active.closest('details')) active.closest('details').open = true;
         active.focus();
       }
     }
@@ -364,9 +416,11 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       return row;
     }
     function tool(row, label, kind, primary, dependencies, variants) {
-      var anchor = button(row,label,function() { open(primary); });
+      var pickerTool = adapter.pickers[primary];
+      var anchor = pickerTool ? pickerTool.anchor : button(row,label,function() { open(primary); });
+      openers[primary] = open;
       anchor.dataset.boardTool = primary;
-      anchor.style.cssText = 'flex:1 1 auto;min-width:0;padding:4px 2px;white-space:nowrap;border-radius:5px';
+      if (!pickerTool) anchor.style.cssText = 'flex:1 1 auto;min-width:0;padding:4px 2px;white-space:nowrap;border-radius:5px';
       if (kit.initialTool === primary || (variants && Object.prototype.hasOwnProperty.call(variants,kit.initialTool))) {
         initial = function() { open(kit.initialTool); };
       }
@@ -409,6 +463,9 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       }
       function render(prop) {
         editor.dataset.boardEditor = prop;
+        editor.escape = null;
+        editor.nextLayer = null;
+        adapter.restore();
         kit.dismiss();
         panel.textContent = '';
         var request = ++generation, raw;
@@ -416,6 +473,12 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           if (request !== generation || !kit.resolve() || !slot.open) return;
           if (kind === 'frames') return frames(panel,kit,adapter);
           if (!kit.element || !kit.element.isConnected) return kit.warn('The selected node is not rendered at this width.');
+          var bound = visualHost(kit,adapter,panel,function() { keyframes.click(); });
+          if (pickerTool) {
+            editor.escape = function() { return bound.escape && bound.escape(); };
+            bound.expand = function(index) { editor.nextLayer = index; };
+            return pickerTool.open(bound);
+          }
           raw = panel.appendChild(document.createElement('details'));
           raw.dataset.boardCss = '';
           raw.appendChild(document.createElement('summary')).textContent = 'CSS';
@@ -423,7 +486,6 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           input.placeholder = kit.computed.getPropertyValue(prop);
           input.onchange = function() { adapter.commit(prop,input.value); };
           input.setCommittedValue = function(value) { input.value = value; };
-          var bound = visualHost(kit,adapter,panel,function() { keyframes.click(); });
           if (kind === 'image') return imageEditor(panel,prop,kit,adapter,bound,raw);
           if (kind === 'clip' || kind === 'placement' || kind === 'areas' || kind === 'tracks') {
             for (var node = kit.element; node && node !== kit.frame; node = node.parentElement) {
@@ -465,8 +527,14 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         }).then(function() {
           if (request !== generation || !kit.resolve() || !slot.open) return;
           if (raw && raw.nextSibling) panel.appendChild(raw);
-          var props = slot.closest('.insp');
           if (!props) return;
+          if (saved) {
+            resume(saved);
+            saved = null;
+          } else scrollIntoView();
+          editor.dispatchEvent(new CustomEvent('board-tool-ready', { bubbles:true }));
+        }).catch(function(error) { if (kit.resolve()) kit.warn(label + ': ' + error.message); });
+        function scrollIntoView() {
           // Scroll just Properties. Moving the document would move the canvas.
           var note = props.querySelector('[data-inspect-scope]');
           var start = (note || editor).getBoundingClientRect().top;
@@ -476,7 +544,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           // Keep the Inspect handoff visible when the body already fits.
           if (rect.bottom - top + props.scrollTop <= props.clientHeight) props.scrollTop = 0;
           else props.scrollTop += Math.max(start, rect.top + Math.min(242, rect.height) - props.clientHeight) - top;
-        }).catch(function(error) { if (kit.resolve()) kit.warn(label + ': ' + error.message); });
+        }
       }
       return anchor;
     }
@@ -518,7 +586,11 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     });
     tool(family('',true),'Background','image','background-image',[]);
     more.hidden = more.childElementCount === 1;
+    Object.keys(adapter.pickers).forEach(function(prop) {
+      tool(null, prop, 'picker', prop, adapter.pickers[prop].dependencies);
+    });
     if (initial) initial();
+    return { open:function(prop) { openers[prop](prop); } };
   }
 
   return {mount:mount};

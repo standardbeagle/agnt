@@ -1485,17 +1485,21 @@ it.each([
   summary.click();
   expect(raw[0].open).toBe(true);
   const button = action.startsWith('[') ? get(action) : [...tools.querySelectorAll('button')].find(b=>b.textContent===action);
+  const overlays = [...root.querySelectorAll('[data-clip-overlay],[data-grid-place-overlay],[data-grid-overlay]')];
+  const reopened = new Promise(resolve => root.addEventListener('board-tool-ready',resolve,{once:true}));
   if (text) {
     const input = get('[data-board-css] [aria-label="'+prop+' CSS"]');
     input.value = text;
     input.dispatchEvent(new w.Event('change'));
   } else button.click();
-  await toolTick();
+  await reopened;
   const msg = B.buildRequest(B.current(),['card.html','card.json']);
   expect(msg,root.querySelector('.toast')?.textContent).toContain('base '+changed+' ');
   expect(msg).toContain(' → ');
   expect(w.__devtool_style_editor.getChanges()).toEqual([]);
-  expect(root.querySelector('[data-clip-overlay],[data-grid-place-overlay],[data-grid-overlay]')).toBeNull();
+  expect(overlays.every(node => !node.isConnected)).toBe(true);
+  expect(get('[data-board-editor]').dataset.boardEditor).toBe(prop);
+  expect(get('[data-board-css]').open).toBe(true);
   B.undo();
   expect(B.current().root).toEqual(original.root);
 });

@@ -4,8 +4,8 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
   'use strict';
   var ui = host.ui;
   var sections = {
-    Colour: 'color background-color opacity',
-    Typography: 'font-family font-size font-weight font-style line-height letter-spacing text-align text-decoration text-transform white-space',
+    Colour: 'color background-color border-color opacity',
+    Typography: 'font-family font-size font-weight font-style line-height letter-spacing text-align text-decoration text-transform text-shadow white-space',
     Spacing: 'padding padding-top padding-right padding-bottom padding-left margin margin-top margin-right margin-bottom margin-left',
     Borders: 'border border-radius border-top border-right border-bottom border-left box-shadow',
     Size: 'width height min-width min-height max-width max-height',
@@ -16,13 +16,37 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
   function camel(prop) { return prop.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); }); }
 
   function BoardAdapter(kit) {
-    var values = {};
+    var values = {}, preview;
+    this.tokens = kit.tokens;
+    this.selectedElement = function() { return kit.element; };
+    this.shadowModel = kit.shadowModel;
+    this.resolved = function(value) {
+      var name = kit.tokenRef(value);
+      return name ? kit.tokens[name] || '' : value;
+    };
+    this.restore = function() {
+      if (!preview) return;
+      if (preview.style == null) kit.element.removeAttribute('style');
+      else kit.element.setAttribute('style', preview.style);
+      preview = null;
+    };
+    this.preview = function(prop, value) {
+      if (!kit.resolve() || !kit.element || !kit.element.isConnected) return;
+      var reason = this.check(prop, value);
+      if (reason) return kit.warn(reason);
+      if (!preview) {
+        preview = { style: kit.element.getAttribute('style') };
+        kit.onPreview(this.restore);
+      }
+      kit.element.style.setProperty(prop, value);
+    };
     var effective = kit.read(kit.resolve());
     Object.keys(effective).forEach(function(key) { values[kit.kebab(key)] = effective[key]; });
     this.read = function(prop) { return values[prop] || ''; };
     this.check = function(prop, value) {
       var patch = {}, key = camel(prop);
       patch[key] = value.trim();
+      if (patch[key].length > 400) return prop + ' has ' + patch[key].length + ' characters. The limit is 400.';
       if (kit.sanitize(patch).dropped.length) return 'Board styles disallow this value for ' + prop + '.';
       var probe = document.createElement('div').style;
       probe.setProperty(prop, patch[key]);
@@ -30,6 +54,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
       return '';
     };
     this.batch = function(edits, frames) {
+      this.restore();
       var entries = [], self = this;
       for (var i = 0; i < edits.length; i++) {
         var e = edits[i], node = e.target ? kit.nodeFor(e.target) : kit.resolve();
@@ -39,12 +64,17 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
         var patch = {};
         (e.replace || []).forEach(function(p) { patch[camel(p)] = ''; });
         patch[camel(e.property)] = e.value.trim();
-        entries.push({ node: node, patch: patch });
+        entries.push({ node: node, patch: patch, shadowModel: e.shadowModel });
       }
       return kit.writeBatch(entries, frames);
     };
-    this.commit = function(prop, value) {
-      return this.batch([{ property: prop, value: value }]);
+    this.commit = function(prop, value, opts) {
+      var model;
+      if (opts && opts.layersOff && opts.layersOff.length) {
+        var saved = kit.shadowModel(prop);
+        model = { layers: opts.shadowModel, original: saved ? saved.original : this.read(prop) };
+      }
+      return this.batch([{ property: prop, value: value, shadowModel: model }]);
     };
   }
 
@@ -57,17 +87,34 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
     title.textContent = 'Design tools';
     title.style.cursor = 'pointer';
     tools.setAttribute('data-board-tools', '');
+    var sheet, loading;
+    adapter.pickers = {};
+    function loadTools() {
+      if (!loading) loading = host.load('board-tools').then(function(api) {
+        if (!kit.resolve()) return;
+        sheet = api.mount(tools, kit, adapter);
+        tools.dispatchEvent(new CustomEvent('board-tools-ready', { bubbles: true }));
+      }).catch(function(error) {
+        loading = null;
+        if (kit.resolve()) kit.warn(error.message);
+      });
+      return loading;
+    }
+    adapter.show = function(prop) {
+      if (!kit.resolve()) return;
+      tools.open = true;
+      loadTools().then(function() {
+        if (kit.resolve() && sheet && tools.open) sheet.open(prop);
+      });
+    };
     tools.ontoggle = function() {
       if (!tools.open) {
         if (kit.resolve()) kit.dismiss();
         return;
       }
-      if (tools.childElementCount > 1) return;
-      host.load('board-tools').then(function(api) {
-        if (kit.resolve() && tools.childElementCount === 1) api.mount(tools, kit, adapter);
-      }).catch(function(error) { if (kit.resolve()) kit.warn(error.message); });
+      loadTools();
     };
-    if (kit.initialTool) tools.open = true;
+
     Object.keys(sections).forEach(function(name) {
       var group = slot.appendChild(document.createElement('details'));
       group.style.marginTop = '10px';
@@ -80,30 +127,54 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
         var value = adapter.read(prop);
         var row = group.appendChild(document.createElement('label'));
         row.appendChild(ui.caption(prop));
-        var field = row.appendChild(ui.field({ label: prop, text: true, value: value }));
-        if (!value && kit.computed) field.input.placeholder = kit.computed.getPropertyValue(prop);
-        field.input.onchange = function() {
-          if (!adapter.commit(prop, field.input.value)) field.input.value = value;
-        };
+        var placeholder = !value && kit.computed ? kit.computed.getPropertyValue(prop) : '';
+        var resolved = adapter.resolved(value || placeholder);
+        var field, input, anchor;
+        function save(next, opts) {
+          if (!adapter.commit(prop, next, opts)) input.value = value;
+        }
+        if (/color$/.test(prop)) {
+          field = row.appendChild(host.colorPicker(value, save, {
+            property: prop, resolved: resolved,
+            preview: function(next) { adapter.preview(prop, next); }
+          }));
+          input = field.querySelector('input[type=text]');
+          field = field.querySelector('[data-color-main-row]') || field;
+          anchor = ui.button('Mix', function() { adapter.show(prop); });
+          anchor.dataset.colourModels = '';
+          anchor.title = 'Mix ' + prop + ' and check contrast';
+          adapter.pickers[prop] = { anchor: anchor, dependencies: ['colour'], open: function(bound) {
+            host.bindExtension('colour', bound).open(anchor, prop, save);
+          }};
+        } else if (prop === 'font-family' || /-shadow$/.test(prop)) {
+          field = row.appendChild(prop === 'font-family' ? host.fontPicker(value, save, adapter) :
+            host.shadowControl(prop, value, save, adapter));
+          input = field.querySelector('input');
+          adapter.pickers[prop] = { anchor: field.querySelector('button'), dependencies: [], open: field.openEditor };
+        } else {
+          field = row.appendChild(ui.field({ label: prop, text: true, value: value }));
+          input = field.input;
+          input.onchange = function() { save(input.value); };
+        }
+        input.placeholder = placeholder;
+        var menu = host.tokenSelect(prop, save, adapter);
+        if (menu) field.appendChild(menu);
+        if (anchor) field.appendChild(anchor);
+        if (adapter.pickers[prop]) adapter.pickers[prop].anchor.dataset.boardTool = prop;
+        var name = kit.tokenRef(value);
+        if (name && !resolved) row.appendChild(ui.caption('The board cannot draw ' + name + '. No captured value.'));
+        if (kit.declared && kit.declared[prop]) row.appendChild(ui.caption('page uses ' + kit.declared[prop]));
+        if (prop === 'font-family' && value && resolved) host.fontStatus(row, resolved);
         if (prop === 'display') {
           group.appendChild(ui.segmented(['block', 'flex', 'grid'], value, function(v) { adapter.commit(prop, v); }));
-        }
-        if (prop === 'color' || prop === 'background-color') {
-          var picker = field.appendChild(document.createElement('input'));
-          picker.type = 'color';
-          picker.setAttribute('aria-label', 'Choose ' + prop);
-          picker.style.cssText = 'width:30px;flex:none;padding:2px;border:0;align-self:center;cursor:pointer';
-          var rgb = host.parseColor(value || field.input.placeholder);
-          if (rgb && rgb.a === 1) {
-            picker.value = '#' + [rgb.r, rgb.g, rgb.b].map(function(channel) {
-              return ('0' + channel.toString(16)).slice(-2);
-            }).join('');
-          } else picker.remove();
-          picker.onchange = function() { adapter.commit(prop, picker.value); };
         }
       });
     });
     if (controls) slot.appendChild(controls);
+    if (kit.initialTool) {
+      tools.open = true;
+      loadTools();
+    }
   }
 
   return { mount: mount, sections: sections };

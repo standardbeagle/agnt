@@ -4,6 +4,8 @@ package proxy
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/chromedp/cdproto/input"
@@ -50,6 +52,77 @@ func checkBoardToolLayout(t *testing.T, ctx context.Context) {
 	  return '';
 	`, &problem)
 	require.Empty(t, problem)
+}
+
+func TestE2E_RedesignBoardPickers(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, `<!doctype html>
+<style id="page-styles">:root{--ink:#0f172a;--purple:#6d28d9;--brand:var(--purple)}
+article{width:320px;margin:120px auto;padding:24px;background:white;color:var(--ink);font-family:serif}
+strong{--brand:#b45309}</style>
+<main><article id="card">Board <strong>sample</strong></article></main>`, "card")
+	s := inspectScenario{t, ctx}
+	s.check(`window.board=cw.__devtool_board;
+	  window.props=()=>cw.document.querySelector('[data-agnt-board]')?.shadowRoot;
+	  window.field=selector=>props()?.querySelector(selector);
+	  window.live=()=>[el('card').getAttribute('style'), cw.getComputedStyle(el('card')).color,
+	    cw.getComputedStyle(el('card')).fontFamily,cw.getComputedStyle(el('card')).boxShadow,
+	    Array.from(el('page-styles').sheet.cssRules,r=>r.cssText).join('')].join('|');
+	  window.original=live();
+	  se.open(el('card'));
+	  __i.panel().querySelector('#__devtool-style-redesign-btn').click();
+	  return true;`)
+	s.wait(`return board.where()?.onPage && board.current().root.id;`)
+	s.check(`board.fullScreen();board.select(board.current().root.id);return true;`)
+	s.wait(`return !!field('[data-token-for=color] option[value="var(--brand)"]');`)
+	s.check(`const select=field('[data-token-for=color]');
+	  select.value='var(--brand)';
+	  select.dispatchEvent(new cw.Event('change'));
+	  return true;`)
+	s.wait(`return field('[aria-label=color]')?.value==='var(--brand)' &&
+	  cw.getComputedStyle(field('article[data-b]')).color==='rgb(109, 40, 217)';`)
+	shot := func(name string) {
+		t.Helper()
+		s.wait(`const body=field('[data-board-editor-body] [data-ui-kit=body]');
+		  if (!body || !body.offsetHeight || !body.offsetWidth) return false;
+		  const r=body.getBoundingClientRect(), p=field('.insp').getBoundingClientRect();
+		  return r.left>=p.left && r.right<=p.right && r.top>=p.top && r.bottom<=Math.min(p.bottom,cw.innerHeight);`)
+		s.check(`return live()===original && !se.getChanges().length && !se.getRuleEdits().length;`)
+		if dir := os.Getenv("AGNT_INSPECT_SHOTS"); dir != "" {
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			var buf []byte
+			require.NoError(t, cdp.Run(ctx, cdp.CaptureScreenshot(&buf)))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "redesign-"+name+".png"), buf, 0o644))
+		}
+	}
+	s.check(`field('[data-board-tool=color]').click();return true;`)
+	s.wait(`return !!field('[data-contrast]')?.textContent.includes(':1');`)
+	shot("mix")
+	s.check(`field('[data-board-back]').click();
+	  const button=field('[data-font-button]');
+	  button.closest('details').open=true;button.click();return true;`)
+	s.wait(`return !!field('[data-font-option=monospace]');`)
+	s.check(`field('[data-font-option=monospace]').click();return true;`)
+	s.wait(`return !!field('[data-font-picker]') &&
+	  cw.getComputedStyle(field('article[data-b]')).fontFamily.startsWith('monospace');`)
+	shot("font")
+	s.check(`field('[data-board-back]').click();
+	  const button=field('[data-board-tool=box-shadow]');
+	  button.closest('details').open=true;button.click();return true;`)
+	s.wait(`return !!field('[data-shadow-add]');`)
+	s.check(`field('[data-shadow-add]').click();return true;`)
+	s.wait(`const css=cw.getComputedStyle(field('article[data-b]'));
+	  return !!field('[data-shadow-field=blur]') && css.color==='rgb(109, 40, 217)' &&
+	    css.fontFamily.startsWith('monospace') && css.boxShadow.includes('0px 2px 4px');`)
+	shot("shadow")
+	s.check(`board.select(field('article strong').dataset.b);return true;`)
+	s.wait(`return !!field('[data-token-for=color] option[value="var(--brand)"]');`)
+	s.check(`const select=field('[data-token-for=color]');
+	  select.value='var(--brand)';
+	  select.dispatchEvent(new cw.Event('change'));
+	  return true;`)
+	s.wait(`return cw.getComputedStyle(field('article strong')).color==='rgb(180, 83, 9)' &&
+	  cw.getComputedStyle(field('article')).color==='rgb(109, 40, 217)';`)
+	s.check(`return live()===original && !se.getChanges().length;`)
 }
 
 func TestE2E_RedesignBoardTools(t *testing.T) {
