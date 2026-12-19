@@ -41,7 +41,7 @@ func TestStates_MatrixView(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(overview), "?matrix="+family+"#matrix")
 	html := render(nil)
-	for _, expected := range []string{"&lt;script&gt;", "no model bound", "self.attr.data-mode · =closed", "Base example · self.attr.data-mode × self.pseudo.hover", "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", "record-2"} {
+	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Base example · data-mode × hover", "2 states rendered from your CSS", "What is this?", `title="self.pseudo.hover=on"`, `data-status="pure"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", "record-2"} {
 		require.Contains(t, html, expected)
 	}
 	require.NotContains(t, render(url.Values{"filter": {"0-1"}}), `id="record-1"`)
@@ -70,4 +70,42 @@ func TestStates_MatrixCapturesWithoutRendering(t *testing.T) {
 	require.Equal(t, "unknown", graph.Evidence[0].Assignment.Value("self.pseudo.focus"))
 	require.Equal(t, 0, graph.Skipped[component.Family].Planned)
 	require.Equal(t, 2, graph.Skipped[component.Family].Captured)
+}
+
+func TestStates_MatrixFindingCards(t *testing.T) {
+	base := graphEvidence()
+	id := base.Example.Family
+	base.Shot = strings.Repeat("b", 64)
+	hover := graphEvidence("self.pseudo.hover=on")
+	hover.Shot = strings.Repeat("a", 64)
+	hover.MatchedRules = []MatchedRule{{Selector: ".btn--ghost:hover"}, {Selector: "</code><script>"}}
+	hover.Witness = &hover.MatchedRules[0]
+	hover.Measurement = &StateMeasurement{Width: 110, Height: 40}
+	hover.Measurement.SetContrast("#b8c2d0", "#ffffff", 14, 600)
+	graph := NewStateGraph()
+	graph.Add(base)
+	graph.Add(hover)
+	refused := graphEvidence("self.class.btn--lg=on")
+	refused.Render = "not_rendered: needs ancestor <script>"
+	graph.Add(refused)
+	require.Len(t, graph.Evidence, 3)
+	graph.Report(id, graph.Evidence, Finding{Kind: "contrast", Message: "Full claim", Contract: "Full contract", Evidence: []int{0, 1}})
+	component := Component{Family: id, Name: "Button"}
+	summary := &Summary{Pages: 1, Components: []Component{component}}
+	view := buildMatrix(component, StatesSummary{}, graph, nil)
+	doc, err := renderLibrary(summary, "demo", "nonce", view)
+	require.NoError(t, err)
+	html := string(doc)
+	require.NotContains(t, html, "<script>")
+	for _, want := range []string{"2 states rendered from your CSS · 1 finding · 1 not rendered", "Full claim", "Full contract", "size: lg", `data-status="not rendered"`, "needs ancestor &lt;script&gt;"} {
+		require.Contains(t, html, want)
+	}
+	_, article, ok := strings.Cut(html, "<article")
+	require.True(t, ok)
+	card, _, ok := strings.Cut(article, "</article>")
+	require.True(t, ok)
+	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.5:1", "View evidence #2", base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
+		require.Contains(t, card, want)
+	}
+	require.Equal(t, "keyboard focus + disabled", matrixState(NewAssignment("self.keyboard-focus=on", "self.pseudo.disabled=on")))
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/coverage/crawl"
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/crawlsafe"
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/scope"
 )
 
@@ -38,6 +39,7 @@ type renderFixture struct {
 	d                 *Daemon
 	dir, base, origin string
 	store             *designlib.Store
+	client            *daemonclient.Client
 }
 
 func renderProxy(t *testing.T, backend *httptest.Server) renderFixture {
@@ -56,7 +58,7 @@ func renderProxy(t *testing.T, backend *httptest.Server) renderFixture {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	t.Cleanup(cancel)
-	return renderFixture{ctx, d, dir, strings.TrimRight(proxies[0].URL(), "/"), crawlOrigin(backend.URL), st}
+	return renderFixture{ctx, d, dir, strings.TrimRight(proxies[0].URL(), "/"), crawlOrigin(backend.URL), st, c}
 }
 
 func renderSite(t *testing.T, css, body string, extra http.HandlerFunc) renderFixture {

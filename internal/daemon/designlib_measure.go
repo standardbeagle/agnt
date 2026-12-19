@@ -29,7 +29,7 @@ func (p *renderPage) stateMeasurement(s renderState, box renderBox, props map[st
 		Enabled, Interactive     bool
 		Ancestors, DisabledStyle json.RawMessage
 		Missing                  []string
-		BG, FG                   string
+		BG, FG, ContrastReason   string
 		X, Y, W, H               float64
 	}
 	names := []string{}
@@ -40,6 +40,7 @@ func (p *renderPage) stateMeasurement(s renderState, box renderBox, props map[st
 	checks, _ := json.Marshal(append([]prerequisite{}, s.prerequisites...))
 	expr := fmt.Sprintf("statePaint(%s,%g,%s)", keys, shotPadding(props), checks)
 	if p.evaluate(expr, &result) != nil {
+		m.ContrastReason = "paint inspection failed"
 		return m
 	}
 	m.Interactive, m.Enabled, m.Missing = result.Interactive, result.Enabled, result.Missing
@@ -50,8 +51,15 @@ func (p *renderPage) stateMeasurement(s renderState, box renderBox, props map[st
 		m.Ancestors = fmt.Sprintf("%x", sha256.Sum256(result.Ancestors))
 	}
 	m.TabReachable = m.Enabled && s.intent == "probe" && s.assignment.Value(keyboardID) == "on"
-	if result.BG != "" && p.clearText(box.HitX+result.X, box.HitY+result.Y, result.W, result.H) {
+	if result.BG == "" {
+		m.ContrastReason = result.ContrastReason
+	} else if !p.clearText(box.HitX+result.X, box.HitY+result.Y, result.W, result.H) {
+		m.ContrastReason = "text hit test failed"
+	} else {
 		m.SetContrast(result.FG, result.BG, cssNumber(props["font-size"]), cssNumber(props["font-weight"]))
+		if m.Ratio == 0 {
+			m.ContrastReason = "unsupported colour or font metrics"
+		}
 	}
 	return m
 }

@@ -34,7 +34,8 @@ func findingKinds(t *testing.T, g *designlib.StateGraph) []string {
 	return kinds
 }
 
-func TestFinding_KilnRealFindings(t *testing.T) {
+func kilnSite(t *testing.T) (renderFixture, *atomic.Bool) {
+	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := "../coverage/designlib/testdata/kiln"
 	var fixed atomic.Bool
@@ -57,13 +58,18 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 		}
 		w.Write(data)
 	}))
-	defer site.Close()
+	t.Cleanup(site.Close)
 	fixture := renderProxy(t, site)
 	fixture.ctx = t.Context()
 	kdl, err := os.ReadFile(filepath.Join(dir, config.AgntConfigFileName))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(fixture.dir, config.AgntConfigFileName), kdl, 0600))
 	require.NoError(t, config.SetProjectAllowed(fixture.dir, true))
+	return fixture, &fixed
+}
+
+func TestFinding_KilnRealFindings(t *testing.T) {
+	fixture, fixed := kilnSite(t)
 	for _, repair := range []bool{false, true} {
 		fixed.Store(repair)
 		g := fixture.crawlQuery(t, designQuery{})
@@ -374,4 +380,53 @@ func TestFinding_ContrastPaint(t *testing.T) {
 func TestFinding_FocusReset(t *testing.T) {
 	const css = findingBase + ".btn:focus{outline:none}"
 	findingTwins(t, css, findingBase+".btn:focus-visible{outline:2px solid blue}", "no_visible_focus", nil)
+}
+
+// CSS Backgrounds §2.11 paints the root (or propagated body) on the
+// canvas, even when the text is outside that element's own border box.
+func TestFinding_ContrastCanvas(t *testing.T) {
+	for _, tc := range []struct{ name, css, bg string }{
+		{"root", ":root{--wash:#f4f6fa;background:var(--wash)}", "#f4f6fa"},
+		{"body", "body{background:#ffeedd}", "#ffeedd"},
+		{"card", ":root{background:black} .card{background:white}", "#ffffff"},
+		{"image", ":root{background:linear-gradient(red,blue)}", ""},
+		{"unpropagated", ":root{background:white} body{background:black}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			css := findingBase + `
+    html,body{margin:0;height:10px}
+    .card{margin-top:0;padding:100px;color:#1f2430}
+    .btn{background:rgba(255,255,255,0);color:inherit;transition:background 10s}
+    .btn:hover{background:#4338ca;color:white}
+    ` + tc.css
+			g := renderSite(t, css, `<div class="card"><div>`+renderButton+`</div></div>`, nil).crawl(t)
+			base := renderFind(t, g)
+			require.Equal(t, "pure", base.Render)
+			require.Equal(t, tc.bg, base.Measurement.Background)
+			if tc.bg == "" {
+				require.Zero(t, base.Measurement.Ratio)
+				require.NotEmpty(t, base.Measurement.ContrastReason)
+			} else {
+				require.Equal(t, "#1f2430", base.Measurement.Foreground)
+				require.Positive(t, base.Measurement.Ratio)
+			}
+			hover := renderFind(t, g, "self.pseudo.hover=on")
+			require.Equal(t, "#4338ca", hover.Measurement.Background)
+			require.Equal(t, "#ffffff", hover.Measurement.Foreground)
+		})
+	}
+}
+
+func TestFinding_ContrastNativeText(t *testing.T) {
+	const css = `:root{background:#f4f6fa}
+ input{background:white;color:#1f2430;padding:10px;width:180px}
+ .field__input[aria-invalid=true]{color:#b8c2d0}
+ input:disabled,input[aria-disabled=true]{color:#5b6474}`
+	g := renderSite(t, css, `<input id="save" class="field__input" value="North Wing">`, nil).crawl(t)
+	for _, pair := range [][]string{nil, {"self.attr.aria-invalid==true"}, {"media.forced-colors=active"}} {
+		e := renderFind(t, g, pair...)
+		require.Equal(t, "pure", e.Render)
+		require.Positive(t, e.Measurement.Ratio, "%v: %s", pair, e.Measurement.ContrastReason)
+	}
+	require.InDelta(t, 1.8002, renderFind(t, g, "self.attr.aria-invalid==true").Measurement.Ratio, .00005)
 }

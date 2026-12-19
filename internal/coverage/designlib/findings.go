@@ -31,19 +31,20 @@ type StateChecks struct {
 
 // Zero ratio means unknown. Compare the unrounded ratio to the threshold.
 type StateMeasurement struct {
-	Width         float64   `json:"width"`
-	Height        float64   `json:"height"`
-	Interactive   bool      `json:"interactive,omitempty"`
-	DisabledStyle string    `json:"disabled_style_digest,omitempty"`
-	Enabled       bool      `json:"enabled,omitempty"`
-	TabReachable  bool      `json:"tab_reachable,omitempty"`
-	Ancestors     string    `json:"ancestor_digest,omitempty"`
-	Foreground    string    `json:"foreground,omitempty"`
-	Background    string    `json:"background,omitempty"`
-	Ratio         float64   `json:"contrast,omitempty"`
-	Threshold     float64   `json:"threshold,omitempty"`
-	Missing       []string  `json:"witness_refusals,omitempty"`
-	Removals      []Removal `json:"removals,omitempty"`
+	Width          float64   `json:"width"`
+	Height         float64   `json:"height"`
+	Interactive    bool      `json:"interactive,omitempty"`
+	DisabledStyle  string    `json:"disabled_style_digest,omitempty"`
+	Enabled        bool      `json:"enabled,omitempty"`
+	TabReachable   bool      `json:"tab_reachable,omitempty"`
+	Ancestors      string    `json:"ancestor_digest,omitempty"`
+	Foreground     string    `json:"foreground,omitempty"`
+	Background     string    `json:"background,omitempty"`
+	ContrastReason string    `json:"contrast_reason,omitempty"`
+	Ratio          float64   `json:"contrast,omitempty"`
+	Threshold      float64   `json:"threshold,omitempty"`
+	Missing        []string  `json:"witness_refusals,omitempty"`
+	Removals       []Removal `json:"removals,omitempty"`
 }
 
 type Removal struct {
@@ -77,7 +78,7 @@ func (m *StateMeasurement) valid() bool {
 	if m.DisabledStyle != "" && !stateShotRe.MatchString(m.DisabledStyle) {
 		return false
 	}
-	if m.Ratio != 0 && (m.Threshold != 3 && m.Threshold != 4.5 || m.Ratio != contrastRatio(m.Foreground, m.Background)) {
+	if !boundedText(m.ContrastReason, 128) || m.Ratio != 0 && (m.ContrastReason != "" || m.Threshold != 3 && m.Threshold != 4.5 || m.Ratio != contrastRatio(m.Foreground, m.Background)) {
 		return false
 	}
 	for _, reason := range m.Missing {

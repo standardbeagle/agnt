@@ -1,0 +1,148 @@
+//go:build chromee2e
+
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/stretchr/testify/require"
+)
+
+func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
+	out := os.Getenv("AGNT_CAPTURE_DIR")
+	if out == "" {
+		t.Skip("set AGNT_CAPTURE_DIR to save the Kiln tour")
+	}
+	require.NoError(t, os.MkdirAll(filepath.Join(out, "viewport"), 0755))
+	f, fixed := kilnSite(t)
+	g := f.crawlQuery(t, designQuery{})
+	require.Equal(t, 3, f.store.Summary().Pages)
+	var family string
+	for id, list := range g.Findings {
+		for _, finding := range list {
+			if finding.Kind == "no_visible_focus" {
+				family = id
+			}
+		}
+	}
+	require.NotEmpty(t, family)
+	require.Equal(t, []string{"contrast", "no_match", "no_visible_focus"}, findingKinds(t, g))
+	scope := protocol.DirectoryFilter{Directory: f.dir}
+	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": family})
+	require.NoError(t, err)
+	require.Equal(t, "button", states["name"])
+	data, err := json.MarshalIndent(states, "", "  ")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out, "08-states.json"), data, 0644))
+	_, err = f.client.DesignLibrary("EXPORT", scope, map[string]any{"name": "Kiln"})
+	require.NoError(t, err)
+	md, err := os.ReadFile(filepath.Join(f.dir, "DESIGN.md"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out, "09-DESIGN.md"), md, 0644))
+	records, _ := g.FamilyEvidence(family)
+	var detail string
+	for i, e := range records {
+		if e.Render == "pure" && len(e.Assignment) == 1 && e.Assignment.Value(keyboardID) == "on" && kilnMatches(e, ".btn:focus") {
+			detail = fmt.Sprintf("#record-%d", i+1)
+			break
+		}
+	}
+	require.NotEmpty(t, detail)
+	for id := range g.Skipped {
+		rows, _ := g.FamilyEvidence(id)
+		for i, e := range rows {
+			if g.Eligible(e) && e.Measurement.Ratio == 0 {
+				require.Contains(t, []string{"opacity below 1", "no single direct text node"}, e.Measurement.ContrastReason, "unexpected contrast refusal for %s #%d", id, i+1)
+				t.Logf("contrast %s #%d %s %s %v: %s", id, i+1, e.Example.Route, e.Example.Selector, e.Assignment, e.Measurement.ContrastReason)
+			}
+		}
+	}
+	captureKiln(t, f.base+designlib.ViewPath, out, family, detail)
+	fixed.Store(true)
+	repaired := f.crawlQuery(t, designQuery{})
+	require.Equal(t, []string{"contrast", "no_match"}, findingKinds(t, repaired))
+	captureKiln(t, f.base+designlib.ViewPath, out, family, "")
+}
+
+// Save the full document and a video frame at the actual scroll position.
+// Chrome's full-page capture always starts at the document origin.
+func captureKiln(t *testing.T, view, out, family, detail string) {
+	t.Helper()
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1440, 900))
+	if os.Getenv("AGNT_CHROME_NO_SANDBOX") == "1" {
+		opts = append(opts, chromedp.NoSandbox)
+	}
+	alloc, stop := chromedp.NewExecAllocator(t.Context(), opts...)
+	defer stop()
+	browser, closeBrowser := chromedp.NewContext(alloc)
+	defer closeBrowser()
+	ctx, cancel := context.WithTimeout(browser, 90*time.Second)
+	defer cancel()
+	run := func(actions ...chromedp.Action) {
+		t.Helper()
+		require.NoError(t, chromedp.Run(ctx, actions...))
+	}
+	run(chromedp.EmulateViewport(1440, 900))
+	shot := func(name, sel string) {
+		t.Helper()
+		var frame, full []byte
+		run(chromedp.WaitReady(sel, chromedp.ByQuery),
+			chromedp.Evaluate(fmt.Sprintf(`(async()=>{
+                await document.fonts.ready;
+                await Promise.all([...document.images].map(img => {
+                    img.loading = "eager";
+                    return img.decode();
+                }));
+                const target = document.querySelector(%q);
+                window.scrollTo(0, window.scrollY + target.getBoundingClientRect().top - 72);
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            })()`, sel), nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+			chromedp.CaptureScreenshot(&frame), chromedp.FullScreenshot(&full, 100))
+		require.NoError(t, os.WriteFile(filepath.Join(out, "viewport", name+".png"), frame, 0644))
+		require.NoError(t, os.WriteFile(filepath.Join(out, name+".png"), full, 0644))
+	}
+	if detail == "" {
+		run(chromedp.Navigate(view + "?matrix=" + family))
+		shot("10-matrix-after-fix", "#matrix")
+		return
+	}
+	run(chromedp.Navigate(view))
+	shot("01-library", "body")
+	component := "#component-" + family
+	shot("02-components", "#components")
+	var matrixURL string
+	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).href`, component+" header a"), &matrixURL))
+	run(chromedp.Navigate(matrixURL))
+	shot("03-matrix-top", "#matrix")
+	shot("04-matrix-evidence", "#records")
+	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
+	run(chromedp.WaitReady(detail+" details[open]", chromedp.ByQuery))
+	shot("05-node-detail", detail)
+	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
+	shot("06-compare", "#compare")
+	shot("07-graph", "#graph")
+
+	// Check both layouts without changing the dimensions of the tour files.
+	run(emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}}))
+	for _, width := range []int64{1440, 390} {
+		var fits bool
+		var frame []byte
+		run(chromedp.EmulateViewport(width, 900), chromedp.Evaluate(`window.scrollTo(0,0)`, nil),
+			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
+      document.querySelector("#records img").getBoundingClientRect().width >= 160 &&
+      matchMedia("(prefers-color-scheme: dark)").matches`, &fits), chromedp.CaptureScreenshot(&frame))
+		require.True(t, fits, "Matrix layout at %d pixels", width)
+		require.NoError(t, os.WriteFile(filepath.Join(out, "viewport", fmt.Sprintf("dark-%d.png", width)), frame, 0644))
+	}
+}
