@@ -1124,13 +1124,13 @@ makes two variables; theme modes stay Pro.
 
 **Result (2026-12-19): built, and run on the scratch file.**
 
-| | Pricing card | Form row |
-|---|---|---|
-| Layers | 31 | 28 |
-| Pixels over 8 levels, text masked | 2.26% | 0.30% |
-| Text content, size and position | all within the limits | all within the limits |
-| Fonts | "Probe Display" replaced by Inter, listed | exact |
-| Notes frame | same entries as `limits.json` | same entries as `limits.json` |
+| | Pricing card | Form row | Grid twin |
+|---|---|---|---|
+| Layers | 31 | 28 | 8 |
+| Pixels over 8 levels, text masked | 2.26% | 0.30% | 0.07% |
+| Text content, size and position | all within the limits | all within the limits | all within the limits |
+| Fonts | "Probe Display" replaced by Inter, listed | exact | exact |
+| Notes frame | same entries as `limits.json` | same entries as `limits.json` | same entries as `limits.json` |
 
 Also seen live: an altered script was refused before it ran; a step sent twice
 returned its first result and built nothing; discard removed only its own
@@ -1146,6 +1146,11 @@ a test:
 - Figma turns a `HUG` grid track that is sent with a size into a `FIXED` one
   without an error. The size is no longer sent, and the build reports any track
   type Figma changed.
+
+A model given only the notes frame and the page's picture named all seven
+differences on the form row, but could not tell which layers they were on. Each
+entry now quotes the text its layer shows and links to the layer (seen live on
+the grid twin).
 
 Not tested live: a component of more than 50 layers (two build steps run only
 in the simulated Figma), several images in one export, and a first-time user
