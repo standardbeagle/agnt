@@ -188,6 +188,40 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     } };
   }
 
+  // A positioned ancestor captures absolute boxes only. A transform or
+  // layout/paint containment also captures fixed boxes. Stop at either
+  // boundary independently, counting the boundary element itself first.
+  function confirmPerspective(parent) {
+    var fixed = 0, absolute = 0, unknown = false;
+    function visit(node, abs) {
+      var cs = getComputedStyle(node);
+      if (cs.display === 'none' || node.id === '__devtool-root') return;
+      if (cs.display !== 'contents') {
+        if (node !== parent) {
+          if (cs.position === 'fixed') fixed++;
+          if (abs && cs.position === 'absolute') absolute++;
+        }
+        if (cs.position && cs.position !== 'static') abs = false;
+        if (['transform','rotate','scale','translate','perspective','filter','backdrop-filter'].some(function(p) {
+          var value = cs.getPropertyValue(p);
+          return value && value !== 'none';
+        }) || /\b(layout|paint|strict|content)\b/.test(cs.contain) ||
+          /\b(transform|rotate|scale|translate|perspective|filter|contain)\b/.test(cs.willChange) ||
+          cs.contentVisibility === 'auto' || cs.transformStyle === 'preserve-3d') return;
+      }
+      if (node.shadowRoot) unknown = true;
+      Array.prototype.forEach.call(node.children, function(child) { visit(child, abs); });
+    }
+    visit(parent, true);
+    if (unknown) {
+      host.warn('Cannot verify positioned descendants across a shadow root.');
+      return false;
+    }
+    return window.confirm('Add 800px perspective to the direct parent <' + parent.localName + '>? ' +
+        (fixed + absolute) + ' positioned descendants would change containing block (' +
+        fixed + ' fixed, ' + absolute + ' absolute).');
+  }
+
   function note(el, change, ledgerFor) {
     var p = change.property, value = change.current;
     if (!el || !el.parentElement || !value) return '';
@@ -208,5 +242,5 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     }
     return 'parent ' + selector + (actual === 'none' ? ' has no perspective' : ' has perspective: ' + actual);
   }
-  return { decompose:decompose, rotation:rotation, gizmo:gizmo, note:note };
+  return { confirmPerspective:confirmPerspective, decompose:decompose, rotation:rotation, gizmo:gizmo, note:note };
 });

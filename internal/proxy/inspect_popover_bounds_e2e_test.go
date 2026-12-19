@@ -573,3 +573,28 @@ func TestE2E_Inspect_ExclusiveHandles(t *testing.T) {
 		})
 	}
 }
+
+func TestE2E_InspectGridPlaceClearOfText(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, popoverBoundsPage, "grid")
+	var result string
+	evalJSON(ctx, t, `
+var w = __i.cw(), grid = __i.page('grid'), root = w.__devtoolGetMountRoot();
+w.__devtool_style_editor.open(grid);
+__i.panel().querySelector('[data-property-control="grid-template-columns"] [data-grid-button]').click();
+var chips = root.querySelectorAll('[data-grid-overlay] [data-grid-place-button]');
+if (chips.length !== grid.children.length) return 'missing placement controls: ' + chips.length;
+var range = w.document.createRange();
+for (var chip of chips) {
+  var b = chip.getBoundingClientRect();
+  if (!b.width || !b.height || b.width > 20 || b.height > 20) return 'bad chip bounds';
+  for (var child of grid.children) {
+    range.selectNodeContents(child);
+    for (var r of range.getClientRects()) {
+      if (b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top)
+        return chip.title + ' covers ' + child.textContent;
+    }
+  }
+}
+return '';`, &result)
+	require.Empty(t, result)
+}

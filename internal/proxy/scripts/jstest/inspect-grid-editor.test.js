@@ -1046,3 +1046,24 @@ it('keeps the grid sheet and scroll while showing live track sizes in the strip'
   expect(strip()).toBeNull();
   expect(t.popover()).toBe(sheet);
 });
+
+it.each(['boundary','gap-handle'])('skips the text corner and hides placement during a %s drag', async handle => {
+  const t = await boot(), grid = t.el('lenFr');
+  const child = grid.appendChild(t.win.document.createElement('div'));
+  child.textContent = 'Label';
+  child.getBoundingClientRect = () => ({left:100,top:100,right:300,bottom:200,width:200,height:100});
+  t.win.Range.prototype.getClientRects = () => [{left:100,top:100,right:300,bottom:122}];
+  stubResolvedTracks(t.win, grid, 'grid-template-columns','200px 1fr','200px 200px');
+  t.se.open(grid);
+  press(t.win,t.gridBtn());
+  const chip = t.overlay().querySelector('[data-grid-place-button]');
+  expect(chip).not.toBeNull();
+  expect(parseFloat(chip.style.top)).toBeGreaterThanOrEqual(122);
+  t.overlay().querySelector('[data-grid-' + handle + '="0"]').dispatchEvent(new t.win.MouseEvent('pointerdown'));
+  expect(chip.style.visibility).toBe('hidden');
+  t.win.document.dispatchEvent(new t.win.MouseEvent('pointercancel'));
+  expect(chip.style.visibility).toBe('');
+  child.getBoundingClientRect = () => ({left:100,top:100,right:111,bottom:200,width:11,height:100});
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  expect(t.overlay().querySelector('[data-grid-place-button]')).toBeNull();
+});

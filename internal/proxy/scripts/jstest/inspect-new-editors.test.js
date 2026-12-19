@@ -90,7 +90,7 @@ it('copies checklist values and refuses the whole paste with a list', async () =
   t.se.setSelection([b]);
   find('[data-style-clipboard=Paste]').click();
   await tick();
-  expect(messages.at(-1)).toContain('grid-template-columns (requires a grid)');
+  expect(messages.at(-1)).toContain('grid-template-columns: requires a grid');
   expect(t.se.getChanges(b)).toEqual([]);
   b.style.display = 'grid';
   await shortcut('KeyV');
@@ -164,11 +164,11 @@ it('checks box requirements, values, priorities and overlap before pasting', asy
   boot();
   const api = await t.se._loadExtension('clipboard');
   for (const [property, value, reason] of [
-    ['opacity', 'var(--x)', 'context-dependent'], ['opacity', 'bad', 'unsupported CSS'],
-    ['grid-column-start', '2', 'line numbers'], ['flex-direction', 'row', 'flex container'],
+    ['opacity', 'var(--x)', 'source computed value unavailable'], ['opacity', 'bad', 'unsupported CSS'],
+    ['grid-column-start', '2', 'grid item'], ['flex-direction', 'row', 'flex container'],
     ['flex-grow', '1', 'flex item'], ['order', '2', 'flex or grid item'],
     ['align-items', 'center', 'flex or grid container'], ['gap', '2px', 'flex or grid container'],
-    ['top', '1px', 'positioning'], ['display', 'none', 'cannot verify']
+    ['top', '1px', 'positioning']
   ]) {
     messages.length = 0;
     api.paste([{property, value}]);
@@ -281,7 +281,7 @@ it('rejects an empty clipboard, multiple sources and stale copy sheets', async (
   t.se.setSelection([a]);
   t.se.setScope('::before');
   api.choose();
-  expect(messages.at(-1)).toContain('pseudo-element');
+  expect(find('[data-copy-sheet]')).toBeTruthy();
 });
 it('rejects impossible RGB inputs and withholds contrast through opacity', async () => {
   boot('color:rgb(0,0,0);background-color:white');
@@ -401,4 +401,120 @@ it('compares authored values with the pre-preview rendering and retains media di
   }
   expect(changes['margin-left']).toMatchObject({ source: { value: '1rem' }, original: '24px', renderedAt: t.win.innerWidth + 'px' });
   expect(changes['margin-left'].matchesSource).toBeFalsy();
+});
+
+it('reads the pseudo box and reports missing generated layout', () => {
+  boot('width:100px;padding:4px');
+  const read = t.win.getComputedStyle;
+  t.win.getComputedStyle = (el, pseudo) => pseudo === '::before' ?
+    Object.assign(t.win.document.createElement('div').style, {content:'"x"',width:'31px',height:'22px',paddingTop:'17px'}) : read(el,pseudo);
+  t.se.setScope('::before');
+  const box = t.se.renderBoxModel(a);
+  expect(box.textContent).toMatch(/::before.*17.*31 × 22/);
+  t.se.setScope('::after');
+  box.refresh();
+  expect(box.textContent).toContain('Box model unavailable for ::after');
+  expect(box.lastChild.style.display).toBe('none');
+  t.se.setScope('base');
+  box.refresh();
+  expect(box.textContent).toContain('100 ×');
+});
+
+it('round trips authored shorthands, effects, layout and custom property text as a batch', async () => {
+  boot();
+  const values = {display:'grid', 'grid-template-columns':'20px 30px', gap:'2px', border:'2px solid red',
+    'border-radius':'2px 4px', 'background-image':'linear-gradient(red, blue)', 'backdrop-filter':'blur(2px)',
+    'clip-path':'circle(10px)', 'mix-blend-mode':'multiply', '--custom':'var(--theme, red)', 'outline':'1px dashed blue'};
+  for (const [p,v] of Object.entries(values)) t.se.editProperty(p,v);
+  const api = await t.se._loadExtension('clipboard');
+  api.copy();
+  t.se.setSelection([b]);
+  api.paste();
+  expect(Object.fromEntries(t.se.getChanges(b).map(c => [c.property,c.current])), messages.at(-1)).toEqual(values);
+  t.se.undo();
+  expect(b.style.cssText).toBe('');
+});
+
+it('checks the source snapshot against each target and restores the exact inline batch', async () => {
+  boot();
+  a.style.color = 'red';
+  b.style.cssText = 'color:blue;letter-spacing:1px';
+  const before = b.getAttribute('style');
+  t.se.editProperty('border','1px solid currentColor');
+  t.se.editProperty('opacity','0.4');
+  const api = await t.se._loadExtension('clipboard');
+  api.copy();
+  a.style.color = 'blue';
+  t.se.setSelection([b]);
+  api.paste();
+  expect(messages.at(-1)).toMatch(/border: target computes/);
+  expect(b.getAttribute('style')).toBe(before);
+  expect(t.se.getChanges()).toEqual([]);
+});
+
+it('refuses grid placement and a missing target pseudo with specific reasons', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  api.paste([{property:'grid-area',value:'1 / 2'}]);
+  expect(messages.at(-1)).toContain('grid-area: target is not a grid item');
+  t.se.setScope('::before');
+  api.paste([{property:'content',value:'"x"'}]);
+  expect(messages.at(-1)).toContain('content: target has no ::before');
+});
+
+it('refuses inactive queries and keeps the prior scoped preview on mismatch', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  t.se.editProperty('opacity', '0.6');
+  api.copy();
+  t.se.setSelection([b]);
+  t.win.matchMedia = () => ({matches:false});
+  t.se.setScope('@media (min-width: 3000px) · :hover');
+  api.paste();
+  expect(messages.at(-1)).toContain('target query is inactive');
+  t.se.setScope(':hover');
+  t.se.editProperty('opacity', '0.3');
+  const preview = t.win.document.getElementById('__devtool_scoped_edits');
+  const before = preview.textContent;
+  api.paste([{property:'opacity',value:'0.6',computed:'0.7'}]);
+  expect(messages.at(-1)).toContain('target computes');
+  expect(preview.textContent).toBe(before);
+  expect(t.se.getChanges().map(c => c.current)).toEqual(['0.3']);
+});
+
+it('checks unavailable computed values, source conditions and replaced content', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  api.paste([{property:'object-fit', value:'contain', computed:'contain'}]);
+  expect(messages.at(-1)).toContain('target has no replaced content');
+  t.win.matchMedia = () => ({matches:false});
+  t.se.setScope('@media (min-width: 3000px)');
+  t.se.editProperty('opacity', '0.6');
+  api.copy();
+  expect(messages.at(-1)).toContain('outside the active query');
+  expect(t.se.getChanges()).toHaveLength(1);
+});
+
+it('uses the generated target style and refuses an unreadable computed value', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  a.dataset.generated = '"x"';
+  t.se.setScope('::after');
+  api.paste([{property:'opacity', value:'0.5',computed:'0.5'}]);
+  expect(messages.at(-1)).toContain('opacity: target computed value unavailable');
+  expect(t.se.getChanges()).toEqual([]);
+});
+
+it('keeps the authored shorthand even if the destination already computes to that value', async () => {
+  boot();
+  const api = await t.se._loadExtension('clipboard');
+  t.se.editProperty('padding','6px');
+  api.copy();
+  t.win.document.head.appendChild(t.win.document.createElement('style')).textContent = '#b { padding:6px }';
+  t.se.setSelection([b]);
+  api.paste();
+  expect(b.style.padding).toBe('6px');
+  expect(t.se.getChanges()).toMatchObject([{property:'padding',current:'6px'}]);
+  t.se.undo();
+  expect(b.style.padding).toBe('');
 });

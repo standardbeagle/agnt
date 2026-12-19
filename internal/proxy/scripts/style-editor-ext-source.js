@@ -172,13 +172,16 @@
           var nested = parents.some(function(p) { return p.charAt(0) !== '@'; });
           if (prelude.charAt(0) === '@' && !(nested && /^@media\b/.test(prelude))) return;
           if (!nested && /&/.test(masked.slice(offset, brace))) return;
-          candidate = { selector: prelude, depth: parents.length + 1, nested: nested, brace: brace, offset: offset };
+          candidate = { parents: parents.slice(), selector: prelude, depth: parents.length + 1, nested: nested, brace: brace, offset: offset };
         }, function(depth, end) {
           if (!candidate || candidate.depth !== depth) return;
           if (start <= candidate.brace || (candidate.nested && start < end)) found = candidate;
           candidate = null;
         });
         if (!found) return miss(unreadable);
+        if (host.baseSelector(ctx.resolvedSelector) && found.parents.concat(found.selector).some(function(part) {
+          return part.charAt(0) !== '@' && !host.baseSelector(part);
+        })) return miss('the original selector has a state absent from the generated rule');
         result.selector = found.selector.replace(/[\r\n]+/g, ' ');
         if (found.nested) {
           var selectorLine = source.slice(0, found.offset).split('\n').length - 1;
@@ -374,7 +377,8 @@
     function checkClass(edits, rules) {
       var states = [];
       edits.forEach(function(edit) {
-        var state = /^:[^:]/.test(edit.ch.scope) ? edit.ch.scope : '';
+        var part = host.scopeState(edit.ch.scope);
+        var state = part && part.indexOf('::') !== 0 ? edit.ch.scope : '';
         if (states.indexOf(state) < 0) states.push(state);
       });
       // Distinct forced states cannot be rendered simultaneously. Each sees
@@ -546,7 +550,7 @@
         if (pseudo) {
           targets.forEach(function(target, node) {
             if (target.edits.some(function(edit) { return edit.ch.scope === pseudo; })) {
-              node.setAttribute(host.forceAttribute, pseudo.slice(1));
+              node.setAttribute(host.forceAttribute, host.forceToken(pseudo));
             }
           });
           forced = document.getElementById('__devtool_forced_state');
@@ -739,7 +743,7 @@
 
       function utility(ch, el, from, pseudo, slot) {
         var prop = ch.property, source = ch.source || {};
-        var context = from ? from.conditionText : /^@(media|container) /.test(ch.scope) ? ch.scope : '';
+        var context = from ? from.conditionText : /^@(media|container) /.test(ch.scope) ? host.scopeCondition(ch.scope) : '';
         var name = from && single(from.writtenSelector, pseudo);
         var reason = 'the value comes from ' + source.selector + ', not a single utility class';
         if (from) {
@@ -831,7 +835,7 @@
           });
         }
         var source = ch.source || {};
-        var pseudo = /^:/.test(ch.scope) ? ch.scope : '';
+        var pseudo = host.scopeState(ch.scope);
         var rule = ch.kind === 'new-rule' ? ch.evidence && ch.evidence.rule : ch.rule;
         if (!rule) {
           if (!el || !el.isConnected) return miss('the element is no longer available');
@@ -854,6 +858,7 @@
         }
         var ctx = byRule.get(rule);
         if (!ctx) return miss('the authored rule is unavailable');
+        if (!pseudo && !host.baseSelector(ctx.resolvedSelector)) return miss('the rule includes a state outside the edited scope');
         var selector = ctx.writtenSelector;
         return then(locationFor(ctx), function(mapped) {
           if (ch.kind === 'new-rule' && (ctx.utilities || sheets.get(ctx.sheet).marker || (mapped && mapped.kind === 'directive'))) {

@@ -1,6 +1,6 @@
 # On-page editors
 
-Built through §16 (2026-12-18). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 14–16 cover grid placement, masks and clipping, and keyframes.
+Built through §19 (2026-12-18). Inspect supports multi-select on the page and in responsive previews, visual style editors, layers, layout moves and source mapping. Sections 17–19 cover browser checks, automatic grid repeats, colour models, style transfer, in-place text and visual regression tests.
 
 It extends Inspect:
 - the style editor, `internal/proxy/scripts/style-editor.js`;
@@ -17,22 +17,20 @@ The bar is a designer choosing this over Figma or Webflow for edits on a live pa
 
 ## 0. What exists, and the invariants every editor keeps
 
-The baseline for these invariants is Inspect after commit `d0ba535d`. Sections 1–16 describe what ships now.
+**Queue.** Each element has a ledger. The selected element’s `state.changes` holds one CSS change per property and scope. `state.originalValues` uses the key `property|scope`. The ledger also keeps ordered requests. The field lists below cover both.
 
-**Queue.** Each selected element has one change queue. `state.changes` holds `{property, scope, original, current, token, source, resize?}`, and `state.originalValues` is keyed `property|scope`.
+**History.** Elements share `state.history` and `state.redo`.
 
-**History.** There is one undo and redo history across elements: `state.history` and `state.redo`.
+**Attach.** Inspect groups identical changes across elements into `style-edit` blocks. Moves and text edits keep their order. Shared rules, new rules and keyframes have separate attachment types. Both `indicator.js` and `cmd/agnt/overlay_format.go` format the same attachments for the AI.
 
-**Attach.** Attach makes one `style-edit` attachment per element. Two formatters word it for the AI:
-- `indicator.js`, in `handleSend`;
-- `cmd/agnt/overlay_format.go`, which is what `agnt run` types into the terminal.
+**Scopes.** A per-element scope is one of the following.
 
-**Scopes.**
-- Base (inline).
-- `:hover`, `:focus-visible` and `:active`.
-- `@media` and `@container` queries.
+- Base style uses `inline`. Rule edits use the empty string for base.
+- A selector state is `:hover`, `:focus-visible`, `:active`, `:focus-within`, `:checked`, `:disabled`, `::before` or `::after`.
+- A condition is `@media <query>` or `@container [name] <query>`.
+- A combined scope is `condition · state`, in that order, for example `@media (min-width: 1024px) · :hover`. Source lookup uses the condition for the enclosing rule and the state for its selector. A base edit cannot map to a state selector, including a nested source selector.
 
-Scoped previews go in `#__devtool_scoped_edits`; base resizes go in the override store.
+Scoped previews go in `#__devtool_scoped_edits`. Base resizes go in the override store. The box diagram reads the selected pseudo-element’s computed style and names it, or reports when its box is unavailable.
 
 **Authored source.** `authoredSource` names the rule a value comes from. It covers:
 - nesting;
@@ -40,7 +38,7 @@ Scoped previews go in `#__devtool_scoped_edits`; base resizes go in the override
 - `@media` and `@container` queries;
 - `shared`, the count of other elements the rule styles.
 
-**Rows.** `detectControlType` picks the row type. `box-shadow`, `background-image`, `grid-template-*` and `font-family` are text rows today.
+**Rows.** Shadows, background gradients, grid tracks and areas, and fonts have dedicated editors. Rows retain CSS text for direct entry and unsupported forms. Section 10 describes how extensions load.
 
 **Panel.** The original panel was fixed at 360 px. The panel in §5 resizes from 320 to 560 px.
 
@@ -161,9 +159,10 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 **`state.changes` entry (one per property and scope in an element's ledger):**
 
 ```js
-{ property, scope,            // scope: 'inline' | ':hover' | ':focus-visible' | ':active' | ':focus-within' | ':checked' | ':disabled' | '::before' | '::after' | '@media <cond>' | '@container [name] <cond>'
+{ property, scope,            // per-element scope union above
   original, current,          // CSS text as authored/previewed
-  token, source, resize?, box?,  // CSS box-sizing for resized dimensions
+  token, source, sourceMap?, matchesSource?: bool,
+  fixedNote?: string, resize?: 'resize'|'move', box?,  // CSS box-sizing for resized dimensions
   rendered?: string, renderedAt?: string, hiddenBase?: bool,
   layersOff?: [{id, css, index}], // §2a: turned-off shadow layers with their position among all layers, kept across popover close/reopen and undo
   threeDNote?: string,        // §12, added at Attach before grouping
@@ -171,8 +170,15 @@ These are the shapes every slice reads and writes. Any field not listed here is 
   fontNote?: string,          // §3
   widths?: string, overriddenAt?: string, // §4 whole-pixel ranges and readable overrides
   seenAt?: number,            // §4: px width the edit was made at in the frame
-  overridesRuleEdit?: ruleEditId }  // §1: this per-element value also overrides a rule edit
+  overridesRuleEdit?: ruleEditId, overridesRuleSelector?: string }  // §1: this per-element value also overrides a rule edit
 ```
+
+**Ordered requests.** Each entry in `ledger.requests` carries `kind`, `property`, `scope`, `original` and `current`. Attach includes these alongside CSS changes. DOM nodes and preview callbacks stay local.
+
+- `text` uses property `text` and scope `inline`. Preserve both strings including whitespace.
+- `remove` uses `display` and `inline`, with `selector`, `excerpt` and source when known.
+- `move` uses `dom-position` and `inline`, with `selector`, `excerpt`, `from`, `to`, `moveLabel`, `fixedNote` and `preview`. The preview is `order`, `copy` or `none`. An unpreviewed move stays queued with the reason in `fixedNote`. A handle move instead records a CSS change with `resize: 'move'`.
+- `revert` names the selector, property and scope of a sent change. It records the sent value as `original`, the requested restoration as `current`, plus `source` and `fixedNote`.
 
 **`state.ruleEdits` entry (§1):**
 
@@ -187,13 +193,13 @@ These are the shapes every slice reads and writes. Any field not listed here is 
 
 `elementRef` is a DOM node in memory. It is serialised as `{xpath, fingerprint: {tag, id, classes, testid}}` in attachments and frame messages.
 
-**History step:**
+**Grouped property history step**
 
 ```js
 { id, kind, subs: [{type: 'change'|'ruleEdit'|'convert', elementRef?, ruleEditId?, before, after}] }
 ```
 
-Undo walks `subs` in reverse.
+Undo walks `subs` in reverse. Request steps store `requests`. Keyframe steps store `keyframes` and produce `style-keyframes-edit` blocks (§16).
 
 **Narrow-only elements (§4)** live in `state.narrowOnly`, a map from `xpath+fingerprint` to `{fingerprint, xpath, changes: [...]}`. They are attached with the same block shape as a ledger, plus `narrowOnly: true` and `seenAt`.
 
@@ -942,11 +948,10 @@ Already covered by existing controls, so not part of this spec: padding and marg
 
 The following features remain out of scope.
 - align and distribute across a selection;
-- copy and paste of styles;
 - component variants;
 - editing a cross-origin rule in place.
 
-Copy/paste and align/distribute come first if asked for.
+Section 18 covers copying and pasting styles.
 
 ## 9. Layers and layout moves
 
@@ -1262,7 +1267,11 @@ matching axis function or append one. An authored individual rotate takes
 precedence. A different axis composes with the existing rotation.
 A missing parent perspective in base style offers **Add 800px**. Guard
 and queue it against the parent with its own source and undo step. Redo
-checks the parent-child relationship again.
+checks the parent-child relationship again. Name the direct parent, including
+`<body>` or `<html>`. Require confirmation and report the fixed
+and absolute descendants whose containing block would change before applying.
+A positioned ancestor shields absolute descendants. A containing block
+for fixed positioning shields both kinds.
 
 Matrix layers stay read-only. **Decompose** factors numeric matrices into
 a candidate list. Probe the full replacement with the §2.0 open guard
@@ -1351,6 +1360,10 @@ and derive an additional line from it, for example
 `    areas: "head head" / "side main" (2 rows × 2 columns)`.
 
 ## 14. Grid placement
+
+The track overlay measures text ranges and tries an 18 px placement button
+in each item’s clear corners. Hide the buttons during track and gap drags.
+If no corner fits, placement remains available from the property row.
 
 **Place** on a grid child's `grid-column`, `grid-row` or `grid-area` row loads
 `grid-place` through §10. The same button over a child in the track editor
@@ -1547,13 +1560,15 @@ Images, opacity, blending, filters and unverified states suppress the result.
 
 ### Style clipboard
 
-`clipboard` snapshots property/value pairs, never selectors or source
-metadata. The checklist starts with this element's changes in the current
+`clipboard` snapshots authored values and their computed values in the source scope. The checklist starts with this element's changes in the current
 scope. The shortcut copies those directly, opening the sheet if none exist.
-Paste preflights every target and lists rejected properties before writing.
+Paste temporarily applies the batch to every destination in its active scope,
+compares CSSOM values, then restores the preview before committing. Keep
+shorthands intact, transfer custom properties as text and refuse the whole
+batch with per-property reasons for missing boxes or mismatches.
 It collects normal element edits into one history entry. Redo uses the
 saved edits and original target set, independent of later clipboard changes.
-Rule, pseudo-element and responsive frame targets are excluded.
+Rule and responsive frame targets are excluded.
 
 ### Text
 

@@ -573,6 +573,10 @@
       },
       dragStrip: dragStrip, ui: ui, css: cssApi, groups: groupSegmentItems, segments: splitTopLevelCommas,
       readValue: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
+      scopeState: scopeState, forceToken: forceToken, rowStyle: rowStyle,
+      baseSelector: function(selector) {
+        return splitSelectorList(selector).every(function(part) { return !!selectorForScope(part.trim(), ''); });
+      },
       scopeCondition: scopeCondition, scopeLabel: editScopeLabel, getScoped: getScopedValue, setScoped: setScopedValue,
       // Hover replay reuses forced-state selectors and the scoped rule map.
       flushScoped: flushScoped, containerMatches: containerMatches, hoverCss: pageStateCss, forceAttribute: FORCE_STATE_ATTR, oidAttribute: SCOPE_OID_ATTR,
@@ -704,6 +708,7 @@
     edits.forEach(function(edit) {
       var single = state.editTarget || (prop !== 'paste' && edits.length === 1 && !edit.tracksNote) || (state.frameClient && state.frameClient.active);
       var options = single ? { commitStep: true } : { collect: subs };
+      if (prop === 'paste') options.forceQueue = true;
       if (edit.tracksNote) options.tracksNote = edit.tracksNote;
       // Redo supplies the saved layer model on the history subentry.
       if (edit.off || edit.shadowModel) {
@@ -4061,7 +4066,14 @@
 
     // Read computed box model values from the element.
     function readValues() {
-      var cs = getComputedStyle(visualTarget(element));
+      var cs = rowStyle(visualTarget(element));
+      var pseudo = isPseudoElement(state.scope) ? scopeState(state.scope) : '';
+      var missing = pseudo && (!cs.content || /^(none|normal)$/.test(cs.content) || /^(none|contents)$/.test(cs.display));
+      if (pseudo && !caption.parentNode) container.insertBefore(caption, diagram);
+      if (!pseudo && caption.parentNode) caption.remove();
+      caption.textContent = missing ? 'Box model unavailable for ' + pseudo : pseudo;
+      diagram.style.display = missing ? 'none' : '';
+      if (missing) return null;
       var vals = { margin: [], border: [], padding: [] };
       for (var si = 0; si < BOX_MODEL_SIDES.length; si++) {
         var side = BOX_MODEL_SIDES[si];
@@ -4173,6 +4185,7 @@
     paddingLayer.el.appendChild(contentBox);
     borderLayer.el.appendChild(paddingLayer.el);
     marginLayer.el.appendChild(borderLayer.el);
+    var caption = document.createElement('div');
     diagram.appendChild(marginLayer.el);
     container.appendChild(diagram);
 
@@ -4187,6 +4200,7 @@
     // Update all labels from current computed styles.
     function refresh() {
       var v = readValues();
+      if (!v) return;
 
       for (var si = 0; si < 4; si++) {
         marginLayer.labels[si].textContent = fmtVal(v.margin[si]);
@@ -19340,6 +19354,7 @@
       if (!gridOverlay) return;
       var ov = gridOverlay;
       gridOverlay = null;
+      if (ov.releasePlaces) ov.releasePlaces();
       if (ov.parentNode) ov.parentNode.removeChild(ov);
     }
 
@@ -19966,6 +19981,44 @@
         bodyEl.appendChild(trailWrap);
       }
 
+      function hidePlaces(ov, hidden) {
+        Array.prototype.forEach.call(ov.querySelectorAll('[data-grid-place-button]'), function(button) {
+          button.style.visibility = hidden ? 'hidden' : '';
+        });
+      }
+
+      function addPlaces(ov, target) {
+        var range = document.createRange();
+        if (!range.getClientRects) return;
+        var walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+        var occupied = [], text;
+        while ((text = walker.nextNode())) {
+          range.selectNodeContents(text);
+          Array.prototype.push.apply(occupied, range.getClientRects());
+        }
+        var size = 18;
+        Array.prototype.forEach.call(target.children, function(child) {
+          var box = child.getBoundingClientRect();
+          if (box.width < size || box.height < size) return;
+          var right = box.right - size, bottom = box.bottom - size;
+          var corners = [[right, box.top], [right, bottom], [box.left, box.top], [box.left, bottom]];
+          corners.some(function(point) {
+            var x = point[0], y = point[1];
+            if (occupied.some(function(r) {
+              return x < r.right && x + size > r.left && y < r.bottom && y + size > r.top;
+            })) return false;
+            var place = gridPlaceButton(child, 'grid-column', true);
+            place.setAttribute('aria-label', place.title);
+            place.textContent = '⌖';
+            place.style.cssText += ';pointer-events:auto;position:fixed;box-sizing:border-box;padding:0;min-width:0;min-height:0;' +
+              'width:' + size + 'px;height:' + size + 'px;left:' + x + 'px;top:' + y + 'px';
+            ov.appendChild(place);
+            occupied.push({ left: x, top: y, right: x + size, bottom: y + size });
+            return true;
+          });
+        });
+      }
+
       function renderOverlay() {
         removeGridOverlay();
         var target = visualTarget(state.selectedElement);
@@ -20211,6 +20264,7 @@
                     document.removeEventListener('pointerup', onUp);
                     document.removeEventListener('pointercancel', onCancel);
                     strip.end();
+                    hidePlaces(ov, false);
                     if (activeDragCancel === onCancel) activeDragCancel = null;
                   }
 
@@ -20247,6 +20301,7 @@
                     input.title = lastApplied;
                   }
 
+                  hidePlaces(ov, true);
                   activeDragCancel = onCancel;
                   document.addEventListener('pointermove', onMove);
                   document.addEventListener('pointerup', onUp);
@@ -20304,6 +20359,7 @@
                   document.removeEventListener('pointermove', onGapMove);
                   document.removeEventListener('pointerup', onGapUp);
                   document.removeEventListener('pointercancel', onGapCancel);
+                  hidePlaces(ov, false);
                   if (activeDragCancel === onGapCancel) activeDragCancel = null;
                 }
 
@@ -20334,6 +20390,7 @@
                   restoreGap();
                 }
 
+                hidePlaces(ov, true);
                 activeDragCancel = onGapCancel;
                 document.addEventListener('pointermove', onGapMove);
                 document.addEventListener('pointerup', onGapUp);
@@ -20346,13 +20403,21 @@
         }
 
         var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
-        Array.prototype.forEach.call(target.children, function(child) {
-          var box = child.getBoundingClientRect();
-          if (!box.width || !box.height) return;
-          var place = gridPlaceButton(child, 'grid-column', true);
-          place.style.cssText += ';pointer-events:auto;position:fixed;left:' + (box.left + 4) + 'px;top:' + (box.top + 4) + 'px';
-          ov.appendChild(place);
-        });
+        function refreshPlaces() {
+          if (activeDragCancel) return;
+          Array.prototype.forEach.call(ov.querySelectorAll('[data-grid-place-button]'), function(button) { button.remove(); });
+          addPlaces(ov, target);
+        }
+        refreshPlaces();
+        window.addEventListener('scroll', refreshPlaces, true);
+        window.addEventListener('resize', refreshPlaces);
+        var changes = new MutationObserver(refreshPlaces);
+        changes.observe(target, { subtree: true, childList: true, characterData: true, attributes: true });
+        ov.releasePlaces = function() {
+          changes.disconnect();
+          window.removeEventListener('scroll', refreshPlaces, true);
+          window.removeEventListener('resize', refreshPlaces);
+        };
         mountRoot.appendChild(ov);
         gridOverlay = ov;
         if (popover._syncGrid) popover._syncGrid();

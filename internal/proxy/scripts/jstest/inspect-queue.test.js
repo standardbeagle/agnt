@@ -495,8 +495,10 @@ const KINDS = [
         q('[data-rotation-ring=Y]').dispatchEvent(mouse(t, 'pointerdown', 149, 60));
         t.win.document.dispatchEvent(mouse(t, 'pointermove', 140, 90));
         t.win.document.dispatchEvent(mouse(t, 'pointerup', 120, 122));
-      } else if (this.child) q('[data-parent-perspective]').click();
-      else if (name === 'matrix decomposition') {
+      } else if (this.child) {
+        t.win.confirm = () => true;
+        q('[data-parent-perspective]').click();
+      } else if (name === 'matrix decomposition') {
         q('[data-transform-decompose]').click();
         q('[data-transform-apply]').click();
       } else if (prop === 'transform') {
@@ -846,6 +848,17 @@ function coverageTable() {
 it('keeps the spec invariant sweep coverage table in sync', () => {
   const spec = new URL('../../../../docs/design/2026-12-16-on-page-editors.md', import.meta.url);
   const doc = readFileSync(spec, 'utf8');
+  const sections = [...doc.matchAll(/^## (\d+)\./gm)];
+  expect(doc.split('## 0.')[0]).toContain('Built through §' + sections.at(-1)[1]);
+  const contract = doc.split('## 1.')[0];
+  for (const fixture of ['combined-scope', 'text-edit', 'move-unpreviewed']) {
+    const path = new URL('../../../../cmd/agnt/testdata/style-edit/' + fixture + '.json', import.meta.url);
+    const change = JSON.parse(readFileSync(path, 'utf8')).changes[0];
+    const part = change.kind ? contract.split('**Ordered requests.**')[1].split('**`state.ruleEdits`')[0] : contract.split('### Invariants')[0];
+    for (const key of ['kind', 'preview', 'scope']) {
+      if (change[key]) expect(part, fixture).toContain('`' + change[key] + '`');
+    }
+  }
   expect(doc).toContain('### JS state');
   const updated = doc.replace(/(?:### Invariant sweep coverage[\s\S]*?)?### JS state/, coverageTable() + '### JS state');
   if (process.env.UPDATE_SWEEP === '1') writeFileSync(spec, updated);

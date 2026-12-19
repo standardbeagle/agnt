@@ -4,8 +4,8 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
   var saved, ui = host.ui;
 
   function ready(copying) {
-    if (!host.editableSelection() || !host.selection().length || /::/.test(host.scopeLabel())) {
-      host.warn('Choose elements outside responsive, rule and pseudo-element editing.');
+    if (!host.editableSelection() || !host.selection().length) {
+      host.warn('Choose elements outside responsive and rule editing.');
       return false;
     }
     if (copying && host.selection().length !== 1) {
@@ -17,7 +17,14 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
 
   function save(list) {
     if (!list.length) return host.warn('Choose at least one property.');
-    saved = list.map(function(item) { return { property: item.property, value: item.current }; });
+    var el = host.selectedElement(), scope = host.scopeLabel();
+    if (!active(el, scope)) return host.warn('Cannot copy styles outside the active query.');
+    var cs = host.rowStyle(el);
+    saved = list.map(function(item) {
+      var copy = { property: item.property, value: item.current };
+      if (item.property.indexOf('--') !== 0) copy.computed = computed(cs, item.property);
+      return copy;
+    });
     host.info('Copied styles · ' + saved.map(function(item) { return item.property; }).join(', '));
     return true;
   }
@@ -38,7 +45,7 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     host.copiedChanges().forEach(function(c) { props[c.property] = c; });
     Array.prototype.forEach.call(panel.querySelectorAll('[data-property-row]'), function(row) {
       var p = row.dataset.propertyRow;
-      if (p && !props[p] && p.indexOf('--') !== 0) props[p] = null;
+      if (p && !props[p]) props[p] = null;
     });
     Object.keys(props).forEach(function(p) {
       var value = props[p] ? props[p].current : host.readValue(el, p);
@@ -64,55 +71,114 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     host.placeMenu(panel.querySelector('[data-style-clipboard=Copy]'), pop, panel);
   }
 
-  // Only admit properties whose box requirements we can check before
-  // writing anything. Never leave a partial paste in the ledger.
-  function refusal(el, edit) {
-    var p = edit.property, value = edit.value, cs = getComputedStyle(el);
-    if (!el.isConnected || !(el instanceof HTMLElement) || /^(none|contents)$/.test(cs.display)) return 'no HTML box';
-    if (host.keyframeBlocked(el, p)) return 'important declaration';
-    if (!value || /var\(|env\(|attr\(/i.test(value)) return 'context-dependent value';
-    var scratch = document.createElement('div').style;
-    scratch.setProperty(p, value);
-    if (!scratch.getPropertyValue(p)) return 'unsupported CSS value';
-    var parent = el.parentElement && getComputedStyle(el.parentElement).display || '';
+  function active(el, scope) {
+    var condition = host.scopeCondition(scope);
+    if (condition.indexOf('@media ') === 0) return window.matchMedia && window.matchMedia(condition.slice(7)).matches;
+    if (condition.indexOf('@container ') === 0) return host.containerMatches(el, condition);
+    return true;
+  }
+
+  // CSSOM already canonicalises units, colours and whitespace. Never collapse
+  // spaces inside strings. Some shorthands only serialize as longhands.
+  function computed(cs, p) {
+    var value = host.normalize(p, cs.getPropertyValue(p));
+    if (value || !host.longhands[p]) return value;
+    var parts = host.longhands[p].map(function(k) { return host.normalize(k, cs.getPropertyValue(k)); });
+    return parts.every(Boolean) ? JSON.stringify(parts) : '';
+  }
+
+  function refusal(el, p, components, scope) {
+    var pseudo = host.scopeState(scope);
+    if (!el.isConnected || !(el instanceof HTMLElement)) return 'target is not a connected HTML element';
+    if (!active(el, scope)) return 'target query is inactive';
+    if (pseudo.indexOf('::') === 0 && /^(none|normal|)$/.test(host.rowStyle(el).content || '')) return 'target has no ' + pseudo;
+    if (scope === 'inline' && host.keyframeBlocked(el, p)) return 'important declaration';
+    if (scope === 'inline' && !el.style.getPropertyValue(p) && components.some(function(k) {
+      return el.style.getPropertyValue(k);
+    })) return 'partial inline shorthand cannot be restored';
+    return '';
+  }
+
+  function applicability(el, p, cs, scope) {
+    if (p === 'display' || p.indexOf('--') === 0) return '';
+    if (/^(none|contents)$/.test(cs.display)) return 'no HTML box';
+    if (/^object-(fit|position)$/.test(p) && !/^(img|video|canvas|object|embed)$/.test(el.localName))
+      return 'target has no replaced content';
+    var container = host.scopeState(scope).indexOf('::') === 0 ? el : el.parentElement;
+    var parent = container && getComputedStyle(container).display || '';
     var item = !/^(absolute|fixed)$/.test(cs.position);
-    if (/^grid-(template-|auto-)/.test(p)) return /grid$/.test(cs.display) ? '' : 'requires a grid';
-    if (/^grid-(column|row)-(start|end)$/.test(p)) return 'use grid placement to verify line numbers';
-    if (/^(flex-direction|flex-wrap)$/.test(p)) return /flex$/.test(cs.display) ? '' : 'requires a flex container';
-    if (/^flex-(grow|shrink|basis)$/.test(p)) return item && /flex$/.test(parent) ? '' : 'requires a flex item';
+    if (/^grid($|-template|-auto-)/.test(p)) return /grid$/.test(cs.display) ? '' : 'requires a grid';
+    if (/^grid-(area|column|row)($|-)/.test(p)) return item && /grid$/.test(parent) ? '' : 'target is not a grid item';
+    if (/^flex-(direction|wrap|flow)$/.test(p)) return /flex$/.test(cs.display) ? '' : 'requires a flex container';
+    if (/^flex($|-(grow|shrink|basis)$)/.test(p)) return item && /flex$/.test(parent) ? '' : 'requires a flex item';
     if (/^(order|align-self)$/.test(p)) return item && /(flex|grid)$/.test(parent) ? '' : 'requires a flex or grid item';
-    if (/^(row-gap|column-gap|align-items|justify-content)$/.test(p))
+    if (/^(gap|row-gap|column-gap|align-items|justify-content)$/.test(p))
       return /(flex|grid)$/.test(cs.display) ? '' : 'requires a flex or grid container';
-    if (/^(top|right|bottom|left)$/.test(p)) return /^(absolute|fixed|relative|sticky)$/.test(cs.position) ? '' : 'requires positioning';
-    if (/^((min-|max-)?(width|height)|transform|text-align)$/.test(p) && !/^(block|inline-block|flow-root|inline-grid|grid|inline-flex|flex)$/.test(cs.display))
+    if (/^(top|right|bottom|left|inset.*)$/.test(p)) return /^(absolute|fixed|relative|sticky)$/.test(cs.position) ? '' : 'requires positioning';
+    if (/^((min-|max-)?(width|height)|transform|text-align)$/.test(p) && cs.display === 'inline')
       return 'requires a block or atomic box';
-    if (p === 'gap' && !/(flex|grid)$/.test(cs.display)) return 'requires a flex or grid container';
-    if (/^(margin|padding|gap|border-radius)$/.test(p) && !el.style.getPropertyValue(p)) {
-      for (var i = 0; i < el.style.length; i++) {
-        if (el.style[i].indexOf(p + '-') === 0 || p === 'gap' && /-gap$/.test(el.style[i]) ||
-            p === 'border-radius' && /-radius$/.test(el.style[i])) return 'partial inline shorthand';
-      }
-    }
-    return /^(gap|color|background-color|opacity|font-(family|size|style|weight)|line-height|letter-spacing|word-spacing|text-align|text-shadow|box-shadow|border-radius|transform|filter|visibility|(min-|max-)?(width|height)|(padding|margin)(-(top|left|bottom|right))?)$/.test(p) ? '' : 'cannot verify applicability';
+    return '';
   }
 
   function paste(list) {
     list = list || saved;
     if (!list) return host.warn('Copy styles first.');
     if (!ready(false)) return;
-    var problems = [];
-    list.forEach(function(edit) {
-      var components = host.longhands[edit.property] || [];
-      if (list.some(function(other) { return components.indexOf(other.property) !== -1; })) {
-        problems.push(edit.property + ' (also selected a longhand)');
-        return;
-      }
-      host.selection().some(function(el) {
-        var why = refusal(el, edit);
-        if (why) problems.push(edit.property + ' (' + why + ')');
-        return !!why;
+    var problems = [], scope = host.scopeLabel(), targets = host.selection(), restore = [];
+    function check(test) {
+      list.forEach(function(edit) {
+        targets.some(function(el) {
+          var why = test(el, edit);
+          if (why) problems.push(edit.property + ': ' + why);
+          return !!why;
+        });
       });
+    }
+    check(function(el, edit) {
+      var scratch = document.createElement('div').style;
+      scratch.setProperty(edit.property, edit.value);
+      if (!scratch.getPropertyValue(edit.property)) return 'unsupported CSS value';
+      var components = host.longhands[edit.property] || Array.prototype.slice.call(scratch).filter(function(k) {
+        return k !== edit.property;
+      });
+      if (list.some(function(other) { return components.indexOf(other.property) !== -1; })) return 'also selected a longhand';
+      return refusal(el, edit.property, components, scope);
     });
+    // Probe the entire batch together (display can enable grid properties,
+    // and a copied variable can supply another value). Keep history untouched.
+    if (!problems.length) {
+      try {
+        targets.forEach(function(el) {
+          var oid = el.getAttribute(host.oidAttribute);
+          if (!oid && scope !== 'inline') restore.push(function() { el.removeAttribute(host.oidAttribute); });
+          var before = el.getAttribute('style');
+          if (scope === 'inline') restore.push(function() {
+            if (before === null) el.removeAttribute('style');
+            else el.setAttribute('style', before);
+          });
+          list.forEach(function(edit) {
+            var p = edit.property;
+            if (scope === 'inline') el.style.setProperty(p, edit.value);
+            else {
+              var prev = host.getScoped(el, scope, p);
+              restore.push(function() { host.setScoped(el, scope, p, prev); });
+              host.setScoped(el, scope, p, edit.value);
+            }
+          });
+        });
+        check(function(el, edit) {
+          var p = edit.property, cs = host.rowStyle(el);
+          var why = applicability(el, p, cs, scope);
+          if (why || p.indexOf('--') === 0) return why;
+          if (!edit.computed) return 'source computed value unavailable';
+          var actual = computed(cs, p);
+          if (!actual) return 'target computed value unavailable';
+          if (actual !== edit.computed) return 'target computes to ' + actual + ', source was ' + edit.computed;
+        });
+      } finally {
+        restore.reverse().forEach(function(undo) { undo(); });
+      }
+    }
     if (problems.length) return host.warn('Nothing pasted. ' + problems.join(', '));
     host.commitProperties('paste', list);
   }

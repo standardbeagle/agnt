@@ -825,7 +825,7 @@ it.each(['&:hover','.b','@media (min-width: 600px)'])('maps the nested SCSS line
   const {api,win} = await boot(sheet(inline(m),css));
   const first = win.document.getElementById('css').sheet.cssRules[0];
   const rule = media ? first.cssRules[0] : first;
-  expect(api.batch()({rule,property:'padding'})).toMatchObject({
+  expect(api.batch()({rule,scope:selector === '&:hover' ? ':hover' : 'inline',property:'padding'})).toMatchObject({
     kind:'sourcemap',file:'src/cards.scss',line:2,column:3,selector,nestedLine:line
   });
 });
@@ -911,4 +911,31 @@ it.each([
   se.open(el);
   se.editProperty('padding','24px');
   expect(root.querySelector('[data-source-hint]').textContent).toBe('Turn on CSS source maps to map edits to files: '+setting);
+});
+
+it('maps combined hover to the nested line and rejects a base edit on that rule', async () => {
+  const media = '@media (min-width: 1024px)';
+  const m = {...raw,sources:['cards.scss'],sourcesContent:[media+' { .x {\n  &:hover { padding:2px } } }'],mappings:';AACE'};
+  const {map,api,win} = await boot(sheet(inline(m),media+'{\n.x:hover{padding:2px}}'));
+  expect(map('padding','24px',media+' · :hover')).toMatchObject({file:'src/cards.scss',line:2,selector:'&:hover'});
+  const rule = win.document.querySelector('#css').sheet.cssRules[0].cssRules[0];
+  expect(api.batch()({rule,scope:media,property:'padding'})).toMatchObject({kind:'unmapped',reason:expect.stringContaining('state')});
+});
+
+it('rejects state source lines even for generated base rules', async () => {
+  const {map} = await boot(sheet(inline({...raw,sourcesContent:['.x {\n  &:hover { padding:2px } }']})));
+  expect(map()).toMatchObject({kind:'unmapped',reason:expect.stringContaining('state')});
+});
+
+it('only offers the combined utility and replays the conditional force token', async () => {
+  const media = '@media (min-width: 768px)';
+  const {api,el,se,win} = await boot('/*! tailwindcss */@layer utilities{'+media+'{.plain{opacity:0.5}.both:hover{opacity:0.5}}}');
+  se.open(el);
+  const scope = media+' · :hover';
+  se.setScope(scope);
+  se.editProperty('opacity','0.5');
+  const calls = vi.spyOn(el,'setAttribute');
+  const result = api.batch()({scope,property:'opacity',current:'0.5',source:{none:true}},el);
+  expect(result,result.reason).toMatchObject({add:'both'});
+  expect(calls.mock.calls.find(([key]) => key === 'data-agnt-force-state')).toEqual(['data-agnt-force-state','conditional-hover']);
 });

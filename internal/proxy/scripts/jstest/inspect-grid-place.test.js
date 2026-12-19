@@ -120,7 +120,9 @@ it('switches modes and never sends a rejected adjustment', async () => {
 });
 
 it('opens from the parent overlay', async () => {
+  // The empty items have no text rectangles in the browser.
   await boot(null);
+  rt.win.Range.prototype.getClientRects = () => [];
   find('[data-grid-button]').click();
   find('[data-grid-overlay] [data-grid-place-button]').click();
   await Promise.resolve();

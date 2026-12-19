@@ -20,8 +20,9 @@ style-edit: #button
     rule: .card sets width: 20px
     source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map
     shared: that rule also styles 3 other elements. Give only this element a separate class or rule.
-  opacity: 1 → 0.5 (base style)
-    rule: no stylesheet rule identified
+  opacity: 1 → 0.5 (@media (min-width: 1024px) · :hover)
+    applies: write it in a :hover rule inside @media (min-width: 1024px) for this element
+    rule: .button:hover in /cards.css (inside @media (min-width: 1024px)) sets opacity: 1
     source: src/cards.scss:8 (nested rule; the selector in source is written relative to its parent)   &:hover {
   height: auto → 40px (base style)
     rule: https://cdn.example/app.css — unverified (sheet not readable)

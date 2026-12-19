@@ -70,6 +70,9 @@ For the quick palette, fields and tokens, see [Edit one element](on-page-design/
 
 ### Panel and editor sheets
 
+In `::before` or `::after` scope, the box diagram names and measures that
+pseudo-element. Inspect tells you if it has no box.
+
 - **Panel**: drag the panel's edge facing the page to make it 320–560px
   wide. It remembers the width and leaves space for the agnt launcher.
   On wide selections the panel favours keeping the left edge visible.
@@ -158,8 +161,8 @@ rows are below.
 ### Grid placement
 
 Select a grid item and click **Place** beside `grid-column`, `grid-row` or
-`grid-area`. You can also click **Place** on the item in the grid track
-overlay. Choose **Auto**, **Span**, **Lines**, **Named lines** or **Named
+`grid-area`. In the grid track overlay, click the small **⌖** button in a clear
+corner. It hides during drags. If text fills the corners, use the row button. Choose **Auto**, **Span**, **Lines**, **Named lines** or **Named
 area**. The names come from the parent grid. `col 2` selects the second
 line named `col` and `col -1` selects the last. A span such as `span col 2`
 counts matching lines from the opposite edge. Inspect refuses a placement
@@ -204,7 +207,10 @@ or press Ctrl+Alt+V (Cmd+Alt+V on Mac). Choose `:hover` first to paste
 into that state. Inspect queues the properties for the destinations and
 one Undo restores the whole paste. If any property cannot be verified,
 Inspect lists the problems and leaves every destination unchanged. For
-example, grid tracks require a grid container. Copy again without those
+example, grid tracks require a grid container. Inspect keeps shorthands
+as written and copies custom properties as text. Other values must compute
+the same way on both elements. A relative length can fail this check when
+the elements use different font sizes. Copy again without those
 properties or choose a compatible selection.
 
 ### Edit page text
@@ -283,7 +289,10 @@ Escape cancels a drag. Each release is one undo step. Inspect updates
 the matching rotation layer or adds one. If the page uses the individual
 **rotate** property, the rings edit that property.
 
-Use **Add 800px** to give the parent perspective when it has none.
+**Add 800px** applies perspective to the direct parent, which may be
+`<body>` or `<html>`. If fixed or absolutely positioned descendants would
+change their containing block, Inspect shows how many and asks you to
+confirm. Cancel to leave the parent unchanged.
 You can undo that change separately. Select the parent to fine-tune
 **perspective**, pick a **perspective-origin**, or set **transform-style**
 to **preserve-3d**. Use **backface-visibility** on a turning card to
