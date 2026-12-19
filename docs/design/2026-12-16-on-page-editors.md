@@ -64,7 +64,7 @@ The sweep in `jstest/inspect-queue.test.js` must cover every one of these for ea
   This holds after Attach too. Undo after Attach restores the page, including a turned-off shadow layer, and warns that the attachment still carries the change, as Inspect does now.
 - **I3. No silent rewrite.**
   - An editor emits only values it produced on purpose. A later page mutation can invalidate a copy preview. Keep the request and tell the user (§9).
-  - A change that cannot be previewed on the page is refused with a notice and never queued.
+  - A change that cannot be previewed on the page is refused with a notice and never queued, with one labelled exception: a list move affected only by `+` or `~` sibling rules is queued as "not previewed" (§9).
   - A change whose rule cannot be named (a cross-origin sheet) is previewed and queued, and its `rule:` line says the rule could not be read.
 - **I4. Both formatters agree.** Give one instruction per change. Every new AI line goes into both formatters. Shared golden fixtures (`cmd/agnt/testdata/style-edit/*.json` with their expected text) are read by both the Go test in `cmd/agnt/overlay_format_test.go` and the indicator jsdom test, so the two outputs are compared line for line, not tested separately. Go fields are named per section.
 - **I5. Correctness over speed.** Nothing caches computed values across edits. Any cap is a refusal with a count, never a silent cut. The capped things are fonts listed, grid tracks overlaid, selection size and message size.
