@@ -330,3 +330,75 @@ it('refuses compound values without guessing their colour', async () => {
   api.open(find('[data-style-clipboard=Copy]'), 'color', () => {});
   expect(messages.at(-1)).toContain('one element');
 });
+
+it('keeps colour rows compact and contrast in the scrolling stack in every model', async () => {
+  boot('color:rgb(128, 128, 128);background-color:white');
+  const sheet = await mix();
+  for (const model of ['Hex/RGB', 'HSL', 'OKLCH']) {
+    [...sheet.querySelectorAll('button')].find(x => x.textContent === model).click();
+    const body = sheet.querySelector('[data-popover-scroll]');
+    const rows = [...body.querySelectorAll('[data-ui-kit=slider-field]')];
+    expect(rows).toHaveLength(4);
+    for (const row of rows) {
+      expect(row.style.flexGrow).toBe('0');
+      expect(row.style.height).toBe('28px');
+    }
+    expect(body.style.gap).toBe('8px');
+    expect(rows[3].nextElementSibling).toBe(sheet.querySelector('[data-contrast]'));
+  }
+});
+
+it('describes original text in text edits and subsequent grouped attachments', async () => {
+  boot();
+  const box = await dbl(a);
+  box.textContent = 'Preview';
+  box.dispatchEvent(new t.win.Event('blur'));
+  find('#__devtool-style-attach-btn').click();
+  const edit = t.attached[0];
+  expect(edit.element.text).toBe('A');
+  expect(edit.changes[0].current).toBe('Preview');
+  expect(a.textContent).toBe('Preview');
+  t.se.setSelection([a, b]);
+  t.se.editProperty('opacity', '0.5');
+  expect(t.se.attachChanges().elements.map(e => e.text)).toEqual(['A', 'B']);
+});
+
+it('compares authored values with the pre-preview rendering and retains media differences', () => {
+  boot('display:grid;width:720px;gap:12px;--min:150px;grid-template-columns:repeat(auto-fill, minmax(var(--min), 1fr));background-color:white;padding:1rem;font-size:20px');
+  const style = t.win.document.createElement('style');
+  style.textContent = '#a { margin-left:1rem } @media (min-width: 800px) { #a { margin-left:24px } }';
+  t.win.document.head.appendChild(style);
+  const read = t.win.getComputedStyle;
+  // jsdom has no grid layout, rem resolution or media cascade.
+  t.win.getComputedStyle = (el, pseudo) => {
+    const css = read(el, pseudo);
+    if (pseudo) return css;
+    const get = css.getPropertyValue.bind(css);
+    css.getPropertyValue = prop => {
+      const value = get(prop);
+      if (prop === 'margin-left' && el === a && !el.style.marginLeft) return '24px';
+      if (value === '1rem') return '16px';
+      if (prop === 'grid-template-columns' && css.display === 'grid' && css.width === '720px' &&
+          css.columnGap === '12px' && get('--min') === '150px' && value.startsWith('repeat(auto-fill')) {
+        return '171px 171px 171px 171px';
+      }
+      return value;
+    };
+    return css;
+  };
+  a.style.columnGap = '12px';
+  t.se.editProperty('background-color', '#ede9fe');
+  t.se.editProperty('grid-template-columns', '200px 200px');
+  t.se.editProperty('padding', '20px');
+  t.se.editProperty('margin-left', '32px');
+  const changes = Object.fromEntries(t.se.attachChanges().changes.map(c => [c.property, c]));
+  for (const [prop, original] of Object.entries({
+    'background-color': 'rgb(255, 255, 255)', 'grid-template-columns': '171px 171px 171px 171px', padding: '16px'
+  })) {
+    expect(changes[prop].original).toBe(original);
+    expect(changes[prop].matchesSource, prop).toBe(true);
+    expect(changes[prop].renderedAt).toBeUndefined();
+  }
+  expect(changes['margin-left']).toMatchObject({ source: { value: '1rem' }, original: '24px', renderedAt: t.win.innerWidth + 'px' });
+  expect(changes['margin-left'].matchesSource).toBeFalsy();
+});

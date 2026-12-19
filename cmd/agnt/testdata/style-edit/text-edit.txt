@@ -1,5 +1,5 @@
 style-edit: #a
-  element: <div id="a"> "New"
+  element: <div id="a"> "Old \"A\" & B"
   text: "Old \"A\" & B\n" → "New"
     Find "Old \"A\" & B\n" in the source for this element.
     rule: text node in the markup

@@ -4147,7 +4147,7 @@
         (!src.media || src.media === parts[0]) && (!src.container || src.container === parts[0]) && src.value || sc.original;
       lines.push('  ' + sc.property + ': ' + old + ' \u2192 ' + sc.current + suffix + how);
       var rendered = sc.rendered || sc.original;
-      if (rendered && rendered !== old) lines.push('    now: ' + rendered + (sc.renderedAt ? ' at ' + sc.renderedAt : ''));
+      if (!sc.matchesSource && rendered && rendered !== old) lines.push('    now: ' + rendered + (sc.renderedAt ? ' at ' + sc.renderedAt : ''));
       if (sc.resize === 'resize' && sc.box) lines.push('    box: ' + sc.box);
       if (sc.fixedNote) {
         lines.push('    ' + sc.fixedNote);

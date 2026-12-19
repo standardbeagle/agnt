@@ -11,6 +11,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/chromedp/cdproto/input"
 	cdp "github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,6 +70,33 @@ ul.list { margin-top: 16px; padding-left: 20px; max-width: 560px; }
 <div class="layout" id="layout"><div id="head" style="grid-area: head">head</div><div style="grid-area: side">side</div>
 <div style="grid-area: main">main</div><div style="grid-area: foot">foot</div></div>
 <ul class="list" id="list"><li id="l1">First step</li><li id="l2">Second step</li><li id="l3">Third step</li></ul>
+<template id="collection">
+<style>
+#studio { margin: 48px 32px; width: 720px; font: 16px/1.4 system-ui; color: #1e293b; }
+#headline { width: 520px; font-size: 30px; letter-spacing: -.5px; }
+#artwork { display: flex; gap: 24px; }
+#artwork > div { background: linear-gradient(115deg, #c7d2fe, #fde68a); }
+.print { width: 348px; height: 160px; background: radial-gradient(circle at 68% 36%, #fff7ad 0 12%, transparent 13%),
+  linear-gradient(145deg, #4338ca, #fb7185 62%, #f59e0b); }
+#editions { display: grid; gap: 12px; margin: 28px 0; }
+.edition { padding: 16px; background-color: white; border-radius: 8px; }
+@media (min-width: 1024px) { .edition:hover { background-color: #e0e7ff; } }
+.space-y-3 { width: 480px; margin-top: 40px; }
+.space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 12px; }
+.space-y-3 > div { padding: 12px 16px; border-left: 4px solid #818cf8; background: white; }
+</style>
+<main id="studio">
+<h1 id="headline">Summer print collection</h1>
+<div id="artwork"><div><div class="print" id="wave"></div></div><div><div class="print" id="sun"></div></div></div>
+<div id="editions" style="grid-template-columns:repeat(auto-fill, minmax(150px, 1fr))">
+  <div class="edition" id="dawn" style="color:oklch(0.36 0.12 275)">First light</div>
+  <div class="edition" id="noon">High noon</div>
+  <div class="edition" id="dusk">Afterglow</div>
+  <div class="edition" id="night">Blue hour</div>
+</div>
+<div class="space-y-3"><div id="paper">Choose a paper finish</div><div id="size">Select a print size</div><div id="frame">Add a frame</div></div>
+</main>
+</template>
 </body></html>`
 }
 
@@ -210,8 +240,9 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 
 	// Collect the original attachment examples before changing the fixture.
 	var texts struct {
-		Utility, Module, Rule                            string
-		NewRule, Keyframes, Grid, Clip, Rotation, Widths string
+		Utility, Module, Rule                                                string
+		NewRule, Keyframes, Grid, Clip, Rotation, Widths                     string
+		Combined, Path, Blend, Colour, Paste, Text, Repeat, Move, Unreadable string
 	}
 	run(`var cw = __i.cw(), se = cw.__devtool_style_editor; if (se.isOpen()) se.close();
 	  se.open(cw.document.getElementById('c2')); se._loadExtension('source').then(function(){ window.__srcReady = true; });`)
@@ -402,6 +433,189 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		attach(t, `a.type === 'style-new-rule' && a.data.selector === '.card.featured' && a.data.matches === 2`, 1, &texts.NewRule)
 	})
 
+	// Keep the extra artwork, breakpoints and sibling rules out of the
+	// earlier reviews. Give the scope hints and layer controls room together.
+	do(t, `se.close();
+	  w.document.querySelectorAll('#title, #hero, .wrap, #layout, #list').forEach(n => n.style.display = 'none');
+	  w.document.body.append(el('collection').content);
+	  w.scrollTo(0,0);`)
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 1440)))
+	review("24-combined-scope", "noon", func(t *testing.T) {
+		do(t, `se.setScope('mq:(min-width: 1024px) · :hover');
+		  const result = se.applyToRule('background-color','#c7d2fe',{confirmedUtility:true});
+		  if (!result.ok) throw Error(result.reason || result.pending);
+		  q('[data-scope-picker]').click();`)
+		wait(t, `q('[data-scope-picker]').innerText.includes('@media (min-width: 1024px) · :hover') &&
+		  q('[data-scope-choice="mq:(min-width: 1024px)"][aria-pressed=true]')`)
+		do(t, `q('[data-scope-choice=":hover"]').scrollIntoView({block:'start'});
+		  q('[data-target-popover] [data-popover-scroll]').scrollTop -= 32;`)
+		wait(t, `inSheet(q('[data-scope-choice=":hover"][aria-pressed=true]')) &&
+		  inSheet(q('[data-scope-choice="mq:(min-width: 1024px)"]')) &&
+		  q('[data-scope-choice=":hover"]').innerText.includes('While the pointer is over the element') &&
+		  q('[data-target-popover]').innerText.includes('Only at 1024px and up')`)
+		saveShot(t, "24-combined-scope")
+		do(t, `q('[data-target-popover] [data-popover-close]').click();`)
+		attach(t, `a.type === 'style-rule-edit' && a.data.scope === '@media (min-width: 1024px) · :hover'`, 1, &texts.Combined)
+	})
+	review("25-path-clip", "wave", func(t *testing.T) {
+		do(t, `se.editProperty('clip-path','path("M 12 54 C 90 4 210 95 336 20 L 336 144 L 12 144 Z")');
+		  q('[data-clip-button]').click();`)
+		wait(t, `q('[data-clip-editor]') && root.querySelector('[data-clip-handle="Anchor 1"]')?.offsetWidth &&
+		  root.querySelector('[data-clip-handle="Control 2.1"]')?.offsetWidth &&
+		  root.querySelector('[data-clip-handle="Control 2.2"]')?.offsetWidth`)
+		saveShot(t, "25-path-clip")
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'clip-path' && c.current.startsWith('path('))`, 1, &texts.Path)
+	})
+	review("26-blend-picker", "sun", func(t *testing.T) {
+		do(t, `q('[data-compound-summary="mix-blend-mode"]').click();`)
+		wait(t, `q('[data-blend-editor]')?.querySelectorAll('[data-blend-mode]').length === 16 &&
+		  Array.from(q('[data-blend-editor]').querySelectorAll('[data-blend-mode]')).every(inSheet)`)
+		tile := pointOf(ctx, t, `__i.panel().querySelector('[data-blend-mode="multiply"]')`, "multiply swatch")
+		require.NoError(t, cdp.Run(ctx, input.DispatchMouseEvent(input.MouseMoved, tile.X, tile.Y)))
+		wait(t, `q('[data-blend-mode="multiply"]:hover') && w.getComputedStyle(el('sun')).mixBlendMode === 'multiply' && !se.getChanges().length`)
+		saveShot(t, "26-blend-picker")
+		require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(tile.X, tile.Y)))
+		wait(t, `se.getChanges().some(c => c.property === 'mix-blend-mode' && c.current === 'multiply')`)
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'mix-blend-mode')`, 1, &texts.Blend)
+	})
+	review("27-mask-url", "sun", func(t *testing.T) {
+		do(t, `const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><ellipse cx="100" cy="50" rx="100" ry="50" fill="white"/></svg>';
+		  se.editProperty('mask-image','url("data:image/svg+xml;base64,'+btoa(svg)+'")');
+		  se.editProperty('mask-size','90% 90%');
+		  se.editProperty('mask-position','50% 50%');
+		  se.editProperty('mask-repeat','no-repeat');
+		  q('[data-compound-summary="mask-image"]').click();`)
+		wait(t, `q('[data-gradient-editor] img')?.naturalWidth && inSheet(q('[data-gradient-editor] img')) &&
+		  q('[aria-label="Replace image"]')?.value.startsWith('data:image/') && inSheet(q('[aria-label="Mask size"]'))`)
+		saveShot(t, "27-mask-url")
+	})
+	review("28-oklch-colour", "dawn", func(t *testing.T) {
+		do(t, `q('[data-property-control=color] [data-colour-models]').click();`)
+		wait(t, `q('input[type=range][aria-label="OKLCH L"]')`)
+		do(t, `const lightness = q('input[type=range][aria-label="OKLCH L"]');
+		  lightness.value = '0.5';
+		  lightness.dispatchEvent(new w.Event('input'));`)
+		wait(t, `q('[data-contrast]')?.textContent.includes('AA ✓ · AAA') && q('[data-contrast]').offsetHeight && inSheet(q('input[type=range][aria-label="OKLCH H"]')) &&
+		  se.getChanges().some(c => c.property === 'color' && c.current.startsWith('oklch('))`)
+		saveShot(t, "28-oklch-colour")
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'color' && c.current.startsWith('oklch('))`, 1, &texts.Colour)
+	})
+	require.NoError(t, cdp.Run(ctx, cdp.EmulateViewport(1440, 900)))
+	review("29-copy-paste", "dusk", func(t *testing.T) {
+		do(t, `se.editProperty('background-color','#ede9fe');
+		  se.editProperty('border-radius','18px');
+		  se.editProperty('font-weight','600');
+		  q('[data-style-clipboard=Copy]').click();`)
+		wait(t, `q('[data-copy-sheet]')?.querySelectorAll('input:checked').length === 3 &&
+		  inSheet(q('[data-copy-sheet] input[value="font-weight"]'))`)
+		saveShot(t, "29-copy-paste")
+		do(t, `q('[data-copy-sheet] [data-ui-kit=toolbar] button').click();
+		  se.setSelection([el('night')]);
+		  q('[data-style-clipboard=Paste]').click();`)
+		wait(t, `el('night').style.borderRadius === '18px' && se.getChanges().length === 3`)
+		attach(t, `a.type === 'style-edit' && JSON.stringify(a.data).includes('night') && a.data.changes.some(c => c.property === 'font-weight')`, 1, &texts.Paste)
+	})
+	review("30-text-edit", "headline", func(t *testing.T) {
+		// Enter queues the edit and closes the textbox. Reopen the queued
+		// wording so both the selection and Attach Changes count are visible.
+		edit := func() {
+			t.Helper()
+			p := pointOf(ctx, t, `__i.page('headline')`, "collection heading")
+			require.NoError(t, cdp.Run(ctx, cdp.MouseClickXY(p.X, p.Y), cdp.MouseClickXY(p.X, p.Y, cdp.ClickCount(2))))
+			wait(t, `root.querySelector('[data-text-editor]')?.offsetWidth`)
+		}
+		edit()
+		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent("Summer prints in colour"), cdp.KeyEvent(kb.Enter)))
+		wait(t, `se.getChanges().some(c => c.kind === 'text' && c.current === 'Summer prints in colour')`)
+		edit()
+		wait(t, `root.querySelector('[data-text-editor]')?.textContent === 'Summer prints in colour' &&
+		  q('#__devtool-style-attach-btn').innerText === 'Attach Changes (1)'`)
+		saveShot(t, "30-text-edit")
+		require.NoError(t, cdp.Run(ctx, cdp.KeyEvent(kb.Enter)))
+		wait(t, `!root.querySelector('[data-text-editor]')`)
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'text')`, 1, &texts.Text)
+	})
+	review("31-auto-repeat", "editions", func(t *testing.T) {
+		do(t, `q('[data-property-control=grid-template-columns] [data-grid-button]').click();`)
+		wait(t, `q('[data-auto-repeat] [data-grid-track-min-value]')`)
+		do(t, `const min = q('[data-auto-repeat] [data-grid-track-min-value]');
+		  min.value = '210';
+		  min.dispatchEvent(new w.Event('input'));
+		  min.dispatchEvent(new w.Event('change'));`)
+		do(t, `q('[data-auto-repeat]').scrollIntoView({block:'center'});`)
+		wait(t, `inSheet(q('[data-auto-repeat] [data-grid-track-min-value]')) &&
+		  inSheet(q('[data-auto-repeat] [data-grid-track-max-value]')) &&
+		  root.querySelector('[data-grid-overlay-notice]')?.innerText.includes('auto-fill · 3 tracks at this width') &&
+		  se.getChanges().some(c => c.current === 'repeat(auto-fill, minmax(210px, 1fr))')`)
+		saveShot(t, "31-auto-repeat")
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'grid-template-columns' && c.current.includes('auto-fill'))`, 1, &texts.Repeat)
+	})
+
+	// Release even if a poll or capture fails so the next review can run.
+	drag := func(t *testing.T, from, to hitPoint, during func()) {
+		t.Helper()
+		require.NoError(t, cdp.Run(ctx,
+			input.DispatchMouseEvent(input.MousePressed, from.X, from.Y).WithButton(input.Left).WithButtons(1).WithClickCount(1)))
+		defer func() {
+			require.NoError(t, cdp.Run(ctx,
+				input.DispatchMouseEvent(input.MouseReleased, to.X, to.Y).WithButton(input.Left).WithClickCount(1)))
+		}()
+		require.NoError(t, cdp.Run(ctx, input.DispatchMouseEvent(input.MouseMoved, to.X, to.Y).WithButton(input.Left).WithButtons(1)))
+		during()
+	}
+	review("32-drag-strip", "headline", func(t *testing.T) {
+		wait(t, `__i.handle('e')?.offsetWidth`)
+		start := pointOf(ctx, t, `__i.handle('e')`, "heading right edge")
+		end := start
+		end.X += 80
+		drag(t, start, end, func() {
+			require.NoError(t, cdp.Run(ctx, inspectDragStrip("headline", "width")))
+			wait(t, `/\d+px/.test(root.querySelector('[data-drag-strip] output')?.innerText)`)
+			viewShot(t, "32-drag-strip")
+		})
+		wait(t, `!root.querySelector('[data-drag-strip]')`)
+	})
+	review("33-unpreviewed-move", "paper", func(t *testing.T) {
+		wait(t, `root.querySelector('[data-layout-move-grip]')?.offsetWidth`)
+		start := pointOf(ctx, t, `__i.croot().querySelector('[data-layout-move-grip]')`, "paper grip")
+		var end hitPoint
+		evalJSON(ctx, t, `return __i.at(__i.page('size'), 0.8, 0.8);`, &end)
+		require.True(t, end.Hit && end.Inside, "drop after print size: %+v", end)
+		drag(t, start, end, func() { wait(t, `root.querySelector('[data-layout-insertion]')`) })
+		wait(t, `q('[data-undo-move]')?.parentElement.innerText.includes('not previewed') &&
+		  se.getChanges().some(c => c.kind === 'move' && c.preview === 'none')`)
+		do(t, `q('[data-undo-move]').scrollIntoView({block:'nearest'});`)
+		saveShot(t, "33-unpreviewed-move")
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'move' && c.preview === 'none')`, 1, &texts.Move)
+		require.Contains(t, texts.Move, "not previewed")
+	})
+	review("34-sourcemap-hint", "headline", func(t *testing.T) {
+		do(t, `se.editProperty('letter-spacing','0.03em');`)
+		const hint = `q('[data-property-row="letter-spacing"] [data-source-hint]')`
+		wait(t, hint+`?.textContent.includes('Turn on CSS source maps')`)
+		do(t, hint+`.scrollIntoView({block:'center'});`)
+		wait(t, hint+`?.offsetHeight > 0`)
+		saveShot(t, "34-sourcemap-hint")
+	})
+
+	// Load the non-CORS sheet last. Its presence prevents verification of
+	// winning rules even for unrelated edits in the earlier reviews.
+	review("unreadable-sheet", "frame", func(t *testing.T) {
+		css := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/css")
+			fmt.Fprint(w, "#frame { font-size: 17px }")
+		}))
+		defer css.Close()
+		do(t, fmt.Sprintf(`const link = w.document.createElement('link');
+		  link.rel = 'stylesheet';
+		  link.href = %q;
+		  w.document.head.append(link);`, css.URL+"/finishing.css"))
+		wait(t, `w.getComputedStyle(el('frame')).fontSize === '17px'`)
+		do(t, `se.editProperty('font-size','19px');`)
+		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.source?.unreadableHrefs?.length)`, 1, &texts.Unreadable)
+		require.Contains(t, texts.Unreadable, css.URL+"/finishing.css — unverified (sheet not readable)")
+	})
+
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "attachments.txt"), []byte(
 		"# Tailwind utility (padding 1rem -> 24px on .card.p-4)\n"+texts.Utility+
 			"\n# CSS module through the stylesheet's source map\n"+texts.Module+
@@ -411,7 +625,16 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 			"\n# Grid placement\n"+texts.Grid+
 			"\n# Polygon clip path\n"+texts.Clip+
 			"\n# Card rotation and parent perspective\n"+texts.Rotation+
-			"\n# Responsive typography on two cards\n"+texts.Widths), 0o644))
+			"\n# Responsive typography on two cards\n"+texts.Widths+
+			"\n# Desktop hover rule\n"+texts.Combined+
+			"\n# Curved path clip\n"+texts.Path+
+			"\n# Blend mode\n"+texts.Blend+
+			"\n# OKLCH colour\n"+texts.Colour+
+			"\n# Pasted styles\n"+texts.Paste+
+			"\n# Heading text\n"+texts.Text+
+			"\n# Auto-fill tracks\n"+texts.Repeat+
+			"\n# Move without preview\n"+texts.Move+
+			"\n# Cross-origin stylesheet\n"+texts.Unreadable), 0o644))
 }
 
 func TestE2E_Inspect_GridPanelClearance(t *testing.T) {

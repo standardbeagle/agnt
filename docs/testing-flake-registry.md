@@ -119,7 +119,11 @@ To create the initial set or accept an intentional visual change, run
 AGNT_CHROME_NO_SANDBOX=1 AGNT_UPDATE_SCREENSHOTS=1 go test -tags chromee2e -run TestE2E_InspectScreenshots ./internal/proxy/
 ```
 
-This replaces all 54 PNGs under `internal/proxy/testdata/screenshots/`.
+When reviewing the colour sheet, check for four 28px rows with 8px gaps
+and the contrast readout immediately below Alpha in all three models.
+Review shot `28-oklch-colour` shows the OKLCH layout.
+
+The update command replaces all 54 PNGs under `internal/proxy/testdata/screenshots/`.
 Review the PNG diffs in the proposed commit, including each new image on
 the first run. Repeat the comparison without the update flag to check
 that the captures are repeatable.

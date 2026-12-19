@@ -151,7 +151,7 @@ window.__devtool_style_editor_ext_register('colour', function(host) {
     }
     pop.dataset.colourEditor = '';
     var bar = ui.popover(pop, 'Colour', close), body = ui.body(pop);
-    var footer = pop.appendChild(ui.toolbar()), status = footer.appendChild(ui.caption(''));
+    var status = ui.caption('');
     status.dataset.contrast = '';
     var warning, clamp, sample;
     function update(changed) {
@@ -207,12 +207,15 @@ window.__devtool_style_editor_ext_register('colour', function(host) {
         }
         var slider = body.appendChild(ui.sliderField({ caption: label, label: model + ' ' + label, min: 0, max: max,
           step: max <= 1 ? 0.001 : 1, value: fmt(i === 3 ? alpha : v[i]), onInput: change }));
+        slider.style.flex = 'none';
+        slider.style.height = '28px';
         slider.field.input.onchange = function() {
           slider.slider.value = this.value;
           slider.paint();
           change(this.value);
         };
       });
+      body.appendChild(status);
       warning = body.appendChild(ui.caption(''));
       clamp = body.appendChild(ui.button('Clamp to sRGB', function() {
         v = rgbToOk(okToRgb(v).map(clip));

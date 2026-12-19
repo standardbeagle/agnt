@@ -1,7 +1,19 @@
 // Never turn the page node into an editing host. Keep its identity for undo.
 window.__devtool_style_editor_ext_register('text', function(host) {
   'use strict';
-  var nodes = new WeakMap(), active;
+  var nodes = new WeakMap(), previews = new WeakMap(), active;
+
+  // A preview survives Attach. Use node identity so page replacements keep
+  // their own text, including when describing an ancestor of the edited node.
+  function sourceText(el) {
+    var walker = el.ownerDocument.createTreeWalker(el, 4 /* SHOW_TEXT */);
+    var text = '', node;
+    while ((node = walker.nextNode())) {
+      var preview = previews.get(node);
+      text += preview && preview.current === node.data ? preview.original : node.data;
+    }
+    return text;
+  }
   function reason(el) {
     if (!el.isConnected) return 'The text element left the page.';
     if (!(el instanceof HTMLElement) || el.closest('input,textarea,select,script,style,noscript,template') || el.isContentEditable)
@@ -26,7 +38,10 @@ window.__devtool_style_editor_ext_register('text', function(host) {
       host.warn(why || 'The page replaced or changed this text. Its new content was left intact.');
       return false;
     }
+    var preview = previews.get(node);
+    var original = preview && preview.current === node.data ? preview.original : node.data;
     node.data = undo ? change.original : change.current;
+    previews.set(node, { original: original, current: node.data });
     host.previewChanged(el);
     return true;
   }
@@ -90,7 +105,7 @@ window.__devtool_style_editor_ext_register('text', function(host) {
     window.getSelection().addRange(range);
   }
   return {
-    open: open, write: write, active: function() { return !!active; },
+    open: open, write: write, sourceText: sourceText, active: function() { return !!active; },
     matches: function(el, change, expected) {
       return nodes.get(change) === el.firstChild && expected === change.current &&
         el.childNodes.length === 1 && (!el.isConnected || !reason(el));

@@ -1449,7 +1449,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		if rendered == "" {
 			rendered = ch.Original
 		}
-		if rendered != "" && rendered != old {
+		if !ch.MatchesSource && rendered != "" && rendered != old {
 			b.WriteString("    now: " + rendered)
 			if ch.RenderedAt != "" {
 				b.WriteString(" at " + ch.RenderedAt)

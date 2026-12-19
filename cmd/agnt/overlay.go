@@ -707,6 +707,7 @@ type styleChange struct {
 	Widths          string          `json:"widths,omitempty"`
 	Box             string          `json:"box,omitempty"`
 	Rendered        string          `json:"rendered,omitempty"`
+	MatchesSource   bool            `json:"matchesSource,omitempty"`
 	RenderedAt      string          `json:"renderedAt,omitempty"`
 	HiddenBase      bool            `json:"hiddenBase,omitempty"`
 	OverriddenBy    []styleOverride `json:"overriddenBy,omitempty"`
@@ -935,6 +936,7 @@ func parseStyleChanges(changesRaw []interface{}) []styleChange {
 		}
 		sc.Box = getStr(cm, "box")
 		sc.Rendered = getStr(cm, "rendered")
+		sc.MatchesSource, _ = cm["matchesSource"].(bool)
 		sc.RenderedAt = getStr(cm, "renderedAt")
 		sc.HiddenBase, _ = cm["hiddenBase"].(bool)
 		sc.Widths = getStr(cm, "widths")

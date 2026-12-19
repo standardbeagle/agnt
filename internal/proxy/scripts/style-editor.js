@@ -4958,10 +4958,14 @@
     return count > 1 ? { names: names, definitions: definitions, count: count } : names[0] || '';
   }
 
+  function sourceText(element) {
+    return extensions.text ? extensions.text.sourceText(element) : element.textContent || '';
+  }
+
   // elementContext: what a coding assistant greps for to find the element.
   function elementContext(element) {
     if (!element || !element.tagName) return null;
-    var text = (element.textContent || '').replace(/\s+/g, ' ').trim();
+    var text = sourceText(element).replace(/\s+/g, ' ').trim();
     return {
       tag: element.tagName.toLowerCase(),
       id: element.id || '',
@@ -7580,7 +7584,7 @@
       var key = props[j] + '|' + label;
       if (ledger.originalValues[key]) {
         var o = ledger.originalValues[key];
-        snap.originals[key] = { value: o.value, rendered: o.rendered, capturedWidth: o.capturedWidth, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
+        snap.originals[key] = { value: o.value, rendered: o.rendered, matchesSource: o.matchesSource, capturedWidth: o.capturedWidth, scopeElement: o.scopeElement, inline: o.inline, source: o.source,
           gridDeclarations: o.gridDeclarations, resize: o.resize, oid: o.oid, prevRuleValue: o.prevRuleValue, scopedPrev: o.scopedPrev };
       }
     }
@@ -8129,6 +8133,55 @@
     return bar;
   }
 
+  // Resolve the authored declaration before the preview changes the element.
+  // Grid tracks need layout to serialize as used pixel sizes. Keep the probe
+  // in agnt's shadow root so page selectors and list observers never see it.
+  function matchesRenderedValue(el, property, scope, value, rendered) {
+    var mount = window.__devtoolGetMountRoot && window.__devtoolGetMountRoot();
+    if (!el || !el.isConnected || !mount || !rendered) return false;
+    var css = rowStyle(el, scope);
+    var context = el.ownerDocument.createElement('div');
+    context.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;overflow:hidden';
+    var parent = isPseudoElement(scope) ? el : el.parentElement;
+    if (parent) {
+      // font-size in em or percent resolves against the parent, as do
+      // percentage lengths that use the containing block.
+      var outer = getComputedStyle(parent);
+      context.style.fontSize = outer.fontSize;
+      context.style.color = outer.color;
+      context.style.width = outer.width;
+      context.style.height = outer.height;
+      context.style.boxSizing = outer.boxSizing;
+      context.style.padding = outer.padding;
+      context.style.border = outer.border;
+    }
+    var probe = context.appendChild(el.ownerDocument.createElement('div'));
+    var style = probe.style;
+    style.font = css.font;
+    style.fontSize = css.fontSize;
+    style.lineHeight = css.lineHeight;
+    style.color = css.color;
+    value.replace(/var\(\s*(--[\w-]+)/g, function(_, name) {
+      style.setProperty(name, css.getPropertyValue(name));
+      return _;
+    });
+    if (/^grid-template-(columns|rows)$/.test(property)) {
+      style.display = 'grid';
+      ['width', 'height', 'box-sizing', 'padding', 'border', 'column-gap', 'row-gap',
+        'justify-content', 'align-content', 'writing-mode'].forEach(function(name) {
+        style.setProperty(name, css.getPropertyValue(name));
+      });
+    }
+    style.setProperty(property, value, 'important');
+    if (!style.getPropertyValue(property)) return false;
+    try {
+      mount.appendChild(context);
+      return getComputedStyle(probe).getPropertyValue(property).trim() === rendered;
+    } finally {
+      context.remove();
+    }
+  }
+
   // Scopes share one rendered baseline per element and property. Later
   // reads can already include an inline or scoped preview. Pseudo-elements
   // have their own computed styles and never share the element's baseline.
@@ -8147,6 +8200,10 @@
       }
     }
     var src = record.source;
+    if (src && src.value && !src.base && !src.via && src.value !== record.value &&
+        matchesRenderedValue(record.scopeElement, property, scope, src.value, record.value)) {
+      record.matchesSource = true;
+    }
     if (scope !== 'inline' && src && src.selector && !src.base && src.value && !src.via) {
       record.rendered = record.value;
       record.value = src.value;
@@ -21813,7 +21870,8 @@
         var saved = ledger.originalValues[ch.property + '|' + ch.scope];
         if (saved && saved.rendered) ch.rendered = saved.rendered;
         var source = ch.source;
-        if (!ch.renderedAt && source && source.value && !source.base && !source.via &&
+        if (saved && saved.matchesSource) ch.matchesSource = true;
+        if (!ch.matchesSource && !ch.renderedAt && source && source.value && !source.base && !source.via &&
             source.value !== (ch.rendered || ch.original)) {
           ch.renderedAt = ((saved && saved.capturedWidth) || ch.seenAt || window.innerWidth) + 'px';
         }
@@ -22046,7 +22104,7 @@
       tag: element.tagName.toLowerCase(),
       id: element.id || '',
       classes: cls,
-      text: truncateGroupText(element.textContent || '')
+      text: truncateGroupText(sourceText(element))
     };
   }
 
@@ -22095,7 +22153,7 @@
       ch.fontNote || '',
       ch.tracksNote || '',
       ch.threeDNote || '',
-      ch.overriddenAt || '', ch.hiddenBase || '', ch.rendered || '', ch.renderedAt || '', ch.box || '',
+      ch.overriddenAt || '', ch.hiddenBase || '', ch.matchesSource || '', ch.rendered || '', ch.renderedAt || '', ch.box || '',
       ch.seenAt ? String(ch.seenAt) : '',
       ch.overridesRuleEdit || '',
       ch.overridesRuleSelector || '',
@@ -22940,7 +22998,7 @@
 
   function serializeElementRef(el) {
     if (!el || el.nodeType !== 1) return null;
-    var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    var text = sourceText(el).replace(/\s+/g, ' ').trim();
     return {
       xpath: generateXPath(el),
       fingerprint: makeElementFingerprint(el),
@@ -23027,7 +23085,7 @@
     var wantText = (ref.text || '').replace(/\s+/g, ' ').trim();
     if (wantText) {
       for (var ci = 0; ci < cands.length; ci++) {
-        var ct = (cands[ci].textContent || '').replace(/\s+/g, ' ').trim();
+        var ct = sourceText(cands[ci]).replace(/\s+/g, ' ').trim();
         if (ct.length > 80) ct = ct.slice(0, 77) + '...';
         if (ct === wantText) return { status: 'matched', element: cands[ci] };
       }
