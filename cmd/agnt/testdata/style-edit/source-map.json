@@ -13,6 +13,7 @@
      "sourceMap":{"kind":"unmapped","reason":"no generated utility sets clip-path: circle(50%)"}},
     {"property":"padding","original":"4px","current":"0px","kind":"revert","source":{"none":true}},
     {"property":"color","original":"blue","current":"red","scope":":hover","kind":"revert","source":{"base":true,"selector":".button","value":"red"}},
+    {"kind":"revert","property":"opacity","original":"0.5","current":"1","scope":":focus","source":{"unreadable":1}},
     {"property":"margin","original":"12px","current":"6px","kind":"revert","restorePrevious":true,"source":{"none":true}},
     {"property":"padding","original":"24px","current":"32px","scope":":hover",
      "sourceMap":{"kind":"class-swap","framework":"tailwind","from":"hover:p-6","to":"hover:p-8","value":"2rem"}},

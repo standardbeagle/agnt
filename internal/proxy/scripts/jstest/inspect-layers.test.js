@@ -33,12 +33,12 @@ async function open() {
 it('selects a nested snapshot layer and keeps the live list untouched during Arrange, undo and redo', async () => {
   const {B, se, list, panel, rows} = await open();
   const original = B.current().root;
-  expect(rows().map(r => r.textContent)).toEqual(['main', 'p · First', 'First', 'p · Second', 'Second']);
+  expect(rows().map(r => r.textContent)).toEqual(['main', 'p · First', 'p · Second']);
   rows()[1].click();
   expect(rows()[1].classList.contains('sel')).toBe(true);
   const down = [...panel.querySelectorAll('button')].find(b => b.textContent === '↓ Down');
   down.click();
-  expect(rows()[3].classList.contains('sel')).toBe(true);
+  expect(rows()[2].classList.contains('sel')).toBe(true);
   expect(B.current().root.children[1]).toEqual(original.children[0]);
   B.undo();
   expect(B.current().root).toEqual(original);
@@ -50,7 +50,7 @@ it('selects a nested snapshot layer and keeps the live list untouched during Arr
 
 it('keeps layout changes on the board after the live list changes', async () => {
   const {B, list, panel, rows} = await open();
-  rows()[3].click();
+  rows()[2].click();
   const up = [...panel.querySelectorAll('button')].find(b => b.textContent === '↑ Up');
   up.click();
   list.replaceChildren('Updated');

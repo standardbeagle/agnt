@@ -15,4 +15,4 @@ style-edit: #c1
     rule: .card:focus-within:hover::after in /styles.css sets padding: 4px
   padding: 4px → 20px (@media (min-width: 1024px) · :hover:focus-visible::before)
     applies: write it in a :hover:focus-visible::before rule inside @media (min-width: 1024px) for this element
-    rule: .card:hover:focus-visible::before in /styles.css sets padding: 4px
+    rule: .card:hover:focus-visible::before in /styles.css (inside @media (min-width: 1024px)) sets padding: 4px

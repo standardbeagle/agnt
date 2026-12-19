@@ -56,6 +56,7 @@
       "current": "20px",
       "source": {
         "selector": ".card:hover:focus-visible::before",
+        "media": "@media (min-width: 1024px)",
         "sheet": "/styles.css",
         "value": "4px"
       }

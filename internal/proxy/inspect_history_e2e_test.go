@@ -53,6 +53,32 @@ func TestE2E_Inspect_UndoAttachedRevert(t *testing.T) {
 	require.Contains(t, blocks[1], "rule: restore padding: 4px in .card")
 }
 
+func TestE2E_InspectReviewSelection(t *testing.T) {
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, historyPage, "beta")}
+	s.check(`se.open(el('alpha'));
+	  se.setSelection([el('alpha'),el('beta')]);
+	  se.editProperty('font-size','23px');
+	  return root.querySelector('[data-changed-strip] [data-section-count]').textContent==='2' &&
+	    visible('#__devtool-style-attach-btn','Attach Changes (2)');`)
+	s.check(`se.setSelection([el('alpha')]);
+	  return root.querySelector('[data-changed-strip] [data-section-count]').textContent==='1' &&
+	    visible('[data-changed-elsewhere]','1 more') && visible('#__devtool-style-attach-btn','Attach Changes (2)');`)
+	s.wait(`return ['alpha','beta'].every(function(id){
+	  var map=se.getChanges(el(id))[0].sourceMap;
+	  return map && map.kind==='unmapped' && map.reason && map.reason!=='the source map was still loading';
+	});`)
+	s.check(`root.querySelector('#__devtool-style-attach-btn').click();
+	  var dialog=root.querySelector('[aria-label="Review changes"]');
+	  var attach=dialog.querySelector('[data-review-send]'), cancel=dialog.querySelector('[data-review-cancel]');
+	  var badges=dialog.querySelectorAll('[data-review-status=unmapped]');
+	  return badges.length===2 && badges[0].title && badges[0].title===badges[1].title &&
+	    dialog.innerText.split(badges[0].title).length===2 &&
+	    cw.getComputedStyle(badges[0]).backgroundColor==='rgb(241, 245, 249)' &&
+	    dialog.getRootNode().activeElement===dialog.querySelector('[role=heading]') &&
+	    cw.getComputedStyle(attach).backgroundColor!==cw.getComputedStyle(cancel).backgroundColor &&
+	    dialog.querySelectorAll('[data-review-row]').length===2 && !ind.state.attachments.length;`)
+}
+
 func TestE2E_InspectReviewCancelAndAttach(t *testing.T) {
 	s := inspectScenario{t, startInspectFixture(t, 1280, 800, historyPage, "beta")}
 	s.check(`se.open(el('alpha')); se.editProperty('padding','20px');

@@ -215,7 +215,7 @@ describe('Inspect font picker (E5)', () => {
     const close = t.picker().querySelector('[data-popover-close]');
     expect(close.hidden).toBe(false);
     expect(close.style.width).toBe('28px');
-    expect(close.parentNode.querySelector('[aria-label=Back]')).toBeTruthy();
+    expect(close.parentNode.querySelector('[aria-label=Back]')).toBeNull();
     const active = t.picker().querySelector('[aria-selected=true]');
     expect(active.textContent).toContain('Times New Roman');
     expect(active.textContent).toContain('system✓');

@@ -49,8 +49,22 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
         if (p && !props[p]) props[p] = null;
       });
     });
+    var values = Object.create(null);
     Object.keys(props).forEach(function(p) {
-      var value = props[p] ? props[p].current : host.readValue(el, p);
+      values[p] = props[p] ? props[p].current : host.readValue(el, p);
+    });
+    // One choice per value: a short shorthand stands for its longhands,
+    // unless the edits were made on the longhands.
+    Object.keys(props).forEach(function(p) {
+      var parts = host.longhands[p];
+      if (!values[p] || !parts || !parts.every(function(k) { return values[k]; })) return;
+      var edited = parts.some(function(k) { return props[k]; });
+      if (props[p] || (!edited && values[p].length <= 24)) {
+        parts.forEach(function(k) { if (!props[k]) delete values[k]; });
+      } else delete values[p];
+    });
+    Object.keys(values).forEach(function(p) {
+      var value = values[p];
       if (!value) return;
       var label = body.appendChild(document.createElement('label'));
       label.style.cssText = ui.row + 'cursor:pointer;overflow-wrap:anywhere';

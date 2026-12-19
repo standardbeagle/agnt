@@ -363,6 +363,27 @@ describe('E7a: Selecting (Shift+click, Select matching, Ctrl+A, 200 cap)', () =>
 });
 
 describe('E7a: Per-element edits, shared:, and single-step exact undo across 3 elements', () => {
+  it('counts edits across a selection and explains shared unmapped reasons once', async () => {
+    const t = await boot();
+    const cards = ['c1','c2'].map(t.el);
+    t.se.open(cards[0]);
+    t.se.setSelection(cards);
+    t.se.editProperty('font-size','23px');
+    const strip = () => t.panel().querySelector('[data-changed-strip]');
+    const count = () => strip().querySelector('[data-section-count]').textContent;
+    const attach = () => t.panel().querySelector('#__devtool-style-attach-btn');
+    expect(count()).toBe('2');
+    expect(attach().textContent).toBe('Attach Changes (2)');
+    t.se.setSelection([cards[0]]);
+    expect(count()).toBe('1');
+    expect(strip().querySelector('[data-changed-elsewhere]').textContent).toContain('1 more');
+    cards.forEach(card=>t.se.getChanges(card)[0].sourceMap={kind:'unmapped',reason:'no map'});
+    attach().click();
+    const dialog = t.panel().querySelector('[aria-label="Review changes"]');
+    expect(dialog.textContent.match(/no map/g)).toHaveLength(1);
+    expect(dialog.textContent.indexOf('no map')).toBeLessThan(dialog.textContent.indexOf('font-size'));
+  });
+
   it('per-element is the default across 3 selected cards, keeps shared:, and leaves unselected cards untouched', async () => {
     const t = await boot();
     t.se.open(t.el('c1'));

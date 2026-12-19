@@ -1077,7 +1077,13 @@ it('review groups by scope, Cancel keeps edits, and row Undo dismisses only the 
   const dialog = t.panel().querySelector('[aria-label="Review changes"]');
   expect(dialog.dataset.menuMode).toBe('sheet');
   expect(dialog.querySelectorAll('[data-review-row]')).toHaveLength(2);
-  expect(dialog.querySelector('[data-review-status=unmapped]').textContent).toContain('unmapped (no source file)');
+  const chip = dialog.querySelector('[data-review-status=unmapped]');
+  expect(chip.textContent).toBe('unmapped');
+  expect(chip.title).toBe('no source file');
+  expect(chip.style.background).toBe('rgb(241, 245, 249)');
+  expect(dialog.getRootNode().activeElement).toBe(dialog.querySelector('[role=heading]'));
+  expect(dialog.querySelector('[data-review-send]').style.background).not.toBe(dialog.querySelector('[data-review-cancel]').style.background);
+  expect(dialog.textContent).not.toContain('no source file');
   expect(dialog.querySelectorAll('strong')).toHaveLength(2);
   expect(dialog.textContent).toMatch(/#a · base.*padding.*20px.*#a · :hover.*color/);
   dialog.querySelector('[data-review-cancel]').click();

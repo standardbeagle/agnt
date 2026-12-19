@@ -1659,6 +1659,15 @@ it('identifies repeated selectors in a linked sheet and avoids unverified placem
 });
 
 describe('combined scopes', () => {
+  it('keeps media on the source of a combined state and pseudo-element edit', async () => {
+    const t = await boot(PAGE.replace('</style>', '@media (min-width: 1024px) { .card:hover:focus-visible::before { padding:4px } }</style>'));
+    t.se.open(t.el('c1'));
+    t.el('c1').tabIndex = 0;
+    t.se.setScope('mq:(min-width: 1024px) · :hover:focus-visible::before');
+    expect(t.se.editScopeLabel()).toBe('@media (min-width: 1024px) · :hover:focus-visible::before');
+    t.se.editProperty('padding','20px');
+    expect(t.se.getChanges()[0].source).toMatchObject({selector:'.card:hover:focus-visible::before',media:'@media (min-width: 1024px)'});
+  });
   it('selects only the exact media and subject, previews and edits its rule in place', async () => {
     const t = await boot(PAGE.replace('</style>', `
       .card:hover { padding: 6px; }

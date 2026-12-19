@@ -650,11 +650,9 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       }
       // Edge grips extend 10px beyond the item, which can itself
       // overflow the grid. Offset each gutter from the outermost edge.
-      var above = Math.min(rect.top, item.top) >= 28;
-      var roomLeft = Math.min(rect.left, item.left);
-      var left = roomLeft >= 64 || roomLeft >= window.innerWidth - Math.max(rect.right, item.right);
-      var rowGap = 12 + Math.max(0, left ? rect.left - item.left : item.right - rect.right);
-      var colGap = 12 + Math.max(0, above ? rect.top - item.top : item.bottom - rect.bottom);
+      var rowGap = 12 + Math.max(0, item.right - rect.right);
+      var colGap = 12 + Math.max(0, item.bottom - rect.bottom);
+      var labels = [];
       geo.forEach(function(g, i) {
         if (!g) return;
         var a = ctx.axes[i];
@@ -671,9 +669,10 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             'background:' + (outside ? colors.error : colors.primary));
           var tag = node(rule, 'span', 'position:absolute;white-space:nowrap;font:11px/16px ' + ui.mono +
             ';padding:0 3px;border-radius:3px;background:' + colors.surface + ';color:' + colors.text +
-            (i ? (above ? ';top:12px' : ';bottom:12px') + (left ? ';right:' : ';left:') + 'calc(100% + ' + rowGap + 'px)' :
-              ';transform:translateX(-30%);' + (above ? 'bottom:' : 'top:') + 'calc(100% + ' + colGap + 'px)'), label);
+            (i ? ';bottom:2px;left:calc(100% + ' + rowGap + 'px)' :
+              ';transform:translateX(-30%);top:calc(100% + ' + colGap + 'px)'), label);
           tag.setAttribute('data-grid-place-line', axes[i]);
+          labels.push(tag);
           if (host.canvas) {
             tag.title = label;
             tag.setAttribute('aria-label', label);
@@ -681,12 +680,12 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             tag.style.transform = 'none';
             tag.style.right = tag.style.bottom = 'auto';
             var right = Math.min(rect.right, host.canvas.root.clientWidth) - tag.offsetWidth;
-            var bottom = Math.min(rect.bottom, host.canvas.root.clientHeight) - tag.offsetHeight;
-            var top = Math.max(0, rect.top) + (i ? 20 : 2);
+            var bottom = Math.min(rect.bottom, host.canvas.root.clientHeight) - tag.offsetHeight - (i ? 20 : 2);
+            var top = Math.max(0, rect.top);
             var start = Math.max(0, rect.left);
             if (line < 1 || bottom < top || right < start) { tag.hidden = true; continue; }
             var x = i ? right : Math.max(start, Math.min(pos + 2, right));
-            var y = i ? Math.max(top, Math.min(pos + 2, bottom)) : top;
+            var y = i ? Math.max(top, Math.min(pos + 2, bottom)) : bottom;
             tag.style.left = (x - (i ? rect.left : pos)) + 'px';
             tag.style.top = (y - (i ? pos : rect.top)) + 'px';
             // Compare in canvas coordinates, including at fractional zoom.
@@ -710,6 +709,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       var frame = outline(overlay, item, collided ? colors.error : colors.primary);
       if (collided) frame.setAttribute('data-grid-overlap', '');
       if (!geo[0] || !geo[1]) return warn('Track pixels are unavailable. Use the placement fields.');
+      var grips = [];
       function handle(edge, x, y, cursor) {
         var bodyHandle = edge === 'body';
         var vertical = edge === 'left' || edge === 'right';
@@ -720,6 +720,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
           pixels(x + (edge === 'left' ? -10 + inset : 4 - inset), y - 10, 6, 20) :
           pixels(x - 10, y + (edge === 'top' ? -10 + inset : 4 - inset), 20, 6)) +
           'border-radius:3px;border:1px solid white;background:' + colors.primary + ';box-shadow:' + ui.shadow);
+        if (!bodyHandle) grips.push(h);
         h.setAttribute('data-grid-place-handle', edge);
         h.style.cssText += ';pointer-events:auto;touch-action:none;cursor:' + cursor;
         h.onpointerdown = function(e) {
@@ -738,6 +739,15 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       handle('right', item.right, item.top + item.height / 2, 'ew-resize');
       handle('top', item.left + item.width / 2, item.top, 'ns-resize');
       handle('bottom', item.left + item.width / 2, item.bottom, 'ns-resize');
+      // Compare painted rectangles so zoom and clipped grids use the same coordinates.
+      var occupied = grips.map(function(grip) { return grip.getBoundingClientRect(); });
+      labels.forEach(function(tag) {
+        if (tag.hidden) return;
+        var b = tag.getBoundingClientRect();
+        tag.hidden = occupied.some(function(r) {
+          return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+        });
+      });
       if (pop._syncGrid) pop._syncGrid();
     }
 

@@ -474,6 +474,26 @@ it('folds automatic grid placement even when the item is also a grid', () => {
   }
 });
 
+it('offers one copy choice for a changed shorthand without repeating all its longhands', async () => {
+  boot('padding:2px');
+  t.se.editProperty('padding','4px');
+  (await t.se._loadExtension('clipboard')).choose();
+  const boxes = [...find('[data-copy-sheet]').querySelectorAll('input')];
+  expect(boxes.find(b=>b.value==='padding').checked).toBe(true);
+  expect(boxes.filter(b=>/^padding-/.test(b.value))).toHaveLength(0);
+});
+
+it('lists an unedited padding once when copying, and edited sides on their own', async () => {
+  boot('padding:2px');
+  const list = async () => {
+    (await t.se._loadExtension('clipboard')).choose();
+    return [...find('[data-copy-sheet]').querySelectorAll('input')].map(b => b.value).filter(v => /^padding/.test(v));
+  };
+  expect(await list()).toEqual(['padding']);
+  t.se.editProperty('padding-top','4px');
+  expect(await list()).toEqual(['padding-top','padding-right','padding-bottom','padding-left']);
+});
+
 it('lists authored properties before computed defaults when copying', async () => {
   boot('opacity:0.5');
   (await t.se._loadExtension('clipboard')).choose();

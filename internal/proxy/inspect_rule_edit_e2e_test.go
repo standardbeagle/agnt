@@ -233,6 +233,6 @@ func TestE2E_Inspect_EqualRuleFallback(t *testing.T) {
 	block := s.attachments(1)[0]
 	require.Contains(t, block, "padding: 4px → 10px")
 	require.Contains(t, block, "#alpha")
-	require.Contains(t, block, "overridden on: #loser (#loser wins,")
+	require.Contains(t, block, "overridden on: #loser (rule #loser in ")
 	require.NotContains(t, block, "overridden on: #alpha")
 }

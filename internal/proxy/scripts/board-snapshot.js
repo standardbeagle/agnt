@@ -29,10 +29,17 @@
       'borderRight', 'borderBottom', 'borderLeft', 'textDecoration', 'gap', 'gridArea', 'gridColumn',
       'gridRow', 'gridAutoFlow', 'gridTemplateAreas']);
 
+    function placeholderKind(reason) {
+      return /^(inline SVG|canvas|iframe|video|custom element|shadow host)$/.test(reason);
+    }
+
     function describe(reason, count) {
       var plural = count !== 1;
       function sentence(noun, action) {
         return count + ' ' + noun + (plural ? 's were ' : ' was ') + action + '.';
+      }
+      if (placeholderKind(reason)) {
+        return count + ' ' + reason + (plural ? (reason === 'canvas' ? 'es' : 's') + ' shown as placeholders.' : ' shown as a placeholder.');
       }
       if (reason === 'rest') return 'Captured underlying styles at rest with animation and transition effects temporarily detached.';
       if (reason === 'matrix') return sentence('transform', 'captured as a computed matrix because the authored value could not be resolved safely');
@@ -198,6 +205,7 @@
       var meta = { viewportWidth: window.innerWidth, provenance: {}, rules: [], unresolved: [] };
       if (inspect) {
         if (inspect.scope !== 'inline') meta.inspectScope = inspect.scope;
+        if (inspect.element) meta.inspectTarget = { selector: host.safeGenerateSelector(inspect.element) };
         meta.attachedEdits = inspect.attached;
       }
       var target = place.componentTarget(el, 'replace');
@@ -211,6 +219,8 @@
       function unsupported(element) {
         if (element.shadowRoot || place.closedHost(element)) return 'shadow host';
         if (element.localName.indexOf('-') >= 0) return 'custom element';
+        if (element.localName === 'svg') return 'inline SVG';
+        if (/^(canvas|iframe|video)$/.test(element.localName)) return element.localName;
         if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
             !(policy.tag.test(element.localName) || element.localName === 'img')) {
           // The name is page markup and reaches the AI in the summary: quote it.
@@ -232,7 +242,11 @@
       var scan = host.scanUtilities();
       meta.unreadableSheets = scan.unreadable;
       scan.rules.forEach(function(ctx) {
-        if (ctx.conditionsActive && ctx.inContainer) note('container');
+        if (!ctx.conditionsActive || !ctx.inContainer) return;
+        try {
+          if (!el.closest(ctx.resolvedSelector) && !el.querySelector(ctx.resolvedSelector)) return;
+        } catch (error) { /* Invalid selectors cannot rule out a match. */ }
+        note('container');
       });
       var locate = source && source.batch(false, null, null, scan).locationFor;
 
@@ -283,7 +297,12 @@
         if (element.nodeType !== 1 && element.nodeType !== 3) return null;
         if (element.nodeType === 1) {
           var skip = unsupported(element);
-          if (skip) { note(skip); return null; }
+          if (skip) {
+            if (!placeholderKind(skip)) { note(skip); return null; }
+            var box = element.getBoundingClientRect();
+            if (!box.width || !box.height || getComputedStyle(element).display === 'none') return null;
+            note(skip);
+          }
         }
         if (element.nodeType === 3 && discardedSpace(element, parent.css)) return null;
         if (++count > policy.maxNodes) throw new Error('The snapshot exceeds ' + policy.maxNodes + ' nodes.');
@@ -304,14 +323,25 @@
           var path = host.safeGenerateSelector(element);
           if (!path) throw new Error('Cannot record a selector for ' + element.localName + '.');
           var prov = meta.provenance[n.id] = { selector: path, classes: Array.prototype.slice.call(element.classList), rules: [] };
-          if (focus && focus.element === element) focus.id = n.id;
-          recordMarkup(element, prov);
+          if (!skip && focus && focus.element === element) focus.id = n.id;
+          if (inspect && inspect.element === element) meta.inspectTarget.id = n.id;
           n.staticNode = true;
           n.style = styles(css, parent && parent.css, note, prov);
-          captureAnimation(element,n,css);
-          prov.rules = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex,
-            scan.unreadable || notes['unreadable selector']);
-          if (element.localName === 'img') {
+          if (!skip) {
+            recordMarkup(element, prov);
+            captureAnimation(element, n, css);
+            prov.rules = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex,
+              scan.unreadable || notes['unreadable selector']);
+          }
+          if (skip) {
+            n.kind = 'image';
+            n.text = element.getAttribute('aria-label') || element.getAttribute('title') || skip;
+            // Replaced inline elements take dimensions. An empty div needs inline-block.
+            if (!css.display || css.display === 'inline') n.style.display = 'inline-block';
+            if (!n.style.width) n.style.width = (element.offsetWidth || box.width) + 'px';
+            if (!n.style.height) n.style.height = (element.offsetHeight || box.height) + 'px';
+            meta.unresolved.push({ id: n.id, reason: skip + ' kept in the original' });
+          } else if (element.localName === 'img') {
             n.kind = 'image';
             n.text = element.alt;
             var src = policy.image(element.currentSrc || (element.getAttribute('src') && element.src));

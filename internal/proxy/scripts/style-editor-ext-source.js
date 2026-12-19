@@ -285,7 +285,7 @@
     }
 
     function mapHint(tool) {
-      var setting = 'enable CSS source maps in your build tool';
+      var setting = '';
       if (document.querySelector('script#__NEXT_DATA__') || window.__NEXT_DATA__ || window.__next_f) {
         setting = 'Next.js dev generates CSS maps automatically. Check custom CSS loaders';
       } else if (Array.prototype.some.call(document.scripts, function(script) {
@@ -299,7 +299,7 @@
       } else if (tool === 'tailwind') setting = 'Tailwind CLI --map or PostCSS map: true';
       else if (tool === 'postcss') setting = 'PostCSS map: true';
       else if (tool === 'sass') setting = 'Sass CLI --source-map';
-      return 'Turn on CSS source maps to map edits to files: ' + setting;
+      return setting ? 'CSS source maps: ' + setting : 'Turn on CSS source maps in your build tool.';
     }
 
     function then(value, fn) { return value && value.then ? value.then(fn) : fn(value); }

@@ -12,6 +12,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestE2E_Inspect_RedesignIcon(t *testing.T) {
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, `<!doctype html><style>
+	  #card {display:flex;gap:8px;width:260px}
+	  svg {width:16px;height:16px;flex-shrink:0}
+	</style><article id="card"><svg aria-label="Orders"><path d="M0 0L16 16"/></svg><span>Orders</span></article>`, "card")}
+	s.check(`se.open(el('card'));
+	  root.querySelector('#__devtool-style-redesign-btn').click();
+	  return true;`)
+	s.wait(`var spot=el('card').previousElementSibling;
+	  var card=spot && spot.shadowRoot && spot.shadowRoot.querySelector('article');
+	  if (!card) return false;
+	  var icon=card.firstElementChild, box=icon.getBoundingClientRect();
+	  return !icon.textContent && box.width===16 && box.height===16 &&
+	    Math.abs(icon.nextElementSibling.getBoundingClientRect().left-box.left-24)<1;`)
+}
+
 func TestE2E_Inspect_RedesignCard(t *testing.T) {
 	ctx := startInspectFixture(t, 1280, 800, `<!doctype html><style>
  .card {width:320px;padding:14px;border:1px solid #666;margin:16px}

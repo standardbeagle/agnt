@@ -651,7 +651,16 @@
     var placement = /^grid-(column|row|area)$/.test(tool);
     var root = placement ? chosen.parentElement : chosen;
     var scope = editScopeLabel();
-    var focus = tool && { element: chosen };
+    var focus = tool && { element: chosen }, count, pending;
+    // Source lookups can finish while the snapshot is mapping. Compare the
+    // edits themselves, including replacements that leave the count unchanged.
+    function edits() {
+      function key(ch) { return [ch.selector, ch.kind, ch.scope, ch.property, ch.current]; }
+      var ledgers = allLedgersWithChanges().concat(narrowOnlyWithChanges());
+      return JSON.stringify([ledgers.map(function(l) {
+        return [l.selector, l.changes.concat(l.requests || []).map(key)];
+      }), pendingRuleEdits().map(key)]);
+    }
     button.disabled = true;
     Promise.all([loadExtension('board-snapshot'), loadExtension('source').catch(function() { return null; })])
       .then(function(parts) {
@@ -664,27 +673,27 @@
         if (state.selectedElement !== chosen || !button.isConnected || editScopeLabel() !== scope) {
           throw new Error('Selection or scope changed. Open Redesign again.');
         }
-        var count = totalPendingChanges();
-        if (count) attachPending();
-        return Promise.all(mappingSends.map(function(send) { return send.complete; })).then(function() {
-          if (state.selectedElement !== chosen || !button.isConnected || editScopeLabel() !== scope) {
-            throw new Error('Selection or scope changed. Open Redesign again.');
-          }
-          if (totalPendingChanges()) throw new Error('Attach pending Inspect edits before opening Redesign.');
-          // The force attribute is part of the replacement fingerprint. Keep
-          // it off through the final identity check, restoring on failure.
-          applyForcedState(true);
-          return parts[0].capture(root, parts[1], function(done, total) {
-            button.textContent = 'Mapping styles ' + done + ' of ' + total;
-          }, focus, { scope: scope, attached: count });
-        });
+        count = totalPendingChanges();
+        pending = edits();
+        // Keep the force attribute out of the replacement fingerprint.
+        // Capture is read-only. Drain the edits only after all refusals.
+        applyForcedState(true);
+        return parts[0].capture(root, parts[1], function(done, total) {
+          button.textContent = 'Mapping styles ' + done + ' of ' + total;
+        }, focus, { scope: scope, attached: count, element: chosen });
       }).then(function(doc) {
         if (state.selectedElement !== chosen || !panel.isConnected || !button.isConnected) return;
-        if (editScopeLabel() !== scope || totalPendingChanges()) throw new Error('Inspect changed during capture. Open Redesign again.');
+        if (editScopeLabel() !== scope || totalPendingChanges() !== count || edits() !== pending) throw new Error('Inspect changed during capture. Open Redesign again.');
         if (focus && (!focus.id || !root.isConnected || (placement && chosen.parentElement !== root))) throw new Error('The selected element moved or was omitted from the snapshot.');
         if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
-        close();
-        window.__devtool_board.open({ doc: doc, dirty: true, focus: focus && { id: focus.id, tool: tool } });
+        if (count) attachPending();
+        return Promise.all(mappingSends.map(function(send) { return send.complete; })).then(function() {
+          if (!panel.isConnected || state.selectedElement !== chosen || editScopeLabel() !== scope || totalPendingChanges()) {
+            throw new Error('Inspect changed during attachment. Open Redesign again.');
+          }
+          close();
+          window.__devtool_board.open({ doc: doc, dirty: true, focus: focus && { id: focus.id, tool: tool } });
+        });
       }).catch(function(err) {
         if (state.isOpen) applyForcedState();
         showNotice('warning', 'Redesign', err.message);
@@ -3717,6 +3726,7 @@
       'color: ' + TOKENS.colors.textMuted,
       'flex-shrink: 0'
     ].join(';');
+    countBadge.dataset.sectionCount = '';
     countBadge.style.fontVariantNumeric = 'tabular-nums';
     countBadge.textContent = typeof count === 'number' ? '(' + count + ')' : '';
     header.appendChild(countBadge);
@@ -9869,11 +9879,9 @@
     strip.contentEl.appendChild(moves);
     function renderMoves() {
       moves.textContent = '';
-      var count = 0;
       state.ledgers.concat(narrowOnlyWithChanges()).forEach(function(ledger) {
         (ledger.requests || ledger.changes).forEach(function(change) {
           if (change.kind === 'revert') {
-            count++;
             var revert = moves.appendChild(document.createElement('div'));
             revert.style.cssText = 'display:flex;align-items:center;gap:6px;overflow-wrap:anywhere';
             var description = revert.appendChild(document.createElement('span'));
@@ -9886,7 +9894,6 @@
           }
         });
       });
-      return count;
     }
     var reset = document.createElement('button');
     reset.type = 'button';
@@ -9926,7 +9933,8 @@
       var other = elsewhere();
       more.hidden = !other;
       more.textContent = other ? other + ' more on other elements or in other scopes' : '';
-      var total = changed.length + renderMoves() || other || labels.length;
+      renderMoves();
+      var total = totalPendingChanges();
       var grew = total > lastTotal;
       lastTotal = total;
       if (grew && !expanded) {
@@ -9935,7 +9943,7 @@
       }
       reset.hidden = !changed.length;
       strip.style.display = total && !query ? 'block' : 'none';
-      strip.updateCount(total);
+      strip.updateCount(total - other);
     }
     search.oninput = refresh;
     strip.firstChild.addEventListener('click', function() {
@@ -12838,9 +12846,6 @@
       picker.setAttribute('aria-label', 'Font family picker');
       picker.tabIndex = -1;
       ui.popover(picker, 'Font family', closeFontPicker).remove();
-      var header = picker.firstChild;
-      var back = ui.iconButton('Back', 'back', function() { closeFontPicker(true); }, true);
-      header.insertBefore(back, header.firstChild);
       picker.style.gap = '6px';
 
       // Search / type-a-family row
@@ -21491,7 +21496,6 @@
     hint.style.cssText = 'display:block;flex-basis:100%;font-size:11px;overflow-wrap:anywhere';
     hint.textContent = m.file ? '→ ' + m.file.split('/').pop() + ':' + m.line :
       m.to || m.add ? '→ class ' + (m.to || m.add) : 'unmapped';
-    if (hint.textContent === 'unmapped') hint.style.textDecoration = 'underline dotted';
     hint.title = m.nestedLine ? m.file + ':' + m.line +
       ' (nested rule; the selector in source is written relative to its parent) ' + m.nestedLine :
       m.reason || m.file || hint.textContent;
@@ -22288,7 +22292,7 @@
       else if (excluded) status('excluded', ' (overridden on every match)');
       else if (gone) status('element left the page');
       if (ch.sourceMap && ch.sourceMap.kind === 'unmapped') {
-        status('unmapped', ch.sourceMap.reason ? ' (' + ch.sourceMap.reason + ')' : '');
+        status('unmapped', ch.sourceMap.reason);
       }
       group.rows.push({ label: label, statuses: statuses });
     }
@@ -22318,9 +22322,24 @@
     pop.setAttribute('aria-label', 'Review changes');
     function cancel() { pop._closeMenu(); button.focus(); }
     var actions = ui.popover(pop, 'Review changes', cancel);
+    var heading = pop.firstChild.firstChild;
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '2');
+    heading.tabIndex = -1;
+    heading.style.outline = 'none'; // focus lands here only to announce the sheet
     var body = ui.body(pop);
     if (changed) body.appendChild(ui.caption('The changes have updated. Check them again before attaching.'));
     if (!groups.length) body.appendChild(ui.caption('No pending changes.'));
+    var commonReason;
+    groups.forEach(function(group) {
+      group.rows.forEach(function(row) {
+        var unmapped = row.statuses.filter(function(s) { return s.kind === 'unmapped'; })[0];
+        var reason = unmapped ? unmapped.detail : '';
+        if (commonReason === undefined) commonReason = reason;
+        else if (reason !== commonReason) commonReason = '';
+      });
+    });
+    if (commonReason) body.appendChild(ui.caption('Unmapped (' + commonReason + ')'));
     groups.forEach(function(group) {
       var header = body.appendChild(document.createElement('strong'));
       header.textContent = group.heading;
@@ -22330,19 +22349,22 @@
         line.dataset.reviewRow = '';
         line.tabIndex = 0;
         line.style.cssText = 'flex:none;display:flex;align-items:center;gap:4px;cursor:help';
-        line.title = [row.label].concat(row.statuses.map(function(s) { return s.kind + s.detail; })).join(' · ');
+        line.title = [row.label].concat(row.statuses.map(function(s) {
+          return s.kind === 'unmapped' && s.detail ? 'unmapped (' + s.detail + ')' : s.kind + s.detail;
+        })).join(' · ');
         line.appendChild(document.createElement('span')).textContent = row.label;
         row.statuses.forEach(function(status) {
           var chip = line.appendChild(document.createElement('span'));
           chip.dataset.reviewStatus = status.kind;
           chip.textContent = status.kind;
-          if (status.detail) {
+          if (status.kind === 'unmapped') chip.title = status.detail;
+          else if (status.detail) {
             var detail = chip.appendChild(document.createElement('span'));
             if (status.kind !== 'stale') detail.dataset.reviewDetail = '';
             detail.textContent = status.detail;
           }
           chip.style.cssText = 'flex:0 0 auto;max-width:100%;box-sizing:border-box;font:600 11px/18px system-ui;padding:0 6px;border-radius:9px;' +
-            (status.kind === 'unmapped' ? 'background:#e0e7ff;color:#3730a3' :
+            (status.kind === 'unmapped' ? 'background:#f1f5f9;color:#475569' :
               status.kind === 'not previewed' ? 'background:#fef3c7;color:#92400e' : 'background:#fee2e2;color:#991b1b');
         });
       });
@@ -22356,9 +22378,10 @@
       attachStyleEdits();
     }));
     attach.dataset.reviewSend = '';
+    attach.style.cssText += ';background:' + TOKENS.colors.primary + ';color:white;border-color:transparent;font-weight:600';
     attach.disabled = !totalPendingChanges();
     mountRuleEditDialog(pop, button);
-    back.focus();
+    heading.focus();
   }
 
   // Capture an "after" screenshot and add style-edit attachment(s) to the indicator

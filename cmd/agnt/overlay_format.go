@@ -1253,13 +1253,20 @@ func styleClassSelector(name string) string {
 	return b.String()
 }
 
+func winningDeclaration(selector, sheet string) string {
+	if selector == "inline style" {
+		return selector
+	}
+	return "rule " + selector + " in " + sheet
+}
+
 func appendChangeNotes(b *strings.Builder, ch styleChange) {
 	for _, loss := range ch.OverriddenBy {
 		if loss.Selector == "unknown rule" {
 			fmt.Fprintf(b, "    unverified on: %s (could not confirm which declaration wins)\n", loss.Element)
 			continue
 		}
-		fmt.Fprintf(b, "    not applied on: %s (%s wins, %s)\n", loss.Element, loss.Selector, loss.Sheet)
+		fmt.Fprintf(b, "    not applied on: %s (%s wins)\n", loss.Element, winningDeclaration(loss.Selector, loss.Sheet))
 	}
 	if n := ch.OverriddenCount - len(ch.OverriddenBy); n > 0 {
 		fmt.Fprintf(b, "    not applied on: %d more\n", n)
@@ -1544,9 +1551,13 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		mapping := ch.SourceMap
 		classEdit := mapping != nil && (mapping.Kind == "class-swap" || mapping.Kind == "class-add")
+		revertScope := ""
 		if ch.Kind == "revert" {
+			if scope != "inline" {
+				revertScope = " (" + scope + ")"
+			}
 			if guidance != "" {
-				b.WriteString("    rule: " + guidance + "\n")
+				b.WriteString("    rule: " + guidance + revertScope + "\n")
 				continue
 			}
 		} else if classEdit && scope != "inline" {
@@ -1598,13 +1609,13 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			fmt.Fprintf(&b, "    %s: %s sets %s: %s%s%s\n", label, where, prop, src.Value, imp, via)
 		case src != nil && src.Unreadable > 0:
 			for _, href := range src.UnreadableHrefs {
-				fmt.Fprintf(&b, "    rule: %s — unverified (sheet not readable)\n", href)
+				fmt.Fprintf(&b, "    rule: %s — unverified (sheet not readable)%s\n", href, revertScope)
 			}
 			if len(src.UnreadableHrefs) == 0 {
-				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)\n", src.Unreadable)
+				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)%s\n", src.Unreadable, revertScope)
 			}
 		case !sourceAction:
-			b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
+			b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + revertScope + "\n")
 		}
 		if !(src != nil && src.None && src.Selector == "" && src.Unreadable == 0 &&
 			mapping != nil && mapping.Kind == "unmapped" && mapping.Reason == "no generated utility sets "+ch.Property+": "+ch.Current) {
@@ -1736,7 +1747,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 				if loss.Selector == "unknown rule" {
 					fmt.Fprintf(&b, "\n    unverified on: %s (could not confirm which declaration wins)", loss.Element)
 				} else {
-					fmt.Fprintf(&b, "\n    overridden on: %s (%s wins, %s)", loss.Element, loss.Selector, loss.Sheet)
+					fmt.Fprintf(&b, "\n    overridden on: %s (%s wins)", loss.Element, winningDeclaration(loss.Selector, loss.Sheet))
 				}
 			}
 			if more := ch.OverriddenCount - len(ch.OverriddenBy); more > 0 {

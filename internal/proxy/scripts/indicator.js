@@ -3996,6 +3996,10 @@
       ", from the stylesheet's source map";
   }
 
+  function winningDeclaration(loss) {
+    return loss.selector === 'inline style' ? loss.selector : 'rule ' + loss.selector + ' in ' + loss.sheet;
+  }
+
   function appendChangeNotes(lines, sc) {
     var losses = sc.overriddenBy || [];
     losses.forEach(function(loss) {
@@ -4003,7 +4007,7 @@
         lines.push('    unverified on: ' + loss.element + ' (could not confirm which declaration wins)');
         return;
       }
-      lines.push('    not applied on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
+      lines.push('    not applied on: ' + loss.element + ' (' + winningDeclaration(loss) + ' wins)');
     });
     if (sc.overriddenCount > losses.length) lines.push('    not applied on: ' + (sc.overriddenCount - losses.length) + ' more');
     appendToken(lines, sc.token);
@@ -4138,10 +4142,11 @@
       }
       var mapping = sc.sourceMap;
       var classEdit = mapping && (mapping.kind === 'class-swap' || mapping.kind === 'class-add');
+      var revertScope = revert && scope !== 'inline' ? ' (' + scope + ')' : '';
       if (sc.kind === 'revert') {
         var guidance = revert.guidance;
         if (guidance) {
-          lines.push('    rule: ' + guidance);
+          lines.push('    rule: ' + guidance + revertScope);
           continue;
         }
       } else if (classEdit && scope !== 'inline') {
@@ -4171,10 +4176,10 @@
           (src.via ? ' (' + sc.property + ' is set through the ' + src.via + ' shorthand)' : ''));
       } else if (src && src.unreadable > 0) {
         var hrefs = src.unreadableHrefs || [];
-        hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)'); });
-        if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')');
+        hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)' + revertScope); });
+        if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')' + revertScope);
       } else if (!sourceAction) {
-        lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
+        lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject + revertScope);
       }
       if (mapping && !(src && src.none && !src.selector && !src.unreadable &&
           mapping.kind === 'unmapped' && mapping.reason === 'no generated utility sets ' + sc.property + ': ' + sc.current)) {
@@ -4248,7 +4253,7 @@
         losses.forEach(function(loss) {
           lines.push(loss.selector === 'unknown rule' ?
             '    unverified on: ' + loss.element + ' (could not confirm which declaration wins)' :
-            '    overridden on: ' + loss.element + ' (' + loss.selector + ' wins, ' + loss.sheet + ')');
+            '    overridden on: ' + loss.element + ' (' + winningDeclaration(loss) + ' wins)');
         });
         if (sc.overriddenCount > losses.length) lines.push('    more unconfirmed: ' + (sc.overriddenCount - losses.length));
         if (matches > checked) lines.push('    unchecked: ' + (matches - checked));

@@ -140,12 +140,13 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 					  const frame=canvas().querySelector('.frame').getBoundingClientRect();
 					  const tags=[...canvas().querySelectorAll('[data-grid-place-line]')].filter(n=>n.offsetWidth);
 					  const boxes=tags.map(n=>n.getBoundingClientRect());
+					  const grips=[...canvas().querySelectorAll('[data-grid-place-handle]:not([data-grid-place-handle=body])')].map(n=>n.getBoundingClientRect());
 					  return new Set(tags.map(n=>n.dataset.gridPlaceLine)).size===2 && tags.every((n,i)=>{
 					    const b=boxes[i];
 					    return /^[1-9]\d*$/.test(n.textContent) && n.title.includes(' / -') &&
 					      b.top>=frame.top-1 && b.left>=frame.left-1 && b.bottom<=frame.bottom+1 && b.right<=frame.right+1 &&
-					      (n.dataset.gridPlaceLine==='grid-row' ? Math.abs(b.right-grid.right)<2 : Math.abs(b.top-grid.top)<4) &&
-					      boxes.every((o,j)=>i===j || o.left>=b.right || o.right<=b.left || o.top>=b.bottom || o.bottom<=b.top);
+					      (n.dataset.gridPlaceLine==='grid-row' ? Math.abs(b.right-grid.right)<2 : Math.abs(b.bottom-grid.bottom)<4) &&
+					      boxes.concat(grips).every((o,j)=>i===j || o.left>=b.right || o.right<=b.left || o.top>=b.bottom || o.bottom<=b.top);
 					  });`)
 				}
 				if tool == "transform" {

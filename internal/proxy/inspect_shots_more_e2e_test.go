@@ -679,7 +679,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		  if (toast?.includes('Client canceled')) messages.push(toast);
 		  return messages;`, &problems)
 		require.Empty(t, problems, "Redesign handoff should leave the error buffer and cancellation toast clear")
-		require.Regexp(t, `^Redesign "#coast" on ".*": 2 changed nodes \(1 image, 1 text, 1 style\)\.`, texts.Redesign)
+		require.Regexp(t, `^Redesign "#coast" on ".*": 2 changed nodes \(1 image, 1 text, 1 style; a node can count twice\)\.`, texts.Redesign)
 		require.Contains(t, texts.Redesign, "#6d28d9")
 		require.Contains(t, texts.Redesign, `content "Morning tide" → "<strong>Evening</strong> tide"`)
 		require.Contains(t, texts.Redesign, "base color (computed at capture")

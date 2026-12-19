@@ -9,7 +9,7 @@ style-rule-edit: .card (the user chose to change the rule)
     reach: 12 elements
     checked: 4
     confirmed: 3
-    overridden on: #c6 (#c6 wins, /styles.css)
+    overridden on: #c6 (rule #c6 in /styles.css wins)
     unchecked: 8
     token: the new value equals var(--space-5) (20px, :root in /tokens.css), var(--pad) (20px, :root in /tokens.css) and var(--spacing) (20px, :root in /tokens.css). No unique token is supported by the evidence. Keep the edited value.
     rule: .card in /styles.css (inside @layer components) (inside @supports (display: grid)) sets padding: 4px
