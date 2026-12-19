@@ -3,6 +3,7 @@
   "selector": ".card.featured",
   "scope": "@media (min-width: 768px)",
   "matches": 2,
+  "unreadable": 2,
   "declarations": [
     {
       "property": "padding", "current": "20px", "token": "--space-5",

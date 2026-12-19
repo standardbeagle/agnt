@@ -411,39 +411,24 @@ component lists approximations and omissions.
 
 ## board Tool
 
-Design boards drawn in the browser's board editor (panel → Tools → Design
-board, full screen, or Design on this page, in place) are files in the project: `.agnt/designs/<slug>.json` (the source),
-`.html` (a static export) and `.png` (a preview). Format:
-[site/docs/api/frontend/boards.md](../site/docs/api/frontend/boards.md).
+Boards live in `.agnt/designs/<slug>.json` with static HTML and an optional PNG preview. See the [board format](../site/docs/api/frontend/boards.md). All actions except `list` use the proxied editor.
 
 | Action | Needs | Does |
 |---|---|---|
-| `list` | — | The project's boards: name, fidelity, page and component counts, last change. Reads the files; no proxy |
-| `templates` | `proxy_id` | The template ids `create` accepts |
-| `create` | `proxy_id`, `slug`; `template`, `name`, `fidelity`, `path`, `selector`, `relation` optional | Saves a new board (refuses a slug that exists). `path` makes it a page in that route's content area (`selector` names the area, or is left out); `path`, `selector` and `relation` (`before`, `after`, `inside`) make it a component beside that element |
-| `validate` | `proxy_id`, `slug` | Checks the `.json` after you edit it, with the editor's own `validate` |
-| `export` | `proxy_id`, `slug` | Normalizes the `.json` (repairing or dropping what `validate` reported), saves it back and rewrites the `.html` |
-| `open` | `proxy_id`, `slug` | Opens the board in the user's browser: on the page when it has a place and the browser is on that route, else full screen. The reply says which |
+| `list` | None | Lists saved boards, fidelity, page and component counts and last change |
+| `templates` | `proxy_id` | Lists template ids |
+| `create` | `proxy_id`, `slug` | Creates a new slug. Optional `template`, `name`, `fidelity`. Use `path` for a page, optionally with a content `selector`. Add `selector` and `relation` (`before`, `after`, `inside`) for a component |
+| `validate` | `proxy_id`, `slug` | Checks the JSON |
+| `export` | `proxy_id`, `slug` | Normalizes and rewrites JSON and HTML. Validate first to see possible repairs or omissions |
+| `open` | `proxy_id`, `slug` | Opens in place when the route and target match, otherwise full screen. Reports which |
 
-Every action but `list` runs the board editor's code in the proxied page
-(`window.__devtool_board`), so a board the AI writes is checked and exported
-exactly as a user's save is. An open board checks its `.json` every 2 s.
-Share a board with `publish {action: "create", board: "<slug>"}`.
+The editor checks saved JSON every 2 seconds outside review. Publish with `publish {action: "create", board: "<slug>"}`.
 
-On a board with `redesign`, **Send to AI** waits for uploads and opens a
-Before and After review. Confirming saves the board and sends the request
-directly as a panel message. It names the HTML and JSON, quotes any designer’s
-note and includes panel attachments. The panel draft stays intact. A changed
-board requires another review. Ordinary boards and Share still put a request
-in the panel for the user to send.
+**Save**, **Share** and **Send to AI** wait for pending images and stop on upload failure. Redesign opens Before and After on Send. Confirmation saves and sends the HTML and JSON paths, optional note and panel attachments, preserving the draft. Changes require another review. Share and ordinary boards use the composer.
 
-Redesign boards keep the component’s resolved custom properties in
-`redesign.provenance[id].tokens` at the root and on nodes with local changes.
-A null entry blocks an unsafe inherited override. `declaredTokens` maps CSS
-property names to token names for verified page declarations. Keep
-`var(--name)` in style edits. The diff and AI request retain the reference.
-The saved HTML and published board include only referenced definitions.
-Disabled shadow layers live only in the open editor.
+Redesign Properties shares Inspect’s colour, font and shadow pickers. Keep token references. `redesign.provenance[id].tokens` holds captured values and local overrides. Null blocks inheritance. `declaredTokens` records verified references. HTML includes only referenced definitions. Disabled shadow layers are session-only.
+
+Use `redesign.diff` for added markup, links, attributes and styles. Apply scoped CSS only in its Inspect scope. At-rest sources are context. A paired override starts at `overrideFrom` CSS pixels of container width.
 
 ```
 board {action: "list"}

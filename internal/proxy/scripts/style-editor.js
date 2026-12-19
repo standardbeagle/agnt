@@ -185,7 +185,7 @@
   function showNotice(type, title, message) {
     var toast = window.__devtool_toast;
     if (toast && typeof toast.show === 'function') {
-      toast.show({ type: type || 'warning', title: title || '', message: message });
+      toast.show({ group: 'inspect', type: type || 'warning', title: title || '', message: message });
     } else if (toast && typeof toast[type] === 'function') {
       toast[type](message, title || '');
     } else {
@@ -662,6 +662,16 @@
         return [l.selector, l.changes.concat(l.requests || []).map(key)];
       }), pendingRuleEdits().map(key)]);
     }
+    function checkHandoff(stage) {
+      if (state.selectedElement !== chosen || !panel.isConnected || !button.isConnected ||
+          editScopeLabel() !== scope || totalPendingChanges() !== count || edits() !== pending) {
+        throw new Error('Inspect changed during ' + stage + '. Open Redesign again.');
+      }
+      if (focus && (!focus.id || !root.isConnected || (placement && chosen.parentElement !== root))) {
+        throw new Error('The selected element moved or was omitted from the snapshot.');
+      }
+      if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
+    }
     button.disabled = true;
     Promise.all([loadExtension('board-snapshot'), loadExtension('source').catch(function() { return null; })])
       .then(function(parts) {
@@ -683,20 +693,37 @@
           button.textContent = 'Mapping styles ' + done + ' of ' + total;
         }, focus, { scope: scope, attached: count, element: chosen });
       }).then(function(doc) {
-        if (state.selectedElement !== chosen || !panel.isConnected || !button.isConnected) {
-          if (state.isOpen) applyForcedState(); // capture turned the preview off
-          return;
-        }
-        if (editScopeLabel() !== scope || totalPendingChanges() !== count || edits() !== pending) throw new Error('Inspect changed during capture. Open Redesign again.');
-        if (focus && (!focus.id || !root.isConnected || (placement && chosen.parentElement !== root))) throw new Error('The selected element moved or was omitted from the snapshot.');
-        if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
-        if (count) attachPending();
-        return Promise.all(mappingSends.map(function(send) { return send.complete; })).then(function() {
-          if (!panel.isConnected || state.selectedElement !== chosen || editScopeLabel() !== scope || totalPendingChanges()) {
-            throw new Error('Inspect changed during attachment. Open Redesign again.');
+        checkHandoff('capture');
+        var board = window.__devtool_board, indicator = window.__devtool_indicator;
+        // Map a snapshot without draining the ledgers. Until the board and
+        // panel both accept it, Inspect still owns every edit and undo step.
+        if (count && (!indicator || !indicator.addAttachment)) throw new Error('The message panel is unavailable.');
+        if (hasUnattachedRuleEdits()) revalidateRuleEdits('attach');
+        var batch = count && prepareStyleAttachments(false, true);
+        var waits = mappingSends.map(function(send) { return send.complete; });
+        if (batch && batch.wait) waits.push(batch.wait.ready);
+        return Promise.all(waits).then(function() {
+          checkHandoff('attachment');
+          if (batch && batch.rules.includedRuleEdits.length !== pendingRuleEdits().length) {
+            throw new Error('A pending rule no longer applies. Review changes in Inspect.');
           }
-          close();
-          window.__devtool_board.open({ doc: doc, dirty: true, focus: focus && { id: focus.id, tool: tool } });
+          var added = [];
+          try {
+            board.open({ doc: doc, dirty: true, focus: focus && { id: focus.id, tool: tool } });
+            if (!board.isOpen()) throw new Error('The redesign board did not open.');
+            if (batch) batch.publish(function(type, data) {
+              var id = indicator.addAttachment(type, data);
+              if (!id) throw new Error('The message panel is unavailable.');
+              added.push(id);
+            });
+          } catch (error) {
+            if (board.isOpen()) board.close('discard');
+            added.forEach(function(id) { indicator.removeAttachment(id); });
+            throw error;
+          }
+          finishClose(true);
+          var toast = window.__devtool_toast;
+          if (toast && toast.dismissGroup) toast.dismissGroup('inspect');
         });
       }).catch(function(err) {
         if (state.isOpen) applyForcedState();
@@ -705,6 +732,7 @@
       }).then(function() {
         button.textContent = label;
         button.disabled = false;
+        button.dispatchEvent(new CustomEvent('redesign-finished'));
       });
   }
 
@@ -6952,7 +6980,7 @@
         targetValue = overlaps[0].change.current;
       } else if (!opts.isAdd && !opts.prompt) {
         // Check if the row input currently holds a different value.
-        var rowInput = state.panel ? state.panel.querySelector('[data-property-control="' + property + '"] input') : null;
+        var rowInput = state.panel ? state.panel.querySelector('[data-property-control="' + property + '"] :is(input, textarea)') : null;
         var inputVal = rowInput ? String(rowInput.value || '').trim() : '';
         if (inputVal && inputVal !== 'Mixed' && ruleMatch.value && inputVal !== ruleMatch.value) {
           targetValue = inputVal;
@@ -9535,7 +9563,7 @@
     if (why) {
       var toast = window.__devtool_toast;
       var msg = 'Redo skipped: ' + why + '.';
-      if (toast && typeof toast.show === 'function') toast.show({ type: 'warning', title: 'Nothing redone', message: msg });
+      if (toast && typeof toast.show === 'function') toast.show({ group: 'inspect', type: 'warning', title: 'Nothing redone', message: msg });
       else console.warn('[StyleEditor] ' + msg);
       return true;
     }
@@ -11922,11 +11950,12 @@
 
   // Plain text input for CSS values that don't match any specific control.
   // Commits on Enter or blur; Escape reverts to the last applied value.
-  function TextInput(value, onChange) {
+  function TextInput(value, onChange, wrap) {
     var lastApplied = value;
 
-    var input = document.createElement('input');
-    input.type = 'text';
+    var input = document.createElement(wrap ? 'textarea' : 'input');
+    if (wrap) input.rows = 1;
+    else input.type = 'text';
     input.value = value;
     input.style.cssText = [
       'font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
@@ -11962,6 +11991,7 @@
     });
     input.addEventListener('keydown', function(e) {
       if (e.key === 'Enter') {
+        if (wrap) e.preventDefault();
         commit();
         input.blur();
       } else if (e.key === 'Escape') {
@@ -12752,7 +12782,7 @@
       }
       var toast = window.__devtool_toast;
       if (toast && typeof toast.show === 'function') {
-        try { toast.show({ type: 'warning', title: 'Font not available', message: msg }); } catch (e) { /* ignore */ }
+        try { toast.show({ group: 'inspect', type: 'warning', title: 'Font not available', message: msg }); } catch (e) { /* ignore */ }
       }
     }
 
@@ -12783,7 +12813,7 @@
       }
       var toast = window.__devtool_toast;
       if (toast && typeof toast.show === 'function') {
-        try { toast.show({ type: 'warning', title: 'Font not available', message: msg }); } catch (e) { /* ignore */ }
+        try { toast.show({ group: 'inspect', type: 'warning', title: 'Font not available', message: msg }); } catch (e) { /* ignore */ }
       }
     }
 
@@ -16650,7 +16680,7 @@
       if (msg) {
         var toast = window.__devtool_toast;
         if (toast && typeof toast.show === 'function') {
-          try { toast.show({ type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
+          try { toast.show({ group: 'inspect', type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
         }
       }
     }
@@ -17994,7 +18024,7 @@
       if (msg) {
         var toast = window.__devtool_toast;
         if (toast && typeof toast.show === 'function') {
-          try { toast.show({ type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
+          try { toast.show({ group: 'inspect', type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
         }
       }
     }
@@ -19939,6 +19969,7 @@
 
       function renderOverlay() {
         removeGridOverlay();
+        if (board.handlesLocked) return;
         var target = gridState.selectedElement;
         if (!target || !target.isConnected) return;
 
@@ -20410,8 +20441,9 @@
   function redesignControl(prop, value, tool, onChange, mixed) {
     var wrap = document.createElement('div');
     wrap.style.cssText = ui.row + 'flex-wrap:wrap;width:100%;min-width:0';
-    var input = wrap.appendChild(TextInput(mixed ? '' : value, onChange));
-    input.style.cssText += ';flex:1 1 80px;min-width:0';
+    // Keep the whole CSS value above the button. Wrap between tracks.
+    var input = wrap.appendChild(TextInput(mixed ? '' : value, onChange, true));
+    input.style.cssText += ';flex:1 1 100%;min-width:0;min-height:28px;field-sizing:content;resize:vertical;overflow-wrap:normal';
     input.setAttribute('aria-label', prop);
     if (mixed) {
       input.placeholder = 'Mixed';
@@ -21924,13 +21956,17 @@
 
   // Close the style editor and clean up
   function close() {
+    finishClose(false);
+  }
+
+  function finishClose(attached) {
     if (activeStrip) activeStrip.cancel();
     if (!state.isOpen) return;
     clearRuleLosingBanner();
     if (state.frameSession && state.frameSession.active) {
       endMainFrameSession({ closeResponsive: true });
     }
-    attachPending();
+    if (!attached) attachPending();
     var hadSelection = !!state.selectedElement;
     state.isOpen = false;
     notifyInspectState();
@@ -22223,14 +22259,15 @@
   // buildRuleEditAttachments runs the Attach-time toggle check on each pending
   // rule edit and groups pending edits on the same CSSRule object (===) into
   // one style-rule-edit attachment each.
-  function buildRuleEditAttachments(runToggleAtAttach, reviewOnly, mark) {
+  function buildRuleEditAttachments(runToggleAtAttach, reviewOnly, mark, staging) {
     var pending = pendingRuleEdits();
     if (pending.length === 0) return { attachments: [], includedRuleEdits: [] };
     var groups = [];
     var included = [];
 
     for (var i = 0; i < pending.length; i++) {
-      var re = pending[i];
+      // A failed handoff must keep the full selection for a later retry.
+      var re = staging ? Object.assign({}, pending[i]) : pending[i];
       var effectiveSnaps = re.memberSnapshots || [];
       var verifiedCount = undefined;
       if (runToggleAtAttach && re.targeted && !reviewOnly) {
@@ -22515,6 +22552,20 @@
     heading.focus();
   }
 
+  function prepareStyleAttachments(gone, staging) {
+    var blocks, rules;
+    var wait = mapPendingSources(true, function(mark) {
+      blocks = buildGroupedAttachments(gone, mark);
+      rules = buildRuleEditAttachments(true, false, mark, staging);
+    });
+    function publish(add) {
+      (rules.placements || []).forEach(function(p) { p.block.placement = placementText(p.evidence, p.map, p.block.matches); });
+      blocks.forEach(function(block) { add('style-edit', block); });
+      rules.attachments.forEach(function(block) { add(block.type, block); });
+    }
+    return { wait: wait, rules: rules, publish: publish };
+  }
+
   // Capture an "after" screenshot and add style-edit attachment(s) to the indicator
   function attachStyleEdits(gone) {
     if (state.frameClient && state.frameClient.active) {
@@ -22542,11 +22593,7 @@
 
     // Snapshot and drain synchronously, including when close() discards
     // the editor state or a frame immediately sends another operation.
-    var blocks, ruleRes;
-    var wait = mapPendingSources(true, function(mark) {
-      blocks = buildGroupedAttachments(gone, mark);
-      ruleRes = buildRuleEditAttachments(true, false, mark);
-    });
+    var batch = prepareStyleAttachments(gone), wait = batch.wait, ruleRes = batch.rules;
     var attachedRuleIds = {};
     for (var ari = 0; ari < ruleRes.includedRuleEdits.length; ari++) {
       ruleRes.includedRuleEdits[ari].attached = true;
@@ -22609,9 +22656,7 @@
         mappingSends.splice(index, 1);
         wait.stop();
       }
-      blocks.forEach(function(block) { indicator.addAttachment('style-edit', block); });
-      (ruleRes.placements || []).forEach(function(p) { p.block.placement = placementText(p.evidence, p.map, p.block.matches); });
-      ruleRes.attachments.forEach(function(block) { indicator.addAttachment(block.type, block); });
+      batch.publish(indicator.addAttachment);
       updateAttachButton();
       var btn = state.panel && state.panel.querySelector('#__devtool-style-attach-btn');
       if (btn && !mappingSends.length && !totalPendingChanges()) {
@@ -22667,7 +22712,7 @@
       var toast = window.__devtool_toast;
       var msg = n + ' change' + (n === 1 ? '' : 's') + ' to ' + (state.selector || 'the element') +
         ' were attached, though the element has left the page. Check the attachment before you send it.';
-      if (toast && typeof toast.show === 'function') toast.show({ type: 'warning', title: 'Element left the page', message: msg });
+      if (toast && typeof toast.show === 'function') toast.show({ group: 'inspect', type: 'warning', title: 'Element left the page', message: msg });
       else console.warn('[StyleEditor] ' + msg);
     }
   }

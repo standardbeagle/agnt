@@ -1683,7 +1683,25 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	widths := widthLines()
 	if re != nil && re.NewRule {
 		fmt.Fprintf(&b, "style-new-rule: %s (matches %d %s; the user chose this selector)\n", selector, matches, elemWord)
-		writeProvenance(&b, att)
+	} else {
+		reach := fmt.Sprintf("styles %d %s; ", matches, elemWord)
+		for _, ch := range changes {
+			if ch.VerifiedCount != nil {
+				reach = ""
+				break
+			}
+		}
+		fmt.Fprintf(&b, "style-rule-edit: %s (%sthe user chose to change the rule)\n", selector, reach)
+	}
+	writeProvenance(&b, att)
+	if re != nil && re.Unreadable > 0 {
+		sheet := "stylesheet"
+		if re.Unreadable != 1 {
+			sheet = "stylesheets"
+		}
+		fmt.Fprintf(&b, "  note: %d cross-origin %s could not be read. Their declarations are unverified.\n", re.Unreadable, sheet)
+	}
+	if re != nil && re.NewRule {
 		if scope != "" {
 			fmt.Fprintf(&b, "  scope: %s\n", scope)
 		}
@@ -1695,22 +1713,6 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 		fmt.Fprintf(&b, "  place: %s\n", re.Placement)
 		changes = nil
 	} else {
-		reach := fmt.Sprintf("styles %d %s; ", matches, elemWord)
-		for _, ch := range changes {
-			if ch.VerifiedCount != nil {
-				reach = ""
-				break
-			}
-		}
-		fmt.Fprintf(&b, "style-rule-edit: %s (%sthe user chose to change the rule)\n", selector, reach)
-		writeProvenance(&b, att)
-		if re != nil && re.Unreadable > 0 {
-			sheet := "stylesheet"
-			if re.Unreadable != 1 {
-				sheet = "stylesheets"
-			}
-			fmt.Fprintf(&b, "  note: %d cross-origin %s could not be read. Their declarations are unverified.\n", re.Unreadable, sheet)
-		}
 		if scope != "" {
 			kind := "condition"
 			if strings.Contains(scope, " · :") {

@@ -937,7 +937,7 @@ describe('Inspect disclosure', () => {
     el.style.boxShadow = '0 0 4px rgba(0,0,0,.2), 1px 2px 3px black';
     el.style.backgroundImage = 'linear-gradient(45deg, red, blue, green)';
     t.se.open(el);
-    expect(t.panel().querySelector('[data-redesign-property=filter]').parentElement.querySelector('input').value).toBe('blur(2px) saturate(120%)');
+    expect(t.panel().querySelector('[data-redesign-property=filter]').parentElement.querySelector('textarea').value).toBe('blur(2px) saturate(120%)');
     for (const [prop, summary] of [['box-shadow', '2 shadows'],
       ['background-image', 'linear 45° · 3']]) {
       const button = t.panel().querySelector(`[data-compound-summary="${prop}"]`);

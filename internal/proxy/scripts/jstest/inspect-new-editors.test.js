@@ -453,8 +453,8 @@ it('edits a mixed heavy property as plain CSS in a shared hover scope', () => {
   t.se.setSelection([a,b]);
   t.se.setScope(':hover');
   const button = find('[data-redesign-property=transform]');
-  const field = button.parentNode.querySelector('input');
-  expect(field.type).toBe('text');
+  const field = button.parentNode.querySelector('textarea');
+  expect(field.placeholder).toBe('Mixed');
   field.value = 'rotate(8deg)';
   field.dispatchEvent(new t.win.KeyboardEvent('keydown',{key:'Enter'}));
   for (const el of [a,b]) expect(t.se.getChanges(el)).toMatchObject([{property:'transform',scope:':hover',current:'rotate(8deg)'}]);
@@ -470,7 +470,7 @@ it('folds automatic grid placement even when the item is also a grid', () => {
   for (const prop of ['grid-column','grid-row','grid-area']) {
     const row = find('[data-property-row="'+prop+'"]');
     expect(row.closest('[data-defaults]'),prop).toBeTruthy();
-    expect(row.querySelector('input').value).toBe('auto');
+    expect(row.querySelector('textarea').value).toBe('auto');
   }
 });
 

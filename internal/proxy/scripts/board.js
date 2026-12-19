@@ -3689,7 +3689,21 @@
     return d;
   }
 
-  function layerLabel(doc, n) {
+  // Editing can split one text run into several wrappers. Keep captured
+  // elements and independently styled wrappers reachable in Layers.
+  function formattedRun(n) {
+    var text = '', formatted = false;
+    function collect(child) {
+      if (child.kind === 'text' && child.inline) { text += child.text; return true; }
+      if (child.kind !== 'frame' || child.staticNode || !/^(span|strong|em|b|i)$/.test(child.tag) ||
+          child.richClass || child.attrs || child.at || child.keyframes || Object.keys(child.style || {}).length) return false;
+      formatted = true;
+      return child.children.every(collect);
+    }
+    return n.children && n.children.every(collect) && formatted ? text.replace(/\s+/g, ' ').trim() : '';
+  }
+
+  function layerLabel(doc, n, run) {
     function shortLabel(value) {
       if (value.length <= 24) return value;
       var cut = value.lastIndexOf(' ', 24);
@@ -3699,7 +3713,7 @@
       n.kind === 'html' ? 'HTML block' : n.kind === 'instance' ? '◆ ' + ((doc.components || {})[n.ref] || { name: n.ref }).name : (n.text || n.kind);
     if (!doc.redesign) return label;
     if (n.kind !== 'frame') return shortLabel(label);
-    var own = n.children.filter(function(child) { return child.kind === 'text'; })
+    var own = run || n.children.filter(function(child) { return child.kind === 'text'; })
       .map(function(child) { return child.text; }).join(' ').replace(/\s+/g, ' ').trim();
     var hint = own || (n.attrs && (n.attrs.alt || n.attrs['aria-label']));
     return (n.tag || label) + (hint ? ' · ' + shortLabel(hint) : '');
@@ -3709,10 +3723,12 @@
     var tree = el('div', { class: 'tree', 'aria-label': 'Layers' });
     walk(viewRoot(), function(n, parent, depth) {
       if (ed.doc.redesign && n.kind === 'text' && parent && parent.children.length === 1 && n.id !== ed.selected) return;
-      var label = layerLabel(ed.doc, n);
+      var run = ed.doc.redesign && formattedRun(n);
+      var label = layerLabel(ed.doc, n, run);
       var row = el('div', { text: label, class: n.id === ed.selected ? 'sel' : '', onclick: function() { select(n.id); } });
       row.style.paddingLeft = (4 + depth * 12) + 'px';
       tree.appendChild(row);
+      if (run) return false;
     });
     if (!ed.doc.redesign || tree.children.length > 1 || (viewRoot().children || []).length) {
       if (ed.doc.redesign) p.appendChild(el('h3', { class: 'layers', text: 'Layers' }));
@@ -4217,6 +4233,8 @@
       foldChildren(to.node, after);
     });
     var diff = { changes: [], unchanged: 0 };
+    var widths = Object.create(null);
+    (doc.breakpoints || []).forEach(function(bp, i) { widths[bp.id] = i ? bp.minWidth || bp.width : 0; });
     keys(before, after).forEach(function(id) {
       var from = before[id], to = after[id];
       var a = from && from.node, b = to && to.node;
@@ -4233,18 +4251,24 @@
         if (from.position.parent !== to.position.parent || (from.rank !== to.rank && from.position.index !== to.position.index)) {
           change.moved = pair(from.position, to.position);
         }
-        ['kind', 'tag', 'attrs', 'href', 'richClass', 'html', 'items', 'link', 'variant', 'overrides', 'boxed', 'keyframes'].forEach(function(k) {
-          if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) change[k] = pair(a[k], b[k]);
+        ['kind', 'tag'].forEach(function(k) {
+          if (a[k] !== b[k]) change[k] = pair(a[k], b[k]);
         });
       }
       if (b) {
-        if (!a && b.keyframes) change.keyframes = pair(null, b.keyframes);
+        ['attrs', 'href', 'richClass', 'html', 'items', 'link', 'variant', 'overrides', 'boxed', 'keyframes'].forEach(function(k) {
+          var old = a && a[k];
+          if (JSON.stringify(old) !== JSON.stringify(b[k])) change[k] = pair(old, b[k]);
+        });
+        var baseChanges = Object.create(null);
         var declarationsAt = function(bp, left, right) {
           keys(left, right).sort().forEach(function(k) {
             var values = pair(left && left[k], right && right[k]);
             if (values.old === values.new) return;
             if (!change.styles) change.styles = [];
             var style = { breakpoint: bp, property: kebab(k), old: values.old, new: values.new };
+            if (!bp) baseChanges[k] = true;
+            else if (baseChanges[k] && widths[bp]) style.overrideFrom = widths[bp];
             if (a && values.old === null) {
               var prov = doc.redesign.provenance && doc.redesign.provenance[id];
               var base = bp && a.style && a.style[k];
@@ -4258,7 +4282,7 @@
           });
         };
         declarationsAt(null, a && a.style, b.style);
-        keys(a && a.at, b.at).sort().forEach(function(bp) {
+        keys(a && a.at, b.at).sort(function(x, y) { return widths[x] - widths[y]; }).forEach(function(bp) {
           declarationsAt(bp, a && a.at && a.at[bp], b.at && b.at[bp]);
         });
       }
@@ -4269,7 +4293,7 @@
       if ((!from || from.folded) && (!to || to.folded) && Object.keys(change).length > 1) {
         // Only remove the fields represented by the recorded rich text.
         ['moved', 'tag', 'text', 'href', 'richClass'].forEach(function(k) { delete change[k]; });
-        if (!change.styles && !change.keyframes) {
+        if (!Object.keys(change).some(function(k) { return !/^(id|added|removed|kind)$/.test(k); })) {
           delete change.added;
           delete change.removed;
           delete change.kind;
@@ -4322,8 +4346,9 @@
         return (c.styles || c.keyframes) && c.id !== subject.id;
       })) guidance.push('The scope was chosen on ' + quote(subject.selector) +
         '. For other elements, express it as a state of that element (for example .x:hover .child) or ask.');
-      if (baseCSS) guidance.push('CSS changes marked "in scope" belong only in this scope. Their old values and rules are the at-rest ones: leave those rules alone.');
+      if (baseCSS) guidance.push('CSS changes marked "in scope" belong only in this scope.');
       if (breakpointCSS) guidance.push('Apply breakpoint CSS changes only when both this scope and the container width match.');
+      if (baseCSS || breakpointCSS) guidance.push('Leave the at-rest rules unchanged.');
       var globalKinds = kinds.filter(function(k) { return k !== 'style'; });
       if (!counts.style) guidance.push('No change is limited to this scope.');
       else if (globalKinds.length) {
@@ -4433,6 +4458,19 @@
         (rule.nestedLine ? ' nested rule ' + quote(rule.nestedLine.trim()) : '');
     }
     var sizes = [], base = scoped ? 'in scope' : 'base';
+    var missing = new Set();
+    if (!meta.unreadableSheets && !/unreadable|not readable|not checked against this element/i.test(meta.summary)) {
+      diff.changes.forEach(function(c) {
+        var p = meta.provenance && meta.provenance[c.id];
+        if (!p || !p.sources) return;
+        (c.styles || []).forEach(function(s) {
+          if (s.source === 'computed' && !s.overrideFrom && (!Object.prototype.hasOwnProperty.call(p.sources, s.property) ||
+              p.sources[s.property] === 'no verified winning declaration')) missing.add(s);
+        });
+      });
+    }
+    var absent = 'no declaration found on this element';
+    if (missing.size > 1) lines.push('* ' + absent + '.');
     diff.changes.forEach(function(c) {
       var original = c.added ? 'new node' : evidence(c.id);
       var parts = [];
@@ -4440,22 +4478,25 @@
       if (c.removed) parts.push('removed ' + quote(c.kind) + ' at ' + position(c.removed));
       if (c.moved) parts.push('moved ' + position(c.moved.old) + ' → ' + position(c.moved.new));
       (c.styles || []).forEach(function(s) {
+        // The original base is already on this line. Repeating it as the
+        // starting value for a new override suggests two competing edits.
+        if (s.overrideFrom) {
+          parts.push('override ' + s.property + ' from ' + s.overrideFrom + 'px (' + s.breakpoint + '): ' +
+            (s.old == null ? newStyle(c.id, s.new) : delta(s, false, null, c.id)));
+          return;
+        }
         if (c.added) {
           parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + newStyle(c.id, s.new));
           return;
         }
         var source = sourceFor(c.id, s.property);
-        var origin = s.source, noDeclaration = false;
+        var origin = s.source, noDeclaration = missing.has(s);
         if (origin === 'computed') {
-          var sources = meta.provenance[c.id].sources;
           origin = 'computed at capture';
-          noDeclaration = sources && (!Object.prototype.hasOwnProperty.call(sources, s.property) ||
-              sources[s.property] === 'no verified winning declaration') && !meta.unreadableSheets &&
-              !/unreadable|not readable|not checked against this element/i.test(meta.summary);
-          if (noDeclaration) origin += '; no declaration found on this element';
+          if (noDeclaration) origin += missing.size > 1 ? '*' : '; ' + absent;
         }
         parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + delta(s, false, origin, c.id) +
-          (noDeclaration ? '' : (/^unmapped:/.test(source) ? ' (source ' : scoped ? ' (at-rest rule: ' : ' (captured from ') + source + ')'));
+          (noDeclaration ? '' : (/^unmapped:/.test(source) ? ' (source ' : scoped ? ' (at rest: ' : ' (captured from ') + source + ')'));
       });
       Object.keys(c).forEach(function(k) {
         if (k === 'moved' || !c[k] || c[k].old === undefined) return;

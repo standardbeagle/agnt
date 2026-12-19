@@ -259,7 +259,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
 
     function drawPage() {
       if (overlay) overlay.remove();
-      if (!rows || !target.isConnected) return;
+      if (host.handlesLocked || !rows || !target.isConnected) return;
       var r = sizes('rows'), c = sizes('columns'), limit = grid.limit;
       if (!r || !c || !r.length || !c.length) return;
       var visible = target;

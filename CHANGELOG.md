@@ -20,6 +20,16 @@
 - Script launches, restarts and port-in-use retries now ask before stopping
   an unrelated listener unless the approved project sets `port-conflict "auto-kill"`.
   agnt still clears leftovers marked for the same daemon and script.
+- **Inspect and Redesign preserve edits through handoff.** A failed opening
+  restores the forced preview and keeps pending changes in Inspect. A successful
+  opening clears Inspect notices. CSS wraps above **Open in Redesign**.
+- **Design changes are clearer in review and AI requests.** Redesign includes
+  added links, markup, classes and attributes, distinguishes at-rest styles
+  from scoped edits and labels paired overrides by container width. Repeated
+  missing declarations share a note. Inspect warns about unreadable stylesheets
+  when adding a rule.
+- **Redesign keeps formatted text together in Layers.** Grid and clip fields
+  stay available when transforms or CSS zoom prevent dragging handles.
 - **agnt no longer stops processes it did not start when a session opens.** The
   duplicate scan stopped every `node`, `dotnet`, `python` (and similar) process
   in the project but the oldest, so a session opened in a home directory could

@@ -49,7 +49,13 @@
         ' to ' + ordinal(b) + ' in ' + parent(b));
     }
     (c.styles || []).forEach(function(s) {
-      parts.push((s.breakpoint ? (widths[s.breakpoint] || s.breakpoint) + ' · ' : '') + s.property + ': ' +
+      if (s.overrideFrom) {
+        parts.push('Override ' + s.property + ' from ' + s.overrideFrom + 'px (' + widths[s.breakpoint] + '): ' +
+          (s.old == null ? s.new : pair(s)));
+        return;
+      }
+      var paired = c.styles.some(function(other) { return other.overrideFrom && other.property === s.property; });
+      parts.push((s.breakpoint ? (widths[s.breakpoint] || s.breakpoint) + ' · ' : paired ? 'Base ' : '') + s.property + ': ' +
         (c.added ? s.new : pair(s)));
     });
     if (c.asset) parts.push(!c.asset.old ? 'Image added' : !c.asset.new ? 'Image removed' : 'Image replaced');
@@ -236,8 +242,9 @@
       var pictures = el('div', { class:'pictures' });
       var details = el('div', { class:'details' });
       var notes = el('div', { class:'notes' }), messages = Object.create(null);
-      if (meta.inspectScope && !/^(inline|base|base style)$/i.test(meta.inspectScope)) {
-        details.appendChild(el('div', { text:'For ' + meta.inspectScope }));
+      if (meta.inspectScope && !/^(inline|base|base style)$/i.test(meta.inspectScope) &&
+          changes.some(function(c) { return c.styles; })) {
+        details.appendChild(el('div', { text:'Styles apply only in ' + meta.inspectScope + '. Before shows the at-rest design.' }));
       }
       var list = details.appendChild(el('ul'));
       function warn(message) {

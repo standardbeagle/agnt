@@ -1,19 +1,12 @@
 # On-page editors
 
-Built through §23 (2026-12-19). Inspect handles exact live changes. Redesign owns composition and the visual design tools (§22).
-
-It extends Inspect:
-- the style editor, `internal/proxy/scripts/style-editor.js`;
-- the quick palette, `palette.js`;
-- the resize handles, `transform.js`.
-
-The bar is a designer choosing this over Figma or Webflow for edits on a live page, and it shipping without emergency patches after launch.
+Inspect edits the live page. Redesign edits a static copy of one component (§22).
 
 ## Two edit paths
 
 **Inspect** keeps the box model, spacing, size, colours, type, shadows and gradients. The palette, resize and offset handles, multi-selection, selector targeting, rule and scope picker (including compound states and combined queries), CHANGED, Review and Attach all use the live queue.
 
-**Redesign** edits a static hi-fi copy. **Open in Redesign** appears beside grid tracks, areas and placement, clip paths, masks, blend modes, filters, transforms, perspective and motion. It opens the matching tool under Properties on the captured node. For Layers, Arrange, rich text and image replacement, use Design ▾ on the containing component. The board owns history and Send to AI. Page scripts and interactions stay outside the snapshot.
+**Redesign** edits a static hi-fi copy. Inspect keeps a wrapping CSS field above **Open in Redesign** for grid tracks, areas and placement, clip paths, masks, blend modes, filters, transforms, perspective and motion. It opens the matching tool under Properties on the captured node. For Layers, Arrange, rich text and image replacement, use Design ▾ on the containing component. The board owns history and Send to AI. Page scripts and interactions stay outside the snapshot.
 
 | Edit kind | Preview | Undo history | What the AI receives |
 |---|---|---|---|
@@ -164,8 +157,6 @@ These are the shapes every slice reads and writes. Any field not listed here is 
   fixedNote?: string, resize?: 'resize'|'move', box?,  // CSS box-sizing for resized dimensions
   rendered?: string, renderedAt?: string, hiddenBase?: bool,
   layersOff?: [{id, css, index}], // §2a: turned-off shadow layers with their position among all layers, kept across popover close/reopen and undo
-  threeDNote?: string,        // §12, added at Attach before grouping
-  tracksNote?: string,        // §2c, §14
   fontNote?: string,          // §3
   widths?: string, overriddenAt?: string, // §4 whole-pixel ranges and readable overrides
   seenAt?: number,            // §4: px width the edit was made at in the frame
@@ -207,7 +198,8 @@ Undo walks `subs` in reverse. Request steps store `requests`.
 - Count page-owned inline stylesheets in DOM order. With multiple blocks, include the ordinal and total. Number repeated selectors in CSSOM order within the same block, including nested rules.
 - Resolve utility candidates in the element's ancestry and check the final class change on the element. Report unresolved values as unmapped. Restore the exact style attribute after the class check. Decode base64 source maps as strict UTF-8.
 - `style-rule-edit`: `{type, selector, scope, source, changes, matches, members}`. Each change repeats the scope. The fields `source.media` and `source.container` carry the full enclosing at-rule labels when present.
-- `style-new-rule` carries `{type, selector, scope, declarations: [{property, current, scope, token?, widths?, seenAt?, fontNote?, tracksNote?, layersOff?, threeDNote?, overriddenBy?, overriddenCount?}], matches, members, placement}`. The queue keeps one entry per property for undo. Attach groups declarations by CSSRule and scope. Print the same notes as for a per-element change immediately below each `add:` line, including descriptions derived from grid areas, clips and masks. Each property in either block uses `overriddenBy: [{element, selector, sheet}]` for up to 20 exceptions and `overriddenCount` for the total.
+- `style-new-rule` carries the selector, scope, declarations, match count, members, placement and unreadable sheet count. Attach groups declarations by CSSRule and scope. Both rule formats warn about unreadable sheets and include up to 20 `overriddenBy` examples with the full `overriddenCount`.
+- Both formatters still accept `tracksNote` and `threeDNote` on older attachments. Current visual grid and 3D edits travel in the board diff. Expanding a repeat can show a local notice.
 
 **Frame channel messages (§4):**
 - `{t:'hello', epoch}`;
@@ -521,8 +513,6 @@ The background row and each layer header pair a swatch with a short summary such
 
 ### 2c. Grid tracks and gap
 
-**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
-
 **Properties.** The editor handles `grid-template-columns` and `grid-template-rows` with the same model and overlay, and `column-gap` and `row-gap` each on their own. Editing a gap authored through the `gap` shorthand emits the longhand and names the shorthand, as gradients do.
 
 **Model.** The authored track list:
@@ -604,55 +594,17 @@ The live sweep covers shadows and gradients. Board tests cover visual grid edits
 - A radial centre move.
 - A shorthand-authored gradient edited as the longhand, with the other parts of the shorthand unchanged in `getComputedStyle`.
 
-**Go:** `LayersOff` and `TracksNote`.
+**Go:** `LayersOff` and compatibility fixtures for older grid notes.
 
 ## 3. Font picker
 
-### Where the list comes from
+Inspect and Redesign share the font picker. It reads accessible `@font-face` rules, computed stacks on up to 2,000 elements (with a footer notice at the cap), `document.fonts` and generic families. It lists `--font-*` tokens first. Redesign uses captured tokens.
 
-The picker makes no network request of its own. The list is built from:
-1. readable `@font-face` rules;
-2. the families in computed styles, walking at most 2,000 elements, with the cap stated in the footer;
-3. `document.fonts`;
-4. families named in the page's stacks that are installed. Browsers cannot list installed fonts, so a named family counts as installed when canvas text measured in `"<family>", G` differs from plain `G` for at least two of the three generics `monospace`, `serif` and `sans-serif`. A family that is itself the default for one generic still differs from the other two, so it is not rejected.
-   - **Never measured if it could load.** Canvas measurement of a family that has any `FontFace` in `document.fonts` could start loading it. So this test runs only for names with no `FontFace` at all. `document.fonts` lists the faces of every `@font-face` rule, cross-origin ones included, so a family that may be a web font is never measured. With no face declared, the name can only resolve to an installed font, and measuring it fetches nothing;
-5. the generic families.
+Only measure a named system font when neither a rule nor a FontFace declares it. Compare canvas widths against monospace, serif and sans-serif. Require a difference for at least two. Draw samples in a declared family only when every face matching the displayed weight and style has loaded. Otherwise use system-ui and label the sample “loads when used”. Browsing starts no font download.
 
-### Showing a family without fetching it
+The caption names the rendered family or fallback. Browsing shows a preview. The weight strip checks each step against declared weights and ranges, with unavailable weights disabled under **More**. System and generic families offer 400, 700 and the current weight first.
 
-A family is drawn in its own face only when either:
-- it has `FontFace` entries in `document.fonts`, and every face for the weight and style shown, whose unicode-range covers the sample text, has `status === 'loaded'`; or
-- it passed the installed-font measurement above.
-
-`check()` is not relied on, since it is true even for a family that does not exist. Otherwise the family is drawn in `system-ui`, labelled `loads when used`. A family neither declared nor installed is not listed.
-
-Family rows are 32px high with a name and an Aa 123 sample. A single caption under search names the rendered family and explains any fallback. Browsing a different family switches the caption to its preview name.
-
-The segmented weight control shows declared weights. **More** reveals undeclared weights disabled. System and generic families have no reliable weight inventory, so show 400, 700 and the current weight first, with other weights enabled under **More**.
-
-The weight strip uses the same loading check as the samples.
-- available weights are drawn in their face;
-- declared weights that are not loaded are labelled;
-- for a family with `@font-face` or `FontFace` entries, weights it doesn't declare are refused, since the browser would synthesise them;
-- for an installed system family (no `@font-face`), weights are offered and labelled `system font: depends on the weights installed on this machine`. They are not refused.
-
-### Choosing a family
-
-**Already loaded, or a system font.** Choosing it sets `font-family` to a full stack: the family, then the rest of the existing stack.
-
-**Not loaded.** Choosing it asks first: `Using Fraunces makes the browser load it from fonts.gstatic.com (declared in /fonts.css). Use it?`
-
-**More subsets.** A family whose faces for the sample text are loaded may still need other `unicode-range` subsets for the element's own text. When any face of the chosen family isn't loaded, choosing it goes through the confirm as well: `may load more of Fraunces for this element's text`.
-
-**Cross-origin stylesheet.** When the declaring stylesheet is cross-origin, as Google Fonts usually is, its `@font-face` rules can't be read, and a `FontFace` doesn't expose its URL. The confirm then names the `<link>` element's `href`, which is always readable: `Using Fraunces makes the browser download it; it is declared in a stylesheet agnt cannot read (https://fonts.googleapis.com/css2?family=Fraunces). Use it?`
-- **Confirmed:** the change is queued, and the AI line says `font: Fraunces is declared in /fonts.css and was loaded for this preview`.
-- **Declared nowhere** (a family typed by name): the change is refused, since it would only preview as a fallback, which would break I3. The notice tells the user to load it first, or to add it as a fallback in the stack editor.
-
-**Variable fonts.** The weight strip becomes an axis slider.
-
-**Tokens.** `--font-*` tokens are offered first.
-
-**Go field:** `styleChange.FontNote`.
+Choosing a family keeps the rest of the stack. Refuse an undeclared, uninstalled first choice. Ask before choosing a declared family with unloaded faces, including other subsets. For unreadable sheets a link URL is a hint. Inspect carries the confirmation in `fontNote`. Redesign writes the stack in board history and warns when the board may show a fallback.
 
 ### Tests
 
@@ -800,11 +752,11 @@ main window’s rule queue and a corresponding rule preview in the frame.
 
 Reserve 12px beyond board grid edges for placement handles before positioning line labels.
 
-**Property disclosure.** Below the box model, the collapsible CHANGED strip appears for pending edits on the selection in the current scope. It opens when edits or moves arrive and brings the live modified rows and their individual reset controls together. Sections with zero authored properties start closed. Reset there affects those properties. Closing the strip returns the controls to their sections.
+**Property disclosure.** Below the box model, CHANGED collects edited rows and reset controls for the selection and scope. It counts pending edits elsewhere separately. Sections with zero authored properties start closed. Reset there affects those properties. Closing the strip returns the controls to their sections.
 
 Open Layout and Spacing for containers, Typography and Spacing for text. With no authored spacing, an active background image or effect can take the second slot. Also open sections with changes. The 32px headers show set/total counts. Authored declarations stay visible even when equal to initial values. Non-static positioning reveals offsets. Flex and grid unlock their layout controls. A **Show N default properties** button reveals the remaining rows below a divider. Property search opens matching sections and defaults. Padding, margin and border radius each switch between a shared row and individual sides. Show the unit menu only for a single numeric value.
 
-**Controls.** Panel labels use 12px proportional sans-serif text and palette labels use 11px. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Live shadows and gradients have summary buttons. Grid and effects rows keep a plain CSS input and **Open in Redesign**. The tooltip and editor retain the full CSS. F2 focuses the raw field. Values that fail visual validation keep their text fallback.
+**Controls.** Panel labels use 12px proportional sans-serif text and palette labels use 11px. Controls are 28px tall, secondary targets at least 24px, and captions at least 11px. Secondary text meets 4.5:1 contrast and control borders meet 3:1. Live shadows and gradients have summary buttons. F2 focuses the raw shadow or gradient field. Values that fail visual validation keep their text fallback.
 
 **Floating quick palette.** After choosing **Float** (§20), the 288px palette has a 16px grip rail and a 28px alignment button opening a nine-cell pad. Measure after mounting and coalesce scroll and resize updates per animation frame. Protect the selection union with 12px clearance and 28px above for rotation. Keep 8px clear of the panel, menus and launcher and 12px inside the viewport. Reject overlap with text line rectangles, controls, media, siblings and painted cards. Ignore agnt UI and ancestor surfaces. Dock if the 250-rectangle content budget is exhausted.
 
@@ -1148,7 +1100,7 @@ classify by filename and omit the selector (“selector not in the map”).
 ### Presentation
 
 The AI message labels a base edit `(base style)` and shows the chosen state
-or query for scoped edits. A document move has no scope label. Original
+or query for scoped edits. Original
 locations in the message include the one-based line and column. Rule lines
 name enclosing `@layer` and `@supports` blocks as separate “(inside …)” labels
 alongside media and container conditions. Use raw tokens for markup actions such as
@@ -1172,15 +1124,12 @@ Keep the edited value when the evidence cannot distinguish them.
 For a block listing N elements, M is `source.shared + 1 - N`. Omit the
 shared line if none remain or the change edits a class in markup. Otherwise
 say “shared: that rule also styles M other elements. Give only these N elements a separate class or rule.” Use “1 other element” or “this element” for singular counts.
-A rule edit says “the user chose to change the rule”. A document move
-has `source: null` and its own move instructions.
+A rule edit says “the user chose to change the rule”.
 
 The shared `source-map`, `grouped`, `grouped-tokens` and `rule-edit` fixtures
 define the exact wording.
 
 ## 12. Filter, transform and motion editors
-
-**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
 The board loads `effects` on first use. Filter and transform show one expanded function at a time. Select a summary to expand it, or add a function to open its controls. A failed guard leaves a notice. Preserve untouched functions and units from the captured CSS. The browser may already have normalised that CSS.
 
@@ -1245,20 +1194,18 @@ Animation **Preview** temporarily sets animation-name to none on the board node,
 
 ## 13. Grid template areas
 
-**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
-
 Choose **Grid › Areas** in board Properties to load the grid-areas extension.
 The editor reads the captured declaration and commits through the board adapter.
 It parses single- or double-quoted rows. A run of dots is one empty cell.
 With no map, the matrix starts from computed row and column sizes, ignoring
 line names. An empty axis gets one starter cell. An authored map keeps its
 shape even when implicit or repeated tracks give a different resolved count.
-A notice gives both dimensions. The page overlay uses the resolved tracks,
+A notice gives both dimensions. The canvas overlay uses the resolved tracks,
 gaps and direction, with a visible count above 48 tracks per axis.
 
 Choose a name, enter a CSS identifier with **New area**, or choose `.` to
 clear. A drag paints the rectangle between its first and last cells. Named
-rectangles carry their labels in the matrix and on the page. All rows must
+rectangles carry their labels in the matrix and on the board. All rows must
 have equal length. For each name, the number of occupied cells must equal
 the area of its bounding rectangle. Invalid cells stay outlined in red
 with a message such as `header is not a rectangle`. Nothing is committed
@@ -1282,8 +1229,6 @@ The board diff records placement changes on each child.
 Unedited CSS retains the captured spelling. Edited maps use one double-quoted string per row, single spaces between cells, right padding for column alignment and `.` for empty cells.
 
 ## 14. Grid placement
-
-**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
 **Open in Redesign** on a grid child's `grid-column`, `grid-row` or `grid-area` row captures its grid and loads `grid-place` through §10. Edit one item at a time. The CSS field remains available in Properties.
 
@@ -1314,8 +1259,6 @@ Overlapping explicitly placed siblings and the item get red outlines.
 The board diff records the changed axes or area on the child.
 
 ## 15. Masks, clipping and blending
-
-**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
 The board’s Shape tools load the clip extension on first use. **Clip** edits
 geometry and **Mask** uses the board image editor. Open **CSS** for a raw
@@ -1362,7 +1305,7 @@ button during redraw. Shift snaps an anchor to whole pixels or a control
 direction to 15 degrees. Alt-click inserts a line point before the chosen
 segment. Relative insertion preserves the operand units and refuses curves
 that mix pixels and percentages on one axis. Delete removes an endpoint while retaining
-subpath origins. Handles require a single untransformed HTML border box.
+subpath origins. Handles require a single untransformed HTML border box. Fields remain available under transforms and CSS zoom.
 
 ### Masks
 
@@ -1396,8 +1339,6 @@ The `chromee2e` tests in `internal/proxy` read the page and the message panel’
 Colour and paste use the Inspect ledger. Auto repeat and rich text use board history.
 
 ### Auto repeat
-
-**Visual controls in Redesign (§22.6).** Inspect keeps an editable CSS field beside **Open in Redesign**. The board adapter owns visual edits, undo and the design handoff.
 
 The board track editor requests `autorepeat` on opening an automatic repeat or
 choosing **Auto repeat** to add or convert a track. A card represents one `minmax()` track, with
@@ -1538,7 +1479,7 @@ for each kind. Both formatters use the existing revert label and fixed note.
 
 ### 21.2. Layout changes
 
-Arrange and undo on the board replace the former live drop retry (§9).
+Inspect queues offsets as CSS. Arrange changes the board tree (§9).
 
 ### 21.3. Review changes
 
@@ -1581,19 +1522,11 @@ Replace image in Properties and a single file dropped on a snapshot image use `u
 
 ### 22.2 Inspect in Properties
 
-Selecting one redesign node loads `board-inspect` through §10. Keep one Properties panel. Show the Inspect scope or attached-edits notice at the top when present. Put **Capture notes** below Layers when no tool is open. BoardAdapter uses Inspect’s shared fields, captions and segments. It receives a board id resolver and board operations. It has no live rule target or stylesheet writer. The board owns selection, the active breakpoint, undo, redo and rendering. No Inspect queue kind, scope or attachment is involved.
+Selecting one node loads `board-inspect` (§10). Properties shows the Inspect scope and attached edits above the fields, with **Capture notes** below Layers when no tool is open. BoardAdapter uses Inspect’s controls. The board owns selection, breakpoints, history and rendering.
 
-Show effective board declarations from base through the selected breakpoint. When a node has no declaration, show the rendered board value as a muted placeholder. Leave the input empty until the designer writes a value. Translate camelCase keys to CSS names for display and back on change. Recheck the panel, selection and breakpoint after loading and on commit. Reject unsafe declarations and invalid CSS before changing history. Empty input clears the local declaration. Each accepted change goes through board style sanitation and one board commit. The groups cover colour, typography, spacing, borders, size, flex and grid basics.
+Show effective declarations through the selected breakpoint. Without a declaration, leave the field empty and show the rendered value as a placeholder. Emptying a field clears the local declaration. Resolve the selection and breakpoint again before committing. Reject unsafe or invalid CSS before changing history.
 
-The colour, background colour and border colour rows share Inspect’s swatch,
-text field and **Mix** editor with contrast. Typography includes **Aa** and
-text shadow. Borders includes box shadow. Each row opens the tool directly.
-Use the same token matching as Inspect for colours, font size, line height,
-spacing, radii and dimensions. Hide empty menus and list every match.
-The font picker uses the current page’s declared and installed families and
-the capture’s font tokens. Keep the undeclared-family refusal. Flag a
-font that is not loaded. Text shadow inherits, including a child’s explicit
-reset to `none`.
+Colour, background colour and border colour share the swatch, text field and **Mix** with contrast. Typography offers **Aa** (§3) and text shadow. Descendants inherit text shadow unless they override it, including with `none`. Borders offers box shadow. These rows open their pickers directly. Token menus list all matches and hide when empty.
 
 Record resolved custom properties on the component in
 `redesign.provenance[id].tokens`. Use computed values so aliases resolve
@@ -1615,12 +1548,13 @@ descendants. Canvas, PNG and HTML share this CSS. Publication reads the HTML.
 
 ### 22.3 Redesign handoff
 
-**Send to AI** on a Redesign board waits for image uploads and opens a review
-before saving. Finish text editing first. The board renderer draws the frozen
+Finish text editing first. **Save**, **Share** and **Send to AI** wait for pending image uploads to apply, including replacement, background and mask images. A failed upload stops the waiting action with the reason. Repeated actions share the wait. Send or Share takes precedence over Save.
+
+On a Redesign board **Send to AI** opens a review before saving. The board renderer draws the frozen
 baseline and the current component in separate inert shadow trees. Both fit at
 one scale up to 2×. Narrow components sit side by side and wide ones stack.
 Base alone uses the captured width. A breakpoint uses its board width. When
-several widths have edits, the switch starts on the edited width if present.
+several widths have edits, the switch starts on the current preview width when available.
 Each changed node has one row from `redesignDiff`. Focus or hover highlights
 the corresponding elements. Capture omissions, locked placeholders, failed
 images and unsupported or unresolved styles appear with the review. Rule
@@ -1638,9 +1572,11 @@ save and when reading project context. A disk conflict refreshes the review.
 With unsaved work, the review keeps the local edits and warns before overwrite.
 Ordinary boards and Share still use the composer.
 
-On save derive `redesign.diff` from the normalized frozen baseline and the saved document. Discard the derived field on load and regenerate it for each request. Reject missing baselines and ambiguous ids. Index by stable id and record `changes` in baseline order followed by additions, plus the `unchanged` count. Positions carry parent id and zero-based index. Compare ranks among siblings that stayed with the same parent to exclude shifts caused solely by insertions and deletions. Report both changed positions in a swap. Compare text, semantic markup and image references as old/new pairs. Within a text block, report a single `content` pair of escaped text and allowlisted inline HTML on the block. Omit inline wrapper and text-node churn. Keep structural changes to blocks and explicit style changes on surviving inline nodes separate. Compare declarations per CSS property and breakpoint, with null for base and for absent values. Added and removed nodes have their full definitions in the document and baseline respectively. Additions report text, assets, keyframes and declarations with null old values, including styles on newly folded inline wrappers. Count base and breakpoint changes for scope guidance. Expand asset paths relative to the saved HTML directory in the message. When category totals exceed changed nodes, append “a node can count twice” inside the summary parentheses.
+Derive `redesign.diff` from the normalized frozen baseline and the saved document. Discard it on load and regenerate it for each request. Reject missing baselines and ambiguous ids. List changes in baseline order followed by additions. Keep the unchanged count. Each position gives a parent id and zero-based index. Compare sibling ranks among nodes that kept their parent. A swap reports both moves. Insertions and removals alone leave sibling positions out of the diff.
 
-Send to AI references the saved HTML and JSON. Refuse a stale request if the board changes during the save. List each changed id with original selector, classes and available markup evidence or omission reason. Keep unrelated contributing rules in JSON. Standalone text uses the parent selector and original child index. For absent declarations show the effective base, inherited or computed value when captured, for example `base color (computed at capture: "rgb(15, 23, 42)") → "#6d28d9"`. Use `(not set)` for unavailable or cleared values. Keep page data quoted and labelled as page content. Shorten long values in the review and message. Keep the full value in the row tooltip and saved JSON. Refuse messages over 65,536 UTF-8 bytes. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
+Compare text, markup, assets and declarations as old/new pairs. Use null for an absent value or the base breakpoint. A text block’s `content` pair holds escaped text and allowlisted inline HTML. Omit wrapper and text node churn. Keep separate style and attribute edits. Additions carry attributes, href, rich classes, HTML, text, links, assets, keyframes and styles. Fold inline formatting into the block while retaining the position of added wrappers with separate edits.
+
+Send to AI names the selector, path, change counts, saved HTML and JSON. Quote page data as content. Include original selectors, classes and available markup evidence or omission reasons. Standalone text uses its parent selector and original child index. Expand asset paths relative to the HTML directory. Show effective base or computed values when captured and `(not set)` for unavailable or cleared values. Long values shortened in review or the request remain in JSON. Review tooltips retain the full description. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
 
 ### 22.4 Snapshot source evidence
 
@@ -1658,38 +1594,41 @@ In full screen, Fit centres a captured Base preview when there is room for
 at least 1.5× in both dimensions. It scales up to 2× without changing the
 CSS width, the breakpoint or the handle coordinate system. Manual zoom wins.
 
-Expand **Design tools** in Properties to load `board-tools` through §10. Each tool loads its dependencies on first use. Bind a fresh instance of each visual control to the active board frame. Its source is the effective board declaration, its preview target is the rendered node, and its overlays belong to the canvas shadow root. The shared fields and buttons come from `host.ui`. Keep the existing Layers tree and Arrange controls so there is one selection and one history for moves, content, images and styles. Keep the existing snapshot fields and queue kinds. In Inspect, count pending edits outside the current selection and scope in CHANGED. Mark a fully overridden base edit hidden in Review. Distinguish known competing winners from unverified results using attachment evidence, including both counts in mixed warnings. Retain the per-element action. Describe paired pixel limits as “Only from 768px to 1023px”.
+Expand **Design tools** in Properties to load `board-tools` through §10. Each tool loads its dependencies on first use. Bind a fresh instance of each visual control to the active board frame. Its source is the effective board declaration, its preview target is the rendered node, and its overlays belong to the canvas shadow root. The shared fields and buttons come from `host.ui`. Keep the existing Layers tree and Arrange controls so there is one selection and one history for moves, content, images and styles. Keep Inspect’s queue separate.
 
 Use a single short row per family. Show Grid (Columns, Rows, Areas, Placement) on a grid or its direct child. Show Motion (Keyframes, Transition, Animation), Shape (Clip, Mask), Effects (Filter, Backdrop filter, Blend) and Transform (Transform, Origin, 3D) for corresponding board declarations or keyframes. Keep Background available separately. Put other families under **More tools**. Scroll the open editor into view. Use one header with **‹ Tools** and the tool name. Hide the embedded title and close button while retaining toolbar actions. **‹ Tools** and Escape dismiss the editor and its overlays, restore the normal sections and focus the originating tool button, expanding **More tools** when needed.
 
 Show the visual editor first, then its **CSS** disclosure where available, **All properties** and Layers. Fold the family rows, style sections, Arrange and other node controls into **All properties**. Keep sibling buttons at least 4px apart and give each slider a visible label. Display keyframe offsets as percentages. For each mask layer keep stops, size and position visible. Expand **More mask options** if repeat, mode or composite differs from `repeat`, `match-source` or `add`, respectively.
 
-Hide Layers for a single node. Otherwise put a Layers heading above the tree and identify frames by tag plus up to 24 characters of direct text or an accessible label. Keep Name on ordinary boards only. Fold a sole text child into the frame row unless the text is selected. Refresh after edits and truncate at a word boundary with an ellipsis. Images start with Colour closed and use Alt text. Label filter sliders by amount, radius or angle. Offer parent perspective and isolation only for a parent resolved by `kit.nodeFor`. Place positive column numbers along the bottom and row numbers along the right within the frame. Reserve the corner and avoid the grips. Put negative equivalents in accessible labels and titles. Suppress collisions. For auto-repeat, keep track edits and the board’s raw CSS field available. Hide placement handles and line pickers.
+Hide Layers for a single node. Otherwise put a Layers heading above the tree and identify frames by tag plus up to 24 characters of direct text or an accessible label. Keep Name on ordinary boards only. Fold an unselected sole text child into its frame. Show a formatted run as one row, keeping the wrappers in the document, diff and HTML. Captured elements and separately styled wrappers stay accessible. Refresh after edits and truncate at a word boundary with an ellipsis. Images start with Colour closed and use Alt text. Label filter sliders by amount, radius or angle. Offer parent perspective and isolation only for a parent resolved by `kit.nodeFor`. Place positive column numbers along the bottom and row numbers along the right within the frame. Reserve the corner and avoid the grips. Put negative equivalents in accessible labels and titles. Suppress collisions. For auto-repeat, keep track edits and the board’s raw CSS field available. Hide placement handles and line pickers.
 
 Keep full-screen controls on one row with secondary actions under **⋯** and Close at the right. Blend selects layer, background or isolation. Transform selects the transform list, translate, rotate or scale. 3D selects transform style, perspective, perspective origin or backface visibility. Preserve the specific property on handoff.
 
 Hi-fi snapshots never request the wireframe font. Wireframes, sketches and ghosts share one face and release it from the document when the last user leaves. Screenshot fixtures explicitly discard synthetic boards between shots. Normal close retains the unsaved draft and notice. Recheck grid tracks followed by the font picker at each width and zoom when refreshing baselines.
 
-Resolve the node and breakpoint again after loading and before committing. Validate all declarations and targets before applying a group, including assignments to children and changes to the parent. A commit replaces the frame. Release old handles on repaint. Reopen the same tool on the selected node after commit, undo or redo, restoring the expanded layer, disclosures, scroll and keyboard focus. A selection change or closing the board dismisses the sheet. Preview colour drags only on the rendered node and commit once on release. Keep disabled shadow layers with the session’s history by node, breakpoint and property while the active layers agree. Omit them from CSS, saved data and messages. Refuse handle geometry under transforms or zoom when it cannot be mapped. As in §18, auto-fill and auto-fit remain editable as tracks. Do not infer explicit placement lines from resolved auto-repeat pixels.
+Resolve the node and breakpoint again after loading and before committing. Validate all declarations and targets before applying a group, including assignments to children and changes to the parent. A commit replaces the frame. Release old handles on repaint. Reopen the same tool on the selected node after commit, undo or redo, restoring the expanded layer, disclosures, scroll and keyboard focus. A selection change or closing the board dismisses the sheet. Preview colour drags only on the rendered node and commit once on release. Keep disabled shadow layers with the session’s history by node, breakpoint and property while the active layers agree. Omit them from CSS, saved data and messages. Under a transform or CSS zoom, omit grid and clip overlays. Keep fields, pickers and Properties available. As in §18, auto-fill and auto-fit remain editable as tracks. Do not infer explicit placement lines from resolved auto-repeat pixels.
 
 Use the board style allowlist for normal declarations, breakpoint overrides and every keyframe stop. Keep the 400-character limit, balanced string check and all existing splice and load checks. Only `maskImage` and `backgroundImage` may contain an asset layer. Accept an entire `url("assets/<hash>.<ext>")` or unquoted equivalent matching the existing 32-lowercase-hex raster path. The other image layers are gradients or none. Resolve assets through the board store for preview and retain relative references in the saved CSS.
 
 A node can own one `keyframes` definition with a name and an array of stops. Each stop contains an offset and a style object. Accept from, to, or a number from 0 through 100 with optional percent sign. Compile a validated identifier as `agb-<node id>-<name>` and bind the animation name in that node's rules. Stops are shared across breakpoints. Capture only a single identifiable document-timeline animation with one readable definition. Explain omissions. The board never edits the page's keyframes.
 
-For each captured property, `provenance[id].sources` records the winning rule index, inline origin or an uncertainty reason. A shorthand requires agreement across its longhands. Every changed declaration, including one on a moved or edited block, names each old and new value and identifies that property's original rule and file:line when proven. Keep original CSS Module selectors, nested source lines and unmapped reasons. Use “computed at capture” for computed values. Add “no declaration found on this element” only for a readable scan with no winner or uncertainty. This evidence cannot prove inheritance. The source describes the captured viewport. Start with base edits even on wide components unless the Inspect scope matches a minimum-width override. For explicit overrides list the captured component width and each container breakpoint id and minimum width. Ask for a scoped override unless the source condition is verified. Without overrides, preview Base at the captured component width in full screen until a width is chosen. Leave breakpoint definitions and write targets unchanged.
+Each `provenance[id].sources` entry identifies a winning rule, inline style or uncertainty. Shorthand longhands must agree. Include verified source locations, CSS Module selectors, nested lines or unmapped reasons. Only a readable scan without a winner or uncertainty supports “no declaration found on this element”. Mark repeated cases with * and explain once. This says nothing about inheritance.
 
-Start the message with the selector, path, total changed nodes and counts by kind. Count a node once per applicable kind. Keep the unchanged count and zero-based convention beside the details. Fold inline text, formatting, links, classes and order only when the block records a content pair. Preserve separate styles, keyframes, attributes, overrides, HTML and assets. For a non-base Inspect scope describe only changed kinds. Base CSS uses the scope: label those edits "in scope" and their sources "at-rest rule", which the AI leaves alone. Breakpoint CSS also requires container width, and non-CSS changes apply across scopes. Compare with the at-rest design. Above 65,536 UTF-8 bytes report the size, limit and three largest entries by id, selector and KB. Template lookup allows 5 seconds and scans at most 5,000 files, 20 MiB and 20,000 directory entries.
+Start at Base unless the Inspect scope matches a minimum-width override. Show the captured component width until a preview width is chosen. When the same property changes at Base and a breakpoint, show the base change first, then each override in ascending minimum container width (`overrideFrom`). A new override needs only its new value. An existing override shows both values.
 
-### 22.7 Inspect handoff and review baselines
+For scoped CSS, review compares against the at-rest design. Send labels the source “at rest” and asks the AI to leave those rules unchanged. Require both the scope and container width for breakpoint changes. Text, attributes and structure apply across scopes.
 
-Capture the selected element. For grid placement capture its immediate grid parent and locate the child by object identity during traversal. Never infer an id from a selector or a child index. Pass only the captured id and tool to board.open. Refuse multiple targets, pseudo-elements, selector targets, a missing grid parent or an omitted child. Discard a result for a replaced panel or selection. Attach pending Inspect edits only after capture succeeds and report them in Properties. Refusals preserve the pending queue. Record the original selector in `redesign.inspectTarget` with its id when captured. For a state scope and CSS changes on another node, name the original subject and give `.x:hover .child` as an example. Width-only scopes need no subject note. Suspend the forced state through the identity check. Carry the intended Inspect scope in the snapshot and Send to AI. Show the scope in Properties, explain the at-rest preview and select any matching minimum-width override. Close Inspect on success. Resolve the board selection and breakpoint again after lazy loading.
+Over 65,536 UTF-8 bytes, report the request size, limit and three largest entries by id, selector and KB. Template lookup allows 5 seconds and scans at most 5,000 files, 20 MiB and 20,000 directory entries.
 
-The review shots for heavy editors use board Properties and the selected snapshot node. The grid-tracks diff now crops Properties. Refresh all widths at both zoom levels on build3, including header and palette changes after removing Layers and the move grip. Arrange replaces the drag shot. The mask example uses a gradient. The unpreviewed move and Drop again shots are retired.
+### 22.7 Inspect handoff
+
+Capture the selected element. For grid placement capture the immediate grid parent and locate its child by object identity. Refuse multiple targets, pseudo-elements, selector targets, a missing grid parent or an omitted child for a tool handoff. Store the original selector and captured id in `redesign.inspectTarget`. For state edits on another node, name the subject and give an example like `.x:hover .child`.
+
+Suspend the forced state for capture. Prepare pending attachments while Inspect owns the queue. Recheck the selection, scope and edits after mapping. Open the board with the captured id and tool, add the attachments, then close Inspect and dismiss its notices. Properties reports the scope and attached edits. On failure discard any partial board, withdraw this handoff’s attachments, restore the forced preview and show the reason.
 
 ## 23. Evidence at Attach
 
 Resolve template hints after the box diagram mounts. Discard replies for an obsolete diagram or selection. Look up markup once per live element at Attach and wait alongside style mapping. Only identical evidence can describe an entire group or rule. A missing live element supplies no template evidence. Snapshot element nodes store markup in `redesign.provenance[id].markup`. The shared 15-second mapping deadline records `markupOmission` for unfinished lookups and ignores late replies.
-
 
 - Each live rule check records the effective count as `verifiedCount`. Add `overriddenCount` to get the number checked for that property. Selector counts and the group’s combined member list cannot supply this denominator. Separate unreadable source declarations from observed results. Omit the count when the check did not run.
 - Both formatters identify the winning rule, for example `#c6 (rule #c6 in /styles.css wins)`. Revert rule lines carry non-base scope. Keep media or container evidence on combined states and pseudo-elements.

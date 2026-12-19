@@ -1014,6 +1014,11 @@
   window.__devtool_toast = {
     show: show,
     dismiss: dismiss,
+    dismissGroup: function(group) {
+      state.toasts.slice().forEach(function(t) {
+        if (group && t.options.group === group && !t.secretPrompt) dismiss(t.id);
+      });
+    },
     dismissAll: dismissAll,
     configure: configure,
     success: success,

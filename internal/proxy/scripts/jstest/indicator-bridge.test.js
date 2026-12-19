@@ -24,6 +24,16 @@ function runtime(parentIndicator) {
 }
 
 describe('shipped indicator bridge', () => {
+  it('returns attachment ids for handoff rollback and reports a missing panel', () => {
+    const removed = [];
+    const w = runtime({addAttachment:()=> 'new', removeAttachment:id=>removed.push(id)});
+    const bridge = w.__devtool_indicator;
+    const id = bridge.addAttachment('style-edit',{});
+    bridge.removeAttachment(id);
+    expect(removed).toEqual(['new']);
+    expect(runtime(null).__devtool_indicator.addAttachment('style-edit',{})).toBeNull();
+  });
+
   it('forwards setMessage and switchTab to the parent shell indicator, reporting delivery', () => {
     const calls = [];
     const parentIndicator = {

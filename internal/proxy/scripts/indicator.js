@@ -4215,19 +4215,21 @@
     var widths = widthLines(lines);
     if (d.type === 'style-new-rule') {
       lines.push('style-new-rule: ' + selector + ' (matches ' + matches + ' ' + elemWord + '; the user chose this selector)');
-      appendProvenance(lines, d);
-      if (d.scope) lines.push('  scope: ' + d.scope);
-      (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); appendChangeNotes(lines, ch); widths(ch); });
-      lines.push('  place: ' + d.placement);
     } else {
       var reach = (d.changes || []).some(function(ch) { return typeof ch.verifiedCount === 'number'; }) ?
         '' : 'styles ' + matches + ' ' + elemWord + '; ';
       lines.push('style-rule-edit: ' + selector + ' (' + reach + 'the user chose to change the rule)');
-      appendProvenance(lines, d);
-      if (d.unreadable > 0) {
-        lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
-          ' could not be read. Their declarations are unverified.');
-      }
+    }
+    appendProvenance(lines, d);
+    if (d.unreadable > 0) {
+      lines.push('  note: ' + d.unreadable + ' cross-origin stylesheet' + (d.unreadable === 1 ? '' : 's') +
+        ' could not be read. Their declarations are unverified.');
+    }
+    if (d.type === 'style-new-rule') {
+      if (d.scope) lines.push('  scope: ' + d.scope);
+      (d.declarations || []).forEach(function(ch) { lines.push('  add: ' + ch.property + ': ' + ch.current); appendChangeNotes(lines, ch); widths(ch); });
+      lines.push('  place: ' + d.placement);
+    } else {
       if (d.scope) {
         var kind = d.scope.indexOf(' · :') >= 0 ? 'combination' : d.scope.indexOf('::') === 0 ? 'pseudo-element' : d.scope.charAt(0) === ':' ? 'state' : 'condition';
         lines.push('  scope: ' + d.scope + '; this edits the rule for that ' + kind + ' only, not the base rule');
@@ -5917,6 +5919,7 @@
     // surfaces to avoid.
     footprint: footprint,
     addAttachment: addAttachment,
+    removeAttachment: removeAttachment,
     formatStyleEdit: formatStyleEditBlock,
     formatStyleRuleEdit: formatStyleRuleEditBlock,
     formatStyleNewRule: formatStyleRuleEditBlock,

@@ -491,8 +491,11 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
             for (var node = kit.element; node && node !== kit.frame; node = node.parentElement) {
               var css = getComputedStyle(node);
               if ((node.style.transform && node.style.transform !== 'none') || (css.transform && css.transform !== 'none') || (css.rotate && css.rotate !== 'none') ||
-                  (css.scale && css.scale !== 'none') || (css.zoom && css.zoom !== 'normal' && +css.zoom !== 1)) {
-                return panel.appendChild(ui.caption('Cannot map handles through a transform or zoom. Use 100% zoom or edit the CSS field.'));
+                  (css.scale && css.scale !== 'none') || (css.translate && css.translate !== 'none') ||
+                  (css.zoom && css.zoom !== 'normal' && +css.zoom !== 1)) {
+                bound.handlesLocked = true;
+                panel.appendChild(ui.caption('Cannot map handles through a transform or zoom. Use the fields below.'));
+                break;
               }
             }
           }

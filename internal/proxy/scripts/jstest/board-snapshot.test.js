@@ -116,6 +116,103 @@ it('counts a container selector that cannot be checked but ignores unrelated rul
   expect((await capture()).redesign.summary).toContain('1 rule inside a container query was not checked');
 });
 
+function handoff(button) {
+  const done = new Promise(resolve=>button.addEventListener('redesign-finished',resolve,{once:true}));
+  button.click();
+  return done;
+}
+
+it.each(['open','refusal','attachment','missing panel','changed','moved'])('keeps Inspect intact on a late %s failure', async mode => {
+  const {w,card,main,B} = boot('One','.card:hover{color:red}');
+  const se = w.__devtool_style_editor, root = w.__devtoolGetMountRoot(), panel = w.__devtool_indicator;
+  await focusInspectRows(w,['filter']);
+  se.open(main);
+  se.editProperty('opacity','0.7');
+  se.setSelection([card]);
+  se.setScope(':hover');
+  se.editProperty('color','blue');
+  panel.addAttachment('element',{selector:'#before'});
+  const before = panel.attachmentList();
+  const forced = w.document.getElementById('__devtool_forced_state').textContent;
+  if (mode==='open') {
+    const open = B.open;
+    vi.spyOn(B,'open').mockImplementation(opts=>{ open(opts); throw Error('Board failed'); });
+  } else if (mode==='refusal') {
+    vi.spyOn(B,'open').mockReturnValue(false);
+  } else if (mode==='missing panel') {
+    vi.spyOn(panel,'addAttachment').mockReturnValue(null);
+  } else if (mode==='attachment') {
+    const add = panel.addAttachment;
+    vi.spyOn(panel,'addAttachment').mockImplementationOnce(add).mockImplementationOnce(()=>{ throw Error('Attachment failed'); });
+  } else {
+    const lookup = w.__devtool_provenance.forElement;
+    vi.spyOn(w.__devtool_provenance,'forElement').mockImplementation(el=>{
+      if (el===main && mode==='changed') se.editProperty('color','green');
+      if (el===main && mode==='moved') main.remove();
+      return lookup(el);
+    });
+  }
+  await handoff(root.querySelector('[data-redesign-property=filter]'));
+  expect.soft(B.isOpen()).toBe(false);
+  expect.soft(se.isOpen()).toBe(true);
+  expect.soft(root.querySelector('[data-layout-notice]')?.textContent).toMatch(/failed|changed during|did not open|unavailable|moved/i);
+  expect.soft(card.getAttribute('data-agnt-force-state')).toBe('hover');
+  expect.soft(w.document.getElementById('__devtool_forced_state').textContent).toBe(forced);
+  expect.soft(panel.attachmentList()).toEqual(before);
+  expect.soft(se.getChanges(main)).toMatchObject([{property:'opacity',current:'0.7'}]);
+  expect(se.getChanges(card)).toMatchObject([{property:'color',scope:':hover',current:mode==='changed'?'green':'blue'}]);
+  if (mode==='moved') w.document.body.appendChild(main);
+  se.undo();
+  expect(se.getChanges(card)).toHaveLength(mode==='changed'?1:0);
+});
+
+it('keeps a pending rule if it loses on every member before handoff', async () => {
+  const {w,card,B,d} = boot('One','.card:hover{opacity:0.3}');
+  await focusInspectRows(w,['opacity']);
+  const se = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
+  se.open(card);
+  se.setScope(':hover');
+  expect(se.applyToRule('opacity','0.7',{confirmedUtility:true})).toMatchObject({ok:true});
+  const members = se.getRuleEdits()[0].memberSnapshots.slice();
+  d.querySelector('style').sheet.insertRule('#card:hover{opacity:0.9}',1);
+  await handoff(root.querySelector('#__devtool-style-redesign-btn'));
+  expect(root.querySelector('[data-layout-notice]')?.textContent).toContain('pending rule');
+  expect(B.isOpen()).toBe(false);
+  expect(se.getState().changesCount).toBe(1);
+  expect(se.getRuleEdits()[0].memberSnapshots).toEqual(members);
+  expect(w.__devtool_indicator.attachmentList()).toEqual([]);
+});
+
+it('clears only Inspect notices on a successful handoff', async () => {
+  const {w,card,B} = boot();
+  await focusInspectRows(w,[]);
+  const se = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
+  se.open(card);
+  se.setScope(':hover:hover');
+  const stale = root.querySelector('[data-agnt-toast=warning]');
+  expect(stale.textContent).toContain('Invalid scope');
+  w.__devtool_toast.info('Unrelated');
+  await handoff(root.querySelector('#__devtool-style-redesign-btn'));
+  expect(B.isOpen()).toBe(true);
+  expect(stale.style.pointerEvents).toBe('none');
+  expect(root.querySelector('[data-agnt-toast=info]').style.pointerEvents).not.toBe('none');
+});
+
+it('keeps complete track numbers in a wrapping CSS field above Open in Redesign', async () => {
+  const {w,card} = boot('One','.card{display:grid;grid-template-columns:16px 1216px 16px}');
+  await focusInspectRows(w,['grid-template-columns']);
+  const se = w.__devtool_style_editor;
+  se.open(card);
+  const button = w.__devtoolGetMountRoot().querySelector('[data-redesign-property=grid-template-columns]');
+  const field = button.previousElementSibling;
+  expect(field.value).toBe('16px 1216px 16px');
+  expect(field.localName).toBe('textarea');
+  expect(field.style.flexBasis).toBe('100%');
+  field.value = '12px 1200px 12px';
+  field.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+  expect(se.getChanges()).toMatchObject([{current:field.value}]);
+});
+
 it('restores the forced preview if an at-rest capture fails', async () => {
   const {w,card,B} = boot('x'.repeat(2001));
   const se = w.__devtool_style_editor;
@@ -125,8 +222,8 @@ it('restores the forced preview if an at-rest capture fails', async () => {
   se.editProperty('opacity','0.6');
   se.setScope(':hover');
   const root = w.__devtoolGetMountRoot();
-  root.querySelector('#__devtool-style-redesign-btn').click();
-  await vi.waitFor(()=>expect(root.querySelector('[data-layout-notice]')?.textContent).toContain('2000 characters'));
+  await handoff(root.querySelector('#__devtool-style-redesign-btn'));
+  expect(root.querySelector('[data-layout-notice]')?.textContent).toContain('2000 characters');
   expect(card.hasAttribute('data-agnt-force-state')).toBe(true);
   expect(B.isOpen()).toBe(false);
   expect(send).not.toHaveBeenCalled();
@@ -148,9 +245,10 @@ it('restores the forced preview when the panel redraws during capture', async ()
     button.remove();
     return result;
   };
-  button.click();
-  await vi.waitFor(() => expect(captured).toBe(false));
-  await vi.waitFor(() => expect(card.hasAttribute('data-agnt-force-state')).toBe(true));
+  await handoff(button);
+  expect(captured).toBe(false);
+  expect(card.hasAttribute('data-agnt-force-state')).toBe(true);
+  expect(root.querySelector('[data-layout-notice]')?.textContent).toContain('changed during capture');
   expect(B.isOpen()).toBe(false);
 });
 
@@ -635,7 +733,8 @@ it('limits only changed CSS to Inspect scope and qualifies capture evidence', as
   p.tag = 'h2';
   expect(message()).toContain('Changes to text, attributes and structure are not limited');
   expect(message().split('\n')[0]).toBe('Redesign "#card" on "/page": 1 changed node (1 text, 1 attribute, 1 structure, 1 style; a node can count twice).');
-  expect(message()).toContain('computed at capture; no declaration found on this element');
+  expect(message().match(/computed at capture\*/g)).toHaveLength(2);
+  expect(message().match(/no declaration found on this element/g)).toHaveLength(1);
   for (const ref of ['inline','incomplete cascade','uncertain specificity','unknown']) {
     prov.sources.color = ref;
     expect(message()).toContain('computed at capture: "red"');
@@ -2080,6 +2179,23 @@ it('labels Layers with own text and image controls with Alt text', async () => {
   expect(root.querySelector('[aria-label=color]').closest('details').open).toBe(false);
 });
 
+it('lists a bolded word with its text layer and keeps the markup and authored siblings', async () => {
+  const {w,d,B,root} = await editingBoard('<p>Buy it now</p><span>Keep me</span>');
+  const focused = new Promise(resolve => root.addEventListener('focusin', e=>resolve(e.target),{once:true}));
+  root.querySelector('p span').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+  const field = await focused;
+  const range = d.createRange(), text = field.querySelector('span').firstChild;
+  range.setStart(text,4);
+  range.setEnd(text,6);
+  root.getSelection = () => ({rangeCount:1,getRangeAt:()=>range});
+  root.querySelector('[aria-label=Bold]').click();
+  root.querySelector('[aria-label="Finish editing"]').click();
+  const doc = B.current();
+  expect(B.toHTML(doc)).toMatch(/<strong[^>]*>.*it.*<\/strong>/);
+  expect(B.redesignDiff(doc).changes).toEqual([{id:'s2',content:{old:'Buy it now',new:'Buy <strong>it</strong> now'}}]);
+  expect([...root.querySelectorAll('.tree > div')].map(row=>row.textContent)).toEqual(['article','p · Buy it now','span · Keep me']);
+});
+
 it('refreshes the folded layer label at word boundaries after editing text', async () => {
   const {root,start,key} = await editingBoard('<p>First step</p>');
   const field = await start('p span');
@@ -2197,14 +2313,14 @@ it.each([
   await focusInspectRows(w,['filter']);
   for (const name of ['board-inspect','board-tools','effects']) rt.runScript('style-editor-ext-'+name);
   const se = w.__devtool_style_editor;
-  const send = vi.spyOn(w.__devtool_indicator,'addAttachment').mockImplementation(()=>{});
+  const send = vi.spyOn(w.__devtool_indicator,'addAttachment');
   const capture = vi.spyOn(api['board-snapshot'],'capture');
   se.open(card);
   se.editProperty('opacity','0.6');
   se.setScope(scope);
   expect(se.editScopeLabel()).toBe(scope);
-  w.__devtoolGetMountRoot().querySelector('[data-redesign-property=filter]').click();
-  await vi.waitFor(()=>expect(B.isOpen(),w.__devtoolGetMountRoot().querySelector('[data-layout-notice]')?.textContent).toBe(true));
+  await handoff(w.__devtoolGetMountRoot().querySelector('[data-redesign-property=filter]'));
+  expect(B.isOpen(),w.__devtoolGetMountRoot().querySelector('[data-layout-notice]')?.textContent).toBe(true);
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.invocationCallOrder[0]).toBeGreaterThan(capture.mock.invocationCallOrder[0]);
   expect(B.where().breakpoint).toBe(bp);

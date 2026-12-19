@@ -765,7 +765,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       if (target.namespaceURI !== 'http://www.w3.org/1999/xhtml' || target.getClientRects().length > 1) {
         return fallback('Read-only clip path. Handles need a single HTML border box.');
       }
-      for (var node = target; node; node = node.parentElement) {
+      for (var node = host.canvas ? null : target; node; node = node.parentElement) {
         var style = getComputedStyle(node);
         if ([style.transform,style.rotate,style.scale,style.translate].some(function(v) { return v && v !== 'none'; }) ||
             (style.zoom && style.zoom !== 'normal' && +style.zoom !== 1)) {
@@ -903,7 +903,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       commit(next);
     }
     function pathFields() {
-      body.appendChild(ui.caption('Drag anchors or controls. Shift snaps to pixels or 15°. Alt-click a segment to insert a line point. Delete removes a focused anchor.'));
+      if (!host.handlesLocked) body.appendChild(ui.caption('Drag anchors or controls. Shift snaps to pixels or 15°. Alt-click a segment to insert a line point. Delete removes a focused anchor.'));
       body.appendChild(ui.segmented(['nonzero','evenodd'],model.rule || 'nonzero',function(rule) {
         var next = copy(model);
         next.rule = rule;
@@ -1044,6 +1044,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function redraw() { if (!cancel) draw(model); }
     function draw(m) {
+      if (host.handlesLocked) return;
       var b = box(), p = pixels(m, b), c = host.TOKENS.colors.primary;
       var focused = layer.getRootNode().activeElement;
       var key = focused && focused.getAttribute('data-clip-handle');
@@ -1224,7 +1225,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         if (active) choice.style.background = '#eef2ff';
       });
       if (model.type === 'polygon') {
-        body.appendChild(ui.caption('Drag points on the board. Alt-click an edge to insert a point. Delete removes the focused point.'));
+        if (!host.handlesLocked) body.appendChild(ui.caption('Drag points on the board. Alt-click an edge to insert a point. Delete removes the focused point.'));
         var fill = row();
         fill.appendChild(ui.caption('Fill rule'));
         fill.appendChild(ui.segmented(['nonzero', 'evenodd'], model.rule || 'nonzero', function(rule) {
@@ -1264,7 +1265,9 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     pop._closeMenu = function() { close(true); };
     anchor.setAttribute('aria-expanded', 'true');
     panel.appendChild(pop);
-    (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(layer);
+    if (!host.handlesLocked) {
+      (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(layer);
+    }
     if (!host.overlayRoot) document.addEventListener('mousedown', outside, true);
     document.addEventListener('scroll', redraw, true);
     window.addEventListener('resize', redraw);

@@ -11,6 +11,52 @@ afterEach(() => {
   rt.close();
 });
 
+it.each([
+  ['clip-path','circle(40% at 50% 50%)','[data-clip-field="Radius X"]','transform'],
+  ['clip-path','path("M 0 0 L 30 20 Z")','[data-clip-editor] input','zoom'],
+  ['grid-template-columns','100px 100px','[data-grid-track-row]','transform'],
+  ['grid-template-areas','"a b"','[data-area-edge]','zoom'],
+  ['grid-column','1 / 2','[aria-label=Start]','transform']
+])('keeps %s fields for %s with only canvas handles disabled', async (prop,value,field,lock) => {
+  const {w,B,open,capture} = await fixture('#card{display:grid;grid-template-columns:100px 100px;grid-template-rows:100px}' +
+    (prop==='grid-column'?'p':'#card')+'{'+prop+':'+value+'}');
+  for (const name of ['clip','grid-place','grid-areas']) rt.runScript('style-editor-ext-'+name);
+  const doc = await capture();
+  const {root,get,edit,tool,props} = await open(doc);
+  if (prop==='grid-column') await props(()=>B.select(doc.root.children[0].id));
+  const ready = new Promise(resolve=>root.addEventListener('board-tools-ready',resolve,{once:true}));
+  get('[data-board-tools]').open = true;
+  await ready;
+  const card = get('article[data-b]');
+  // jsdom gives the canvas zero area. Cropping would hide even unlocked handles.
+  Object.defineProperties(w.HTMLElement.prototype,{clientWidth:{get:()=>310},clientHeight:{get:()=>140}});
+  w.Element.prototype.getBoundingClientRect = () => new w.DOMRect(10,20,310,140);
+  card.getClientRects = () => [card.getBoundingClientRect()];
+  Object.assign(card.style,doc.root.style);
+  // jsdom caches computed styles inside a shadow tree.
+  const computed = w.getComputedStyle.bind(w);
+  w.getComputedStyle = node => node===card ? card.style : computed(node);
+  card.style[lock] = lock==='zoom'?'1.5':'rotate(10deg)';
+  if (prop==='grid-column') Object.assign(card.firstElementChild.style,{gridColumn:value,gridRow:'auto'});
+  await tool(()=>get('[data-board-tool="'+prop+'"]').click());
+  expect(get('[data-board-editor]').textContent).toContain('Cannot map handles');
+  expect(root.querySelector('[data-grid-overlay],[data-clip-overlay]')).toBeNull();
+  expect(get(field).disabled).not.toBe(true);
+  if (prop.startsWith('grid-template')) {
+    card.style[lock] = lock==='zoom'?'1':'none';
+    await tool(()=>get('[data-board-tool="'+prop+'"]').click());
+    expect(get('[data-board-editor]').textContent).not.toContain('Cannot map handles');
+    expect(root.querySelector('[data-grid-overlay]'),get('[data-board-overlays]').outerHTML).toBeTruthy();
+  }
+  if (value.startsWith('circle')) {
+    await tool(()=>edit(field,'35%'));
+    expect(B.current().root.style.clipPath).toContain('35%');
+    get('article[data-b]').style.transform = 'rotate(10deg)';
+    await tool(()=>get('[data-board-tool=color]').click());
+    expect(get('[data-board-editor]').textContent).not.toContain('Cannot map handles');
+  }
+});
+
 async function fixture(css = '', html = '<p>Child</p>') {
   rt = loadModules(modules, {
     scripts,

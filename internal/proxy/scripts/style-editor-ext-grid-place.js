@@ -637,6 +637,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     }
 
     function draw() {
+      // Without mapped pixels only explicit lines can supply a position.
+      if (host.handlesLocked) { geo = []; return; }
       var rect = canvasRect(parent), item = canvasRect(el);
       var all = others.map(function(s) { return s.box; }).concat([box]);
       geo = ctx.axes.map(function(a) { return geometry(parent, a, all); });

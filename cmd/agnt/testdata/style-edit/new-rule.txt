@@ -1,4 +1,5 @@
 style-new-rule: .card.featured (matches 2 elements; the user chose this selector)
+  note: 2 cross-origin stylesheets could not be read. Their declarations are unverified.
   scope: @media (min-width: 768px)
   add: padding: 20px
     unverified on: #c1 (could not confirm which declaration wins)

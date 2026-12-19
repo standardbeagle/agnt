@@ -84,7 +84,9 @@
     hide: forward('hide'),
     toggle: forward('toggle'),
     togglePanel: forward('togglePanel'),
-    addAttachment: forward('addAttachment'),
+    // Inspect needs the id to roll back a partial Redesign handoff.
+    addAttachment: resultOf('addAttachment'),
+    removeAttachment: forward('removeAttachment'),
     showMicroToast: forward('showMicroToast'),
     logHistoryEvent: forward('logHistoryEvent'),
     setMessage: forward('setMessage'),
