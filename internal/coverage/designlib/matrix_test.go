@@ -111,3 +111,20 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	}
 	require.Equal(t, "keyboard focus + disabled", matrixState(NewAssignment("self.keyboard-focus=on", "self.pseudo.disabled=on")))
 }
+
+func TestStates_MatrixBaseContrastBadge(t *testing.T) {
+	base := graphEvidence()
+	base.Measurement = &StateMeasurement{Width: 40, Height: 22, ContrastReason: "no single direct text node"}
+	g := NewStateGraph()
+	g.Add(base)
+	component := Component{Family: base.Example.Family, Variants: []Variant{{FP: base.Example.BaseFP, Contrast: 2.66}}}
+	s := &Summary{Pages: 1, Graph: g, Components: []Component{component}}
+	html, err := RenderView(s, "Test", "nonce")
+	require.NoError(t, err)
+	require.NotContains(t, string(html), "fails AA")
+	base.Measurement.ContrastReason = ""
+	base.Measurement.SetContrast("#000000", "#ffffff", 14, 400)
+	html, err = RenderView(s, "Test", "nonce")
+	require.NoError(t, err)
+	require.Contains(t, string(html), "AA 21:1")
+}

@@ -1446,6 +1446,29 @@ func TestStates_SealRefusalScopedToContext(t *testing.T) {
 	}
 }
 
+func TestStates_ToggleCoverage(t *testing.T) {
+	const css = `
+ .toggle{position:relative;width:40px;height:22px;border:0;border-radius:999px;background:#cfd5df}
+ .toggle::after,.toggle span::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:white}
+ .toggle:has(span)::after{content:none}
+ .toggle:hover{background:blue}
+ #veil::after{content:"";position:fixed;inset:0;z-index:10;background:black;pointer-events:none}
+ `
+	for _, tc := range []struct{ name, child, sibling, want string }{
+		{"knob", "", "", "pure"},
+		{"nested knob", "<span></span>", "", "pure"},
+		{"overlay", "", "<div id=veil></div>", "not_rendered: covered by #veil"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `<button class="toggle" id="save" role="switch" aria-checked="false">` + tc.child + "</button>" + tc.sibling
+			g := renderSite(t, css, body, nil).crawl(t)
+			for _, e := range []designlib.Evidence{renderFind(t, g), renderFind(t, g, "self.pseudo.hover=on")} {
+				require.Equal(t, tc.want, e.Render, e.Diagnostics)
+			}
+		})
+	}
+}
+
 func TestStates_R4Paint(t *testing.T) {
 	f := renderSite(t, `
  .btn.is-big{transform:scale(2);box-shadow:20px 0 20px red}
@@ -1759,7 +1782,9 @@ func TestStates_RefusedBaseStyle(t *testing.T) {
 		if filter.Load() {
 			style = "filter:blur(2px)"
 		}
-		fmt.Fprintf(w, `<!doctype html><style>body{margin:0}.btn.is-show{margin:100px}</style><button class=btn style="%s">Save</button>`, style)
+		// Document edges clamp the screenshot. An ancestor clip actually
+		// prevents capturing the base's padding, but leaves .is-show room.
+		fmt.Fprintf(w, `<!doctype html><style>div{overflow:hidden;padding:4px}.btn.is-show{margin:100px}</style><div><button class=btn style="%s">Save</button></div>`, style)
 	}))
 	t.Cleanup(site.Close)
 	f := renderProxy(t, site)

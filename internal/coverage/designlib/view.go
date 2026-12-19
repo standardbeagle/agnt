@@ -294,6 +294,18 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 		css.rule(cls, decl("box-shadow", t.Value, safeVal))
 		d.Shadows = append(d.Shadows, viewLen{Token: t, Class: cls})
 	}
+	// Prefer the rendered base to the style-only estimate. A textless
+	// control can have opaque foreground and background colours but no
+	// text contrast to grade.
+	type variantKey struct{ family, fp string }
+	baseContrast := map[variantKey]float64{}
+	if s.Graph != nil {
+		for _, e := range s.Graph.Evidence {
+			if len(e.Assignment) == 0 && s.Graph.Eligible(e) {
+				baseContrast[variantKey{e.Example.Family, e.Example.BaseFP}] = e.Measurement.Ratio
+			}
+		}
+	}
 	for ci, c := range s.Components {
 		vc := viewComponent{Component: c}
 		if len(c.Variants) > 1 {
@@ -313,11 +325,17 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			if v.Shot {
 				vv.ShotURL = ShotsPath + v.FP + ".png"
 			}
+			ratio, measured := baseContrast[variantKey{c.Family, v.FP}]
+			if measured {
+				vv.Contrast = math.Round(ratio*100) / 100
+			} else {
+				ratio = v.Contrast
+			}
 			switch {
-			case v.Contrast == 0:
-			case v.Contrast >= 4.5:
+			case ratio == 0:
+			case ratio >= 4.5:
 				vv.AA = "AA"
-			case v.Contrast >= 3:
+			case ratio >= 3:
 				vv.AA = "AA large only"
 			default:
 				vv.AA = "fails AA"
@@ -488,7 +506,7 @@ h2{font-size:20px;margin:0 0 4px}
 .kv{display:grid;grid-template-columns:78px 1fr;gap:2px 8px;font-size:12px}
 .kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
 .dot{display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin-right:4px}
-.aa{font-size:11px;font-weight:600;border-radius:999px;padding:1px 7px}
+.aa{display:inline-block;white-space:nowrap;font-size:11px;font-weight:600;border-radius:999px;padding:1px 7px}
 .aa.ok{color:var(--ok);background:var(--okbg)}.aa.no{color:var(--bad);background:var(--badbg)}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}

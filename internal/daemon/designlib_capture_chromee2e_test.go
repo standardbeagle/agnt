@@ -36,7 +36,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, family)
-	kinds := findingKinds(t, g)
+	checkKilnKinds(t, g, false)
 	scope := protocol.DirectoryFilter{Directory: f.dir}
 	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": family})
 	require.NoError(t, err)
@@ -86,8 +86,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(out, "11-states-after-fix.json"), data, 0644))
 	captureKiln(t, f.base+designlib.ViewPath, out, family, "")
-	require.Equal(t, []string{"contrast", "declaration_no_effect", "declaration_no_effect", "no_match", "no_visible_focus", "target_size"}, kinds)
-	require.Equal(t, []string{"contrast", "declaration_no_effect", "declaration_no_effect", "no_match", "target_size"}, findingKinds(t, repaired))
+	checkKilnKinds(t, repaired, true)
 	require.Len(t, repaired.Reviews[family], 1)
 	require.Equal(t, "resolved", repaired.Reviews[family][0].Status)
 }
@@ -125,7 +124,10 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
                 window.scrollTo(0, window.scrollY + target.getBoundingClientRect().top - 72);
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             })()`, sel), nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
-			chromedp.CaptureScreenshot(&frame), chromedp.FullScreenshot(&full, 100))
+			chromedp.CaptureScreenshot(&frame),
+			// Reset sticky headers and navigation before the full-page shot.
+			chromedp.Evaluate("window.scrollTo(0,0)", nil),
+			chromedp.FullScreenshot(&full, 100))
 		require.NoError(t, os.WriteFile(filepath.Join(out, "viewport", name+".png"), frame, 0644))
 		require.NoError(t, os.WriteFile(filepath.Join(out, name+".png"), full, 0644))
 	}

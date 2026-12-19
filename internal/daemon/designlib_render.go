@@ -108,6 +108,7 @@ type renderPage struct {
 	baseline, sheetDigest      string
 	style                      designlib.Style
 	sheetsChanged              atomic.Bool
+	pseudoOwners               sync.Map // pseudo-element frontend ID -> originating element ID
 	sheetOwners                sync.Map // css.StyleSheetID -> sheetOwner
 	boundSheets                map[css.StyleSheetID]bool
 	activeSheets               map[css.StyleSheetID]bool // accessed only by the serial CDP listener
@@ -117,8 +118,31 @@ type renderPage struct {
 	request, resource, console atomic.Bool
 }
 
+// Blink exposes generated content as separate hit targets with no ordinary
+// DOM parent in JavaScript. Index only these edges in the existing snapshot.
+// State changes can create or remove pseudo-elements after prepare.
+func (p *renderPage) indexPseudos(n *cdp.Node) {
+	if n == nil {
+		return
+	}
+	for _, pseudo := range n.PseudoElements {
+		p.pseudoOwners.Store(pseudo.NodeID, n.NodeID)
+	}
+	for _, child := range n.Children {
+		p.indexPseudos(child)
+	}
+	for _, shadow := range n.ShadowRoots {
+		p.indexPseudos(shadow)
+	}
+	p.indexPseudos(n.ContentDocument)
+}
+
 func (p *renderPage) listen(event any) {
 	switch e := event.(type) {
+	case *dom.EventPseudoElementAdded:
+		p.pseudoOwners.Store(e.PseudoElement.NodeID, e.ParentID)
+	case *dom.EventPseudoElementRemoved:
+		p.pseudoOwners.Delete(e.PseudoElementID)
 	case *css.EventStyleSheetAdded:
 		if p.activeSheets == nil {
 			p.activeSheets = make(map[css.StyleSheetID]bool)
@@ -390,9 +414,11 @@ func (p *renderPage) prepare(b Bundle) error {
 	}
 	// Bind the content document to this DOM session before requesting
 	// frontend IDs for JS objects from its isolated world.
-	if _, err = dom.GetDocument().WithDepth(-1).WithPierce(true).Do(p.ctx); err != nil {
+	doc, err := dom.GetDocument().WithDepth(-1).WithPierce(true).Do(p.ctx)
+	if err != nil {
 		return err
 	}
+	p.indexPseudos(doc)
 	p.node, err = p.nodeID("renderState.element")
 	if err != nil {
 		return err

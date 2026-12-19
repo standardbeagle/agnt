@@ -501,7 +501,7 @@ func (p *renderPage) coverage(box renderBox) string {
 		if !xok || !yok {
 			return "hit test unavailable"
 		}
-		id, frame, _, err := dom.GetNodeForLocation(x, y).WithIgnorePointerEventsNone(true).Do(p.ctx)
+		id, frame, node, err := dom.GetNodeForLocation(x, y).WithIgnorePointerEventsNone(true).Do(p.ctx)
 		if err != nil || id == 0 {
 			return "hit test unavailable"
 		}
@@ -512,7 +512,13 @@ func (p *renderPage) coverage(box renderBox) string {
 			continue
 		}
 		seen[id] = true
-		hit, err := dom.ResolveNode().WithBackendNodeID(id).WithExecutionContextID(p.world.id).WithObjectGroup(group).Do(p.ctx)
+		resolve := dom.ResolveNode().WithExecutionContextID(p.world.id).WithObjectGroup(group)
+		if owner, ok := p.pseudoOwners.Load(node); ok && node != 0 {
+			resolve = resolve.WithNodeID(owner.(cdp.NodeID))
+		} else {
+			resolve = resolve.WithBackendNodeID(id)
+		}
+		hit, err := resolve.Do(p.ctx)
 		if err != nil || hit == nil || hit.ObjectID == "" {
 			return "hit test unavailable"
 		}

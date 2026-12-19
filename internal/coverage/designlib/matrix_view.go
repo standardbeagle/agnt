@@ -72,7 +72,8 @@ const matrixHTML = `
 {{range .Assignment}}<div><code>{{.}}</code></div>{{end}}
 {{with .CapturedStyle}}<p>Captured style · {{.Color}} on {{.BG}} · {{.Border}} · {{.Font}} · {{.Padding}} · {{.Radius}} · {{.Shadow}} · {{.BGImage}}</p>{{end}}
 {{with .Witness}}<p>Witness <code>{{.Selector}}</code></p>{{end}}
-<h3>Matched rules</h3>{{range .MatchedRules}}<div><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> [{{.Index}}] <span class="dim" title="{{.SourceFile}}">{{.Location}}</span> {{.PseudoElement}}{{if .Source}} <code>{{.Source}}</code>{{end}}</div>{{else}}None recorded{{end}}
+<h3>Matched rules</h3>{{range .MatchedRules}}<details><summary><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> <span class="dim" title="{{.SourceFile}}">{{.Location}}</span> {{.PseudoElement}}</summary>
+Selector index {{.Index}}{{if .Source}} · Authored rule <code>{{.Source}}</code>{{end}}</details>{{else}}None recorded{{end}}
 <h3>Longhand changes from base</h3>{{range .Diff}}<div><code>{{.}}</code></div>{{else}}No comparable measurement{{end}}
 {{with .Measurement}}<p>{{printf "%.1f" .Width}} × {{printf "%.1f" .Height}} CSS px · contrast {{if .Ratio}}{{printf "%.2f" .Ratio}}:1 ({{.Foreground}} on {{.Background}}){{else}}undetermined{{with .ContrastReason}} · {{.}}{{end}}{{end}}</p>
 {{range .Missing}}<p>{{.}}</p>{{end}}{{range .Removals}}<div>Removal · {{.Rule}} · {{.Declaration}} · {{.Render}}{{if .Unchanged}} · unchanged{{end}}</div>{{end}}{{end}}
@@ -141,7 +142,7 @@ body:has(#matrix) .top{background:Canvas;flex-wrap:wrap;gap:4px 16px}
 .mx-rechecked{display:grid;grid-template-columns:repeat(auto-fit,minmax(164px,1fr));gap:12px;margin:8px 0;font-size:13px}
 .mx-frame{display:grid;place-items:center;min-height:72px;background:light-dark(#f0f1f5,#545762);padding:4px;border-radius:6px;width:100%}
 .mx-shot{position:relative;display:block;overflow:hidden;width:100%;max-width:178px;border-radius:3px}
-.mx-shot:after{content:"";position:absolute;box-shadow:0 0 0 2000px light-dark(rgb(213 217 226 / 76%),rgb(66 69 80 / 70%));pointer-events:none}
+.mx-shot:after{content:"";position:absolute;box-shadow:0 0 0 2000px light-dark(rgb(213 217 226 / 94%),rgb(66 69 80 / 92%));pointer-events:none}
 #matrix .mx-shot img{width:100%;height:auto;max-height:none}
 .mx-pair figure{grid-template-rows:auto 1fr}
 #matrix .mx-row{display:grid;grid-template-columns:1.3fr 194px 1fr 1fr 1fr;gap:16px;align-items:center;min-width:0}

@@ -751,7 +751,7 @@ func (v *designVisitor) extractStates(ctx context.Context, obs designlib.PageObs
 	}
 	p.Sheets.Refs, p.Sheets.RefsCut = sheets.Refs, sheets.RefsCut
 	if v.measureBaselines {
-		v.locatePrerequisites(ctx, p, headers, world)
+		v.locatePrerequisites(ctx, p, headers, world, obs.URL)
 	}
 	if n := boundStoredStates(p); n > 0 {
 		v.stateNote(obs.URL, fmt.Errorf("enriched CSS state reading exceeds budget (%d bytes)", n))
@@ -837,11 +837,10 @@ func (v *designVisitor) evaluateStates(ctx context.Context, world stateWorld, sc
 // Unmatched selectors never appear in getMatchedStylesForNode. Use the
 // live CSSOM declaration and only report a line for a unique authored
 // selector in an unambiguous sheet, within the same bounded read budget.
-func (v *designVisitor) locatePrerequisites(ctx context.Context, p *designlib.StatesPage, h *stateSheets, world stateWorld) {
+func (v *designVisitor) locatePrerequisites(ctx context.Context, p *designlib.StatesPage, h *stateSheets, world stateWorld, path string) {
 	byURL, _ := h.snapshot(world.frame)
-	cache := map[string]string{}
-	budget := stateReadBudget{retain: maxSheetText, work: maxSheetText}
-	scans := 64
+	pending := map[string][]*designlib.StateWitness{}
+	var urls []string
 	for _, variant := range p.Variants {
 		for i := range variant.Records {
 			w := &variant.Records[i].StateWitness
@@ -850,26 +849,35 @@ func (v *designVisitor) locatePrerequisites(ctx context.Context, p *designlib.St
 			}
 			raw := w.Source
 			w.Source = sourceFile(raw)
-			if scans <= 0 || w.Selector == "" || len(byURL[raw]) != 1 {
+			if len(urls) >= 64 || w.Selector == "" || len(byURL[raw]) != 1 {
 				continue
 			}
-			scans--
-			text, seen := cache[raw]
-			if !seen {
-				err := cdp.Run(ctx, cdp.ActionFunc(func(c context.Context) error {
-					var err error
-					text, err = readStateSheet(byURL[raw], &budget, func(id css.StyleSheetID) (string, error) { return css.GetStyleSheetText(id).Do(c) })
-					return err
-				}))
-				if err != nil {
-					text = ""
-				}
-				cache[raw] = text
-			}
-			before, after, ok := strings.Cut(text, w.Selector)
-			if ok && !strings.Contains(after, w.Selector) && strings.HasPrefix(strings.TrimSpace(after), "{") {
-				w.Line = int64(strings.Count(before, "\n") + 1)
-			}
+			urls = append(urls, raw)
+			pending[raw] = append(pending[raw], w)
 		}
 	}
+	if len(urls) == 0 {
+		return
+	}
+	// readStateSheets deduplicates URLs and charges the shared budget in
+	// header order. Missing source text leaves the optional line unset.
+	err := cdp.Run(ctx, cdp.ActionFunc(func(c context.Context) error {
+		budget := stateReadBudget{retain: maxSheetText, work: maxSheetText}
+		readStateSheets(urls, byURL, &budget, func(id css.StyleSheetID) (string, error) {
+			return css.GetStyleSheetText(id).Do(c)
+		}, func(href, text string, err error, _ func(string)) {
+			if err != nil {
+				v.stateNote(path, err)
+				return
+			}
+			for _, w := range pending[href] {
+				before, after, ok := strings.Cut(text, w.Selector)
+				if ok && !strings.Contains(after, w.Selector) && strings.HasPrefix(strings.TrimSpace(after), "{") {
+					w.Line = int64(strings.Count(before, "\n") + 1)
+				}
+			}
+		})
+		return nil
+	}))
+	v.stateNote(path, err)
 }

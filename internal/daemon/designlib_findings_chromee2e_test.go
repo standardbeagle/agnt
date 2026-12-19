@@ -68,6 +68,19 @@ func kilnSite(t *testing.T) (renderFixture, *atomic.Bool) {
 	return fixture, &fixed
 }
 
+func checkKilnKinds(t *testing.T, g *designlib.StateGraph, repaired bool) {
+	t.Helper()
+	want := []string{"contrast", "declaration_no_effect", "declaration_no_effect", "no_match", "target_size"}
+	if repaired {
+		// The focus-visible rule shares the keyboard probe, freeing one
+		// of the 64 button slots for a declaration removal on the link.
+		want = append(want, "declaration_no_effect")
+	} else {
+		want = append(want, "no_visible_focus")
+	}
+	require.ElementsMatch(t, want, findingKinds(t, g))
+}
+
 func TestFinding_KilnRealFindings(t *testing.T) {
 	fixture, fixed := kilnSite(t)
 	var previousFocus, persistentContrast string
@@ -77,17 +90,21 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 		require.Equal(t, [][]string{{"btn--ghost", "btn--danger", "btn--link"}, {"btn--sm", "btn--lg"}, {"badge--ok", "badge--warn"}}, fixture.store.States().Exclusive)
 		require.Equal(t, 3, fixture.store.Summary().Pages)
 		t.Logf("fixed=%t %s", repair, g.StateGap())
-		want := []string{"contrast", "declaration_no_effect", "declaration_no_effect", "no_match"}
-		if !repair {
-			want = append(want, "no_visible_focus")
-		}
-		require.Equal(t, append(want, "target_size"), findingKinds(t, g))
+		checkKilnKinds(t, g, repair)
 		for id, counts := range g.Skipped {
 			require.Zero(t, counts.Checks.FindingsCut)
 			records, _ := g.FamilyEvidence(id)
 			for _, finding := range g.Findings[id] {
 				switch finding.Kind {
 				case "declaration_no_effect":
+					if finding.Rule == ".btn:hover" {
+						require.True(t, repair)
+						require.Equal(t, 1, counts.Checks.Removals)
+						require.Equal(t, "background:var(--brand-dark)", finding.Declaration)
+						require.Contains(t, finding.AlsoSetBy, ".btn--link:hover")
+						require.True(t, kilnMatches(records[finding.Evidence[0]], ".btn--link:hover"))
+						continue
+					}
 					require.Equal(t, ".nav__link:hover", finding.Rule)
 					require.True(t, kilnMatches(records[finding.Evidence[0]], ".nav__link:hover"))
 					// The removal experiment retains the authored competing selector.
@@ -393,9 +410,6 @@ func TestFinding_ContrastPaint(t *testing.T) {
 	require.Positive(t, base.Measurement.Ratio)
 	for _, value := range []string{"alpha", "opacity", "blend", "image", "backdrop", "pseudo", "large"} {
 		e := renderFind(t, g, "self.attr.data-look=="+value)
-		if value == "pseudo" && strings.HasPrefix(e.Render, "not_rendered: covered by ") {
-			continue
-		}
 		require.Equal(t, "pure", e.Render, value)
 		require.NotNil(t, e.Measurement)
 		if value == "large" {
