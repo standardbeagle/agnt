@@ -11,6 +11,7 @@ Current, maintained references for specific subsystems:
 
 | Doc | Topic |
 |-----|-------|
+| [send-to-figma.md](send-to-figma.md) | User guide: send one component to Figma as editable layers |
 | [mcp-tools.md](mcp-tools.md) | MCP tool catalog, per-tool params, output formats, `__devtool` API, `agnt monitor` |
 | [configuration.md](configuration.md) | `.agnt.kdl` config: port-conflict, autostart ordering, alert push, incident keys, URL tracking, public feedback + `AGNT_PUBLIC_ADDR` |
 | [remote-ssh.md](remote-ssh.md) | Remote sessions: quick start, reconnect, forwarding, bootstrap, push, troubleshooting |

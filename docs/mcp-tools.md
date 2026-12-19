@@ -385,6 +385,8 @@ CSP/SSRF caveats apply. See [public-walkthroughs.md §6](public-walkthroughs.md)
 
 ## figma_export Tool
 
+User guide: [send-to-figma.md](send-to-figma.md).
+
 Start in **Inspect > Design > Send to Figma**. Review the snapshot, enter
 a Figma Design file link and give the request to your AI. Each send creates
 a new directory under `.agnt/figma/<slug>/`. It contains the snapshot,
@@ -400,7 +402,7 @@ Writing requires a Full seat on a paid plan and edit access.
 | `status` | `slug` | State, recorded steps and limit count |
 | `next` | `slug` | Instructions for one `use_figma` or `upload_assets` call, or the finished frame link and limits |
 | `record` | `slug`, `step`, `result` | Accepts the exact returned string or the upload response bodies in order |
-| `discard` | `slug` | Cleanup script for an unfinished export. Run it through `use_figma` and record the result |
+| `discard` | `slug` | Cleanup script for an unfinished export. Run it through `use_figma` and record the result. An export that turns out to be finished is kept, and `next` continues it |
 
 Repeat `next` and `record` until done. Send code verbatim. If a result is
 lost, ask for the same step again. Leave staging layers alone until finish.

@@ -255,9 +255,8 @@ names it. There is no "the file that happens to be open".
 
 **The hand-back is an agnt tool call.** After each `use_figma` call the AI
 passes the runner's JSON result to agnt (`figma_export {action: "record",
-slug, chunk, result}`; the tool's name and home are § 11, Q7). agnt validates
-it (every plan node in the chunk is present, ids are well formed, the chunk
-number is the next expected one) before it writes `map.json`. A result agnt
+slug, step, result}`). agnt validates it (every plan node in the step is
+present, ids are well formed, the step is the next expected one) before it writes `map.json`. A result agnt
 does not receive is recovered from Figma, not guessed (§ 3).
 
 **Copying is checked.** The AI has to repeat each script and each result, and
@@ -276,15 +275,15 @@ the snapshot after a designer has renamed, moved and restyled it.
 **Correspondence records, not a one-to-one map.** The mapping in § 5 does not
 always give one Figma node per DOM element: inline runs merge into one text
 node, margins and outlines can add wrapper frames, pseudo-elements add
-generated layers, and a rasterised subtree is one image. So `map.json` holds
+generated layers, and a control or embedded view is one empty box. So `map.json` holds
 one record per created Figma node:
 
 | Field | Meaning |
 |---|---|
 | `figmaNodeId`, `fileKey`, `exportId`, `snapshotHash` | Where, and from which snapshot |
 | `planNodeId` | The plan node that created it |
-| `role` | `direct` (one element), `merged-text` (one text node for several inline elements), `wrapper` (a frame added for a margin or outline; it has no element of its own), `generated` (`::before`/`::after`), `vector` (the frame `createNodeFromSvg` returns; its child vectors are not tracked one by one), `rasterised` (an image standing in for a subtree) |
-| `snapshotNodes` | The snapshot node ids it stands for: one for `direct`, `wrapper` and `generated`; several for `merged-text` (each with its character range) and `rasterised` |
+| `role` | `direct` (one element), `merged-text` (one text node for several inline elements), `wrapper` (a frame added for a margin or outline; it has no element of its own), `generated` (`::before`/`::after`), `vector` (the frame `createNodeFromSvg` returns; its child vectors are not tracked one by one), `placeholder` (a grey box standing in for a control or embedded view) |
+| `snapshotNodes` | The snapshot node ids it stands for: one for `direct`, `wrapper` and `generated`; several for `merged-text` (each with its character range) |
 | `inverse` | Per Figma property agnt wrote, how an edit translates back: the CSS properties and **declaration ids** it came from, the transform (for example "`itemSpacing` = the equal `margin-top` of children 2–4"), and `exact`, `ambiguous` or `none` |
 
 The diff reads each role differently (§ 7):
@@ -295,7 +294,7 @@ The diff reads each role differently (§ 7):
 - a `generated` edit is a change to the pseudo-element's rule;
 - a `vector` node reports size, fill and stroke changes on the whole icon, or
   "vector paths edited";
-- a `rasterised` node reports "replaced" or "unchanged", by image hash.
+- a `placeholder` node reports "replaced" or "unchanged".
 
 **Only exact inverses become code-change requests.** An `ambiguous` inverse
 (an `itemSpacing` that came from equal margins on three children, where the
@@ -340,7 +339,9 @@ Phases 2 and 3.
 
 **Discard.** `figma_export {action: "discard", slug}` removes an export that
 was **not finished**: one `use_figma` call deletes the staging frame, the
-notes frame and the collection that carry its mark. A finished export may
+notes frame and the collection that carry its mark. It finds the page from the
+notes frame, not from the link. If the last step did finish and only its result
+was lost, nothing is removed and the export goes back to that step. A finished export may
 hold a designer's work, so agnt does not delete it; the user does, in Figma.
 
 **Which snapshot.** Every export and every read-back names the snapshot hash
@@ -403,7 +404,7 @@ Each row is one of three tiers:
   the structure differs (a value is frozen, or a wrapper was added); a limit
   entry says how;
 - **does not map**: a limit entry, and the nearest honest rendering (for
-  example a rasterised image), labelled as such.
+  example a grey box), labelled as such.
 
 "Maps" describes the rendering. Whether an edit translates back exactly is a
 separate field, the **inverse** (§ 3): exact only when the winning declaration
@@ -425,19 +426,18 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
   references resolved first), each `<img>` a RECTANGLE with an IMAGE fill from
   an uploaded asset. A rectangle, not a frame, because an `<img>` has no
   children; with a frame, an `<img>` and a `background-image` gave the same
-  tree (Phase 0 twins). An SVG too large for a chunk is uploaded as an image and
-  loses vector editing (listed).
-- **Names**, first that applies: `data-component`; `data-testid` when it reads
-  as a name; the element's `id`; the longest class that reads like a component
+  tree (Phase 0 twins). A component with an SVG too large for one call is refused
+  before anything is written, with the layer's name.
+- **Names**, first that applies: `data-component`; the element's `id`;
+  `data-testid` when it reads as a name; the longest class that reads like a component
   name (the design library's rule, so names agree across features: no utility
   prefix, no hash); else the tag. Utility-only elements (Tailwind) fall back to
-  the tag plus role (`div`, `button`, `nav`), and the classes go in the node's
-  note (below), not its name.
+  the tag (`div`, `button`, `nav`). The classes stay in `snapshot.json`.
 - **Notes on a node.** A plain Figma frame has no description field (only
-  components and styles do). Per-node notes (classes, the CSS behind a
-  frozen value, limits) go in a Dev Mode annotation on the node
-  (`node.annotations`; Phase 0 confirmed `use_figma` may set it) and always in
-  the notes frame (§ 6). A component set's notes also go in its
+  components and styles do). A Dev Mode annotation on the node
+  (`node.annotations`; Phase 0 confirmed `use_figma` may set it) names the
+  properties that differ; the CSS, what agnt did and why are in the notes
+  frame (§ 6). A component set's notes also go in its
   description.
 - **Generated layers are marked.** A `::before` box and a `<span>` box have the
   same layer types, so a `generated` layer also stores its role as shared
@@ -491,7 +491,7 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | CSS | Figma | |
 |---|---|---|
 | `display: flex`, `flex-direction: row` / `column` | `layoutMode` HORIZONTAL / VERTICAL | maps |
-| `row-reverse`, `column-reverse` | children added in visual order | approximates (the diff maps reordering back to the reversed DOM order) |
+| `row-reverse`, `column-reverse` | children added in visual order | approximates (the diff maps reordering back to the reversed DOM order). `justify-content` follows the reversed direction: `flex-start` packs to the far edge |
 | main-axis gap: `column-gap` in a row, `row-gap` in a column | `itemSpacing` | maps |
 | `flex-wrap: wrap` + the cross-axis gap | `layoutWrap` WRAP + `counterAxisSpacing` | maps (confirmed in Phase 0) |
 | `padding` (four sides) | `paddingTop/Right/Bottom/Left` | maps |
@@ -521,18 +521,18 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | `minmax(a, b)` tracks | the computed size, FIXED | approximates |
 | `repeat(auto-fit / auto-fill, minmax(…))` | the **computed** track count at the snapshot width, FLEX tracks; for `auto-fit`, not counting the empty tracks Chrome reports at 0 px | approximates: the count is frozen at that width; the limit says "reflows to N columns in CSS; fixed at 3 here" |
 | `grid-column` / `grid-row` spans and lines | anchor index + span; spanning children set to Fill (Figma requires it) | maps (confirmed in Phase 0) |
-| `grid-template-areas` | the same spans and anchors | maps; the area **names** are kept only in the node's note |
+| `grid-template-areas` | the same spans and anchors | maps; the area **names** are not kept in Figma |
 | auto-placed children (no explicit position) | Figma's own auto placement, then each child's anchor checked against the computed position | maps when they agree; otherwise anchors are set explicitly and the limit says auto placement was frozen |
 | `grid-auto-flow: dense`, `column` | explicit anchors at computed positions | approximates |
 | named lines, `subgrid`, masonry | explicit anchors; subgrid children are anchored in the parent grid's frame | does not map as such |
-| `gap` | row and column gap | maps; variables on grid gaps checked in Phase 3 |
+| `gap` | row and column gap | maps, with its variable |
 
 ### 5.4 Paint, borders, effects, text
 
 | CSS | Figma | |
 |---|---|---|
 | `background-color` | SOLID fill | maps |
-| `linear-gradient` / `radial-gradient` / `conic-gradient` | GRADIENT_LINEAR / RADIAL / ANGULAR | maps; repeating gradients and hard colour stops at equal positions approximate |
+| `linear-gradient` / `radial-gradient` / `conic-gradient` | GRADIENT_LINEAR / RADIAL / ANGULAR | maps; colours outside sRGB are converted; repeating gradients and hard colour stops at equal positions approximate |
 | `background-image: url(…)` | IMAGE fill via `upload_assets`; `background-size: cover/contain` → FILL/FIT | maps; `background-position` offsets and `background-repeat` approximate |
 | several backgrounds | several fills, in paint order (CSS paints the first layer on top; Figma paints the **last** fill on top, so the order is reversed) | maps (confirmed in Phase 0) |
 | uniform `border` | stroke, `strokeAlign` INSIDE | maps |
@@ -543,15 +543,15 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | `filter: blur()` / `backdrop-filter: blur()` | LAYER_BLUR / BACKGROUND_BLUR | maps; other filter functions do not map |
 | `opacity`, `mix-blend-mode` | `opacity`, `blendMode` | maps |
 | `overflow: hidden / clip` | `clipsContent` | maps; scroll containers keep their clipped size and say so |
-| `outline` | an extra outside stroke on a wrapper, named `outline` | approximates (outline does not take layout space in CSS; nor does it here) |
+| `outline` | an extra outside stroke on a wrapper, named `outline` | approximates (outline does not take layout space in CSS; nor does it here); dashes as for borders |
 | `outline-offset` (common in `:focus-visible` rings) | none: the stroke sits on the wrapper's edge | does not map |
 | colours outside sRGB (`oklch()`, `oklab()`, `color(display-p3 …)`) | the sRGB value the browser computes | approximates when clipped; the limit gives the authored colour |
 | percentage and viewport widths (`50%`, `50vw`) | FILL when it equals the parent's free space, else FIXED at the computed size | approximates |
 | `transform` | `rotation` for a pure rotate; anything else is baked into the computed box | approximates; skew and 3D do not map |
 | `position: absolute` in a flex or grid parent | child `layoutPositioning` ABSOLUTE at its computed offset | approximates: Figma constraints are not CSS insets; the offset is frozen |
 | `position: fixed / sticky` | absolute at the snapshot's position | approximates |
-| `z-index` / stacking contexts | layer order from the browser's paint order | maps for the snapshot; the CSS that produced it is in the node's note |
-| `clip-path`, `mask` | a mask layer for `inset()`/`circle()`/`ellipse()`/`polygon()`; otherwise rasterised | approximates |
+| `z-index` / stacking contexts | layer order from the browser's paint order | maps for the snapshot; a limit names the `z-index` when it changed the order |
+| `clip-path`, `mask` | not built in Phase 1: the layer is drawn unclipped | does not map |
 | font family, weight, style | `fontName` after `loadFontAsync` | maps when Figma has the font; § 6 for when it does not |
 | `font-size`, `line-height` in px, `letter-spacing` | same, in px | maps |
 | unitless `line-height` (`1.5`) | px at the computed size | approximates (the ratio does not follow a font-size change; inverse not exact) |
@@ -589,13 +589,14 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
   names that ancestor's declaration, and a change is reported against it with
   the count of elements that inherit it. Without that provenance the value is
   unbound and listed.
-- Variables go in one collection, `agnt / <project>`, named from the property
+- Variables go in the export's own collection (§ 3), named from the property
   (`--color-primary` → `color/primary`, so Figma groups by `/`). Two distinct
   declarations of one name get the declaring selector appended
   (`space/gap · _card`). Figma refuses `.`, `{` and `}` in variable names, so
   those become `_`; the exact selector goes in the description. Types: COLOR
-  for colours, FLOAT for lengths in px (rem converted at the root font size,
-  and the conversion noted), STRING for font families.
+  for colours and FLOAT for lengths in px. Phase 1 binds fills, strokes, gaps and
+  paddings. A variable anywhere else (a radius, a font size, a font family, a
+  length in rem) keeps its value and is listed.
 - `var(--a)` whose value is `var(--b)` → a variable **alias**.
 - Values with `calc()`, `clamp()`, `min()`, `max()`, `color-mix()`, or
   relative units that do not resolve to px are **not** turned into variables;
@@ -687,10 +688,9 @@ them:
   single export has the state the snapshot was taken in; Pro has the states as
   variants, not as prototype interactions.
 - **Native form controls** (`<select>`, checkboxes, range inputs, date
-  pickers) are drawn from their computed box and the snapshot's screenshot of
-  them; their internal parts are not editable layers.
-- **`<canvas>`, `<video>`, `<iframe>`, WebGL**: a rasterised image of the
-  snapshot's pixels, labelled.
+  pickers) are a grey box of the right size in Phase 1. A picture of them could
+  carry a typed value.
+- **`<canvas>`, `<video>`, `<iframe>`, WebGL**: the same grey box, listed.
 
 ## 7. Round trip: reading edits back
 
@@ -781,8 +781,8 @@ them:
 **What the round trip cannot tell.**
 - A designer who deletes a layer and draws a look-alike gets "removed + added",
   not "changed".
-- A change inside a rasterised layer is invisible to the diff; the notes frame
-  warns designers which layers are rasterised.
+- A placeholder box cannot carry a change back; the notes frame says which
+  layers are placeholders.
 - An approximated value (a frozen `auto-fit` track count, a FIXED size
   standing in for `flex-shrink`) comes back as a literal change; the message
   names the CSS that produced the original, so the AI can decide whether the
@@ -795,7 +795,7 @@ them:
 
 - **`use_figma` size.** The runner plus one plan chunk must fit in 50,000
   characters. Chunks are subtrees; a node over the budget alone (a huge SVG)
-  is uploaded as an asset instead and listed. The read script is chunked the
+  is refused with its name. The read script is chunked the
   same way. Phase 0 measured about 850 bytes of plan and 600 bytes of read
   per node, and a hard limit of 64,000 bytes on a result, so start at 50 nodes
   a build chunk and 100 a read chunk, and check the byte size, not the count.
@@ -842,7 +842,7 @@ them:
   library's page readings.
 - **What an export owns.** The runner creates and changes only
   export-owned resources: the export's page (site file) or top-level frames,
-  its notes frame, the `agnt / <project>` variable collection, `agnt/` text
+  its notes frame, its own variable collection, `agnt/` text
   styles, and its component sets. It reads other resources only to list
   matches (§ 5.5) and never modifies a resource it did not create. A
   re-export follows § 3: it never overwrites an export a designer has edited.
@@ -853,9 +853,8 @@ them:
   version hash in every result, and agnt refuses a result whose hash it does
   not know. That catches an edited runner, not a malicious client; a user who
   does not trust their AI client should not give it Figma edit access.
-- **Captured pixels.** Rasterised fallbacks (§ 6) and uploaded images come from
-  the same sanitised snapshot render, never from a fresh screenshot of the
-  live page, and the export dialog lists every image that will be uploaded.
+- **Captured pixels.** agnt uploads only the page's own image files, never a
+  screenshot, and the export dialog lists every image that will be uploaded.
 
 ## 10. Free and Pro
 
@@ -1093,9 +1092,7 @@ makes two variables; theme modes stay Pro.
   `several backgrounds become fills in the paint order the probe recorded`,
   `per-side border colours approximate with the dominant colour`,
   `text runs become one TEXT node with range styles`,
-  `every unmapped property in the fixture has a limit entry` (the sweep: walks
-  every computed property the snapshot carries and fails if one is neither
-  mapped nor listed).
+  `every unmapped property in the fixture has a limit entry`.
 - `internal/figmaexport/plan_test.go`: `TestPlan_ValidatesUntrustedInput`,
   `TestPlan_ChunksUnderUseFigmaLimit` (no chunk + runner over 50,000
   characters), `TestPlan_RefusesPasswordValue`.
@@ -1105,7 +1102,7 @@ makes two variables; theme modes stay Pro.
 - `jstest/figma-capture.test.js`: a typed value, a password, a textarea, a
   selected option or editable text never appears in the snapshot.
 - **Text check, in every export.** After the build, a read-only step reads
-  each text layer's characters, font, size and box, and every other layer's
+  each text layer's characters, the font and size of every run, and its box, and every other layer's
   box. agnt compares them with the browser's: characters, font and size
   exactly, positions and sizes within 2 px. A difference is listed like any
   other limit. This covers what the pixel gate's text mask hides.
@@ -1126,16 +1123,18 @@ makes two variables; theme modes stay Pro.
 
 **Result (2026-12-19): built, and run on the scratch file.**
 
-| | Pricing card | Form row | Grid twin |
-|---|---|---|---|
-| Layers | 31 | 28 | 8 |
-| Pixels over 8 levels, text masked | 2.26% | 0.30% | 0.07% |
-| Text content, size and position | all within the limits | all within the limits | all within the limits |
-| Fonts | "Probe Display" replaced by Inter, listed | exact | exact |
-| Notes frame | same entries as `limits.json` | same entries as `limits.json` | same entries as `limits.json` |
+| | Pricing card | Form row | Grid twin | Team list |
+|---|---|---|---|---|
+| Layers | 31 | 28 | 8 | 53, in two build steps |
+| Images | none | none | none | 2 |
+| Pixels over 8 levels, text masked | 2.26% | 0.30% | 0.07% | 0.28% |
+| Text content, size and position | all within the limits | all within the limits | all within the limits | all within the limits |
+| Fonts | "Probe Display" replaced by Inter, listed | exact | exact | exact |
+| Notes frame | same entries as `limits.json` | same entries as `limits.json` | same entries as `limits.json` | same entries, shared ones grouped |
 
 Also seen live: an altered script was refused before it ran; a step sent twice
-returned its first result and built nothing; discard removed only its own
+returned its first result and built nothing; two image results handed back in
+the wrong order were refused; discard removed only its own
 layers and variables; the grid twin arrived as grid auto layout while its flex
 partner is a horizontal one.
 
@@ -1151,12 +1150,13 @@ a test:
 
 A model given only the notes frame and the page's picture named all seven
 differences on the form row, but could not tell which layers they were on. Each
-entry now quotes the text its layer shows and links to the layer (seen live on
-the grid twin).
+entry now quotes the text its layer shows, says which one it is when several
+read the same ("2 of 5"), and links to the layer. Seen live on the grid twin and
+the team list.
 
-Not tested live: a component of more than 50 layers (two build steps run only
-in the simulated Figma), several images in one export, and a first-time user
-reading the notes frame.
+Not tested live: a first-time user reading the notes frame, and an AI client
+other than Claude Code passing the steps. The pricing card and form row were
+built before the notes frame got its links; their plans have not changed since.
 
 ### Phase 2: one component, back (free, proposal)
 
