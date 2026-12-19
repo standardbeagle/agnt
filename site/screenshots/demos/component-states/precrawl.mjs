@@ -3,6 +3,7 @@
 // the same daemon, proxy id and project the film uses; the film then reads
 // that crawl's real answer and real duration (STATUS last_crawl) instead of
 // filming the wait. Usage: AGNT_SOCKET=... node precrawl.mjs
+import fs from 'node:fs';
 import {spawn, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import path from 'node:path';
@@ -24,7 +25,15 @@ const up = spawn(process.execPath, [path.join(here, 'upstream.mjs')], {env: {...
 try {
   for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${demo.env.UPSTREAM_PORT}/`); break; } catch { await new Promise((r) => setTimeout(r, 200)); } }
   await proxyStop(env.PROXY_ID, sock).catch(() => {});
-  await reconcileProject(PROJECT, sock, 60000);
+  const plan = await reconcileProject(PROJECT, sock, 60000);
+  // The reply is the plan; the proxy itself starts after it.
+  const port = Number(fs.readFileSync(path.join(PROJECT, '.agnt.kdl'), 'utf8').match(/listen-port (\d+)/)[1]);
+  let ready = false;
+  for (let i = 0; i < 100 && !ready; i++) {
+    ready = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false);
+    if (!ready) await new Promise((r) => setTimeout(r, 200));
+  }
+  if (!ready) throw new Error(`precrawl: the proxy never answered on port ${port}; reconcile said ${JSON.stringify(plan)}`);
   await designlib(d, 'CLEAR').catch(() => {});
   const {secs} = await crawl(d);
   const s0 = await buttonStates(d);
