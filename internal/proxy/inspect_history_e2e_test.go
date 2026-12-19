@@ -37,7 +37,7 @@ func TestE2E_Inspect_UndoAttachedRevert(t *testing.T) {
 	s.attach()
 	first := s.attachments(1)[0]
 	require.Contains(t, first, "padding: 4px → 20px")
-	s.check(`return se.undo() && padding('alpha') === '4px' && visible('[data-changed-strip]', 'revert: put back');`)
+	s.check(`return se.undo() && padding('alpha') === '4px' && visible('[data-changed-strip]', 'revert: restore padding: 4px');`)
 	s.wait(`return visible('#__devtool-toast-container','already attached');`)
 	const revert = `function queued(){
 	  var changes = se.getChanges();

@@ -181,7 +181,8 @@ func TestE2E_Inspect_RuleEditInPlace(t *testing.T) {
 	assert.Equal(t, "style-rule-edit", attachRes.Type)
 	assert.Equal(t, ".card", attachRes.Selector)
 	assert.Equal(t, 6, attachRes.Matches)
-	assert.Contains(t, attachRes.Formatted, "style-rule-edit: .card (styles 6 elements; the user chose to change the rule)")
+	assert.Contains(t, attachRes.Formatted, "style-rule-edit: .card (the user chose to change the rule)")
+	assert.Contains(t, attachRes.Formatted, "Of the 6 elements this rule styles, Inspect checked 3 and confirmed this change on 3, 3 unchecked.")
 }
 
 func TestE2E_Inspect_ScopedRuleEdits(t *testing.T) {
