@@ -1567,3 +1567,18 @@ object. On every write compare identity and expected text before assigning
 Both formatters quote the exact strings and repeat the old string in a
 source search hint. Reset All restores pending writes in reverse order.
 After Attach, undo changes the page and offers the existing revert action.
+
+## 19. Inspect visual regression checks
+
+`TestE2E_InspectScreenshots` captures the default panel, unit menu, shadow,
+gradient and grid track sheets, font and edit target pickers, and floating
+and docked quick palette. Each state runs at panel widths of 320, 360 and
+560 CSS pixels and shell zooms of 1.0 and 1.5 in a 1920 × 1080 viewport.
+The docked capture shows the collapsed Quick button. The test waits for
+fonts and stable geometry and clips to the visible surface in shell coordinates.
+
+Each `<state>-w<width>-z<zoom>.png` must match the reference dimensions.
+A pixel differs if any channel changes by more than 2 on the 8-bit scale.
+At most 0.1% of pixels may differ. Follow the
+[build3 baseline workflow](../testing-flake-registry.md#inspect-screenshot-baselines)
+to review changes.

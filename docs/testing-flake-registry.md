@@ -101,6 +101,29 @@ they do not claim that real Chrome was runtime-validated under CPU
 oversubscription. Running that tier concurrently with `stress` or a full
 suite would contradict the diagnosed renderer-starvation boundary above.
 
+### Inspect screenshot baselines
+
+Run on **unloaded build3** so Chrome and the installed fonts match the
+reference environment. From the repository root, compare with
+
+```bash
+AGNT_CHROME_NO_SANDBOX=1 AGNT_SCREENSHOT_OUT=/tmp/inspect-diffs go test -tags chromee2e -run TestE2E_InspectScreenshots ./internal/proxy/
+```
+
+A missing baseline fails the test. For a mismatch, open the reported
+`-actual.png` and `-diff.png` files. Red marks changed pixels. Without
+`AGNT_SCREENSHOT_OUT`, Go removes these temporary files after the test.
+To create the initial set or accept an intentional visual change, run
+
+```bash
+AGNT_CHROME_NO_SANDBOX=1 AGNT_UPDATE_SCREENSHOTS=1 go test -tags chromee2e -run TestE2E_InspectScreenshots ./internal/proxy/
+```
+
+This replaces all 54 PNGs under `internal/proxy/testdata/screenshots/`.
+Review the PNG diffs in the proposed commit, including each new image on
+the first run. Repeat the comparison without the update flag to check
+that the captures are repeatable.
+
 ### Residual TOCTOU window in `TestProxyWaitFor_PortProbeSurvivesAutostart`
 
 - `TestProxyWaitFor_PortProbeSurvivesAutostart` (`internal/daemon`)
