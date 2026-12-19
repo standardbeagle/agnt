@@ -681,10 +681,11 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		}
 		v.recheck, v.shots = true, false
 		q.States = new(true)
-		var stop context.CancelFunc
-		ctx, stop = context.WithTimeout(ctx, budget.Timeout)
-		defer stop()
 	}
+	// The walk's own deadline ends when crawl.Run returns. Keep the same
+	// overall budget through rendering and publication on both paths.
+	ctx, stop := context.WithTimeout(ctx, budget.Normalize().Timeout)
+	defer stop()
 	guard = guardedCrawl(base, v.blockedNav, func(reason string) { cancel(errors.New(reason)) })
 	guard.targetOrigin = targetOrigin
 	browserPins, err := guard.browserPins(ctx, pins)
@@ -757,10 +758,12 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			statesReason = stateGraphReason(st.StateGraph())
 		}
 	}
-	if errors.Is(context.Cause(ctx), context.Canceled) {
+	switch cause := context.Cause(ctx); {
+	case errors.Is(cause, context.Canceled):
 		res.Stopped = "canceled"
-	}
-	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+	case errors.Is(cause, context.DeadlineExceeded):
+		res.Stopped = "timeout"
+	case cause != nil:
 		finish(res, cause.Error())
 		return
 	}

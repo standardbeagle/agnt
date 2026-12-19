@@ -22,13 +22,13 @@ func decodeStatePNG(raw []byte) (image.Image, error) {
 // PixelsDiffer compares straight (unpremultiplied) sRGB channels. Callers
 // check the CSS rect first. Use threshold 0 for repeat stability, 8 for effects.
 func PixelsDiffer(a, b []byte, threshold uint8) (bool, error) {
+	// Equality needs no pixel allocation, even above the decode budget.
+	if bytes.Equal(a, b) {
+		return false, nil
+	}
 	x, err := decodeStatePNG(a)
 	if err != nil {
 		return false, err
-	}
-	// Stable screenshots commonly have identical PNG bytes.
-	if bytes.Equal(a, b) {
-		return false, nil
 	}
 	y, err := decodeStatePNG(b)
 	if err != nil {

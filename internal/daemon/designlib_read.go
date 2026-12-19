@@ -93,6 +93,14 @@ func paddedRect(box renderBox, props map[string]string) designlib.Rect {
 	return designlib.Rect{X: int(x), Y: int(y), W: int(right - x), H: int(bottom - y)}
 }
 
+// scrollWidth/Height are rounded CSS pixels. Keep only subject pixels
+// present in the document-clamped capture, rounding each edge separately.
+func subjectRect(box renderBox, rect designlib.Rect) designlib.Rect {
+	x, y := max(rect.X, int(math.Floor(box.X))), max(rect.Y, int(math.Floor(box.Y)))
+	right, bottom := min(rect.X+rect.W, int(math.Ceil(box.X+box.Width))), min(rect.Y+rect.H, int(math.Ceil(box.Y+box.Height)))
+	return designlib.Rect{X: x - rect.X, Y: y - rect.Y, W: right - x, H: bottom - y}
+}
+
 // Both sides of the fidelity check use Chrome's same computed-style API.
 // Retain only a digest on each crawl observation, never a partial map.
 func trackedStyles(ctx context.Context, id cdp.NodeID) (map[string]string, error) {
@@ -265,12 +273,16 @@ func (p *renderPage) sourceFor(r *css.Rule) (matchedSource, sheetOwner) {
 	src.URL = owner.url
 	// Constructed sheets have no owner node or unique URL. Bind once
 	// by full CSSOM content, refusing duplicate or unreadable sheets.
-	if owner.constructed && !p.boundSheets[id] {
+	if owner.constructed && id != p.freezeSheet && !p.boundSheets[id] {
 		text, err := css.GetStyleSheetText(id).Do(p.ctx)
 		if err == nil && len(text) <= maxSheetText {
 			args, _ := json.Marshal([]string{string(id), text})
-			var bound bool
-			if p.evaluate("renderState.bindAdopted(..."+string(args)+")", &bound) == nil && bound {
+			var bound string
+			if p.evaluate("renderState.bindAdopted(..."+string(args)+")", &bound) == nil && bound != "" {
+				if bound == "freeze" {
+					p.freezeSheet = id
+					return src, owner
+				}
 				if p.boundSheets == nil {
 					p.boundSheets = map[css.StyleSheetID]bool{}
 				}
@@ -379,6 +391,9 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 				return false
 			}
 			src, owner := p.sourceFor(r)
+			if r.StyleSheetID != "" && r.StyleSheetID == p.freezeSheet {
+				continue
+			}
 			src.At = at[len(at)-local:]
 			if src.Sheet == "" {
 				failure = "ambiguous rule source"
@@ -676,8 +691,10 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 	if box.Y+box.Height+pad > box.DocTop+box.DocHeight {
 		e.Clamped = append(e.Clamped, "bottom")
 	}
-	x, y := math.Floor(box.X), math.Floor(box.Y)
-	e.Subject = designlib.Rect{X: int(x) - rect.X, Y: int(y) - rect.Y, W: int(math.Ceil(box.X+box.Width) - x), H: int(math.Ceil(box.Y+box.Height) - y)}
+	e.Subject = subjectRect(box, rect)
+	if e.Subject.W <= 0 || e.Subject.H <= 0 {
+		return box, "not_rendered: not visible"
+	}
 	e.PadRect = rect
 	return box, ""
 }
@@ -773,10 +790,11 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 	}
 	var post designlib.Evidence
 	after, why := p.measure(s, &post)
-	if !reflect.DeepEqual(e.Measurement, post.Measurement) {
+	measurementChanged := !reflect.DeepEqual(e.Measurement, post.Measurement)
+	if measurementChanged {
 		e.Measurement = nil
 	}
-	if why != "" || after != before || e.PadRect != post.PadRect || !sameRuleIdentity(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
+	if measurementChanged || why != "" || after != before || e.PadRect != post.PadRect || !sameRuleIdentity(e.MatchedRules, post.MatchedRules) || !reflect.DeepEqual(e.Longhands, post.Longhands) {
 		e.Diagnostics = append(e.Diagnostics, "impure: observation changed")
 		if why != "" {
 			if strings.HasPrefix(why, "not_rendered: ") {

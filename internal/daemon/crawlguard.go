@@ -456,6 +456,11 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			}
 			session := string(a.SessionID)
 			attached := g.attachRenderTarget(session, e.Session, a.TargetInfo, send)
+			// A worker already running at attachment could have saved
+			// native constructors before installation of the channel guard.
+			if attached.kind == "worker" && !a.WaitingForDebugger {
+				g.markUncertain(attached.id)
+			}
 			// A late independent worker cannot be sealed before its
 			// script starts. Leave it paused until context disposal.
 			if attached.independentWorker() {
@@ -525,15 +530,26 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 				next := steps[0]
 				steps = steps[1:]
 				// Chrome defers service worker Runtime and Network replies
-				// until startup resumes. For a known context (site workers
-				// must still be unsealed),
-				// after Fetch and auto-attach, queue both before resume and
-				// await all replies. Sealing refuses any unfinished setup.
-				if _, sealed := g.sealed.Load(attached.id); !sealed && next.method == "Runtime.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
+				// until startup resumes. Fetch and auto-attach have already
+				// acknowledged. Queue offline controls too for a late component
+				// worker. Site workers remain paused when sealed (above).
+				if next.method == "Runtime.enable" && attached.kind == "service_worker" && a.WaitingForDebugger && attached.id != "" {
+					_, sealed := g.sealed.Load(attached.id)
+					if sealed {
+						if !attached.componentWorker {
+							return nil
+						}
+						steps = append(steps, step{"Network.emulateNetworkConditions", network.EmulateNetworkConditions(true, 0, -1, -1)}, step{"Network.setBypassServiceWorker", network.SetBypassServiceWorker(true)})
+					}
 					remaining := 2 + len(steps)
 					ack := func() error {
 						remaining--
 						if remaining == 0 {
+							if sealed {
+								attached.sealed.Store(true)
+								close(attached.ready)
+								return nil
+							}
 							return advance()
 						}
 						return nil
@@ -563,7 +579,7 @@ func (g *crawlGuard) serve(ws guardSocket, root target.ID, ready chan struct{}) 
 			}
 			raw, rt := req.Request.URL, req.ResourceType
 			// Before redirects, allowlisting and the static asset fetcher.
-			if g.sealedRequest(e.Session, raw, req.Request.Method, rt) {
+			if g.sealedFrameRequest(e.Session, req.FrameID, raw, req.Request.Method, rt) {
 				err = send(e.Session, "Fetch.failRequest", fetch.FailRequest(req.RequestID, network.ErrorReasonBlockedByClient), nil, nil)
 				break
 			}

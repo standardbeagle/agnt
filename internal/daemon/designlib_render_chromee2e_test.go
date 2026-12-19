@@ -462,6 +462,7 @@ func TestStates_ResetBetweenRenders(t *testing.T) {
 	require.Len(t, b.states, 6)
 	var base renderSample
 	base.png = p.capture(b.states[0], &base.evidence)
+	base.sheetDigest = p.sheetDigest
 	require.Equal(t, "pure", base.evidence.Render)
 	for _, s := range b.states[1:] {
 		var e designlib.Evidence
@@ -934,6 +935,35 @@ func TestStates_RenderOptIn(t *testing.T) {
 	run(designQuery{States: new(false)}, false)
 }
 
+func TestStates_R8OrdinaryCrawlTimeout(t *testing.T) {
+	state := &designCrawlState{running: true}
+	var rendering atomic.Bool
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/" {
+			http.NotFound(w, req)
+			return
+		}
+		if state.visitedCount() > 0 {
+			rendering.Store(true)
+			select {
+			case <-req.Context().Done():
+				return
+			case <-time.After(12 * time.Second):
+			}
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<!doctype html><style>body{margin:100px}.btn:hover{color:red}</style>`+renderButton)
+	}))
+	t.Cleanup(site.Close)
+	f := renderProxy(t, site)
+	f.d.runDesignCrawl(f.ctx, state, f.store, nil, f.dir, f.base, f.origin, []string{"/"}, crawl.Budget{MaxPages: 1, Timeout: 6 * time.Second}, designQuery{States: new(true)})
+	require.True(t, rendering.Load())
+	require.Empty(t, state.lastErr)
+	require.Equal(t, "timeout", f.store.Summary().Crawl.Stopped)
+	require.Equal(t, "render interrupted", f.store.Summary().Crawl.StatesSkipped)
+	require.Nil(t, f.store.StateGraph())
+}
+
 func TestStates_RenderCancelBetweenBundles(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -994,6 +1024,7 @@ func TestStates_RenderObservationWindow(t *testing.T) {
 		{"fragment", `history.replaceState(null,"","#save")`, "not_rendered: route changed", 2},
 		{"dom", `document.body.toggleAttribute("other")`, "impure: page mutated", 1},
 		{"pixels", `document.querySelector('canvas').getContext('2d').fillRect(0,0,20,20)`, "impure: unstable pixels", 2},
+		{"measurement", `globalThis.statePaint=()=>({enabled:false,interactive:false,contrastReason:'changed'})`, "impure: observation changed", 1},
 		{"geometry", `window.scrollBy(0,10)`, "impure: observation changed", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1110,7 +1141,8 @@ func TestStates_SealWorkerLifecycle(t *testing.T) {
 				probe = `new Promise(resolve=>{const c=new MessageChannel();c.port1.onmessage=e=>resolve(e.data);reg.active.postMessage("probe",[c.port2])})`
 			}
 			eval := func(expr string) string {
-				defer p.deadline()()
+				p, done := p.deadline()
+				defer done()
 				var value string
 				err := p.evaluate(expr, &value)
 				require.NoError(t, err)
@@ -1547,7 +1579,8 @@ func TestStates_R4Channels(t *testing.T) {
 			p, err := r.open(f.ctx, b)
 			require.NoError(t, err)
 			defer p.close()
-			defer p.deadline()()
+			p, done := p.deadline()
+			defer done()
 			script := `async()=>{const code="try{const ws=new WebSocket.prototype.constructor('ws://"+location.host+"/socket');}catch{} try{const es=new EventSource.prototype.constructor('"+location.origin+"/events'); es.onmessage=()=>es.close();}catch{}";
  if(!` + fmt.Sprint(worker) + `){eval(code);return 'ran'}
  const w=new Worker(URL.createObjectURL(new Blob([code+"postMessage('ran')"],{type:'text/javascript'})));
@@ -2126,6 +2159,164 @@ func TestStates_R7AttributionAcrossContexts(t *testing.T) {
 	require.Equal(t, "pure", r.renderBundle(f.ctx, b)[0].Render)
 }
 
+func TestStates_R8ShadowSubject(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton+`<div id=host></div><script>
+ const root=document.querySelector('#host').attachShadow({mode:'open'});
+ root.innerHTML='<style>.inner{width:100px;height:40px;transition:color 1s}.inner.active{color:red}</style><button class=inner>Save</button>';
+ const author=new CSSStyleSheet();author.replaceSync('`+freezeCSS+`');root.adoptedStyleSheets=[author];
+ </script>`, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	// The walk supplies document selectors. Exercise the reader's explicit
+	// open-root subject in the same isolated world and capture pipeline.
+	require.NoError(t, p.prepareSubject(b, map[string]string{"host": "#host", "selector": ".inner"}))
+	var e designlib.Evidence
+	shot := p.capture(renderState{assignment: designlib.NewAssignment("self.class.active=on"), changes: []renderChange{{Kind: "class", Anchor: "self", Name: "active", Value: "on"}}}, &e)
+	require.Equal(t, "pure", e.Render)
+	require.NotEmpty(t, shot)
+	require.Equal(t, "rgb(255, 0, 0)", e.Longhands["color"])
+	var selectors []string
+	for _, m := range e.MatchedRules {
+		require.NotEmpty(t, m.RuleKey)
+		if m.PseudoElement == "" {
+			selectors = append(selectors, m.Selector)
+		}
+	}
+	require.ElementsMatch(t, []string{".inner", ".inner.active", "*"}, selectors)
+}
+
+func TestStates_R8Clips(t *testing.T) {
+	f := renderSite(t, hoverRule, `<div id=box><div id=wrap>`+renderButton+`</div></div>`, nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	for _, tc := range []struct {
+		target, css string
+		clipped     bool
+	}{
+		{"box", "border-bottom-right-radius:30px", true},
+		{"box", "border-bottom-left-radius:30px", false},
+		{"wrap", "display:contents;overflow:hidden;clip-path:inset(10px)", false},
+		{"wrap", "overflow:hidden;width:50px;height:10px", false},
+		{"subject", "clip-path:inset(1px)", true},
+		{"subject", "mask-image:linear-gradient(transparent,black)", true},
+		{"subject", "clip:rect(0,90px,40px,0)", true},
+		{"frame", "clip-path:inset(1px)", true},
+		{"frame", "mask-image:linear-gradient(transparent,black)", true},
+		{"frame", "clip:rect(0,90px,40px,0)", true},
+	} {
+		var clipped bool
+		require.NoError(t, p.evaluate(fmt.Sprintf(`(()=>{
+ const box=document.querySelector('#box'),wrap=document.querySelector('#wrap'),subject=renderState.element,frame=window.frameElement;
+ const old=frame.style.cssText;
+ box.style.cssText='position:relative;overflow:hidden;width:300px;height:160px';
+ wrap.style.cssText='';
+ subject.style.cssText='position:absolute;bottom:20px;right:20px';
+ ({box,wrap,subject,frame})[%q].style.cssText+=';'+%q;
+ const result=renderState.geometry(16).clipped;
+ frame.style.cssText=old;
+ return result;
+ })()`, tc.target, tc.css), &clipped))
+		require.Equalf(t, tc.clipped, clipped, "%s %s", tc.target, tc.css)
+	}
+}
+
+func TestStates_R8Container(t *testing.T) {
+	f := renderSite(t, `.wrap.active,.wrap[data-enabled]{container:card / inline-size}
+ @container card (min-width:300px){.btn{color:red}}`, `<div class=wrap>`+renderButton+`</div>`, nil)
+	r, b := f.renderer(t, "")
+	for _, change := range []renderChange{{Kind: "class", Anchor: "ancestor(.wrap)", Name: "active", Value: "on"}, {Kind: "attr", Anchor: "ancestor(.wrap)", Name: "data-enabled", Operation: "present"}} {
+		t.Run(change.Kind, func(t *testing.T) {
+			p, err := r.open(f.ctx, b)
+			require.NoError(t, err)
+			defer p.close()
+			// Simulate an HTTP origin without widening the proxy listener.
+			require.NoError(t, p.evaluate("globalThis.secureCrypto=crypto; Object.defineProperty(globalThis,'crypto',{configurable:true,value:{getRandomValues:crypto.getRandomValues.bind(crypto)}});true", nil))
+			require.NoError(t, p.prepare(b))
+			require.Len(t, p.sheetDigest, 64)
+			var digest string
+			require.NoError(t, p.evaluate("Object.defineProperty(globalThis,'crypto',{value:secureCrypto}); renderState.sheetDigest()", &digest))
+			require.Equal(t, digest, p.sheetDigest)
+			state := b.states[1]
+			state.changes = append(state.changes, change)
+			var e designlib.Evidence
+			p.capture(state, &e)
+			require.Equal(t, "pure", e.Render)
+			require.Equal(t, "rgb(255, 0, 0)", e.Longhands["color"])
+		})
+	}
+}
+
+func TestStates_R8ContainerEligibility(t *testing.T) {
+	f := renderSite(t, `.wrap{container:card / inline-size;position:absolute;top:1500px}
+ @container card (min-width:300px){.btn{color:red}}`, `<div class=wrap>`+strings.Repeat(`<div style="container-type:scroll-state">`, 33)+renderButton+strings.Repeat("</div>", 34), nil)
+	r, b := f.renderer(t, "")
+	p, err := r.open(f.ctx, b)
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.prepare(b))
+	// A disabled author sheet naming the sizing selector must not
+	// participate in the collision check.
+	require.NoError(t, p.evaluate(`(()=>{
+ const sheet=new CSSStyleSheet();
+ sheet.replaceSync(document.adoptedStyleSheets.at(-1).cssRules[0].selectorText+'{color:purple}');
+ sheet.disabled=true;
+ document.adoptedStyleSheets.push(sheet);
+ window.scrollTo(0,0);
+ })()`, nil))
+	state := b.states[1]
+	var e designlib.Evidence
+	require.Empty(t, p.apply(state, &e.Env))
+	box, reason := p.measure(state, &e)
+	require.True(t, box.Inside)
+	require.False(t, box.Intersects)
+	require.Equal(t, "not_rendered: not visible", reason)
+}
+
+func TestStates_R8DigestBudget(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton+`<div id=host></div><script>document.querySelector('#host').attachShadow({mode:'open'})</script>`, nil)
+	r, b := f.renderer(t, "")
+	for _, tc := range []struct{ name, script string }{
+		{"host", "document.querySelector('#host').id='a'.repeat(4<<20);true"},
+		{"url", "Object.defineProperty(document.styleSheets[0],'href',{value:'https://example.org/'+'a'.repeat(4<<20)});true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := r.open(f.ctx, b)
+			require.NoError(t, err)
+			defer p.close()
+			require.NoError(t, p.evaluate(tc.script, nil))
+			require.EqualError(t, p.prepare(b), "stylesheet unavailable")
+		})
+	}
+}
+
+func TestStates_R8ResetProvenance(t *testing.T) {
+	f := renderSite(t, hoverRule, renderButton, nil)
+	r, b := f.renderer(t, "")
+	for _, field := range []string{"sheet", "rule"} {
+		t.Run(field, func(t *testing.T) {
+			p, err := r.open(f.ctx, b)
+			require.NoError(t, err)
+			defer p.close()
+			require.NoError(t, p.prepare(b))
+			base := renderSample{sheetDigest: p.sheetDigest}
+			base.png = p.capture(renderState{}, &base.evidence)
+			require.Equal(t, "pure", base.evidence.Render)
+			if field == "sheet" {
+				base.sheetDigest = "different"
+			} else {
+				base.evidence.MatchedRules[0].Source = "different"
+			}
+			require.False(t, p.reset(base))
+			require.True(t, p.retired)
+		})
+	}
+}
+
 type resetDeadlines struct {
 	cdp.Executor
 	reset, capture time.Time
@@ -2163,6 +2354,10 @@ func TestStates_R7ResetAndMedia(t *testing.T) {
 	require.True(t, x.capture.After(x.reset), "capture inherited the reset deadline")
 	var env designlib.Environment
 	reason := p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "hover", Value: "hover"}}}, &env)
-	require.True(t, x.media)
-	require.Contains(t, []string{"", "media not realised"}, reason)
+	require.Empty(t, reason)
+	require.False(t, x.media)
+	var mouse bool
+	require.NoError(t, p.evaluate("matchMedia('(hover:hover) and (pointer:fine)').matches", &mouse))
+	require.True(t, mouse)
+	require.Equal(t, "media not realised", p.apply(renderState{changes: []renderChange{{Kind: "media", Name: "pointer", Value: "none"}}}, &env))
 }

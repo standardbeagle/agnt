@@ -77,10 +77,14 @@ globalThis.renderState = (() => {
     }
     return 'needs sibling ' + sel;
   }
+  const sizeType = s => s.containerType.split(/\s+/).some(t=>t==='inline-size'||t==='size');
+  // getRandomValues is available even on HTTP origins without Web Crypto's
+  // secure-context methods.
+  const uniqueName = () => 'data-agnt-'+Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16)).join('-');
   function container(name) {
     for (let n=parentOf(el); n; n=parentOf(n)) {
       const s=getComputedStyle(n);
-      if (s.containerType.split(/\s+/).some(t=>t==='inline-size'||t==='size') &&
+      if (sizeType(s) &&
           (name === '*' || s.containerName.split(/\s+/).includes(name))) return n;
     }
   }
@@ -90,7 +94,7 @@ globalThis.renderState = (() => {
   const sizing = new Map(), sizeSheets=new Set();
   function prepareSizing(node) {
     const root=node.getRootNode();
-    const name='data-agnt-'+crypto.randomUUID();
+    const name=uniqueName();
     const selector='['+name+']';
     const sheet=new CSSStyleSheet();
     sheet.replaceSync(selector+'{inline-size:attr('+name+' px)!important}');
@@ -160,42 +164,18 @@ globalThis.renderState = (() => {
             }
           }
           if (r instanceof CSSImportRule) {
-            if (r.styleSheet) visit(r.styleSheet.cssRules);
+            if (r.styleSheet && !r.styleSheet.disabled) visit(r.styleSheet.cssRules);
           } else if (r.cssRules) visit(r.cssRules,nested || r instanceof CSSStyleRule);
         }
       }
       for (const sheet of [...root.styleSheets,...root.adoptedStyleSheets]) {
-        if (sheet!==freeze && !sizeSheets.has(sheet)) visit(sheet.cssRules);
+        if (!sheet.disabled && sheet!==freeze && !sizeSheets.has(sheet)) visit(sheet.cssRules);
       }
     }
     return result;
   }
   function apply(changes) {
     const pseudos = new Map(), bounds = new Map();
-    // Different names (including the unnamed query) can resolve to the
-    // same node. Keep the per-query order for CDP proof, but resize once.
-    for (const {Kind, Anchor, MinWidth, MaxWidth} of changes) {
-      if (Kind !== 'container') continue;
-      const c=container(Anchor);
-      if (!c) return {reason:'needs container ' + Anchor};
-      if (!MinWidth || !MaxWidth || getComputedStyle(c).writingMode !== 'horizontal-tb')
-        return {reason:'container query not supported'};
-      const [lo,hi]=bounds.get(c) || [1,10000];
-      bounds.set(c,[Math.max(lo,MinWidth),Math.min(hi,MaxWidth)]);
-      containers.push(c);
-    }
-    if (bounds.size) {
-      const reason='container not sizable';
-      try {
-        const before=authorMatches();
-        for (const [c,[lo,hi]] of bounds) {
-          if (lo>hi) return {reason:'contradictory'};
-          if (!sizeContainer(c,lo,hi)) return {reason};
-        }
-        const after=authorMatches();
-        if (before.length!==after.length || before.some((v,i)=>v!==after[i])) return {reason};
-      } catch (_) { return {reason}; }
-    }
     for (const {Anchor:a, Kind:k, Name:name, Value:v, Operation:op, Path:path} of changes) {
       if (k === 'media' || k === 'container') continue;
       const node=resolve(a,path);
@@ -238,6 +218,31 @@ globalThis.renderState = (() => {
         }
       } else return {reason:'not forceable'};
     }
+    // Different names (including the unnamed query) can resolve to the
+    // same node. Keep the per-query order for CDP proof, but resize once.
+    for (const {Kind, Anchor, MinWidth, MaxWidth} of changes) {
+      if (Kind !== 'container') continue;
+      const c=container(Anchor);
+      if (!c) return {reason:'needs container ' + Anchor};
+      if (!sizing.has(c)) return {reason:'container sizing limit'};
+      if (!MinWidth || !MaxWidth || getComputedStyle(c).writingMode !== 'horizontal-tb')
+        return {reason:'container query not supported'};
+      const [lo,hi]=bounds.get(c) || [1,10000];
+      bounds.set(c,[Math.max(lo,MinWidth),Math.min(hi,MaxWidth)]);
+      containers.push(c);
+    }
+    if (bounds.size) {
+      const reason='container not sizable';
+      try {
+        const before=authorMatches();
+        for (const [c,[lo,hi]] of bounds) {
+          if (lo>hi) return {reason:'contradictory'};
+          if (!sizeContainer(c,lo,hi)) return {reason};
+        }
+        const after=authorMatches();
+        if (before.length!==after.length || before.some((v,i)=>v!==after[i])) return {reason};
+      } catch (_) { return {reason}; }
+    }
     for (const {Exclusive:group} of changes) {
       if (!group) continue;
       const conflict=()=>group.filter(name=>el.classList.contains(name));
@@ -278,13 +283,14 @@ globalThis.renderState = (() => {
     const rules=Array.from(parsed.cssRules,r=>r.cssText);
     const candidates=new Set();
     for (const root of roots) for (const sheet of root.adoptedStyleSheets) {
-      if (sheet===freeze || sizeSheets.has(sheet) || sheet.disabled) continue;
+      if (sizeSheets.has(sheet) || sheet.disabled) continue;
       if (rules.length===sheet.cssRules.length && rules.every((r,i)=>r===sheet.cssRules[i].cssText))
         candidates.add(sheet);
     }
-    if (candidates.size!==1) return false;
-    owners.set(id,candidates.values().next().value);
-    return true;
+    if (candidates.size!==1) return '';
+    const sheet=candidates.values().next().value;
+    owners.set(id,sheet);
+    return sheet===freeze ? 'freeze' : 'author';
   }
   // A removal changes the sheet digest. Keep the preceding witness's
   // identities for that edit, but still resolve the live matching rules.
@@ -395,10 +401,16 @@ globalThis.renderState = (() => {
       const seen=new Set();
       function visit(sheet) {
         if (!sheet || result.length>50000) return false;
-        result.push(sheet);
+        const href=sheet.href;
+        remaining-=(href?.length || 0);
+        if (remaining<0) return false;
+        result.push(sheet,href);
         if (seen.has(sheet)) return true;
         seen.add(sheet);
-        result.push(sheet.disabled,sheet.media.mediaText);
+        const media=sheet.media.mediaText;
+        remaining-=media.length;
+        if (remaining<0) return false;
+        result.push(sheet.disabled,media);
         for (const rule of sheet.cssRules) {
           const text=rule.cssText;
           remaining-=text.length;
@@ -409,7 +421,12 @@ globalThis.renderState = (() => {
         return true;
       }
       for (const root of roots) {
-        result.push(root,root.styleSheets.length,root.adoptedStyleSheets.length);
+        // Capture the charged values now. A host ID can change before
+        // the asynchronous digest runs.
+        const tag=root.host?.localName, id=root.host?.id;
+        remaining-=(tag?.length || 0)+(id?.length || 0);
+        if (remaining<0 || result.length>50000) return null;
+        result.push(root,tag,id,root.styleSheets.length,root.adoptedStyleSheets.length);
         for (const sheet of root.styleSheets) if (!visit(sheet)) return null;
         for (const sheet of root.adoptedStyleSheets) if (!visit(sheet)) return null;
       }
@@ -468,12 +485,13 @@ globalThis.renderState = (() => {
     const f=frame.getBoundingClientRect(), doc=document.documentElement;
     const view=viewport(document), outer=viewport(parent.document);
     const ox=f.left+frame.clientLeft, oy=f.top+frame.clientTop;
-    const intersects=r.right+scrollX>0 && r.bottom+scrollY>0 &&
-      r.left+scrollX<doc.scrollWidth && r.top+scrollY<doc.scrollHeight &&
+    const inDocument=r.right+scrollX>0 && r.bottom+scrollY>0 &&
+      r.left+scrollX<doc.scrollWidth && r.top+scrollY<doc.scrollHeight;
+    const intersects=inDocument &&
       r.right>0 && r.bottom>0 && r.left<view.clientWidth && r.top<view.clientHeight;
     const inside=containers.every(node=>{
       const b=node.getBoundingClientRect();
-      return node.isConnected && intersects &&
+      return node.isConnected && inDocument &&
         r.left>=b.left-1/64 && r.right<=b.right+1/64 && r.top>=b.top-1/64 && r.bottom<=b.bottom+1/64;
     });
     let left=Math.max(0,ox), top=Math.max(0,oy);
@@ -482,9 +500,10 @@ globalThis.renderState = (() => {
     let uncertain=f.width!==frame.offsetWidth || f.height!==frame.offsetHeight;
     let transformed=false, subjectTransform=false;
     function clip(subject,x,y) {
-      let fixed=false;
+      let positioned='';
       for (let n=subject;n;n=parentOf(n)) {
         const s=n.ownerDocument.defaultView.getComputedStyle(n);
+        if (s.display==='contents') continue;
         // Client offsets are untransformed CSS pixels. Never combine
         // them with transformed ancestor or proxy-frame rectangles.
         if (s.transform!=='none' || s.translate!=='none' || s.scale!=='none' ||
@@ -493,13 +512,16 @@ globalThis.renderState = (() => {
           else transformed=true;
         }
         const paint=s.contentVisibility==='auto' || /\b(paint|strict|content)\b/.test(s.contain);
-        if (fixed && (paint || /\blayout\b/.test(s.contain) || s.filter!=='none' ||
-            s.backdropFilter!=='none' ||
-            /\b(transform|filter|perspective|contain|translate|rotate|scale)\b/.test(s.willChange))) fixed=false;
-        const escapes=fixed;
-        if (s.position==='fixed') fixed=true;
-        if (n===subject) continue;
+        // Overflow between a positioned box and its containing block
+        // does not clip it. A positioned ancestor also establishes an
+        // absolute containing block, but not a fixed one.
+        if (positioned && (paint || /\blayout\b/.test(s.contain) || s.filter!=='none' ||
+            s.backdropFilter!=='none' || (positioned==='absolute' && s.position!=='static') ||
+            /\b(transform|filter|perspective|contain|translate|rotate|scale)\b/.test(s.willChange))) positioned='';
+        const escapes=positioned;
+        if (!escapes && (s.position==='fixed' || s.position==='absolute')) positioned=s.position;
         if (s.clipPath!=='none' || s.clip!=='auto' || s.maskImage!=='none') uncertain=true;
+        if (n===subject) continue;
         // Root overflow is already bounded by the viewport. Its rect
         // scrolls while its client dimensions remain viewport-relative.
         if (escapes || n===n.ownerDocument.documentElement) continue;
@@ -510,9 +532,9 @@ globalThis.renderState = (() => {
           const rx=[Math.floor(ox+r.left-pad)-l,l+n.clientWidth-Math.ceil(ox+r.right+pad)];
           const ry=[Math.floor(oy+r.top-pad)-t,t+n.clientHeight-Math.ceil(oy+r.bottom+pad)];
           const length=(v,size)=>v.endsWith('%') ? size*parseFloat(v)/100 : v.endsWith('px') ? parseFloat(v) : Infinity;
-          for (const [i,v] of [s.borderTopLeftRadius,s.borderTopRightRadius,s.borderBottomLeftRadius,s.borderBottomRightRadius].entries()) {
+          for (const [i,v] of [s.borderTopLeftRadius,s.borderTopRightRadius,s.borderBottomRightRadius,s.borderBottomLeftRadius].entries()) {
             const [h,k=h]=v.split(' ');
-            if (rx[i%2]<length(h,b.width) && ry[i>>1]<length(k,b.height)) uncertain=true;
+            if (rx[i===0 || i===3 ? 0 : 1]<length(h,b.width) && ry[i>>1]<length(k,b.height)) uncertain=true;
           }
         }
         if (paint || s.overflowX!=='visible') {left=Math.max(left,l);right=Math.min(right,l+n.clientWidth);}
@@ -532,20 +554,29 @@ globalThis.renderState = (() => {
   return {
     init(sel,css) {
       selector=sel;
-      el=document.querySelector(sel);
+      el=__devtool_page.query(sel);
       if (!el) return false;
-      freeze.replaceSync(css);
+      // Distinguish the injected sheet even from an author sheet with
+      // byte-identical freeze declarations. The marker cannot match.
+      freeze.replaceSync(css+':not(*)['+uniqueName()+']{}');
       scan(document,true);
-      for (let n=parentOf(el);n;n=parentOf(n)) {
-        if (getComputedStyle(n).containerType!=='normal' && sizing.size<32) prepareSizing(n);
+      const current=[], potential=[];
+      for (let n=parentOf(el);n && current.length<32;n=parentOf(n)) {
+        const style=getComputedStyle(n);
+        if (sizeType(style)) current.push(n);
+        else if (style.containerType==='normal' && potential.length<32) potential.push(n);
       }
+      // Reserve existing containers first. A class/attribute can make an
+      // ordinary ancestor a query container during apply.
+      for (const n of potential.slice(0,32-current.length)) prepareSizing(n);
+      for (const n of current) prepareSizing(n);
       // Flush stylesheet activation before the inspector event fence.
       el.getBoundingClientRect();
       sheets=sheetSnapshot();
       return true;
     },
     baseStyle(){
-      return document.querySelector(selector)===el ? __devtool_designlib.styleFor(selector) : null;
+      return __devtool_page.query(selector)===el ? __devtool_designlib.styleFor(selector) : null;
     },
     reset(){
       for (const restore of undo.reverse()) restore();
@@ -559,8 +590,10 @@ globalThis.renderState = (() => {
       // object identities or per-session inspector IDs.
       // Only renderer-generated rule text contains random selector names.
       const generated=new Set(Array.from(sizeSheets,s=>s.cssRules[0]?.cssText));
-      const data=JSON.stringify(sheets.map(v=>generated.has(v) ? ['sizing'] : v instanceof CSSStyleSheet ? ['sheet',v.href] :
-        v instanceof Node ? ['root',v.host?.localName,v.host?.id] : v));
+      generated.add(freeze.cssRules[1].cssText);
+      const data=JSON.stringify(sheets.map(v=>generated.has(v) ? ['generated'] : v instanceof CSSStyleSheet ? ['sheet'] :
+        v instanceof Node ? ['root'] : v));
+      if (!crypto.subtle) return data; // Go hashes the same bounded UTF-8 input.
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
       return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
     },

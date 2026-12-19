@@ -29,6 +29,10 @@ var errSealIncomplete = errors.New("seal incomplete")
 
 type renderStatus struct {
 	independent, failed atomic.Bool
+	// Fetch events can follow target detachment. Keep a bounded reverse
+	// lookup until the browser context is disposed.
+	detached    sync.Map // session ID -> struct{}
+	detachCount atomic.Int32
 }
 
 const unattributedRequest = "unattributed request"
@@ -53,6 +57,7 @@ type renderTarget struct {
 	ready           chan struct{}
 	offline         func(func() error) error
 	// Only the guard reader changes the set. The renderer reads the count.
+	frames   map[cdp.FrameID]bool // guard reader only, including same-process subframes
 	channels map[string]bool
 	open     atomic.Int32
 }
@@ -100,6 +105,13 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 	if p := g.session(parent); p != nil && s.id == "" {
 		s.id = p.id
 	}
+	if s.id == "" {
+		for _, tid := range []target.ID{info.TargetID, info.OpenerID, target.ID(info.OpenerFrameID)} {
+			if s.id = g.targetContext(tid); s.id != "" {
+				break
+			}
+		}
+	}
 	// Chrome starts component service workers even on about:blank with
 	// --disable-extensions. Web pages cannot register this reserved scheme.
 	// Keep Fetch and offline checks for them, and require known ownership.
@@ -119,14 +131,22 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 				return send(session, "Network.setBypassServiceWorker", network.SetBypassServiceWorker(true), info, done)
 			})
 		default:
-			return done()
+			// Leave the target paused and wake this context's barrier.
+			g.workerFailure(s)
+			return nil
 		}
 	}
 	g.sessions.Store(session, s)
 	// A known parent helps attribute requests, but cannot prove that
 	// Chrome included this target in the context's seal.
-	if s.missingContext {
-		g.markUncertain()
+	switch s.kind {
+	case "page", "iframe", "worker", "shared_worker", "service_worker":
+		if s.missingContext {
+			g.markUncertain(s.id)
+		}
+	default:
+		// There is no offline protocol for an unrecognised target kind.
+		g.markUncertain(s.id)
 	}
 	if s.independentWorker() {
 		// These targets can retain unwrapped constructors at script
@@ -141,23 +161,48 @@ func (g *renderSeals) attachRenderTarget(session, parent string, info *target.In
 	return s
 }
 
-func (g *renderSeals) markUncertain() {
+// Top-level frames and OOPIFs use their target ID. Page events also
+// identify same-process subframes. Only the guard reader consults frames.
+func (g *renderSeals) targetContext(tid target.ID) cdp.BrowserContextID {
+	if tid == "" {
+		return ""
+	}
+	var id cdp.BrowserContextID
+	g.sessions.Range(func(_, v any) bool {
+		s := v.(*renderTarget)
+		if (s.target == tid || s.frames[cdp.FrameID(tid)]) && s.id != "" {
+			id = s.id
+			return false
+		}
+		return true
+	})
+	return id
+}
+
+// Keep uncertainty through detach and across installation of a seal.
+// Only a genuinely ownerless event can affect all current renders.
+func (g *renderSeals) markUncertain(id cdp.BrowserContextID) {
+	if id != "" {
+		if status, ok := g.rendering.Load(id); ok {
+			status.(*renderStatus).failed.Store(true)
+		}
+		if seal, ok := g.sealed.Load(id); ok {
+			seal.(*renderSeal).uncertain.Store(true)
+		}
+		return
+	}
+	g.rendering.Range(func(_, v any) bool { v.(*renderStatus).failed.Store(true); return true })
 	g.sealed.Range(func(_, v any) bool { v.(*renderSeal).uncertain.Store(true); return true })
 }
 
 // The guard reader owns worker replies. Leave failed workers paused,
 // wake any barrier already waiting and remember failures past detach.
 func (g *renderSeals) workerFailure(s *renderTarget) {
-	if s == nil || s.id == "" {
-		g.markUncertain()
+	if s == nil {
+		g.markUncertain("")
 		return
 	}
-	if status, ok := g.rendering.Load(s.id); ok {
-		status.(*renderStatus).failed.Store(true)
-	}
-	if seal, ok := g.sealed.Load(s.id); ok {
-		seal.(*renderSeal).uncertain.Store(true)
-	}
+	g.markUncertain(s.id)
 	select {
 	case <-s.failed:
 	default:
@@ -196,7 +241,14 @@ func (s *renderTarget) independentWorker() bool {
 
 func (g *renderSeals) detach(session string) {
 	if v, ok := g.sessions.LoadAndDelete(session); ok {
-		close(v.(*renderTarget).detached)
+		s := v.(*renderTarget)
+		if value, ok := g.rendering.Load(s.id); ok {
+			status := value.(*renderStatus)
+			if status.detachCount.Add(1) <= 4096 {
+				status.detached.Store(session, struct{}{})
+			}
+		}
+		close(s.detached)
 	}
 }
 
@@ -243,7 +295,7 @@ func (g *crawlGuard) sealChildren(ctx context.Context, id cdp.BrowserContextID, 
 		var batch []*renderTarget
 		g.sessions.Range(func(_, v any) bool {
 			s := v.(*renderTarget)
-			if s.missingContext || s.id == "" {
+			if s.id == "" || s.missingContext && s.id == id {
 				seal.uncertain.Store(true)
 			}
 			if s.independentWorker() && s.id == id {
@@ -322,8 +374,29 @@ func (g *crawlGuard) refuseConnection(id cdp.BrowserContextID) bool {
 func (g *renderSeals) unseal(id cdp.BrowserContextID) { g.sealed.Delete(id) }
 
 func (g *renderSeals) sealedRequest(session, raw, method string, rt network.ResourceType) bool {
+	return g.sealedFrameRequest(session, "", raw, method, rt)
+}
+
+func (g *renderSeals) sealedFrameRequest(session string, frame cdp.FrameID, raw, method string, rt network.ResourceType) bool {
 	s := g.session(session)
 	if s == nil || s.id == "" {
+		id := g.targetContext(target.ID(frame))
+		if id == "" && session != "" {
+			g.rendering.Range(func(key, v any) bool {
+				if _, ok := v.(*renderStatus).detached.Load(session); ok {
+					id = key.(cdp.BrowserContextID)
+					return false
+				}
+				return true
+			})
+		}
+		if id != "" {
+			if v, ok := g.sealed.Load(id); ok {
+				v.(*renderSeal).request("", unattributedRequest)
+				return true
+			}
+			return false
+		}
 		// Never send a request with ambiguous ownership down the normal
 		// allowlist while a sealed context exists.
 		blocked := false
@@ -353,9 +426,35 @@ func renderResource(rt network.ResourceType) bool {
 // A channel opened during sealing is also a request, even if immediately closed.
 func (g *renderSeals) observeConnection(e guardEvent) {
 	if s := g.session(e.Session); s != nil && (s.missingContext || s.id == "") {
-		g.markUncertain()
+		g.markUncertain(s.id)
 	}
 	switch e.Method {
+	case "Page.frameAttached", "Page.frameNavigated", "Page.frameDetached":
+		s := g.session(e.Session)
+		if s == nil {
+			return
+		}
+		var p struct {
+			FrameID cdp.FrameID
+			Frame   struct{ ID cdp.FrameID }
+		}
+		if json.Unmarshal(e.Params, &p) != nil {
+			return
+		}
+		if e.Method == "Page.frameDetached" {
+			delete(s.frames, p.FrameID)
+			return
+		}
+		if p.FrameID == "" {
+			p.FrameID = p.Frame.ID
+		}
+		if p.FrameID != "" && len(s.frames) < 4096 {
+			if s.frames == nil {
+				s.frames = map[cdp.FrameID]bool{}
+			}
+			s.frames[p.FrameID] = true
+		}
+		return
 	case "Runtime.consoleAPICalled", "Runtime.exceptionThrown":
 		s := g.session(e.Session)
 		if s == nil {
@@ -370,7 +469,10 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 			}
 		}
 		return
-	case "Network.webSocketCreated", "Network.webSocketClosed", "Network.webTransportCreated", "Network.webTransportClosed", "Network.requestWillBeSent", "Network.loadingFinished", "Network.loadingFailed":
+	case "Network.webSocketCreated", "Network.webSocketWillSendHandshakeRequest", "Network.webSocketClosed",
+		"Network.webTransportCreated", "Network.webTransportConnectionEstablished", "Network.webTransportClosed",
+		"Network.requestWillBeSent", "Network.responseReceived", "Network.eventSourceMessageReceived",
+		"Network.loadingFinished", "Network.loadingFailed":
 	default:
 		return
 	}
@@ -380,8 +482,11 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 	}
 	var p struct {
 		RequestID, TransportID, Type string
+		Request                      struct{ Headers struct{ Accept string } }
+		Response                     struct{ MimeType string }
 	}
 	if json.Unmarshal(e.Params, &p) != nil {
+		g.markUncertain(s.id)
 		return
 	}
 	key := p.RequestID
@@ -389,14 +494,24 @@ func (g *renderSeals) observeConnection(e guardEvent) {
 		key = p.TransportID
 	}
 	switch e.Method {
-	case "Network.requestWillBeSent":
-		if p.Type != "EventSource" {
+	case "Network.requestWillBeSent", "Network.responseReceived":
+		if p.Type != "EventSource" && !strings.EqualFold(p.Request.Headers.Accept, "text/event-stream") && !strings.EqualFold(p.Response.MimeType, "text/event-stream") {
 			// This also fires for cache hits. Fetch.requestPaused is
 			// authoritative for intercepted HTTP requests.
 			return
 		}
 		fallthrough
-	case "Network.webSocketCreated", "Network.webTransportCreated":
+	case "Network.webSocketCreated", "Network.webSocketWillSendHandshakeRequest",
+		"Network.webTransportCreated", "Network.webTransportConnectionEstablished", "Network.eventSourceMessageReceived":
+		// Multiple CDP lifecycle events can identify the same channel.
+		// A malformed open cannot be paired with a later close.
+		if key == "" {
+			g.markUncertain(s.id)
+			return
+		}
+		if s.channels[key] {
+			return
+		}
 		if s.channels == nil {
 			s.channels = map[string]bool{}
 		}

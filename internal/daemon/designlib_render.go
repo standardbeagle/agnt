@@ -2,11 +2,11 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -96,16 +96,25 @@ func (v *designVisitor) renderPlan(ctx context.Context, guard *crawlGuard, plann
 		audit.findings(graph)
 	}
 	v.store.Summary().StateOutliers(graph)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if check != nil {
 		return v.store.ApplyRecheck(check.previous, graph, check.ids[0], len(check.paths), check.ids[1:]...)
 	}
-	return v.store.SetStateGraph(graph)
+	return v.store.SetStateGraphContext(ctx, graph)
 }
 
 type renderPage struct {
+	*renderSession
+	ctx context.Context
+}
+
+// A deadline scopes the executor only. The target listener and every
+// operation share the same session without copying atomics or maps.
+type renderSession struct {
 	editing                    atomic.Pointer[css.StyleSheetID]
 	guard                      *crawlGuard
-	ctx                        context.Context // target executor, valid until close
 	close                      func()
 	world                      stateWorld
 	node                       cdp.NodeID
@@ -118,6 +127,7 @@ type renderPage struct {
 	sheetsChanged              atomic.Bool
 	pseudoOwners               sync.Map // pseudo-element frontend ID -> originating element ID
 	sheetOwners                sync.Map // css.StyleSheetID -> sheetOwner
+	freezeSheet                css.StyleSheetID
 	boundSheets                map[css.StyleSheetID]bool
 	activeSheets               map[css.StyleSheetID]bool // accessed only by the serial CDP listener
 	sheetOverflow              atomic.Bool
@@ -149,6 +159,11 @@ func (p *renderPage) indexPseudos(n *cdp.Node) {
 
 func (p *renderPage) listen(event any) {
 	switch e := event.(type) {
+	case *dom.EventSetChildNodes:
+		// DOM.requestNode pushes only the paths needed by the inspector.
+		for _, n := range e.Nodes {
+			p.indexPseudos(n)
+		}
 	case *dom.EventPseudoElementAdded:
 		p.pseudoOwners.Store(e.PseudoElement.NodeID, e.ParentID)
 	case *dom.EventPseudoElementRemoved:
@@ -276,9 +291,14 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 	tab, closeTab := chromedp.NewContext(lifetime, chromedp.WithTargetID(tid))
 	// WithTargetID does not populate the browser context on attachment.
 	chromedp.FromContext(tab).BrowserContextID = id
-	p := &renderPage{route: r.visitor.settledRoutes[b.path], env: designlib.Environment{ViewportW: designViewportW}, guard: r.guard, close: func() {
-		closeTab()
-		dispose()
+	p := &renderPage{renderSession: &renderSession{
+		route: r.visitor.settledRoutes[b.path],
+		env:   designlib.Environment{ViewportW: designViewportW},
+		guard: r.guard,
+		close: func() {
+			closeTab()
+			dispose()
+		},
 	}}
 	chromedp.ListenTarget(tab, p.listen)
 	err = chromedp.Run(tab, chromedp.ActionFunc(func(exec context.Context) error {
@@ -317,7 +337,11 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 			return err
 		}
 		// Use exactly the same Style normalisation and quiet window as Visit.
-		adapter := `window.__devtool_page={doc:()=>document,query:s=>document.querySelector(s),computed:el=>getComputedStyle(el)};`
+		adapter := `window.__devtool_page={
+			doc:()=>document,
+			query:s=>typeof s==='string' ? document.querySelector(s) : document.querySelector(s.host)?.shadowRoot?.querySelector(s.selector),
+			computed:el=>getComputedStyle(el)
+		};`
 		return p.evaluate(adapter+scripts.DesignLibraryReader()+"\n"+designlib.StatesJS()+"\n"+renderJS+"\n"+statePaintJS+"\n__devtool_designlib.settle()", nil)
 	}))
 	if err != nil {
@@ -333,15 +357,14 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 var errOpenConnection = errors.New("open connection")
 
 // Each operation gets a fresh deadline under the crawl lifetime.
-func (p *renderPage) deadline() func() {
-	parent := p.ctx
+func (p renderPage) deadline() (*renderPage, context.CancelFunc) {
 	timeout := p.captureTimeout
 	if timeout == 0 {
 		timeout = designNavTimeout
 	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
+	ctx, cancel := context.WithTimeout(p.ctx, timeout)
 	p.ctx = ctx
-	return func() { cancel(); p.ctx = parent }
+	return &p, cancel
 }
 
 func (p *renderPage) barrier() error {
@@ -391,7 +414,14 @@ func (p *renderPage) sameRoute() bool {
 }
 
 func (p *renderPage) prepare(b Bundle) error {
-	defer p.deadline()()
+	return p.prepareSubject(b, b.example.Selector)
+}
+
+// Accept the same document selector or explicit {host, selector} as S1.
+// The current crawl inventory supplies document selectors only.
+func (p *renderPage) prepareSubject(b Bundle, subject any) error {
+	p, done := p.deadline()
+	defer done()
 	if !p.sameRoute() {
 		return errors.New("route changed")
 	}
@@ -415,7 +445,10 @@ func (p *renderPage) prepare(b Bundle) error {
 		return err
 	}
 	var found bool
-	sel, _ := json.Marshal(b.example.Selector)
+	sel, err := json.Marshal(subject)
+	if err != nil {
+		return err
+	}
 	freeze, _ := json.Marshal(freezeCSS)
 	if err = p.evaluate("renderState.init("+string(sel)+","+string(freeze)+")", &found); err != nil {
 		return err
@@ -431,11 +464,10 @@ func (p *renderPage) prepare(b Bundle) error {
 	}
 	// Bind the content document to this DOM session before requesting
 	// frontend IDs for JS objects from its isolated world.
-	doc, err := dom.GetDocument().WithDepth(-1).WithPierce(true).Do(p.ctx)
+	_, err = dom.GetDocument().WithDepth(0).Do(p.ctx)
 	if err != nil {
 		return err
 	}
-	p.indexPseudos(doc)
 	p.node, err = p.nodeID("renderState.element")
 	if err != nil {
 		return err
@@ -454,6 +486,9 @@ func (p *renderPage) prepare(b Bundle) error {
 	}
 	if err = p.evaluate("renderState.sheetDigest()", &p.sheetDigest); err != nil || p.sheetDigest == "" {
 		return errors.New("stylesheet unavailable")
+	}
+	if strings.HasPrefix(p.sheetDigest, "[") {
+		p.sheetDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(p.sheetDigest)))
 	}
 	// Navigation, the inspector freeze sheet and initial shadow adoption
 	// precede this fence. All subsequent sheet changes retire the context.
@@ -502,7 +537,8 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 			if !mediaFeature.MatchString(name + ":" + value) {
 				return "media not realised"
 			}
-			features = append(features, &emulation.MediaFeature{Name: name, Value: value})
+			// Chrome ignores these features in setEmulatedMedia. Verify the
+			// launch flags or the one-way touch override below.
 		case "width":
 			width := renderWidth(c.Value)
 			if width == 0 || emulation.SetDeviceMetricsOverride(int64(width), designViewportH, 1, false).Do(p.ctx) != nil || p.evaluate("innerWidth", &env.ViewportW) != nil {
@@ -523,8 +559,8 @@ func (p *renderPage) apply(s renderState, env *designlib.Environment) string {
 		}
 		env.Touch = true
 	}
-	for _, feature := range features {
-		if feature.Name == "hover" || feature.Name == "pointer" {
+	for _, feature := range s.changes {
+		if feature.Kind == "media" && (feature.Name == "hover" || feature.Name == "pointer") {
 			var matches bool
 			if p.evaluate(fmt.Sprintf("matchMedia('(%s:%s)').matches", feature.Name, feature.Value), &matches) != nil || !matches {
 				return "media not realised"
@@ -565,7 +601,8 @@ func (p *renderPage) capture(s renderState, e *designlib.Evidence) []byte {
 // Fidelity reads use the same settle, guard and observation window as
 // captures, without imposing capture eligibility on the unchanged state.
 func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *renderSample) []byte {
-	finish := p.deadline()
+	lifetime := p
+	p, finish := p.deadline()
 	if s.removal == nil || e.Env.Chrome == "" {
 		e.Env = p.env
 	}
@@ -580,19 +617,17 @@ func (p *renderPage) observe(s renderState, e *designlib.Evidence, reference *re
 		if timedOut {
 			e.Render = "not_rendered: capture timeout"
 		}
-		if err := p.barrier(); err != nil {
+		if err := lifetime.barrier(); err != nil {
 			reasons = append(reasons, "not_rendered: "+err.Error())
 		}
 		var watch struct{ Mutated, CSSChanged, Unknown bool }
 		if !timedOut {
-			ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
-			parent := p.ctx
-			p.ctx = ctx
-			if !p.sameRoute() {
+			ctx, cancel := context.WithTimeout(lifetime.ctx, 5*time.Second)
+			check := renderPage{renderSession: p.renderSession, ctx: ctx}
+			if !check.sameRoute() {
 				reasons = append(reasons, "not_rendered: route changed")
 			}
-			err := p.evaluate("renderState.watch()", &watch)
-			p.ctx = parent
+			err := check.evaluate("renderState.watch()", &watch)
 			cancel()
 			if err != nil {
 				reasons = append(reasons, "not_rendered: watch failed")
@@ -719,7 +754,7 @@ func finalizeEvidence(e *designlib.Evidence, reasons ...string) {
 	}
 	e.Render = budget
 	e.ClearRefusal()
-	if e.FitsStorage() {
+	if fitsBytes() {
 		return
 	}
 	e.Witness = nil
@@ -759,16 +794,13 @@ func (p *renderPage) reset(base renderSample) (ok bool) {
 		return false
 	}
 	var e designlib.Evidence
-	png := p.capture(renderState{}, &e)
-	if e.Render != "pure" || !maps.Equal(e.Longhands, base.evidence.Longhands) || e.PadRect != base.evidence.PadRect {
-		return false
-	}
-	differs, err := designlib.PixelsDiffer(base.png, png, 8)
-	return err == nil && !differs
+	p.observe(renderState{}, &e, &base)
+	return e.Render == "pure"
 }
 
 func (p *renderPage) resetOverrides() bool {
-	defer p.deadline()()
+	p, done := p.deadline()
+	defer done()
 	if p.evaluate("renderState.reset()", nil) != nil {
 		return false
 	}

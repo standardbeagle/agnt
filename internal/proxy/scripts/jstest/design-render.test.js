@@ -9,6 +9,7 @@ import { webcrypto } from 'node:crypto';
 const read = path => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
 const attribute = read('coverage/designlib/states.go').match(/const StateAttributePattern = `([^`]+)`/)[1];
 const source = read('daemon/designlib_render.js').replace('__STATE_ATTRIBUTE__', attribute);
+const freeze = read('daemon/designlib_render.go').match(/const freezeCSS = `([^`]+)`/)[1];
 let win, state;
 
 beforeEach(() => {
@@ -18,15 +19,32 @@ beforeEach(() => {
   // Supply only the platform APIs jsdom lacks.
   win.CSS ??= {};
   win.CSS.escape ??= s => s;
-  win.CSSStyleSheet.prototype.replaceSync ??= function() {};
+  win.CSSStyleSheet.prototype.replaceSync ??= function(text) {
+    // Parse in a separate document so a constructed sheet never queues
+    // mutations on the observed page.
+    const scratch = new JSDOM('<style></style>').window;
+    try {
+      const style = scratch.document.querySelector('style');
+      style.textContent = text;
+      while (this.cssRules.length) this.deleteRule(0);
+      for (const rule of style.sheet.cssRules) this.insertRule(rule.cssText, this.cssRules.length);
+    } finally {
+      scratch.close();
+    }
+  };
+  if (!('containerType' in win.CSSStyleDeclaration.prototype)) {
+    Object.defineProperty(win.CSSStyleDeclaration.prototype, 'containerType', {value: 'normal'});
+  }
   win.document.adoptedStyleSheets ??= [];
   win.document.fonts ??= {ready: Promise.resolve()};
   win.Element.prototype.scrollIntoView ??= () => {};
   win.TextEncoder ??= TextEncoder;
   Object.defineProperty(win, 'crypto', {value: webcrypto});
+  // The isolated world supplies the page adapter before loading renderState.
+  win.__devtool_page = {query: selector => win.document.querySelector(selector)};
   win.eval(source);
   state = win.renderState;
-  expect(state.init('button', '')).toBe(true);
+  expect(state.init('button', freeze)).toBe(true);
 });
 
 afterEach(() => win.close());

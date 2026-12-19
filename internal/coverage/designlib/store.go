@@ -1,6 +1,7 @@
 package designlib
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -673,6 +674,12 @@ func (s *Store) PutStateShot(png []byte) (string, error) {
 
 // SetStateGraph takes ownership. Like Summary, StateGraph is read-only.
 func (s *Store) SetStateGraph(g *StateGraph) error {
+	return s.SetStateGraphContext(context.Background(), g)
+}
+
+// SetStateGraphContext checks cancellation under the publication lock after
+// graph validation and comparison. An interruption keeps the previous state.
+func (s *Store) SetStateGraphContext(ctx context.Context, g *StateGraph) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if g != nil {
@@ -680,6 +687,9 @@ func (s *Store) SetStateGraph(g *StateGraph) error {
 			return err
 		}
 		g.comparePrevious(s.previous)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	s.previous = nil
 	s.data.StateGraph = g

@@ -2,6 +2,7 @@ package designlib
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -14,6 +15,43 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+// Cancel at the publication boundary, after the store has taken its
+// lock. An earlier check alone must not allow the swap.
+type cancelOnPublish struct {
+	context.Context
+	store  *Store
+	cancel context.CancelFunc
+}
+
+func (c cancelOnPublish) Err() error {
+	if c.store.mu.TryLock() {
+		c.store.mu.Unlock()
+	} else {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestStates_PublishCanceledUnderLock(t *testing.T) {
+	s := &Store{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err := s.SetStateGraphContext(cancelOnPublish{ctx, s, cancel}, NewStateGraph())
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, s.StateGraph())
+	require.Zero(t, s.rev)
+}
+
+func TestStates_IdenticalBytesSkipDecode(t *testing.T) {
+	// A truncated PNG proves no decoder was called on either copy.
+	data := renderPNG(t, 1)[:16]
+	diff, err := PixelsDiffer(data, bytes.Clone(data), 0)
+	require.NoError(t, err)
+	require.False(t, diff)
+	_, err = PixelsDiffer(data, renderPNG(t, 1), 0)
+	require.Error(t, err)
+}
 
 func TestStates_FocusPaintOverlap(t *testing.T) {
 	shot := func(size, position int) []byte {

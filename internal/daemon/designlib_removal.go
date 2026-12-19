@@ -249,8 +249,8 @@ func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evi
 			continue
 		}
 		if groups == nil {
-			done := p.deadline()
-			style, _, rules, pseudos, _, _, _, _, _, _, _, _, _, _, err := css.GetMatchedStylesForNode(p.node).Do(p.ctx)
+			op, done := p.deadline()
+			style, _, rules, pseudos, _, _, _, _, _, _, _, _, _, _, err := css.GetMatchedStylesForNode(p.node).Do(op.ctx)
 			done()
 			if err != nil {
 				checks.RemovalSkipped++
@@ -264,8 +264,8 @@ func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evi
 		}
 		matches := groups[proof.PseudoElement]
 		if layers == nil && slices.ContainsFunc(matches, func(m *css.RuleMatch) bool { return m.Rule != nil && len(m.Rule.Layers) > 0 }) {
-			done := p.deadline()
-			layers, _ = css.GetLayersForNode(p.node).Do(p.ctx)
+			op, done := p.deadline()
+			layers, _ = css.GetLayersForNode(p.node).Do(op.ctx)
 			done()
 		}
 		style := inline

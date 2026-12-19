@@ -114,13 +114,47 @@ func TestStates_SealDispatch(t *testing.T) {
 	}
 }
 
+func TestStates_SealChannelSignals(t *testing.T) {
+	g := guardedCrawl("http://app.test", nil, nil)
+	id := cdp.BrowserContextID("ctx")
+	g.rendering.Store(id, new(renderStatus))
+	g.attachRenderTarget("s", "", &target.Info{TargetID: "page", Type: "page", BrowserContextID: id}, nil)
+	for _, tc := range []struct{ open, close, params string }{
+		{"webSocketWillSendHandshakeRequest", "webSocketClosed", `{"requestId":"a"}`},
+		{"webTransportConnectionEstablished", "webTransportClosed", `{"transportId":"b"}`},
+		{"requestWillBeSent", "loadingFinished", `{"requestId":"c","request":{"headers":{"Accept":"text/event-stream"}}}`},
+		{"responseReceived", "loadingFailed", `{"requestId":"d","response":{"mimeType":"text/event-stream"}}`},
+		{"eventSourceMessageReceived", "loadingFailed", `{"requestId":"e"}`},
+	} {
+		for i, method := range []string{tc.open, tc.open, tc.close} {
+			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: []byte(tc.params)})
+			require.Equal(t, i < 2, g.refuseConnection(id), method)
+		}
+	}
+	g.seal(id, func(string, string) {})
+	g.observeConnection(guardEvent{Session: "s", Method: "Network.webSocketCreated", Params: []byte("{}")})
+	require.ErrorIs(t, g.sealChildren(t.Context(), id, "page"), errSealIncomplete)
+}
+
+func TestStates_SealAlreadyRunningWorker(t *testing.T) {
+	g := guardedCrawl("http://app.test", nil, nil)
+	id := cdp.BrowserContextID("ctx")
+	status := new(renderStatus)
+	g.rendering.Store(id, status)
+	socket := &scriptedGuardSocket{events: []string{
+		`{"method":"Target.attachedToTarget","params":{"sessionId":"w","targetInfo":{"targetId":"w","type":"worker","browserContextId":"ctx"},"waitingForDebugger":false}}`,
+		`{"method":"Target.detachedFromTarget","params":{"sessionId":"w"}}`,
+	}}
+	require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+	require.True(t, status.failed.Load())
+}
+
 func TestStates_SealBeforeChildResume(t *testing.T) {
 	for _, tc := range []struct {
 		kind  string
 		steps []string
 	}{
 		{"iframe", []string{"Fetch.enable", "Network.enable", "Runtime.enable", "Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Target.setAutoAttach"}},
-		{"service_worker", []string{"Fetch.enable", "Target.setAutoAttach", "Runtime.enable", "Network.enable"}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			steps := append(tc.steps, "Network.emulateNetworkConditions", "Network.setBypassServiceWorker", "Runtime.runIfWaitingForDebugger")
@@ -143,6 +177,137 @@ func TestStates_SealBeforeChildResume(t *testing.T) {
 				} else {
 					require.NotContains(t, strings.Join(socket.sent, ""), "Runtime.runIfWaitingForDebugger")
 				}
+			}
+		})
+	}
+}
+
+// Chrome holds Runtime and Network replies on a service worker until
+// runIfWaitingForDebugger. Fetch and auto-attach acknowledge immediately.
+type deferredWorkerSocket struct {
+	scriptedGuardSocket
+	held []string
+}
+
+func (s *deferredWorkerSocket) WriteJSON(v any) error {
+	if err := s.scriptedGuardSocket.WriteJSON(v); err != nil {
+		return err
+	}
+	var cmd struct {
+		ID                int
+		Method, SessionID string
+	}
+	if err := json.Unmarshal([]byte(s.sent[len(s.sent)-1]), &cmd); err != nil {
+		return err
+	}
+	if cmd.SessionID == "" {
+		return nil
+	}
+	reply := fmt.Sprintf(`{"id":%d,"result":{}}`, cmd.ID)
+	switch cmd.Method {
+	case "Fetch.enable", "Target.setAutoAttach":
+		s.events = append(s.events, reply)
+	case "Runtime.runIfWaitingForDebugger":
+		s.events = append(s.events, reply)
+		s.events = append(s.events, s.held...)
+	default:
+		s.held = append(s.held, reply)
+	}
+	return nil
+}
+
+func TestStates_SealLateServiceWorker(t *testing.T) {
+	for _, component := range []bool{true, false} {
+		url := "https://app.test/worker.js"
+		if component {
+			url = "chrome-extension://component/background.js"
+		}
+		g := guardedCrawl("http://app.test", nil, nil)
+		g.seal("c", func(string, string) {})
+		socket := &deferredWorkerSocket{}
+		socket.events = []string{fmt.Sprintf(`{"method":"Target.attachedToTarget","params":{"sessionId":"s","targetInfo":{"browserContextId":"c","targetId":"sw","type":"service_worker","url":%q},"waitingForDebugger":true}}`, url)}
+		require.ErrorIs(t, g.serve(socket, "root", make(chan struct{})), io.EOF)
+		require.Equal(t, component, g.session("s").isReady())
+		require.Equal(t, component, g.session("s").sealed.Load())
+		if component {
+			require.Len(t, socket.held, 4)
+			require.Contains(t, socket.sent[len(socket.sent)-1], "Runtime.runIfWaitingForDebugger")
+			require.Contains(t, socket.sent[len(socket.sent)-2], `"bypass":true`)
+			require.Contains(t, socket.sent[len(socket.sent)-3], `"offline":true`)
+		} else {
+			require.Len(t, socket.sent, 1)
+		}
+	}
+}
+
+func TestStates_SealAckTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := guardedCrawl("http://app.test", nil, nil)
+		g.seal("ctx", func(string, string) {})
+		var sent string
+		send := func(_, method string, _ any, _ *target.Info, _ func() error) error { sent = method; return nil }
+		main := g.attachRenderTarget("main", "", &target.Info{BrowserContextID: "ctx", TargetID: "page", Type: "page"}, send)
+		close(main.ready)
+		start := time.Now()
+		require.ErrorIs(t, g.sealChildren(t.Context(), "ctx", "page"), errSealIncomplete)
+		require.Equal(t, "Network.emulateNetworkConditions", sent)
+		require.Equal(t, 5*time.Second, time.Since(start))
+		require.NoError(t, t.Context().Err())
+	})
+}
+
+func TestStates_SealContextAttribution(t *testing.T) {
+	for _, kind := range []string{"inferred", "opener", "frame", "unknown", "unowned", "request"} {
+		t.Run(kind, func(t *testing.T) {
+			g := guardedCrawl("http://app.test", nil, nil)
+			seen := map[cdp.BrowserContextID]string{}
+			send := func(_, _ string, _ any, _ *target.Info, done func() error) error { return done() }
+			for _, id := range []cdp.BrowserContextID{"one", "two"} {
+				g.rendering.Store(id, new(renderStatus))
+				close(g.attachRenderTarget(string(id), "", &target.Info{BrowserContextID: id, TargetID: target.ID(id), Type: "page"}, send).ready)
+				if id == "two" {
+					g.seal(id, func(_, rt string) { seen[id] = rt })
+				}
+			}
+			g.observeConnection(guardEvent{Session: "one", Method: "Page.frameAttached", Params: []byte(`{"frameId":"subframe"}`)})
+			if kind != "request" {
+				parent := "one"
+				info := &target.Info{TargetID: "child", Type: "iframe"}
+				switch kind {
+				case "unknown":
+					info.Type = "future"
+					info.BrowserContextID = "one"
+				case "unowned":
+					parent = ""
+				case "frame":
+					parent = ""
+					info.TargetID = "subframe"
+				case "opener":
+					parent = ""
+					info.OpenerID = "one"
+				}
+				g.attachRenderTarget("child", parent, info, send)
+				g.detach("child")
+			}
+			g.seal("one", func(_, rt string) { seen["one"] = rt })
+			if kind == "request" {
+				require.True(t, g.sealedFrameRequest("lost", "one", "", "GET", network.ResourceTypeImage))
+				require.Equal(t, map[cdp.BrowserContextID]string{"one": unattributedRequest}, seen)
+				clear(seen)
+				require.True(t, g.sealedFrameRequest("lost", "subframe", "", "GET", network.ResourceTypeImage))
+				require.Equal(t, map[cdp.BrowserContextID]string{"one": unattributedRequest}, seen)
+				clear(seen)
+				g.detach("one")
+				require.True(t, g.sealedRequest("one", "", "GET", network.ResourceTypeImage))
+				require.Equal(t, map[cdp.BrowserContextID]string{"one": unattributedRequest}, seen)
+			} else {
+				require.ErrorIs(t, g.sealChildren(t.Context(), "one", "one"), errSealIncomplete)
+			}
+			err := g.sealChildren(t.Context(), "two", "two")
+			if kind == "unowned" {
+				require.ErrorIs(t, err, errSealIncomplete)
+			} else {
+				require.NoError(t, err)
 			}
 		})
 	}
@@ -230,6 +395,33 @@ func TestStates_RenderGeometry(t *testing.T) {
 	}
 }
 
+func TestStates_FractionalDocumentEdge(t *testing.T) {
+	box := renderBox{X: 0.125, Y: 0.25, Width: 100, Height: 80, DocWidth: 100, DocHeight: 80}
+	rect := paddedRect(box, nil)
+	subject := subjectRect(box, rect)
+	require.Equal(t, designlib.Rect{W: 100, H: 80}, subject)
+	e := designlib.Evidence{Key: designlib.NewAssignment().LogicalKey(), Env: designlib.Environment{Chrome: "Chrome", ViewportW: 1280}, Origin: "rendered", Reachable: "unknown", Example: designlib.ExampleIdentity{Family: "01234567", BaseFP: "12345678", Route: "/", Selector: "#save"}, Longhands: map[string]string{"color": "red"}, Render: "pure", PadRect: rect, Subject: subject}
+	require.True(t, e.FitsStorage())
+	g := designlib.NewStateGraph()
+	g.Add(e)
+	e.Subject.W++
+	g.Add(e)
+	require.Len(t, g.Evidence, 1)
+	c := g.Skipped[e.Example.Family]
+	require.Equal(t, 1, c.RenderedPure)
+	require.Equal(t, 2, c.Planned)
+	require.Equal(t, 1, c.NotRendered["budget"])
+}
+
+func TestStates_TransientEvidenceBudget(t *testing.T) {
+	e := designlib.Evidence{Render: "impure: page mutated", Longhands: map[string]string{"color": strings.Repeat("x", designlib.MaxEvidenceBytes)}, Witness: &designlib.MatchedRule{Selector: ".btn"}, Env: designlib.Environment{Media: map[string]string{"hover": "hover"}}}
+	finalizeEvidence(&e, "impure: console error")
+	require.Equal(t, "not_rendered: evidence budget", e.Render)
+	require.NotNil(t, e.Witness)
+	require.Equal(t, "hover", e.Env.Media["hover"])
+	require.Equal(t, []string{"impure: page mutated", "impure: console error"}, e.Diagnostics)
+}
+
 func TestStates_RenderFinalization(t *testing.T) {
 	for _, tc := range []struct {
 		initial, want string
@@ -263,21 +455,23 @@ func TestStates_RenderFinalization(t *testing.T) {
 }
 
 func TestStates_RenderDeadline(t *testing.T) {
-	p := renderPage{ctx: t.Context()}
-	parent := p.ctx
-	done := p.deadline()
-	first := p.ctx
-	_, bounded := first.Deadline()
+	p := renderPage{ctx: t.Context(), renderSession: &renderSession{}}
+	first, done := p.deadline()
+	_, bounded := first.ctx.Deadline()
 	require.True(t, bounded)
+	nested, finish := first.deadline()
+	independent, stop := p.deadline()
+	defer stop()
 	done()
-	require.ErrorIs(t, first.Err(), context.Canceled)
-	require.Equal(t, parent, p.ctx)
-	defer p.deadline()()
+	require.ErrorIs(t, nested.ctx.Err(), context.Canceled)
+	finish()
 	require.NoError(t, p.ctx.Err())
+	require.NoError(t, independent.ctx.Err())
+	require.Same(t, p.renderSession, independent.renderSession)
 }
 
 func TestStates_SealBarrier(t *testing.T) {
-	for _, kind := range []string{"ready", "detached", "failed", "missing ack", "shared_worker", "service_worker", "unready", "channel"} {
+	for _, kind := range []string{"ready", "detached", "failed", "shared_worker", "service_worker", "unready", "channel"} {
 		t.Run(kind, func(t *testing.T) {
 			g := guardedCrawl("http://app.test", nil, nil)
 			observed := 0
@@ -292,9 +486,6 @@ func TestStates_SealBarrier(t *testing.T) {
 						return nil
 					case "failed":
 						return io.ErrClosedPipe
-					case "missing ack":
-						cancel()
-						return nil
 					}
 					if method == "Runtime.getIsolateId" {
 						g.observeConnection(guardEvent{Session: session, Method: "Network.requestWillBeSent", Params: []byte(`{"type":"Image","request":{"url":"http://app.test/cached"}}`)})
@@ -479,7 +670,7 @@ func TestStates_SealRacingMembership(t *testing.T) {
 }
 
 func TestStates_RenderActiveSheetEvents(t *testing.T) {
-	p := &renderPage{}
+	p := &renderPage{renderSession: &renderSession{}}
 	p.listen(&css.EventStyleSheetAdded{Header: &css.StyleSheetHeader{StyleSheetID: "app"}})
 	require.True(t, p.sheetsChanged.Swap(false))
 	// Blink's synthetic inline style IDs and detached parser sheets have
@@ -773,7 +964,7 @@ func TestStates_RenderPixelRefusal(t *testing.T) {
 	a := familyAudit{records: []designlib.Evidence{{Render: "pure"}}, shots: map[int][]byte{0: []byte("bad")}}
 	for _, pair := range []string{"self.keyboard-focus=on", "self.pseudo.hover=on"} {
 		e := designlib.Evidence{Assignment: designlib.NewAssignment(pair), Render: "pure", Measurement: &designlib.StateMeasurement{}}
-		a.inspect(nil, renderState{}, &e, []byte("bad"))
+		a.inspect(nil, renderState{}, &e, []byte("different bad png"))
 		require.Equal(t, "not_rendered: pixel comparison failed", e.Render)
 		require.Nil(t, e.Measurement)
 	}
