@@ -1,6 +1,5 @@
 style-edit: #button
   padding: 16px (computed) → 24px (base style)
-    rule: no declaration identified for this exact scope; add one for this element
     source: remove class p-4 and keep p-6 on this element (utility; .p-6 sets padding: 24px). Edit the class in the markup, not the stylesheet
   padding: 24px → 16px (base style) — revert the earlier change
     rule: restore class p-4 and keep p-6 on this element
@@ -22,17 +21,14 @@ style-edit: #button
     rule: restore margin: 6px for this element
   padding: 24px (computed) → 32px (:hover)
     applies: only :hover — the hover: variant class covers it
-    rule: no declaration identified for this exact scope; add one for this element
     source: swap class hover:p-6 → hover:p-8 on this element (Tailwind utility; .hover\:p-8 sets padding: 2rem). Edit the class in the markup, not the stylesheet
   gap: 0px (computed) → 8px (@media (min-width: 768px))
     applies: only @media (min-width: 768px) — the md: variant class covers it
-    rule: no declaration identified for this exact scope; add one for this element
     source: add class md:gap-2 on this element (Tailwind utility; .md\:gap-2 sets gap: 8px). Edit the class in the markup, not the stylesheet
   padding: 1rem → 24px (base style)
     rule: .p-4 (inside @layer components) (inside @supports (display: grid)) sets padding: 1rem
     source: swap class p-4 → p-6 on this element (Tailwind utility; .p-6 sets padding: 1.5rem). Edit the class in the markup, not the stylesheet
   margin: 0px (computed) → 24px (base style)
-    rule: no declaration identified for this exact scope; add one for this element
     source: add class m-6 on this element (Tailwind utility; .m-6 sets margin: 1.5rem). Edit the class in the markup, not the stylesheet
   color: red → blue (base style)
     rule: .Button_primary__a1b2c sets color: red

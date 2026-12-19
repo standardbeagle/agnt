@@ -220,12 +220,6 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			defer run(`__i.cw().__devtool_board.close({discard:true});`)
 			openRedesignRow(t, ctx, id, prop, ready)
-			// Frame the active fields below the tool chooser, even on narrow boards.
-			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(() => {
-			  const w = __i.cw(), panel = w.document.querySelector('[data-agnt-board]').shadowRoot;
-			  w.__devtool_toast?.dismissAll?.();
-			  panel.querySelector('[data-board-editor]').scrollIntoView({block:'start'});
-			})()`, nil)))
 			viewShot(t, name)
 		})
 	}

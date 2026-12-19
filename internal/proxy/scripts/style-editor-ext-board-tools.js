@@ -77,7 +77,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       placeMenu:function(anchor, pop) {
         pop.style.position = 'relative';
         pop.style.width = '100%';
-        pop.style.maxHeight = 'min(65vh, 520px)';
+        pop.style.maxHeight = 'none';
       },
       change:function(prop) { return adapter.read(prop) ? {current:adapter.read(prop)} : null; },
       readValue:read, authored:source, authoredSourceFor:source, openGuard:open, emitGuard:emit,
@@ -144,23 +144,44 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         save(next);
       });
       if (layer.kind === 'gradient') {
-        var preview = card.appendChild(ui.swatch(host.css.serialiseBackgroundImage([layer]), 28));
-        preview.style.width = '100%';
         if (layer.type === 'linear') {
-          var angle = field(card,'Gradient angle',layer.angle);
+          var angle = field(card,'Gradient angle',layer.angle || '180deg');
           angle.onchange = function() { replace(Object.assign({},layer,{angle:angle.value})); };
         }
-        layer.stops.forEach(function(stop,index) {
-          var color = field(card,'Stop ' + (index + 1) + ' colour',stop.color);
-          var position = field(card,'Stop ' + (index + 1) + ' position',stop.pos);
-          function updateStop(nextColor) {
+        var stopsBox = card.appendChild(document.createElement('div'));
+        function showStop(index) {
+          stopsBox.textContent = '';
+          var positions = host.gradientStopBar(stopsBox, [layer], 0, index, {
+            select:showStop,
+            capture:function() { return function() { showStop(index); }; },
+            preview:function(draft) {
+              stopsBox.querySelector('[data-gradient-stop-bar]').style.backgroundImage =
+                host.css.serialiseBackgroundImage([Object.assign({},draft[0],{type:'linear', angle:'90deg'})]);
+            },
+            reset:function() {},
+            drag:function(cancel) { kit.watch(cancel); },
+            commit:function(next) { replace(Object.assign({},layer,{stops:next[0].stops})); }
+          });
+          var stop = layer.stops[index];
+          var color = field(stopsBox,'Stop ' + (index + 1) + ' colour',stop.color);
+          function update(patch) {
             var stops = layer.stops.slice();
-            stops[index] = Object.assign({},stop,{color:nextColor,pos:position.value});
+            stops[index] = Object.assign({},stop,patch);
             replace(Object.assign({},layer,{stops:stops}));
           }
-          color.onchange = position.onchange = function() { updateStop(color.value); };
-          if (mask) mask.alphaField(card,stop.color,updateStop);
-        });
+          color.onchange = function() { update({color:color.value}); };
+          if (mask) mask.alphaField(stopsBox,stop.color,function(value) { update({color:value}); });
+          var slider = stopsBox.appendChild(ui.sliderField({
+            label:'Position', text:true, min:0, max:100, step:0.1, value:positions[index]
+          }));
+          slider.field.input.value = stop.pos || positions[index] + '%';
+          slider.slider.oninput = function() { slider.field.input.value = slider.slider.value + '%'; };
+          slider.slider.onchange = slider.field.input.onchange = function() {
+            var value = slider.field.input.value.trim();
+            update({pos:value && isFinite(Number(value)) ? value + '%' : value});
+          };
+        }
+        showStop(0);
       }
       if (mask) mask.fields(card,layer,replace,kit.warn,function() {});
     });
@@ -178,21 +199,35 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     var duration = field(parent, 'Animation duration', adapter.read('animation-duration') || '1s');
     var list = parent.appendChild(document.createElement('div'));
     function stop(data) {
-      var box = list.appendChild(ui.layerCard({title:'Keyframe'})).body;
-      field(box, 'Offset', String(data.offset));
+      var item = list.appendChild(document.createElement('details'));
+      var title = item.appendChild(document.createElement('summary'));
+      title.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #d9dde5';
+      var box = item.appendChild(document.createElement('div'));
+      var offset = field(box, 'Offset', String(data.offset));
+      function describe() {
+        var declarations = Array.prototype.map.call(box.querySelectorAll('[data-stop-declaration]'), function(row) {
+          var inputs = row.querySelectorAll('input');
+          return inputs[0].value + ': ' + inputs[1].value;
+        });
+        title.textContent = offset.value + ' · ' + declarations.join('; ');
+        title.title = title.textContent;
+      }
+      box.oninput = describe;
       function declaration(prop, value) {
         var row = box.appendChild(document.createElement('div'));
         row.dataset.stopDeclaration = '';
         field(row, 'Property', prop);
         field(row, 'Value', value);
-        button(row, 'Remove declaration', function() { row.remove(); });
+        button(row, 'Remove declaration', function() { row.remove(); describe(); });
+        describe();
       }
       Object.keys(data.style).forEach(function(k) { declaration(kit.kebab(k), data.style[k]); });
       button(box, 'Add declaration', function() { declaration('', ''); });
-      button(box, 'Remove stop', function() { box.parentNode.remove(); });
+      button(box, 'Remove stop', function() { item.remove(); });
+      return item;
     }
     (saved ? saved.stops : [{offset:'from',style:{opacity:'0'}},{offset:'to',style:{opacity:'1'}}]).forEach(stop);
-    button(parent, 'Add stop', function() { stop({offset:'50%', style:{opacity:'1'}}); });
+    button(parent, 'Add stop', function() { stop({offset:'50%', style:{opacity:'1'}}).open = true; });
     button(parent, 'Apply keyframes', function() {
       var error, stops = Array.prototype.map.call(list.children, function(card) {
         var style = Object.create(null);
@@ -221,6 +256,22 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     var editor = document.createElement('div'), generation = 0, active, initial;
     editor.dataset.boardEditor = '';
     var panel = document.createElement('div');
+    panel.dataset.boardEditorBody = '';
+    var all = document.createElement('details');
+    all.dataset.allProperties = '';
+    all.appendChild(document.createElement('summary')).textContent = 'All properties';
+    var heading = slot.firstElementChild;
+    slot.addEventListener('toggle', function() {
+      if (slot.open || !all.parentNode) return;
+      generation++;
+      editor.remove();
+      active.setAttribute('aria-pressed','false');
+      heading.textContent = 'Design tools';
+      slot.appendChild(groups);
+      slot.appendChild(more);
+      while (all.children.length > 1) slot.parentNode.appendChild(all.children[1]);
+      all.remove();
+    });
     function family(name, applies) {
       var group = (applies ? groups : more).appendChild(document.createElement('div'));
       group.dataset.boardFamily = name;
@@ -236,7 +287,6 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       return row;
     }
     function tool(row, label, kind, primary, dependencies, variants) {
-      var group = row.parentNode;
       var anchor = button(row,label,function() { open(primary); });
       anchor.dataset.boardTool = primary;
       anchor.style.cssText = 'flex:1 1 auto;min-width:0;padding:4px 2px;white-space:nowrap;border-radius:5px';
@@ -248,10 +298,15 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         if (active) active.setAttribute('aria-pressed','false');
         active = anchor;
         anchor.setAttribute('aria-pressed','true');
-        // Put the selected family and editor together, ahead of other tools.
-        if (groups.firstChild !== group) groups.insertBefore(group, groups.firstChild);
-        more.hidden = more.childElementCount === 1;
-        group.appendChild(editor);
+        heading.textContent = 'Design tools · ' + label;
+        if (!all.parentNode) {
+          slot.appendChild(editor);
+          slot.appendChild(all);
+          all.appendChild(groups);
+          all.appendChild(more);
+          while (slot.nextElementSibling) all.appendChild(slot.nextElementSibling);
+        }
+        all.open = false;
         editor.textContent = '';
         if (variants) {
           var picker = editor.appendChild(document.createElement('select'));
@@ -266,8 +321,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           picker.onchange = function() { render(picker.value); };
         }
         editor.appendChild(panel);
-        if (focused) anchor.focus();
-        if (anchor.scrollIntoView) anchor.scrollIntoView({block:'nearest'});
+        if (focused) heading.focus({preventScroll:true});
         render(prop);
       }
       function render(prop) {
@@ -324,6 +378,19 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           anchor.refreshSummary = function() { anchor.title = input.value; };
           api.open(kind,prop,anchor,input,function(value) { bound.commit(prop,value); },kit.warn,
             kind === 'transform' ? host.bindExtension('transform3d',bound) : null);
+        }).then(function() {
+          if (request !== generation || !kit.resolve() || !slot.open) return;
+          var props = slot.closest('.insp');
+          if (!props) return;
+          // Scroll just Properties. Moving the document would move the canvas.
+          var note = props.querySelector('[data-inspect-scope]');
+          var start = (note || heading).getBoundingClientRect().top;
+          var body = panel.querySelector('[data-ui-kit=body]') || panel;
+          var rect = body.getBoundingClientRect();
+          var top = props.getBoundingClientRect().top;
+          // Keep capture notes visible when the body already fits.
+          if (rect.bottom - top + props.scrollTop <= props.clientHeight) props.scrollTop = 0;
+          else props.scrollTop += Math.max(start, rect.top + Math.min(242, rect.height) - props.clientHeight) - top;
         }).catch(function(error) { if (kit.resolve()) kit.warn(label + ': ' + error.message); });
       }
       return anchor;

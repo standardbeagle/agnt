@@ -505,6 +505,7 @@
         tracks: GridTracksControl, trackGuard: makeGridGuardOpts, addTrack: withGridTrack, sizes: parseResolvedTrackSizes, gap: readResolvedGapPx,
         overlay: createGridOverlay, limit: GRID_OVERLAY_MAX_TRACKS
       },
+      gradientStopBar: gradientStopBar,
       detectReactComponent: detectReactComponent
     };
   }
@@ -649,6 +650,7 @@
     if (!chosen || button.disabled) return;
     var placement = /^grid-(column|row|area)$/.test(tool);
     var root = placement ? chosen.parentElement : chosen;
+    var scope = editScopeLabel();
     var focus = tool && { element: chosen };
     button.disabled = true;
     Promise.all([loadExtension('board-snapshot'), loadExtension('source').catch(function() { return null; })])
@@ -659,16 +661,32 @@
         if (placement && (!gridChild(chosen) || chosen.parentElement !== root)) {
           throw new Error('Grid placement needs a direct child of the same grid container.');
         }
-        return parts[0].capture(root, parts[1], function(done, total) {
-          button.textContent = 'Mapping styles ' + done + ' of ' + total;
-        }, focus);
+        if (state.selectedElement !== chosen || !button.isConnected || editScopeLabel() !== scope) {
+          throw new Error('Selection or scope changed. Open Redesign again.');
+        }
+        var count = totalPendingChanges();
+        if (count) attachPending();
+        return Promise.all(mappingSends.map(function(send) { return send.complete; })).then(function() {
+          if (state.selectedElement !== chosen || !button.isConnected || editScopeLabel() !== scope) {
+            throw new Error('Selection or scope changed. Open Redesign again.');
+          }
+          if (totalPendingChanges()) throw new Error('Attach pending Inspect edits before opening Redesign.');
+          // The force attribute is part of the replacement fingerprint. Keep
+          // it off through the final identity check, restoring on failure.
+          applyForcedState(true);
+          return parts[0].capture(root, parts[1], function(done, total) {
+            button.textContent = 'Mapping styles ' + done + ' of ' + total;
+          }, focus, { scope: scope, attached: count });
+        });
       }).then(function(doc) {
         if (state.selectedElement !== chosen || !panel.isConnected || !button.isConnected) return;
+        if (editScopeLabel() !== scope || totalPendingChanges()) throw new Error('Inspect changed during capture. Open Redesign again.');
         if (focus && (!focus.id || !root.isConnected || (placement && chosen.parentElement !== root))) throw new Error('The selected element moved or was omitted from the snapshot.');
         if (window.__devtool_board.isOpen()) throw new Error('Close the open board before starting a redesign.');
         close();
         window.__devtool_board.open({ doc: doc, dirty: true, focus: focus && { id: focus.id, tool: tool } });
       }).catch(function(err) {
+        if (state.isOpen) applyForcedState();
         showNotice('warning', 'Redesign', err.message);
         if (state.selectedElement === chosen && panel.isConnected) redesignNotice(panel, err.message);
       }).then(function() {
@@ -7402,8 +7420,8 @@
 
   // applyForcedState shows a state scope on every selected element without
   // the pointer: the scoped rule also matches [data-agnt-force-state].
-  function applyForcedState() {
-    var sel = targetMembers();
+  function applyForcedState(suspend) {
+    var sel = suspend ? [] : targetMembers();
     var label = editScopeLabel();
     var force = scopeState(label) && !isBoxToken(scopeState(label));
     var prev = document.querySelectorAll('[' + FORCE_STATE_ATTR + ']');
@@ -17264,6 +17282,288 @@
     return fallbackWrap;
   }
 
+  // Inspect previews live. Redesign commits through the board adapter.
+  function gradientStopBar(editorBox, currentLayers, layerIdx, selectedStopIdx, hooks) {
+    var layer = currentLayers[layerIdx], isConic = layer.type === 'conic';
+    var capturePreviewState = hooks.capture, previewLive = hooks.preview;
+    function commit(next, prev, restore) {
+      hooks.commit(next, prev, restore, selectedStopIdx);
+    }
+    var stopBarWrap = document.createElement('div');
+    stopBarWrap.style.cssText = 'position: relative; padding: 12px;';
+
+    var stopBar = document.createElement('div');
+    stopBar.setAttribute('data-gradient-stop-bar', '1');
+    var previewStops = [];
+    for (var psi = 0; psi < layer.stops.length; psi++) {
+      var ps = layer.stops[psi];
+      if (ps.off) continue;
+      if (previewStops.length && ps.hint) previewStops.push(ps.hint);
+      previewStops.push(ps.color + (ps.pos ? ' ' + ps.pos : '') + (ps.pos2 ? ' ' + ps.pos2 : ''));
+    }
+    stopBar.style.cssText = [
+      'position: relative',
+      'height: 28px',
+      'border-radius: 4px',
+      'border: 1px solid ' + TOKENS.colors.border,
+      'background: linear-gradient(90deg, ' + previewStops.join(', ') + '),' + ui.checker,
+      'cursor: crosshair',
+      'user-select: none'
+    ].join(';');
+
+    var enabledStops = layer.stops.filter(function(stop) { return !stop.off; }).length;
+    var displayPcts = computeStopDisplayPercents(layer.stops, isConic);
+
+    // Clicking empty space on the stop bar adds a stop
+    stopBar.addEventListener('click', function(ev) {
+      if (ev.target !== stopBar) return;
+      ev.stopPropagation();
+      var bRect = stopBar.getBoundingClientRect();
+      var pct = bRect.width > 0
+        ? clampNum(Math.round(((ev.clientX - bRect.left) / bRect.width) * 100), 0, 100)
+        : 50;
+      var insertIdx = layer.stops.length;
+      for (var si = 0; si < displayPcts.length; si++) {
+        if (pct < displayPcts[si]) { insertIdx = si; break; }
+      }
+      var sampleStop = layer.stops[Math.max(0, insertIdx - 1)] || layer.stops[0];
+      var newColor = sampleStop ? sampleStop.color : '#888888';
+      var prev = cloneBackgroundLayers(currentLayers);
+      var next = cloneBackgroundLayers(currentLayers);
+      next[layerIdx].stops.splice(insertIdx, 0, { color: newColor, pos: pct + '%' });
+      selectedStopIdx = insertIdx;
+      commit(next, prev);
+    });
+
+    // Render colour hints (diamonds) and stop handles (single or double)
+    function attachStopHandleDrag(handleEl, stopIdx, whichPos, startPct) {
+      handleEl.addEventListener('pointerdown', function(ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        selectedStopIdx = stopIdx;
+        var bRect = stopBar.getBoundingClientRect();
+        var startX = ev.clientX;
+        var startY = ev.clientY;
+        var prevSnapshot = cloneBackgroundLayers(currentLayers);
+        var restorePreview = capturePreviewState();
+        var draftPct = Math.round(startPct);
+        var moved = false;
+        var removing = false;
+        var canRemove = enabledStops > 2;
+
+        function computePct(clientX) {
+          if (bRect.width > 0) {
+            return clampNum(Math.round(((clientX - bRect.left) / bRect.width) * 100), 0, 100);
+          }
+          return clampNum(Math.round(startPct + (clientX - startX)), 0, 100);
+        }
+
+        function isOffBar(clientY) {
+          if (bRect.height > 0) {
+            return clientY < bRect.top - 24 || clientY > bRect.bottom + 24;
+          }
+          return Math.abs(clientY - startY) > 36;
+        }
+
+        function buildDraftLayers() {
+          var draft = cloneBackgroundLayers(prevSnapshot);
+          var stList = draft[layerIdx].stops;
+          if (removing && canRemove) {
+            stList.splice(stopIdx, 1);
+            if (stList.length > 0 && stList[0].hint) delete stList[0].hint;
+          } else {
+            stList[stopIdx][whichPos] = draftPct + '%';
+          }
+          return draft;
+        }
+
+        function cleanup() {
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onCancel);
+          hooks.drag(null);
+        }
+
+        function onMove(me) {
+          moved = true;
+          draftPct = computePct(me.clientX);
+          removing = canRemove && isOffBar(me.clientY);
+          if (removing) {
+            handleEl.setAttribute('data-gradient-stop-removing', '1');
+            handleEl.style.opacity = '0.35';
+          } else {
+            handleEl.removeAttribute('data-gradient-stop-removing');
+            handleEl.style.opacity = '1';
+            handleEl.style.left = draftPct + '%';
+          }
+          previewLive(buildDraftLayers());
+        }
+
+        function onUp() {
+          cleanup();
+          if (!moved) {
+            restorePreview();
+            hooks.select(selectedStopIdx);
+            return;
+          }
+          if (!removing && draftPct === Math.round(startPct)) {
+            restorePreview();
+            return;
+          }
+          var finalLayers = buildDraftLayers();
+          if (removing && canRemove) {
+            selectedStopIdx = Math.max(0, Math.min(selectedStopIdx, finalLayers[layerIdx].stops.length - 1));
+          }
+          commit(finalLayers, prevSnapshot, restorePreview);
+        }
+
+        function onCancel() {
+          cleanup();
+          restorePreview();
+          handleEl.removeAttribute('data-gradient-stop-removing');
+          handleEl.style.opacity = '1';
+          handleEl.style.left = startPct + '%';
+          hooks.reset();
+        }
+
+        hooks.drag(onCancel);
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onCancel);
+      });
+    }
+
+    for (var si = 0; si < layer.stops.length; si++) {
+      (function(stopObj, sIdx) {
+        if (stopObj.off) return;
+        var p1 = displayPcts[sIdx];
+        var isSel = (sIdx === selectedStopIdx);
+
+        // Colour hint diamond between stop (sIdx - 1) and sIdx
+        if (sIdx > 0 && stopObj.hint) {
+          var hintPct = parseStopPercent(stopObj.hint, isConic);
+          if (hintPct === null) hintPct = (displayPcts[sIdx - 1] + p1) / 2;
+          var diamond = document.createElement('div');
+          diamond.setAttribute('data-gradient-hint', String(sIdx));
+          diamond.title = 'Colour hint: ' + stopObj.hint;
+          diamond.style.cssText = [
+            'position: absolute',
+            'left: ' + hintPct + '%',
+            'top: -12px',
+            'width: 24px',
+            'height: 24px',
+            'margin-left: -12px',
+            'cursor: ew-resize',
+            'box-sizing: border-box',
+            'z-index: 2'
+          ].join(';');
+          var mark = diamond.appendChild(document.createElement('span'));
+          mark.style.cssText = 'position:absolute;inset:7px;transform:rotate(45deg);background:white;border:1.5px solid ' + TOKENS.colors.primary;
+          diamond.addEventListener('click', function(ev) { ev.stopPropagation(); });
+          diamond.addEventListener('pointerdown', function(ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            var bRect = stopBar.getBoundingClientRect();
+            var startX = ev.clientX;
+            var startY = ev.clientY;
+            var prevSnapshot = cloneBackgroundLayers(currentLayers);
+            var restorePreview = capturePreviewState();
+            var draftPct = Math.round(hintPct);
+            var moved = false;
+            var removingHint = false;
+
+            function cleanup() {
+              document.removeEventListener('pointermove', onMove);
+              document.removeEventListener('pointerup', onUp);
+              document.removeEventListener('pointercancel', onCancel);
+              hooks.drag(null);
+            }
+            function buildDraft() {
+              var d = cloneBackgroundLayers(prevSnapshot);
+              if (removingHint) delete d[layerIdx].stops[sIdx].hint;
+              else d[layerIdx].stops[sIdx].hint = draftPct + '%';
+              return d;
+            }
+            function onMove(me) {
+              moved = true;
+              draftPct = bRect.width > 0
+                ? clampNum(Math.round(((me.clientX - bRect.left) / bRect.width) * 100), 0, 100)
+                : clampNum(Math.round(hintPct + (me.clientX - startX)), 0, 100);
+              removingHint = bRect.height > 0
+                ? (me.clientY < bRect.top - 24 || me.clientY > bRect.bottom + 24)
+                : (Math.abs(me.clientY - startY) > 36);
+              diamond.style.left = draftPct + '%';
+              diamond.style.opacity = removingHint ? '0.35' : '1';
+              previewLive(buildDraft());
+            }
+            function onUp() {
+              cleanup();
+              if (!moved) { restorePreview(); return; }
+              commit(buildDraft(), prevSnapshot, restorePreview);
+            }
+            function onCancel() {
+              cleanup();
+              restorePreview();
+              diamond.style.left = hintPct + '%';
+              diamond.style.opacity = '1';
+              hooks.reset();
+            }
+            hooks.drag(onCancel);
+            document.addEventListener('pointermove', onMove);
+            document.addEventListener('pointerup', onUp);
+            document.addEventListener('pointercancel', onCancel);
+          });
+          stopBar.appendChild(diamond);
+        }
+
+        function makeHandle(pctVal, handleNum, posField) {
+          var h = document.createElement('div');
+          h.setAttribute('data-gradient-stop', String(sIdx));
+          h.setAttribute('data-gradient-stop-handle', String(handleNum));
+          h.setAttribute('data-gradient-stop-selected', isSel ? 'true' : 'false');
+          h.title = stopObj.color + (stopObj[posField] ? ' ' + stopObj[posField] : '');
+          h.style.cssText = [
+            'position: absolute',
+            'left: ' + pctVal + '%',
+            'bottom: -12px',
+            'width: 24px',
+            'height: 24px',
+            'margin-left: -12px',
+            'display:flex;align-items:center;justify-content:center',
+            'cursor: grab',
+            'box-sizing: border-box',
+            'z-index: ' + (isSel ? '3' : '2')
+          ].join(';');
+          var dot = h.appendChild(document.createElement('span'));
+          dot.style.cssText = 'width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 1px #8795a8;background:' +
+            stopObj.color + ';border:2px solid ' + (isSel ? TOKENS.colors.primary : '#fff');
+          if (isSel) dot.style.boxShadow = '0 0 0 2px #6366f1';
+          h.addEventListener('click', function(ev) {
+            ev.stopPropagation();
+            selectedStopIdx = sIdx;
+            hooks.select(selectedStopIdx);
+          });
+          attachStopHandleDrag(h, sIdx, posField, pctVal);
+          return h;
+        }
+
+        stopBar.appendChild(makeHandle(p1, 1, 'pos'));
+
+        // Double-position stop renders a second handle for the same stop
+        if (stopObj.pos2) {
+          var p2 = parseStopPercent(stopObj.pos2, isConic);
+          if (p2 === null) p2 = p1;
+          stopBar.appendChild(makeHandle(p2, 2, 'pos2'));
+        }
+      })(layer.stops[si], si);
+    }
+
+    stopBarWrap.appendChild(stopBar);
+    editorBox.appendChild(stopBarWrap);
+
+    return displayPcts;
+  }
+
   function GradientControl(property, value, onChange) {
     var guardOpts = makeGradientGuardOpts();
     var el = state.selectedElement;
@@ -18312,280 +18612,17 @@
         interpRow.style.flex = '1 1 110px';
         (layer.type === 'linear' ? paramsRow : editorBox).appendChild(interpRow);
 
-        // Stop bar
-        var stopBarWrap = document.createElement('div');
-        stopBarWrap.style.cssText = 'position: relative; padding: 12px;';
-
-        var stopBar = document.createElement('div');
-        stopBar.setAttribute('data-gradient-stop-bar', '1');
-        var previewStops = [];
-        for (var psi = 0; psi < layer.stops.length; psi++) {
-          var ps = layer.stops[psi];
-          if (ps.off) continue;
-          if (previewStops.length && ps.hint) previewStops.push(ps.hint);
-          previewStops.push(ps.color + (ps.pos ? ' ' + ps.pos : '') + (ps.pos2 ? ' ' + ps.pos2 : ''));
-        }
-        stopBar.style.cssText = [
-          'position: relative',
-          'height: 28px',
-          'border-radius: 4px',
-          'border: 1px solid ' + TOKENS.colors.border,
-          'background: linear-gradient(90deg, ' + previewStops.join(', ') + '),' + ui.checker,
-          'cursor: crosshair',
-          'user-select: none'
-        ].join(';');
-
         var enabledStops = layer.stops.filter(function(stop) { return !stop.off; }).length;
-        var displayPcts = computeStopDisplayPercents(layer.stops, isConic);
-
-        // Clicking empty space on the stop bar adds a stop
-        stopBar.addEventListener('click', function(ev) {
-          if (ev.target !== stopBar) return;
-          ev.stopPropagation();
-          var bRect = stopBar.getBoundingClientRect();
-          var pct = bRect.width > 0
-            ? clampNum(Math.round(((ev.clientX - bRect.left) / bRect.width) * 100), 0, 100)
-            : 50;
-          var insertIdx = layer.stops.length;
-          for (var si = 0; si < displayPcts.length; si++) {
-            if (pct < displayPcts[si]) { insertIdx = si; break; }
+        var displayPcts = gradientStopBar(editorBox, currentLayers, layerIdx, selectedStopIdx, {
+          capture: capturePreviewState, preview: previewLive,
+          drag: function(cancel) { activeDragCancel = cancel; },
+          reset: function() { input.value = input.title = lastApplied; },
+          select: function(index) { selectedStopIdx = index; renderBody(); },
+          commit: function(next, prev, restore, index) {
+            selectedStopIdx = index;
+            commitLayers(next, prev, restore);
           }
-          var sampleStop = layer.stops[Math.max(0, insertIdx - 1)] || layer.stops[0];
-          var newColor = sampleStop ? sampleStop.color : '#888888';
-          var prev = cloneBackgroundLayers(currentLayers);
-          var next = cloneBackgroundLayers(currentLayers);
-          next[layerIdx].stops.splice(insertIdx, 0, { color: newColor, pos: pct + '%' });
-          selectedStopIdx = insertIdx;
-          commitLayers(next, prev);
         });
-
-        // Render colour hints (diamonds) and stop handles (single or double)
-        function attachStopHandleDrag(handleEl, stopIdx, whichPos, startPct) {
-          handleEl.addEventListener('pointerdown', function(ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            selectedStopIdx = stopIdx;
-            var bRect = stopBar.getBoundingClientRect();
-            var startX = ev.clientX;
-            var startY = ev.clientY;
-            var prevSnapshot = cloneBackgroundLayers(currentLayers);
-            var restorePreview = capturePreviewState();
-            var draftPct = Math.round(startPct);
-            var moved = false;
-            var removing = false;
-            var canRemove = enabledStops > 2;
-
-            function computePct(clientX) {
-              if (bRect.width > 0) {
-                return clampNum(Math.round(((clientX - bRect.left) / bRect.width) * 100), 0, 100);
-              }
-              return clampNum(Math.round(startPct + (clientX - startX)), 0, 100);
-            }
-
-            function isOffBar(clientY) {
-              if (bRect.height > 0) {
-                return clientY < bRect.top - 24 || clientY > bRect.bottom + 24;
-              }
-              return Math.abs(clientY - startY) > 36;
-            }
-
-            function buildDraftLayers() {
-              var draft = cloneBackgroundLayers(prevSnapshot);
-              var stList = draft[layerIdx].stops;
-              if (removing && canRemove) {
-                stList.splice(stopIdx, 1);
-                if (stList.length > 0 && stList[0].hint) delete stList[0].hint;
-              } else {
-                stList[stopIdx][whichPos] = draftPct + '%';
-              }
-              return draft;
-            }
-
-            function cleanup() {
-              document.removeEventListener('pointermove', onMove);
-              document.removeEventListener('pointerup', onUp);
-              document.removeEventListener('pointercancel', onCancel);
-              if (activeDragCancel === onCancel) activeDragCancel = null;
-            }
-
-            function onMove(me) {
-              moved = true;
-              draftPct = computePct(me.clientX);
-              removing = canRemove && isOffBar(me.clientY);
-              if (removing) {
-                handleEl.setAttribute('data-gradient-stop-removing', '1');
-                handleEl.style.opacity = '0.35';
-              } else {
-                handleEl.removeAttribute('data-gradient-stop-removing');
-                handleEl.style.opacity = '1';
-                handleEl.style.left = draftPct + '%';
-              }
-              previewLive(buildDraftLayers());
-            }
-
-            function onUp() {
-              cleanup();
-              if (!moved) {
-                restorePreview();
-                renderBody();
-                return;
-              }
-              if (!removing && draftPct === Math.round(startPct)) {
-                restorePreview();
-                return;
-              }
-              var finalLayers = buildDraftLayers();
-              if (removing && canRemove) {
-                selectedStopIdx = Math.max(0, Math.min(selectedStopIdx, finalLayers[layerIdx].stops.length - 1));
-              }
-              commitLayers(finalLayers, prevSnapshot, restorePreview);
-            }
-
-            function onCancel() {
-              cleanup();
-              restorePreview();
-              handleEl.removeAttribute('data-gradient-stop-removing');
-              handleEl.style.opacity = '1';
-              handleEl.style.left = startPct + '%';
-              input.value = lastApplied;
-              input.title = lastApplied;
-            }
-
-            activeDragCancel = onCancel;
-            document.addEventListener('pointermove', onMove);
-            document.addEventListener('pointerup', onUp);
-            document.addEventListener('pointercancel', onCancel);
-          });
-        }
-
-        for (var si = 0; si < layer.stops.length; si++) {
-          (function(stopObj, sIdx) {
-            if (stopObj.off) return;
-            var p1 = displayPcts[sIdx];
-            var isSel = (sIdx === selectedStopIdx);
-
-            // Colour hint diamond between stop (sIdx - 1) and sIdx
-            if (sIdx > 0 && stopObj.hint) {
-              var hintPct = parseStopPercent(stopObj.hint, isConic);
-              if (hintPct === null) hintPct = (displayPcts[sIdx - 1] + p1) / 2;
-              var diamond = document.createElement('div');
-              diamond.setAttribute('data-gradient-hint', String(sIdx));
-              diamond.title = 'Colour hint: ' + stopObj.hint;
-              diamond.style.cssText = [
-                'position: absolute',
-                'left: ' + hintPct + '%',
-                'top: -12px',
-                'width: 24px',
-                'height: 24px',
-                'margin-left: -12px',
-                'cursor: ew-resize',
-                'box-sizing: border-box',
-                'z-index: 2'
-              ].join(';');
-              var mark = diamond.appendChild(document.createElement('span'));
-              mark.style.cssText = 'position:absolute;inset:7px;transform:rotate(45deg);background:white;border:1.5px solid ' + TOKENS.colors.primary;
-              diamond.addEventListener('click', function(ev) { ev.stopPropagation(); });
-              diamond.addEventListener('pointerdown', function(ev) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                var bRect = stopBar.getBoundingClientRect();
-                var startX = ev.clientX;
-                var startY = ev.clientY;
-                var prevSnapshot = cloneBackgroundLayers(currentLayers);
-                var restorePreview = capturePreviewState();
-                var draftPct = Math.round(hintPct);
-                var moved = false;
-                var removingHint = false;
-
-                function cleanup() {
-                  document.removeEventListener('pointermove', onMove);
-                  document.removeEventListener('pointerup', onUp);
-                  document.removeEventListener('pointercancel', onCancel);
-                  if (activeDragCancel === onCancel) activeDragCancel = null;
-                }
-                function buildDraft() {
-                  var d = cloneBackgroundLayers(prevSnapshot);
-                  if (removingHint) delete d[layerIdx].stops[sIdx].hint;
-                  else d[layerIdx].stops[sIdx].hint = draftPct + '%';
-                  return d;
-                }
-                function onMove(me) {
-                  moved = true;
-                  draftPct = bRect.width > 0
-                    ? clampNum(Math.round(((me.clientX - bRect.left) / bRect.width) * 100), 0, 100)
-                    : clampNum(Math.round(hintPct + (me.clientX - startX)), 0, 100);
-                  removingHint = bRect.height > 0
-                    ? (me.clientY < bRect.top - 24 || me.clientY > bRect.bottom + 24)
-                    : (Math.abs(me.clientY - startY) > 36);
-                  diamond.style.left = draftPct + '%';
-                  diamond.style.opacity = removingHint ? '0.35' : '1';
-                  previewLive(buildDraft());
-                }
-                function onUp() {
-                  cleanup();
-                  if (!moved) { restorePreview(); return; }
-                  commitLayers(buildDraft(), prevSnapshot, restorePreview);
-                }
-                function onCancel() {
-                  cleanup();
-                  restorePreview();
-                  diamond.style.left = hintPct + '%';
-                  diamond.style.opacity = '1';
-                  input.value = lastApplied;
-                  input.title = lastApplied;
-                }
-                activeDragCancel = onCancel;
-                document.addEventListener('pointermove', onMove);
-                document.addEventListener('pointerup', onUp);
-                document.addEventListener('pointercancel', onCancel);
-              });
-              stopBar.appendChild(diamond);
-            }
-
-            function makeHandle(pctVal, handleNum, posField) {
-              var h = document.createElement('div');
-              h.setAttribute('data-gradient-stop', String(sIdx));
-              h.setAttribute('data-gradient-stop-handle', String(handleNum));
-              h.setAttribute('data-gradient-stop-selected', isSel ? 'true' : 'false');
-              h.title = stopObj.color + (stopObj[posField] ? ' ' + stopObj[posField] : '');
-              h.style.cssText = [
-                'position: absolute',
-                'left: ' + pctVal + '%',
-                'bottom: -12px',
-                'width: 24px',
-                'height: 24px',
-                'margin-left: -12px',
-                'display:flex;align-items:center;justify-content:center',
-                'cursor: grab',
-                'box-sizing: border-box',
-                'z-index: ' + (isSel ? '3' : '2')
-              ].join(';');
-              var dot = h.appendChild(document.createElement('span'));
-              dot.style.cssText = 'width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 1px #8795a8;background:' +
-                stopObj.color + ';border:2px solid ' + (isSel ? TOKENS.colors.primary : '#fff');
-              if (isSel) dot.style.boxShadow = '0 0 0 2px #6366f1';
-              h.addEventListener('click', function(ev) {
-                ev.stopPropagation();
-                selectedStopIdx = sIdx;
-                renderBody();
-              });
-              attachStopHandleDrag(h, sIdx, posField, pctVal);
-              return h;
-            }
-
-            stopBar.appendChild(makeHandle(p1, 1, 'pos'));
-
-            // Double-position stop renders a second handle for the same stop
-            if (stopObj.pos2) {
-              var p2 = parseStopPercent(stopObj.pos2, isConic);
-              if (p2 === null) p2 = p1;
-              stopBar.appendChild(makeHandle(p2, 2, 'pos2'));
-            }
-          })(layer.stops[si], si);
-        }
-
-        stopBarWrap.appendChild(stopBar);
-        editorBox.appendChild(stopBarWrap);
 
         layer.stops.forEach(function(stop, index) {
           function editStop(edit) {

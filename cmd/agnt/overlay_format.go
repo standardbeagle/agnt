@@ -1574,6 +1574,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			fmt.Fprintf(&b, "    note: %s the rule edit for %s below\n", override, ch.OverridesRuleSelector)
 		}
 		src := ch.Source
+		sourceAction := classEdit || ch.Token != ""
 		switch {
 		case src != nil && src.Selector != "":
 			where := styleRuleLocation(src)
@@ -1589,7 +1590,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			}
 			label := "rule"
 			if src.Base {
-				b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
+				if !sourceAction {
+					b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
+				}
 				label = "base"
 			}
 			fmt.Fprintf(&b, "    %s: %s sets %s: %s%s%s\n", label, where, prop, src.Value, imp, via)
@@ -1600,7 +1603,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			if len(src.UnreadableHrefs) == 0 {
 				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)\n", src.Unreadable)
 			}
-		default:
+		case !sourceAction:
 			b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
 		}
 		if !(src != nil && src.None && src.Selector == "" && src.Unreadable == 0 &&

@@ -106,6 +106,19 @@ it('records mapped and unmapped selector matches and unreadable sheets, drops in
   expect(B.compileCSS(doc)).toContain('padding-top:8px');
 });
 
+it('restores the forced preview if an at-rest capture fails', async () => {
+  const {w,card,B} = boot('x'.repeat(2001));
+  const se = w.__devtool_style_editor;
+  await focusInspectRows(w,[]);
+  se.open(card);
+  se.setScope(':hover');
+  const root = w.__devtoolGetMountRoot();
+  root.querySelector('#__devtool-style-redesign-btn').click();
+  await vi.waitFor(()=>expect(root.querySelector('[data-layout-notice]')?.textContent).toContain('2000 characters'));
+  expect(card.hasAttribute('data-agnt-force-state')).toBe(true);
+  expect(B.isOpen()).toBe(false);
+});
+
 it('keeps a failed capture notice off a new selection', async () => {
   const {w, card, main} = boot('x'.repeat(2001));
   const editor = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
@@ -116,7 +129,7 @@ it('keeps a failed capture notice off a new selection', async () => {
   root.querySelector('#__devtool-style-redesign-btn').click();
   editor.setSelection([main]);
   await tick();
-  expect(warnings.join(' ')).toContain('2000 characters');
+  expect(warnings.join(' ')).toContain('Selection or scope changed');
   expect(root.querySelector('[data-layout-notice]')).toBeNull();
 });
 
@@ -580,7 +593,7 @@ it('keeps inherited colour as a placeholder and folds rich text into the heading
   const doc = B.current();
   expect(B.redesignDiff(doc).changes.map(c=>c.id)).toEqual(['s2']);
   expect(B.buildRequest(doc,['board.html','board.json'])).toContain(
-    'base color (inherited: "rgb(15, 23, 42)") → "#6d28d9" (captured from unmapped: no verified winning declaration), content "Morning tide" → "<strong>Evening</strong> tide"');
+    'base color (inherited: "rgb(15, 23, 42)") → "#6d28d9", content "Morning tide" → "<strong>Evening</strong> tide"');
 });
 
 async function editingBoard(html = '<h2>Original</h2><img src="/old.png" alt="Orders">', css = '') {
@@ -1246,7 +1259,7 @@ it('Send to AI maps the winner for each CSS property', async () => {
     The original snapshot covers a single viewport of 1024px. Preserve responsive behaviour outside explicit overrides.
     Snapshot limits: Unmapped rules: 1.
     1 changed node, 1 unchanged. Positions are zero-based.
-    - s1 | "#card" classes ["card"] markup "not found — agnt is not connected" | base color "rgb(255, 0, 0)" → "blue" (captured from rule ".card" @ "src/card.css:2"), base opacity "0.9" → "0.4" (captured from rule "#card" unmapped: no source location)"
+    - s1 | "#card" classes ["card"] markup "not found — agnt is not connected" | base color "rgb(255, 0, 0)" → "blue" (captured from rule ".card" @ "src/card.css:2"), base opacity "0.9" → "0.4" (captured from rule "#card" unmapped: "no source mapping at the rule on that line")"
   `);
 });
 
@@ -1304,6 +1317,9 @@ it('rejects keyframe edits atomically and discards stale controls', async () => 
   const {B,tools,get,original,root} = await boardTool('keyframes');
   const apply = [...tools.querySelectorAll('button')].find(b=>b.textContent==='Apply keyframes');
   get('[aria-label="Animation name"]').value = 'appear';
+  const stop = get('[aria-label="Offset"]').closest('details');
+  expect(stop.open).toBe(false);
+  expect(stop.querySelector('summary').textContent).toBe('from · opacity: 0');
   get('[aria-label="Offset"]').value = '102%';
   apply.click();
   expect(root.querySelector('.toast').textContent).toContain('offset');
@@ -1426,12 +1442,24 @@ it.each([
   expect(loadFont).not.toHaveBeenCalled();
   const editor = d.querySelector('[data-agnt-board]').shadowRoot.querySelector('[data-board-editor]');
   expect(editor.closest('details').open).toBe(true);
+  const props = editor.closest('.insp');
+  expect(props.querySelectorAll('[data-capture-notes]')).toHaveLength(1);
+  expect(editor.getRootNode().querySelector('.toast')).toBeNull();
+  const all = props.querySelector('[data-all-properties]');
+  expect(all.open).toBe(false);
+  expect(all.querySelector('[data-board-family]')).toBeTruthy();
+  expect(all.querySelector('input[aria-label=color]')).toBeTruthy();
+  expect(all.contains(editor)).toBe(false);
   expect(editor.parentElement.querySelector('[aria-pressed=true]').dataset.boardTool).toBe(prop);
   B.fullScreen();
   await vi.waitFor(() => {
     const panel = d.querySelector('[data-agnt-board]').shadowRoot;
     expect(panel.querySelector('[data-board-editor] '+ready)).toBeTruthy();
     expect(panel.querySelector('.pal, [aria-label=Fidelity]')).toBeNull();
+    const bar = panel.querySelector('.redesign .bar');
+    expect(bar.lastElementChild.getAttribute('aria-label')).toBe('Close board');
+    expect(bar.querySelector('.board-actions').textContent).toContain('Export HTML');
+    expect(bar.textContent).not.toMatch(/Tokens|New|Wireframe/);
   });
   expect(B.current().redesign.provenance[B.current().root.id].selector).toBe('#card');
   expect(w.__devtool_style_editor.isOpen()).toBe(false);
@@ -1739,4 +1767,64 @@ it('marks a computed matrix fallback without replacing safe authored axes', asyn
   const doc = await capture();
   expect(doc.root.style).toMatchObject({rotate:'1turn',translate:'2em',scale:'120%',transform:'matrix(1,0,0,1,0,0)'});
   expect(doc.redesign.summary).toContain('computed matrix');
+});
+
+it('rejects projection followed by Z translation when the homogeneous coordinate changes', () => {
+  const {api} = boot();
+  rt.runScript('style-editor-ext-transform3d');
+  const decompose = api.transform3d.decompose;
+  expect(decompose('matrix3d(1,0,0,0,0,1,0,0,0,0,1,-0.002,0,0,100,1)').error)
+    .toContain('Keeping the original matrix');
+  expect(decompose('matrix3d(1,0,0,0,0,1,0,0,0,0,1,-0.002,0,0,0,1)').css).toBe('perspective(500px)');
+  expect(decompose('matrix(0,1,-1,0,2,3)').css).toBe('translate(2px, 3px) rotate(90deg)');
+});
+
+it.each([
+  ['Card.module.css','.title {color:red}', 'AAAA', 'CSS module ".title"'],
+  ['card.scss','.parent {\n& .title {color:red}\n}', 'AACA', 'nested rule "& .title {color:red}"']
+])('retains original selector evidence from %s', async (path, content, mappings, expected) => {
+  const map = Buffer.from(JSON.stringify({version:3,sources:[path],sourcesContent:[content],names:[],mappings})).toString('base64');
+  const {B,capture} = boot('One','.card {color:red}\n/*# sourceMappingURL=data:application/json;base64,'+map+' */');
+  const doc = await capture();
+  doc.root.style.color = 'blue';
+  const msg = B.buildRequest(doc,['card.html','card.json']);
+  expect(msg).toContain('rule ".card" @ "'+path+':'+(mappings==='AAAA'?1:2)+'"');
+  expect(msg).toContain(expected);
+});
+
+it.each([
+  [':hover','base'],
+  ['@media (min-width: 768px)','tablet'],
+  ['@container card (min-width: 1024px)','desktop'],
+  ['@media (max-width: 768px)','base']
+])('carries %s and attaches pending changes before capture', async (scope, bp) => {
+  const {B,w,card,api,d} = boot('One','main {container-type:inline-size;container-name:card} .card {filter:blur(2px)}');
+  await focusInspectRows(w,['filter']);
+  for (const name of ['board-inspect','board-tools','effects']) rt.runScript('style-editor-ext-'+name);
+  const se = w.__devtool_style_editor;
+  const send = vi.spyOn(w.__devtool_indicator,'addAttachment').mockImplementation(()=>{});
+  const capture = vi.spyOn(api['board-snapshot'],'capture');
+  se.open(card);
+  se.editProperty('opacity','0.6');
+  se.setScope(scope);
+  expect(se.editScopeLabel()).toBe(scope);
+  w.__devtoolGetMountRoot().querySelector('[data-redesign-property=filter]').click();
+  await vi.waitFor(()=>expect(B.isOpen(),w.__devtoolGetMountRoot().querySelector('[data-layout-notice]')?.textContent).toBe(true));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.invocationCallOrder[0]).toBeLessThan(capture.mock.invocationCallOrder[0]);
+  expect(B.where().breakpoint).toBe(bp);
+  expect(B.current().root.style.opacity).toBe('0.6');
+  const root = d.querySelector('[data-agnt-board]').shadowRoot;
+  const note = root.querySelector('[data-inspect-scope]').textContent;
+  expect(note).toContain('Inspect scope: '+scope);
+  expect(note).toContain('attached before capture');
+  expect(note).toContain('at-rest');
+  expect(B.buildRequest(B.current(),['card.html','card.json'])).toContain('Intended Inspect scope: "'+scope+'"');
+});
+
+it('adds a mask stop from the shared stop bar and preserves mask settings', async () => {
+  const {B,get,w} = await boardTool('mask-image','Mask','.card{mask-image:linear-gradient(black,transparent);mask-size:cover}');
+  get('[data-gradient-stop-bar]').dispatchEvent(new w.MouseEvent('click',{clientX:165}));
+  expect(B.current().root.style.maskImage).toContain('black 50%');
+  expect(B.current().root.style.maskSize).toBe('cover');
 });

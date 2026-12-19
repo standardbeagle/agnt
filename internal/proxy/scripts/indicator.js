@@ -4162,8 +4162,9 @@
       if (sc.overridesRuleSelector) {
         lines.push('    note: ' + subject + (n > 1 ? ' also override' : ' also overrides') + ' the rule edit for ' + sc.overridesRuleSelector + ' below');
       }
+      var sourceAction = classEdit || (typeof sc.token === 'string' && sc.token);
       if (src && src.selector) {
-        if (src.base) lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
+        if (src.base && !sourceAction) lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
         lines.push((src.base ? '    base: ' : '    rule: ') + styleRuleLocation(src) +
           ' sets ' + (src.via || sc.property) + ': ' + src.value +
           (src.important ? ' !important' : '') +
@@ -4172,7 +4173,7 @@
         var hrefs = src.unreadableHrefs || [];
         hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)'); });
         if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')');
-      } else {
+      } else if (!sourceAction) {
         lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
       }
       if (mapping && !(src && src.none && !src.selector && !src.unreadable &&

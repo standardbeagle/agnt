@@ -181,7 +181,7 @@ func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string)
 	  const item = canvas?.querySelector('[data-b].sel');
 	  const active = panel?.querySelector('[data-board-tool][aria-pressed=true]');
 	  const control = panel?.querySelector('[data-board-tools][open] %s');
-	  return !!item && !!active?.offsetWidth && !w.__devtool_style_editor.isOpen() &&
+	  return !!item && !!active && !!panel.querySelector("[data-board-editor]")?.offsetWidth && !w.__devtool_style_editor.isOpen() &&
 	    doc.redesign.provenance[item.dataset.b].selector === %q &&
 	    !!(control?.offsetWidth || control?.closest('[data-board-css]')?.offsetWidth);
 	})()`, editor, "#"+id), nil, cdp.WithPollingTimeout(25*time.Second)))
@@ -268,6 +268,62 @@ func TestE2E_Inspect_RedesignGridGeometry(t *testing.T) {
 			  if ([grid,...grid.children].some(el=>el.getBoundingClientRect().bottom > limit+1)) return 'grid overflow';
 			  return '';`, &result)
 			require.Empty(t, result)
+		})
+	}
+}
+
+// Check the unassisted handoff before any screenshot helper can scroll the
+// editor, dismiss a notice or resize Properties.
+func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
+	for _, zoom := range []string{"1", "1.5"} {
+		t.Run("zoom"+zoom, func(t *testing.T) {
+			ctx := startInspectPageWith(t, 1280, 800, zoom, true, shotsMorePage(), "layout", 120*time.Second)
+			for _, tc := range []struct{ prop, ready string }{
+				{"grid-template-areas", "[data-grid-areas-editor]"},
+				{"grid-template-columns", "[data-grid-add]"},
+			} {
+				openRedesignRow(t, ctx, "layout", tc.prop, tc.ready)
+				for _, full := range []bool{false, true} {
+					if full {
+						require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_board.fullScreen()`, nil)))
+					}
+					require.NoError(t, cdp.Run(ctx, cdp.Poll(fmt.Sprintf(`(() => {
+					  const w = __i.cw(), board = w.__devtool_board;
+					  const root = w.document.querySelector('[data-agnt-board]').shadowRoot;
+					  function measure() {
+					      const insp = root.querySelector('.insp'), editor = root.querySelector('[data-board-editor]');
+					      const body = editor?.querySelector('[data-ui-kit=body]');
+					      if (!body || !editor.querySelector(%q)) return 'missing editor body';
+					      const box = insp.getBoundingClientRect(), r = body.getBoundingClientRect();
+					      const visible = Math.min(box.bottom,r.bottom,w.innerHeight)-Math.max(box.top,r.top,0);
+					      if (!r.height || visible+1 < Math.min(r.height,240)) return 'editor visible '+visible+' of '+r.height;
+					      const canvas = board.where().onPage ? __i.page('__devtool-board-spot').shadowRoot : root;
+					      const item = canvas.querySelector('[data-b].sel').getBoundingClientRect();
+					      if (root.querySelectorAll('.insp [data-capture-notes]').length !== 1) return 'missing or duplicate capture notes';
+					      for (const toast of root.querySelectorAll('.toast,.notice,.away')) {
+					        const t = toast.getBoundingClientRect();
+					        if (t.width && t.height && [box,item].some(b=>t.left<b.right && t.right>b.left && t.top<b.bottom && t.bottom>b.top))
+					          return 'notice overlaps component or Properties';
+					      }
+					      if (%t) {
+					        const bar = root.querySelector('.redesign .bar');
+					        if (!bar) return 'missing toolbar';
+					        const close = bar.querySelector('[aria-label="Close board"]').getBoundingClientRect();
+					        if (close.right > w.innerWidth || close.right < w.innerWidth-20 || bar.scrollWidth > bar.clientWidth+1) return 'Close clipped';
+					        for (const control of bar.children) {
+					          const b = control.getBoundingClientRect();
+					          if (b.height && Math.abs(b.top+b.height/2-close.top-close.height/2)>1) return 'toolbar wrapped';
+					        }
+					      }
+					      return '';
+					    }
+					  const problem = measure();
+					  if (problem === 'missing editor body') return false;
+					  if (problem) throw Error(problem);
+					  return true;
+					})()`, tc.ready, full), nil)), "%s full=%t", tc.prop, full)
+				}
+			}
 		})
 	}
 }

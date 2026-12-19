@@ -10,8 +10,7 @@ title: Edit a rule
    conditions, then choose the rule. Alternatively, open **Rules** beside
    a property and choose a declaration. **wins** marks the effective one.
    Crossed-out declarations lost the cascade.
-3. Edit the property. Check the match count in **Scope**. Inspect outlines
-   up to 200 matches and checks all of them. A dashed amber outline means
+3. Edit the property. Check the match count in **Scope**. Inspect outlines up to 200 matches. A rule chosen in Scope checks all current matches. A rule applied from a selection checks up to 200 selected elements. For a complete live check, the message reports how many matches remain unchecked. A dashed amber outline means
    another declaration wins. Reopen **Scope** to see which one.
 4. Review the pending change and choose **Attach Changes**. Choose **Selected
    elements** in **Scope** to resume individual edits.

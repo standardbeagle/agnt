@@ -26,7 +26,8 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
     if (flat) m = [m[0],m[1],0,0, m[2],m[3],0,0, 0,0,1,0, m[4],m[5],0,1];
     var out = [];
     if (m[3] || m[7] || m[15] !== 1 || m[11] > 0) return { error: 'Cannot isolate this projection.' };
-    if (m[11]) out.push('perspective(' + (-1/m[11]) + 'px)');
+    var distance = m[11] && -1/m[11];
+    if (distance) out.push('perspective(' + distance + 'px)');
     var x = m.slice(0,3), y = m.slice(4,7), z = m.slice(8,11);
     var sx = magnitude(x);
     x = unit(x);
@@ -45,11 +46,31 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
       Math.atan2(-x[2], horizontal), horizontal ? Math.atan2(x[1],x[0]) : Math.atan2(-y[0],y[1])];
     [2,1,0].forEach(function(i) {
       var a = clean(angles[i]*degrees);
+      angles[i] = a/degrees;
       if (a) out.push('rotate' + (flat ? '' : axes[i]) + '(' + a + 'deg)');
     });
-    if (shear) out.push('skewX(' + clean(Math.atan(shear/sy)*degrees) + 'deg)');
+    var skew = clean(Math.atan(shear/sy)*degrees);
+    if (shear) out.push('skewX(' + skew + 'deg)');
     if (sx !== 1 || sy !== 1 || sz !== 1 || !out.length) {
       out.push((flat ? 'scale(' : 'scale3d(') + [sx,sy,sz].slice(0, flat ? 2 : 3).join(', ') + ')');
+    }
+    // Recompose P T Rz Ry Rx skewX S using the rounded angles we emit.
+    // Perspective transforms the entire last row, including translation.
+    var c = angles.map(Math.cos), s = angles.map(Math.sin);
+    var first = [c[2]*c[1], s[2]*c[1], -s[1]];
+    var second = [c[2]*s[1]*s[0]-s[2]*c[0], s[2]*s[1]*s[0]+c[2]*c[0], c[1]*s[0]];
+    var third = cross(first, second);
+    var composed = [];
+    [first, second, third, t].forEach(function(column, i) {
+      var scale = [sx,sy,sz,1][i];
+      column.forEach(function(n, j) {
+        composed.push(scale * (n + (i === 1 ? first[j]*Math.tan(skew/degrees) : 0)));
+      });
+      var projection = distance ? composed[composed.length-1] / Math.max(1, distance) : 0;
+      composed.push((i === 3 ? 1 : 0) - projection);
+    });
+    if (!composed.every(function(n, i) { return Math.abs(n-m[i]) <= 1e-8; })) {
+      return { error: 'The proposed functions do not reproduce this matrix. Keeping the original matrix.' };
     }
     return { css: out.join(' ') };
   }

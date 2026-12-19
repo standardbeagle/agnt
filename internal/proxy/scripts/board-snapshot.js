@@ -154,7 +154,7 @@
       return indices;
     }
 
-    function capture(el, source, progress, focus) {
+    function capture(el, source, progress, focus, inspect) {
       var notes = Object.create(null), count = 0, pending = [], matched = new Map();
       var unfinished = new Set(), animations = [], markup = new Set();
       var api = window.__devtool_provenance;
@@ -196,6 +196,10 @@
         }).catch(function(error) { omit(error.message); }));
       }
       var meta = { viewportWidth: window.innerWidth, provenance: {}, rules: [], unresolved: [] };
+      if (inspect) {
+        if (inspect.scope !== 'inline') meta.inspectScope = inspect.scope;
+        meta.attachedEdits = inspect.attached;
+      }
       var target = place.componentTarget(el, 'replace');
       function note(reason) { notes[reason] = (notes[reason] || 0) + 1; }
       function checkTarget() {
@@ -233,19 +237,25 @@
       function ruleIndex(ctx) {
         if (matched.has(ctx)) return matched.get(ctx);
         var rule = { selector: ctx.resolvedSelector, conditions: ctx.conditionText, source: 'unmapped' };
+        if (!locate) rule.reason = 'source mapping unavailable';
         var index = meta.rules.push(rule) - 1;
         matched.set(ctx, index);
         if (locate) {
           unfinished.add(rule);
-          pending.push(Promise.resolve().then(function() { return locate(ctx); }).catch(function() {
-            return null;
+          pending.push(Promise.resolve().then(function() { return locate(ctx); }).catch(function(error) {
+            return { reason: error && error.message || 'source mapping failed' };
           }).then(function(hit) {
             if (!unfinished.delete(rule)) return;
             if (hit && hit.file && hit.line) {
               rule.source = hit.file;
               rule.line = hit.line;
               rule.column = hit.column;
-            }
+              if (hit.selector) rule.originalSelector = hit.selector;
+              if (hit.nestedLine) rule.nestedLine = hit.nestedLine;
+              if (hit.kind === 'module') rule.module = true;
+            } else if (hit && hit.kind === 'directive') {
+              rule.reason = 'the source map points to a Tailwind directive';
+            } else rule.reason = hit && hit.reason || source.noMap || 'no source location';
             if (progress) progress(ruleCount - unfinished.size, ruleCount);
           }));
         }

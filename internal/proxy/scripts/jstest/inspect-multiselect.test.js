@@ -544,7 +544,11 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
     if (fixture.type === 'style-edit') {
       const blocks = actualBlock.split(/(?=^  \S[^\n]* → )/m).slice(1);
       expect(blocks).toHaveLength(fixture.changes.length);
-      for (const block of blocks) expect(block).toMatch(/^    rule: .+/m);
+      for (const block of blocks) {
+        if (/^    (source: (add|swap|remove) class |token: .*write the token)/m.test(block)) {
+          expect(block).not.toContain('no declaration identified');
+        } else expect(block).toMatch(/^    rule: .+/m);
+      }
     }
     expect(actualBlock.split('\n')).toEqual(expected.split('\n'));
   });
