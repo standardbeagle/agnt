@@ -42,12 +42,18 @@ Four rules hold everywhere in this spec:
 - Building the **component library** in Figma (design-library components as
   Figma components, with variants from the CSS state graph) and building the
   **Figma file for the whole site** (every route template, every breakpoint)
-  is **Pro**. See § 10 for the gate and for the free part, which is still a
-  proposal.
+  is **Pro**. See § 10 for the gate and for the free part, which is decided (A, B below).
+
+- **A.** One snapshotted component, out to Figma and back, is **free**.
+- **B.** One component's states from the state graph go to Figma as variants
+  **for free**. Variants across the design library stay Pro with the library.
+- **C.** If a client lacks the chosen route's tools but has the other route's,
+  agnt **offers the other route** there and says which route it used.
+- **D.** Exporting may require a **Full seat** on a paid Figma plan, stated
+  up front. Reading edits back with only a **Dev seat** is a goal.
 
 **Asked of the user now:** approve Phase 0 (a probe with throwaway scripts on
-a scratch file, no product code) and answer § 14 A–D. Everything else is
-decided or proposed below.
+a scratch file, no product code).
 
 ## 0. What exists today
 
@@ -1168,21 +1174,7 @@ From the research ([design editors](../research/2026-12-18-design-editors.md)):
 
 ## 14. Questions for the user
 
-- **A. The free line (§ 10).** Is one snapshotted component, out to Figma and
-  back, free?
-- **B. States for one component.** The state graph already renders one
-  component's states for free on the current page. May those states go to
-  Figma as variants for free too, or are variants Pro whatever their source?
-- **C. Supported clients.** Route A needs `html_to_figma` and `use_figma`;
-  route B needs `use_figma` and `upload_assets`. Phase 0 records which AI
-  clients expose which. If a client lacks the tools of the chosen route but
-  has the other route's, should agnt offer the other route there, or support
-  only clients with the chosen one? (`generate_figma_design`, "select MCP
-  clients only", is measured separately and is not required by either
-  route.)
-- **D. Seats.** The exporter needs a Full seat on a paid Figma plan (§ 0). Is
-  that acceptable as a stated requirement, or should a Dev-seat read-back
-  path be a goal?
+A–D are answered under Decisions at the top. Phase 0 approval is still open.
 
 ## Non-goals
 
