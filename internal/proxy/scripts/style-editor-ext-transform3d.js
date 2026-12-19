@@ -213,13 +213,12 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
       Array.prototype.forEach.call(node.children, function(child) { visit(child, abs); });
     }
     visit(parent, true);
-    if (unknown) {
-      host.warn('Cannot verify positioned descendants across a shadow root.');
-      return false;
-    }
-    return window.confirm('Add 800px perspective to the direct parent <' + parent.localName + '>? ' +
-        (fixed + absolute) + ' positioned descendants would change containing block (' +
-        fixed + ' fixed, ' + absolute + ' absolute).');
+    // No native dialog: the caller asks in the panel. A count of zero
+    // needs no confirmation; unknown (a shadow root) is refused.
+    if (unknown) return { refused: 'Cannot verify positioned descendants across a shadow root.' };
+    var count = fixed + absolute;
+    return { count: count, text: count ? count + ' positioned descendant' + (count === 1 ? '' : 's') +
+      ' would change containing block (' + fixed + ' fixed, ' + absolute + ' absolute)' : '' };
   }
 
   function note(el, change, ledgerFor) {

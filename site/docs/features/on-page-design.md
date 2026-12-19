@@ -291,8 +291,9 @@ the matching rotation layer or adds one. If the page uses the individual
 
 **Add 800px** applies perspective to the direct parent, which may be
 `<body>` or `<html>`. If fixed or absolutely positioned descendants would
-change their containing block, Inspect shows how many and asks you to
-confirm. Cancel to leave the parent unchanged.
+change their containing block, the panel says how many and the button
+becomes **Confirm**; click it again to apply. Leave it unclicked to keep the
+parent unchanged.
 You can undo that change separately. Select the parent to fine-tune
 **perspective**, pick a **perspective-origin**, or set **transform-style**
 to **preserve-3d**. Use **backface-visibility** on a turning card to

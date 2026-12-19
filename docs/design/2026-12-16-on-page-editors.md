@@ -1268,8 +1268,10 @@ precedence. A different axis composes with the existing rotation.
 A missing parent perspective in base style offers **Add 800px**. Guard
 and queue it against the parent with its own source and undo step. Redo
 checks the parent-child relationship again. Name the direct parent, including
-`<body>` or `<html>`. Require confirmation and report the fixed
-and absolute descendants whose containing block would change before applying.
+`<body>` or `<html>`. When fixed or absolute descendants would change
+containing block, report how many in the panel and require a second click
+(**Confirm**) before applying; never use a native dialog. With none, apply
+directly.
 A positioned ancestor shields absolute descendants. A containing block
 for fixed positioning shields both kinds.
 

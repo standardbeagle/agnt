@@ -171,7 +171,6 @@ it('keeps individual rotation units and queues the parent separately', async () 
   const t = await boot('#a{transform:none;rotate:y .25turn}');
   const parent = t.el.parentElement;
   parent.getClientRects = t.el.getClientRects;
-  t.win.confirm = vi.fn(() => true);
   dragY(t);
   expect(t.change()).toMatchObject({ property:'rotate', current:'y 0.5turn' });
   expect(t.el.style.transform).toBe('');
@@ -197,7 +196,6 @@ it('attaches the rotation and parent perspective in distinct element blocks', as
   const parent = t.el.parentElement;
   parent.id = 'stage';
   parent.getClientRects = t.el.getClientRects;
-  t.win.confirm = vi.fn(() => true);
   const blocks = [];
   t.win.__devtool_indicator = { addAttachment: (type, data) => blocks.push(data) };
   dragY(t);
@@ -240,19 +238,23 @@ it('leaves singular matrices untouched and explains why', async () => {
   expect(t.change()).toBeUndefined();
 });
 
-it('counts only descendants changing containing block and confirms before touching body', async () => {
+it('counts only descendants changing containing block and asks in the panel before touching body', async () => {
   const t = await boot('#a{transform:none}');
   const parent = t.el.parentElement;
   parent.getClientRects = t.el.getClientRects;
   parent.insertAdjacentHTML('beforeend', '<div style="position:absolute"></div><div style="position:relative"><i style="position:absolute"></i><i style="position:fixed"></i></div><div style="transform:scale(2)"><i style="position:fixed"></i></div>');
-  t.win.confirm = vi.fn(() => false);
+  const confirm = t.win.confirm = vi.fn(() => true);
   t.q('[data-parent-perspective]').click();
-  expect(t.win.confirm).toHaveBeenCalledWith(expect.stringMatching(/<body>.*2 positioned.*1 fixed, 1 absolute/));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(t.q('[data-transform-editor-notice]').textContent).toMatch(/<body>.*2 positioned descendants.*1 fixed, 1 absolute.*Click again/);
+  expect(t.q('[data-parent-perspective]').textContent).toBe('Confirm');
   expect(t.se.getChanges(parent)).toEqual([]);
+  // The impact changed, so the next click asks again rather than committing.
   parent.style.position = 'relative';
-  t.win.confirm.mockReturnValue(true);
   t.q('[data-parent-perspective]').click();
-  expect(t.win.confirm).toHaveBeenLastCalledWith(expect.stringContaining('1 fixed, 0 absolute'));
+  expect(t.q('[data-transform-editor-notice]').textContent).toContain('1 positioned descendant would change containing block (1 fixed, 0 absolute)');
+  expect(parent.style.perspective).toBe('');
+  t.q('[data-parent-perspective]').click();
   expect(parent.style.perspective).toBe('800px');
 });
 
@@ -264,9 +266,8 @@ it('confirms the direct parent even when a nearer transform shields fixed descen
   t.el.style.transform = 'scale(2)';
   t.el.innerHTML = '<i style="position:fixed"></i>';
   await t.open();
-  t.win.confirm = vi.fn(() => true);
   t.q('[data-parent-perspective]').click();
-  expect(t.win.confirm).toHaveBeenCalledWith(expect.stringMatching(/<section>.*0 positioned/));
+  // Nothing changes containing block, so no confirmation is needed.
   expect(parent.style.perspective).toBe('800px');
   expect(t.win.document.body.style.perspective).toBe('');
 });
@@ -276,8 +277,7 @@ it('refuses a perspective count that crosses a shadow boundary', async () => {
   const parent = t.el.parentElement;
   parent.getClientRects = t.el.getClientRects;
   t.el.attachShadow({mode:'open'});
-  t.win.confirm = vi.fn(() => true);
   t.q('[data-parent-perspective]').click();
-  expect(t.win.confirm).not.toHaveBeenCalled();
+  expect(t.q('[data-transform-editor-notice]').textContent).toContain('shadow root');
   expect(parent.style.perspective).toBe('');
 });

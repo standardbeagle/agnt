@@ -666,7 +666,8 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       if (perspective && perspective !== 'none') return;
       var hint = row(body);
       hint.appendChild(ui.caption('Direct parent <' + parent.localName + '> has no perspective.'));
-      button(hint, 'Add 800px', 'Add perspective on the parent', 'parent-perspective', function() {
+      var pending = null;
+      var add = button(hint, 'Add 800px', 'Add perspective on the parent', 'parent-perspective', function() {
         if (el.parentElement !== parent || (getComputedStyle(parent).getPropertyValue('perspective') || 'none') !== 'none') {
           notice.textContent = 'The parent or its perspective changed. Check it again.';
           return render();
@@ -675,7 +676,15 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         var checked = host.openGuard(parent, 'perspective', opts);
         if (checked.ok) checked = host.emitGuard(parent, 'perspective', [{ raw:'800px' }], '800px', opts);
         if (!checked.ok) { notice.textContent = checked.notice; return; }
-        if (!geometry.confirmPerspective(parent)) return;
+        var impact = geometry.confirmPerspective(parent);
+        if (impact.refused) { notice.textContent = impact.refused; return; }
+        // A second click confirms when the parent would capture positioned boxes.
+        if (impact.count && pending !== impact.text) {
+          pending = impact.text;
+          notice.textContent = 'Perspective on <' + parent.localName + '>: ' + impact.text + '. Click again to add it.';
+          if (add) add.textContent = 'Confirm';
+          return;
+        }
         if (!host.commitPerspective(parent)) {
           notice.textContent = 'Select the parent in the main page to edit its perspective.';
           return;
