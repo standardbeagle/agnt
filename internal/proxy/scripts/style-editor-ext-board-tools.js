@@ -9,6 +9,11 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     row.appendChild(ui.caption(label));
     return row.appendChild(ui.field({ label: label, text: true, value: value || '' })).input;
   }
+  function actions(parent) {
+    var row = parent.appendChild(document.createElement('div'));
+    row.className = 'row';
+    return row;
+  }
   function button(parent, text, fn) {
     var b = parent.appendChild(ui.button(text, fn));
     b.className = 'chip';
@@ -160,7 +165,8 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       result.edits.push({property:prop,value:out});
       adapter.batch(result.edits);
     }
-    var upload = button(panel,'Upload layer',function() {
+    var addLayer = actions(panel);
+    var upload = button(addLayer,'Upload layer',function() {
       var input = document.createElement('input');
       input.type = 'file';
       input.accept = 'image/png,image/jpeg,image/gif,image/webp';
@@ -175,7 +181,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       input.click();
     });
     ['Linear','Radial'].forEach(function(type) {
-      button(panel,type + ' gradient',function() {
+      button(addLayer,type + ' gradient',function() {
         var add = host.css.parseBackgroundImage(type.toLowerCase() + '-gradient(black, transparent)');
         save(layers.concat(add.layers));
       });
@@ -222,6 +228,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           }
           color.onchange = function() { update({color:color.value}); };
           if (mask) mask.alphaField(stopsBox,stop.color,function(value) { update({color:value}); });
+          stopsBox.appendChild(ui.caption('Position'));
           var slider = stopsBox.appendChild(ui.sliderField({
             label:'Position', text:true, min:0, max:100, step:0.1, value:positions[index]
           }));
@@ -249,23 +256,33 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     var name = field(parent, 'Animation name', saved ? saved.name : '');
     var duration = field(parent, 'Animation duration', adapter.read('animation-duration') || '1s');
     var list = parent.appendChild(document.createElement('div'));
+    function percent(value) {
+      return value === 'from' ? '0%' : value === 'to' ? '100%' : String(value).replace(/(\d)$/, '$1%');
+    }
     function stop(data) {
       var item = list.appendChild(document.createElement('details'));
       var title = item.appendChild(document.createElement('summary'));
       title.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #d9dde5';
       var box = item.appendChild(document.createElement('div'));
-      var offset = field(box, 'Offset', String(data.offset));
+      var offset = field(box, 'Offset', percent(data.offset));
+      var rows = box.appendChild(document.createElement('div'));
+      // Keep captured numbers and authored from/to when only the style changes.
+      item.readOffset = function() {
+        var value = offset.value.trim();
+        return value === percent(data.offset) ? data.offset : value;
+      };
+      offset.onchange = function() { offset.value = percent(offset.value.trim()); describe(); };
       function describe() {
         var declarations = Array.prototype.map.call(box.querySelectorAll('[data-stop-declaration]'), function(row) {
           var inputs = row.querySelectorAll('input');
           return inputs[0].value + ': ' + inputs[1].value;
         });
-        title.textContent = offset.value + ' · ' + declarations.join('; ');
+        title.textContent = percent(offset.value.trim()) + ' · ' + declarations.join('; ');
         title.title = title.textContent;
       }
       box.oninput = describe;
       function declaration(prop, value) {
-        var row = box.appendChild(document.createElement('div'));
+        var row = rows.appendChild(document.createElement('div'));
         row.dataset.stopDeclaration = '';
         field(row, 'Property', prop);
         field(row, 'Value', value);
@@ -273,13 +290,15 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         describe();
       }
       Object.keys(data.style).forEach(function(k) { declaration(kit.kebab(k), data.style[k]); });
-      button(box, 'Add declaration', function() { declaration('', ''); });
-      button(box, 'Remove stop', function() { item.remove(); });
+      var edits = actions(box);
+      button(edits, 'Add declaration', function() { declaration('', ''); });
+      button(edits, 'Remove stop', function() { item.remove(); });
       return item;
     }
     (saved ? saved.stops : [{offset:'from',style:{opacity:'0'}},{offset:'to',style:{opacity:'1'}}]).forEach(stop);
-    button(parent, 'Add stop', function() { stop({offset:'50%', style:{opacity:'1'}}).open = true; });
-    button(parent, 'Apply keyframes', function() {
+    var buttons = actions(parent);
+    button(buttons, 'Add stop', function() { stop({offset:'50%', style:{opacity:'1'}}).open = true; });
+    button(buttons, 'Apply keyframes', function() {
       var error, stops = Array.prototype.map.call(list.children, function(card) {
         var style = Object.create(null);
         Array.prototype.forEach.call(card.querySelectorAll('[data-stop-declaration]'), function(row) {
@@ -288,7 +307,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           else error = error || adapter.check(p,v);
           style[camel(p)] = v;
         });
-        return {offset:card.querySelector('input').value.trim(),style:style};
+        return {offset:card.readOffset(),style:style};
       });
       if (error) return kit.warn(error);
       if (!duration.value.trim()) return kit.warn('Enter an animation duration.');
@@ -312,17 +331,23 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     all.dataset.allProperties = '';
     all.appendChild(document.createElement('summary')).textContent = 'All properties';
     var heading = slot.firstElementChild;
-    slot.addEventListener('toggle', function() {
-      if (slot.open || !all.parentNode) return;
+    function back() {
+      if (!all.parentNode) return;
+      kit.dismiss();
       generation++;
       editor.remove();
       active.setAttribute('aria-pressed','false');
-      heading.textContent = 'Design tools';
+      heading.hidden = false;
       slot.appendChild(groups);
       slot.appendChild(more);
       while (all.children.length > 1) slot.parentNode.appendChild(all.children[1]);
       all.remove();
-    });
+      if (slot.open) {
+        if (more.contains(active)) more.open = true;
+        active.focus();
+      }
+    }
+    slot.addEventListener('toggle', function() { if (!slot.open) back(); });
     function family(name, applies) {
       var group = (applies ? groups : more).appendChild(document.createElement('div'));
       group.dataset.boardFamily = name;
@@ -334,7 +359,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         group.setAttribute('aria-label', name);
       }
       var row = group.appendChild(document.createElement('div'));
-      row.style.cssText = 'display:flex;gap:2px;margin-top:3px';
+      row.style.cssText = 'display:flex;gap:4px;margin-top:3px';
       return row;
     }
     function tool(row, label, kind, primary, dependencies, variants) {
@@ -345,11 +370,10 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         initial = function() { open(kit.initialTool); };
       }
       function open(prop) {
-        var focused = anchor.getRootNode().activeElement === anchor;
         if (active) active.setAttribute('aria-pressed','false');
         active = anchor;
         anchor.setAttribute('aria-pressed','true');
-        heading.textContent = 'Design tools · ' + label;
+        heading.hidden = true;
         if (!all.parentNode) {
           slot.appendChild(editor);
           slot.appendChild(all);
@@ -359,10 +383,17 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         }
         all.open = false;
         editor.textContent = '';
+        var header = actions(editor);
+        header.style.cssText = 'align-items:center;margin:0 0 8px;gap:8px';
+        var exit = button(header,'‹ Tools',back);
+        exit.dataset.boardBack = '';
+        var title = header.appendChild(document.createElement('strong'));
+        title.dataset.boardTitle = '';
+        title.textContent = label;
         if (variants) {
           var picker = editor.appendChild(document.createElement('select'));
           picker.setAttribute('aria-label', label + ' property');
-          picker.style.marginTop = '6px';
+          picker.style.marginBottom = '6px';
           Object.keys(variants).forEach(function(key) {
             var option = picker.appendChild(document.createElement('option'));
             option.value = key;
@@ -372,19 +403,19 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           picker.onchange = function() { render(picker.value); };
         }
         editor.appendChild(panel);
-        if (focused) heading.focus({preventScroll:true});
+        exit.focus({preventScroll:true});
         render(prop);
       }
       function render(prop) {
         editor.dataset.boardEditor = prop;
         kit.dismiss();
         panel.textContent = '';
-        var request = ++generation;
+        var request = ++generation, raw;
         Promise.all(dependencies.map(host.load)).then(function() {
           if (request !== generation || !kit.resolve() || !slot.open) return;
           if (kind === 'frames') return frames(panel,kit,adapter);
           if (!kit.element || !kit.element.isConnected) return kit.warn('The selected node is not rendered at this width.');
-          var raw = panel.appendChild(document.createElement('details'));
+          raw = panel.appendChild(document.createElement('details'));
           raw.dataset.boardCss = '';
           raw.appendChild(document.createElement('summary')).textContent = 'CSS';
           var input = field(raw,prop + ' CSS',adapter.read(prop));
@@ -408,6 +439,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
               bound.commit(prop,value);
             },bound));
             var gridButton = control.querySelector('[data-grid-button]');
+            control.querySelector('input').setAttribute('aria-label', prop + ' CSS');
             if (gridButton) gridButton.click();
             else raw.open = true;
             return;
@@ -422,7 +454,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
               var footer = nativeCSS.parentNode;
               nativeCSS.firstChild.remove();
               raw.appendChild(nativeCSS);
-              footer.parentNode.replaceChild(raw,footer);
+              footer.remove();
             }
             return;
           }
@@ -431,15 +463,16 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
             kind === 'transform' ? host.bindExtension('transform3d',bound) : null);
         }).then(function() {
           if (request !== generation || !kit.resolve() || !slot.open) return;
+          if (raw && raw.nextSibling) panel.appendChild(raw);
           var props = slot.closest('.insp');
           if (!props) return;
           // Scroll just Properties. Moving the document would move the canvas.
           var note = props.querySelector('[data-inspect-scope]');
-          var start = (note || heading).getBoundingClientRect().top;
+          var start = (note || editor).getBoundingClientRect().top;
           var body = panel.querySelector('[data-ui-kit=body]') || panel;
           var rect = body.getBoundingClientRect();
           var top = props.getBoundingClientRect().top;
-          // Keep capture notes visible when the body already fits.
+          // Keep the Inspect handoff visible when the body already fits.
           if (rect.bottom - top + props.scrollTop <= props.clientHeight) props.scrollTop = 0;
           else props.scrollTop += Math.max(start, rect.top + Math.min(242, rect.height) - props.clientHeight) - top;
         }).catch(function(error) { if (kit.resolve()) kit.warn(label + ': ' + error.message); });
@@ -475,7 +508,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
     var transform = family('Transform', has('transform transform-origin translate rotate scale transform-style perspective perspective-origin backface-visibility'));
     var spatial = ['effects','transform3d'];
     tool(transform,'Transform','transform','transform',spatial,{
-      transform:'Transform', translate:'Translate', rotate:'Rotate', scale:'Scale'
+      transform:'Function list', translate:'Translate', rotate:'Rotate', scale:'Scale'
     });
     tool(transform,'Origin','transform','transform-origin',spatial);
     tool(transform,'3D','transform','transform-style',spatial,{

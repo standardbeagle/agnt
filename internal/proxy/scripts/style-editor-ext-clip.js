@@ -141,7 +141,11 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function field(parent,label,value,apply) {
       var f = parent.appendChild(ui.field({text:true,label:label,value:value}));
-      f.style.flexBasis = parent === body ? 'auto' : '96px';
+      f.style.flexBasis = parent === body ? 'auto' : '84px';
+      if (label === 'Mask X' || label === 'Mask Y') {
+        var axisLabel = f.insertBefore(ui.caption(label.slice(-1)), f.input);
+        axisLabel.style.paddingLeft = '6px';
+      }
       f.input.onkeydown = function(e) { if (e.key === 'Enter') f.input.blur(); };
       if (label !== 'Replace image') {
         f.input.oninput = function() {
@@ -154,6 +158,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         preview();
         if (apply(f.input.value.trim()) === false) f.input.value = value;
       };
+      return f.input;
     }
     if (l.kind === 'url' && !host.overlayRoot) {
       body.appendChild(ui.caption('Replace image'));
@@ -169,13 +174,15 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       });
     }
     var s = l.settings;
-    function segments(key,items) {
-      body.appendChild(ui.caption('Mask '+key));
-      var track = body.appendChild(ui.segmented(items,s[key],function(v) { set(key,v); }));
+    function segments(parent,key,items) {
+      parent.appendChild(ui.caption('Mask '+key));
+      var track = parent.appendChild(ui.segmented(items,s[key],function(v) { set(key,v); }));
       track.style.cssText += ';flex-wrap:wrap;min-width:0;height:auto';
     }
-    segments('size',['auto','cover','contain']);
-    field(body,'Mask size',s.size,function(v,live) {
+    var sizes = ['auto','cover','contain'];
+    segments(body,'size',sizes);
+    var customSize = sizes.indexOf(s.size) < 0 ? s.size : '';
+    field(body,'Mask size',customSize,function(v,live) {
       var dims = v.split(/\s+/);
       if (dims.length>2 || !dims.every(function(n) { return n==='auto' || length(n) && parseFloat(n)>=0; })) {
         notice('Enter one or two nonnegative lengths, percentages or auto.');
@@ -183,12 +190,12 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
       }
       if (live) preview('size',v);
       else set('size',v);
-    });
+    }).placeholder = 'Custom size';
     body.appendChild(ui.caption('Mask position'));
     var row = body.appendChild(document.createElement('div'));
     row.style.cssText = ui.row + 'flex-wrap:wrap';
     var grid = row.appendChild(document.createElement('div'));
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(3,24px);gap:1px';
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(3,24px);gap:4px';
     var pos = s.position.split(/\s+/);
     if (pos.length<=2 && (/^(top|bottom)$/.test(pos[0]) || /^(left|right)$/.test(pos[1]))) pos = [pos[1],pos[0]];
     var pair = [axis(pos[0],'left','right'),axis(pos[1],'top','bottom')];
@@ -211,9 +218,12 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         });
       });
     } else body.appendChild(ui.caption('Cannot split this position into two lengths: '+s.position));
-    segments('repeat',['repeat','no-repeat','repeat-x','repeat-y','space','round']);
-    segments('mode',['match-source','alpha','luminance']);
-    segments('composite',['add','subtract','intersect','exclude']);
+    var more = body.appendChild(document.createElement('details'));
+    more.appendChild(document.createElement('summary')).textContent = 'More mask options';
+    more.open = ['repeat','mode','composite'].some(function(key) { return s[key] !== defaults[key]; });
+    segments(more,'repeat',['repeat','no-repeat','repeat-x','repeat-y','space','round']);
+    segments(more,'mode',['match-source','alpha','luminance']);
+    segments(more,'composite',['add','subtract','intersect','exclude']);
   };
 
   function copy(m) { return JSON.parse(JSON.stringify(m)); }
@@ -627,7 +637,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function outside(e) {
       var path = e.composedPath();
-      if (path.indexOf(host.overlayRoot ? panel : pop)<0 && path.indexOf(anchor)<0) close(false);
+      if (path.indexOf(pop)<0 && path.indexOf(anchor)<0) close(false);
     }
     function escape(e) {
       if (!e || e.key === 'Escape') close(true);
@@ -733,7 +743,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     release = host.watchMenu(close,render);
     panel.appendChild(pop);
     anchor.setAttribute('aria-expanded','true');
-    document.addEventListener('mousedown',outside,true);
+    if (!host.overlayRoot) document.addEventListener('mousedown',outside,true);
     window.addEventListener('blur',reset);
     if (stack) stack.push(id,escape);
     else document.addEventListener('keydown',escape,true);
@@ -805,7 +815,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     }
     function outside(e) {
       var path = e.composedPath ? e.composedPath() : [e.target];
-      if (!cancel && path.indexOf(host.overlayRoot ? panel : pop) < 0 && path.indexOf(anchor) < 0 && path.indexOf(layer) < 0) close(false);
+      if (!cancel && path.indexOf(pop) < 0 && path.indexOf(anchor) < 0 && path.indexOf(layer) < 0) close(false);
     }
     function escape(e) {
       if (e && e.key !== 'Escape') return;
@@ -900,16 +910,18 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
         commit(next);
       }));
       var absolute = project(model,box());
+      var names = { M:'Move', L:'Line', H:'Horizontal line', V:'Vertical line', C:'Curve', S:'Smooth curve',
+        Q:'Quadratic curve', T:'Smooth quadratic curve', A:'Arc' };
       model.commands.forEach(function(c,i) {
         var k = c.cmd.toUpperCase();
+        if (k === 'Z') return; // nothing to edit
         var relative = model.type === 'shape' && k !== c.cmd;
-        var card = body.appendChild(ui.layerCard({ title:(i+1) + ' · ' + c.cmd + (relative ? ' (relative)' : '') }));
-        if (k === 'Z') return;
+        var card = body.appendChild(ui.layerCard({ title:(i+1) + ' · ' + names[k] + (relative ? ' (relative)' : '') }));
         function pair(name,start,count) {
           card.body.appendChild(ui.caption(name));
+          var line = card.body.appendChild(document.createElement('div'));
+          line.style.cssText = ui.row;
           c.a.slice(start,start+count).forEach(function(v,j) {
-            var line = card.body.appendChild(document.createElement('div'));
-            line.style.cssText = ui.row;
             var label = (k === 'V' || j ? 'Y' : 'X');
             line.appendChild(ui.caption(label));
             var offset = model.type === 'path' && k !== c.cmd && name !== 'Radius' ? absolute[i].from[label === 'X' ? 0 : 1] : 0;
@@ -1253,7 +1265,7 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     anchor.setAttribute('aria-expanded', 'true');
     panel.appendChild(pop);
     (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(layer);
-    document.addEventListener('mousedown', outside, true);
+    if (!host.overlayRoot) document.addEventListener('mousedown', outside, true);
     document.addEventListener('scroll', redraw, true);
     window.addEventListener('resize', redraw);
     if (window.ResizeObserver) {

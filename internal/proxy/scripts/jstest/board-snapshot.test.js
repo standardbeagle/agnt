@@ -376,10 +376,10 @@ it('routes Inspect by board id and breakpoint with board-only history and no liv
   B.select(heading.id);
   await tick();
   const panel = root.querySelector('[data-board-inspect]');
-  expect(panel.textContent).toContain('Editing the redesign board');
-  expect(panel.textContent).toContain('Send to AI maps CSS to known sources');
+  expect(panel.textContent).not.toContain('Editing the redesign board');
+  expect(panel.textContent).not.toContain('Send to AI maps CSS to known sources');
   expect(panel.querySelector('[data-ui-kit=field]')).toBeTruthy();
-  expect([...panel.querySelectorAll('button')].map(b=>b.textContent)).toEqual(['block','flex','grid']);
+  expect([...panel.querySelectorAll('[data-ui-kit=segmented] button')].map(b=>b.textContent)).toEqual(['block','flex','grid']);
   for (const [prop, value] of [['font-size','19px'],['border-radius','6px'],['padding-left','4px'],
     ['display','grid'],['grid-template-columns','1fr 2fr'],['color','#123456']]) await edit(field(prop), value);
   const current = () => B.current().root.children[0];
@@ -1142,6 +1142,74 @@ async function boardTool(prop, html = '<div>First</div><div>Second</div>', css =
   return {...env,get,tools};
 }
 
+it.each(['Back','Escape'])('returns from a board tool with %s and restores focus and sections', async method => {
+  const {tools,root,get,w} = await boardTool('grid-column');
+  const props = tools.closest('.insp');
+  const back = get('[data-board-back]');
+  expect(root.activeElement).toBe(back);
+  expect(back.textContent).toBe('‹ Tools');
+  expect(get('[data-board-title]').textContent).toBe('Placement');
+  expect(tools.firstElementChild.hidden).toBe(true);
+  const all = get('[data-all-properties]');
+  const name = get('[aria-label=Name]');
+  expect(all.contains(name)).toBe(true);
+  expect(all.textContent).toContain('Arrange');
+  expect(all.textContent).toContain('Duplicate');
+  expect(all.contains(get('.tree'))).toBe(false);
+  const family = get('[data-board-tool=grid-column]');
+  if (method === 'Back') back.click();
+  else {
+    const field = get('[data-grid-place-editor] select');
+    field.focus();
+    field.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true}));
+  }
+  expect(root.activeElement).toBe(family);
+  expect(tools.open).toBe(true);
+  expect(tools.firstElementChild.hidden).toBe(false);
+  expect(props.contains(name)).toBe(true);
+  expect(props.lastElementChild.hasAttribute('data-capture-notes')).toBe(true);
+  expect(root.querySelector('[data-board-editor],[data-all-properties],[data-grid-place-overlay]')).toBeNull();
+});
+
+it('reveals the originating family on return from More tools', async () => {
+  const {root,get} = await boardTool('filter');
+  const more = get('[data-more-tools]');
+  more.open = false;
+  get('[data-board-back]').click();
+  expect(more.open).toBe(true);
+  expect(root.activeElement).toBe(get('[data-board-tool=filter]'));
+});
+
+it.each(['','repeat:no-repeat','mode:alpha','composite:exclude'])('labels mask stops and folds default options (%s)', async setting => {
+  const {get} = await boardTool('mask-image','Mask',
+    '.card{mask-image:linear-gradient(rgb(0,0,0), transparent);'+(setting ? 'mask-'+setting : '')+'}');
+  const body = get('[data-ui-kit=layer-body]');
+  expect(get('[aria-label="Mask size"]').value).toBe('');
+  for (const axis of ['X','Y']) {
+    expect(get('[aria-label="Mask '+axis+'"]').previousElementSibling.textContent).toBe(axis);
+  }
+  const more = body.querySelector('details');
+  expect(more.querySelector('summary').textContent).toBe('More mask options');
+  expect(more.open).toBe(!!setting);
+  for (const key of ['repeat','mode','composite']) expect(more.textContent).toContain('Mask '+key);
+  for (const key of ['size','position']) {
+    expect(body.textContent).toContain('Mask '+key);
+    expect(more.textContent).not.toContain('Mask '+key);
+  }
+  const captions = [...body.querySelectorAll('input[type=range]')].map(range =>
+    range.closest('[data-ui-kit=slider-field]').previousElementSibling.textContent);
+  expect(captions).toEqual(['Alpha','Position']);
+});
+
+it('shows keyframe offsets as percentages in summaries and fields', async () => {
+  const {tools} = await boardTool('keyframes');
+  const add = [...tools.querySelectorAll('button')].find(b=>b.textContent==='Add stop');
+  add.click();
+  const fields = [...tools.querySelectorAll('[aria-label=Offset]')];
+  expect(fields.map(f=>f.value)).toEqual(['0%','100%','50%']);
+  for (const field of fields) expect(field.closest('details').querySelector('summary').textContent).toMatch(/^\d+% · /);
+});
+
 it('shows the grid family and keeps unrelated tools under More tools', async () => {
   const {tools} = await boardTool('grid-template-columns');
   const more = tools.querySelector('[data-more-tools]');
@@ -1200,16 +1268,22 @@ it.each([
   const {B,root,tools,get,w,original} = await boardTool(prop);
   const raw = tools.querySelectorAll('[data-board-editor] details[data-board-css]');
   expect(raw).toHaveLength(1);
+  expect(tools.querySelector('[data-board-editor-body]').lastElementChild).toBe(raw[0]);
   expect(raw[0].open).toBe(false);
   expect(raw[0].querySelector('summary').textContent).toBe('CSS');
   expect(tools.querySelectorAll('[aria-label="'+prop+' CSS"]').length).toBeLessThanOrEqual(1);
+  const fold = get('[data-all-properties] > summary');
+  const card = tools.querySelector('[data-ui-kit=popover]');
+  fold.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,composed:true}));
+  fold.click();
+  if (card) expect(card.isConnected).toBe(true);
   const summary = raw[0].querySelector('summary');
   summary.dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,composed:true}));
   summary.click();
   expect(raw[0].open).toBe(true);
   const button = action.startsWith('[') ? get(action) : [...tools.querySelectorAll('button')].find(b=>b.textContent===action);
   if (text) {
-    const input = get((prop==='grid-column' ? '[data-grid-place-editor] ' : '')+'[aria-label="'+prop+' CSS"]');
+    const input = get('[data-board-css] [aria-label="'+prop+' CSS"]');
     input.value = text;
     input.dispatchEvent(new w.Event('change'));
   } else button.click();
@@ -1327,7 +1401,7 @@ it('rejects keyframe edits atomically and discards stale controls', async () => 
   get('[aria-label="Animation name"]').value = 'appear';
   const stop = get('[aria-label="Offset"]').closest('details');
   expect(stop.open).toBe(false);
-  expect(stop.querySelector('summary').textContent).toBe('from · opacity: 0');
+  expect(stop.querySelector('summary').textContent).toBe('0% · opacity: 0');
   get('[aria-label="Offset"]').value = '102%';
   apply.click();
   expect(root.querySelector('.toast').textContent).toContain('offset');
@@ -1823,6 +1897,7 @@ it.each([
   expect(B.where().breakpoint).toBe(bp);
   expect(B.current().root.style.opacity).toBe('0.6');
   const root = d.querySelector('[data-agnt-board]').shadowRoot;
+  expect(root.querySelector('.insp').firstElementChild).toBe(root.querySelector('[data-inspect-scope]'));
   const note = root.querySelector('[data-inspect-scope]').textContent;
   expect(note).toContain('Inspect scope: '+scope);
   expect(note).toContain('attached before capture');

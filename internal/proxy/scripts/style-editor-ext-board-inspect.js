@@ -51,6 +51,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
   function mount(slot, kit) {
     var adapter = new BoardAdapter(kit);
     ui.focus(slot);
+    var controls = slot.querySelector('[data-node-properties]');
     var tools = slot.appendChild(document.createElement('details'));
     var title = tools.appendChild(document.createElement('summary'));
     title.textContent = 'Design tools';
@@ -102,6 +103,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
         }
       });
     });
+    if (controls) slot.appendChild(controls);
   }
 
   return { mount: mount, sections: sections };

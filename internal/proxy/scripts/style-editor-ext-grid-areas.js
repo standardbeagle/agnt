@@ -215,7 +215,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     }
 
     function outside(e) {
-      if (e.composedPath().indexOf(host.overlayRoot ? panel : pop) < 0) close();
+      if (e.composedPath().indexOf(pop) < 0) close();
     }
 
     function sizes(axis) {
@@ -542,7 +542,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
     pop.onkeydown = function(e) {
       if (e.key === 'Escape') { e.stopPropagation(); if (drag) cancel(); else close(); }
     };
-    document.addEventListener('mousedown', outside, true);
+    if (!host.overlayRoot) document.addEventListener('mousedown', outside, true);
     document.addEventListener('pointerup', finish, true);
     document.addEventListener('pointercancel', cancel, true);
     window.addEventListener('scroll', drawPage, true);

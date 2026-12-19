@@ -3,12 +3,55 @@
 package proxy
 
 import (
+	"context"
 	"testing"
 
 	"github.com/chromedp/cdproto/input"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
 )
+
+func checkBoardToolLayout(t *testing.T, ctx context.Context) {
+	t.Helper()
+	var problem string
+	evalJSON(ctx, t, `
+	  const w = __i.cw(), root = w.document.querySelector('[data-agnt-board]').shadowRoot;
+	  const tools = root.querySelector('[data-board-tools]'), editor = tools.querySelector('[data-board-editor]');
+	  const visible = el => el && el.offsetWidth && el.offsetHeight && w.getComputedStyle(el).visibility === 'visible';
+	  const titles = [...tools.querySelectorAll(':scope > summary,[data-board-title],[data-ui-kit=header] > span')].filter(visible);
+	  const active = tools.querySelector('[data-board-tool][aria-pressed=true]');
+	  if (titles.length !== 1 || titles[0].textContent !== active.textContent ||
+	      !visible(editor.querySelector('[data-board-back]')) || visible(editor.querySelector('[data-popover-close]')))
+	    return 'Expected Back and one title for '+active.textContent+', saw '+titles.map(t=>t.textContent);
+	  const css = editor.querySelector('[data-board-css]');
+	  if (active.dataset.boardTool !== 'keyframes' && (!css || css.nextElementSibling)) return 'Expected CSS after visual controls';
+	  const buttons = [...editor.querySelectorAll('button')].filter(visible);
+	  for (const [i,button] of buttons.entries()) {
+	    const a = button.getBoundingClientRect();
+	    for (const other of buttons.slice(i+1)) {
+	      if (other.parentElement !== button.parentElement) continue;
+	      const b = other.getBoundingClientRect();
+	      const gap = Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom);
+	      if (gap < 3.99) return 'Button gap '+gap+'px between '+(button.title || button.textContent)+' and '+(other.title || other.textContent);
+	    }
+	  }
+	  // The native input is transparent over its painted rail. Check its layout box.
+	  const ranges = [...editor.querySelectorAll('input[type=range]')].filter(visible);
+	  if (editor.querySelector('[data-gradient-stop-bar]') && !ranges.length) return 'Missing stop slider';
+	  for (const range of ranges) {
+	    const wrap = range.closest('[data-ui-kit=slider-field]');
+	    const name = range.getAttribute('aria-label');
+	    if (range.offsetWidth < 80) return 'Collapsed slider: ' + name;
+	    const label = wrap?.querySelector('[data-ui-kit=caption]') ||
+	      (wrap?.previousElementSibling?.matches('[data-ui-kit=caption]') && wrap.previousElementSibling) ||
+	      range.closest('[data-filter-layer]')?.querySelector('[data-ui-kit=layer-header] button[title="'+name+'"]');
+	    if (!name || !visible(label) || !label.textContent.trim() || !name.toLowerCase().includes(label.textContent.trim().toLowerCase()))
+	      return 'Range has no visible label for '+name;
+	  }
+	  return '';
+	`, &problem)
+	require.Empty(t, problem)
+}
 
 func TestE2E_RedesignBoardTools(t *testing.T) {
 	for _, tc := range []struct {
@@ -46,6 +89,7 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 			  button.click();return true;`)
 			if tool == "keyframes" {
 				s.wait(`return !!props().querySelector('[aria-label="Animation name"]');`)
+				checkBoardToolLayout(t, ctx)
 				s.check(`var p=props();p.querySelector('[aria-label="Animation name"]').value='appear';
 				  p.querySelector('[aria-label="Value"]').value='0.25';
 				  Array.from(p.querySelectorAll('button')).find(b=>b.textContent==='Apply keyframes').click();
@@ -73,6 +117,7 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 					dx *= 1.25 // One zoom step above 100%.
 				}
 				s.wait(`return !!canvas().querySelector('` + handle + `');`)
+				checkBoardToolLayout(t, ctx)
 				s.check(`window.checkHandles=selector=>{
 				  const frame=canvas().querySelector('.frame').getBoundingClientRect();
 				  const item=canvas().querySelector('article div').getBoundingClientRect();

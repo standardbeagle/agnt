@@ -247,7 +247,8 @@
       var header = url.slice(5, comma < 0 ? url.length : comma);
       var media = header.split(';')[0].trim() || 'text/plain';
       if (media.toLowerCase() !== 'application/json' || comma < 0) {
-        fail('unsupported source map data URL (' + media + ')');
+        // The type is page text and the reason reaches the AI unquoted.
+        fail('unsupported source map data URL (' + (/^[\w.+-]{1,40}\/[\w.+-]{1,40}$/.test(media) ? media : 'unrecognised type') + ')');
       }
       var raw = decodeURIComponent(url.slice(comma + 1));
       if (!/;\s*base64\s*$/i.test(header)) return parse(raw);

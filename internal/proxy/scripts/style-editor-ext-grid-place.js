@@ -534,8 +534,10 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       css.disabled = false;
       css.setAttribute('aria-label', property + ' CSS');
       css.value = property === area ? current || 'auto' : serialise(ms[index]);
-      var card = body.appendChild(ui.layerCard({ title: host.overlayRoot ? property : property + ' · ' + (property === area ? current || 'auto' : serialise(ms[index])) }));
-      var fields = card.body, m = ms[index], a = ctx.axes[index];
+      var fields = body, m = ms[index], a = ctx.axes[index];
+      if (!host.overlayRoot) fields = body.appendChild(ui.layerCard({
+        title: property + ' · ' + (property === area ? current || 'auto' : serialise(m))
+      })).body;
       var names = Object.keys(a.names), areas = Object.keys(ctx.boxes);
       function switchMode(mode) {
         if (mode === 'Named area') { property = area; refresh(); return; }
@@ -808,7 +810,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
     var events = {
       pointermove: move, pointerup: finish, pointercancel: cancel,
       mousedown: function(e) {
-        if (e.composedPath().indexOf(pop) < 0 && e.composedPath().indexOf(overlay) < 0) close();
+        if (!host.overlayRoot && e.composedPath().indexOf(pop) < 0 && e.composedPath().indexOf(overlay) < 0) close();
       },
       keydown: function(e) {
         if (e.key === 'Escape') { e.stopPropagation(); pop._closeMenu(); }

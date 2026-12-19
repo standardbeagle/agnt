@@ -19165,7 +19165,6 @@
 
     var openPopover = null;
     var gridOverlay = null;
-    var outsideDownHandler = null;
     var activeDragCancel = null;
     var currentModel = { kind: 'none', items: [], trailingNames: [] };
     var popoverNoticeEl = null;
@@ -19211,10 +19210,6 @@
       var p = openPopover;
       openPopover = null;
       if (p.parentNode) p.parentNode.removeChild(p);
-      if (outsideDownHandler) {
-        document.removeEventListener('mousedown', outsideDownHandler, true);
-        outsideDownHandler = null;
-      }
       if (window.__devtoolOverlayStack) {
         window.__devtoolOverlayStack.pop('style-editor-grid-editor');
       }
@@ -20175,10 +20170,8 @@
       });
       popover._closeMenu = function() { closeGridPopover(true); };
 
-      var hostPanel = (gridBtn && gridBtn.closest && gridBtn.closest('#__devtool-style-panel')) ||
-        (gridState.panel && gridBtn && gridState.panel.contains(gridBtn) ? gridState.panel : null);
-      var popoverHost = hostPanel || (gridBtn && gridBtn.isConnected ? document.body : outer);
-      popoverHost.appendChild(popover);
+      // Auto-repeat may finish loading after the inspector has rendered its CSS row.
+      gridState.panel.insertBefore(popover, gridBtn.closest('[data-board-css]'));
 
       openPopover = popover;
       gridState.activeMenuCloser = closeGridPopover;
@@ -20203,21 +20196,6 @@
           closeGridPopover(true);
         });
       }
-
-      outsideDownHandler = function(e) {
-        var path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-        if (path) {
-          if (path.indexOf(gridState.panel) !== -1 || path.indexOf(popover) !== -1 || path.indexOf(gridBtn) !== -1 ||
-              (gridOverlay && path.indexOf(gridOverlay) !== -1)) {
-            return;
-          }
-        } else if (popover.contains(e.target) || gridBtn.contains(e.target) ||
-            (gridOverlay && gridOverlay.contains(e.target))) {
-          return;
-        }
-        closeGridPopover(false);
-      };
-      document.addEventListener('mousedown', outsideDownHandler, true);
     }
 
     gridBtn.addEventListener('click', function(ev) {

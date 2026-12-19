@@ -1465,9 +1465,16 @@
     '.board-actions > div .btn { width:100%; text-align:left; border:0; }',
     '@media(max-width:760px) { .redesign .bar .seg { min-width:0; flex:0 1 auto; overflow:auto; } }',
     '.redesign .insp { margin-bottom:80px; isolation:isolate; }',
-    '.insp:has([data-board-editor]) > h3, .insp:has([data-board-editor]) [data-board-inspect] > :is(strong,.note) { display:none; }',
+    '.insp:has([data-board-editor]) > :is(h3,.bp,[data-capture-notes]) { display:none; }',
     '.insp [data-inspect-scope] { overflow-wrap:anywhere; color:#334155; margin-bottom:4px; }',
     '.fp.design-props { width: min(380px, calc(100vw - 24px)); box-sizing:border-box; }',
+    '[data-board-editor] [data-ui-kit=header] > :is(span,[data-popover-close]), [data-board-editor] [data-ui-kit=header]:not(:has([data-ui-kit=toolbar])), [data-board-editor] [data-area-footer]:not(:has(button)) { display:none !important; }',
+    '[data-board-editor] [data-ui-kit=popover] { box-shadow:none !important; }',
+    '[data-board-inspect] [data-ui-kit=segmented] { gap:4px !important; }',
+    '[data-board-editor-body] { display:flex; flex-direction:column; gap:8px; }',
+    '[data-board-editor] [data-ui-kit=slider-field] { flex:1 1 auto !important; }',
+    '[data-board-editor] > select { width:100%; height:30px; padding:0 8px; box-sizing:border-box; font:inherit; color:inherit; background:#fff; border:1px solid #8795a8; border-radius:5px; }',
+    '[data-board-editor] [data-grid-button] { display:none; }',
     '[data-board-editor] [data-ui-kit=caption] { overflow-wrap:normal; word-break:normal; }',
     '[data-board-editor] [data-ui-kit=segmented] { max-width:100%; flex-wrap:wrap !important; min-width:0 !important; height:auto !important; }',
     '[data-board-editor] :is([data-ui-kit=body],[data-ui-kit=scroll-frame]) { flex:none !important; overflow:visible !important; }',
@@ -1577,6 +1584,7 @@
       if (ed.onPage) togglePanel(ed.panels.props, true);
     }
     if (doc.redesign && (scope || doc.redesign.attachedEdits) && !opts.focus && ed.onPage) togglePanel(ed.panels.props, true);
+    window.addEventListener('keydown', onToolEscape, true);
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('keyup', onKeyUp, true);
     document.addEventListener('paste', onPaste, true);
@@ -1623,6 +1631,7 @@
     if (reason === 'discard') ed.dirty = false;
     if (ed.handFont) ed.handFont.releaseHandFont(ed);
     storeDraft(true);
+    window.removeEventListener('keydown', onToolEscape, true);
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('keyup', onKeyUp, true);
     document.removeEventListener('paste', onPaste, true);
@@ -3170,11 +3179,10 @@
   function inspectBoardNode(panel, id, bp) {
     var board = ed;
     var slot = panel.appendChild(el('div', { 'data-board-inspect': '' }));
-    slot.appendChild(el('strong', { text: 'Editing the redesign board' }));
-    slot.appendChild(el('div', { class: 'note', text: 'Send to AI maps CSS to known sources.' }));
+    var controls = slot.appendChild(el('div', { 'data-node-properties': '' }));
     if (board.multi && board.multi.length) {
       slot.appendChild(el('div', { class: 'note', text: 'Select one board node to inspect its styles.' }));
-      return;
+      return controls;
     }
     function resolve() {
       if (!slot.isConnected || ed !== board || ed.editing || ed.play || ed.selected !== id || currentBreakpoint() !== bp) return null;
@@ -3236,6 +3244,7 @@
     }).catch(function(error) {
       if (slot.isConnected) slot.appendChild(el('div', { class: 'note', text: 'Cannot open Inspect. ' + error.message }));
     });
+    return controls;
   }
 
   function dismissBoardTool() {
@@ -3254,7 +3263,6 @@
         el('summary', { text: 'Capture notes', style: 'cursor:pointer' }),
         el('div', { class: 'note', text: meta.summary })
       ]);
-      p.appendChild(notes);
       var handoff = meta.inspectScope ? 'Inspect scope: ' + meta.inspectScope +
         '. The board edits the at-rest design. Send to AI includes this scope.' : '';
       if (meta.attachedEdits) handoff += ' Pending Inspect edits attached before capture. Visible edits are in the snapshot.';
@@ -3270,14 +3278,14 @@
       p.appendChild(el('div', { class: 'note', text: 'You are editing the master. Every instance on every page follows; instances keep their own text overrides.' }));
       p.appendChild(chips([{ label: 'Done', fn: function() { goPage(ed.lastPage || HOME); } },
         { label: 'Delete component', fn: function() { removeComponent(cid); } }], function(it) { it.fn(); }));
-      appendTree(p);
+      appendTree(ed.insp, notes);
       return;
     }
     if (!sel) {
       p.appendChild(el('h3', { text: 'Board' }));
       p.appendChild(el('div', { class: 'note', text: ed.doc.redesign ? 'Click an element to edit the redesign.' : 'Click an element to edit it. Add stencils from the left: click adds into the selected container, drag drops anywhere. Layout is real CSS: what you see is what the HTML export and your AI get.' }));
       p.appendChild(el('div', { class: 'note', text: 'Keys: Delete, Ctrl+D duplicate, Alt+↑/↓ reorder, Ctrl+Z / Ctrl+Shift+Z, Esc deselect.' }));
-      appendTree(p);
+      appendTree(ed.insp, notes);
       return;
     }
     var n = sel.node;
@@ -3286,7 +3294,7 @@
     p.appendChild(el('h3', { text: title }));
     if (!isBase) p.appendChild(el('span', { class: 'bp', text: 'Editing ' + bp.label + ' (≥ ' + (bp.minWidth || bp.width) + 'px) overrides' }));
     var s = effectiveStyle(n);
-    if (ed.doc.redesign) inspectBoardNode(p, n.id, bp);
+    if (ed.doc.redesign) p = inspectBoardNode(p, n.id, bp);
     if (n.kind === 'frame') {
       field('Name', n.name, function(v) { n.name = v; commit(); }).forEach(function(x) { p.appendChild(x); });
     }
@@ -3410,7 +3418,7 @@
       linkSel.value = n.link || '';
       p.appendChild(linkSel);
     }
-    appendTree(p);
+    appendTree(ed.insp, notes);
   }
 
   // The style section: typography, colour, border, radius, shadow and
@@ -3489,7 +3497,7 @@
     return d;
   }
 
-  function appendTree(p) {
+  function appendTree(p, notes) {
     var tree = el('div', { class: 'tree', 'aria-label': 'Layers' });
     walk(viewRoot(), function(n, parent, depth) {
       var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || n.tag || 'Frame') :
@@ -3499,6 +3507,7 @@
       tree.appendChild(row);
     });
     p.appendChild(tree);
+    if (notes) p.appendChild(notes);
   }
 
   function onKeyUp(e) {
@@ -3525,6 +3534,17 @@
     e.preventDefault();
     if (cut) removeSelected();
     toast((cut ? 'Cut ' : 'Copied ') + ids.length + (ids.length === 1 ? ' element' : ' elements'));
+  }
+
+  // Run before the document Escape stack can close just the embedded popover.
+  function onToolEscape(e) {
+    if (e.key !== 'Escape' || !ed || ed.editing || ed.play || ed.shadow.querySelector('.dlg')) return;
+    var back = ed.insp.querySelector('[data-board-back]');
+    if (!back || (document.activeElement !== document.body && document.activeElement !== ed.host &&
+        (!ed.spot || document.activeElement !== ed.spot.host))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    back.click();
   }
 
   function onKey(e) {

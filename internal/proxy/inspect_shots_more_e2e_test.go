@@ -351,7 +351,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	run(`__i.page('hero').style.transform = 'none';
 	  __i.page('hero').style.clipPath = 'polygon(4% 0%,96% 0%,100% 68%,76% 100%,0% 82%)';`)
 	boardShot("18-clip-path", "hero", "clip-path", "[data-clip-editor]")
-	boardShot("19-keyframes", "badge", "animation-name", "[data-stop-declaration]")
+	boardShot("19-keyframes", "badge", "animation-name", `[aria-label="Animation name"]`)
 	run(`__i.page('c2').style.transform = 'rotateY(28deg)';`)
 	boardShot("20-3d-gizmo", "c2", "transform", "[data-transform-editor]")
 	review("21-breakpoint-ladder", "c1", func(t *testing.T) {
@@ -423,7 +423,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	boardShot("25-path-clip", "wave", "clip-path", "[data-clip-editor]")
 	boardShot("26-blend-picker", "sun", "mix-blend-mode", "[data-blend-editor]")
 	run(`__i.page('sun').style.maskImage = 'linear-gradient(black, transparent)';`)
-	boardShot("27-mask-gradient", "sun", "mask-image", "[aria-label=mask-size]")
+	boardShot("27-mask-gradient", "sun", "mask-image", `[aria-label="Mask size"]`)
 	review("28-oklch-colour", "dawn", func(t *testing.T) {
 		do(t, `q('[data-property-control=color] [data-colour-models]').click();`)
 		wait(t, `q('input[type=range][aria-label="OKLCH L"]')`)
@@ -649,8 +649,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		do(t, `const field = `+colour+`;
 		  field.value = '#6d28d9';
 		  field.dispatchEvent(new w.Event('change',{bubbles:true}));`)
-		wait(t, props+`?.querySelector('[data-board-inspect]')?.innerText.includes('Editing the redesign board') &&
-		  `+colour+`?.value === '#6d28d9' && w.getComputedStyle(`+heading+`).color === 'rgb(109, 40, 217)'`)
+		wait(t, colour+`?.value === '#6d28d9' && w.getComputedStyle(`+heading+`).color === 'rgb(109, 40, 217)'`)
 		do(t, colour+`.focus();`)
 		viewShot(t, "43-redesign-inspect")
 

@@ -199,25 +199,35 @@ func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string)
 func TestE2E_Inspect_OpenInRedesign(t *testing.T) {
 	ctx := startInspectFixture(t, 1440, 900, shotsPage, "grid")
 	openRedesignRow(t, ctx, "grid", "grid-template-columns", "[data-grid-add]")
+	checkBoardToolLayout(t, ctx)
 	openRedesignRow(t, ctx, "hero", "clip-path", "[data-clip-preset=Triangle]")
+	checkBoardToolLayout(t, ctx)
 	openRedesignRow(t, ctx, "c1", "transform", "[data-transform-add]")
+	checkBoardToolLayout(t, ctx)
 }
 
 func TestE2E_Inspect_DesignToolsOnBoard(t *testing.T) {
 	ctx := startInspectFixture(t, 1440, 900, shotsMorePage(), "layout")
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.page('c2').style.maskImage = 'linear-gradient(black, transparent)'`, nil)))
 	for _, tc := range []struct{ id, prop, ready string }{
+		{"hero", "transform", "[data-transform-editor]"},
+		{"layout", "grid-template-rows", "[data-grid-add]"},
+		{"hero", "backdrop-filter", "[data-filter-editor]"},
+		{"hero", "transform-origin", "[data-transform-editor]"},
+		{"badge", "animation", "[data-motion-editor]"},
 		{"layout", "grid-template-areas", "[data-grid-areas-editor]"},
 		{"head", "grid-row", "[data-grid-place-editor]"},
-		{"badge", "animation-name", "[data-stop-declaration]"},
+		{"badge", "animation-name", `[aria-label="Animation name"]`},
 		{"hero", "transition", "[data-motion-editor]"},
 		{"hero", "filter", "[data-filter-editor]"},
 		{"c1", "mix-blend-mode", "[data-blend-editor]"},
 		{"c1", "perspective-origin", `[aria-label="perspective-origin CSS"]`},
 		{"c1", "rotate", `[aria-label="rotate CSS"]`},
-		{"c2", "mask-image", "[aria-label=mask-size]"},
+		{"c2", "mask-image", `[aria-label="Mask size"]`},
 	} {
 		t.Run(tc.prop, func(t *testing.T) {
 			openRedesignRow(t, ctx, tc.id, tc.prop, tc.ready)
+			checkBoardToolLayout(t, ctx)
 			switch tc.id {
 			case "hero":
 				var transform string

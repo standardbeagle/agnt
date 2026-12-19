@@ -320,7 +320,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     function outside(e) {
       var path = e.composedPath ? e.composedPath() : [e.target];
       if (rings && path.indexOf(rings.node) >= 0) return;
-      if (path.indexOf(host.overlayRoot ? panel : pop) < 0 && path.indexOf(anchor) < 0) close(false);
+      if (path.indexOf(pop) < 0 && path.indexOf(anchor) < 0) close(false);
     }
     function escape(e) {
       if (e && (e.key !== 'Escape' || pop._closeUnitMenu)) return;
@@ -480,7 +480,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
       var z = coords.length === 3 ? coords.pop() : '';
       if (coords.length === 1) coords.push('center');
       if (/^(top|bottom)$/i.test(coords[0]) || /^(left|right)$/i.test(coords[1])) coords.reverse();
-      var grid = node(body, 'div', '', 'display:grid;grid-template-columns:repeat(3,30px);gap:3px;margin:auto;width:max-content');
+      var grid = node(body, 'div', '', 'display:grid;grid-template-columns:repeat(3,30px);gap:4px;margin:auto;width:max-content');
       for (var i = 0; i < 9; i++) {
         (function(value) {
           var b = button(grid, '●', value, prop, function() { replace(0, value + (z ? ' ' + z : '')); });
@@ -498,7 +498,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
           replace(0, next.join(' '));
         });
       });
-      field(body, 'origin', items[0].raw, null, function(v) {
+      if (!host.overlayRoot) field(body, 'origin', items[0].raw, null, function(v) {
         if (!v || (words(v).length === 3 && /%$/.test(v))) return invalid();
         replace(0, v);
       });
@@ -850,7 +850,9 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
         node(suggestions, 'option').value = v;
       });
       items.forEach(function(item, i) {
-        var card = cardFor(item, i, item.fields[primary] + ' · ' + item.fields.duration + ' ' + item.fields['timing-function'], false, primary), line = row(card);
+        var title = host.overlayRoot && activeEffectId === item.id ? 'Layer ' + (i + 1) :
+          item.fields[primary] + ' · ' + item.fields.duration + ' ' + item.fields['timing-function'];
+        var card = cardFor(item, i, title, false, primary), line = row(card);
         function set(key, value, live) {
           if (!validMotionField(key, value)) return invalid();
           var next = copy(items);
@@ -921,7 +923,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
     anchor.setAttribute('aria-expanded', 'true');
     panel.appendChild(pop);
     host.placeMenu(anchor, pop, panel);
-    document.addEventListener('mousedown', outside, true);
+    if (!host.overlayRoot) document.addEventListener('mousedown', outside, true);
     if (stack) stack.push(stackId, escape);
     else document.addEventListener('keydown', escape, true);
   }
