@@ -1,0 +1,6 @@
+.fixture-banner {
+    color: var(--wp--preset--color--ink);
+    font-size: var(--wp--preset--font-size--lead);
+    padding: var(--wp--preset--spacing--gutter);
+    line-height: var(--wp--custom--card--line-height);
+}
