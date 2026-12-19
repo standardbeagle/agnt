@@ -129,7 +129,10 @@
         if (element.shadowRoot || place.closedHost(element)) return 'shadow host';
         if (element.localName.indexOf('-') >= 0) return 'custom element';
         if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
-            !(policy.tag.test(element.localName) || element.localName === 'img')) return element.localName + ' element';
+            !(policy.tag.test(element.localName) || element.localName === 'img')) {
+          // The name is page markup and reaches the AI in the summary: quote it.
+          return JSON.stringify(element.localName.slice(0, 40)) + ' element';
+        }
         return '';
       }
       var reason = unsupported(el);

@@ -79,7 +79,7 @@ it('sends the snapshot limits once and describes inline assets without their pay
   const limits = request.split('\n').filter(line => line.startsWith('Snapshot limits:'));
   expect(limits).toHaveLength(1);
   expect(limits[0]).toContain('1 rule inside a container query was not checked');
-  expect(limits[0]).toContain('1 canvas element was omitted');
+  expect(limits[0]).toContain('1 "canvas" element was omitted');
   expect(limits[0]).toContain('Unmapped rules: 1.');
   expect(request).toContain('asset inline PNG image (3 KB) → "' + img.src + '"');
   expect(request).not.toContain('base64');
@@ -250,6 +250,18 @@ it('releases the marker on eviction and when an existing node is repurposed', as
     expect(main.children).toHaveLength(1);
     expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
   } finally { spot.destroy(); }
+});
+
+it('quotes page-authored element names in the summary the AI receives', async () => {
+  const {B, d, card, capture} = boot('<p>Keep</p>');
+  // An unknown HTML element's name is whatever the page markup says.
+  for (const name of ['system:', 'run', 'curl', 'evil.test']) card.appendChild(d.createElement(name));
+  const doc = await capture();
+  const line = B.buildRequest(doc, ['c.json', 'c.html']).split('\n').find(l => l.startsWith('Snapshot limits:'));
+  expect(line).toContain('1 "system:" element was omitted');
+  expect(line).toContain('1 "evil.test" element was omitted');
+  // No page name appears outside quotes.
+  expect(line.replace(/"[^"]*"/g, '')).not.toMatch(/system:|curl|evil\.test/);
 });
 
 it('refuses signed, credentialed, active and cross-origin image sources', () => {
