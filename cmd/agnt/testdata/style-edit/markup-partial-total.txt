@@ -1,1 +1,1 @@
-  markup: Text search: one candidate in the 8 of 23 files searched (search incomplete: file cap reached): wp-content/themes/acme/parts/card.php:9
+  markup: Text search: 2 candidates in 12 of 50 files searched (stopped: capped at 5,000 files): wp-content/themes/acme/parts/card.php:9, other.php:7

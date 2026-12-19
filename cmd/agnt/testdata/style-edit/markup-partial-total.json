@@ -6,19 +6,24 @@
     "file": {
       "status": "candidates",
       "method": "text-match",
-      "reason": "file cap reached",
+      "reason": "capped at 5,000 files",
       "items": [
         {
           "path": "wp-content/themes/acme/parts/card.php",
           "line": 9,
           "score": 5
+        },
+        {
+          "path": "other.php",
+          "line": 7,
+          "score": 4
         }
       ],
-      "count": 1,
+      "count": 2,
       "search": {
         "complete": false,
-        "searched": 8,
-        "total": 23
+        "searched": 12,
+        "total": 50
       }
     }
   }

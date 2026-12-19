@@ -3,6 +3,7 @@ package provenance
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 )
 
 type cssRule struct {
@@ -28,14 +29,29 @@ func atomEnd(ctx context.Context, s string, i int) int {
 			return len(s)
 		}
 	case '\\':
-		return min(i+2, len(s))
+		j := i + 1
+		for j < len(s) && j-i <= 6 && strings.IndexByte("0123456789abcdefABCDEF", s[j]) >= 0 {
+			j++
+		}
+		if j == i+1 {
+			_, size := utf8.DecodeRuneInString(s[j:])
+			return j + size
+		}
+		// CSS Syntax preprocessing treats CRLF as one whitespace character.
+		if strings.HasPrefix(s[j:], "\r\n") {
+			return j + 2
+		}
+		if j < len(s) && space(s[j]) {
+			j++
+		}
+		return j
 	case '"', '\'':
 		for j := i + 1; j < len(s); j++ {
 			if (j-i)%4096 == 0 && ctx.Err() != nil {
 				return len(s)
 			}
 			if s[j] == '\\' {
-				j++
+				j = atomEnd(ctx, s, j) - 1
 				continue
 			}
 			if s[j] == s[i] {
@@ -155,9 +171,10 @@ func ruleKey(ctx context.Context, at []string, selector, body string) cssRule {
 	return r
 }
 
-func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) bool {
+func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) (nested int, complete bool) {
 	type frame struct {
 		prelude          string
+		direct           []string
 		start, line, col int
 		at               bool
 	}
@@ -166,11 +183,12 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) bool {
 	start, line, col := 0, 1, 1
 	lineAt, colAt := 1, 1
 	parens := 0
+	styles := 0
 	nextCheck := 0
 	for i := 0; i < len(s); {
 		if i >= nextCheck {
 			if ctx.Err() != nil {
-				return false
+				return nested, false
 			}
 			nextCheck = i + 4096
 		}
@@ -191,30 +209,62 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) bool {
 			case ';':
 				start = end
 			case '{':
-				if len(stack) >= 64 {
-					return false
-				}
-				pre := strings.TrimSpace(s[start:i])
+				pre := s[start:i]
 				at := strings.HasPrefix(pre, "@")
-				stack = append(stack, frame{pre, end, lineAt, colAt, at})
-				if at {
-					chain = append(chain, pre)
+				if !at && styles > 0 {
+					nested++
 				}
+				if len(stack) >= 64 || pre == "" {
+					return nested, false
+				}
+				if !at {
+					styles++
+				}
+				// A nested block is a separate rule. Keep only declarations
+				// directly owned by this frame in its declaration key.
+				if len(stack) > 0 {
+					parent := &stack[len(stack)-1]
+					if part := s[parent.start:start]; strings.TrimSpace(part) != "" {
+						parent.direct = append(parent.direct, part)
+					}
+				}
+				stack = append(stack, frame{prelude: pre, start: end, line: lineAt, col: colAt, at: at})
+				// Keep source nesting intact. The served selector is relative to
+				// its enclosing selectors, including implicit descendants.
+				chain = append(chain, pre)
 				start = end
 			case '}':
 				if len(stack) == 0 {
-					return false
+					return nested, false
 				}
 				f := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
-				if f.at {
-					chain = chain[:len(chain)-1]
-				} else if len(stack) == len(chain) && f.prelude != "" {
-					rule := ruleKey(ctx, chain, f.prelude, s[f.start:i])
+				if len(stack) > 0 {
+					stack[len(stack)-1].start = end
+				}
+				body := s[f.start:i]
+				if f.direct != nil {
+					body = strings.Join(append(f.direct, body), "")
+				}
+				ancestors := chain[:len(chain)-1]
+				selector := f.prelude
+				if !f.at {
+					styles--
+				} else if styles > 0 {
+					// Direct declarations in a nested group apply to the
+					// enclosing selector, represented by an implicit &.
+					selector = "&"
+					ancestors = chain
+				} else {
+					selector = ""
+				}
+				chain = chain[:len(chain)-1]
+				if selector != "" && strings.TrimSpace(body) != "" {
+					rule := ruleKey(ctx, ancestors, selector, body)
 					rule.line = f.line
 					rule.column = f.col
 					if ctx.Err() != nil || !emit(rule) {
-						return false
+						return nested, false
 					}
 				}
 				start = end
@@ -222,7 +272,7 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) bool {
 		}
 		for offset, r := range s[i:end] {
 			if offset > 0 && offset%4096 == 0 && ctx.Err() != nil {
-				return false
+				return nested, false
 			}
 			if r == '\n' {
 				line++
@@ -233,5 +283,5 @@ func locateCSS(ctx context.Context, s string, emit func(cssRule) bool) bool {
 		}
 		i = end
 	}
-	return len(stack) == 0 && parens == 0 && ctx.Err() == nil
+	return nested, len(stack) == 0 && parens == 0 && ctx.Err() == nil
 }

@@ -96,8 +96,15 @@ The block footer is a Site Editor override (ID 901) with the file’s content.
 Each theme’s `plugin` expectations name the part spans, page record and
 ordered post IDs. `TestStack_WordPressPluginPlayground` compares the live
 output with `golden-plugin/` and checks that removing the annotation comments
-restores the original HTML bytes. In both classic themes, title-part markers
-are literal text in the DOM. The walk reports that visible change.
+restores the original HTML bytes. In both classic themes, the title stays
+unchanged. A footer comment names the skipped title part so the walk can
+explain why that output cannot be mapped.
+
+Run `WP_VERSION=6.8 testdata/stacks/wordpress/capture.sh PluginPlayground --claims`
+to check a different release without comparing whole pages to 7.2.
+This checks the served version, claims, title and balanced annotations.
+The plugin’s `versions.inferredBefore` in `expected.json` sets the cutoff for
+the inferred page record. The weekly job runs this check on 6.1 and 6.8.
 
 ## Licence
 

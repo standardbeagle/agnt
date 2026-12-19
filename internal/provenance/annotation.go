@@ -1,6 +1,7 @@
 package provenance
 
 import (
+	"context"
 	"errors"
 	"path"
 	"strings"
@@ -38,7 +39,8 @@ func (l ProjectLayout) Annotations(themeDir string, paths []string) []Annotation
 		theme, ok = l.Themes[0], true
 	}
 	out := make([]Annotation, len(paths))
-	deadline := time.Now().Add(time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
 	for i, logical := range paths {
 		out[i].Status = "outside_project"
 		kind, rel, _ := strings.Cut(logical, ":")
@@ -65,11 +67,11 @@ func (l ProjectLayout) Annotations(themeDir string, paths []string) []Annotation
 			continue
 		}
 		p := path.Join(dir, rel)
-		if time.Now().After(deadline) {
+		if ctx.Err() != nil {
 			out[i].Status = "not_found"
 			continue
 		}
-		_, err := l.reader().Stat(p, annotation)
+		_, err := l.reader().stat(ctx, p, annotation)
 		if err == nil {
 			out[i] = Annotation{Path: p, Status: "ok"}
 		} else if !errors.Is(err, ErrOutsideProject) && !errors.Is(err, ErrNotEligible) {

@@ -86,6 +86,7 @@ func TestRuleSearch_CapIsPartial(t *testing.T) {
 	indexFor(l.root).publish(l.root, CSS, idx)
 	c := l.RuleSearch(request("a.css"))
 	require.False(t, c.Search.Complete)
+	require.Equal(t, "capped at 1 file", c.Reason)
 	require.Equal(t, Candidates, c.Status)
 }
 func TestProvenanceReader_ForeignOriginRefused(t *testing.T) {
@@ -279,4 +280,54 @@ func TestRuleSearch_NestedThemeMount(t *testing.T) {
 	c := l.RuleSearch(r)
 	require.Equal(t, Candidates, c.Status, "%+v", c)
 	require.Equal(t, 2, c.Count)
+}
+
+func TestRuleSearch_HexEscape(t *testing.T) {
+	for _, esc := range []string{"\\31 ", "\\000031 ", "\\31\r\n", "\\31\t"} {
+		l := cssTree(t, map[string]string{"a.css": "." + esc + "a{color:#abc}"})
+		r := request("a.css")
+		r.Selector = "." + esc + "a"
+		require.Equal(t, Mapped, l.RuleSearch(r).Status)
+		r.Selector = "." + esc + " a"
+		require.Equal(t, NotFound, l.RuleSearch(r).Status)
+	}
+}
+
+func TestRuleSearch_NativeNesting(t *testing.T) {
+	for _, sel := range []string{"&:hover", "& .x", ".x &", ".x"} {
+		l := cssTree(t, map[string]string{"a.css": ".card {\n @media print {\n  " + sel + " { color:#abc }\n }\n}", "b.css": ".other { @media print {" + sel + "{color:#abc}}}"})
+		r := request("a.css")
+		r.Selector = sel
+		r.AtRules = []string{".card", "@media print"}
+		c := l.RuleSearch(r)
+		require.Equal(t, Mapped, c.Status, "%+v", c)
+		require.Equal(t, 3, c.Line)
+		require.Equal(t, 3, c.Column)
+		for _, chain := range [][]string{nil, {"@media print"}, {".card"}, {"@media print", ".card"}, {".card", "@media screen"}} {
+			r.AtRules = chain
+			require.Equal(t, NotFound, l.RuleSearch(r).Status)
+		}
+	}
+}
+
+func TestRuleSearch_NestedDeclarations(t *testing.T) {
+	l := cssTree(t, map[string]string{"a.css": ".card { color:#abc; @media print { color:red; &:hover {color:blue} } }"})
+	r := request("a.css")
+	require.Equal(t, Mapped, l.RuleSearch(r).Status)
+	r.Selector = "&"
+	r.AtRules = []string{".card", "@media print"}
+	r.Declarations = "color:red"
+	require.Equal(t, Mapped, l.RuleSearch(r).Status)
+	r.AtRules = []string{".card"}
+	require.Equal(t, NotFound, l.RuleSearch(r).Status)
+}
+
+func TestRuleSearch_UnsupportedNesting(t *testing.T) {
+	l := cssTree(t, map[string]string{"a.css": style, "deep.css": strings.Repeat(".x{", 65) + style + strings.Repeat("}", 65)})
+	c := l.RuleSearch(request("a.css"))
+	require.Equal(t, Candidates, c.Status)
+	require.False(t, c.Search.Complete)
+	require.Equal(t, "CSS locator failed", c.Reason)
+	require.Contains(t, c.Notes, "nested rules skipped before CSS locator stopped: 64")
+	require.Contains(t, c.Notes, "not compared (CSS locator failed): 1")
 }

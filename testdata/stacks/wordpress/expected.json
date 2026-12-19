@@ -1,6 +1,7 @@
 {
   "agnt-fixture-block": {
     "plugin": {
+      "versions": {"inferredBefore": "6.9"},
       "header": "theme:parts/header.html",
       "footer": "db:wp_template_part/901",
       "card": "theme:parts/card.html",
@@ -82,20 +83,21 @@
   },
   "agnt-fixture-classic": {
     "plugin": {
+      "versions": {"inferredBefore": "6.9"},
       "header": "theme:header.php",
       "footer": "theme:footer.php",
       "card": "theme:template-parts/content-card.php",
-      "literalTitle": "theme:template-parts/title.php",
+      "skippedTitle": "theme:template-parts/title.php",
       "pages": {
-        "front": {"template": "theme:page.php", "posts": [101]},
-        "posts": {"template": "theme:index.php", "posts": [108, 103]},
-        "single": {"template": "theme:single-post.php", "posts": [103]},
-        "page": {"template": "theme:page.php", "posts": [104]},
-        "assigned": {"template": "theme:templates/full-width.php", "posts": [105]},
-        "book": {"template": "theme:single.php", "posts": [106]},
-        "note": {"template": "theme:single.php", "posts": [107]},
-        "category": {"template": "theme:archive.php", "posts": [108, 103]},
-        "404": {"template": "theme:index.php", "posts": []}
+        "front": {"template": "theme:page.php", "title": "Agnt Fixture &#8211; Lorem ipsum", "posts": [101]},
+        "posts": {"template": "theme:index.php", "title": "Agnt Fixture Posts &#8211; Agnt Fixture", "posts": [108, 103]},
+        "single": {"template": "theme:single-post.php", "title": "Agnt Fixture Lorem &#8211; Agnt Fixture", "posts": [103]},
+        "page": {"template": "theme:page.php", "title": "Agnt Fixture Ipsum &#8211; Agnt Fixture", "posts": [104]},
+        "assigned": {"template": "theme:templates/full-width.php", "title": "Agnt Fixture Latum &#8211; Agnt Fixture", "posts": [105]},
+        "book": {"template": "theme:single.php", "title": "Agnt Fixture Dolor &#8211; Agnt Fixture", "posts": [106]},
+        "note": {"template": "theme:single.php", "title": "Agnt Fixture Amet &#8211; Agnt Fixture", "posts": [107]},
+        "category": {"template": "theme:archive.php", "title": "Agnt Fixture &#8211; Agnt Fixture", "posts": [108, 103]},
+        "404": {"template": "theme:index.php", "title": "Page not found &#8211; Agnt Fixture", "posts": []}
       }
     },
     "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-classic", "reason": "theme"},
@@ -158,20 +160,21 @@
   },
   "agnt-fixture-classic-child": {
     "plugin": {
+      "versions": {"inferredBefore": "6.9"},
       "header": "parent-theme:header.php",
       "footer": "parent-theme:footer.php",
       "card": "parent-theme:template-parts/content-card.php",
-      "literalTitle": "parent-theme:template-parts/title.php",
+      "skippedTitle": "parent-theme:template-parts/title.php",
       "pages": {
-        "front": {"template": "parent-theme:page.php", "posts": [101]},
-        "posts": {"template": "theme:index.php", "posts": [108, 103]},
-        "single": {"template": "parent-theme:single-post.php", "posts": [103]},
-        "page": {"template": "parent-theme:page.php", "posts": [104]},
-        "assigned": {"template": "parent-theme:templates/full-width.php", "posts": [105]},
-        "book": {"template": "parent-theme:single.php", "posts": [106]},
-        "note": {"template": "parent-theme:single.php", "posts": [107]},
-        "category": {"template": "parent-theme:archive.php", "posts": [108, 103]},
-        "404": {"template": "theme:index.php", "posts": []}
+        "front": {"template": "parent-theme:page.php", "title": "Agnt Fixture &#8211; Lorem ipsum", "posts": [101]},
+        "posts": {"template": "theme:index.php", "title": "Agnt Fixture Posts &#8211; Agnt Fixture", "posts": [108, 103]},
+        "single": {"template": "parent-theme:single-post.php", "title": "Agnt Fixture Lorem &#8211; Agnt Fixture", "posts": [103]},
+        "page": {"template": "parent-theme:page.php", "title": "Agnt Fixture Ipsum &#8211; Agnt Fixture", "posts": [104]},
+        "assigned": {"template": "parent-theme:templates/full-width.php", "title": "Agnt Fixture Latum &#8211; Agnt Fixture", "posts": [105]},
+        "book": {"template": "parent-theme:single.php", "title": "Agnt Fixture Dolor &#8211; Agnt Fixture", "posts": [106]},
+        "note": {"template": "parent-theme:single.php", "title": "Agnt Fixture Amet &#8211; Agnt Fixture", "posts": [107]},
+        "category": {"template": "parent-theme:archive.php", "title": "Agnt Fixture &#8211; Agnt Fixture", "posts": [108, 103]},
+        "404": {"template": "theme:index.php", "title": "Page not found &#8211; Agnt Fixture", "posts": []}
       }
     },
     "theme": {"status": "inferred", "method": "wp-theme-assets", "path": "wp-content/themes/agnt-fixture-classic-child", "reason": "theme"},

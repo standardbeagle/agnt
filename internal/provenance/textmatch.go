@@ -125,7 +125,7 @@ func (d *document) reload(ctx context.Context, r Reader) []string {
 	if err != nil || len(b) != d.size {
 		return nil
 	}
-	st, err := r.Stat(d.path, Template)
+	st, err := r.stat(ctx, d.path, Template)
 	if err != nil || !st.ModTime().Equal(d.mtime) {
 		return nil
 	}
@@ -269,14 +269,11 @@ func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limi
 			search.Total = new(len(allowed))
 		}
 	}
-	if search.Total != nil && search.Searched < *search.Total {
-		search.Complete = false
+	if search.Total != nil && search.Searched < *search.Total && search.Complete {
+		search.stop("requested template unavailable")
 	}
 	search.Searched = 0
 	windows, skipped := s.windows(ctx, q, allowed, scope != nil, limit)
-	if skipped || ctx.Err() != nil {
-		search.Complete = false
-	}
 	evaluated := map[int]bool{}
 	var best rank
 	loaded := map[int][]string{}
@@ -292,10 +289,12 @@ func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limi
 			var ok bool
 			if lines, ok = loaded[p.file]; !ok {
 				lines = doc.reload(ctx, s.reader)
+				if lines == nil {
+					search.readFailure()
+				}
 				loaded[p.file] = lines
 			}
 			if lines == nil {
-				search.Complete = false
 				continue
 			}
 		}
@@ -332,12 +331,14 @@ func (s *snapshot) matchLimit(ctx context.Context, q query, scope []string, limi
 		}
 		last = p
 	}
+	if skipped {
+		search.stop("window cap skipped a common anchor")
+	}
+	if ctx.Err() != nil {
+		search.stop("timed out after 5 s")
+	}
 	if !search.Complete {
-		c := partialClaim(method, items, search, "template text")
-		if skipped {
-			c.Reason += "; window cap skipped a common anchor"
-		}
-		return c
+		return partialClaim(method, items, search)
 	}
 	c := choices(method, "text match in template files; likely; confirm before editing", items)
 	if len(items) == 0 {

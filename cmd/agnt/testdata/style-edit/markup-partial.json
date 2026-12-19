@@ -6,7 +6,7 @@
     "file": {
       "status": "candidates",
       "method": "text-match",
-      "reason": "file cap reached",
+      "reason": "timed out after 5 s",
       "items": [
         {
           "path": "wp-content/themes/acme/parts/card.php",
@@ -17,7 +17,7 @@
       "count": 1,
       "search": {
         "complete": false,
-        "searched": 8,
+        "searched": 1,
         "total": null
       }
     }

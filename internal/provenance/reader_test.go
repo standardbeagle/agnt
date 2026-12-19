@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestProvenanceReader_SymlinkOutsideRoot(t *testing.T) {
@@ -74,3 +75,24 @@ func TestProvenanceReader_AggregateCap(t *testing.T) {
 	require.False(t, s.Complete)
 	require.Nil(t, s.Total)
 }
+
+func TestReader_DeadlineDuringEnumeration(t *testing.T) {
+	l := themeTree(t, map[string]string{"page.php": "body"})
+	r := l.reader()
+	// Expire after filtering the only file, before its stat. No timer races.
+	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
+	defer cancel()
+	require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+	_, err := r.stat(ctx, "page.php", Template)
+	require.ErrorIs(t, err, ErrCap)
+	_, err = r.readNamed(ctx, "style.css")
+	require.ErrorIs(t, err, ErrCap)
+	mid := &switchContext{t.Context()}
+	files, s := r.enumerate(mid, nil, Template, func(string) bool { mid.Context = ctx; return true })
+	require.Empty(t, files)
+	require.False(t, s.Complete)
+	require.Nil(t, s.Total)
+	require.Equal(t, "timed out after 5 s", partialClaim("wp-hierarchy", nil, s).Reason)
+}
+
+type switchContext struct{ context.Context }

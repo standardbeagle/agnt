@@ -29,7 +29,10 @@ function boot(page = 'single', theme = 'block', options = {}) {
       return;
     }
     let result;
-    if (action === 'context') result = {stack:'wordpress', layout:'full', themes:[{dir:fixture.theme.path, block:theme === 'block'}], plugins:[]};
+    if (action === 'context') result = {
+      stack:'wordpress', layout:'full', plugins:[],
+      themes:Object.values(expected).map(({theme}) => ({dir:theme.path, block:theme.path.endsWith('-block')}))
+    };
     if (action === 'theme') result = fixture.theme;
     if (action === 'hierarchy') result = options.hierarchy || {...fixture.pages[page].enclosing, notes:theme === 'block' ? [siteNote] : undefined};
     if (action === 'text_match') result = fixture.files.generic;
@@ -39,7 +42,7 @@ function boot(page = 'single', theme = 'block', options = {}) {
         return;
       }
       const {declared, ...claim} = fixture.tokens[data.params.name] || {status:'not_found', method:'wp-theme-json', reason:'WordPress default or generated preset', declared:''};
-      result = {claim, declared};
+      result = {claim, declared:options.declared ?? declared};
     }
     receive({type:'provenance_response', request_id, result});
   });
@@ -265,19 +268,22 @@ it.each(['foreign origin','foreign response','redirect','oversize','traversal','
   expect(params('hierarchy')[0].input).toMatchObject({slug:'fallback', slug_inferred:true, template_known:false});
 });
 
-it('limits theme evidence to stylesheet, script and image assets on the site and its declared content origin', async () => {
+it.each(['link', 'script', 'img'])('derives a custom base only from local known %s assets', async tag => {
   const {pick, doc, params, fetch} = boot();
-  fetch.mockResolvedValueOnce(jsonResponse({content_url:'https://cdn.test/wp-content/'}));
-  doc.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="https://cdn.test/wp-content/themes/local/style.css">');
-  doc.head.insertAdjacentHTML('beforeend', '<link rel="canonical" href="/themes/unrelated/page"><link rel="preload" href="/themes/unrelated/style.css">' +
-    '<link rel="stylesheet" href="https://foreign.test/themes/unrelated/style.css"><script src="/themes/local/app.js?v=1"></script>');
-  doc.body.insertAdjacentHTML('beforeend','<img src="/themes/local/logo.png"><img src="https://foreign.test/themes/unrelated/logo.png">');
+  for (const el of doc.querySelectorAll('link[rel="stylesheet"],script[src],img[src]')) el.remove();
+  const path = '/content/themes/agnt-fixture-block/style.css';
+  doc.head.insertAdjacentHTML('beforeend', '<link rel="preload" href="/another' + path + '">' +
+    '<script src="https://cdn.test' + path + '"></script>' +
+    '<script src="/wp-content/plugins/x/themes/skin/style.css"></script>' +
+    '<script src="/wp-content/plugins/x/themes/agnt-fixture-block/style.css"></script>' +
+    '<script src="/elsewhere/themes/unknown/style.css"></script>');
+  const asset = doc.createElement(tag);
+  asset.rel = 'stylesheet';
+  asset[tag === 'link' ? 'href' : 'src'] = path + '?ver=1#x';
+  doc.head.append(asset);
   await pick();
-  const urls = params('theme')[0].asset_urls;
-  expect(urls.join(' ')).not.toContain('unrelated');
-  expect(fetch.mock.calls[0][0]).toBe('http://wp.test/wp-json/?_fields=content_url');
-  expect(urls).toEqual(expect.arrayContaining(['http://wp.test/themes/local/app.js','http://wp.test/themes/local/logo.png',
-    'https://cdn.test/wp-content/themes/local/style.css']));
+  expect(params('theme')[0]).toEqual({content_base:'/content', asset_urls:['http://wp.test/elsewhere/themes/unknown/style.css', 'http://wp.test' + path]});
+  expect(fetch.mock.calls).toHaveLength(2);
 });
 
 it('keeps inline block presets when another token fails', async () => {
@@ -311,7 +317,7 @@ it('captures browser inputs for every marked WordPress element', async () => {
         expect(Object.keys(match)).toEqual(['tokens']); // Go replays an unscoped search.
         elements.push({name:el.dataset.agntFixture, tokens:match.tokens});
       }
-      inputs[theme][page] = {...params('hierarchy')[0], elements};
+      inputs[theme][page] = {...params('theme')[0], ...params('hierarchy')[0], elements};
       rt.close();
     }
   }
@@ -351,16 +357,12 @@ it.each(['theme','hierarchy','text_match'])('keeps independent claims after %s f
   expect(result.notes).toContain('post-content output can include dynamic blocks and plugin filters');
 });
 
-it.each([true,false])('normalises the custom theme content path (REST declaration %s)', async declared => {
-  const {doc, fetch, pick, params} = boot();
-  for (const el of doc.querySelectorAll('link[rel="stylesheet"],script[src],img[src]')) el.remove();
-  doc.head.insertAdjacentHTML('beforeend','<link rel="stylesheet" href="/content/themes/example/main.css?ver=42#x">');
-  if (declared) doc.head.insertAdjacentHTML('beforeend','<script src="/another/themes/sample/app.js"></script>');
-  fetch.mockResolvedValueOnce(jsonResponse(declared ? {content_url:'http://wp.test/content/'} : {home:'http://wp.test'}));
+it.each([true,false])('omits a base without one consistent prefix (conflict %s)', async conflict => {
+  const {doc, pick, params} = boot();
+  if (conflict) doc.head.insertAdjacentHTML('beforeend','<script src="/another/themes/agnt-fixture-block/app.js"></script>');
+  else for (const el of doc.querySelectorAll('link[rel="stylesheet"],script[src],img[src]')) el.remove();
   await pick();
-  const evidence = params('theme')[0];
-  expect(evidence.content_base).toBe('/content');
-  expect(evidence.asset_urls).toContain('http://wp.test/content/themes/example/main.css');
+  expect(params('theme')[0].content_base).toBeUndefined();
 });
 
 it('collapses indentation before taking 80 characters and ignores a malformed canonical', async () => {
@@ -396,4 +398,37 @@ it('compares substituted declarations and leaves unresolved context unknown', as
   el.style.paddingLeft = 'calc(var(--other) + var(--wp--preset--spacing--gutter))';
   expect((await api.tokensFor(el))[0].computedMatches).toBeNull();
   expect(mount.childElementCount).toBe(0);
+});
+
+it('uses the element font metrics and declines container or percentage comparisons', async () => {
+  const {win, element, api} = boot('single','block',{declared:'20px'});
+  const el = element('content');
+  const name = '--wp--preset--spacing--gutter';
+  el.style.cssText = 'font:20px/30px serif;writing-mode:vertical-rl;padding-left:var(' + name + ')';
+  el.style.setProperty(name, '1em');
+  const append = vi.spyOn(win.__devtoolGetMountRoot(), 'appendChild');
+  const [token] = await api.tokensFor(el);
+  expect(append.mock.calls[0][0].style).toMatchObject({
+    fontSize:'20px', lineHeight:'30px', fontFamily:'serif', writingMode:'vertical-rl'
+  });
+  expect(token.computedMatches).toBe(true);
+  for (const unit of ['cqi','cqw','cqmax','%']) {
+    el.style.setProperty(name, '1' + unit);
+    expect((await api.tokensFor(el))[0].computedMatches).toBeNull();
+  }
+});
+
+it.each([
+  ['1em', 'var(--wp--preset--spacing--gutter)', true],
+  ['20px', 'calc(var(--wp--preset--spacing--gutter) + 1cqmin)', null],
+  ['1cqb', 'var(--wp--preset--spacing--gutter)', null],
+  ['10%', 'var(--wp--preset--spacing--gutter)', null],
+  ['2vw', 'var(--wp--preset--spacing--gutter)', true],
+  ['2vh', 'var(--wp--preset--spacing--gutter)', true]
+])('checks the declared value %s and consumer %s', async (declared, declaration, match) => {
+  const {element, api} = boot('single', 'block', {declared});
+  const el = element('content');
+  const active = declared.endsWith('vw') || declared.endsWith('vh') ? declared : '20px';
+  el.style.cssText = 'font-size:20px; --wp--preset--spacing--gutter:' + active + ';padding-left:' + declaration;
+  expect((await api.tokensFor(el))[0].computedMatches).toBe(match);
 });

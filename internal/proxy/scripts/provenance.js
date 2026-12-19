@@ -68,7 +68,7 @@
   }
 
   function theme(page) {
-    if (!page.theme) page.theme = themeAssets().then(params => cached(page, 'theme', params));
+    if (!page.theme) page.theme = page.context.then(({themes}) => cached(page, 'theme', themeAssets(themes)));
     return page.theme;
   }
 
@@ -76,45 +76,22 @@
     return document.querySelector('link[rel="https://api.w.org/"][href]')?.href;
   }
 
-  async function themeAssets() {
-    const assets = new Set(), external = [], bases = new Set();
+  function themeAssets(themes = []) {
+    const known = new Set(themes.map(({dir}) => dir.split('/').pop()));
+    const assets = new Set(), bases = new Set();
     for (const el of document.querySelectorAll('link[rel~="stylesheet" i][href],script[src],img[src]')) {
       let url;
       try { url = new URL(el.href || el.currentSrc || el.src); } catch (_) { continue; }
-      const match = url.pathname.match(/^(.*?)\/themes\/[^/]+\/.+/);
-      if (!/^https?:$/.test(url.protocol) || !match) continue;
-      if (url.origin !== location.origin) {
-        external.push(url);
-        continue;
-      }
+      if (url.origin !== location.origin || !/^https?:$/.test(url.protocol)) continue;
+      const match = url.pathname.match(/^(.*?)\/themes\/([^/]+)\/.+/);
+      if (!match || /\/plugins(?:\/|$)/.test(match[1])) continue;
       assets.add(url.origin + url.pathname);
-      if (match[1] && !/\/(wp-content|app)$/.test(match[1])) bases.add(match[1]);
-    }
-    let base;
-    const root = discovery();
-    if ((external.length || bases.size) && root) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-      try {
-        const info = await rest(root, '', controller.signal, 'content_url');
-        if (typeof info.content_url === 'string' && info.content_url) {
-          const content = new URL(info.content_url, location.href);
-          const path = content.pathname.replace(/\/+$/, '');
-          if (/^https?:$/.test(content.protocol) && !content.username && !content.password && validBase(path)) {
-            base = path;
-            for (const url of external) {
-              if (url.origin === content.origin && url.pathname.startsWith(base + '/themes/')) {
-                assets.add(url.origin + url.pathname);
-              }
-            }
-          }
-        }
-      } catch (_) { /* Only local assets can establish a prefix without REST. */ }
-      finally { controller.abort(); clearTimeout(timer); }
+      // The daemon can also resolve aliases and a standalone theme (dir '.').
+      if (known.has(match[2])) bases.add(match[1]);
     }
     const params = {asset_urls: [...assets]};
-    if (!base && bases.size === 1) base = [...bases][0];
-    if (validBase(base)) params.content_base = base;
+    const [base] = bases;
+    if (bases.size === 1 && validBase(base)) params.content_base = base;
     return params;
   }
 
@@ -381,15 +358,25 @@
   // Resolve both values as the consuming property, so #abc and rgb(...) agree.
   function compare(el, {property, value}, name, declared) {
     const root = window.__devtoolGetMountRoot && window.__devtoolGetMountRoot();
-    const active = getComputedStyle(el).getPropertyValue(name).trim();
+    const style = getComputedStyle(el);
+    const active = style.getPropertyValue(name).trim();
     if (!root || !declared || !active || property.startsWith('--')) return null;
+    const values = [value, active, declared].join(' ');
+    if (/[\d.](?:%|cq(?:w|h|i|b|min|max)\b)/i.test(values)) return null;
+    const relative = /[\d.](?:em|ex|ch|cap|ic|lh|rlh)\b/i.test(values);
+    if (root.ownerDocument !== el.ownerDocument && /[\d.]r(?:em|lh)\b/i.test(values)) return null;
     // Leave comparisons requiring another custom property or layout context unknown.
     function resolve(token) {
       const substituted = value.replace(/var\(\s*(--[\w-]+)\s*(?:,[^()]*)?\)/g,
         (ref, key) => key === name ? token : ref);
-      if (/\b(?:var|env|attr|url)\(|\b(?:inherit|currentcolor|revert)\b|[\d.]%/i.test(substituted)) return '';
+      if (/\b(?:var|env|attr|url)\(|\b(?:inherit|currentcolor|revert)\b/i.test(substituted)) return '';
       const probe = document.createElement('span');
       probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
+      if (relative) {
+        for (const key of ['font-size', 'line-height', 'font-family', 'writing-mode']) {
+          if (key !== property) probe.style.setProperty(key, style.getPropertyValue(key));
+        }
+      }
       probe.style.setProperty(property, substituted);
       if (!probe.style.getPropertyValue(property)) return '';
       root.appendChild(probe);
@@ -426,9 +413,10 @@
 
   function partialSearch(claim, reason) {
     const {searched, total} = claim.search;
-    const files = searched + (total == null ? '' : ' of ' + total);
+    const files = (total == null ? 'the ' + searched : searched + ' of ' + total) +
+      ((total ?? searched) === 1 ? ' file' : ' files');
     const hits = claim.count === 1 ? 'one candidate' : claim.count ? claim.count + ' candidates' : 'no matches';
-    return hits + ' in the ' + files + ' files searched (search incomplete' + (reason ? ': ' + reason : '') + ')' +
+    return hits + ' in ' + files + ' searched' + (reason ? ' (stopped: ' + reason + ')' : '') +
       (claim.items?.length ? ': ' + locations(claim) : '');
   }
 

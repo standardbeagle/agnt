@@ -1884,9 +1884,15 @@ func markupLocations(c *provenance.Claim) string {
 }
 
 func markupPartialSearch(c *provenance.Claim, reason string) string {
-	files := strconv.Itoa(c.Search.Searched)
+	n := c.Search.Searched
+	files := "the " + strconv.Itoa(n)
 	if c.Search.Total != nil {
-		files += " of " + strconv.Itoa(*c.Search.Total)
+		n = *c.Search.Total
+		files = fmt.Sprintf("%d of %d", c.Search.Searched, n)
+	}
+	files += " file"
+	if n != 1 {
+		files += "s"
 	}
 	hits := "no matches"
 	if c.Count == 1 {
@@ -1895,9 +1901,9 @@ func markupPartialSearch(c *provenance.Claim, reason string) string {
 		hits = fmt.Sprintf("%d candidates", c.Count)
 	}
 	if reason != "" {
-		reason = ": " + reason
+		reason = " (stopped: " + reason + ")"
 	}
-	result := hits + " in the " + files + " files searched (search incomplete" + reason + ")"
+	result := hits + " in " + files + " searched" + reason
 	if len(c.Items) > 0 {
 		result += ": " + markupLocations(c)
 	}

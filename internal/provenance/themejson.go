@@ -2,6 +2,7 @@ package provenance
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -177,28 +178,29 @@ func ThemeToken(name string, t ThemeRef) (Claim, string) {
 		l.Themes = append(l.Themes, ThemeRef{Dir: dir})
 	}
 	r := l.reader()
-	deadline := time.Now().Add(time.Second)
-	s := Search{Complete: !t.partial, Total: new(int)}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	s := Search{Complete: !t.partial, cause: t.partialCause, Total: new(int)}
 	var base Variation
 	var variations []Variation
 	var items []Candidate
 	check := func(file string, variation bool) {
-		if time.Now().After(deadline) {
-			s.Complete = false
+		if ctx.Err() != nil {
+			s.stop("timed out after 1 s")
 			return
 		}
-		b, err := r.ReadNamed(file)
+		b, err := r.readNamed(ctx, file)
 		if errors.Is(err, fs.ErrNotExist) {
 			return
 		}
 		(*s.Total)++
 		if err != nil {
-			s.Complete = false
+			s.readFailure()
 			return
 		}
 		v, err := tokenEntry(name, file, b)
 		if err != nil {
-			s.Complete = false
+			s.stop("invalid theme JSON")
 			return
 		}
 		s.Searched++
@@ -217,22 +219,27 @@ func ThemeToken(name string, t ThemeRef) (Claim, string) {
 	}
 	for _, dir := range dirs {
 		folder := path.Join(dir, "styles")
-		entries, err := r.readDir(folder, 10000)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			s.Complete = false
+		entries, err := r.readDir(ctx, folder, 10000)
+		if errors.Is(err, ErrCap) {
+			s.stop("directory entry cap reached")
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.stop("directory unreadable")
 		}
 		for _, e := range entries {
+			if ctx.Err() != nil {
+				break
+			}
 			if !e.IsDir() && path.Ext(e.Name()) == ".json" {
 				check(path.Join(folder, e.Name()), true)
 			}
 		}
 	}
-	if time.Now().After(deadline) {
-		s.Complete = false
+	if ctx.Err() != nil {
+		s.stop("timed out after 1 s")
 	}
 	if !s.Complete {
 		s.Total = nil
-		return partialClaim(method, items, s, "theme.json and styles/*.json"), ""
+		return partialClaim(method, items, s), ""
 	}
 	reason := "defined in theme.json; active origin unknown"
 	if base.Path == "" && len(variations) > 0 {

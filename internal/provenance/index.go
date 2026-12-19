@@ -34,6 +34,7 @@ type document struct {
 }
 type snapshot struct {
 	preprocessors, unparsed int
+	skippedNested           int
 	reader                  Reader
 	listed                  time.Time
 	roots                   []string
@@ -146,7 +147,7 @@ func (l ProjectLayout) index(ctx context.Context, op Op) *snapshot {
 	roots := l.roots()
 	for {
 		s := p.current[op].Load()
-		if s != nil && time.Since(s.listed) <= freshness && slices.Equal(s.roots, roots) && s.reader.project().partial == l.partial {
+		if s != nil && time.Since(s.listed) <= freshness && slices.Equal(s.roots, roots) && s.reader.layout != nil && s.reader.layout.partial == l.partial && s.reader.layout.cause() == l.cause() {
 			return s
 		}
 		active := p.building.Load()
@@ -160,6 +161,7 @@ func (l ProjectLayout) index(ctx context.Context, op Op) *snapshot {
 			next := build(ctx, l.reader(), op, s, budget)
 			if ctx.Err() != nil {
 				next.search.Complete = false
+				next.search.cause = "timed out after 5 s"
 				return next
 			}
 			p.publish(l.root, op, next)
@@ -167,14 +169,15 @@ func (l ProjectLayout) index(ctx context.Context, op Op) *snapshot {
 		}
 		select {
 		case <-ctx.Done():
-			return &snapshot{}
+			return &snapshot{search: Search{cause: "timed out after 5 s"}}
 		case <-active.done:
 		}
 	}
 }
 
 func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *snapshot {
-	roots := r.project().roots()
+	layout := r.project(ctx)
+	roots := layout.roots()
 	preprocessors := 0
 	files, search := r.enumerate(ctx, roots, op, func(name string) bool {
 		if op == CSS && path.Ext(name) != ".css" {
@@ -193,25 +196,25 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 	}
 	for _, f := range files {
 		if ctx.Err() != nil {
-			s.search.Complete = false
+			s.search.stop("timed out after 5 s")
 			break
 		}
 		doc := old[f.path]
 		if doc == nil || doc.file != f {
 			b, err := r.read(ctx, f.path, op, f.size)
 			if err != nil || len(b) != f.size {
-				s.search.Complete = false
+				s.search.readFailure()
 				continue
 			}
 			doc = &document{file: f, bytes: len(f.path) + 128}
 			left := budget - s.bytes
 			if op == Template {
 				if !doc.indexText(ctx, string(b), left) {
-					s.search.Complete = false
+					s.search.stop("index memory cap reached")
 					break
 				}
 			} else {
-				complete := locateCSS(ctx, string(b), func(rule cssRule) bool {
+				nested, complete := locateCSS(ctx, string(b), func(rule cssRule) bool {
 					doc.bytes += len(rule.key) + 192
 					for i, u := range rule.urls {
 						doc.bytes += len(u) + 16
@@ -225,12 +228,13 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 				})
 				if !complete {
 					if ctx.Err() != nil || doc.bytes > left {
-						s.search.Complete = false
+						s.search.stop("index memory cap reached")
 						break
 					}
 					// Discard the entire file, including any rules emitted before the failure.
 					s.unparsed++
-					s.search.Complete = false
+					s.skippedNested += nested
+					s.search.stop("CSS locator failed")
 					continue
 				}
 			}
@@ -244,7 +248,7 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 			doc = &copyDoc
 		}
 		if doc.bytes+s.bytes > budget {
-			s.search.Complete = false
+			s.search.stop("index memory cap reached")
 			break
 		}
 		id := len(s.docs)
@@ -252,14 +256,14 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 		s.bytes += doc.bytes
 		for i, t := range doc.tokens {
 			if i%4096 == 0 && ctx.Err() != nil {
-				s.search.Complete = false
+				s.search.stop("timed out after 5 s")
 				return s
 			}
 			s.tokens[t.key] = append(s.tokens[t.key], posting{id, t.line})
 		}
 		for i, rule := range doc.rules {
 			if i%4096 == 0 && ctx.Err() != nil {
-				s.search.Complete = false
+				s.search.stop("timed out after 5 s")
 				return s
 			}
 			s.rules[rule.key] = append(s.rules[rule.key], occurrence{id, rule})
@@ -268,6 +272,7 @@ func build(ctx context.Context, r Reader, op Op, prev *snapshot, budget int) *sn
 	}
 	if ctx.Err() != nil {
 		s.search.Complete = false
+		s.search.cause = "timed out after 5 s"
 	}
 	s.listed = time.Now()
 	return s

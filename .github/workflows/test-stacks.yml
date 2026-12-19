@@ -68,6 +68,16 @@ jobs:
         env:
           AGNT_WP_DRIFT: ${{ runner.temp }}/wp-drift
         run: testdata/stacks/wordpress/capture.sh PluginPlayground --test
+      - name: Check plugin claims on WordPress 6.8 and 6.1
+        if: ${{ !cancelled() && github.event.schedule == '41 5 * * 0' }}
+        env:
+          PHP_VERSION: '8.3'
+        run: |
+          failed=0
+          for wp in 6.8 6.1; do
+            WP_VERSION="$wp" testdata/stacks/wordpress/capture.sh PluginPlayground --claims || failed=1
+          done
+          exit "$failed"
       - name: Report weekly Playground drift
         if: failure() && github.event.schedule == '41 5 * * 0'
         env:

@@ -5,6 +5,7 @@ package provenance
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -28,10 +29,11 @@ type wpPageWant struct {
 }
 
 type wpPluginWant struct {
-	Header, Footer, Card, LiteralTitle string
+	Header, Footer, Card, SkippedTitle string
+	Versions                           struct{ InferredBefore string }
 	Pages                              map[string]struct {
-		Template string
-		Posts    []int
+		Template, Title string
+		Posts           []int
 	}
 }
 
@@ -59,7 +61,7 @@ func TestStack_WordPressPluginPlayground(t *testing.T) {
 			if err != nil || len(body) == 0 {
 				t.Fatalf("empty response or request failed for %s: %v", route, err)
 			}
-			for _, marker := range []string{"agnt-template ", "BEGIN db:", "BEGIN theme:", "BEGIN parent-theme:", "BEGIN core:", "BEGIN plugin:"} {
+			for _, marker := range []string{"agnt-template ", "agnt-skipped ", "BEGIN db:", "BEGIN theme:", "BEGIN parent-theme:", "BEGIN core:", "BEGIN plugin:"} {
 				if strings.Contains(string(body), marker) {
 					t.Errorf("unexpected %q on %s", marker, route)
 				}
@@ -86,6 +88,15 @@ func wpRead(t *testing.T, dir, name string) string {
 	return string(data)
 }
 
+func wpMajorMinor(t *testing.T, v string) []int {
+	t.Helper()
+	var major, minor int
+	if _, err := fmt.Sscanf(v, "%d.%d", &major, &minor); err != nil {
+		t.Fatalf("invalid WordPress version %q", v)
+	}
+	return []int{major, minor}
+}
+
 func checkWPStack(t *testing.T, golden string) {
 	if os.Getenv("AGNT_STACK_WP_URL") == "" {
 		t.Skip("SKIPPED set AGNT_STACK_WP_URL or run make test-stacks")
@@ -108,19 +119,34 @@ func checkWPStack(t *testing.T, golden string) {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("capture %s: %v\n%s", theme, err, output)
 	}
-	baseline := filepath.Join(wpFixture, golden, theme)
-	summary, err := exec.Command("diff", "-qr", baseline, live).CombinedOutput()
-	if err != nil {
-		t.Errorf("golden comparison %s: %v\n%s", theme, err, summary)
-		var exit *exec.ExitError
-		if report := os.Getenv("AGNT_WP_DRIFT"); report != "" && errors.As(err, &exit) && exit.ExitCode() == 1 {
-			f, err := os.OpenFile(report, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = f.WriteString(strings.ReplaceAll(string(summary), live, "live/"+theme))
-			if err = errors.Join(err, f.Close()); err != nil {
-				t.Fatal(err)
+	generator := regexp.MustCompile(`<meta name="generator" content="WordPress ([0-9]+[.][0-9]+)`).FindStringSubmatch(wpRead(t, live, "front.html"))
+	if len(generator) != 2 {
+		t.Fatal("missing WordPress generator")
+	}
+	if v := os.Getenv("WP_VERSION"); v != "" && v != "latest" && v != generator[1] && !strings.HasPrefix(v, generator[1]+".") {
+		t.Fatalf("requested WP %s, got %s", v, generator[1])
+	}
+	if slices.Compare(wpMajorMinor(t, generator[1]), wpMajorMinor(t, want.Plugin.Versions.InferredBefore)) < 0 {
+		for page, record := range want.Plugin.Pages {
+			record.Template = "inferred:" + record.Template
+			want.Plugin.Pages[page] = record
+		}
+	}
+	if os.Getenv("AGNT_WP_MODE") != "--claims" {
+		baseline := filepath.Join(wpFixture, golden, theme)
+		summary, err := exec.Command("diff", "-qr", baseline, live).CombinedOutput()
+		if err != nil {
+			t.Errorf("golden comparison %s: %v\n%s", theme, err, summary)
+			var exit *exec.ExitError
+			if report := os.Getenv("AGNT_WP_DRIFT"); report != "" && errors.As(err, &exit) && exit.ExitCode() == 1 {
+				f, err := os.OpenFile(report, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = f.WriteString(strings.ReplaceAll(string(summary), live, "live/"+theme))
+				if err = errors.Join(err, f.Close()); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 	}
@@ -343,12 +369,14 @@ func checkPluginOutput(t *testing.T, root, live, theme, page string, want wpThem
 	plugin := want.Plugin
 	expected := plugin.Pages[page]
 	raw := wpRead(t, live, page+".html")
-	plain := wpRead(t, filepath.Join(wpFixture, "golden", theme), page+".html")
-	marker := regexp.MustCompile(`<!-- (BEGIN|END|agnt-template) ([^ >]+) -->`)
-	if marker.ReplaceAllString(raw, "") != plain {
-		t.Error("plugin changed output outside annotation comments")
+	marker := regexp.MustCompile(`<!-- (BEGIN|END|agnt-template|agnt-skipped) ([^ >]+) -->`)
+	if os.Getenv("AGNT_WP_MODE") != "--claims" {
+		plain := wpRead(t, filepath.Join(wpFixture, "golden", theme), page+".html")
+		if marker.ReplaceAllString(raw, "") != plain {
+			t.Error("plugin changed output outside annotation comments")
+		}
 	}
-	var stack, records, posts []string
+	var stack, records, skipped, posts []string
 	counts := map[string]int{}
 	for _, m := range marker.FindAllStringSubmatch(raw, -1) {
 		path := m[2]
@@ -356,6 +384,8 @@ func checkPluginOutput(t *testing.T, root, live, theme, page string, want wpThem
 			t.Fatal("unsafe comment path", path)
 		}
 		switch m[1] {
+		case "agnt-skipped":
+			skipped = append(skipped, path)
 		case "agnt-template":
 			records = append(records, path)
 		case "BEGIN":
@@ -378,10 +408,16 @@ func checkPluginOutput(t *testing.T, root, live, theme, page string, want wpThem
 	if n := want.Pages[page].Elements["card"]; n > 0 {
 		wanted[plugin.Card] = n
 	}
-	if title := plugin.LiteralTitle; title != "" {
-		wanted[title] = 1
-		if !strings.Contains(raw, "<title><!-- BEGIN "+title+" -->") {
-			t.Error("missing literal title annotation")
+	if strings.Join(skipped, ",") != plugin.SkippedTitle {
+		t.Errorf("skipped %v, want %q", skipped, plugin.SkippedTitle)
+	}
+	if plugin.SkippedTitle != "" {
+		if !strings.Contains(raw, "<!-- agnt-skipped "+plugin.SkippedTitle+" --></body>") {
+			t.Error("missing skipped title at body end")
+		}
+		title := regexp.MustCompile(`(?s)<title>.*?</title>`)
+		if got := title.FindString(raw); expected.Title == "" || got != "<title>"+expected.Title+"</title>" {
+			t.Errorf("classic title changed: %s", got)
 		}
 	}
 	layout := Layout(root)

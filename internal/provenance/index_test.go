@@ -49,7 +49,8 @@ func TestIndex_CancelMidFile(t *testing.T) {
 		ctx := interruptAt(t, 4)
 		// No rule is emitted. Entry and exit checks alone cannot trip
 		// the fourth checkpoint.
-		require.False(t, locateCSS(ctx, strings.Repeat(" ", 30000), func(cssRule) bool { return true }))
+		_, complete := locateCSS(ctx, strings.Repeat(" ", 30000), func(cssRule) bool { return true })
+		require.False(t, complete)
 		require.ErrorIs(t, ctx.Context.Err(), context.Canceled)
 	})
 }
@@ -57,8 +58,7 @@ func TestIndex_CancelMidFile(t *testing.T) {
 func TestIndex_CancelledBuildNotPublished(t *testing.T) {
 	for _, op := range []Op{Template, CSS} {
 		l := themeTree(t, map[string]string{"index.php": strings.Repeat("\n", 100000), "a.css": strings.Repeat(" ", 100000)})
-		// There are only three files. The 16th check lands inside the long
-		// file, after enumeration and the initial read.
+		// Interrupt the refresh after discovery has begun.
 		ctx := interruptAt(t, 16)
 		s := l.index(ctx, op)
 		require.ErrorIs(t, ctx.Err(), context.Canceled)

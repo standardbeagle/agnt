@@ -3,6 +3,7 @@ package provenance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -31,6 +32,7 @@ const (
 	templateHeader
 	hierarchyPHP
 	annotation
+	pluginHeader
 )
 
 type limits struct{ files, bytes, entries int }
@@ -45,12 +47,34 @@ type Reader struct {
 	limit  *limits
 }
 
-func (r Reader) project() ProjectLayout {
+func (r Reader) project(ctx context.Context) ProjectLayout {
 	if r.layout != nil {
 		return *r.layout
 	}
-	return Layout(r.Root)
+	return discover(ctx, r.Root)
 }
+
+// Filesystem calls cannot be preempted. Check the budget between calls,
+// including on error so a late ENOENT never becomes evidence of absence.
+func operationError(ctx context.Context, err error) error {
+	if cause := ctx.Err(); cause != nil {
+		return errors.Join(ErrCap, cause)
+	}
+	return err
+}
+
+type boundedReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r boundedReader) Read(b []byte) (int, error) {
+	if err := operationError(r.ctx, nil); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(b)
+}
+
 func valid(rel string) bool {
 	return fs.ValidPath(rel) && filepath.IsLocal(filepath.FromSlash(rel)) && !strings.ContainsAny(rel, "\\:\x00")
 }
@@ -74,14 +98,13 @@ func under(rel, dir string) string {
 	return s
 }
 
-func (r Reader) eligible(rel string, op Op) bool {
+func (l ProjectLayout) eligible(rel string, op Op) bool {
 	if excluded(rel) {
 		return false
 	}
 	if op == Config && (rel == ".wp-env.json" || rel == ".ddev/config.yaml" || rel == ".lando.yml") {
 		return true
 	}
-	l := r.project()
 	for _, t := range l.Themes {
 		s := under(rel, t.Dir)
 		if s == "" {
@@ -93,7 +116,7 @@ func (r Reader) eligible(rel string, op Op) bool {
 				return true
 			}
 		case hierarchyPHP:
-			if path.Ext(s) == ".php" && (path.Dir(s) == "." || assignablePHP(s)) {
+			if path.Ext(s) == ".html" && (path.Dir(s) == "templates" || path.Dir(s) == "block-templates") || path.Ext(s) == ".php" && (path.Dir(s) == "." || assignablePHP(s)) {
 				return true
 			}
 		case templateHeader:
@@ -113,6 +136,9 @@ func (r Reader) eligible(rel string, op Op) bool {
 		}
 	}
 	for _, dir := range l.Plugins {
+		if op == pluginHeader && path.Dir(rel) == dir && path.Ext(rel) == ".php" {
+			return true
+		}
 		if under(rel, dir) != "" && (op == annotation && path.Ext(rel) == ".php" || op == CSS && cssExt(rel) || op == Template && (path.Ext(rel) == ".php" || path.Ext(rel) == ".html")) {
 			return true
 		}
@@ -140,15 +166,20 @@ func cssExt(s string) bool {
 
 // resolve checks both names. In particular an in-tree symlink to config
 // cannot turn a PHP config into a template, or a key into theme.json.
-func (r Reader) resolve(rel string) (string, error) {
+func (r Reader) resolve(ctx context.Context, rel string) (string, error) {
 	if r.Root == "" || !valid(rel) {
 		return "", ErrOutsideProject
 	}
+	if err := operationError(ctx, nil); err != nil {
+		return "", err
+	}
 	root, err := filepath.EvalSymlinks(r.Root)
+	err = operationError(ctx, err)
 	if err != nil {
 		return "", err
 	}
 	p, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(rel)))
+	err = operationError(ctx, err)
 	if err != nil {
 		return "", err
 	}
@@ -159,25 +190,32 @@ func (r Reader) resolve(rel string) (string, error) {
 	return filepath.ToSlash(local), nil
 }
 
-func (r Reader) check(rel string, op Op) (string, fs.FileInfo, error) {
+func (r Reader) check(ctx context.Context, rel string, op Op) (string, fs.FileInfo, error) {
 	if !valid(rel) {
 		return "", nil, ErrOutsideProject
 	}
-	if r.layout == nil {
-		l := r.project()
-		r.layout = &l
+	if err := operationError(ctx, nil); err != nil {
+		return "", nil, err
 	}
-	if !r.eligible(rel, op) {
+	l := r.project(ctx)
+	if err := operationError(ctx, nil); err != nil {
+		return "", nil, err
+	}
+	if !l.eligible(rel, op) {
 		return "", nil, ErrNotEligible
 	}
-	resolved, err := r.resolve(rel)
+	resolved, err := r.resolve(ctx, rel)
 	if err != nil {
 		return "", nil, err
 	}
-	if !r.eligible(resolved, op) || (op == Config || op == assignedPHP || op == templateHeader) && resolved != rel {
+	if !l.eligible(resolved, op) || (op == pluginHeader || op == Config || op == assignedPHP || op == templateHeader) && resolved != rel {
 		return "", nil, ErrNotEligible
 	}
+	if err := operationError(ctx, nil); err != nil {
+		return "", nil, err
+	}
 	st, err := os.Stat(filepath.Join(r.Root, resolved))
+	err = operationError(ctx, err)
 	if err != nil {
 		return "", nil, err
 	}
@@ -189,10 +227,10 @@ func (r Reader) check(rel string, op Op) (string, fs.FileInfo, error) {
 func (r Reader) Stat(rel string, op Op) (fs.FileInfo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, st, err := r.check(rel, op)
-	if err == nil {
-		err = ctx.Err()
-	}
+	return r.stat(ctx, rel, op)
+}
+func (r Reader) stat(ctx context.Context, rel string, op Op) (fs.FileInfo, error) {
+	_, st, err := r.check(ctx, rel, op)
 	return st, err
 }
 
@@ -201,58 +239,86 @@ func (r Reader) Stat(rel string, op Op) (fs.FileInfo, error) {
 func (r Reader) ReadNamed(rel string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
+	return r.readNamed(ctx, rel)
+}
+func (r Reader) readNamed(ctx context.Context, rel string) ([]byte, error) {
 	return r.read(ctx, rel, Config, 1<<20)
 }
 func (r Reader) read(ctx context.Context, rel string, op Op, n int) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
+	if err := operationError(ctx, nil); err != nil {
 		return nil, err
 	}
-	resolved, st, err := r.check(rel, op)
+	resolved, st, err := r.check(ctx, rel, op)
 	if err != nil {
 		return nil, err
 	}
-	header := op == templateHeader || op == Config && path.Base(rel) == "style.css"
+	header := op == pluginHeader || op == templateHeader || op == Config && path.Base(rel) == "style.css"
 	if !header && st.Size() > int64(n) {
 		return nil, ErrCap
 	}
+	if err := operationError(ctx, nil); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenInRoot(r.Root, filepath.FromSlash(resolved))
+	if err != nil {
+		return nil, operationError(ctx, err)
+	}
+	defer f.Close()
+	if err := operationError(ctx, nil); err != nil {
+		return nil, err
+	}
+	actual, err := f.Stat()
+	err = operationError(ctx, err)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	actual, err := f.Stat()
-	if err != nil || !os.SameFile(st, actual) {
+	if !os.SameFile(st, actual) {
 		return nil, ErrNotEligible
 	}
 	size := int64(n + 1)
 	if header {
 		size = 8192
 	}
-	b, err := io.ReadAll(io.LimitReader(f, size))
+	b, err := io.ReadAll(io.LimitReader(boundedReader{ctx, f}, size))
+	err = operationError(ctx, err)
 	if err != nil {
 		return nil, err
 	}
 	if len(b) > n {
 		return nil, ErrCap
 	}
-	return b, ctx.Err()
+	return b, nil
 }
 
 // readDir bounds enumeration itself, even for one very wide directory.
-func (r Reader) readDir(dir string, n int) ([]os.DirEntry, error) {
-	resolved, err := r.resolve(dir)
+func (r Reader) readDir(ctx context.Context, dir string, n int) ([]os.DirEntry, error) {
+	resolved, err := r.resolve(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
 	if resolved != dir || excluded(dir) {
 		return nil, ErrNotEligible
 	}
-	d, err := os.OpenInRoot(r.Root, filepath.FromSlash(dir))
-	if err != nil {
+	if err := operationError(ctx, nil); err != nil {
 		return nil, err
 	}
+	d, err := os.OpenInRoot(r.Root, filepath.FromSlash(dir))
+	if err != nil {
+		return nil, operationError(ctx, err)
+	}
 	defer d.Close()
-	entries, err := d.ReadDir(n + 1)
+	if err := operationError(ctx, nil); err != nil {
+		return nil, err
+	}
+	var entries []os.DirEntry
+	for len(entries) <= n {
+		batch, e := d.ReadDir(min(256, n+1-len(entries)))
+		entries = append(entries, batch...)
+		err = operationError(ctx, e)
+		if err != nil || len(batch) == 0 {
+			break
+		}
+	}
 	if err == io.EOF {
 		err = nil
 	}
@@ -290,8 +356,8 @@ func (r Reader) list(ctx context.Context, roots []string, op Op) ([]file, Search
 // Filter before applying file and byte budgets so sources the locator
 // cannot compare consume only the directory enumeration budget.
 func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept func(string) bool) ([]file, Search) {
-	l := r.project()
-	r.layout = &l
+	l := r.project(ctx)
+	scoped := l.reader()
 	cap := defaults[Template]
 	if op == CSS {
 		cap = defaults[CSS]
@@ -301,6 +367,7 @@ func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept fun
 	}
 	s := Search{Complete: !l.partial, Total: new(int)}
 	if l.partial {
+		s.stop(l.cause())
 		s.Total = nil
 	}
 	var files []file
@@ -316,10 +383,15 @@ func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept fun
 			s.Total = nil
 			return
 		}
-		entries, err := r.readDir(dir, cap.entries)
+		entries, err := r.readDir(ctx, dir, cap.entries)
 		if err != nil {
 			s.Complete = false
 			s.Total = nil
+		}
+		if errors.Is(err, ErrCap) {
+			s.stop("directory entry cap reached")
+		} else if err != nil {
+			s.stop("directory unreadable")
 		}
 		cap.entries -= len(entries)
 		for _, e := range entries {
@@ -331,19 +403,19 @@ func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept fun
 			rel := path.Join(dir, e.Name())
 			if e.IsDir() {
 				if cap.entries == 0 {
-					s.Complete = false
+					s.stop("directory entry cap reached")
 					s.Total = nil
 					continue
 				}
 				walk(rel)
 				continue
 			}
-			if !r.eligible(rel, op) || accept != nil && !accept(rel) {
+			if !l.eligible(rel, op) || accept != nil && !accept(rel) {
 				continue
 			}
-			_, st, err := r.check(rel, op)
+			_, st, err := scoped.check(ctx, rel, op)
 			if err != nil {
-				s.Complete = false
+				s.readFailure()
 				s.Total = nil
 				continue
 			}
@@ -354,8 +426,16 @@ func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept fun
 			if op == hierarchyPHP {
 				size = min(size, 8192)
 			}
-			if len(files) >= cap.files || size > int64(cap.bytes) {
-				s.Complete = false
+			if len(files) >= cap.files {
+				if cap.files == 1 {
+					s.stop("capped at 1 file")
+				} else if s.cause == "" {
+					s.stop(fmt.Sprintf("capped at %s files", grouped(cap.files)))
+				}
+				continue
+			}
+			if size > int64(cap.bytes) {
+				s.stop("file byte budget reached")
 				continue
 			}
 			cap.bytes -= int(size)
@@ -367,13 +447,28 @@ func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept fun
 		roots = allowed
 	}
 	for _, dir := range roots {
+		if ctx.Err() != nil {
+			break
+		}
 		if !slices.Contains(allowed, dir) {
-			s.Complete = false
+			s.stop("requested root unavailable")
 			s.Total = nil
 			continue
 		}
 		walk(dir)
 	}
+	if ctx.Err() != nil {
+		s.Complete = false
+		s.cause = "timed out after 5 s"
+		s.Total = nil
+	}
 	s.Searched = len(files)
 	return files, s
+}
+
+func grouped(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	return fmt.Sprintf("%s,%03d", grouped(n/1000), n%1000)
 }

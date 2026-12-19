@@ -1,5 +1,5 @@
   markup: not found — too little distinctive text or classes to search
   tokens: --wp--preset--color--ink — theme.json:6 /settings/color/palette/0 = #254065 (inferred, origin unknown); variations: styles/dark.json:1 = #fff, styles/light.json:2 = #000, styles/green.json:3 = #0f0, +1 more; the active value differs from this file; a child theme, style variation or Site Editor change may override it
   tokens: --wp--preset--spacing--small — active variation unknown; candidates: styles/dark.json:8, styles/light.json:9; variations: styles/dark.json:8 = 2px, styles/light.json:9 = 4px
-  tokens: --wp--preset--color--paper — one candidate in the 3 files searched (search incomplete: unreadable variation): styles/light.json:5
+  tokens: --wp--preset--color--paper — one candidate in the 3 files searched (stopped: unreadable variation): styles/light.json:5
   tokens: --wp--preset--spacing--solo — styles/solo.json:8 = 2rem (inferred, origin unknown)

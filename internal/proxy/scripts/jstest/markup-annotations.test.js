@@ -64,6 +64,17 @@ it('reports literal annotation text in title, textarea and attributes', () => {
   expect(walk().chain).toEqual([]);
 });
 
+it('reports skipped parts without changing the open annotation stack', () => {
+  const {walk} = boot('<!-- BEGIN theme:layout.php --><p></p>' +
+    '<!-- agnt-skipped theme:label.php attribute --><!-- agnt-skipped theme:code.php script -->' +
+    '<!-- END theme:layout.php -->');
+  expect(walk().chain).toEqual(['theme:layout.php']);
+  expect(walk().notes).toEqual([
+    'template part theme:label.php writes inside an attribute; not mappable',
+    'template part theme:code.php writes inside <script>; not mappable'
+  ]);
+});
+
 it('shares one walk until a frame subtree is replaced', async () => {
   const {doc, walk} = boot('<main><!-- BEGIN a --><p></p><!-- END a --></main>');
   const spy = vi.spyOn(doc,'createTreeWalker');
@@ -127,8 +138,8 @@ for (const [theme, want] of Object.entries(expected)) {
     expect(api.formatMarkupLine(content)).toContain('plugin filters');
     expect(walk('main').page).toBe(want.plugin.pages.single.template);
     const main = await pick('main');
-    if (want.plugin.literalTitle) {
-      expect(main.notes.join(' ')).toContain(want.plugin.literalTitle);
+    if (want.plugin.skippedTitle) {
+      expect(main.notes).toContain('template part ' + want.plugin.skippedTitle + ' writes inside <title>; not mappable');
       expect(main.enclosing.status).toBe('mapped');
       expect(content.enclosing.chain[0]).toBe(want.files.card.items[0].path);
     } else expect(main.enclosing.method).toBe('wp-hierarchy');
@@ -140,6 +151,9 @@ for (const [theme, want] of Object.entries(expected)) {
     it('checks each annotated element in ' + theme + '/' + page, async () => {
       const {doc, win, api} = boot(fixture('golden-plugin/' + theme + '/' + page + '.html'), theme);
       const plugin = want.plugin;
+      if (plugin.skippedTitle) {
+        expect(doc.querySelector('title').innerHTML).toBe(plugin.pages[page].title.replace('&#8211;', '–'));
+      }
       const footer = doc.querySelector('footer');
       expect(win.__devtool_markupWalk(footer).page).toBe(template);
       expect(win.__devtool_markupWalk(footer).chain).toEqual([plugin.footer]);

@@ -11,11 +11,12 @@ import (
 )
 
 type RuleRequest struct {
-	StylesheetURL string   `json:"stylesheet_url"`
-	PageOrigin    string   `json:"page_origin"`
-	Selector      string   `json:"selector"`
-	AtRules       []string `json:"at_rules"`
-	Declarations  string   `json:"declarations"`
+	StylesheetURL string `json:"stylesheet_url"`
+	PageOrigin    string `json:"page_origin"`
+	Selector      string `json:"selector"`
+	// AtRules includes enclosing style selectors in source order for nested CSS.
+	AtRules      []string `json:"at_rules"`
+	Declarations string   `json:"declarations"`
 }
 
 func (l ProjectLayout) sheetURL(file string, served *url.URL, asset assetPath, dir string) *url.URL {
@@ -105,7 +106,7 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 	asset := assetParts(u, "", true)
 	group, slug, rel := asset.group, asset.slug, asset.rel
 	dir := l.assetDir(group, slug)
-	if group == "plugins" && dir == "" {
+	if group == "plugins" && dir == "" && !l.partial {
 		return miss(method, "not in this project (plugin "+slug+")")
 	}
 	preferred := ""
@@ -152,13 +153,19 @@ func (l ProjectLayout) RuleSearch(req RuleRequest) Claim {
 		if idx.preprocessors > 0 {
 			c.Notes = append(c.Notes, fmt.Sprintf("not compared (preprocessor source): %d", idx.preprocessors))
 		}
+		if idx.skippedNested > 0 {
+			c.Notes = append(c.Notes, fmt.Sprintf("nested rules skipped before CSS locator stopped: %d", idx.skippedNested))
+		}
 		if idx.unparsed > 0 {
 			c.Notes = append(c.Notes, fmt.Sprintf("not compared (CSS locator failed): %d", idx.unparsed))
 		}
 		return c
 	}
+	if ctx.Err() != nil {
+		search.stop("timed out after 5 s")
+	}
 	if !search.Complete {
-		return result(partialClaim(method, items, search, "CSS rule"))
+		return result(partialClaim(method, items, search))
 	}
 	if len(l.roots()) == 0 {
 		return result(miss(method, "no WordPress theme or plugin CSS roots found in this project"))

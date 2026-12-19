@@ -240,6 +240,9 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 		dirs = append(dirs, t.parentDir)
 	}
 	l := ProjectLayout{root: t.root, partial: t.partial}
+	if t.partial {
+		l.Notes = []string{t.partialCause}
+	}
 	for _, d := range dirs {
 		l.Themes = append(l.Themes, ThemeRef{Dir: d})
 	}
@@ -253,25 +256,71 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 		}
 	}
 	files, search := reader.list(ctx, dirs, op)
+	items, reasons := hierarchyMatches(ctx, in, t, l, files, &search)
+	var notes []string
+	blockHit := t.Block
+	blockUnknown := t.BlockStatus() == "unknown"
+	if blockUnknown {
+		// The two modes share the same enumeration. Their extensions are
+		// disjoint and each mode already deduplicates by template name.
+		t.Block = true
+		block, _ := hierarchyMatches(ctx, in, t, l, files, &search)
+		blockHit = len(block) > 0
+		items = append(items, block...)
+		reasons = []string{fmt.Sprintf("parent theme %s is not in this project; block or classic unknown", t.Parent)}
+	}
+	if blockHit {
+		notes = append(notes, "a Site Editor customisation, if any, overrides this file")
+	}
+	if in.SlugInferred {
+		notes = append(notes, "slug inferred from the canonical URL")
+	}
+	if ctx.Err() != nil {
+		search.stop("timed out after 5 s")
+	}
+	var c Claim
+	switch {
+	case !search.Complete:
+		c = partialClaim(method, items, search)
+	case blockUnknown:
+		c = choices(method, reasons[0], items)
+	case len(items) == 0:
+		c = miss(method, "no template hierarchy match under "+strings.Join(append([]string{strings.Join(dirs, ", ")}, reasons...), "; "))
+	case len(reasons) > 0:
+		c = choices(method, "template hierarchy; "+strings.Join(reasons, "; "), items)
+	default:
+		c = Claim{Status: Inferred, Method: method, Reason: "template hierarchy; template_include can change it", Chain: []string{items[0].Path}}
+	}
+	c.Notes = notes
+	c.Search = &search
+	return c
+}
+
+func hierarchyMatches(ctx context.Context, in HierarchyInput, t ThemeRef, l ProjectLayout, files []file, search *Search) ([]Candidate, []string) {
+	reader := l.reader()
+	dirs := l.roots()
+	steps := in.steps(t.Block)
 	ext := ".php"
-	folder := ""
 	if t.Block {
 		ext = ".html"
-		folder = "templates"
-		if t.legacy {
-			folder = "block-templates"
-		}
 	}
 	names := map[string]string{}
 	var order []string
 	for _, dir := range dirs {
+		folder := ""
+		if t.Block {
+			folder = "templates"
+			if dir == t.Dir && t.legacy || dir == t.parentDir && t.parentLegacy {
+				folder = "block-templates"
+			}
+		}
 		// An assigned classic file can live outside the text-search roots.
 		// Probe the same name in each theme without reading its contents.
 		if !t.Block && valid(in.Template) && strings.HasSuffix(in.Template, ".php") {
 			rel := path.Join(dir, in.Template)
 			name := strings.TrimSuffix(in.Template, ".php")
-			if names[name] == "" && !l.reader().eligible(rel, Template) {
-				if _, err := l.reader().Stat(rel, assignedPHP); err == nil {
+			if names[name] == "" && !l.eligible(rel, Template) {
+				if _, err := reader.stat(ctx, rel, assignedPHP); err == nil {
 					names[name] = rel
 					order = append(order, name)
 					search.Searched++
@@ -279,7 +328,7 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 						(*search.Total)++
 					}
 				} else if !errors.Is(err, fs.ErrNotExist) {
-					search.Complete = false
+					search.readFailure()
 					search.Total = nil
 				}
 			}
@@ -302,13 +351,7 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 	}
 	var items []Candidate
 	seen := map[string]bool{}
-	var reasons, notes []string
-	if t.Block {
-		notes = append(notes, "a Site Editor customisation, if any, overrides this file")
-	}
-	if in.SlugInferred {
-		notes = append(notes, "slug inferred from the canonical URL")
-	}
+	var reasons []string
 	if t.Parent != "" && t.parentDir == "" {
 		reasons = append(reasons, fmt.Sprintf("parent theme %q is not in this project", t.Parent))
 	}
@@ -319,6 +362,9 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 		}
 		matched := false
 		for _, name := range order {
+			if ctx.Err() != nil {
+				return items, reasons
+			}
 			if !s.assigned && strings.Contains(name, "/") || !s.matches(name, ext) {
 				continue
 			}
@@ -328,7 +374,7 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 				}
 				header, err := reader.read(ctx, names[name], templateHeader, 8192)
 				if err != nil {
-					search.Complete = false
+					search.readFailure()
 					continue
 				}
 				if project.WordPressHeader(header, "Template Name") == "" {
@@ -351,20 +397,7 @@ func Hierarchy(in HierarchyInput, t ThemeRef) Claim {
 			break
 		}
 	}
-	var c Claim
-	switch {
-	case !search.Complete:
-		c = partialClaim(method, items, search, "template hierarchy")
-	case len(items) == 0:
-		c = miss(method, "no template hierarchy match under "+strings.Join(append([]string{strings.Join(dirs, ", ")}, reasons...), "; "))
-	case len(reasons) > 0:
-		c = choices(method, "template hierarchy; "+strings.Join(reasons, "; "), items)
-	default:
-		c = Claim{Status: Inferred, Method: method, Reason: "template hierarchy; template_include can change it", Chain: []string{items[0].Path}}
-	}
-	c.Notes = notes
-	c.Search = &search
-	return c
+	return items, reasons
 }
 
 // sanitizeHTMLClass mirrors WordPress's sanitize_html_class: every character

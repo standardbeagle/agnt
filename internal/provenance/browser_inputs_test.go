@@ -24,9 +24,11 @@ func TestBrowserInputs(t *testing.T) {
 		}
 	}
 	var inputs map[string]map[string]struct {
-		ThemeDir string `json:"theme_dir"`
-		Input    HierarchyInput
-		Elements []struct {
+		AssetURLs   []string `json:"asset_urls"`
+		ContentBase string   `json:"content_base"`
+		ThemeDir    string   `json:"theme_dir"`
+		Input       HierarchyInput
+		Elements    []struct {
 			Name   string
 			Tokens Tokens
 		}
@@ -62,6 +64,10 @@ func TestBrowserInputs(t *testing.T) {
 		for page, want := range theme.Pages {
 			t.Run(name+"/"+page, func(t *testing.T) {
 				evidence := inputs[name][page]
+				if evidence.ContentBase != "/wp-content" {
+					t.Fatalf("unexpected content base %q", evidence.ContentBase)
+				}
+				checkBrowserClaim(t, "theme", ThemeIdentity(evidence.AssetURLs, layout, evidence.ContentBase), theme.Theme)
 				ref, ok := layout.Theme(evidence.ThemeDir)
 				if !ok || evidence.ThemeDir != theme.Theme.Path {
 					t.Fatalf("unexpected theme %q", evidence.ThemeDir)

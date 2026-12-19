@@ -1,6 +1,10 @@
 {
   "agnt-fixture-block": {
     "404": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -57,6 +61,10 @@
       ]
     },
     "assigned": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -127,6 +135,10 @@
       ]
     },
     "book": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -197,6 +209,10 @@
       ]
     },
     "category": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -306,6 +322,10 @@
       ]
     },
     "front": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -376,6 +396,10 @@
       ]
     },
     "note": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -446,6 +470,10 @@
       ]
     },
     "page": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -515,6 +543,10 @@
       ]
     },
     "posts": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -621,6 +653,10 @@
       ]
     },
     "single": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-block/assets/css/extra.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-block",
       "input": {
         "body_classes": [
@@ -694,6 +730,10 @@
   },
   "agnt-fixture-classic": {
     "404": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -749,6 +789,10 @@
       ]
     },
     "assigned": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -833,6 +877,10 @@
       ]
     },
     "book": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -915,6 +963,10 @@
       ]
     },
     "category": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -1019,6 +1071,10 @@
       ]
     },
     "front": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -1101,6 +1157,10 @@
       ]
     },
     "note": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -1183,6 +1243,10 @@
       ]
     },
     "page": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -1264,6 +1328,10 @@
       ]
     },
     "posts": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -1365,6 +1433,10 @@
       ]
     },
     "single": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic",
       "input": {
         "body_classes": [
@@ -1450,6 +1522,11 @@
   },
   "agnt-fixture-classic-child": {
     "404": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -1506,6 +1583,11 @@
       ]
     },
     "assigned": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -1591,6 +1673,11 @@
       ]
     },
     "book": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -1674,6 +1761,11 @@
       ]
     },
     "category": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -1779,6 +1871,11 @@
       ]
     },
     "front": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -1862,6 +1959,11 @@
       ]
     },
     "note": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -1945,6 +2047,11 @@
       ]
     },
     "page": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -2027,6 +2134,11 @@
       ]
     },
     "posts": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [
@@ -2129,6 +2241,11 @@
       ]
     },
     "single": {
+      "asset_urls": [
+        "http://wp.test/wp-content/themes/agnt-fixture-classic/style.css",
+        "http://wp.test/wp-content/themes/agnt-fixture-classic-child/style.css"
+      ],
+      "content_base": "/wp-content",
       "theme_dir": "wp-content/themes/agnt-fixture-classic-child",
       "input": {
         "body_classes": [

@@ -78,7 +78,7 @@ fi
 
 stack=${1:-Playground}
 mode=${2:---capture}
-case "$mode" in --capture|--test) ;; *) exit 2 ;; esac
+case "$mode" in --capture|--test|--claims) ;; *) exit 2 ;; esac
 golden="$root/golden"
 test_stack=$stack
 if [[ $stack == PluginPlayground ]]; then
@@ -99,7 +99,7 @@ case "$stack" in
             export WP_IMAGE_TAG
         fi
         ;;
-    *) echo "usage: $0 [Playground|PluginPlayground|Apache] [--capture|--test]" >&2; exit 2 ;;
+    *) echo "usage: $0 [Playground|PluginPlayground|Apache] [--capture|--test|--claims]" >&2; exit 2 ;;
 esac
 work=$(mktemp -d "$root/.capture.XXXXXXXX")
 pid=
@@ -194,7 +194,9 @@ for theme in "${themes[@]}"; do
     curl -q --noproxy '*' --retry 90 --retry-delay 2 --retry-all-errors --retry-max-time 180 \
         --max-time 30 -fsS "$base/" -o "$work/front"
     grep -Fq "/themes/$theme/" "$work/front" || { echo "Expected $theme on $base" >&2; exit 1; }
-    if [[ $mode == --test ]]; then
+    if [[ $mode == --test || $mode == --claims ]]; then
+        echo "$theme $mode $(grep -oE 'WordPress [0-9.]+' "$work/front" | head -1)"
+        AGNT_WP_MODE="$mode" WP_VERSION="${WP_VERSION:-7.2}" \
         AGNT_STACK_WP_URL="$base" AGNT_STACK_WP_THEME="$theme" \
             go test -count=1 -tags stacke2e -run "^TestStack_WordPress${test_stack}$" ./internal/provenance/ || failed=1
     else

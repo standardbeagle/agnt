@@ -20,6 +20,8 @@ const (
 	NotFound   Status = "not_found"
 )
 
+const maxCandidates = 5
+
 type Candidate struct {
 	Path  string `json:"path"`
 	Line  int    `json:"line,omitempty"`
@@ -29,9 +31,11 @@ type Candidate struct {
 // Search distinguishes an unknown total (enumeration stopped) from a
 // known file count with only a subset examined.
 type Search struct {
-	Complete bool `json:"complete"`
-	Searched int  `json:"searched"`
-	Total    *int `json:"total"`
+	cause      string
+	unreadable int
+	Complete   bool `json:"complete"`
+	Searched   int  `json:"searched"`
+	Total      *int `json:"total"`
 }
 type Claim struct {
 	Status Status         `json:"status"`
@@ -143,7 +147,7 @@ func (c Claim) Validate() error {
 			return errors.New("unexpected target")
 		}
 		if c.Status == Candidates {
-			if len(c.Items) == 0 || len(c.Items) > 5 || c.Count < len(c.Items) {
+			if len(c.Items) == 0 || len(c.Items) > maxCandidates || c.Count < len(c.Items) {
 				return errors.New("invalid candidate count")
 			}
 			for _, v := range c.Items {
@@ -165,5 +169,34 @@ func choices(method, reason string, items []Candidate) Claim {
 	if len(items) == 0 {
 		return miss(method, reason)
 	}
-	return Claim{Status: Candidates, Method: method, Reason: reason, Count: len(items), Items: items[:min(5, len(items))]}
+	return Claim{Status: Candidates, Method: method, Reason: reason, Count: len(items), Items: items[:min(maxCandidates, len(items))]}
+}
+
+func (s *Search) stop(cause string) {
+	s.Complete = false
+	if s.cause == "" {
+		s.cause = cause
+	}
+}
+
+func (s *Search) readFailure() {
+	s.Complete = false
+	s.unreadable++
+}
+
+func partialClaim(method string, items []Candidate, s Search) Claim {
+	reason := s.cause
+	if reason == "" {
+		switch s.unreadable {
+		case 0:
+			reason = "project inventory unavailable"
+		case 1:
+			reason = "1 file unreadable"
+		default:
+			reason = fmt.Sprintf("%d files unreadable", s.unreadable)
+		}
+	}
+	c := choices(method, reason, items)
+	c.Search = &s
+	return c
 }

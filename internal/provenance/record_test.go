@@ -165,3 +165,24 @@ func TestMarkupSnapshot(t *testing.T) {
 		})
 	}
 }
+
+func TestPartialClaim_CauseOnly(t *testing.T) {
+	for _, tc := range []struct {
+		s      Search
+		reason string
+	}{
+		{Search{unreadable: 1}, "1 file unreadable"},
+		{Search{unreadable: 2}, "2 files unreadable"},
+		{Search{cause: "capped at " + grouped(defaults[Template].files) + " files"}, "capped at 5,000 files"},
+	} {
+		tc.s.Searched = 12
+		tc.s.Total = new(50)
+		for _, items := range [][]Candidate{nil, {{Path: "page.php"}}} {
+			c := partialClaim("wp-hierarchy", items, tc.s)
+			require.NoError(t, c.Validate())
+			require.Equal(t, tc.reason, c.Reason)
+			require.Equal(t, 12, c.Search.Searched)
+			require.Equal(t, 50, *c.Search.Total)
+		}
+	}
+}

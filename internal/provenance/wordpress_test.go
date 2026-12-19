@@ -346,3 +346,130 @@ func TestWP_VariationOnly(t *testing.T) {
 	require.Equal(t, "styles/dark.json", c.Path)
 	require.Empty(t, c.Variations)
 }
+
+func TestWP_CandidateLimit(t *testing.T) {
+	files := map[string]string{}
+	var assets []string
+	root := t.TempDir()
+	put(t, root, "wp-config.php", "")
+	for _, letter := range "abcdef" {
+		name := string(letter)
+		files[name+".php"] = "/* Template Name: " + name + " */"
+		files[name+".css"] = style
+		files["styles/"+name+".json"] = `{"settings":{"custom":{"ink":"red"}}}`
+		put(t, root, "wp-content/themes/"+name+"/style.css", "Theme Name: "+name)
+		assets = append(assets, "/wp-content/themes/"+name+"/style.css")
+	}
+	l := themeTree(t, files)
+	token, _ := ThemeToken("--wp--custom--ink", l.Themes[0])
+	for _, c := range []Claim{
+		Hierarchy(HierarchyInput{BodyClasses: []string{"page"}}, l.Themes[0]),
+		ThemeIdentity(assets, Layout(root)), token, l.RuleSearch(request("a.css")),
+	} {
+		require.NoError(t, c.Validate(), c.Method)
+		require.Equal(t, Candidates, c.Status, c.Method)
+		require.Equal(t, 6, c.Count, c.Method)
+		require.Len(t, c.Items, 5, c.Method)
+	}
+}
+
+func TestWP_MissingParentModes(t *testing.T) {
+	for _, folder := range []string{"templates", "block-templates"} {
+		files := map[string]string{"style.css": "Theme Name: Child\nTemplate: missing", "page.php": "", folder + "/page.html": ""}
+		if folder == "templates" {
+			files["block-templates/page.html"] = ""
+		}
+		l := themeTree(t, files)
+		c := Hierarchy(HierarchyInput{BodyClasses: []string{"page"}}, l.Themes[0])
+		require.Equal(t, Candidates, c.Status)
+		require.Equal(t, "parent theme missing is not in this project; block or classic unknown", c.Reason)
+		require.ElementsMatch(t, []Candidate{{Path: "page.php"}, {Path: folder + "/page.html"}}, c.Items)
+		require.Contains(t, c.Notes, "a Site Editor customisation, if any, overrides this file")
+	}
+}
+
+func TestWP_IndependentBlockFolders(t *testing.T) {
+	l := themeTree(t, map[string]string{"style.css": "Theme Name: Child\nTemplate: base", "base/style.css": "Theme Name: Base",
+		"base/block-templates/index.html": "", "base/block-templates/page.html": "", "templates/page.html": ""})
+	for kind, want := range map[string]string{"page": "templates/page.html", "index": "base/block-templates/index.html"} {
+		c := Hierarchy(HierarchyInput{BodyClasses: []string{kind}, TemplateKnown: true}, l.Themes[0])
+		require.Equal(t, []string{want}, c.Chain)
+	}
+}
+
+func TestWP_PluginAssetOwnership(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "wp-config.php", "")
+	put(t, root, "wp-content/themes/skin/style.css", "Theme Name: Skin")
+	put(t, root, "wp-content/plugins/x/themes/skin/style.css", style)
+	l := Layout(root)
+	r := request("")
+	r.StylesheetURL = "/wp-content/plugins/x/themes/skin/style.css"
+	require.Equal(t, Mapped, l.RuleSearch(r).Status)
+	for _, raw := range []string{r.StylesheetURL, "/content/themes/unknown/a.css"} {
+		c := ThemeIdentity([]string{raw}, l, strings.Split(raw, "/themes/")[0])
+		require.Equal(t, NotFound, c.Status)
+		require.Contains(t, c.Notes, "ignored content_base: no asset under it names a known theme directory")
+	}
+	c := ThemeIdentity([]string{"/content/themes/skin/style.css"}, l, "/content")
+	require.Empty(t, c.Notes)
+	require.Equal(t, "wp-content/themes/skin", c.Path)
+}
+
+func TestWP_PluginMounts(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, ".wp-env.json", `{"plugins":["./src/one","./nested","./late","../outside"],"mappings":{"wp-content/plugins/two":"./src/alias"}}`)
+	put(t, root, "nested/lib/main.php", "Plugin Name: Nested")
+	put(t, root, "late/main.php", strings.Repeat(" ", 8192)+"Plugin Name: Late")
+	for _, d := range []string{"src/one", "src/alias"} {
+		put(t, root, d+"/main.php", "<?php\n/* Plugin Name: Example */")
+		put(t, root, d+"/a.css", "."+filepath.Base(d)+"{color:#abc}")
+	}
+	l := Layout(root)
+	require.ElementsMatch(t, []string{"src/one", "src/alias"}, l.Plugins)
+	for slug, dir := range map[string]string{"one": "one", "two": "alias"} {
+		r := request("")
+		r.StylesheetURL = "/wp-content/plugins/" + slug + "/a.css"
+		r.Selector = "." + dir
+		c := l.RuleSearch(r)
+		require.Equal(t, Mapped, c.Status)
+		require.Equal(t, "src/"+dir+"/a.css", c.Path)
+	}
+}
+
+func TestWP_PartialMounts(t *testing.T) {
+	for body, why := range map[string]string{"{": "malformed .wp-env.json", "dir": ".wp-env.json unreadable", "large": ".wp-env.json exceeds 1 MiB"} {
+		root := t.TempDir()
+		put(t, root, "wp-config.php", "")
+		switch body {
+		case "dir":
+			put(t, root, ".wp-env.json/file", "")
+		case "large":
+			put(t, root, ".wp-env.json", strings.Repeat(" ", 1<<20+1))
+		default:
+			put(t, root, ".wp-env.json", body)
+		}
+		l := Layout(root)
+		require.True(t, l.partial)
+		require.Contains(t, l.Notes, why)
+		r := request("")
+		r.StylesheetURL = "/wp-content/plugins/x/a.css"
+		c := l.RuleSearch(r)
+		require.Equal(t, NotFound, c.Status)
+		require.Equal(t, why, c.Reason)
+		require.NotNil(t, c.Search)
+		require.False(t, c.Search.Complete)
+		require.Nil(t, c.Search.Total)
+	}
+}
+
+func TestWP_PartialPluginWithMatch(t *testing.T) {
+	l := themeTree(t, map[string]string{".wp-env.json": "{", "a.css": style})
+	r := request("")
+	r.StylesheetURL = "/wp-content/plugins/unknown/a.css"
+	c := l.RuleSearch(r)
+	require.Equal(t, Candidates, c.Status)
+	require.False(t, c.Search.Complete)
+	require.Equal(t, "malformed .wp-env.json", c.Reason)
+	require.Equal(t, "a.css", c.Items[0].Path)
+}

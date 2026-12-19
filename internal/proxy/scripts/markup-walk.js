@@ -28,10 +28,14 @@
         literal(node.data);
       } else if (node.nodeType === 8) {
         if (++comments > 50000) return budget('50,000 comments');
-        const match = /^(BEGIN|END|agnt-template) (.+)$/.exec(node.data.trim());
+        const match = /^(BEGIN|END|agnt-template|agnt-skipped) (.+)$/.exec(node.data.trim());
         if (!match) continue;
         const [, kind, path] = match;
-        if (kind === 'agnt-template') {
+        if (kind === 'agnt-skipped') {
+          const [part, context = 'title'] = path.split(' ');
+          const where = context === 'attribute' ? 'an attribute' : context === 'comment' ? 'a comment' : '<' + context + '>';
+          literals.add('template part ' + part + ' writes inside ' + where + '; not mappable');
+        } else if (kind === 'agnt-template') {
           inferred = path.startsWith('inferred:');
           page = path.replace(/^inferred:/, '');
         } else if (kind === 'BEGIN') {
