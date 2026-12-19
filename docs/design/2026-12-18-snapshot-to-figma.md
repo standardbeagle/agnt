@@ -264,6 +264,9 @@ does not receive is recovered from Figma, not guessed (§ 3).
 could change a character. Each script therefore carries a checksum of its own
 source, and stops before it touches the file if the source was altered. Each
 result carries a checksum too, so a mistyped layer id is refused.
+`use_figma` itself reformats any script that contains a raw HTML tag (seen live
+on 2026-12-19), so scripts write `<` as `\u003c`. If Figma ever reformats every
+script, exports stop at the first step and the file is not touched.
 
 ## 3. Identity: how a Figma layer is tied back to the snapshot
 

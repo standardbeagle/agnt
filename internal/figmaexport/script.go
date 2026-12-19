@@ -1,7 +1,6 @@
 package figmaexport
 
 import (
-	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -43,14 +42,14 @@ func checksum(s string) string {
 
 func ascii(v any) string {
 	// Only validated JSON values and finite numbers reach script generation.
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false) // keeps inline SVG readable in the script
-	if err := enc.Encode(v); err != nil {
+	// Marshal's \u003c escaping is needed: use_figma reformats a script that
+	// holds a raw tag such as <svg, and the script then fails its checksum.
+	b, err := json.Marshal(v)
+	if err != nil {
 		panic(err)
 	}
 	var s strings.Builder
-	for _, c := range utf16.Encode([]rune(strings.TrimSuffix(b.String(), "\n"))) {
+	for _, c := range utf16.Encode([]rune(string(b))) {
 		if c < 127 {
 			s.WriteByte(byte(c))
 		} else {

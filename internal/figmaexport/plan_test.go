@@ -139,6 +139,24 @@ func TestPlan_ChunksUnderUseFigmaLimit(t *testing.T) {
 	require.ErrorContains(t, err, "Large icon")
 }
 
+// use_figma reformats a script that holds a raw tag (seen live 2026-12-19).
+func TestScripts_HoldNoRawTags(t *testing.T) {
+	p := fixture(4)
+	p.Root.Children[0] = textNode()
+	p.Root.Children[0].Text.Chars = "<b>Fox</b>"
+	p.Root.Children[1] = &Node{ID: "s3", Name: "<i>", Role: "vector", Type: "SVG", W: 1, H: 1, SVG: `<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>`}
+	root, slug := saved(t, p)
+	e, err := Load(root, slug)
+	require.NoError(t, err)
+	jobs, err := e.schedule()
+	require.NoError(t, err)
+	for _, j := range jobs {
+		s, err := e.issue(j, 1, len(jobs))
+		require.NoError(t, err)
+		require.NotRegexp(t, `<[A-Za-z/!]`, s.Code, s.Step)
+	}
+}
+
 func TestFigmaChecksum(t *testing.T) {
 	require.Equal(t, "1648346874e174", checksum("agnt"))
 	require.Equal(t, "b17e12f36b5aa", checksum("🦊"))
