@@ -896,6 +896,15 @@
       return c['outline-style'] !== 'none' && px(c['outline-width']) > 0;
     }
 
+    function spaceAround(m) {
+      return ['above', 'to the right', 'below', 'to the left']
+        .map(function (side, i) {
+          return m[i] ? Math.round(m[i] * 100) / 100 + ' px ' + side : '';
+        })
+        .filter(Boolean)
+        .join(', ');
+    }
+
     function wrap(item, kind) {
       var p = item.p,
         n = item.n,
@@ -938,9 +947,9 @@
       limit(
         n,
         kind,
-        'Added a frame around the layer',
+        kind === 'margin' ? 'Added a frame that holds ' + spaceAround(m) : 'Added a frame around the layer',
         kind === 'margin' ? 'Figma has no separate margin setting' : 'The outline sits directly against the layer',
-        kind === 'margin' ? m.join(' ') : n.css['outline-style']
+        kind === 'margin' ? m.map(String).join('px ') + 'px' : n.css['outline-style']
       );
       item.p = q;
     }

@@ -325,6 +325,11 @@ it('reports only what a designer would miss', () => {
       .sort();
   expect(properties('pricing')).toEqual(['border-top-style', 'height', 'position']);
   expect(properties('signup')).toEqual(['color', 'height', 'height', 'margin', 'margin', 'type', 'type']);
+  const margins = build(fixture('signup')).limits.filter((l) => l.property === 'margin');
+  expect(margins.map((l) => [l.css, l.did])).toEqual([
+    ['12px 0px 0px 0px', 'Added a frame that holds 12 px above.'],
+    ['20px 0px 0px 0px', 'Added a frame that holds 20 px above.']
+  ]);
   expect(properties('extras')).toEqual(['margin-right', 'text-shadow', 'z-index', 'z-index']);
 });
 it('a setting that draws nothing is not a loss, the same setting in use is', () => {

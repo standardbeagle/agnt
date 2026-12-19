@@ -162,11 +162,12 @@ func (e *Export) done() string {
 		return "Discarded " + e.Name + "."
 	}
 	a, m, _ := e.counts()
+	labels := e.labels()
 	var b strings.Builder
 	fmt.Fprintf(&b, "Built %s in Figma: %s. %s approximated, %d not carried over.\n", e.Name, plural(len(e.Nodes), "layer"), plural(a, "value"), m)
 	for _, l := range e.Limits {
 		if l.Tier == "does not map" {
-			fmt.Fprintf(&b, "%s - %s\n", l.Layer, entry(l))
+			fmt.Fprintf(&b, "%s - %s\n", labels[l.PlanNode], entry(l))
 		}
 	}
 	fmt.Fprintf(&b, "https://www.figma.com/design/%s?node-id=%s\nThe frame 'agnt: what did not map' beside it lists them all.", e.FileKey, strings.ReplaceAll(e.Nodes[e.Plan.Root.ID].FigmaNodeID, ":", "-"))

@@ -1116,11 +1116,40 @@ makes two variables; theme modes stay Pro.
   `TestRecord_RejectsOutOfOrderChunk`,
   `TestRecord_RecoversLostResult`,
   `TestRecord_AmbiguousOwnershipStops`,
-  `TestNext_SubstitutesRuntimeIds`, and `runner_js_test.go`, which runs the
+  `TestNext_SubstitutesRuntimeIds`, and `runner_js_runtime_test.go`, which runs the
   whole protocol against a fake of the Plugin API, including a lost result,
   an altered script and a duplicated layer.
 - **Done when** all of the above pass and a user who has never seen agnt
   can open the Figma file and say what did not map without reading any file.
+
+**Result (2026-12-19): built, and run on the scratch file.**
+
+| | Pricing card | Form row |
+|---|---|---|
+| Layers | 31 | 28 |
+| Pixels over 8 levels, text masked | 2.26% | 0.30% |
+| Text content, size and position | all within the limits | all within the limits |
+| Fonts | "Probe Display" replaced by Inter, listed | exact |
+| Notes frame | same entries as `limits.json` | same entries as `limits.json` |
+
+Also seen live: an altered script was refused before it ran; a step sent twice
+returned its first result and built nothing; discard removed only its own
+layers and variables; the grid twin arrived as grid auto layout while its flex
+partner is a horizontal one.
+
+The live runs found three faults that no simulated test could have. Each now has
+a test:
+
+- current Chrome reports `flex-end` as `flow-end`, so a button sat at the top;
+- `use_figma` reformats a script that contains a raw tag such as `<svg`, which
+  broke its checksum, so scripts escape `<`;
+- Figma turns a `HUG` grid track that is sent with a size into a `FIXED` one
+  without an error. The size is no longer sent, and the build reports any track
+  type Figma changed.
+
+Not tested live: a component of more than 50 layers (two build steps run only
+in the simulated Figma), several images in one export, and a first-time user
+reading the notes frame.
 
 ### Phase 2: one component, back (free, proposal)
 

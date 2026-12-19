@@ -75,6 +75,11 @@ function lookup(id) {
           return b ? { x: b.x, y: b.y, width: b.w, height: b.h } : n
         }
       }
+      if (k === 'setRangeHyperlink')
+        return (a, b, v) => {
+          if (v.type !== 'NODE' || b > n.characters.length) throw Error('link')
+          n.link = lookup(v.value).name
+        }
       if (/^setRange(FontName|FontSize|Fills|LineHeight|TextCase|TextDecoration|LetterSpacing)$/.test(k))
         return (a, b, v) => {
           requireFont(n.fontName)

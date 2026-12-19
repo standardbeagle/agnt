@@ -134,6 +134,24 @@ func TestNotes_ListsEveryLimitOnce(t *testing.T) {
 	}
 }
 
+func TestNotes_NamesLayersByTheTextAroundThem(t *testing.T) {
+	p := fixture(4)
+	row := p.Root.Children[0]
+	row.Name, row.Type = "field", "FRAME"
+	input := &Node{ID: "s9", Name: "f1", Type: "FRAME", Role: "direct"}
+	label := textNode()
+	label.ID, label.Text.Chars = "s8", "Workspace"
+	row.Children = []*Node{label, input}
+	e := Export{Plan: p, State: State{Nodes: map[string]Correspondence{"s9": {FigmaNodeID: "5:9"}}}}
+	e.limit(input, "type", "text", "Left out the field value", "Never copied.", "does not map")
+	require.Equal(t, `field "Workspace"`, e.labels()[row.ID])
+	blocks := e.notes()[0].payload["blocks"].([]block)
+	last := blocks[len(blocks)-1]
+	require.True(t, strings.HasPrefix(last[1].(string), "f1 near \"Workspace\"\ntype: text - Left out"), last[1])
+	require.Equal(t, "5:9", last[4])
+	require.Contains(t, e.done(), `f1 near "Workspace" - type`)
+}
+
 func TestDiscard_OnlyWhileBuilding(t *testing.T) {
 	root, slug := saved(t, fixture(2))
 	s, err := Discard(root, slug)

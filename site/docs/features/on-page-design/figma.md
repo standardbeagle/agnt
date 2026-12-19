@@ -36,7 +36,7 @@ CSS can do things Figma cannot. agnt lists every one:
 
 - in the dialog, before you send;
 - in Figma, in a frame beside the component named
-  **agnt: what did not map**;
+  **agnt: what did not map**. Each name there links to its layer;
 - in `limits.json`, in the export's folder.
 
 After the build, agnt compares the text, fonts, sizes and positions in Figma with
