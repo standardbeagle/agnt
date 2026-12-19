@@ -213,3 +213,12 @@ func TestDesignLib_AllListOffsets(t *testing.T) {
 	assert.NotContains(t, m, "gradients_next_offset")
 	assert.Len(t, s.Colors, 502)
 }
+
+func TestStates_ExactNumericCounts(t *testing.T) {
+	c := &designlib.StateCounts{StateCoverage: &designlib.StateCoverage{Raw: "9007199254740993", Infeasible: "9007199254740991", NotPlanned: "2"}}
+	m := stateCountsJSON(c)
+	require.NotContains(t, m, "raw")
+	require.Equal(t, c.Raw, m["raw_decimal"])
+	require.EqualValues(t, 9007199254740991, m["infeasible"])
+	require.EqualValues(t, 2, m["not_planned"])
+}

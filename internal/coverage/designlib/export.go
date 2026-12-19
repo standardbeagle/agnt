@@ -265,9 +265,90 @@ func DesignMD(s *Summary, name string) []byte {
 			crawl = "complete"
 		}
 		fmt.Fprintf(&b, "Crawl %s. %s. %s.\n\n%s\n\n", crawl, all.Breakdown(), all.Records(), CoverageGloss)
+		refs := func(id string, indices []int) string {
+			records, _ := s.Graph.FamilyEvidence(id)
+			var names []string
+			for _, ref := range EvidenceIDs(records, indices) {
+				names = append(names, code("#"+ref))
+			}
+			if len(names) == 0 {
+				return "Model evidence only."
+			}
+			return "Evidence · " + strings.Join(names, ", ")
+		}
+		for _, severity := range []string{"High", "Review"} {
+			heading := false
+			for _, c := range s.Components {
+				for _, f := range s.Graph.Findings[c.Family] {
+					if (f.Severity == "high") != (severity == "High") {
+						continue
+					}
+					if !heading {
+						fmt.Fprintf(&b, "### %s\n\n", severity)
+						heading = true
+					}
+					status := f.Status
+					if status == "" {
+						status = "observed"
+					}
+					fmt.Fprintf(&b, "- **%s** · %s · %s · %s. %s", md(c.Name), code(f.Kind), code(f.ID), md(status), mdFinding(f.Message))
+					if f.Rule != "" {
+						fmt.Fprintf(&b, " %s", code(f.Rule))
+					}
+					if f.Declaration != "" {
+						fmt.Fprintf(&b, " sets %s", code(f.Declaration))
+					}
+					if f.Source != "" {
+						fmt.Fprintf(&b, " in %s", code(f.Location()))
+					}
+					if f.Affected.Count > 0 {
+						fmt.Fprintf(&b, " · %s", code(f.Affected.String()))
+					}
+					if f.Next != "" {
+						fmt.Fprintf(&b, ". %s", mdFinding(f.Next))
+					}
+					fmt.Fprintf(&b, "\n  %s\n", refs(c.Family, f.Evidence))
+					if u := f.Untested; u != nil && u.Count > 0 {
+						fmt.Fprintf(&b, "\n  <details><summary>%d eligible %s not tested</summary>\n\n", u.Count, plural(u.Count, "example", "examples"))
+						for _, name := range u.Names {
+							fmt.Fprintf(&b, "  - %s\n", code(name))
+						}
+						b.WriteString("\n  </details>\n\n")
+					}
+				}
+			}
+			if heading {
+				b.WriteString("\n")
+			}
+		}
+		changes := false
+		for _, c := range s.Components {
+			for _, r := range s.Graph.Reviews[c.Family] {
+				if !changes {
+					b.WriteString("### Verification\n\n")
+					changes = true
+				}
+				status := "not rechecked"
+				if r.Status == "resolved" {
+					status = "resolved since last crawl"
+				}
+				fmt.Fprintf(&b, "- **%s** · %s · %s · %s (%d of %d passed).", md(c.Name), md(r.Title()), code(r.ID), status, r.Rechecked, r.Previous)
+				if len(r.Evidence) > 0 {
+					fmt.Fprintf(&b, " %s", refs(c.Family, r.Evidence))
+				}
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("\n### Coverage by component\n\n")
 		for _, c := range s.Components {
 			coverage := s.Graph.Coverage(c.Family)
-			fmt.Fprintf(&b, "### %s\n\n%s. %s.", md(c.Name), coverage.Breakdown(), coverage.Records())
+			fmt.Fprintf(&b, "#### %s\n\n%s. %s.", md(c.Name), coverage.Breakdown(), coverage.Records())
+			if counts := s.Graph.Skipped[c.Family]; counts != nil && counts.StateCoverage != nil {
+				fmt.Fprintf(&b, " %s.", counts.PlanSummary())
+				if counts.NotApplicable > 0 {
+					fmt.Fprintf(&b, " Interactive probes not applicable to %d %s.", counts.NotApplicable, plural(counts.NotApplicable, "example", "examples"))
+				}
+			}
 			if reasons := coverage.ReasonsText(); reasons != "" {
 				fmt.Fprintf(&b, " Gaps include %s.", code(reasons))
 			}
@@ -283,32 +364,7 @@ func DesignMD(s *Summary, name string) []byte {
 			if len(labels) > 0 {
 				fmt.Fprintf(&b, "Measured states include %s.\n\n", strings.Join(labels, ", "))
 			}
-			for _, f := range s.Graph.Findings[c.Family] {
-				fmt.Fprintf(&b, "- %s", mdFinding(f.Message))
-				if f.Rule != "" {
-					fmt.Fprintf(&b, " %s", code(f.Rule))
-				}
-				if f.Declaration != "" {
-					fmt.Fprintf(&b, " sets %s", code(f.Declaration))
-				}
-				if f.Source != "" {
-					fmt.Fprintf(&b, " in %s", code(f.Location()))
-				}
-				if f.Affected.Count > 0 {
-					fmt.Fprintf(&b, " · %s", code(f.Affected.String()))
-				}
-				if f.Next != "" {
-					fmt.Fprintf(&b, ". %s", mdFinding(f.Next))
-				}
-				b.WriteString("\n")
-				if u := f.Untested; u != nil && u.Count > 0 {
-					fmt.Fprintf(&b, "\n  <details><summary>%d matching examples not tested</summary>\n\n", u.Count)
-					for _, name := range u.Names {
-						fmt.Fprintf(&b, "  - %s\n", code(name))
-					}
-					b.WriteString("\n  </details>\n\n")
-				}
-			}
+
 			b.WriteString("\n")
 		}
 	}

@@ -35,7 +35,7 @@ func TestFinding_EvidenceAndExport(t *testing.T) {
 	html, err := renderLibrary(sum, "demo", "nonce", view)
 	require.NoError(t, err)
 	require.Contains(t, string(html), "&lt;script&gt; matches")
-	require.Contains(t, string(html), "?matrix="+id+"#record-2")
+	require.Contains(t, string(html), "?matrix="+id+"#"+hover.StableID())
 	require.Contains(t, string(html), f.Contract)
 	require.Contains(t, string(html), f.Kind)
 	doc := string(DesignMD(sum, "demo"))

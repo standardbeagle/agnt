@@ -125,6 +125,8 @@ type StateTemplate struct {
 // StateRecord stores one matching branch before crawl-wide anchor selection.
 // Matched counts class-free candidates. Carried counts their subject classes.
 type StateRecord struct {
+	// Original subjects satisfying the static relationship, before forcing a state.
+	Eligible []string `json:"eligible,omitempty"`
 	StateWitness
 	Classes   []string        `json:"classes,omitempty"`
 	Carried   map[string]int  `json:"carried,omitempty"`
@@ -666,6 +668,14 @@ func validSelector(text string) bool {
 func validRecord(r *StateRecord, examples, nKeys int, counts map[string]int) bool {
 	r.Source = StateText(r.Source, 512)
 	r.Declaration = StateText(r.Declaration, 512)
+	if len(r.Eligible) > MaxComponents {
+		return false
+	}
+	for _, sel := range r.Eligible {
+		if !boundedText(sel, MaxSelectorLen) {
+			return false
+		}
+	}
 	if len(r.SubjectClasses) > 32 || r.Line < 0 {
 		return false
 	}

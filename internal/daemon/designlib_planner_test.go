@@ -90,11 +90,20 @@ func TestStates_ProbesWithoutRules(t *testing.T) {
 	require.Contains(t, planned, designlib.NewAssignment("self.attr.aria-disabled==true"))
 }
 
-func TestStates_ForcedColoursFourRenders(t *testing.T) {
+func TestStates_InteractiveProbesRequireInteractiveExample(t *testing.T) {
 	input := plannerInput()
 	input.components[0].Kind = "card"
+	plan := planStates(input, nil)
+	require.Equal(t, []designlib.Assignment{designlib.NewAssignment()}, assignments(plan))
+	require.Equal(t, 1, plan.families[0].coverage.NotApplicable)
+	input.components[0].Variants[0].Tag = "button"
+	input.components[0].Variants[0].Inactive = true
+	require.Equal(t, []designlib.Assignment{designlib.NewAssignment()}, assignments(planStates(input, nil)))
+	input.components[0].Variants[0].Inactive = false
+	input.components[0].Variants[0].Tag = "div"
+	input.components[0].Variants[0].Interactive = true
 	require.Equal(t, []designlib.Assignment{
-		designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on"), designlib.NewAssignment("media.forced-colors=active"), designlib.NewAssignment("self.keyboard-focus=on", "media.forced-colors=active"),
+		designlib.NewAssignment(), designlib.NewAssignment("self.keyboard-focus=on"), designlib.NewAssignment("self.attr.aria-disabled==true"), designlib.NewAssignment("media.forced-colors=active"), designlib.NewAssignment("self.keyboard-focus=on", "media.forced-colors=active"),
 	}, assignments(planStates(input, nil)))
 }
 
@@ -296,7 +305,7 @@ func TestFinding_OnlyOriginalSubjectsCountForMissingAncestor(t *testing.T) {
 	a := familyAudit{family: f}
 	for i, name := range []string{"link", "ordinary", "other-link", "other-ordinary"} {
 		x := designlib.ExampleIdentity{Selector: "#" + name, Route: "/"}
-		v := designlib.Variant{Label: name, Classes: []string{"btn"}}
+		v := designlib.Variant{Candidates: map[string]bool{w.Candidate: true}, Label: name, Classes: []string{"btn"}}
 		if i%2 == 0 {
 			v.Classes = append(v.Classes, "btn--link")
 		}

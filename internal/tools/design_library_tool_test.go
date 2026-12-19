@@ -81,8 +81,13 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 			graph.Add(e)
 		}
 	}
+	refused := graph.Evidence[0]
+	refused.Example.Selector = "#hidden"
+	refused.Render = "not_rendered: not visible"
+	refused.Longhands = nil
+	graph.Add(refused)
 	graph.Findings = map[string][]designlib.Finding{"abcdef34": {
-		{Kind: "no_visible_focus", Contract: "Tab reachable and stable", Message: "No visible focus", Evidence: []int{0, 1}},
+		{ID: "focus-id", Kind: "no_visible_focus", Contract: "Tab reachable and stable", Message: "No visible focus", Evidence: []int{0, 1}},
 		{Kind: "rule_no_effect", Contract: "Witness only", Message: "No change", Evidence: []int{0, 1}},
 	}}
 	graph.Reviews = map[string][]designlib.Review{"abcdef12": {
@@ -128,7 +133,11 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	require.EqualValues(t, 1, output.Result["evidence_next_offset"])
 	require.EqualValues(t, 1, output.Result["findings_next_offset"])
 	require.EqualValues(t, 2, output.Result["findings_total"])
-	require.Equal(t, []any{map[string]any{"from": float64(0), "to": float64(1)}}, output.Result["edges"])
+	a, b := graph.Evidence[2].StableID(), graph.Evidence[3].StableID()
+	require.Equal(t, []any{map[string]any{"from": a, "to": b}}, output.Result["edges"])
+	require.Equal(t, a, row["id"])
+	require.NotContains(t, row, "index")
+	require.Equal(t, map[string]any{}, row["diff"])
 	require.EqualValues(t, 2, output.Result["skipped"].(map[string]any)["rendered_pure"])
 	input.Offset = 1
 	result, output, err = handler(t.Context(), nil, input)
@@ -141,10 +150,31 @@ func TestDesignLibraryStatesPagingAndErrors(t *testing.T) {
 	require.Len(t, output.Result["findings"], 1)
 	f := output.Result["findings"].([]any)[0].(map[string]any)
 	require.Equal(t, "Witness only", f["contract"])
-	require.Equal(t, []any{float64(0), float64(1)}, f["evidence"])
+	require.NotContains(t, f, "evidence")
+	require.Equal(t, []any{a, b}, f["evidence_ids"])
 	require.NotContains(t, output.Result, "findings_next_offset")
 	require.Equal(t, "no model bound", output.Result["model"])
-	for _, bad := range []DesignLibraryInput{{Action: "states", Offset: -1}, {Action: "states", Family: "missing"}, {Action: "states", Global: new(true)}} {
+	for _, q := range []DesignLibraryInput{
+		{Action: "states", EvidenceIDs: []string{b, a}},
+		{Action: "states", Finding: "focus-id", Status: "pure"},
+		{Action: "states", Family: "abcdef34", EvidenceIDs: []string{a, b}, Detail: "full"},
+	} {
+		result, out, err := handler(t.Context(), nil, q)
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		rows := out.Result["evidence"].([]any)
+		require.Len(t, rows, 2)
+		require.Equal(t, b, rows[1].(map[string]any)["id"])
+	}
+	result, output, err = handler(t.Context(), nil, DesignLibraryInput{Action: "states", Family: "abcdef12", Status: "not_rendered"})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Len(t, output.Result["not_rendered"], 1)
+	gap := output.Result["evidence"].([]any)[0].(map[string]any)
+	require.NotContains(t, gap, "diff")
+	require.Equal(t, "not visible", gap["reason"])
+	require.Equal(t, refused.Render, gap["diff_unavailable"])
+	for _, bad := range []DesignLibraryInput{{Action: "states", Status: "captured"}, {Action: "status", Finding: "id"}, {Action: "states", Offset: -1}, {Action: "states", Family: "missing"}, {Action: "states", Global: new(true)}} {
 		result, _, err = handler(t.Context(), nil, bad)
 		require.NoError(t, err)
 		require.True(t, result.IsError)

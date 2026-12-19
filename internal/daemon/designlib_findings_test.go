@@ -227,7 +227,7 @@ func TestFinding_PairedAccessibility(t *testing.T) {
 				kinds[f.Kind] = true
 			}
 			require.Equal(t, mode == "fails" || mode == "exact boundary" || mode == "base small" || mode == "not interactive", kinds["contrast"])
-			require.Equal(t, mode != "base small" && mode != "not interactive" && mode != "exact boundary" && mode != "impure", kinds["target_size"])
+			require.Equal(t, mode != "not interactive" && mode != "exact boundary" && mode != "impure", kinds["target_size"])
 		})
 	}
 }
@@ -326,5 +326,83 @@ func TestFinding_EffectOnAnotherVariant(t *testing.T) {
 				require.Empty(t, g.Findings)
 			}
 		})
+	}
+}
+
+func TestFinding_Cascade(t *testing.T) {
+	makeMatch := func(name, layer string, ids int64, important bool) *css.RuleMatch {
+		r := &css.Rule{Origin: css.StyleSheetOriginRegular, SelectorList: &css.SelectorList{Selectors: []*css.Value{{Text: name, Specificity: &css.Specificity{A: ids}}}}, Style: &css.Style{CSSProperties: []*css.Property{{Name: "padding", Important: important}}}}
+		if layer != "" {
+			r.Layers = []*css.Layer{{Text: layer}}
+		}
+		return &css.RuleMatch{Rule: r, MatchingSelectors: []int64{0}}
+	}
+	layers := &css.LayerData{SubLayers: []*css.LayerData{{Name: "base", Order: 1}, {Name: "theme", Order: 2}}}
+	owner := makeMatch(".button:hover", "", 0, false)
+	matches := []*css.RuleMatch{owner, makeMatch(".first", "", 0, false), makeMatch("#id", "", 1, false), makeMatch(".last", "", 0, false), makeMatch("#base", "base", 1, false), makeMatch(".theme", "theme", 0, false)}
+	check := func(want []string) {
+		t.Helper()
+		others, winner := cascade(matches, nil, layers, owner.Rule, owner.Rule.Style.CSSProperties[0])
+		require.Equal(t, want, others)
+		require.Equal(t, want[0], winner)
+	}
+	check([]string{"#id", ".last", ".first", ".theme", "#base"})
+	matches = append(matches, makeMatch("#strong", "", 1, true), makeMatch(".earliest", "base", 0, true), makeMatch(".later", "theme", 0, true))
+	check([]string{".earliest", ".later", "#strong", "#id", ".last", ".first", ".theme", "#base"})
+}
+
+func TestFinding_DeclarationRequiresAllMeasuredMatches(t *testing.T) {
+	const label = ".btn:hover"
+	removal := designlib.Removal{Rule: label, Declaration: "color:red", Render: "pure", Unchanged: true, Winner: "#save"}
+	records := []designlib.Evidence{{Measurement: &designlib.StateMeasurement{Removals: []designlib.Removal{removal}}}, {Measurement: &designlib.StateMeasurement{}}}
+	audit := familyAudit{records: records}
+	var findings []designlib.Finding
+	check := func() {
+		audit.declarations(label, []int{0, 1}, func(f designlib.Finding) { findings = append(findings, f) })
+	}
+	check()
+	require.Empty(t, findings, "no experiment on the second example")
+	removal.Unchanged = false
+	records[1].Measurement.Removals = []designlib.Removal{removal}
+	check()
+	require.Empty(t, findings, "visible effect on the second example")
+	records[1].Measurement.Removals[0].Unchanged = true
+	check()
+	require.Len(t, findings, 1)
+	require.Equal(t, []int{0, 1}, findings[0].Evidence)
+	require.Equal(t, "#save", findings[0].Winner)
+}
+
+func TestFinding_RealTargetPreferred(t *testing.T) {
+	input := plannerInput(flagDimension("btn--link"))
+	plan := planStates(input, nil)
+	family := plan.families[0]
+	family.coverage.Checks = &designlib.StateChecks{}
+	primary := family.examples[0].example
+	link := primary
+	link.Selector = "#link"
+	for _, real := range []bool{false, true} {
+		g := designlib.NewStateGraph()
+		g.Dimensions = map[string][]designlib.Dimension{testFamily: family.dimensions}
+		add := func(x designlib.ExampleIdentity, height float64, parts ...string) {
+			a := designlib.NewAssignment(parts...)
+			g.Add(designlib.Evidence{Example: x, Origin: "rendered", Render: "pure", Reachable: "unknown", Intent: "probe", Assignment: a, Key: a.LogicalKey(), Env: designlib.Environment{ViewportW: 1280, Chrome: "Chrome"}, PadRect: designlib.Rect{W: 120, H: 80}, Longhands: map[string]string{"color": "red"}, Measurement: &designlib.StateMeasurement{Interactive: true, Width: 90, Height: height}})
+		}
+		add(primary, 40)
+		add(primary, 19, "self.class.btn--link=on")
+		if real {
+			family.variants[link] = designlib.Variant{Classes: []string{"btn", "btn--link"}}
+			add(link, 19)
+		}
+		audit := familyAudit{family: family}
+		audit.findings(g)
+		fs := g.Findings[testFamily]
+		require.Len(t, fs, 1)
+		require.Equal(t, "target_size", fs[0].Kind)
+		require.Equal(t, !real, strings.Contains(fs[0].Message, "simulated"))
+		if real {
+			require.Equal(t, []int{2}, fs[0].Evidence)
+			require.Equal(t, 1, fs[0].Affected.Count)
+		}
 	}
 }

@@ -602,7 +602,7 @@
     }
     count('variantsCut', Math.max(0, (opts.variants || []).length - 80));
     for (const v of (opts.variants || []).slice(0, 80)) {
-      const elements = new Set();
+      const elements = new Set(), selectors = new Map();
       let unresolvedExamples = 0;
       for (const selector of v.examples || []) {
         let el;
@@ -612,7 +612,7 @@
             el = document.querySelector(selector.host)?.shadowRoot?.querySelector(selector.selector);
           }
         } catch (_) { /* counted below */ }
-        if (el) elements.add(el);
+        if (el) { elements.add(el); selectors.set(el, selector); }
         else unresolvedExamples++;
       }
       count('unresolvedExamples', unresolvedExamples);
@@ -625,7 +625,7 @@
           if (stateAttribute(name) && !observe(attrCounts, name)) attrCountsCut++;
         }
       }
-      variants.push({family: v.family, fp: v.fp, els: Array.from(elements), observed: classCounts, examples: elements.size,
+      variants.push({family: v.family, fp: v.fp, els: Array.from(elements), selectors, observed: classCounts, examples: elements.size,
         unresolvedExamples, classCountsCut, attrCountsCut,
         attrCounts: Object.fromEntries(attrCounts), records: [], candidates: 0, anchors: 0});
     }
@@ -688,7 +688,7 @@
           if (names.length && !names.some(name => v.observed.has(name)) && !(block && v.observed.has(block[1]))) continue;
           const carried = Object.create(null);
           let matched = 0, prefix = 0, absent = 0;
-          const local = Object.create(null);
+          const local = Object.create(null), eligible = [];
           for (const el of v.els) {
             if (shadow?.name === 'slotted') {
               const slot = el.assignedSlot;
@@ -702,13 +702,15 @@
               }
               continue;
             }
+            if (requires && names.every(name => el.classList.contains(name)) &&
+                typeof v.selectors.get(el) === 'string') eligible.push(v.selectors.get(el));
             matched++;
             for (const name of names) if (el.classList.contains(name)) carried[name] = (carried[name] || 0) + 1;
             if (block && el.classList.contains(block[1])) prefix++;
           }
           if (absent) missing.push({v, carried:local, matched:absent});
           if (!matched || (names.length && !Object.keys(carried).length && !prefix)) continue;
-          matches.push({v, carried, matched, prefix});
+          matches.push({v, carried, matched, prefix, eligible});
         }
       } catch (_) {
         count('candidateErrors');
@@ -719,7 +721,7 @@
       if (missing.length && !matches.some(m => Object.keys(m.carried).length)) {
         for (const m of missing) if (!matches.some(other => other.v === m.v)) matches.push(m);
       }
-      for (const {v, carried, matched, prefix} of matches) {
+      for (const {v, carried, matched, prefix, eligible} of matches) {
         for (const environment of ctx.environments) {
           const templates = dims.concat(environment);
           if (!templates.length && !names.length) {
@@ -735,6 +737,7 @@
           // Only the merge knows the final assignment (promotion,
           // focus folding and class ownership depend on other pages).
           const record = {rule, selector, requires,
+            eligible: eligible?.length ? eligible : undefined,
             subjectClasses: requires ? names : undefined,
             declaration: requires ? ctx.authored.style?.cssText.slice(0, 512) : undefined,
             source: requires ? ctx.authored.parentStyleSheet?.href?.slice(0, 512) : undefined,
@@ -1227,6 +1230,7 @@
       count('classCountsCut', cut);
       count('attrCountsCut', v.attrCountsCut);
       delete v.els;
+      delete v.selectors;
       delete v.observed;
       delete v.candidates;
       delete v.anchors;

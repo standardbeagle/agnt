@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
@@ -87,73 +89,160 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		family.Family = id
 		return graph.FamilyDimensions(family)
 	}
-	if query.Family == "" {
-		type familyFinding struct {
-			Family string `json:"family"`
-			designlib.Finding
+	if err := designlib.ValidateStateFilters(query.Status, query.EvidenceIDs); err != nil {
+		return nil, err
+	}
+	family := query.Family
+	if family != "" {
+		if _, ok := names[family]; !ok {
+			return nil, fmt.Errorf("unknown family %q, available families include %s", family, strings.Join(ids[:min(len(ids), 20)], ", "))
 		}
-		type familyReview struct {
-			Family string `json:"family"`
-			designlib.Review
+		result["family"], result["name"] = family, names[family]
+		ids = []string{family}
+	}
+
+	// Storage retains family-local offsets for compact validation. All public
+	// references use the same addresses as Matrix, even across pages.
+	type findingRow struct {
+		designlib.Finding
+		Family      string   `json:"family"`
+		Evidence    []int    `json:"evidence,omitempty"`
+		EvidenceIDs []string `json:"evidence_ids"`
+	}
+	type reviewRow struct {
+		designlib.Review
+		Family      string   `json:"family"`
+		Evidence    []int    `json:"evidence,omitempty"`
+		EvidenceIDs []string `json:"evidence_ids"`
+	}
+	type recordRow struct {
+		designlib.Evidence
+		ID     string `json:"id"`
+		Status string `json:"status"`
+		Reason string `json:"reason,omitempty"`
+	}
+	type edgeRow struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	type refusal struct {
+		ID     string               `json:"id"`
+		State  designlib.Assignment `json:"state"`
+		Reason string               `json:"reason"`
+	}
+	findings := []findingRow{}
+	var reviews []reviewRow
+	var records []recordRow
+	var gaps []refusal
+	edges := []edgeRow{}
+	bases := designlib.Bases(graph.Evidence)
+	filtered := query.Finding != "" || len(query.EvidenceIDs) > 0 || query.Status != ""
+	requested := map[string]bool{}
+	for _, id := range query.EvidenceIDs {
+		requested[id] = true
+	}
+	for _, id := range ids {
+		if family == "" && !filtered && len(graph.Findings[id])+len(graph.Reviews[id]) == 0 {
+			continue
 		}
-		var reviews []familyReview
-		var findings []familyFinding
-		for _, id := range ids {
-			for _, f := range graph.Findings[id] {
-				findings = append(findings, familyFinding{id, f})
+		rows, links := graph.FamilyEvidence(id)
+		related := map[string]bool{}
+		for _, f := range graph.Findings[id] {
+			if query.Finding != "" && f.ID != query.Finding {
+				continue
 			}
-			for _, review := range graph.Reviews[id] {
-				reviews = append(reviews, familyReview{id, review})
+			refs := designlib.EvidenceIDs(rows, f.Evidence)
+			findings = append(findings, findingRow{Finding: f, Family: id, EvidenceIDs: refs})
+			for _, ref := range refs {
+				related[ref] = true
 			}
 		}
-		slices.SortStableFunc(findings, func(a, b familyFinding) int {
-			return strings.Compare(a.Severity, b.Severity)
-		})
-		lo, hi := bounds("findings", len(findings))
-		result["findings"] = append([]familyFinding{}, findings[lo:hi]...)
-		if len(reviews) > 0 {
-			lo, hi = bounds("since_last_crawl", len(reviews))
-			result["since_last_crawl"] = reviews[lo:hi]
+		for _, r := range graph.Reviews[id] {
+			if query.Finding != "" && r.ID != query.Finding {
+				continue
+			}
+			refs := designlib.EvidenceIDs(rows, r.Evidence)
+			reviews = append(reviews, reviewRow{Review: r, Family: id, EvidenceIDs: refs})
+			for _, ref := range refs {
+				related[ref] = true
+			}
 		}
-		start, end := bounds("families", len(ids))
+		if family == "" && !filtered {
+			continue
+		}
+		selected := map[int]string{}
+		for i, e := range rows {
+			ref := e.StableID()
+			status, reason, _ := strings.Cut(e.Render, ": ")
+			if e.Origin == "captured" {
+				status, reason = "captured", ""
+			}
+			if query.Status != "" && status != query.Status || len(requested) > 0 && !requested[ref] || query.Finding != "" && !related[ref] {
+				continue
+			}
+			selected[i] = ref
+			records = append(records, recordRow{e, ref, status, reason})
+			if status == "not_rendered" {
+				gaps = append(gaps, refusal{ref, e.Assignment, reason})
+			}
+		}
+		if full && family != "" {
+			for _, edge := range links {
+				if selected[edge.From] != "" && selected[edge.To] != "" {
+					edges = append(edges, edgeRow{selected[edge.From], selected[edge.To]})
+				}
+			}
+		}
+	}
+	slices.SortStableFunc(findings, func(a, b findingRow) int { return strings.Compare(a.Severity, b.Severity) })
+	start, end := bounds("findings", len(findings))
+	result["findings"] = findings[start:end]
+	if len(reviews) > 0 {
+		start, end = bounds("since_last_crawl", len(reviews))
+		result["since_last_crawl"] = reviews[start:end]
+	}
+	if family == "" {
+		start, end = bounds("families", len(ids))
 		rows := []map[string]any{}
 		for _, id := range ids[start:end] {
-			records, edges := graph.FamilyEvidence(id)
+			rec, links := graph.FamilyEvidence(id)
 			c := graph.Coverage(id)
-			row := map[string]any{"coverage": c, "family": id, "name": names[id], "dimensions": len(dimensions(id)), "evidence": len(records), "edges": len(edges), "planned": c.Planned, "findings": c.Findings}
+			row := map[string]any{"coverage": c, "family": id, "name": names[id], "dimensions": len(dimensions(id)), "evidence": len(rec), "edges": len(links), "planned": c.Planned, "findings": c.Findings}
 			if n := len(graph.Reviews[id]); n > 0 {
 				row["since_last_crawl_total"] = n
 			}
 			rows = append(rows, row)
 		}
 		result["families"] = rows
-		return result, nil
-	}
-	family := query.Family
-	if _, ok := names[family]; !ok {
-		return nil, fmt.Errorf("unknown family %q, available families include %s", family, strings.Join(ids[:min(len(ids), 20)], ", "))
-	}
-	result["family"], result["name"] = family, names[family]
-	records, edges := graph.FamilyEvidence(family)
-	fs := graph.Findings[family]
-	start, end := bounds("findings", len(fs))
-	result["findings"] = append([]designlib.Finding{}, fs[start:end]...)
-	reviews := graph.Reviews[family]
-	if len(reviews) > 0 {
-		start, end = bounds("since_last_crawl", len(reviews))
-		result["since_last_crawl"] = reviews[start:end]
+		if !filtered {
+			return result, nil
+		}
 	}
 	start, end = bounds("evidence", len(records))
 	if !full {
+		if n := graph.Skipped[family]; n != nil && n.StateCoverage != nil {
+			plan := map[string]any{"budget": n.Budget(), "budget_reached": n.Exhausted(), "checked": n.Checked()}
+			putCount(plan, "possible", n.Possible())
+			result["plan"] = plan
+		}
 		rows := []map[string]any{}
-		bases := designlib.Bases(records)
-		for i := start; i < end; i++ {
-			e := records[i]
-			status := e.Render
-			if e.Origin == "captured" {
-				status = "captured"
+		for _, r := range records[start:end] {
+			e := r.Evidence
+			row := map[string]any{"id": r.ID, "family": e.Example.Family, "variant": components[e.Example.Family].VariantName(e), "example": e.Name(), "state": e.Assignment, "status": r.Status}
+			if r.Reason != "" {
+				row["reason"] = r.Reason
 			}
-			row := map[string]any{"index": i, "id": e.StableID(), "variant": components[family].VariantName(e), "example": e.Name(), "state": e.Assignment, "status": status, "diff": designlib.Diff(bases[e.Example], e)}
+			if diff := designlib.CompactDiff(bases[e.Example], e); diff != nil {
+				row["diff"] = diff
+			} else {
+				reason := "base measurement unavailable"
+				if e.Origin == "captured" {
+					reason = "captured style has no measured longhands"
+				} else if !e.Measured() {
+					reason = e.Render
+				}
+				row["diff_unavailable"] = reason
+			}
 			if e.Shot != "" {
 				row["shot"] = e.Shot
 			}
@@ -166,9 +255,16 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			rows = append(rows, row)
 		}
 		result["evidence"] = rows
+		if len(gaps) > 0 {
+			start, end = bounds("not_rendered", len(gaps))
+			result["not_rendered"] = gaps[start:end]
+		}
 		return result, nil
 	}
-	result["evidence"] = records[start:end]
+	result["evidence"] = append([]recordRow{}, records[start:end]...)
+	if family == "" {
+		return result, nil
+	}
 	reachable := map[string]int{"captured": 0, "unknown": 0, "model": 0, "not-in-model": 0}
 	for _, record := range records {
 		reachable[record.Reachable]++
@@ -176,7 +272,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	result["reachable"] = reachable
 	result["skipped"] = nil
 	if counts := graph.Skipped[family]; counts != nil {
-		result["skipped"] = counts
+		result["skipped"] = stateCountsJSON(counts)
 		if counts.StateCoverage != nil && counts.ModelBound {
 			result["model"] = "bound"
 		}
@@ -188,4 +284,27 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	result["edges"] = edges[start:end]
 	result["observation_limits"] = designlib.ObservationLimits
 	return result, nil
+}
+
+// Keep persisted decimal strings backward compatible. IPC decodes generic
+// maps as float64, so only emit integers in the exact JSON safe range.
+func stateCountsJSON(counts *designlib.StateCounts) map[string]any {
+	raw, _ := json.Marshal(counts)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	for _, key := range []string{"raw", "infeasible", "not_planned"} {
+		if value, ok := out[key].(string); ok {
+			putCount(out, key, value)
+		}
+	}
+	return out
+}
+
+func putCount(out map[string]any, key, value string) {
+	if n, err := strconv.ParseUint(value, 10, 53); err == nil {
+		out[key] = n
+		return
+	}
+	delete(out, key)
+	out[key+"_decimal"] = value
 }

@@ -169,9 +169,8 @@ type orderedWitness struct {
 }
 
 func planStates(summary renderSummary, bindings map[string]*stateBinding) statePlan {
-	result, remaining := reserveStates(summary, bindings)
+	result, _ := reserveStates(summary, bindings)
 	for _, family := range result.families {
-		family.pairwise(&remaining)
 		family.timeLeft = 0
 		for _, example := range family.examples {
 			for _, state := range example.states {
@@ -223,6 +222,11 @@ func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (st
 		for _, bundle := range family.model {
 			family.admit(bundle, &remaining)
 		}
+	}
+	// Reserve all state checks before any outcome-dependent declaration
+	// experiments. A removal may only spend unused render slots.
+	for _, family := range result.families {
+		family.pairwise(&remaining)
 	}
 	return result, remaining
 }
@@ -287,8 +291,8 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 				native = false
 			}
 		}
-		disableable = append(disableable, native)
-		interactive = append(interactive, native || variant.Interactive || component.Kind == "link" || component.Kind == "button")
+		disableable = append(disableable, native && !variant.Inactive)
+		interactive = append(interactive, !variant.Inactive && (native || variant.Interactive || variant.Tag == "" && (component.Kind == "link" || component.Kind == "button")))
 		index := len(family.examples)
 		family.examples = append(family.examples, Bundle{label: variant.Label, example: identity, path: example.Path, style: variant.Style, baseline: variant.Baseline})
 		family.mandatory = append(family.mandatory, stateBundle{example: index, states: []renderState{{assignment: designlib.NewAssignment()}}})
@@ -325,13 +329,13 @@ func prepareFamily(component designlib.Component, extracted designlib.FamilyStat
 			family.rules[label] = false
 		}
 	}
-	ensureDomain(domains, keyboardID, "self", "keyboard-focus", "on")
-	ensureDomain(domains, forcedID, "media", "media", "active")
+	if slices.Contains(interactive, true) {
+		ensureDomain(domains, keyboardID, "self", "keyboard-focus", "on")
+		ensureDomain(domains, forcedID, "media", "media", "active")
+		ensureDomain(domains, ariaDisabledID, "self", "attr-value", "=true")
+	}
 	if slices.Contains(disableable, true) {
 		ensureDomain(domains, disabledID, "self", "pseudo", "on")
-	}
-	if slices.Contains(interactive, true) {
-		ensureDomain(domains, ariaDisabledID, "self", "attr-value", "=true")
 	}
 	if binding != nil {
 		for _, tuple := range binding.tuples {
@@ -492,19 +496,23 @@ func (family *familyPlan) probes(disableable, interactive []bool) {
 		add := func(states ...renderState) {
 			family.mandatory = append(family.mandatory, stateBundle{example: index, states: states})
 		}
-		add(base, probe(focus))
-		if disableable[index] {
-			add(base, probe(designlib.StateAssignment{ID: disabledID, Value: "on"}))
-		}
 		if interactive[index] {
+			add(base, probe(focus))
+			if disableable[index] {
+				add(base, probe(designlib.StateAssignment{ID: disabledID, Value: "on"}))
+			}
 			add(base, probe(designlib.StateAssignment{ID: ariaDisabledID, Value: "=true"}))
+			add(base, probe(focus), probe(forced), probe(focus, forced))
+		} else {
+			family.coverage.NotApplicable++
 		}
-		add(base, probe(focus), probe(forced), probe(focus, forced))
 		if family.binding != nil {
 			for _, tuple := range family.binding.tuples {
-				plain := family.synthetic("model", tuple, nil)
-				focused := family.synthetic("model", append(slices.Clone(tuple), focus), nil)
-				family.model = append(family.model, stateBundle{example: index, states: []renderState{plain, focused}})
+				states := []renderState{family.synthetic("model", tuple, nil)}
+				if interactive[index] {
+					states = append(states, family.synthetic("model", append(slices.Clone(tuple), focus), nil))
+				}
+				family.model = append(family.model, stateBundle{example: index, states: states})
 			}
 		}
 	}

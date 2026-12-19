@@ -51,10 +51,12 @@ type TextStyle struct {
 
 // Variant is one look of a component.
 type Variant struct {
-	Label   string   `json:"-"`
-	Classes []string `json:"-"`
+	Candidates map[string]bool `json:"-"`
+	Label      string          `json:"-"`
+	Classes    []string        `json:"-"`
 	// Only the current crawl can supply probe eligibility and a baseline.
 	Tag         string   `json:"-"`
+	Inactive    bool     `json:"-"`
 	Interactive bool     `json:"-"`
 	Baseline    string   `json:"-"`
 	FP          string   `json:"fp"`
@@ -663,7 +665,7 @@ func px(v string) float64 {
 
 func exampleVariant(page Page, component PageComponent) Variant {
 	return Variant{
-		Name: strings.Join(component.Modifiers, " · "), Label: component.Label, Classes: component.Classes, FP: component.FP, Tag: component.Tag, Interactive: component.Interactive, Baseline: component.Baseline,
+		Name: strings.Join(component.Modifiers, " · "), Label: component.Label, Classes: component.Classes, FP: component.FP, Tag: component.Tag, Interactive: component.Interactive, Inactive: component.Inactive, Baseline: component.Baseline,
 		Style: component.Style, State: component.State, States: component.States,
 		Example: Example{Route: page.Route, Path: page.Path, Sel: component.Sel},
 	}

@@ -132,8 +132,16 @@ func (family *familyPlan) pairwise(remaining *int) {
 				}
 			}
 			state := family.synthetic("pairwise", parts, paths)
-			if family.admit(stateBundle{states: []renderState{state}}, remaining) {
-				mark(row)
+			// The first example may already carry an exclusive modifier.
+			for index := range family.examples {
+				if family.admit(stateBundle{example: index, states: []renderState{state}}, remaining) {
+					mark(row)
+					break
+				}
+				if time.Now().After(deadline) {
+					family.coverage.PlanningCut = true
+					return
+				}
 			}
 		}
 	}

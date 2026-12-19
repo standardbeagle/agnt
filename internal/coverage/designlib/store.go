@@ -707,9 +707,23 @@ func (s *Store) RenderInputs() (StatesSummary, []Component) {
 	families := components(pages, nil)
 	examples := map[[2]string][]Variant{}
 	for _, page := range pages {
+		candidates := map[[3]string]map[string]bool{}
+		for _, v := range page.States.Variants {
+			for _, record := range v.Records {
+				for _, sel := range record.Eligible {
+					key := [3]string{v.Family, v.FP, sel}
+					if candidates[key] == nil {
+						candidates[key] = map[string]bool{}
+					}
+					candidates[key][record.Candidate] = true
+				}
+			}
+		}
 		for _, component := range page.Obs.Components {
 			key := [2]string{component.Family, component.FP}
-			examples[key] = append(examples[key], exampleVariant(page, component))
+			variant := exampleVariant(page, component)
+			variant.Candidates = candidates[[3]string{component.Family, component.FP, component.Sel}]
+			examples[key] = append(examples[key], variant)
 		}
 	}
 	for index, family := range families {

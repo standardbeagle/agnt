@@ -55,7 +55,7 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	require.Contains(t, string(html), "112.7 × 30.0")
 	require.Contains(t, string(html), "main.css:37")
 	require.Contains(t, string(html), `class="mx-issue"`)
-	require.Contains(t, string(html), `?matrix=01234567#record-4`)
+	require.Contains(t, string(html), `?matrix=01234567#`+graph.Evidence[3].StableID())
 	for _, mode := range []string{"fixed", "lost", "different label", "different viewport", "impure", "no delta", "invisible outline", "different assignment"} {
 		t.Run(mode, func(t *testing.T) {
 			current := NewStateGraph()
@@ -94,7 +94,7 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 				content, err := renderLibrary(sum, "demo", "nonce", buildMatrix(component, StatesSummary{}, current, url.Values{}))
 				require.NoError(t, err)
 				require.Contains(t, string(content), "Resolved since last crawl")
-				require.Contains(t, string(content), "#4 · Save (/)")
+				require.Contains(t, string(content), "#"+graph.Evidence[3].StableID()+" · Save (/)")
 			} else {
 				require.Equal(t, 3, r.Rechecked)
 			}
@@ -121,7 +121,8 @@ func TestStates_CoverageEvidenceAndReasons(t *testing.T) {
 	g.Add(e)
 	c := g.Total()
 	require.Equal(t, "3 planned · 0 pure · 2 impure · 1 not rendered", c.Breakdown())
-	require.Equal(t, "4 evidence records = 3 planned attempts + 1 captured observations", c.Records())
+	require.Equal(t, "4 evidence records = 3 planned attempts + 1 captured observation", c.Records())
+	require.Equal(t, "1 evidence record = 1 planned attempt + 0 captured observations", Coverage{Evidence: 1}.Records())
 	sum := &Summary{Pages: 1, Graph: g, Components: []Component{{Name: "Card", Family: e.Example.Family}}}
 	overview, err := RenderView(sum, "demo", "nonce")
 	require.NoError(t, err)
@@ -188,7 +189,7 @@ func TestStates_GraphSelectsFailingExample(t *testing.T) {
 		}
 	}
 	g.Report(id, g.Evidence, Finding{Kind: "rule_no_effect", Rule: ".btn:hover", Message: "Example", Contract: "Verified", Evidence: []int{2, 3}})
-	for _, tc := range []struct{ example, label string }{{"", "Export"}, {"1", "Save"}} {
+	for _, tc := range []struct{ example, label string }{{"", "Export"}, {g.Evidence[0].StableID(), "Save"}} {
 		view := buildMatrix(c, StatesSummary{}, g, url.Values{"example": {tc.example}})
 		require.Contains(t, view.Selected, tc.label)
 		require.Len(t, view.Transitions, 1)
@@ -237,4 +238,62 @@ func TestFinding_MissingAncestorRecheck(t *testing.T) {
 	require.False(t, g.passed(f, Evidence{}, e))
 	e.MatchedRules[0].At = nil
 	require.True(t, g.passed(f, Evidence{}, e))
+}
+
+func TestStates_EvidenceAddressesAndDiff(t *testing.T) {
+	a, b := graphEvidence(), graphEvidence("self.pseudo.hover=on")
+	id := b.StableID()
+	b.Example.BaseFP = "87654321"
+	require.Equal(t, id, b.StableID())
+	require.NotEqual(t, a.StableID(), id)
+	b.Env.Media = map[string]string{"forced-colors": "active"}
+	require.NotEqual(t, id, b.StableID())
+	for _, side := range []string{"top", "bottom", "left", "right", "block-start", "block-end", "inline-start", "inline-end"} {
+		key := "border-" + side + "-color"
+		a.Longhands[key] = "red"
+		b.Longhands[key] = "blue"
+	}
+	b.Longhands["color"] = "blue"
+	require.Equal(t, []string{"color   red → blue", "border-color   red → blue"}, styleChanges(a, b))
+	require.Len(t, Diff(a, b), 9)
+	b.Longhands["border-right-color"] = "black"
+	require.NotContains(t, CompactDiff(a, b), "border-color")
+}
+
+func TestFinding_NewlyCheckedAndVerificationExport(t *testing.T) {
+	old := NewStateGraph()
+	current := NewStateGraph()
+	base, hover := graphEvidence(), graphEvidence("self.pseudo.hover=on")
+	id := base.Example.Family
+	old.Add(base)
+	current.Add(base)
+	current.Add(hover)
+	current.Report(id, current.Evidence, Finding{Kind: "rule_no_effect", Rule: ".btn:hover", Message: "No change", Contract: "Measured", Evidence: []int{0, 1}})
+	current.comparePrevious(old)
+	finding := current.Findings[id][0]
+	require.Equal(t, "newly_checked", finding.Status)
+	current.Reviews[id] = []Review{{Kind: "no_visible_focus", ID: "oldfocus", Status: "resolved", Previous: 1, Rechecked: 1, Evidence: []int{1}}}
+	doc := string(DesignMD(&Summary{Graph: current, Pages: 1, Components: []Component{{Name: "Button", Family: id}}}, "Example"))
+	for _, s := range []string{"### Review", finding.ID, "#" + hover.StableID(), "oldfocus", "resolved since last crawl", "1 of 1 passed"} {
+		require.Contains(t, doc, s)
+	}
+}
+
+func TestStates_MatrixVerdictAndLegend(t *testing.T) {
+	g := NewStateGraph()
+	e := graphEvidence()
+	id := e.Example.Family
+	g.Add(e)
+	g.Skipped[id].StateCoverage = &StateCoverage{Raw: "12", NotPlanned: "8", Infeasible: "3", Examples: 1}
+	g.Report(id, g.Evidence, Finding{Kind: "no_visible_focus", Message: "No ring", Contract: "Test", Evidence: []int{0}})
+	component := Component{Family: id, Name: "Button", Variants: []Variant{{FP: e.Example.BaseFP, Name: "btn--ghost · btn--sm"}}}
+	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
+	require.NoError(t, err)
+	doc := string(html)
+	for _, s := range []string{"1 high · 0 review", "1 check,", "1 of 9 possible states checked (budget 64 per component)", "Variant × state", "id=\"findings\"", "How we counted", CoverageGloss, "Node detail"} {
+		_, rest, ok := strings.Cut(doc, s)
+		require.True(t, ok, s)
+		doc = rest
+	}
+	require.Contains(t, string(html), `class="mx-variant">btn--ghost · btn--sm`)
 }

@@ -13,18 +13,19 @@ import (
 
 // Counts come from the planner, including refusals before a measurement.
 // Legacy graphs can also count omitted attempts without an evidence row.
-const CoverageGloss = "Planned checks are pure if isolated, impure if other changes interfered, or not rendered if the check could not run to completion."
+const CoverageGloss = "Planned checks are the states selected for testing. Pure means isolated, impure means other changes interfered, and not rendered means the check did not finish. Captured observations come from the page crawl and are counted separately."
 
 type Coverage struct {
-	Planned     int            `json:"planned"`
-	Pure        int            `json:"pure"`
-	Impure      int            `json:"impure"`
-	NotRendered int            `json:"not_rendered"`
-	Captured    int            `json:"captured"`
-	Evidence    int            `json:"evidence_records"`
-	Findings    int            `json:"findings"`
-	Reasons     map[string]int `json:"reasons,omitempty"`
-	NoPlan      string         `json:"no_plan,omitempty"`
+	NotApplicable int            `json:"interactive_not_applicable,omitempty"`
+	Planned       int            `json:"planned"`
+	Pure          int            `json:"pure"`
+	Impure        int            `json:"impure"`
+	NotRendered   int            `json:"not_rendered"`
+	Captured      int            `json:"captured"`
+	Evidence      int            `json:"evidence_records"`
+	Findings      int            `json:"findings"`
+	Reasons       map[string]int `json:"reasons,omitempty"`
+	NoPlan        string         `json:"no_plan,omitempty"`
 }
 
 func (g *StateGraph) Coverage(family string) Coverage {
@@ -35,6 +36,9 @@ func (g *StateGraph) Coverage(family string) Coverage {
 	for id, n := range g.Skipped {
 		if family != "" && family != id {
 			continue
+		}
+		if n.StateCoverage != nil {
+			c.NotApplicable += n.NotApplicable
 		}
 		c.Planned += n.Planned
 		c.Captured += n.Captured
@@ -76,8 +80,18 @@ func (c Coverage) Gloss() string { return CoverageGloss }
 func (c Coverage) Breakdown() string {
 	return fmt.Sprintf("%d planned · %d pure · %d impure · %d not rendered", c.Planned, c.Pure, c.Impure, c.NotRendered)
 }
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 func (c Coverage) Records() string {
-	return fmt.Sprintf("%d evidence records = %d planned attempts + %d captured observations", c.Evidence, c.Evidence-c.Captured, c.Captured)
+	attempts := c.Evidence - c.Captured
+	return fmt.Sprintf("%d evidence %s = %d planned %s + %d captured %s",
+		c.Evidence, plural(c.Evidence, "record", "records"), attempts, plural(attempts, "attempt", "attempts"),
+		c.Captured, plural(c.Captured, "observation", "observations"))
 }
 func (c Coverage) ReasonsText() string {
 	if c.Planned == 0 {
@@ -140,7 +154,10 @@ func stableID(parts ...string) string {
 
 func (e Evidence) StableID() string {
 	x := e.Example
-	return stableID(x.Family, x.Persona, x.Fixture, x.Route, x.Selector, e.Label, e.Origin, e.Assignment.Canonical())
+	env, _ := json.Marshal(e.Env)
+	// Keep the same address across style changes and reordering. A style
+	// fingerprint is a result, not part of the identity of an example.
+	return "e" + stableID(x.Family, x.Persona, x.Fixture, x.Route, x.Selector, e.Label, e.Origin, e.Assignment.Canonical(), string(env))[:12]
 }
 
 func (c Component) VariantName(e Evidence) string {
@@ -274,10 +291,6 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 					continue
 				}
 				e := records[j]
-				oldEnv := prior[i].Env
-				if oldEnv.ViewportW != e.Env.ViewportW || oldEnv.Touch != e.Env.Touch || !maps.Equal(oldEnv.Media, e.Env.Media) {
-					continue
-				}
 				if g.passed(f, bases[e.Example], e) {
 					r.Rechecked++
 					r.Evidence = append(r.Evidence, j)
@@ -289,10 +302,24 @@ func (g *StateGraph) comparePrevious(previous *StateGraph) {
 			g.Reviews[family] = append(g.Reviews[family], r)
 		}
 	}
-	for _, list := range g.Findings {
+	for family, list := range g.Findings {
+		prior, _ := previous.FamilyEvidence(family)
+		measured := map[string]bool{}
+		for _, e := range prior {
+			if e.Render == "pure" {
+				measured[e.StableID()] = true
+			}
+		}
+		records, _ := g.FamilyEvidence(family)
 		for i := range list {
 			if list[i].Status == "" {
 				list[i].Status = "new"
+				for _, j := range list[i].targets(records) {
+					if !measured[records[j].StableID()] {
+						list[i].Status = "newly_checked"
+						break
+					}
+				}
 			}
 		}
 	}
@@ -326,4 +353,56 @@ func StatesJSON(result map[string]any) ([]byte, error) {
 		data = append(data, raw...)
 	}
 	return append(data, '}'), nil
+}
+
+func ValidateStateFilters(status string, ids []string) error {
+	if status != "" && status != "pure" && status != "impure" && status != "not_rendered" {
+		return fmt.Errorf("status must be pure, impure or not_rendered")
+	}
+	if len(ids) > 2*MaxEvidence {
+		return fmt.Errorf("too many evidence_ids")
+	}
+	for _, id := range ids {
+		if id == "" || len(id) > 64 {
+			return fmt.Errorf("invalid evidence ID")
+		}
+	}
+	return nil
+}
+
+func EvidenceIDs(records []Evidence, indices []int) []string {
+	ids := make([]string, len(indices))
+	for n, i := range indices {
+		ids[n] = records[i].StableID()
+	}
+	return ids
+}
+
+// CompactDiff groups only equivalent changes. The complete longhands
+// remain available for attribution and full-detail measurements.
+func CompactDiff(base, e Evidence) map[string]Change {
+	changes := Diff(base, e)
+	for _, part := range []string{"color", "width", "style"} {
+		var keys []string
+		for _, side := range []string{"top", "right", "bottom", "left", "inline-start", "inline-end", "block-start", "block-end"} {
+			key := "border-" + side + "-" + part
+			if _, ok := changes[key]; ok {
+				keys = append(keys, key)
+			}
+		}
+		// Two changed physical sides can have four entries with aliases.
+		// Only use a shorthand when every physical side actually changed.
+		if !slices.Contains(keys, "border-top-"+part) || !slices.Contains(keys, "border-right-"+part) || !slices.Contains(keys, "border-bottom-"+part) || !slices.Contains(keys, "border-left-"+part) {
+			continue
+		}
+		change := changes[keys[0]]
+		if slices.ContainsFunc(keys, func(k string) bool { return changes[k] != change }) {
+			continue
+		}
+		for _, key := range keys {
+			delete(changes, key)
+		}
+		changes["border-"+part] = change
+	}
+	return changes
 }

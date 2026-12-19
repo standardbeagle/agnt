@@ -307,15 +307,15 @@ The planner schedules **evidence bundles**. A bundle is the set of renders on on
 
 **Budget.** At most 64 renders per family and 600 per crawl. Bundles count by renders, removal experiments and forced-colour renders included.
 - **Allocation is deterministic.** Families are ordered by the number of their mandatory bundles (base, rule witness, probes), descending, with ties broken by family fingerprint. Each family gets min(its mandatory count, 64) while the crawl total allows. When the crawl total runs out, the remaining families get **zero** and are named in the report.
-- **Inside a family, the order is:**
-  1. base;
-  2. probes;
-  3. rule witnesses: `high` first, interactive pseudo-classes first, then by rule source order;
-  4. model tuples;
-  5. removal experiments for findings already indicated;
-  6. pairwise.
+- **Inside a family**, reserve work in this order.
+  1. Base
+  2. Applicable probes
+  3. Rule witnesses ordered by confidence, interactivity and source order
+  4. Model tuples
+  5. Pairwise rows
+  6. Removal experiments using remaining capacity
 
-  A bundle is all or nothing: a bundle that doesn't fit is skipped whole, not rendered in part.
+  Skip a whole bundle when it cannot fit.
 
 **The skipped report, per family.** It is exact for the supported constraint forms (attribute dimensions and declared or model groups, all disjoint):
 
@@ -344,22 +344,22 @@ agnt sets no `pointer-events` of its own. Pointer states are never inferred to b
 
 **S3 decisions (2026-12-18)**
 
-- Rendering stays opt-in. The planner renders each current variant’s example in fingerprint order, using the first eligible route and selector. Each gets a base, probes and its rule witnesses. Additional routes for the same variant contribute captures with their own identities, without spending the family budget on repeated probes. Native form controls get the disabled pseudo-class. Interactive roles and links, including links styled as buttons, get the ARIA probe. Only the disposable context decides Tab reachability. Source order uses the first occurrence of each S1 rule key across sorted routes. The last part of a conjunction is the last structured assignment in S1’s canonical order.
+- Rendering stays opt-in. The planner renders each current variant’s example in fingerprint order, using the first eligible route and selector. Each gets a base and rule witnesses. Interactive probes apply only to interactive or focusable examples. Additional routes for the same variant contribute captures with their own identities, without spending the family budget on repeated probes. Native form controls get the disabled pseudo-class. Interactive roles and links, including links styled as buttons, get the ARIA probe. Only the disposable context decides Tab reachability. Source order uses the first occurrence of each S1 rule key across sorted routes. The last part of a conjunction is the last structured assignment in S1’s canonical order.
 - Rank families by mandatory bundle count, reserve the distinct renders for complete mandatory bundles across the crawl, then spend the remaining capacity on optional bundles in family order. Count assignments per example. A shared probe or partner can also carry a witness. Further selectors are visible in matched rules. A bundle that cannot fit stays outside planned. A scheduled record that cannot fit storage counts under budget. Families without any remaining allocation appear in `beyond_budget`.
 - The planner reports invalid provenance detected before scheduling in `invalid_witnesses`. Eligible witnesses omitted by admission constraints or planning deadlines count in `unplanned_witnesses`. A truncated rule can share an assignment with a valid rule. Count the invalid witness separately so the same assignment is charged only once. Existing S2 reports retain `not_rendered.invalid witness` for omitted records.
-- The domain product includes the number of eligible examples. Each axis starts with `base`, meaning leave the example unchanged. This occupies the ordinary off, absent or default slot unless a witness or tuple explicitly requires that value. In that case a separate intervention can turn a naturally present class off or remove an attribute. The disjoint group count allows zero or one member on. Raw, infeasible and not planned are decimal strings. Both accounting identities are checked before publication and on load.
+- The domain product includes the number of eligible examples. Each axis starts with `base`, meaning leave the example unchanged. This occupies the ordinary off, absent or default slot unless a witness or tuple explicitly requires that value. In that case a separate intervention can turn a naturally present class off or remove an attribute. The disjoint group count allows zero or one member on. The store uses decimal strings for raw, infeasible and unplanned counts. MCP emits numbers through 2⁵³−1 and a `*_decimal` string above that. Both accounting identities are checked before publication and on load.
 - Pair coverage counts scheduled feasible value pairs on the independent S1 dimensions, including base values. Probe-only and capture-only axes, tuple-bound axes and containers requiring matched-rule confirmation are outside this array. Start with the pairs already scheduled, then seed a row with an uncovered pair and greedily add compatible values. Stop at the render limit or 2,000 candidate rows. Opposite pseudo-classes on one anchor are never scheduled together.
 - No model is bound until C2. The binding hook takes complete tuples and per-dimension exhaustiveness. When rendering is off, Matrix and MCP read existing hover and focus styles without publishing a graph. A crawl capture keeps its legacy style and explicitly unknown axes, with no synthetic longhands or screenshot. Captures have their own storage ceiling of 64 per family and 600 per crawl. They cost zero renders and are counted separately. Only measured records participate in edges.
-- The Matrix uses server-rendered links, native disclosures and an HTML adjacency list. The proxy retains the trusted-caller check and script-free CSP. Both Matrix and MCP use the same stable family-local evidence indices before pagination. S4 owns finding badges and removal experiments.
+- The Matrix uses server-rendered links, native disclosures and an HTML adjacency list. The proxy retains the trusted-caller check and script-free CSP. Matrix, DESIGN.md and MCP share evidence IDs derived from the example, assignment, origin and environment. S4 owns finding badges and removal experiments.
 
 ## 5. Where it appears
 
-- **Design library component page: Matrix tab.** It lists the family's dimensions as filter chips. Multi-valued dimensions show their values as chips. The main table has one row per evidence record, with columns for its non-base dimension values, a screenshot, and finding badges.
-  - **Compare view:** pick two dimensions to get a grid of their values, showing the base example in each cell.
-  - **Graph view:** uses the crawl's Mermaid renderer (crawl spec §6). Above 40 nodes it collapses to one node per dimension value.
-  - **Node detail:** clicking a record shows its matched rules, its longhand diff from base, its reachability evidence and its findings.
-- **MCP:** `design_library {action: "states", family, offset, limit}` returns dimensions, evidence, edges, findings and the skipped report, paged like the other design-library lists.
-- **`DESIGN.md`:** a per-component **States** section.
+- **Matrix.** Start with severity totals and modeled coverage, then compare variants by state. Highlight affected cells and link to the underlying evidence. Finding cards precede the detailed accounting.
+  - **Compare.** Choose two dimensions for the base example.
+  - **Graph.** Show transitions between measurements on the same example, retaining environmental conditions.
+  - **Node detail.** Show the element label, reachability, matched rules, grouped changes and findings. Keep full selectors available on demand.
+- **MCP.** `design_library {action: "states"}` returns paged findings across families. Select by family, finding ID, evidence IDs or render status. Use full detail to read the measured longhands.
+- **DESIGN.md.** The States section groups findings by severity and preserves verification results, IDs and per-component coverage.
 - **Editor live preview.** This is user-initiated and in the user's own browser. Opening a record applies its class and attribute values to the selected element as an ordinary edit, through the existing Attach and undo machinery, and selects the matching existing scope (`:hover`, `:focus-visible`, `:active`, or a breakpoint). Pseudo and context states the live page can't show are displayed as agnt's screenshot, labelled "rendered by agnt in a test browser". The editor never forces state beyond what it already does today.
 
 ## 6. Findings: one evidence contract per kind
@@ -375,7 +375,7 @@ Every finding records its evidence records and its contract.
   - It is never called dead, and never called a defect.
 - **No match on the tested examples.**
   - **Contract:** the rule's witness was `not_rendered: needs ancestor|sibling|container <x>` on every example of the family that was tested.
-  - **Wording:** "`.card .btn:hover` didn't match on the 12 tested examples: none has a `.card` ancestor. 3 examples on other pages were not tested." It names the tested and untested examples. It makes no claim about pages that weren't crawled.
+  - **Wording**. "`.card .btn:hover` matched none of the tested examples. None was inside `.card`." List untested examples only when they carry the subject classes and match the static context. Check intended placement before suggesting a CSS change.
 - **Unused here.** The rule matched in its witness, but no capture shows that assignment. This is counted only.
 
 ### 6.2 States without a look
@@ -393,8 +393,8 @@ Every finding records its evidence records and its contract.
   - **Contract:** in the probe pair base ↔ disabled, no difference in colour, background, opacity, filter, cursor or text-decoration, and no pixel differs.
   - Worded as possibly deliberate.
 - **A rule with no visible effect.**
-  - **Contract:** in the rule-witness pair, the selector matched in the witness and not in its partner, and neither the tracked longhands nor the pixel clusters differ.
-  - **Wording:** "`.btn--primary:hover` matches but nothing you can see changes."
+  - **Contract**. Every measured match must have a comparison where the selector stops matching when the last condition is removed. Tracked longhands and stable pixels must agree across each pair.
+  - **Wording**. "`.btn--primary:hover` had no measured effect on any tested variant."
 
 ### 6.3 Declarations without effect
 
@@ -402,7 +402,7 @@ Every finding records its evidence records and its contract.
   - **No change** in tracked longhands or pixels: that declaration had **no measured effect in this state**, on the tracked longhands and the padded rect. Descendants, untracked properties, frozen animations and painting outside the rect are not measured, and the report says so.
   - **A change:** it is effective, and nothing is reported.
 - This acts on the real element, so custom properties, `em` units, `var()` and structural selectors all resolve as they really do. No scratch element is used.
-- **Wording:** "In state `hover`, `.btn:hover`'s `background-color` had no measured effect." No winning rule is named. Other matched rules that set the same property are listed as "also set by", unranked.
+- Report only when removal succeeds without a measured change on every measured match. A local override cannot establish redundancy across variants. The report names the winning rule on the representative example when known and ranks `also_set_by` by cascade.
 - Experiments are budgeted (§ 4) and run only where § 6.2's "a rule with no visible effect", or a partial-effect check, points to them.
 
 ### 6.4 Accessibility per state
@@ -417,7 +417,7 @@ Every finding records its evidence records and its contract.
     - no positioned element from outside the ancestor path overlapping the text rect (from `DOM.getNodeForLocation` at the text rect's corners and centre).
   - **Thresholds:** 4.5:1, or 3:1 for large text.
   - A finding is made only when **base passes and the state fails**. Undetermined cases are counted.
-- **Target size** (a warning). The rect is below 24×24 CSS px in a state where base meets it. Worded "check WCAG 2.5.8's spacing and inline exceptions".
+- **Target size** (a warning). The interactive border box is below 24×24 CSS px at rest or falls below it in a measured state. Prefer an original example carrying the classes. Label a simulated fallback. Worded "check WCAG 2.5.8's spacing and inline exceptions".
 - **Forced colours.**
   - **Contract:** the four-render probe bundle shows the pair differing in normal mode, while the same pair under `forced-colors: active` shows no longhand or pixel-cluster difference.
   - **Wording:** "can't be told apart in forced-colours mode (emulated)".
@@ -429,15 +429,15 @@ Every finding records its evidence records and its contract.
 **S4 decisions (2026-12-18)**
 
 - Report only findings whose contracts hold. Omit weaker candidates. Use the S1 confidence of the rule itself for selector claims and the confidence of every changed axis for other states. The four independent probes remain eligible. No capture supplies invented pixels or longhands. C2 still supplies no binding. A proof over a fake exhaustive binding needs no render and records the required tuple with an empty evidence list. A contradictory capture takes precedence.
-- Finding indices are family-local and zero-based before filters and paging. Identical findings within a family share a message and retain the supporting evidence. Matrix labels start at one. Bound findings to 128 per family and 16 KiB apiece. Count omissions. The summary records state counts after computing page completeness. A finding by itself does not make the crawl partial.
-- Test one representative per variant as in S3. Name the other retained route and variant representatives in the no-match message. A missing relation can otherwise erase the very witness that diagnoses it. For a class-only subject with an observed local class, retain the stable relation as a prerequisite when the full candidate is absent. Confirm its absence in the disposable page. On a shared assignment a rule can have a witness refusal alongside another rule’s pure measurement. A different refusal or a successful test prevents a no-match claim. Compare partner and witness selectors using the same CSSOM spelling. Count unused-here once per rule when no capture shows the required assignment.
+- Stored findings use family-local offsets internally. Identical findings within a family share a message and retain the supporting evidence. Public findings and edges reference stable IDs. Bound findings to 128 per family and 16 KiB apiece. Count omissions. The summary records state counts after computing page completeness. A finding by itself does not make the crawl partial.
+- Test one representative per variant as in S3. Name untested representatives only when the original subject classes and static relationship match. A missing relation can otherwise erase the very witness that diagnoses it. For a class-only subject with an observed local class, retain the stable relation as a prerequisite when the full candidate is absent. Confirm its absence in the disposable page. On a shared assignment a rule can have a witness refusal alongside another rule’s pure measurement. A different refusal or a successful test prevents a no-match claim. Compare partner and witness selectors using the same CSSOM spelling. Count unused-here once per rule when no capture shows the required assignment.
 - Read findings data on both measurement passes. Use the S2 repeat check, identical padded rectangles and a strict channel delta above 8/255. Treat even one changed pixel as a change for cluster checks. Retain transient images for one example so the comparison works with screenshots disabled. For keyboard focus compare digests of the tracked properties on intersecting composed ancestors. The native and ARIA probes are independent. Only an enabled base can support the warning.
-- Reserve mandatory and model work before optional work. Read the partner before the witness and spend remaining family and crawl capacity on indicated removals before pairwise rows. The raw product and planned identities count distinct assignments. Charge an experiment separately under `checks.removals` on the same budget. The witness stores the outcome. A partial-effect candidate has an unchanged tracked property or unchanged tracked parts of a shorthand. Match a unique editable style and validate the exact UTF-16 declaration range. Blank that range preserving line breaks and columns, verify the CDP result, read twice, restore and verify the source before the normal CSSOM barrier. Allow one inspector change for the edited sheet per write. Refuse ambiguous sources and count failed experiments. No cascade order is inferred.
+- Reserve mandatory and model work before optional work. Reserve pairwise rows before removal experiments. Read the partner before the witness and spend remaining family and crawl capacity on indicated removals. The raw product and planned identities count distinct assignments. Charge an experiment separately under `checks.removals` on the same budget. The witness stores the outcome. A partial-effect candidate has an unchanged tracked property or unchanged tracked parts of a shorthand. Match a unique editable style and validate the exact UTF-16 declaration range. Blank that range preserving line breaks and columns, verify the CDP result, read twice, restore and verify the source before the normal CSSOM barrier. Allow one inspector change for the edited sheet per write. Refuse ambiguous sources and count failed experiments. Report the author cascade for competing declarations, including layer order and its reversal for important declarations.
 - Compare unrounded WCAG ratios. Large text starts at 24 CSS px or 14 pt at weight 700 or higher. Measure direct single-line text. Unsupported colour spaces, nested or multiple text runs, uncertain coverage and generated backgrounds or borders without a reliable nonintersection proof are undetermined. Sample the text corners and centre through the proxy frame with pointer-transparent hits included. A target uses the measured interactive border box. Forced colours require four pure captures and readback of the active media feature.
 - State-only drift uses the library’s same-role colour distance and size, radius and spacing thresholds. Exclude base values and recognised custom properties, including those unused in the base token tables. A synthetic intervention cannot become a system anchor.
-- A selector-wide no-effect claim requires that no other comparable witness pair for that selector shows a change. When the same selector matches a failed keyboard-focus probe, prefer the missing-focus finding over a no-effect warning for the focus reset. The Matrix retains the individual measurements and removal results.
+- A selector-wide no-effect claim needs unchanged pairs for every measured match. Declaration claims require a successful unchanged removal on every measured match. When the same selector matches a failed keyboard-focus probe, prefer the missing-focus finding over a no-effect warning for the focus reset. The Matrix retains the individual measurements and removal results.
 - A forced class plus an interaction can reproduce an interaction on an existing variant. Group these contrast failures when both paints, thresholds and newly matched selectors agree. Keep the original base, the class-only partner and the failing state in the evidence.
-- Kiln declares exclusive button styles, sizes and badge statuses in its approved project config. Its three findings are missing keyboard focus, ghost hover contrast and a card link selector with no match on the tested example. Replacing the focus rule merges its witness with the existing keyboard probe and frees budget for other states.
+- Kiln declares exclusive button styles, sizes and badge statuses in its approved project config. Its three findings are missing keyboard focus, ghost hover contrast and a card link selector with no match on the tested example. Replacing the focus rule shares the keyboard probe. Pairwise coverage uses the freed capacity before any removal experiments.
 
 ## 7. Tie-in to the crawl and the coverage map
 

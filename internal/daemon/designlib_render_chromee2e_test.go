@@ -44,11 +44,15 @@ type renderFixture struct {
 
 func renderProxy(t *testing.T, backend *httptest.Server) renderFixture {
 	t.Helper()
+	return renderProxyIn(t, backend, t.TempDir())
+}
+func renderProxyIn(t *testing.T, backend *httptest.Server, project string) renderFixture {
+	t.Helper()
 	designSkipIfNoBrowser(t)
 	var allowed atomic.Bool
 	allowed.Store(true)
 	d, c := designDaemon(t, &allowed, &allowed)
-	dir := normalizePath(t.TempDir())
+	dir := normalizePath(project)
 	attachProjectSession(t, c, dir)
 	_, err := c.ProxyStart("render", backend.URL, 0, 0, dir)
 	require.NoError(t, err)

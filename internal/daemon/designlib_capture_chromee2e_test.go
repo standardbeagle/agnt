@@ -25,7 +25,9 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	}
 	require.NoError(t, os.MkdirAll(filepath.Join(out, "viewport"), 0755))
 	f, fixed := kilnSite(t)
+	started := time.Now()
 	g := f.crawlQuery(t, designQuery{})
+	t.Logf("Kiln crawl %d pages, %s in %s", f.store.Summary().Pages, g.StateGap(), time.Since(started))
 	require.Equal(t, 3, f.store.Summary().Pages)
 	var family string
 	for id, list := range g.Findings {
@@ -56,9 +58,9 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 			primary = c.Variants[0].FP
 		}
 	}
-	for i, e := range records {
+	for _, e := range records {
 		if e.Example.BaseFP == primary && e.Render == "pure" && len(e.Assignment) == 1 && e.Assignment.Value(keyboardID) == "on" && kilnMatches(e, ".btn:focus") {
-			detail = fmt.Sprintf("#record-%d", i+1)
+			detail = "#" + e.StableID()
 			break
 		}
 	}
@@ -85,6 +87,11 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	data, err = designlib.StatesJSON(after)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(out, "11-states-after-fix.json"), data, 0644))
+	_, err = f.client.DesignLibrary("EXPORT", scope, map[string]any{"name": "Kiln"})
+	require.NoError(t, err)
+	md, err = os.ReadFile(filepath.Join(f.dir, "DESIGN.md"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out, "13-DESIGN-after-fix.md"), md, 0644))
 	captureKiln(t, f.base+designlib.ViewPath, out, family, "")
 	checkKilnKinds(t, repaired, true)
 	require.Len(t, repaired.Reviews[family], 1)
@@ -158,12 +165,30 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}}))
 	for _, width := range []int64{1440, 390} {
 		var fits bool
+		var contrast float64
 		var frame []byte
 		run(chromedp.EmulateViewport(width, 900), chromedp.Evaluate(`window.scrollTo(0,0)`, nil),
 			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
-      document.querySelector("#records img").getBoundingClientRect().width >= 160 &&
-      matchMedia("(prefers-color-scheme: dark)").matches`, &fits), chromedp.CaptureScreenshot(&frame))
+      Math.abs(document.querySelector("#records img").getBoundingClientRect().width - document.querySelector("#records img").naturalWidth)<1 &&
+      matchMedia("(prefers-color-scheme: dark)").matches`, &fits),
+			chromedp.Evaluate(`(()=>{
+ const luminance = color => {
+   const [r,g,b] = color.match(/[0-9.]+/g).map(v => {
+     const c = Number(v)/255;
+     return c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+   });
+   return .2126*r+.7152*g+.0722*b;
+ };
+ return Math.min(...[...document.querySelectorAll('#matrix a, #matrix summary')].filter(a => a.getClientRects().length).map(a=>{
+   let bg = a;
+   while(bg.parentElement && getComputedStyle(bg).backgroundColor==='rgba(0, 0, 0, 0)') bg=bg.parentElement;
+   const x=luminance(getComputedStyle(a).color), y=luminance(getComputedStyle(bg).backgroundColor);
+   return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+ }));
+ })()`, &contrast), chromedp.CaptureScreenshot(&frame))
 		require.NoError(t, os.WriteFile(filepath.Join(out, "viewport", fmt.Sprintf("dark-%d.png", width)), frame, 0644))
 		require.True(t, fits, "Matrix layout at %d pixels", width)
+		t.Logf("Dark Matrix minimum link contrast at %dpx: %.2f:1", width, contrast)
+		require.GreaterOrEqual(t, contrast, 4.5)
 	}
 }

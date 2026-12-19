@@ -24,7 +24,7 @@ h1{margin:0;font-size:28px}
 .btn--sm{padding:6px 10px;font-size:13px}
 .btn--lg{padding:12px 22px;font-size:16px}
 .btn:disabled,.btn[aria-disabled=true],.toggle:disabled,.toggle[aria-disabled=true],.nav__link[aria-disabled=true]{opacity:.45;cursor:not-allowed}
-.btn--link{background:none;color:var(--brand);padding:0;border:0}
+.btn--link{background:none;color:var(--brand);padding:4px 0;border:0}
 .btn--link:hover{background:none;color:var(--brand-dark)}
 .card .btn--link:hover{text-decoration:underline}
 
@@ -39,8 +39,8 @@ h1{margin:0;font-size:28px}
 .badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:#eef0ff;color:var(--brand)}
 .badge--ok{background:#ecfdf3;color:var(--ok)}
 .badge--warn{background:#fffaeb;color:#93370d}
-.toggle{width:40px;height:22px;border-radius:999px;border:0;background:#cfd5df;position:relative;cursor:pointer}
-.toggle::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.toggle{width:42px;height:24px;border-radius:999px;border:0;background:#cfd5df;position:relative;cursor:pointer}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
 .toggle[aria-checked=true]{background:var(--brand)}
 .toggle[aria-checked=true]::after{left:21px}
 .toggle:focus-visible{outline:2px solid var(--brand);outline-offset:2px}

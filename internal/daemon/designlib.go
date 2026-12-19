@@ -122,21 +122,24 @@ const designLibGate = "the design library is part of agnt Pro (component_extract
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
 
 type designQuery struct {
-	ProxyID   string   `json:"proxy_id"`
-	Start     []string `json:"start"`
-	MaxPages  int      `json:"max_pages"`
-	MaxDepth  int      `json:"max_depth"`
-	TimeoutS  int      `json:"timeout_seconds"`
-	States    *bool    `json:"states"`
-	NoShots   bool     `json:"no_shots"`
-	Section   string   `json:"section"`
-	Detail    string   `json:"detail"`
-	Family    string   `json:"family"`
-	Offset    int      `json:"offset"`
-	Limit     int      `json:"limit"`
-	Name      string   `json:"name"`
-	Path      string   `json:"path"`
-	Overwrite bool     `json:"overwrite"`
+	EvidenceIDs []string `json:"evidence_ids"`
+	Finding     string   `json:"finding"`
+	Status      string   `json:"status"`
+	ProxyID     string   `json:"proxy_id"`
+	Start       []string `json:"start"`
+	MaxPages    int      `json:"max_pages"`
+	MaxDepth    int      `json:"max_depth"`
+	TimeoutS    int      `json:"timeout_seconds"`
+	States      *bool    `json:"states"`
+	NoShots     bool     `json:"no_shots"`
+	Section     string   `json:"section"`
+	Detail      string   `json:"detail"`
+	Family      string   `json:"family"`
+	Offset      int      `json:"offset"`
+	Limit       int      `json:"limit"`
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	Overwrite   bool     `json:"overwrite"`
 }
 
 func (d *Daemon) hubHandleDesignLib(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
@@ -933,7 +936,16 @@ func (v *designVisitor) readStates(ctx context.Context, obs *designlib.PageObs) 
 			}
 			if node, err := dom.DescribeNode().WithNodeID(id).WithDepth(1).Do(ctx); err == nil && node != nil {
 				c.Tag = strings.ToLower(node.LocalName)
-				c.Interactive = interactiveRole(node.AttributeValue("role"))
+				has := func(name string) bool {
+					for i := 0; i < len(node.Attributes); i += 2 {
+						if node.Attributes[i] == name {
+							return true
+						}
+					}
+					return false
+				}
+				c.Inactive = has("inert") || has("hidden") || has("disabled") && (c.Tag == "button" || c.Tag == "input" || c.Tag == "select" || c.Tag == "textarea")
+				c.Interactive = interactiveRole(node.AttributeValue("role")) || has("tabindex") || c.Tag == "a" && has("href") || c.Tag == "summary" || has("contenteditable") && node.AttributeValue("contenteditable") != "false"
 				c.Classes = strings.Fields(designlib.StateText(node.AttributeValue("class"), 1024))
 				// Retain only short direct control labels during opt-in rendering.
 				if (c.Tag == "button" || c.Tag == "a") && !slices.Contains(node.Attributes, "contenteditable") {

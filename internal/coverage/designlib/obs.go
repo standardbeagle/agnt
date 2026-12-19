@@ -88,6 +88,7 @@ type PageComponent struct {
 	Classes   []string `json:"-"`
 	// Only the current crawl can supply probe eligibility and a baseline.
 	Tag         string           `json:"-"`
+	Inactive    bool             `json:"-"`
 	Interactive bool             `json:"-"`
 	Baseline    string           `json:"-"`
 	FP          string           `json:"fp"`     // variant fingerprint: structure + style

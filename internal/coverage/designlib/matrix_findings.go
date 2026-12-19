@@ -35,13 +35,17 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 		uses[v.FP] = v.Uses
 	}
 	for _, i := range f.Evidence {
-		link := matrixLink{Label: fmt.Sprintf("#%d", i+1), Href: fmt.Sprintf("?matrix=%s#record-%d", id, i+1)}
+		ref := records[i].StableID()
+		link := matrixLink{Label: "#" + ref, Href: fmt.Sprintf("?matrix=%s#%s", id, ref)}
 		card.Links = append(card.Links, link)
 		e := records[i]
 		if f.Kind == "contrast" && (e.Measurement == nil || e.Measurement.Ratio == 0 || e.Measurement.Ratio >= e.Measurement.Threshold) {
 			continue
 		}
 		if f.Kind == "forced_colours" && (e.Assignment.Value("media.forced-colors") != "active" || e.Assignment.Value("self.keyboard-focus") != "on") {
+			continue
+		}
+		if f.Kind == "target_size" && (e.Measurement == nil || e.Measurement.Height >= 24 && e.Measurement.Width >= 24) {
 			continue
 		}
 		if f.Kind == "no_visible_focus" && len(e.Assignment) == 0 {
@@ -90,25 +94,12 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 		card.Description = "No change was visible around the control. Check for a scripted indicator or one outside the preview."
 	case "no_match":
 		card.Title = "Selector didn’t match"
-		card.Description = fmt.Sprintf("No match on %d tested examples. Other examples may differ.", len(f.Evidence))
-		if len(f.Evidence) == 1 {
-			card.Description = "No match on the one tested example. Other examples may differ."
-		}
-		if selected >= 0 && len(f.Evidence) == 1 {
-			reason := records[selected].Render
-			if m != nil && len(m.Missing) == 1 {
-				reason = m.Missing[0]
-			}
-			if ancestor, ok := strings.CutPrefix(reason, "not_rendered: needs ancestor "); ok {
-				card.Description = fmt.Sprintf("The one tested example has no %s ancestor. Other examples may differ.", ancestor)
-			}
-		}
 	case "forced_colours":
 		card.Severity, card.Title = "High", "Focus disappears in forced colours"
 	case "disabled_looks_enabled":
 		card.Title = "Disabled control looks enabled"
 	case "target_size":
-		card.Title = "Target falls below 24 × 24 CSS pixels"
+		card.Title = "Target is smaller than 24 × 24 CSS pixels"
 	case "rule_no_effect":
 		card.Title = "Rule made no visible change"
 	case "declaration_no_effect":

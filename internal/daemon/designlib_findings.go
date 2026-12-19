@@ -50,26 +50,18 @@ func (a *familyAudit) run(ctx context.Context, r *stateRenderer, g *designlib.St
 		}
 		return nil
 	}
-	var first renderSample
-	for i, b := range f.examples {
+	for _, b := range f.examples {
 		a.shots = map[int][]byte{}
 		states := slices.Clone(b.states)
 		slices.SortStableFunc(states, func(x, y renderState) int { return len(x.assignment) - len(y.assignment) })
 		if err := run(b, states); err != nil {
 			return err
 		}
-		if i == 0 {
-			first = r.base
-		}
 	}
-	n := len(f.examples[0].states)
-	f.pairwise(a.remaining)
-	r.base = first
-	err := run(f.examples[0], f.examples[0].states[n:])
 	a.shots = nil
 	a.current = nil
 	a.records = nil
-	return err
+	return nil
 }
 
 func (a *familyAudit) find(x designlib.ExampleIdentity, assignment designlib.Assignment) int {
@@ -226,22 +218,10 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 			checks.Undetermined++
 		}
 		if len(e.Assignment) == 0 {
+			if m.Interactive && (m.Width < 24 || m.Height < 24) {
+				report(designlib.Finding{Kind: "target_size", Message: fmt.Sprintf("Target at rest is %.1f × %.1f CSS px. Check WCAG 2.5.8 spacing and inline exceptions.", m.Width, m.Height), Evidence: []int{j}, Contract: "The original interactive border box is below 24 CSS px on at least one axis."})
+			}
 			continue
-		}
-		for _, r := range m.Removals {
-			if r.Render != "pure" || !r.Unchanged {
-				continue
-			}
-			if (r.Property == "outline" || strings.HasPrefix(r.Property, "outline-")) && slices.ContainsFunc(e.MatchedRules, func(rule designlib.MatchedRule) bool {
-				return rule.Selector == r.Rule && a.focusReset(j, rule)
-			}) {
-				continue
-			}
-			msg := fmt.Sprintf("In state %s, %s’s %s had no measured effect.", designlib.StateLabel(e.Assignment), r.Rule, r.Declaration)
-			if len(r.AlsoSetBy) > 0 {
-				msg += " Also set by (unranked) " + strings.Join(r.AlsoSetBy, ", ") + "."
-			}
-			report(designlib.Finding{Kind: "declaration_no_effect", Message: msg + " Descendants, untracked properties, frozen animations and paint outside the padded rect were not measured.", Contract: "One declaration removed with CSS.setStyleTexts in the sealed witness. Tracked longhands and stable pixels stayed unchanged.", Rule: r.Rule, Declaration: r.Declaration, AlsoSetBy: r.AlsoSetBy, Evidence: []int{j}})
 		}
 		i := a.find(e.Example, nil)
 		if i < 0 || !g.Eligible(a.records[i]) {
@@ -270,7 +250,10 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 					}
 				}
 			}
-			if strings.HasPrefix(e.Assignment[0], "self.class.") {
+			if simulated, real := a.targetClasses(e); simulated {
+				if real {
+					continue
+				}
 				state = "simulated " + state
 			}
 			report(designlib.Finding{Kind: "target_size", Message: fmt.Sprintf("Target in %s is %.1f × %.1f CSS px. Check WCAG 2.5.8's spacing and inline exceptions.", state, m.Width, m.Height), Evidence: pair, Contract: "Interactive border box meets 24 × 24 CSS px at base and falls below it in this state."})
@@ -363,11 +346,9 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		}
 		i := a.find(x, assignmentOf(w.All[:len(w.All)-1]))
 		if i < 0 || a.records[i].Render != "pure" || slices.ContainsFunc(a.records[i].MatchedRules, proof.SameSelector) {
+			gr.changed = true
 			continue
 		}
-		// One overridden variant cannot support a selector-wide claim
-		// when another measured pair visibly changes. Per-declaration
-		// removal results remain scoped to their individual states.
 		if a.focusReset(j, proof) || !maps.Equal(a.records[i].Longhands, e.Longhands) {
 			gr.changed = true
 		} else if equal, measured := a.equal[[2]int{i, j}]; measured {
@@ -376,6 +357,8 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 			} else {
 				gr.changed = true
 			}
+		} else {
+			gr.changed = true
 		}
 	}
 	for label := range unused {
@@ -385,9 +368,24 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 	}
 	for _, label := range slices.Sorted(maps.Keys(groups)) {
 		gr := groups[label]
+		// A matched variant without a paired test cannot support a
+		// selector-wide conclusion, even when a different pair is identical.
+		var matched []int
+		for j, e := range a.records {
+			if e.Render != "pure" || !slices.ContainsFunc(e.MatchedRules, func(rule designlib.MatchedRule) bool {
+				return strings.TrimSpace(strings.Join(rule.At, " ")+" "+rule.Selector) == label
+			}) {
+				continue
+			}
+			matched = append(matched, j)
+			if !slices.ContainsFunc(gr.unchanged, func(pair [2]int) bool { return pair[1] == j }) {
+				gr.changed = true
+			}
+		}
+		a.declarations(label, matched, report)
 		if !gr.changed {
 			for _, pair := range gr.unchanged {
-				report(designlib.Finding{Kind: "rule_no_effect", Rule: label, Evidence: pair[:], Message: label + " matches but nothing you can see changes.", Contract: "Selector matches in the witness only. Removing the last state part changes neither tracked longhands nor stable pixels above 8/255."})
+				report(designlib.Finding{Kind: "rule_no_effect", Rule: label, Evidence: pair[:], Message: label + " had no measured effect on any tested variant.", Contract: "Selector matches in the witness only. Removing the last state part changes neither tracked longhands nor stable pixels above 8/255."})
 			}
 		}
 		if gr.blocked || len(gr.tested) == 0 {
@@ -401,14 +399,26 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		w := gr.witness
 		for _, x := range f.identities {
 			v := f.variants[x]
-			if tested[x] || len(w.SubjectClasses) == 0 || slices.ContainsFunc(w.SubjectClasses, func(name string) bool { return !slices.Contains(v.Classes, name) }) {
+			if tested[x] || !v.Candidates[w.Candidate] || len(w.SubjectClasses) == 0 || slices.ContainsFunc(w.SubjectClasses, func(name string) bool { return !slices.Contains(v.Classes, name) }) {
 				continue
 			}
 			untested.Add((designlib.Evidence{Example: x, Label: v.Label}).Name())
 		}
 		relation, selector, _ := strings.Cut(strings.TrimPrefix(gr.reason, "not_rendered: needs "), " ")
-		msg := fmt.Sprintf("%s didn't match. Missing %s %s.", label, selector, relation)
-		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "No match", Required: selector + " " + relation, Next: fmt.Sprintf("Add a %s %s or remove %s if obsolete.", selector, relation, label), Evidence: gr.tested, Message: msg, Contract: "Every tested example with the original subject classes returned " + gr.reason + "."})
+		context := "inside " + selector
+		if relation == "sibling" {
+			context = "next to " + selector
+		}
+		if relation == "container" {
+			context = "in a " + selector + " container"
+		}
+		msg := fmt.Sprintf("%s matched none of the tested examples. None was %s.", label, context)
+		next := "If this appearance is intended, check an example " + context + ". Otherwise the rule may be unused on these pages."
+		if untested.Count > 0 {
+			msg += " Untested in that context · " + untested.String() + "."
+			next = "Check the untested examples before deciding whether the rule is needed."
+		}
+		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "No match", Required: selector + " " + relation, Next: next, Evidence: gr.tested, Message: msg, Contract: "Every tested example with the original subject classes returned " + gr.reason + "."})
 	}
 }
 
@@ -428,4 +438,68 @@ func (a *familyAudit) outsideModel(parts []designlib.StateAssignment) bool {
 		}
 	}
 	return true
+}
+
+// Only fall back to a synthetic class combination if no original subject
+// carries all the requested modifiers.
+func (a *familyAudit) targetClasses(e designlib.Evidence) (simulated, real bool) {
+	var names []string
+	for _, pair := range e.Assignment {
+		if name, ok := strings.CutPrefix(pair, "self.class."); ok && strings.HasSuffix(name, "=on") {
+			names = append(names, strings.TrimSuffix(name, "=on"))
+		}
+	}
+	carries := func(v designlib.Variant) bool {
+		for _, name := range names {
+			if !slices.Contains(v.Classes, name) {
+				return false
+			}
+		}
+		return true
+	}
+	if carries(a.family.variants[e.Example]) {
+		return false, true
+	}
+	for _, v := range a.family.variants {
+		if carries(v) {
+			return true, true
+		}
+	}
+	return true, false
+}
+
+// Require a successful removal on every measured match. A changed
+// declaration usually doesn't even need an experiment, so absence of
+// a result must veto the claim too.
+func (a *familyAudit) declarations(label string, matched []int, report func(designlib.Finding)) {
+	if len(matched) == 0 {
+		return
+	}
+	first := a.records[matched[0]].Measurement
+	if first == nil {
+		return
+	}
+	for _, r := range first.Removals {
+		if r.Rule != label || r.Render != "pure" || !r.Unchanged {
+			continue
+		}
+		ok := true
+		for _, j := range matched {
+			e := a.records[j]
+			if e.Measurement == nil || !slices.ContainsFunc(e.Measurement.Removals, func(other designlib.Removal) bool {
+				return other.Rule == label && other.Declaration == r.Declaration && other.Render == "pure" && other.Unchanged
+			}) || strings.HasPrefix(r.Property, "outline") && slices.ContainsFunc(e.MatchedRules, func(rule designlib.MatchedRule) bool { return rule.Selector == label && a.focusReset(j, rule) }) {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		msg := fmt.Sprintf("Removing %s from %s had no measured effect on any tested variant.", r.Declaration, label)
+		if r.Winner != "" {
+			msg += " Winning rule on the first example · " + r.Winner + "."
+		}
+		report(designlib.Finding{Kind: "declaration_no_effect", Message: msg, Contract: "Each measured match kept the same tracked longhands and stable pixels after removal. Descendants, frozen animations and paint outside the preview are excluded.", Rule: label, Declaration: r.Declaration, AlsoSetBy: r.AlsoSetBy, Winner: r.Winner, Evidence: matched})
+	}
 }

@@ -28,6 +28,7 @@ type Finding struct {
 	Evidence    []int     `json:"evidence"`
 	Rule        string    `json:"rule,omitempty"`
 	Declaration string    `json:"declaration,omitempty"`
+	Winner      string    `json:"winning_rule,omitempty"`
 	AlsoSetBy   []string  `json:"also_set_by,omitempty"`
 }
 
@@ -65,6 +66,7 @@ type Removal struct {
 	Declaration string   `json:"declaration"`
 	Render      string   `json:"render"`
 	Unchanged   bool     `json:"unchanged,omitempty"`
+	Winner      string   `json:"winning_rule,omitempty"`
 	AlsoSetBy   []string `json:"also_set_by,omitempty"`
 }
 
@@ -99,7 +101,7 @@ func (m *StateMeasurement) valid() bool {
 		}
 	}
 	for _, r := range m.Removals {
-		if !boundedText(r.Rule, MaxSelectorLen) || !boundedText(r.Property, 200) || !boundedText(r.Declaration, 1024) || !boundedText(r.Render, 214) || r.Unchanged && r.Render != "pure" {
+		if !boundedText(r.Winner, MaxSelectorLen) || !boundedText(r.Rule, MaxSelectorLen) || !boundedText(r.Property, 200) || !boundedText(r.Declaration, 1024) || !boundedText(r.Render, 214) || r.Unchanged && r.Render != "pure" {
 			return false
 		}
 		for _, s := range r.AlsoSetBy {
@@ -114,7 +116,7 @@ func (m *StateMeasurement) valid() bool {
 const ObservationLimits = "Property-only changes, canvas drawing and later reactions may escape observation."
 
 func (f Finding) valid(records []Evidence) bool {
-	if !boundedText(f.Condition, MaxEvidenceBytes/2) || !boundedText(f.ID, 64) || !boundedText(f.Status, 24) || !boundedText(f.Severity, 16) {
+	if !boundedText(f.Winner, MaxSelectorLen) || !boundedText(f.Condition, MaxEvidenceBytes/2) || !boundedText(f.ID, 64) || !boundedText(f.Status, 24) || !boundedText(f.Severity, 16) {
 		return false
 	}
 	if !boundedText(f.Source, 512) || !boundedText(f.Next, 2048) || !boundedText(f.Measured, 512) || !boundedText(f.Required, 512) || f.Line < 0 || len(f.Affected.Names) > 3 || f.Untested != nil && len(f.Untested.Names) > 3 {

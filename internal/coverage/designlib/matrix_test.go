@@ -41,10 +41,10 @@ func TestStates_MatrixView(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(overview), "?matrix="+family+"#matrix")
 	html := render(nil)
-	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 pure", "What is this?", `title="self.pseudo.hover=on"`, `data-status="pure"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", "record-2"} {
+	for _, expected := range []string{"&lt;script&gt;", "no model bound", "data-mode: closed", "Variant × state", "2 planned · 2 pure", "What is this?", `title="self.pseudo.hover=on"`, `data-status="pure"`, "Not planned", "Node detail", "Matched rules", "Longhand changes from base", "red → blue", "Reachability", "Findings", ShotsPath + hover.Shot + ".png", `id="` + hover.StableID() + `"`} {
 		require.Contains(t, html, expected)
 	}
-	require.NotContains(t, render(url.Values{"filter": {"0-1"}}), `id="record-1"`)
+	require.NotContains(t, render(url.Values{"filter": {"0-1"}}), `id="`+base.StableID()+`"`)
 	unmeasured := graphEvidence("self.attr.data-mode==closed")
 	unmeasured.Render, unmeasured.Longhands = "impure: container resize", nil
 	graph.Add(unmeasured)
@@ -106,7 +106,7 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	require.True(t, ok)
 	card, _, ok := strings.Cut(article, "</article>")
 	require.True(t, ok)
-	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.5:1", "View evidence #2", base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
+	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.5:1", "View evidence #" + hover.StableID(), base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
 		require.Contains(t, card, want)
 	}
 	require.Equal(t, "keyboard focus + disabled", matrixState(NewAssignment("self.keyboard-focus=on", "self.pseudo.disabled=on")))

@@ -21,6 +21,12 @@ func (f Finding) targets(records []Evidence) []int {
 		if f.Kind == "forced_colours" && (e.Assignment.Value("media.forced-colors") != "active" || e.Assignment.Value("self.keyboard-focus") != "on") {
 			continue
 		}
+		if f.Kind == "target_size" {
+			if m := e.Measurement; m != nil && (m.Width < 24 || m.Height < 24) {
+				out = append(out, i)
+			}
+			continue
+		}
 		if len(e.Assignment) > 0 {
 			out = append(out, i)
 		}
@@ -167,7 +173,7 @@ func (f *Finding) attribute(base, e Evidence) string {
 					continue
 				}
 			case "target_size":
-				if !changed || !(strings.Contains(p, "width") || strings.Contains(p, "height") || strings.HasPrefix(p, "padding") || p == "font-size") {
+				if !changed && len(e.Assignment) > 0 || !(strings.Contains(p, "width") || strings.Contains(p, "height") || strings.HasPrefix(p, "padding") || p == "font-size") {
 					continue
 				}
 			case "off_system":

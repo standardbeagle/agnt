@@ -18,6 +18,7 @@ type PairCoverage struct {
 
 // StateCoverage is absent on pre-planner graphs.
 type StateCoverage struct {
+	NotApplicable       int          `json:"interactive_not_applicable,omitempty"`
 	Checks              *StateChecks `json:"checks,omitempty"`
 	Examples            int          `json:"examples"`
 	Raw                 string       `json:"raw"`
@@ -71,7 +72,7 @@ func (graph *StateGraph) checkDomains() error {
 			continue // S2 graphs predate the inventory.
 		}
 		planned += counts.Planned
-		if planned > MaxEvidence || len(graph.Dimensions[family]) == 0 {
+		if dims, ok := graph.Dimensions[family]; planned > MaxEvidence || !ok || counts.NotApplicable < 0 || counts.NotApplicable > counts.Examples || len(dims) == 0 && counts.NotApplicable != counts.Examples {
 			return bad
 		}
 	}
@@ -266,4 +267,35 @@ func (store *Store) InspectionGraph(states StatesSummary) *StateGraph {
 		graph.Add(CompleteCapture(record, graph.Dimensions[record.Example.Family]))
 	}
 	return graph
+}
+
+// The denominator is the planner's modeled space after explicit exclusions.
+// Remaining feasibility constraints are tested during admission and render.
+func (c *StateCounts) Possible() string {
+	n, ok := new(big.Int).SetString(c.NotPlanned, 10)
+	if !ok {
+		return "unknown"
+	}
+	return n.Add(n, big.NewInt(int64(c.Planned))).String()
+}
+
+func (c *StateCounts) PlanSummary() string {
+	possible := c.Possible()
+	unit := "states"
+	if possible == "1" {
+		unit = "state"
+	}
+	return fmt.Sprintf("%d of %s possible %s checked (budget %d per component)", c.Checked(), possible, unit, c.Budget())
+}
+
+func (c *StateCounts) Checked() int {
+	n := c.RenderedPure
+	for _, v := range c.RenderedImpure {
+		n += v
+	}
+	return n
+}
+func (c *StateCounts) Budget() int { return MaxFamilyEvidence }
+func (c *StateCounts) Exhausted() bool {
+	return c.Planned == MaxFamilyEvidence || c.Checks != nil && c.Planned+c.Checks.Removals >= MaxFamilyEvidence
 }

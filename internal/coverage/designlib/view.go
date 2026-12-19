@@ -402,9 +402,18 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			if e.Shot == "" || b.W <= 0 || b.H <= 0 || r.W <= 0 || r.H <= 0 {
 				continue
 			}
-			x := 100 / float64(r.W)
-			y := 100 / float64(r.H)
-			fmt.Fprintf(&css.b, ".shot-%d{max-width:%.1fpx}.shot-%d:after{inset:%.2f%% %.2f%% %.2f%% %.2f%%}", i+1, min(178, 90*float64(r.W)/float64(r.H)), i+1, float64(max(0, b.Y-5))*y, float64(max(0, r.W-b.X-b.W-5))*x, float64(max(0, r.H-b.Y-b.H-5))*y, float64(max(0, b.X-5))*x)
+			// Clip at integer pixel boundaries. Leave space for keyboard rings,
+			// without enlarging small captures or showing neighbouring controls.
+			x, y := max(0, b.X-5), max(0, b.Y-5)
+			w, h := min(r.W, b.X+b.W+5)-x, min(r.H, b.Y+b.H+5)-y
+			if w <= 0 || h <= 0 {
+				continue
+			}
+			fmt.Fprintf(&css.b, ".shot-%d{width:%dpx;aspect-ratio:%d/%d;max-width:min(100%%,%.2fpx)}#matrix .shot-%d img{position:absolute;width:%.5f%%;left:-%.5f%%;top:-%.5f%%}", i+1, w, w, h, 100*float64(w)/float64(h), i+1, 100*float64(r.W)/float64(w), 100*float64(x)/float64(w), 100*float64(y)/float64(h))
+			// Shade only the remaining margin, including asymmetric clips.
+			fmt.Fprintf(&css.b, ".shot-%d:after{inset:%.5f%% %.5f%% %.5f%% %.5f%%}", i+1,
+				100*float64(b.Y-y)/float64(h), 100*float64(w+x-b.X-b.W)/float64(w),
+				100*float64(h+y-b.Y-b.H)/float64(h), 100*float64(b.X-x)/float64(w))
 		}
 	}
 	d.CSS = template.CSS(baseCSS + matrixCSS + css.b.String())
@@ -430,14 +439,9 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		}
 		return s[:n] + "…"
 	},
-	"plural": func(n int, one, many string) string {
-		if n == 1 {
-			return one
-		}
-		return many
-	},
-	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
-	"join": func(l []string) string { return strings.Join(l, ", ") },
+	"plural": plural,
+	"date":   func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
+	"join":   func(l []string) string { return strings.Join(l, ", ") },
 }).Parse(viewHTML + matrixHTML))
 
 const baseCSS = `
@@ -606,7 +610,7 @@ const viewHTML = `<!DOCTYPE html>
 <section id="components"><h2>Components</h2>
 <p class="lede">Repeated pieces of UI, grouped by structure into families; each family's variants differ in style. Most-used first, with a screenshot of each variant as it rendered.</p>
 {{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a>{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
-{{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{.Breakdown}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if not .Pure}} · {{.ReasonsText}}{{end}}</p>{{end}}{{end}}
+{{if $.S.Graph}}{{with $.S.Graph.Coverage .Family}}<p>{{.Breakdown}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if not .Pure}} · {{.ReasonsText}}{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}{{if .AA}} <span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">{{.AA}} {{.Contrast}}:1</span>{{end}}</div>

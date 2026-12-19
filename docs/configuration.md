@@ -958,9 +958,9 @@ State rendering is off by default. After approving the configuration with
 checks in disposable headless Chrome contexts, never in your browser.
 Discovery and page setup load the app through the guarded proxy. Once
 sealed, each context blocks network access while applying and measuring
-states. Allow several times the normal crawl duration, depending on the
-number of components and states (up to 64 renders per family and 600 per
-crawl). The `design_library` crawl option `states` overrides this setting
+states. The planner budgets 64 renders per family and 600 per crawl.
+See the [Kiln timing example](mcp-tools.md#reading-matrix-and-estimating-cost).
+The `design_library` crawl option `states` overrides this setting
 for one run. CSS state discovery runs either way.
 
 The project’s `.agnt/design-library/` stores observations, short button
