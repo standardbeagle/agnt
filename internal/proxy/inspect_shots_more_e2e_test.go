@@ -167,6 +167,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	}
 	shot := func(name string) { saveShot(t, name) }
 	run := func(js string) {
+		t.Helper()
 		require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(function(){`+js+`})()`, &ignored), cdp.Sleep(400*time.Millisecond)))
 	}
 	reopen := func(id string) {
@@ -188,7 +189,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		}
 	}
 
-	reopen("grid")
+	reopen("layout")
 	shot("quick-home")
 	run("__i.panel().querySelector('[data-palette-float]').click()")
 	shot("quick-floating")
@@ -672,10 +673,13 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
         Math.max(0,Math.min(g.bottom,y+height)-Math.max(g.top,y));
       const w = __i.cw();
       return area(b.left,b.top,b.height) <= Math.min(area(0,0,h),area(w.innerWidth-b.width,0,h),
-        area(w.innerWidth-b.width,w.innerHeight-8-h,h)) + b.width &&
-        !__i.croot().querySelector('#__devtool-palette').getClientRects().length &&
-        ![...__i.croot().querySelectorAll('[data-transform-handle],[data-layout-move-grip]')].some(n => n.getClientRects().length);`, &optimal)
-	require.True(t, optimal)
+        area(w.innerWidth-b.width,w.innerHeight-8-h,h)) + b.width;`, &optimal)
+	require.True(t, optimal, "grid panel should minimize overlap")
+	var visible []string
+	evalJSON(ctx, t, `return Array.from(__i.croot().querySelectorAll(
+      '[data-palette-home],#__devtool-palette,[data-transform-handle],[data-layout-move-grip]'))
+      .filter(n => n.getClientRects().length).map(n => n.id || n.outerHTML.slice(0, 80));`, &visible)
+	require.Empty(t, visible, "the sheet should hide the quick row and handles")
 	for step, left := range []bool{false, true, false} {
 		var issues []string
 		evalJSON(ctx, t, fmt.Sprintf(`var panel = __i.panel(), p = panel.getBoundingClientRect(), errors = [];
@@ -697,6 +701,10 @@ func TestE2E_Inspect_GridPanelClearance(t *testing.T) {
 			realClick(ctx, t, pointOf(ctx, t, `__i.panel().querySelector('[data-grid-move-panel]')`, "Move panel"))
 		}
 	}
+
+	require.NoError(t, cdp.Run(ctx,
+		cdp.Evaluate(`__i.panel().querySelector('[data-grid-areas-editor] [data-popover-close]').click()`, nil),
+		cdp.Poll(`__i.panel().querySelector('[data-palette-home] #__devtool-palette').getClientRects().length > 0`, nil)))
 
 	// A low, saved left placement clears the heading, so avoiding the
 	// selection alone cannot protect the launcher here.

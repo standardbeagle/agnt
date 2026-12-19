@@ -2527,6 +2527,9 @@
       '#__devtool-style-panel [data-edit-target]:hover { background:#eef2ff !important;box-shadow:inset 0 0 0 1px #cbd5e1 }',
       '#__devtool-style-panel input[type=range] { accent-color:#6366f1 }',
       '#__devtool-style-panel [data-numeric-slider] { order:1 }',
+      // Kit popovers always become sheets. Hide the quick row before
+      // placeMenu measures the content box and the grid picks a corner.
+      '#__devtool-style-panel:has(> [data-ui-kit=popover]) > [data-palette-home] { display:none; }',
       // Leave the underlying controls in layout, out of sight and out of
       // the tab order, including behind the rounded sheet corners.
       '#__devtool-style-panel:has(> [data-ui-kit=popover][data-menu-mode=sheet]) #__devtool-style-content { visibility:hidden; }',
