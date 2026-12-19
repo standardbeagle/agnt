@@ -254,8 +254,12 @@ const KINDS = [
   ...[false, true].map(stateFirst => ({
     name: stateFirst ? 'hover then breakpoint' : 'breakpoint then hover',
     setup(t) {
-      const order = ['mq:(max-width: 767px)', ':hover'];
-      for (const value of stateFirst ? order.reverse() : order) t.se.setScope(value);
+      t.win.innerWidth = 768;
+      const menu = t.panel().querySelector('#__devtool-style-scope');
+      for (const value of stateFirst ? [':hover', 'max'] : ['max', ':hover']) {
+        menu.value = value;
+        menu.dispatchEvent(new t.win.Event('change'));
+      }
     },
     make: t => t.se.editProperty('padding', '30px'),
     prop: 'padding', scope: '@media (max-width: 767px) · :hover', value: '30px',

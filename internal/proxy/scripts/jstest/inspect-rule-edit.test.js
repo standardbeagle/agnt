@@ -1603,14 +1603,40 @@ describe('combined scopes', () => {
     t.se.setScope('cq:card|(min-width: 400px)');
     expect(toasts(t)).toContain('No container named card');
     expect(t.se.editScopeLabel()).toBe(':hover');
-    t.se.setScope('mq:(min-width: 1024px)');
+    t.se.setScope('mq:(min-width: 1024px) · :hover');
     const image = t.win.document.createElement('img');
     t.win.document.body.appendChild(image);
     t.se.setSelection([t.el('c1'), image]);
     for (const invalid of [':checked', ':focus-visible', '::before']) {
-      t.se.setScope(invalid);
+      t.se.setScope('mq:(min-width: 1024px) · ' + invalid);
       expect(toasts(t)).toContain('Cannot preview ' + invalid);
       expect(t.se.editScopeLabel()).toBe('@media (min-width: 1024px) · :hover');
     }
   });
+});
+
+it('setScope replaces hover with a standalone container after a rule edit', async () => {
+  const t = await boot(PAGE.replace('</style>', `
+    .card:hover { letter-spacing: 2px; }
+    @container card (min-width: 400px) { .card { margin-top: 3px; } }
+  </style>`));
+  t.win.document.body.style.cssText = 'container-name: card; container-type: inline-size';
+  const margin = id => t.win.getComputedStyle(t.el(id)).getPropertyValue('margin-top');
+  t.se.open(t.el('c1'));
+  await tick();
+  t.se.setScope(':hover');
+  const hover = t.se.applyToRule('letter-spacing', '6px', { confirmedUtility: true });
+  expect(hover.ok).toBe(true);
+
+  t.se.setScope('cq:card|(min-width: 400px)');
+  const initial = margin('c1');
+  const candidates = t.se.findCandidateRules('margin-top').candidates;
+  const query = t.se.applyToRule('margin-top', '17px', { confirmedUtility: true });
+  expect(query.ok, query.reason + ' in ' + t.se.editScopeLabel()).toBe(true);
+  expect(query.ruleEdit.scope).toBe('@container card (min-width: 400px)');
+  expect(candidates.map(c => c.selector)).toEqual(['.card']);
+  expect(t.el('c1').hasAttribute('data-agnt-force-state')).toBe(false);
+  expect(hover.ruleEdit.rule.style.letterSpacing).toBe('6px');
+  expect(initial).toBe('3px');
+  expect([margin('c1'), margin('c2')]).toEqual(['17px', '17px']);
 });

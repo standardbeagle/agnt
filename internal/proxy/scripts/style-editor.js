@@ -24403,7 +24403,8 @@
     queueResize: queueResize,
     queueRemove: queueRemove,
     queueMultiResize: queueMultiResize,
-    setScope: chooseScope,
+    // API callers supply the entire scope. Only the Edit menu combines choices.
+    setScope: function(value) { return setScope(scopeKey(value)); },
     editScopeLabel: editScopeLabel,
     tokenFor: tokenFor,
     elementContext: elementContext,

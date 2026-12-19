@@ -264,7 +264,7 @@ describe('Inspect E6: Show at this width (two-runtime MessageChannel)', () => {
   });
 
   it('keeps the forced state inside the frame media query across sync and commit', async () => {
-    const { main, frame } = await setupPair({ configure: t => t.se.setScope(':hover') });
+    const { main, frame } = await setupPair({ scope: 'mq:(max-width: 767px) · :hover' });
     const label = '@media (max-width: 767px) · :hover';
     expect(main.fs.getMainSession().condition).toBe('(max-width: 767px)');
     expect(frame.se.editScopeLabel()).toBe(label);
