@@ -60,7 +60,7 @@ A hi-fi board started on a page takes its text colour, background and fonts from
 
 ## Redesign a component
 
-In Inspect, select a component and choose **Redesign**. The board takes the original’s place and size. The original stays in the page, hidden until you close the board, switch to full screen or leave the route. If the app redraws the component, agnt checks its selector, tag, id, classes, child count and text fingerprint before hiding it again. An ambiguous or changed match leaves the page visible.
+In Inspect, select a component and choose **Design ▾ › Redesign this element**. The board takes the original’s place and size. The original stays in the page, hidden until you close the board, switch to full screen or leave the route. If the app redraws the component, agnt checks its selector, tag, id, classes, child count and text fingerprint before hiding it again. An ambiguous or changed match leaves the page visible.
 
 The static copy captures one viewport width. Text, inline formatting and supported images become editable board nodes. Page scripts, stylesheets, form values, custom elements, detected shadow hosts, iframes, SVG and canvas stay out. Closed roots created before agnt loaded or declared in HTML may be undetectable. The capture notice lists skipped content. Images with external, signed or unsupported URLs become placeholders. Same-origin images still depend on the app serving those URLs.
 

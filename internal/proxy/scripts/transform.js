@@ -214,15 +214,18 @@
 
     var root = getMountRoot();
     root.appendChild(container);
-    // Grid overlays mount and redraw without changing the selected box.
+    // Badges can appear inside an existing overlay without resizing the selection.
     if (window.MutationObserver) {
       new MutationObserver(function(records) {
         if (!state.element) return;
-        function grid(n) { return n.nodeType === 1 && n.hasAttribute('data-grid-overlay'); }
+        function grid(n) {
+          return n.nodeType === 1 && (n.matches(badgeSelector) ||
+            n.matches('[data-grid-overlay],[data-grid-place-overlay],[data-grid-areas-overlay]'));
+        }
         if (records.some(function(r) {
           return Array.prototype.some.call(r.addedNodes, grid) || Array.prototype.some.call(r.removedNodes, grid);
         })) scheduleReposition();
-      }).observe(root, {childList:true});
+      }).observe(root, {childList:true, subtree:true});
     }
     state.container = container;
   }
@@ -311,6 +314,9 @@
     }
   }
 
+  var badgeSelector = '[data-track-size],[data-grid-place-line],[data-grid-area-label],[data-grid-place-badge],' +
+    '[data-grid-overlay-notice],[data-grid-padlock],[data-grid-overlay] [data-grid-place-button],[data-drag-strip]';
+
   // reposition places every handle on the element's current viewport rect.
   function reposition() {
     if (!state.element) return;
@@ -329,15 +335,26 @@
       state.frame.style.height = rect.height + 'px';
     }
     var small = rect.width < 48 || rect.height < 32 || getComputedStyle(target).display === 'list-item';
+    var obstacles = Array.prototype.map.call(getMountRoot().querySelectorAll(badgeSelector), function(label) {
+      return label.getBoundingClientRect();
+    });
+    function overlapsBadge(x, y, size) {
+      return obstacles.some(function(b) {
+        return b.left < x + size && b.right > x && b.top < y + size && b.bottom > y;
+      });
+    }
     var size = small ? 6 : HANDLE_SIZE;
     HANDLES.forEach(function(def) {
       var h = state.handles[def.key];
       if (!h) return;
-      h.style.display = state.suppressed === state.element || (small && (def.ax === 0.5 || def.ay === 0.5)) ? 'none' : 'block';
       var gap = small ? 4 + size / 2 : 0;
+      var x = rect.left + rect.width * def.ax + (2 * def.ax - 1) * gap - size / 2;
+      var y = rect.top + rect.height * def.ay + (2 * def.ay - 1) * gap - size / 2;
+      h.style.display = state.suppressed === state.element || overlapsBadge(x, y, size) ||
+        (small && (def.ax === 0.5 || def.ay === 0.5)) ? 'none' : 'block';
       h.style.width = h.style.height = size + 'px';
-      h.style.left = rect.left + rect.width * def.ax + (2 * def.ax - 1) * gap - size / 2 + 'px';
-      h.style.top = rect.top + rect.height * def.ay + (2 * def.ay - 1) * gap - size / 2 + 'px';
+      h.style.left = x + 'px';
+      h.style.top = y + 'px';
     });
     if (state.moveGrip) {
       var gy = rect.top - 28, mid = rect.left + rect.width / 2;
@@ -349,14 +366,10 @@
         tight = b.bottom <= rect.top && rect.top - b.bottom < 24 && b.left < mid + 9 && b.right > mid - 9;
       }
       if (tight && rect.bottom + 28 <= window.innerHeight) gy = rect.bottom + 10;
-      var labels = getMountRoot().querySelectorAll('[data-track-size],[data-grid-place-line],[data-grid-area-label],[data-grid-place-badge],[data-grid-overlay-notice],[data-grid-padlock]');
-      if (labels.length) {
-        var obstacles = Array.prototype.map.call(labels, function(label) { return label.getBoundingClientRect(); });
+      if (obstacles.length) {
         var positions = [gy, rect.top - 50, rect.bottom + 10, rect.bottom + 32, rect.top + 10];
         var clear = positions.some(function(y) {
-          if (y < 0 || y + 18 > window.innerHeight || obstacles.some(function(b) {
-            return b.left < mid + 9 && b.right > mid - 9 && b.top < y + 18 && b.bottom > y;
-          })) return false;
+          if (y < 0 || y + 18 > window.innerHeight || overlapsBadge(mid - 9, y, 18)) return false;
           gy = y;
           return true;
         });

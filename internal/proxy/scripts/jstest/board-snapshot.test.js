@@ -100,6 +100,19 @@ it('records mapped and unmapped selector matches and unreadable sheets, drops in
   expect(B.compileCSS(doc)).toContain('padding-top:8px');
 });
 
+it('keeps a failed capture notice off a new selection', async () => {
+  const {w, card, main} = boot('x'.repeat(2001));
+  const editor = w.__devtool_style_editor, root = w.__devtoolGetMountRoot();
+  const warnings = [];
+  w.__devtool_toast = {show: o => warnings.push(o.message)};
+  editor.open(card);
+  root.querySelector('#__devtool-style-redesign-btn').click();
+  editor.setSelection([main]);
+  await tick();
+  expect(warnings.join(' ')).toContain('2000 characters');
+  expect(root.querySelector('[data-layout-notice]')).toBeNull();
+});
+
 it('Inspect opens an editable board, holds the baseline across undo and reload and restores the page', {timeout:20000}, async () => {
   const {B, w, d, card, main} = boot('<b>One</b><i>Two</i>');
   const before = main.innerHTML;

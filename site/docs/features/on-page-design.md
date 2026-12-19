@@ -31,7 +31,7 @@ same shortcut closes Inspect.
 | Tool | Where | What it does |
 |---|---|---|
 | Style editor | A panel beside the page; it opens on the side away from the element | The element's real styles, grouped as **Layout**, **Spacing**, **Typography**, **Background**, **Border** and **Effects**, each editable. A box model diagram at the top. The page's design tokens (CSS variables) and their values. |
-| Quick palette | Find the quick controls in the row under **Scope**. Scroll sideways for more. Choose **Float** to put them beside your selection. If there’s no clear space, open **Quick** above the panel or in its title bar. Choose **Float** again to return the controls to the panel. Inspect remembers your choice. The palette hides while a sheet is open. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
+| Quick palette | Find the quick controls under **Scope**. Choose **↗ Float** in the corner to put them beside your selection. If there’s no clear space, open **Quick** above the panel or in its title bar. Choose **↙** to return the controls to the panel. Inspect remembers your choice. The palette hides while a sheet is open. | The few controls that element type needs most, filled with the element's current values. Text: size, bold, italic, text colour, line height. Buttons (including links drawn as buttons): padding, corner radius, fill and text colour. Images: how the image fills its box. Flex and grid containers: direction, an alignment button that opens a nine-cell pad (choose where the children should sit) and the gap between them. Every element: opacity, computed display (including `list-item` and `inline-flex`), and **Delete**. Hover a control for its full name. |
 | Resize handles | Around the element | Drag a corner or an edge. Small elements and list items show just the corners. The size shows as you drag, snapped to the page's size tokens, a 4 px grid and the edges of nearby elements. |
 
 **Re-select** (the pointer in a box in the title bar) picks another element.
@@ -63,16 +63,12 @@ or scroll the page to make space.
 - **Design ▾ › Add a component here** in the footer closes Inspect,
   attaches pending edits and opens a chooser. Draw a component before or after the selected element,
   or inside it at the end of its content. Unavailable positions are disabled.
-- **Undo and redo**: Ctrl+Z (Cmd+Z on a Mac) undoes the last edit, from the
-  editor, the palette or the handles, one step at a time, across
-  re-selections; Ctrl+Shift+Z redoes it. A step not yet attached leaves the
-  page and the queue together. After Attach, Undo restores the page and
-  queues a request to put the previous value back. The original attachment
-  stays intact. In **CHANGED**, use **Undo** beside **revert: put back …**
-  to dismiss the request alone. Redo restores your edit and removes its
-  pending revert. Inspect skips redo and explains
-  why if you switched elements, states or widths. In a text field, Ctrl+Z
-  undoes your typing instead.
+- **Undo an edit** with Ctrl+Z (Cmd+Z on Mac). Before **Attach**, this
+  removes the edit from the page and the queue. After **Attach**, it restores
+  the page and queues a revert request. The original attachment stays intact.
+  To dismiss just the request, click **Undo** beside it in **CHANGED**.
+  To restore the edit and cancel the revert, press Ctrl+Shift+Z (Cmd+Shift+Z
+  on Mac). In a text field, these shortcuts apply to your typing.
 
 ## Redesign a component
 
@@ -100,7 +96,7 @@ Select an image and choose **Replace image** in Properties, or drop one local im
 
 The request asks your AI to use the HTML as a visual reference and update the existing components, keeping behaviour, translation keys, Link components and design tokens. Press **Send** when ready.
 
-Choose **Full screen** or close the board to reveal the original. **Save** keeps the design in your project. **Send to AI** prepares a request to update the existing component while keeping its behaviour. Review the captured content before sharing it.
+Choose **Full screen** or close the board to reveal the original. **Save** keeps the design in your project.
 
 ## Property controls
 
@@ -209,7 +205,11 @@ rows are below.
 
 Select a grid item and click **Place** beside `grid-column`, `grid-row` or
 `grid-area`. In the grid track overlay, click the small **⌖** button in a clear
-corner. It hides during drags. If text fills the corners, use the row button. Choose **Auto**, **Span**, **Lines**, **Named lines** or **Named
+corner. It hides during drags. If text fills the corners, use the row button.
+On grids with `auto-fill` or `auto-fit`, line numbers can change with the
+available space. Hover the grid badge for details and edit placement as CSS.
+
+Choose **Auto**, **Span**, **Lines**, **Named lines** or **Named
 area**. The names come from the parent grid. `col 2` selects the second
 line named `col` and `col -1` selects the last. A span such as `span col 2`
 counts matching lines from the opposite edge. Inspect refuses a placement
@@ -304,8 +304,7 @@ Image masks can share the stack with gradients. Open a layer to set its
 size, pick a position or enter X and Y, and choose how it repeats, reveals
 the element and combines with the layer below. Drag the grip to reorder
 layers or use Alt + Up or Down. Use the switch to hide a layer temporarily.
-**Replace image** takes a same-origin URL or an image data URL. External
-images appear as URL text without a thumbnail.
+**Replace image** takes a same-origin URL or an image data URL. Cards show a local file name or the embedded image type and size when available. Hover the label for the full CSS value. External images have no thumbnail.
 
 ### Blending
 
@@ -487,7 +486,7 @@ intact and queues a request to put the element back.
 
 - **Attach Changes** opens a review grouped by element and scope. Check
   which changes are excluded, unmapped or missing a preview. **Cancel**
-  keeps your edits. **Send** adds the included changes to the message
+  keeps your edits. **Attach** adds the included changes to the message
   panel, where you can add instructions before sending to your AI. Changes you have
   not attached are attached for you when you pick another element, close the
   editor, or leave or reload the page. Inspect excludes stale layout moves

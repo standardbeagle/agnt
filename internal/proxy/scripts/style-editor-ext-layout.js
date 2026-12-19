@@ -452,13 +452,13 @@
           if (!copy || getComputedStyle(el).display === 'none') return false;
           endPreview();
           host.showNotice(content || host.panel(),
-            'The page made the original visible again. The move is still queued but no longer previewed.');
+            'The page made the original visible again. The move is still queued but no longer previewed.', false, change, el);
           return true;
         }
         function stale(problem) {
           endPreview();
           host.showNotice(content || host.panel(),
-            (problem ? copyReason(problem) + 'The' : 'The page re-rendered this list; the') + ' move is still queued but no longer previewed.');
+            (problem ? copyReason(problem) + 'The' : 'The page re-rendered this list; the') + ' move is still queued but no longer previewed.', false, change, el);
         }
         function rebuild() {
           rebuildFrame = null;
@@ -556,7 +556,7 @@
         if (mode === 'siblings') {
           change.moveLabel += ' · ' + siblingNotice;
           change.fixedNote = request + ' Move ' + siblingNotice + '.' + components;
-          host.showNotice(content || host.panel(), siblingNotice, true);
+          host.showNotice(content || host.panel(), siblingNotice, true, change, el);
           return true;
         }
         if (!order) return applyCopy();

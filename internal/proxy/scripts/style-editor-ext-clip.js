@@ -107,6 +107,23 @@ window.__devtool_style_editor_ext_register('clip', function(host) {
     if (edits.length && !host.canGroupMask()) error = 'Edit parallel mask lists on a single element outside a shared rule or frame.';
     return { edits:edits, error:error };
   };
+  mask.imageLabel = function(url) {
+    var src = localImage(url);
+    if (!src) return 'Image';
+    var parsed = new URL(src);
+    if (parsed.protocol !== 'data:') {
+      var name = parsed.pathname.split('/').pop();
+      return name ? 'Image · ' + name : 'Image';
+    }
+    var data = /^data:image\/([\w.+-]+)(?:;[^,]*)?,/i.exec(src);
+    if (!data) return 'Image';
+    var label = 'Image · ' + data[1].toUpperCase().replace(/^SVG\+XML$/, 'SVG');
+    try {
+      var payload = decodeURIComponent(src.slice(data[0].length).split('#')[0]);
+      var bytes = /;base64,$/i.test(data[0]) ? atob(payload).length : new Blob([payload]).size;
+      return label + ' ' + (bytes < 1024 ? bytes + ' B' : Number((bytes / 1024).toFixed(1)) + ' KB');
+    } catch (e) { return label; }
+  };
   mask.thumbnail = function(card,l) {
     var src = localImage(l.url);
     if (!src) return;

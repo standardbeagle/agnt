@@ -248,7 +248,10 @@
   // code paths continue to work unchanged.
   function syncPrimaryLedger() {
     var primary = state.selection.length > 0 ? state.selection[0] : null;
-    if (primary !== state.selectedElement) widthProperty = 'padding';
+    if (primary !== state.selectedElement) {
+      clearPanelNotice();
+      widthProperty = 'padding';
+    }
     state.selectedElement = primary;
     if (!primary) {
       state.selector = null;
@@ -655,10 +658,12 @@
         }
       },
       detectReactComponent: detectReactComponent,
-      showNotice: function(root, text, inlineOnly) {
+      showNotice: function(root, text, inlineOnly, change, owner) {
+        if (owner && (owner !== state.selectedElement || (state.panel && state.panel.querySelector('[data-review-cancel]')))) root = null;
         if (!inlineOnly || !root) showNotice('warning', 'Layout move', text);
         if (!root) return;
         var alert = root.querySelector('[data-layout-notice]') || document.createElement('div');
+        alert.noticeChange = change;
         alert.setAttribute('data-layout-notice', '');
         alert.setAttribute('role', 'alert');
         alert.style.cssText = 'padding:6px;font-size:12px;flex-shrink:0';
@@ -924,6 +929,7 @@
   }
 
   function refreshSelectionUI(opts) {
+    clearPanelNotice();
     if (handleOwner && state.activeMenuCloser) state.activeMenuCloser(false);
     state.editTarget = null;
     syncPrimaryLedger();
@@ -1201,11 +1207,12 @@
   }
 
   function updateTargetLabel(members, losses) {
-    if (state.panel) Array.prototype.forEach.call(state.panel.querySelectorAll('[data-style-clipboard]'), function(b) {
-      var reason = clipboardReason();
-      b.disabled = !!reason;
-      b.title = reason || b.dataset.shortcutTitle;
-    });
+    var actions = state.panel && state.panel.querySelector('[data-style-actions]');
+    if (actions) {
+      var hidden = !!clipboardReason();
+      actions.style.display = hidden ? 'none' : 'flex';
+      state.panel.querySelector('[data-palette-float]').style.display = hidden ? 'none' : '';
+    }
     var button = state.panel && state.panel.querySelector('[data-edit-target]');
     if (!button) return;
     var target = state.editTarget;
@@ -1231,7 +1238,7 @@
       if (!scopeAvailable(state.scope, queryPageElements(target.selector))) return;
     }
     state.editTarget = target;
-    clearRuleLosingBanner();
+    clearPanelNotice();
     applyForcedState();
     updateSelectionOutlines();
     populatePanelContent(state.panel, state.selectedElement);
@@ -2123,6 +2130,7 @@
   // Keep panel and sheet in layout so their scroll ranges and anchors survive.
   // The gesture owns rollback. Undo cancels just this preview, never history.
   var activeStrip;
+  var undoLine = 'flex:none;white-space:nowrap;box-sizing:border-box;height:24px;line-height:22px;padding-block:0;border-width:1px';
   function dragStrip(target, initial, cancel) {
     if (activeStrip) activeStrip.cancel();
     var panel = state.panel, bounds = panel.getBoundingClientRect();
@@ -2139,7 +2147,7 @@
     var value = strip.appendChild(document.createElement('output'));
     value.style.cssText = 'min-height:32px;white-space:pre-line;overflow-wrap:anywhere;overflow:auto';
     var undo = strip.appendChild(ui.button('Undo', abort));
-    undo.style.cssText += 'padding:0;min-width:0;width:100%;flex:none;font-size:11px;white-space:nowrap';
+    undo.style.cssText += ';padding:0;min-width:0;width:100%;font-size:11px;' + undoLine;
     // Pointer capture sends release to the handle even over Undo.
     function release(e) {
       var r = undo.getBoundingClientRect();
@@ -2531,6 +2539,7 @@
       // Kit popovers always become sheets. Hide the quick row before
       // placeMenu measures the content box and the grid picks a corner.
       '#__devtool-style-panel:has(> [data-ui-kit=popover]) > [data-palette-home] { display:none; }',
+      '[data-palette-home] > [data-palette-float] { position:absolute;right:6px;top:6px;z-index:1; }',
       // Leave the underlying controls in layout, out of sight and out of
       // the tab order, including behind the rounded sheet corners.
       '#__devtool-style-panel:has(> [data-ui-kit=popover][data-menu-mode=sheet]) #__devtool-style-content { visibility:hidden; }',
@@ -2650,13 +2659,15 @@
     panel.appendChild(createScopeBar());
     var home = panel.appendChild(document.createElement('div'));
     home.dataset.paletteHome = '';
-    home.style.cssText = 'flex:none;min-width:0';
+    home.style.cssText = 'flex:none;min-width:0;position:relative';
     var actions = panel.appendChild(ui.toolbar());
-    var floatButton = actions.appendChild(ui.button('Float', function() {
+    actions.dataset.styleActions = '';
+    var floatButton = actions.appendChild(ui.button('↗', function() {
       var palette = panel.getRootNode().querySelector('#__devtool-palette');
       if (palette && palette.toggleFloat) palette.toggleFloat();
     }));
     floatButton.dataset.paletteFloat = '';
+    floatButton.setAttribute('aria-label', 'Float quick palette');
     floatButton.title = 'Float the quick palette beside the selection';
     floatButton.style.cssText += ';flex:none;height:24px;padding:0 5px';
     actions.style.cssText += ';height:30px;gap:6px';
@@ -2665,7 +2676,7 @@
         styleClipboard(action === 'Copy' ? 'choose' : 'paste');
       }));
       button.style.height = '24px';
-      button.title = button.dataset.shortcutTitle = action + ' styles (Ctrl/Cmd+Alt+' + (action === 'Copy' ? 'C' : 'V') + ')';
+      button.title = action + ' styles (Ctrl/Cmd+Alt+' + (action === 'Copy' ? 'C' : 'V') + ')';
       button.dataset.styleClipboard = action;
     });
     var ladder = ui.toolbar();
@@ -2830,7 +2841,7 @@
             window.__devtool_board.open({ doc: doc, dirty: true });
           }).catch(function(err) {
             showNotice('warning', 'Redesign', err.message);
-            extensionHost().showNotice(panel, err.message, true);
+            if (state.selectedElement === chosen && panel.isConnected) extensionHost().showNotice(panel, err.message, true);
           }).then(function() { redesign.disabled = false; });
       });
       redesign.id = '__devtool-style-redesign-btn';
@@ -7889,6 +7900,7 @@
           showNotice('warning', 'Layout move', 'Close responsive editing before moving this element.');
           return false;
         }
+        clearPanelNotice();
         if (!item.apply()) return false;
         activeMoves.push(item);
         notifyTransformMoved(el);
@@ -7982,7 +7994,7 @@
   }
 
   function queueAttachedRevert(what, entry) {
-    var msg = what + ' was already attached. Your AI still has that change.';
+    var msg = what + ' was already attached. Undo left the original attachment unchanged.';
     if (entry.sent && entry.sent.length) {
       var items = entry.sent.map(function(item) {
         var ch = item.change;
@@ -8093,6 +8105,7 @@
     if (!scopeAvailable(scope, activeSelection().concat(targetMembers()))) return false;
     var pseudo = scopeState(scope);
     state.scope = scope || 'base';
+    if (previousScope !== state.scope) clearPanelNotice();
     refreshWidths();
     if (state.editTarget && state.editTarget.match && previousScope !== state.scope) state.editTarget = null;
     state.scopeWidth = Math.round(window.innerWidth);
@@ -10063,7 +10076,7 @@
               (change.scope === 'inline' ? '' : ' · ' + change.scope) + ' → ' + change.current;
             var dismiss = revert.appendChild(ui.button('Undo', function() { dismissRevert(ledger, change); }));
             dismiss.dataset.undoRevert = '';
-            dismiss.style.marginLeft = 'auto';
+            dismiss.style.cssText += ';margin-left:auto;' + undoLine;
             return;
           }
           if (change.kind !== 'move') return;
@@ -10076,7 +10089,7 @@
           button.dataset.undoMove = '';
           button.textContent = 'Undo';
           button.setAttribute('aria-label', 'Undo move: ' + change.moveLabel);
-          button.style.cssText = 'margin-left:auto;min-height:24px;cursor:pointer';
+          button.style.cssText = 'margin-left:auto;cursor:pointer;' + undoLine;
           button.onclick = function() { resetMove(ledger, change); };
           row.appendChild(button);
           moves.appendChild(row);
@@ -10091,7 +10104,7 @@
           if (repeatDrops.get(change)()) retireExcluded(change);
         }));
         retry.dataset.dropAgain = '';
-        row.appendChild(ui.button('Undo', function() { retireExcluded(change); }));
+        row.appendChild(ui.button('Undo', function() { retireExcluded(change); })).style.cssText += ';' + undoLine;
       });
       return count;
     }
@@ -18265,7 +18278,7 @@
           var n = slots.indexOf(idx), selected = selectedLayerIdx === idx;
           var gradient = serialiseGradientLayer(l);
           var card = tabs.appendChild(ui.layerCard({
-            title: l.kind === 'url' ? l.url : gradientSummary(l),
+            title: l.kind === 'url' ? maskConfig.imageLabel(l.url) : gradientSummary(l),
             color: l.kind === 'url' ? '' : gradient,
             expanded: selected,
             grip: { index: n, count: slots.length, move: moveLayer },
@@ -18292,7 +18305,10 @@
               commitLayers(next, currentLayers);
             }
           }));
-          if (mask && l.kind === 'url') maskConfig.thumbnail(card,l);
+          if (mask && l.kind === 'url') {
+            card.label.title = l.raw;
+            maskConfig.thumbnail(card,l);
+          }
           card.label.setAttribute('aria-label', card.label.textContent);
           if (l.kind === 'gradient') updateGradientLabel(card.label);
           card.label.style.removeProperty('text-overflow');
@@ -19398,6 +19414,16 @@
     return el && el.parentElement && /grid$/.test(getComputedStyle(el.parentElement).display);
   }
 
+  var autoPlacementReason = 'Place is unavailable because auto-repeat changes grid line numbers with the available space.';
+
+  function hasAutoRepeat(grid) {
+    return ['grid-template-columns', 'grid-template-rows'].some(function(prop) {
+      var source = authoredSource(grid, prop, grid.style.getPropertyValue(prop));
+      var value = source.via && source._rule ? source._rule.style.getPropertyValue(prop) : source.value;
+      return /repeat\(\s*auto-(fill|fit)/i.test(value);
+    });
+  }
+
   function gridPlaceButton(el, prop, fromOverlay) {
     var button = ui.button('Place', function() {
       loadExtension('grid-place').then(function(api) {
@@ -20338,6 +20364,8 @@
         }
 
         var ov = createGridOverlay(property, readOnly, isRtl, capped);
+        var autoPlacementBlocked = expanded.reason === 'auto-repeat' || hasAutoRepeat(target);
+        if (autoPlacementBlocked && !overlayNotice) overlayNotice = 'Auto repeat';
 
         if (overlayNotice) {
           var ovNotice = document.createElement('div');
@@ -20355,6 +20383,10 @@
             'white-space: nowrap',
             'pointer-events: none'
           ].join(';');
+          if (autoPlacementBlocked) {
+            ovNotice.title = autoPlacementReason;
+            ovNotice.style.pointerEvents = 'auto';
+          }
           ov.appendChild(ovNotice);
         }
 
@@ -20644,7 +20676,7 @@
         function refreshPlaces() {
           if (activeDragCancel) return;
           Array.prototype.forEach.call(ov.querySelectorAll('[data-grid-place-button]'), function(button) { button.remove(); });
-          addPlaces(ov, target);
+          if (!autoPlacementBlocked) addPlaces(ov, target);
         }
         refreshPlaces();
         window.addEventListener('scroll', refreshPlaces, true);
@@ -20891,7 +20923,8 @@
       var holder = document.createElement('div');
       holder.style.cssText = ui.row + 'width:100%;min-width:0';
       holder.appendChild(TextInput(value, onChange)).style.minWidth = '0';
-      holder.appendChild(gridPlaceButton(state.selectedElement, property));
+      if (hasAutoRepeat(state.selectedElement.parentElement)) holder.title = autoPlacementReason;
+      else holder.appendChild(gridPlaceButton(state.selectedElement, property));
       return holder;
     }
     var detected = detectControlType(property, value);
@@ -22226,7 +22259,17 @@
     });
   }
 
+  function clearPanelNotice() {
+    clearRuleLosingBanner();
+    var notice = state.panel && state.panel.querySelector('[data-layout-notice]');
+    if (notice) notice.remove();
+  }
+
   function updateAttachButton() {
+    var notice = state.panel && state.panel.querySelector('[data-layout-notice]');
+    if (notice && notice.noticeChange && !activeMoves.some(function(item) {
+      return item.change === notice.noticeChange;
+    })) notice.remove();
     annotateWidths();
     refreshWidths();
     var strip = state.panel && state.panel.querySelector('[data-changed-strip]');
@@ -22665,7 +22708,13 @@
         if (liveMembers.length > 0) {
           var tRes = checkRuleInScope(re.scope, re.rule, re.property, re.current, re.priority, liveMembers, keepSet, re.original);
           if (!reviewOnly && tRes.losing.length > 0) {
-            showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length);
+            // Attach rechecks every ledger. Never offer edits on a previous selection.
+            if (!state.editTarget && re.scope === ruleScope() && liveMembers.length === state.selection.length && liveMembers.every(isInSelection)) {
+              showRuleLosingBanner(re.property, re.current, tRes.losing, liveMembers.length);
+            } else {
+              showNotice('warning', 'Rule overridden', re.property + ' on ' + re.selector +
+                ' no longer wins on ' + tRes.losing.length + (tRes.losing.length === 1 ? ' previously selected element.' : ' previously selected elements.'));
+            }
             var nextSnaps = [];
             for (var si = 0; si < effectiveSnaps.length; si++) {
               if (tRes.effective.indexOf(effectiveSnaps[si].element) !== -1) {
@@ -22798,7 +22847,7 @@
     };
   }
 
-  // Review is read-only. Send checks the snapshot again before draining.
+  // Review is read-only. Attach checks the snapshot again before draining.
   function reviewGroups() {
     var groups = [], byHeading = Object.create(null);
     function add(selector, ch, stale, gone, excluded) {
@@ -22845,6 +22894,7 @@
   }
 
   function reviewChanges(button, changed) {
+    clearPanelNotice();
     if (typeof state.activeMenuCloser === 'function') state.activeMenuCloser(false);
     if (hasUnattachedRuleEdits()) revalidateRuleEdits('attach');
     var groups = reviewGroups();
@@ -22854,7 +22904,7 @@
     function cancel() { pop._closeMenu(); button.focus(); }
     var actions = ui.popover(pop, 'Review changes', cancel);
     var body = ui.body(pop);
-    if (changed) body.appendChild(ui.caption('The changes have updated. Check them again before sending.'));
+    if (changed) body.appendChild(ui.caption('The changes have updated. Check them again before attaching.'));
     if (!groups.length) body.appendChild(ui.caption('No pending changes.'));
     groups.forEach(function(group) {
       body.appendChild(document.createElement('strong')).textContent = group.heading;
@@ -22862,14 +22912,14 @@
     });
     var back = actions.appendChild(ui.button('Cancel', cancel));
     back.dataset.reviewCancel = '';
-    var send = actions.appendChild(ui.button('Send', function() {
+    var attach = actions.appendChild(ui.button('Attach', function() {
       if (hasUnattachedRuleEdits()) revalidateRuleEdits('attach');
       if (JSON.stringify(groups) !== JSON.stringify(reviewGroups())) return reviewChanges(button, true);
       cancel();
       attachStyleEdits();
     }));
-    send.dataset.reviewSend = '';
-    send.disabled = !totalPendingChanges();
+    attach.dataset.reviewSend = '';
+    attach.disabled = !totalPendingChanges();
     mountRuleEditDialog(pop, button);
     back.focus();
   }
@@ -22961,8 +23011,9 @@
       if (he.attached) he.sent = he.requests || attachedChangesFor(he);
     }
 
-    // Attached changes are the AI's now: clear all ledgers so a second attach
-    // sends only what changed since and never the same change twice.
+    // Keep any exclusion notice raised while attaching.
+    var notice = state.panel && state.panel.querySelector('[data-layout-notice]');
+    if (notice && notice.noticeChange) notice.remove();
     for (var cl = 0; cl < state.ledgers.length; cl++) {
       state.ledgers[cl].changes = [];
       state.ledgers[cl].requests = [];

@@ -37,6 +37,25 @@ func TestE2E_Inspect_GridPlace(t *testing.T) {
 	require.Equal(t, []string{"4", "grid-column: 1 / 4"}, result)
 }
 
+func TestE2E_InspectAutoRepeatPlacement(t *testing.T) {
+	const page = `<!doctype html><style>
+	  #grid {display:grid;grid-template-columns:repeat(auto-fill, minmax(100px, 1fr));width:360px;margin:120px}
+	  #tile {height:60px}
+	  </style><div id="grid"><div id="tile">One</div></div>`
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, page, "grid")}
+	s.check(`se.open(el('grid'));
+	  __i.panel().querySelector('[data-property-row="grid-template-columns"] [data-grid-button]').click();
+	  return true;`)
+	s.wait(`const badge = root.querySelector('[data-grid-overlay-notice]');
+	  if (!badge || !badge.title.includes('auto-repeat')) return false;
+	  const b = badge.getBoundingClientRect();
+	  return root.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === badge &&
+	    !root.querySelector('[data-grid-overlay] [data-grid-place-button]');`)
+	s.check(`se.close(); se.open(el('tile'));
+	  return !!root.querySelector('[data-property-row="grid-column"] [title*="auto-repeat"]') &&
+	    !root.querySelector('[data-grid-place-button]');`)
+}
+
 func TestE2E_InspectGridLabelsClearHandles(t *testing.T) {
 	const page = `<!doctype html><style>
 	#grid {display:grid;grid-template-columns:80px 80px;grid-template-rows:40px 40px;width:160px;margin:120px}
@@ -57,7 +76,8 @@ func TestE2E_InspectGridLabelsClearHandles(t *testing.T) {
 				  const root=__i.croot(), tracks='`+id+`'==='grid';
 				  const rects=sel=>Array.from(root.querySelectorAll(sel),n=>n.getBoundingClientRect()).filter(b=>b.width && b.height);
 				  const labels=rects(tracks?'[data-track-size]':'[data-grid-place-line]');
-				  const handles=rects('[data-transform-handle="move"],[data-grid-place-handle]:not([data-grid-place-handle="body"])');
+				  if (tracks && !rects('[data-transform-handle="move"]').length) return false;
+				  const handles=rects('[data-transform-handle],[data-grid-place-handle]:not([data-grid-place-handle="body"])');
 				  return labels.length >= (tracks?2:6) && handles.length >= (tracks?1:4) &&
 				    labels.every(a=>handles.every(b=>a.left>=b.right || a.right<=b.left || a.top>=b.bottom || a.bottom<=b.top));
 				})()`, nil)))

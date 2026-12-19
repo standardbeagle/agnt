@@ -244,6 +244,22 @@ it('previews blend tiles without history, restores priority and commits once', a
   expect(el.style.mixBlendMode).toBe('normal');
 });
 
+it.each([
+  ['/icons/mark.svg?v=1', 'Image · mark.svg'],
+  ['https://other.test/a.png', 'Image'],
+  ['data:image/png;base64,' + 'AAAA'.repeat(1024), 'Image · PNG 3 KB'],
+  ['data:image/gif;base64,YQ==', 'Image · GIF 1 B'],
+  ['data:image/png;base64,invalid!', 'Image · PNG'],
+  ['data:image/svg+xml,%3Csvg%2F%3E#mask', 'Image · SVG 6 B'],
+  ['data:image/png;base64', 'Image']
+])('keeps the full mask URL only in the title (case %#)', async (url, summary) => {
+  const css = 'url("' + url + '")';
+  const {get} = await edit('mask-image', css);
+  const tab = get('[data-gradient-tab]');
+  expect(tab.textContent).toBe(summary);
+  expect(tab.title).toBe(css);
+});
+
 it('never thumbnails remote URLs or applies a remote replacement', async () => {
   const css = 'url("https://other.test/a.png")';
   const {get,el} = await edit('mask-image',css);

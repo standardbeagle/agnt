@@ -8,6 +8,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestE2E_Inspect_UnpreviewedMoveNotice(t *testing.T) {
+	const page = `<!doctype html><style>main div {height:60px} main div + div {margin-top:8px}</style>
+	  <main id="list"><div id="alpha">A</div><div id="beta">B</div></main>`
+	s := inspectScenario{t, startInspectFixture(t, 1280, 800, page, "alpha")}
+	s.check(`se.open(el('alpha'));
+	  se._loadExtension('layout').then(layout => { __i.layout = layout; });
+	  return true;`)
+	s.wait(`return !!__i.layout;`)
+	s.check(`return __i.layout.move(el('alpha'),el('list'),null) && visible('[data-layout-notice]','not previewed');`)
+	s.check(`const panel = __i.panel(), undo = panel.querySelector('[data-undo-move]');
+	  panel.style.width = '320px';
+	  const style = cw.getComputedStyle(undo);
+	  return undo.offsetHeight === parseFloat(style.lineHeight) + 2 &&
+	    undo.scrollWidth <= undo.clientWidth && undo.scrollHeight <= undo.clientHeight;`)
+	s.check(`se.setSelection([el('beta')]);
+	  return !root.querySelector('[data-layout-notice]');`)
+	s.check(`__i.panel().querySelector('#__devtool-style-attach-btn').click();
+	  return !root.querySelector('[data-layout-notice]') &&
+	    visible('[aria-label="Review changes"]', 'not previewed') && visible('[data-review-send]', 'Attach');`)
+}
+
 func TestE2E_Inspect_CopyMoveRerender(t *testing.T) {
 	const page = `<!doctype html><style>main {padding:4px} main div {height:60px}</style>
 	  <main id="list"><div id="alpha">A</div><div id="beta">B</div></main>

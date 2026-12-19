@@ -900,9 +900,13 @@
     var fieldStyle = document.createElement('style');
     var homeSelector = '[data-palette-home] #__devtool-palette ';
     fieldStyle.textContent = homeSelector + '{position:relative!important;z-index:auto!important}' +
-      homeSelector + '[data-palette-bank]{display:flex;flex-direction:row!important;overflow-x:auto;scrollbar-width:thin;' +
+      homeSelector + '[data-palette-bank]{display:flex;flex-direction:row!important;flex-wrap:wrap;' +
       'max-width:100%!important;width:100%!important;padding:4px 8px!important;box-shadow:none!important;border:0!important;border-radius:0!important;z-index:auto!important}' +
-      homeSelector + '[data-palette-group]{width:258px;padding-top:0!important;border-top:none!important;scroll-snap-align:start}' +
+      homeSelector + '[data-palette-group]{flex:1 1 144px!important;padding-top:0!important;border-top:none!important}' +
+      homeSelector + '[data-palette-group=Type],' + homeSelector + '[data-palette-group=Box]{flex-basis:100%!important;padding-right:32px}' +
+      homeSelector + '[data-palette-group=Layout]:has([data-palette-ctl=align-pad]){flex-basis:168px!important}' +
+      homeSelector + '[data-palette-group=Opacity]{flex-basis:124px!important;gap:4px!important}' +
+      homeSelector + '[data-palette-ctl=delete]{padding-left:4px!important}' +
       homeSelector + '.__devtool-palette-handle,' + homeSelector + '[data-palette-scope]{display:none!important}' +
       '#__devtool-palette input[type=number]::-webkit-inner-spin-button,' +
       '#__devtool-palette input[type=number]::-webkit-outer-spin-button { appearance:none; margin:0; }';
@@ -1007,6 +1011,12 @@
     var toggle = mount.querySelector('[data-palette-float]');
     function place() {
       if (toggle) {
+        var actions = mount.querySelector('[data-style-actions]');
+        if (home && actions) {
+          if (floating) actions.insertBefore(toggle, actions.firstChild);
+          else home.appendChild(toggle);
+        }
+        toggle.textContent = floating ? '↙' : '↗';
         toggle.setAttribute('aria-pressed', String(floating));
         toggle.style.background = floating ? activeFill : paletteTheme.surface;
         toggle.style.color = floating ? activeText : paletteTheme.text;
@@ -1061,6 +1071,12 @@
       if (state.paletteEl.panelObserver) state.paletteEl.panelObserver.disconnect();
       if (state.paletteEl.observer) state.paletteEl.observer.disconnect();
       if (window.__devtoolOverlayStack) window.__devtoolOverlayStack.pop('palette-align');
+      var home = state.paletteEl.closest('[data-palette-home]');
+      var toggle = home && home.querySelector('[data-palette-float]');
+      if (toggle) {
+        var actions = home.parentElement.querySelector('[data-style-actions]');
+        actions.insertBefore(toggle, actions.firstChild);
+      }
       state.paletteEl.parentNode.removeChild(state.paletteEl);
     }
     state.paletteEl = null;

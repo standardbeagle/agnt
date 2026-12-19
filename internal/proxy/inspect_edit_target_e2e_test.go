@@ -32,6 +32,8 @@ func TestE2EInspectEditTarget(t *testing.T) {
 	var values []string
 	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`editPadding('.card','20px')`, &values)))
 	require.Equal(t, []string{"20px", "20px", "20px", "20px", "20px", "12px"}, values)
+	require.NoError(t, cdp.Run(ctx, cdp.Poll(`!__i.panel().querySelector('[data-style-actions]').offsetHeight &&
+	  !__i.panel().querySelector('[data-palette-float]').offsetHeight`, nil)))
 	require.NoError(t, cdp.Run(ctx,
 		cdp.Poll(`!!__i.croot().querySelector('[data-target-overridden="#c6"]')`, nil),
 		cdp.Evaluate(`__i.panel().querySelector('#__devtool-style-attach-btn').click(); __i.panel().querySelector('[data-review-send]').click()`, &ignored),

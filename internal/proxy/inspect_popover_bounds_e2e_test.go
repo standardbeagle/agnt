@@ -481,7 +481,7 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	  if (cw.getComputedStyle(p).outlineStyle !== 'none') problems.push('pointer focus outline');
 	  var bank = __i.croot().querySelector('[data-palette-bank]');
 	  if (!bank || !bank.closest('[data-palette-home]') || bank.clientWidth > p.clientWidth ||
-          cw.getComputedStyle(bank).overflowX !== 'auto') problems.push('quick row missing or outside the panel');
+          bank.scrollWidth > bank.clientWidth) problems.push('quick row missing or outside the panel');
 	  else {
 	    var trash = bank.querySelector('[data-palette-ctl="delete"] button').getBoundingClientRect();
 	    var opacity = bank.querySelector('[data-palette-ctl="opacity"] input').getBoundingClientRect();
@@ -490,6 +490,32 @@ func TestE2E_Inspect_BoxLabelsAndPalette(t *testing.T) {
 	  }
 	  return problems;`, &problems)
 	require.Empty(t, problems)
+}
+
+func TestE2E_Inspect_PaletteRows(t *testing.T) {
+	const page = `<!doctype html><style>#box{display:flex;gap:10px}#box::before{content:"test"}</style>
+	  <div id="box"><div>Item</div></div>`
+	s := inspectScenario{t, startInspectFixture(t, 1280, 900, page, "box")}
+	s.check(`se.open(el('box')); return true;`)
+	s.wait(`return visible('[data-palette-home] [data-palette-ctl=gap]','gap');`)
+	s.check(`const panel = __i.panel(), bank = panel.querySelector('[data-palette-bank]');
+	  if (!bank.querySelector('[data-palette-ctl=align-pad]') || !visible('[data-style-actions]', 'Copy styles')) return false;
+	  return [320,360,560].every(width => {
+	    panel.style.width = width+'px';
+	    const b = bank.getBoundingClientRect();
+	    const groups = [...bank.querySelectorAll('[data-palette-group]')];
+	    const rows = new Set(groups.map(group => group.offsetTop));
+	    return rows.size === 2 && bank.scrollWidth <= bank.clientWidth && b.width <= width &&
+	      Array.from(bank.querySelectorAll('input,select,button')).every(node => {
+	        if (node.closest('[hidden]') || !node.getClientRects().length) return true;
+	        const r = node.getBoundingClientRect();
+	        return r.width > 0 && r.left >= b.left && r.right <= b.right;
+	      }) && ['gap','align-pad'].every(name => bank.querySelector('[data-palette-ctl="'+name+'"] input, [data-palette-ctl="'+name+'"] button').offsetWidth);
+	  });`)
+	s.check(`se.setScope('::before');
+	  return !visible('[data-style-actions]', '') && !visible('[data-palette-float]', '');`)
+	s.check(`se.setScope('base');
+	  return visible('[data-style-actions]', '') && visible('[data-palette-float]', '');`)
 }
 
 func TestE2E_Inspect_UnitMenuAfterResize(t *testing.T) {

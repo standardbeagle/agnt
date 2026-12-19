@@ -121,6 +121,23 @@ it('switches modes and never sends a rejected adjustment', async () => {
   expect(rt.se.getChanges()[0].current).toBe('First / Last');
 });
 
+it.each(['columns','rows'])('explains auto-repeat %s without offering Place', async axis => {
+  await boot(null);
+  const grid = rt.el('grid');
+  rt.win.eval(shipped('style-editor-ext-autorepeat.js'));
+  await rt.se._loadExtension('autorepeat');
+  grid.style.setProperty('grid-template-' + axis, 'repeat(auto-fit, minmax(80px, 1fr))');
+  rt.se.setSelection([grid]);
+  rt.win.Range.prototype.getClientRects = () => [];
+  find('[data-property-row=grid-template-columns] [data-grid-button]').click();
+  expect(find('[data-grid-overlay-notice]').title).toContain('auto-repeat');
+  expect(find('[data-grid-overlay] [data-grid-place-button]')).toBeNull();
+  rt.se.close();
+  rt.se.open(tile);
+  expect(find('[data-property-control=grid-column]').title || find('[data-property-control=grid-column] [title*="auto-repeat"]')?.title).toContain('auto-repeat');
+  expect(find('[data-grid-place-button]')).toBeNull();
+});
+
 it('opens from the parent overlay', async () => {
   // The empty items have no text rectangles in the browser.
   await boot(null);

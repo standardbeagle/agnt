@@ -438,6 +438,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		wait(t, `q('[data-scope-picker]').textContent.includes('::before') &&
           q('#__devtool-style-content').scrollTop === 0 && q('#__devtool-style-content').firstChild.placeholder === 'Find a property' &&
 	      q('[data-property-control="font-weight"] input[type=number]')?.value === '700'`)
+		wait(t, `!q('[data-style-actions]').offsetHeight && !q('[data-palette-float]').offsetHeight`)
 		saveShot(t, "23-before-scope")
 	})
 	review("featured-rule", "c1", func(t *testing.T) {
@@ -558,6 +559,8 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		wait(t, `inSheet(q('[data-auto-repeat] [data-grid-track-min-value]')) &&
 		  inSheet(q('[data-auto-repeat] [data-grid-track-max-value]')) &&
 		  root.querySelector('[data-grid-overlay-notice]')?.innerText.includes('auto-fill · 3 tracks at this width') &&
+		  root.querySelector('[data-grid-overlay-notice]').title.includes('auto-repeat') &&
+		  !root.querySelector('[data-grid-overlay] [data-grid-place-button]') &&
 		  se.getChanges().some(c => c.current === 'repeat(auto-fill, minmax(210px, 1fr))')`)
 		saveShot(t, "31-auto-repeat")
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.property === 'grid-template-columns' && c.current.includes('auto-fill'))`, 1, &texts.Repeat)
@@ -601,6 +604,11 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	review("33-unpreviewed-move", "paper", func(t *testing.T) {
 		movePaper(t)
 		do(t, `q('[data-undo-move]').scrollIntoView({block:'nearest'});`)
+		wait(t, `(() => {
+		  const undo = q('[data-undo-move]'), style = w.getComputedStyle(undo);
+		  return undo.scrollWidth <= undo.clientWidth && undo.scrollHeight <= undo.clientHeight &&
+		    undo.offsetHeight === parseFloat(style.lineHeight) + 2 && style.whiteSpace === 'nowrap';
+		})()`)
 		saveShot(t, "33-unpreviewed-move")
 		attach(t, `a.type === 'style-edit' && a.data.changes.some(c => c.kind === 'move' && c.preview === 'none')`, 1, &texts.Move)
 		require.Contains(t, texts.Move, "not previewed")
@@ -626,6 +634,7 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		do(t, `q('#__devtool-style-attach-btn').click();`)
 		wait(t, `['#headline · base','#noon · :hover','unmapped','not previewed'].every(
 		  text => q('[aria-label="Review changes"]')?.innerText.includes(text))`)
+		wait(t, `!q('[data-layout-notice]') && q('[data-review-send]').innerText === 'Attach'`)
 		saveShot(t, "35-review-sheet")
 		do(t, `q('[data-review-cancel]').click();`)
 	})

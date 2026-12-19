@@ -742,7 +742,7 @@ Capture the rendered value and viewport width before the first preview of
 each property on each element. Reuse that pair across scopes, keeping
 pseudo-elements separate. Use the authored declaration for the old value
 when available. Show `now:` only when the rendered value differs. Label
-reverts of sent changes and include a `rule:` line for every change, even
+reverts of attached changes and include a `rule:` line for every change, even
 when the editor could not identify a declaration.
 
 ### Selection in the frame
@@ -1060,7 +1060,7 @@ sizes. It snapshots the queue so a later edit belongs to the next attachment.
 The button shows “Mapping 3 of 5…” for up to 15 seconds. Unfinished
 lookups become `unmapped` with “mapping did not finish within 15s”. Leaving
 the page flushes the snapshot immediately. Late responses cannot change
-a sent attachment. A responsive frame receives its Attach acknowledgement
+an attachment already in the message. A responsive frame receives its Attach acknowledgement
 after delivery.
 
 ### Attachment wording and mapping outcomes
@@ -1417,7 +1417,10 @@ Named area chooses a rectangle from the parent's
 track lists (including numeric repeats) and the area map. Resolved pixel
 tracks include implicit tracks, so use them only for geometry. Refuse
 unknown track counts, including auto-repeat and subgrid, with a notice.
-The overlay limit is 48 tracks per axis.
+For auto-repeat on either axis, omit Place in the overlay and item rows.
+Explain the variable line count on hover over the grid badge. Keep the
+offset grip clear of overlay badges and hide a resize handle while its
+anchor overlaps one. The overlay limit is 48 tracks per axis.
 
 The overlay labels lines in both directions and shows authored names.
 Drag an edge to snap it to a line or the body to move the rectangle with
@@ -1491,7 +1494,9 @@ subpath origins. Handles require a single untransformed HTML border box.
 The shared gradient controls use the host image parser, serialiser, stop
 editor and history. URL layers share cards, ordering and disabled state
 with linear and radial gradients. Only same-origin HTTP(S) and image data URLs qualify for a
-thumbnail or replacement. Remote references are displayed as text.
+thumbnail or replacement. Label cards “Image” with the same-origin file
+name or embedded image type and decoded size when known. Keep the full
+CSS value in the title, including for remote references.
 Adding a mask starts with opaque white fading to transparent. In alpha
 mode the stop opacity controls visibility. Layer controls expand repeating
 size, position, repeat, mode and composite lists. Reordering also carries
@@ -1676,8 +1681,10 @@ enclosing query. Carry the full label through the §0 sweep and both formatters.
 
 ### Quick palette home
 
-Mount the quick controls as one horizontally scrollable row under Scope.
-The existing actions row holds the **Float** toggle. Its pressed state persists
+Wrap the quick controls under Scope without horizontal scrolling. Keep the
+**Float** toggle in the corner and return it to the actions row when floating.
+Hide Float and Copy/Paste styles for pseudo-elements and rule or selector
+targets. The Float toggle's pressed state persists
 in local storage. Detach to the §5 placement algorithm when selected and
 return the same controls to the header when cleared. Hide the palette for
 generated boxes and open sheets. Review both placements at narrow widths.
@@ -1695,7 +1702,7 @@ for each kind. Both formatters use the existing revert label and fixed note.
 
 ### 21.2. Drop again
 
-An excluded move stays in CHANGED outside the send queue. Keep references
+An excluded move stays in CHANGED outside the attachment queue. Keep references
 to the original lists, item and insertion neighbour, with their selectors
 and text captured before preview. For replaced nodes require one matching
 selector and exact text in the correct list. Never identify a replacement
@@ -1708,8 +1715,12 @@ Undo dismisses it. Reset All and closing Inspect clear excluded moves.
 The footer opens one kit sheet grouped by selector and scope. Include
 requests, rule edits, width-only changes and keyframes. Mark stale exclusions,
 missing mappings and moves without previews. Cancel keeps the queue.
-Send checks for changes during review and asks for another look if needed.
-It adds eligible blocks to the composer. Automatic attachment on navigation,
+**Attach** checks for changes during review and asks for another look if
+needed. It adds eligible blocks to the composer. Only the message panel's
+**Send** delivers them. Undo must never imply delivery. Clear inline move
+notices on selection or scope changes, undo and review. Keep preview
+status with its move in CHANGED and Review. Keep Undo on one line in
+both CHANGED and the drag strip. Automatic attachment on navigation,
 re-selection and close still runs synchronously before the queue is discarded.
 
 ### 21.4. Message boundaries

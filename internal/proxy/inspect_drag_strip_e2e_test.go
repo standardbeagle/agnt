@@ -24,7 +24,7 @@ func inspectDragStrip(id, value string) cdp.Action {
 	    (b.left === 0 || b.right === w.innerWidth) &&
 	    (b.right <= g.left || b.left >= g.right || b.top >= g.bottom || b.bottom <= g.top) &&
 	    output.clientHeight > 0 && output.innerText.includes(%q) && undo.innerText === 'Undo' &&
-	    u.height >= 24 && root.elementFromPoint(u.left + u.width / 2, u.top + u.height / 2) === undo;
+	    u.height === parseFloat(w.getComputedStyle(undo).lineHeight) + 2 && root.elementFromPoint(u.left + u.width / 2, u.top + u.height / 2) === undo;
 	})()`, id, value), nil)
 }
 

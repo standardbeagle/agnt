@@ -479,6 +479,20 @@ describe('E7b: In-place rule edits', () => {
     expect(t.el('c6').style.getPropertyValue('padding')).toBe('20px');
   });
 
+  it('reports a late override without offering edits on the old selection', async () => {
+    const t = await boot();
+    const shown = [];
+    t.win.__devtool_toast = {show: o => shown.push(o)};
+    t.se.open(t.el('c1'));
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    expect(t.se.addToRule(findCardRule(t.win), 'padding', '20px', {confirmedUtility:true}).ok).toBe(true);
+    t.se.setSelection([t.el('c3')]);
+    t.el('c2').style.padding = '30px';
+    attach(t);
+    expect(shown.some(o => o.message.includes('no longer wins'))).toBe(true);
+    expect(t.panel().querySelector('[data-rule-losing-banner]')).toBeNull();
+  });
+
   it('reports overrides in the panel without a duplicate toast', async () => {
     const t = await boot();
     const shown = [], dismissed = [];
@@ -490,6 +504,8 @@ describe('E7b: In-place rule edits', () => {
     expect(t.se.addToRule(findCardRule(t.win), 'padding', '20px', { confirmedUtility: true }).losingMembers.length).toBe(1);
     expect(shown).toEqual([]);
     expect(t.panel().querySelector('[data-rule-losing-banner]')).toBeTruthy();
+    t.se.setSelection([t.el('c1'), t.el('c2')]);
+    expect(t.panel().querySelector('[data-rule-losing-banner]')).toBeNull();
     t.se.close();
     expect(dismissed).toEqual([]);
     expect(t.panel()?.querySelector('[data-rule-losing-banner]') || null).toBeNull();
@@ -1790,16 +1806,15 @@ it.each(['inline', ':hover', '::before', '@media (min-width: 1px)', '@media (min
     expect(t.se.findCandidateRules('padding').candidates[0].disabledReason).toContain('selector list');
   });
 
-it('disables style transfer outside element targets', async () => {
+it('hides style actions outside element targets and still guards shortcuts', async () => {
   const t = await boot(PAGE);
   t.se.open(t.el('c1'));
   function check(reason) {
     const buttons = t.panel().querySelectorAll('[data-style-clipboard]');
     expect(buttons).toHaveLength(2);
-    for (const button of buttons) {
-      expect(button.disabled).toBe(!!reason);
-      expect(button.title).toContain(reason || 'Ctrl');
-    }
+    expect(t.panel().querySelector('[data-style-actions]').style.display).toBe(reason ? 'none' : 'flex');
+    expect(t.panel().querySelector('[data-palette-float]').style.display).toBe(reason ? 'none' : '');
+    for (const button of buttons) expect(button.title).toContain('Ctrl');
   }
   t.se.setScope('::before');
   check('pseudo-element');

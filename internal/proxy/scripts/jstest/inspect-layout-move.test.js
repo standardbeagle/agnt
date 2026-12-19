@@ -192,6 +192,32 @@ it('keeps the original in place through React copy, undo, redo, reset and close'
   check(false);
 });
 
+it('clears refused moves when the scope changes or Review opens', async () => {
+  const {root, se, layout, el, a} = await open();
+  const notice = () => root.querySelector('[data-layout-notice]');
+  se.editProperty('padding', '20px');
+  expect(layout.move(a, el('void'), null)).toBe(false);
+  expect(notice()).toBeTruthy();
+  se.setScope(':hover');
+  expect(notice()).toBeNull();
+  se.setScope('base');
+  expect(layout.move(a, el('void'), null)).toBe(false);
+  expect(notice()).toBeTruthy();
+  root.querySelector('#__devtool-style-attach-btn').click();
+  expect(notice()).toBeNull();
+});
+
+it('keeps late preview failures off a different selection', async () => {
+  const {root, se, layout, a, b, parent} = await open();
+  parent.__reactFiber$abc = {};
+  expect(layout.move(a, parent, null)).toBe(true);
+  se.setSelection([b]);
+  a.remove();
+  await Promise.resolve();
+  expect(parent.querySelector('[data-devtool-move-copy]')).toBeNull();
+  expect(root.querySelector('[data-layout-notice]')).toBeNull();
+});
+
 it('keeps a stale move queued after a later render', async () => {
   const { win, root, se, layout, a, parent } = await open();
   parent.__reactFiber$abc = {};
@@ -308,6 +334,7 @@ it('attaches the instruction, warns on undo and queues an exact revert', async (
   const { win, root, attached, se, layout, a, parent, next } = await open();
   layout.move(a, parent, null);
   root.querySelector('#__devtool-style-attach-btn').click();
+  expect(root.querySelector('[data-review-send]').textContent).toBe('Attach');
   root.querySelector('[data-review-send]').click();
   expect(attached[0].changes[0]).toMatchObject({ kind: 'move', property: 'dom-position', preview: 'copy',
     from: { index: 0, before: '#b' }, to: { index: 1, after: '#b' }, fixedNote: expect.stringContaining('change of document order') });
@@ -315,7 +342,7 @@ it('attaches the instruction, warns on undo and queues an exact revert', async (
   se.undo();
   expect(a.nextSibling).toBe(next);
   const warning = win.__devtool_toast.show.mock.calls.at(-1)[0];
-  expect(warning.message).toContain('already attached');
+  expect(warning.message).toContain('already attached. Undo left the original attachment unchanged.');
   expect(se.getChanges()[0].fixedNote).toContain('Revert the move of #a: put it back inside #list');
 });
 
@@ -710,11 +737,14 @@ it.each(['main div + div', 'main div ~ div', 'main > :not([hidden]) ~ :not([hidd
     expect(root.querySelector('#__devtool-style-panel').textContent.split(notice)).toHaveLength(3);
     expect(win.__devtool_toast.show).not.toHaveBeenCalled();
     se.undo();
+    expect(root.querySelector('[data-layout-notice]')).toBeNull();
     expect(se.getChanges()).toHaveLength(0);
     se.redo();
     const change = se.attachChanges().changes[0];
     expect(change.preview).toBe('none');
     if (selector === 'main div + div') {
+      se.setSelection([parent.lastElementChild]);
+      expect(root.querySelector('[data-layout-notice]')).toBeNull();
       root.querySelector('#__devtool-style-attach-btn').click();
       expect(root.querySelector('[aria-label="Review changes"]').textContent).toContain(notice);
       root.querySelector('[data-review-send]').click();
