@@ -147,10 +147,22 @@ func TestFigmaRunnerJS(t *testing.T) {
 			require.Contains(t, retry.Result, `"recovered":true`)
 			res = retry
 		}
+		if s.Step == "finish" {
+			d, err := Discard(root, slug)
+			require.NoError(t, err)
+			refused := fake(t, object{"state": res.State, "code": d.Code})
+			require.Empty(t, refused.Error)
+			require.JSONEq(t, string(res.State), string(refused.State), "a finished component was touched")
+			require.NoError(t, Record(root, slug, "discard", refused.Result))
+			again, err := Next(root, slug)
+			require.NoError(t, err)
+			require.Equal(t, s.Code, again.Code)
+		}
 		if s.Step == "build-1" {
 			e, err := Load(root, slug)
 			require.NoError(t, err)
 			e.Discarding = true
+			e.PageNode = "9:9" // the layer the user's link named is gone: the notes frame still says which page
 			j, _, _, err := e.current()
 			require.NoError(t, err)
 			code, _ := assemble(j.kind, j.payload)

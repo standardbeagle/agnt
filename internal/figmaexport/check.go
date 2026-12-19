@@ -3,7 +3,9 @@ package figmaexport
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
+	"unicode/utf16"
 )
 
 func (e *Export) limit(n *Node, property, css, did, why, tier string) {
@@ -29,13 +31,9 @@ func (e *Export) recordFonts(res []Resolved) error {
 			continue
 		}
 		spec := specs[i]
-	found:
 		for _, n := range nodes {
-			for _, s := range styles(n) {
-				if ascii(s.Font) == ascii(spec) {
-					e.limit(n, "font", fmt.Sprintf("%s %g", spec.Families[0], spec.Weight), "Used "+r.Family+" "+r.Style+".", "Figma does not have this "+r.Why+". Sizes and positions that depend on this text were not checked.", "approximates")
-					break found
-				}
+			if slices.ContainsFunc(styles(n), func(s Style) bool { return ascii(s.Font) == ascii(spec) }) {
+				e.limit(n, "font", fmt.Sprintf("%s %g", spec.Families[0], spec.Weight), "Used "+r.Family+" "+r.Style+".", "Figma does not have this "+r.Why+". Sizes and positions that depend on this text were not checked.", "approximates")
 			}
 		}
 	}
@@ -70,6 +68,57 @@ func (e *Export) exceptions(idx treeIndex) map[string]skip {
 	return out
 }
 
+type textRun struct {
+	start int
+	font  Resolved
+	size  float64
+}
+
+func (r textRun) String() string {
+	return fmt.Sprintf("%s %s %g px", r.font.Family, r.font.Style, math.Round(r.size*100)/100)
+}
+
+func (r textRun) same(o textRun) bool {
+	return r.font.Family == o.font.Family && r.font.Style == o.font.Style && math.Abs(r.size-o.size) <= 0.01 // Figma keeps sizes as 32-bit floats
+}
+
+// textRuns is where the font or size changes in a text layer, as Figma reports it.
+func (e *Export) textRuns(t *Text, idx treeIndex) []textRun {
+	run := func(start int, s Style) textRun {
+		return textRun{start, e.Fonts[idx.fonts[ascii(s.Font)]], s.Size}
+	}
+	at := make([]textRun, len(utf16.Encode([]rune(t.Chars))))
+	for i := range at {
+		at[i] = run(i, t.Style)
+	}
+	for _, r := range t.Ranges {
+		for i := r.Range[0]; i < r.Range[1]; i++ {
+			at[i] = run(i, r.Style)
+		}
+	}
+	return slices.CompactFunc(at, textRun.same)
+}
+
+func parseRuns(v any) ([]textRun, bool) {
+	list, ok := v.([]any)
+	var out []textRun
+	for _, item := range list {
+		f, _ := item.([]any)
+		if len(f) != 4 {
+			return nil, false
+		}
+		start, a := f[0].(float64)
+		family, b := f[1].(string)
+		style, c := f[2].(string)
+		size, d := f[3].(float64)
+		if !a || !b || !c || !d {
+			return nil, false
+		}
+		out = append(out, textRun{int(start), Resolved{Family: family, Style: style}, size})
+	}
+	return out, ok
+}
+
 func (e *Export) compare(group []*Node, rows [][]any) error {
 	nodes := flatten(e.Plan.Root)
 	if len(e.Fonts) != len(fonts(nodes)) || len(group) != len(rows) {
@@ -82,39 +131,32 @@ func (e *Export) compare(group []*Node, rows [][]any) error {
 		byID[n.ID] = n
 	}
 	for _, row := range rows {
-		if len(row) != 5 && len(row) != 10 {
+		if len(row) != 5 && len(row) != 7 {
 			return invalid
 		}
 		id, _ := row[0].(string)
 		n := byID[id]
 		delete(byID, id)
-		if n == nil || (n.Text != nil) != (len(row) == 10) {
+		if n == nil || (n.Text != nil) != (len(row) == 7) {
 			return invalid
 		}
-		mismatch := func(k string, expected, got any) {
-			e.limit(n, k, fmt.Sprint(expected), fmt.Sprintf("Figma returned %v.", got), "The page has a different value.", "approximates")
+		mismatch := func(k, page, figma, why string) {
+			e.limit(n, k, page, "Figma has "+figma+".", why, "approximates")
 		}
 		if t := n.Text; t != nil {
 			hash, ok := row[1].(string)
-			family, fok := row[2].(string)
-			style, sok := row[3].(string)
-			size, zok := row[4].(float64)
-			segments, cok := row[5].(float64)
-			if !ok || !fok || !sok || !zok || !cok || segments < 0 || segments != math.Trunc(segments) {
+			got, rok := parseRuns(row[2])
+			if !ok || !rok {
 				return invalid
 			}
 			if hash != checksum(t.Chars) {
-				mismatch("text content", checksum(t.Chars), hash)
-			}
-			first := t.Style
-			for _, r := range t.Ranges {
-				if r.Range[0] == 0 {
-					first = r.Style
+				mismatch("text content", "the page's text", "different text", "Compare this layer with the page and correct it.")
+			} else if want := e.textRuns(t, idx); !slices.EqualFunc(want, got, func(a, b textRun) bool { return a.start == b.start && a.same(b) }) {
+				figma := describe(got)
+				if figma == describe(want) {
+					figma = "the same styles on different words"
 				}
-			}
-			f := e.Fonts[idx.fonts[ascii(first.Font)]]
-			if f.Family != family || f.Style != style || math.Abs(first.Size-size) > 0.01 { // Figma keeps sizes as 32-bit floats
-				mismatch("font", fmt.Sprintf("%s %s %g", f.Family, f.Style, first.Size), fmt.Sprintf("%s %s %g", family, style, size))
+				mismatch("font", describe(want), figma, "Select the text in Figma and set the page's font and size.")
 			}
 		}
 		v := row[len(row)-4:]
@@ -136,13 +178,26 @@ func (e *Export) compare(group []*Node, rows [][]any) error {
 		}
 		skip := exceptions[id]
 		if !skip.position && (math.Abs(actual[0]-b.X) > 2 || math.Abs(actual[1]-b.Y) > 2) {
-			mismatch("position", []float64{b.X, b.Y}, actual[:2])
+			mismatch("position", fmt.Sprintf("%.0f px across, %.0f px down", b.X, b.Y), fmt.Sprintf("%.0f across, %.0f down", actual[0], actual[1]), "Figma laid out the layers around it differently.")
 		}
 		if !skip.size && (math.Abs(actual[2]-b.W) > 2 || math.Abs(actual[3]-b.H) > 2) {
-			mismatch("size", []float64{b.W, b.H}, actual[2:])
+			mismatch("size", fmt.Sprintf("%.0f x %.0f px", b.W, b.H), fmt.Sprintf("%.0f x %.0f", actual[2], actual[3]), "Figma measured its contents differently.")
 		}
 	}
 	return nil
+}
+
+func describe(runs []textRun) string {
+	var out []string
+	for _, r := range runs {
+		if s := r.String(); !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	if len(out) > 4 {
+		out = append(out[:4], "more")
+	}
+	return strings.Join(out, ", ")
 }
 
 func (e *Export) counts() (int, int, int) {
@@ -165,9 +220,13 @@ func (e *Export) done() string {
 	labels := e.labels()
 	var b strings.Builder
 	fmt.Fprintf(&b, "Built %s in Figma: %s. %s approximated, %d not carried over.\n", e.Name, plural(len(e.Nodes), "layer"), plural(a, "value"), m)
-	for _, l := range e.Limits {
-		if l.Tier == "does not map" {
-			fmt.Fprintf(&b, "%s - %s\n", labels[l.PlanNode], entry(l))
+	for _, g := range e.grouped("does not map") {
+		name := labels[g.layers[0]]
+		if n := len(g.layers) - 1; n > 0 {
+			name += " and " + plural(n, "more layer")
+		}
+		for _, line := range g.entries {
+			fmt.Fprintf(&b, "%s - %s\n", name, line)
 		}
 	}
 	fmt.Fprintf(&b, "https://www.figma.com/design/%s?node-id=%s\nThe frame 'agnt: what did not map' beside it lists them all.", e.FileKey, strings.ReplaceAll(e.Nodes[e.Plan.Root.ID].FigmaNodeID, ":", "-"))

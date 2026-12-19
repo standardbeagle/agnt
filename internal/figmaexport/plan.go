@@ -376,7 +376,7 @@ func privacy(n *snapshotNode, pass map[string]string, placeholder string, protec
 		if f.Value != nil || !f.Blanked && (!one(typ, "submit reset button") || attr != "" && !strings.EqualFold(typ, attr)) {
 			return privateValue
 		}
-		if typ == "password" || strings.EqualFold(attr, "password") {
+		if f.Blanked || typ == "password" || strings.EqualFold(attr, "password") {
 			protected = true
 			placeholder = f.Placeholder
 		}

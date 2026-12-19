@@ -35,6 +35,11 @@ func indexTree(nodes []*Node) treeIndex {
 
 func (e *Export) builds(nodes []*Node, ids []string) ([]job, error) {
 	idx := indexTree(nodes)
+	most := 50000
+	if e.Resources.Notes == "" {
+		// Figma's ids are not known yet. Leave room for them, so a build that starts can finish.
+		most -= 2000 + 90*(len(ids)+len(e.Plan.Vars))
+	}
 	var out []job
 	for start := 0; start < len(nodes); {
 		var best job
@@ -43,7 +48,7 @@ func (e *Export) builds(nodes []*Node, ids []string) ([]job, error) {
 			end := (lo + hi) / 2
 			j := e.fragment(idx, nodes[start:end], end, len(out)+1, ids)
 			size := payloadSize(j.payload) + len(source("build")) + len(source("common")) + len(source("hash")) + 400
-			if size <= 30000 || end == start+1 && size <= 50000 {
+			if size <= 30000 || end == start+1 && size <= most {
 				best = j
 				lo = end + 1
 			} else {

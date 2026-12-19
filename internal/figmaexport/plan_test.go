@@ -95,7 +95,7 @@ func TestPlan_ValidatesUntrustedInput(t *testing.T) {
 func TestPlan_RefusesPasswordValue(t *testing.T) {
 	p := fixture(2)
 	p.Root.Children[0] = textNode()
-	for _, fields := range []string{`"value":null`, `"field":{"type":"text","blanked":false}`, `"field":{"type":"password","blanked":true}`, `"field":{"type":"password","blanked":true,"placeholder":"Fox 🦊"},"children":[{"text":"private"}]`} {
+	for _, fields := range []string{`"value":null`, `"field":{"type":"text","blanked":false}`, `"field":{"type":"password","blanked":true}`, `"field":{"type":"password","blanked":true,"placeholder":"Fox 🦊"},"children":[{"text":"private"}]`, `"field":{"type":"text","blanked":true,"placeholder":"Fox 🦊"},"children":[{"text":"private"}]`} {
 		r := request(p)
 		r.Snapshot = []byte(strings.Replace(string(r.Snapshot), `"tag":"div"`, fields, 1))
 		_, err := Save(t.TempDir(), r)

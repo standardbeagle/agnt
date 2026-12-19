@@ -77,3 +77,14 @@ jobs:
         env:
           AGNT_JS_WORKERS: "4"
         run: make test-js
+
+      # The scripts agnt hands to Figma, run against a fake of its Plugin API.
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+
+      - name: Figma runner scripts (Node)
+        env:
+          AGNT_JS_RUNTIME_TESTS: "1"
+        run: go test -count=1 -run 'TestFigma' -v ./internal/figmaexport

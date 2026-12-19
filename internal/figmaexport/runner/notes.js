@@ -13,7 +13,7 @@ if (P.first) {
   notes.children[0].layoutSizingHorizontal = 'FILL'
 }
 const ids = {}
-for (const [p, chars, size, strong, layer] of P.blocks) {
+for (const [p, chars, size, strong, links] of P.blocks) {
   const t = mark(figma.createText(), p, 'notes')
   ids[p] = t.id
   notes.appendChild(t)
@@ -21,9 +21,9 @@ for (const [p, chars, size, strong, layer] of P.blocks) {
   t.fontSize = size
   t.characters = chars
   if (strong) t.setRangeFontName(0, strong, bold)
-  if (layer) {
-    t.setRangeHyperlink(0, strong, { type: 'NODE', value: layer })
-    t.setRangeTextDecoration(0, strong, 'UNDERLINE')
+  for (const [start, end, layer] of links) {
+    t.setRangeHyperlink(start, end, { type: 'NODE', value: layer })
+    t.setRangeTextDecoration(start, end, 'UNDERLINE')
   }
   t.lineHeight = { unit: 'PERCENT', value: 145 }
   t.textAutoResize = 'HEIGHT'

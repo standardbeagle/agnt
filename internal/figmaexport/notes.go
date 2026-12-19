@@ -2,12 +2,16 @@ package figmaexport
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf16"
 )
 
-// block is id, text, font size, length of the bold start, and the layer it links to.
+// block is id, text, font size, length of the bold start, and the layers it links to.
 type block [5]any
+
+// link is a range of a block's text and the Figma layer it opens.
+type link [3]any
 
 func plural(n int, noun string) string {
 	if n == 1 {
@@ -20,8 +24,8 @@ func entry(l Limit) string {
 	return l.Property + ": " + l.CSS + " - " + strings.TrimSuffix(l.Did, ".") + ". " + l.Why
 }
 
-// labels names each layer the way a designer can find it: by the text it shows,
-// or by the nearest text around it.
+// labels names each layer the way a designer can find it: by the text it shows
+// or the nearest text around it, and by its place among layers that read the same.
 func (e *Export) labels() map[string]string {
 	out := map[string]string{}
 	var first func(*Node) string
@@ -61,6 +65,58 @@ func (e *Export) labels() map[string]string {
 		}
 	}
 	walk(e.Plan.Root, "")
+	// Five "Open" buttons read the same, so count them from the top.
+	total, nth := map[string]int{}, map[string]int{}
+	for _, name := range out {
+		total[name]++
+	}
+	for _, n := range flatten(e.Plan.Root) {
+		if name := out[n.ID]; total[name] > 1 {
+			nth[name]++
+			out[n.ID] = fmt.Sprintf("%s (%d of %d)", name, nth[name], total[name])
+		}
+	}
+	return out
+}
+
+func units(s string) int { return len(utf16.Encode([]rune(s))) }
+
+type group struct{ layers, entries []string }
+
+// grouped puts entries that apply to the same layers under one heading, so a
+// transition on twenty buttons is explained once.
+func (e *Export) grouped(tier string) []*group {
+	type key struct {
+		entry string
+		nth   int
+	}
+	on := map[key][]string{}
+	seen := map[[2]string]int{}
+	var order []key
+	for _, l := range e.Limits {
+		if l.Tier != tier {
+			continue
+		}
+		at := [2]string{l.PlanNode, entry(l)}
+		k := key{at[1], seen[at]}
+		seen[at]++
+		if on[k] == nil {
+			order = append(order, k)
+		}
+		on[k] = append(on[k], l.PlanNode)
+	}
+	var out []*group
+	byLayers := map[string]*group{}
+	for _, k := range order {
+		id := strings.Join(on[k], " ")
+		g := byLayers[id]
+		if g == nil {
+			g = &group{layers: on[k]}
+			byLayers[id] = g
+			out = append(out, g)
+		}
+		g.entries = append(g.entries, k.entry)
+	}
 	return out
 }
 
@@ -77,9 +133,9 @@ func (e *Export) notes() []job {
 		blocks = nil
 		size = 0
 	}
-	add := func(chars string, fontSize int, strong, layer string) {
+	add := func(chars string, fontSize int, strong string, links []link) {
 		index++
-		b := block{fmt.Sprintf("note%d", index), chars, fontSize, len(utf16.Encode([]rune(strong))), layer}
+		b := block{fmt.Sprintf("note%d", index), chars, fontSize, units(strong), append([]link{}, links...)}
 		length := len(ascii(b)) + 1
 		if size+length > 24000 && size > 0 {
 			flush()
@@ -88,13 +144,13 @@ func (e *Export) notes() []job {
 		size += length
 	}
 	title := "What did not carry over to Figma"
-	add(title, 22, title, "")
+	add(title, 22, title, nil)
 	a, m, k := e.counts()
 	summary := "Everything was carried over."
 	if a+m > 0 {
 		summary = fmt.Sprintf("%s approximated and %d not carried over, on %s. Each name below links to its layer.", plural(a, "value"), m, plural(k, "layer"))
 	}
-	add(fmt.Sprintf("%s, from the page %s in a window %g px wide. %s", e.Name, e.Snapshot.Path, e.Snapshot.Width, summary), 14, "", "")
+	add(fmt.Sprintf("%s, from the page %s in a window %g px wide. %s", e.Name, e.Snapshot.Path, e.Snapshot.Width, summary), 14, "", nil)
 	for _, tier := range []string{"does not map", "approximates"} {
 		heading := "Not carried over"
 		count := m
@@ -104,48 +160,30 @@ func (e *Export) notes() []job {
 		if count == 0 {
 			continue
 		}
-		add(heading, 18, heading, "")
-		type line struct {
-			text   string
-			layers map[string]bool
-		}
-		groups := map[string][]*line{}
-		var order []string
-		seen := map[[2]string]*line{}
-		for _, l := range e.Limits {
-			if l.Tier != tier {
-				continue
-			}
-			key := [2]string{l.Layer, entry(l)}
-			if found := seen[key]; found != nil && !found.layers[l.PlanNode] {
-				found.layers[l.PlanNode] = true
-				continue
-			}
-			if groups[l.PlanNode] == nil {
-				order = append(order, l.PlanNode)
-			}
-			item := &line{key[1], map[string]bool{l.PlanNode: true}}
-			groups[l.PlanNode] = append(groups[l.PlanNode], item)
-			seen[key] = item
-		}
-		for _, id := range order {
-			name, layer := labels[id], e.Nodes[id].FigmaNodeID
-			text := name
-			size := len(ascii(name))
-			for _, l := range groups[id] {
-				s := "\n" + l.text
-				if len(l.layers) > 1 {
-					s += fmt.Sprintf(" (%d layers)", len(l.layers))
+		add(heading, 18, heading, nil)
+		for _, g := range e.grouped(tier) {
+			// Every layer is named and linked, 40 to a block, with the same explanation below.
+			for layers := range slices.Chunk(g.layers, 40) {
+				var heading string
+				var links []link
+				for _, id := range layers {
+					if heading != "" {
+						heading += ", "
+					}
+					start := units(heading)
+					heading += labels[id]
+					links = append(links, link{start, units(heading), e.Nodes[id].FigmaNodeID})
 				}
-				if length := len(ascii(s)); size+length > 23000 && text != name {
-					add(text, 14, name, layer)
-					text = name
-					size = len(ascii(name))
+				text := heading
+				for _, line := range g.entries {
+					if len(ascii(text))+len(ascii(line)) > 18000 && text != heading {
+						add(text, 14, heading, links)
+						text = heading
+					}
+					text += "\n" + line
 				}
-				text += s
-				size += len(ascii(s))
+				add(text, 14, heading, links)
 			}
-			add(text, 14, name, layer)
 		}
 	}
 	if len(blocks) > 0 {

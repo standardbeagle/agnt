@@ -8,17 +8,11 @@ for (const [p, id] of P.rows) {
   const b = n.absoluteBoundingBox
   const row = [p]
   if (n.type === 'TEXT') {
-    const runs = n.getStyledTextSegments([
-      'fontName',
-      'fontSize',
-      'textCase',
-      'textDecoration',
-      'letterSpacing',
-      'lineHeight',
-      'fills'
-    ])
-    const first = runs[0] || n
-    row.push(sum(n.characters), first.fontName.family, first.fontName.style, first.fontSize, runs.length)
+    const runs = n.getStyledTextSegments(['fontName', 'fontSize'])
+    row.push(
+      sum(n.characters),
+      runs.map(r => [r.start, r.fontName.family, r.fontName.style, r.fontSize])
+    )
   }
   rows.push(row.concat([b.x - origin.x, b.y - origin.y, b.width, b.height]))
 }

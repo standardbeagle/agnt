@@ -1,10 +1,13 @@
-page = await target()
+const anchor = (P.notes && (await find(P.notes))) || (P.stage && (await find(P.stage)))
+page = anchor ? anchor.parent : await target()
+if (page.type !== 'PAGE') fail('page')
 await figma.setCurrentPageAsync(page)
 const roots = page.children.filter(n => owned(n) && ['staging', 'notes'].includes(get(n, 'p')))
 const collections = (await api.getLocalVariableCollectionsAsync()).filter(owned)
 if (collections.length > 1 || new Set(roots.map(n => get(n, 'p'))).size !== roots.length) fail('export')
-if (page.children.some(n => owned(n) && !roots.some(r => r.id === n.id)) || roots.some(n => get(n, 's:finish')))
-  fail('finished export')
+// The last step ran but its result was lost. Nothing is removed, and that step can now report it.
+if (roots.some(n => get(n, 's:finish'))) return result({ finished: true })
+if (page.children.some(n => owned(n) && !roots.some(r => r.id === n.id))) fail('moved layers')
 if (roots.length === 1 || (!roots.length && collections.length)) fail('missing staging or notes')
 function inspect(n) {
   if (!owned(n)) fail('foreign content ' + n.id)

@@ -69,7 +69,13 @@ function lookup(id) {
             n.value = v
           }
         case 'getStyledTextSegments':
-          return () => [{ fontName: n.first || n.fontName, fontSize: n.firstSize || n.fontSize }]
+          return () => {
+            const at = Array.from({ length: n.characters.length }, () => ({ ...n }))
+            for (const [a, b, k, v] of n.ranges || []) for (let i = a; i < b; i++) at[i][k] = v
+            const runs = at.map(({ fontName, fontSize }, start) => ({ start, fontName, fontSize }))
+            const same = (a, b) => key(a.fontName) === key(b.fontName) && a.fontSize === b.fontSize
+            return runs.filter((r, i) => !i || !same(r, runs[i - 1]))
+          }
         case 'absoluteBoundingBox': {
           const b = input.boxes?.[n.data.p]
           return b ? { x: b.x, y: b.y, width: b.w, height: b.h } : n
@@ -78,16 +84,13 @@ function lookup(id) {
       if (k === 'setRangeHyperlink')
         return (a, b, v) => {
           if (v.type !== 'NODE' || b > n.characters.length) throw Error('link')
-          n.link = lookup(v.value).name
+          ;(n.links ??= []).push([a, b, lookup(v.value).name])
         }
       if (/^setRange(FontName|FontSize|Fills|LineHeight|TextCase|TextDecoration|LetterSpacing)$/.test(k))
         return (a, b, v) => {
           requireFont(n.fontName)
-          if (k === 'setRangeFontName') {
-            requireFont(v)
-            if (!a) n.first = v
-          }
-          if (k === 'setRangeFontSize' && !a) n.firstSize = v
+          if (k === 'setRangeFontName') requireFont(v)
+          ;(n.ranges ??= []).push([a, b, k[8].toLowerCase() + k.slice(9), v])
         }
       return n[k]
     },
@@ -161,7 +164,7 @@ const figma = {
     page = p
   },
   async getNodeByIdAsync(id) {
-    return lookup(id)
+    return nodes[id] ? lookup(id) : null
   },
   createFrame: () => create('FRAME'),
   createRectangle: () => create('RECTANGLE'),

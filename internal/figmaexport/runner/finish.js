@@ -20,6 +20,7 @@ if (
 )
   fail('image holder')
 await figma.loadFontAsync(regular)
+// use_figma keeps all of a script's changes or none, so a stop below leaves the staging frame as it was.
 const x = stage.x,
   y = stage.y
 page.appendChild(component)

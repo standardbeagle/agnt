@@ -20,6 +20,7 @@ type result struct {
 	Notes     string            `json:"notes"`
 	Recovered bool              `json:"recovered"`
 	Discarded bool              `json:"discarded"`
+	Finished  bool              `json:"finished"`
 }
 
 var nodeID = regexp.MustCompile("^I?[0-9]+:[0-9]+$")
@@ -102,6 +103,11 @@ func Record(root, slug, step string, value any) error {
 			}
 			if len(raw) > 64000 || checksum(parts[4]) != parts[3] || !uniqueResultKeys(json.NewDecoder(strings.NewReader(parts[4])), 0) || decode([]byte(parts[4]), &data) != nil {
 				return false, invalid
+			}
+			if j.kind == "discard" && data.Finished {
+				// The finish step ran and only its result was lost. Go back to it.
+				e.Discarding = false
+				return true, nil
 			}
 			if err = e.accept(j, data); err != nil {
 				return false, err

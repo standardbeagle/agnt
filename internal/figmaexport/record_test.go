@@ -82,19 +82,26 @@ func TestNext_SubstitutesRuntimeIds(t *testing.T) {
 func withText() Plan { p := fixture(2); p.Root.Children[0] = textNode(); return p }
 
 func TestRecord_FontSubstitutionIsALimit(t *testing.T) {
-	root, slug := saved(t, withText())
+	p := withText()
+	second := textNode()
+	second.ID = p.Root.Children[0].ID
+	p.Root.Children = append(p.Root.Children, second)
+	for i, n := range p.Root.Children {
+		n.ID = fmt.Sprintf("s%d", i+2)
+	}
+	root, slug := saved(t, p)
 	d := start()
 	d.Fonts = []Resolved{{"Inter", "Regular", "family"}}
 	require.NoError(t, Record(root, slug, "begin", reply(t, root, slug, d)))
 	e, err := Load(root, slug)
 	require.NoError(t, err)
-	require.Len(t, e.Limits, 1)
-	require.Equal(t, "font", e.Limits[0].Property)
+	require.Len(t, e.Limits, 2, "every layer in that font is listed")
+	require.NotEqual(t, e.Limits[0].PlanNode, e.Limits[1].PlanNode)
 }
 
 func TestRecord_TextMismatchIsALimit(t *testing.T) {
 	e := Export{Plan: withText(), State: State{Fonts: []Resolved{{"Inter", "Regular", "family"}}}}
-	err := e.compare(e.Plan.Root.Children, [][]any{{"s2", "different", "Inter", "Regular", 14., 1., 30., 10., 50., 50.}})
+	err := e.compare(e.Plan.Root.Children, [][]any{{"s2", "different", []any{[]any{0., "Inter", "Regular", 14.}}, 30., 10., 50., 50.}})
 	require.NoError(t, err)
 	require.Len(t, e.Limits, 1)
 	require.Equal(t, "text content", e.Limits[0].Property)
@@ -107,28 +114,56 @@ func TestRecord_FontSizeRoundingIsNotALimit(t *testing.T) {
 		n := p.Root.Children[0]
 		n.Text.Size = 18.72
 		e := Export{Plan: p, State: State{Fonts: []Resolved{{"Inter", "Regular", "exact"}}}}
-		row := []any{"s2", checksum(n.Text.Chars), "Inter", "Regular", size, 1., 0., 0., n.Box.W, n.Box.H}
+		row := []any{"s2", checksum(n.Text.Chars), []any{[]any{0., "Inter", "Regular", size}}, 0., 0., n.Box.W, n.Box.H}
 		require.NoError(t, e.compare(p.Root.Children, [][]any{row}))
 		require.Len(t, e.Limits, want)
 	}
 }
 
+func TestRecord_ChecksEveryTextRun(t *testing.T) {
+	regular, bold := []any{0., "Inter", "Regular", 14.}, []any{2., "Inter", "Bold", 14.}
+	for name, c := range map[string]struct {
+		runs []any
+		want int
+	}{
+		"as built":         {[]any{regular, bold}, 0},
+		"bold run missing": {[]any{regular}, 1},
+		"bold run moved":   {[]any{regular, []any{1., "Inter", "Bold", 14.}}, 1},
+		"bold run resized": {[]any{regular, []any{2., "Inter", "Bold", 18.}}, 1},
+	} {
+		p := withText()
+		n := p.Root.Children[0]
+		run := Run{Range: []int{2, units(n.Text.Chars)}, Style: n.Text.Style}
+		run.Font.Weight = 700
+		n.Text.Size, run.Size = 14, 14
+		n.Text.Ranges = []Run{run}
+		e := Export{Plan: p, State: State{Fonts: []Resolved{{"Inter", "Regular", "exact"}, {"Inter", "Bold", "exact"}}}}
+		row := []any{"s2", checksum(n.Text.Chars), c.runs, 0., 0., n.Box.W, n.Box.H}
+		require.NoError(t, e.compare(p.Root.Children, [][]any{row}), name)
+		require.Len(t, e.Limits, c.want, name)
+	}
+}
+
 func TestNotes_ListsEveryLimitOnce(t *testing.T) {
-	e := Export{Plan: fixture(4)}
-	for _, n := range e.Plan.Root.Children {
+	e := Export{Plan: fixture(4), State: State{Nodes: map[string]Correspondence{}}}
+	for i, n := range e.Plan.Root.Children {
+		e.Nodes[n.ID] = Correspondence{FigmaNodeID: fmt.Sprintf("7:%d", i)}
 		e.limit(n, "mask", "x", "Omitted.", "Unsupported.", "does not map")
 	}
 	for i := range 900 {
 		e.limit(e.Plan.Root, "gap", fmt.Sprintf("value-%d!", i), "Fixed.", "Unavailable.", "approximates")
 	}
+	require.Len(t, e.grouped("approximates"), 1, "one heading for all the entries of a layer")
 	jobs := e.notes()
 	require.Greater(t, len(jobs), 1)
 	var all string
 	for _, j := range jobs {
 		all += ascii(j.payload)
 	}
-	require.Equal(t, 1, strings.Count(all, "mask:"))
-	require.Contains(t, all, "(3 layers)")
+	require.Equal(t, 1, strings.Count(all, "mask:"), "one explanation for the layers that share it")
+	for i := range 3 {
+		require.Equal(t, 1, strings.Count(all, fmt.Sprintf(`"7:%d"`, i)), "and a link to each of them")
+	}
 	for i := range 900 {
 		require.Equal(t, 1, strings.Count(all, fmt.Sprintf("value-%d!", i)))
 	}
@@ -148,8 +183,13 @@ func TestNotes_NamesLayersByTheTextAroundThem(t *testing.T) {
 	blocks := e.notes()[0].payload["blocks"].([]block)
 	last := blocks[len(blocks)-1]
 	require.True(t, strings.HasPrefix(last[1].(string), "f1 near \"Workspace\"\ntype: text - Left out"), last[1])
-	require.Equal(t, "5:9", last[4])
+	require.Equal(t, []link{{0, len(`f1 near "Workspace"`), "5:9"}}, last[4])
 	require.Contains(t, e.done(), `f1 near "Workspace" - type`)
+	row.Children = append(row.Children, &Node{ID: "s10", Name: "f1", Type: "FRAME"})
+	require.Equal(t, `f1 near "Workspace" (1 of 2)`, e.labels()["s9"])
+	require.Equal(t, `f1 near "Workspace" (2 of 2)`, e.labels()["s10"])
+	e.limit(row.Children[2], "type", "text", "Left out the field value", "Never copied.", "does not map")
+	require.Contains(t, e.done(), `f1 near "Workspace" (1 of 2) and 1 more layer - type`)
 }
 
 func TestDiscard_OnlyWhileBuilding(t *testing.T) {
