@@ -13,29 +13,59 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
     Grid: 'grid-template-columns grid-template-rows grid-template-areas grid-auto-flow grid-column grid-row grid-area'
   };
 
+  function camel(prop) { return prop.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); }); }
+
   function BoardAdapter(kit) {
     var values = {};
     var effective = kit.read(kit.resolve());
     Object.keys(effective).forEach(function(key) { values[kit.kebab(key)] = effective[key]; });
     this.read = function(prop) { return values[prop] || ''; };
-    this.commit = function(prop, value) {
-      var node = kit.resolve();
-      if (!node) return kit.warn('Selection or breakpoint changed. Reopen the board field.');
-      var key = prop.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
-      var patch = {};
+    this.check = function(prop, value) {
+      var patch = {}, key = camel(prop);
       patch[key] = value.trim();
-      if (kit.sanitize(patch).dropped.length) return kit.warn('Board styles disallow this value for ' + prop + '.');
+      if (kit.sanitize(patch).dropped.length) return 'Board styles disallow this value for ' + prop + '.';
       var probe = document.createElement('div').style;
       probe.setProperty(prop, patch[key]);
-      if (patch[key] && !probe.getPropertyValue(prop)) return kit.warn('Invalid CSS value for ' + prop + '.');
-      kit.write(node, patch);
-      return true;
+      if (patch[key] && !probe.getPropertyValue(prop)) return 'Invalid CSS value for ' + prop + '.';
+      return '';
+    };
+    this.batch = function(edits, frames) {
+      var entries = [], self = this;
+      for (var i = 0; i < edits.length; i++) {
+        var e = edits[i], node = e.target ? kit.nodeFor(e.target) : kit.resolve();
+        if (!node) return kit.warn('Selection or breakpoint changed. Reopen the board field.');
+        var error = self.check(e.property, e.value);
+        if (error) return kit.warn(error);
+        var patch = {};
+        (e.replace || []).forEach(function(p) { patch[camel(p)] = ''; });
+        patch[camel(e.property)] = e.value.trim();
+        entries.push({ node: node, patch: patch });
+      }
+      return kit.writeBatch(entries, frames);
+    };
+    this.commit = function(prop, value) {
+      return this.batch([{ property: prop, value: value }]);
     };
   }
 
   function mount(slot, kit) {
     var adapter = new BoardAdapter(kit);
     ui.focus(slot);
+    var tools = slot.appendChild(document.createElement('details'));
+    var title = tools.appendChild(document.createElement('summary'));
+    title.textContent = 'Design tools';
+    title.style.cursor = 'pointer';
+    tools.setAttribute('data-board-tools', '');
+    tools.ontoggle = function() {
+      if (!tools.open) {
+        if (kit.resolve()) kit.dismiss();
+        return;
+      }
+      if (tools.childElementCount > 1) return;
+      host.load('board-tools').then(function(api) {
+        if (kit.resolve() && tools.childElementCount === 1) api.mount(tools, kit, adapter);
+      }).catch(function(error) { if (kit.resolve()) kit.warn(error.message); });
+    };
     Object.keys(sections).forEach(function(name) {
       var group = slot.appendChild(document.createElement('details'));
       group.style.marginTop = '10px';

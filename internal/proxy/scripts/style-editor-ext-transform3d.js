@@ -174,7 +174,7 @@ window.__devtool_style_editor_ext_register('transform3d', function(host) {
         window.addEventListener('blur', cancel);
       };
     });
-    (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(svg);
+    (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(svg);
     var restoreHandles = host.claimHandles(el);
     place();
     window.addEventListener('scroll', place, true);

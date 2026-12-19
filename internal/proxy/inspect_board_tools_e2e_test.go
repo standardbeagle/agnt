@@ -1,0 +1,68 @@
+//go:build chromee2e
+
+package proxy
+
+import (
+	"testing"
+
+	"github.com/chromedp/cdproto/input"
+	cdp "github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/require"
+)
+
+func TestE2E_RedesignBoardTools(t *testing.T) {
+	for _, tool := range []string{"grid-column", "clip-path", "keyframes"} {
+		t.Run(tool, func(t *testing.T) {
+			ctx := startInspectFixture(t, 1440, 900, `<!doctype html>
+<style>article{display:grid;width:300px;grid-template-columns:100px 100px 100px;grid-template-rows:100px;margin:180px auto}
+article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);background:orange}</style>
+<main><article id="card"><div>First</div></article></main>`, "card")
+			s := inspectScenario{t, ctx}
+			s.check(`se.open(el('card'));
+			  __i.panel().querySelector('#__devtool-style-redesign-btn').click();
+			  window.board=cw.__devtool_board;
+			  window.canvas=()=>cw.document.getElementById('__devtool-board-spot')?.shadowRoot;
+			  window.props=()=>cw.document.querySelector('[data-agnt-board]')?.shadowRoot;
+			  return true;`)
+			s.wait(`return !!canvas()?.querySelector('article div');`)
+			s.check(`board.select(board.current().root.children[0].id); return true;`)
+			s.wait(`return !!props().querySelector('[data-board-tools]');`)
+			s.check(`props().querySelector('[data-board-tools]').open=true;return true;`)
+			s.wait(`return !!props().querySelector('[data-board-tool="` + tool + `"]');`)
+			s.check(`props().querySelector('[data-board-tool="` + tool + `"]').click();return true;`)
+			if tool == "keyframes" {
+				s.wait(`return !!props().querySelector('[aria-label="Animation name"]');`)
+				s.check(`var p=props();p.querySelector('[aria-label="Animation name"]').value='appear';
+				  p.querySelector('[aria-label="Value"]').value='0.25';
+				  Array.from(p.querySelectorAll('button')).find(b=>b.textContent==='Apply keyframes').click();
+				  return true;`)
+				s.wait(`var item=canvas().querySelector('article div');
+				  return cw.getComputedStyle(item).animationName==='agb-s2-appear' &&
+				    item.getAnimations().some(a=>a.effect.getKeyframes()[0].opacity==='0.25');`)
+			} else {
+				handle, dx := "[data-grid-place-handle=right]", 95.0
+				if tool == "clip-path" {
+					handle, dx = "[data-clip-handle=Centre]", 10
+				}
+				s.wait(`return !!canvas().querySelector('` + handle + `');`)
+				var point struct{ X, Y float64 }
+				s.eval(`var r=canvas().querySelector('`+handle+`').getBoundingClientRect();
+				  return __i.toShell(r.left+r.width/2,r.top+r.height/2);`, &point)
+				require.NoError(t, cdp.Run(ctx,
+					cdp.MouseEvent(input.MouseMoved, point.X, point.Y),
+					cdp.MouseEvent(input.MousePressed, point.X, point.Y, cdp.ButtonLeft, cdp.ClickCount(1)),
+					cdp.MouseEvent(input.MouseMoved, point.X+dx, point.Y, cdp.ButtonLeft),
+					cdp.MouseEvent(input.MouseReleased, point.X+dx, point.Y, cdp.ButtonLeft, cdp.ClickCount(1))))
+				if tool == "grid-column" {
+					s.wait(`return cw.getComputedStyle(canvas().querySelector('article div')).gridColumnEnd==='3';`)
+				} else {
+					s.wait(`return board.current().root.children[0].style.clipPath.includes('60%');`)
+				}
+			}
+			s.check(`var doc=board.current();
+			  if (!board.redesignDiff(doc).changes.length || se.getChanges().length) return false;
+			  board.undo();
+			  return !board.redesignDiff(board.current()).changes.length && !canvas().querySelector('[data-grid-place-overlay],[data-clip-overlay]');`)
+		})
+	}
+}

@@ -16,7 +16,12 @@
       flexDirection: 'row', flexWrap: 'nowrap', flexGrow: '0', flexShrink: '1', flexBasis: 'auto',
       alignItems: 'normal', alignSelf: 'auto', alignContent: 'normal', justifyContent: 'normal',
       justifyItems: 'legacy', justifySelf: 'auto', rowGap: 'normal', columnGap: 'normal', order: '0',
-      gridTemplateRows: 'none', gridTemplateColumns: 'none', gridColumnStart: 'auto', gridColumnEnd: 'auto',
+      clipPath: 'none', maskImage: 'none', maskSize: 'auto', maskPosition: '0% 0%', maskRepeat: 'repeat',
+      maskMode: 'match-source', maskOrigin: 'border-box', maskClip: 'border-box', maskComposite: 'add',
+      transform: 'none', transformStyle: 'flat', translate: 'none', rotate: 'none', scale: 'none',
+      perspective: 'none', backfaceVisibility: 'visible', filter: 'none', backdropFilter: 'none',
+      mixBlendMode: 'normal', backgroundBlendMode: 'normal', isolation: 'auto',
+      gridTemplateAreas: 'none', gridTemplateRows: 'none', gridTemplateColumns: 'none', gridColumnStart: 'auto', gridColumnEnd: 'auto',
       gridRowStart: 'auto', gridRowEnd: 'auto'
     };
 
@@ -54,7 +59,11 @@
         if (css[key + 'Style'] && css[key + 'Style'] !== 'none') values[key] = css[key];
       });
       if (css.textDecorationLine && css.textDecorationLine !== 'none') values.textDecoration = css.textDecorationLine;
-      if (css.backgroundImage && css.backgroundImage !== 'none') note('background image');
+      if (css.backgroundImage && css.backgroundImage !== 'none') {
+        if (board.sanitizeStyle({ backgroundImage: css.backgroundImage }).dropped.length) note('background image');
+        else values.backgroundImage = css.backgroundImage;
+      }
+      if (css.transitionDuration && css.transitionDuration !== '0s' && css.transition) values.transition = css.transition;
       var clean = board.sanitizeStyle(values);
       clean.dropped.forEach(function(k) { note(k + ' declaration'); });
       // Preserve omitted values as evidence only. Never fix inherited values
@@ -69,11 +78,11 @@
 
     // Rank each matching selector separately. An unmatched ID in a
     // selector list must not raise the specificity of the matching branch.
-    function contributingRules(element, style, computed, rules, note) {
+    function contributingRules(element, style, prov, rules, note, ruleIndex, incomplete) {
       // A captured shorthand is a serialization of the winning longhands.
       // Scoring it separately would keep a completely overridden reset.
       var properties = new Set();
-      Object.keys(style).concat(Object.keys(computed)).forEach(function(key) {
+      Object.keys(style).concat(Object.keys(prov.computed)).forEach(function(key) {
         var name = key.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
         (host.longhands[name] || [name]).forEach(function(p) { properties.add(p); });
       });
@@ -83,7 +92,7 @@
         properties.forEach(function(p) {
           var decl = host.declaration(ctx ? ctx.rule : element, p);
           if (!decl) return;
-          var candidate = { ctx: ctx, spec: spec, inline: !ctx, important: decl.important,
+          var candidate = { ctx: ctx, decl: decl, spec: spec, inline: !ctx, important: decl.important,
             layers: ctx && ctx.layers, order: ctx && ctx.order };
           // Inspect's specificity counter approximates functional and
           // escaped selectors. Do not break a tie on that approximation.
@@ -101,7 +110,7 @@
         host.splitSelectors(ctx.resolvedSelector).forEach(function(part) {
           var matches;
           try { matches = element.matches(part.trim()); }
-          catch (e) { note('unreadable selector'); return; }
+          catch (e) { incomplete = true; note('unreadable selector'); return; }
           if (matches) consider(ctx, part.trim());
         });
       });
@@ -110,12 +119,59 @@
         if (uncertain.has(p)) note('uncertain cascade');
         else if (winners[p]) used.add(winners[p].ctx);
       });
-      return rules.filter(function(ctx) { return used.has(ctx); });
+      var indices = rules.filter(function(ctx) { return used.has(ctx); }).map(ruleIndex);
+      var sources = prov.sources = {};
+      Object.keys(style).concat(Object.keys(prov.computed)).forEach(function(key) {
+        var name = key.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
+        var parts = host.longhands[name] || [name], first = winners[parts[0]];
+        if (parts.some(function(p) { return uncertain.has(p); })) sources[name] = 'uncertain specificity';
+        else if (!first || !parts.every(function(p) { return winners[p] && winners[p].ctx === first.ctx; })) {
+          if (parts.some(function(p) { return winners[p]; })) sources[name] = 'mixed or incomplete longhand sources';
+        } else if (incomplete) sources[name] = 'incomplete cascade';
+        else {
+          sources[name] = first.ctx ? ruleIndex(first.ctx) : 'inline';
+          // Computed grid sizes lose repeat() and include implicit tracks.
+          var raw = first.decl.value;
+          if (/^grid-template-(columns|rows)$/.test(name) && !first.decl.via &&
+              !/\b(var|env|attr)\(/i.test(raw) && host.css.parseTrackList(raw)) {
+            var patch = {};
+            patch[key] = raw;
+            if (!board.sanitizeStyle(patch).dropped.length) style[key] = raw;
+          }
+        }
+      });
+      return indices;
     }
 
     function capture(el, source, progress) {
       var notes = Object.create(null), count = 0, pending = [], matched = new Map();
-      var unfinished = new Set();
+      var unfinished = new Set(), animations = [];
+      function captureAnimation(element, node, css) {
+        var name = css.animationName;
+        if (!name || name === 'none') return;
+        function omit(reason) {
+          node.animationOmission = reason;
+          note('animation (' + JSON.stringify(reason) + ')');
+        }
+        if (name.indexOf(',') >= 0) return omit('multiple animations on one node');
+        var timing = {};
+        ['Name','Duration','Delay','TimingFunction','IterationCount','Direction','FillMode','PlayState','Composition'].forEach(function(key) {
+          var prop = 'animation' + key;
+          if (css[prop]) timing[prop] = css[prop];
+        });
+        // Only keep timing as provenance until the definition is verified.
+        var clean = board.sanitizeStyle(timing);
+        Object.assign(meta.provenance[node.id].computed, clean.style);
+        animations.push(host.load('keyframes').then(function(api) {
+          if (getComputedStyle(element).animationName !== name) return omit('animation changed during capture');
+          var frames = api.snapshot(element,name);
+          var error = board.frameError(frames);
+          if (error) return omit(error);
+          if (clean.dropped.length) return omit('unsupported animation timing');
+          node.keyframes = frames;
+          Object.assign(node.style,timing);
+        }).catch(function(error) { omit(error.message); }));
+      }
       var meta = { viewportWidth: window.innerWidth, provenance: {}, rules: [], unresolved: [] };
       var target = place.componentTarget(el, 'replace');
       function note(reason) { notes[reason] = (notes[reason] || 0) + 1; }
@@ -198,7 +254,9 @@
           var prov = meta.provenance[n.id] = { selector: path, classes: Array.prototype.slice.call(element.classList), rules: [] };
           n.staticNode = true;
           n.style = styles(css, parent && parent.css, note, prov);
-          prov.rules = contributingRules(element, n.style, prov.computed, scan.rules, note).map(ruleIndex);
+          captureAnimation(element,n,css);
+          prov.rules = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex,
+            scan.unreadable || notes.container || notes['unreadable selector']);
           if (element.localName === 'img') {
             n.kind = 'image';
             n.text = element.alt;
@@ -240,7 +298,7 @@
           }, 15000);
         })]);
       }
-      return Promise.all([mapped, place.seal(target.fingerprint)]).then(function(results) {
+      return Promise.all([mapped, place.seal(target.fingerprint), Promise.all(animations)]).then(function(results) {
         window.clearTimeout(timer);
         checkTarget();
         target.fingerprint = results[1];

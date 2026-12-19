@@ -1803,6 +1803,18 @@ Check each component beneath the project root, including `.agnt`, `designs`, `as
 
 The saved HTML has no trusted proxy origin. Publish embedded raster images and inline only exact stored `assets/<hash>.<ext>` references. Never fetch a snapshot URL. Replace network images with “Image unavailable” and report omissions, including the HTTP count, in the publish result. Remove absolute web links and report their count. Keep in-board fragment links.
 
+### 22.6 Design tools on snapshot nodes
+
+In this slice the live controls remain available. Expand **Design tools** in Properties to load `board-tools` through §10. Each tool loads its dependencies on first use. Bind a fresh instance of each visual control to the active board frame. Its source is the effective board declaration, its preview target is the rendered node, and its overlays belong to the canvas shadow root. The shared fields and buttons come from `host.ui`. Keep the existing Layers tree and Arrange controls so there is one selection and one history for moves, content, images and styles. No Inspect queue kind, scope, attachment or formatter change is involved.
+
+Resolve the node and breakpoint again after loading and before committing. Validate all declarations and targets before applying a group, including assignments to children and changes to the parent. A commit replaces the frame. Dismiss the sheet and release its handles when selection changes, during repaint and on close. Refuse handle geometry under transforms or zoom when it cannot be mapped. As in §18, auto-fill and auto-fit remain editable as tracks. Do not infer explicit placement lines from resolved auto-repeat pixels.
+
+Use the board style allowlist for normal declarations, breakpoint overrides and every keyframe stop. Keep the 400-character limit, balanced string check and all existing splice and load checks. Only `maskImage` and `backgroundImage` may contain an asset layer. Accept an entire `url("assets/<hash>.<ext>")` or unquoted equivalent matching the existing 32-lowercase-hex raster path. The other image layers are gradients or none. Resolve assets through the board store for preview and retain relative references in the saved CSS.
+
+A node can own one `keyframes` definition with a name and an array of stops. Each stop contains an offset and a style object. Accept from, to, or a number from 0 through 100 with optional percent sign. Compile a validated identifier as `agb-<node id>-<name>` and bind the animation name in that node's rules. Stops are shared across breakpoints. Capture only a single identifiable document-timeline animation with one readable definition. Explain omissions. The board never edits the page's keyframes.
+
+For each captured property, `provenance[id].sources` records the winning rule index, inline origin or an uncertainty reason. A shorthand requires agreement across its longhands. A CSS-only node line names each old and new value and identifies that property's original rule and file:line when proven. Otherwise state why it is unmapped. The source describes the captured viewport. A board override does not prove that the original stylesheet has a corresponding breakpoint. Structural and content changes keep the design handoff in §22.3.
+
 ## 23. Evidence at Attach
 
 - Each live rule check records the effective count as `verifiedCount`. Add `overriddenCount` to get the number checked for that property. Selector counts and the group’s combined member list cannot supply this denominator. Separate unreadable source declarations from observed results. Omit the count when the check did not run.

@@ -889,7 +889,7 @@ window.__devtool_style_editor_ext_register('effects', function(host) {
 
     function renderMotion() {
       var anim = prop === 'animation', primary = anim ? 'name' : 'property';
-      var page = pageMotion(el);
+      var page = host.boardMotion ? host.boardMotion() : pageMotion(el);
       var bar = tools;
       button(bar, 'Preview', 'Preview ' + prop, 'motion-preview', function() {
         restore();

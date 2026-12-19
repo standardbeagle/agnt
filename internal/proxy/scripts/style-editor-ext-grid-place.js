@@ -640,7 +640,7 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
       overlay = grid.overlay(property, false, getComputedStyle(parent).direction === 'rtl', false);
       overlay.setAttribute('data-grid-place-overlay', '');
       overlay.style.zIndex = host.SE_Z.panel - 1;
-      (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(overlay);
+      (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(overlay);
       if (getComputedStyle(parent).writingMode && getComputedStyle(parent).writingMode !== 'horizontal-tb') {
         return warn('Use the fields for this writing direction. Dragging is unavailable.');
       }

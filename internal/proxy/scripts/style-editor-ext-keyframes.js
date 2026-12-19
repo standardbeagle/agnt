@@ -630,7 +630,23 @@ window.__devtool_style_editor_ext_register('keyframes', function(host) {
     if (stack) stack.push(stackId, escape);
     else document.addEventListener('keydown', escape, true);
   }
-  return { open: open, pending: pending, block: block, parse: parse, serialise: serialise,
+  // Snapshot only an unambiguous, document-timeline animation. A board
+  // owns a copy and never acquires the live playback or rule writer.
+  function snapshot(el, name) {
+    var context = lookup(name);
+    if (context.count !== 1) throw Error('multiple matching keyframe definitions');
+    if (!document.timeline || animation(el, name).timeline !== document.timeline) throw Error('non-document animation timeline');
+    return { name:name, stops:parse(context.rule).map(function(stop) {
+      var style = {};
+      Object.keys(stop.props).forEach(function(prop) {
+        var key = prop.replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
+        if (prop.indexOf('--') === 0) throw Error('custom properties in animation stops');
+        style[key] = stop.props[prop];
+      });
+      return { offset:stop.at, style:style };
+    }) };
+  }
+  return { snapshot:snapshot, open: open, pending: pending, block: block, parse: parse, serialise: serialise,
     previewCSS: function() { return preview; },
     resetAll: function() { pending().forEach(reset); },
     dispose: function() { if (active) active.close(); records = []; } };

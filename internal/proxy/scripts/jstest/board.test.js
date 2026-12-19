@@ -893,3 +893,42 @@ describe('board MCP tool snippets', () => {
     await p;
   });
 });
+
+it('limits image layers to gradients and exact board assets, even in keyframes', () => {
+  const B = boot(), path = 'assets/' + 'a'.repeat(32) + '.png';
+  for (const prop of ['backgroundImage', 'maskImage']) {
+    for (const value of ['url('+path+')', 'url("'+path+'")', 'linear-gradient(red, blue), url('+path+')']) {
+      expect(B.sanitizeStyle({[prop]:value}).style[prop]).toBe(value);
+    }
+    for (const value of ['url(https://example.org/a)', 'url(data:image/png;base64,AAAA)', 'url(../'+path+')',
+      'url('+path+'?v)', 'url('+path+'.svg)', "url('"+path+"')", 'url( '+path+')', 'url('+path+'), URL(x)',
+      'linear-gradient(url(x), blue)', 'image("other.png")', 'url('+path+')\n', 'var(--image)', 'url(assets/a.png)', 'linear-gradient(red, blue) image("x")', 'linear-gradient(red, blue),',
+      'linear-gradient(red, rgb(0,0,0)', 'linear-gradient(red, blue))', 'linear-gradient(red, /*blue)']) {
+      expect(B.sanitizeStyle({[prop]:value}).dropped, value).toEqual([prop]);
+    }
+  }
+  for (const prop of ['filter','cursor','clipPath','background','constructor']) {
+    expect(B.sanitizeStyle({[prop]:'url('+path+')'}).dropped).toEqual([prop]);
+  }
+  for (const prop of ['filter','animation','transition','transform','clipPath','maskSize','mixBlendMode']) {
+    for (const v of ['/*', '*/ fixed', '"open', "'open", 'red\n', 'red\\', 'a;top:0', 'a}body{',
+      'image-set("https://evil.test/b.png" 1x)', 'cross-fade(red,blue)', 'a'.repeat(401)]) {
+      expect(B.sanitizeStyle({[prop]:v}).dropped, prop + v).toEqual([prop]);
+    }
+  }
+});
+
+it('compiles scoped keyframes and rejects invalid names, offsets and declarations as a unit', () => {
+  const B = boot(), doc = B.normalize({root:{id:'hero',kind:'frame',children:[],style:{animationName:'fade'}}});
+  const frames = doc.root.keyframes = {name:'fade',stops:['from',25,'50%','to'].map(offset=>({offset,style:{opacity:'0'}}))};
+  expect(B.compileCSS(doc)).toContain('@keyframes agb-hero-fade{from{opacity:0;}25%{opacity:0;}50%{opacity:0;}to{opacity:0;}}');
+  expect(B.compileCSS(doc)).toContain('animation-name:agb-hero-fade;');
+  for (const patch of [{name:'fade}body{'},{name:'1x'},{name:'none'}, {stops:[]}, {stops:[{offset:25,style:{}}]}, {stops:[{offset:['25'],style:{opacity:1}}]},
+    ...['101%', '-1', '50%}body{', 'calc(1%)'].map(offset=>({stops:[{offset,style:{opacity:'1'}}]})),
+    ...[{filter:'/*',opacity:'1'},{maskImage:'url(bad)'},{transform:'scale(1);top:0'}, {behavior:'x'}].map(style=>({stops:[{offset:0,style}]}))]) {
+    doc.root.keyframes = {...frames,...patch};
+    expect(B.compileCSS(doc)).not.toContain('@keyframes');
+    expect(B.validate(doc).join(' ')).toContain('hero');
+    expect(()=>B.normalize(doc)).toThrow();
+  }
+});

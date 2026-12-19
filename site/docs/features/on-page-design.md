@@ -81,6 +81,15 @@ Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text an
 
 Select one item and look for **Editing the redesign board** in Properties. Expand a group to edit colour, typography, spacing, borders, size, flex or grid. The fields show the board values at the current breakpoint. Clear a field to remove its declaration at that width. Undo and redo work on the board. Live stylesheets and rule edits are disabled here.
 
+Open **Properties › Design tools** for the selected item. Each tool loads when you open it.
+
+- Select a grid and choose **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child and choose **Placement** to drag it between grid lines. Auto-fill and auto-fit change the line count with width, so use the CSS field for placement on those grids.
+- Choose **Clip** to drag shape points on the copy. If zoom or a transform prevents accurate positioning, use 100% zoom or the CSS field. **Mask** and **Background** accept gradients and uploaded board images. External image URLs are refused.
+- Open **Transform**, **Filter**, a blend mode or a perspective control to change how the item is drawn. Use **Layers** to select nested items and **Arrange** to move them.
+- Use **Transition** or **Animation** for timing. In **Keyframes**, name the animation, edit the stops and choose **Apply keyframes**. Each item has one definition shared across widths. If Inspect cannot identify a single readable animation, the board explains what it skipped. You can create a new animation on the copy.
+
+Each applied change is one board undo step. The original component stays untouched.
+
 Double-click text in the copy or select it and press **Enter**. Select words and use the inline toolbar for bold, italic or a link. Links accept HTTP, HTTPS and relative paths. Use the list buttons, cycle heading levels or insert a line break. Pasting keeps basic formatting and strips scripts and inline styles.
 
 | Action | Shortcut |
@@ -95,7 +104,7 @@ On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also f
 
 Select an image and choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. Wait for the upload to finish before saving.
 
-**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. Inspect looks up file and line only for rules that win a captured property among the readable styles. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
+**Send to AI** saves the redesigned HTML and a board JSON file with the original snapshot, changes and source details. Review the message in the agnt panel. It lists changed nodes, including moves and breakpoint overrides, and counts unchanged nodes. Inspect looks up file and line only for rules that win a captured property among the readable styles. For CSS-only changes, each property shows its old and new values and the original winning rule, or a reason the source could not be verified. Moves and content edits stay together as design changes. The Redesign button shows progress. After 15 seconds, unfinished lookups are marked **unmapped** and you can continue with the snapshot. **Unmapped** means the original location could not be verified. The message also lists snapshot limits, including unchecked container rules, omitted content and the number of unmapped rules. Inline images appear by format and size. Review captured page content before sharing.
 
 **Publishing a board** includes uploaded and embedded images. Replace any image loaded from the preview with an upload before publishing. Otherwise viewers see “Image unavailable”. The publish result tells you how many images and absolute web links were removed. Board files and their folders must be real files and directories. A symlink stops the operation and the error identifies it.
 

@@ -66,17 +66,60 @@
     'border borderTop borderRight borderBottom borderLeft borderWidth borderStyle borderColor borderRadius ' +
     'boxShadow outline ' +
     'fontFamily fontSize fontWeight fontStyle lineHeight letterSpacing textAlign textTransform textDecoration whiteSpace ' +
-    'objectFit cursor'
+    'animation animationName animationDuration animationTimingFunction animationDelay animationIterationCount ' +
+    'animationDirection animationFillMode animationPlayState animationTimeline animationRange animationRangeStart animationRangeEnd animationComposition ' +
+    'transition transitionProperty transitionDuration transitionDelay transitionTimingFunction transitionBehavior ' +
+    'clipPath maskImage maskSize maskPosition maskRepeat maskMode maskComposite maskOrigin maskClip ' +
+    'transform transformOrigin transformStyle translate rotate scale perspective perspectiveOrigin backfaceVisibility ' +
+    'filter backdropFilter mixBlendMode backgroundBlendMode isolation backgroundImage objectFit cursor'
   ).split(' ').reduce(function(m, p) { m[p] = 1; return m; }, {});
 
   // A value may not close the declaration or rule, open markup, load
-  // anything, or run script. Values are joined into one stylesheet, so a
+  // external resources or run script. Values are joined into one stylesheet, so a
   // comment, an unclosed string or a line break would splice one node's
   // value into another's rule (`position:/*` + `*/ fixed` is position:fixed).
   // image-set() and cross-fade() load from a bare string, without url(.
   var BAD_VALUE = /[<>{};\\\n\r\f]|\/\*|\*\/|url\s*\(|image-set\s*\(|cross-fade\s*\(|src\s*\(|expression\s*\(|javascript:|@import|var\s*\(\s*--agnt/i;
   function badValue(v) {
     return BAD_VALUE.test(v) || /["']/.test(v.replace(/"[^"]*"|'[^']*'/g, ''));
+  }
+
+  // Only a whole image layer may reference an asset. Never strip url()
+  // from arbitrary input before checking the rest of the declaration.
+  function imageLayers(value) {
+    var depth = 0, start = 0, layers = [];
+    for (var i = 0; i < value.length; i++) {
+      if (value[i] === '(') depth++;
+      if (value[i] === ')') {
+        depth--;
+        if (depth < 0 || (!depth && !/^\s*(?:,|$)/.test(value.slice(i + 1)))) return null;
+      }
+      if (!depth && value[i] === ',') {
+        layers.push(value.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    if (depth) return null;
+    layers.push(value.slice(start).trim());
+    if (layers.length > 1 && layers.indexOf('') >= 0) return null;
+    return layers;
+  }
+
+  function assetLayer(layer) {
+    var match = /^url\(("?)([^"]+)\1\)$/.exec(layer);
+    return match && ASSET_RE.test(match[2]) ? match[2] : null;
+  }
+
+  function unsafeStyle(prop, value) {
+    if (prop !== 'backgroundImage' && prop !== 'maskImage') return badValue(value);
+    // Reject line breaks before trimming layers.
+    if (/[\n\r\f]/.test(value)) return true;
+    var layers = imageLayers(value);
+    return !layers || layers.some(function(layer) {
+      if (assetLayer(layer)) return false;
+      return badValue(layer) || (layer !== 'none' && layer !== '' &&
+        !/^(?:repeating-)?(?:linear|radial|conic)-gradient\(.+\)$/i.test(layer));
+    });
   }
 
   function kebab(prop) {
@@ -92,7 +135,7 @@
     Object.keys(style).forEach(function(prop) {
       var v = style[prop];
       if (typeof v === 'number') v = String(v);
-      if (!STYLE_PROPS[prop] || typeof v !== 'string' || v.length > 400 || badValue(v) ||
+      if (!Object.prototype.hasOwnProperty.call(STYLE_PROPS, prop) || typeof v !== 'string' || v.length > 400 || unsafeStyle(prop, v) ||
           (prop === 'position' && /fixed|sticky/i.test(v))) {
         dropped.push(prop);
         return;
@@ -101,6 +144,23 @@
       if (t) clean[prop] = t;
     });
     return { style: clean, dropped: dropped };
+  }
+
+  // A node owns its definition across breakpoints. Never interpolate raw
+  // keyframe text, even when compiling a document that bypassed normalize.
+  function frameError(frames) {
+    if (!frames || typeof frames.name !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(frames.name) ||
+        /^(none|initial|inherit|unset|revert|revert-layer|default)$/i.test(frames.name)) return 'Use a CSS identifier for the animation name.';
+    if (!Array.isArray(frames.stops) || !frames.stops.length) return 'Add a keyframe stop.';
+    for (var i = 0; i < frames.stops.length; i++) {
+      var stop = frames.stops[i];
+      if (!stop || !/^(from|to|(?:\d+(?:\.\d+)?|\.\d+)%?)$/.test(stop.offset) ||
+          !/^(string|number)$/.test(typeof stop.offset) || parseFloat(stop.offset) > 100) return 'Use from, to or an offset from 0 to 100%.';
+      var clean = sanitizeStyle(stop.style);
+      if (clean.dropped.length) return 'Unsupported keyframe declaration: ' + clean.dropped.map(kebab).join(', ');
+      if (!Object.keys(clean.style).length) return 'Each stop needs a declaration.';
+    }
+    return '';
   }
 
   // ---- HTML blocks ---------------------------------------------------------
@@ -280,6 +340,8 @@
       }
       if (n.id && seen[n.id]) errors.push('duplicate id ' + n.id);
       if (n.id) seen[n.id] = 1;
+      var frameProblem = n.keyframes && frameError(n.keyframes);
+      if (frameProblem) errors.push('node ' + n.id + ': ' + frameProblem);
       var s = sanitizeStyle(n.style);
       if (s.dropped.length) errors.push('node ' + n.id + ': unsupported style ' + s.dropped.join(', '));
       Object.keys(n.at || {}).forEach(function(bp) {
@@ -370,6 +432,8 @@
       seen[n.id] = 1;
       if (!KINDS[n.kind]) n.kind = n.children ? 'frame' : 'text';
       if (n.kind === 'stencil' && !STENCILS[n.stencil]) { n.kind = 'text'; n.text = n.text || String(n.stencil || 'Unknown'); }
+      var frameProblem = n.keyframes && frameError(n.keyframes);
+      if (frameProblem) throw new Error(frameProblem);
       n.style = sanitizeStyle(n.style).style;
       if (n.at) {
         Object.keys(n.at).forEach(function(bp) { n.at[bp] = sanitizeStyle(n.at[bp]).style; });
@@ -980,7 +1044,7 @@
   // a wide screen still shows the mobile layout, and the export's layout
   // follows the width it is given, not the window. query 'media' emits
   // @media instead, for a caller that wants viewport queries.
-  function compileCSS(doc, query) {
+  function compileCSS(doc, query, preview) {
     var base = [];
     var tiers = {};
     var inComponent = {};
@@ -993,10 +1057,41 @@
       // '.agb.hifi [data-k="frame"].boxed'): a style set on a node always shows.
       var own = '.agb.agb.agb.agb';
       var sel = own + '[data-b="' + n.id + '"], ' + own + ' [data-b="' + n.id + '"]' + (inComponent[n.id] ? ', ' + own + ' [data-m="' + n.id + '"]' : '');
-      var s = sanitizeStyle(n.style).style;
+      var frames = n.keyframes, scoped;
+      if (frames && !frameError(frames) && /^[A-Za-z0-9_-]{1,40}$/.test(n.id)) {
+        scoped = 'agb-' + n.id + '-' + frames.name;
+        base.push('@keyframes ' + scoped + '{' + frames.stops.map(function(stop) {
+          var offset = String(stop.offset);
+          return offset + (/\d$/.test(offset) ? '%' : '') + '{' + declarations(compiled(stop.style)) + '}';
+        }).join('') + '}');
+      }
+      function compiled(style) {
+        var clean = sanitizeStyle(style).style;
+        if (scoped && clean.animation && !clean.animationName) {
+          var probe = document.createElement('div').style;
+          probe.animation = clean.animation;
+          if (probe.animationName) clean.animationName = probe.animationName;
+        }
+        if (scoped && clean.animationName) {
+          clean.animationName = clean.animationName.split(',').map(function(name) {
+            return name.trim() === frames.name ? scoped : name;
+          }).join(',');
+        }
+        if (preview) ['backgroundImage', 'maskImage'].forEach(function(key) {
+          if (!clean[key]) return;
+          clean[key] = imageLayers(clean[key]).map(function(layer) {
+            var path = assetLayer(layer);
+            if (!path) return layer;
+            var data = assetURL(path);
+            return /^data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=]+$/.test(data) ? 'url("' + data + '")' : 'none';
+          }).join(', ');
+        });
+        return clean;
+      }
+      var s = compiled(n.style);
       if (Object.keys(s).length) base.push(sel + '{' + declarations(s) + '}');
       Object.keys(n.at || {}).forEach(function(bp) {
-        var o = sanitizeStyle(n.at[bp]).style;
+        var o = compiled(n.at[bp]);
         if (Object.keys(o).length) (tiers[bp] = tiers[bp] || []).push(sel + '{' + declarations(o) + '}');
       });
     }); });
@@ -1097,7 +1192,7 @@
     try { root = renderNode(tree || doc.root, ids); } finally { renderForExport = false; renderDoc = null; exportClasses = null; }
     root.classList.add('agb', doc.fidelity === 'hifi' ? 'hifi' : 'wf');
     var style = document.createElement('style');
-    style.textContent = compileCSS(doc, query);
+    style.textContent = compileCSS(doc, query, query === 'container');
     return { root: root, style: style, ids: ids };
   }
 
@@ -1155,7 +1250,7 @@
         var s = n.style || {};
         var layout = s.display === 'grid' ? 'grid ' + (s.gridTemplateColumns || '') :
           s.display === 'flex' ? (s.flexDirection === 'row' ? 'row' : 'stack') : 'block';
-        label = (n.name || 'Frame') + ' [' + layout.trim() + ']';
+        label = (n.name || n.tag || 'Frame') + ' [' + layout.trim() + ']';
         Object.keys(n.at || {}).forEach(function(bp) {
           if (n.at[bp].gridTemplateColumns) label += ' (' + bp + ': ' + n.at[bp].gridTemplateColumns + ')';
         });
@@ -1490,6 +1585,7 @@
   function close(reason) {
     if (!ed) return;
     if (ed.editing) ed.editing(false, true);
+    dismissBoardTool();
     var was = ed;
     storeDraft(true);
     document.removeEventListener('keydown', onKey, true);
@@ -2328,6 +2424,7 @@
   function startContent(id, bp) {
     var board = ed;
     if (!id || !board.doc.redesign || board.play || board.editing) return;
+    dismissBoardTool();
     var doc = board.doc, stage = board.stage, selection = board.selected;
     var editor = window.__devtool_style_editor;
     var ready = editor.ensure ? editor.ensure() : Promise.resolve();
@@ -2874,14 +2971,19 @@
       toast('Not applied (unsupported value): ' + clean.dropped.map(kebab).join(', '), true);
       return;
     }
+    applyStyle(n, props, clean.style);
+    commit();
+    return true;
+  }
+
+  function applyStyle(n, props, style) {
     var target = styleTarget(n);
     Object.keys(props).forEach(function(k) {
       delete target[k];
-      if (clean.style[k]) target[k] = clean.style[k];
+      if (style[k]) target[k] = style[k];
     });
     if (n.at) Object.keys(n.at).forEach(function(b) { if (!Object.keys(n.at[b]).length) delete n.at[b]; });
     if (n.at && !Object.keys(n.at).length) delete n.at;
-    commit();
   }
 
   function field(label, value, onchange, opts) {
@@ -2920,7 +3022,40 @@
       var frame = board.frames.find(function(f) { return f.bp === bp; });
       var element = frame && frame.ids[id];
       api.mount(slot, {
-        computed: element && getComputedStyle(element),
+        element: element, computed: element && getComputedStyle(element),
+        upload: function(file) {
+          if (board.uploading) return Promise.reject(new Error('Wait for the current image upload to finish.'));
+          board.uploading = true;
+          return uploadImage(file).then(function(path) {
+            board.uploading = false;
+            return path;
+          }, function(error) {
+            board.uploading = false;
+            throw error;
+          });
+        },
+        dismiss: dismissBoardTool,
+        watch: function(close) {
+          board.closeTool = close;
+          return function() { if (board.closeTool === close) board.closeTool = null; };
+        },
+        nodeFor: function(target) {
+          var key = target && target.getAttribute('data-b');
+          if (!resolve() || !key || frame.ids[key] !== target) return null;
+          var found = findNode(view(), key);
+          return found && found.node;
+        },
+        writeBatch: function(entries, frames) {
+          if (!resolve() || !entries.length) return false;
+          var error = frames && frameError(frames);
+          if (error) return toast(error, true);
+          var clean = entries.map(function(entry) { return sanitizeStyle(entry.patch); });
+          if (clean.some(function(result) { return result.dropped.length; })) return toast('Unsupported board declaration.', true);
+          entries.forEach(function(entry, i) { applyStyle(entry.node, entry.patch, clean[i].style); });
+          if (frames) resolve().keyframes = frames;
+          commit();
+          return true;
+        },
         resolve: resolve, read: effectiveStyle, write: setStyle, kebab: kebab, sanitize: sanitizeStyle,
         groups: board.inspectGroups || (board.inspectGroups = { Colour: true }),
         warn: function(message) { toast(message, true); }
@@ -2930,7 +3065,14 @@
     });
   }
 
+  function dismissBoardTool() {
+    var close = ed.closeTool;
+    ed.closeTool = null;
+    if (close) close(false);
+  }
+
   function paintInspector() {
+    dismissBoardTool();
     var p = ed.insp;
     p.textContent = '';
     var sel = selectedNode();
@@ -2955,7 +3097,7 @@
       return;
     }
     var n = sel.node;
-    var title = n.kind === 'stencil' ? STENCILS[n.stencil].label : n.kind === 'frame' ? (n.name || 'Frame') :
+    var title = n.kind === 'stencil' ? STENCILS[n.stencil].label : n.kind === 'frame' ? (n.name || n.tag || 'Frame') :
       n.kind === 'instance' ? '◆ ' + ((ed.doc.components || {})[n.ref] || { name: n.ref }).name : n.kind;
     p.appendChild(el('h3', { text: title }));
     if (!isBase) p.appendChild(el('span', { class: 'bp', text: 'Editing ' + bp.label + ' (≥ ' + (bp.minWidth || bp.width) + 'px) overrides' }));
@@ -3164,7 +3306,7 @@
   function appendTree(p) {
     var tree = el('div', { class: 'tree', 'aria-label': 'Layers' });
     walk(viewRoot(), function(n, parent, depth) {
-      var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || 'Frame') :
+      var label = n.kind === 'stencil' ? STENCILS[n.stencil].label + (n.text ? ': ' + n.text : '') : n.kind === 'frame' ? (n.name || n.tag || 'Frame') :
         n.kind === 'html' ? 'HTML block' : n.kind === 'instance' ? '◆ ' + ((ed.doc.components || {})[n.ref] || { name: n.ref }).name : (n.text || n.kind);
       var row = el('div', { text: label, class: n.id === ed.selected ? 'sel' : '', onclick: function() { select(n.id); } });
       row.style.paddingLeft = (4 + depth * 12) + 'px';
@@ -3490,7 +3632,7 @@
         if (from.position.parent !== to.position.parent || (from.rank !== to.rank && from.position.index !== to.position.index)) {
           change.moved = pair(from.position, to.position);
         }
-        ['kind', 'tag', 'attrs', 'href', 'richClass', 'html', 'items', 'link', 'variant', 'overrides', 'boxed'].forEach(function(k) {
+        ['kind', 'tag', 'attrs', 'href', 'richClass', 'html', 'items', 'link', 'variant', 'overrides', 'boxed', 'keyframes'].forEach(function(k) {
           if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) change[k] = pair(a[k], b[k]);
         });
         var declarationsAt = function(bp, left, right) {
@@ -3581,13 +3723,26 @@
       return JSON.stringify(p.selector) + (p.childIndex == null ? '' : ' child ' + p.childIndex) +
         ' classes ' + JSON.stringify(p.classes) + ' rules ' + (rules.join(', ') || 'none recorded');
     }
+    function sourceFor(id, property) {
+      var p = meta.provenance[id], ref = p.sources && p.sources[property];
+      if (ref === 'inline') return 'inline style';
+      if (typeof ref !== 'number' || p.rules.indexOf(ref) < 0) {
+        return 'unmapped: ' + (typeof ref === 'string' ? quote(ref) : 'no verified winning declaration');
+      }
+      var rule = meta.rules[ref];
+      if (!rule) throw new Error('Missing source rule for ' + id + '.');
+      return 'rule ' + quote(rule.selector) + (rule.conditions ? ' ' + quote(rule.conditions) : '') +
+        (rule.line && rule.source && rule.source !== 'unmapped' ? ' @ ' + quote(rule.source + ':' + rule.line) :
+          rule.source === 'unmapped: did not finish within 15s' ? ' ' + rule.source : ' unmapped: no source location');
+    }
     diff.changes.forEach(function(c) {
       var parts = [];
       if (c.added) parts.push('added ' + quote(c.kind) + ' at ' + position(c.added));
       if (c.removed) parts.push('removed ' + quote(c.kind) + ' at ' + position(c.removed));
       if (c.moved) parts.push('moved ' + position(c.moved.old) + ' → ' + position(c.moved.new));
       (c.styles || []).forEach(function(s) {
-        parts.push((s.breakpoint || 'base') + ' ' + s.property + ' ' + delta(s));
+        parts.push((s.breakpoint || 'base') + ' ' + s.property + ' ' + delta(s) +
+          (Object.keys(c).length === 2 ? ' (' + sourceFor(c.id, s.property) + ')' : ''));
       });
       Object.keys(c).forEach(function(k) {
         if (k !== 'moved' && c[k] && c[k].old !== undefined) parts.push(k + ' ' + delta(c[k], k === 'asset'));
@@ -3732,7 +3887,7 @@
     // model
     snapshot: { inherited: INHERITED, tag: SEMANTIC, attrs: semanticAttrs, image: snapshotImage, maxText: MAX_TEXT,
       maxNodes: MAX_NODES, maxDepth: MAX_DEPTH },
-    create: create, normalize: normalize, validate: validate, sanitizeStyle: sanitizeStyle,
+    create: create, normalize: normalize, validate: validate, sanitizeStyle: sanitizeStyle, frameError: frameError,
     stencil: stencil, container: container, findNode: findNode, describe: describe, slugify: slugify,
     STENCILS: STENCILS, CONTAINERS: CONTAINERS, GRID_PRESETS: GRID_PRESETS, TEMPLATES: TEMPLATES,
     template: function(id) { return TEMPLATES[id] ? TEMPLATES[id].build() : null; },

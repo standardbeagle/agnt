@@ -306,7 +306,7 @@ window.__devtool_style_editor_ext_register('grid-areas', function(host) {
       Object.keys(boxes).forEach(function(name) {
         rectangle(overlay, name, boxes[name], Math.min(limit, r.length), Math.min(limit, c.length), names);
       });
-      (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body).appendChild(overlay);
+      (host.overlayRoot || (window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body)).appendChild(overlay);
       if (pop._syncGrid) pop._syncGrid();
     }
 

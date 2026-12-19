@@ -503,6 +503,7 @@
   }
 
   var extensions = Object.create(null);
+  var extensionFactories = Object.create(null);
   var extensionLoads = Object.create(null);
   var layersOpen = false;
 
@@ -538,6 +539,8 @@
 
   function extensionHost() {
     return {
+      load: loadExtension,
+      bindExtension: function(name, adapter) { return extensionFactories[name](adapter); },
       info: function(message) { showNotice('info', 'Inspect', message); },
       warn: function(message) { showNotice('warning', 'Inspect', message); },
       authoredInline: function(el) { return getLedger(el, true).authoredInline; },
@@ -647,7 +650,7 @@
       normalize: normaliseCssValueViaSheet, color: parseColor,
       grid: {
         source: readVisualSourceValue, openGuard: runVisualOpenGuard, emitGuard: runVisualEmitGuard,
-        trackGuard: makeGridGuardOpts, addTrack: withGridTrack, sizes: parseResolvedTrackSizes, gap: readResolvedGapPx,
+        tracks: GridTracksControl, trackGuard: makeGridGuardOpts, addTrack: withGridTrack, sizes: parseResolvedTrackSizes, gap: readResolvedGapPx,
         overlay: createGridOverlay, panel: gridPanel, limit: GRID_OVERLAY_MAX_TRACKS,
         menu: function(close, refresh) {
           if (close && state.activeMenuCloser) state.activeMenuCloser(false);
@@ -762,6 +765,7 @@
     try {
       var api = factory(extensionHost());
       if (!api) throw new Error('Missing extension API');
+      extensionFactories[name] = factory;
       extensions[name] = api;
       if (pending) pending.resolve(api);
       delete extensionLoads[name];
@@ -19668,16 +19672,25 @@
     return button;
   }
 
-  function GridTracksControl(property, value, onChange) {
+  function GridTracksControl(property, value, onChange, board) {
+    // The board owns its frame and menu. Never borrow live Inspect's
+    // selection, scope, placement shortcuts or pending changes.
+    var gridState = board ? { selectedElement: board.selectedElement(), panel: board.panel() } : state;
+    var targetFor = board ? board.visualTarget : visualTarget;
+    var openGuard = board ? board.openGuard : runVisualOpenGuard;
+    var emitGuard = board ? board.emitGuard : runVisualEmitGuard;
+    var source = board ? board.readValue : readVisualSourceValue;
+    var stripFor = board ? board.dragStrip : dragStrip;
+    var releaseBoard;
     var isRows = property === 'grid-template-rows';
     var gapProp = isRows ? 'row-gap' : 'column-gap';
     var guardOpts = makeGridGuardOpts();
-    var el = state.selectedElement;
+    var el = gridState.selectedElement;
 
     if (el) {
-      var initialGuard = runVisualOpenGuard(el, property, guardOpts);
+      var initialGuard = openGuard(el, property, guardOpts);
       if (!initialGuard.ok) {
-        var raw = readVisualSourceValue(el, property);
+        var raw = source(el, property);
         var nested = /repeat\(\s*auto-(fit|fill)/i.test(raw) && initialGuard.reason === 'unparseable';
         return buildGridTextFallbackRow(nested ? raw : value, nested ?
           'Auto repeat cannot represent nested repeats or unsupported minmax bounds. Edit the CSS as text.' : initialGuard.notice, onChange);
@@ -19816,7 +19829,7 @@
     }
 
     function loadTracks(parsed) {
-      var saved = getSavedShadowModel(state.selectedElement, property, editScopeLabel());
+      var saved = !board && getSavedShadowModel(gridState.selectedElement, property, editScopeLabel());
       return saved && saved.items && trackModelsEqual(activeTracks(saved), parsed) ? saved : cloneTrackModel(parsed);
     }
 
@@ -19845,6 +19858,7 @@
       }
       removeGridOverlay();
       if (!openPopover) return;
+      if (releaseBoard) releaseBoard();
       if (openPopover._releaseGrid) openPopover._releaseGrid();
       if (openPopover._closeUnitMenu) openPopover._closeUnitMenu(false);
       var p = openPopover;
@@ -19858,11 +19872,11 @@
         window.__devtoolOverlayStack.pop('style-editor-grid-editor');
       }
       gridBtn.setAttribute('aria-expanded', 'false');
-      if (state.activeMenuCloser === closeGridPopover) {
-        state.activeMenuCloser = null;
+      if (gridState.activeMenuCloser === closeGridPopover) {
+        gridState.activeMenuCloser = null;
       }
-      if (state.activeGridRefresh === refreshOpenPopover) {
-        state.activeGridRefresh = null;
+      if (gridState.activeGridRefresh === refreshOpenPopover) {
+        gridState.activeGridRefresh = null;
       }
       if (restoreFocus && typeof gridBtn.focus === 'function') {
         try { gridBtn.focus(); } catch (e) { /* ignore */ }
@@ -19870,9 +19884,9 @@
     }
 
     function refreshOpenPopover(prop) {
-      if (!openPopover || !state.selectedElement) return;
+      if (!openPopover || !gridState.selectedElement) return;
       if (prop && prop !== property && prop !== gapProp && prop !== 'gap') return;
-      var s0 = readVisualSourceValue(state.selectedElement, property);
+      var s0 = source(gridState.selectedElement, property);
       var parsed = cssApi.parseTrackList(s0);
       if (!parsed) {
         closeGridPopover(false);
@@ -19892,6 +19906,7 @@
         popoverNoticeEl.style.display = msg ? 'block' : 'none';
       }
       if (msg) {
+        if (board) return board.warn(msg);
         var toast = window.__devtool_toast;
         if (toast && typeof toast.show === 'function') {
           try { toast.show({ type: 'warning', title: property, message: msg }); } catch (e) { /* ignore */ }
@@ -19904,15 +19919,15 @@
         closeGridPopover(true);
         return;
       }
-      if (typeof state.activeMenuCloser === 'function') {
-        state.activeMenuCloser(false);
+      if (typeof gridState.activeMenuCloser === 'function') {
+        gridState.activeMenuCloser(false);
       }
 
-      var curEl = state.selectedElement;
+      var curEl = gridState.selectedElement;
       var parsedInitial = null;
       var openNotice = '';
       if (curEl) {
-        var guard = runVisualOpenGuard(curEl, property, guardOpts);
+        var guard = openGuard(curEl, property, guardOpts);
         if (!guard.ok) {
           downgradeToTextRow(guard.notice);
           return;
@@ -19931,7 +19946,7 @@
       if (currentModel.items.some(function(it) { return typeof it.count === 'string'; })) {
         if (!extensions.autorepeat) {
           loadExtension('autorepeat').then(function() {
-            if (curEl === state.selectedElement && gridBtn.isConnected && !openPopover) openGridPopover();
+            if (curEl === gridState.selectedElement && gridBtn.isConnected && !openPopover) openGridPopover();
           }, function() {});
           return;
         }
@@ -19963,7 +19978,7 @@
       }));
       autoBtn.dataset.gridAutoAdd = '';
       addBtn.style.height = '24px';
-      if (curEl && /grid$/.test(getComputedStyle(visualTarget(curEl)).display)) {
+      if (!board && curEl && /grid$/.test(getComputedStyle(targetFor(curEl)).display)) {
         var areas = gridAreasButton();
         areas.style.cssText = ui.control + 'height:24px;cursor:pointer';
         hdrActions.appendChild(areas);
@@ -19992,8 +20007,8 @@
       bodyEl.setAttribute('data-grid-body', '1');
 
       function capturePreviewStateFor(propName) {
-        var target = state.selectedElement;
-        var scopeLabel = editScopeLabel();
+        var target = gridState.selectedElement;
+        var scopeLabel = board ? 'inline' : editScopeLabel();
         var origInlineVal = target ? target.style.getPropertyValue(propName) : '';
         var origInlinePrio = target ? target.style.getPropertyPriority(propName) : '';
         var origScopedVal = (target && scopeLabel !== 'inline') ? getScopedValue(target, scopeLabel, propName) : '';
@@ -20009,9 +20024,9 @@
       }
 
       function previewLiveProp(propName, outStr) {
-        var target = state.selectedElement;
+        var target = gridState.selectedElement;
         if (!target || !target.isConnected) return;
-        var scopeLabel = editScopeLabel();
+        var scopeLabel = board ? 'inline' : editScopeLabel();
         if (scopeLabel !== 'inline') {
           setScopedValue(target, scopeLabel, propName, outStr);
         } else {
@@ -20024,11 +20039,11 @@
       }
 
       function commitModel(nextModel, prevModelSnapshot, restoreBeforeCommit, tracksNote) {
-        var target = state.selectedElement;
+        var target = gridState.selectedElement;
         if (target && !target.isConnected) {
           showPopoverNotice('the element left the page');
           closeGridPopover(false);
-          attachPending();
+          if (!board) attachPending();
           return false;
         }
 
@@ -20048,7 +20063,7 @@
         var out = extensions.autorepeat ? extensions.autorepeat.emit(active, lastApplied) : cssApi.serialiseTrackList(active);
 
         if (target) {
-          var emitRes = runVisualEmitGuard(target, property, active, out, guardOpts);
+          var emitRes = emitGuard(target, property, active, out, guardOpts);
           if (!emitRes.ok) {
             showPopoverNotice(emitRes.notice);
             currentModel = cloneTrackModel(prevModelSnapshot);
@@ -20074,7 +20089,7 @@
 
         if (typeof onChange === 'function') {
           var changeOpts = { commitStep: true };
-          if (active.items.length !== nextModel.items.length || getSavedShadowModel(target, property, editScopeLabel())) {
+          if (active.items.length !== nextModel.items.length || (!board && getSavedShadowModel(target, property, editScopeLabel()))) {
             changeOpts.shadowModel = nextModel;
             changeOpts.prevShadowModel = prevModelSnapshot;
           }
@@ -20348,7 +20363,7 @@
                   if (mode && !item.off) {
                     var model = activeTracks(modelFor(mode, size));
                     var out = extensions.autorepeat.emit(model, lastApplied);
-                    var check = runVisualEmitGuard(curEl, property, model, out, guardOpts);
+                    var check = emitGuard(curEl, property, model, out, guardOpts);
                     showPopoverNotice(check.notice);
                     if (check.ok) {
                       restoreAuto = capturePreviewStateFor(property);
@@ -20491,7 +20506,7 @@
 
       function renderOverlay() {
         removeGridOverlay();
-        var target = visualTarget(state.selectedElement);
+        var target = targetFor(gridState.selectedElement);
         if (!target || !target.isConnected) return;
 
         var cs = getComputedStyle(target);
@@ -20549,7 +20564,7 @@
             ') does not match resolved explicit tracks (' + resolved.length + ')';
         }
 
-        if (expanded.reason === 'auto-repeat' && resolved && !isWidthScopeInactive()) {
+        if (expanded.reason === 'auto-repeat' && resolved && (board || !isWidthScopeInactive())) {
           currentModel.items.forEach(function(it) {
             if (typeof it.count === 'string' && !it.off)
               overlayNotice = it.count + ' · ' + resolved.length + (resolved.length === 1 ? ' track' : ' tracks') + ' at this width';
@@ -20570,7 +20585,7 @@
         }
 
         var ov = createGridOverlay(property, readOnly, isRtl, capped);
-        var autoPlacementBlocked = expanded.reason === 'auto-repeat' || hasAutoRepeat(target);
+        var autoPlacementBlocked = expanded.reason === 'auto-repeat' || (!board && hasAutoRepeat(target));
         if (autoPlacementBlocked && !overlayNotice) overlayNotice = 'Auto repeat';
 
         if (overlayNotice) {
@@ -20733,7 +20748,7 @@
                   var prevSnap = cloneTrackModel(currentModel);
                   var restorePreview = capturePreviewStateFor(property);
                   var latestDelta = 0;
-                  var strip = dragStrip(target, property + ' ' + lastApplied, onCancel);
+                  var strip = stripFor(target, property + ' ' + lastApplied, onCancel);
 
                   function cleanup() {
                     document.removeEventListener('pointermove', onMove);
@@ -20828,7 +20843,7 @@
                 var startPos = isRows ? ev.clientY : ev.clientX;
                 var startGap = readResolvedGapPx(target, gapProp);
                 var restoreGap = capturePreviewStateFor(gapProp);
-                var strip = dragStrip(target, gapProp + ' ' + startGap + 'px', onGapCancel);
+                var strip = stripFor(target, gapProp + ' ' + startGap + 'px', onGapCancel);
 
                 function cleanupGap() {
                   strip.end();
@@ -20856,8 +20871,11 @@
                   restoreGap();
                   if (nextG === Math.round(startGap)) return;
                   // Always emit longhand (column-gap or row-gap); authoredSource names gap shorthand
-                  applyInlineStyleEdit(gapProp, nextG + 'px', undefined, undefined, { commitStep: true });
-                  refreshRowForProperty(gapProp);
+                  if (board) board.commit(gapProp, nextG + 'px');
+                  else {
+                    applyInlineStyleEdit(gapProp, nextG + 'px', undefined, undefined, { commitStep: true });
+                    refreshRowForProperty(gapProp);
+                  }
                   renderOverlay();
                 }
 
@@ -20878,11 +20896,11 @@
           }
         }
 
-        var mountRoot = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+        var mountRoot = board ? board.overlayRoot : window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
         function refreshPlaces() {
           if (activeDragCancel) return;
           Array.prototype.forEach.call(ov.querySelectorAll('[data-grid-place-button]'), function(button) { button.remove(); });
-          if (!autoPlacementBlocked) addPlaces(ov, target);
+          if (!board && !autoPlacementBlocked) addPlaces(ov, target);
         }
         refreshPlaces();
         window.addEventListener('scroll', refreshPlaces, true);
@@ -20918,20 +20936,25 @@
       popover._closeMenu = function() { closeGridPopover(true); };
 
       var hostPanel = (gridBtn && gridBtn.closest && gridBtn.closest('#__devtool-style-panel')) ||
-        (state.panel && gridBtn && state.panel.contains(gridBtn) ? state.panel : null);
+        (gridState.panel && gridBtn && gridState.panel.contains(gridBtn) ? gridState.panel : null);
       var popoverHost = hostPanel || (gridBtn && gridBtn.isConnected ? document.body : outer);
       popoverHost.appendChild(popover);
 
       openPopover = popover;
-      state.activeMenuCloser = closeGridPopover;
-      state.activeGridRefresh = refreshOpenPopover;
+      gridState.activeMenuCloser = closeGridPopover;
+      gridState.activeGridRefresh = refreshOpenPopover;
       gridBtn.setAttribute('aria-expanded', 'true');
 
-      placeMenu(gridBtn, popover, hostPanel || state.panel);
-      gridPanel(popover, function() { return gridOverlay; });
+      if (board) {
+        releaseBoard = board.watchMenu(closeGridPopover);
+        board.placeMenu(gridBtn, popover);
+      } else {
+        placeMenu(gridBtn, popover, hostPanel || gridState.panel);
+        gridPanel(popover, function() { return gridOverlay; });
+      }
       if (curEl && window.ResizeObserver) {
         autoObserver = new ResizeObserver(function() { if (openPopover === popover) renderOverlay(); });
-        autoObserver.observe(visualTarget(curEl));
+        autoObserver.observe(targetFor(curEl));
       }
 
       if (window.__devtoolOverlayStack) {
