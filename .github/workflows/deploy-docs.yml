@@ -1,6 +1,13 @@
 name: Deploy Documentation to GitHub Pages
 
+# A push to main or a pull request only checks that the site builds. The site
+# goes live with a release: after the Release workflow succeeds for a tag, from
+# that tag's commit. workflow_run runs as main, the only ref the github-pages
+# environment accepts. Run it by hand to publish main between releases.
 on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   push:
     branches:
       - main
@@ -16,11 +23,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.event.number) || 'pages' }}
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.event.number) || github.event_name == 'push' && 'docs-main' || 'pages' }}
   cancel-in-progress: false
 
 jobs:
   build:
+    # Release's own manual run only republishes to npm, so it is not a release.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -29,6 +40,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -44,13 +57,13 @@ jobs:
         run: npm run build
 
       - name: Upload artifact
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site/build
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
     permissions:
       pages: write
       id-token: write
