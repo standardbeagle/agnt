@@ -423,7 +423,7 @@
             p.dashPattern ? 'Used uniform dashes' : 'Used a solid line',
             'Figma draws this pattern differently',
             pattern,
-            p.dashPattern ? 'approximates' : 'does not map'
+            'approximates'
           );
       }
       var elliptic = '';
@@ -1711,7 +1711,7 @@
   }
   ignore(
     'interaction',
-    'cursor pointer-events touch-action user-select -webkit-user-select caret-color resize scroll-behavior -webkit-tap-highlight-color'
+    'cursor pointer-events touch-action user-select -webkit-user-select caret-color -webkit-text-security resize scroll-behavior -webkit-tap-highlight-color'
   );
   ignore(
     'derived',

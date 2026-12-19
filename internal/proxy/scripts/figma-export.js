@@ -61,6 +61,7 @@
     function review(body, result, plan) {
       var snap = result.snapshot,
         texts = [],
+        labels = {},
         vectors = 0;
 
       function walk(layer) {
@@ -72,7 +73,12 @@
             texts.push(t.textContent);
           });
         }
+        // The first text a layer shows tells two layers of one name apart.
+        var start = texts.length - (layer.text ? 1 : 0);
         (layer.children || []).forEach(walk);
+        var shown = texts[start];
+        labels[layer.id] =
+          layer.name + (shown && shown !== layer.name ? ' "' + shown.replace(/\s+/g, ' ').slice(0, 40) + '"' : '');
       }
       walk(plan.root);
       add(
@@ -122,7 +128,7 @@
       add(body, 'p', approx + ' approximations · ' + (plan.limits.length - approx) + ' omissions');
       groups.forEach(function (entries) {
         var details = add(body, 'details');
-        add(details, 'summary', entries[0].layer + ' (' + entries.length + ')', 'cursor:pointer');
+        add(details, 'summary', labels[entries[0].planNode] + ' (' + entries.length + ')', 'cursor:pointer');
         entries.forEach(function (l) {
           add(details, 'p', l.property + ' — ' + l.did + ' ' + l.why);
         });

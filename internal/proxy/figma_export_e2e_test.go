@@ -178,6 +178,10 @@ func TestE2E_Figma_SendDialog(t *testing.T) {
 	require.Len(t, match, 2)
 	dir := filepath.Join(project, ".agnt", "figma")
 	require.FileExists(t, filepath.Join(dir, match[1], "plan.json"))
+	limits, err := os.ReadFile(filepath.Join(dir, match[1], "limits.json"))
+	require.NoError(t, err)
+	// The browser hides a placeholder and clips it by itself. Neither is a loss.
+	require.NotRegexp(t, `"layer":"(Name|Password)"[^}]*"property":"(display|overflow-.|white-space)"|text-security`, string(limits))
 	require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err

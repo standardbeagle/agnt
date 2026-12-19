@@ -787,6 +787,11 @@
                   getComputedStyle(element, '::placeholder')
                 );
                 child.css = placeholder.css;
+                // The browser's own box for the placeholder. No page rule sets these.
+                child.css.display = 'inline';
+                ['overflow-x', 'overflow-y', 'white-space'].forEach(function (k) {
+                  delete child.css[k];
+                });
                 child.declared = placeholder.declared;
                 child.css['background-image'] = redact(child.css['background-image']);
               }

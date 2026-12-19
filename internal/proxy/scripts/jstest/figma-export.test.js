@@ -30,9 +30,9 @@ async function open(error, reachable = true) {
   const long = 'Text'.repeat(1500);
   const snapshot = { name: 'A"\nB', path: '/page', customProps: [] };
   const plan = {
-    root: { children: [{ text: { chars: long } }, { text: { chars: 'Last' } }] },
+    root: { children: [{ text: { chars: long } }, { id: 's3', name: 'field', children: [{ text: { chars: 'Last' } }] }] },
     stats: { nodes: 3 },
-    limits: []
+    limits: [{ planNode: 's3', layer: 'field', property: 'width', did: 'Kept.', why: 'Because.', tier: 'approximates' }]
   };
   const host = {
     TOKENS: { colors: {} },
@@ -62,6 +62,10 @@ it('dialog lists all text and nothing is sent before the button', async () => {
   expect(dialog.querySelector('input').value).toBe(link);
   expect(send.mock.calls.map((c) => c[1].action)).toEqual(['last']);
   expect(panel.setMessage).not.toHaveBeenCalled();
+});
+it('a loss names its layer by the text it shows', async () => {
+  const { dialog } = await open();
+  expect(dialog.querySelector('summary').textContent).toBe('field "Last" (1)');
 });
 it('error stays in the dialog', async () => {
   const { prepare, dialog } = await open('Bad link');
