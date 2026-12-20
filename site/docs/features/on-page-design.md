@@ -114,7 +114,7 @@ The pickers from Inspect work here too. They change the board, never the page:
 
 Open **Properties › Design tools**. The board shows the families used by the selected item. Choose **More tools** to add a new effect or animation. Choose **‹ Tools** or press **Esc** to return to the tool button. Expand **CSS** below a visual editor to edit its declaration directly. **All properties** keeps Arrange, style groups and other tools available while you edit. **Open in Redesign** takes you straight to the requested editor, even if the item has no settings for it yet.
 
-- **Grid** appears for a grid or its direct children. Select the grid for **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child for **Placement**. Column numbers run along the bottom and row numbers down the right. The corner and drag handles stay clear. Each label also carries the negative equivalent in its title and accessible name. With auto-fill or auto-fit you can still edit tracks. Placement cannot verify the lines, so the handles and line pickers are unavailable. Expand **CSS** to type the placement directly, or edit `grid-column`, `grid-row` or `grid-area` under **All properties › Grid** or in Inspect.
+- **Grid** appears for a grid or its direct children. Select the grid for **Columns**, **Rows** or **Areas**. Add a track or an auto-fill repeat. Select a child for **Placement**. Column numbers run along the bottom and row numbers (**R1**, **R2**) down the right. The corner and drag handles stay clear. Each label also carries the negative equivalent in its title and accessible name. With auto-fill or auto-fit you can still edit tracks. Placement cannot verify the lines, so the handles and line pickers are unavailable. Expand **CSS** to type the placement directly, or edit `grid-column`, `grid-row` or `grid-area` under **All properties › Grid** or in Inspect.
 - **Motion** includes **Transition**, **Animation** and **Keyframes**. Name the animation, edit stops at offsets such as 0%, 50% and 100%, then choose **Apply keyframes**. Each item has one definition across widths. If Inspect cannot identify one readable animation, the board explains what it skipped.
 - **Shape** includes **Clip** for dragging shape points and **Mask** for gradients or uploaded images. Edit stops, size and position directly. **More mask options** opens automatically when repeat, mode or composite differs from its default. Under a transform or CSS zoom the canvas handles are hidden and the fields still work.
 - **Effects** includes **Filter**, **Backdrop filter** and **Blend**. Filter sliders show the amount, angle or radius. In **Blend**, choose layer blending, background blending or isolation.
@@ -143,7 +143,7 @@ Select an image to edit **Alt text**. **Colour** starts closed for images. Choos
 Choose **Send to AI** when the design is ready. A review opens first, on the board:
 
 - **Before and After** show the captured component and your version side by side, at the same scale. If you edited several widths, a menu switches between them.
-- **The list** names each changed element and what changed. Point at a line, or move to it with Tab, to outline that element in both pictures.
+- **The list** names each changed element and what changed. Point at a line, or move to it with Tab, to outline that element in both pictures. Click a shortened value, or press Enter or Space on it, to read all of it. If you came from a state or a screen width, the top lines say which changes apply only there.
 - **Notes** say what could not be captured or drawn faithfully, such as a placeholder, a missing token or a Before picture drawn at a different size from the page.
 - **Also sends from the panel** lists attachments already waiting in the agnt panel. They go with the message.
 
@@ -324,7 +324,7 @@ style-edit: html > body > main > section > h1
     source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
   color: #8a8f98 → #1b2a4a (base style)
     now: rgb(138, 143, 152) (computed)
-    token: the new value equals var(--ink), a token named for this kind of property; write the token
+    token: the new value equals var(--ink). Prefer the token if that link is intended.
     rule: .hero-title in /styles.css sets color: #8a8f98
     source: .hero-title in src/hero.scss:12:3, from the stylesheet's source map
 ```
@@ -336,10 +336,11 @@ style-edit: html > body > main > section > h1
   preview of that property on that element, when that differs.
   For example, a base size of `16px` may render as `18px` at a wide
   breakpoint. **hidden** warns when breakpoint rules
-  override the base value across every width range. Inspect lists only the
-  ranges you haven't edited for that property. Editing every winning
-  breakpoint clears the warning. A hidden base edit stays hidden while the
-  breakpoint rules win. Edit those rules to change the visible values.
+  override the base value across every width range, and lists each range. A
+  hidden base edit stays hidden while those rules win, so edit them to change
+  what people see. Ranges you edited stay in the list, because the base value
+  is still hidden there. The breakpoint edit then says it comes in addition to
+  the base change.
 - **revert** asks the AI to remove a declaration it added or restore its
   previous value. When removing a declaration, the arrow names the removal,
   since the resulting value depends on the cascade. For a utility class, it asks the AI to undo the class change.
