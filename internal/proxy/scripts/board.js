@@ -1630,6 +1630,11 @@
     '.onpage ~ .dlg { pointer-events: auto; }',
     '.spot-stage { display: block; position:relative; }',
     '.spot-stage .frame { margin: 0 auto; box-shadow: none; outline: 2px dashed #4f46e5; outline-offset: 0; min-height: 80px; }',
+    // In place of a component, the frame also holds the margins of its first
+    // and last child, which lie outside the component on the page.
+    '.spot-stage.in-place { display: flow-root; outline: 2px dashed #4f46e5; }',
+    '.spot-stage.in-place .frame { outline: 0; background: none; }',
+    '.spot-stage .agb.agb.holds-top::before, .spot-stage .agb.agb.holds-bottom::after { content: ""; display: table; }',
     '@media (max-width: 720px) { .fp, .fp.more, .fp.design-props { left: 8px !important; right: 8px !important; top: auto !important; bottom: var(--above-dock, 76px) !important; width: auto; max-width: none; max-height: 42vh; } }'
   ].join('\n');
 
@@ -2136,7 +2141,7 @@
       }
     });
     ed.spot.root.appendChild(el('style', { text: EDITOR_CSS }));
-    ed.stage = el('div', { class: 'spot-stage' });
+    ed.stage = el('div', { class: 'spot-stage' + (ed.target.relation === 'replace' ? ' in-place' : '') });
     wireStage(ed.stage);
     ed.spot.root.appendChild(ed.stage);
 
@@ -2344,6 +2349,7 @@
   function onSpotState(state, reason) {
     if (ed.away) { ed.away.remove(); ed.away = null; }
     if (state === 'placed') {
+      matchCopy();
       syncDock();
       if (ed.initialTool) paintInspector();
       return;
@@ -2377,7 +2383,42 @@
     } else if (!ed.fit && (currentBreakpoint().minWidth || 0) > w) {
       ed.fit = true;
       paint();
-    } else { fillBreakpoints(); pressBreakpoint(); syncDock(); }
+    } else { matchCopy(); fillBreakpoints(); pressBreakpoint(); syncDock(); }
+  }
+
+  // matchCopy keeps the margins of the captured first and last child from
+  // counting twice. The spot already has them outside, where they were, and
+  // the frame is a size container, which holds margins in. What the capture
+  // had is taken off, so a later edit to such a margin still moves things.
+  function matchCopy() {
+    var f = ed.frames && ed.frames[0], was = ed.spot && ed.target.relation === 'replace' && ed.spot.original();
+    if (!f || !was || !f.frame.isConnected) return;
+    var width = f.frame.getBoundingClientRect().width, edges = ed.copyEdges;
+    if (!edges || edges.width !== width) {
+      var first = ed.doc.redesign.baseline;
+      var r = render(Object.assign({}, ed.doc, { root: first }), 'container', first);
+      var probe = el('div', { style: 'width:' + width + 'px;container-type:inline-size;container-name:board;' +
+        (blockRoot(first) ? '' : 'display:flex;flex-direction:column') });
+      var root = probe.attachShadow({ mode: 'open' });
+      root.appendChild(r.style);
+      root.appendChild(r.root);
+      ed.stage.appendChild(probe);
+      var outer = probe.getBoundingClientRect(), inner = r.root.getBoundingClientRect(), insets = Place.childInsets(r.root);
+      probe.remove();
+      var past = { top: inner.top - outer.top, bottom: outer.bottom - inner.bottom };
+      // Some components held these margins inside their box on the page: a
+      // flex or grid item, its own formatting context, or a clearfix, whose
+      // generated content the copy lacks. There the child was further in.
+      var holds = edges ? edges.holds : {};
+      if (!edges) ['top', 'bottom'].forEach(function(side) {
+        holds[side] = was.item || Math.abs(insets[side] + past[side] - was.insets[side]) < Math.abs(insets[side] - was.insets[side]);
+      });
+      edges = ed.copyEdges = { width: width, past: past, holds: holds };
+    }
+    ['top', 'bottom'].forEach(function(side) {
+      if (edges.holds[side]) f.frame.querySelector('.agb').classList.toggle('holds-' + side, f.frame.style.display === 'block');
+      else f.frame.style.setProperty('margin-' + side, -edges.past[side] + 'px');
+    });
   }
 
   // chooseBreakpoint shows one width. On the page only widths that fit are
@@ -2608,6 +2649,7 @@
         ed.stage.appendChild(frame);
         wireFrame(frame, r.ids, bp);
         ed.frames.push({ frame: frame, ids: r.ids, bp: bp });
+        matchCopy();
         return;
       }
       var captured = capturedPreview();

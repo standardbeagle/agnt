@@ -161,6 +161,7 @@ func TestE2E_Inspect_EditorPopoversStayInPanel(t *testing.T) {
 // Exercise the same lazy path as the review shots even without AGNT_INSPECT_SHOTS.
 func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string) {
 	t.Helper()
+	var placed any
 	err := cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(() => {
 	  const w = __i.cw(), se = w.__devtool_style_editor;
 	  w.__devtool_board.close({discard:true});
@@ -174,6 +175,10 @@ func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string)
 	  const panel = w.document.querySelector('[data-agnt-board]')?.shadowRoot;
 	  const where = w.__devtool_board.where();
 	  if (where?.state === 'evicted' && panel?.querySelector('.away')?.textContent.includes('cannot occupy the original box')) {
+	    // The board cannot take the box of a transformed component, or of one
+	    // on a line of text. Any other refusal is a fault.
+	    const css = w.getComputedStyle(__i.page(%q));
+	    if (css.transform === 'none' && !css.display.startsWith('inline')) return 'refused';
 	    panel.querySelector('.away button.primary').click();
 	    return false;
 	  }
@@ -184,15 +189,15 @@ func openRedesignRow(t *testing.T, ctx context.Context, id, prop, editor string)
 	  return !!item && !!active && !!panel.querySelector("[data-board-editor]")?.offsetWidth && !w.__devtool_style_editor.isOpen() &&
 	    doc.redesign.provenance[item.dataset.b].selector === %q &&
 	    !!(control?.offsetWidth || control?.closest('[data-board-css]')?.offsetWidth);
-	})()`, editor, "#"+id), nil, cdp.WithPollingTimeout(25*time.Second)))
-	if err != nil {
+	})()`, id, editor, "#"+id), &placed, cdp.WithPollingTimeout(25*time.Second)))
+	if err != nil || placed != true {
 		var why string
 		evalJSON(ctx, t, `const w=__i.cw(), p=w.document.querySelector('[data-agnt-board]')?.shadowRoot,
 		  item=(__i.page('__devtool-board-spot')?.shadowRoot || p)?.querySelector('[data-b].sel');
 		  return JSON.stringify({away:p?.querySelector(".away")?.innerText,selected:item?.dataset.b,selector:w.__devtool_board.current()?.redesign?.provenance[item?.dataset.b]?.selector,
 		  tools:p?.querySelector('[data-board-tools]')?.innerText, toast:p?.querySelector('.toast')?.innerText,
 		  panel:__i.panel()?.innerText.slice(0,300)});`, &why)
-		t.Fatalf("%s %s: %v %s", id, prop, err, why)
+		t.Fatalf("%s %s: %v %v %s", id, prop, placed, err, why)
 	}
 }
 

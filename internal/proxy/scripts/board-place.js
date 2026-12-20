@@ -337,6 +337,8 @@
       css.width = rect.width + 'px';
       css.height = rect.height + 'px';
       css.flex = 'none';
+      // The board's own margins stay inside: matchMargins sets the outer ones.
+      css.display = 'flow-root';
       ['margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'grid-column', 'grid-row',
         'order', 'align-self', 'justify-self'].forEach(function(k) {
         var v = as.getPropertyValue(k);
@@ -385,6 +387,74 @@
     return Object.keys(css).map(function(k) { return k + ':' + css[k] + ' !important'; }).join(';');
   }
 
+  // childInsets is how far in from a box's top and bottom its first and last
+  // child are. A margin that collapses through the box is not part of it.
+  function childInsets(box) {
+    var r = box.getBoundingClientRect(), shown = Array.prototype.filter.call(box.children, function(n) {
+      return n.getClientRects().length && !/^(absolute|fixed)$/.test(getComputedStyle(n).position);
+    });
+    if (!shown.length) return { top: 0, bottom: 0 };
+    return { top: shown[0].getBoundingClientRect().top - r.top, bottom: r.bottom - shown[shown.length - 1].getBoundingClientRect().bottom };
+  }
+
+  // surroundings lists the distances a component's outer margins can set:
+  // from its top to the top of each ancestor, and from its bottom to the
+  // next thing after it and to the bottom of each ancestor, innermost first.
+  // Distances do not change when a centred parent moves the whole group.
+  // Each read takes the box standing there: the component, then the spot.
+  function surroundings(el) {
+    var out = { 'margin-top': [], 'margin-bottom': [] };
+    function add(side, read) { out[side].push({ read: read, goal: read(el) }); }
+    function bottom(box, edge) {
+      add('margin-bottom', function(self) { return box.getBoundingClientRect()[edge] - self.getBoundingClientRect().bottom; });
+    }
+    for (var cur = el; cur !== document.documentElement; cur = cur.parentElement) {
+      for (var n = cur.nextSibling; n; n = n.nextSibling) {
+        var box = n;
+        if (n.nodeType === 3 && n.nodeValue.trim()) {
+          box = document.createRange();
+          box.selectNodeContents(n);
+        } else if (n.nodeType !== 1 || /^(absolute|fixed)$/.test(getComputedStyle(n).position)) continue;
+        if (!box.getClientRects().length) continue;
+        bottom(box, 'top');
+        break;
+      }
+      (function(outer) {
+        add('margin-top', function(self) { return self.getBoundingClientRect().top - outer.getBoundingClientRect().top; });
+      })(cur.parentElement);
+      bottom(cur.parentElement, 'bottom');
+    }
+    return out;
+  }
+
+  // A child's margin can collapse through the component, and with a
+  // neighbour's or the parent's, so the margin that acts outside is not the
+  // one the component declares. matchMargins finds it from the distances.
+  // A distance follows the margin one to one once the margin is large enough
+  // to win, and not at all before that: step past the goal, then back.
+  function matchMargins(host, marks) {
+    Object.keys(marks).forEach(function(side) {
+      function set(margin) { host.style.setProperty(side, margin + 'px', 'important'); }
+      function off(mark) { return mark.read(host) - mark.goal; }
+      function kept(mark) { return Math.abs(off(mark)) < 0.05; }
+      marks[side].forEach(function(mark, at) {
+        var first = off(mark);
+        if (Math.abs(first) < 0.05) return;
+        var start = px(host.style.getPropertyValue(side));
+        for (var step = Math.abs(first), i = 0; i < 14 && step < 10000; i++, step *= 2) {
+          var margin = start + (first < 0 ? step : -step);
+          set(margin);
+          var past = off(mark);
+          if (first < 0 ? past < -0.01 : past > 0.01) continue;
+          set(margin - past);
+          if (marks[side].slice(0, at + 1).every(kept)) return;
+          break;
+        }
+        set(start);
+      });
+    });
+  }
+
   // Events inside the board are the board's: the app's own handlers (React's
   // root listener, a click-outside, a hotkey library) must not act on them.
   var EVENTS = ['click', 'dblclick', 'auxclick', 'contextmenu', 'mousedown', 'mouseup', 'mouseover', 'mouseout', 'pointerdown', 'pointerup',
@@ -416,6 +486,7 @@
     var style = null;
     var failure = '';
     var replace = target.relation === 'replace', marker = 'data-agnt-board-replace';
+    var original = null;
 
     var reported;
     function set(next) {
@@ -475,16 +546,20 @@
       if (!el) return false;
       if (replace) {
         if (el.hasAttribute(marker)) { failure = 'The component already has a replacement marker.'; return false; }
-        var rect = el.getBoundingClientRect();
+        var rect = el.getBoundingClientRect(), insets = childInsets(el);
         if (!rect.width || !rect.height) { failure = 'The original has no measurable box.'; return false; }
       }
       var parent = target.relation === 'inside' ? el : el.parentElement;
+      var item = /flex|grid/.test(getComputedStyle(parent).display);
+      var marks = target.relation !== 'inside' && surroundings(el);
       host.setAttribute('style', spotStyle(target, el, parent));
       anchor = el;
       if (replace || target.kind === 'page') mark(el);
       if (target.relation === 'inside') parent.appendChild(host);
       else parent.insertBefore(host, replace || target.relation === 'before' ? el : el.nextSibling);
       if (replace) {
+        matchMargins(host, marks);
+        original = { item: item, insets: insets };
         var actual = host.getBoundingClientRect();
         failure = '';
         if (getComputedStyle(el).display !== 'none') failure = 'The page overrides the temporary hide rule.';
@@ -494,6 +569,15 @@
         if (failure) { takeOut(); set('evicted'); return false; }
         // Reserve the original box only for the placement check. The
         // rendered component must push following content as it reflows.
+        host.style.removeProperty('height');
+      } else if (marks && !item) {
+        // Beside a component, keep the distance the component keeps from what
+        // is now on the spot's far side. An empty box would let its own
+        // margins collapse, so it has a height while this is measured.
+        var far = target.relation === 'before' ? 'margin-top' : 'margin-bottom', only = {};
+        only[far] = marks[far];
+        host.style.setProperty('height', '40px', 'important');
+        matchMargins(host, only);
         host.style.removeProperty('height');
       }
       return true;
@@ -563,6 +647,9 @@
       start: function() { sync(); return state; },
       state: function() { return state; },
       width: function() { return width; },
+      // The replaced component as it was on the page: whether it is a flex or
+      // grid item, and how far in its first and last child are.
+      original: function() { return original; },
       top: function() { return host.isConnected ? host.getBoundingClientRect().top : 0; },
       anchor: function() { return anchor; },
       retry: function() { puts = []; missingSince = 0; if (state === 'evicted') state = 'missing'; sync(); },
@@ -748,7 +835,7 @@
     label: label, request: request,
     closedHost: function(el) { return closedHosts.has(el); },
     fingerprint: fingerprint, seal: seal, pageTarget: pageTarget, componentTarget: componentTarget, canPlace: canPlace, canHold: canHold, resolve: resolve,
-    spot: spot, lookTokens: lookTokens,
+    spot: spot, childInsets: childInsets, lookTokens: lookTokens,
     pick: pick, isPicking: function() { return !!picking; }, relationAt: relationAt
   };
 })();
