@@ -34,7 +34,7 @@ CSS can do things Figma cannot. agnt lists every one:
 
 - in the dialog, before you send;
 - in Figma, in a frame beside the component named
-  **agnt: what did not map**. Each name there links to its layer;
+  **agnt: what did not map**. Each name there links to its layer, a text to the frame around it;
 - in `limits.json`, in the export's folder.
 
 Losses that several layers share are explained once, with every layer linked.
@@ -77,6 +77,7 @@ Left out:
 
 - what someone typed into a form field, or any editable text. A placeholder is
   kept;
+- the address of an image or mask file, also where the list names the setting;
 - anything hidden by `display`, `visibility`, `opacity: 0`,
   `content-visibility: hidden` or a closed `<details>`. An element that is
   invisible but takes up room becomes an empty, invisible frame named `hidden`.
@@ -91,9 +92,14 @@ all of it first.
 Ask your AI to continue the export. It carries on from the last finished step and
 does not create anything twice: Figma applies a step completely or not at all,
 and a step that ran keeps its result in the file. If a layer of an unfinished
-build was moved to another frame, deleted or copied, the build stops and says so. Delete its two
-frames in Figma and send again. Until it ends, the notes frame in Figma says
-**Incomplete**. To give up instead, ask your AI to discard the export: that
-removes only what this export added.
+build was moved to another frame, deleted or copied, the build stops and says
+so. Until it ends, the notes frame in Figma says **Incomplete**.
+
+To give up, ask your AI to discard the export: that removes only what this
+export added. If layers were changed by hand, the discard can refuse. Then
+delete the two frames and the variable collection named `agnt / <component> ·
+<id>` in Figma yourself, and send again.
+
+A component can have up to 500 layers and 8 MiB of images.
 
 agnt does not read a designer's changes back from Figma yet.

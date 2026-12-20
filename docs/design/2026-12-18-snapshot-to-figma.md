@@ -1128,7 +1128,7 @@ makes two variables; theme modes stay Pro.
 |---|---|---|---|---|---|
 | Layers | 31 | 28 | 8 | 53, in two build steps | 13 |
 | Images | none | none | none | 2 | none |
-| Pixels over 8 levels, text masked | 2.26% | 0.30% | 0.07% | 0.28% | 1.53% |
+| Pixels over 8 levels, text masked | 2.08% | 0.30% | 0.07% | 0.28% | 1.53% |
 | Text content, size and position | all within the limits | all within the limits | all within the limits | all within the limits | all within the limits |
 | Fonts | "Probe Display" replaced by Inter, listed | exact | exact | exact | exact |
 | Notes frame | same entries as `limits.json` | same entries as `limits.json` | same entries as `limits.json` | same entries, shared ones grouped | same entries |
@@ -1139,7 +1139,7 @@ the wrong order were refused; discard removed only its own
 layers and variables; the grid twin arrived as grid auto layout while its flex
 partner is a horizontal one.
 
-The live runs found four faults that no simulated test could have. Each now has
+The live runs found five faults that no simulated test could have. Each now has
 a test:
 
 - current Chrome reports `flex-end` as `flow-end`, so a button sat at the top;
@@ -1153,7 +1153,10 @@ a test:
   moved. The capture now works out the box of everything inside a rotation, and
   the check expects the rectangle Figma reports. The tilted badge in the table
   has a label at another angle inside it. Figma returns it without a background,
-  so its pixels were compared over the page's background color.
+  so its pixels were compared over the page's background color;
+- Figma refuses a link to a text layer, and a replaced font is listed on one, so
+  an export with a replaced font stopped at its notes. A text now links to the
+  frame around it, and the simulated Figma refuses such a link too.
 
 A model given only the notes frame and the page's picture named all seven
 differences on the form row, but could not tell which layers they were on. Each
@@ -1162,10 +1165,10 @@ read the same ("2 of 5"), and links to the layer. Seen live on the grid twin and
 the team list.
 
 Not tested live: a first-time user reading the notes frame, and an AI client
-other than Claude Code passing the steps. The pricing card and form row were
-built before the notes frame got its links, and the team list before a frame
-around an outline hugged its content. The tilted badge was built with the
-scripts as they are now.
+other than Claude Code passing the steps. The pricing card was built last, with
+the scripts as they are now. The form row was built before the notes frame got
+its links, and the team list before a frame around an outline hugged its
+content.
 
 ### Phase 2: one component, back (free, proposal)
 
