@@ -449,10 +449,11 @@ func (g *StateGraph) passed(f Finding, base, e Evidence) bool {
 }
 
 // Recheckable says whether a targeted recheck can resolve this kind. The
-// others need a full crawl and a review.
+// others need a full crawl: a new example for an untested rule, for one, is
+// not among the states a recheck repeats.
 func (f Finding) Recheckable() bool {
 	switch f.Kind {
-	case "contrast", "no_visible_focus", "forced_colours", "target_size", "disabled_looks_enabled", "no_match":
+	case "contrast", "no_visible_focus", "forced_colours", "target_size", "disabled_looks_enabled":
 		return true
 	}
 	return false
