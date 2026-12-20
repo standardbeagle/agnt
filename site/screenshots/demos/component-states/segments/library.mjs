@@ -93,7 +93,8 @@ async function film(d) {
     // The whole card first, then the side that shows it: the pictures for the
     // two failures, the question itself for the third.
     await d.sleep(1100);
-    await d.focus(cards.nth(i).locator(close), {ms: 700, pad: 110, scale: 1.75, wait: false});
+    await d.focus(cards.nth(i).locator(close), {ms: 700, pad: 110, scale: 1.75});
+    if (tone === 'bad') await d.label(cards.nth(i).locator('figure').last(), text, {tone, side: 'bottom'});
     await vo;
   };
   await light(0, 'focused, and nothing changes', 'bad', 'n6a');
