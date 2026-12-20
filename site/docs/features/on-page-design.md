@@ -82,6 +82,8 @@ For a whole component, select a card or section in Inspect and choose **Design �
 
 Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the identity, position among similar items or content no longer matches, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original identity in page memory. After a reload, capture the component again to replace it on the page.
 
+Boxes that size themselves on the page still do on the board, so a card grows with larger text. Images, placeholders and boxes with missing content keep their captured size. A browser that cannot report automatic sizes saves fixed pixels, and the capture notes say so.
+
 Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. **Layers** appears when the snapshot has more than one node. A frame with a single text child shares its row, such as **li · First step**. Selecting the text reveals its own row. Edits refresh the label and long labels end at a word boundary with an ellipsis. The **Name** field belongs to ordinary boards. With no tool open, **Capture notes** lists the original window and component widths and snapshot limits. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check it for skipped content and unresolved images.
 
 Select one item and expand a group in **Properties** to edit colour, typography, spacing, borders, size, flex or grid. Edits start in the base style unless the Inspect scope matches a minimum-width override. Without overrides, **Full screen** starts at the captured component width on Base. Mobile, Tablet and Desktop still select their saved widths. Select a breakpoint explicitly to edit an override. Breakpoints use the component container’s width. Clear a field to remove its declaration at that width. Undo and redo work on the board.
@@ -123,7 +125,7 @@ Choose **Send to AI** when the design is ready. A review opens first, on the boa
 
 - **Before and After** show the captured component and your version side by side, at the same scale. If you edited several widths, a menu switches between them.
 - **The list** names each changed element and what changed. Point at a line, or move to it with Tab, to outline that element in both pictures.
-- **Notes** say what could not be captured or drawn faithfully, such as a placeholder or a missing token.
+- **Notes** say what could not be captured or drawn faithfully, such as a placeholder, a missing token or a Before picture drawn at a different size from the page.
 - **Also sends from the panel** lists attachments already waiting in the agnt panel. They go with the message.
 
 Add a note if you want one. Press **Enter** or **Send to AI** to save and send, or **Esc** or **Back** to keep editing. A draft you typed in the panel stays there. If the board, its file or the attachments change while the review is open, it shows the update and asks you to send again.

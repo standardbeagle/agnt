@@ -1510,6 +1510,25 @@ attachment once. The terminal keeps separate parts separate even when the alert 
 
 **Evidence and limits.** Index selector matches by stable node id using Inspect’s readable-rule scan and source-map batch. Keep only contributions from the readable cascade (§22.4). Where a competing selector’s specificity cannot be verified, omit that property’s source and explain the omission. Count unreadable sheets and mark missing source locations unmapped. Preserve a frozen sanitized baseline and provenance outside the board’s undo snapshots. Refuse captures exceeding 2,000 nodes, depth 32, 2,000 characters in one text or alt value, or 512 KiB of UTF-8 JSON including metadata. Captured sizes describe one layout. Responsive intent outside explicit overrides remains unknown.
 
+**Sizing.** New captures read width and height from one CSS Typed OM map per
+eligible element. Omit automatic sizes and retain their used values in
+`provenance[id].computed`. Preserve child percentage widths and percentage
+heights under a definite emitted height. Keep intrinsic content keywords
+where the layout allows. Absolute children can stretch along an automatic
+axis only with both opposing insets. Images, placeholders, buttons and frames
+with omitted children or generated content keep their pixels. Without Typed
+OM keep the used sizes and say so once in Capture notes. Older boards retain
+their saved declarations.
+
+The board supplies the root’s outer width. Keep the used width for inline,
+table, floated or absolutely positioned roots and flex or grid items.
+Use the captured CSS height as a minimum for an automatic root that may
+have stretched in flex, grid or absolute positioning. Leave the page’s
+outer flex sizing out of the board column. Anchor an absolute root in flow
+with relative positioning and keep its page offsets as evidence. Captured
+frames and images skip the board’s minimum heights. The same declarations
+form the frozen baseline, so reflow alone produces no size edits.
+
 ### 22.1 Board content
 
 Double-click or Enter loads `board-content` through §10. The editing host is a rendered board node inside the canvas shadow root. Expand an inline selection to the complete text run in its block, stopping before sibling images or layout. A mixed container itself is refused. Use the shared button kit in the board’s segmented toolbar. A range must belong to the editing host. Bold, italic and links wrap selected text. Heading levels apply to a single paragraph, heading or text-only div. Lists and line breaks use browser editing commands. Report unsupported selections or commands in the board.
@@ -1552,7 +1571,13 @@ Finish text editing first. **Save**, **Share** and **Send to AI** wait for pendi
 
 On a Redesign board **Send to AI** opens a review before saving. The board renderer draws the frozen
 baseline and the current component in separate inert shadow trees. Both fit at
-one scale up to 2×. Narrow components sit side by side and wide ones stack.
+one scale up to 2×. Measure both drawings and the available space. Stack
+only when that increases the shared scale by more than 5%. Observe the
+size-contained picture grid and skip unchanged layout and transform writes.
+At the captured width, compare Before’s root layout box with
+`redesign.componentWidth` and `redesign.componentHeight` after images settle.
+Report differences over 1px in the review notes. Label computed old values
+on explicit width and height edits.
 Base alone uses the captured width. A breakpoint uses its board width. When
 several widths have edits, the switch starts on the current preview width when available.
 Each changed node has one row from `redesignDiff`. Focus or hover highlights

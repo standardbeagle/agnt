@@ -2,6 +2,7 @@
 (function() {
   'use strict';
 
+  var pictureGap = 10;
   var css = [
     'dialog.review { margin:0; border:0; padding:0; width:100%; height:100%; max-width:none; max-height:none; pointer-events:auto; grid-template:minmax(0,1fr) / minmax(0,1fr); }',
     '.review::backdrop { background:transparent; }',
@@ -11,11 +12,11 @@
     '.review select, .review input { font:inherit; border:1px solid #cbd2dd; border-radius:6px; padding:6px 8px; min-width:0; }',
     '.review input { flex:1; }',
     '.review footer { justify-content:flex-end; }',
-    '.review .pictures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; height:min(38vh,320px); min-height:110px; flex-shrink:3; }',
+    '.review .pictures { display:grid; contain:size; grid-template-columns:repeat(2,minmax(0,1fr)); gap:' + pictureGap + 'px; height:min(38vh,320px); min-height:110px; flex-shrink:3; }',
     '.review .stacked { grid-template-columns:1fr; grid-template-rows:repeat(2,minmax(0,1fr)); }',
     '.review section { display:flex; flex-direction:column; gap:4px; font-weight:600; font-size:12px; }',
     '.review .picture { flex:1; background:#f1f3f7; border-radius:6px; position:relative; overflow:hidden; pointer-events:none; font:initial; }',
-    '.review .drawing { position:absolute; top:0; left:0; transform-origin:0 0; container:board / inline-size; background:white; }',
+    '.review .drawing { position:absolute; top:50%; left:50%; transform-origin:0 0; container:board / inline-size; background:white; }',
     '.review .details { overflow:auto; max-height:30vh; min-height:48px; overflow-wrap:anywhere; }',
     '.review ul { list-style:none; padding:0; margin:0; }',
     '.review li { padding:6px; border-top:1px solid #e5e7eb; }',
@@ -38,7 +39,8 @@
       return quote || typeof v !== 'string' ? JSON.stringify(v) : v;
     }
     function pair(p, quote) {
-      return value(p.effective || p.old, quote) + ' → ' + value(p.new, quote);
+      var computed = p.source === 'computed' && /^(width|height)$/.test(p.property);
+      return value(p.effective || p.old, quote) + (computed ? ' (computed at capture)' : '') + ' → ' + value(p.new, quote);
     }
     var parts = [], label = labels[c.id];
     if (c.added) label = 'Added ' + label.replace(/ · (.+)$/, ' "$1"');
@@ -279,7 +281,7 @@
       if (choices.length > 1) {
         var select = header.appendChild(el('select', { 'aria-label':'Preview width', onchange:function() {
           current = choices[select.selectedIndex];
-          fit();
+          preview();
         } }));
         choices.forEach(function(b) {
           select.appendChild(el('option', { value:b.id, text:widths[b.id] + ' · ' + width(b) + 'px' }));
@@ -323,33 +325,72 @@
         list.appendChild(row);
       });
 
-      function fit() {
+      var ready = false, sizeNote;
+      function preview() {
         var w = width(current);
-        pictures.classList.toggle('stacked', w > (pictures.clientWidth - 10) / 2);
-        sides.forEach(function(s) { s.frame.style.width = w + 'px'; });
-        var scale = 2;
         sides.forEach(function(s) {
-          s.w = Math.max(w, s.frame.scrollWidth);
-          s.h = Math.max(1, s.frame.offsetHeight, s.frame.scrollHeight);
-          scale = Math.min(scale, (s.pane.clientWidth - 12) / s.w, (s.pane.clientHeight - 12) / s.h);
+          if (s.width === w) return;
+          s.width = w;
+          s.frame.style.width = w + 'px';
         });
-        if (scale <= 0) return;
+        // Only compare the original layout, after images settle. The
+        // drawing's transform and overflowing children do not size the root.
+        if (sizeNote) {
+          sizeNote.remove();
+          if (!notes.firstChild) notes.remove();
+          sizeNote = null;
+        }
+        if (ready && meta.componentHeight && w === meta.componentWidth) {
+          var root = sides[0].rendered.root, differences = [];
+          var dx = root.offsetWidth - Math.round(w), dy = root.offsetHeight - Math.round(meta.componentHeight);
+          if (Math.abs(dx) > 1) differences.push(Math.abs(dx) + 'px ' + (dx > 0 ? 'wider' : 'narrower'));
+          if (Math.abs(dy) > 1) differences.push(Math.abs(dy) + 'px ' + (dy > 0 ? 'taller' : 'shorter'));
+          if (differences.length) {
+            sizeNote = notes.appendChild(document.createTextNode((notes.firstChild ? ' ' : '') +
+              'Before is drawn ' + differences.join(' and ') + ' than the page.'));
+            if (!notes.parentNode) details.insertBefore(notes, list);
+          }
+        }
+        fit();
+      }
+      function fit() {
+        // Measure once. Each track loses the same caption and gap in
+        // either layout. Keep 6px clear on each edge of the picture.
+        var space = pictures.clientWidth, room = pictures.clientHeight;
+        var across = 2, down = 2;
         sides.forEach(function(s) {
-          s.frame.style.transform = 'translate(' + (s.pane.clientWidth - s.w * scale) / 2 + 'px,' +
-            (s.pane.clientHeight - s.h * scale) / 2 + 'px) scale(' + scale + ')';
+          var caption = s.pane.parentNode.clientHeight - s.pane.clientHeight;
+          s.w = Math.max(s.width, s.frame.scrollWidth);
+          s.h = Math.max(1, s.frame.offsetHeight, s.frame.scrollHeight);
+          across = Math.min(across, ((space - pictureGap) / 2 - 12) / s.w, (room - caption - 12) / s.h);
+          down = Math.min(down, (space - 12) / s.w, ((room - pictureGap) / 2 - caption - 12) / s.h);
+        });
+        // A few pixels of rounding should not overturn a close match.
+        var stacked = down > across * 1.05;
+        var scale = stacked ? down : across;
+        if (scale <= 0) return;
+        if (pictures.classList.contains('stacked') !== stacked) pictures.classList.toggle('stacked', stacked);
+        sides.forEach(function(s) {
+          var transform = 'translate(' + -s.w * scale / 2 + 'px,' + -s.h * scale / 2 + 'px) scale(' + scale + ')';
+          if (s.transform === transform) return;
+          s.transform = transform;
+          s.frame.style.transform = transform;
         });
       }
-      resize = fit;
-      window.addEventListener('resize', fit);
+      preview();
       if (window.ResizeObserver) {
+        // The size-contained grid gets its room from the dialog. Nothing
+        // fit writes to its tracks or drawings can resize the grid.
         observer = new ResizeObserver(fit);
         observer.observe(pictures);
-        sides.forEach(function(s) { observer.observe(s.frame); });
+      } else {
+        resize = fit;
+        window.addEventListener('resize', fit);
       }
-      fit();
       check.ready = Promise.all(sides.map(function(side) { return side.ready; })).then(function() {
         if (!pictures.isConnected) return;
-        fit();
+        ready = true;
+        preview();
         outline(highlighted);
       });
     }

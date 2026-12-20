@@ -481,25 +481,110 @@ it('centres and enlarges only small captures in Fit, keeping manual zoom and CSS
   expect(B.zoom()).toBe(1);
 });
 
-it('fits both drawings to the larger side and stacks wide components', async () => {
-  const {w,B,get,drawings} = await open();
-  let space = 1200;
+async function reviewSize(width, height, space, room) {
+  const doc = design();
+  doc.redesign.componentWidth = width;
+  const api = await open(doc);
+  const {w,B} = api;
   vi.spyOn(w.Element.prototype,'clientWidth','get').mockImplementation(function() {
-    if (this.classList.contains('pictures')) return space;
-    return this.closest('.stacked') ? space : space/2;
+    if (this.classList.contains('picture') && !this.closest('.stacked')) return (space-10)/2;
+    return space;
   });
-  vi.spyOn(w.Element.prototype,'clientHeight','get').mockReturnValue(260);
+  vi.spyOn(w.Element.prototype,'clientHeight','get').mockImplementation(function() {
+    const track = this.closest('.stacked') && !this.matches('.pictures') ? (room-10)/2 : room;
+    return this.matches('.picture') ? track-20 : track;
+  });
   vi.spyOn(w.HTMLElement.prototype,'offsetHeight','get').mockImplementation(function() {
-    return this.closest('section:last-child') ? 110 : 60;
+    return this.closest('section:last-child') ? height : height/2;
   });
+  return {...api,resize(value) { space = value; w.dispatchEvent(new w.Event('resize')); }};
+}
+
+it.each([
+  ['tall card',528,424,800,320,false,288/424],
+  ['wide nav',1280,72,800,320,true,788/1280],
+  ['narrow dialog',528,424,240,320,true,123/424],
+  ['close fit',528,424,336,320,false,151/528]
+])('uses the larger shared scale for a %s', async (_,width,height,space,room,stacked,scale) => {
+  const {B,get,drawings} = await reviewSize(width,height,space,room);
   B.saveCurrent(true);
-  const pictures = get('.pictures');
-  expect(pictures.classList.contains('stacked')).toBe(false);
+  await B.sendCheck().ready;
+  expect(get('.pictures').classList.contains('stacked')).toBe(stacked);
+  for (const d of drawings()) expect(d.style.transform).toContain('scale('+scale+')');
+});
+
+it('caps enlargement and refits both drawings on resize', async () => {
+  const {B,get,drawings,resize} = await reviewSize(260,110,1200,400);
+  B.saveCurrent(true);
+  expect(get('.stacked')).toBeNull();
   expect(drawings().map(d=>d.style.transform.endsWith('scale(2)'))).toEqual([true,true]);
-  space = 350;
-  w.dispatchEvent(new w.Event('resize'));
-  expect(pictures.classList.contains('stacked')).toBe(true);
+  resize(350);
+  expect(get('.stacked')).toBeTruthy();
   expect(drawings().map(d=>d.style.transform.endsWith('scale(1.3)'))).toEqual([true,true]);
+});
+
+it('observes only the available room and leaves settled drawings untouched', async () => {
+  const {w,B,get,root} = await reviewSize(528,424,800,320);
+  let notify;
+  const observed = [];
+  w.ResizeObserver = class {
+    constructor(fn) { notify = fn; }
+    observe(target) { observed.push(target); }
+    disconnect() {}
+  };
+  B.saveCurrent(true);
+  await B.sendCheck().ready;
+  expect(observed).toEqual([get('.pictures')]);
+  // jsdom coalesces identical style writes before notifying observers.
+  const frame = get('.drawing'), write = vi.fn(() => true);
+  Object.defineProperty(frame,'style',{value:new Proxy(frame.style,{set:write})});
+  const mutations = new w.MutationObserver(()=>{});
+  mutations.observe(root,{attributes:true,subtree:true});
+  notify();
+  expect(write).not.toHaveBeenCalled();
+  expect(mutations.takeRecords()).toEqual([]);
+  mutations.disconnect();
+});
+
+it('labels explicit size edits and compares only the Before layout box at capture width', async () => {
+  const doc = design();
+  doc.redesign.componentHeight = 100;
+  doc.redesign.provenance.nav.computed = {width:'260px',height:'100px'};
+  doc.root.style.height = '190px';
+  const {w,B,get,drawings} = await open(doc);
+  B.saveCurrent(true);
+  for (const [i,d] of drawings().entries()) {
+    Object.defineProperties(d.shadowRoot.querySelector('nav'),{
+      offsetWidth:{value:i ? 400 : 261},offsetHeight:{value:i ? 190 : 112}
+    });
+  }
+  await B.sendCheck().ready;
+  expect(get('.notes').textContent).toBe('Before is drawn 12px taller than the page.');
+  expect(get('.review li').textContent).toContain('height: 100px (computed at capture) → 190px');
+  expect(get('.review li').textContent).not.toContain('width:');
+  w.dispatchEvent(new w.Event('resize'));
+  expect(get('.notes').textContent).toBe('Before is drawn 12px taller than the page.');
+});
+
+it('omits the size warning outside capture width', async () => {
+  const doc = design();
+  doc.redesign.componentHeight = 100;
+  doc.redesign.componentWidth = 375;
+  doc.root.at = {tablet:{color:'blue'}};
+  const {B,get,drawings} = await open(doc);
+  B.setBreakpoint('tablet');
+  B.saveCurrent(true);
+  const first = drawings()[0].shadowRoot.querySelector('nav');
+  Object.defineProperties(first,{offsetWidth:{value:360},offsetHeight:{value:90}});
+  await B.sendCheck().ready;
+  expect(get('.notes')).toBeNull();
+  const select = get('.review select');
+  select.selectedIndex = 0;
+  select.dispatchEvent(new rt.win.Event('change'));
+  expect(get('.notes').textContent).toBe('Before is drawn 15px narrower and 10px shorter than the page.');
+  select.selectedIndex = 1;
+  select.dispatchEvent(new rt.win.Event('change'));
+  expect(get('.notes')).toBeNull();
 });
 
 it('marks an on-page draft sent only after a successful send', async () => {

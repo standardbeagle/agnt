@@ -45,6 +45,7 @@
       if (reason === 'token') return sentence('unsafe or unresolved design token', 'omitted');
       if (reason === 'long token') return sentence('design token value', 'over the 400-character limit and omitted');
       if (reason === 'rest') return 'Captured underlying styles at rest with animation and transition effects temporarily detached.';
+      if (reason === 'fixed sizes') return 'Sizes were captured as fixed pixels.';
       if (reason === 'matrix') return sentence('transform', 'captured as a computed matrix because the authored value could not be resolved safely');
       if (reason === 'container') return count + (plural ? ' rules inside container queries were' :
         ' rule inside a container query was') + ' not checked against this element.';
@@ -92,6 +93,60 @@
       for (var i = 0; i < style.length; i++) {
         if (style[i].indexOf('--') === 0) names.add(style[i]);
       }
+    }
+
+    // getComputedStyle gives used pixels. Consult Typed OM once to decide
+    // which of those sizes the captured layout can reproduce on its own.
+    function frameSizes(element, css, style, parent, computed, componentWidth) {
+      var map = element.computedStyleMap();
+      var absolute = css.position === 'absolute';
+      var outer = !parent && element.parentElement && getComputedStyle(element.parentElement).display;
+      var stretched = !parent && (absolute || /(^|[- ])(flex|grid)$/.test(outer));
+      var floated = css.cssFloat && css.cssFloat !== 'none';
+      var fillsFrame = !stretched && !floated && /^(block|flow-root|flex|grid|list-item)$/.test(css.display);
+      function omit(key) {
+        if (style[key]) computed[key] = style[key];
+        delete style[key];
+      }
+      // The board uses a column. A basis that sized the root across a
+      // page row would now fix its height, even after dropping height.
+      if (!parent) ['flexBasis','flexGrow','flexShrink'].forEach(omit);
+      if (absolute) {
+        // CSSOM can return a used offset even for the auto side. The
+        // root also loses its containing block when taken off the page.
+        ['left','right','top','bottom'].forEach(function(side) {
+          if (!parent || String(map.get(side)) === 'auto') omit(side);
+        });
+        if (!parent) {
+          omit('position');
+          style.position = 'relative';
+        }
+      }
+      // Inline boxes may report auto even in CSSOM. The board makes the
+      // root a flex item, so give it the corresponding CSS width.
+      if (!parent && !fillsFrame && !style.width) {
+        var pixels = componentWidth;
+        if (style.boxSizing !== 'border-box') {
+          ['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth'].forEach(function(key) {
+            pixels -= parseFloat(css[key]) || 0;
+          });
+        }
+        style.width = Math.max(0, pixels) + 'px';
+      }
+      ['width','height'].forEach(function(key) {
+        var value = String(map.get(key)), width = key === 'width';
+        if (!parent && width && !fillsFrame) return;
+        if (value === 'auto') {
+          if (parent && absolute && !(width ? style.left && style.right : style.top && style.bottom)) return;
+          if (stretched && !width && style.height) style.minHeight = style.height;
+          omit(key);
+        } else if (/^(fit|min|max)-content$/.test(value) ||
+            (parent && /^\d+(?:\.\d+)?%$/.test(value) && (width || /^\d+(?:\.\d+)?(?:px|%)$/.test(parent.style.height)))) {
+          var patch = {};
+          patch[key] = value;
+          Object.assign(style, board.sanitizeStyle(patch).style);
+        }
+      });
     }
 
     // Only enumerate computed properties on the root. For descendants the
@@ -276,9 +331,6 @@
       var rect = el.getBoundingClientRect();
       if (!rect.width || !rect.height) throw new Error('The component has no measurable box.');
 
-      // A rotated or scaled component has a painted width that differs from
-      // the layout width its breakpoints respond to.
-      meta.componentWidth = el.offsetWidth && Math.abs(el.offsetWidth - rect.width) > 1 ? el.offsetWidth : rect.width;
       target.width = Math.round(rect.width);
       target.name = el.localName;
       var scan = host.scanUtilities();
@@ -337,6 +389,7 @@
         return boundary('previousSibling') || boundary('nextSibling');
       }
 
+      var sizeFrames = [];
       function visit(element, parent, depth) {
         if (element.nodeType !== 1 && element.nodeType !== 3) return null;
         if (element.nodeType === 1) {
@@ -359,10 +412,14 @@
           meta.provenance[n.id] = { selector: parent.selector, childIndex:
             Array.prototype.indexOf.call(element.parentNode.childNodes, element), classes: [], rules: [] };
         } else {
-          var css = getComputedStyle(element);
+          var css = getComputedStyle(element), incomplete = false;
+          if (!element.computedStyleMap) note('fixed sizes');
           ['::before', '::after'].forEach(function(pseudo) {
             var content = getComputedStyle(element, pseudo).content;
-            if (content && content !== 'none' && content !== 'normal') note('pseudo');
+            if (content && content !== 'none' && content !== 'normal') {
+              incomplete = true;
+              note('pseudo');
+            }
           });
           var path = host.safeGenerateSelector(element);
           if (!path) throw new Error('Cannot record a selector for ' + element.localName + '.');
@@ -404,9 +461,18 @@
             Array.prototype.forEach.call(element.attributes, function(a) { attrs[a.name] = a.value; });
             n.attrs = policy.attrs(attrs);
             n.children = [];
+            var context = { css: css, style: n.style, selector: path, tokens: tokens };
+            // Omissions are known only after visiting the children. Resolve
+            // sizes parent first so a percentage sees the emitted height.
+            if (element.computedStyleMap && n.tag !== 'button') {
+              sizeFrames.push(function() {
+                if (!incomplete) frameSizes(element, css, n.style, parent, prov.computed, meta.componentWidth);
+              });
+            }
             Array.prototype.forEach.call(element.childNodes, function(child) {
-              var c = visit(child, { css: css, selector: path, tokens: tokens }, depth + 1);
+              var c = visit(child, context, depth + 1);
               if (c) n.children.push(c);
+              else if (child.nodeType === 1) incomplete = true;
             });
           }
         }
@@ -425,7 +491,15 @@
           effect.target = null;
           note('rest');
         });
-        doc = board.create({ name: 'Redesign ' + el.localName, fidelity: 'hifi', root: visit(el, null, 0) });
+        // Compare layout boxes at rest. A transform changes the painted
+        // rectangle but not the width the component responds to.
+        var layoutWidth = el.offsetWidth;
+        meta.componentWidth = layoutWidth && Math.abs(layoutWidth - rect.width) > 1 ? layoutWidth : rect.width;
+        meta.componentHeight = el.offsetHeight || rect.height;
+        var root = visit(el, null, 0);
+        sizeFrames.forEach(function(apply) { apply(); });
+        sizeFrames.length = 0;
+        doc = board.create({ name: 'Redesign ' + el.localName, fidelity: 'hifi', root: root });
       } finally {
         detached.forEach(function(item) { item.effect.target = item.target; });
       }

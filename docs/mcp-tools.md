@@ -424,6 +424,10 @@ Boards live in `.agnt/designs/<slug>.json` with static HTML and an optional PNG 
 
 The editor checks saved JSON every 2 seconds outside review. Publish with `publish {action: "create", board: "<slug>"}`.
 
+New Redesign captures omit automatic sizes where the board can reproduce them. `redesign.provenance[id].computed` keeps the used pixels for explicit size edits. Reflow alone adds no size change to `redesign.diff`. Without CSS Typed OM, capture notes report fixed pixels. Older boards keep their saved sizes.
+
+Before and After share a scale. Review stacks them when that gives over 5% more scale. At the captured width, review flags a difference over 1px between Before and the captured root’s layout size.
+
 **Save**, **Share** and **Send to AI** wait for pending images and stop on upload failure. Redesign opens Before and After on Send. Confirmation saves and sends the HTML and JSON paths, optional note and panel attachments, preserving the draft. Changes require another review. Share and ordinary boards use the composer.
 
 Redesign Properties shares Inspect’s colour, font and shadow pickers. Keep token references. `redesign.provenance[id].tokens` holds captured values and local overrides. Null blocks inheritance. `declaredTokens` records verified references. HTML includes only referenced definitions. Disabled shadow layers are session-only.

@@ -121,6 +121,57 @@ func TestE2E_Inspect_RedesignSendCheck(t *testing.T) {
 	}
 }
 
+func TestE2E_Inspect_RedesignReflow(t *testing.T) {
+	ctx := startInspectFixture(t, 1280, 800, `<!doctype html><style>
+	  main {width:528px}
+	  article {background:white; padding:16px; border:1px solid #ccc}
+	  .row {display:flex}
+	  .half {width:50%; box-sizing:border-box; padding:4px}
+	</style><main><article id="card">
+	  <h2>Orders</h2><p>Ready to ship</p>
+	  <div class="row"><div class="half">First</div><div>Second</div></div>
+	  <ul><li>Boxes<ul><li>Small</li><li>Large</li></ul></li><li>Labels</li></ul>
+	</article></main>`, "card")
+	await := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
+	var problem string
+	require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async function(){
+	  const w=__i.cw(), b=w.__devtool_board, se=w.__devtool_style_editor, card=__i.page('card');
+	  const snapshot=await se._loadExtension('board-snapshot');
+	  const doc=await snapshot.capture(card,await se._loadExtension('source'));
+	  b.open({doc,full:true});
+	  b.setZoom(1);
+	  const panel=w.document.querySelector('[data-agnt-board]').shadowRoot;
+	  const drawn=()=>panel.querySelector('.frame article');
+	  const page=[card,...card.querySelectorAll('*')], board=[drawn(),...drawn().querySelectorAll('[data-static]')];
+	  if (page.length!==board.length) return 'Element count '+page.length+' vs '+board.length;
+	  const original=card.getBoundingClientRect(), before=drawn().getBoundingClientRect();
+	  for (const [i,node] of page.entries()) {
+	    if (node.localName!==board[i].localName) return 'Unexpected element at '+i;
+	    const a=node.getBoundingClientRect(), b=board[i].getBoundingClientRect();
+	    for (const key of ['width','height','left','top']) {
+	      const offset=key==='left'||key==='top';
+	      const expected=a[key]-(offset?original[key]:0), actual=b[key]-(offset?before[key]:0);
+	      if (Math.abs(expected-actual)>1) return node.localName+' #'+i+' '+key+' '+expected+' vs '+actual;
+	    }
+	  }
+	  const properties=()=>new Promise(resolve=>panel.addEventListener('board-properties-ready',resolve,{once:true}));
+	  const selected=properties();
+	  b.select(doc.root.children[0].id);
+	  await selected;
+	  const input=panel.querySelector('[data-board-inspect] input[aria-label="font-size"]');
+	  const edited=properties();
+	  input.value='48px';
+	  input.dispatchEvent(new w.Event('change',{bubbles:true}));
+	  await edited;
+	  const after=drawn().getBoundingClientRect(), last=drawn().lastElementChild.getBoundingClientRect();
+	  if (w.getComputedStyle(drawn().querySelector('h2')).fontSize!=='48px') return 'Heading edit did not apply';
+	  if (after.height<=before.height) return 'Card stayed at '+before.height+'px';
+	  if (last.bottom>after.bottom) return 'List hangs out by '+(last.bottom-after.bottom)+'px';
+	  return '';
+	})()`, &problem, await)))
+	require.Empty(t, problem)
+}
+
 func TestE2E_Inspect_RedesignIcon(t *testing.T) {
 	s := inspectScenario{t, startInspectFixture(t, 1280, 800, `<!doctype html><style>
 	  #card {display:flex;gap:8px;width:260px}

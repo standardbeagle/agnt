@@ -20,6 +20,10 @@
 - Script launches, restarts and port-in-use retries now ask before stopping
   an unrelated listener unless the approved project sets `port-conflict "auto-kill"`.
   agnt still clears leftovers marked for the same daemon and script.
+- **Redesign cards can grow with their content.** New captures keep automatic
+  sizes where the board can reproduce them. Capture notes flag browsers that
+  save fixed pixels. Before and After use the larger view, favouring side by
+  side when close. Review flags size differences over 1px at the original width.
 - **Inspect and Redesign preserve edits through handoff.** A failed opening
   restores the forced preview and keeps pending changes in Inspect. A successful
   opening clears Inspect notices. CSS wraps above **Open in Redesign**.
