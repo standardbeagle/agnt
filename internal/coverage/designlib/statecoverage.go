@@ -469,7 +469,7 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 		gaps = append(gaps, gap)
 	}
 	if n.SyntheticOmitted != "0" {
-		p.Disclosure = grouped(n.SyntheticOmitted) + " synthetic " + countNoun(n.SyntheticOmitted, "combination") + " not tested — why?"
+		p.Disclosure = fmt.Sprintf("%s of %s possible combinations left out — why?", grouped(n.NotPlanned), grouped(n.Possible()))
 		gaps = append(gaps, grouped(n.SyntheticOmitted)+" untested synthetic "+countNoun(n.SyntheticOmitted, "combination"))
 	}
 	if other := n.OtherOmitted(); other != "0" {
@@ -489,6 +489,11 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 		p.ForcedPairs = omittedForcedPairs(n.Examples, g.Dimensions[id], records)
 	}
 	return p
+}
+
+// Headline says in one line how much of the model was rendered.
+func (p PlanOverview) Headline(findings int) string {
+	return fmt.Sprintf("%d of %s rendered (%s). %d %s.", p.Rendered, p.Model, p.Core, findings, plural(findings, "finding", "findings"))
 }
 
 func countNoun(n, noun string) string {

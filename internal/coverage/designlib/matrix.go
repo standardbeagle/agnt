@@ -59,6 +59,13 @@ type evidenceGroup struct {
 	Rows    []matrixRow
 }
 
+// The page opens on three examples a finding; the rest wait behind a
+// disclosure, so one finding never pushes the next off the screen.
+const openRows = 3
+
+func (g evidenceGroup) First() []matrixRow { return g.Rows[:min(openRows, len(g.Rows))] }
+func (g evidenceGroup) More() []matrixRow  { return g.Rows[min(openRows, len(g.Rows)):] }
+
 type matrixLink struct {
 	Label, Href      string
 	Raw, Group       string
@@ -613,11 +620,20 @@ func (v *matrixView) Cell(i int) matrixCell {
 		}
 		return c
 	}
+	if e.Assignment.Value("self.attr.aria-disabled") == "=true" && e.Assignment.Value("self.pseudo.disabled") != "on" {
+		// The attribute says the control is inactive. Only the app's own
+		// code can make it so.
+		c.Outcome = "exempt"
+		c.OutcomeLabel = "Exempt if inactive"
+		c.OutcomeTitle = "Exempt if inactive: aria-disabled does not stop the control from working"
+		c.AriaOutcome = "Exempt if inactive · aria-disabled does not stop the control from working"
+		return c
+	}
 	if isDisabled {
 		c.Outcome = "exempt"
 		c.OutcomeLabel = "Exempt"
-		c.OutcomeTitle = "Exempt: WCAG does not require contrast for disabled controls"
-		c.AriaOutcome = "Exempt · WCAG does not require contrast for disabled controls"
+		c.OutcomeTitle = "Exempt: WCAG has no contrast minimum for inactive controls"
+		c.AriaOutcome = "Exempt · WCAG has no contrast minimum for inactive controls"
 		return c
 	}
 	if m := e.Measurement; m != nil && m.Ratio > 0 {

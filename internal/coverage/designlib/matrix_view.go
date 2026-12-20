@@ -65,10 +65,17 @@ const matrixHTML = `
 <details><summary>Selector and assignment</summary><code>{{.Example.Selector}}</code>{{range .Assignment}}<div><code>{{.}}</code></div>{{end}}</details></div>
 {{end}}
 
+{{define "evidenceRow"}}<tr{{if .AnchorID}} id="{{.AnchorID}}"{{end}}>
+<td><details><summary class="mx-ev-finding-row" title="{{join .Assignment}}"><span><strong>{{.Variant}}</strong>{{if .Evidence.Label}} · {{.Evidence.Label}}{{end}}{{if ne .Example.Route "/"}} <span class="dim">({{.Example.Route}})</span>{{end}}<br>{{range .Tags}}<span class="mx-tag"><small>{{.Group}}</small> {{.Label}}</span>{{else}}{{.Label}}{{end}}
+{{if ne .Status "Isolated"}}<br><span class="mx-pill" data-status="{{.Status}}">{{.Status}}</span>{{if and .Reason (ne .Reason .Status)}} {{.Reason}}{{end}}{{end}}</span>
+<span class="mx-ev-pair">{{if and .Assignment .Base.Number}}<span class="mx-ev-shot"><span class="dim">Base</span>{{template "preview" .Base}}</span>{{end}}<span class="mx-ev-shot"><span class="dim">{{.Label}}</span>{{template "preview" .Preview}}</span></span>
+<span class="mx-ev-measure">{{if .Measurement}}<div>{{.Measurement}}</div>{{end}}{{if .Assignment}}{{with .InlineDiff}}<code title="{{.}}">{{.}}</code>{{end}}{{end}}</span></summary>
+{{template "rowDetail" .}}</details></td></tr>{{end}}
+
 {{define "matrix"}}
 <main id="matrix"{{if not .DefaultGrid}} class="comparing"{{end}}>
 <a class="mx-skip" href="#records">Skip to evidence</a>
-<header><div class="mx-title"><a href="./#overview">← Overview</a><h1>{{.Name}}</h1><details class="mx-switch"><summary>Switch component</summary><div>{{range .Components}}<a href="?matrix={{.Family}}#matrix">{{.Name}}</a>{{end}}</div></details></div>
+<header><div class="mx-title"><a href="./#component-{{.Family}}">← Components</a><h1>{{.Name}}</h1><details class="mx-switch"><summary>Switch component</summary><div>{{range .Components}}<a href="?matrix={{.Family}}#matrix">{{.Name}}</a>{{end}}</div></details></div>
 <nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Transitions</a></nav></header>
 <div class="mx-report">
 {{if or .Plan.Core .Coverage.Planned .Findings}}<p class="mx-summary">{{if .Plan.Core}}{{.Plan.Core}} · {{end}}{{if .Findings}}<a href="#findings">{{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</a>{{else}}No findings{{end}}</p>{{end}}
@@ -116,7 +123,7 @@ const matrixHTML = `
 <button type="submit">Compare</button><a href="?matrix={{.Family}}#compare">Reset</a></form>
 {{if .CompareExamples}}<details><summary>Change example · {{.CompareSelected}}</summary>{{template "chips" .CompareExamples}}</details>{{end}}
 </div></details>{{end}}</header>
-{{if .Grid}}<div class="mx-scroll{{if gt (len .Grid) 12}} mx-tall{{end}}" role="region" aria-label="Comparison grid" tabindex="0"><table><caption title="{{.Coverage.Gloss}}">Select a cell for evidence<span class="dim"> · Ratio = text contrast · Exempt = WCAG does not require contrast for disabled controls.</span></caption><thead><tr><th scope="col">{{if .DefaultGrid}}Variant{{else}}Condition{{end}}</th>{{range .GridHeaders}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+{{if .Grid}}<div class="mx-scroll{{if gt (len .Grid) 12}} mx-tall{{end}}" role="region" aria-label="Comparison grid" tabindex="0"><table><caption title="{{.Coverage.Gloss}}">Select a cell for evidence<span class="dim"> · Ratio = text contrast · Exempt = WCAG has no contrast minimum for inactive controls.</span></caption><thead><tr><th scope="col">{{if .DefaultGrid}}Variant{{else}}Condition{{end}}</th>{{range .GridHeaders}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
 <tbody>{{range $row:=.Grid}}<tr><th scope="row" class="mx-variant">{{.Label}}</th>{{range $i,$cell:=.Cells}}<td {{if .Issue}}class="mx-issue" data-severity="{{.Severity}}"{{end}}><span class="mx-mobile-heading">{{index $.GridHeaders $i}}</span>{{if .Href}}<a href="{{.Href}}" title="{{.Label}} · {{.OutcomeTitle}}{{if ne .Status "Isolated"}} · {{.Status}}{{end}}{{with .Note}} · {{.}}{{end}} · #{{.ID}}" aria-label="{{$row.Label}} · {{.Label}} · {{.AriaOutcome}}{{if ne .Status "Isolated"}} · {{.Status}}{{end}}{{with .Detail}} · {{.}}{{end}}{{with .Note}} · {{.}}{{end}}">{{template "preview" .}}<span class="mx-label" data-outcome="{{.Outcome}}">{{if .Issue}}<span class="mx-warning">{{.OutcomeLabel}}</span>{{else}}<span class="mx-outcome">{{.OutcomeLabel}}</span>{{end}}{{if .Note}}<span class="dim mx-note">{{.Note}}</span>{{end}}</span></a>{{else}}<span class="dim">{{.Status}}</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
 {{else}}No planned comparisons for this family.{{end}}</section>
 {{if .Findings}}<section aria-labelledby="findings"><h2 id="findings">Findings <small>{{len .Findings}}</small></h2>
@@ -132,12 +139,8 @@ const matrixHTML = `
 {{range .FindingGroups}}<div class="mx-ev-group" data-severity="{{.Finding.Severity}}">
 <header class="mx-ev-head"><span class="mx-pill" data-status="{{.Finding.Severity}}">{{.Finding.Severity}}</span><h3><a href="#finding-{{.Finding.ID}}">{{.Finding.Title}}</a></h3><span class="dim">{{len .Rows}} {{plural (len .Rows) "example" "examples"}}</span>{{if .Finding.Selector}}<div class="mx-ev-rule"><code>{{.Finding.Selector}}{{if .Finding.Declaration}} { {{.Finding.Declaration}} }{{end}}</code> {{template "where" .Finding.Where}}</div>{{end}}</header>
 <div class="mx-scroll" role="region" aria-label="{{.Finding.Title}} evidence" tabindex="0"><table aria-label="{{.Finding.Title}} examples"><thead><tr><th><div class="mx-ev-finding-row"><span>Example · State</span><span>Base &amp; state previews</span><span>Measurement &amp; CSS change</span></div></th></tr></thead>
-<tbody>{{range .Rows}}<tr{{if .AnchorID}} id="{{.AnchorID}}"{{end}}>
-<td><details><summary class="mx-ev-finding-row" title="{{join .Assignment}}"><span><strong>{{.Variant}}</strong>{{if .Evidence.Label}} · {{.Evidence.Label}}{{end}}{{if ne .Example.Route "/"}} <span class="dim">({{.Example.Route}})</span>{{end}}<br>{{range .Tags}}<span class="mx-tag"><small>{{.Group}}</small> {{.Label}}</span>{{else}}{{.Label}}{{end}}
-{{if ne .Status "Isolated"}}<br><span class="mx-pill" data-status="{{.Status}}">{{.Status}}</span>{{if and .Reason (ne .Reason .Status)}} {{.Reason}}{{end}}{{end}}</span>
-<span class="mx-ev-pair">{{if and .Assignment .Base.Number}}<span class="mx-ev-shot"><span class="dim">Base</span>{{template "preview" .Base}}</span>{{end}}<span class="mx-ev-shot"><span class="dim">{{.Label}}</span>{{template "preview" .Preview}}</span></span>
-<span class="mx-ev-measure">{{if .Measurement}}<div>{{.Measurement}}</div>{{end}}{{if .Assignment}}{{with .InlineDiff}}<code title="{{.}}">{{.}}</code>{{end}}{{end}}</span></summary>
-{{template "rowDetail" .}}</details></td></tr>{{end}}</tbody></table></div></div>{{end}}
+<tbody>{{range .First}}{{template "evidenceRow" .}}{{end}}</tbody></table></div>
+{{with .More}}<details class="mx-more"><summary>{{len .}} more with the same finding</summary><div class="mx-scroll" role="region" aria-label="More evidence" tabindex="0"><table aria-label="More examples"><tbody>{{range .}}{{template "evidenceRow" .}}{{end}}</tbody></table></div></details>{{end}}</div>{{end}}
 {{if .OtherRows}}{{if .FindingGroups}}<h3 class="mx-ev-other">Other checks <small>{{len .OtherRows}}</small>{{if .EvidenceOverlap}} <span class="dim">({{.EvidenceOverlap}} {{plural .EvidenceOverlap "record" "records"}} in multiple findings)</span>{{end}}</h3>{{end}}
 <div class="mx-scroll" role="region" aria-label="State records" tabindex="0"><table aria-label="Evidence by state"><thead><tr><th><div class="mx-row"><span>State · Node detail</span><span>Preview</span><span>CSS changes from base</span><span>Outcome</span></div></th></tr></thead>
 <tbody>{{range $i,$row:=.OtherRows}}{{if .Group}}{{if $i}}</tbody><tbody>{{end}}<tr class="mx-group"><th scope="rowgroup">{{.Group}}</th></tr>{{end}}<tr id="{{.AnchorID}}">
@@ -150,7 +153,7 @@ const matrixHTML = `
 </td></tr>{{end}}</tbody></table></div>{{end}}
 {{if and (not .FindingGroups) (not .OtherRows)}}<p class="dim">No evidence records match this filter.</p>{{end}}</section>
 <section id="graph" aria-label="Transitions"><h2>Transitions</h2>
-{{if .Examples}}<p class="dim">Each transition changes one condition · {{.PairScope}}</p>
+{{if .Examples}}<p class="dim">Each transition changes one condition · {{.PairScope}}<br>Counts are the pairs measured for each condition. Keyboard focus forces <code>:focus</code> and <code>:focus-visible</code>; plain <code>:focus</code> is focus from a click or script.</p>
 <div class="mx-counts">{{range .CountGroups}}<div><b>{{(index . 0).Group}}</b><dl>{{range .}}<div><dt>{{.Label}}</dt><dd>{{.Count}}</dd></div>{{end}}</dl></div>{{end}}</div>
 <details><summary>Change example</summary>{{template "chips" .Examples}}</details>
 {{range .Transitions}}<article class="mx-card"{{if .NewIssue}} data-severity="{{.After.Severity}}"{{end}}><div><div class="dim">{{$.Selected}}</div><h3>{{.Condition}}</h3>{{if .Before.Issue}}<div><span class="mx-pill">Existing</span> Already in the starting state: {{lower .Before.Warning}}</div>{{end}}{{if .NewIssue}}<div><span class="mx-pill" data-status="{{.After.Severity}}">{{.After.Severity}}</span> <b>{{.After.Warning}}</b>{{if .Measurement}} <span class="dim">{{.Measurement}}</span>{{end}}</div>{{end}}{{if and .After.Note (not .Before.Issue)}}<p>{{.After.Note}}</p>{{end}}{{with .Before.Note}}<p>{{.}}</p>{{end}}{{range .Diff}}<div><code>{{.}}</code></div>{{end}}</div>
@@ -166,6 +169,8 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix{container-type:inline-size;max-width:1240px;margin:0 auto;padding:20px 3% 60px;overflow-wrap:anywhere;scroll-margin-top:70px}
 #matrix h1{margin:0;font-size:24px}
 .mx-switch{position:relative}.mx-switch div{position:absolute;right:0;display:grid;background:Canvas;border:1px solid var(--line);border-radius:8px;padding:8px;max-height:50vh;overflow:auto;min-width:180px;z-index:6}.mx-switch a{padding:5px}
+.mx-more{margin-top:8px}.mx-more .mx-scroll{margin-top:8px}
+.comparing #compare table{table-layout:fixed}.comparing #compare thead th:first-child{width:22%}
 .mx-title{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 #matrix>header{position:sticky;top:0;z-index:4;background:Canvas;display:flex;flex-wrap:wrap;align-items:center;gap:0 32px;border-bottom:1px solid var(--line)}
 #matrix{--bar:44px}
@@ -271,6 +276,7 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 .mx-rechecked a{display:grid;grid-template-rows:subgrid;grid-row:span 2;gap:4px;text-align:center;align-items:start;text-wrap:balance}
 .mx-refs{display:flex;gap:4px 12px;flex-wrap:wrap;font:12px/1.6 ui-monospace,monospace}
 .mx-frame{display:grid;background:var(--soft);border:1px solid var(--line);border-radius:6px;place-items:center;height:64px;padding:5px;width:100%;overflow:hidden}
+@media(prefers-color-scheme:dark){.mx-frame:not(.mx-frame-empty){background:#e9ebf1}}
 .mx-frame-empty{font-size:12px}
 .mx-shot{position:relative;display:block;overflow:hidden;max-width:100%;clip-path:inset(var(--crop,0))}
 #matrix .mx-shot img{display:block;width:auto;height:auto;max-width:none}

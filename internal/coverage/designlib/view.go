@@ -732,7 +732,7 @@ const viewHTML = `<!DOCTYPE html>
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
 <div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}</div>
-<div class="badges">{{if .AA}}<span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}">Base {{.AA}} {{printf "%.2f" .Contrast}}:1</span>{{end}}
+<div class="badges">{{if .AA}}<span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}" title="Text contrast at rest against the WCAG AA minimum. Not a conformance claim for the component.">Base text {{printf "%.2f" .Contrast}}:1{{if ne .AA "AA"}} · {{.AA}}{{end}}</span>{{end}}
 {{range .Findings}}<a href="{{.Href}}" class="aa {{if eq .Raw "high"}}no{{else}}review{{end}}">{{.Label}}</a>{{end}}</div>
 <dl class="kv">
 {{if .Style.BG}}<dt>background</dt><dd class="mono"><span class="dot {{.BGClass}}"></span>{{.Style.BG}}</dd>{{end}}

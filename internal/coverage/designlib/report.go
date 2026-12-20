@@ -371,8 +371,10 @@ func (g *StateGraph) changes(f Finding, prior, records []Evidence, bases map[Exa
 			value := ""
 			if change.Passed {
 				switch f.Kind {
-				case "no_visible_focus":
+				case "no_visible_focus", "forced_colours":
 					value = "Visible outline and paint change"
+				case "disabled_looks_enabled":
+					value = "Disabled style differs from enabled"
 				case "no_match":
 					value = "Selector matched"
 				}
@@ -430,13 +432,35 @@ func (g *StateGraph) passed(f Finding, base, e Evidence) bool {
 	m := e.Measurement
 	switch f.Kind {
 	case "no_visible_focus":
-		return m.FocusPaintChanged && e.Intent == "probe" && base.Measurement.Enabled && m.TabReachable && e.Longhands["outline-style"] != "" && e.Longhands["outline-style"] != "none" && e.Longhands["outline-style"] != "hidden" && px(e.Longhands["outline-width"]) > 0 && (base.Longhands["outline-style"] != e.Longhands["outline-style"] || base.Longhands["outline-width"] != e.Longhands["outline-width"])
+		return m.FocusPaintChanged && e.Intent == "probe" && base.Measurement.Enabled && m.TabReachable && e.visibleOutline() && (base.Longhands["outline-style"] != e.Longhands["outline-style"] || base.Longhands["outline-width"] != e.Longhands["outline-width"])
 	case "contrast":
 		return m.Ratio > 0 && m.Ratio >= m.Threshold && base.Measurement.Ratio > 0 && base.Measurement.Ratio >= base.Measurement.Threshold
 	case "target_size":
 		return m.Interactive && m.Width >= 24 && m.Height >= 24
+	case "forced_colours":
+		plain := g.sibling(e, NewAssignment("media.forced-colors=active"))
+		return plain != nil && g.Eligible(*plain) && plain.Env.Media["forced-colors"] == "active" && e.Env.Media["forced-colors"] == "active" &&
+			m.FocusPaintChanged && m.TabReachable && e.visibleOutline() &&
+			(plain.Longhands["outline-style"] != e.Longhands["outline-style"] || plain.Longhands["outline-width"] != e.Longhands["outline-width"])
+	case "disabled_looks_enabled":
+		return base.Measurement.Enabled && base.Measurement.DisabledStyle != "" && m.DisabledStyle != "" && base.Measurement.DisabledStyle != m.DisabledStyle
 	}
 	return false
+}
+
+func (e Evidence) visibleOutline() bool {
+	style := e.Longhands["outline-style"]
+	return style != "" && style != "none" && style != "hidden" && px(e.Longhands["outline-width"]) > 0
+}
+
+// sibling finds the render of the same example in another state.
+func (g *StateGraph) sibling(e Evidence, want Assignment) *Evidence {
+	for i := range g.Evidence {
+		if o := &g.Evidence[i]; o.Origin == "rendered" && o.Example == e.Example && slices.Equal(o.Assignment, want) {
+			return o
+		}
+	}
+	return nil
 }
 
 func (g *StateGraph) comparePrevious(previous *StateGraph) {

@@ -444,7 +444,6 @@ func DesignMD(s *Summary, name string) []byte {
 		fmt.Fprintf(&b, "- %s · %d %s · omitted from YAML (%s).\n", code(c.Name), c.Uses, plural(c.Uses, "use", "uses"), why)
 	}
 	var appendix bytes.Buffer
-	sampleShown := false
 	if s.Graph != nil {
 		b.WriteString("\n## States\n\n")
 		plans := map[string]PlanOverview{}
@@ -525,15 +524,11 @@ func DesignMD(s *Summary, name string) []byte {
 						fmt.Fprintf(&b, "### %s\n\n", severity)
 						heading = true
 					}
-					title := f.Kind
-					if f.Kind == "no_match" {
-						title = ContextFindingTitle
-					}
 					status := OpenStatus(f.Status)
 					if status == "" {
 						status = "observed"
 					}
-					fmt.Fprintf(&b, "- **%s** · %s · %s · %s. %s", code(c.Name), code(title), code(f.ID), md(status), mdFinding(f.Message))
+					fmt.Fprintf(&b, "- **%s** · %s · %s · %s · %s. %s", code(c.Name), md(f.Title()), code(f.Kind), code(f.ID), md(status), mdFinding(f.Message))
 					if f.Rule != "" {
 						fmt.Fprintf(&b, " %s", code(f.Rule))
 					}
@@ -558,7 +553,6 @@ func DesignMD(s *Summary, name string) []byte {
 					if f.Next != "" {
 						fmt.Fprintf(&b, ". %s", mdFinding(f.Next))
 					}
-					base, states, _ := f.References(records)
 					fmt.Fprintf(&b, " · %d %s\n", len(f.Evidence), plural(len(f.Evidence), "record", "records"))
 					fmt.Fprintf(&appendix, "\n**%s**", md(card.Title))
 					if card.StateCell.Number > 0 {
@@ -570,11 +564,10 @@ func DesignMD(s *Summary, name string) []byte {
 						fmt.Fprintf(&appendix, " · %s", md(card.Measurement))
 					}
 					appendix.WriteString("\n")
-					if !sampleShown && f.ID != "" {
+					if f.ID != "" {
 						fmt.Fprintf(&appendix, "\nInspect this finding with %s.\n", code(fmt.Sprintf("design_library {action: \"states\", finding: %q, detail: \"full\"}", f.ID)))
-						sampleShown = true
 					}
-					mapping, _ := json.Marshal(map[string]any{"finding": f.ID, "baseline_ids": base, "state_ids": states})
+					mapping, _ := json.Marshal(map[string]any{"finding": f.ID, "pairs": f.Pairs(records)})
 					fmt.Fprintf(&appendix, "\n```json\n%s\n```\n", mapping)
 					if u := f.Untested; u != nil && u.Count > 0 {
 						fmt.Fprintf(&b, "\n  <details><summary>%d eligible %s not tested</summary>\n\n", u.Count, plural(u.Count, "example", "examples"))

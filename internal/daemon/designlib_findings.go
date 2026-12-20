@@ -87,7 +87,9 @@ func (a *familyAudit) inspect(p *renderPage, s renderState, e *designlib.Evidenc
 		if len(prior.Assignment) != len(e.Assignment)-1 {
 			continue
 		}
-		focus := len(e.Assignment) == 1 && e.Assignment.Value(keyboardID) == "on"
+		// Base against focus, in normal and in forced colors.
+		focus := e.Assignment.Value(keyboardID) == "on" && prior.Assignment.Value(keyboardID) != "on" &&
+			(len(e.Assignment) == 1 || e.Assignment.Value("media.forced-colors") == "active")
 		var differs bool
 		var err error
 		if focus {

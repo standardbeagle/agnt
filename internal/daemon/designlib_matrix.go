@@ -225,13 +225,14 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	type findingRow struct {
 		Title string `json:"title"`
 		designlib.Finding
-		Measurement string   `json:"measurement,omitempty"`
-		Family      string   `json:"family"`
-		FamilyName  string   `json:"family_name"`
-		Evidence    []int    `json:"evidence,omitempty"`
-		BaselineIDs []string `json:"baseline_ids"`
-		StateIDs    []string `json:"state_ids"`
-		SourceURL   string   `json:"source_url,omitempty"`
+		Measurement string                   `json:"measurement,omitempty"`
+		Family      string                   `json:"family"`
+		FamilyName  string                   `json:"family_name"`
+		Evidence    []int                    `json:"evidence,omitempty"`
+		Pairs       []designlib.EvidencePair `json:"pairs,omitempty"`
+		BaselineIDs []string                 `json:"baseline_ids"`
+		StateIDs    []string                 `json:"state_ids"`
+		SourceURL   string                   `json:"source_url,omitempty"`
 		// source and line stay the served location. edit is the verified
 		// source file, or edit_unavailable says why there is none.
 		Edit            *designlib.SourceEdit `json:"edit,omitempty"`
@@ -306,6 +307,10 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			if (query.Kind == "" || f.Kind == query.Kind) && (query.Severity == "" || f.Severity == query.Severity) {
 				findings = append(findings, findingRow{Title: f.Title(), Finding: f, Measurement: f.MeasurementLine(rows), Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
 				row := &findings[len(findings)-1]
+				row.Pairs = f.Pairs(rows)
+				if !full {
+					row.Pairs = row.Pairs[:min(3, len(row.Pairs))]
+				}
 				row.Edit, row.EditUnavailable = f.Edit.Fields()
 			}
 			if len(targets) > 0 && !slices.Contains(targets, f.ID) {
@@ -430,6 +435,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			if f.Measurement != "" {
 				row["measurement"] = f.Measurement
 			}
+			if len(f.Pairs) > 0 {
+				row["pairs"] = f.Pairs
+			}
 			if f.Kind == "no_match" {
 				row["message"] = f.Message
 			}
@@ -512,6 +520,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		plan := map[string]any{"plan_sample_complete": n.Planned > 0 && n.RenderedPure == n.Planned, "budget": n.Budget(), "budget_reached": n.Exhausted(), "checked": n.Checked()}
 		if c, ok := components[family]; ok {
 			p := graph.PlanOverview(c)
+			plan["headline"] = p.Headline(len(graph.Findings[family]))
 			plan["attainment"] = p.Core
 			plan["omissions"] = p.Omissions
 			if len(p.SyntheticByCategory) > 0 {
@@ -571,9 +580,6 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 					reason = e.Render
 				}
 				row["diff_unavailable"] = reason
-			}
-			if e.Shot != "" {
-				row["shot"] = e.Shot
 			}
 			if len(e.Clamped) > 0 {
 				row["clamped"] = e.Clamped

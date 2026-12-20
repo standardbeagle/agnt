@@ -57,6 +57,35 @@ func (f Finding) References(records []Evidence) (baseline, state []string, affec
 	}
 	return
 }
+
+// EvidencePair names the two renders behind a finding on one example.
+type EvidencePair struct {
+	Example string `json:"example"`
+	Base    string `json:"base,omitempty"`
+	State   string `json:"state"`
+}
+
+// Pairs matches each failing render with the render it is compared against.
+func (f Finding) Pairs(records []Evidence) []EvidencePair {
+	var out []EvidencePair
+	targets := f.targets(records)
+	for _, i := range targets {
+		e := records[i]
+		p := EvidencePair{Example: e.Name(), State: e.StableID()}
+		conditions := -1
+		for _, j := range f.Evidence {
+			b := records[j]
+			if slices.Contains(targets, j) || b.Example != e.Example || f.Kind == "forced_colours" && b.Assignment.Value("self.keyboard-focus") == "on" {
+				continue
+			}
+			if len(b.Assignment) > conditions {
+				p.Base, conditions = b.StableID(), len(b.Assignment)
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
 func (f *Finding) examples(records []Evidence) {
 	_, _, f.Affected = f.References(records)
 	if f.Affected.Count > 3 {

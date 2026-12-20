@@ -380,6 +380,7 @@ func TestFinding_ForcedColoursIndistinct(t *testing.T) {
 			require.Equal(t, plain.Longhands, focus.Longhands)
 			require.Equal(t, plain.Shot, focus.Shot)
 		}
+		require.Equal(t, fixed, focus.Measurement.FocusPaintChanged)
 	})
 }
 

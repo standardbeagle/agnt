@@ -50,6 +50,9 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	require.Len(t, baseIDs, 4)
 	require.Len(t, states, 4)
 	require.Len(t, all.Names, 4)
+	for i, p := range f.Pairs(graph.Evidence) {
+		require.Equal(t, EvidencePair{Example: all.Names[i], Base: baseIDs[i], State: states[i]}, p)
+	}
 	require.False(t, all.Truncated)
 	view := buildMatrix(component, StatesSummary{}, graph, url.Values{})
 	require.Contains(t, view.Findings[0].Subject, "Save")
@@ -57,7 +60,7 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	doc := string(DesignMD(sum, "demo"))
 	require.Contains(t, doc, "8 records")
 	require.Contains(t, doc, states[3])
-	require.Contains(t, doc, `"baseline_ids"`)
+	require.Contains(t, doc, `"pairs"`)
 	require.Contains(t, doc, "## Appendix · Evidence")
 	require.Contains(t, doc, "outline: none")
 	require.Contains(t, doc, ":focus-visible")
@@ -256,6 +259,42 @@ func TestFinding_MissingAncestorRecheck(t *testing.T) {
 	require.True(t, g.passed(f, Evidence{}, e))
 }
 
+func TestFinding_ForcedColoursAndDisabledRecheck(t *testing.T) {
+	const forced, focused = "media.forced-colors=active", "self.keyboard-focus=on"
+	env := Environment{ViewportW: 1280, Chrome: "Chrome/123", Media: map[string]string{"forced-colors": "active"}}
+	base, focus := graphEvidence(), graphEvidence(focused)
+	plain, both := graphEvidence(forced), graphEvidence(forced, focused)
+	for _, e := range []*Evidence{&base, &focus, &plain, &both} {
+		e.Intent = "probe"
+		e.Measurement = &StateMeasurement{Width: 40, Height: 30, Enabled: true, TabReachable: true, DisabledStyle: strings.Repeat("a", 64)}
+		e.Longhands["outline-style"], e.Longhands["outline-width"] = "none", "0px"
+	}
+	plain.Env, both.Env = env, env
+	both.Longhands["outline-style"], both.Longhands["outline-width"] = "solid", "2px"
+	g := NewStateGraph()
+	g.Dimensions = map[string][]Dimension{base.Example.Family: {{ID: "media.forced-colors", Confidence: "high"}, {ID: "self.keyboard-focus", Confidence: "high"}, {ID: "self.pseudo.disabled", Confidence: "high"}}}
+	g.Evidence = []Evidence{base, focus, plain, both}
+	f := Finding{Kind: "forced_colours", Evidence: []int{0, 1, 2, 3}}
+	require.Equal(t, []EvidencePair{{Example: both.Name(), Base: plain.StableID(), State: both.StableID()}}, f.Pairs(g.Evidence))
+	require.False(t, g.passed(f, base, both), "an outline that painted nothing")
+	both.Measurement.FocusPaintChanged = true
+	require.True(t, g.passed(f, base, both))
+	g.Evidence = []Evidence{base, focus, both}
+	require.False(t, g.passed(f, base, both), "nothing to compare with in forced colors")
+	plain.Longhands["outline-style"], plain.Longhands["outline-width"] = "solid", "2px"
+	g.Evidence = []Evidence{base, focus, plain, both}
+	require.False(t, g.passed(f, base, both), "the same outline without focus")
+
+	f = Finding{Kind: "disabled_looks_enabled", Evidence: []int{0, 1}}
+	disabled := graphEvidence("self.pseudo.disabled=on")
+	disabled.Measurement = &StateMeasurement{Width: 40, Height: 30, DisabledStyle: base.Measurement.DisabledStyle}
+	require.False(t, g.passed(f, base, disabled))
+	disabled.Measurement.DisabledStyle = ""
+	require.False(t, g.passed(f, base, disabled), "no measurement")
+	disabled.Measurement.DisabledStyle = strings.Repeat("b", 64)
+	require.True(t, g.passed(f, base, disabled))
+}
+
 func TestStates_EvidenceAddressesAndDiff(t *testing.T) {
 	a, b := graphEvidence(), graphEvidence("self.pseudo.hover=on")
 	id := b.StableID()
@@ -354,7 +393,7 @@ func TestDesignTokenCountsAndWarnings(t *testing.T) {
 	s.Components = []Component{c}
 	html, err := RenderView(s, "Demo", "nonce")
 	require.NoError(t, err)
-	for _, want := range []string{"Base AA 15.52:1", "hover fails 1.80:1", "<summary>Export</summary>", s.ColorTokens().String()} {
+	for _, want := range []string{"Base text 15.52:1", "hover fails 1.80:1", "<summary>Export</summary>", s.ColorTokens().String()} {
 		require.Contains(t, string(html), want)
 	}
 	require.Contains(t, string(DesignMD(s, "Demo")), s.ColorTokens().String())
@@ -559,7 +598,7 @@ func TestStates_SyntheticOmissionsByCategory(t *testing.T) {
 	for _, matrix := range []*matrixView{nil, buildMatrix(c, StatesSummary{}, g, nil)} {
 		html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "Example", "nonce", matrix)
 		require.NoError(t, err)
-		require.Contains(t, string(html), `<details class="mx-accounting"><summary>7 synthetic combinations not tested — why?</summary>`)
+		require.Contains(t, string(html), `<details class="mx-accounting"><summary>9 of 12 possible combinations left out — why?</summary>`)
 		require.Contains(t, string(html), "7 untested synthetic combinations")
 		require.Contains(t, string(html), "2 variant &#43; media")
 		require.NotContains(t, string(html), "3 of 12")

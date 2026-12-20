@@ -139,7 +139,7 @@ func TestStates_MatrixBaseContrastBadge(t *testing.T) {
 	base.Measurement.SetContrast("#000000", "#ffffff", 14, 400)
 	html, err = RenderView(s, "Test", "nonce")
 	require.NoError(t, err)
-	require.Contains(t, string(html), "AA 21.00:1")
+	require.Contains(t, string(html), "Base text 21.00:1")
 }
 
 func TestStates_MatrixCoreChecksAndCompare(t *testing.T) {
@@ -420,7 +420,7 @@ func TestStates_CellOutcomes(t *testing.T) {
 		{cell(graphEvidence(), &StateMeasurement{Ratio: 7.9, Threshold: 4.5}), "measured", "7.90:1", "Contrast 7.90:1, passes"},
 		// A low ratio without a finding must not be called a pass.
 		{cell(graphEvidence(), &StateMeasurement{Ratio: 2.1, Threshold: 4.5}), "measured", "2.10:1", "Contrast 2.10:1, below the 4.50:1 minimum"},
-		{cell(graphEvidence("self.pseudo.disabled=on"), &StateMeasurement{ContrastReason: "opacity below 1"}), "exempt", "Exempt", "Exempt: WCAG does not require contrast for disabled controls"},
+		{cell(graphEvidence("self.pseudo.disabled=on"), &StateMeasurement{ContrastReason: "opacity below 1"}), "exempt", "Exempt", "Exempt: WCAG has no contrast minimum for inactive controls"},
 		{cell(graphEvidence(), &StateMeasurement{ContrastReason: "background image"}), "not_measured", "Not measured", "Not measured: background image"},
 	} {
 		require.Equal(t, tc.outcome, tc.cell.Outcome)

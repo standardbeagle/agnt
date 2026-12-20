@@ -888,14 +888,15 @@ during interaction, and export the results to `DESIGN.md`.
 Start the app and its agnt proxy, then run a crawl with state checks:
 
 ```text
-design_library {action: "crawl", states: true}
+design_library {action: "crawl", states: true, wait_seconds: 0}
+design_library {action: "status"}                  # repeat until crawl.running is false
 design_library {action: "states", detail: "fix"}
 ```
 
 | Preflight | What to expect |
 |---|---|
 | Chrome and license | Needs headless Chrome or Chromium. Check `agnt license status` for Pro `component_extract` and `whole_site`. |
-| Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. |
+| Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | 64 checks per component family and 600 per crawl (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
 | Wait vs crawl timeout | `wait_seconds` defaults to 300 s (max 600 s; `0` returns immediately); `timeout_seconds` defaults to 900 s with states, 300 s otherwise (max 1800 s). If your MCP client gives up on a tool call sooner, pass `wait_seconds: 0` and poll `status`. |
@@ -937,13 +938,13 @@ Crawl again to discover new examples and findings.
 
 1. **Matrix**. Open **Components → button → Matrix**. The ghost buttons have
    red hover frames. Select **Contrast 1.80:1** on Filter. Expand the
-   evidence row for the matched rule at `/kiln.css:21`. The measured line reads
+   evidence row for the matched rule at `src/buttons.css:6` (served as `/kiln.css:21`). The measured line reads
    `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`.
 2. **Compare**. Choose keyboard focus for Columns and forced-colors for Rows, then select **Compare**.
    Choose Filter under **Change example**. Compare forced colors off and
    active. In the original Kiln stylesheet the keyboard-focused button
    looks just like its resting counterpart.
-   Select the focus cell and inspect the `outline: none` reset at `/kiln.css:19`.
+   Select the focus cell and inspect the `outline: none` reset at `src/buttons.css:4`.
    When the check detects no visible focus in normal colors, the combined cell explains
    why the separate forced-colors loss check was skipped.
 3. **Transitions**. Choose **Filter** under **Change example**.
@@ -964,8 +965,11 @@ design_library {action: "states", family: "button", evidence_ids: ["ee4ae1d02c8c
   "kind": "contrast",
   "source": "/kiln.css",
   "line": 21,
-  "baseline_ids": ["ee4ae1d02c8cc", "e7dff0befc264"],
-  "state_ids": ["eb0c4a500cecc", "e4cac04390ee6"],
+  "edit": {"file": "src/buttons.css", "line": 6, "scope": "declaration"},
+  "pairs": [
+    {"example": "Filter (/)", "base": "ee4ae1d02c8cc", "state": "eb0c4a500cecc"},
+    {"example": "Export (/)", "base": "e7dff0befc264", "state": "e4cac04390ee6"}
+  ],
   "base_measured": "15.52:1",
   "measured": "1.80:1",
   "required": "4.50:1",
@@ -973,10 +977,10 @@ design_library {action: "states", family: "button", evidence_ids: ["ee4ae1d02c8c
 }
 ```
 
-Kiln's plain stylesheet is its own source. When your build serves CSS with a
-source map, the finding also carries the file to change, such as
-`"edit": {"file": "src/buttons.css", "line": 6, "scope": "declaration"}`.
-See [source locations](#source-locations) for what agnt verifies first.
+`source` and `line` are the served stylesheet. Kiln's build also serves a
+source map, so `edit` names the project file to change. Without a map you get
+`edit_unavailable` with the reason instead. See
+[source locations](#source-locations) for what agnt verifies first.
 
 Set the ghost hover foreground to `#3730a3` (`--brand-dark`) in the app.
 Recheck the contrast finding. Check the result’s `graph_id` and
@@ -1216,17 +1220,17 @@ definitions.
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
 | `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
 | `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalogue](#findings-catalogue) kind and `high` or `review`. Coverage totals remain unfiltered. |
-| `detail: "fix"` | Returns paged findings with `id`, `title`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Adds `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
+| `detail: "fix"` | Returns paged findings with `id`, `title`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `pairs`, `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Adds `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
 | `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
-| `findings` | Stable `id`, `title`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
+| `findings` | Stable `id`, `title`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `pairs` (`example`, `base` and `state` evidence IDs; the first three, or all with full detail), `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
 | `evidence` | Open findings’ evidence precedes resolved findings’ evidence. Compact rows include a short DOM `selector` (a leading `html > body > ` is dropped when a tail remains; `detail: "full"` keeps the full stored selector). `family_name` accompanies `family` (compact) or `example.family` (full). `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
 | `diff`, `diff_unavailable` | Compact changes from base, with colors formatted as hex and forced-colors `font-variant-emoji` browser noise hidden. An inactive line’s width and color have no effect. `{}` means unchanged. A missing comparison gives a reason. Full `longhands` retains raw values including `font-variant-emoji`. |
-| `plan` | `attainment`, `omissions`, [omission counts](#planner-priority-and-omissions), `checked`, `possible`, `possible_definition`, priority, uncovered pairs and budget use. `space_change` explains a changed total after a crawl. |
+| `plan` | `headline` (one line: states rendered, core checks, findings), `attainment`, `omissions`, [omission counts](#planner-priority-and-omissions), `checked`, `possible`, `possible_definition`, priority, uncovered pairs and budget use. `space_change` explains a changed total after a crawl. |
 | `glossary` | One-line link to the [state glossary](#state-glossary), including on compact and fix results. |
 | `not_rendered` | Compact list of incomplete checks and reasons. |
-| `shot` | Open `/__agnt/design-library/shot/<shot>.png` on the trusted proxy. |
+| `shot` | Full detail only. Open `/__agnt/design-library/shot/<shot>.png` on the trusted proxy. |
 | Full `measurement`, `matched_rules`, `longhands` | CSS pixel dimensions, verified contrast or reason, selectors and computed values. Matched rules include `source_file` (path) and `source_url` (absolute URL). Removal tests identify `also_set_by` and `winning_rule` when known. |
 | Full family `dimensions`, `edges`, `reachable` | Conditions, evidence ID pairs and reachability counts. Without a model, reachability is captured or unknown. |
 | Full family `skipped` | Raw, infeasible and unplanned counts, pairs, untested rules and `checks`. Counts above 2⁵³−1 use a `*_decimal` string. |
@@ -1280,9 +1284,12 @@ the full crawl.
 | `resolved earlier, not rechecked` | A previous positive check closed the issue. This run did not retest it. |
 
 Focus resolution needs a changed visible outline and changed pixels.
-Contrast and target size must pass their thresholds. A context mismatch
-needs a positive selector match. Other kinds have no positive resolution
-test. Absence alone cannot close them.
+Lost forced-colors focus needs the same with forced colors active.
+Contrast and target size must pass their thresholds. A disabled control
+must look different from the enabled one. A context mismatch
+needs a positive selector match. `rule_no_effect`, `declaration_no_effect`,
+`off_system` and `not_in_model` have no positive resolution test. Absence
+alone cannot close them: crawl again and review.
 
 #### Crawl safety, limits and retention
 
@@ -1382,7 +1389,7 @@ state covers interactions and other non-media conditions, and media covers
 browser settings. A combination involving all three appears only in
 `variant + state + media`. The Matrix disclosure and
 `omitted_with_forced_colors` also identify exact two-condition checks
-omitted on real examples. For example, `self.attr.aria-invalid==true`
+omitted on real examples. For example, `self.attr.aria-invalid=true`
 counts examples without that state paired with active forced colors.
 Those pairs are already included in the categories. Missing category data
 can mean the saved graph lacks the records needed to reconstruct it.
