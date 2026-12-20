@@ -967,7 +967,12 @@ describe('Multi-select quick palette positioning', () => {
     Object.defineProperty(header, 'scrollHeight', {value: 104});
     let height = 504;
     Object.defineProperty(panel, 'clientHeight', {get: () => height});
+    const frame = () => new Promise(done => t.win.requestAnimationFrame(done));
+    const before = header.style.maxHeight;
     resize();
+    // Resizing an observed box in the callback is a page error in browsers.
+    expect(header.style.maxHeight).toBe(before);
+    await frame();
     expect(header.hasAttribute('data-short')).toBe(true);
     expect(header.style.maxHeight).toBe('123px');
     expect(panel.hasAttribute('data-compact-box')).toBe(true);
@@ -981,6 +986,7 @@ describe('Multi-select quick palette positioning', () => {
     }
     height = 800;
     resize();
+    await frame();
     expect(header.hasAttribute('data-short')).toBe(false);
     expect(panel.hasAttribute('data-compact-box')).toBe(false);
     expect(header.style.maxHeight).toBe('275px');

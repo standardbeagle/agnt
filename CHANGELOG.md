@@ -21,6 +21,8 @@
 - **Redesign sends clearer changes.** Styled inline moves, alt text,
   scoped animation and existing state rules survive handoff. Breakpoint
   edits identify the base value. The message limit includes the note.
+- **Inspect no longer raises a “ResizeObserver loop” error on your page**
+  while it fits its header.
 - **Inspect keeps base and breakpoint edits together.** The message lists
   all winning ranges and avoids repeated revert scopes. Copy styles omits
   defaults and inapplicable container settings. The panel uses available

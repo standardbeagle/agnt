@@ -2644,7 +2644,12 @@
       panel._syncMenus();
     }
     if (window.ResizeObserver) {
-      panel._headerObserver = new ResizeObserver(fitHeader);
+      // Fitting resizes the observed boxes. Inside the callback that would
+      // raise a "ResizeObserver loop" error on the user's page.
+      var fitting = 0;
+      panel._headerObserver = new ResizeObserver(function() {
+        if (!fitting) fitting = requestAnimationFrame(function() { fitting = 0; fitHeader(); });
+      });
       panel._headerObserver.observe(panel);
       panel._headerObserver.observe(header);
       panel._headerObserver.observe(scope);
