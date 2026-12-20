@@ -1,5 +1,272 @@
 (function (global) {
   'use strict';
+  var sides = ['top', 'right', 'bottom', 'left'];
+  var cap = function (s) {
+    return s[0].toUpperCase() + s.slice(1);
+  };
+  var edge = function (n, k) {
+    return sides.map(function (s) {
+      return px(n.css[k + '-' + s]);
+    });
+  };
+  var border = function (n) {
+    return sides.map(function (s) {
+      return px(n.css['border-' + s + '-width']);
+    });
+  };
+  var authored = function (n, k) {
+    if (n.unsure && n.unsure.includes(k)) return n.css[k];
+    return n.declared && n.declared[k] && n.declared[k].value;
+  };
+  var onlyVar = /^var\(\s*(--[\w-]+)\s*\)$/;
+
+  function rgba(s) {
+    var named = {
+      transparent: '#00000000',
+      black: '#000000',
+      white: '#ffffff',
+      red: '#ff0000',
+      green: '#008000',
+      blue: '#0000ff'
+    };
+    s = named[s || 'transparent'] || s;
+    var channels;
+    if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(s)) {
+      var hex = s.slice(1);
+      if (hex.length <= 4)
+        hex = hex.replace(/./g, function (c) {
+          return c + c;
+        });
+      channels = hex.match(/../g).map(function (pair) {
+        return parseInt(pair, 16) / 255;
+      });
+    } else if (/^rgba?\(/.test(s)) {
+      channels = s.match(/-?[\d.]+%?/g).map(function (v, i) {
+        return Math.max(0, Math.min(1, px(v) / (v.endsWith('%') ? 100 : i === 3 ? 1 : 255)));
+      });
+    }
+    if (!channels || channels.length < 3) throw Error('Unsupported color');
+    return { r: channels[0], g: channels[1], b: channels[2], a: channels.length === 4 ? channels[3] : 1 };
+  }
+
+  function split(s, sep) {
+    sep = sep || ',';
+    var depth = 0,
+      quote = '',
+      start = 0;
+    var list = [];
+    for (var i = 0; i < s.length; i++) {
+      if (s[i] === '\\') {
+        i++;
+        continue;
+      }
+      if (quote) {
+        if (s[i] === quote) quote = '';
+        continue;
+      }
+      if (s[i] === '"' || s[i] === "'") {
+        quote = s[i];
+        continue;
+      }
+      if (s[i] === '(') depth++;
+      if (s[i] === ')') depth--;
+      if (!depth && s[i] === sep) {
+        list.push(s.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    return list.concat(s.slice(start).trim()).filter(Boolean);
+  }
+
+  function gradient(n, s, limit) {
+    var args = split(s.slice(s.indexOf('(') + 1, -1)),
+      w = n.box.w,
+      h = n.box.h;
+    var angular = s.includes('conic-gradient'),
+      radial = s.includes('radial-gradient');
+    var type = angular ? 'GRADIENT_ANGULAR' : radial ? 'GRADIENT_RADIAL' : 'GRADIENT_LINEAR';
+    if ((angular || radial) && !/^(rgb|#|transparent|white|black)/.test(args[0])) args.shift();
+    if (angular || radial || s.startsWith('repeating-'))
+      limit(n, 'background-image', 'Used one gradient fill', 'Its center, spread and repetition may differ', s);
+    var dx = 0,
+      dy = 1;
+    if (args[0].startsWith('to ')) {
+      var side = args.shift();
+      dx = +side.includes('right') - side.includes('left');
+      dy = +side.includes('bottom') - side.includes('top');
+      if (dx && dy) {
+        dx *= h;
+        dy *= w;
+      }
+      var norm = Math.hypot(dx, dy);
+      dx /= norm;
+      dy /= norm;
+    } else if (/(deg|turn|rad)$/.test(args[0])) {
+      var a = args.shift(),
+        rad = px(a) * (a.endsWith('turn') ? 2 * Math.PI : a.endsWith('rad') ? 1 : Math.PI / 180);
+      dx = Math.sin(rad);
+      dy = -Math.cos(rad);
+    }
+    // Project normalized box coordinates onto the CSS gradient line.
+    var length = (radial ? Math.hypot(w, h) / 2 : Math.abs(w * dx) + Math.abs(h * dy)) || 1;
+    var row = function (x, y) {
+      return [x, y, (1 - x - y) / 2];
+    };
+    var gradientTransform =
+      angular || radial
+        ? [
+            [1, 0, 0],
+            [0, 1, 0]
+          ]
+        : [row((w * dx) / length, (h * dy) / length), row((-w * dy) / length, (h * dx) / length)];
+    var stops = args.flatMap(function (arg) {
+      var at = split(arg, ' '),
+        c = at.shift();
+      return (at.length ? at : [null]).map(function (v) {
+        return {
+          color: rgba(c),
+          position:
+            v == null
+              ? null
+              : px(v) / (v.endsWith('%') ? 100 : v.endsWith('deg') ? 360 : v.endsWith('turn') ? 1 : length)
+        };
+      });
+    });
+    if (stops[0].position == null) stops[0].position = 0;
+    if (stops.at(-1).position == null) stops.at(-1).position = 1;
+    var last = 0;
+    for (var i = 1; i < stops.length; i++)
+      if (stops[i].position != null) {
+        var lo = stops[last].position,
+          hi = Math.max(lo, stops[i].position);
+        for (var j = last + 1; j <= i; j++) stops[j].position = lo + ((hi - lo) * (j - last)) / (i - last);
+        last = i;
+      }
+    if (
+      stops.some(function (s, i) {
+        return i && s.position === stops[i - 1].position;
+      })
+    )
+      limit(n, 'background-image', 'Kept the color stops together', 'Sharp edges may look softer', s);
+    // Clip after distributing implicit stops. CSS interpolates premultiplied colors.
+    function edgeStop(position) {
+      var i = stops.findIndex(function (stop) {
+        return stop.position >= position;
+      });
+      if (i <= 0) return { position: position, color: stops.at(i).color };
+      var left = stops[i - 1],
+        right = stops[i],
+        t = (position - left.position) / (right.position - left.position),
+        a = left.color.a * (1 - t),
+        b = right.color.a * t;
+      var color = { a: a + b };
+      ['r', 'g', 'b'].forEach(function (key) {
+        color[key] = color.a ? (left.color[key] * a + right.color[key] * b) / color.a : 0;
+      });
+      return { position: position, color: color };
+    }
+    if (stops[0].position < 0 || stops.at(-1).position > 1) {
+      var inside = stops.filter(function (stop) {
+        return stop.position >= 0 && stop.position <= 1;
+      });
+      if (!inside.length || inside[0].position > 0) inside.unshift(edgeStop(0));
+      if (inside.at(-1).position < 1) inside.push(edgeStop(1));
+      stops = inside;
+    }
+    return { type: type, gradientTransform: gradientTransform, gradientStops: stops };
+  }
+
+  function font(n, fonts, limit) {
+    var c = n.css,
+      stack = c['font-family'] || '';
+    var families = [(fonts || {})[stack]]
+      .concat(
+        split(stack).map(function (s) {
+          return s.replace(/["']/g, '');
+        })
+      )
+      .filter(function (s) {
+        return (
+          s &&
+          !/^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-.*|emoji|math|fangsong|inherit)$/i.test(s)
+        );
+      });
+    if (!families.length)
+      limit(n, 'font-family', 'Requested Inter', 'The page only specifies a generic font family', stack);
+    return {
+      font: {
+        families: families.length ? Array.from(new Set(families)) : ['Inter'],
+        weight: px(c['font-weight']) || (c['font-weight'] === 'bold' ? 700 : 400),
+        italic: /italic|oblique/.test(c['font-style'])
+      },
+      size: px(c['font-size']) || 16,
+      lineHeight: px(c['line-height']) || 'AUTO',
+      letterSpacing: px(c['letter-spacing']),
+      textCase:
+        { uppercase: 'UPPER', lowercase: 'LOWER', capitalize: 'TITLE' }[c['text-transform']] || 'ORIGINAL',
+      decoration: /underline/.test(c['text-decoration-line'])
+        ? 'UNDERLINE'
+        : /line-through/.test(c['text-decoration-line'])
+          ? 'STRIKETHROUGH'
+          : 'NONE'
+    };
+  }
+
+  function outline(c) {
+    return c['outline-style'] !== 'none' && px(c['outline-width']) > 0;
+  }
+
+  function spaceAround(m) {
+    return ['above', 'to the right', 'below', 'to the left']
+      .map(function (side, i) {
+        return m[i] ? Math.round(m[i] * 100) / 100 + ' px ' + side : '';
+      })
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  // Browsers name one edge several ways, and newer ones report flex-end as flow-end.
+  function edgeName(v) {
+    return (v || '')
+      .replace(/^(?:safe|unsafe|first|last|legacy) /, '')
+      .replace(/^(?:flex|flow|self)-(?=start$|end$)/, '')
+      .replace(/^-webkit-/, '');
+  }
+  function align(v, reverse) {
+    // A reversed row starts at its far edge. Plain start and end, left and right do not follow it.
+    if (reverse && /^(?:|normal|stretch|(?:flex|flow)-start)$/.test((v || '').replace(/^(?:safe|unsafe) /, ''))) return 'MAX';
+    if (reverse && /(?:flex|flow)-end$/.test(v)) return 'MIN';
+    return (
+      { center: 'CENTER', end: 'MAX', right: 'MAX', 'space-between': 'SPACE_BETWEEN', baseline: 'BASELINE' }[
+        edgeName(v)
+      ] || 'MIN'
+    );
+  }
+
+  function positioned(n) {
+    return /^(absolute|fixed|sticky)$/.test(n.css.position);
+  }
+
+  function transformed(n) {
+    return ['transform', 'rotate', 'scale', 'translate'].find(function (k) {
+      var v = n.css[k] || (n.extra || {})[k];
+      return v && v !== 'none';
+    }) || (n.turn && 'transform');
+  }
+
+  function sentence(s) {
+    var labels = {
+      FIXED: 'Kept the measured size',
+      HUG: 'Sized the layer to its content',
+      FILL: 'Filled the available space',
+      AUTO: 'Used automatic line height',
+      DROP_SHADOW: 'Applied a shadow to the text',
+      itemSpacing: 'Used equal spacing'
+    };
+    s = labels[s] || s;
+    return cap(s) + (/[.!?]$/.test(s) ? '' : '.');
+  }
+
   // The snapshot owns measured geometry. Only CSS and markup decide the layer tree.
   function buildPlan(snap) {
     var wrapped = new Set(),
@@ -10,33 +277,13 @@
       inlineOwners = new Set(),
       byId = new Map();
     var stats = { nodes: 0, wrappers: 0, frozenParents: 0, autoLayout: 0, grid: 0, text: 0, images: 0 };
-    var sides = ['top', 'right', 'bottom', 'left'];
-    var cap = function (s) {
-      return s[0].toUpperCase() + s.slice(1);
-    };
-    var edge = function (n, k) {
-      return sides.map(function (s) {
-        return px(n.css[k + '-' + s]);
-      });
-    };
-    var border = function (n) {
-      return sides.map(function (s) {
-        return px(n.css['border-' + s + '-width']);
-      });
-    };
-    var authored = function (n, k) {
-      if (n.unsure && n.unsure.includes(k)) return n.css[k];
-      return n.declared && n.declared[k] && n.declared[k].value;
-    };
-    var onlyVar = /^var\(\s*(--[\w-]+)\s*\)$/;
-
     function limit(n, property, did, why, css, tier) {
       if (css === undefined) css = authored(n, property) || n.css[property];
       tier = tier || 'approximates';
       limits.push({
         node: n.id,
         property: property,
-        css: String(css == null ? '' : css).slice(0, 200),
+        css: css,
         tier: tier,
         did: did,
         why: why,
@@ -44,34 +291,6 @@
       });
     }
 
-    function rgba(s) {
-      var named = {
-        transparent: '#00000000',
-        black: '#000000',
-        white: '#ffffff',
-        red: '#ff0000',
-        green: '#008000',
-        blue: '#0000ff'
-      };
-      s = named[s || 'transparent'] || s;
-      var channels;
-      if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(s)) {
-        var hex = s.slice(1);
-        if (hex.length <= 4)
-          hex = hex.replace(/./g, function (c) {
-            return c + c;
-          });
-        channels = hex.match(/../g).map(function (pair) {
-          return parseInt(pair, 16) / 255;
-        });
-      } else if (/^rgba?\(/.test(s)) {
-        channels = s.match(/-?[\d.]+%?/g).map(function (v, i) {
-          return Math.max(0, Math.min(1, px(v) / (v.endsWith('%') ? 100 : i === 3 ? 1 : 255)));
-        });
-      }
-      if (!channels || channels.length < 3) throw Error('Unsupported color');
-      return { r: channels[0], g: channels[1], b: channels[2], a: channels.length === 4 ? channels[3] : 1 };
-    }
     var tokens = new Map(
       (snap.customProps || []).map(function (t) {
         return [t.declId, t];
@@ -153,109 +372,7 @@
       );
     }
 
-    function split(s, sep) {
-      sep = sep || ',';
-      var depth = 0,
-        quote = '',
-        start = 0;
-      var list = [];
-      for (var i = 0; i < s.length; i++) {
-        if (s[i] === '\\') {
-          i++;
-          continue;
-        }
-        if (quote) {
-          if (s[i] === quote) quote = '';
-          continue;
-        }
-        if (s[i] === '"' || s[i] === "'") {
-          quote = s[i];
-          continue;
-        }
-        if (s[i] === '(') depth++;
-        if (s[i] === ')') depth--;
-        if (!depth && s[i] === sep) {
-          list.push(s.slice(start, i).trim());
-          start = i + 1;
-        }
-      }
-      return list.concat(s.slice(start).trim()).filter(Boolean);
-    }
-
-    function gradient(n, s) {
-      var args = split(s.slice(s.indexOf('(') + 1, -1)),
-        w = n.box.w,
-        h = n.box.h;
-      var angular = s.includes('conic-gradient'),
-        radial = s.includes('radial-gradient');
-      var type = angular ? 'GRADIENT_ANGULAR' : radial ? 'GRADIENT_RADIAL' : 'GRADIENT_LINEAR';
-      if ((angular || radial) && !/^(rgb|#|transparent|white|black)/.test(args[0])) args.shift();
-      if (angular || radial || s.startsWith('repeating-'))
-        limit(n, 'background-image', 'Used one gradient fill', 'Its center, spread and repetition may differ', s);
-      var dx = 0,
-        dy = 1;
-      if (args[0].startsWith('to ')) {
-        var side = args.shift();
-        dx = +side.includes('right') - side.includes('left');
-        dy = +side.includes('bottom') - side.includes('top');
-        if (dx && dy) {
-          dx *= h;
-          dy *= w;
-        }
-        var norm = Math.hypot(dx, dy);
-        dx /= norm;
-        dy /= norm;
-      } else if (/(deg|turn|rad)$/.test(args[0])) {
-        var a = args.shift(),
-          rad = px(a) * (a.endsWith('turn') ? 2 * Math.PI : a.endsWith('rad') ? 1 : Math.PI / 180);
-        dx = Math.sin(rad);
-        dy = -Math.cos(rad);
-      }
-      // Project normalized box coordinates onto the CSS gradient line.
-      var length = (radial ? Math.hypot(w, h) / 2 : Math.abs(w * dx) + Math.abs(h * dy)) || 1;
-      var row = function (x, y) {
-        return [x, y, (1 - x - y) / 2];
-      };
-      var gradientTransform =
-        angular || radial
-          ? [
-              [1, 0, 0],
-              [0, 1, 0]
-            ]
-          : [row((w * dx) / length, (h * dy) / length), row((-w * dy) / length, (h * dx) / length)];
-      var stops = args.flatMap(function (arg) {
-        var at = split(arg, ' '),
-          c = at.shift();
-        return (at.length ? at : [null]).map(function (v) {
-          return {
-            color: rgba(c),
-            position:
-              v == null
-                ? null
-                : px(v) / (v.endsWith('%') ? 100 : v.endsWith('deg') ? 360 : v.endsWith('turn') ? 1 : length)
-          };
-        });
-      });
-      if (stops[0].position == null) stops[0].position = 0;
-      if (stops.at(-1).position == null) stops.at(-1).position = 1;
-      var last = 0;
-      for (var i = 1; i < stops.length; i++)
-        if (stops[i].position != null) {
-          var lo = stops[last].position,
-            hi = Math.min(1, Math.max(lo, stops[i].position));
-          for (var j = last + 1; j <= i; j++) stops[j].position = lo + ((hi - lo) * (j - last)) / (i - last);
-          last = i;
-        }
-      if (
-        stops.some(function (s, i) {
-          return i && s.position === stops[i - 1].position;
-        })
-      )
-        limit(n, 'background-image', 'Kept the color stops together', 'Sharp edges may look softer', s);
-      return { type: type, gradientTransform: gradientTransform, gradientStops: stops };
-    }
-
-    function image(n, img, size) {
+    function image(n, img, size, background) {
       if (!images[img]) {
         if (
           !(snap.limits || []).some(function (l) {
@@ -267,17 +384,14 @@
       }
       stats.images++;
       var info = images[img],
-        stretched = n.tag === 'img' && size === 'fill';
+        stretched = !background && size === 'fill';
       // Stretching to a box of the image's own shape is the same picture.
       var same = stretched && Math.abs(info.w * n.box.h - info.h * n.box.w) <= 0.01 * info.h * n.box.w;
-      if (size && !same && !['contain', 'cover'].includes(size))
-        limit(
-          n,
-          n.tag === 'img' ? 'object-fit' : 'background-size',
-          'Filled the layer.',
-          'The original fit may crop differently.',
-          size
-        );
+      if (size && !same && !['contain', 'cover'].includes(size)) {
+        var why = 'The original fit may crop differently.';
+        if (background) background('background-size', size, 'Filled the layer', why);
+        else limit(n, 'object-fit', 'Filled the layer', why, size);
+      }
       return { type: 'IMAGE', img: img, scaleMode: size === 'contain' ? 'FIT' : 'FILL' };
     }
 
@@ -349,42 +463,50 @@
       p.fills = [];
       var base = solid(n, bg);
       if (base.opacity || base.var) p.fills.push(base);
-      var sizes = split(c['background-size'] || 'auto');
+      var lists = {};
+      function at(key, initial) {
+        if (!lists[key]) lists[key] = split(c[key] || (n.extra || {})[key] || initial);
+        return lists[key][i % lists[key].length];
+      }
+      function difference(key, value, did, why) {
+        if (layers.length > 1) did += ' for background ' + (i + 1);
+        limit(n, key, did, why, value);
+      }
       for (var i = layers.length - 1; i >= 0; i--) {
         var l = layers[i];
+        if (l === 'none' && !(i === layers.length - 1 && base.opacity)) continue;
+        var clip = at('background-clip', 'border-box');
+        if (clip !== 'border-box')
+          difference('background-clip', clip, 'Painted to the border', 'The fill covers the whole layer');
         if (l === 'none') continue;
-        if (l.startsWith('url(')) {
-          var fill = image(n, l.slice(4, -1).replace(/^["']|["']$/g, ''), sizes[i % sizes.length]);
+        var origin = at('background-origin', 'padding-box'),
+          blend = at('background-blend-mode', 'normal'),
+          attachment = at('background-attachment', 'scroll');
+        if (origin !== 'padding-box')
+          difference('background-origin', origin, 'Used the layer bounds', 'The fill has no separate origin');
+        if (blend !== 'normal')
+          difference('background-blend-mode', blend, 'Used normal blending', 'The fills do not blend separately');
+        if (attachment !== 'scroll')
+          difference('background-attachment', attachment, 'Kept the background on the layer', 'The export cannot scroll');
+        var size = at('background-size', 'auto'),
+          repeat = at('background-repeat', 'repeat'),
+          url = l.startsWith('url('),
+          full = /^(auto|cover|contain|100%|auto auto|100% 100%)$/.test(size);
+        ['background-position-x', 'background-position-y'].forEach(function (key) {
+          var pos = at(key, '0%');
+          if (url ? pos !== '50%' : !(full && pos.endsWith('%')) && !/^0(px|%)?$/.test(pos))
+            difference(key, pos, url ? 'Centered the image' : 'Filled the layer', 'The fill has no separate offset');
+        });
+        if ((url || !full) && repeat !== 'no-repeat')
+          difference('background-repeat', repeat, 'Used one fill', 'The fill does not tile');
+        if (url) {
+          var fill = image(n, l.slice(4, -1).replace(/^["']|["']$/g, ''), size, difference);
           if (fill) p.fills.push(fill);
-          if (
-            c['background-repeat'] !== 'no-repeat' ||
-            ['x', 'y'].some(function (k) {
-              return c['background-position-' + k] !== '50%';
-            })
-          )
-            limit(
-              n,
-              'background-image',
-              'Centered the image',
-              'Figma may position or repeat the image differently',
-              'url(...)'
-            );
         } else if (/^(repeating-)?(linear|radial|conic)-gradient\(/.test(l)) {
           try {
-            p.fills.push(gradient(n, l));
-            var at = function (k, initial) {
-              var v = split(c[k] || initial);
-              return v[i % v.length];
-            };
-            var size = at('background-size', 'auto');
-            if (!/^(auto|cover|contain|100%|auto auto|100% 100%)$/.test(size))
-              limit(
-                n,
-                'background-size',
-                'Stretched the gradient over the layer',
-                'Figma cannot size, place or repeat a gradient inside a layer',
-                size + ', ' + at('background-repeat', 'repeat')
-              );
+            p.fills.push(gradient(n, l, limit));
+            if (!full)
+              difference('background-size', size, 'Stretched the gradient over the layer', 'The gradient fills the layer');
           } catch (e) {
             limit(
               n,
@@ -430,25 +552,20 @@
           })
         )
           p.weights = weights;
-        if (
-          weights.some(function (x, i) {
-            return x && c['border-' + sides[i] + '-color'] !== c[sideKey + 'color'];
-          })
-        )
-          limit(n, 'border-color', 'Used the widest side color', 'Figma shares one color across the border');
-        if (
-          weights.some(function (x, i) {
-            return x && c['border-' + sides[i] + '-style'] !== c[sideKey + 'style'];
-          })
-        )
-          limit(n, 'border-style', 'Used the widest side pattern', 'Figma shares one pattern across the border');
+        weights.forEach(function (weight, i) {
+          if (!weight) return;
+          var side = 'border-' + sides[i] + '-';
+          ['color', 'style'].forEach(function (attr) {
+            if (c[side + attr] !== c[sideKey + attr])
+              limit(n, side + attr, 'Used the widest side’s ' + attr, 'Figma shares one stroke across the border');
+          });
+        });
         pattern(n, p, sideKey + 'style', w);
       }
       var elliptic = '';
       var radii = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(function (k) {
         var prop = 'border-' + k + '-radius',
           v = c[prop] || '0';
-        // A percentage is exact on a square box. Elsewhere it draws an ellipse Figma does not have.
         if ((/%/.test(v) && Math.abs(p.w - p.h) > 0.5) || / /.test(v)) elliptic = elliptic || v;
         return px(v) * (v.split(' ')[0].endsWith('%') ? Math.min(p.w, p.h) / 100 : 1);
       });
@@ -485,7 +602,6 @@
         if (/hidden|clip|auto|scroll/.test(c[k])) p.clipsContent = true;
         if (/auto|scroll/.test(c[k])) limit(n, k, 'Clipped the layer', 'The exported view cannot scroll');
       });
-      if (c.visibility === 'hidden' || c.display === 'none') p.visible = false;
     }
 
     function transform(n, p) {
@@ -516,49 +632,18 @@
       );
     }
 
-    function font(n) {
-      var c = n.css,
-        stack = c['font-family'] || '';
-      var families = [(snap.fonts || {})[stack]]
-        .concat(
-          split(stack).map(function (s) {
-            return s.replace(/["']/g, '');
-          })
-        )
-        .filter(function (s) {
-          return (
-            s &&
-            !/^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-.*|emoji|math|fangsong|inherit)$/i.test(s)
-          );
-        });
-      if (!families.length)
-        limit(n, 'font-family', 'Requested Inter', 'The page only specifies a generic font family', stack);
-      return {
-        font: {
-          families: families.length ? Array.from(new Set(families)) : ['Inter'],
-          weight: px(c['font-weight']) || (c['font-weight'] === 'bold' ? 700 : 400),
-          italic: /italic|oblique/.test(c['font-style'])
-        },
-        size: px(c['font-size']) || 16,
-        lineHeight: px(c['line-height']) || 'AUTO',
-        letterSpacing: px(c['letter-spacing']),
-        textCase:
-          { uppercase: 'UPPER', lowercase: 'LOWER', capitalize: 'TITLE' }[c['text-transform']] || 'ORIGINAL',
-        decoration: /underline/.test(c['text-decoration-line'])
-          ? 'UNDERLINE'
-          : /line-through/.test(c['text-decoration-line'])
-            ? 'STRIKETHROUGH'
-            : 'NONE'
-      };
-    }
-
     function textItem(n, group) {
       var runs = [],
         merged = [];
       function flatten(owner, kids) {
         kids.forEach(function (child) {
-          if (child.text != null) runs.push(Object.assign({ owner: owner }, child));
-          else if (child.tag === 'br') {
+          if (child.text != null) {
+            if (child.css && child.id) {
+              // Direct text of display:contents keeps its original owner.
+              merged.push({ child: child, start: runs.length, end: runs.length + 1 });
+              runs.push(Object.assign({ owner: child }, child));
+            } else runs.push(Object.assign({ owner: owner }, child));
+          } else if (child.tag === 'br') {
             merged.push({ child: child, start: runs.length, end: runs.length + 1 });
             runs.push({ owner: child, text: '\n' });
           } else {
@@ -569,7 +654,10 @@
         });
       }
       flatten(n, group);
-      var preserve = /^(pre|break-spaces)/.test(n.css['white-space']);
+      var style = n;
+      if (group.length === 1 && group[0].text != null && group[0].css)
+        style = group[0].id ? group[0] : Object.assign({ id: n.id }, group[0]);
+      var preserve = false;
       var chars = '',
         lines = 1;
       var ranges = [],
@@ -577,32 +665,36 @@
         boxes = [],
         first;
       runs.forEach(function (r) {
-        var s = r.text;
-        if (!preserve && !n.field && (!chars || chars.endsWith(' '))) s = s.replace(/^ +/, '');
+        var s = r.text,
+          css = r.css || r.owner.css;
+        if (parseFloat(css['font-size']) === 0) {
+          limit(r.owner, 'font-size', 'Left out the text', 'Its font size is zero', '0px', 'does not map');
+          return;
+        }
+        var keep = n.field || /^(pre|pre-wrap|break-spaces)$/.test(css['white-space'] || n.css['white-space']);
+        if (!keep && (!chars || chars.endsWith(' '))) s = s.replace(/^ +/, '');
         if (!s) return;
+        preserve = keep;
         var range = [chars.length, chars.length + s.length];
         chars += s;
         r.range = range;
         refs.push({ id: r.owner.id, range: range, pseudo: r.owner !== n ? r.owner.generated : undefined });
-        if (r.owner !== n)
-          ranges.push(Object.assign({ range: range, fills: [solid(r.owner, 'color')] }, font(r.owner)));
+        if (r.owner !== n && r.owner !== style)
+          ranges.push(Object.assign({ range: range, fills: [solid(r.owner, 'color')] }, font(r.owner, snap.fonts, limit)));
         if (r.box && r.box.h) {
           if (!boxes.length) first = r;
           boxes.push(r.box);
         }
         lines = Math.max(lines, r.lines || 1);
       });
-      if (!preserve && !n.field) chars = chars.trimEnd();
+      // Capture collapses ordinary CSS whitespace into ASCII spaces.
+      if (!preserve) chars = chars.replace(/ +$/, '');
       if (!chars) return;
       refs.forEach(function (ref) {
         ref.range[1] = Math.min(ref.range[1], chars.length);
       });
-      var style = n;
-      if (group.length === 1 && group[0].text != null && group[0].css) {
-        style = Object.assign({ id: n.id }, group[0]);
-      }
       var c = style.css,
-        f = font(style),
+        f = font(style, snap.fonts, limit),
         lh = +f.lineHeight || f.size * 1.2;
       // The glyphs of one line are shorter than the line. A wrapped run spans several.
       var glyphs = first ? first.box.h - ((first.lines || 1) - 1) * lh : 0;
@@ -655,6 +747,14 @@
         var spans = runs.slice(start, end).filter(function (r) {
           return r.range;
         });
+        if (child.generated && spans.some(function (r) { return r.range[1] > r.range[0]; }))
+          limit(
+            child,
+            child.generated,
+            'Generated content became part of the text',
+            'Inline text shares one layer',
+            child.content
+          );
         if (
           spans.length &&
           !spans.some(function (r) {
@@ -695,17 +795,17 @@
       }).forEach(function (pair) {
         var field = pair[0],
           key = pair[1];
-        if (authored(n, key))
+        if (authored(style, key))
           p.inv[field] = inverse(
-            n,
+            style,
             key,
-            field === 'fontName' || (field === 'lineHeight' && !/px$/.test(authored(n, key)))
+            field === 'fontName' || (field === 'lineHeight' && !/px$/.test(authored(style, key)))
           );
       });
       if (c['text-shadow'] && c['text-shadow'] !== 'none') p.effects = shadows(style, 'text-shadow');
-      if (f.lineHeight === 'AUTO' || /^[\d.]+$/.test(authored(n, 'line-height'))) {
+      if (f.lineHeight === 'AUTO' || /^[\d.]+$/.test(authored(style, 'line-height'))) {
         limit(
-          n,
+          style,
           'line-height',
           f.lineHeight === 'AUTO' ? 'Used automatic line height' : 'Kept the current line height in pixels',
           'Line spacing may change with the font'
@@ -848,7 +948,11 @@
             return Number(v) < 0 ? length + 1 + Number(v) : Number(v) - 1;
           };
           var span = px(((a + ' ' + b).match(/span\s+(\d+)/) || [])[1]) || 1;
-          if (+a) return [line(a), +b ? line(b) - line(a) : span, true];
+          if (+a && +b) {
+            var start = line(a), end = line(b);
+            return [Math.min(start, end), Math.abs(end - start) || 1, true];
+          }
+          if (+a) return [line(a), span, true];
           if (+b) return [line(b) - span, span, true];
           if (
             [a, b].some(function (s) {
@@ -913,19 +1017,6 @@
         if (values[i] || authored(n, base + '-' + s))
           p.inv[field] = inverse(n, base + '-' + s, values[i] !== edge(n, base)[i]);
       });
-    }
-
-    function outline(c) {
-      return c['outline-style'] !== 'none' && px(c['outline-width']) > 0;
-    }
-
-    function spaceAround(m) {
-      return ['above', 'to the right', 'below', 'to the left']
-        .map(function (side, i) {
-          return m[i] ? Math.round(m[i] * 100) / 100 + ' px ' + side : '';
-        })
-        .filter(Boolean)
-        .join(', ');
     }
 
     function wrap(item, kind) {
@@ -1176,47 +1267,13 @@
         m[i + 1][0] = !fold && !above ? Math.max(0, g) : 0;
       });
     }
-    // Browsers name one edge several ways, and newer ones report flex-end as flow-end.
-    function edgeName(v) {
-      return (v || '')
-        .replace(/^(?:safe|unsafe|first|last|legacy) /, '')
-        .replace(/^(?:flex|flow|self)-(?=start$|end$)/, '')
-        .replace(/^-webkit-/, '');
-    }
-    function align(v, reverse) {
-      // A reversed row starts at its far edge. Plain start and end, left and right do not follow it.
-      if (reverse && /^(?:|normal|stretch|(?:flex|flow)-start)$/.test((v || '').replace(/^(?:safe|unsafe) /, ''))) return 'MAX';
-      if (reverse && /(?:flex|flow)-end$/.test(v)) return 'MIN';
-      return (
-        { center: 'CENTER', end: 'MAX', right: 'MAX', 'space-between': 'SPACE_BETWEEN', baseline: 'BASELINE' }[
-          edgeName(v)
-        ] || 'MIN'
-      );
-    }
-
-    function positioned(n) {
-      return /^(absolute|fixed|sticky)$/.test(n.css.position);
-    }
-
-    function transformed(n) {
-      return ['transform', 'rotate', 'scale', 'translate'].find(function (k) {
-        var v = n.css[k] || (n.extra || {})[k];
-        return v && v !== 'none';
-      }) || (n.turn && 'transform');
-    }
-
     function build(n) {
       var c = n.css;
-      if (n.placeholder) {
-        var layer = node(n, 'FRAME', 'placeholder', n.tag);
-        layer.fills = [{ type: 'SOLID', color: { r: 229 / 255, g: 231 / 255, b: 235 / 255 }, opacity: 1 }];
-        return layer;
-      }
       var p = node(
         n,
         n.svg ? 'SVG' : n.tag === 'img' ? 'RECTANGLE' : 'FRAME',
-        n.svg ? 'vector' : n.generated ? 'generated' : 'direct',
-        label(n)
+        n.placeholder ? 'placeholder' : n.svg ? 'vector' : n.generated ? 'generated' : 'direct',
+        n.placeholder && !n.field ? n.tag : label(n)
       );
       ['width', 'height'].forEach(function (k) {
         p.inv[k] = inverse(
@@ -1228,13 +1285,22 @@
           if (/px$/.test(c[s + '-' + k])) p[s + cap(k)] = px(c[s + '-' + k]);
         });
       });
-      if (n.svg) {
-        p.svg = n.svg;
+      if (n.hidden) {
+        p.fills = [];
+        if (n.children && n.children.length) {
+          // Keep the coordinate system for descendants that restore visibility.
+          p.layout = null;
+          p.children = items(n, false).map(function (item) { return item.p; });
+        } else p.visible = false;
         return p;
       }
-      if (n.hidden) {
-        p.visible = false;
-        p.fills = [];
+      if (c.visibility === 'hidden' || c.display === 'none') p.visible = false;
+      if (n.placeholder) {
+        p.fills = [{ type: 'SOLID', color: { r: 229 / 255, g: 231 / 255, b: 235 / 255 }, opacity: 1 }];
+        return p;
+      }
+      if (n.svg) {
+        p.svg = n.svg;
         return p;
       }
       paint(n, p);
@@ -1290,6 +1356,8 @@
           margin = item.margin;
         var transformKey = transformed(child);
         if (transformKey) freeze(child, transformKey);
+        if (order(item))
+          limit(child, 'order', 'Kept the visual order', 'Figma uses layer order instead of CSS order');
         var neg = margin.findIndex(function (v) {
           return v < 0;
         });
@@ -1311,7 +1379,7 @@
         stats.frozenParents++;
         p.layout = null;
         all.sort(function (a, b) {
-          return z(a) - z(b);
+          return z(a) - z(b) || order(a) - order(b);
         });
         all.forEach(function (item) {
           var q = item.p;
@@ -1335,13 +1403,8 @@
             flow = all.filter(function (x) {
               return flow.includes(x);
             });
-            limit(
-              n,
-              reverse ? 'flex-direction' : 'order',
-              'Reordered the layers',
-              'The page displays these elements in a different order',
-              reverse ? c['flex-direction'] : flow.map(order).join(', ')
-            );
+            if (reverse)
+              limit(n, 'flex-direction', 'Reordered the layers', 'The page displays these elements in a different order');
           }
         }
         if (flex) {
@@ -1409,6 +1472,10 @@
         var stack = function (x) {
           return x.p.layoutPositioning ? (z(x) < 0 ? -1 : 1) : 0;
         };
+        all.forEach(function (item) {
+          if (item.p.layoutPositioning && z(item))
+            limit(item.n, 'z-index', 'Kept the stacking order', 'Figma uses layer order to place this layer');
+        });
         all.sort(function (a, b) {
           return stack(a) - stack(b) || (stack(a) ? z(a) - z(b) : 0);
         });
@@ -1518,25 +1585,29 @@
       if (token.aliasOf) used.add(token.aliasOf);
     });
     var names = new Set(),
+      counts = new Map(),
       vars = [];
     used.forEach(function (id) {
       var t = tokens.get(id),
         type = t.kind === 'color' ? 'COLOR' : 'FLOAT';
       var path = t.name.slice(2).replaceAll('-', '/').replace(/[.{}]/g, '_');
       var base = path.includes('/') ? path : (type === 'COLOR' ? 'color/' : 'space/') + path;
-      var name = base;
-      if (names.has(name)) name += ' · ' + t.selector.replace(/[.{}]/g, '_');
-      var scoped = name;
-      for (var i = 2; names.has(name); i++) name = scoped + ' ' + i;
-      names.add(name);
+      counts.set(base, (counts.get(base) || 0) + 1);
       vars.push({
         declId: id,
-        name: name,
+        name: base,
         type: type,
         value: type === 'COLOR' ? rgba(t.resolved) : px(t.resolved),
         aliasOf: t.aliasOf,
         description: t.name + ' in ' + t.selector
       });
+    });
+
+    vars.forEach(function (v) {
+      if (counts.get(v.name) > 1) v.name += ' · ' + tokens.get(v.declId).selector.replace(/[.{}]/g, '_');
+      var scoped = v.name;
+      for (var i = 2; names.has(v.name); i++) v.name = scoped + ' ' + i;
+      names.add(v.name);
     });
 
     function sweep(n, p) {
@@ -1595,8 +1666,20 @@
           'does not map'
         );
       }
-      if (c['overflow-x'] !== c['overflow-y'] && p.clipsContent)
-        limit(n, 'overflow', 'Clipped both axes', 'Figma cannot clip just one axis');
+      var visibleX = (c['overflow-x'] || 'visible') === 'visible',
+        visibleY = (c['overflow-y'] || 'visible') === 'visible';
+      if (p.clipsContent && visibleX !== visibleY)
+        limit(n, visibleX ? 'overflow-y' : 'overflow-x', 'Clipped both axes', 'Figma cannot clip just one axis');
+      if (
+        kind === 'frame' &&
+        c['white-space'] &&
+        c['white-space'] !== 'normal' &&
+        // One line that sizes itself cannot wrap in Figma either.
+        (p.children || []).some(function (q) {
+          return q.text && !(c['white-space'] === 'nowrap' && q.text.textAutoResize === 'WIDTH_AND_HEIGHT');
+        })
+      )
+        limit(n, 'white-space', 'Kept the captured text', 'Figma wraps and spaces text differently');
       if (
         c['text-align'] &&
         /^(?:-webkit-)?(left|right|center)$/.test(c['text-align']) &&
@@ -1679,18 +1762,6 @@
       ledger = [],
       notes = new Map();
 
-    function sentence(s) {
-      var labels = {
-        FIXED: 'Kept the measured size',
-        HUG: 'Sized the layer to its content',
-        FILL: 'Filled the available space',
-        AUTO: 'Used automatic line height',
-        DROP_SHADOW: 'Applied a shadow to the text',
-        itemSpacing: 'Used equal spacing'
-      };
-      s = labels[s] || s;
-      return cap(s) + (/[.!?]$/.test(s) ? '' : '.');
-    }
     (snap.limits || []).concat(limits).forEach(function (entry) {
       var p = entry.target || owners.get(entry.owner) || byId.get(entry.node) || root;
       var record = {
@@ -1698,7 +1769,9 @@
         layer: p.name,
         planNode: p.id,
         property: entry.property,
-        css: String(entry.css == null ? '' : entry.css).slice(0, 200),
+        css: String(entry.css == null ? '' : entry.css)
+          .replace(/url\(\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\.|[^)\\])*)\s*\)/gi, 'url(...)')
+          .slice(0, 200),
         tier: entry.tier,
         did: sentence(entry.did),
         why: sentence(entry.why)
@@ -1763,27 +1836,22 @@
     });
   }
   ignore(
-    'interaction',
-    'cursor pointer-events touch-action user-select -webkit-user-select caret-color -webkit-text-security resize scroll-behavior -webkit-tap-highlight-color'
+    'Only affects interaction with the live page.',
+    'cursor pointer-events touch-action user-select -webkit-user-select caret-color scroll-behavior -webkit-tap-highlight-color'
   );
-  ignore(
-    'derived',
-    'inline-size block-size min-inline-size min-block-size max-inline-size max-block-size perspective-origin transform-origin -webkit-text-stroke-color'
-  );
-  ignore(
-    'irrelevant',
-    'speak print-color-adjust -webkit-print-color-adjust -webkit-locale unicode-bidi appearance overflow-inline overflow-block overflow-clip-margin -webkit-text-decorations-in-effect'
-  );
+  ignore('Only affects speech or print.', 'speak print-color-adjust -webkit-print-color-adjust');
+  var physical = 'The browser also reports the corresponding physical property.';
+  ignore(physical, 'inline-size block-size min-inline-size min-block-size max-inline-size max-block-size overflow-inline overflow-block');
   ['inline', 'block'].forEach(function (axis) {
     ['start', 'end'].forEach(function (side) {
       var key = axis + '-' + side;
       ['inset', 'padding', 'margin'].forEach(function (name) {
-        ignore('derived', name + '-' + key);
+        ignore(physical, name + '-' + key);
       });
       ['color', 'width', 'style'].forEach(function (attr) {
-        ignore('derived', 'border-' + key + '-' + attr);
+        ignore(physical, 'border-' + key + '-' + attr);
       });
-      ignore('derived', 'border-' + (axis === 'inline' ? 'start' : 'end') + '-' + side + '-radius');
+      ignore(physical, 'border-' + (axis === 'inline' ? 'start' : 'end') + '-' + side + '-radius');
     });
   });
   var textProps =
@@ -1791,7 +1859,7 @@
   var boxProps =
     'display position visibility float order z-index box-sizing width height min-width max-width min-height max-height flex-grow flex-basis align-self justify-self grid-row-start grid-row-end grid-column-start grid-column-end transform';
   var paintProps =
-    'background-color background-image background-size background-repeat background-position-x background-position-y box-shadow outline-width outline-style outline-color filter backdrop-filter opacity mix-blend-mode overflow-x overflow-y';
+    'background-color background-image background-size background-repeat background-origin background-clip background-attachment background-blend-mode background-position-x background-position-y box-shadow outline-width outline-style outline-color filter backdrop-filter opacity mix-blend-mode overflow-x overflow-y';
   var layoutProps =
     'flex-direction flex-wrap align-items justify-items justify-content row-gap column-gap grid-template-rows grid-template-columns grid-template-areas grid-auto-flow text-align text-shadow text-overflow -webkit-line-clamp white-space';
   var MAPPED = {
@@ -1836,26 +1904,36 @@
       return pair[0].test(k);
     });
     if (owner && k !== owner[1] && (c[owner[1]] || x[owner[1]] || 'none') === 'none') return true;
-    // Every unset color reads back as the text color, including ones newer browsers add.
+    // An unset background is transparent, even when other colors follow the text.
     var own = ((n.declared && n.declared[k]) || {}).value;
-    if (/-color$/.test(k) && v === c.color && (!own || /^(?:initial|unset|currentcolor)$/i.test(own))) return true;
+    if (k !== 'background-color' && /-color$/.test(k) && v === c.color &&
+        (!own || /^(?:initial|unset|currentcolor)$/i.test(own))) return true;
     if (k === 'text-decoration-color' && v === c.color) return true;
+    if (k === '-webkit-text-decorations-in-effect' && v === c['text-decoration-line']) return true;
     if (k === 'text-decoration') return true; // reported through its longhands
+    if (k === '-webkit-text-stroke-color' && !px(x['-webkit-text-stroke-width'] || c['-webkit-text-stroke-width'])) return true;
+    if (k === 'perspective-origin' && (x.perspective || c.perspective || 'none') === 'none') return true;
+    // The measured box already includes the pivot of a rotation.
+    if (k === 'transform-origin' && (!transformed(n) || n.turn)) return true;
+    if (k === 'unicode-bidi' && v === 'isolate' && c.display !== 'inline' && !own) return true;
+    if (k === '-webkit-locale' && !own && !/uppercase|lowercase|capitalize/.test(c['text-transform'])) return true;
+    if (k === 'appearance' && v === 'auto' && !own && (n.field || n.tag === 'button')) return true;
+    if (k === 'overflow-clip-margin' && v === 'content-box' && (kind === 'image' || kind === 'vector') && !own)
+      return true;
+    if (k === 'background-position' && c['background-position-x'] && c['background-position-y']) return true;
     if (kind === 'vector') {
       // The drawing already carries the resolved paint and stroke of every shape.
       if (/^(?:fill|stroke|stop-|marker|clip-rule|paint-order)/.test(k)) return true;
     }
     if (kind !== 'frame' && kind !== 'inline' && TEXT_ONLY.test(k)) return true;
     if (kind === 'inline' && k === 'box-sizing') return true;
-    if (/^overflow-/.test(k) && kind === 'vector') return true;
+    if (/^overflow-[xy]$/.test(k) && kind === 'vector') return true;
     if (/^list-style/.test(k) && (c.display !== 'list-item' || v === 'none')) return true;
     if (n.field && !n.field.placeholder && n.field.blanked && TEXT_ONLY.test(k)) return true;
     var line = /flex/.test(c.display) && !/^wrap/.test(c['flex-wrap'] || '');
     if (line && k === (/^column/.test(c['flex-direction'] || '') ? 'column-gap' : 'row-gap')) return true;
-    if (/^background-(?:attachment|blend-mode|clip|origin|position|position-x|position-y|repeat)$/.test(k))
-      return v.split(',').every(function (layer) {
-        return /^(?:scroll|normal|border-box|padding-box|repeat|0% 0%|0%)$/.test(layer.trim());
-      });
+    if (/^background-(attachment|blend-mode|origin|position|position-x|position-y|repeat|size)$/.test(k) &&
+        (!c['background-image'] || c['background-image'] === 'none')) return true;
     return false;
   }
   function outer(k) {
@@ -1928,5 +2006,5 @@
     return { build: buildPlan, signature: signature };
   }
   if (global) global.__devtool_style_editor_ext_register('figma-plan', api);
-  else module.exports = api();
+  else module.exports = Object.assign(api(), { MAPPED: MAPPED, IGNORED: IGNORED });
 })(typeof window === 'undefined' ? null : window);

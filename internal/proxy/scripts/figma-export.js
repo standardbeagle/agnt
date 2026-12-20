@@ -58,51 +58,94 @@
       return el;
     }
 
-    function firstText(layer) {
-      if (layer.text) return layer.text.chars.trim();
-      return (layer.children || []).map(firstText).find(Boolean) || '';
+    // Keep these names in sync with labels in figmaexport/notes.go.
+    function labels(root) {
+      var names = Object.create(null),
+        same = new Map();
+
+      function first(layer) {
+        if (layer.text) return (layer.text.chars.match(/\P{White_Space}+/gu) || []).join(' ');
+        for (var child of layer.children || []) {
+          var text = first(child);
+          if (text) return text;
+        }
+        return '';
+      }
+
+      function quote(text) {
+        var chars = Array.from(text);
+        if (chars.length > 40) text = chars.slice(0, 40).join('').replace(/ +$/, '') + '...';
+        return '"' + text + '"';
+      }
+
+      function walk(layer, around) {
+        var own = first(layer),
+          name = layer.name;
+        if (layer.text) name = quote(own);
+        else if (own) {
+          name += ' ' + quote(own);
+          around = own;
+        } else if (around) name += ' near ' + quote(around);
+        if (!same.has(name)) same.set(name, []);
+        same.get(name).push(layer.id);
+        (layer.children || []).forEach(function (child) {
+          walk(child, around);
+        });
+      }
+      walk(root, '');
+      same.forEach(function (ids, name) {
+        ids.forEach(function (id, i) {
+          names[id] = ids.length === 1 ? name : name + ' (' + (i + 1) + ' of ' + ids.length + ')';
+        });
+      });
+      return names;
+    }
+
+    function grouped(limits, tier) {
+      var seen = new Map(),
+        on = new Map(),
+        groups = new Map();
+      limits.forEach(function (l) {
+        if (l.tier !== tier) return;
+        var line = l.property + (l.css ? ': ' + l.css : '') + ' - ' + l.did.replace(/\.$/, '') + '. ' + l.why;
+        // Two runs on one text layer can have the same loss.
+        var at = JSON.stringify([l.planNode, line]),
+          nth = seen.get(at) || 0,
+          key = nth + ':' + line;
+        seen.set(at, nth + 1);
+        if (!on.has(key)) on.set(key, { line: line, layers: [] });
+        on.get(key).layers.push(l.planNode);
+      });
+      on.forEach(function (entry) {
+        var key = entry.layers.join(' ');
+        if (!groups.has(key)) groups.set(key, { layers: entry.layers, entries: [] });
+        groups.get(key).entries.push(entry.line);
+      });
+      return groups;
     }
 
     function review(body, result, plan) {
       var snap = result.snapshot,
         texts = [],
-        labels = {},
-        vectors = 0;
+        names = labels(plan.root),
+        vectors = [];
 
-      function walk(layer, around) {
+      function walk(layer) {
         if (layer.text) texts.push(layer.text.chars);
         if (layer.svg) {
-          vectors++;
+          vectors.push(layer);
           var svg = new DOMParser().parseFromString(layer.svg, 'image/svg+xml');
           svg.querySelectorAll('text').forEach(function (t) {
             texts.push(t.textContent);
           });
         }
-        // The text a layer shows, or the text around it, tells two layers of one name apart.
-        var shown = firstText(layer),
-          name = shown || around;
-        labels[layer.id] =
-          layer.name +
-          (name && name !== layer.name ? (shown ? ' "' : ' near "') + name.replace(/\s+/g, ' ').slice(0, 40) + '"' : '');
-        (layer.children || []).forEach(function (child) {
-          walk(child, name);
-        });
+        (layer.children || []).forEach(walk);
       }
-      walk(plan.root, '');
-      var same = {};
-      Object.keys(labels).forEach(function (id) {
-        (same[labels[id]] = same[labels[id]] || []).push(id);
-      });
-      Object.values(same).forEach(function (ids) {
-        if (ids.length < 2) return;
-        ids.forEach(function (id, i) {
-          labels[id] += ' (' + (i + 1) + ' of ' + ids.length + ')';
-        });
-      });
+      walk(plan.root);
       add(
         body,
         'p',
-        'This sends the text, images and structure below to Figma, under your Figma account, when your AI builds it. Typed form values are left out.'
+        'Your AI sends the text, images, structure and list of differences below to Figma under your account. Typed form values are left out.'
       );
       var approx = plan.limits.filter(function (l) {
         return l.tier === 'approximates';
@@ -110,7 +153,7 @@
       add(
         body,
         'strong',
-        plan.stats.nodes + ' layers · ' + result.images.length + ' images · ' + vectors + ' inline SVGs',
+        plan.stats.nodes + ' layers · ' + result.images.length + ' images · ' + vectors.length + ' inline SVGs',
         'display:block'
       );
       if (plan.limits.length) {
@@ -143,26 +186,40 @@
       texts.forEach(function (text) {
         add(list, 'li', text);
       });
-      result.images.forEach(function (asset) {
-        var info = plan.images[asset.id];
+      function preview(url, alt, label, info) {
         var row = add(body, 'div', null, 'display:flex;align-items:center;gap:8px;margin:6px 0');
         var image = add(row, 'img', null, 'width:54px;height:42px;object-fit:contain');
-        image.alt = asset.alt;
-        image.src = asset.dataURL;
-        add(row, 'span', info.mime + ' · ' + info.w + ' × ' + info.h + ' px · ' + info.bytes + ' bytes');
+        image.alt = alt;
+        image.src = url;
+        add(row, 'span', label + ' · ' + info.w + ' × ' + info.h + ' px · ' + info.bytes + ' bytes');
+      }
+      result.images.forEach(function (asset) {
+        var info = plan.images[asset.id];
+        preview(asset.dataURL, asset.alt, info.mime, info);
+      });
+      vectors.forEach(function (layer) {
+        var name = names[layer.id];
+        preview('data:image/svg+xml,' + encodeURIComponent(layer.svg), name, name, {
+          w: layer.w,
+          h: layer.h,
+          bytes: new Blob([layer.svg]).size
+        });
       });
       if (!plan.limits.length) return;
       var losses = add(body, 'h3', 'What will differ in Figma');
-      var groups = new Map();
-      plan.limits.forEach(function (l) {
-        if (!groups.has(l.planNode)) groups.set(l.planNode, []);
-        groups.get(l.planNode).push(l);
-      });
-      groups.forEach(function (entries) {
-        var details = add(body, 'details');
-        add(details, 'summary', labels[entries[0].planNode] + ' · ' + entries.length, 'cursor:pointer');
-        entries.forEach(function (l) {
-          add(details, 'p', l.property + (l.css ? ': ' + l.css : '') + ' — ' + l.did + ' ' + l.why);
+      ['does not map', 'approximates'].forEach(function (tier) {
+        var groups = grouped(plan.limits, tier);
+        if (!groups.size) return;
+        add(body, 'h4', tier === 'approximates' ? 'Approximated' : 'Not carried over');
+        groups.forEach(function (group) {
+          var heading = group.layers.map(function (id) {
+            return names[id];
+          }).join(', ');
+          var details = add(body, 'details');
+          add(details, 'summary', heading + ' · ' + group.entries.length, 'cursor:pointer');
+          group.entries.forEach(function (line) {
+            add(details, 'p', line);
+          });
         });
       });
     }
@@ -197,7 +254,13 @@
         'margin:0;font-size:18px'
       );
       title.id = '__devtool-figma-title';
-      var body = add(dialog, 'section', null, 'max-height:42vh;overflow:auto;margin:8px 0');
+      var rule = '1px solid ' + colors.border;
+      var body = add(
+        dialog,
+        'section',
+        null,
+        'max-height:42vh;overflow:auto;margin:8px 0;padding:8px 0;border-top:' + rule + ';border-bottom:' + rule
+      );
       var form = add(dialog, 'form');
       form.noValidate = true;
       var error = add(dialog, 'div', null, 'color:' + colors.error);
@@ -246,8 +309,10 @@
       function handoff(text) {
         var ind = window.__devtool_indicator;
         try {
-          if (ind && ind.setMessage && ind.togglePanel && ind.setMessage(text) !== false) {
-            ind.togglePanel(true);
+          // The bridge reports delivery only. Ask the visible panel whether Compose was free.
+          if (ind && ind.bridge) ind = window.__devtool_context.shellExport('__devtool_indicator');
+          var result = ind && ind.composeIfEmpty && ind.composeIfEmpty(text);
+          if (result === true) {
             close();
             if (window.__devtool_toast)
               window.__devtool_toast.show('Ready in the agnt panel. Press Send and your AI builds it in Figma.', {
@@ -263,6 +328,7 @@
         body.replaceChildren();
         footer.replaceChildren(cancel);
         cancel.textContent = 'Close';
+        if (result === 'busy') add(body, 'p', 'Compose already has a draft or attachment, so we left it alone.');
         var field = add(body, 'textarea', null, 'box-sizing:border-box;width:100%;height:12rem');
         field.readOnly = true;
         field.value = text;
@@ -369,7 +435,9 @@
                 function (e) {
                   prepare.disabled = false;
                   input.readOnly = false;
-                  error.textContent = e.message;
+                  error.textContent = e.message === 'The Figma request timed out.'
+                    ? 'agnt did not answer in time. The export may have been saved: ask your AI to list the Figma exports before you send again.'
+                    : e.message;
                   input.focus();
                 }
               );

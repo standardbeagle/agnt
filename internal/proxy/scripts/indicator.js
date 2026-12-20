@@ -5879,6 +5879,16 @@
     // Message-tab conversation with the agent, oldest first.
     conversation: thread.entries,
     setMessage: actions.setMessage,
+    composeIfEmpty: function(text) {
+      if (!state.panel || !state.panel.isConnected) return false;
+      var textarea = getInMount('__devtool-message');
+      if (store.message.val || (textarea && textarea.value) || store.attachments.val.length) return 'busy';
+      if (!state.isVisible) show();
+      actions.setMessage(text);
+      switchTab('compose');
+      togglePanel(true);
+      return true;
+    },
     setActivityState: setActivityState,
     // The corner object's viewport rect (bug + activity capsule), for other
     // surfaces to avoid.

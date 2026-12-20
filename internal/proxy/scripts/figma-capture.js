@@ -77,7 +77,7 @@
         return String.fromCodePoint(code && code <= 0x10ffff ? code : 0xfffd);
       });
     }
-    var urls = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^)]*))\s*\)/gi;
+    var urls = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\\])*))\s*\)/gi;
 
     function redact(s) {
       return s.replace(urls, 'url(...)');
@@ -196,7 +196,7 @@
           snap.limits.push({
             node: id,
             property: property,
-            css: String(css || '').slice(0, 200),
+            css: redact(String(css || '')).slice(0, 200),
             tier: tier || 'does not map',
             did: did || 'Left it out.',
             why: why
@@ -285,6 +285,8 @@
               parent && parent.values && isInherited(k) && !(element === el && !pseudo)
                 ? parent.values[k]
                 : initial[k];
+            // A black underline can match the probe and still differ from the text.
+            if (k === 'text-decoration-color' || k === '-webkit-text-stroke-color') before = css.color;
             if (v !== before) extra[k] = redact(v);
           });
 
@@ -341,7 +343,7 @@
               delete scope[k];
               if (!incomplete && SIZES.test(k) && w.decl.value !== css[k]) {
                 unsure.push(k);
-                if (/^n/.test(id)) note(id, k, unconfirmed, redact(w.decl.value), 'Kept the measured size.', 'approximates');
+                if (/^n/.test(id)) note(id, k, unconfirmed, w.decl.value, 'Kept the measured size.', 'approximates');
                 return;
               }
               // A literal loses nothing. Only a lost variable is worth a note.
@@ -350,7 +352,7 @@
                   id,
                   k,
                   incomplete ? 'A rule that agnt cannot read may set it too.' : unconfirmed,
-                  redact(w.decl.value),
+                  w.decl.value,
                   'Kept the current value without a variable.',
                   'approximates'
                 );
@@ -720,7 +722,7 @@
             return;
           }
           if (!/^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/.test(content)) {
-            note(state.id, '::' + key, 'Generated content is not plain text.', redact(content));
+            note(state.id, '::' + key, 'Generated content is not plain text.', content);
             return;
           }
           var a = cascade(element, state.id, state, key, style);
@@ -804,7 +806,10 @@
           var attrs = {},
             turn = turned(style),
             rect = measured(element, style, turn);
-          ['data-component', 'data-testid', 'alt', 'aria-label', 'type', 'role'].forEach(function (k) {
+          var control = /^(input|textarea|select)$/.test(tag),
+            editable = element.isContentEditable || element.closest('[contenteditable]:not([contenteditable="false"])');
+          // Only names are read. A page can mirror typed text into a label such as aria-label.
+          ['data-component', 'data-testid'].concat(tag === 'img' ? 'alt' : []).forEach(function (k) {
             if (element.hasAttribute(k)) attrs[k] = element.getAttribute(k);
           });
           var n = {
@@ -822,10 +827,12 @@
           };
           if (state.unsure.length) n.unsure = state.unsure;
           if (turn) n.turn = turn;
-          var control = /^(input|textarea|select)$/.test(tag),
-            label = tag === 'input' && /^(button|submit|reset)$/.test(type);
-          if (control)
+          var label = tag === 'input' && /^(button|submit|reset)$/.test(type);
+          if (control) {
+            // A password box masks what was typed, which is never read. Its placeholder is not masked.
+            delete n.extra['-webkit-text-security'];
             n.field = { type: type, blanked: !label, placeholder: element.getAttribute('placeholder') || '' };
+          }
           var contents = css.display === 'contents';
           if (!contents) children.push(n);
           else
@@ -838,7 +845,7 @@
               'approximates'
             );
           if (css.visibility === 'hidden' || css.opacity === '0' || (element === el && hiddenAncestor)) {
-            // Only its box stays, because its siblings are laid out around it.
+            // Keep the space that its siblings lay out around.
             n.hidden = true;
             css['background-image'] = 'none';
             n.idAttr = '';
@@ -849,7 +856,24 @@
             snap.limits = snap.limits.filter(function (l) {
               return l.node !== id;
             });
-            note(contents ? parent.id : id, 'visibility', 'Hidden content was left out.');
+            if (element === el || parent.css.visibility !== 'hidden')
+              note(contents ? parent.id : id, 'visibility', 'Hidden content was left out.');
+            // A descendant can override visibility, but not a hidden subtree.
+            if (css.opacity !== '0' && !hiddenAncestor && style.contentVisibility !== 'hidden' &&
+                !control && !editable && !shadow(element) && !/^(svg|canvas|video|iframe|object|embed)$/.test(tag)) {
+              if (turn) turns.push(turnAt(rect.x + rect.w / 2, rect.y + rect.h / 2, turn));
+              var nested = tag === 'details' && !element.open
+                ? [element.querySelector(':scope > summary')].filter(Boolean)
+                : Array.from(element.children);
+              nested.forEach(function (child) {
+                visit(child, state, n.children);
+              });
+              n.children = n.children.filter(function (child) {
+                return !child.hidden || child.children.length;
+              });
+              if (contents) children.push.apply(children, n.children);
+              if (turn) turns.pop();
+            }
             return;
           }
           var widget =
@@ -870,7 +894,7 @@
             );
             return;
           }
-          if (element.isContentEditable || element.closest('[contenteditable]:not([contenteditable="false"])')) {
+          if (editable) {
             css['background-image'] = 'none';
             note(id, 'contenteditable', 'Editable content can contain typed text.', '', 'Kept an empty box.');
             return;
@@ -945,12 +969,29 @@
           // Neither of these gives its hidden contents display: none.
           if (style.contentVisibility === 'hidden' || (tag === 'details' && !element.open)) {
             var summary = tag === 'details' && style.contentVisibility !== 'hidden' && element.querySelector(':scope > summary');
+            delete n.extra['content-visibility'];
             note(contents ? parent.id : id, 'content-visibility', 'Hidden content was left out.');
             kids = summary ? [summary] : [];
           }
+          var mask = state.values['-webkit-text-security'];
+          if (mask && mask !== 'none') {
+            kids = kids.filter(function (child) {
+              return child.nodeType !== 3;
+            });
+            delete n.extra['-webkit-text-security'];
+            note(contents ? parent.id : id, '-webkit-text-security', 'The page masks this text.', mask, 'Left out the text.');
+          }
           kids.forEach(function (child) {
             if (child.nodeType === 1) visit(child, state, dest);
-            if (child.nodeType === 3) dest.push(textNode(child, state));
+            if (child.nodeType === 3) {
+              var run = textNode(child, state);
+              if (contents) {
+                run.id = id;
+                run.css = Object.assign({}, css, { display: 'inline', 'background-image': 'none' });
+                run.declared = state.declared;
+              }
+              dest.push(run);
+            }
           });
           if (turn) turns.pop();
         }
@@ -978,7 +1019,7 @@
             ancestors.unshift(ancestor);
           ancestors.forEach(function (a, i) {
             var style = getComputedStyle(a);
-            if (style.opacity === '0' || style.visibility === 'hidden' || style.contentVisibility === 'hidden')
+            if (style.display === 'none' || style.opacity === '0' || style.contentVisibility === 'hidden')
               hiddenAncestor = true;
             parent = cascade(a, 'a' + i, parent, '', style);
             around += turned(style);
@@ -1010,7 +1051,7 @@
             );
           }
           snap.name =
-            (snap.root.attrs['data-component'] || el.id || el.classList[0] || el.localName)
+            (snap.root.attrs['data-component'] || snap.root.idAttr || snap.root.classes[0] || el.localName)
               .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
               .trim()
               .slice(0, 60) || el.localName;

@@ -258,3 +258,137 @@ it('an ordinary labelled icon loses nothing, a scripted or external one says so'
   expect(await notes('<svg><circle r="4"><animate attributeName="r"/></circle></svg>')).toHaveLength(1);
   expect(await notes('<svg><use href="https://example.test/a.svg#x"/></svg>')).toHaveLength(1);
 });
+it('keeps decoration and stroke colors that match the probe but differ from the text', async () => {
+  const { w, root, capture } = boot('<p>Example</p>');
+  const computed = w.getComputedStyle;
+  w.getComputedStyle = (el, pseudo) => {
+    const style = computed(el, pseudo);
+    if (pseudo) return style;
+    const values = {
+      color: el === root.firstChild ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 0)',
+      'text-decoration-color': 'rgb(0, 0, 0)',
+      '-webkit-text-stroke-color': 'rgb(0, 0, 0)',
+      'text-decoration-line': el === root.firstChild ? 'underline' : 'none',
+      '-webkit-text-stroke-width': el === root.firstChild ? '1px' : '0px'
+    };
+    const keys = [...Array.from(style), ...Object.keys(values)];
+    keys.getPropertyValue = (key) => values[key] || style.getPropertyValue(key);
+    return keys;
+  };
+  const { snapshot } = await capture();
+  rt.runScript('figma-plan');
+  const plan = (await w.__devtool_style_editor._loadExtension('figma-plan')).build(snapshot);
+  expect(plan.limits.map((l) => l.property)).toEqual(
+    expect.arrayContaining(['text-decoration-color', '-webkit-text-stroke-color'])
+  );
+});
+it('leaves out masked text and reports it once', async () => {
+  const { w, root, capture } = boot('<p>private</p>');
+  const computed = w.getComputedStyle;
+  w.getComputedStyle = (el, pseudo) => {
+    if (el !== root.firstChild || pseudo) return computed(el, pseudo);
+    const style = computed(el);
+    const keys = [...Array.from(style), '-webkit-text-security'];
+    keys.getPropertyValue = (key) => key === '-webkit-text-security' ? 'disc' : style.getPropertyValue(key);
+    return keys;
+  };
+  const { snapshot } = await capture();
+  expect(JSON.stringify(snapshot)).not.toContain('private');
+  rt.runScript('figma-plan');
+  const plan = (await w.__devtool_style_editor._loadExtension('figma-plan')).build(snapshot);
+  expect(plan.limits.filter((l) => l.property === '-webkit-text-security')).toHaveLength(1);
+});
+
+it('redacts image URLs before truncating a wide color conversion limit', async () => {
+  const { w, root, capture } = boot('');
+  w.CanvasRenderingContext2D = class {};
+  w.HTMLCanvasElement.prototype.getContext = () => ({
+    set fillStyle(value) { this.color = value.startsWith('oklch(') ? '#ff0000' : value; },
+    get fillStyle() { return this.color; },
+    measureText: () => ({ width: 10 })
+  });
+  w.fetch = vi.fn(async () => ({ ok: false }));
+  const computed = w.getComputedStyle;
+  const image = 'url("/private.png?ticket=' + 'x'.repeat(300) + '"), linear-gradient(oklch(0.7 0.2 30), white)';
+  w.getComputedStyle = (el, pseudo) => {
+    const style = computed(el, pseudo);
+    const get = style.getPropertyValue.bind(style);
+    if (el === root && !pseudo) style.getPropertyValue = (k) => k === 'background-image' ? image : get(k);
+    return style;
+  };
+  const { snapshot } = await capture();
+  expect(snapshot.limits).toContainEqual(expect.objectContaining({
+    property: 'background-image', css: 'url(...), linear-gradient(oklch(0.7 0.2 30), white)'
+  }));
+  expect(JSON.stringify(snapshot)).not.toContain('private.png');
+});
+
+it('leaves mirrored values out of field attributes and layer names', async () => {
+  const { w, root, capture } = boot(
+    '<input data-component="Search" placeholder="Find"><textarea id="Memo"></textarea>' +
+    '<select class="Choice"></select><div contenteditable class="Editor">private</div><button>Save</button>'
+  );
+  for (const field of root.children) {
+    for (const key of ['aria-label', 'role', 'alt', 'title']) field.setAttribute(key, 'private');
+  }
+  const { snapshot } = await capture();
+  expect(snapshot.root.children[0].field).toMatchObject({ type: 'text', placeholder: 'Find' });
+  rt.runScript('figma-plan');
+  const p = (await w.__devtool_style_editor._loadExtension('figma-plan')).build(snapshot);
+  expect(JSON.stringify({ snapshot, p })).not.toContain('private');
+  expect(p.root.children.map((n) => n.name)).toEqual(['Search', 'Memo', 'Choice', 'Editor', 'button']);
+});
+
+it('preserves the position of visible descendants and lets one be selected directly', async () => {
+  const { w, root, capture } = boot(
+    '<div style="visibility:hidden;background:red">private<span style="visibility:visible">Available</span></div>' +
+    '<div style="opacity:0"><span style="visibility:visible">private</span></div>' +
+    '<div style="display:none"><span style="visibility:visible">private</span></div>' +
+    '<div style="content-visibility:hidden"><span style="visibility:visible">private</span></div>'
+  );
+  const computed = w.getComputedStyle;
+  w.getComputedStyle = (el, pseudo) => {
+    const style = computed(el, pseudo);
+    if (el === root.lastElementChild && !pseudo) Object.defineProperty(style, 'contentVisibility', { value: 'hidden' });
+    return style;
+  };
+  const span = root.querySelector('span');
+  span.getBoundingClientRect = () => ({ x: 17, y: 8, left: 17, top: 8, width: 70, height: 12 });
+  const { snapshot } = await capture();
+  expect(JSON.stringify(snapshot)).not.toContain('private');
+  rt.runScript('figma-plan');
+  const api = await w.__devtool_style_editor._loadExtension('figma-plan');
+  const frame = api.build(snapshot).root.children[0];
+  expect(frame.visible).not.toBe(false);
+  expect(frame.fills).toEqual([]);
+  expect(frame.children[0]).toMatchObject({ x: 17, y: 8 });
+  expect(frame.children[0].children[0].text.chars).toBe('Available');
+  const direct = await (await w.__devtool_style_editor._loadExtension('figma-capture')).capture(span);
+  expect(api.build(direct.snapshot).root.children[0].text.chars).toBe('Available');
+});
+
+it.each(['', 'Outer'])('keeps display:contents text styles and bindings beside "%s"', async (prefix) => {
+  const { w, capture } = boot(prefix + '<span>Red</span>',
+    'span{display:contents;--ink:rgb(255, 0, 0);color:var(--ink);font-size:24px;font-family:Inter}');
+  const computed = w.getComputedStyle;
+  w.getComputedStyle = (el, pseudo) => {
+    const style = computed(el, pseudo);
+    const get = style.getPropertyValue.bind(style);
+    if (el.localName === 'span' && !pseudo)
+      style.getPropertyValue = (k) => k === 'color' || k === '--ink' ? 'rgb(255, 0, 0)' : get(k);
+    return style;
+  };
+  const { snapshot } = await capture();
+  const run = snapshot.root.children.at(-1);
+  expect(snapshot.decls[run.declared.color.declId].selector).toBe('span');
+  rt.runScript('figma-plan');
+  const p = (await w.__devtool_style_editor._loadExtension('figma-plan')).build(snapshot);
+  const layer = p.root.children[0];
+  expect(layer.text.chars).toBe(prefix + 'Red');
+  const style = prefix ? layer.text.ranges[0] : layer.text;
+  expect(style).toMatchObject({ size: 24, font: { families: ['Inter'] } });
+  const fill = (prefix ? style : layer).fills[0];
+  expect(fill).toMatchObject({ color: { r: 1, g: 0, b: 0 }, var: run.declared.color.varDecl });
+  expect(p.vars).toHaveLength(1);
+  if (!prefix) expect(layer.inv.fontSize.declId).toBe(run.declared['font-size'].declId);
+});

@@ -82,7 +82,7 @@ it('per-side border colours approximate with the dominant colour', () => {
     })
   );
   expect(p.root.strokes[0].color.r).toBe(0);
-  expect(p.limits[0].property).toBe('border-color');
+  expect(p.limits[0]).toMatchObject({ property: 'border-top-color', css: '#fff' });
 });
 it('text runs become one TEXT node with range styles', () => {
   const p = plan(el({}, [text('A '), el({ display: 'inline', 'font-weight': '700' }, [text('test')])]));
@@ -499,4 +499,391 @@ it.each(['pricing', 'features', 'signup', 'extras', 'team'])('%s keeps its recor
   await expect(JSON.stringify(build(fixture(name)), null, 1) + '\n').toMatchFileSnapshot(
     './fixtures/figma/plans/' + name + '.json'
   );
+});
+// The evidence of the fidelity gate is only worth something while the planner still makes these plans.
+it.each([
+  ['pricing', 'pricing'],
+  ['extras', 'extras'],
+  ['signup', 'signup'],
+  ['team', 'team'],
+  ['header-b-grid-margins', 'header-b']
+])('%s still gets the plan that was built in Figma', (name, dir) => {
+  const built = new URL('../../../figmaexport/testdata/gate/' + dir + '/plan.json', import.meta.url);
+  expect(JSON.parse(JSON.stringify(build(fixture(name))))).toEqual(JSON.parse(readFileSync(built, 'utf8')));
+});
+
+// Computed initial and changed values. Keep this independent of the planner's classifications.
+const samples = {
+  color: ['rgb(0, 0, 0)', 'rgb(255, 0, 0)'],
+  'font-family': ['serif', 'Arial'],
+  'font-size': ['16px', '24px'],
+  'font-style': ['normal', 'italic'],
+  'font-weight': ['400', '700'],
+  'line-height': ['normal', '24px'],
+  'letter-spacing': ['normal', '2px'],
+  'text-decoration-line': ['none', 'underline'],
+  'text-transform': ['none', 'uppercase'],
+  display: ['inline', 'inline-block'],
+  position: ['static', 'absolute'],
+  visibility: ['visible', 'hidden'],
+  float: ['none', 'left'],
+  order: ['0', '2'],
+  'z-index': ['auto', '3'],
+  'box-sizing': ['content-box', 'border-box'],
+  width: ['auto', '80px'],
+  height: ['auto', '18px'],
+  'flex-grow': ['0', '1'],
+  'flex-basis': ['auto', '24px'],
+  'align-self': ['auto', 'center'],
+  'justify-self': ['auto', 'end'],
+  transform: ['none', 'matrix(1, 0.5, 0, 1, 0, 0)'],
+  'background-color': ['rgba(0, 0, 0, 0)', 'rgb(1, 2, 3)'],
+  'background-image': ['none', 'linear-gradient(red, blue)'],
+  'background-size': ['auto', 'contain'],
+  'background-repeat': ['repeat', 'space'],
+  'background-position-x': ['0%', '75%'],
+  'background-position-y': ['0%', '10px'],
+  'background-origin': ['padding-box', 'border-box'],
+  'background-clip': ['border-box', 'padding-box'],
+  'background-attachment': ['scroll', 'fixed'],
+  'background-blend-mode': ['normal', 'multiply'],
+  'box-shadow': ['none', 'rgb(1, 2, 3) 1px 2px 3px 4px inset'],
+  'outline-width': ['0px', '3px'],
+  'outline-style': ['none', 'dashed'],
+  'outline-color': ['rgb(0, 0, 0)', 'rgb(255, 0, 0)'],
+  filter: ['none', 'blur(3px)'],
+  'backdrop-filter': ['none', 'blur(4px)'],
+  opacity: ['1', '0.4'],
+  'mix-blend-mode': ['normal', 'hard-light'],
+  'object-fit': ['fill', 'contain'],
+  'flex-direction': ['row', 'column'],
+  'flex-wrap': ['nowrap', 'wrap'],
+  'align-items': ['normal', 'center'],
+  'justify-items': ['legacy', 'center'],
+  'justify-content': ['normal', 'space-between'],
+  'row-gap': ['normal', '6px'],
+  'column-gap': ['normal', '8px'],
+  'grid-template-rows': ['none', '20px 30px'],
+  'grid-template-columns': ['none', '40px 60px'],
+  'grid-template-areas': ['none', '"hero hero"'],
+  'grid-auto-flow': ['row', 'column dense'],
+  'text-align': ['start', 'justify'],
+  'text-shadow': ['none', 'rgb(1, 2, 3) 1px 2px 3px'],
+  'text-overflow': ['clip', 'ellipsis'],
+  '-webkit-line-clamp': ['none', '2'],
+  'white-space': ['normal', 'pre-wrap'],
+  cursor: ['auto', 'pointer'],
+  'pointer-events': ['auto', 'none'],
+  'touch-action': ['auto', 'pan-x'],
+  'user-select': ['auto', 'none'],
+  '-webkit-user-select': ['auto', 'none'],
+  'caret-color': ['rgb(0, 0, 0)', 'rgb(255, 0, 0)'],
+  'scroll-behavior': ['auto', 'smooth'],
+  '-webkit-tap-highlight-color': ['rgba(0, 0, 0, 0.18)', 'rgb(255, 0, 0)'],
+  speak: ['normal', 'none'],
+  'print-color-adjust': ['economy', 'exact'],
+  '-webkit-print-color-adjust': ['economy', 'exact'],
+};
+for (const axis of ['row', 'column']) {
+  samples['grid-' + axis + '-start'] = ['auto', '2'];
+  samples['grid-' + axis + '-end'] = ['auto', 'span 2'];
+}
+for (const axis of ['x', 'y', 'inline', 'block']) samples['overflow-' + axis] = ['visible', 'clip'];
+for (const size of ['width', 'height', 'inline-size', 'block-size']) {
+  samples['min-' + size] = ['auto', '10px'];
+  samples['max-' + size] = ['none', '140px'];
+}
+for (const size of ['inline-size', 'block-size']) samples[size] = ['auto', '40px'];
+for (const side of ['top', 'right', 'bottom', 'left', 'inline-start', 'inline-end', 'block-start', 'block-end']) {
+  samples[side.includes('-') ? 'inset-' + side : side] = ['auto', '4px'];
+  samples['margin-' + side] = ['0px', '5px'];
+  samples['padding-' + side] = ['0px', '7px'];
+  samples['border-' + side + '-width'] = ['0px', '2px'];
+  samples['border-' + side + '-color'] = ['rgb(0, 0, 0)', 'rgb(255, 0, 0)'];
+  samples['border-' + side + '-style'] = ['none', 'dashed'];
+}
+for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'start-start', 'start-end', 'end-start', 'end-end'])
+  samples['border-' + corner + '-radius'] = ['0px', '6px'];
+
+const noChange = [
+  [/^(cursor|pointer-events|touch-action|(-webkit-)?user-select|caret-color|scroll-behavior|-webkit-tap-highlight-color)$/,
+    'The component is static. No pointer, selection, caret or scrolling is shown.'],
+  [/^(speak|(-webkit-)?print-color-adjust)$/, 'This is a screen capture.'],
+  [/^(min-|max-)?(inline|block)-size$|^overflow-(inline|block)$|^(inset|padding|margin|border)-(inline|block)-(start|end)|^border-(start|end)-(start|end)-radius$/,
+    'The physical dimensions and edges in the snapshot did not change.'],
+  [/^box-sizing$/, 'No padding or border takes space in this box.']
+];
+
+function sampleTree(kind, key) {
+  const n = el();
+  let root = row([n, el()]);
+  if (kind === 'image') Object.assign(n, { tag: 'img', img: 'pic' });
+  if (kind === 'vector') Object.assign(n, { tag: 'svg', svg: '<svg/>' });
+  if (kind === 'placeholder') Object.assign(n, { tag: 'canvas', placeholder: true });
+  if (kind === 'inline') {
+    n.css.display = 'inline';
+    root = el({}, [text('Start '), n]);
+  }
+  if (kind === 'inline' || kind === 'frame') n.children = [text('Two words')];
+  if (key === 'display' || key === 'float') root = el({}, [n, el()]);
+  if (['top', 'right', 'bottom', 'left'].includes(key)) n.css.position = 'relative';
+  if (key === 'flex-grow') n.css['flex-basis'] = '0px';
+  if (/^grid-(row|column)-|^(align-self|justify-self|width|height)$/.test(key))
+    root = el({ display: 'grid', 'grid-template-columns': '50px 50px', 'grid-template-rows': '10px 10px' }, [n]);
+  if (/^grid-template|^grid-auto|^justify-items/.test(key)) {
+    n.css.display = 'grid';
+    n.children = [el(key === 'grid-template-areas' ? { 'grid-column-start': 'hero' } : {})];
+  }
+  if (/^(flex-direction|flex-wrap|align-items|justify-content|row-gap|column-gap)$/.test(key)) {
+    n.css.display = 'flex';
+    if (key === 'row-gap') n.css['flex-direction'] = 'column';
+    n.children = [el()];
+  }
+  if (key.startsWith('background-')) {
+    n.css['background-image'] = 'url(pic)';
+    n.css['background-size'] = 'contain';
+    n.css['border-top-width'] = '2px';
+  }
+  if (key.startsWith('outline-')) Object.assign(n.css, { 'outline-width': '2px', 'outline-style': 'solid' });
+  if (/^border-\w+-(color|style|width)$/.test(key)) {
+    n.css[key.replace(/[^-]+$/, 'width')] = '2px';
+    n.css[key.replace(/[^-]+$/, 'style')] = 'solid';
+  }
+  return { n, root };
+}
+
+for (const [kind, keys] of Object.entries({ ...api.MAPPED, ignored: Object.keys(api.IGNORED) })) {
+  it.each([...keys])(kind + ' accounts for %s', (key) => {
+    expect(samples, 'Missing computed sample for ' + key).toHaveProperty(key);
+    const { n, root } = sampleTree(kind, key);
+    const [initial, changed] = samples[key];
+    function capture(value) {
+      n.css[key] = value;
+      if (/^(width|height|grid-template-rows|grid-template-columns)$/.test(key)) n.declared[key] = { value };
+      const p = plan(root, { images: { pic: { w: 40, h: 40 } } });
+      // Neither inverse metadata nor annotations draw anything.
+      for (const layer of layers(p.root)) {
+        delete layer.note;
+        delete layer.inv;
+      }
+      return p;
+    }
+    const before = capture(initial);
+    const after = capture(changed);
+    const reason = noChange.find(([pattern]) => pattern.test(key));
+    if (kind === 'ignored') {
+      expect(reason, 'Explain why ' + key + ' has no effect').toBeDefined();
+      expect(api.IGNORED[key]).toMatch(/interaction|speech or print|physical property/);
+    }
+    if (reason) {
+      expect(after.root, reason[1]).toEqual(before.root);
+      expect(after.limits.some((l) => l.property === key)).toBe(false);
+    } else if (!after.limits.some((l) => l.property === key && l.css.includes(changed))) {
+      expect(after.root, kind + ' lost ' + key).not.toEqual(before.root);
+    }
+  });
+}
+
+it('matches each background list to its CSS layer before reversing the fills', () => {
+  const n = el({
+    'background-image': 'url(pic), linear-gradient(red, blue), url(pic)',
+    'background-size': 'contain, 24px 24px, cover',
+    'background-position-x': '50%, 25%',
+    'background-position-y': '50%, 6px',
+    'background-repeat': 'no-repeat, round'
+  }, [], {
+    tag: 'img', img: 'pic',
+    extra: {
+      'background-clip': 'border-box, padding-box',
+      'background-origin': 'padding-box, border-box',
+      'background-attachment': 'scroll, fixed',
+      'background-blend-mode': 'normal, screen'
+    }
+  });
+  const make = () => plan(n, { images: { pic: { w: 40, h: 40 } } });
+  const p = make();
+  expect(p.root.fills.map((f) => f.scaleMode || f.type)).toEqual(['FILL', 'GRADIENT_LINEAR', 'FIT', 'FILL']);
+  expect(Object.fromEntries(p.limits.map((l) => [l.property, l.css]))).toEqual({
+    'background-size': '24px 24px',
+    'background-position-x': '25%',
+    'background-position-y': '6px',
+    'background-repeat': 'round',
+    'background-clip': 'padding-box',
+    'background-origin': 'border-box',
+    'background-attachment': 'fixed',
+    'background-blend-mode': 'screen'
+  });
+  expect(p.limits.every((l) => l.did.includes('background 2'))).toBe(true);
+  n.css['background-size'] = '16px, auto';
+  expect(make().limits.filter((l) => l.property === 'background-size').map((l) => l.did)).toEqual([
+    'Filled the layer for background 3.', 'Filled the layer for background 1.'
+  ]);
+});
+it('reports the exact sides that lose their border style or color', () => {
+  const p = plan(el({
+    'border-right-width': '3px', 'border-right-color': '#fff', 'border-right-style': 'solid',
+    'border-left-width': '2px', 'border-left-color': '#000', 'border-left-style': 'dotted'
+  }));
+  expect(p.limits.map((l) => [l.property, l.css])).toEqual([
+    ['border-left-color', '#000'], ['border-left-style', 'dotted']
+  ]);
+});
+it('lists the outline offset only when the outline is drawn', () => {
+  const n = el({ 'outline-offset': '3px', 'outline-width': '2px', 'outline-style': 'none' });
+  const root = row([n]);
+  expect(plan(root).limits.some((l) => l.property === 'outline-offset')).toBe(false);
+  n.css['outline-style'] = 'solid';
+  expect(plan(root).limits).toContainEqual(expect.objectContaining({ property: 'outline-offset', css: '3px' }));
+});
+it('keeps justification and reports the rest on the paragraph or its text range', () => {
+  const range = el({ display: 'inline', opacity: '0.5', 'text-decoration-line': 'underline' }, [text('words')], {
+    extra: {
+      'text-decoration-style': 'wavy', 'text-decoration-color': '#123', 'text-decoration-thickness': '3px',
+      'vertical-align': 'super', 'word-spacing': '3px', 'unicode-bidi': 'bidi-override'
+    }
+  });
+  const para = el({ 'text-align': 'justify', 'white-space': 'pre-wrap', 'writing-mode': 'vertical-rl' },
+    [text('Two '), range], { extra: { direction: 'rtl', 'text-indent': '12px' } });
+  const p = plan(para);
+  const words = p.root.children[0];
+  expect(words.text.align).toBe('JUSTIFIED');
+  expect(words.text.ranges[0].decoration).toBe('UNDERLINE');
+  for (const [node, layer, props] of [
+    [range, words, { ...range.extra, opacity: '0.5' }],
+    [para, p.root, { ...para.extra, 'writing-mode': 'vertical-rl', 'white-space': 'pre-wrap' }]
+  ]) {
+    for (const [property, css] of Object.entries(props))
+      expect(p.limits).toContainEqual(expect.objectContaining({ node: node.id, planNode: layer.id, property, css }));
+  }
+});
+it('a one-line label that may not wrap loses nothing', () => {
+  const p = plan(el({ 'white-space': 'nowrap' }, [text('Save')]));
+  expect(p.root.children[0].text.textAutoResize).toBe('WIDTH_AND_HEIGHT');
+  expect(p.limits.filter((l) => l.property === 'white-space')).toEqual([]);
+});
+it('reports image placement and proportions and keeps a single item gap', () => {
+  const extra = { 'object-position': '10% 70%', 'aspect-ratio': '2 / 1' };
+  const pic = el({ 'object-fit': 'cover', order: '2' }, [], { tag: 'img', img: 'pic', extra });
+  const p = plan(row([pic], { 'flex-wrap': 'wrap', 'column-gap': '9px', 'align-content': 'center' }),
+    { images: { pic: { w: 80, h: 20 } } });
+  expect(p.root.layout.itemSpacing).toBe(9);
+  for (const property of [...Object.keys(extra), 'order', 'align-content'])
+    expect(p.limits).toContainEqual(expect.objectContaining({ property }));
+});
+it('names the clipped axis, maps the effects and reports unsupported filters', () => {
+  const n = el({
+    'overflow-x': 'clip', 'overflow-y': 'visible', 'box-shadow': samples['box-shadow'][1],
+    filter: 'blur(3px)', 'backdrop-filter': 'blur(4px)', 'mix-blend-mode': 'hard-light'
+  });
+  const p = plan(n);
+  expect(p.root).toMatchObject({
+    clipsContent: true, blendMode: 'HARD_LIGHT',
+    effects: [
+      { type: 'INNER_SHADOW', spread: 4 }, { type: 'LAYER_BLUR', radius: 3 }, { type: 'BACKGROUND_BLUR', radius: 4 }
+    ]
+  });
+  expect(p.limits.map((l) => l.property)).toEqual(['overflow-x']);
+  n.css['overflow-y'] = 'clip';
+  n.css.filter = n.css['backdrop-filter'] = 'contrast(2)';
+  expect(plan(n).limits.map((l) => l.property)).toEqual(['filter', 'backdrop-filter']);
+});
+it('reports visible settings that used to be ignored', () => {
+  const extra = {
+    '-webkit-text-stroke-width': '1px', '-webkit-text-stroke-color': '#123',
+    '-webkit-text-security': 'disc', '-webkit-text-decorations-in-effect': 'underline',
+    'overflow-clip-margin': '5px', appearance: 'menulist-button', resize: 'both',
+    perspective: '100px', 'perspective-origin': '3px 8px', 'transform-origin': '4px 8px',
+    '-webkit-locale': '"tr"'
+  };
+  const n = el({ 'overflow-x': 'clip', 'overflow-y': 'clip', 'text-transform': 'uppercase',
+    transform: 'matrix(2, 0, 0, 2, 0, 0)' }, [text('title')], { extra });
+  const props = plan(n).limits.map((l) => l.property);
+  expect(props).toEqual(expect.arrayContaining(Object.keys(extra)));
+});
+it('keeps order distinct from reversal, frozen positions and positioned stacking', () => {
+  const first = el({ order: '2' });
+  const second = el();
+  const root = row([first, second], { 'flex-direction': 'row-reverse' });
+  expect(plan(root).limits.map((l) => l.property)).toEqual(expect.arrayContaining(['order', 'flex-direction']));
+  first.css['margin-left'] = '-2px';
+  const frozen = plan(root);
+  expect(frozen.root.layout).toBeNull();
+  expect(frozen.root.children[0].snapshotNodes).toEqual([second.id]);
+  expect(frozen.limits).toContainEqual(expect.objectContaining({ node: first.id, property: 'order' }));
+  const behind = el({ position: 'absolute', 'z-index': '-1' });
+  const stack = plan(row([second, behind]));
+  expect(stack.root.children[0].snapshotNodes).toEqual([behind.id]);
+  expect(stack.limits).toContainEqual(expect.objectContaining({ node: behind.id, property: 'z-index', css: '-1' }));
+});
+
+it('redacts URLs before shortening both capture and planner limits', () => {
+  const css = 'URL("private)' + 'x'.repeat(250) + '"), url(second\\)private) blur(1px)';
+  const n = el({}, [], { extra: { unknown: css } });
+  const p = plan(n, {
+    limits: [{ node: n.id, property: 'mask', css, tier: 'does not map', did: 'Skipped', why: 'Unsupported' }]
+  });
+  expect(p.limits.map((l) => l.css)).toEqual(['url(...), url(...) blur(1px)', 'url(...), url(...) blur(1px)']);
+});
+
+it('omits zero-size paragraphs and runs with one limit per owner', () => {
+  const zero = { 'font-size': '0px' };
+  const whole = plan(el(zero, [text('Hidden'), text(' too')]));
+  expect(whole.stats.text).toBe(0);
+  expect(whole.limits.map((l) => l.property)).toEqual(['font-size']);
+  const span = el({ display: 'inline', ...zero }, [text('Hidden')]);
+  const mixed = plan(el({}, [text('A'), span, text('B')]));
+  expect(mixed.root.children[0].text).toMatchObject({ chars: 'AB', size: 16, ranges: [] });
+  expect(mixed.limits.filter((l) => l.property === 'font-size')).toEqual([
+    expect.objectContaining({ node: span.id, css: '0px', tier: 'does not map' })
+  ]);
+});
+
+it('clips gradients at interpolated, premultiplied edge colors', () => {
+  const stops = (args) => plan(el({ 'background-image': 'linear-gradient(' + args + ')' })).root.fills[0].gradientStops;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const blue = { r: 0, g: 0, b: 1, a: 1 };
+  expect(stops('red, blue 200%')).toEqual([
+    { position: 0, color: red },
+    { position: 1, color: { r: 0.5, g: 0, b: 0.5, a: 1 } }
+  ]);
+  expect(stops('transparent -100%, blue 100%')).toEqual([
+    { position: 0, color: { ...blue, a: 0.5 } },
+    { position: 1, color: blue }
+  ]);
+  expect(stops('red -100%, white, blue 200%').map((s) => s.position)).toEqual([0, 0.5, 1]);
+  expect(stops('red 20%, blue 80%')).toEqual([{ position: 0.2, color: red }, { position: 0.8, color: blue }]);
+});
+
+it('lists an inline background even when it matches currentColor', () => {
+  const span = el({ display: 'inline', color: 'red', 'background-color': 'red' }, [text('Hi')]);
+  span.declared['background-color'] = { value: 'currentColor' };
+  expect(plan(el({}, [span])).limits).toContainEqual(
+    expect.objectContaining({ node: span.id, property: 'background-color', tier: 'does not map' })
+  );
+});
+
+it.each(['before', 'after'])('lists ::%s when its content joins a text layer', (key) => {
+  const n = el({}, [text('Release')], { [key]: { css: { display: 'inline' }, content: 'New' } });
+  const p = plan(n);
+  expect(p.root.children[0].text.chars).toBe(key === 'before' ? 'NewRelease' : 'ReleaseNew');
+  expect(p.limits).toContainEqual(expect.objectContaining({
+    property: '::' + key, planNode: p.root.children[0].id, did: expect.stringContaining('became part of the text')
+  }));
+});
+
+it('swaps reversed grid lines and ignores an equal end after resolving negative lines', () => {
+  const grid = { display: 'grid', 'grid-template-columns': '50px 50px', 'grid-template-rows': '10px 10px' };
+  const item = el({
+    'grid-column-start': '2', 'grid-column-end': '1',
+    'grid-row-start': '2', 'grid-row-end': '-2'
+  });
+  expect(plan(el(grid, [item])).root.children[0].grid).toMatchObject({ col: 0, cs: 1, row: 1, rs: 1 });
+});
+
+it('trims collapsed spaces but keeps Unicode spaces and explicit breaks', () => {
+  const n = el({}, [text(' Price'), el({ display: 'inline' }, [text('\u00a0\u2003 ')])]);
+  expect(plan(n).root.children[0].text).toMatchObject({ chars: 'Price\u00a0\u2003', ranges: [{ range: [5, 7] }] });
+  expect(plan(el({}, [text('A'), el({ display: 'inline' }, [], { tag: 'br' })])).root.children[0].text.chars).toBe('A\n');
+  const pre = el({ display: 'inline', 'white-space': 'pre' }, [text('  B ')]);
+  expect(plan(el({}, [text('A'), pre])).root.children[0].text.chars).toBe('A  B ');
 });

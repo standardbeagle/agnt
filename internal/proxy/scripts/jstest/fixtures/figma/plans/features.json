@@ -4,7 +4,7 @@
  "vars": [
   {
    "declId": "0:5:--surface",
-   "name": "color/surface",
+   "name": "color/surface · :root",
    "type": "COLOR",
    "value": {
     "r": 1,
@@ -23,7 +23,7 @@
   },
   {
    "declId": "0:5:--color-text",
-   "name": "color/text",
+   "name": "color/text · :root",
    "type": "COLOR",
    "value": {
     "r": 0.1216,
