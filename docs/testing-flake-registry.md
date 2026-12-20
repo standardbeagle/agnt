@@ -103,8 +103,11 @@ suite would contradict the diagnosed renderer-starvation boundary above.
 
 ### Inspect screenshot baselines
 
-Run on **unloaded build3** so Chrome and the installed fonts match the
-reference environment. From the repository root, compare with
+The baselines match Chromium 148.0.7778.96 (Playwright's `chromium-1223`)
+with Noto Sans, Liberation Sans and DejaVu Sans Mono. Anywhere else the test
+skips and names what it expected. A machine with those fonts but no browser
+fails. Run on **unloaded build3** with that Chromium first on `PATH`. From
+the repository root, compare with
 
 ```bash
 AGNT_CHROME_NO_SANDBOX=1 AGNT_SCREENSHOT_OUT=/tmp/inspect-diffs go test -tags chromee2e -run TestE2E_InspectScreenshots ./internal/proxy/

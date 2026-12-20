@@ -2,7 +2,9 @@
 
 package proxy
 
-// On unloaded build3, compare with:
+// The baselines match one Chrome version and one set of fonts (see
+// screenshotReference). Elsewhere the test skips and names what it expected.
+// On unloaded build3, with that Chrome first on PATH, compare with:
 // AGNT_CHROME_NO_SANDBOX=1 go test -tags chromee2e -run TestE2E_InspectScreenshots ./internal/proxy/
 // Prefix with AGNT_UPDATE_SCREENSHOTS=1 to create or replace baselines.
 // Review the PNG diffs before including them in a commit. Set AGNT_SCREENSHOT_OUT
@@ -11,14 +13,18 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/page"
 	cdp "github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
@@ -40,7 +46,63 @@ func inspectScreenshotPage() string {
 <div id="cover" style="position:fixed;inset:0;display:none"></div></body>`, 1)
 }
 
+// screenshotReference is what drew the baselines. Text has other pixels in
+// another Chrome or font. Change it together with new baselines.
+var screenshotReference = struct {
+	chrome string
+	fonts  []referenceFont
+}{"148.0.7778.96", []referenceFont{
+	{"system-ui", "Noto Sans", "89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d"},
+	{"Arial", "Liberation Sans", "075e71be4c58beda172ecb574a799308f04c3d054c6a5b7434954d3b0f1b28d8"},
+	{"monospace", "DejaVu Sans Mono", "a54dca07c76d6289e717e75e0a58c0128f6d7269ef3faf76417c9d7d3bba37ab"},
+}}
+
+type referenceFont struct{ request, name, sha256 string }
+
+// requireScreenshotReference skips where the baselines cannot match. The
+// fonts identify the reference machine, so there a missing browser fails.
+func requireScreenshotReference(t *testing.T) {
+	t.Helper()
+	ref := screenshotReference
+	names := make([]string, len(ref.fonts))
+	for i, font := range ref.fonts {
+		names[i] = font.request + " = " + font.name
+	}
+	want := fmt.Sprintf("the screenshot baselines need Chrome %s and the fonts %s", ref.chrome, strings.Join(names, ", "))
+	for _, font := range ref.fonts {
+		file, err := exec.Command("fc-match", "-f", "%{file}", font.request).Output()
+		if err != nil {
+			t.Skipf("%s; fc-match could not find %s: %v", want, font.request, err)
+		}
+		data, err := os.ReadFile(string(file))
+		if err != nil {
+			t.Skipf("%s; cannot read %s: %v", want, font.request, err)
+		}
+		if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != font.sha256 {
+			t.Skipf("%s; here %s is another font or version: %s", want, font.request, file)
+		}
+	}
+	if os.Getenv("SKIP_BROWSER_TESTS") != "" {
+		t.Skip("SKIP_BROWSER_TESTS is set")
+	}
+	alloc, cancelAlloc := cdp.NewExecAllocator(context.Background(), append(cdp.DefaultExecAllocatorOptions[:], cdp.Flag("no-sandbox", true))...)
+	defer cancelAlloc()
+	ctx, cancel := cdp.NewContext(alloc)
+	defer cancel()
+	ctx, cancelTimeout := context.WithTimeout(ctx, 60*time.Second)
+	defer cancelTimeout()
+	var product string
+	require.NoError(t, cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) (err error) {
+		_, product, _, _, _, err = browser.GetVersion().Do(ctx)
+		return err
+	})), "this machine has the reference fonts, so it must also have a browser: %s", want)
+	if _, version, _ := strings.Cut(product, "/"); version != ref.chrome {
+		t.Skipf("%s; the first browser on PATH is %s", want, product)
+	}
+}
+
 func TestE2E_InspectScreenshots(t *testing.T) {
+	requireScreenshotReference(t)
 	states := []inspectShot{
 		{"panel", "c1", "", "#__devtool-style-panel"},
 		{"unit-menu", "c1", `[data-property-row="padding"] [data-unit-button]`, "[data-unit-menu]"},
@@ -65,7 +127,7 @@ func TestE2E_InspectScreenshots(t *testing.T) {
 		for _, width := range []int{320, 360, 560} {
 			suffix := fmt.Sprintf("w%d-z%s", width, zoom)
 			t.Run(suffix, func(t *testing.T) {
-				// Check before the browser availability skip, even on a fresh checkout.
+				// Name a missing baseline before starting the browser.
 				if !update {
 					for _, state := range states {
 						path := filepath.Join(dir, state.name+"-"+suffix+".png")
