@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Every action needs component_extract; crawl needs whole_site too. The
+// The library needs component_extract and a whole crawl whole_site too. The
 // refusal names the capability, and no daemon call is made (dt is nil: a
 // call would panic).
 func TestDesignLibraryToolGate(t *testing.T) {
@@ -24,18 +24,16 @@ func TestDesignLibraryToolGate(t *testing.T) {
 		action string
 		want   string
 	}{
-		{"no licence", license.NewManager(), "status", "component_extract"},
+		{"no licence", license.NewManager(), "summary", "component_extract"},
+		{"no licence names what is free", license.NewManager(), "crawl", designlib.FreeOption},
+		{"no licence export", license.NewManager(), "export", "component_extract"},
 		{"other caps", managerWith(t, future, license.CapAdvancedTesting, license.CapWholeSite), "summary", "component_extract"},
-		{"recheck without whole_site", managerWith(t, future, license.CapComponentExtract), "recheck", "whole_site"},
 		{"crawl without whole_site", managerWith(t, future, license.CapComponentExtract), "crawl", "whole_site"},
 	}
 	for _, c := range cases {
 		t.Setenv("HOME", t.TempDir())
 		h := makeDesignLibraryHandler(c.mgr, nil)
 		input := DesignLibraryInput{Action: c.action}
-		if c.action == "recheck" {
-			input.Finding = "target"
-		}
 		res, _, err := h(context.Background(), nil, input)
 		if err != nil || res == nil || !res.IsError || !strings.Contains(mocksText(res), c.want) || !strings.Contains(mocksText(res), "agnt Pro") {
 			t.Errorf("%s: %v %q", c.name, err, mocksText(res))
@@ -58,11 +56,16 @@ func TestDesignLibraryToolValidation(t *testing.T) {
 		{Action: "crawl", Start: []string{"//evil.example/"}},
 		{Action: "crawl", MaxPages: -1},
 		{Action: "crawl", Wait: &neg},
+		{Action: "crawl", Plan: true}, {Action: "status", Plan: true}, {Action: "states", Selector: ".btn"},
+		{Action: "crawl", Selector: ".btn"}, {Action: "crawl", Selector: ".btn", Start: []string{"/", "/a"}},
+		{Action: "crawl", Family: "button", MaxPages: 2}, {Action: "crawl", Family: "button", States: new(false)},
 	} {
 		if err := validateDesignLibraryInput(in); err == nil {
 			t.Errorf("accepted %+v", in)
 		}
 	}
+	require.NoError(t, validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", Family: "button", Plan: true}))
+	require.NoError(t, validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", Selector: ".btn", Start: []string{"/settings"}}))
 	if err := validateDesignLibraryInput(DesignLibraryInput{Action: "crawl", States: &yes, Start: []string{"/", "/pricing"}}); err != nil {
 		t.Errorf("refused a good crawl: %v", err)
 	}

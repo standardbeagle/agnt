@@ -73,13 +73,14 @@ func TestDesignLib_GateAtTheDaemon(t *testing.T) {
 	_, err = c.DesignLibrary("CRAWL", scope, nil)
 	assert.ErrorContains(t, err, "whole_site")
 	_, err = c.DesignLibrary("RECHECK", scope, map[string]any{"finding": "id"})
-	assert.ErrorContains(t, err, "whole_site")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "whole_site", "a targeted recheck is not a whole-site crawl")
 	site.Store(true)
 	_, err = c.DesignLibrary("CRAWL", scope, nil)
 	assert.ErrorContains(t, err, "no proxy is running", "with both licences the crawl gets as far as finding a proxy")
 
 	lib.Store(false)
-	_, err = c.DesignLibrary("STATUS", scope, nil)
+	_, err = c.DesignLibrary("SUMMARY", scope, nil)
 	assert.ErrorContains(t, err, "component_extract", "removing the licence closes the library at once")
 }
 

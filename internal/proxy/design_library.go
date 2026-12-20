@@ -84,6 +84,11 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if !licensed && !holdsFamily(st, query.Get("matrix")) {
+			// The library's home is, for this caller, the one component kept.
+			if comps := st.Summary().Components; len(comps) == 1 && !query.Has("matrix") {
+				http.Redirect(w, r, designlib.ViewPath+"?matrix="+url.QueryEscape(comps[0].Family)+"#matrix", http.StatusSeeOther)
+				return
+			}
 			designLibProRefusal(w)
 			return
 		}

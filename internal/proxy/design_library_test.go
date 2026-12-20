@@ -1,8 +1,10 @@
 package proxy
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -120,4 +122,135 @@ func TestDesignLibrary_MatrixTrustedAndScriptless(t *testing.T) {
 	refused := serveLib(server, path, "203.0.113.9:4000", "demo.example.com")
 	require.Equal(t, http.StatusForbidden, refused.Code)
 	require.NotContains(t, refused.Body.String(), "no model bound")
+}
+
+type crawlHooks struct {
+	plan    *designlib.CrawlPlan
+	status  *designlib.CrawlProgress
+	startOK error
+	started []string
+	stopped int
+}
+
+// crawlProxy mounts a library with one component and scripted crawl hooks.
+func crawlProxy(t *testing.T, allowed *bool) (*ProxyServer, *crawlHooks) {
+	t.Helper()
+	ps, st := designLibProxy(t, allowed)
+	obs := designlib.PageObs{V: 1, URL: "/b", Title: "B", Components: []designlib.PageComponent{{FP: "0123abcd", Family: "abcdef12", Kind: "button", Name: "button", N: 1, Sel: "#b"}}}
+	require.NoError(t, obs.Validate())
+	st.Add(obs, time.Now())
+	h := &crawlHooks{}
+	hooks := *ps.designLib.Load()
+	hooks.StoredPlan = func(string, string) (*designlib.CrawlPlan, error) { return h.plan, nil }
+	hooks.Start = func(family, selector, path string, plan bool) (string, error) {
+		h.started = append(h.started, strings.Join([]string{family, selector, path, strconv.FormatBool(plan)}, "|"))
+		return "run1", h.startOK
+	}
+	hooks.Stop = func() error { h.stopped++; return nil }
+	hooks.Status = func() *designlib.CrawlProgress { return h.status }
+	ps.SetDesignLibrary(&hooks)
+	return ps, h
+}
+
+func postCrawl(t *testing.T, ps *ProxyServer, body string, change func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	host := localHost(t, ps)
+	r := httptest.NewRequest(http.MethodPost, "http://"+host+designlib.ViewPath+"crawl", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", "http://"+host)
+	r.RemoteAddr = "127.0.0.1:50000"
+	if change != nil {
+		change(r)
+	}
+	w := httptest.NewRecorder()
+	ps.serveDesignLibrary(w, r)
+	return w
+}
+
+func TestDesignLibrary_CrawlStartsOnlyFromItsOwnPage(t *testing.T) {
+	allowed := true
+	ps, h := crawlProxy(t, &allowed)
+	const start = "do=start&family=abcdef12"
+	for name, change := range map[string]func(*http.Request){
+		"another origin":  func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") },
+		"no origin":       func(r *http.Request) { r.Header.Del("Origin") },
+		"opaque origin":   func(r *http.Request) { r.Header.Set("Origin", "null") },
+		"tunnel visitor":  func(r *http.Request) { r.RemoteAddr = "203.0.113.9:4000" },
+		"cross-site post": func(r *http.Request) { r.Header.Del("Origin"); r.Header.Set("Sec-Fetch-Site", "cross-site") },
+	} {
+		require.Equal(t, http.StatusForbidden, postCrawl(t, ps, start, change).Code, name)
+	}
+	require.Equal(t, http.StatusMethodNotAllowed, serveLib(ps, designlib.ViewPath+"crawl", "127.0.0.1:50000", localHost(t, ps)).Code)
+	require.Equal(t, http.StatusBadRequest, postCrawl(t, ps, start+"&pad="+strings.Repeat("x", maxDesignActionBody), nil).Code)
+	require.Equal(t, http.StatusBadRequest, postCrawl(t, ps, "do=start", nil).Code)
+	require.Equal(t, http.StatusBadRequest, postCrawl(t, ps, "do=nuke&family=abcdef12", nil).Code)
+	serveLib(ps, designlib.ViewPath+"?crawl=abcdef12", "127.0.0.1:50000", localHost(t, ps))
+	require.Empty(t, h.started, "nothing above may start a crawl")
+
+	w := postCrawl(t, ps, start, nil)
+	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
+	require.Equal(t, designlib.ViewPath+"?crawl=abcdef12&run=run1", w.Header().Get("Location"))
+	require.Equal(t, []string{"abcdef12|||false"}, h.started)
+
+	w = postCrawl(t, ps, "do=plan&selector=.btn&path=/settings", nil)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	require.Equal(t, designlib.ViewPath+"?crawl=1&path=%2Fsettings&run=run1&selector=.btn", w.Header().Get("Location"))
+	require.Equal(t, "|.btn|/settings|true", h.started[1])
+
+	h.startOK = errors.New("a crawl is already running")
+	w = postCrawl(t, ps, start, nil)
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Contains(t, w.Body.String(), "a crawl is already running")
+	require.Equal(t, http.StatusSeeOther, postCrawl(t, ps, "do=stop&family=abcdef12", nil).Code)
+	require.Equal(t, 1, h.stopped)
+}
+
+func TestDesignLibrary_CrawlPageFollowsItsRun(t *testing.T) {
+	allowed := true
+	ps, h := crawlProxy(t, &allowed)
+	get := func(query string) *httptest.ResponseRecorder {
+		return serveLib(ps, designlib.ViewPath+"?"+query, "127.0.0.1:50000", localHost(t, ps))
+	}
+	h.plan = &designlib.CrawlPlan{Family: "abcdef12", Name: "button", States: 64, Variants: 7, Routes: []string{"/b"}, Basis: "last crawl", NotPlanned: "0"}
+	require.Contains(t, get("crawl=abcdef12").Body.String(), "64 states on 1 page")
+
+	h.status = &designlib.CrawlProgress{RunID: "run1", Running: true, Kind: "component", Family: "abcdef12", Phase: "rendering states", StatesDone: 3, StatesPlanned: 64}
+	require.Contains(t, get("crawl=abcdef12&run=run1").Body.String(), "3 of 64")
+	require.Contains(t, get("crawl=abcdef12").Body.String(), "3 of 64", "a run started elsewhere shows too")
+
+	h.status.Running = false
+	w := get("crawl=abcdef12&run=run1")
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	require.Equal(t, designlib.ViewPath+"?matrix=abcdef12#matrix", w.Header().Get("Location"))
+	require.Contains(t, get("crawl=abcdef12").Body.String(), `value="start"`, "a later visit offers a new crawl")
+
+	h.status.Error = "the crawl was stopped before it finished"
+	w = get("crawl=abcdef12&run=run1")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), h.status.Error)
+
+	// A plan run on a page, for a component the library does not know.
+	h.status = &designlib.CrawlProgress{RunID: "run2", Kind: "plan", Family: "abcdef99", Name: "badge", Plan: &designlib.CrawlPlan{Family: "abcdef99", Name: "badge", States: 12, Routes: []string{"/settings"}, Basis: "page", NotPlanned: "0"}}
+	body := get("crawl=1&selector=.badge&path=/settings&run=run2").Body.String()
+	require.Contains(t, body, "12 states on 1 page")
+	require.Contains(t, body, `name="family" value="abcdef99"`)
+}
+
+func TestDesignLibrary_FreeCallerSeesItsOneComponent(t *testing.T) {
+	allowed := false
+	ps, _ := crawlProxy(t, &allowed)
+	hooks := ps.designLib.Load()
+	free, err := hooks.OpenFree()
+	require.NoError(t, err)
+	obs := designlib.PageObs{V: 1, URL: "/f", Title: "F", Components: []designlib.PageComponent{{FP: "0123abce", Family: "abcdef77", Kind: "button", Name: "button", N: 1, Sel: "#b"}}}
+	require.NoError(t, obs.Validate())
+	code := func(query string) int {
+		return serveLib(ps, designlib.ViewPath+query, "127.0.0.1:50000", localHost(t, ps)).Code
+	}
+	require.Equal(t, http.StatusPaymentRequired, code(""), "nothing crawled yet")
+	free.Add(obs, time.Now())
+	require.Equal(t, http.StatusOK, code("?matrix=abcdef77"))
+	require.Equal(t, http.StatusOK, code("?crawl=abcdef77"))
+	require.Equal(t, http.StatusPaymentRequired, code("?matrix=abcdef12"), "the library's component")
+	require.Equal(t, http.StatusSeeOther, code(""), "home is the one component kept")
 }
