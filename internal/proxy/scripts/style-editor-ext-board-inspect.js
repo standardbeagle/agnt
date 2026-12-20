@@ -178,6 +178,22 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
           input.onchange = function() { save(input.value); };
         }
         input.placeholder = placeholder;
+        // A field only reports a new value. In another state or width, the
+        // at-rest value it shows can be the change.
+        if (kit.scope && value) {
+          input.addEventListener('keydown', function(e) {
+            if (e.key !== 'Enter' || e.isComposing || input.value !== shown) return;
+            e.preventDefault();
+            save(value);
+          });
+          var shown = input.value, now = kit.scope.now(prop), chosen = kit.scope.chosen(prop);
+          var color = now && host.parseColor(now), same = color && host.parseColor(value);
+          if (now && now !== value && !(same && host.encodeColor(color, 'rgba') === host.encodeColor(same, 'rgba')) && !chosen) {
+            row.appendChild(ui.caption(kit.scope.label + ' sets ' + now));
+            var use = row.appendChild(ui.button('Use ' + value + ' there', function() { save(value); }));
+            use.dataset.useAtRest = prop;
+          } else if (chosen && kit.scope.label) row.appendChild(ui.caption('Set for ' + kit.scope.label));
+        }
         var menu = host.tokenSelect(prop, save, adapter);
         if (menu) field.appendChild(menu);
         if (anchor) field.appendChild(anchor);

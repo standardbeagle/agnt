@@ -495,6 +495,11 @@
       if (n.at) {
         Object.keys(n.at).forEach(function(bp) { n.at[bp] = sanitizeStyle(n.at[bp]).style; });
       }
+      var chosen = n.scoped;
+      delete n.scoped;
+      if (d.redesign && chosen && typeof chosen === 'object') Object.keys(n.style).forEach(function(k) {
+        if (chosen[k] === true) (n.scoped = n.scoped || {})[k] = true;
+      });
       if (typeof n.text === 'string') n.text = n.text.slice(0, MAX_TEXT);
       if (n.kind === 'html') n.html = sanitizeHTML(n.html).html;
       else delete n.html;
@@ -3320,9 +3325,38 @@
       toast('Not applied (unsupported value): ' + clean.dropped.map(kebab).join(', '), true);
       return;
     }
+    rememberScoped([{ node: n, patch: props, style: clean.style }]);
     applyStyle(n, props, clean.style);
     commit();
     return true;
+  }
+
+  // scopedRedesign: the board shows the component at rest, and its CSS
+  // changes are for another state or width.
+  function scopedRedesign(doc) {
+    var scope = doc.redesign && doc.redesign.inspectScope;
+    return scope && !/^(inline|base|base style)$/i.test(scope) ? scope : '';
+  }
+
+  // The scope can set something else than the at-rest style does, so a value
+  // the user chose counts even when it equals the one at rest. Remember the
+  // choice on the node: the two trees alone cannot show it. An unchanged
+  // value beside a changed one was only written along with it.
+  function rememberScoped(entries) {
+    if (!scopedRedesign(ed.doc) || currentBreakpoint().id !== ed.doc.breakpoints[0].id) return;
+    function same(e, k) { return (e.node.style[k] || '') === (e.style[k] || ''); }
+    var repeated = entries.every(function(e) {
+      return Object.keys(e.patch).every(function(k) { return same(e, k); });
+    });
+    entries.forEach(function(e) {
+      var chosen = Object.assign({}, e.node.scoped);
+      Object.keys(e.patch).forEach(function(k) {
+        if (!e.style[k]) delete chosen[k];
+        else if (repeated || !same(e, k)) chosen[k] = true;
+      });
+      if (Object.keys(chosen).length) e.node.scoped = chosen;
+      else delete e.node.scoped;
+    });
   }
 
   function applyStyle(n, props, style) {
@@ -3381,6 +3415,17 @@
         view: initial && initial.id === id && initial.view,
         tokens: tokens || Object.create(null), tokenRef: tokenRef,
         declared: provenance[id] && provenance[id].declaredTokens,
+        scope: (scopedRedesign(board.doc) || bp.id !== board.doc.breakpoints[0].id) && {
+          label: scopedRedesign(board.doc),
+          now: function(prop) {
+            var hit = provenance[id] && provenance[id].scopeSources && provenance[id].scopeSources[prop];
+            return hit && hit.value;
+          },
+          chosen: function(prop) {
+            var n = resolve(), own = n && (bp.id === board.doc.breakpoints[0].id ? n.scoped : n.at && n.at[bp.id]);
+            return own && Object.keys(own).some(function(k) { return kebab(k) === prop; });
+          }
+        },
         shadowModel: function(prop) { return board.shadows[shadowKey + prop]; },
         initialTool: initial && initial.id === id && initial.tool,
         frame: frame && frame.frame,
@@ -3414,6 +3459,7 @@
           if (error) return toast(error, true);
           var clean = entries.map(function(entry) { return sanitizeStyle(entry.patch); });
           if (clean.some(function(result) { return result.dropped.length; })) return toast('Unsupported board declaration.', true);
+          rememberScoped(entries.map(function(entry, i) { return { node: entry.node, patch: entry.patch, style: clean[i].style }; }));
           entries.forEach(function(entry, i) { applyStyle(entry.node, entry.patch, clean[i].style); });
           // Copy only on a shadow edit. History keeps the old map, while
           // drafts, exports and messages only ever see the document.
@@ -4253,6 +4299,7 @@
       foldChildren(to.node, after);
     });
     var diff = { changes: [], unchanged: 0 };
+    var scoped = scopedRedesign(doc);
     var widths = Object.create(null);
     (doc.breakpoints || []).forEach(function(bp, i) { widths[bp.id] = i ? bp.minWidth || bp.width : 0; });
     keys(before, after).forEach(function(id) {
@@ -4290,9 +4337,16 @@
             var lower = edited[k] || prior[k];
             if (values.old !== null) prior[k] = { value:values.old, source:bp || 'base' };
             if (values.new !== null) edited[k] = { value:values.new, source:bp || 'base' };
-            if (values.old === values.new) return;
+            var sameAsRest = values.old === values.new;
+            if (sameAsRest && (bp || !a || !scoped || !b.scoped || !b.scoped[k])) return;
             if (!change.styles) change.styles = [];
             var style = { breakpoint: bp, property: kebab(k), old: values.old, new: values.new };
+            if (sameAsRest) {
+              style.sameAsRest = true;
+              var facts = doc.redesign.provenance && doc.redesign.provenance[id];
+              var now = facts && !facts.scopeUncertainty && facts.scopeSources && facts.scopeSources[style.property];
+              if (now && now.value) style.inScope = now.value;
+            }
             if (!bp) baseChanges[k] = true;
             else if (baseChanges[k] && widths[bp]) style.overrideFrom = widths[bp];
             if (a && values.old === null) {
@@ -4368,7 +4422,7 @@
       (kinds.length ? ' (' + kinds.map(function(k) { return counts[k] + ' ' + k; }).join(', ') +
         (kinds.reduce(function(sum, k) { return sum + counts[k]; }, 0) > diff.changes.length ? '; a node can count twice' : '') + ')' : '') + '.';
     var scope = meta.inspectScope, guidance = [];
-    var scoped = scope && !/^(inline|base|base style)$/i.test(scope);
+    var scoped = scopedRedesign(doc);
     if (scoped) {
       guidance.push('Intended Inspect scope: ' + quote(scope) + '.');
       var subject = meta.inspectTarget;
@@ -4549,6 +4603,11 @@
           var prefix = /^unverified:/.test(source) ? 'source ' : scoped ? 'at rest: ' :
             s.breakpoint ? 'base value from ' : 'captured from ';
           evidenceText = ' (' + prefix + source + ')';
+        }
+        if (s.sameAsRest) {
+          parts.push(base + ' ' + s.property + ' set to ' + newStyle(c.id, s.new) + ', same as at rest' + evidenceText +
+            (extra || ' (no ' + scope + ' rule was recorded for it: find what applies in that scope)'));
+          return;
         }
         parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + delta(s, false, origin, c.id) + evidenceText + extra);
       });

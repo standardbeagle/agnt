@@ -42,6 +42,7 @@
     function pair(p, quote) {
       var computed = p.source === 'computed' && /^(width|height)$/.test(p.property);
       var from = p.source && p.source !== 'base' && p.source !== 'computed' ? ' (from ' + (widths[p.source] || p.source) + ')' : '';
+      if (p.effective && p.effective === p.new) return value(p.new, quote) + ', same as ' + (from ? widths[p.source] || p.source : p.source === 'base' ? 'Base' : 'computed at capture');
       return value(p.effective || p.old, quote) + from + (computed ? ' (computed at capture)' : '') + ' → ' + value(p.new, quote);
     }
     var parts = [], label = labels[c.id];
@@ -55,6 +56,11 @@
         ' to ' + ordinal(b) + ' in ' + parent(b));
     }
     (c.styles || []).forEach(function(s) {
+      if (s.sameAsRest) {
+        parts.push(s.property + ': ' + (s.inScope ? s.inScope + ' in this scope now → ' : '') + s.new +
+          (s.inScope ? '' : ' in this scope') + ', same as at rest');
+        return;
+      }
       if (s.overrideFrom) {
         parts.push('Override ' + s.property + ' from ' + s.overrideFrom + 'px (' + widths[s.breakpoint] + '): ' +
           (s.old == null && (!s.source || s.source === 'base' || s.source === 'computed') ? s.new : pair(s)));

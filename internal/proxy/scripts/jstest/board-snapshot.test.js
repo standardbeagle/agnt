@@ -2517,6 +2517,112 @@ it.each([
   expect(B.buildRequest(B.current(),['card.html','card.json'])).toContain('Intended Inspect scope: "'+scope+'"');
 });
 
+// An at-rest value can be the change: white on hover, over a blue hover rule.
+const sameAsRest = [
+  [':hover','.card:hover{color:blue}'],
+  [':focus-visible','.card:focus-visible{color:blue}'],
+  [':focus-within','.card:focus-within{color:blue}'],
+  [':active','.card:active{color:blue}'],
+  ['@media (max-width: 500px)','@media (max-width: 500px){.card{color:blue}}'],
+  ['@media (min-width: 5000px)','@media (min-width: 5000px){.card{color:blue}}'],
+  ['@media (min-width: 5000px) · :hover','@media (min-width: 5000px){.card:hover{color:blue}}']
+];
+async function scopedBoard(scope, css, html = '<button>One</button>') {
+  const env = boot(html, '.card{color:rgb(255, 255, 255)} ' + css), {B,w,card,d} = env;
+  rt.runScript('board-send-check');
+  await focusInspectRows(w,[]);
+  for (const name of ['board-inspect','board-tools']) rt.runScript('style-editor-ext-'+name);
+  const se = w.__devtool_style_editor;
+  card.tabIndex = 0; // focusable, as the focus scopes need
+  se.open(card);
+  se.setScope(scope);
+  expect(se.editScopeLabel()).toBe(scope);
+  await handoff(w.__devtoolGetMountRoot().querySelector('#__devtool-style-redesign-btn'));
+  expect(B.isOpen()).toBe(true);
+  B.fullScreen();
+  const root = d.querySelector('[data-agnt-board]').shadowRoot;
+  const choose = id => {
+    const ready = new Promise(resolve => root.addEventListener('board-properties-ready',resolve,{once:true}));
+    B.select(id);
+    return ready;
+  };
+  await choose(B.current().root.id);
+  const field = () => root.querySelector('.insp [aria-label=color]');
+  const act = run => {
+    const ready = new Promise(resolve => root.addEventListener('board-properties-ready',resolve,{once:true}));
+    run();
+    return ready;
+  };
+  const enter = () => act(() => field().dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
+  const press = target => act(() => target.click());
+  return {...env, root, press, choose, field, enter, message:() => B.buildRequest(B.current(),['card.html','card.json'])};
+}
+
+it.each(sameAsRest.flatMap(([scope,css]) => [[scope,'Enter',css],[scope,'its button',css]]))('sends an at-rest value chosen in %s with %s', async (scope, how, css) => {
+  const button = how !== 'Enter';
+  const {B,root,field,enter,press,message} = await scopedBoard(scope, css);
+  expect(B.redesignDiff(B.current()).changes).toEqual([]);
+  expect(field().value).toBe('rgb(255, 255, 255)');
+  const use = root.querySelector('.insp [data-use-at-rest=color]');
+  expect(use.previousElementSibling.textContent).toBe(scope+' sets blue');
+  await (button ? press(use) : enter());
+  expect(root.querySelector('.insp [data-use-at-rest=color]')).toBeNull();
+  const styles = B.redesignDiff(B.current()).changes.flatMap(c => c.styles);
+  expect(styles).toMatchObject([{property:'color',old:'rgb(255, 255, 255)',new:'rgb(255, 255, 255)'}]);
+  expect(message()).toContain('in scope color set to "rgb(255, 255, 255)", same as at rest');
+  expect(message()).toContain('existing '+scope+' rule sets "blue"');
+  expect(message()).toContain('1 changed node (1 style)');
+  B.saveCurrent(true);
+  expect(root.querySelector('.review [data-change]').textContent)
+    .toContain('color: blue in this scope now → rgb(255, 255, 255), same as at rest');
+  B.sendCheck().back();
+  B.undo();
+  expect(B.redesignDiff(B.current()).changes).toEqual([]);
+  B.redo();
+  expect(message()).toContain('same as at rest');
+});
+
+it('keeps a board override equal to its base at the matching width', async () => {
+  const {B,enter,message} = await scopedBoard('@media (min-width: 768px)','@media (min-width: 768px){.card{color:blue}}');
+  expect(B.where().breakpoint).toBe('tablet');
+  await enter();
+  expect(B.current().root.at.tablet.color).toBe(B.current().root.style.color);
+  expect(message()).toMatch(/tablet color .* → /);
+  expect(message()).toContain('existing @media (min-width: 768px) rule sets "blue"');
+});
+
+it('keeps a scoped choice that returns to the at-rest value, and one on another element', async () => {
+  const {B,w,root,choose,field,enter,message} = await scopedBoard(':hover',
+    '.card:hover{color:blue} p{color:rgb(238, 238, 238)} .card:hover p{color:blue}','<p>Text</p>');
+  for (const value of ['red','rgb(255, 255, 255)']) {
+    const ready = new Promise(resolve => root.addEventListener('board-properties-ready',resolve,{once:true}));
+    field().value = value;
+    field().dispatchEvent(new w.Event('change'));
+    await ready;
+  }
+  expect(B.redesignDiff(B.current()).changes).toHaveLength(1);
+  await choose(B.current().root.children[0].id);
+  await enter();
+  expect(B.redesignDiff(B.current()).changes).toHaveLength(2);
+  expect(message()).toContain('no :hover rule was recorded for it');
+  // The choice survives saving. Other writes of the same value do not count.
+  const doc = JSON.parse(JSON.stringify(B.current()));
+  expect(B.redesignDiff(B.normalize(doc)).changes).toHaveLength(2);
+  doc.redesign.inspectScope = 'inline';
+  expect(B.redesignDiff(B.normalize(doc)).changes).toEqual([]);
+});
+
+it.each(sameAsRest)('lists an at-rest value edited in Inspect in %s', async (scope, css) => {
+  const {w,card} = boot('<button>One</button>','.card{color:rgb(255, 255, 255)} '+css);
+  await focusInspectRows(w,['color']);
+  const se = w.__devtool_style_editor;
+  card.tabIndex = 0; // focusable, as the focus scopes need
+  se.open(card);
+  se.setScope(scope);
+  se.editProperty('color','rgb(255, 255, 255)');
+  expect(se.getChanges(card)).toMatchObject([{property:'color',scope,current:'rgb(255, 255, 255)'}]);
+});
+
 it('adds a mask stop from the shared stop bar and preserves mask settings', async () => {
   const {B,get,w} = await boardTool('mask-image','Mask','.card{mask-image:linear-gradient(black,transparent);mask-size:cover}');
   get('[data-gradient-stop-bar]').dispatchEvent(new w.MouseEvent('click',{clientX:165}));

@@ -94,7 +94,7 @@ Inspect needs a unique ID, item key, link or image source to recognize the origi
 
 ### States and widths
 
-Opened from a state such as `:hover`, the board shows the at-rest copy. Your CSS changes are sent as changes to that state only, and the at-rest rules are named as rules to leave alone. If the page already has a rule for that state, the message names it. If you change another node, the message names the element where you chose the state: hovering a card can change a child through `.card:hover .child`. Text, images, attributes and structure apply everywhere.
+Opened from a state such as `:hover`, the board shows the at-rest copy. Your CSS changes are sent as changes to that state only, and the at-rest rules are named as rules to leave alone. If the page already has a rule for that state, the message names it. To keep the at-rest value in that state, for example white text where the page turns it blue, press **Enter** in the field or choose **Use … there** beside it. The check and the message list it as the same as at rest. If you change another node, the message names the element where you chose the state: hovering a card can change a child through `.card:hover .child`. Text, images, attributes and structure apply everywhere.
 
 Opened from a minimum-width query, the board selects the matching breakpoint when it has one. Breakpoints follow the component's own width, not the window's.
 

@@ -441,7 +441,7 @@
             captureAnimation(element, n, css);
             prov.rules = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex,
               scan.unreadable || notes['unreadable selector'], names);
-            if (inspect && inspect.element === element && /(^| · ):/.test(meta.inspectScope)) {
+            if (inspect && inspect.element === element && /(^| · ):|^@/.test(meta.inspectScope)) {
               if (scan.unreadable) prov.scopeUncertainty = 'unreadable stylesheets';
               else {
                 var indices = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex, false, names, meta.inspectScope);
