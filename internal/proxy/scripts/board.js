@@ -1369,6 +1369,32 @@
       });
     });
   }
+  // uploadInto uploads a file for a board and applies the result to it. The
+  // board counts as uploading until apply returns, so a save that waits on
+  // uploadsDone sees the image in the design. apply throws when the result no
+  // longer fits, which fails the upload for anyone waiting on it.
+  function uploadInto(board, file, apply) {
+    board.uploads = (board.uploads || 0) + 1;
+    function settle(error) {
+      board.uploads--;
+      if (error) board.uploadError = error;
+      if (board.uploads) return;
+      var failed = board.uploadError, waiters = board.uploadWaiters || [];
+      board.uploadError = null;
+      board.uploadWaiters = [];
+      // After the caller's own error message, so the waiter's is the one left.
+      setTimeout(function() { waiters.forEach(function(done) { done(failed); }); }, 0);
+    }
+    return uploadImage(file).then(apply).then(function(value) { settle(null); return value; },
+      function(error) { settle(error); throw error; });
+  }
+
+  // uploadsDone resolves once no upload is pending, with the last error if
+  // one failed. Each upload is bounded by the request timeout.
+  function uploadsDone(board) {
+    if (!board.uploads) return Promise.resolve(null);
+    return new Promise(function(resolve) { (board.uploadWaiters = board.uploadWaiters || []).push(resolve); });
+  }
   function imageNode(path, alt) { return node('image', { src: path, text: alt || '', style: {} }); }
 
   function load(slug) {
@@ -2582,18 +2608,18 @@
 
   function replaceImage(board, n, files) {
     if (files.length !== 1) return toast('Drop one file to replace this image.', true);
-    if (board.uploading) return toast('Wait for the current image upload to finish.', true);
-    board.uploading = true;
-    uploadImage(files[0]).then(function(path) {
-      board.uploading = false;
+    if (board.replacing) return toast('Wait for the current image upload to finish.', true);
+    board.replacing = true;
+    uploadInto(board, files[0], function(path) {
+      board.replacing = false;
       if (ed !== board) return;
       var hit = findNode(view(), n.id);
-      if (!hit || hit.node !== n) return toast('The image changed or was removed during upload. Select it again.', true);
+      if (!hit || hit.node !== n) throw new Error('The image changed or was removed during upload. Select it again.');
       n.src = path;
       delete n.snapshotSrc;
       commit();
-    }, function(err) {
-      board.uploading = false;
+    }).catch(function(err) {
+      board.replacing = false;
       if (ed === board) toast(err.message, true);
     });
   }
@@ -3117,9 +3143,12 @@
   }
 
   function addImageFiles(files) {
+    var board = ed;
     return Promise.all(Array.prototype.map.call(files, function(f) {
-      return uploadImage(f).then(function(p) { pasteNodes([imageNode(p, (f.name || '').replace(/\.[a-z0-9]+$/i, ''))]); },
-        function(err) { toast(err.message, true); });
+      return uploadInto(board, f, function(p) {
+        // Never paste into a board opened since.
+        if (ed === board) pasteNodes([imageNode(p, (f.name || '').replace(/\.[a-z0-9]+$/i, ''))]);
+      }).catch(function(err) { if (ed === board) toast(err.message, true); });
     }));
   }
 
@@ -3245,14 +3274,14 @@
         initialTool: initial && initial.id === id && initial.tool,
         frame: frame && frame.frame,
         element: element, computed: element && getComputedStyle(element),
-        upload: function(file) {
-          if (board.uploading) return Promise.reject(new Error('Wait for the current image upload to finish.'));
-          board.uploading = true;
-          return uploadImage(file).then(function(path) {
-            board.uploading = false;
-            return path;
-          }, function(error) {
-            board.uploading = false;
+        upload: function(file, apply) {
+          if (board.replacing) return Promise.reject(new Error('Wait for the current image upload to finish.'));
+          board.replacing = true;
+          return uploadInto(board, file, function(path) {
+            board.replacing = false;
+            return apply(path);
+          }).catch(function(error) {
+            board.replacing = false;
             throw error;
           });
         },
@@ -3761,12 +3790,34 @@
     });
   }
 
+  // saveAfterUploads holds a save until the board's images are stored. Pressing
+  // again joins the same wait; Send or Share takes over from a plain Save.
+  function saveAfterUploads(board, sendToAI) {
+    toast(sendToAI ? 'Waiting for the image upload, then sending.' : 'Waiting for the image upload, then saving.');
+    if (board.waitingSave) {
+      board.waitingSave.mode = sendToAI || board.waitingSave.mode;
+      return board.waitingSave.promise;
+    }
+    var wait = board.waitingSave = { mode: sendToAI };
+    wait.promise = uploadsDone(board).then(function(failed) {
+      board.waitingSave = null;
+      if (ed !== board) return;
+      if (failed) {
+        toast((wait.mode ? 'Not sent: ' : 'Not saved: ') + failed.message, true);
+        return;
+      }
+      return saveCurrent(wait.mode);
+    });
+    return wait.promise;
+  }
+
   function saveCurrent(sendToAI) {
     if (!ed) return Promise.resolve();
-    if (ed.uploading || ed.editing) {
-      toast(ed.uploading ? 'Wait for the image upload before saving.' : 'Finish editing text before saving.', true);
+    if (ed.editing) {
+      toast('Finish editing text before saving.', true);
       return Promise.resolve();
     }
+    if (ed.uploads) return saveAfterUploads(ed, sendToAI);
     var slug = ed.slug || slugify(ed.doc.name);
     var sk = window.__devtool_sketch;
     if (sk && typeof sk.toJSON === 'function') {
@@ -3794,7 +3845,7 @@
         return request('context').then(function(ctx) { return ctx && ctx.stack || ''; }, function() { return ''; })
           .then(function(stack) {
             if (ed !== board) return res;
-            if (saved !== JSON.stringify(board.doc)) {
+            if (board.uploads || saved !== JSON.stringify(board.doc)) {
               toast('Board changed during save. Send again to include the latest edits.', true);
               return res;
             }
@@ -4184,7 +4235,7 @@
     return request('stat', { slug: board.slug }).then(function(st) {
       board.checking = false;
       if (ed !== board || !st || !st.modified || !board.modified || st.modified === board.modified) return false;
-      if (board.dirty || board.editing || board.uploading) { offerReload(board, st.modified); return true; }
+      if (board.dirty || board.editing || board.uploads) { offerReload(board, st.modified); return true; }
       return reloadFromDisk(board, st.modified, 'Reloaded: ' + board.slug + '.json changed on disk').then(function() { return true; });
     }, function() { board.checking = false; return false; });
   }

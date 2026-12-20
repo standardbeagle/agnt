@@ -14,6 +14,9 @@
   in the project but the oldest, so a session opened in a home directory could
   stop unrelated programs. It now only logs what it found, and skips `/`, the
   home directory and its parents.
+- **Saving or sending a board waits for its images.** Save, Share and Send to
+  AI could go out without an image that was still uploading. They now wait, and
+  stop with the reason if an upload fails.
 
 ## [0.18.0] - 2026-12-17
 

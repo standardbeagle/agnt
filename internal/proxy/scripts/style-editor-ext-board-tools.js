@@ -173,8 +173,8 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
       input.accept = 'image/png,image/jpeg,image/gif,image/webp';
       input.onchange = function() {
         if (!input.files.length || !kit.resolve()) return;
-        kit.upload(input.files[0]).then(function(path) {
-          if (!upload.isConnected || !kit.resolve()) return kit.warn('The selection changed during upload. Reopen the image editor.');
+        kit.upload(input.files[0],function(path) {
+          if (!upload.isConnected || !kit.resolve()) throw new Error('The selection changed during upload. Reopen the image editor.');
           var add = host.css.parseBackgroundImage('url("' + path + '")');
           save(layers.concat(add.layers));
         }).catch(function(error) { kit.warn(error.message); });
