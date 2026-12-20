@@ -283,11 +283,11 @@ func (a *familyAudit) findings(g *designlib.StateGraph) {
 			l := a.find(e.Example, designlib.NewAssignment("media.forced-colors=active", "self.keyboard-focus=on"))
 			equal, known := a.equal[[2]int{i, j}]
 			if k >= 0 && l >= 0 && g.Eligible(a.records[k]) && g.Eligible(a.records[l]) && a.records[l].Measurement.TabReachable && a.records[k].Env.Media["forced-colors"] == "active" && a.records[l].Env.Media["forced-colors"] == "active" && (!maps.Equal(b.Longhands, e.Longhands) || known && !equal) && a.same(k, l) {
-				report(designlib.Finding{Kind: "forced_colours", Message: "Base and keyboard focus can't be told apart in forced-colours mode (emulated).", Evidence: []int{i, j, k, l}, Contract: "Normal pair differs. With forced-colors active, the same pair has identical tracked longhands and no stable pixel change above 8/255."})
+				report(designlib.Finding{Kind: "forced_colours", Message: "Base and keyboard focus can't be told apart in forced-colors mode (emulated).", Evidence: []int{i, j, k, l}, Contract: "Normal pair differs. With forced-colors active, the same pair has identical tracked longhands and no stable pixel change above 8/255."})
 			}
 		case "self.pseudo.disabled=on", "self.attr.aria-disabled==true":
 			if base.Enabled && base.DisabledStyle != "" && base.DisabledStyle == m.DisabledStyle && disabledSame(b.Longhands, e.Longhands) && a.equal[[2]int{i, j}] {
-				report(designlib.Finding{Kind: "disabled_looks_enabled", Evidence: pair, Message: "Disabled looks enabled (" + state + "), possibly deliberate.", Contract: "Enabled base and disabled probe have unchanged colour, background, opacity, filter, cursor and text decoration, and no stable pixel change above 8/255."})
+				report(designlib.Finding{Kind: "disabled_looks_enabled", Evidence: pair, Message: "Disabled looks enabled (" + state + "), possibly deliberate.", Contract: "Enabled base and disabled probe have unchanged color, background, opacity, filter, cursor and text decoration, and no stable pixel change above 8/255."})
 			}
 		}
 	}
@@ -433,9 +433,9 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		if rendered == len(gr.tested) {
 			contract = fmt.Sprintf("The %s state rendered in isolation on every tested example. The selector needs %s %s, missing on every example.", state, relation, selector)
 		}
-		msg := a.contexts.describe(relation, selector)
+		msg := "This rule has never been seen working, so it may be dead CSS or an untested case. " + a.contexts.describe(relation, selector)
 		e := a.records[gr.tested[0]]
-		next := contextNext(f.variants[e.Example], e.Label, relation, selector, state)
+		next := contextNext(f.variants[e.Example], label, relation, selector)
 		if untested.Count > 0 {
 			msg += " Untested in that context · " + untested.String() + "."
 		}

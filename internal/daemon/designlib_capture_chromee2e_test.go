@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,16 +56,20 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	}
 	require.NotEmpty(t, family)
 	checkKilnKinds(t, g, false)
+	for kind, want := range map[string]string{"no_visible_focus": "src/buttons.css:4", "contrast": "src/buttons.css:6", "no_match": "src/buttons.css:14"} {
+		at := slices.IndexFunc(g.Findings[family], func(f designlib.Finding) bool { return f.Kind == kind })
+		require.Equal(t, want, g.Findings[family][at].Edit.Path(), kind)
+	}
 	scope := protocol.DirectoryFilter{Directory: f.dir}
 	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button"})
 	require.NoError(t, err)
 	require.Equal(t, "button", states["name"])
 	require.Equal(t, "No visible focus", states["findings"].([]any)[0].(map[string]any)["title"])
-	require.Contains(t, states["plan"].(map[string]any)["attainment"], "All 7 real variants")
+	require.Contains(t, states["plan"].(map[string]any)["attainment"], "7 of 7 variants")
 	require.Contains(t, states["plan"].(map[string]any)["synthetic_omitted_by_category"], "state + media")
 	require.Contains(t, states["findings"].([]any)[2].(map[string]any)["message"], "5 .card elements on 3 routes; none of the tested examples is inside one")
 	mismatch := states["findings"].([]any)[2].(map[string]any)
-	require.Contains(t, mismatch["next"], "Render the “View all batches” link-style button inside a .card element and check its hover state")
+	require.Contains(t, mismatch["next"], "meant to apply? If so, render a link-style button inside a .card in a test page or story")
 	require.NotContains(t, mismatch["next"], "unused")
 	require.Equal(t, []any{}, states["exclusive_suggestions"])
 	require.Equal(t, true, states["plan"].(map[string]any)["plan_sample_complete"])
@@ -283,7 +288,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).href`, component+" header a"), &matrixURL),
 		chromedp.Evaluate(`/\d+ states checked in isolation/.test(document.querySelector("#states").innerText) &&
 			[...document.querySelectorAll(".plan")].some(p =>
-				p.innerText.includes("All 7 real variants · 42 of 42 core checks") &&
+				p.innerText.includes("7 of 7 variants · 42 of 42 core checks") &&
 				p.innerText.includes("5,308 synthetic combinations not tested — why?") &&
 				!p.querySelector("details").open && !p.innerText.includes("Untested by category"))`, &overview))
 	assert.True(t, overview, "overview shows core checks with accounting folded")
@@ -312,7 +317,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	t.Logf("Matrix summary=%q open=%t .mx-summary=%q category rects=%d categories visible=%t",
 		accounting.Summary, accounting.Open, accounting.Headline, accounting.CategoryRects, accounting.CategoriesVisible)
 	assert.Equal(t, "5,308 synthetic combinations not tested — why?", accounting.Summary)
-	assert.Equal(t, "All 7 real variants · 42 of 42 core checks", accounting.Headline)
+	assert.Equal(t, "7 of 7 variants · 42 of 42 core checks · 3 findings", accounting.Headline)
 	assert.False(t, accounting.Open, "matrix accounting starts collapsed")
 	assert.False(t, accounting.CategoriesVisible, "categories hidden until expanded")
 	var revealed bool
@@ -327,7 +332,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
  const names=[...document.querySelectorAll("#compare td a")];
  return document.querySelector(".mx-title a").hash==="#overview" &&
  document.querySelectorAll(".mx-switch a").length===7 &&
- ["contrast 7.90:1, passes","disabled: contrast exempt"].every(text=>names.some(a=>a.title.includes(text)&&a.ariaLabel.includes(text))) &&
+ ["Contrast 7.90:1, passes","WCAG does not require contrast for disabled controls"].every(text=>names.some(a=>a.title.includes(text)&&a.ariaLabel.includes(text))) &&
  getComputedStyle(document.querySelector(".mx-shot")).clipPath.includes("inset")
  })()`, &labels))
 	assert.True(t, labels, "component navigation, measured labels and light preview crop")
@@ -358,7 +363,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	var inline bool
 	run(chromedp.Evaluate(`!document.querySelector('#records [data-status="Isolated"]') &&
 		[...document.querySelectorAll('#records .mx-tag small')].some(e=>e.textContent==="Synthetic") &&
-		[...document.querySelectorAll('#records .mx-diff')].some(e=>e.innerText.includes("color") && e.innerText.includes("→"))`, &inline))
+		[...document.querySelectorAll('#records .mx-ev-measure code, #records .mx-diff code')].some(e=>e.innerText.includes("color") && e.innerText.includes("→"))`, &inline))
 	assert.True(t, inline, "synthetic tags and inline CSS")
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, detail+" summary"), nil))
 	run(chromedp.WaitReady(detail+" details[open]", chromedp.ByQuery))
@@ -366,7 +371,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	var ordered bool
 	run(chromedp.Evaluate(`(()=>{
  const detail=document.querySelector("#records details[open] .mx-detail")
- return detail.querySelectorAll(".mx-pair figure").length===2 &&
+ return detail.closest("tr").querySelectorAll(".mx-ev-pair .mx-shot").length===2 &&
  [...detail.querySelectorAll(":scope > details > summary")].map(s=>s.innerText).join("|")==="Related examples|Reachability|Matched rules|All longhand changes|Selector and assignment" &&
  !detail.querySelector("details[open]")
  })()`, &ordered))
@@ -376,7 +381,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	shot("06-compare", "#compare")
 	var skipped bool
 	run(chromedp.Evaluate(`!document.querySelector("#compare caption").innerText.includes("opacity") && document.querySelector("#compare").innerText.includes("Focus loss check skipped") && document.querySelector("#compare .mx-controls details summary").innerText.includes(document.querySelector('.mx-card .mx-subject').innerText)`, &skipped))
-	assert.True(t, skipped, "forced colours needs a visible normal focus indicator")
+	assert.True(t, skipped, "forced colors needs a visible normal focus indicator")
 	var axis string
 	run(chromedp.Evaluate(`(()=>{
  const form=document.querySelector(".mx-controls form"), x=form.elements.x,y=form.elements.y;
@@ -405,20 +410,19 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 			return !tops.length || Math.max(...tops)-Math.min(...tops)<1;
 		};
 		return [...document.querySelectorAll('#graph .mx-pair, #compare tbody tr')].every(row=>aligned(row.querySelectorAll('.mx-frame')))
-			&& document.querySelector('#graph').innerText.includes("Keyboard focus → with forced colours")
+			&& document.querySelector('#graph').innerText.includes("Keyboard focus → with forced colors")
  && document.querySelector('#graph').innerText.includes("Already in the starting state: no visible focus")
  && document.querySelector('#graph').innerText.includes("measured pairs across all 7 variants")
  && document.querySelector('.mx-space').textContent.includes('5,308 untested synthetic combinations')
 			&& document.querySelector('.mx-categories').textContent.includes('state + media')
-			&& document.querySelectorAll('#compare .mx-marker').length===14
-			&& document.querySelector('#compare').textContent.split('Not measured: opacity below 1').length===2
+			&& document.querySelectorAll('#compare [data-outcome="exempt"]').length===14
 			&& document.querySelector('#matrix>header').getBoundingClientRect().top===0
 			&& document.querySelector('#graph article[data-severity="High"]') && document.querySelector("#graph .mx-counts").textContent.includes("forced-colors")
 			&& !document.querySelector('#matrix .mx-highlights')
-            && document.querySelector('#compare').textContent.includes("Review · Not tested inside .card")
+            && document.querySelector('#compare').textContent.includes("Not tested inside .card")
             && document.querySelector('#compare .mx-grid-title h2').textContent.startsWith("Matrix");
 	})()`, &aligned))
-	assert.True(t, aligned, "aligned previews, practical coverage and contrast markers")
+	assert.True(t, aligned, "aligned previews, practical coverage and outcome labels")
 
 	selectTab("#matrix")
 	run(chromedp.EmulateViewport(390, 900))
@@ -446,7 +450,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 			chromedp.Evaluate(`document.documentElement.scrollWidth <= innerWidth &&
       document.querySelector("#compare caption").getBoundingClientRect().height < 72 &&
       getComputedStyle(document.querySelector("#compare .mx-shot")).clipPath.includes("inset") &&
-      [...document.querySelectorAll("#compare .mx-frame")].every(e=>getComputedStyle(e).backgroundImage==="none" && getComputedStyle(e).backgroundColor==="rgb(255, 255, 255)") &&
+      [...document.querySelectorAll("#compare .mx-frame")].every(e=>getComputedStyle(e).backgroundImage==="none" && getComputedStyle(e).backgroundColor!=="rgb(255, 255, 255)") &&
       document.querySelector("#compare tbody").getBoundingClientRect().top < 440 &&
       matchMedia("(prefers-color-scheme: dark)").matches`, &fits),
 			chromedp.Evaluate(`(()=>{

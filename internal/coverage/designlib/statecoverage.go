@@ -17,7 +17,7 @@ type PairCoverage struct {
 	Total   int `json:"total"`
 }
 
-const PlanPriority = "Real variants first (base, keyboard focus, hover, applicable disabled states and forced colours), then forced-colour focus, CSS witnesses, model tuples and pairwise combinations."
+const PlanPriority = "Real variants first (base, keyboard focus, hover, applicable disabled states and forced colors), then forced-color focus, CSS witnesses, model tuples and pairwise combinations."
 
 // StateCoverage is absent on pre-planner graphs.
 type StateCoverage struct {
@@ -413,14 +413,7 @@ func coreSummary(component Component, n *StateCounts, records []Evidence) string
 			}
 		}
 	}
-	label := fmt.Sprintf("%d of %d real %s", variants, total, plural(total, "variant", "variants"))
-	if variants == total && total > 0 {
-		label = fmt.Sprintf("All %d real variants", total)
-		if total == 1 {
-			label = "One real variant"
-		}
-	}
-	return fmt.Sprintf("%s · %d of %d core %s", label, measured, planned, plural(planned, "check", "checks"))
+	return fmt.Sprintf("%d of %d %s · %d of %d core %s", variants, total, plural(total, "variant", "variants"), measured, planned, plural(planned, "check", "checks"))
 }
 
 const SpaceExplanation = "Some combinations may never appear in your app. The count includes every allowed mix of classes, states and media conditions for each example."

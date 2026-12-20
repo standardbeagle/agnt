@@ -208,6 +208,7 @@ func Diff(base, e Evidence) map[string]Change {
 	}
 	return changes
 }
+
 func Bases(records []Evidence) map[ExampleIdentity]Evidence {
 	out := map[ExampleIdentity]Evidence{}
 	for _, e := range records {
@@ -296,7 +297,14 @@ func (f Finding) Location() string     { return location(f.Source, f.Line) }
 // Where pairs the served location with the source to edit, or the reason
 // there is no source line. A served line is never a source line.
 func (r MatchedRule) Where() Where { return where(r.Edit, r.SourceFile, r.Line) }
-func (f Finding) Where() Where     { return where(f.Edit, f.Source, f.Line) }
+func (f Finding) Where() Where {
+	w := where(f.Edit, f.Source, f.Line)
+	if f.Kind == "no_match" {
+		// The finding is about the whole rule, so "(rule)" adds nothing.
+		w.Edit = f.Edit.Path()
+	}
+	return w
+}
 
 // A declaration without its own verified line points at its rule's.
 func (d Declaration) Where(r MatchedRule) Where {
@@ -599,10 +607,17 @@ func EvidenceIDs(records []Evidence, indices []int) []string {
 	return ids
 }
 
-// CompactDiff groups only equivalent changes. The complete longhands
-// remain available for attribution and full-detail measurements.
+// CompactDiff groups only equivalent changes and hides forced-colors browser
+// noise (font-variant-emoji). The complete longhands remain in Diff and
+// full-detail measurements.
 func CompactDiff(base, e Evidence) map[string]Change {
 	changes := Diff(base, e)
+	if changes == nil {
+		return nil
+	}
+	if forcedColorsActive(base) || forcedColorsActive(e) {
+		delete(changes, "font-variant-emoji")
+	}
 	for _, part := range []string{"color", "width", "style"} {
 		var keys []string
 		for _, side := range []string{"top", "right", "bottom", "left", "inline-start", "inline-end", "block-start", "block-end"} {
@@ -626,6 +641,10 @@ func CompactDiff(base, e Evidence) map[string]Change {
 		changes["border-"+part] = change
 	}
 	return changes
+}
+
+func forcedColorsActive(e Evidence) bool {
+	return e.Env.Media["forced-colors"] == "active" || e.Assignment.Value("media.forced-colors") == "active"
 }
 
 func ValidateFindingFilters(kind, severity string) error {

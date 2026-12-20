@@ -373,7 +373,7 @@ func TestDesignMD_FrontMatterAndSections(t *testing.T) {
 		"colors:\n", "  \"primary\": \"#2563eb\"", "typography:\n", "fontFamily: \"Inter\"", "Observed corner radii", "Observed spacing",
 		"components:\n", "backgroundColor: \"{colors.primary}\"", "rounded: \"",
 		"## Overview", "## Colors", "## Typography", "## Layout", "## Shapes", "## Components", "## Do's and Don'ts",
-		"Don't (colour, high): #2463eb is a near-duplicate", GeneratedMarker,
+		"Don't (color, high): #2463eb is a near-duplicate", GeneratedMarker,
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("DESIGN.md lacks %q", want)

@@ -23,7 +23,6 @@ type matrixView struct {
 	Form                                  url.Values
 	ExtraOnly                             bool
 	Plan                                  PlanOverview
-	HasOpacity                            bool
 	FocusSkipped                          map[ExampleIdentity]bool
 	IssueRows                             map[int]Finding
 	CompareURL                            string
@@ -44,12 +43,20 @@ type matrixView struct {
 	Filters                               [4][]matrixLink
 	CompareSelected                       string
 	Suggestions                           []string
-	Rows                                  []matrixRow
+	FindingGroups                         []evidenceGroup
+	OtherRows                             []matrixRow
+	EvidenceTotal                         int
+	EvidenceOverlap                       int
 
 	Grid        []matrixLine
 	GridHeaders []string
 	GridTitle   string
 	IssueFilter matrixLink
+}
+
+type evidenceGroup struct {
+	Finding matrixFinding
+	Rows    []matrixRow
 }
 
 type matrixLink struct {
@@ -62,18 +69,23 @@ type matrixLink struct {
 type matrixRow struct {
 	Findings []matrixFinding
 	ID       string
+	AnchorID string
 	Evidence
 	Status, Reason, Variant string
 	Preview, Base           matrixCell
 	Group                   string
 	ShotURL, Label          string
+	Measurement             string
 	Diff                    []string
+	FullDiff                []string
 	Tags                    []axisTag
 }
 
 type transition struct {
 	Condition     string
 	Before, After matrixCell
+	NewIssue      bool
+	Measurement   string
 	Diff          []string
 }
 
@@ -87,7 +99,12 @@ type matrixCell struct {
 	ShotURL, Status, Href, Label, ID string
 	Number                           int
 	Issue                            bool
+	FindingID                        string
 	Severity, Warning, Missing, Note string
+	Outcome                          string
+	OutcomeLabel                     string
+	OutcomeTitle                     string
+	AriaOutcome                      string
 }
 
 func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]byte, error) {
@@ -218,51 +235,97 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 			baseCells[e.Example] = view.Cell(i)
 		}
 	}
-	for index, record := range records {
+	matchesFilter := func(index int, record Evidence) bool {
 		if view.ExtraOnly && extraKind(record) == "" {
-			continue
+			return false
 		}
 		if filter == "findings" {
 			if _, ok := view.IssueRows[index]; !ok {
-				continue
+				return false
 			}
 		}
 		if selectedID != "" && record.Assignment.Value(selectedID) != selectedValue {
-			continue
+			return false
 		}
-		row := matrixRow{Base: baseCells[record.Example], Variant: component.VariantName(record), Preview: view.Cell(index), ID: record.StableID(), Evidence: record, Label: matrixState(record.Assignment), ShotURL: shotURL(record)}
+		return true
+	}
+	makeRow := func(index int, record Evidence) matrixRow {
+		base := bases[record.Example]
+		row := matrixRow{
+			Base:     baseCells[record.Example],
+			Variant:  component.VariantName(record),
+			Preview:  view.Cell(index),
+			ID:       record.StableID(),
+			Evidence: record,
+			Label:    matrixState(record.Assignment),
+			ShotURL:  shotURL(record),
+		}
 		if view.ExtraOnly {
 			row.Group = extraKind(record)
 		}
-		for _, finding := range view.Findings {
-			if slices.Contains(finding.Evidence, index) {
-				finding.Baseline = !slices.Contains(finding.targets(records), index)
-				row.Findings = append(row.Findings, finding)
-			}
-		}
-		view.HasOpacity = view.HasOpacity || row.Preview.Missing == "opacity below 1"
 		row.Tags = axisTags(record.Assignment, record.Origin == "rendered")
 		row.Status, row.Reason = renderLabel(record)
-		row.Diff = styleChanges(bases[record.Example], record)
-		view.Rows = append(view.Rows, row)
+		row.Diff = styleChanges(base, record)
+		row.FullDiff = fullStyleChanges(base, record)
+		return row
 	}
-	slices.SortStableFunc(view.Rows, func(a, b matrixRow) int {
+	// Group evidence by finding first, pairing base and state side by side
+	// without repeating base as its own row inside finding groups.
+	inFindingGroup := map[int]bool{}
+	for _, finding := range view.Findings {
+		var groupRows []matrixRow
+		for _, index := range finding.targets(records) {
+			record := records[index]
+			if !matchesFilter(index, record) {
+				continue
+			}
+			row := makeRow(index, record)
+			if !inFindingGroup[index] {
+				row.AnchorID = row.ID
+				inFindingGroup[index] = true
+			} else {
+				view.EvidenceOverlap++
+			}
+			base := bases[record.Example]
+			// Use the finding's partner baseline when one exists for this example.
+			for _, ref := range finding.Evidence {
+				cand := records[ref]
+				if cand.Example == record.Example && !slices.Equal(cand.Assignment, record.Assignment) && len(cand.Assignment) < len(record.Assignment) && len(cand.Assignment) > len(base.Assignment) {
+					base = cand
+				}
+			}
+			row.Measurement = finding.PairMeasurement(base, record)
+			row.Findings = []matrixFinding{finding}
+			groupRows = append(groupRows, row)
+		}
+		if len(groupRows) == 0 {
+			continue
+		}
+		slices.SortStableFunc(groupRows, func(a, b matrixRow) int {
+			return order[a.Example.BaseFP] - order[b.Example.BaseFP]
+		})
+		view.FindingGroups = append(view.FindingGroups, evidenceGroup{Finding: finding, Rows: groupRows})
+	}
+	for index, record := range records {
+		if inFindingGroup[index] || !matchesFilter(index, record) {
+			continue
+		}
+		row := makeRow(index, record)
+		row.AnchorID = row.ID
+		view.OtherRows = append(view.OtherRows, row)
+	}
+	slices.SortStableFunc(view.OtherRows, func(a, b matrixRow) int {
 		if a.Group != b.Group {
 			return strings.Compare(a.Group, b.Group)
 		}
-		if len(a.Findings) == 0 && len(b.Findings) != 0 {
-			return 1
-		}
-		if len(b.Findings) == 0 && len(a.Findings) != 0 {
-			return -1
-		}
 		return order[a.Example.BaseFP] - order[b.Example.BaseFP]
 	})
-	for i := len(view.Rows) - 1; i > 0; i-- {
-		if view.Rows[i].Group == view.Rows[i-1].Group {
-			view.Rows[i].Group = ""
+	for i := len(view.OtherRows) - 1; i > 0; i-- {
+		if view.OtherRows[i].Group == view.OtherRows[i-1].Group {
+			view.OtherRows[i].Group = ""
 		}
 	}
+	view.EvidenceTotal = len(inFindingGroup) + len(view.OtherRows)
 	view.graph(component, dims, edges, query)
 	view.DefaultGrid = !query.Has("x") && !query.Has("y") || len(dims) < 2
 	if view.DefaultGrid {
@@ -404,22 +467,39 @@ func (view *matrixView) compare(horizontal, vertical Dimension, records []Eviden
 
 // Prefer an actual CSS change over the derived contrast measurement.
 func (row matrixRow) InlineDiff() string {
-	lines := row.Diff
+	return strings.Join(withoutContrast(row.Diff), " · ")
+}
+
+// withoutContrast drops the ratio line where the measurement is already shown.
+func withoutContrast(lines []string) []string {
 	if len(lines) > 0 && strings.HasPrefix(lines[0], "Text contrast ") {
-		lines = lines[1:]
+		return lines[1:]
 	}
-	return strings.Join(lines, " · ")
+	return lines
 }
 
 func styleChanges(base, e Evidence) []string {
-	diff := CompactDiff(base, e)
+	return formatDiffLines(base, e, CompactDiff(base, e))
+}
+
+func fullStyleChanges(base, e Evidence) []string {
+	return formatDiffLines(base, e, Diff(base, e))
+}
+
+func formatDiffLines(base, e Evidence, diff map[string]Change) []string {
 	if diff == nil {
 		return nil
 	}
-	if len(diff) == 0 {
-		return []string{"No tracked changes"}
-	}
 	var lines []string
+	if x, y := base.Measurement, e.Measurement; x != nil && y != nil && x.Ratio > 0 && y.Ratio > 0 && x.Ratio != y.Ratio {
+		lines = append(lines, fmt.Sprintf("Text contrast   %.2f:1 → %.2f:1", x.Ratio, y.Ratio))
+	}
+	if len(diff) == 0 {
+		if len(lines) == 0 {
+			return []string{"No tracked changes"}
+		}
+		return lines
+	}
 	keys := slices.Sorted(maps.Keys(diff))
 	rank := func(k string) int {
 		switch k {
@@ -433,9 +513,6 @@ func styleChanges(base, e Evidence) []string {
 		return 3
 	}
 	slices.SortStableFunc(keys, func(a, b string) int { return rank(a) - rank(b) })
-	if x, y := base.Measurement, e.Measurement; x != nil && y != nil && x.Ratio > 0 && y.Ratio > 0 && x.Ratio != y.Ratio {
-		lines = append(lines, fmt.Sprintf("Text contrast   %.2f:1 → %.2f:1", x.Ratio, y.Ratio))
-	}
 	for _, k := range keys {
 		lines = append(lines, fmt.Sprintf("%s   %s → %s", k, displayColors(diff[k].Before), displayColors(diff[k].After)))
 	}
@@ -461,19 +538,21 @@ func renderLabel(e Evidence) (string, string) {
 func (v *matrixView) Cell(i int) matrixCell {
 	e := v.Frames[i]
 	status, reason := renderLabel(e)
+	fullStatus := status
 	if reason != "" {
-		status += ": " + reason
+		fullStatus += ": " + reason
 	}
 	if e.Shot == "" && e.Measured() {
-		status += " · screenshot not saved"
+		fullStatus += " · screenshot not saved"
 	}
-	c := matrixCell{Number: i + 1, Status: status, Label: matrixState(e.Assignment), ShotURL: shotURL(e), ID: e.StableID(), Href: fmt.Sprintf("?matrix=%s#%s", v.Family, e.StableID())}
+	c := matrixCell{Number: i + 1, Status: fullStatus, Label: matrixState(e.Assignment), ShotURL: shotURL(e), ID: e.StableID(), Href: fmt.Sprintf("?matrix=%s#%s", v.Family, e.StableID())}
+	isDisabled := e.Assignment.Value("self.pseudo.disabled") == "on" || e.Assignment.Value("self.attr.aria-disabled") == "=true"
 	if m := e.Measurement; m != nil {
 		if m.Ratio == 0 {
 			c.Missing = m.ContrastReason
 		}
 		switch {
-		case e.Assignment.Value("self.pseudo.disabled") == "on" || e.Assignment.Value("self.attr.aria-disabled") == "=true":
+		case isDisabled:
 			c.Detail = "disabled: contrast exempt"
 		case m.Ratio > 0:
 			c.Detail = fmt.Sprintf("contrast %.2f:1", m.Ratio)
@@ -489,10 +568,11 @@ func (v *matrixView) Cell(i int) matrixCell {
 		}
 	}
 	if len(e.Assignment) == 2 && e.Assignment.Value("media.forced-colors") == "active" && e.Assignment.Value("self.keyboard-focus") == "on" && v.FocusSkipped[e.Example] && e.Measured() {
-		c.Note = "Focus loss check skipped. No visible focus detected in normal colours."
+		c.Note = "Focus loss check skipped. No visible focus detected in normal colors."
 	}
 	if f, ok := v.IssueRows[i]; ok {
 		c.Issue = true
+		c.FindingID = f.ID
 		c.Severity = "Review"
 		if f.Severity == "high" {
 			c.Severity = "High"
@@ -510,17 +590,65 @@ func (v *matrixView) Cell(i int) matrixCell {
 				c.Warning = "Not tested " + context
 			}
 		}
+		c.Outcome = "finding"
+		c.OutcomeLabel = c.Warning
+		c.OutcomeTitle = c.Severity + " finding: " + c.Warning
+		c.AriaOutcome = c.Severity + " finding · " + c.Warning
+		return c
 	}
-	return c
-}
-
-func (v *matrixView) GridHasOpacity() bool {
-	for _, row := range v.Grid {
-		if slices.ContainsFunc(row.Cells, func(c matrixCell) bool { return c.Missing == "opacity below 1" }) {
-			return true
+	if strings.HasPrefix(e.Render, "not_rendered: ") && e.Origin != "captured" {
+		c.Outcome = "not_rendered"
+		c.OutcomeLabel = "Not rendered"
+		if reason != "" {
+			short := reason
+			if r := []rune(short); len(r) > 36 {
+				short = string(r[:36]) + "…"
+			}
+			c.OutcomeLabel = "Not rendered · " + short
+			c.OutcomeTitle = "Not rendered: " + reason
+			c.AriaOutcome = "Not rendered · " + reason
+		} else {
+			c.OutcomeTitle = "Not rendered"
+			c.AriaOutcome = "Not rendered"
 		}
+		return c
 	}
-	return false
+	if isDisabled {
+		c.Outcome = "exempt"
+		c.OutcomeLabel = "Exempt"
+		c.OutcomeTitle = "Exempt: WCAG does not require contrast for disabled controls"
+		c.AriaOutcome = "Exempt · WCAG does not require contrast for disabled controls"
+		return c
+	}
+	if m := e.Measurement; m != nil && m.Ratio > 0 {
+		ratio := fmt.Sprintf("%.2f:1", m.Ratio)
+		c.Outcome = "measured"
+		c.OutcomeLabel = ratio
+		c.OutcomeTitle = "Contrast " + ratio
+		c.AriaOutcome = "Contrast " + ratio
+		if m.Threshold > 0 {
+			verdict := fmt.Sprintf("below the %.2f:1 minimum", m.Threshold)
+			if m.Ratio >= m.Threshold {
+				verdict = "passes"
+			}
+			c.OutcomeTitle += ", " + verdict
+			c.AriaOutcome += ", " + verdict
+		}
+		return c
+	}
+	c.Outcome = "not_measured"
+	why := "measurement unavailable"
+	if e.Measurement != nil && e.Measurement.ContrastReason != "" {
+		why = e.Measurement.ContrastReason
+	} else if e.Origin == "captured" {
+		why = "captured from page crawl"
+	} else if reason != "" {
+		why = reason
+	}
+	c.OutcomeLabel = "Not measured"
+	c.OutcomeTitle = "Not measured: " + why
+	c.AriaOutcome = "Not measured · " + why
+	return c
 }
 
 func (v *matrixView) variants(component Component) {
@@ -619,7 +747,7 @@ func (v *matrixView) filterGrid(only bool) {
 func (v *matrixView) graph(component Component, dimensions []Dimension, edges []Edge, q url.Values) {
 	records := v.Frames
 	// Stored edges are restricted to identical environments. For display
-	// also pair measured examples that differ only in forced colours.
+	// also pair measured examples that differ only in forced colors.
 	edges = withForcedColors(records, edges)
 	if len(edges) == 0 {
 		return
@@ -683,21 +811,33 @@ func (v *matrixView) graph(component Component, dimensions []Dimension, edges []
 			if left.Example == selected {
 				before, after := matrixState(left.Assignment), matrixState(right.Assignment)
 				if d.ID == "media.forced-colors" && to == "active" {
-					after = "with forced colours"
+					after = "with forced colors"
 				}
 				start := []rune(before)
 				if len(start) > 0 {
 					start[0] = unicode.ToUpper(start[0])
 				}
 				condition := string(start) + " → " + after
-				v.Transitions = append(v.Transitions, transition{Condition: condition, Before: v.Cell(edge.From), After: v.Cell(edge.To), Diff: styleChanges(left, right)})
+				beforeCell, afterCell := v.Cell(edge.From), v.Cell(edge.To)
+				newIssue := afterCell.Issue && (!beforeCell.Issue || afterCell.FindingID != beforeCell.FindingID)
+				measurement := ""
+				if newIssue {
+					if f, ok := v.IssueRows[edge.To]; ok {
+						measurement = f.PairMeasurement(left, right)
+					}
+				}
+				diff := styleChanges(left, right)
+				if measurement != "" {
+					diff = withoutContrast(diff)
+				}
+				v.Transitions = append(v.Transitions, transition{Condition: condition, Before: beforeCell, After: afterCell, NewIssue: newIssue, Measurement: measurement, Diff: diff})
 			}
 			break
 		}
 	}
 	slices.SortStableFunc(v.Transitions, func(a, b transition) int {
-		if a.After.Issue != b.After.Issue {
-			if a.After.Issue {
+		if a.NewIssue != b.NewIssue {
+			if a.NewIssue {
 				return -1
 			}
 			return 1

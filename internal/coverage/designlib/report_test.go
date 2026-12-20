@@ -66,10 +66,9 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 	require.Contains(t, string(html), "112.7 × 30.0")
 	require.Contains(t, string(html), "main.css:37")
 	require.Contains(t, string(html), `class="mx-issue" data-severity="High"`)
-	require.Contains(t, string(html), "High · No visible focus")
-	require.Contains(t, string(html), "Baseline for No visible keyboard focus")
-	require.GreaterOrEqual(t, strings.Count(string(html), "no change detected around the control; a scripted or distant indicator is possible"), 8)
-	require.Contains(t, doc, "**No visible keyboard focus** · "+code("Save (/)")+" · keyboard focus · No outline or visible change → Visible keyboard focus required")
+	require.Contains(t, string(html), "High finding: No visible focus")
+	require.GreaterOrEqual(t, strings.Count(string(html), "no change detected around the control; a scripted or distant indicator is possible"), 4)
+	require.Contains(t, doc, "**No visible keyboard focus** · "+code("Save (/)")+" · keyboard focus · Keyboard focus identical to base · Expected a visible change")
 	require.Contains(t, doc, `design_library {action: "states", finding: "`+f.ID+`", detail: "full"}`)
 	require.NotContains(t, string(html), "Finding · #")
 	require.Contains(t, string(html), `?matrix=01234567#`+graph.Evidence[3].StableID())
@@ -308,7 +307,7 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
 	require.NoError(t, err)
 	doc := string(html)
-	for _, s := range []string{"One real variant · 1 of 1 core check", "1 high · 0 review", `<details class="mx-accounting"><summary>How we counted</summary>`, "9 modelled states", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
+	for _, s := range []string{"1 of 1 variant · 1 of 1 core check", "1 high · 0 review", `<details class="mx-accounting"><summary>How we counted</summary>`, "9 modelled states", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
 		_, rest, ok := strings.Cut(doc, s)
 		require.True(t, ok, s)
 		doc = rest
@@ -362,7 +361,7 @@ func TestDesignTokenCountsAndWarnings(t *testing.T) {
 	g.Findings[id] = g.Findings[id][1:]
 	html, err = renderLibrary(s, "Demo", "nonce", buildMatrix(c, StatesSummary{}, g, nil))
 	require.NoError(t, err)
-	for _, want := range []string{`data-severity="Review"`, "Review · Rule not tested in its context", "Skip to evidence", "mx-mobile-heading", "@media(forced-colors:active)"} {
+	for _, want := range []string{`data-severity="Review"`, "Review finding: Rule not tested in its context", "Skip to evidence", "mx-mobile-heading", "@media(forced-colors:active)"} {
 		require.Contains(t, string(html), want)
 	}
 }

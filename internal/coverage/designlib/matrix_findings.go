@@ -32,6 +32,7 @@ type matrixFinding struct {
 	Finding
 	Links                        []matrixLink
 	Severity, Title, Description string
+	Measurement                  string
 	State, Selector              string
 	Primary                      matrixLink
 	BaseCell, StateCell          matrixCell
@@ -81,18 +82,25 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 	if f.Kind == "rule_no_effect" && len(f.Evidence) >= 2 {
 		selected, card.Primary = f.Evidence[1], card.Links[1]
 	}
-	var m *StateMeasurement
+	var base, selectedRec Evidence
 	if selected >= 0 {
 		e := records[selected]
-		base := bases[e.Example]
-		m = e.Measurement
+		selectedRec = e
+		base = bases[e.Example]
+		// For a contrast finding with a synthetic partner, pair against the partner.
+		for _, idx := range f.Evidence {
+			cand := records[idx]
+			if cand.Example == e.Example && !slices.Equal(cand.Assignment, e.Assignment) && len(cand.Assignment) < len(e.Assignment) && len(cand.Assignment) > len(base.Assignment) {
+				base = cand
+			}
+		}
 		card.Subject = component.VariantName(e)
 		if e.Label != "" {
 			card.Subject += " · " + e.Label
 		}
 		card.BaseCell = matrixCell{Number: slices.IndexFunc(records, func(row Evidence) bool {
 			return row.Example == e.Example && row.Origin == "rendered" && len(row.Assignment) == 0
-		}) + 1, ShotURL: shotURL(base), Label: "Base"}
+		}) + 1, ShotURL: shotURL(bases[e.Example]), Label: "Base"}
 		card.StateCell = matrixCell{Number: selected + 1, ShotURL: shotURL(e), Label: matrixState(e.Assignment)}
 		card.State = matrixState(e.Assignment)
 		// Newly matched selectors are evidence, not proof of cascade order.
@@ -105,20 +113,24 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 			}
 			card.Selector = strings.Join(rules, ", ")
 		}
+		card.Measurement = f.PairMeasurement(base, selectedRec)
+	} else {
+		card.Measurement = f.MeasurementLine(records)
 	}
 	switch f.Kind {
 	case "contrast":
 		card.Severity, card.Title = "High", "Text contrast falls below the minimum"
-		if m != nil {
-			card.Description = fmt.Sprintf("%.2f:1 vs %.2f:1 required for this text.", m.Ratio, m.Threshold)
-		}
+		card.Description = ""
 	case "no_visible_focus":
 		card.Severity, card.Title = "High", "No visible keyboard focus"
 		card.Description = "No change was visible around the control. Check for a scripted indicator or one outside the preview."
 	case "no_match":
 		card.Title = ContextFindingTitle
+		if !strings.Contains(card.Description, "dead CSS") {
+			card.Description = "This rule has never been seen working, so it may be dead CSS or an untested case. " + card.Description
+		}
 	case "forced_colours":
-		card.Severity, card.Title = "High", "Focus disappears in forced colours"
+		card.Severity, card.Title = "High", "Focus disappears in forced colors"
 	case "disabled_looks_enabled":
 		card.Title = "Disabled control looks enabled"
 	case "target_size":
@@ -137,11 +149,11 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 
 type findingHighlight struct {
 	Finding
-	Title, FamilyName, Card, Evidence string
+	Title, FamilyName, Measurement, Card, Evidence string
 }
 
 func highlight(c Component, f matrixFinding) findingHighlight {
-	return findingHighlight{Finding: f.Finding, Title: f.Title, FamilyName: c.Name, Card: "?matrix=" + c.Family + "#finding-" + f.ID, Evidence: f.Primary.Href}
+	return findingHighlight{Finding: f.Finding, Title: f.Title, FamilyName: c.Name, Measurement: f.Measurement, Card: "?matrix=" + c.Family + "#finding-" + f.ID, Evidence: f.Primary.Href}
 }
 func topFindings(list []findingHighlight) []findingHighlight {
 	slices.SortStableFunc(list, func(a, b findingHighlight) int { return strings.Compare(a.Severity, b.Severity) })

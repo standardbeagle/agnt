@@ -225,6 +225,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	type findingRow struct {
 		Title string `json:"title,omitempty"`
 		designlib.Finding
+		Measurement string   `json:"measurement,omitempty"`
 		Family      string   `json:"family"`
 		FamilyName  string   `json:"family_name"`
 		Evidence    []int    `json:"evidence,omitempty"`
@@ -307,7 +308,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 				if f.Kind == "no_match" || f.Kind == "no_visible_focus" {
 					title = f.ShortLabel()
 				}
-				findings = append(findings, findingRow{Title: title, Finding: f, Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
+				findings = append(findings, findingRow{Title: title, Finding: f, Measurement: f.MeasurementLine(rows), Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
 				row := &findings[len(findings)-1]
 				row.Edit, row.EditUnavailable = f.Edit.Fields()
 			}
@@ -427,6 +428,12 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows := []map[string]any{}
 		for _, f := range findings[start:end] {
 			row := map[string]any{"id": f.ID, "family": f.Family, "family_name": f.FamilyName, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
+			if f.BaseMeasured != "" {
+				row["base_measured"] = f.BaseMeasured
+			}
+			if f.Measurement != "" {
+				row["measurement"] = f.Measurement
+			}
 			if f.Kind == "no_match" {
 				row["message"] = f.Message
 			}
@@ -547,7 +554,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows := []map[string]any{}
 		for _, r := range records[start:end] {
 			e := r.Evidence
-			row := map[string]any{"id": r.ID, "family": e.Example.Family, "family_name": r.FamilyName, "variant": components[e.Example.Family].VariantName(e), "example": e.Name(), "selector": e.Example.Selector, "state": e.Assignment, "status": r.Status}
+			row := map[string]any{"id": r.ID, "family": e.Example.Family, "family_name": r.FamilyName, "variant": components[e.Example.Family].VariantName(e), "example": e.Name(), "selector": compactSelector(e.Example.Selector), "state": e.Assignment, "status": r.Status}
 			if r.Role != "" {
 				row["role"] = r.Role
 			}
@@ -558,7 +565,11 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 				row["reason"] = r.Reason
 			}
 			if diff := designlib.CompactDiff(bases[e.Example], e); diff != nil {
-				row["diff"] = diff
+				hexDiff := make(map[string]designlib.Change, len(diff))
+				for k, ch := range diff {
+					hexDiff[k] = designlib.Change{Before: designlib.DisplayColors(ch.Before), After: designlib.DisplayColors(ch.After)}
+				}
+				row["diff"] = hexDiff
 			} else {
 				reason := "base measurement unavailable"
 				if e.Origin == "captured" {
@@ -609,6 +620,13 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	result["edges"] = edges[start:end]
 	result["observation_limits"] = designlib.ObservationLimits
 	return result, nil
+}
+
+func compactSelector(sel string) string {
+	if tail, ok := strings.CutPrefix(sel, "html > body > "); ok && tail != "" {
+		return tail
+	}
+	return sel
 }
 
 // Keep persisted decimal strings backward compatible. IPC decodes generic

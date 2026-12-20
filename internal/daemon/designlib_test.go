@@ -100,7 +100,7 @@ func TestDesignLib_ExportWritesDesignMDAndKeepsAHandWrittenOne(t *testing.T) {
 	md, err := os.ReadFile(filepath.Join(dir, "DESIGN.md"))
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(string(md), "---\nversion: alpha\n"))
-	assert.Contains(t, string(md), "Don't (colour, high): #2463eb")
+	assert.Contains(t, string(md), "Don't (color, high): #2463eb")
 
 	// Re-exporting refreshes agnt's own file; a hand-written one is kept.
 	_, err = c.DesignLibrary("EXPORT", scope, nil)

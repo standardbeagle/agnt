@@ -303,7 +303,7 @@ func DesignMD(s *Summary, name string) []byte {
 		exported += len(c.Variants)
 	}
 	fmt.Fprintf(&b, "agnt observed %d %s with %d visual %s on %d %s. The YAML includes %d repeated %s from %d of %d %s. It excludes links, one-off variants and suspected drift.\n\n", len(s.Components), plural(len(s.Components), "component", "components"), observed, plural(observed, "variant", "variants"), s.Pages, plural(s.Pages, "page", "pages"), exported, plural(exported, "variant", "variants"), len(comps), len(s.Components), plural(len(s.Components), "component", "components"))
-	fmt.Fprintf(&b, "The YAML includes %d %s and %d text %s. ", len(colors), plural(len(colors), "colour", "colours"), len(styles), plural(len(styles), "style", "styles"))
+	fmt.Fprintf(&b, "The YAML includes %d %s and %d text %s. ", len(colors), plural(len(colors), "color", "colors"), len(styles), plural(len(styles), "style", "styles"))
 	scaleNote := func(label string, values, steps []Token) {
 		if len(steps) > 0 {
 			fmt.Fprintf(&b, "The %s scale has %d steps. ", label, len(steps))
@@ -338,7 +338,7 @@ func DesignMD(s *Summary, name string) []byte {
 		fmt.Fprintf(&b, "%d values are off-system. ", len(s.Outliers))
 	}
 	b.WriteString("Token names come from the site's own CSS custom properties where one holds the value; the rest are named by role and scale.\n\n")
-	fmt.Fprintf(&b, "- Colours · %s\n- Spacing · %d observed %s\n", s.ColorTokens(), len(s.Spacing), plural(len(s.Spacing), "value", "values"))
+	fmt.Fprintf(&b, "- Colors · %s\n- Spacing · %d observed %s\n", s.ColorTokens(), len(s.Spacing), plural(len(s.Spacing), "value", "values"))
 	b.WriteString("- ")
 	scaleNote("spacing", s.Spacing, spacing)
 	b.WriteString("\n- ")
@@ -460,7 +460,7 @@ func DesignMD(s *Summary, name string) []byte {
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d |\n", strings.ReplaceAll(code(c.Name), "|", "\\|"), mdFinding(p.Core), mdFinding(p.Omissions), p.Model, len(s.Graph.Findings[c.Family]))
 		}
-		fmt.Fprintf(&b, "\n%s Core checks cover rest, hover, keyboard focus, applicable disabled states and forced colours. Omitted checks were outside the plan. A dash means the count is unavailable.\n\n", SpaceExplanation)
+		fmt.Fprintf(&b, "\n%s Core checks cover rest, hover, keyboard focus, applicable disabled states and forced colors. Omitted checks were outside the plan. A dash means the count is unavailable.\n\n", SpaceExplanation)
 		for _, c := range s.Components {
 			p := plans[c.Family]
 			if p.SpaceChange != "" {
@@ -546,27 +546,27 @@ func DesignMD(s *Summary, name string) []byte {
 					} else if f.Source != "" {
 						fmt.Fprintf(&b, " in %s", code(f.Location()))
 					}
+					records, _ := s.Graph.FamilyEvidence(c.Family)
+					card := describeFinding(f, records, Bases(records), c)
+					if card.Measurement != "" && f.Kind != "no_match" {
+						fmt.Fprintf(&b, " (%s)", md(card.Measurement))
+					}
 					if f.Affected.Count > 0 {
 						fmt.Fprintf(&b, " · %s", code(f.Affected.String()))
 					}
 					if f.Next != "" {
 						fmt.Fprintf(&b, ". %s", mdFinding(f.Next))
 					}
-					records, _ := s.Graph.FamilyEvidence(c.Family)
 					base, states, _ := f.References(records)
 					fmt.Fprintf(&b, " · %d %s\n", len(f.Evidence), plural(len(f.Evidence), "record", "records"))
-					card := describeFinding(f, records, Bases(records), c)
 					fmt.Fprintf(&appendix, "\n**%s**", md(card.Title))
 					if card.StateCell.Number > 0 {
 						fmt.Fprintf(&appendix, " · %s · %s", code(records[card.StateCell.Number-1].Name()), md(card.State))
 					} else if f.Rule != "" {
 						fmt.Fprintf(&appendix, " · %s", code(f.Rule))
 					}
-					if f.Measured != "" {
-						fmt.Fprintf(&appendix, " · %s", md(f.Measured))
-					}
-					if f.Required != "" {
-						fmt.Fprintf(&appendix, " → %s required", md(f.Required))
+					if card.Measurement != "" {
+						fmt.Fprintf(&appendix, " · %s", md(card.Measurement))
 					}
 					appendix.WriteString("\n")
 					if !sampleShown && f.ID != "" {
@@ -686,7 +686,7 @@ func exportCuts(s *Summary, colors []Token, styles []TextStyle) []string {
 			notes = append(notes, fmt.Sprintf("%d of %d %s", kept, all, what))
 		}
 	}
-	add("colours", len(colors), count(s.Colors))
+	add("colors", len(colors), count(s.Colors))
 	ts := 0
 	for _, t := range s.TextStyles {
 		if t.Uses >= 2 {
@@ -704,7 +704,7 @@ func kindLabel(k string) string {
 	case "font_family":
 		return "font family"
 	case "color":
-		return "colour"
+		return "color"
 	}
 	return k
 }
@@ -737,7 +737,7 @@ func roleText(roles map[string]int) string {
 		}
 	}
 	if len(parts) == 0 {
-		return "colour"
+		return "color"
 	}
 	return strings.Join(parts, ", ")
 }

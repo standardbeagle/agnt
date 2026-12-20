@@ -445,6 +445,9 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 	}
 	d.TopOutliers = d.Outliers[:min(len(d.Outliers), 5)]
 	if matrix != nil {
+		// Inner height of .mx-frame (64px minus 2px border and 10px padding;
+		// finding frames use 2px border and 8px padding for the same inner height).
+		const previewFrameHeight = 52
 		// Only numeric crop coordinates enter the nonce'd stylesheet.
 		// Keep the original PNG unchanged for pixel checks and download.
 		for i, e := range matrix.Frames {
@@ -453,16 +456,19 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 				continue
 			}
 			// Keep the same scale across states. A shadow can use the
-			// entire padded capture, and an outline can exceed five pixels.
+			// entire padded capture, and an outline gets breathing room so
+			// strokes on controls without horizontal padding are never clipped.
 			shadow := e.Longhands["box-shadow"]
 			hasShadow := shadow != "" && shadow != "none"
+			hasOutline := false
 			pad := 5
-			if width := px(e.Longhands["outline-width"]); width > 0 && e.Longhands["outline-style"] != "none" {
+			if width := px(e.Longhands["outline-width"]); width > 0 && e.Longhands["outline-style"] != "" && e.Longhands["outline-style"] != "none" {
+				hasOutline = true
 				offset := px(e.Longhands["outline-offset"])
 				if math.IsNaN(offset) {
 					offset = 0
 				}
-				if extent := width + offset; extent > float64(pad) {
+				if extent := width + max(0, offset) + 2; extent > float64(pad) {
 					pad = int(math.Ceil(min(extent, float64(max(r.W, r.H)))))
 				}
 			}
@@ -474,13 +480,13 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			if w <= 0 || h <= 0 {
 				continue
 			}
-			fmt.Fprintf(&css.b, ".shot-%d{width:%dpx;aspect-ratio:%d/%d;max-width:min(100%%,%.2fpx)}#matrix .shot-%d img{position:absolute;width:%.5f%%;left:-%.5f%%;top:-%.5f%%}", i+1, w, w, h, 100*float64(w)/float64(h), i+1, 100*float64(r.W)/float64(w), 100*float64(x)/float64(w), 100*float64(y)/float64(h))
-			// Hide page padding in both themes, but preserve painted focus
-			// indicators outside the subject. The original stays available.
+			fmt.Fprintf(&css.b, ".shot-%d{width:%dpx;aspect-ratio:%d/%d;max-width:min(100%%,%.2fpx)}#matrix .shot-%d img{position:absolute;width:%.5f%%;left:-%.5f%%;top:-%.5f%%}", i+1, w, w, h, previewFrameHeight*float64(w)/float64(h), i+1, 100*float64(r.W)/float64(w), 100*float64(x)/float64(w), 100*float64(y)/float64(h))
+			// Hide page padding in both themes, but never clip painted focus
+			// outlines or shadows outside the subject. The original stays available.
 			inset := fmt.Sprintf("%.5f%% %.5f%% %.5f%% %.5f%%",
 				100*float64(b.Y-y)/float64(h), 100*float64(w+x-b.X-b.W)/float64(w),
 				100*float64(h+y-b.Y-b.H)/float64(h), 100*float64(b.X-x)/float64(w))
-			if !hasShadow && pad == 5 && (e.Measurement == nil || !e.Measurement.FocusPaintChanged) {
+			if !hasShadow && !hasOutline && pad == 5 && (e.Measurement == nil || !e.Measurement.FocusPaintChanged) {
 				fmt.Fprintf(&css.b, ".shot-%d{--crop:%s round %s}", i+1, inset, previewCorners(e.Longhands, w, h))
 			}
 		}
@@ -510,8 +516,8 @@ var viewTmpl = template.Must(template.New("view").Funcs(template.FuncMap{
 		}
 		return s[:n] + "…"
 	},
-	"plural": plural,
-	"lower":  strings.ToLower, "grouped": grouped, "axisGroups": axisGroups, "spaceExplanation": func() string { return SpaceExplanation },
+	"plural": plural, "budget": func() int { return MaxFamilyEvidence }, "crawlBudget": func() int { return MaxEvidence },
+	"lower": strings.ToLower, "grouped": grouped, "axisGroups": axisGroups, "spaceExplanation": func() string { return SpaceExplanation },
 	"date": func(s *Summary) string { return s.GeneratedAt.Local().Format("2 Jan 2006 15:04") },
 	"join": func(l []string) string { return strings.Join(l, ", ") },
 }).Parse(viewHTML + matrixHTML))
@@ -521,7 +527,8 @@ const baseCSS = `
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
 a{color:var(--accent)}
-.top{position:sticky;top:0;z-index:2;display:flex;align-items:baseline;gap:16px;padding:14px 28px;border-bottom:1px solid var(--line);background:#fff}
+.top{position:sticky;top:0;z-index:2;border-bottom:1px solid var(--line);background:#fff}
+.top-inner{display:flex;align-items:baseline;gap:16px;padding:14px 28px}
 .brand{font-weight:700;font-size:16px}.brand b{color:var(--accent)}
 .meta{color:var(--muted)}
 .wrap{display:grid;grid-template-columns:190px 1fr;gap:28px;padding:0 28px 60px}
@@ -624,7 +631,7 @@ body,.top{background:#181a22}
 .stage{border-color:var(--line)}
 .recon{background:var(--soft);color:var(--ink);padding:2px 4px;border-radius:3px}
 }
-@media (max-width:800px){.wrap{grid-template-columns:minmax(0,1fr);padding:0 14px 40px}.side{display:none}.top{padding:10px 14px;flex-wrap:wrap;gap:2px 12px;position:static}.bars .row{grid-template-columns:80px 1fr 1fr}.bars .bar{max-width:100%}.wrap main{overflow-wrap:anywhere}.wrap table{display:block;overflow:auto}.type .row{grid-template-columns:1fr}}
+@media (max-width:800px){.wrap{grid-template-columns:minmax(0,1fr);padding:0 14px 40px}.side{display:none}.top{position:static}.top-inner{padding:10px 14px;flex-wrap:wrap;gap:2px 12px}.bars .row{grid-template-columns:80px 1fr 1fr}.bars .bar{max-width:100%}.wrap main{overflow-wrap:anywhere}.wrap table{display:block;overflow:auto}.type .row{grid-template-columns:1fr}}
 `
 
 const viewHTML = `<!DOCTYPE html>
@@ -632,7 +639,7 @@ const viewHTML = `<!DOCTYPE html>
 <title>Design library · {{.Name}}</title>
 <style nonce="{{.Nonce}}">{{.CSS}}</style></head>
 <body>
-<div class="top"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{with .S.Crawl}}{{if ne .Stopped "done"}} · crawl {{.Stopped}} · {{.Visited}} visited{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{end}}</div></div>
+<div class="top"><div class="top-inner"><div class="brand"><b>agnt</b> design library</div><div class="meta">{{.Name}} · {{.S.Pages}} {{plural .S.Pages "page" "pages"}} · built {{date .S}}{{with .S.Crawl}}{{if ne .Stopped "done"}} · crawl {{.Stopped}} · {{.Visited}} visited{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{end}}</div></div></div>
 {{if and (not .Matrix) .S.Gaps (gt .S.Pages 0)}}<div class="partial">{{if not .S.Complete}}<b>Partial library.</b> Every count on this page is a count of what was read; it is not the whole app.{{end}}<ul>{{range .S.Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{if not .Matrix}}{{with .S.Crawl.StateMessage}}<p class="lede">{{.}}</p>{{end}}{{end}}
 {{if .Matrix}}{{template "matrix" .Matrix}}{{else if eq .S.Pages 0}}<div class="wrap"><div></div><div class="empty"><h2>No pages yet</h2><p>Ask your AI assistant to run <span class="mono">design_library {action: "crawl"}</span>, or run it yourself, and this page fills in.</p></div></div>{{else}}
@@ -640,7 +647,7 @@ const viewHTML = `<!DOCTYPE html>
 <nav class="side">
 <a href="#overview">Overview</a>
 {{if .S.Graph}}<a href="#states">Findings <span class="n" title="Findings">{{.S.Graph.Total.Findings}}</span></a>{{end}}
-<a href="#colors">Colours <span class="n">{{len .Colors}}</span></a>
+<a href="#colors">Colors <span class="n">{{len .Colors}}</span></a>
 {{if .Gradients}}<a href="#gradients">Gradients <span class="n">{{len .Gradients}}</span></a>{{end}}
 <a href="#type">Typography <span class="n">{{len .Styles}}</span></a>
 <a href="#spacing">Spacing <span class="n">{{len .Spacing}}</span></a>
@@ -655,7 +662,7 @@ const viewHTML = `<!DOCTYPE html>
 {{template "highlights" .Highlights}}
 <div class="stats">
 <div class="stat"><div class="v">{{.S.Pages}}</div><div class="l">pages read · inventory{{if .S.Complete}}  <span class="complete">complete</span>{{else}} partial{{end}}</div></div>
-<div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colours</div></div>
+<div class="stat"><div class="v">{{len .Colors}}</div><div class="l">colors</div></div>
 <div class="stat"><div class="v">{{len .Styles}}</div><div class="l">text styles</div></div>
 <div class="stat"><div class="v">{{len .Components}}</div><div class="l">components</div></div>
 <div class="stat"><div class="v">{{len .Spacing}}</div><div class="l">spacing values</div></div>
@@ -673,9 +680,9 @@ const viewHTML = `<!DOCTYPE html>
 <details class="mx-accounting"><summary>{{.Plan.Disclosure}}</summary>{{template "counts" .Plan}}</details>{{else}}{{$c.ReasonsText}}{{end}}</div></div>{{end}}
 <details><summary>How we counted</summary>{{with .Total}}<p>{{.Breakdown}}</p><p>{{.Records}}</p><p class="lede">{{.Gloss}}</p>{{end}}</details>
 </section>{{end}}
-<details><summary>DESIGN.md export</summary><p>Colours · {{.S.ColorTokens}}</p><p>Spacing · {{len .Spacing}} observed values</p></details>
-<section id="colors"><h2>Colours</h2>
-<p class="lede">Every colour the pages render, most used first, with where it is used. A red outline is a near-duplicate of a colour the site uses far more.</p>
+<details><summary>DESIGN.md export</summary><p>Colors · {{.S.ColorTokens}}</p><p>Spacing · {{len .Spacing}} observed values</p></details>
+<section id="colors"><h2>Colors</h2>
+<p class="lede">Every color the pages render, most used first, with where it is used. A red outline is a near-duplicate of a color the site uses far more.</p>
 <div class="swatches">{{range .Colors}}
 <div class="sw{{if .Light}} light{{end}}{{if .Outlier}} off{{end}}" id="c-{{.Class}}"><div class="chip {{.Class}}"></div><div class="info">
 <div class="name">{{.Name}}{{if .Outlier}} <span class="flag">off-system</span>{{end}}</div>
@@ -749,7 +756,7 @@ const viewHTML = `<!DOCTYPE html>
 <td class="mono">{{if .NClass}}<span class="pair"><span class="dot {{.NClass}}"></span></span>{{end}}{{.Nearest}}{{if .NearestVar}} <span class="dim">{{.NearestVar}}</span>{{end}}{{if .NearestUses}}<div class="dim">{{.NearestUses}}×</div>{{end}}</td>
 <td>{{.Why}}<div class="fix">Fix: {{.Fix}}</div>{{if .FP}}<div><a href="#v-{{.FP}}">see this variant</a>{{if .TargetFP}} · <a href="#v-{{.TargetFP}}">see {{.Nearest}}</a>{{end}}</div>{{end}}</td>
 <td class="mono">{{range .Examples}}<div>{{.Path}} · {{short .Sel 70}}</div>{{else}}{{range .Routes}}<div>{{.}}</div>{{end}}{{end}}</td></tr>{{end}}
-</tbody></table>{{else}}<p class="empty">No off-system values: every colour, spacing, radius and font size is either a system value or used on its own.</p>{{end}}
+</tbody></table>{{else}}<p class="empty">No off-system values: every color, spacing, radius and font size is either a system value or used on its own.</p>{{end}}
 </section>
 
 <section id="pages"><h2>Pages</h2>

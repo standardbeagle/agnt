@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 )
@@ -118,7 +119,7 @@ func TestStates_MatrixFindingCards(t *testing.T) {
 	require.True(t, ok)
 	card, _, ok := strings.Cut(article, "</article>")
 	require.True(t, ok)
-	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 vs 4.50:1", "View evidence", "#" + hover.StableID(), base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
+	for _, want := range []string{"High", ".btn--ghost:hover", "1.80:1 · Minimum 4.50:1", "View evidence", "#" + hover.StableID(), base.Shot, hover.Shot, "hover", "&lt;script&gt;"} {
 		require.Contains(t, card, want)
 	}
 	require.Equal(t, "keyboard focus + disabled", matrixState(NewAssignment("self.keyboard-focus=on", "self.pseudo.disabled=on")))
@@ -162,10 +163,10 @@ func TestStates_MatrixCoreChecksAndCompare(t *testing.T) {
 	n.StateCoverage = &StateCoverage{Examples: 1, SyntheticOmitted: "42", NotPlanned: "42"}
 	g.Dimensions = map[string][]Dimension{id: {{ID: "self.pseudo.hover", Values: []string{"base", "on"}}, {ID: "media.forced-colors", Values: []string{"base", "active"}}, {ID: "self.class.btn--lg", Values: []string{"base", "on"}}}}
 	v := buildMatrix(c, StatesSummary{}, g, nil)
-	require.Contains(t, v.Plan.Core, "One real variant · 6 of 6 core checks")
+	require.Contains(t, v.Plan.Core, "1 of 1 variant · 6 of 6 core checks")
 	body, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "demo", "nonce", v)
 	require.NoError(t, err)
-	for _, want := range []string{"Not measured: opacity below 1", "6 isolated", "42 untested synthetic combinations", "exempt from WCAG", "Findings only", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong>", "<b>Variant", "<b>State", "<b>Media"} {
+	for _, want := range []string{"Not measured: opacity below 1", "6 isolated", "42 untested synthetic combinations", ">Exempt</span>", "Findings only", "Tab-reachable · checked", "App-flow reachability unknown", "Export (/)</strong>", "<b>Variant", "<b>State", "<b>Media"} {
 		require.Contains(t, string(body), want)
 	}
 	n.SinglesOmitted = 1
@@ -211,7 +212,7 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 	g.Report(id, g.Evidence, Finding{Kind: "no_match", Rule: ".card .btn--link:hover", Message: "no context", Contract: "context", Evidence: []int{4}})
 	g.Report(id, g.Evidence, Finding{Kind: "no_visible_focus", Rule: ".btn:focus", Message: "no focus", Contract: "focus", Source: "/test.css", Line: 31, Evidence: []int{0, 1}})
 	v := buildMatrix(c, StatesSummary{}, g, url.Values{"filter": {"findings"}, "x": {"0"}, "y": {"1"}})
-	require.Len(t, v.Rows, 2)
+	require.Len(t, v.evidenceRows(), 2)
 	require.Contains(t, v.Grid[1].Cells[1].Note, "No visible focus detected")
 	require.Empty(t, v.Cell(8).Note)
 	require.Contains(t, v.Cell(4).Warning, "Rule not tested in its context")
@@ -229,14 +230,22 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 	require.Equal(t, "btn--link", focused.Grid[0].Label)
 	require.Equal(t, "All states", focused.IssueFilter.Label)
 	v = buildMatrix(c, StatesSummary{}, g, nil)
-	// The three open evidence records come first, including the focus
-	// baseline. The remaining rows retain component order.
-	for i, index := range []int{0, 1, 4} {
-		require.Equal(t, g.Evidence[index].StableID(), v.Rows[i].ID)
-		require.NotEmpty(t, v.Rows[i].Findings)
+	// Each finding lists its failing examples. The focus baseline stays with
+	// the other checks, which keep component order.
+	require.Len(t, v.FindingGroups, 2)
+	require.Equal(t, g.Evidence[1].StableID(), v.FindingGroups[0].Rows[0].ID)
+	require.Equal(t, g.Evidence[4].StableID(), v.FindingGroups[1].Rows[0].ID)
+	require.Equal(t, "btn", v.OtherRows[0].Variant)
+	require.Equal(t, "btn--link", v.OtherRows[len(v.OtherRows)-1].Variant)
+	want, ids := []string{}, []string{}
+	for _, e := range g.Evidence {
+		want = append(want, e.StableID())
 	}
-	require.Equal(t, "btn", v.Rows[3].Variant)
-	require.Equal(t, "btn--link", v.Rows[8].Variant)
+	for _, row := range v.evidenceRows() {
+		ids = append(ids, row.AnchorID)
+	}
+	require.ElementsMatch(t, want, ids, "every record has one anchor")
+	require.Equal(t, len(want), v.EvidenceTotal)
 	s := &Summary{Pages: 1, Components: []Component{c}, Graph: g}
 	for _, view := range []*matrixView{nil, v} {
 		body, err := renderLibrary(s, "Test", "nonce", view)
@@ -249,7 +258,7 @@ func TestStates_MatrixInvestigation(t *testing.T) {
 		}
 		require.True(t, ok)
 		highlights, _, _ = strings.Cut(highlights, "</ul>")
-		for _, want := range []string{"/test.css:31", "Visible keyboard focus", "btn--link", "?matrix=" + id + "#finding-", "#" + g.Evidence[1].StableID()} {
+		for _, want := range []string{"/test.css:31", "No visible keyboard focus", "identical to base", "btn--link", "?matrix=" + id + "#finding-", "#" + g.Evidence[1].StableID()} {
 			require.Contains(t, highlights, want)
 		}
 	}
@@ -290,13 +299,12 @@ func TestStates_MatrixTextContrast(t *testing.T) {
 		}
 		muted := themed("body:has(#matrix)", "--muted")
 		check(muted, themed("body:has(#matrix)", "--soft"))
-		for _, selector := range []string{`.mx-pill[data-status="not rendered"]`, `.mx-pill[data-status="Interference"]`, "#compare .mx-issue", `#compare .mx-issue[data-severity="Review"]`} {
-			bg := themed(selector, "background")
-			if strings.HasPrefix(selector, "#compare") {
-				selector += " a"
-				check(muted, bg)
-			}
-			check(themed(selector, "color"), bg)
+		for _, selector := range []string{`.mx-pill[data-status="not rendered"]`, `.mx-pill[data-status="Interference"]`} {
+			check(themed(selector, "color"), themed(selector, "background"))
+		}
+		// Finding labels sit on the page, light or dark.
+		for _, selector := range []string{"#compare .mx-issue a", `#compare .mx-issue[data-severity="Review"] a`} {
+			check(themed(selector, "color"), []string{"#ffffff", "#181a22"}[theme])
 		}
 	}
 	for _, selector := range []string{".conf.review", ".aa.review", ".partial"} {
@@ -336,7 +344,7 @@ func TestStates_MatrixRoundedPreview(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(body), "round 8.00000% 0.00000% 0.00000% 0.00000% / 16.00000%")
 	require.Contains(t, string(body), ".shot-2{width:130px")
-	require.Contains(t, string(body), ".shot-3{width:108px")
+	require.Contains(t, string(body), ".shot-3{width:112px")
 	require.NotContains(t, string(body), ".shot-2{--crop:")
 	require.NotContains(t, string(body), ".shot-3{--crop:")
 }
@@ -353,9 +361,9 @@ func TestStates_MatrixExtraChecks(t *testing.T) {
 	g.Skipped[id].StateCoverage = &StateCoverage{NotPlanned: "0"}
 	summary := &Summary{Graph: g, Components: []Component{c}, Pages: 1}
 	v := buildMatrix(c, StatesSummary{}, g, url.Values{"filter": {"extra"}})
-	require.Len(t, v.Rows, 2)
-	require.Equal(t, "Media pairs", v.Rows[0].Group)
-	require.Equal(t, "Modifiers", v.Rows[1].Group)
+	require.Len(t, v.evidenceRows(), 2)
+	require.Equal(t, "Media pairs", v.evidenceRows()[0].Group)
+	require.Equal(t, "Modifiers", v.evidenceRows()[1].Group)
 	for _, view := range []*matrixView{nil, v} {
 		body, err := renderLibrary(summary, "Test", "nonce", view)
 		require.NoError(t, err)
@@ -382,4 +390,103 @@ func TestStates_MatrixSpaceChange(t *testing.T) {
 	banner, _, _ = strings.Cut(banner, "</aside>")
 	require.Contains(t, banner, "Possible combinations fell from 5,376 to 2,688")
 	require.Contains(t, banner, "Both crawls rendered 1 state.")
+}
+
+// evidenceRows are the records shown once each: the first row per anchor.
+func (v *matrixView) evidenceRows() []matrixRow {
+	var rows []matrixRow
+	for _, group := range v.FindingGroups {
+		for _, row := range group.Rows {
+			if row.AnchorID != "" {
+				rows = append(rows, row)
+			}
+		}
+	}
+	return append(rows, v.OtherRows...)
+}
+
+func TestStates_CellOutcomes(t *testing.T) {
+	cell := func(e Evidence, m *StateMeasurement) matrixCell {
+		e.Measurement = m
+		v := matrixView{Frames: []Evidence{e}}
+		return v.Cell(0)
+	}
+	blocked := graphEvidence("self.pseudo.hover=on")
+	blocked.Render = "not_rendered: covered by a very long reason · " + strings.Repeat("é", 40)
+	for _, tc := range []struct {
+		cell                  matrixCell
+		outcome, label, title string
+	}{
+		{cell(graphEvidence(), &StateMeasurement{Ratio: 7.9, Threshold: 4.5}), "measured", "7.90:1", "Contrast 7.90:1, passes"},
+		// A low ratio without a finding must not be called a pass.
+		{cell(graphEvidence(), &StateMeasurement{Ratio: 2.1, Threshold: 4.5}), "measured", "2.10:1", "Contrast 2.10:1, below the 4.50:1 minimum"},
+		{cell(graphEvidence("self.pseudo.disabled=on"), &StateMeasurement{ContrastReason: "opacity below 1"}), "exempt", "Exempt", "Exempt: WCAG does not require contrast for disabled controls"},
+		{cell(graphEvidence(), &StateMeasurement{ContrastReason: "background image"}), "not_measured", "Not measured", "Not measured: background image"},
+	} {
+		require.Equal(t, tc.outcome, tc.cell.Outcome)
+		require.Equal(t, tc.label, tc.cell.OutcomeLabel)
+		require.Equal(t, tc.title, tc.cell.OutcomeTitle)
+	}
+	c := cell(blocked, nil)
+	require.Equal(t, "not_rendered", c.Outcome)
+	require.True(t, utf8.ValidString(c.OutcomeLabel), c.OutcomeLabel)
+	require.True(t, strings.HasPrefix(c.OutcomeLabel, "Not rendered · covered by"), c.OutcomeLabel)
+}
+
+func TestFinding_MeasurementLine(t *testing.T) {
+	base, hover, focus := graphEvidence(), graphEvidence("self.pseudo.hover=on"), graphEvidence("self.keyboard-focus=on")
+	base.Measurement = &StateMeasurement{Width: 90, Height: 30, Ratio: 15.52, Threshold: 4.5}
+	hover.Measurement = &StateMeasurement{Width: 90, Height: 20, Ratio: 1.8, Threshold: 4.5}
+	focus.Measurement = &StateMeasurement{Width: 90, Height: 30}
+	g, records := NewStateGraph(), []Evidence{base, hover, focus}
+	id := base.Example.Family
+	for kind, want := range map[string]string{
+		"contrast":         "Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1",
+		"target_size":      "Base 90.0 × 30.0 CSS px · Hover 90.0 × 20.0 CSS px · Minimum 24 × 24 CSS px unless exempt",
+		"no_visible_focus": "Keyboard focus identical to base · Expected a visible change",
+	} {
+		index := 1
+		if kind == "no_visible_focus" {
+			index = 2
+		}
+		g.Findings = nil
+		g.Report(id, records, Finding{Kind: kind, Message: "m", Contract: "c", Evidence: []int{0, index}})
+		f := g.Findings[id][0]
+		require.Equal(t, want, f.MeasurementLine(records), kind)
+		require.Equal(t, want, f.PairMeasurement(records[0], records[index]), kind)
+		require.Contains(t, want, f.Measured, "the line and the field agree")
+	}
+}
+
+// A problem the starting state already had is not a new failure.
+func TestStates_TransitionAlreadyFailing(t *testing.T) {
+	g := NewStateGraph()
+	for _, key := range []string{"", "self.keyboard-focus=on", "self.pseudo.hover=on,self.keyboard-focus=on"} {
+		e := graphEvidence()
+		if key != "" {
+			e = graphEvidence(strings.Split(key, ",")...)
+		}
+		e.Measurement = &StateMeasurement{Width: 80, Height: 32, TabReachable: true}
+		g.Add(e)
+	}
+	id := g.Evidence[0].Example.Family
+	g.Report(id, g.Evidence, Finding{Kind: "no_visible_focus", Message: "m", Contract: "c", Evidence: []int{0, 1, 0, 2}})
+	v := buildMatrix(Component{Family: id}, StatesSummary{}, g, nil)
+	v.Transitions = nil
+	v.graph(Component{Family: id}, []Dimension{{ID: "self.pseudo.hover", Values: []string{"base", "on"}}, {ID: "self.keyboard-focus", Values: []string{"base", "on"}}},
+		[]Edge{{From: 0, To: 1}, {From: 1, To: 2}}, nil)
+	require.Len(t, v.Transitions, 2)
+	require.True(t, v.Transitions[0].NewIssue)
+	require.False(t, v.Transitions[1].NewIssue)
+	require.True(t, v.Transitions[1].Before.Issue)
+}
+
+func TestCompactDiff_HidesForcedColorEmojiNoise(t *testing.T) {
+	a, b := graphEvidence(), graphEvidence("media.forced-colors=active")
+	a.Longhands["font-variant-emoji"], b.Longhands["font-variant-emoji"] = "normal", "text"
+	require.NotContains(t, CompactDiff(a, b), "font-variant-emoji")
+	require.Contains(t, Diff(a, b), "font-variant-emoji", "the full list keeps it")
+	c := graphEvidence("self.pseudo.hover=on")
+	c.Longhands["font-variant-emoji"] = "text"
+	require.Contains(t, CompactDiff(a, c), "font-variant-emoji", "an authored change stays")
 }

@@ -48,8 +48,8 @@ globalThis.statePaint = (names, pad, checks, native) => {
   // color, but can still serialize the original currentColor for fill.
   const forced = matchMedia('(forced-colors: active)').matches && style.forcedColorAdjust === 'auto';
   if (style.textShadow !== 'none') return refuse('text shadow');
-  if (!forced && style.webkitTextFillColor !== style.color) return refuse('different text fill colour');
-  if (!style.color.startsWith('rgb(')) return refuse('non-opaque or unsupported text colour');
+  if (!forced && style.webkitTextFillColor !== style.color) return refuse('different text fill color');
+  if (!style.color.startsWith('rgb(')) return refuse('non-opaque or unsupported text color');
   // Computed transparent colours can retain nonzero RGB channels.
   const transparent = color => /^rgba\(\d+, \d+, \d+, 0\)$/.test(color);
   // The canvas is painted even outside the root box. HTML propagates

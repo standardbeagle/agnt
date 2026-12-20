@@ -428,7 +428,7 @@ func unparsedColorGaps(colors []Token) []string {
 	if len(odd) > 5 {
 		odd, more = odd[:5], fmt.Sprintf(" and %d more", len(odd)-5)
 	}
-	return []string{fmt.Sprintf("%d colours are in a notation agnt could not convert, so no drift or contrast check ran on them: %s%s", len(odd), strings.Join(odd, ", "), more)}
+	return []string{fmt.Sprintf("%d colors are in a notation agnt could not convert, so no drift or contrast check ran on them: %s%s", len(odd), strings.Join(odd, ", "), more)}
 }
 
 // fixes names each outlier's nearest token and says what to write instead:
@@ -1117,7 +1117,7 @@ func variantOutliers(s *Summary) []Outlier {
 				if m.Height > 0 && v.Height > 0 && math.Abs(float64(m.Height-v.Height)) > 2 {
 					continue
 				}
-				if (field == "background" || field == "text colour") && varOf[got] != "" {
+				if (field == "background" || field == "text color") && varOf[got] != "" {
 					continue
 				}
 				fix := fmt.Sprintf("give it %s's %s: %s instead of %s", m.Name, field, want, got)
@@ -1125,7 +1125,7 @@ func variantOutliers(s *Summary) []Outlier {
 					fix = fmt.Sprintf("give it %s's %s: var(%s) (%s) instead of %s", m.Name, field, vr, want, got)
 				}
 				confidence := ratioConfidence(m.Uses, v.Uses)
-				if field == "background" || field == "text colour" {
+				if field == "background" || field == "text color" {
 					confidence = "review"
 					if DeltaE(got, want) <= highColorDE00 {
 						confidence = "high"
@@ -1157,7 +1157,7 @@ func trimFloat(f float64) string { return strconv.FormatFloat(math.Round(f*100)/
 // when it differs in exactly one and by a near value.
 func oneNearDifference(a, b Style) (field, va, vb string, ok bool) {
 	type f struct{ name, a, b string }
-	fields := []f{{"background", a.BG, b.BG}, {"background image", a.BGImage, b.BGImage}, {"text colour", a.Color, b.Color}, {"border", a.Border, b.Border},
+	fields := []f{{"background", a.BG, b.BG}, {"background image", a.BGImage, b.BGImage}, {"text color", a.Color, b.Color}, {"border", a.Border, b.Border},
 		{"radius", a.Radius, b.Radius}, {"padding", a.Padding, b.Padding}, {"font", a.Font, b.Font}, {"shadow", a.Shadow, b.Shadow}}
 	var diff []f
 	for _, x := range fields {
@@ -1171,7 +1171,7 @@ func oneNearDifference(a, b Style) (field, va, vb string, ok bool) {
 	d := diff[0]
 	near := func(x, y string) bool { return !math.IsInf(lengthDistance("spacing", px(x), px(y)), 1) }
 	switch d.name {
-	case "background", "text colour":
+	case "background", "text color":
 		if DeltaE(d.a, d.b) <= nearColorDE00 {
 			return d.name, d.a, d.b, true
 		}

@@ -117,7 +117,17 @@ func (pages contextInventory) describe(relation, selector string) string {
 	return s
 }
 
-func contextNext(v designlib.Variant, label, relation, selector, state string) string {
+func indefinite(noun string) string {
+	if noun == "" {
+		return "a control"
+	}
+	if strings.ContainsRune("aeiouAEIOU", rune(noun[0])) {
+		return "an " + noun
+	}
+	return "a " + noun
+}
+
+func contextNext(v designlib.Variant, rule, relation, selector string) string {
 	role := v.Role
 	if role == "" {
 		switch v.Tag {
@@ -134,20 +144,16 @@ func contextNext(v designlib.Variant, label, relation, selector, state string) s
 			role = "control"
 		}
 	}
-	subject := "the " + role
-	if label != "" {
-		subject = "the “" + label + "” " + role
-	}
-	location := "inside a " + selector + " element"
+	location := "inside a " + selector
 	switch relation {
 	case "sibling":
-		location = "next to a " + selector + " element"
+		location = "next to a " + selector
 	case "container":
 		location = "in a " + selector + " container"
 	}
-	action := "check its " + state + " state"
-	if state == "" {
-		action = "check the rule"
+	subject := "this selector"
+	if rule != "" {
+		subject = rule
 	}
-	return "Render " + subject + " " + location + " and " + action + "."
+	return "Is " + subject + " meant to apply? If so, render " + indefinite(role) + " " + location + " in a test page or story and crawl again. If not, correct or remove the selector."
 }

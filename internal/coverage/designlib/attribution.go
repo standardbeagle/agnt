@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // A finding can include partners, bases and several failing interventions.
@@ -71,20 +72,7 @@ func (f *Finding) describe(family string, records []Evidence) {
 	case "contrast", "no_visible_focus", "forced_colours":
 		f.Severity = "high"
 	}
-	var e, base Evidence
-	if len(f.Evidence) > 0 {
-		e = records[f.Evidence[len(f.Evidence)-1]]
-		if len(f.Evidence) > 1 {
-			base = records[f.Evidence[len(f.Evidence)-2]]
-		} else {
-			for _, candidate := range records {
-				if candidate.Example == e.Example && len(candidate.Assignment) == 0 && candidate.Origin == "rendered" {
-					base = candidate
-					break
-				}
-			}
-		}
-	}
+	base, e := f.pair(records)
 	prop := ""
 	if f.Kind != "no_match" && f.Kind != "not_in_model" {
 		prop = f.attribute(base, e)
@@ -96,48 +84,32 @@ func (f *Finding) describe(family string, records []Evidence) {
 	if selector == "" {
 		selector = "the control"
 	}
+	f.measure(base, e)
 	switch f.Kind {
 	case "contrast":
-		if m := e.Measurement; m != nil {
-			f.Measured = fmt.Sprintf("%.2f:1", m.Ratio)
-			f.Required = fmt.Sprintf("%.2f:1", m.Threshold)
-		}
 		f.Next = "Adjust the foreground or background of " + selector + " to meet the contrast minimum."
 	case "no_visible_focus":
-		f.Measured = "No outline or visible change"
-		f.Required = "Visible keyboard focus"
 		f.Next = "Add a :focus-visible outline to " + strings.TrimSuffix(strings.TrimSuffix(selector, ":focus-visible"), ":focus") + "."
 	case "forced_colours":
-		f.Measured = "Identical focus and base appearance"
-		f.Required = "Visible focus in forced colors"
 		f.Next = "Use a system-color focus outline in forced colors on " + selector + "."
 	case "disabled_looks_enabled":
-		f.Measured = "Identical enabled and disabled appearance"
-		f.Required = "Distinct disabled treatment if intended"
 		f.Next = "Check the disabled styling on " + selector + "."
 	case "target_size":
-		if m := e.Measurement; m != nil {
-			f.Measured = fmt.Sprintf("%.1f × %.1f CSS px", m.Width, m.Height)
-		}
-		f.Required = "24 × 24 CSS px unless exempt"
 		f.Next = "Increase the minimum size or padding on " + selector + "."
 	case "off_system":
-		if f.Required == "" {
-			f.Required = "Nearest system token if intentional match"
-		}
 		f.Next = "Check " + selector + " against the token scale."
 	case "not_in_model":
-		f.Measured = "No model binding"
-		f.Required = "Reachable value"
 		f.Next = "Check the model binding before removing " + selector + "."
 	case "rule_no_effect", "declaration_no_effect":
-		f.Measured = "No tracked or visible change"
-		f.Required = "An observable effect if intended"
 		f.Next = "Check overrides and descendants before removing " + selector + "."
 	}
 	// Name the file to edit only once the map, text and file agree.
-	if p := f.Edit.Label(); p != "" && f.Next != "" && len(f.Next)+len(p) < 2000 {
-		f.Next += " Edit " + p + "."
+	if p := f.Where().Edit; p != "" && f.Next != "" && len(f.Next)+len(p) < 2000 {
+		if f.Kind == "no_match" {
+			f.Next += " The rule is at " + p + "."
+		} else {
+			f.Next += " Edit " + p + "."
+		}
 	}
 	// Neither measured ratios nor evidence order nor source line numbers
 	// define identity. A modifier may be synthetic on one example and native
@@ -265,4 +237,105 @@ func (f *Finding) attribute(base, e Evidence) string {
 		f.Edit = rule.Edit
 	}
 	return chosen.Property
+}
+
+// pair is the last cited example and what it is compared with.
+func (f Finding) pair(records []Evidence) (base, e Evidence) {
+	if len(f.Evidence) == 0 {
+		return base, e
+	}
+	e = records[f.Evidence[len(f.Evidence)-1]]
+	if len(f.Evidence) > 1 {
+		return records[f.Evidence[len(f.Evidence)-2]], e
+	}
+	for _, candidate := range records {
+		if candidate.Example == e.Example && len(candidate.Assignment) == 0 && candidate.Origin == "rendered" {
+			return candidate, e
+		}
+	}
+	return base, e
+}
+
+const nearestToken = "the nearest system token if a match is intended"
+
+// measure states what was found and what is expected for one pair.
+func (f *Finding) measure(base, e Evidence) {
+	size := func(m *StateMeasurement) string { return fmt.Sprintf("%.1f × %.1f CSS px", m.Width, m.Height) }
+	switch f.Kind {
+	case "contrast":
+		f.BaseMeasured = ""
+		if m := base.Measurement; m != nil && m.Ratio > 0 {
+			f.BaseMeasured = fmt.Sprintf("%.2f:1", m.Ratio)
+		}
+		if m := e.Measurement; m != nil {
+			f.Measured = fmt.Sprintf("%.2f:1", m.Ratio)
+			f.Required = fmt.Sprintf("%.2f:1", m.Threshold)
+		}
+	case "no_visible_focus", "forced_colours":
+		f.Measured, f.Required = "identical to base", "a visible change"
+	case "disabled_looks_enabled":
+		f.Measured, f.Required = "identical to base", "a distinct disabled appearance if intended"
+	case "target_size":
+		f.BaseMeasured = ""
+		if m := base.Measurement; m != nil && len(e.Assignment) > 0 {
+			f.BaseMeasured = size(m)
+		}
+		if m := e.Measurement; m != nil {
+			f.Measured = size(m)
+		}
+		f.Required = "24 × 24 CSS px unless exempt"
+	case "off_system":
+		if f.Required == "" {
+			f.Required = nearestToken
+		}
+	case "not_in_model":
+		f.Measured, f.Required = "no model binding", "a reachable value"
+	case "rule_no_effect", "declaration_no_effect":
+		f.Measured, f.Required = "no tracked or visible change", "an observable effect if intended"
+	}
+}
+
+// PairMeasurement is the finding's measurement line for one pair.
+func (f Finding) PairMeasurement(base, e Evidence) string {
+	f.measure(base, e)
+	return f.line(e)
+}
+
+// MeasurementLine gives base, state and expectation in one shape, such as
+// "Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1".
+func (f Finding) MeasurementLine(records []Evidence) string {
+	_, e := f.pair(records)
+	return f.line(e)
+}
+
+func (f Finding) line(e Evidence) string {
+	if f.Measured == "" {
+		return ""
+	}
+	if f.Kind == "no_match" {
+		if f.Required == "" {
+			return f.Measured
+		}
+		return f.Measured + " · Requires " + f.Required
+	}
+	var parts []string
+	if f.BaseMeasured != "" {
+		parts = append(parts, "Base "+f.BaseMeasured)
+	}
+	state := []rune(matrixState(e.Assignment))
+	if len(state) > 0 {
+		state[0] = unicode.ToUpper(state[0])
+	}
+	parts = append(parts, string(state)+" "+f.Measured)
+	if f.Required != "" {
+		label := "Expected "
+		switch {
+		case f.Kind == "contrast" || f.Kind == "target_size":
+			label = "Minimum "
+		case f.Kind == "off_system" && f.Required != nearestToken:
+			label = "Nearest system token "
+		}
+		parts = append(parts, label+f.Required)
+	}
+	return strings.Join(parts, " · ")
 }

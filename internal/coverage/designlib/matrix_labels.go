@@ -67,11 +67,11 @@ type axisCount struct {
 	Count        int
 }
 
-// Format computed sRGB values, including colours embedded in shadows.
-// Keep authored CSS and raw evidence intact.
+// DisplayColors formats computed sRGB values as hex, including colors embedded
+// in shadows. Keep authored CSS and raw full-detail evidence intact.
 var computedColor = regexp.MustCompile(`\brgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([0-9.]+))?\s*\)`)
 
-func displayColors(s string) string {
+func DisplayColors(s string) string {
 	return computedColor.ReplaceAllStringFunc(s, func(v string) string {
 		m := computedColor.FindStringSubmatch(v)
 		rgb, ok := parseRGBFunc("rgb(" + strings.Join(m[1:4], ",") + ")")
@@ -88,6 +88,8 @@ func displayColors(s string) string {
 		return fmt.Sprintf("%s%02x", rgb, int(math.Round(alpha*255)))
 	})
 }
+
+func displayColors(s string) string { return DisplayColors(s) }
 func grouped(s string) string {
 	if s == "unknown" {
 		return s

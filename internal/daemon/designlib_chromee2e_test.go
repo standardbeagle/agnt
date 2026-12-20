@@ -322,7 +322,7 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 	md, err := os.ReadFile(filepath.Join(dir, "DESIGN.md"))
 	require.NoError(t, err)
 	assert.Contains(t, string(md), `"brand": "#2563eb"`)
-	assert.Contains(t, string(md), "Don't (colour, high): #2463eb")
+	assert.Contains(t, string(md), "Don't (color, high): #2463eb")
 	front := string(md)[:strings.Index(string(md)[4:], "---\n")+4]
 	assert.NotContains(t, front, "#2463eb")
 	if out := os.Getenv("AGNT_DESIGNLIB_SHOTS"); out != "" {

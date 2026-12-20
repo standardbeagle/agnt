@@ -958,15 +958,16 @@ after editing it. The `states` argument overrides `render-states` for one
 crawl. CSS discovery runs either way.
 
 See the [state glossary](mcp-tools.md#state-glossary),
-[fixed budgets and browser isolation](mcp-tools.md#render-budgets)
+[budgets, timeouts and `no_shots`](mcp-tools.md#budgets-timeouts-and-no_shots)
 and [Kiln timing example](mcp-tools.md#kiln-timing-and-coverage).
 
 The project’s `.agnt/design-library/` stores observations, short button
 and link labels, matched CSS and source locations, measurements, check
-outcomes, findings and PNG previews. Pass `no_shots: true` to the MCP
-`design_library` crawl to remove stored screenshots and keep measurements.
-It is not a `.agnt.kdl` key. Use `design_library {action: "clear"}`
-to forget the library. See the [state rendering quickstart](mcp-tools.md#quickstart).
+outcomes, findings and PNG previews. See
+[budgets, timeouts and `no_shots`](mcp-tools.md#budgets-timeouts-and-no_shots)
+for preview retention and `no_shots` semantics. Use
+`design_library {action: "clear"}` to forget the library. See the
+[state rendering quickstart](mcp-tools.md#quickstart).
 
 Each group needs at least two distinct names. A name in two groups is a
 configuration error. Matrix and the `exclusive_suggestions` field of

@@ -115,7 +115,7 @@ func (p *renderPage) stateMeasurement(s renderState, box renderBox, props map[st
 	} else {
 		m.SetContrast(result.FG, result.BG, cssNumber(props["font-size"]), cssNumber(props["font-weight"]))
 		if m.Ratio == 0 {
-			m.ContrastReason = "unsupported colour or font metrics"
+			m.ContrastReason = "unsupported color or font metrics"
 		}
 	}
 	return m

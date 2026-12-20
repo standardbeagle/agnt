@@ -418,7 +418,7 @@ func TestFinding_ContextInventory(t *testing.T) {
 }
 
 func TestFinding_ContextNext(t *testing.T) {
-	require.Equal(t, "Render the “View all batches” link inside a .card element and check its hover state.", contextNext(designlib.Variant{Role: "link", Tag: "div"}, "View all batches", "ancestor", ".card", "hover"))
-	require.Equal(t, "Render the button next to a .toggle element and check its focus state.", contextNext(designlib.Variant{Tag: "button"}, "", "sibling", ".toggle", "focus"))
-	require.Equal(t, "Render the “Save” control in a panel container and check the rule.", contextNext(designlib.Variant{}, "Save", "container", "panel", ""))
+	require.Equal(t, "Is .card .btn--link:hover meant to apply? If so, render a link inside a .card in a test page or story and crawl again. If not, correct or remove the selector.", contextNext(designlib.Variant{Role: "link", Tag: "div"}, ".card .btn--link:hover", "ancestor", ".card"))
+	require.Equal(t, "Is .toggle + .btn meant to apply? If so, render a button next to a .toggle in a test page or story and crawl again. If not, correct or remove the selector.", contextNext(designlib.Variant{Tag: "button"}, ".toggle + .btn", "sibling", ".toggle"))
+	require.Equal(t, "Is this selector meant to apply? If so, render a control in a panel container in a test page or story and crawl again. If not, correct or remove the selector.", contextNext(designlib.Variant{}, "", "container", "panel"))
 }

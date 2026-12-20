@@ -37,13 +37,53 @@ func findingKinds(t *testing.T, g *designlib.StateGraph) []string {
 	return kinds
 }
 
+// kilnSources is Kiln before its build: one file per section of kiln.css,
+// and the map a bundler would write, with a segment at every rule and
+// declaration.
+func kilnSources(t *testing.T, css string) (files map[string]string, sourceMap []byte) {
+	t.Helper()
+	names := map[string]string{"/* Buttons */": "src/buttons.css", "/* Fields */": "src/fields.css", "/* Badges and toggles */": "src/controls.css"}
+	files = map[string]string{}
+	order := []string{"src/base.css"}
+	var mappings strings.Builder
+	source, line, col, at := 0, 0, 0, 0
+	for _, row := range strings.SplitAfter(css, "\n") {
+		if name := names[strings.TrimSpace(row)]; name != "" {
+			order, at = append(order, name), 0
+		}
+		files[order[len(order)-1]] += row
+		generated := 0
+		for i := range row {
+			if i > 0 && row[i-1] != '{' && row[i-1] != ';' || row[i] == '}' || row[i] == '\n' {
+				continue
+			}
+			if i > 0 {
+				mappings.WriteByte(',')
+			}
+			mappings.WriteString(vlq(i-generated) + vlq(len(order)-1-source) + vlq(at-line) + vlq(i-col))
+			generated, source, line, col = i, len(order)-1, at, i
+		}
+		mappings.WriteByte(';')
+		at++
+	}
+	var contents []string
+	for _, name := range order {
+		contents = append(contents, files[name])
+	}
+	raw, err := json.Marshal(map[string]any{"version": 3, "file": "kiln.css", "sources": order, "sourcesContent": contents, "names": []string{}, "mappings": mappings.String()})
+	require.NoError(t, err)
+	return files, raw
+}
+
 func kilnSite(t *testing.T, contrast ...*atomic.Bool) (renderFixture, *atomic.Bool) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := "../coverage/designlib/testdata/kiln"
+	project := filepath.Join(t.TempDir(), "Kiln")
+	require.NoError(t, os.MkdirAll(filepath.Join(project, "src"), 0700))
 	var fixed atomic.Bool
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := map[string]string{"/": "index.html", "/settings": "settings.html", "/billing": "billing.html", "/kiln.css": "kiln.css"}[r.URL.Path]
+		name := map[string]string{"/": "index.html", "/settings": "settings.html", "/billing": "billing.html", "/kiln.css": "kiln.css", "/kiln.css.map": "kiln.css"}[r.URL.Path]
 		if name == "" {
 			http.NotFound(w, r)
 			return
@@ -61,12 +101,22 @@ func kilnSite(t *testing.T, contrast ...*atomic.Bool) (renderFixture, *atomic.Bo
 			if fixed.Load() {
 				data = []byte(strings.Replace(string(data), ".btn:focus{outline:none}", ".btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}", 1))
 			}
+			files, sourceMap := kilnSources(t, string(data))
+			for name, body := range files {
+				if err := os.WriteFile(filepath.Join(project, name), []byte(body), 0600); err != nil {
+					http.Error(w, err.Error(), 500)
+					return
+				}
+			}
+			data = append(data, "\n/*# sourceMappingURL=kiln.css.map */\n"...)
+			if r.URL.Path == "/kiln.css.map" {
+				w.Header().Set("Content-Type", "application/json")
+				data = sourceMap
+			}
 		}
 		w.Write(data)
 	}))
 	t.Cleanup(site.Close)
-	project := filepath.Join(t.TempDir(), "Kiln")
-	require.NoError(t, os.Mkdir(project, 0700))
 	fixture := renderProxyIn(t, site, project)
 	fixture.ctx = t.Context()
 	kdl, err := os.ReadFile(filepath.Join(dir, config.AgntConfigFileName))
