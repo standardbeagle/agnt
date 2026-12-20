@@ -959,8 +959,8 @@ for the library and `whole_site` for app-wide crawls) keeps every component
 in `.agnt/design-library/`, merges single-component crawls without touching
 other components, and unlocks `summary`, `export` and whole-site crawls.
 
-**Times.** On Kiln, a full crawl with states took MEASURED_FULL and crawling
-`button` alone took MEASURED_ONE.
+**Times.** On Kiln, a full crawl with states took 34 seconds and crawling
+`button` alone took 18 seconds. See [Kiln timing and coverage](#kiln-timing-and-coverage).
 
 ### Reading your first result
 
@@ -980,9 +980,8 @@ for limits, timeouts and preview retention.
 
 State checks render concurrently across up to half the machine's CPU cores
 (at most six disposable browser contexts at once) and commit in plan order,
-so evidence, IDs, budgets and findings match a serial run. On Kiln, a full
-crawl took MEASURED_FULL and crawling `button` alone took MEASURED_ONE.
-Rechecking one finding takes seconds.
+so IDs, budgets and the order of evidence match a serial run. Rechecking one
+finding takes seconds.
 
 A recheck revisits the selected findings’ routes and repeats their checks.
 Crawl again to discover new examples and findings.
@@ -1472,10 +1471,12 @@ change runs in a disposable headless browser context with the network sealed.
 #### Kiln timing and coverage
 
 State checks render concurrently across up to half the machine's CPU cores
-(at most six contexts at once). On Linux with headless Chromium, a three-page
-Kiln crawl with 125 isolated checks took **MEASURED_FULL**, and crawling
-`button` alone took **MEASURED_ONE**. Rechecking a finding repeats only its
-own renders and their baselines, so it takes seconds.
+(at most six contexts at once). On a 32-core Linux machine with headless
+Chromium and six contexts, a three-page Kiln crawl with 125 isolated checks
+took **34 seconds**, down from 2 minutes 43 seconds one context at a time.
+Crawling `button` alone, 64 checks on two pages, took **18 seconds**. With
+fewer cores the times are longer, but no check is dropped. Rechecking a
+finding repeats only its own renders and their baselines, so it takes seconds.
 
 All seven button variants received the core checks. Button used its full budget.
 The planner omitted 5,308 synthetic combinations and four other single
