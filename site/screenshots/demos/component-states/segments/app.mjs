@@ -48,7 +48,10 @@ async function film(d) {
   await d.moveTo('.card >> nth=1', {ms: 500});     // off the button; then out of the picture
   await d.hideCursor();
   // Both cards, whole, at the left of the frame: nothing on screen is cut.
-  await d.focus({x: top.x, y: top.y, width: 760, height: last.y + last.height - top.y}, {pad: 44, ms: 700});
+  // Measured again: boxes are read through the camera, which has moved.
+  const top2 = await d.box('.card__title >> nth=0'), last2 = await d.box('.btn:disabled');
+  const k = top2.height / top.height;
+  await d.focus({x: top2.x, y: top2.y, width: 760 * k, height: last2.y + last2.height - top2.y}, {pad: 44, ms: 700});
   await d.label('.btn:disabled', 'disabled', {tone: 'warn'});
   await vo2;
 

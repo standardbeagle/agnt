@@ -12,17 +12,14 @@ export default async function run(d) {
   try { await film(d); } catch (e) { console.error('  FILM FAILED:', e && e.stack); throw e; }
 }
 
-const openButtonMatrix = async (d) => {
-  const family = (await buttonStates(d)).family;
+const openButtonMatrix = async (d, family) => {
   // Prefer the overview's "components with findings" link; fall back to the
   // component card's Matrix link. Scroll it on camera, then click it.
   let link = d.cf().locator(`a[href="?matrix=${family}#matrix"]`).first();
   if (!(await link.count())) throw new Error('no Matrix link for the button family');
   await link.scrollIntoViewIfNeeded();
-  await d.sleep(500);
   await d.click(link);
   await d.cf().waitForSelector('#compare', {timeout: 15000});
-  await d.sleep(500);
 };
 
 async function film(d) {
@@ -44,18 +41,24 @@ async function film(d) {
   const all = (await designlib(d, 'STATES', {})).summary.planned;
   if (total !== all) throw new Error(`overview says ${total} states, STATES says ${all}`);
   // The findings list first; the count when the voice says it.
-  await d.sleep(d.sayDurs.n4 * 1000 * 0.62);
+  await d.sleep(d.sayDurs.n4 * 1000 * 0.52);
   await d.label(coverage, `${total} states across all components`, {tone: 'info', side: 'right'});
   await d.sleep(1700);
   await d.clearLabels();
-  await openButtonMatrix(d);
+  await openButtonMatrix(d, s0.family);
   await vo4;
 
   // The button's own sum, as the page prints it, then the grid.
   const vo5 = d.say('n5', {wait: false});
   const share = d.cf().locator('.mx-rendered').first();
   if (!(await share.textContent()).includes(`${s0.summary.pure} states`)) throw new Error('coverage sum: ' + await share.textContent());
-  await d.label(share, `the button's share of the ${total}`, {tone: 'info', side: 'right'});
+  // The line is a full-width block; mark its words only.
+  const box = await d.box(share);
+  box.width *= await share.evaluate((el) => {
+    const r = document.createRange(); r.selectNodeContents(el);
+    return Math.min(1, r.getBoundingClientRect().width / el.getBoundingClientRect().width);
+  });
+  await d.label(box, `the button's share of the ${total}`, {tone: 'info', side: 'right'});
   await d.sleep(1700);
   await d.clearLabels();
   await d.cf().evaluate(() => document.querySelector('#compare').scrollIntoView({block: 'start', behavior: 'smooth'}));
