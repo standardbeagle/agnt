@@ -431,6 +431,7 @@ describe('Inspect panel layout: placeMenu', () => {
     expect(sheet.style.top).toBe('100px');
     stubRect(content, {left:20, top:96, width:360, height:169});
     resize.get(panel.querySelector('[data-inspect-header]'))();
+    await new Promise(done => t.win.requestAnimationFrame(done));
     expect(sheet.style.top).toBe('96px');
     row.scrollIntoView = vi.fn();
     resize.get(panel.querySelector('[data-box-toggle]').parentElement)();
