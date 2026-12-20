@@ -3,125 +3,18 @@
 (function() {
   'use strict';
   window.__devtool_style_editor_ext_register('source', function(host) {
-    var limit = 5 * 1024 * 1024;
-    var tooLarge = 'source map larger than 5 MB';
+    // Decoding, parsing and fetching are shared with the states crawl.
+    var shared = window.__devtool_source_map;
+    var decode = shared.decode, lookup = shared.lookup, blocks = shared.blocks, canonical = shared.canonical;
+    var condition = shared.condition, mask = shared.mask, local = shared.local, fetchText = shared.fetchText;
+    var parse = shared.parse, inlineMap = shared.inlineMap, mapHint = shared.mapHint;
     var noMap = 'no source map for this stylesheet';
     var cache = new WeakMap();
     var links = new Map();
-    var digits = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
     function miss(reason) { return { kind: 'unmapped', reason: reason }; }
     function fail(reason) { throw new Error(reason); }
     function invalid() { fail('invalid source map'); }
-
-    // ECMA-426. Only generated column resets at a line break. A one-field
-    // segment explicitly ends the preceding mapping.
-    function decode(segment) {
-      var values = [], n = 0, scale = 1;
-      for (var i = 0; i < segment.length; i++) {
-        var d = digits.indexOf(segment[i]);
-        if (d < 0 || scale > 1073741824) invalid();
-        n += (d & 31) * scale;
-        if (n > 4294967295) invalid();
-        if (d & 32) scale *= 32;
-        else {
-          values.push(n === 1 ? -2147483648 : (n & 1 ? -1 : 1) * Math.floor(n / 2));
-          scale = 1;
-          n = 0;
-        }
-      }
-      if (scale !== 1) invalid();
-      return values;
-    }
-
-    function lookup(map, line, column) {
-      if (!map || map.version !== 3) invalid();
-      if (map.sections) {
-        var section;
-        for (var i = 0; i < map.sections.length; i++) {
-          var s = map.sections[i], off = s.offset;
-          if (!off || !Number.isInteger(off.line) || !Number.isInteger(off.column) || off.line < 0 || off.column < 0) invalid();
-          if (off.line > line || (off.line === line && off.column > column)) break;
-          if (section && (off.line < section.offset.line ||
-              (off.line === section.offset.line && off.column <= section.offset.column))) invalid();
-          section = s;
-        }
-        if (!section) return null;
-        return lookup(section.map, line - section.offset.line,
-          column - (line === section.offset.line ? section.offset.column : 0));
-      }
-      if (!Array.isArray(map.sources) || typeof map.mappings !== 'string') invalid();
-      var src = 0, row = 0, col = 0, name = 0, best = -1, hit = null;
-      var start = 0;
-      for (var l = 0; l <= line; l++) {
-        var end = map.mappings.indexOf(';', start);
-        if (end < 0) end = map.mappings.length;
-        var x = 0;
-        while (start < end) {
-          var comma = start;
-          while (comma < end && map.mappings[comma] !== ',') comma++;
-          var a = decode(map.mappings.slice(start, comma));
-          start = comma + 1;
-          if (a.length !== 1 && a.length !== 4 && a.length !== 5) invalid();
-          x += a[0];
-          if (x < 0) invalid();
-          if (a.length > 1) {
-            src += a[1];
-            row += a[2];
-            col += a[3];
-            if (row < 0 || col < 0 || src < 0 || src >= map.sources.length) invalid();
-            if (a.length === 5) {
-              name += a[4];
-              if (!map.names || typeof map.names[name] !== 'string') invalid();
-            }
-          }
-          if (l === line && x <= column && x >= best) {
-            if (best === x) invalid();
-            best = x;
-            hit = a.length === 1 ? null : { map: map, index: src, line: row, column: col };
-          }
-        }
-        if (end === map.mappings.length) break;
-        start = end + 1;
-      }
-      return hit;
-    }
-
-    // Comments are already blanked. Ignore quoted delimiters and escaped
-    // punctuation without shifting the UTF-16 columns used by source maps.
-    function blocks(css, visit, close) {
-      var masked = mask(css), stack = [], start = 0, depth = 0;
-      for (var i = 0; i < masked.length; i++) {
-        var c = masked[i];
-        if (c === '\\') { i++; continue; }
-        if (c === '(' || c === '[') depth++;
-        if (c === ')' || c === ']') depth--;
-        if (depth || (c !== '{' && c !== '}' && c !== ';')) continue;
-        if (c === '{') {
-          while (start < i && /\s/.test(css[start])) start++;
-          var prelude = css.slice(start, i).trim();
-          if (visit) visit(prelude, start, stack, i);
-          stack.push(prelude);
-        } else if (c === '}') {
-          if (close) close(stack.length, i);
-          stack.pop();
-        }
-        start = i + 1;
-      }
-      return stack;
-    }
-
-    function canonical(text) {
-      // Keep strings and escaped combinators in class names intact.
-      return text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|\s*([>+~,])\s*|\s+/g,
-        function(token, separator) { return separator || (/^\s/.test(token) ? ' ' : token); });
-    }
-
-    function condition(text) {
-      // CSSOM supplies spaces in compact queries such as @media(width:1px).
-      return canonical(text).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|\s*([():<=>])\s*/g,
-        function(token, separator) { return separator || token; });
-    }
 
     function original(map, text, ctx) {
       var selector = ctx.writtenSelector;
@@ -196,73 +89,6 @@
       return result;
     }
 
-    function mask(text, comment, keepStrings, lineComments) {
-      var pattern = lineComments ?
-        /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g :
-        /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
-      return text.replace(pattern, function(t) {
-        if (t[0] !== '/') return keepStrings ? t : t.replace(/[^\r\n]/g, '_');
-        if (comment) comment(t);
-        return t.replace(/[^\r\n]/g, ' ');
-      });
-    }
-
-    function local(url, base) {
-      var u = new URL(url, base);
-      if (u.origin !== location.origin || !/^https?:$/.test(u.protocol)) fail('the stylesheet is on another origin');
-      return u.href;
-    }
-
-    function fetchText(url, isMap) {
-      var max = isMap ? limit : 10 * 1024 * 1024;
-      var reason = isMap ? tooLarge : 'stylesheet larger than 10 MB';
-      return window.fetch(url, { credentials: 'same-origin', mode: 'same-origin', cache: isMap ? 'no-cache' : 'default' }).then(function(r) {
-        if (!r.ok) fail('HTTP ' + r.status + ' loading ' + (isMap ? 'source map' : 'stylesheet'));
-        if (r.headers && Number(r.headers.get('content-length')) > max) fail(reason);
-        if (!r.body || !r.body.getReader) return r.text().then(function(text) {
-          if (new Blob([text]).size > max) fail(reason);
-          return text;
-        });
-        var reader = r.body.getReader(), size = 0, decoder = new TextDecoder(), text = '';
-        function read() {
-          return reader.read().then(function(chunk) {
-            if (chunk.done) return text + decoder.decode();
-            size += chunk.value.length;
-            if (size > max) { reader.cancel(); fail(reason); }
-            text += decoder.decode(chunk.value, { stream: true });
-            return read();
-          });
-        }
-        return read();
-      });
-    }
-
-    function parse(json) {
-      if (json.length > limit || new Blob([json]).size > limit) fail(tooLarge);
-      try { return JSON.parse(json); } catch (e) { invalid(); }
-    }
-
-    function inlineMap(url) {
-      var comma = url.indexOf(',');
-      var header = url.slice(5, comma < 0 ? url.length : comma);
-      var media = header.split(';')[0].trim() || 'text/plain';
-      if (media.toLowerCase() !== 'application/json' || comma < 0) {
-        // The type is page text and the reason reaches the AI unquoted.
-        fail('unsupported source map data URL (' + (/^[\w.+-]{1,40}\/[\w.+-]{1,40}$/.test(media) ? media : 'unrecognised type') + ')');
-      }
-      var raw = decodeURIComponent(url.slice(comma + 1));
-      if (!/;\s*base64\s*$/i.test(header)) return parse(raw);
-      if (raw.length > Math.ceil(limit / 3) * 4) fail(tooLarge);
-      var binary = atob(raw);
-      if (binary.length > limit) fail(tooLarge);
-      var bytes = new Uint8Array(binary.length);
-      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      var json;
-      try { json = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-      catch (e) { fail('cannot decode source map as UTF-8'); }
-      return parse(json);
-    }
-
     function parsed(key, css, url, base) {
       var table = typeof key === 'string' ? links : cache;
       var old = table.get(key);
@@ -282,24 +108,6 @@
         table.set(key, { css: css, base: base, json: json, map: map });
         return map;
       });
-    }
-
-    function mapHint(tool) {
-      var setting = '';
-      if (document.querySelector('script#__NEXT_DATA__') || window.__NEXT_DATA__ || window.__next_f) {
-        setting = 'Next.js dev generates CSS maps automatically. Check custom CSS loaders';
-      } else if (Array.prototype.some.call(document.scripts, function(script) {
-        try { return script.src && new URL(script.src, document.baseURI).pathname === '/@vite/client'; }
-        catch (e) { return false; }
-      })) {
-        setting = 'Vite css.devSourcemap: true';
-      } else if (window.__webpack_require__ || window.webpackChunk || window.webpackJsonp ||
-          Object.keys(window).some(function(k) { return /^webpackChunk/.test(k) && Array.isArray(window[k]); })) {
-        setting = 'webpack css-loader sourceMap: true and devtool: "source-map"';
-      } else if (tool === 'tailwind') setting = 'Tailwind CLI --map or PostCSS map: true';
-      else if (tool === 'postcss') setting = 'PostCSS map: true';
-      else if (tool === 'sass') setting = 'Sass CLI --source-map';
-      return setting ? 'CSS source maps: ' + setting : 'Turn on CSS source maps in your build tool.';
     }
 
     function then(value, fn) { return value && value.then ? value.then(fn) : fn(value); }
@@ -724,15 +532,9 @@
           var node = owner(sheet);
           var text = sheet.href ? fetchText(local(sheet.href, document.baseURI), false) : node && node.textContent || '';
           info.loaded = then(text, function(css) {
-            var url;
-            mask(css, function(t) {
-              if (/^\/\*!?\s*tailwindcss\b/i.test(t)) info.marker = true;
-              if (/^\/\*!\s*tailwindcss\s+v\d/i.test(t)) info.tool = 'tailwind';
-              if (/^\/\*!?\s*(?:generated|compiled) (?:by|with) (?:dart )?sass\b/i.test(t)) info.tool = 'sass';
-              if (/^\/\*!?\s*(?:generated|processed) (?:by|with) postcss\b/i.test(t)) info.tool = 'postcss';
-              var match = /^\/\*#\s*sourceMappingURL\s*=\s*([\s\S]+?)\s*\*\/$/.exec(t);
-              if (match) url = match[1];
-            });
+            var banner = shared.comments(css), url = banner.url;
+            if (banner.marker) info.marker = true;
+            if (banner.tool) info.tool = banner.tool;
             info.css = css;
             if (!url) return true;
             return then(parsed(sheet.href || node, css, url, sheet.href || document.baseURI), function(m) {

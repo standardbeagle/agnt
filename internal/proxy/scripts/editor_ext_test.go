@@ -22,9 +22,16 @@ func TestEmbeddedEditorExtensions(t *testing.T) {
 		t.Fatalf("extensions: %v %v", files, err)
 	}
 	paths := map[string]string{}
+	// The source hints arrive with the source map reader they share.
+	composed := map[string]string{"source": "source-map.js"}
 	for i, file := range files {
 		name := strings.TrimSuffix(strings.TrimPrefix(file, "style-editor-ext-"), ".js")
 		data, err := os.ReadFile(file)
+		if prefix, ok := composed[name]; ok && err == nil {
+			var head []byte
+			head, err = os.ReadFile(prefix)
+			data = append(append(head, '\n'), data...)
+		}
 		body, ok := GetStyleEditorExt(name)
 		if err != nil || !ok || body != string(data) || StyleEditorExtNames()[i] != name {
 			t.Fatalf("missing or stale %s: %v", file, err)

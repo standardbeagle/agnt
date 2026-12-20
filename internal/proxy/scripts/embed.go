@@ -242,6 +242,9 @@ var (
 
 	//go:embed style-editor-ext-source.js
 	styleEditorSourceJS string
+
+	//go:embed source-map.js
+	sourceMapJS string
 	//go:embed style-editor-ext-grid-areas.js
 	styleEditorGridAreasJS string
 
@@ -1019,7 +1022,7 @@ var styleEditorExtensions = map[string]string{
 	"autorepeat":     styleEditorAutorepeatJS,
 	"grid-place":     styleEditorGridPlaceJS,
 	"keyframes":      styleEditorKeyframesJS,
-	"source":         styleEditorSourceJS,
+	"source":         sourceMapJS + "\n" + styleEditorSourceJS,
 	"transform3d":    styleEditorTransform3DJS,
 	"widths":         styleEditorWidthsJS,
 }

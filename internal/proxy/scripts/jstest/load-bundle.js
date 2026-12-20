@@ -20,8 +20,12 @@ export { wait } from './clock.js';
 export const SCRIPTS_DIR = process.env.AGNT_JSTEST_SCRIPTS_DIR ||
   join(dirname(fileURLToPath(import.meta.url)), '..');
 
+// The proxy serves some assets as a concatenation (embed.go,
+// styleEditorExtensions). Evaluate them the way a page receives them.
+const COMPOSED = { 'style-editor-ext-source.js': ['source-map.js'] };
+
 export function shipped(name) {
-  return readFileSync(join(SCRIPTS_DIR, name), 'utf8');
+  return (COMPOSED[name] || []).concat(name).map((part) => readFileSync(join(SCRIPTS_DIR, part), 'utf8')).join('\n');
 }
 
 // moduleOrder returns the module names in bundle order, parsed from embed.go.
