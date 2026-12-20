@@ -80,7 +80,7 @@ async function film(d) {
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
   const kinds = await cards.evaluateAll((els) => els.map((e) => e.textContent));
   if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
-  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.45) => {
+  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.62) => {
     await d.clearLabels();
     if (i) await d.unfocus({ms: 350});
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
@@ -99,7 +99,7 @@ async function film(d) {
     await vo;
   };
   await light(0, 'nothing changes', 'bad', 'n6a');
-  await light(1, `${contrast.measured} on hover · needs ${contrast.required}`, 'bad', 'n6b');
+  await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6b');
   await light(2, 'no example matches: your call', 'warn', 'n6c', ':scope > div:first-child', 1.6);
 
   // ── Claude edits the lines the findings name.
