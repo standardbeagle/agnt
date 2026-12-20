@@ -26,9 +26,9 @@ Pro: `component_extract` for the library, `whole_site` for its crawl.
 | Crawl | `internal/coverage/crawl` | A breadth-first route walker behind a `Visitor` interface. Phase 2's crawl drives the same walker with its own visitor; there is no second crawler |
 | Page reading | `internal/proxy/scripts/design-lib.js` | `__devtool_designlib.extract()`: one rendered page's tokens, components (structure and style fingerprints), links and custom properties, read through `__devtool_page`, so agnt's UI is never part of it. Shared role: the crawl evaluates it in the chrome shell, where page-dom resolves the content frame |
 | Library | `internal/coverage/designlib` | Validation of a page reading (untrusted input), the store, the summary (tokens, families and variants, off-system values, names, spacing grid, contrast), `DESIGN.md` export, the library page |
-| Daemon | `internal/daemon/designlib.go` | Per-project store and crawl state; the `DESIGNLIB` verb (`STATUS`, `CRAWL`, `RECHECK`, `STOP`, `SUMMARY`, `STATES`, `EXPORT`, `CLEAR`); the headless-Chrome visitor; mounts the library page on each project proxy |
-| Proxy | `internal/proxy/design_library.go` | `/__agnt/design-library/` (the page) and `/__agnt/design-library/shot/<fp>.png` |
-| MCP | `internal/tools/design_library_tool.go` | `design_library` (`crawl`, `recheck`, `status`, `summary`, `states`, `export`, `stop`, `clear`) |
+| Daemon | `internal/daemon/designlib.go`, `designlib_component.go`, `designlib_parallel.go` | Per-project library store (`.agnt/design-library/`) and free one-component store (`.agnt/component-states/`); the `DESIGNLIB` verb (`STATUS`, `CRAWL` — whole app or one component with `family`/`selector`/`plan`, `RECHECK`, `STOP`, `SUMMARY`, `STATES`, `EXPORT`, `CLEAR`); concurrent headless-Chrome rendering; mounts the library and crawl pages on each project proxy |
+| Proxy | `internal/proxy/design_library.go` | `/__agnt/design-library/` (library overview, `?matrix=<family>` map, `?crawl=<family>` crawl page), `POST /__agnt/design-library/crawl` (same-origin `plan`/`start`/`stop`), and `/__agnt/design-library/shot/<fp>.png` |
+| MCP | `internal/tools/design_library_tool.go` | `design_library` (`crawl` — whole app or one component with `family`/`selector` and optional `plan`, `recheck`, `status`, `summary`, `states`, `export`, `stop`, `clear`) |
 
 ## Page reading
 

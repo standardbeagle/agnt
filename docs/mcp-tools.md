@@ -31,7 +31,7 @@ for an explicit audit request, not routine debugging.
 | `tunnel` | Tunnel management (cloudflare/ngrok/tailscale): start, stop, status, list |
 | `mocks` | Stand-ins for Stripe, PayPal, email and SMS services, their log and coverage, and failure playbooks and faults (`run` and `fault` are Pro) — see [mocks](#mocks-tool) |
 | `crawl` | [Check crawl safety](#crawl-tool) for free or verify mock wiring with GET canaries (Pro `whole_site`) |
-| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colors, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (Pro component extraction, plus whole-site crawling for `crawl` and `recheck`) — see [design_library](#design_library-tool) |
+| `design_library` | The app's design library: crawl it through the proxy in headless Chrome, read its colors, text styles, spacing, radii, shadows and component families with screenshots, find off-system values, export `DESIGN.md` (one component and its states are free; the full library needs Pro `component_extract` and whole-site crawls need `whole_site`) — see [design_library](#design_library-tool) |
 | `outbox` | Email and notifications the project's app sent, caught by agnt (list, show, check, clear) — see [outbox](#outbox-tool) |
 | `currentpage` | Inner/content-page inspection: framework triage (default) + layout diagnostics + list/get/summary/clear; responses identify `execution_context` and `frame_id` |
 | `get_incidents` | The error/incident surface — cursor-based, priority-ordered, with remediation hints and retention actions |
@@ -872,7 +872,7 @@ agnt cannot verify
 Read the styles and components your app actually renders, check how they change
 during interaction, and export the results to `DESIGN.md`.
 
-[Quickstart](#quickstart) · [State glossary](#state-glossary) · [Findings catalogue](#findings-catalogue) · [Reference](#reference)
+[Quickstart](#quickstart) · [Crawl one component](#crawl-one-component) · [State glossary](#state-glossary) · [Findings catalogue](#findings-catalogue) · [Reference](#reference)
 
 | In the library | In a `design_library` response |
 |---|---|
@@ -895,7 +895,7 @@ design_library {action: "states", detail: "fix"}
 
 | Preflight | What to expect |
 |---|---|
-| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Check `agnt license status` for Pro `component_extract` and `whole_site`. |
+| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). |
 | Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | 64 checks per component family and 600 per crawl (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
@@ -909,6 +909,58 @@ Open a `view` URL and select **Matrix** for a component. Follow a flagged
 cell to Evidence. After a fix, run `design_library {action: "recheck", finding: "<id>"}`.
 Read `recheck.results` for that fix and `open_findings_remaining` for the
 selected families.
+
+### Crawl one component
+
+Refresh state checks for one component without crawling the whole app again.
+A component crawl reads only the fewest stored pages that show every variant
+of that component (plus any `start` paths you pass), follows no links, and
+renders that component's states. Its results replace only that component in
+the library. Every other component keeps its results, finding IDs and age.
+
+- **From the map:** open the component's Matrix page and select **Crawl this
+  component** in the header. The crawl page shows the planned state count,
+  the pages it will read, and what will be replaced before you start. While
+  it runs, the page refreshes every two seconds and returns to the map when
+  done.
+- **From Inspect:** select an element on the page, open **Design ▾** in the
+  footer, and choose **Check its states**. That opens the crawl page in a new
+  tab, reads the page to count states first, and waits for you to start.
+- **Through the tool:** pass `family` (name or fingerprint) or `selector`
+  with one `start` path. Pass `plan: true` first to see the state count and
+  pages without rendering anything:
+
+```text
+design_library {action: "crawl", family: "button", plan: true}
+design_library {action: "crawl", family: "button"}
+design_library {action: "crawl", selector: ".btn--ghost", start: ["/settings"], plan: true}
+design_library {action: "crawl", selector: ".btn--ghost", start: ["/settings"]}
+```
+
+**Ages.** The map shows when this component was rendered, whether a full
+crawl or a component crawl rendered it (with how many of its pages were read),
+and the age of the other components. In tool output, single-family `states`
+carries `rendered_at`, `rendered_by` (`"component crawl"` or `"full crawl"`)
+and `others_rendered_at`; library-wide `states` and `status` list refreshed
+components in `refreshed`.
+
+**What still needs a full crawl.** A component crawl skips pages it does not
+need for that component's variants and does not rebuild app-wide system
+tokens. A `no_match` finding when only some of the component's pages were
+read, or an `off_system` finding compared against an older full crawl (or
+none yet), cannot be settled by a component crawl alone. Each such finding
+shows a **Needs a full crawl** note on its card and a `needs_full_crawl`
+sentence in tool output explaining why.
+
+**Free and Pro.** Crawling one component and its states from a single `start`
+page is free and keeps one component at a time in `.agnt/component-states/`,
+replacing the previous component on each crawl. agnt Pro (`component_extract`
+for the library and `whole_site` for app-wide crawls) keeps every component
+in `.agnt/design-library/`, merges single-component crawls without touching
+other components, and unlocks `summary`, `export` and whole-site crawls.
+
+**Times.** On Kiln, a full crawl with states took MEASURED_FULL and crawling
+`button` alone took MEASURED_ONE.
 
 ### Reading your first result
 
@@ -926,10 +978,11 @@ reach your app. Each state check renders in a disposable browser copy
 with network access refused. See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots)
 for limits, timeouts and preview retention.
 
-Allow one to three seconds per check plus page loads. Kiln (125 checks
-across 3 pages) took 2 minutes 34 seconds on a lightly loaded 32-core
-runner, and almost 6 minutes on a busy 12-core one. Rechecking one finding
-takes seconds.
+State checks render concurrently across up to half the machine's CPU cores
+(at most six disposable browser contexts at once) and commit in plan order,
+so evidence, IDs, budgets and findings match a serial run. On Kiln, a full
+crawl took MEASURED_FULL and crawling `button` alone took MEASURED_ONE.
+Rechecking one finding takes seconds.
 
 A recheck revisits the selected findings’ routes and repeats their checks.
 Crawl again to discover new examples and findings.
@@ -1104,9 +1157,9 @@ Check the outlier’s `confidence`, selectors and suggested `fix`.
 
 | Action | Parameters | Result |
 |---|---|---|
-| `crawl` | `states`, `start`, `max_pages`, `max_depth` and the options below | Crawl status and, on completion, the overview. |
+| `crawl` | `states`, `start`, `max_pages`, `max_depth`, `family`, `selector`, `plan` and the options below | Whole app: crawl status and, on completion, the overview. With `family` or `selector`: plan counts when `plan: true`, otherwise `states` for that family plus `component_crawl`. |
 | `recheck` | Either `finding` or `family`, plus the shared options below | Pass a family, finding ID or list of IDs to repeat affected checks and baselines. See [Verification](#verification). |
-| `status` | | Progress, last outcome, library counts, skipped links and `view` URLs. |
+| `status` | | Progress (`crawl`), last outcome, library counts, `refreshed`, skipped links, `view` URLs, and `holds` (`"one component"` without Pro). |
 | `summary` | `section`, `name`, `limit`, `offset` | Inventory and paging fields. |
 | `states` | `family` (component name or fingerprint), `finding`, `evidence_ids`, `status`, `kind`, `severity`, `detail` (`compact`, `fix` or `full`), `offset`, `limit` | Coverage and findings. A family, finding ID, evidence IDs or render status selects evidence in compact and full detail. See the [field reference](#state-field-reference). |
 | `export` | `path` (default `DESIGN.md`), `name`, `overwrite` | Writes [DESIGN.md](https://github.com/google-labs-code/design.md) with YAML tokens, component references, usage guidance and findings. The path must be a project-local Markdown file ending in `.md`. Replacing a file agnt didn’t write requires `overwrite`. |
@@ -1124,9 +1177,19 @@ for all numeric limits, defaults and preview rules.
 
 For missing screens, try explicit same-origin paths such as
 `start: ["/settings"], max_pages: 1`. For login, query or action-dependent
-states, use a local fixture. The family filter selects results after a crawl.
-There is no parameter to force an arbitrary state combination. For an untested
-pair, render the example in your fixture and verify the conditions in Evidence.
+states, use a local fixture.
+
+On a single-component `crawl` (`family` or `selector`):
+- `family` accepts a component name or family fingerprint; if the component
+  is not stored yet, pass a page that shows it in `start`.
+- `selector` accepts one single-line CSS selector and requires exactly one
+  `start` path.
+- `plan: true` counts planned states without rendering. If stored CSS
+  readings cover the component's routes, it answers at once (`basis: "last crawl"`);
+  otherwise it reads the page (`basis: "page"`).
+- `max_pages`, `max_depth` and `states: false` are refused.
+- Without Pro `component_extract`, a single-component crawl requires exactly
+  one `start` path.
 
 If Evidence reports “native text geometry unavailable”, use Chrome with
 `DOM.getContentQuads` support for native input shadow text and crawl again.
@@ -1220,9 +1283,14 @@ definitions.
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
 | `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
 | `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalogue](#findings-catalogue) kind and `high` or `review`. Coverage totals remain unfiltered. |
-| `detail: "fix"` | Returns paged findings with `id`, `title`, `recheckable`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `pairs`, `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Adds `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
+| `detail: "fix"` | Returns paged findings with `id`, `title`, `recheckable`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `pairs`, `next`, `affected` and available `status`, `rule`, `source`, `line` and `needs_full_crawl`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Adds `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
 | `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
-| `findings` | Stable `id`, `title`, `recheckable` (false means a fix needs a full crawl to confirm), `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `pairs` (`example`, `base` and `state` evidence IDs; the first three, or all with full detail), `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
+| `rendered_at`, `rendered_by`, `others_rendered_at` | On single-family `states`: RFC3339 time when this family's states were last rendered, `"full crawl"` or `"component crawl"`, and (after a component crawl) the last full crawl's RFC3339 time. |
+| `refreshed` | On library-wide `states` and `status`: array of `{family, name, at}` for families rendered by a component crawl since the last full crawl. |
+| `component_crawl` | Attached to the `states` reply of a finished single-component `crawl`: `family`, `name`, `graph_id`, `refreshed_at`, `routes` (pages read), `seconds`, `states` (planned) and `pure` (isolated renders). |
+| Component crawl plan | Returned by `crawl` with `plan: true` (and as `plan` on immediate `wait_seconds: 0` start when stored readings exist): `family`, `name`, `states`, `variants`, `routes`, `routes_with_component`, `basis` (`"last crawl"` or `"page"`), `basis_at`, `other_components`, and `not_planned` (`not_planned_decimal` above 2⁵³−1). |
+| `crawl` (on `status`) | Progress and last outcome: `running`, `kind` (`"app"`, `"component"`, `"recheck"`, `"plan"`), `phase` (`"reading pages"`, `"rendering states"`, `"finishing"`), `family`, `name`, `pages_total`, `visited`, `failed`, `shots`, `states_done`, `states_planned`, `elapsed_seconds`, `current`, `error`, and `result` once finished. Without Pro, `status` and immediate `crawl` start also include `holds: "one component"`. |
+| `findings` | Stable `id`, `title`, `recheckable` (false means a fix needs a full crawl to confirm), `needs_full_crawl` (present after a component crawl when only a full crawl can settle a `no_match` or `off_system` finding), `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `pairs` (`example`, `base` and `state` evidence IDs; the first three, or all with full detail), `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
 | `evidence` | Open findings’ evidence precedes resolved findings’ evidence. Compact rows include a short DOM `selector` (a leading `html > body > ` is dropped when a tail remains; `detail: "full"` keeps the full stored selector). `family_name` accompanies `family` (compact) or `example.family` (full). `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
@@ -1324,9 +1392,11 @@ still write on the server.
 #### Storage and privacy
 
 `.agnt/design-library/library.json` keeps the latest reading of up to 200
-routes within 16 MB. The directory uses mode 0700 and has its own
-`.gitignore`. The file uses mode 0600. Preview caps and `no_shots` behavior
-are listed in [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots).
+routes within 16 MB. Without Pro `component_extract`, one-component crawls
+use a separate `.agnt/component-states/` store that holds one component at a
+time. Each directory uses mode 0700 and has its own `.gitignore`; the JSON
+file uses mode 0600. Preview caps and `no_shots` behavior are listed in
+[Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots).
 
 Treat page titles, selectors and paths as app data. Rendering can also
 save short button and link labels, CSS declarations, source locations,
@@ -1401,9 +1471,10 @@ change runs in a disposable headless browser context with the network sealed.
 
 #### Kiln timing and coverage
 
-On Linux with headless Chromium, a three-page Kiln crawl took **2 minutes
-34 seconds** on a lightly loaded 32-core runner for 125 isolated checks, and
-almost 6 minutes on a busy 12-core one. Rechecking a finding repeats only its
+State checks render concurrently across up to half the machine's CPU cores
+(at most six contexts at once). On Linux with headless Chromium, a three-page
+Kiln crawl with 125 isolated checks took **MEASURED_FULL**, and crawling
+`button` alone took **MEASURED_ONE**. Rechecking a finding repeats only its
 own renders and their baselines, so it takes seconds.
 
 All seven button variants received the core checks. Button used its full budget.
