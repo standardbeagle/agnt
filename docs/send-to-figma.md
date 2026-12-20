@@ -7,6 +7,9 @@ a horizontal auto layout and a grid becomes a grid. Sending one component is fre
 
 You need:
 
+- **your app open through agnt** (the proxy address in agnt's status bar), and
+  your AI connected to agnt in the same project folder. The button and the saved
+  export both belong to that project;
 - a **Full seat on a paid Figma plan**, and edit access to a Figma design file;
 - **Figma's remote MCP server connected to your AI client**. agnt holds no Figma
   login: your AI does the writing through that connection;
@@ -20,10 +23,12 @@ You need:
 3. Check what will leave your machine, every text and image, and what will
    differ in Figma.
 4. Paste the link of the Figma design file it should go to, and choose
-   **Prepare request**.
-5. The request is now in the agnt panel. Press **Send**. Your AI builds the
-   component beside whatever is already on that page of the file, and gives you
-   the link.
+   **Prepare request**. A link copied from a page or a layer (with `node-id` in
+   it) puts the component on that page. A plain file link uses the first page.
+5. The request is now in the agnt panel. Press **Send**. If you had an unsent
+   message there, it is left alone and you get the request to copy instead. Your
+   AI builds the component beside whatever is already on that page of the file,
+   and gives you the link.
 
 Every send is a new export. It never changes an earlier one, or anything else
 in the file.
@@ -34,7 +39,8 @@ CSS can do things Figma cannot. agnt lists every one:
 
 - in the dialog, before you send;
 - in Figma, in a frame beside the component named
-  **agnt: what did not map**. Each name there links to its layer, a text to the frame around it;
+  **agnt: what did not map**. Each name there links to its layer. A text links to
+  the frame around it;
 - in `limits.json`, in the export's folder.
 
 Losses that several layers share are explained once, with every layer linked.
@@ -42,8 +48,8 @@ Losses that several layers share are explained once, with every layer linked.
 After the build, agnt compares Figma with the browser: the text, the font and
 size of every run, and where each layer sits. A different text or font, or a
 distance of more than 2 px, is added to the same list. Where Figma had to use
-another font, sizes and positions that depend on it are not compared, and the
-list says so.
+another font, the layers that moved or changed size with it are listed apart, and
+your AI tells you how many there are.
 
 You will meet these most often:
 
@@ -77,6 +83,7 @@ Left out:
 
 - what someone typed into a form field, or any editable text. A placeholder is
   kept;
+- text the page shows only as dots (`-webkit-text-security`). The list says so;
 - the address of an image or mask file, also where the list names the setting;
 - anything hidden by `display`, `visibility`, `opacity: 0`,
   `content-visibility: hidden` or a closed `<details>`. An element that is
@@ -84,8 +91,9 @@ Left out:
 
 Text that is only moved or clipped out of view, such as a label for screen
 readers, is still on the page, so it is sent. The dialog lists every text before
-you send. The export is saved in `.agnt/figma/` in your project, so you can read
-all of it first.
+you send. If your app shows typed text somewhere else on the page, such as a
+live preview, that is ordinary text and is sent. The export is saved in
+`.agnt/figma/` in your project, so you can read all of it first.
 
 ## If a build stops
 
@@ -96,9 +104,16 @@ build was moved to another frame, deleted or copied, the build stops and says
 so. Until it ends, the notes frame in Figma says **Incomplete**.
 
 To give up, ask your AI to discard the export: that removes only what this
-export added. If layers were changed by hand, the discard can refuse. Then
-delete the two frames and the variable collection named `agnt / <component> ·
-<id>` in Figma yourself, and send again.
+export added. It stops, and names the layer, if you copied, added or moved
+something inside the unfinished build. Move your own work out, delete the copy,
+and ask again.
+
+A finished export is yours. To remove it, delete the component, the frame beside
+it and, if there is one, the variable collection `agnt / <component> · <id>`.
+
+If **Prepare request** takes too long to answer, the export may still have been
+saved. The dialog says so: ask your AI to list the exports before you send
+again.
 
 A component can have up to 500 layers and 8 MiB of images.
 

@@ -313,13 +313,21 @@ layer is matched by its Figma node id, and the stored ids are used only to
 recover during the build.
 
 1. The first step creates the notes frame (§ 6), which says the export is
-   incomplete, and a **staging frame** (`agnt export <exportId> — building, do
-   not edit`) that everything is built under.
-2. The last act of every step is to store its own result on the notes frame.
-   The result is there only if the whole step was applied.
+   incomplete, and a **staging frame** (`agnt export <id> - building, do not edit`) that
+   everything is built under. The `<id>` in names is the six characters at the
+   end of the export's folder name. Ownership goes by the full 128-bit export id.
+   It also writes the page's id on the file itself, under the export's id. If
+   the first result is lost, the next call finds the page by that mark, even if
+   the linked layer or the order of the pages has changed. The last step
+   replaces the mark with `finished` and a discard with `discarded`, so an old
+   first script that is run late cannot start the export again.
+2. The last act of every `use_figma` step is to store its own result on the
+   notes frame. The result is there only if the whole step was applied. An
+   image upload has no script: its result is the id Figma returns, which is
+   the image's SHA-1, so uploading the same file again changes nothing.
 3. Every step first looks for that stored result. If it is there and every
    layer it names still exists once, the step returns it and builds nothing.
-   Running a step again is therefore always safe. If layers are missing,
+   Running a step again therefore builds nothing twice. If layers are missing,
    doubled or carry another export's mark, the step stops and says so. Layers
    of this step without a stored result are deleted and rebuilt, and only
    under the staging frame.
@@ -328,7 +336,7 @@ recover during the build.
    because designers rename layers.
 
 **Resources outside the frame.** Each export has its own variable collection,
-`agnt / <component> · <exportId>`, so removing one export cannot affect
+`agnt / <component> · <id>`, so removing one export cannot affect
 another. Variables, the collection and uploaded images are recorded in
 `map.json`. Sharing variables between exports is Phase 3 work.
 
@@ -341,7 +349,9 @@ Phases 2 and 3.
 **Discard.** `figma_export {action: "discard", slug}` removes an export that
 was **not finished**: one `use_figma` call deletes the staging frame, the
 notes frame and the collection that carry its mark. It finds the page from the
-notes frame, not from the link. If the last step did finish and only its result
+mark on the file or the notes frame, not from the link. Before it removes anything it checks every
+layer against the recorded ids: a layer that was copied, added by hand or moved
+out of the staging frame stops it, with the layer named. If the last step did finish and only its result
 was lost, nothing is removed and the export goes back to that step. A finished export may
 hold a designer's work, so agnt does not delete it; the user does, in Figma.
 
@@ -393,8 +403,9 @@ auto layout holding a text node.
 }
 ```
 
-The plan also carries the variable collection (§ 5.5), the text styles, the
-images to upload, and (Pro) the component sets.
+The plan also carries the variable collection (§ 5.5), the images to upload,
+and (Pro) the component sets. Text properties are on each run: Phase 1 makes no
+shared Figma text styles.
 
 ## 5. The mapping
 
@@ -506,7 +517,7 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | `min-/max-width`, `min-/max-height` | `minWidth` … `maxHeight` | maps |
 | fixed width | FIXED | maps |
 | `fit-content`, `max-content`, content-sized | HUG when the computed size equals the content size, else FIXED | approximates (CSS clamps to the available space; HUG does not) |
-| margins | Figma has no margins: equal sibling margins fold into the parent's `itemSpacing` (inverse `ambiguous`, § 3); others become padding on a wrapper frame named `margin` | approximates; collapsing margins are resolved at the snapshot's computed positions. Phase 0's fixture got 3 wrappers for 74 elements. A uniform **negative** margin between flex items can become a negative `itemSpacing`, with `itemReverseZIndex` when earlier items paint on top (seen in Phase 0; the spike froze that parent instead) |
+| margins | Figma has no margins: equal margins between blocks in normal flow fold into the parent's `itemSpacing` (inverse `ambiguous`, § 3); others, and margins on flex and grid items, become padding on a wrapper frame named `margin` | approximates; collapsing margins are resolved at the snapshot's computed positions. Phase 0's fixture got 3 wrappers for 74 elements. A **negative** margin freezes its parent: the children keep their places, the parent is not auto layout, and the margin is listed. (Phase 0 saw that a uniform one could become a negative `itemSpacing`. That is not built.) |
 
 ### 5.3 Grid → grid auto layout
 
@@ -523,7 +534,7 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | `repeat(auto-fit / auto-fill, minmax(…))` | the **computed** track count at the snapshot width, FLEX tracks; for `auto-fit`, not counting the empty tracks Chrome reports at 0 px | approximates: the count is frozen at that width; the limit says "reflows to N columns in CSS; fixed at 3 here" |
 | `grid-column` / `grid-row` spans and lines | anchor index + span; spanning children set to Fill (Figma requires it) | maps (confirmed in Phase 0) |
 | `grid-template-areas` | the same spans and anchors | maps; the area **names** are not kept in Figma |
-| auto-placed children (no explicit position) | Figma's own auto placement, then each child's anchor checked against the computed position | maps when they agree; otherwise anchors are set explicitly and the limit says auto placement was frozen |
+| auto-placed children (no explicit position) | explicit anchors at the cells the browser chose | maps at the snapshot; a child added in Figma is placed by the designer, not by CSS |
 | `grid-auto-flow: dense`, `column` | explicit anchors at computed positions | approximates |
 | named lines, `subgrid`, masonry | explicit anchors; subgrid children are anchored in the parent grid's frame | does not map as such |
 | `gap` | row and column gap | maps, with its variable |
@@ -539,7 +550,7 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | uniform `border` | stroke, `strokeAlign` INSIDE | maps |
 | per-side border widths | `strokeTopWeight` … | maps; per-side **colours** do not map (one stroke paint): the dominant side's colour, limit entry |
 | `border-style: dashed` | `dashPattern`; Chrome draws dashes of 3× and gaps of 2× the width below 3 px, 2× and 1× from 3 px | approximates (the phase at corners differs); dotted, double, groove, ridge, inset, outset do not map |
-| `border-radius` in px per corner | `topLeftRadius` … | maps; percentages are converted at the computed size (approximates), elliptical radii (`a / b`) approximate |
+| `border-radius` in px per corner | `topLeftRadius` … | maps; percentages are converted at the computed size. On a square layer that gives the same corners and nothing is listed; on any other layer, and for elliptical radii (`a / b`), the corners become circular (approximates) |
 | `box-shadow` (incl. inset, spread, several) | DROP_SHADOW / INNER_SHADOW effects | maps |
 | `filter: blur()` / `backdrop-filter: blur()` | LAYER_BLUR / BACKGROUND_BLUR | maps; other filter functions do not map |
 | `opacity`, `mix-blend-mode` | `opacity`, `blendMode` | maps |
@@ -589,7 +600,7 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
   unbound and listed.
 - Variables go in the export's own collection (§ 3), named from the property
   (`--color-primary` → `color/primary`, so Figma groups by `/`). Two distinct
-  declarations of one name get the declaring selector appended
+  declarations of one name both get their declaring selector appended
   (`space/gap · _card`). Figma refuses `.`, `{` and `}` in variable names, so
   those become `_`; the exact selector goes in the description. Types: COLOR
   for colours and FLOAT for lengths in px. Phase 1 binds fills, strokes, gaps and
@@ -603,10 +614,10 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
   (`prefers-color-scheme`, a `data-theme` or `.dark` class), each value is a
   mode. A single snapshot (free, § 10) has one mode: the one it was taken in.
 - **Existing variables in the destination file are never changed.** A match
-  by name and type is not proof that it means the same thing, so the export
-  dialog lists the matches it found and the user chooses, per match, "bind to
-  the existing variable" or "create agnt's own". The default is agnt's own.
-  Differing values are shown beside each match.
+  by name and type is not proof that it means the same thing, so Phase 1 always
+  creates agnt's own collection and does not look for matches. Phase 3: the
+  export dialog lists the matches it found, with differing values beside them,
+  and the user chooses per match.
 
 ### 5.6 Components and variants (Pro)
 
@@ -664,17 +675,19 @@ them:
 
 - **Fonts.** A web font that Figma does not have (a self-hosted or licensed
   `@font-face` family, or a variable-font axis Figma does not expose) cannot be
-  loaded by `loadFontAsync`. The layer uses Inter of the nearest weight, the
-  layer and the notes frame name the missing family, and the read-back treats
-  that layer's font as "not compared" so a substitution is never reported as a
+  loaded by `loadFontAsync`. The layer uses the next family of its
+  `font-family` list that Figma has, and Inter last, at the nearest weight. The
+  layer and the notes frame name the missing family. In Phase 2 the read-back
+  treats that layer's font as "not compared", so a substitution is never reported as a
   designer's change. A substituted font also changes line wrapping and so the
-  size of the text node and of every HUG ancestor: those sizes are "not
-  compared" either, and the pixel comparison in Phase 0 and Phase 1 masks
-  substituted text. Fix: install the font in Figma (or the organisation's
+  size of the text node and of every HUG ancestor. After the build, a layer it
+  could have moved is listed on its own, as probably moved by the font, and only
+  when it did move. The pixel comparison in Phase 0 and Phase 1 masks all text. Fix: install the font in Figma (or the organisation's
   shared fonts) and re-export.
 - **Pseudo-elements.** `::before` / `::after` with generated content become
   child layers named `::before` / `::after`, marked in their note as
-  generated by CSS. A designer's edit to one comes back as a change to the
+  generated by CSS. One that only adds text to a line of text joins that text
+  layer, because Figma cannot flow two text layers as one line, and is listed. A designer's edit to one comes back as a change to the
   rule's `content` or style, never as new markup. `::marker`, `::placeholder`,
   `::selection`, `::backdrop`, scrollbars and `::file-selector-button` do not
   map; `::placeholder` text is drawn as a text layer when the snapshot shows
@@ -1102,10 +1115,12 @@ makes two variables; theme modes stay Pro.
   `TestE2E_Figma_TwinsStayDistinct` repeats it live in Chrome.
 - `jstest/figma-capture.test.js`: a typed value, a password, a textarea, a
   selected option or editable text never appears in the snapshot.
-- **Text check, in every export.** After the build, a read-only step reads
-  each text layer's characters, the font and size of every run, and its box, and every other layer's
-  box. agnt compares them with the browser's: characters, font and size
-  exactly, positions and sizes within 2 px. A difference is listed like any
+- **Text check, in every export.** After the build, a step that changes no
+  layer reads each text layer's characters (as a checksum), the font and size of
+  every run, and its box, and every other layer's box. It stores its result on
+  the notes frame like every other step. agnt compares them with the browser's:
+  characters and font exactly, size within 0.01 px, positions and sizes within
+  2 px. A difference is listed like any
   other limit. This covers what the pixel gate's text mask hides.
 - Real-file check (manual, recorded) on the Phase 0 **pricing card and form
   row**: every flex container is auto layout, the screenshot difference is
@@ -1127,16 +1142,15 @@ makes two variables; theme modes stay Pro.
 | | Pricing card | Form row | Grid twin | Team list | Tilted badge |
 |---|---|---|---|---|---|
 | Layers | 31 | 28 | 8 | 53, in two build steps | 13 |
-| Images | none | none | none | 2 | none |
-| Pixels over 8 levels, text masked | 2.08% | 0.30% | 0.07% | 0.28% | 1.53% |
-| Text content, size and position | all within the limits | all within the limits | all within the limits | all within the limits | all within the limits |
+| Images | none | 1 | none | 2 | none |
+| Pixels over 8 levels, text masked | 2.08% | 0.28% | 0.07% | 0.31% | 1.53% |
+| Text content, size and position | all within the limits, except the title in the replaced font: 18 px narrower, listed | all within the limits | all within the limits | all within the limits | all within the limits |
 | Fonts | "Probe Display" replaced by Inter, listed | exact | exact | exact | exact |
 | Notes frame | same entries as `limits.json` | same entries as `limits.json` | same entries as `limits.json` | same entries, shared ones grouped | same entries |
 
 Also seen live: an altered script was refused before it ran; a step sent twice
 returned its first result and built nothing; two image results handed back in
-the wrong order were refused; discard removed only its own
-layers and variables; the grid twin arrived as grid auto layout while its flex
+the wrong order were refused; the grid twin arrived as grid auto layout while its flex
 partner is a horizontal one.
 
 The live runs found five faults that no simulated test could have. Each now has
@@ -1164,11 +1178,20 @@ entry now quotes the text its layer shows, says which one it is when several
 read the same ("2 of 5"), and links to the layer. Seen live on the grid twin and
 the team list.
 
-Not tested live: a first-time user reading the notes frame, and an AI client
-other than Claude Code passing the steps. The pricing card was built last, with
-the scripts as they are now. The form row was built before the notes frame got
-its links, and the team list before a frame around an outline hugged its
-content.
+Discard was tried live after the first step ran and its result was lost, so agnt
+had no Figma ids at all. With a designer's copy inside the unfinished build it
+refused, named the copy and removed nothing. Once the copy was gone, the same
+script removed both frames and the variable collection, and left the other 32
+items on the page and the other 11 collections as they were.
+
+All five components were built again with the scripts of this version. What Figma
+returned is kept in `internal/figmaexport/testdata/gate/`, and two tests hold it
+to the code: `TestFidelityGate` repeats the pixel and layer checks, and
+`still gets the plan that was built in Figma` fails when the planner would now
+build something else.
+
+Not tested: a first-time user reading the notes frame, and an AI client other
+than Claude Code passing the steps.
 
 ### Phase 2: one component, back (free, proposal)
 

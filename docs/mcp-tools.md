@@ -400,9 +400,9 @@ Writing requires a Full seat on a paid plan and edit access.
 |---|---|---|
 | `list` | None | Project exports, newest first |
 | `status` | `slug` | State, recorded steps and limit count |
-| `next` | `slug` | Instructions for one `use_figma` or `upload_assets` call, or, when finished, the frame link, both counts and the values that did not carry over. Approximated values are in the notes frame and `limits.json` |
+| `next` | `slug` | Instructions for one `use_figma` or `upload_assets` call, or, when finished, the frame link, both counts, how many layers a replaced font probably moved or resized, and the values that did not carry over. Approximated values are in the notes frame and `limits.json` |
 | `record` | `slug`, `step`, `result` | Accepts the exact returned string or the upload response bodies in order |
-| `discard` | `slug` | Cleanup script for an unfinished export. Run it through `use_figma` and record the result. An export that turns out to be finished is kept, and `next` continues it |
+| `discard` | `slug` | Cleanup script for an unfinished export. Run it through `use_figma` and record the result. It stops with nothing changed if a layer was copied, added or moved by hand. An export that turns out to be finished is kept, and `next` continues it |
 
 Repeat `next` and `record` until done. Send code verbatim. If a result is
 lost, ask for the same step again. Leave staging layers alone until finish.
