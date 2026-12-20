@@ -648,6 +648,62 @@
     region.scrollTop = 0;
   }
 
+  function openComponentStates(element) {
+    if (!element || !element.isConnected) {
+      showNotice('warning', 'Check its states', 'The selected element is no longer on the page.');
+      return;
+    }
+    var page = window.__devtool_page;
+    var hostDoc = (page && typeof page.doc === 'function' && page.doc()) || element.ownerDocument || document;
+    if (typeof element.getRootNode === 'function' && element.getRootNode() !== (element.ownerDocument || hostDoc)) {
+      showNotice('warning', 'Check its states', 'Could not build a page selector for an element inside a shadow root.');
+      return;
+    }
+    var utils = getUtils();
+    var selector = '';
+    try {
+      if (utils && typeof utils.generateSelector === 'function') {
+        selector = utils.generateSelector(element) || '';
+      }
+    } catch (e) { selector = ''; }
+    var unique = false;
+    if (selector) {
+      try {
+        var hits = (element.ownerDocument || hostDoc).querySelectorAll(selector);
+        unique = hits.length === 1 && hits[0] === element;
+      } catch (e) { unique = false; }
+    }
+    if (!unique) {
+      showNotice('warning', 'Check its states', 'Could not build a unique CSS selector for this element.');
+      return;
+    }
+    var hostWin = (page && typeof page.win === 'function' && page.win()) || (hostDoc && hostDoc.defaultView) || window;
+    var path = '/';
+    try {
+      var loc = hostWin && hostWin.location;
+      var href = (loc && loc.href) || (hostDoc && hostDoc.URL) || window.location.href || '/';
+      var u = new URL(href, window.location.href);
+      u.searchParams.delete('__devtool_frame');
+      if (u.pathname && u.pathname.charAt(0) === '/') path = u.pathname;
+    } catch (e) { /* keep / */ }
+    var form = document.createElement('form');
+    form.method = 'post';
+    form.action = '/__agnt/design-library/crawl';
+    form.target = '_blank';
+    form.style.display = 'none';
+    [['do', 'plan'], ['selector', selector], ['path', path]].forEach(function(pair) {
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = pair[0];
+      input.value = pair[1];
+      form.appendChild(input);
+    });
+    (document.body || document.documentElement).appendChild(form);
+    try { form.submit(); } finally {
+      if (form.parentNode) form.parentNode.removeChild(form);
+    }
+  }
+
   function startRedesign(button, tool) {
     var chosen = state.selectedElement, panel = state.panel, label = button.textContent;
     if (!chosen || button.disabled) return;
@@ -2850,6 +2906,17 @@
       figma.setAttribute('role', 'menuitem');
       figma.style.textAlign = 'left';
       designMenu.appendChild(figma);
+      var statesBtn = ui.button('Check its states', function() {
+        openComponentStates(state.selectedElement);
+        designMenu.style.display = 'none';
+        designToggle.setAttribute('aria-expanded', 'false');
+        designToggle.focus();
+      });
+      statesBtn.id = '__devtool-style-states-btn';
+      statesBtn.setAttribute('role', 'menuitem');
+      statesBtn.title = 'Render this component in every state its CSS defines, in a separate browser. Opens the states page.';
+      statesBtn.style.textAlign = 'left';
+      designMenu.appendChild(statesBtn);
       designMenu.appendChild(besideBtn);
       bottomBar.style.position = bottomBar.style.position || 'relative';
       bottomBar.appendChild(designMenu);
