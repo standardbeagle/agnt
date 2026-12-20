@@ -219,6 +219,21 @@ func TestInjectInstrumentation_NoHTML(t *testing.T) {
 	}
 }
 
+// The head, html and body tags are optional. A script ahead of the doctype
+// would switch such a page to quirks mode and change its layout.
+func TestInjectInstrumentation_KeepsDoctypeFirst(t *testing.T) {
+	for _, page := range []string{
+		"<!doctype html><title>x</title><p>hi",
+		"<!-- build 7 -->\n<!DOCTYPE html>\n<style>p{}</style><p>hi",
+	} {
+		got := strings.ToLower(string(InjectInstrumentation([]byte(page), 1234)))
+		doctype, script := strings.Index(got, "<!doctype html>"), strings.Index(got, "<script")
+		if script != doctype+len("<!doctype html>") {
+			t.Errorf("script at %d, doctype at %d in %q", script, doctype, got)
+		}
+	}
+}
+
 func TestInjectInstrumentation_EmitsExternalAssetTag(t *testing.T) {
 	html := []byte(`<!DOCTYPE html>
 <html>

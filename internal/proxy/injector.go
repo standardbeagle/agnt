@@ -239,7 +239,8 @@ func instrumentationScriptBytes() []byte {
 }
 
 // instrumentationInsertOffset returns the byte offset where the instrumentation
-// script should be inserted (before </head>, else after <head>/<body>/<html>),
+// script should be inserted (before </head>, else after <head>/<body>/<html>,
+// else after the doctype: a script ahead of it puts the page in quirks mode),
 // and whether a structural insertion point was found. When false, callers
 // prepend to the body.
 func instrumentationInsertOffset(body []byte) (int, bool) {
@@ -249,6 +250,9 @@ func instrumentationInsertOffset(body []byte) (int, bool) {
 	for kind := z.Next(); kind != xhtml.ErrorToken; kind = z.Next() {
 		start := offset
 		offset += len(z.Raw())
+		if kind == xhtml.DoctypeToken && fallback == 0 {
+			fallback = offset
+		}
 		if kind != xhtml.StartTagToken && kind != xhtml.EndTagToken {
 			continue
 		}
