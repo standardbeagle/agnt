@@ -1137,11 +1137,17 @@ func TestStates_RenderCSSOMResidue(t *testing.T) {
 			r.reuse = reuse
 			out := r.renderBundle(f.ctx, b)
 			require.Len(t, out, 3)
-			require.Equal(t, ".btn.is-active", out[1].Witness.Selector)
-			require.Equal(t, "impure: stylesheet changed", out[1].Render)
-			require.True(t, out[1].Measured())
-			require.Equal(t, "pure", out[2].Render)
-			require.Equal(t, "rgb(0, 0, 255)", out[2].Longhands["color"])
+			// Witnesses come in rule key order, not stylesheet order.
+			active, later := out[1], out[2]
+			if active.Witness.Selector != ".btn.is-active" {
+				active, later = later, active
+			}
+			require.Equal(t, ".btn.is-active", active.Witness.Selector)
+			require.Equal(t, "impure: stylesheet changed", active.Render)
+			require.True(t, active.Measured())
+			require.Equal(t, ".btn.is-later", later.Witness.Selector)
+			require.Equal(t, "pure", later.Render)
+			require.Equal(t, "rgb(0, 0, 255)", later.Longhands["color"])
 		}
 	}
 }
@@ -2553,9 +2559,13 @@ func TestStates_R9Canonical(t *testing.T) {
 			f := renderSite(t, tc.css, renderButton, nil)
 			r, b := f.renderer(t, "")
 			out := r.renderBundle(f.ctx, b)
-			require.Greater(t, len(out), 1)
-			require.Equal(t, "pure", out[1].Render, "%+v %+v", out[1].Witness, out[1].Diagnostics)
-			require.Equal(t, "rgb(255, 0, 0)", out[1].Longhands["color"])
+			// Witnesses come in rule key order, so find the matching rule's.
+			i := slices.IndexFunc(out, func(e designlib.Evidence) bool {
+				return e.Witness != nil && !strings.Contains(e.Witness.Selector, ".absent")
+			})
+			require.Positive(t, i)
+			require.Equal(t, "pure", out[i].Render, "%+v %+v", out[i].Witness, out[i].Diagnostics)
+			require.Equal(t, "rgb(255, 0, 0)", out[i].Longhands["color"])
 		})
 	}
 }
