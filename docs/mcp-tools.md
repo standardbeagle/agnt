@@ -898,7 +898,7 @@ design_library {action: "states", detail: "fix"}
 | Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | 64 checks per component family and 600 per crawl (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
-| Wait vs crawl timeout | `wait_seconds` defaults to 300 s (max 600 s; `0` returns immediately); `timeout_seconds` defaults to 900 s with states, 300 s otherwise (max 1800 s). |
+| Wait vs crawl timeout | `wait_seconds` defaults to 300 s (max 600 s; `0` returns immediately); `timeout_seconds` defaults to 900 s with states, 300 s otherwise (max 1800 s). If your MCP client gives up on a tool call sooner, pass `wait_seconds: 0` and poll `status`. |
 | `no_shots` | `no_shots: true` skips new previews and removes existing stored screenshots while keeping measurements. |
 
 If `crawl.running` is true, poll `design_library {action: "status"}` until it
@@ -925,9 +925,10 @@ reach your app. Each state check renders in a disposable browser copy
 with network access refused. See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots)
 for limits, timeouts and preview retention.
 
-Allow about two seconds per check plus page loads. Kiln took 4 minutes
-20 seconds on a busy runner for 125 checks across 3 pages; observed times
-ranged from 2 to 6 minutes. Rechecking one contrast finding took 5.02 s.
+Allow one to three seconds per check plus page loads. Kiln (125 checks
+across 3 pages) took 2 minutes 34 seconds on a lightly loaded 32-core
+runner, and almost 6 minutes on a busy 12-core one. Rechecking one finding
+takes seconds.
 
 A recheck revisits the selected findings’ routes and repeats their checks.
 Crawl again to discover new examples and findings.
@@ -971,6 +972,11 @@ design_library {action: "states", family: "button", evidence_ids: ["ee4ae1d02c8c
   "measurement": "Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1"
 }
 ```
+
+Kiln's plain stylesheet is its own source. When your build serves CSS with a
+source map, the finding also carries the file to change, such as
+`"edit": {"file": "src/buttons.css", "line": 6, "scope": "declaration"}`.
+See [source locations](#source-locations) for what agnt verifies first.
 
 Set the ghost hover foreground to `#3730a3` (`--brand-dark`) in the app.
 Recheck the contrast finding. Check the result’s `graph_id` and
@@ -1178,6 +1184,8 @@ findings need context. Each finding’s `contract` describes its exact test.
 | `off_system` | Review | One eligible state-only value close to a system token, absent at base and from declared tokens. |
 | `not_in_model` | Review | An exhaustive binding excludes all required values and no capture contradicts it. No render required. Requires a model. |
 
+#### Source locations
+
 Citations name the **served CSS** and one-based line when available:
 `source` and `line` always mean the served stylesheet. When the project
 builds its CSS, agnt also looks for the file you edit. After rendering, the
@@ -1208,9 +1216,9 @@ definitions.
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
 | `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
 | `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalogue](#findings-catalogue) kind and `high` or `review`. Coverage totals remain unfiltered. |
-| `detail: "fix"` | Returns paged findings with `id`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Includes `title` for `no_visible_focus` and `no_match`, plus `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
+| `detail: "fix"` | Returns paged findings with `id`, `title`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Adds `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
 | `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
-| `findings` | Stable `id`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
+| `findings` | Stable `id`, `title`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
 | `evidence` | Open findings’ evidence precedes resolved findings’ evidence. Compact rows include a short DOM `selector` (a leading `html > body > ` is dropped when a tail remains; `detail: "full"` keeps the full stored selector). `family_name` accompanies `family` (compact) or `example.family` (full). `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
@@ -1387,12 +1395,10 @@ change runs in a disposable headless browser context with the network sealed.
 
 #### Kiln timing and coverage
 
-On Linux with headless Chromium, a three-page Kiln crawl took **4 minutes
-20 seconds** on a busy runner for 125 isolated checks (observed times ranged
-from 2 to 6 minutes). Rechecking ghost-button contrast took **5.02 s**; that
-run loaded only `/` and rendered four checks, the base and hover for each of
-Filter and Export, where both hover ratios rose from 1.80:1 to 9.93:1.
-Page complexity and machine load affect both times.
+On Linux with headless Chromium, a three-page Kiln crawl took **2 minutes
+34 seconds** on a lightly loaded 32-core runner for 125 isolated checks, and
+almost 6 minutes on a busy 12-core one. Rechecking a finding repeats only its
+own renders and their baselines, so it takes seconds.
 
 All seven button variants received the core checks. Button used its full budget.
 The planner omitted 5,308 synthetic combinations and four other single

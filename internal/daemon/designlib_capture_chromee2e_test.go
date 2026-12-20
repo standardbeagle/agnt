@@ -64,7 +64,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 	states, err := f.client.DesignLibrary("STATES", scope, map[string]any{"family": "button"})
 	require.NoError(t, err)
 	require.Equal(t, "button", states["name"])
-	require.Equal(t, "No visible focus", states["findings"].([]any)[0].(map[string]any)["title"])
+	require.Equal(t, "No visible keyboard focus", states["findings"].([]any)[0].(map[string]any)["title"])
 	require.Contains(t, states["plan"].(map[string]any)["attainment"], "7 of 7 variants")
 	require.Contains(t, states["plan"].(map[string]any)["synthetic_omitted_by_category"], "state + media")
 	require.Contains(t, states["findings"].([]any)[2].(map[string]any)["message"], "5 .card elements on 3 routes; none of the tested examples is inside one")

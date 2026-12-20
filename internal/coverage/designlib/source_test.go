@@ -129,7 +129,7 @@ func TestSourceLocation_MatrixAndDesignMD(t *testing.T) {
 	require.NoError(t, err)
 	_, article, _ := strings.Cut(string(doc), "<article")
 	card, _, _ := strings.Cut(article, "</article>")
-	require.Contains(t, card, "<code>src/button.scss:14</code>")
+	require.Contains(t, card, "<code class=\"mx-where\">src/button.scss:14</code>")
 	require.Contains(t, card, "served as /app.css:38")
 	require.Less(t, strings.Index(card, "src/button.scss:14"), strings.Index(card, "served as"))
 	require.Contains(t, string(DesignMD(summary, "demo")), "in `src/button.scss:14` (served `/app.css:38`)")

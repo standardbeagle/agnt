@@ -9,7 +9,7 @@ const matrixHTML = `
 <div class="dim">{{if eq .Kind "no_match"}}<code>{{.Rule}}</code> · {{.Message}}{{else}}{{.Measurement}}{{end}}</div></div>
 <div>{{with .Where}}{{if .Edit}}<code>{{.Edit}}</code>{{else if .Served}}<code>{{.Served}}</code>{{end}}{{end}}{{if .Evidence}} <a href="{{.Evidence}}">Evidence →</a>{{end}}</div></li>{{end}}
 </ul>{{end}}{{end}}
-{{define "where"}}{{if .Edit}}<code>{{.Edit}}</code>{{if .Served}} <span class="dim" title="{{.URL}}">served as {{.Served}}</span>{{end}}{{else if .Served}}<span class="dim" title="{{.URL}}">{{.Served}}</span>{{if .Unavailable}} <span class="dim">· no source line: {{.Unavailable}}</span>{{end}}{{end}}{{end}}
+{{define "where"}}{{if .Edit}}<code class="mx-where">{{.Edit}}</code>{{if .Served}} <span class="dim" title="{{.URL}}">served as {{.Served}}</span>{{end}}{{else if .Served}}<span class="dim" title="{{.URL}}">{{.Served}}</span>{{if .Unavailable}} <span class="dim">· no source line: {{.Unavailable}}</span>{{end}}{{end}}{{end}}
 {{define "chips"}}<div class="mx-chips">{{range .}}<a href="{{.Href}}" {{if .Raw}}title="{{.Raw}}"{{end}} {{if .Active}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
 
 {{define "axes"}}{{range axisGroups .}}<optgroup label="{{.Group}}">{{range .Links}}<option value="{{.Value}}"{{if .Active}} selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}{{end}}
@@ -218,8 +218,8 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 .mx-jumps a{font-weight:600}
 .mx-jumps .mx-pill{min-width:68px;text-align:center}
 .mx-jump-file{margin-left:auto}
-#matrix code+code,#matrix code+.dim{margin-left:8px}
-#records thead span{color:var(--muted);font-weight:600}
+#matrix code+.mx-where,#matrix .mx-where+.dim{margin-left:8px}
+#matrix thead .mx-ev-finding-row span{color:var(--muted);font-weight:600}
 .mx-card{display:grid;grid-template-columns:1fr 410px;align-items:center;gap:16px;padding:16px 20px;border-radius:12px;border:1px solid var(--line);margin-top:12px}
 .mx-heading,.mx-actions,.mx-chips{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}
 #matrix .mx-heading h3{font-size:17px;margin:0}
@@ -357,7 +357,7 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix h1{font-size:19px}
 #matrix .mx-report{line-height:1.35;font-size:13px;padding:8px 10px}
 .mx-jumps li{display:grid;grid-template-columns:68px 1fr;align-items:baseline;gap:4px 8px}
-.mx-jump-meta{display:none}
+.mx-jump-meta,#matrix .mx-total{display:none}
 #matrix .mx-space,.mx-categories,.mx-budget-why{font-size:12px}
 #compare caption{font-size:12px;line-height:1.3;padding:6px 8px}
 .mx-card{padding:12px}.mx-pair{gap:6px}.mx-pair figure{padding:4px}#matrix .mx-summary{font-size:clamp(12px,3.35cqw,15px)}#matrix .mx-grid-title small{display:none}#matrix .mx-grid-title{font-size:13px;gap:4px 10px}.mx-highlights{margin:4px 0 12px}}

@@ -450,6 +450,7 @@ func DesignMD(s *Summary, name string) []byte {
 		plans := map[string]PlanOverview{}
 		names := map[string]string{}
 		b.WriteString("### Coverage by component\n\n")
+		fmt.Fprintf(&b, "Each check rendered one state of one example in isolation. Core checks cover rest, hover, keyboard focus, applicable disabled states and forced colors. Untested combinations were outside a fixed budget of %d checks per component. %s A dash means the count is unavailable.\n\n", MaxFamilyEvidence, SpaceExplanation)
 		b.WriteString("| Family | Checked in isolation | Untested | Model | Findings |\n|---|---|---|---|---:|\n")
 		for _, c := range s.Components {
 			names[c.Family] = c.Name
@@ -460,7 +461,7 @@ func DesignMD(s *Summary, name string) []byte {
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d |\n", strings.ReplaceAll(code(c.Name), "|", "\\|"), mdFinding(p.Core), mdFinding(p.Omissions), p.Model, len(s.Graph.Findings[c.Family]))
 		}
-		fmt.Fprintf(&b, "\n%s Core checks cover rest, hover, keyboard focus, applicable disabled states and forced colors. Omitted checks were outside the plan. A dash means the count is unavailable.\n\n", SpaceExplanation)
+		b.WriteString("\n")
 		for _, c := range s.Components {
 			p := plans[c.Family]
 			if p.SpaceChange != "" {

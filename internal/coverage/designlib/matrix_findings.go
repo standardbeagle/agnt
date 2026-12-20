@@ -27,6 +27,33 @@ func (f Finding) ShortLabel() string {
 	}
 }
 
+// Title is the finding's heading on pages, in DESIGN.md and in MCP rows.
+func (f Finding) Title() string {
+	switch f.Kind {
+	case "no_match":
+		return ContextFindingTitle
+	case "contrast":
+		return "Text contrast falls below the minimum"
+	case "no_visible_focus":
+		return "No visible keyboard focus"
+	case "forced_colours":
+		return "Focus disappears in forced colors"
+	case "disabled_looks_enabled":
+		return "Disabled control looks enabled"
+	case "target_size":
+		return "Target is smaller than 24 × 24 CSS pixels"
+	case "rule_no_effect":
+		return "Rule made no visible change"
+	case "declaration_no_effect":
+		return "Removing this declaration made no visible change"
+	case "not_in_model":
+		return "Rule uses a state outside the model"
+	case "off_system":
+		return "Value differs from a nearby design token"
+	}
+	return strings.ReplaceAll(f.Kind, "_", " ")
+}
+
 type matrixFinding struct {
 	Baseline bool
 	Finding
@@ -117,32 +144,19 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 	} else {
 		card.Measurement = f.MeasurementLine(records)
 	}
+	card.Title = f.Title()
 	switch f.Kind {
 	case "contrast":
-		card.Severity, card.Title = "High", "Text contrast falls below the minimum"
-		card.Description = ""
+		card.Severity, card.Description = "High", ""
 	case "no_visible_focus":
-		card.Severity, card.Title = "High", "No visible keyboard focus"
+		card.Severity = "High"
 		card.Description = "No change was visible around the control. Check for a scripted indicator or one outside the preview."
 	case "no_match":
-		card.Title = ContextFindingTitle
 		if !strings.Contains(card.Description, "dead CSS") {
 			card.Description = "This rule has never been seen working, so it may be dead CSS or an untested case. " + card.Description
 		}
 	case "forced_colours":
-		card.Severity, card.Title = "High", "Focus disappears in forced colors"
-	case "disabled_looks_enabled":
-		card.Title = "Disabled control looks enabled"
-	case "target_size":
-		card.Title = "Target is smaller than 24 × 24 CSS pixels"
-	case "rule_no_effect":
-		card.Title = "Rule made no visible change"
-	case "declaration_no_effect":
-		card.Title = "Removing this declaration made no visible change"
-	case "not_in_model":
-		card.Title = "Rule uses a state outside the model"
-	case "off_system":
-		card.Title = "Value differs from a nearby design token"
+		card.Severity = "High"
 	}
 	return card
 }
