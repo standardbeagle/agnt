@@ -281,6 +281,9 @@ func (pr *planRender) example(ctx context.Context, run *exampleRun) {
 					return
 				}
 				defer func() { <-pr.pool }()
+				if ctx.Err() != nil {
+					return // the slot came free because the crawl stopped
+				}
 				pr.renderOne(ctx, job)
 			})
 		}

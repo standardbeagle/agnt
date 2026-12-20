@@ -238,7 +238,7 @@ func TestStates_ParallelCommitsInPlanOrder(t *testing.T) {
 	require.Len(t, serial.partners["#a0 self.pseudo.focus=on,self.pseudo.hover=on"], 3, "every single of the example, as a serial render compares")
 	require.NotEmpty(t, serial.audits[0].equal)
 	require.Equal(t, designlib.StateChecks{Removals: 9, RemovalFailed: 3, RemovalSkipped: 3 * 3}, *serial.audits[0].family.coverage.Checks)
-	for _, workers := range []int{1, 3, 6} {
+	for _, workers := range []int{1, 3, 5} { // five states are ready at once at most, in this order
 		parallel := renderFake(t, workers, plan(), 9, &fakeStates{trial: trial}, true)
 		require.Equal(t, int32(workers), parallel.peak, "never more than the pool, and all of it")
 		requireSameRender(t, serial, parallel)
