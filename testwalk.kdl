@@ -7,8 +7,8 @@
 //   testwalk fast                   only the model checks a change reaches, no build (seconds)
 //   testwalk hook install           run `testwalk fast --staged` as a git pre-commit hook
 //
-// testwalk and statewalk are not published packages yet, so CI keeps `go test -p 1 ./...`
-// (test-linux.yml) and this file is the local and fleet runner. models/README.md says what each
+// CI runs the model tiers (.github/workflows/models.yml) and `go test -p 1 ./...` (test-linux.yml);
+// `make test-all` runs all of them. models/README.md says what each
 // model and TLA+ configuration is.
 
 // The Go tests. The driver runs each package's tests in its own `go test`, one package at a time,

@@ -1,0 +1,42 @@
+name: Models
+
+# The lifecycle and race models of testwalk.kdl (models/README.md): checked, model-checked with TLC and driven through the agnt built here.
+# testwalk and statewalk come from nuget.org, pinned. GitHub-hosted, so it takes no fleet runner.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+  pull_request:
+    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  models:
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [models, models-races-unprotected, models-races]
+    name: ${{ matrix.tier }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
+      - name: Install testwalk and statewalk
+        run: |
+          dotnet tool install -g Testwalk --version 0.2.5
+          dotnet tool install -g Statewalk --version 1.2.0
+      - name: testwalk --tier ${{ matrix.tier }}
+        run: testwalk --tier ${{ matrix.tier }} --events none

@@ -37,8 +37,8 @@ With [testwalk](#tools) 0.2.0 or later on PATH, `make models` runs the `models` 
 stops them breaking is noticed) and the scenarios, each failure reported the moment it is found
 with the command that reproduces it, and one verdict. `make testwalk` (or `testwalk`) adds the Go
 tests as a `unit` tier, scheduled failures first: tests that are new, failed recently or are
-related to the change run before the rest. CI keeps `go test -p 1 ./...`, since testwalk and
-statewalk are not published packages yet.
+related to the change run before the rest. `make test-all` runs every tier, the race models
+included. CI runs the model tiers in `.github/workflows/models.yml`.
 
 `testwalk fast` runs only the static checks (statewalk check and tlc, the TLA+ configurations) a
 change reaches, with no build, in seconds. To run it before every commit:
