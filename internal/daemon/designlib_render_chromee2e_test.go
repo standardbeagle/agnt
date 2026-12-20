@@ -2697,6 +2697,87 @@ func TestStates_R10StartingState(t *testing.T) {
 	}
 }
 
+// An input that only the active state reads leaves the unchanged example
+// identical, so only the private starting state can tell the loads apart.
+// A value no author rule reads must not refuse.
+func TestStates_R10StateOnlyInputs(t *testing.T) {
+	const wrap = `--fx-accent:#b00;--fx-noise:n0;--fx-b:#eee;text-shadow:1px 1px red`
+	const mismatch = "not_rendered: baseline mismatch"
+	type load struct{ wrap, title, icon, script string }
+	reference := load{wrap, "t0", "icon", ""}
+	with := func(edit func(*load)) load {
+		l := reference
+		edit(&l)
+		return l
+	}
+	accent := with(func(l *load) { l.wrap = strings.Replace(wrap, "#b00", "#0b0", 1) })
+	indirect := with(func(l *load) { l.wrap = strings.Replace(wrap, "#eee", "#ddd", 1) })
+	title := with(func(l *load) { l.title = "t1" })
+	type change struct {
+		name, want string
+		load       load
+	}
+	for _, fixture := range []struct {
+		name, css string
+		changes   []change
+	}{
+		{"read", `.btn:hover{color:var(--fx-accent);background:var(--fx-a);text-shadow:inherit}
+			.btn:hover::after{content:attr(title)}.btn:hover .icon.on{outline:2px solid red}`, []change{
+			{"identical", "pure", reference},
+			{"declaration order and spelling", "pure", with(func(l *load) {
+				l.wrap = `--fx-accent:#000;text-shadow:1px  1px red; --fx-b: #eee;--fx-noise:n0;--fx-accent:#b00;`
+			})},
+			{"ancestor custom property", mismatch, accent},
+			{"unread custom property", "pure", with(func(l *load) { l.wrap = strings.Replace(wrap, "n0", "n1", 1) })},
+			{"indirect custom property", mismatch, indirect},
+			{"ancestor property read by inherit", mismatch, with(func(l *load) { l.wrap = strings.Replace(wrap, "1px 1px red", "2px 2px blue", 1) })},
+			{"attribute read by attr", mismatch, title},
+			{"descendant class", mismatch, with(func(l *load) { l.icon = "icon on" })},
+			{"animated custom property", mismatch, with(func(l *load) {
+				l.script = `document.querySelector('.wrap').animate({'--fx-accent':['#0b0','#0b0']},{duration:1000,fill:'forwards'}).finish()`
+			})},
+		}},
+		{"unread", `.btn:hover{color:red}`, []change{
+			{"custom property", "pure", accent},
+			{"indirect custom property", "pure", indirect},
+			{"attribute", "pure", title},
+		}},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			var current atomic.Pointer[load]
+			current.Store(&reference)
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				l := current.Load()
+				// No doctype: quirks mode, where a bare :hover matches links only.
+				fmt.Fprintf(w, `<html><style>body{margin:100px}.btn{color:#222;text-shadow:none}%s</style>
+			<div class=wrap style="%s"><div style="--fx-a:var(--fx-b)">
+			<button id=save class=btn title="%s"><i class="%s"></i>Save</button></div></div>
+			<script>%s</script>`, fixture.css, l.wrap, l.title, l.icon, l.script)
+			}))
+			t.Cleanup(site.Close)
+			f := renderProxy(t, site)
+			r, b := f.renderer(t, "")
+			require.Equal(t, "#save", b.example.Selector)
+			base, witness := b, b
+			base.states = b.states[:1]
+			witness.states = nil
+			for _, s := range b.states {
+				if s.witness.Selector == ".btn:hover" {
+					witness.states = []renderState{s}
+				}
+			}
+			require.Len(t, witness.states, 1)
+			require.Equal(t, "pure", r.renderBundle(f.ctx, base)[0].Render)
+			for _, c := range fixture.changes {
+				current.Store(&c.load)
+				e := r.renderBundle(f.ctx, witness)[0]
+				require.Equal(t, c.want, e.Render, "%s %v", c.name, e.Diagnostics)
+			}
+		})
+	}
+}
+
 func TestStates_R10Paint(t *testing.T) {
 	f := renderSite(t, hoverRule, `<div id=wrap>`+renderButton+`</div>`, nil)
 	r, b := f.renderer(t, "")

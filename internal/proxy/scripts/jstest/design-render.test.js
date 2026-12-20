@@ -39,6 +39,7 @@ beforeEach(() => {
   win.document.adoptedStyleSheets ??= [];
   win.document.fonts ??= {ready: Promise.resolve()};
   win.Element.prototype.scrollIntoView ??= () => {};
+  win.Element.prototype.getAnimations ??= () => [];
   win.TextEncoder ??= TextEncoder;
   Object.defineProperty(win, 'crypto', {value: webcrypto});
   // Use the same sheet identity and selector helpers as the isolated world.

@@ -68,6 +68,9 @@ globalThis.renderState = (() => {
       else node.setAttribute(name, previous);
     }));
   }
+  // In quirks mode a bare :hover or :active matches only links. Any other
+  // pseudo-class in the compound lifts that.
+  const pseudoOn = (n,pseudo) => n.matches(pseudo+':nth-child(n)');
   // Composed ancestry also covers slotted light-DOM examples.
   const parentOf = n => n.assignedSlot || n.parentElement || n.getRootNode().host;
   function resolve(anchor, path) {
@@ -189,7 +192,7 @@ globalThis.renderState = (() => {
       } else if (k === 'pseudo' || k === 'keyboard-focus') {
         const names=k === 'keyboard-focus' ? ['focus','focus-visible'] : [name];
         for (const n of names)
-          checks.push([a+' :'+n,()=>node.isConnected && node.matches(':'+n)===(v==='on')]);
+          checks.push([a+' :'+n,()=>node.isConnected && pseudoOn(node,':'+n)===(v==='on')]);
         if (v === 'on') {
           if (!pseudos.has(node)) pseudos.set(node,new Set());
           for (const n of names) pseudos.get(node).add(n);
@@ -382,14 +385,31 @@ globalThis.renderState = (() => {
     }
     return result;
   }
+  // Names author CSS reads at cascade time. A dashed name right after an
+  // opening parenthesis covers var(--x), style(--x: v) and
+  // style((--a) and (--b)); attr(name) reads an attribute. CSSOM keeps
+  // these values as authored, so resolve identifier escapes first.
+  const ident=String.raw`(?:\\[\da-fA-F]{1,6}[ \t\n]?|\\[^\n\da-fA-F]|[-\w\P{ASCII}])`;
+  const propertyRead=new RegExp(String.raw`\(\s*(--${ident}*)`,'gu');
+  const attributeRead=new RegExp(String.raw`\battr\(\s*(?:(?:\*|${ident}+)?\|)?(${ident}+)`,'giu');
+  const unescape=name=>name.replace(/\\(?:([\da-fA-F]{1,6})[ \t\n]?|(.))/gsu,(_,hex,c)=>{
+    if (!hex) return c;
+    const n=parseInt(hex,16);
+    return String.fromCodePoint(n && n<=0x10FFFF && (n<0xD800 || n>0xDFFF) ? n : 0xFFFD);
+  });
+  function references(text,vars,attrs) {
+    for (const [,name] of text.matchAll(propertyRead)) vars.add(unescape(name));
+    for (const [,name] of text.matchAll(attributeRead)) attrs.add(unescape(name).toLowerCase());
+  }
   // Use the *predicates* in author selectors. A generated ID or data
   // timestamp must not invalidate a replacement unless CSS distinguishes
   // the two values. CSSOM normalizes attribute strings and escapes. Let
   // matches handle case folding, operators and escaped names, including
   // tests inside :not(), :is(), :host() and inactive conditional rules.
+  // Also collect the custom properties and attributes author CSS reads.
   function statePredicates(sizingCheck=false) {
     let structural=false, relational=false;
-    const qualified=new Set();
+    const qualified=new Set(), vars=new Set();
     const tests=new Set(), seen=new Set();
     let remaining=50000;
     function add(text) {
@@ -414,7 +434,13 @@ globalThis.renderState = (() => {
           const text=rule.cssText.toLowerCase();
           if (text.includes('data-agnt-'))
             for (const {name} of sizing.values()) if (text.includes(name)) throw Error('collision');
-        } else if (rule instanceof CSSStyleRule) add(rule.selectorText);
+        } else {
+          if (rule instanceof CSSStyleRule) add(rule.selectorText);
+          // A grouping rule adds its own declarations and condition
+          // (style() queries). Its children are visited below.
+          references(rule.cssRules ? (rule.style?.cssText ?? '')+' '+(rule.conditionText ?? '') : rule.cssText,vars,qualified);
+          if (tests.size+qualified.size>8192 || vars.size>8192) throw RangeError();
+        }
         if (globalThis.CSSScopeRule && rule instanceof CSSScopeRule) add(scopeText(rule));
         if (rule instanceof CSSImportRule) sheet(rule.styleSheet,depth+1);
         else if (rule.cssRules) visit(rule.cssRules,depth+1);
@@ -427,21 +453,63 @@ globalThis.renderState = (() => {
     }
     for (const root of roots)
       for (const s of [...root.styleSheets,...root.adoptedStyleSheets]) sheet(s,0);
-    return {tests:[...tests].sort(),structural,relational,qualified};
+    return {tests:[...tests].sort(),structural,relational,qualified,vars};
   }
   let predicates;
   function startingState() {
     try {
       predicates ??= statePredicates();
-      const {tests,structural,relational,qualified}=predicates;
-      const values=[];
+      const {tests,structural,relational,qualified,vars}=predicates;
+      const values=[], inline=[];
+      // A state rule can consume values on the subject, its composed
+      // ancestors and its subtree that leave the unchanged example alike.
+      const lineage=new Set();
+      for (let n=el;n;n=parentOf(n)) lineage.add(n);
       let nodes=512, work=2000000, units=65536;
-      function record(n,depth=0) {
+      const charge=value=>{
+        if ((units-=value.length+1)<0) throw RangeError();
+        values.push(value);
+      };
+      // Parsed declarations, so serialisation and order do not matter.
+      // A longhand pending var() substitution reads as empty: keep the
+      // canonical text too, which can refuse on order but never miss.
+      function inputs(n,at) {
+        const s=n.style, decls=[], read=new Set(), attrs=[], animations=[];
+        let pending=false;
+        for (let i=0;i<(s?.length ?? 0);i++) {
+          if (--work<0) throw RangeError();
+          const name=s[i], value=s.getPropertyValue(name), refs=new Set();
+          references(value,refs,read);
+          pending ||= !value && !name.startsWith('--');
+          decls.push({name,text:[value,s.getPropertyPriority(name)],refs});
+        }
+        if (pending) {
+          const refs=new Set();
+          references(s.cssText,refs,read);
+          decls.push({name:'',text:[s.cssText],refs});
+        }
+        decls.sort((a,b)=>a.name<b.name ? -1 : a.name>b.name ? 1 : 0);
+        // attr() in an inline value reads this element's own attribute.
+        if (read.size) for (const a of n.attributes) {
+          if (--work<0) throw RangeError();
+          if (read.has(a.localName.toLowerCase())) attrs.push([a.namespaceURI,a.localName,a.value]);
+        }
+        // A finished fill-forwards animation keeps its values, inherited
+        // custom properties included. motion() refuses running ones.
+        for (const a of n.getAnimations()) {
+          if (--work<0) throw RangeError();
+          const e=a.effect;
+          animations.push([a.playState,e instanceof KeyframeEffect ?
+            [e.pseudoElement,e.composite,e.getKeyframes(),e.getComputedTiming().progress] : null]);
+        }
+        if (decls.length || attrs.length || animations.length) inline.push({at,decls,attrs,animations});
+      }
+      function record(n,depth=0,inside=false) {
         if (--nodes<0 || (work-=tests.length+__agnt_cssstates.livePseudos.length)<0) throw RangeError();
         const matches=[];
         for (let i=0;i<tests.length;i++) if (n.matches(tests[i])) matches.push(i);
         // Properties need not reflect to attributes (e.g. a dirty checkbox).
-        const live=__agnt_cssstates.livePseudos.filter(p=>n.matches(p));
+        const live=__agnt_cssstates.livePseudos.filter(p=>pseudoOn(n,p));
         const attrs=[];
         if (qualified.size) for (const a of n.attributes) {
           if (--work<0) throw RangeError();
@@ -450,17 +518,17 @@ globalThis.renderState = (() => {
         const value=JSON.stringify([n.localName,n instanceof HTMLElement ? '' : n.namespaceURI,depth,n===el,matches,live,attrs,
           structural && n.matches(':empty'),
           n.checked===true,n.indeterminate===true,n.disabled===true,n.open===true,n.selected===true]);
-        if ((units-=value.length+1)<0) throw RangeError();
-        values.push(value);
+        charge(value);
+        if (inside || lineage.has(n)) inputs(n,values.length-1);
       }
-      function walk(root,depth) {
+      function walk(root,depth,inside=false) {
         for (let n=root.firstElementChild;n;n=n.nextElementSibling) {
-          record(n,depth);
-          walk(n,depth+1);
+          record(n,depth,inside);
+          walk(n,depth+1,inside || n===el);
         }
         if (root!==uiHost && root.shadowRoot) {
           values.push('|');
-          walk(root.shadowRoot,depth+1);
+          walk(root.shadowRoot,depth+1,inside || root===el);
           values.push('/');
         }
       }
@@ -476,12 +544,37 @@ globalThis.renderState = (() => {
             record(peer);
           }
         }
-        walk(el,1);
+        walk(el,1,true);
       } else {
         record(el);
         for (let n=parentOf(el);n;n=parentOf(n)) record(n);
         values.push('|');
         for (let n=el.previousElementSibling;n;n=n.previousElementSibling) record(n);
+        // A descendant can match only once the state is active
+        // (.b:hover .icon.on).
+        values.push('|');
+        walk(el,1,true);
+      }
+      // A custom property counts only when author CSS or a compared
+      // inline declaration reads it, so --b counts for a compared
+      // --a: var(--b). Ordinary declarations always count: inherit,
+      // currentColor, em and % let any state rule consume them.
+      const custom=new Map(), queue=[...vars], known=new Set();
+      const use=d=>{ d.used=true; queue.push(...d.refs); };
+      for (const {decls} of inline) for (const d of decls) {
+        if (!d.name.startsWith('--')) use(d);
+        else if (custom.has(d.name)) custom.get(d.name).push(d);
+        else custom.set(d.name,[d]);
+      }
+      while (queue.length) {
+        const name=queue.pop();
+        if (known.has(name)) continue;
+        known.add(name);
+        for (const d of custom.get(name) || []) use(d);
+      }
+      for (const {at,decls,attrs,animations} of inline) {
+        const used=decls.filter(d=>d.used).map(d=>[d.name,...d.text]);
+        if (used.length || attrs.length || animations.length) charge(JSON.stringify([at,used,attrs,animations]));
       }
       return {value:values.join('\n')};
     } catch (err) {
