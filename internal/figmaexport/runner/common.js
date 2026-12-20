@@ -1,11 +1,13 @@
 const get = (n, k) => n.getSharedPluginData('agnt', k)
 const put = (n, k, v) => n.setSharedPluginData('agnt', k, v)
 const owned = n => n && get(n, 'x') === P.x
-const mark = (n, p, r) => {
+const mark = (n, p, r, parent) => {
   put(n, 'x', P.x)
+  put(n, 'i', n.id)
   put(n, 'k', P.k)
   put(n, 'p', p)
   put(n, 'r', r)
+  if (parent) put(n, 'u', get(parent, 'p'))
   return n
 }
 const find = id => figma.getNodeByIdAsync(id)
@@ -79,7 +81,7 @@ async function recover() {
     const p = get(n, 'p')
     if (p && !owned(n)) fail(p)
     if (owned(n)) {
-      if (layers.has(p)) fail(p)
+      if (get(n, 'i') !== n.id || layers.has(p)) fail(p)
       if (!finished && parent && get(n, 'u') && get(n, 'u') !== get(parent, 'p')) fail(p)
       layers.set(p, n.id)
       if (!data && get(n, 'k') === P.k && n.id !== stage.id && n.id !== notes.id) partial.push(n)
@@ -87,7 +89,7 @@ async function recover() {
     for (const child of n.children || []) visit(child, n)
   }
   visit(stage)
-  if (P.k.startsWith('notes-') || P.all || data) visit(notes)
+  visit(notes)
   if (!data) {
     for (const [p, id] of P.all || []) if (layers.get(p) !== id) fail(p)
     for (const [p, id] of P.rows || []) if (layers.get(p) !== id) fail(p)
@@ -103,7 +105,8 @@ async function recover() {
   if (r) {
     Object.assign(ids, { notes: r.notes, status: r.statusLine, staging: r.staging, holder: r.holder }, r.images)
     if (r.collection) {
-      if (!owned(await api.getVariableCollectionByIdAsync(r.collection))) fail(r.collection)
+      const collection = await api.getVariableCollectionByIdAsync(r.collection)
+      if (!owned(collection) || get(collection, 'i') !== collection.id) fail(r.collection)
       for (const id of Object.values(r.vars)) if (!owned(await api.getVariableByIdAsync(id))) fail(id)
     }
   }

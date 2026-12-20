@@ -21,13 +21,13 @@ if (roots.some(n => get(n, 's:finish'))) return result({ finished: true })
 for (const n of children) if (owned(n) && !roots.includes(n)) stop(n, 'was moved')
 const expected = new Map(P.all)
 const seen = new Set()
-function inspect(n) {
+function inspect(n, parent) {
   if (!owned(n)) stop(n, 'was not added by this export')
   const p = get(n, 'p')
-  if (!p || seen.has(p) || (expected.has(p) && expected.get(p) !== n.id)) stop(n, 'is a copy')
-  if (get(n, 'r') === 'vector-part' && p !== 'vector-' + n.id) stop(n, 'is a copy of an SVG part')
+  if (!p || get(n, 'i') !== n.id || seen.has(p) || (expected.has(p) && expected.get(p) !== n.id)) stop(n, 'is a copy')
+  if (parent && get(n, 'u') && get(n, 'u') !== get(parent, 'p')) stop(n, 'was moved')
   seen.add(p)
-  for (const child of n.children || []) inspect(child)
+  for (const child of n.children || []) inspect(child, n)
 }
 for (const n of roots) inspect(n)
 // A missing layer may have been deleted or moved outside both frames.
@@ -39,7 +39,7 @@ for (const [p, layer] of expected) {
 const collections = (await api.getLocalVariableCollectionsAsync()).filter(owned)
 if (collections.length > 1) stop(collections[1], 'is a duplicate collection')
 for (const c of collections) {
-  if (P.collection && c.id !== P.collection) stop(c, 'is a copy')
+  if (get(c, 'i') !== c.id || (P.collection && c.id !== P.collection)) stop(c, 'is a copy')
   for (const id of c.variableIds) if (!owned(await api.getVariableByIdAsync(id))) stop(c, 'contains another variable')
 }
 for (const n of roots) n.remove()

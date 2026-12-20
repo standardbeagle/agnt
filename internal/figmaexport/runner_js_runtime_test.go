@@ -195,6 +195,9 @@ func TestFigmaRunnerJS(t *testing.T) {
 			j, _, _, err := e.current()
 			require.NoError(t, err)
 			code, _ := assemble(j.kind, j.payload)
+			collection := fake(t, object{"state": res.State, "code": code, "change": "replace", "target": "collection"})
+			require.Contains(t, collection.Error, "is a copy")
+			require.False(t, collection.Changed)
 			require.Contains(t, fake(t, object{"state": res.State, "code": s.Code, "change": "deletePage"}).Error, "export page was deleted")
 			discard := fake(t, object{"state": res.State, "code": code, "change": "deletePage"})
 			require.NotContains(t, string(discard.State), "COLLECTION")
@@ -211,6 +214,9 @@ func TestFigmaRunnerJS(t *testing.T) {
 			input["target"] = "s51"
 			input["change"], input["to"] = "move", "s4"
 			require.Contains(t, fake(t, input).Error, "Ambiguous")
+			retry := fake(t, object{"state": res.State, "code": s.Code, "change": "replace", "target": "s51", "partial": true})
+			require.Contains(t, retry.Error, "Ambiguous")
+			require.False(t, retry.Changed)
 			input["change"] = "partial"
 			partial := fake(t, input)
 			require.Empty(t, partial.Error)
@@ -259,6 +265,12 @@ func TestFigmaRunnerJS(t *testing.T) {
 			duplicate := fake(t, object{"state": res.State, "code": code, "change": "duplicate", "target": "s2"})
 			require.Contains(t, duplicate.Error, "discard again")
 			require.False(t, duplicate.Changed)
+			copy := fake(t, object{"state": res.State, "code": code, "change": "replace", "target": "s2"})
+			require.Contains(t, copy.Error, "is a copy")
+			require.False(t, copy.Changed)
+			moved := fake(t, object{"state": res.State, "code": code, "change": "move", "target": "s2", "to": "s4"})
+			require.Contains(t, moved.Error, "was moved")
+			require.False(t, moved.Changed)
 			discard := fake(t, object{"state": res.State, "code": code})
 			require.Empty(t, discard.Error)
 			require.Contains(t, string(discard.State), "foreign")
@@ -310,6 +322,11 @@ func TestFigmaRunnerLostBeginJS(t *testing.T) {
 	first := fake(t, object{"code": begin})
 	require.Empty(t, first.Error)
 	require.Contains(t, string(first.State), `"agnt/x:abc123":"1:1"`)
+	for _, target := range []string{"status", "staging"} {
+		copy := fake(t, object{"state": first.State, "code": discard, "change": "replace", "target": target})
+		require.Contains(t, copy.Error, "is a copy", target)
+		require.False(t, copy.Changed)
+	}
 	again := fake(t, object{"state": first.State, "code": begin, "change": "moveLink"})
 	require.Empty(t, again.Error)
 	require.Contains(t, again.Result, `"recovered":true`)

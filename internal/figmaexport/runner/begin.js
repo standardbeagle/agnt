@@ -58,7 +58,7 @@ notes.x = x + P.width + 80
 notes.y = 0
 notes.resize(480, 120)
 notes.clipsContent = false
-const line = mark(figma.createText(), 'status', 'notes')
+const line = mark(figma.createText(), 'status', 'notes', notes)
 line.fontName = regular
 line.characters = 'Incomplete: agnt is still building ' + P.name + '. Do not edit yet.'
 notes.appendChild(line)
@@ -77,7 +77,7 @@ stage.clipsContent = false
 stage.fills = []
 stage.x = x
 stage.y = 0
-const holder = mark(figma.createFrame(), 'holder', 'holder')
+const holder = mark(figma.createFrame(), 'holder', 'holder', stage)
 stage.appendChild(holder)
 holder.fills = []
 holder.x = -150
@@ -91,7 +91,7 @@ const resources = {
   vars: {}
 }
 for (const id of P.images) {
-  const rect = mark(figma.createRectangle(), id, 'image')
+  const rect = mark(figma.createRectangle(), id, 'image', holder)
   rect.name = id
   rect.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }]
   holder.appendChild(rect)

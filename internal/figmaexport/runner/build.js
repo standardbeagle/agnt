@@ -66,12 +66,11 @@ function make(p, parent) {
         ? figma.createRectangle()
         : figma.createFrame()
   const set = setter(p, n)
-  mark(n, p.id, p.role)
-  put(n, 'u', get(parent, 'p'))
+  mark(n, p.id, p.role, parent)
   // Imported vectors are not separate plan layers. Track their ownership
   // so cleanup cannot remove a designer's additions inside an icon.
   if (p.svg) {
-    for (const part of n.findAll()) mark(part, 'vector-' + part.id, 'vector-part')
+    for (const part of n.findAll()) mark(part, 'vector-' + part.id, 'vector-part', part.parent)
   }
   nodes[p.id] = n.id
   n.name = p.name

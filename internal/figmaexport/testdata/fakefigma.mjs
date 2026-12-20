@@ -154,15 +154,17 @@ if (input.change === 'deleteFrames')
   for (const n of Object.values(nodes)) if (['notes', 'staging'].includes(n.data.p)) remove(n.id)
 if (input.change === 'foreign') attach(target.id, '1:2')
 if (['duplicate', 'replace'].includes(input.change)) {
-  const copy = create(target.type, lookup(target.parent))
+  const copy = create(target.type, target.parent ? lookup(target.parent) : null)
   nodes[copy.id].data = { ...target.data }
   copy.name = 'Designer copy'
   // Before the original: a search that keeps the last match would miss it.
-  const order = nodes[target.parent].children
-  order.unshift(order.pop())
+  if (target.parent) {
+    const order = nodes[target.parent].children
+    order.unshift(order.pop())
+  }
   if (input.change === 'replace') remove(target.id)
 }
-if (input.change === 'partial') {
+if (input.change === 'partial' || input.partial) {
   const anchor = Object.values(nodes).find(n => n.data.p === 'notes')
   delete anchor.data['s:' + target.data.k]
 }

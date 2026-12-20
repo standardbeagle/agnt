@@ -11,7 +11,7 @@ for (const [id, label] of P.annotate) {
 }
 const ids = {}
 for (const [p, chars, size, strong, links] of P.blocks) {
-  const t = mark(figma.createText(), p, 'notes')
+  const t = mark(figma.createText(), p, 'notes', notes)
   ids[p] = t.id
   notes.appendChild(t)
   t.fontName = regular
