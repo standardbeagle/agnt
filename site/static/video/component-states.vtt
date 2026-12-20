@@ -1,98 +1,104 @@
 WEBVTT
 
-00:00:02.567 --> 00:00:04.187
-Your AI coding assistant built
+00:00:02.567 --> 00:00:04.664
+Your AI built this component library.
 
-00:00:04.187 --> 00:00:05.536
-Kiln's component library.
+00:00:04.664 --> 00:00:07.215
+Every screen looks finished. Until you hover.
 
-00:00:05.536 --> 00:00:07.048
-Every screen looks finished.
-
-00:00:07.048 --> 00:00:07.912
-Until you hover.
-
-00:00:08.477 --> 00:00:09.989
+00:00:08.456 --> 00:00:09.764
 A button isn't one look.
 
-00:00:09.989 --> 00:00:12.067
-It has a hover, a keyboard focus,
+00:00:09.764 --> 00:00:11.618
+Nobody clicks through every state.
 
-00:00:12.067 --> 00:00:14.398
-a disabled state, sizes and variants.
+00:00:12.958 --> 00:00:14.898
+agnt gives your AI coding tools
 
-00:00:14.398 --> 00:00:16.539
-Nobody clicks through all of them.
+00:00:14.898 --> 00:00:16.650
+a live view of your browser.
 
-00:00:17.866 --> 00:00:19.525
-agnt wraps your AI coding tools,
+00:00:16.650 --> 00:00:18.151
+Claude asks it to render
 
-00:00:19.525 --> 00:00:21.755
-and gives them a live view of your browser.
+00:00:18.151 --> 00:00:20.091
+every state of every component.
 
-00:00:21.755 --> 00:00:23.518
-Claude asks agnt to crawl the app,
+00:00:21.983 --> 00:00:23.725
+It finds each state in the CSS,
 
-00:00:23.518 --> 00:00:25.696
-and render every state of every component.
+00:00:23.725 --> 00:00:26.367
+then renders it in a sealed, throwaway browser.
 
-00:00:27.607 --> 00:00:30.009
-agnt reads each component's states straight
+00:00:26.367 --> 00:00:28.222
+A hundred and twenty-five in all.
 
-00:00:30.009 --> 00:00:32.747
-from its CSS, then renders every one in a sealed,
+00:00:29.182 --> 00:00:31.107
+Here is the button: every variant,
 
-00:00:32.747 --> 00:00:34.926
-throwaway browser. No stories to write.
+00:00:31.107 --> 00:00:32.522
+against every core state,
 
-00:00:35.483 --> 00:00:38.187
-Here is the button. Each row is a variant.
+00:00:32.522 --> 00:00:34.051
+each one rendered for real.
 
-00:00:38.187 --> 00:00:40.312
-Each column is a state agnt found
-
-00:00:40.312 --> 00:00:42.244
-in the CSS, rendered for real.
-
-00:00:42.800 --> 00:00:44.552
+00:00:34.698 --> 00:00:36.629
 Three findings. Keyboard focus
 
-00:00:44.552 --> 00:00:46.714
+00:00:36.629 --> 00:00:39.010
 leaves no visible ring on any button.
 
-00:00:46.714 --> 00:00:49.576
-The ghost button's hover text drops to a contrast
+00:00:39.579 --> 00:00:41.575
+The ghost button's hover text drops
 
-00:00:49.576 --> 00:00:52.088
-of one point eight to one. And a hover rule
+00:00:41.575 --> 00:00:43.856
+to a contrast of one point eight to one.
 
-00:00:52.088 --> 00:00:54.600
-that never matches anything on these pages.
+00:00:44.434 --> 00:00:46.072
+And one for you to review:
 
-00:00:55.182 --> 00:00:57.593
-Each finding names the rule to change. Claude
+00:00:46.072 --> 00:00:47.898
+a hover rule for links inside
 
-00:00:57.593 --> 00:01:00.165
-fixes the focus ring and the ghost hover colour,
+00:00:47.898 --> 00:00:49.347
+cards was never tested,
 
-00:01:00.165 --> 00:01:02.791
-and asks agnt to recheck just those two findings.
+00:00:49.347 --> 00:00:50.859
+because no card has one.
 
-00:01:05.591 --> 00:01:08.270
-After the recheck, the matrix renders again:
+00:00:51.546 --> 00:00:53.758
+Each finding names the rule to change.
 
-00:01:08.270 --> 00:01:10.279
-focus rings, readable hover text.
+00:00:53.758 --> 00:00:55.678
+Claude adds a focus-visible ring,
 
-00:01:10.279 --> 00:01:11.679
+00:00:55.678 --> 00:00:57.599
+and darkens the ghost hover text.
+
+00:00:58.144 --> 00:00:59.847
+Then it asks agnt to recheck
+
+00:00:59.847 --> 00:01:01.306
+just those two findings.
+
+00:01:02.881 --> 00:01:04.830
+The same cells, rendered again:
+
+00:01:04.830 --> 00:01:06.087
+readable hover text,
+
+00:01:06.087 --> 00:01:08.162
+and a focus ring on every button.
+
+00:01:08.162 --> 00:01:09.608
 Both findings resolved.
 
-00:01:12.220 --> 00:01:12.933
+00:01:11.747 --> 00:01:12.460
 agnt.
 
-00:01:13.183 --> 00:01:14.186
+00:01:12.710 --> 00:01:13.794
 Give your AI...
 
-00:01:14.515 --> 00:01:15.228
+00:01:14.116 --> 00:01:14.829
 eyes.
 

@@ -54,7 +54,7 @@ and the declaration to change.
 ghost hover readable text, and calls `design_library {action: "recheck"}` for
 those two findings only. It re-renders just their states, and both are
 resolved. The matrix renders again with the rings and the hover text visible;
-the review item about the untested rule stays.
+the review item about the untested rule stays, for you to decide.
 
 ## How it's made
 
