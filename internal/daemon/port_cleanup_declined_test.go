@@ -12,6 +12,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/daemon/health"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 )
 
 // These tests hold the contested port with a listener inside the test process.
@@ -181,16 +182,16 @@ func TestStartScript_EADDRINUSERetryKeepsOutputCallback(t *testing.T) {
 		t.Fatal("script entry missing")
 	}
 
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Until(t, "retry-output-line in script history", func() bool {
 		for _, line := range entry.OutputLines() {
 			if strings.TrimSpace(line) == "retry-output-line" {
-				return
+				return true
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("output of the retried process never reached script history; got %q", entry.OutputLines())
+		return false
+	}, wait.Within(15*time.Second), wait.Show(func() string {
+		return fmt.Sprintf("script history: %q", entry.OutputLines())
+	}))
 }
 
 // TestStartScript_EADDRINUSERetryKeepsIncidentOwner: recovery retired the

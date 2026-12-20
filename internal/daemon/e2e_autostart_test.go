@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/testutil/sockdir"
+	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	"github.com/standardbeagle/go-cli-server/process"
 	"github.com/standardbeagle/go-cli-server/script"
 	"github.com/stretchr/testify/assert"
@@ -153,14 +155,9 @@ func assertProcessAlive(t *testing.T, pid int) {
 // checking /proc/<pid>/status since signal 0 succeeds on zombies.
 func assertProcessDead(t *testing.T, pid int, timeout time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if !isProcessAlive(pid) {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Errorf("process %d still alive after %s", pid, timeout)
+	wait.Until(t, fmt.Sprintf("process %d to die", pid), func() bool {
+		return !isProcessAlive(pid)
+	}, wait.Within(timeout))
 }
 
 // isProcessAlive returns true if the PID is alive and not a zombie.
@@ -182,18 +179,29 @@ func isProcessAlive(pid int) bool {
 // alive. Uses pgrep -P to walk the process tree.
 func assertAllDescendantsDead(t *testing.T, pid int, timeout time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		pids := getDescendants(pid)
-		if len(pids) == 0 {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	remaining := getDescendants(pid)
-	if len(remaining) > 0 {
-		t.Errorf("descendants of PID %d still alive after %s: %v", pid, timeout, remaining)
-	}
+	var remaining []int
+	wait.Until(t, fmt.Sprintf("all descendants of PID %d to exit", pid), func() bool {
+		remaining = getDescendants(pid)
+		return len(remaining) == 0
+	}, wait.Within(timeout), wait.Show(func() string { return fmt.Sprint(remaining) }))
+}
+
+func waitForDescendants(t *testing.T, pid, count int, timeout time.Duration) []int {
+	t.Helper()
+	var descendants []int
+	return wait.Value(t, fmt.Sprintf("at least %d descendants of PID %d", count, pid), func() ([]int, bool) {
+		descendants = getDescendants(pid)
+		return descendants, len(descendants) >= count
+	}, wait.Within(timeout), wait.Show(func() string { return fmt.Sprint(descendants) }))
+}
+
+func waitForTrackedDescendant(t *testing.T, d *Daemon, pid, child int) {
+	t.Helper()
+	var stored []int
+	wait.Until(t, fmt.Sprintf("PID tracker to record %d under %d", child, pid), func() bool {
+		stored = d.pidTracker.GetDescendants(pid)
+		return slices.Contains(stored, child)
+	}, wait.Within(6*time.Second), wait.Show(func() string { return fmt.Sprint(stored) }))
 }
 
 // getDescendants returns all descendant PIDs of the given PID by recursively
@@ -247,20 +255,30 @@ func findPortUser(port int) int {
 	return 0
 }
 
-// waitForPort polls the given TCP port until a connection is accepted or the
-// timeout is exceeded.
+// Some probes allow a timeout (e.g. a closed port after shutdown).
+// Capture wait's failure and let the caller decide how to handle it.
+type optionalWaitResult struct {
+	testing.TB
+	err error
+}
+
+func (*optionalWaitResult) Helper() {}
+func (r *optionalWaitResult) Fatalf(format string, args ...any) {
+	r.err = fmt.Errorf(format, args...)
+}
+
 func waitForPort(port int, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	for time.Now().Before(deadline) {
+	result := &optionalWaitResult{}
+	wait.Until(result, fmt.Sprintf("port %d to accept connections", port), func() bool {
 		conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
-		if err == nil {
-			conn.Close()
-			return nil
+		if err != nil {
+			return false
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return fmt.Errorf("port %d not accepting connections after %s", port, timeout)
+		conn.Close()
+		return true
+	}, wait.Within(timeout))
+	return result.err
 }
 
 // freePort asks the kernel for an available TCP port.
@@ -287,18 +305,14 @@ func testdataPath(t *testing.T, name string) string {
 // and contains a valid integer or the timeout is exceeded.
 func readPIDFile(t *testing.T, path string, timeout time.Duration) int {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	return wait.Value(t, "positive PID in "+path, func() (int, bool) {
 		data, err := os.ReadFile(path)
-		if err == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 {
-				return pid
-			}
+		if err != nil {
+			return 0, false
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("PID file %s not readable after %s", path, timeout)
-	return 0
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid, err == nil && pid > 0
+	}, wait.Within(timeout))
 }
 
 // signalGroup sends a signal to the entire process group led by pid.
@@ -967,12 +981,9 @@ func TestE2E_AutostartIdempotent_SecondSessionJoins(t *testing.T) {
 
 	verifyStoppedDataStructures(t, pid1, port)
 
-	// Verify the process is no longer running in ProcessManager
-	proc, err := pm.Get(processID)
-	require.NoError(t, err, "process entry should still exist in ProcessManager")
-	procState := proc.State()
-	assert.True(t, procState == process.StateStopped || procState == process.StateFailed,
-		"ProcessManager process should be Stopped or Failed, got %s", procState)
+	// The last session's cleanup stops the project's processes and drops them.
+	_, err = pm.Get(processID)
+	require.ErrorIs(t, err, process.ErrProcessNotFound)
 }
 
 // TestE2E_AutostartIdempotent_RestartsAfterAllDisconnect verifies that after
@@ -1017,12 +1028,9 @@ func TestE2E_AutostartIdempotent_RestartsAfterAllDisconnect(t *testing.T) {
 	env.Daemon.CleanupSessionResources("session-a")
 	verifyStoppedDataStructures(t, pid1, port)
 
-	// Verify process is stopped/failed in ProcessManager
-	proc1After, err := pm.Get(processID)
-	require.NoError(t, err)
-	procState := proc1After.State()
-	assert.True(t, procState == process.StateStopped || procState == process.StateFailed,
-		"ProcessManager process should be Stopped or Failed, got %s", procState)
+	// The last session's cleanup stops the project's processes and drops them.
+	_, err = pm.Get(processID)
+	require.ErrorIs(t, err, process.ErrProcessNotFound)
 
 	// After the last session disconnects, CleanupSessionResources clears
 	// the script registry for this project (registry is ephemeral — next
@@ -1091,6 +1099,7 @@ func TestE2E_BadProcess_SIGTERMTrap(t *testing.T) {
 	// ignores it. (socat, which doesn't trap SIGTERM, may die — that's OK;
 	// we're testing the bash process survival.)
 	require.NoError(t, signalGroup(pmPID, syscall.SIGTERM))
+	// Negative check: SIGTERM must not have ended the process during this second.
 	time.Sleep(1 * time.Second)
 
 	// The bash process (PID file) must still be alive (SIGTERM trapped)
@@ -1138,20 +1147,11 @@ func TestE2E_BadProcess_SIGTERMForwardHang(t *testing.T) {
 	t.Cleanup(func() { killTree(pmPID) })
 
 	// Wait for child process to spawn (the script forks a child)
-	var descendants []int
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		descendants = getDescendants(pmPID)
-		if len(descendants) >= 2 {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	require.GreaterOrEqual(t, len(descendants), 2,
-		"expected at least 2 descendants (inner bash + socat), got %d", len(descendants))
+	descendants := waitForDescendants(t, pmPID, 2, 5*time.Second)
 
 	// Phase 1: Send SIGTERM to the process group — both parent and child ignore it.
 	require.NoError(t, signalGroup(pmPID, syscall.SIGTERM))
+	// Negative check: SIGTERM must not have ended the process during this second.
 	time.Sleep(1 * time.Second)
 
 	// Both parent and child should still be alive
@@ -1197,23 +1197,13 @@ func TestE2E_BadProcess_SlowChild(t *testing.T) {
 	t.Cleanup(func() { killTree(pmPID) })
 
 	// Wait for child process to spawn
-	var descendants []int
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		descendants = getDescendants(pmPID)
-		if len(descendants) >= 2 {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	require.GreaterOrEqual(t, len(descendants), 2,
-		"expected at least 2 descendants (inner bash + socat), got %d", len(descendants))
+	descendants := waitForDescendants(t, pmPID, 2, 5*time.Second)
 
 	// Phase 1: Send SIGTERM to the process group — the child starts a 30s
 	// slow shutdown (sleep 30 in SIGTERM trap). Parent forwards to child.
 	require.NoError(t, signalGroup(pmPID, syscall.SIGTERM))
 
-	// Wait briefly for the SIGTERM to be received and slow shutdown to begin
+	// Negative check: SIGTERM must not have ended the process during this second.
 	time.Sleep(1 * time.Second)
 
 	// The slow child should still be alive (30s shutdown in progress)
@@ -1381,9 +1371,7 @@ wait
 	assert.NotEqual(t, pmPID, detachedPGID,
 		"detached child (pgid=%d) must be in a different process group than managed process (pgid=%d)", detachedPGID, pmPID)
 
-	// Wait for the descendant scanner to record the detached child.
-	// The scanner runs every 5s; wait for at least one full cycle.
-	time.Sleep(6 * time.Second)
+	waitForTrackedDescendant(t, env.Daemon, pmPID, detachedPID)
 
 	// Stop daemon gracefully — triggers signalProcessGroup (SIGTERM to PGID +
 	// live descendants + stored descendants) then SIGKILL escalation.
@@ -1494,9 +1482,7 @@ wait
 		"grandchild (pgid=%d) must be in a different process group than managed process (pgid=%d)",
 		grandchildPGID, pmPID)
 
-	// Wait for the descendant scanner to record the grandchild tree.
-	// Scanner runs every 5s; wait for at least one full cycle.
-	time.Sleep(6 * time.Second)
+	waitForTrackedDescendant(t, env.Daemon, pmPID, grandchildPID)
 
 	// Verify the grandchild is still a descendant of the managed process
 	// (child subshell is alive, keeping the tree intact).
@@ -1542,19 +1528,7 @@ func TestE2E_BadProcess_ForkBombLite(t *testing.T) {
 
 	// Wait for all 10 grandchildren to appear. The script spawns 10 "sleep 3600"
 	// children plus a socat, all as direct children of the bash script PID.
-	var grandchildren []int
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		grandchildren = getDescendants(pmPID)
-		// The managed process tree: sh -c "bash ..." -> bash script -> 10 sleeps + socat
-		// We need at least 11 descendants (10 sleeps + socat) below the managed PID.
-		if len(grandchildren) >= 11 {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	require.GreaterOrEqual(t, len(grandchildren), 11,
-		"expected at least 11 descendants (10 sleeps + socat), got %d: %v", len(grandchildren), grandchildren)
+	grandchildren := waitForDescendants(t, pmPID, 11, 10*time.Second)
 	t.Logf("parent PID=%d, found %d descendants", pid, len(grandchildren))
 
 	// Verify all grandchildren share the parent's process group.
@@ -1717,20 +1691,16 @@ func TestE2E_BadProcess_ZombieParent(t *testing.T) {
 	pmPID := proc.PID()
 	t.Cleanup(func() { killTree(pmPID) })
 
-	// The script spawns a child that exits immediately. The parent never
-	// calls wait, so the child becomes a zombie. Give time for the child
-	// to spawn and become a zombie.
-	time.Sleep(1 * time.Second)
-
-	// Find zombie children of the managed process tree. Walk descendants
-	// looking for any in zombie state.
-	descendants := getDescendants(pmPID)
-	var zombiePIDs []int
-	for _, dpid := range descendants {
-		if isProcessZombie(dpid) {
-			zombiePIDs = append(zombiePIDs, dpid)
+	// Bash may reap the child immediately, so absence after a second is valid.
+	zombiePIDs := wait.Value(&optionalWaitResult{}, "zombie child", func() ([]int, bool) {
+		var zombies []int
+		for _, dpid := range getDescendants(pmPID) {
+			if isProcessZombie(dpid) {
+				zombies = append(zombies, dpid)
+			}
 		}
-	}
+		return zombies, len(zombies) > 0
+	}, wait.Within(time.Second))
 
 	// A zombie should exist (the child that exited without being waited on).
 	// Note: on some systems the zombie may already have been reaped if bash
@@ -1786,7 +1756,7 @@ func TestE2E_BadProcess_SIGTERMTrap_DaemonCrash(t *testing.T) {
 	// Simulate daemon crash: cancel context without calling Stop().
 	// This leaves the PID tracker file intact (Stop would call Clear).
 	env.Daemon.cancel()
-	// Give time for goroutines to wind down without cleanup
+	// Negative check: cancelling the daemon must not kill its processes.
 	time.Sleep(500 * time.Millisecond)
 
 	// The SIGTERM-trapping process should still be alive (no cleanup was sent)
@@ -1871,19 +1841,11 @@ wait
 		}
 	})
 
-	// Wait for the descendant scanner (5s interval) to record the detached child
-	time.Sleep(6 * time.Second)
-
-	// Verify descendants are stored in the PID tracker
-	tracked := env.Daemon.pidTracker.ListTracked()
-	var storedDescendants []int
-	for _, tp := range tracked {
-		storedDescendants = append(storedDescendants, tp.DescendantPIDs...)
-	}
-	t.Logf("stored descendants: %v", storedDescendants)
+	waitForTrackedDescendant(t, env.Daemon, pmPID, detachedPID)
 
 	// Simulate daemon crash
 	env.Daemon.cancel()
+	// Negative check: cancelling the daemon must not kill its processes.
 	time.Sleep(500 * time.Millisecond)
 
 	// Both parent and detached child should survive the crash
@@ -1981,19 +1943,11 @@ wait
 		}
 	})
 
-	// Wait for the descendant scanner (5s interval) to record the tree
-	time.Sleep(6 * time.Second)
-
-	// Verify descendants include the grandchild
-	tracked := env.Daemon.pidTracker.ListTracked()
-	var allStoredDescendants []int
-	for _, tp := range tracked {
-		allStoredDescendants = append(allStoredDescendants, tp.DescendantPIDs...)
-	}
-	t.Logf("stored descendants: %v", allStoredDescendants)
+	waitForTrackedDescendant(t, env.Daemon, pmPID, grandchildPID)
 
 	// Simulate daemon crash
 	env.Daemon.cancel()
+	// Negative check: cancelling the daemon must not kill its processes.
 	time.Sleep(500 * time.Millisecond)
 
 	// Grandchild (reparented to init via setsid) should survive the crash
@@ -2074,6 +2028,7 @@ func TestE2E_OrphanCleanup_DaemonCrash(t *testing.T) {
 
 	// Simulate daemon crash: cancel context without calling Stop()
 	env.Daemon.cancel()
+	// Negative check: cancelling the daemon must not kill its processes.
 	time.Sleep(500 * time.Millisecond)
 
 	// Both orphaned processes should still be alive after crash
@@ -2144,22 +2099,15 @@ func TestE2E_OrphanCleanup_DotnetProcessTree(t *testing.T) {
 
 	// Find the setsid grandchild by looking at descendants and checking for
 	// a different process group (setsid creates a new session/group).
-	var grandchildPID int
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		descendants := getDescendants(pmPID)
-		for _, dpid := range descendants {
+	grandchildPID := wait.Value(&optionalWaitResult{}, "setsid grandchild", func() (int, bool) {
+		for _, dpid := range getDescendants(pmPID) {
 			pgid := getProcessPGID(dpid)
 			if pgid > 0 && pgid != pmPID && pgid != getProcessPGID(pmPID) {
-				grandchildPID = dpid
-				break
+				return dpid, true
 			}
 		}
-		if grandchildPID > 0 {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		return 0, false
+	}, wait.Within(5*time.Second))
 	// Fall back to port user if PGID check didn't find a clear setsid child
 	if grandchildPID == 0 {
 		grandchildPID = findPortUser(port)
@@ -2175,19 +2123,11 @@ func TestE2E_OrphanCleanup_DotnetProcessTree(t *testing.T) {
 		}
 	})
 
-	// Wait for the descendant scanner (5s interval) to record the grandchild
-	time.Sleep(6 * time.Second)
-
-	// Verify descendants are stored in the PID tracker
-	tracked := env.Daemon.pidTracker.ListTracked()
-	var storedDescendants []int
-	for _, tp := range tracked {
-		storedDescendants = append(storedDescendants, tp.DescendantPIDs...)
-	}
-	t.Logf("stored descendants: %v", storedDescendants)
+	waitForTrackedDescendant(t, env.Daemon, pmPID, grandchildPID)
 
 	// Simulate daemon crash
 	env.Daemon.cancel()
+	// Negative check: cancelling the daemon must not kill its processes.
 	time.Sleep(500 * time.Millisecond)
 
 	// Both parent and setsid grandchild should survive the crash
@@ -2268,6 +2208,7 @@ wait $CHILD
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stopCancel()
 	env.Daemon.Stop(stopCtx)
+	// Negative check: shutdown must not delete the PID tracker.
 	time.Sleep(500 * time.Millisecond)
 
 	// Key assertion: PID tracker file must still exist after Stop()
@@ -2416,14 +2357,13 @@ func TestE2E_PIDTracker_PreservedFileAfterStop(t *testing.T) {
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stopCancel()
 	env.Daemon.Stop(stopCtx)
-	time.Sleep(500 * time.Millisecond)
-
-	// File must still exist (not deleted by Stop)
-	dataAfter, err := os.ReadFile(trackerPath)
-	require.NoError(t, err, "pids.json must persist after graceful stop")
-
-	var trackingAfter process.PIDTracking
-	require.NoError(t, json.Unmarshal(dataAfter, &trackingAfter), "pids.json must be valid JSON after stop")
+	trackingAfter := wait.Value(t, "empty pids.json process list after stop", func() (process.PIDTracking, bool) {
+		dataAfter, err := os.ReadFile(trackerPath)
+		require.NoError(t, err, "pids.json must persist after graceful stop")
+		var tracking process.PIDTracking
+		require.NoError(t, json.Unmarshal(dataAfter, &tracking), "pids.json must be valid JSON after stop")
+		return tracking, len(tracking.Processes) == 0
+	}, wait.Within(500*time.Millisecond))
 
 	// Processes are empty because each was individually removed during shutdown
 	assert.Empty(t, trackingAfter.Processes, "processes should be empty after graceful shutdown")
@@ -2482,6 +2422,7 @@ func TestE2E_PIDTracker_CrashRetainsProcesses(t *testing.T) {
 
 	// Simulate crash: cancel context without calling Stop
 	env.Daemon.cancel()
+	// Negative check: cancelling the daemon must not kill its processes.
 	time.Sleep(500 * time.Millisecond)
 
 	// Process should survive the crash
@@ -2549,25 +2490,31 @@ func TestE2E_PIDTracker_AtomicWrites(t *testing.T) {
 	var readCount int
 	go func() {
 		defer close(readerDone)
+		// Sample throughout the writes to catch any transient invalid JSON.
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
 		for {
+			// The file may not exist until the first write.
+			data, err := os.ReadFile(trackerPath)
+			if err == nil {
+				readCount++
+				if !json.Valid(data) {
+					readErrors = append(readErrors, fmt.Sprintf("read %d: invalid JSON (%d bytes)", readCount, len(data)))
+				}
+			}
 			select {
 			case <-stopReader:
 				return
-			default:
+			case <-ticker.C:
 			}
-			data, err := os.ReadFile(trackerPath)
-			if err != nil {
-				// File may not exist yet during first write
-				time.Sleep(5 * time.Millisecond)
-				continue
-			}
-			readCount++
-			if !json.Valid(data) {
-				readErrors = append(readErrors, fmt.Sprintf("read %d: invalid JSON (%d bytes)", readCount, len(data)))
-			}
-			time.Sleep(5 * time.Millisecond)
 		}
 	}()
+
+	stopReading := sync.OnceFunc(func() {
+		close(stopReader)
+		<-readerDone
+	})
+	defer stopReading()
 
 	// Run autostart which adds 4 processes rapidly
 	ctx := context.Background()
@@ -2580,9 +2527,7 @@ func TestE2E_PIDTracker_AtomicWrites(t *testing.T) {
 		require.NoError(t, waitForPort(port, 10*time.Second), "script%d port %d not bound", i, port)
 	}
 
-	// Stop the reader goroutine and wait for it
-	close(stopReader)
-	<-readerDone
+	stopReading()
 
 	// All reads must have produced valid JSON
 	assert.Empty(t, readErrors, "pids.json had invalid JSON during rapid writes: %v", readErrors)
@@ -2940,17 +2885,14 @@ func TestE2E_CleanupPort_KillsBadProcess(t *testing.T) {
 // address on success.
 func waitForProxy(t *testing.T, d *Daemon, nameSubstr string, timeout time.Duration) string {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	return wait.Value(t, fmt.Sprintf("proxy containing %q", nameSubstr), func() (string, bool) {
 		for _, p := range d.ProxyManager().ListScoped(scope.Unscoped("test")) {
 			if strings.Contains(p.ID, nameSubstr) {
-				return p.ListenAddr
+				return p.ListenAddr, true
 			}
 		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	t.Fatalf("proxy containing %q not found after %s", nameSubstr, timeout)
-	return ""
+		return "", false
+	}, wait.Within(timeout))
 }
 
 // TestE2E_AutostartWithProxy_ScriptLinked verifies that a proxy linked to a
@@ -3085,7 +3027,7 @@ proxies {
 	}
 	assert.True(t, foundProxySkip, "expected proxy skip error for broken-proxy, got: %v", result.Errors)
 
-	// Give the proxy event handler a moment to process any queued events
+	// Negative check: queued events must not create a proxy for the failed script.
 	time.Sleep(1 * time.Second)
 
 	// No proxy should exist in ProxyManager
@@ -3166,16 +3108,14 @@ func TestE2E_AutostartWithProxy_IndependentProxy(t *testing.T) {
 // assertPortFree polls until a port is free or fails the test.
 func assertPortFree(t *testing.T, port int, timeout time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	wait.Until(t, fmt.Sprintf("port %d to become free", port), func() bool {
 		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 100*time.Millisecond)
 		if err != nil {
-			return // port is free
+			return true
 		}
 		conn.Close()
-		time.Sleep(200 * time.Millisecond)
-	}
-	t.Errorf("Port %d still in use after %v", port, timeout)
+		return false
+	}, wait.Within(timeout))
 }
 
 // TestE2E_AutoRestart_PortCleanupOnRetry verifies that when a process with
@@ -3199,6 +3139,7 @@ if [ ! -f "%s" ]; then
     echo "1" > "%s"
     socat TCP-LISTEN:%d,fork,reuseaddr SYSTEM:'echo first' &
     echo "first attempt, bound port %d"
+    # Simulate a short-lived first run before the crash.
     sleep 1
     exit 1
 fi
@@ -3215,6 +3156,7 @@ scripts {
     crasher {
         run "bash %s"
         autostart true
+        auto-restart true
         ports %d
     }
 }
@@ -3225,18 +3167,33 @@ scripts {
 	result := d.RunAutostart(ctx, env.ProjectDir)
 	require.NotNil(t, result)
 
-	// Wait for crash + backoff + restart + port probe
-	time.Sleep(8 * time.Second)
-
-	// Port should be bound by the successful retry
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 2*time.Second)
-	require.NoError(t, err, "Port %d should be bound by successful restart (preflight cleanup should have killed stale socat)", port)
-	conn.Close()
-
-	// Verify the attempt file shows at least 2 attempts
-	attemptData, err := os.ReadFile(attemptFile)
-	require.NoError(t, err)
-	t.Logf("Attempt count: %s", string(attemptData))
+	// The stale listener also accepts connections. Only the retry replies "success".
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	var attempts int
+	var reply string
+	var err error
+	wait.Until(t, "successful restart on "+addr, func() bool {
+		data, readErr := os.ReadFile(attemptFile)
+		if readErr != nil {
+			err = readErr
+			return false
+		}
+		attempts, err = strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil || attempts < 2 {
+			return false
+		}
+		var conn net.Conn
+		conn, err = net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err != nil {
+			return false
+		}
+		defer conn.Close()
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(200*time.Millisecond)))
+		reply, err = bufio.NewReader(conn).ReadString('\n')
+		return err == nil && strings.TrimSpace(reply) == "success"
+	}, wait.Within(8*time.Second), wait.Show(func() string {
+		return fmt.Sprintf("attempts=%d reply=%q err=%v", attempts, reply, err)
+	}))
 
 	// Stop daemon
 	stopCtx, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
