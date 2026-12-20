@@ -52,7 +52,7 @@ async function film(d) {
   const top2 = await d.box('.card__title >> nth=0'), last2 = await d.box('.btn:disabled');
   const k = top2.height / top.height;
   await d.focus({x: top2.x, y: top2.y, width: 760 * k, height: last2.y + last2.height - top2.y}, {pad: 44, ms: 700});
-  await d.label('.btn:disabled', 'disabled', {tone: 'warn'});
+  await d.label('.btn:disabled', 'disabled', {tone: 'info'});
   await vo2;
 
   // ── The crawl.
@@ -67,7 +67,7 @@ async function film(d) {
   if (!(sum.pure > 0) || sum.not_rendered !== 0) throw new Error('unexpected button coverage: ' + JSON.stringify(sum));
   if (storyKinds(s0.findings) !== 'contrast,no_match,no_visible_focus') throw new Error('expected the three story findings, got ' + storyKinds(s0.findings));
   const pages = st.last_crawl?.visited;
-  await show({t: 'ok', s: `${pages} pages · ${total} states rendered · ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s`},
+  await show({t: 'ok', s: `${pages} pages · ${total} states rendered`}, {t: 'note', s: `in ${Math.floor(secs / 60)} min ${secs % 60} s`},
     {t: 'err', s: `${s0.findings.length} findings`});
   await d.sleep(1300);
   d.mark('app-end');

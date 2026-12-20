@@ -34,7 +34,7 @@
       "dur": 2.6,
       "text": "Did your AI check the hover?",
       "push": 1.05,
-      "textAt": "bottom"
+      "textAt": "top"
     },
     {
       "id": "app",
@@ -65,10 +65,10 @@
       "id": "card-outro",
       "type": "card",
       "dur": 5,
-      "kicker": "agnt \u00b7 design library",
+      "kicker": "agnt · design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
-      "sub": "Component states, rendered from your real CSS. Findings name the rule to fix.",
+      "sub": "125 states rendered. 2 findings fixed. 1 left for you to review.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt",
@@ -89,7 +89,7 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built Kiln's component library. Every screen looks finished. Until you hover."
+        "text": "Your AI built this component library. Every screen looks finished. Until you hover."
       },
       {
         "id": "n2",
@@ -97,11 +97,11 @@
       },
       {
         "id": "n3",
-        "text": "agnt gives your AI coding tools a live view of your browser. Claude asks it to crawl the app, and render every state of every component."
+        "text": "agnt gives your AI coding tools a live view of your browser. Claude asks it to render every state of every component."
       },
       {
         "id": "n4",
-        "text": "It reads each component's states from its CSS, then renders them in a sealed, throwaway browser: 125 in all. No stories to write."
+        "text": "It finds each state in the CSS, then renders it in a sealed, throwaway browser. A hundred and twenty-five in all."
       },
       {
         "id": "n5",
@@ -117,7 +117,7 @@
       },
       {
         "id": "n6c",
-        "text": "And a hover rule for links inside cards was never tested: no card has one."
+        "text": "And one for you to review: a hover rule for links inside cards was never tested, because no card has one."
       },
       {
         "id": "n7a",
@@ -129,7 +129,7 @@
       },
       {
         "id": "n8",
-        "text": "After the recheck, the same cells render again: focus rings, readable hover text. Both findings resolved. The card rule stays open, for you to review."
+        "text": "The same cells, rendered again: readable hover text, and a focus ring on every button. Both findings resolved."
       },
       {
         "id": "n9a",

@@ -253,7 +253,7 @@ export function installStage(z) {
       const L = layer.getBoundingClientRect();
       const lx = (vx) => (vx * cam.s + cam.tx - L.left) / (cam.s * z), ly = (vy) => (vy * cam.s + cam.ty - L.top) / (cam.s * z);
       box.style.cssText = `position:absolute;left:${lx(r.x - 4)}px;top:${ly(r.y - 4)}px;width:${(r.width + 8) / z}px;` +
-        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(8,10,16,.62);' : `border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;`}` +
+        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(8,10,16,.8);' : `border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;`}` +
         'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;';
       layer.appendChild(box);
       if (text) {
@@ -341,7 +341,7 @@ export function installStage(z) {
       setTimeout(() => w.remove(), 380);
     },
     // A terminal-style panel: what the agent is doing, as the tool calls it
-    // makes. `lines` are [{t:'user'|'call'|'out'|'ok'|'err'|'warn'|'note', s}].
+    // makes. `lines` are [{t:'user'|'call'|'out'|'ok'|'err'|'warn'|'note'|'add'|'del'|'more', s}].
     // In the lane: legible type (>= 26 px on the frame), wrapping only at word
     // or punctuation boundaries with a hanging indent, older steps dimmed so
     // the newest call and its result read first.
@@ -367,8 +367,8 @@ export function installStage(z) {
         `font:${lane ? LEG : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:#c9d1e0;overflow:hidden;` +
         'transition:opacity .3s;opacity:1;';
       if (lane) { h.style.background = '#0b0e14'; h.style.boxShadow = 'none'; }
-      const col = {user: '#f5f7fa', call: '#7aa2ff', out: '#c9d1e0', ok: '#4ade80', err: '#f87171', note: '#8b93a7', warn: '#fbbf24'};
-      const pre = {user: '❯ ', call: '› ', out: '  ', ok: '✓ ', err: '✗ ', note: '  ', warn: '! '};
+      const col = {user: '#f5f7fa', call: '#7aa2ff', out: '#c9d1e0', ok: '#4ade80', err: '#f87171', note: '#8b93a7', warn: '#fbbf24', add: '#4ade80', del: '#f87171', more: '#7aa2ff'};
+      const pre = {user: '❯ ', call: '› ', out: '  ', ok: '✓ ', err: '✗ ', note: '  ', warn: '! ', add: '+ ', del: '- ', more: '  '};
       h.innerHTML = '';
       const bar = document.createElement('div');
       bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;background:#151a24;border-bottom:1px solid #232a38;' +
