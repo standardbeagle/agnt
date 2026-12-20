@@ -60,7 +60,7 @@ A hi-fi board started on a page takes its text colour, background and fonts from
 
 ## Redesign a component
 
-In Inspect, select a component and choose **Design ▾ › Redesign this element**. The board takes the original’s place and size. The original stays in the page, hidden until you close the board, switch to full screen or leave the route. If the app redraws the component, agnt checks its selector, tag, id, classes, child count and text fingerprint before hiding it again. An ambiguous or changed match leaves the page visible.
+In Inspect, select a component and choose **Design ▾ › Redesign this element**. The board takes the original’s place and width, and its height follows the content. The original stays in the page, hidden until you close the board, switch to full screen or leave the route. If the app redraws the component, agnt checks its selector, tag, id, classes, child count and text fingerprint before hiding it again. An ambiguous or changed match leaves the page visible.
 
 The static copy captures one viewport width. Text, inline formatting and supported images become editable board nodes. The board omits scripts, stylesheets, form state, shadow content, iframe documents, video playback and canvas pixels. Visible inline SVGs, canvases, iframes, videos, custom elements and detected shadow hosts become locked image placeholders at their layout size. Select a surrounding component as the root. Hidden and zero-size instances stay out. Capture notes count placeholders and the message asks the AI to keep the originals. Only matching container rules on the component, its ancestors or its descendants and selectors that fail to parse count as unchecked. Closed roots created before agnt loaded or declared in HTML may be undetectable. The capture notice lists skipped content. Images with external, signed or unsupported URLs become placeholders. Same-origin images still depend on the app serving those URLs.
 
@@ -70,7 +70,7 @@ Colour, font, shadow and token pickers in **Properties** work as they do in Insp
 
 **Send to AI** opens a review with Before and After and the list of changes. Confirming saves the board and sends the message, together with any attachments waiting in the panel. See [Redesign a component](../../features/on-page-design.md#redesign-a-component) for the review and the message.
 
-Pending Inspect edits are attached when the board opens. If the capture or the handoff fails, Inspect keeps them, with its selection and state. A message over 65,536 bytes is not sent. It reports its size and the three largest node entries.
+Pending Inspect edits are attached when the board opens. If the capture or the handoff fails, Inspect keeps them, with its selection and state. A message over 65,536 bytes, including the note, is not sent. It reports its size and the three largest node entries.
 
 For a transform matrix, **Decompose** checks that the browser reports exactly the same 16 matrix values for the proposed functions. The board parses the whole replacement list and checks it against the proposal. **Apply functions** repeats both checks before making the change.
 

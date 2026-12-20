@@ -72,25 +72,42 @@ Inspect names the winning rule when another declaration overrides an edit, for e
 
 ## Redesign a component
 
-Type CSS directly in Inspect to keep your selection and scope, including hover and media queries. For visual controls, choose **Open in Redesign** beside a grid, clip, mask, blend, filter, transform or motion value. Inspect attaches pending changes after a successful capture. If capture fails, the edits stay pending. Visible edits appear in the copy. The board shows the Inspect scope and opens a matching minimum-width override when available. For hover and other states, edit the at-rest copy. **Send to AI** applies that scope to base CSS changes. Breakpoint CSS requires both the scope and the container width. Text, image, attribute and structure changes apply across scopes. Choose one element first. For placement, select a direct grid child. The snapshot includes its grid and siblings. To edit a parent too, start with the parent and select the child in **Layers** on the board.
+Redesign edits a static copy of one component on a board. Your page stays as it is until your AI makes the change.
 
-With a state such as `:hover`, the message marks base edits **in scope** and names their current rules as at-rest rules to leave alone. When you change CSS on another node, the message names the element where you chose the state. For example, hovering a card can change a child through `.card:hover .child`. A width-only scope applies throughout the component.
+### Open a copy
 
-The copy leaves out form state, shadow content, iframe documents, canvas pixels and video playback. Visible inline SVGs, canvases, iframes, videos, custom elements and detected shadow hosts keep their space as locked placeholders. A small icon becomes a light box. Choose a surrounding component to capture these elements. Hidden or zero-size placeholders are omitted. The message asks the AI to keep the originals in place.
+- **A whole component:** select a card or section in Inspect and choose **Design ▾ › Redesign this element**. The copy takes the component's place on the page, and the content below moves as the copy grows or shrinks.
+- **One visual property:** choose **Open in Redesign** beside a grid, clip, mask, blend, filter, transform or motion value. The board opens at that tool.
+- **A new component:** choose **Add a component here** in the same menu.
 
-For a whole component, select a card or section in Inspect and choose **Design ▾ › Redesign this element**. It opens an editable hi-fi copy in the same space. **Add a component here**, in the same menu, starts a new component beside or inside the selection.
+Choose one element first. For grid placement, select a direct grid child: the copy includes its grid and siblings. To edit a parent too, start with the parent and pick the child in **Layers**. For plain CSS values you can stay in Inspect and type them, which keeps your selection and scope.
 
-Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the identity, position among similar items or content no longer matches, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original identity in page memory. After a reload, capture the component again to replace it on the page.
+Changes you have not sent yet are attached to the message and appear in the copy. If the copy cannot be made, Inspect keeps them and says why.
 
-Boxes that size themselves on the page still do on the board, so a card grows with larger text. Images, placeholders and boxes with missing content keep their captured size. A browser that cannot report automatic sizes saves fixed pixels, and the capture notes say so.
+### What the copy contains
 
-Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. **Layers** appears when the snapshot has more than one node. A frame with a single text child shares its row, such as **li · First step**. Selecting the text reveals its own row. Edits refresh the label and long labels end at a word boundary with an ellipsis. The **Name** field belongs to ordinary boards. With no tool open, **Capture notes** lists the original window and component widths and snapshot limits. **Preview** shows the board’s current breakpoint and width. App scripts and interactions stay on the original. Check it for skipped content and unresolved images.
+The copy holds text, formatting, supported images and styles at one window width, at rest. Boxes that size themselves on the page still do on the board, so a card grows with larger text. Images, placeholders and boxes with missing content keep their captured size. A browser that cannot report automatic sizes saves fixed pixels, and the capture notes say so.
+
+Form state, shadow content, iframe documents, canvas pixels and video are left out. Inline SVGs, canvases, iframes, videos and custom elements keep their space as locked placeholders, and the message asks the AI to keep the originals. Scripts do not run. **Capture notes** lists what was skipped.
+
+Inspect needs a unique ID, item key, link or image source to recognize the original. If the page redraws it and the match is no longer certain, the board leaves the page visible and explains why. Choose another place or continue in full screen. Without Web Crypto, Inspect keeps the original's identity in page memory only, so capture the component again after a reload.
+
+### States and widths
+
+Opened from a state such as `:hover`, the board shows the at-rest copy. Your CSS changes are sent as changes to that state only, and the at-rest rules are named as rules to leave alone. If the page already has a rule for that state, the message names it. If you change another node, the message names the element where you chose the state: hovering a card can change a child through `.card:hover .child`. Text, images, attributes and structure apply everywhere.
+
+Opened from a minimum-width query, the board selects the matching breakpoint when it has one. Breakpoints follow the component's own width, not the window's.
+
+### Edit on the board
+
+Use the [board tools](../api/frontend/boards.md) to reorder blocks, edit text and try a different layout. **Layers** appears when the copy has more than one node. A text with a bold word is still one row.
 
 Select one item and expand a group in **Properties** to edit colour, typography, spacing, borders, size, flex or grid. Edits start in the base style unless the Inspect scope matches a minimum-width override. Without overrides, **Full screen** starts at the captured component width on Base. Mobile, Tablet and Desktop still select their saved widths. Select a breakpoint explicitly to edit an override. Breakpoints use the component container’s width. Clear a field to remove its declaration at that width. Undo and redo work on the board.
 
 The pickers from Inspect work here too. They change the board, never the page:
 
-- **Colour**, **background** and **border colour** have a swatch. **Mix** opens the colour mixer with a contrast readout.
+- **Colour**, **background** and **border colour** have a swatch, with an **Alpha** slider for transparent colours. **Mix** opens the colour mixer with a contrast readout.
+- **Sizes and spacing** have a slider, a number field and a unit menu. You can also type CSS such as `calc(1rem + 2px)`.
 - **Font** (**Aa**) lists the page’s font tokens, the fonts the page declares and the installed fonts it names. A note appears if the board may show a fallback.
 - **Box shadow** and **text shadow** open the layer editor. A layer you turn off is remembered until you close the board.
 - **Tokens** appear in a menu beside colours, sizes, spacing and radii when the page defines a match. The board keeps the token, such as `var(--brand)`, and your AI is told to use the token and not its value. Tokens are read at capture. If a stylesheet cannot be read, the capture notes say that the list may be incomplete.
@@ -121,6 +138,8 @@ On Mac use Command for Ctrl and Option for Alt. **Done** or clicking away also f
 
 Select an image to edit **Alt text**. **Colour** starts closed for images. Choose **Replace image** in Properties, or drop one local image onto it. PNG, JPEG, GIF and WebP files up to 4 MB keep the original alt text. **Save**, **Share** and **Send to AI** wait for uploads and stop if one fails.
 
+### Review and send
+
 Choose **Send to AI** when the design is ready. A review opens first, on the board:
 
 - **Before and After** show the captured component and your version side by side, at the same scale. If you edited several widths, a menu switches between them.
@@ -135,14 +154,16 @@ Your AI receives the saved HTML, a board JSON file with the original snapshot, a
 - the component, the page and the number of changed nodes by kind
 - each edit with its old value, new value and width. A base value comes first, then its overrides from the narrowest width up
 - the file and line of the winning rule where Inspect could verify it. **Unmapped** means it could not. **Computed at capture** gives the value the browser showed when no declaration was found on the element itself
-- text with its inline formatting, moves, links and attributes. Uploaded images appear as paths under `.agnt/designs/assets/`
+- text with its inline formatting, moves, links, image descriptions and attributes. Uploaded images appear as paths under `.agnt/designs/assets/`
 - what the snapshot could not include
+
+It asks your AI to use the HTML as a visual reference and update the existing components, keeping behaviour, translation keys, Link components and design tokens.
 
 If you came from a state such as `:hover`, the message keeps CSS changes to that state and asks the AI to leave the at-rest rules alone. Text, images, attributes and structure apply everywhere. The JSON contains page content, so review it before sharing.
 
-**Publishing a board** includes uploaded and embedded images. Replace any image loaded from the preview with an upload before publishing. Otherwise viewers see “Image unavailable”. The publish result tells you how many images and absolute web links were removed. Board files and their folders must be real files and directories. A symlink stops the operation and the error identifies it.
+### Publish or close
 
-The request asks your AI to use the HTML as a visual reference and update the existing components, keeping behaviour, translation keys, Link components and design tokens. Press **Send** when ready.
+**Publishing a board** includes uploaded and embedded images. Replace any image loaded from the preview with an upload before publishing. Otherwise viewers see “Image unavailable”. The publish result tells you how many images and absolute web links were removed. Board files and their folders must be real files and directories. A symlink stops the operation and the error identifies it.
 
 Choose **Full screen** or close the board to reveal the original. **Save** keeps the design in your project.
 
@@ -474,7 +495,7 @@ why. Your AI gets the same explanation with the edit.
 - Values from a stylesheet the page’s scripts cannot read (another
   origin without CORS) are edited and sent, but without the rule they came from.
 - A template markup lookup waits up to 5 seconds. Template search covers at most 5,000 files, 20 MiB and 20,000 directory entries. The page walk stops at 200,000 nodes, 50,000 comments or 200 ms.
-- A Redesign message over 65,536 bytes reports its size, the limit and the three largest changed nodes by ID, selector and size in KB.
+- A Redesign message over 65,536 bytes, including your note, is not sent. The error gives its size, the limit and the three largest changed nodes by ID, selector and size in KB.
 - Source mapping waits up to 15 seconds at Attach. A lookup still running
   then is sent as unmapped, with that reason. Class swaps are offered for
   Tailwind only.
