@@ -486,7 +486,7 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			inset := fmt.Sprintf("%.5f%% %.5f%% %.5f%% %.5f%%",
 				100*float64(b.Y-y)/float64(h), 100*float64(w+x-b.X-b.W)/float64(w),
 				100*float64(h+y-b.Y-b.H)/float64(h), 100*float64(b.X-x)/float64(w))
-			if !hasShadow && !hasOutline && pad == 5 && (e.Measurement == nil || !e.Measurement.FocusPaintChanged) {
+			if !hasShadow && !hasOutline && pad == 5 && (e.Measurement == nil || !e.Measurement.FocusPaintChanged || len(e.Assignment) > 1) {
 				fmt.Fprintf(&css.b, ".shot-%d{--crop:%s round %s}", i+1, inset, previewCorners(e.Longhands, w, h))
 			}
 		}

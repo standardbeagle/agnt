@@ -276,7 +276,7 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 .mx-rechecked a{display:grid;grid-template-rows:subgrid;grid-row:span 2;gap:4px;text-align:center;align-items:start;text-wrap:balance}
 .mx-refs{display:flex;gap:4px 12px;flex-wrap:wrap;font:12px/1.6 ui-monospace,monospace}
 .mx-frame{display:grid;background:var(--soft);border:1px solid var(--line);border-radius:6px;place-items:center;height:64px;padding:5px;width:100%;overflow:hidden}
-@media(prefers-color-scheme:dark){.mx-frame:not(.mx-frame-empty){background:#e9ebf1}}
+@media(prefers-color-scheme:dark){.mx-frame:not(.mx-frame-empty){background:#f3f5f9}}
 .mx-frame-empty{font-size:12px}
 .mx-shot{position:relative;display:block;overflow:hidden;max-width:100%;clip-path:inset(var(--crop,0))}
 #matrix .mx-shot img{display:block;width:auto;height:auto;max-width:none}
