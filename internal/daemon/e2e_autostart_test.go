@@ -1688,6 +1688,9 @@ func createRecoveryDaemon(t *testing.T, stateHome, projectDir string, crashedTra
 		MaxClients:   10,
 		WriteTimeout: 5 * time.Second,
 	})
+	// The tracker file is named after the socket. A real restart reuses both;
+	// this daemon has its own socket, so it takes over the crashed one's file.
+	require.NoError(t, os.Rename(crashedTracker.Path(), d.pidTracker.Path()))
 	require.NoError(t, d.Start())
 
 	t.Cleanup(func() {
@@ -2430,11 +2433,11 @@ func TestE2E_PIDTracker_PreservedFileAfterStop(t *testing.T) {
 	t.Logf("after stop: daemon_pid=%d, processes=%d", trackingAfter.DaemonPID, len(trackingAfter.Processes))
 
 	// Recovery daemon detects same daemon PID scenario (clean restart)
-	_ = createRecoveryDaemon(t, stateHome, env.ProjectDir, env.Daemon.pidTracker)
+	recovery := createRecoveryDaemon(t, stateHome, env.ProjectDir, env.Daemon.pidTracker)
 
 	// After recovery, pids.json is updated with new daemon PID (os.Getpid()
 	// of the recovery daemon, which in tests is the same test process PID)
-	dataRecovery, err := os.ReadFile(trackerPath)
+	dataRecovery, err := os.ReadFile(recovery.pidTracker.Path())
 	require.NoError(t, err)
 	var trackingRecovery process.PIDTracking
 	require.NoError(t, json.Unmarshal(dataRecovery, &trackingRecovery))
@@ -2498,11 +2501,11 @@ func TestE2E_PIDTracker_CrashRetainsProcesses(t *testing.T) {
 	assert.Equal(t, trackingBefore.DaemonPID, trackingAfter.DaemonPID, "daemon PID must be retained after crash")
 
 	// Recovery daemon reads retained data and kills orphans
-	_ = createRecoveryDaemon(t, stateHome, env.ProjectDir, env.Daemon.pidTracker)
+	recovery := createRecoveryDaemon(t, stateHome, env.ProjectDir, env.Daemon.pidTracker)
 	assertProcessDead(t, pid, 10*time.Second)
 
 	// After recovery: processes cleared, daemon PID updated
-	dataRecovery, err := os.ReadFile(trackerPath)
+	dataRecovery, err := os.ReadFile(recovery.pidTracker.Path())
 	require.NoError(t, err)
 	var trackingRecovery process.PIDTracking
 	require.NoError(t, json.Unmarshal(dataRecovery, &trackingRecovery))
