@@ -77,8 +77,8 @@ const matrixHTML = `
 <main id="matrix"{{if not .DefaultGrid}} class="comparing"{{end}}>
 <a class="mx-skip" href="#records">Skip to evidence</a>
 <header><div class="mx-title"><a href="./#component-{{.Family}}">← Components</a><h1>{{.Name}}</h1><details class="mx-switch"><summary>Switch component</summary><div>{{range .Components}}<a href="?matrix={{.Family}}#matrix">{{.Name}}</a>{{end}}</div></details></div>
-<div class="mx-head-nav"><nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Transitions</a></nav>{{if .CrawlURL}}<a class="mx-crawl-btn" href="{{.CrawlURL}}">Crawl this component</a>{{end}}</div></header>
-{{if .RenderedAt}}<p class="mx-age"><span>{{.Name}} rendered {{.RenderedAt}} by {{.RenderedBy}}{{with .RefreshedPages}} ({{.}}){{end}}.</span>{{with .OthersAt}} <span class="mx-age-others">Other components: {{.}}.</span>{{end}}</p>{{end}}
+<nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Transitions</a></nav></header>
+{{if or .RenderedAt .CrawlURL}}<p class="mx-age"><span class="mx-age-text">{{if .RenderedAt}}<span>{{.Name}} rendered {{.RenderedAt}} by {{.RenderedBy}}{{with .RefreshedPages}} ({{.}}){{end}}.</span>{{with .OthersAt}} <span class="mx-age-others">Other components: {{.}}.</span>{{end}}{{end}}</span>{{if .CrawlURL}}<a class="mx-crawl-btn" href="{{.CrawlURL}}">Crawl this component</a>{{end}}</p>{{end}}
 <div class="mx-report">
 {{if or .Plan.Core .Coverage.Planned .Findings}}<p class="mx-summary">{{if .Plan.Core}}{{.Plan.Core}} · {{end}}{{if .Findings}}<a href="#findings">{{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</a>{{else}}No findings{{end}}</p>{{end}}
 <div class="mx-subline">{{if .Plan.Core}}{{template "rendered" .}}{{end}}{{if .Findings}}<span class="dim mx-total">{{.High}} high · {{.Review}} review</span>{{end}}{{if .Coverage.Impure}}<span class="dim">{{.Coverage.Impure}} with interference</span>{{end}}{{if .NotRendered}}<span class="dim">{{.NotRendered}} not rendered</span>{{end}}
@@ -174,8 +174,7 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 .mx-more{margin-top:8px}.mx-more .mx-scroll{margin-top:8px}
 .comparing #compare table{table-layout:fixed}.comparing #compare thead th:first-child{width:22%}
 .mx-title{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
-#matrix>header{position:sticky;top:0;z-index:4;background:Canvas;display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px;padding:4px 0;border-bottom:1px solid var(--line)}
-.mx-head-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;flex:1 1 auto}
+#matrix>header{position:sticky;top:0;z-index:4;background:Canvas;display:flex;flex-wrap:wrap;align-items:center;gap:0 32px;border-bottom:1px solid var(--line)}
 .mx-crawl-btn{margin-left:auto;display:inline-flex;align-items:center;padding:5px 12px;border-radius:7px;border:1px solid var(--accent);background:light-dark(#eef2ff,#2c2f4a);color:var(--accent);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;line-height:1.3}
 .mx-crawl-btn:hover{background:var(--accent);color:Canvas}
 #matrix{--bar:44px}
@@ -189,8 +188,9 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix:has(#records:target,#records :target,#graph:target)>:is(.mx-report,#compare,.mx-review,section[aria-labelledby="findings"]),
 #matrix.comparing:not(:has(#findings:target,.mx-card:target))>:is(.mx-report,.mx-review,section[aria-labelledby="findings"]){display:none}
 }
-@media(max-width:660px){#matrix{--bar:64px}#matrix>header{display:grid;align-content:center}}
-@media(max-width:340px){#matrix{--bar:96px}}
+@media(max-width:660px){#matrix{--bar:77px}#matrix>header{display:grid;align-content:center}}
+@media(max-width:445px){#matrix{--bar:64px}}
+@media(max-width:385px){#matrix{--bar:100px}}
 #matrix .mx-space,.mx-categories,.mx-budget-why{font-size:13px;color:var(--muted);margin-bottom:4px}
 .mx-axes>div{display:flex;align-items:baseline;gap:10px}
 .mx-axes b,.mx-tag small{font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
@@ -220,8 +220,10 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 #matrix summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:24px}
 .mx-report{background:var(--soft);margin:10px 0 6px;padding:12px 16px;border-radius:10px}
-#matrix .mx-age{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:13px;color:var(--muted);margin:10px 0 4px;font-variant-numeric:tabular-nums}
-#matrix .mx-age>span:first-child::first-letter{text-transform:uppercase}
+#matrix .mx-age{display:flex;align-items:center;gap:6px 12px;font-size:13px;color:var(--muted);margin:10px 0 4px;font-variant-numeric:tabular-nums}
+#matrix .mx-age-text{flex:1 1 0;min-width:0}
+#matrix .mx-age-text>span{display:inline-block}
+#matrix .mx-age-text>span:first-child::first-letter{text-transform:uppercase}
 #matrix .mx-needs-full{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0;padding:7px 10px;border-radius:6px;background:var(--soft);border:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--muted)}
 #matrix .mx-note-label{font-weight:650;font-size:11px;letter-spacing:.02em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
 #matrix .mx-report a{text-decoration-thickness:1px;text-underline-offset:3px}
@@ -355,7 +357,7 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 .mx-controls button{background:var(--accent);color:Canvas;cursor:pointer}
 .mx-controls,.mx-controls form,.mx-controls label,.mx-controls details{min-width:0}
 .mx-controls details{flex:1 1 260px}
-@container (width < 560px){.mx-title{gap:4px 10px}.mx-head-nav{gap:4px 12px}.mx-crawl-btn{margin-left:0;font-size:12px;padding:4px 10px}.mx-controls label{width:100%;justify-content:space-between}.mx-controls select{width:65%}}
+@container (width < 560px){.mx-crawl-btn{font-size:12px;padding:4px 10px}.mx-controls label{width:100%;justify-content:space-between}.mx-controls select{width:65%}}
 @media(forced-colors:active){#compare .mx-issue .mx-frame{border:2px solid Highlight}.mx-crawl-btn{border-color:ButtonText;color:LinkText;background:ButtonFace}#matrix :focus-visible{outline-color:Highlight}}
 @container (width < 740px){
 #compare .mx-scroll{max-height:none;overflow:visible;scroll-padding:0}
@@ -367,7 +369,6 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 .mx-mobile-heading{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:4px}
 }
 @container (width < 420px){
-#matrix{--bar:96px}
 #matrix nav{gap:2px 10px;font-size:13px}
 #matrix nav a{padding:5px 3px}
 #matrix h1{font-size:19px}

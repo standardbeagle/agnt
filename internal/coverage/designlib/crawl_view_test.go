@@ -23,7 +23,7 @@ func TestCrawlView_EachPhase(t *testing.T) {
 		view      CrawlView
 		want, not []string
 	}{
-		"before": {before, []string{"64 states on 2 pages", "7 variants", "7 pages show it", "14:00 today by a full crawl", "Replaces button's results only.", "4 other components keep theirs", "19 Dec 15:00", "18446744073709551616 further combinations are not planned", `value="start"`, "Crawl button", "Back to the map", "?matrix=" + famB}, []string{"http-equiv", `value="stop"`}},
+		"before": {before, []string{"64 states on 2 pages", "7 variants", "7 pages show it", "14:00 today by a full crawl", "Replaces button's results only.", "4 other components keep theirs", "19 Dec 15:00", "18,446,744,073,709,551,616 further combinations are not planned", `value="start"`, "Crawl button", "Back to the map", "?matrix=" + famB}, []string{"http-equiv", `value="stop"`}},
 		"free":   {with(func(v *CrawlView) { v.Free = true }), []string{"one component at a time"}, []string{"other components keep"}},
 		"read":   {CrawlView{Selector: ".btn", Path: "/settings", Now: now}, []string{`value="plan"`, "/settings", ".btn"}, []string{"http-equiv", `value="start"`}},
 		"reading": {CrawlView{Selector: ".btn", Path: "/settings", Now: now, Progress: &CrawlProgress{Running: true, Kind: "plan", Path: "/settings"}},

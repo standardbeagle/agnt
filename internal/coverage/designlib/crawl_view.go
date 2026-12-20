@@ -221,7 +221,7 @@ body:has(#crawl) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex-
 }
 `
 
-var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plural": plural}).Parse(`<!DOCTYPE html>
+var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plural": plural, "grouped": grouped}).Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 {{if or (eq .Phase "running") (eq .Phase "reading")}}<meta http-equiv="refresh" content="2">{{end}}
 <title>Crawl {{.Title}} · {{.Name}}</title>
@@ -270,12 +270,12 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 <dt>Last rendered</dt><dd>{{if $.Rendered}}{{$.Rendered}} by a {{$.RenderedBy}}{{else}}not rendered yet{{end}}</dd>
 <dt>Plan from</dt><dd>{{if eq .Basis "page"}}the page, read just now{{else}}the last crawl{{end}}</dd></dl>
 {{if $.Free}}<div class="cr-notice"><span class="cr-pill">Free</span><p>Free crawls keep one component at a time: this replaces the component kept before. agnt Pro keeps every component in one library.</p></div>{{else}}<p class="cr-scope">Replaces {{.Name}}'s results only.{{if .OtherComponents}} {{.OtherComponents}} other {{plural .OtherComponents "component keeps its" "components keep theirs"}}{{with $.Others}} from {{.}}{{end}}.{{end}}</p>{{end}}
-{{if and .NotPlanned (ne .NotPlanned "0")}}<p class="cr-dim cr-num">{{.NotPlanned}} further combinations are not planned.</p>{{end}}
+{{if and .NotPlanned (ne .NotPlanned "0")}}<p class="cr-dim cr-num">{{grouped .NotPlanned}} further combinations are not planned.</p>{{end}}
 {{end}}
 <div class="cr-actions">{{template "start" .}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
 {{end}}
 </section>
-<nav class="cr-foot" aria-label="Library"><a href="{{.LibraryURL}}">Design library</a>{{if .MatrixURL}} · <a href="{{.MatrixURL}}">{{.Title}} map</a>{{end}}</nav>
+<nav class="cr-foot" aria-label="Library"><a href="{{.LibraryURL}}">Design library</a></nav>
 </main></body></html>
 {{define "start"}}{{if or .Family .Path}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="start"><input type="hidden" name="family" value="{{if .Family}}{{.Family}}{{else if .Plan}}{{.Plan.Family}}{{end}}"><input type="hidden" name="selector" value="{{.Selector}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn">{{if eq .Phase "failed"}}Try again{{else}}Crawl {{.Title}}{{end}}</button></form>{{end}}{{end}}
 {{define "stop"}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="stop"><input type="hidden" name="family" value="{{.Family}}"><button type="submit" class="cr-btn cr-btn-secondary">Stop</button></form>{{end}}`))
