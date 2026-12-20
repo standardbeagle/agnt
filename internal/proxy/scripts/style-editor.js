@@ -1753,6 +1753,9 @@
   // its top moves up. fitPanelHeight caps its height at what is left of the
   // viewport under its top, so the footer (Attach) never leaves the window.
   var PANEL_MIN_H = 240;
+  // Shortest panel placed clear of a wide selection. Below this the header
+  // clips the Quick button and editors lose their first controls.
+  var PANEL_CLEAR_H = 480;
   // The launcher belongs to the shell in framed mode. Map its live rect
   // into content pixels, including the shell's zoom and frame inset.
   function launcher() {
@@ -1802,7 +1805,7 @@
     var cap = Math.max(Math.round(window.innerHeight * 0.7), sheetHeight || 0);
     if (!sheetHeight && state.selectedElement) {
       var r = state.selectedElement.getBoundingClientRect();
-      if (r.width > window.innerWidth * 0.7 && r.top - y >= 328) room = Math.min(room, r.top - y - 8);
+      if (r.width > window.innerWidth * 0.7 && r.top - y >= PANEL_CLEAR_H + 8) room = Math.min(room, r.top - y - 8);
     }
     panel.style.maxHeight = Math.min(cap, room) + 'px';
   }
@@ -1922,8 +1925,8 @@
     if (best.area && r.width > window.innerWidth * 0.7) {
       var bounds = panelBounds(pos.x);
       var below = Math.max(bounds.top, r.bottom + 8);
-      if (bounds.bottom - below >= 320) return clampPosition(pos.x, below);
-      if (r.top - 8 - bounds.top >= 320) return clampPosition(pos.x, bounds.top);
+      if (bounds.bottom - below >= PANEL_CLEAR_H) return clampPosition(pos.x, below);
+      if (r.top - 8 - bounds.top >= PANEL_CLEAR_H) return clampPosition(pos.x, bounds.top);
     }
     return pos;
   }
@@ -2628,6 +2631,7 @@
     header.style.cssText = 'flex:none;overflow:auto;scrollbar-width:thin';
     var scope = header.appendChild(createScopeBar());
     createQuickRow(panel, header, scope);
+    panel._fitHeader = fitHeader;
     function fitHeader() {
       var height = panel.clientHeight;
       if (!height) return;
@@ -3619,6 +3623,8 @@
     // see into the shadow-root mount)
     populatePanelContent(panel, element);
     refreshWidths();
+    // The observer waits a frame. Fit now so the first paint is final.
+    panel._fitHeader();
     updateSelectionOutlines();
 
     // Set up outside-click-to-close (when not pinned)

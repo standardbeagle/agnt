@@ -371,14 +371,16 @@ describe('Inspect panel layout: placeMenu', () => {
     expect(t.panel().style.top).toBe(y + 'px');
   });
 
-  it.each([[120,330],[410,240]])('fits a usable panel clear of a wide target at %i', async (top,height) => {
-    const t = await boot({innerWidth:1200,innerHeight:800});
-    stubRect(t.el('a'), {left:0,top,width:1200,height});
-    t.se.open(t.el('a'));
-    const panel = t.panel().style, y = parseFloat(panel.top), room = parseFloat(panel.maxHeight);
-    expect(room).toBeGreaterThanOrEqual(320);
-    expect(y >= top + height || y + room <= top).toBe(true);
-  });
+  it.each([[120,120,true],[540,150,true],[120,230,false],[460,200,false]])(
+    'keeps a usable panel and clears a wide target only with room at %i+%i', async (top,height,clears) => {
+      const t = await boot({innerWidth:1200,innerHeight:800});
+      stubRect(t.el('a'), {left:0,top,width:1200,height});
+      t.se.open(t.el('a'));
+      const panel = t.panel().style, y = parseFloat(panel.top), room = parseFloat(panel.maxHeight);
+      // The header takes 40%. A shorter panel would clip its Quick button.
+      expect(room).toBeGreaterThanOrEqual(480);
+      expect(y >= top + height || y + room <= top).toBe(clears);
+    });
 
   it('keeps Rules beside the value before the narrow row break and opens a sheet', async () => {
     const t = await boot();
