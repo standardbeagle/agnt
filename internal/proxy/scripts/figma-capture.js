@@ -597,9 +597,14 @@
           };
           var lettered = !!element.querySelector('text');
 
-          function clone(src, above) {
+          function clone(src, above, parentStyle) {
             if (src.nodeType === 3) {
               check();
+              var mask = parentStyle.getPropertyValue('-webkit-text-security');
+              if (mask && mask !== 'none') {
+                note(n.id, '-webkit-text-security', 'The page masks this text.', mask, 'Left out the text.');
+                return;
+              }
               return src.cloneNode();
             }
             if (src.nodeType !== 1) return;
@@ -619,7 +624,6 @@
             if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return;
             if (src !== element) check();
             if (/^matrix3d/.test(style.transform)) removed = true;
-            if (src.localName === 'text') text = true;
             if (src.id) ids.add(src.id);
             var copy = src.cloneNode(false);
             if (!copy.hasAttribute('transform') && /^matrix\(/.test(style.transform))
@@ -658,9 +662,10 @@
               if (v !== before || src.hasAttribute(k)) copy.setAttribute(k, v);
             });
             Array.from(src.childNodes).forEach(function (child) {
-              var result = clone(child, paints);
+              var result = clone(child, paints, style);
               if (result) copy.appendChild(result);
             });
+            if (src.localName === 'text' && copy.textContent.trim()) text = true;
             return copy;
           }
           var copy = clone(element, start),
@@ -717,6 +722,11 @@
           var style = getComputedStyle(element, '::' + key),
             content = style.content;
           if (!content || /^(none|normal)$/.test(content) || style.display === 'none') return;
+          var mask = style.getPropertyValue('-webkit-text-security');
+          if (mask && mask !== 'none') {
+            note(state.id, '::' + key, 'The page masks this text.', mask, 'Left out the text.');
+            return;
+          }
           if (style.visibility === 'hidden' || style.opacity === '0') {
             note(state.id, '::' + key, 'Hidden content was left out.');
             return;
@@ -970,7 +980,9 @@
           if (style.contentVisibility === 'hidden' || (tag === 'details' && !element.open)) {
             var summary = tag === 'details' && style.contentVisibility !== 'hidden' && element.querySelector(':scope > summary');
             delete n.extra['content-visibility'];
-            note(contents ? parent.id : id, 'content-visibility', 'Hidden content was left out.');
+            if (style.contentVisibility === 'hidden')
+              note(contents ? parent.id : id, 'content-visibility', 'Hidden content was left out.');
+            else note(contents ? parent.id : id, 'open', 'The closed part was left out.');
             kids = summary ? [summary] : [];
           }
           var mask = state.values['-webkit-text-security'];

@@ -456,6 +456,7 @@
       );
     }
 
+    var mixedBorders = new Set();
     function paint(n, p) {
       var c = n.css,
         bg = 'background-color',
@@ -555,11 +556,17 @@
         weights.forEach(function (weight, i) {
           if (!weight) return;
           var side = 'border-' + sides[i] + '-';
+          if (binding(n, side + 'color', 'COLOR') !== p.strokes[0].var) mixedBorders.add(n);
           ['color', 'style'].forEach(function (attr) {
             if (c[side + attr] !== c[sideKey + attr])
               limit(n, side + attr, 'Used the widest side’s ' + attr, 'Figma shares one stroke across the border');
           });
         });
+        if (mixedBorders.has(n)) {
+          delete p.strokes[0].var;
+          p.inv.strokes = inverse(n, sideKey + 'color', true);
+          limit(n, 'border-color', 'Left out the variable', 'Only some sides use it', c[sideKey + 'color']);
+        }
         pattern(n, p, sideKey + 'style', w);
       }
       var elliptic = '';
@@ -871,8 +878,9 @@
       // Auto tracks share the space that is left over, unless an fr track takes it.
       var cols = key === 'columns';
       var size = authored(n, cols ? 'width' : 'height') || 'auto';
+      var alignment = cols ? 'justify-content' : 'align-content';
       var grows =
-        /^(?:normal|stretch)?$/.test(edgeName(n.css[cols ? 'justify-content' : 'align-content'])) &&
+        /^(?:normal|stretch)?$/.test(edgeName(n.css[alignment] || (n.extra || {})[alignment])) &&
         (cols ? n.css.display !== 'inline-grid' || size !== 'auto' : size !== 'auto') &&
         !result.some(function (t) {
           return t.type === 'FLEX';
@@ -915,12 +923,20 @@
         return m[1].trim().split(/\s+/);
       });
       function starts(key, side, axis, gap) {
-        var at = n.box[axis] + edge(n, 'padding')[side] + border(n)[side];
-        return split((n.css['grid-template-' + key] || '').replace(/\[[^\]]+\]/g, ''), ' ').map(function (v) {
+        var padding = edge(n, 'padding'), widths = border(n);
+        var at = n.box[axis] + padding[side] + widths[side];
+        var list = split((n.css['grid-template-' + key] || '').replace(/\[[^\]]+\]/g, ''), ' ').map(function (v) {
           var start = at;
           at += px(v) + gap;
           return start;
         });
+        var prop = axis === 'x' ? 'justify-content' : 'align-content';
+        var value = n.css[prop] || (n.extra || {})[prop];
+        var opposite = axis === 'x' ? 1 : 2;
+        var end = n.box[axis] + n.box[axis === 'x' ? 'w' : 'h'] - padding[opposite] - widths[opposite];
+        if (value && !/^(normal|stretch|start|flex-start|left)$/.test(value) && at - gap < end - 0.01)
+          limit(n, prop, 'Kept the tracks at the start', 'Figma cannot align grid tracks in the frame', value, 'does not map');
+        return list;
       }
       var xs = starts('columns', 3, 'x', l.gridColumnGap),
         ys = starts('rows', 0, 'y', l.gridRowGap);
@@ -1598,13 +1614,19 @@
         name: base,
         type: type,
         value: type === 'COLOR' ? rgba(t.resolved) : px(t.resolved),
-        aliasOf: t.aliasOf,
-        description: t.name + ' in ' + t.selector
+        aliasOf: t.aliasOf
       });
     });
 
     vars.forEach(function (v) {
-      if (counts.get(v.name) > 1) v.name += ' · ' + tokens.get(v.declId).selector.replace(/[.{}]/g, '_');
+      var t = tokens.get(v.declId);
+      // A quoted attribute value can itself contain a closing bracket.
+      var selector = String(t.selector).replace(
+        /\[\s*((?:\\.|[^\s\\\]=])+?)\s*[~|^$*]?=(?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'\\])*\]/g,
+        '[$1]'
+      );
+      v.description = t.name + ' in ' + selector;
+      if (counts.get(v.name) > 1) v.name += ' · ' + selector.replace(/[.{}]/g, '_');
       var scoped = v.name;
       for (var i = 2; names.has(v.name); i++) v.name = scoped + ' ' + i;
       names.add(v.name);
@@ -1625,6 +1647,7 @@
               : 'frame';
       var values = Object.assign({}, c, n.extra);
       if (n.turn) delete values.rotate;
+      if (p.layout && p.layout.mode === 'GRID') delete values['align-content'];
       if (outline(c) && !wrapped.has(n))
         limit(
           n,
@@ -1731,6 +1754,7 @@
         )
           return;
         var field = k.replace(/^border-\w+-color$/, 'border-color');
+        if (field === 'border-color' && mixedBorders.has(n) && binding(n, k, 'COLOR')) return;
         var key = field + ':' + d.varDecl;
         var bound = function (q) {
           return writes.has(q) && writes.get(q).has(key);

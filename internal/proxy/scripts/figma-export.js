@@ -128,9 +128,11 @@
       var snap = result.snapshot,
         texts = [],
         names = labels(plan.root),
+        layerNames = new Set(),
         vectors = [];
 
       function walk(layer) {
+        if (layer.name) layerNames.add(layer.name);
         if (layer.text) texts.push(layer.text.chars);
         if (layer.svg) {
           vectors.push(layer);
@@ -176,7 +178,7 @@
         'CSS variables: ' +
           (plan.vars
             .map(function (v) {
-              return v.name;
+              return v.name + ' (' + v.description + ')';
             })
             .join(', ') || 'None')
       );
@@ -185,6 +187,12 @@
       list.tabIndex = 0;
       texts.forEach(function (text) {
         add(list, 'li', text);
+      });
+      var layers = add(body, 'details');
+      add(layers, 'summary', 'Layer names (' + layerNames.size + ')', 'cursor:pointer');
+      var entries = add(layers, 'ul');
+      layerNames.forEach(function (name) {
+        add(entries, 'li', name);
       });
       function preview(url, alt, label, info) {
         var row = add(body, 'div', null, 'display:flex;align-items:center;gap:8px;margin:6px 0');

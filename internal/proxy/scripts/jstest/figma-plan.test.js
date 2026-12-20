@@ -72,6 +72,26 @@ it('several backgrounds become fills in the paint order the probe recorded', () 
   });
   expect(p.root.fills.map((f) => f.type)).toEqual(['SOLID', 'IMAGE', 'GRADIENT_LINEAR']);
 });
+it('binds a stroke only when every visible side uses the same variable', () => {
+  const n = el();
+  const ink = { name: '--ink', kind: 'color', value: '#fff', resolved: '#fff', declId: 'ink', selector: ':root' };
+  const sides = ['top', 'right', 'bottom', 'left'];
+  for (const side of sides) {
+    n.css['border-' + side + '-width'] = '1px';
+    n.css['border-' + side + '-color'] = '#fff';
+  }
+  const use = { value: 'var(--ink)', varDecl: 'ink' };
+  n.declared['border-top-color'] = use;
+  const mixed = plan(n, { customProps: [ink] });
+  expect(mixed.root.strokes[0]).toMatchObject({ color: { r: 1, g: 1, b: 1 } });
+  expect(mixed.root.strokes[0].var).toBeUndefined();
+  expect(mixed.root.inv.strokes.ambiguous).toBe(true);
+  expect(mixed.limits).toMatchObject([{ property: 'border-color', tier: 'approximates' }]);
+  for (const side of sides) n.declared['border-' + side + '-color'] = use;
+  const uniform = plan(n, { customProps: [ink] });
+  expect(uniform.root.strokes[0].var).toBe('ink');
+  expect(uniform.limits).toEqual([]);
+});
 it('per-side border colours approximate with the dominant colour', () => {
   const p = plan(
     el({
@@ -255,6 +275,19 @@ it('fonts put the drawn family first and exclude generics', () => {
   const p = plan(el({ 'font-family': stack }, [text('Hi')]), { fonts: { [stack]: 'Arial' } });
   expect(p.root.children[0].text.font.families).toEqual(['Arial', 'Web Head']);
 });
+it('removes attribute values from variable descriptions and scoped names', () => {
+  const tokens = ['a', 'b'].map((declId) => ({
+    name: '--ink', kind: 'color', value: '#fff', resolved: '#fff', declId,
+    selector: '.chip[data-id="sentinel]"][data-kind^=sentinel i][disabled]'
+  }));
+  const kids = tokens.map(({ declId }) => el({ 'background-color': '#fff' }, [], {
+    declared: { 'background-color': { value: 'var(--ink)', varDecl: declId } }
+  }));
+  const { vars } = plan(row(kids), { customProps: tokens });
+  expect(vars).toHaveLength(2);
+  expect(JSON.stringify(vars)).not.toContain('sentinel');
+  for (const v of vars) expect(v.description).toBe('--ink in .chip[data-id][data-kind][disabled]');
+});
 it('scope collisions keep distinct variable identities', () => {
   const tokens = ['.chip', '.chip', '.chip'].map((selector, i) => ({
     name: '--a',
@@ -311,6 +344,20 @@ it('auto tracks fill the space the browser gives them and hug otherwise', () => 
   expect(cols('80px 20px', '1fr auto')).toEqual([[flex(1), { type: 'HUG', value: 20 }], 0]);
   expect(cols('20px', 'auto', { 'justify-content': 'start' })).toEqual([[{ type: 'HUG', value: 20 }], 0]);
   expect(cols('20px', 'auto', { display: 'inline-grid' })).toEqual([[{ type: 'HUG', value: 20 }], 0]);
+});
+it('reports centered grid tracks once per axis with free space', () => {
+  const grid = el({
+    display: 'grid', 'justify-content': 'center', 'grid-template-columns': '40px 40px',
+    'column-gap': '10px', 'padding-left': '5px', 'grid-template-rows': '15px'
+  }, [el()], { extra: { 'align-content': 'center' } });
+  const losses = () => plan(grid).limits.filter((l) => /^(justify|align)-content$/.test(l.property));
+  expect(losses()).toMatchObject([
+    { property: 'justify-content', tier: 'does not map' },
+    { property: 'align-content', tier: 'does not map' }
+  ]);
+  grid.css['padding-right'] = '5px';
+  grid.css['padding-bottom'] = '5px';
+  expect(losses()).toEqual([]);
 });
 it('keeps unequal flex grid tracks, grid spans and gap bindings', () => {
   const root = el(

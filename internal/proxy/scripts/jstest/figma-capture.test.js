@@ -61,7 +61,26 @@ it('hidden content left out', async () => {
   expect(result.snapshot.root.children).toHaveLength(2);
   expect(result.snapshot.limits.filter((l) => l.property === 'display')).toHaveLength(1);
 });
-it('a closed details and content-visibility hide their contents', async () => {
+it('omits masked generated and SVG text from the entire capture', async () => {
+  const { w, root, capture } = boot('<svg><text>sentinel<tspan>sentinel</tspan></text></svg>');
+  const computed = w.getComputedStyle;
+  w.getComputedStyle = (el, pseudo) => {
+    const generated = el === root && ['::before', '::after'].includes(pseudo);
+    if (!generated && (pseudo || !['text', 'tspan'].includes(el.localName))) return computed(el, pseudo);
+    const style = computed(el);
+    const get = style.getPropertyValue.bind(style);
+    style.getPropertyValue = (k) => k === '-webkit-text-security' ? 'disc' : get(k);
+    if (generated) style.content = pseudo === '::before' ? '"sentinel"' : '"sentinel" counter(item)';
+    return style;
+  };
+  const result = await capture();
+  expect(JSON.stringify(result)).not.toContain('sentinel');
+  expect(result.snapshot.limits.some((l) => l.did === 'Kept text inside the vector.')).toBe(false);
+  const masked = result.snapshot.limits.filter((l) => l.why === 'The page masks this text.');
+  expect(masked.map((l) => l.property)).toEqual(['::before', '::after', '-webkit-text-security', '-webkit-text-security']);
+  expect(masked.every((l) => l.did === 'Left out the text.')).toBe(true);
+});
+it('a closed details hides everything except its summary', async () => {
   const { capture } = boot(
     '<details>private<summary>More</summary><p>private</p></details><details open><summary>Less</summary><p>shown</p></details>'
   );
@@ -69,7 +88,8 @@ it('a closed details and content-visibility hide their contents', async () => {
   expect(JSON.stringify(snapshot)).not.toContain('private');
   expect(JSON.stringify(snapshot)).toContain('shown');
   expect(JSON.stringify(snapshot)).toContain('More');
-  expect(snapshot.limits.filter((l) => l.property === 'content-visibility')).toHaveLength(1);
+  expect(snapshot.limits.find((l) => l.property === 'open')).toMatchObject({ why: 'The closed part was left out.' });
+  expect(snapshot.limits.some((l) => l.property === 'content-visibility')).toBe(false);
 });
 it('a hidden element keeps its box and nothing that names it', async () => {
   const { capture } = boot(
@@ -359,6 +379,7 @@ it('preserves the position of visible descendants and lets one be selected direc
   rt.runScript('figma-plan');
   const api = await w.__devtool_style_editor._loadExtension('figma-plan');
   const frame = api.build(snapshot).root.children[0];
+  expect(snapshot.limits.filter((l) => l.property === 'content-visibility')).toHaveLength(1);
   expect(frame.visible).not.toBe(false);
   expect(frame.fills).toEqual([]);
   expect(frame.children[0]).toMatchObject({ x: 17, y: 8 });

@@ -32,7 +32,7 @@ async function open(error, reachable = true, change = () => {}) {
   const snapshot = { name: 'raw', path: '/page', customProps: [] };
   const plan = {
     name: 'A"\nB',
-    vars: [{ name: 'brand' }],
+    vars: [{ name: 'brand', description: '--brand in <b>' }],
     root: { children: [{ text: { chars: long } }, { id: 's3', name: 'field', children: [{ text: { chars: 'Last' } }, { id: 's4', name: 'box' }, { id: 's5', name: 'box' }] }] },
     stats: { nodes: 3 },
     limits: [{ planNode: 's3', layer: 'field', property: 'width', did: 'Kept.', why: 'Because.', tier: 'approximates' }, { planNode: 's4', layer: 'box', property: 'mask', css: 'url(a)', did: 'Left out.', why: 'Because.', tier: 'does not map' }]
@@ -70,10 +70,21 @@ it('dialog lists all text and nothing is sent before the button', async () => {
   // The counts sit above the text, where they show without scrolling.
   expect(dialog.textContent.indexOf('1 value approximated · 1 left out')).toBeLessThan(dialog.textContent.indexOf('Route:'));
 });
+it('shows variable descriptions and unique layer names as plain text', async () => {
+  const { dialog } = await open(null, true, (plan) => {
+    plan.root.name = '<i>';
+  });
+  expect(dialog.textContent).toContain('CSS variables: brand (--brand in <b>)');
+  const names = dialog.querySelector('ol + details');
+  expect(names.open).toBe(false);
+  expect(names.querySelector('summary').textContent).toBe('Layer names (3)');
+  expect(Array.from(names.querySelectorAll('li'), (li) => li.textContent)).toEqual(['<i>', 'field', 'box']);
+  expect(dialog.querySelector('i, b')).toBeNull();
+});
 it('a loss names its layer by the text it shows', async () => {
   const { dialog } = await open();
-  expect(dialog.querySelectorAll('summary')[1].textContent).toBe('field "Last" · 1');
-  const other = dialog.querySelector('details');
+  expect(dialog.querySelectorAll('h4 ~ details summary')[1].textContent).toBe('field "Last" · 1');
+  const other = dialog.querySelector('h4 ~ details');
   expect(other.querySelector('summary').textContent).toBe('box near "Last" (1 of 2) · 1');
   expect(other.textContent).toContain('mask: url(a)');
 });
@@ -165,7 +176,7 @@ it('groups identical losses by tier and layer list and keeps repeated runs', asy
     const both = (property) => ['s4', 's5'].map((planNode) => ({ ...loss, property, planNode }));
     plan.limits = [...both('mask'), ...both('clip'), loss, { ...loss, tier: 'approximates' }];
   });
-  const [shared, repeat, approx] = dialog.querySelectorAll('details');
+  const [shared, repeat, approx] = dialog.querySelectorAll('h4 ~ details');
   expect(shared.querySelector('summary').textContent).toBe('box near "Last" (1 of 2), box near "Last" (2 of 2) · 2');
   expect(Array.from(shared.querySelectorAll('p'), (p) => p.textContent)).toEqual([
     'mask: url(a) - Left out. Because.', 'clip: url(a) - Left out. Because.'
@@ -184,7 +195,7 @@ async function reviewNames(root) {
     plan.root = root;
     plan.limits = ids.map((planNode) => ({ ...plan.limits[0], property: planNode, planNode }));
   });
-  const summaries = dialog.querySelectorAll('summary');
+  const summaries = dialog.querySelectorAll('h4 ~ details summary');
   expect(summaries.length).toBe(ids.length);
   return Object.fromEntries(ids.map((id, i) => [id, summaries[i].textContent.replace(/ · 1$/, '')]));
 }
