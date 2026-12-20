@@ -239,13 +239,11 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 <div class="cr-alert-head"><span class="cr-pill" data-status="{{if .Stopped}}Review{{else}}High{{end}}">{{if .Stopped}}Stopped{{else}}Failed{{end}}</span><p class="cr-alert-msg">{{.ErrMsg}}</p></div>
 <p class="cr-alert-next">Nothing was changed. {{if .Stopped}}Start the crawl again when ready, or return to {{if .MatrixURL}}the map{{else}}the library{{end}}.{{else}}Check the reason above and try again, or return to {{if .MatrixURL}}the map{{else}}the library{{end}}.{{end}}</p>
 </div>
-{{if .Free}}<div class="cr-notice"><span class="cr-pill">Free</span><p>Free crawls keep one component at a time. Upgrade to agnt Pro to keep an app-wide design library.</p></div>{{end}}
 <div class="cr-actions">{{template "start" .}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
 {{else if eq .Phase "reading"}}
 <div class="cr-run-head" role="status"><span class="cr-pill" data-status="running">Reading page</span>{{if .Elapsed}}<span class="cr-elapsed cr-num">{{.Elapsed}}</span>{{end}}</div>
 <p class="cr-headline">Reading {{with .Progress.Path}}<code>{{.}}</code>{{else}}the page{{end}} to plan the crawl</p>
 <p class="cr-dim">This page refreshes every 2 seconds and shows the state count before anything is rendered.</p>
-{{if .Free}}<div class="cr-notice"><span class="cr-pill">Free</span><p>Free crawls keep one component at a time. Upgrade to agnt Pro to keep an app-wide design library.</p></div>{{end}}
 <div class="cr-actions">{{template "stop" .}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
 {{else if eq .Phase "running"}}
 {{with .Progress}}
@@ -257,12 +255,10 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 <dl class="cr-facts"><dt>Pages read</dt><dd class="cr-num">{{.PagesRead}}{{if .PagesTotal}} of {{.PagesTotal}}{{end}}</dd></dl>
 {{end}}
 <p class="cr-dim">This page refreshes every 2 seconds until the crawl ends.</p>
-{{if .Free}}<div class="cr-notice"><span class="cr-pill">Free</span><p>Free crawls keep one component at a time. Upgrade to agnt Pro to keep an app-wide design library.</p></div>{{end}}
 <div class="cr-actions">{{template "stop" .}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
 {{else if eq .Phase "read"}}
 <p class="cr-headline">Read {{if .Path}}<code>{{.Path}}</code>{{else}}the page{{end}} first</p>
 <p class="cr-scope">Read the page to see how many states the crawl would render{{with .Selector}} for <code>{{.}}</code>{{end}}. Nothing is rendered until you start.</p>
-{{if .Free}}<div class="cr-notice"><span class="cr-pill">Free</span><p>Free crawls keep one component at a time. Upgrade to agnt Pro to keep an app-wide design library.</p></div>{{end}}
 <div class="cr-actions">{{if or .Family .Path}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="plan"><input type="hidden" name="family" value="{{.Family}}"><input type="hidden" name="selector" value="{{.Selector}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn">Read the page</button></form>{{end}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
 {{else}}
 {{with .Plan}}
@@ -273,7 +269,7 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 <dl class="cr-facts"><dt>Pages</dt><dd>{{range $i,$r:=.Routes}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}</dd>
 <dt>Last rendered</dt><dd>{{if $.Rendered}}{{$.Rendered}} by a {{$.RenderedBy}}{{else}}not rendered yet{{end}}</dd>
 <dt>Plan from</dt><dd>{{if eq .Basis "page"}}the page, read just now{{else}}the last crawl{{end}}</dd></dl>
-{{if $.Free}}<div class="cr-notice"><span class="cr-pill">Free</span><p>Free crawls keep one component at a time: this replaces the component kept before. Upgrade to agnt Pro to keep an app-wide design library.</p></div>{{else}}<p class="cr-scope">Replaces {{.Name}}'s results only.{{if .OtherComponents}} {{.OtherComponents}} other {{plural .OtherComponents "component keeps its" "components keep theirs"}}{{with $.Others}} from {{.}}{{end}}.{{end}}</p>{{end}}
+{{if $.Free}}<div class="cr-notice"><span class="cr-pill">Free</span><p>Free crawls keep one component at a time: this replaces the component kept before. agnt Pro keeps every component in one library.</p></div>{{else}}<p class="cr-scope">Replaces {{.Name}}'s results only.{{if .OtherComponents}} {{.OtherComponents}} other {{plural .OtherComponents "component keeps its" "components keep theirs"}}{{with $.Others}} from {{.}}{{end}}.{{end}}</p>{{end}}
 {{if and .NotPlanned (ne .NotPlanned "0")}}<p class="cr-dim cr-num">{{.NotPlanned}} further combinations are not planned.</p>{{end}}
 {{end}}
 <div class="cr-actions">{{template "start" .}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
