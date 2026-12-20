@@ -394,7 +394,7 @@ Each finding identifies baseline and state records separately. See the [minimum 
     - in the pair base ↔ keyboard-focus, the computed `outline-style` is `none` or `outline-width` is 0;
     - no tracked longhand differs, on the element or on any ancestor inside the padded rect;
     - no pixel differs inside the padded rect (as defined below).
-  - **Pixel difference:** any pixel that differs by more than 8/255 in some channel, after a repeat-stability check (the same render taken twice must be identical, otherwise the pair is `impure: unstable pixels`). A single pixel counts, so 1 px focus rings are not missed.
+  - **Pixel difference:** any pixel that differs by more than 8/255 in some channel, after a repeat-stability check (two shots in a row of the same render must be identical; a difference no larger than antialiased-edge noise earns up to two more shots, and anything else makes it `impure: unstable pixels`). A single pixel counts, so 1 px focus rings are not missed.
   - This needs no focus rule, so a global `*:focus{outline:none}` is caught.
   - **Wording:** "possible". A script-drawn indicator, or one outside the padded rect, is not excluded.
 - **Disabled looks enabled** (a warning).

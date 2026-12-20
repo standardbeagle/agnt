@@ -960,6 +960,37 @@ func (p *renderPage) read(s renderState, e *designlib.Evidence) []byte {
 	return p.readPaint(s, e, len(s.assignment) == 0)
 }
 
+// maxPaints bounds the screenshots taken for two equal ones in a row.
+const maxPaints = 4
+
+// stablePaint shoots until two shots in a row are identical. Chrome can
+// raster an antialiased edge again between two shots, more so on a busy
+// machine, so only that much difference earns another shot. Any other
+// change between two shots means the page is not stable.
+func stablePaint(rect designlib.Rect, shoot func() ([]byte, error)) (shot []byte, stable bool, err error) {
+	if shot, err = shoot(); err != nil {
+		return nil, false, err
+	}
+	for range maxPaints - 1 {
+		next, err := shoot()
+		if err != nil {
+			return nil, false, err
+		}
+		diff, err := designlib.PixelsDiffer(shot, next, 0)
+		if err != nil {
+			return nil, false, err
+		}
+		if !diff {
+			return shot, true, nil
+		}
+		if diff, err = designlib.SurroundingsChanged(shot, next, rect, rect); err != nil || diff {
+			return shot, false, err
+		}
+		shot = next
+	}
+	return shot, false, nil
+}
+
 func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackground bool) []byte {
 	before, why := p.measure(s, e)
 	if why != "" {
@@ -967,8 +998,7 @@ func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackg
 		return nil
 	}
 	rect := e.PadRect
-	shot := screenshot(rect)
-	first, err := shot.Do(p.ctx)
+	first, stable, err := stablePaint(rect, func() ([]byte, error) { return screenshot(rect).Do(p.ctx) })
 	if err != nil {
 		e.Render = "not_rendered: screenshot failed"
 		return nil
@@ -978,20 +1008,11 @@ func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackg
 		e.Render = "not_rendered: screenshot dimensions"
 		return nil
 	}
-	second, err := shot.Do(p.ctx)
-	if err != nil {
-		e.Render = "not_rendered: screenshot failed"
-		return nil
-	}
 	background, paintReason := p.paintProof(rect, e.Subject, first)
-	diff, err := designlib.PixelsDiffer(first, second, 0)
-	if err != nil {
-		e.Diagnostics = append(e.Diagnostics, "not_rendered: screenshot failed")
-	}
 	if paintReason != "" {
 		e.Diagnostics = append(e.Diagnostics, "not_rendered: "+paintReason)
 	}
-	if diff {
+	if !stable {
 		e.Diagnostics = append(e.Diagnostics, "impure: unstable pixels")
 	}
 	var post designlib.Evidence

@@ -3204,7 +3204,10 @@ func TestStates_ParallelRenderMatchesSerial(t *testing.T) {
 			}
 		}
 	}
-	require.Equal(t, serial.Evidence, parallel.Evidence)
+	require.Len(t, parallel.Evidence, len(serial.Evidence))
+	for i, want := range serial.Evidence {
+		require.Equal(t, want, parallel.Evidence[i], "%s %s %v", want.Example.Route, want.Example.Selector, want.Assignment)
+	}
 	require.Equal(t, serial.Findings, parallel.Findings)
 	require.Equal(t, serial.Dimensions, parallel.Dimensions)
 	require.Equal(t, serial.Skipped, parallel.Skipped)

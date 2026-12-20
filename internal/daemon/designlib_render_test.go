@@ -1,9 +1,13 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"slices"
 	"strings"
@@ -1143,4 +1147,54 @@ func TestRenderR11ShotBudget(t *testing.T) {
 	require.Empty(t, e.Shot)
 	require.Equal(t, "shot budget", e.ShotUnavailable)
 	require.True(t, e.FitsStorage())
+}
+
+// Edge noise between two shots earns another; a painted change does not.
+func TestStates_StablePaint(t *testing.T) {
+	// A soft vertical edge whose middle column takes the given grey.
+	shot := func(edge uint8, spot bool) []byte {
+		m := image.NewNRGBA(image.Rect(0, 0, 9, 9))
+		for y := range 9 {
+			for x := range 9 {
+				v := uint8(255)
+				if x < 4 {
+					v = 0
+				} else if x == 4 {
+					v = edge
+				}
+				if spot && x == 7 && y == 4 {
+					v = 0
+				}
+				m.Set(x, y, color.NRGBA{v, v, v, 255})
+			}
+		}
+		var b bytes.Buffer
+		require.NoError(t, png.Encode(&b, m))
+		return b.Bytes()
+	}
+	a, b, painted := shot(100, false), shot(130, false), shot(100, true)
+	for _, tc := range []struct {
+		name   string
+		shots  [][]byte
+		want   []byte
+		stable bool
+		taken  int
+	}{
+		{"same", [][]byte{a, a}, a, true, 2},
+		{"noise settles", [][]byte{a, b, b}, b, true, 3},
+		{"noise never settles", [][]byte{a, b, a, b}, b, false, 4},
+		{"painted once", [][]byte{a, painted, painted}, a, false, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			taken := 0
+			got, stable, err := stablePaint(designlib.Rect{W: 9, H: 9}, func() ([]byte, error) {
+				taken++
+				return tc.shots[taken-1], nil
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.stable, stable)
+			require.Equal(t, tc.taken, taken)
+			require.True(t, bytes.Equal(tc.want, got))
+		})
+	}
 }
