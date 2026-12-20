@@ -1,31 +1,48 @@
+const id = get(figma.root, marker)
+if (id === 'discarded') return result({ discarded: true })
 const anchor = (P.notes && (await find(P.notes))) || (P.stage && (await find(P.stage)))
-// Without an id, the first step's frames can be on any page.
-for (const candidate of anchor ? [anchor.parent] : figma.root.children) {
-  if (candidate.type !== 'PAGE') fail('page')
-  page = candidate
-  await figma.setCurrentPageAsync(page)
-  if (page.children.some(owned)) break
+if (id === 'finished') {
+  if (!anchor)
+    throw Error('This export is finished, but its notes frame was deleted. The component stays; delete it in Figma if you do not want it.')
+  return result({ finished: true })
 }
-const roots = page.children.filter(n => owned(n) && ['staging', 'notes'].includes(get(n, 'p')))
-const collections = (await api.getLocalVariableCollectionsAsync()).filter(owned)
-if (collections.length > 1 || new Set(roots.map(n => get(n, 'p'))).size !== roots.length) fail('export')
-// The last step ran but its result was lost. Nothing is removed, and that step can now report it.
+function stop(n, why) {
+  const label = (n.name || get(n, 'p') || n.type) + ' (' + n.id + ')'
+  throw Error(label + ' ' + why + '. Nothing was removed. Move your own work out or delete the copy, then discard again.')
+}
+page = anchor ? anchor.parent : id && (await find(id))
+if (page) {
+  if (page.type !== 'PAGE') stop(anchor, 'was moved')
+  await figma.setCurrentPageAsync(page)
+}
+const children = page ? page.children : []
+const roots = children.filter(n => owned(n) && ['staging', 'notes'].includes(get(n, 'p')))
 if (roots.some(n => get(n, 's:finish'))) return result({ finished: true })
-if (page.children.some(n => owned(n) && !roots.some(r => r.id === n.id))) fail('moved layers')
-if (roots.length === 1 || (!roots.length && collections.length)) fail('missing staging or notes')
+for (const n of children) if (owned(n) && !roots.includes(n)) stop(n, 'was moved')
+const expected = new Map(P.all)
+const seen = new Set()
 function inspect(n) {
-  if (!owned(n)) fail('foreign content ' + n.id)
+  if (!owned(n)) stop(n, 'was not added by this export')
+  const p = get(n, 'p')
+  if (!p || seen.has(p) || (expected.has(p) && expected.get(p) !== n.id)) stop(n, 'is a copy')
+  if (get(n, 'r') === 'vector-part' && p !== 'vector-' + n.id) stop(n, 'is a copy of an SVG part')
+  seen.add(p)
   for (const child of n.children || []) inspect(child)
 }
-for (const n of roots) {
-  const expected = get(n, 'p') === 'notes' ? P.notes : P.stage
-  if (expected && n.id !== expected) fail(n.id)
-  inspect(n)
+for (const n of roots) inspect(n)
+// A missing layer may have been deleted or moved outside both frames.
+for (const [p, layer] of expected) {
+  if (seen.has(p)) continue
+  const n = await find(layer)
+  if (n) stop(n, 'was moved or changed')
 }
+const collections = (await api.getLocalVariableCollectionsAsync()).filter(owned)
+if (collections.length > 1) stop(collections[1], 'is a duplicate collection')
 for (const c of collections) {
-  if (P.collection && c.id !== P.collection) fail(c.id)
-  for (const id of c.variableIds) if (!owned(await api.getVariableByIdAsync(id))) fail(id)
+  if (P.collection && c.id !== P.collection) stop(c, 'is a copy')
+  for (const id of c.variableIds) if (!owned(await api.getVariableByIdAsync(id))) stop(c, 'contains another variable')
 }
 for (const n of roots) n.remove()
 for (const c of collections) c.remove()
+put(figma.root, marker, 'discarded')
 return result({ discarded: true })

@@ -22,8 +22,8 @@ type Step struct {
 	Say         string    `json:"say,omitempty"`
 	Exports     []Summary `json:"exports,omitempty"`
 	Status      string    `json:"status,omitempty"`
-	Recorded    int       `json:"recorded,omitempty"`
-	Limits      int       `json:"limits,omitempty"`
+	Recorded    *int      `json:"recorded,omitempty"`
+	Limits      *int      `json:"limits,omitempty"`
 }
 
 type Upload struct {
@@ -86,7 +86,24 @@ func styles(n *Node) []Style {
 	if n.Text == nil {
 		return nil
 	}
-	out := []Style{n.Text.Style}
+	var out []Style
+	// Ranges can overlap or arrive out of order.
+	if len(n.Text.Ranges) > 0 {
+		ranges := slices.Clone(n.Text.Ranges)
+		slices.SortFunc(ranges, func(a, b Run) int { return a.Range[0] - b.Range[0] })
+		end := 0
+		for _, r := range ranges {
+			if r.Range[0] > end {
+				break
+			}
+			end = max(end, r.Range[1])
+		}
+		if end < units(n.Text.Chars) {
+			out = append(out, n.Text.Style)
+		}
+	} else {
+		out = append(out, n.Text.Style)
+	}
 	for _, r := range n.Text.Ranges {
 		out = append(out, r.Style)
 	}
@@ -111,7 +128,23 @@ func fonts(nodes []*Node) []Font {
 func (e *Export) schedule() ([]job, error) {
 	if e.Discarding {
 		j := e.newJob("discard", 0)
-		j.payload["collection"] = e.Resources.Collection
+		r := e.Resources
+		j.payload["collection"] = r.Collection
+		all := [][2]string{}
+		if r.Notes != "" {
+			all = append(all, [2]string{"notes", r.Notes}, [2]string{"staging", r.Staging},
+				[2]string{"status", r.StatusLine}, [2]string{"holder", r.Holder})
+		}
+		for _, id := range slices.Sorted(maps.Keys(e.Nodes)) {
+			all = append(all, [2]string{id, e.Nodes[id].FigmaNodeID})
+		}
+		for i, id := range e.NoteIDs {
+			all = append(all, [2]string{fmt.Sprintf("note%d", i+1), id})
+		}
+		for _, id := range slices.Sorted(maps.Keys(r.Images)) {
+			all = append(all, [2]string{id, r.Images[id]})
+		}
+		j.payload["all"] = all
 		return []job{j}, nil
 	}
 	root := e.Plan.Root
@@ -119,6 +152,7 @@ func (e *Export) schedule() ([]job, error) {
 	ids := slices.Sorted(maps.Keys(e.Plan.Images))
 	begin := e.newJob("begin", 0)
 	p := begin.payload
+	p["suffix"] = e.Slug[strings.LastIndexByte(e.Slug, '-')+1:]
 	p["name"], p["width"], p["height"] = e.Name, root.W, root.H
 	p["vars"], p["images"], p["fonts"] = e.Plan.Vars, ids, fonts(nodes)
 	if e.Plan.Vars == nil {
@@ -253,7 +287,8 @@ func next(root, slug string, discard bool) (Step, error) {
 		if e.Status != "building" {
 			if discard {
 				if e.Status == "discarded" {
-					return false, errors.New("This export was already discarded.")
+					s = Step{Slug: slug, Step: "done", Status: e.Status, Say: e.done(), Recorded: new(len(e.Steps)), Limits: new(len(e.Limits))}
+					return false, nil
 				}
 				return false, errors.New("It is finished and a designer may have changed it; delete the frame in Figma.")
 			}

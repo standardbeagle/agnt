@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 const input = JSON.parse(fs.readFileSync(0, 'utf8'))
-const state = input.state || { next: 1, nodes: {} }
+const state = input.state || { next: 1, nodes: {}, root: {} }
 const nodes = state.nodes
 const loaded = new Set()
 let calls = 0,
@@ -112,6 +112,7 @@ function lookup(id) {
       // Seen live: Figma turns a HUG track that carries a value into FIXED.
       if (/^grid(Row|Column)Sizes$/.test(k))
         v = v.map(t => (t.type === 'HUG' && 'value' in t ? { type: 'FIXED', value: t.value } : t))
+      if (input.change === 'track' && k === 'gridRowSizes') v = [{ type: 'FIXED', value: 10 }]
       n[k] = v
       return true
     }
@@ -135,14 +136,27 @@ if (!input.state) {
 }
 page = lookup('1:1')
 if (input.upload) for (const { id, sha1 } of input.upload) lookup(id).fills = [{ type: 'IMAGE', imageHash: sha1 }]
-const target = Object.values(nodes).find(n => input.target && n.data.p === input.target)
+const target = Object.values(nodes).find(n =>
+  input.target === 'vector-part' ? n.data.r === 'vector-part' : input.target && n.data.p === input.target
+)
+if (input.change === 'outside') {
+  let parent = target
+  while (parent.parent) parent = nodes[parent.parent]
+  attach(parent.id, '1:2')
+  attach('1:2', target.id)
+}
+if (input.change === 'unmark') delete target.data.p
 if (input.change === 'delete') remove(target.id)
 if (input.change === 'move') attach(Object.values(nodes).find(n => n.data.p === input.to).id, target.id)
-if (input.change === 'otherPage')
-  for (const n of Object.values(nodes).filter(n => ['notes', 'staging'].includes(n.data.p))) attach('1:3', n.id)
+if (input.change === 'moveLink') attach('1:3', '1:2')
+if (input.change === 'deletePage') remove('1:3')
+if (input.change === 'deleteFrames')
+  for (const n of Object.values(nodes)) if (['notes', 'staging'].includes(n.data.p)) remove(n.id)
+if (input.change === 'foreign') attach(target.id, '1:2')
 if (['duplicate', 'replace'].includes(input.change)) {
   const copy = create(target.type, lookup(target.parent))
   nodes[copy.id].data = { ...target.data }
+  copy.name = 'Designer copy'
   // Before the original: a search that keeps the last match would miss it.
   const order = nodes[target.parent].children
   order.unshift(order.pop())
@@ -155,6 +169,13 @@ if (input.change === 'partial') {
 const before = structuredClone(state)
 const figma = {
   root: {
+    getSharedPluginData(ns, k) {
+      return state.root[ns + '/' + k] || ''
+    },
+    setSharedPluginData(ns, k, v) {
+      if (v === '') delete state.root[ns + '/' + k]
+      else state.root[ns + '/' + k] = v
+    },
     children: Object.values(nodes)
       .filter(n => n.type === 'PAGE')
       .map(n => lookup(n.id))
@@ -166,8 +187,7 @@ const figma = {
     throw Error('currentPage setter')
   },
   async setCurrentPageAsync(p) {
-    // Only a discard without ids looks through the pages.
-    if (++calls > 1 && !input.code.includes('"k":"discard"')) throw Error('page twice')
+    if (++calls > 1) throw Error('page twice')
     page = p
   },
   async getNodeByIdAsync(id) {
@@ -215,10 +235,11 @@ const figma = {
     setBoundVariableForPaint: (paint, k, v) => ({ ...paint, binding: v.id })
   }
 }
+if (input.change === 'reorder') figma.root.children.reverse()
 const AsyncFunction = (async () => {}).constructor
 try {
   const result = await new AsyncFunction('figma', input.code)(figma)
   console.log(JSON.stringify({ state, result, calls }))
 } catch (e) {
-  console.log(JSON.stringify({ state: before, error: String(e.stack), calls }))
+  console.log(JSON.stringify({ state: before, changed: JSON.stringify(before) !== JSON.stringify(state), error: String(e.stack), calls }))
 }

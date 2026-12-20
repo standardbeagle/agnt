@@ -4,6 +4,11 @@ if (P.first) {
   if (notes.children.length !== 1 || !owned(notes.children[0]) || get(notes.children[0], 'p') !== 'status')
     fail('notes contents')
 }
+for (const [id, label] of P.annotate) {
+  const node = await find(id)
+  if (!owned(node)) fail(id)
+  node.annotations = [{ label }]
+}
 const ids = {}
 for (const [p, chars, size, strong, links] of P.blocks) {
   const t = mark(figma.createText(), p, 'notes')

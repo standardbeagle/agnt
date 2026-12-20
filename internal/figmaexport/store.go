@@ -62,16 +62,20 @@ type Correspondence struct {
 
 type State struct {
 	Summary
-	V            string                    `json:"v"`
-	FileKey      string                    `json:"fileKey"`
-	PageNode     string                    `json:"pageNode"`
-	SnapshotHash string                    `json:"snapshotHash"`
-	Steps        map[string]Receipt        `json:"steps"`
-	Resources    Resources                 `json:"resources"`
-	Fonts        []Resolved                `json:"fonts"`
-	Nodes        map[string]Correspondence `json:"nodes"`
-	NoteIDs      []string                  `json:"noteIds"`
-	Discarding   bool                      `json:"discarding,omitempty"`
+	V               string                    `json:"v"`
+	FileKey         string                    `json:"fileKey"`
+	PageNode        string                    `json:"pageNode"`
+	SnapshotHash    string                    `json:"snapshotHash"`
+	PlanHash        string                    `json:"planHash"`
+	DestinationHash string                    `json:"destinationHash"`
+	Steps           map[string]Receipt        `json:"steps"`
+	Resources       Resources                 `json:"resources"`
+	Fonts           []Resolved                `json:"fonts"`
+	Nodes           map[string]Correspondence `json:"nodes"`
+	FontLimits      int                       `json:"fontLimits,omitempty"`
+	FontShifted     []string                  `json:"fontShifted,omitempty"`
+	NoteIDs         []string                  `json:"noteIds"`
+	Discarding      bool                      `json:"discarding,omitempty"`
 }
 
 type Export struct {
@@ -89,10 +93,14 @@ var extensions = map[string]string{"image/png": "png", "image/jpeg": "jpg", "ima
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
-func randomID() (string, error) {
-	var b [3]byte
-	_, err := rand.Read(b[:])
-	return hex.EncodeToString(b[:]), err
+func (s State) destinationDigest() string {
+	return digest([]byte(ascii([]string{s.FileURL, s.FileKey, s.PageNode})))
+}
+
+func randomID(size int) (string, error) {
+	b := make([]byte, size)
+	_, err := rand.Read(b)
+	return hex.EncodeToString(b), err
 }
 
 func images(plan Plan, src []ImageData) (map[string][]byte, error) {
@@ -191,7 +199,7 @@ func atomic(r *os.Root, name string, b []byte) error {
 	if err := check(r, name); err != nil {
 		return err
 	}
-	id, err := randomID()
+	id, err := randomID(3)
 	if err != nil {
 		return err
 	}
@@ -237,7 +245,11 @@ func Save(root string, req SaveRequest) (Saved, error) {
 	if err != nil {
 		return zero, err
 	}
-	id, err := randomID()
+	id, err := randomID(16)
+	if err != nil {
+		return zero, err
+	}
+	suffix, err := randomID(3)
 	if err != nil {
 		return zero, err
 	}
@@ -245,7 +257,7 @@ func Save(root string, req SaveRequest) (Saved, error) {
 	if base == "" {
 		base = "component"
 	}
-	slug := base[:min(len(base), 56)] + "-" + id
+	slug := base[:min(len(base), 56)] + "-" + suffix
 	summary := Summary{slug, id, req.Name, time.Now().UTC(), "building", req.FileURL}
 	if p.Limits == nil {
 		p.Limits = []Limit{}
@@ -257,6 +269,12 @@ func Save(root string, req SaveRequest) (Saved, error) {
 		},
 		Plan: p, Snapshot: s, Limits: p.Limits,
 	}
+	plan, err := json.Marshal(p)
+	if err != nil {
+		return zero, err
+	}
+	e.PlanHash = digest(plan)
+	e.DestinationHash = e.destinationDigest()
 	steps, err := e.schedule()
 	if err != nil {
 		return zero, err
@@ -292,7 +310,7 @@ func Save(root string, req SaveRequest) (Saved, error) {
 			return zero, err
 		}
 	}
-	if err = writeJSON(r, "plan.json", p); err != nil {
+	if err = atomic(r, "plan.json", plan); err != nil {
 		return zero, err
 	}
 	if err = writeJSON(r, "limits.json", e.Limits); err != nil {
@@ -419,7 +437,13 @@ func locked(root, slug string, fn func(*Export) (bool, error)) error {
 			return err
 		}
 	}
-	if e.V != "agnt.figma.map/1" || e.Slug != slug || e.ExportID != slug[len(slug)-6:] || !keyRE.MatchString(e.FileKey) || e.Steps == nil || e.Nodes == nil {
+	if e.destinationDigest() != e.DestinationHash {
+		return errors.New("Figma destination changed since save. Prepare a new export.")
+	}
+	if _, err := hex.DecodeString(e.ExportID); err != nil || len(e.ExportID) != 32 {
+		return errors.New("invalid export id")
+	}
+	if e.V != "agnt.figma.map/1" || e.Slug != slug || !keyRE.MatchString(e.FileKey) || e.Steps == nil || e.Nodes == nil {
 		return errors.New("invalid export map")
 	}
 	snap, err := read(r, "snapshot.json")
@@ -433,9 +457,15 @@ func locked(root, slug string, fn func(*Export) (bool, error)) error {
 	if err != nil {
 		return err
 	}
+	if digest(plan) != e.PlanHash {
+		return errors.New("Figma plan changed since save. Prepare a new export.")
+	}
 	e.Plan, e.Snapshot, err = validate(plan, snap)
 	if err != nil {
 		return err
+	}
+	if e.FontLimits < 0 || e.FontLimits > len(e.Limits)-len(e.Plan.Limits) {
+		return errors.New("invalid export limits")
 	}
 	e.dir, err = filepath.Abs(filepath.Join(root, ".agnt", "figma", slug))
 	if err != nil {

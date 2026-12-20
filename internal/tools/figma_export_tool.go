@@ -34,7 +34,7 @@ func figmaExport(_ context.Context, _ *mcp.CallToolRequest, in FigmaExportInput)
 	case "status":
 		var e figmaexport.Export
 		e, err = figmaexport.Load(root, in.Slug)
-		out.Slug, out.Status, out.Recorded, out.Limits = e.Slug, e.Status, len(e.Steps), len(e.Limits)
+		out.Slug, out.Status, out.Recorded, out.Limits = e.Slug, e.Status, new(len(e.Steps)), new(len(e.Limits))
 	case "next":
 		out, err = figmaexport.Next(root, in.Slug)
 	case "discard":

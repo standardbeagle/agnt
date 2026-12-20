@@ -173,3 +173,109 @@ func TestFigmaChecksum(t *testing.T) {
 	require.Equal(t, "1648346874e174", checksum("agnt"))
 	require.Equal(t, "b17e12f36b5aa", checksum("🦊"))
 }
+
+func TestSharedLayerLabels(t *testing.T) {
+	dir := filepath.Join("..", "proxy", "scripts", "jstest", "fixtures", "figma")
+	paths, err := filepath.Glob(filepath.Join(dir, "plans", "*.json"))
+	require.NoError(t, err)
+	got := map[string]map[string]string{}
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		var header struct{ V string }
+		require.NoError(t, json.Unmarshal(raw, &header), path)
+		if header.V != "agnt.figma/1" {
+			continue
+		}
+		var e Export
+		require.NoError(t, json.Unmarshal(raw, &e.Plan), path)
+		require.NotNil(t, e.Plan.Root, path)
+		require.NotContains(t, got, e.Plan.Name)
+		got[e.Plan.Name] = e.labels()
+	}
+	require.NotEmpty(t, got)
+	file := filepath.Join(dir, "labels.json")
+	data, err := json.MarshalIndent(got, "", " ")
+	require.NoError(t, err)
+	if os.Getenv("AGNT_FIGMA_RECORD") == "1" {
+		require.NoError(t, os.WriteFile(file, append(data, '\n'), 0644))
+		return
+	}
+	want, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.JSONEq(t, string(want), string(data))
+}
+
+func TestBuildBoundariesWithManyResources(t *testing.T) {
+	p := fixture(500)
+	p.Images = map[string]*Image{}
+	var images []string
+	for i := range 160 {
+		id := fmt.Sprintf("img%d", i+1)
+		images = append(images, id)
+		p.Images[id] = &Image{SHA1: strings.Repeat("a", 40), File: "images/" + strings.Repeat("a", 40) + ".png"}
+	}
+	nodes := flatten(p.Root)
+	for i, n := range nodes {
+		id := fmt.Sprintf("v%d", i)
+		p.Vars = append(p.Vars, Variable{DeclID: id, Name: id, Type: "FLOAT", Value: 0.0})
+		n.Type = "FRAME"
+		n.Layout = &Layout{Mode: "VERTICAL"}
+		n.Inv = json.RawMessage(fmt.Sprintf(`{"paddingLeft":{"var":%q,"exact":true},"paddingRight":{"var":%q,"exact":true}}`, id, id))
+	}
+	require.NoError(t, p.validate(nil))
+	e := Export{Plan: p}
+	jobs, err := e.schedule()
+	require.NoError(t, err)
+	_, err = e.issue(jobs[0], 1, len(jobs))
+	require.NoError(t, err)
+	boundaries := func() []int {
+		jobs, err := e.builds(nodes, images)
+		require.NoError(t, err)
+		var sizes []int
+		for _, j := range jobs {
+			code, _ := assemble(j.kind, j.payload)
+			require.LessOrEqual(t, len(code), 50000)
+			sizes = append(sizes, len(j.nodes))
+		}
+		return sizes
+	}
+	before := boundaries()
+	require.Equal(t, 1, before[0], "image verification fills the first build")
+	require.Greater(t, len(before), 10)
+	e.Resources = Resources{Notes: "1:1", Staging: "1:2", Vars: map[string]string{}, Images: map[string]string{}}
+	e.Nodes = map[string]Correspondence{}
+	for i, v := range p.Vars {
+		e.Resources.Vars[v.DeclID] = fmt.Sprintf("VariableID:1:%037d", i)
+		e.Nodes[nodes[i].ID] = Correspondence{FigmaNodeID: fmt.Sprintf("2:%038d", i)}
+	}
+	for i, id := range images {
+		e.Resources.Images[id] = fmt.Sprintf("3:%038d", i)
+	}
+	require.Equal(t, before, boundaries())
+	for i, v := range p.Vars {
+		e.Resources.Vars[v.DeclID] = fmt.Sprintf("1:%d", i)
+	}
+	require.Equal(t, before, boundaries())
+}
+
+func TestPlan_RefusesMirroredFieldValues(t *testing.T) {
+	for _, node := range []string{
+		`"tag":"input","field":{"type":"text","blanked":true},"attrs":{"aria-label":"private"}`,
+		`"tag":"textarea","field":{"type":"text","blanked":true},"attrs":{"ALT":"private"}`,
+		`"tag":"div","field":{"type":"text","blanked":true},"attrs":{"title":"private"}`,
+		`"tag":"div","editable":true,"attrs":{"aria-valuetext":"private"}`,
+		`"tag":"div","attrs":{"contenteditable":"","alt":"private"}`,
+		`"tag":"div","editable":true,"children":[{"attrs":{"aria-label":"private"}}]`,
+	} {
+		r := request(fixture(2))
+		r.Snapshot = []byte(strings.Replace(string(r.Snapshot), `"tag":"div"`, node, 1))
+		_, err := Save(t.TempDir(), r)
+		require.ErrorIs(t, err, privateValue, node)
+	}
+	r := request(fixture(2))
+	r.Snapshot = []byte(strings.Replace(string(r.Snapshot), `"root":`, `"limits":[{"node":"n1","property":"contenteditable"}],"root":`, 1))
+	r.Snapshot = []byte(strings.Replace(string(r.Snapshot), `"tag":"div"`, `"tag":"div","attrs":{"aria-label":"private"}`, 1))
+	_, err := Save(t.TempDir(), r)
+	require.ErrorIs(t, err, privateValue)
+}

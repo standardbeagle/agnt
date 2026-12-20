@@ -158,7 +158,7 @@ func TestNotes_ListsEveryLimitOnce(t *testing.T) {
 	require.Greater(t, len(jobs), 1)
 	var all string
 	for _, j := range jobs {
-		all += ascii(j.payload)
+		all += ascii(j.payload["blocks"])
 	}
 	require.Equal(t, 1, strings.Count(all, "mask:"), "one explanation for the layers that share it")
 	for i := range 3 {
@@ -315,6 +315,122 @@ func TestDiscard_OnlyWhileBuilding(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "discard", s.Step)
 	require.NoError(t, Record(root, slug, "discard", reply(t, root, slug, result{Discarded: true})))
-	_, err = Discard(root, slug)
-	require.Error(t, err)
+	s, err = Discard(root, slug)
+	require.NoError(t, err)
+	require.Equal(t, "discarded", s.Status)
+	require.Empty(t, s.Code)
+}
+
+func TestCheckReportsLayersTheReplacementFontMoved(t *testing.T) {
+	p := fixture(4)
+	text := textNode()
+	text.ID = "s3"
+	p.Root.Children[1] = text
+	e := Export{Plan: p}
+	e.Nodes = map[string]Correspondence{"s1": {FigmaNodeID: "2:1"}, "s2": {FigmaNodeID: "2:2"}, "s3": {FigmaNodeID: "2:3"}, "s4": {FigmaNodeID: "2:4"}}
+	require.NoError(t, e.recordFonts([]Resolved{{"Inter", "Regular", "family"}}))
+	rows := [][]any{{"s1", 0., 0., 320., 200.}, {"s2", 0., 0., 40., 10.}, {"s3", checksum(text.Text.Chars), []any{[]any{0., "Inter", "Regular", 14.}}, 0., 0., 60., 20.}, {"s4", 20., 0., 40., 10.}}
+	require.NoError(t, e.compare(flatten(p.Root), rows))
+	require.Len(t, e.Limits, 1)
+	require.Equal(t, []string{"s1", "s3", "s4"}, e.FontShifted)
+	require.Contains(t, e.done(), "3 layers moved or changed size")
+	blocks := e.notes()[0].payload["blocks"].([]block)
+	require.Equal(t, "Moved or resized, probably by the replacement font", blocks[len(blocks)-2][1])
+	last := blocks[len(blocks)-1]
+	require.Contains(t, last[1], `Card "Fox 🦊", "Fox 🦊", Item near "Fox 🦊" (2 of 2)`)
+	require.Contains(t, last[1], "More than 2 px")
+	links := last[4].([]link)
+	require.Len(t, links, 3)
+	require.Equal(t, []any{"2:1", "2:1", "2:4"}, []any{links[0][2], links[1][2], links[2][2]})
+}
+
+// A layer the replaced font could move, but did not, is checked like any other.
+func TestCheckStaysQuietWhenTheReplacementFontFits(t *testing.T) {
+	p := withText()
+	e := Export{Plan: p}
+	require.NoError(t, e.recordFonts([]Resolved{{"Inter", "Regular", "family"}}))
+	n := p.Root.Children[0]
+	run := []any{[]any{0., "Inter", "Regular", n.Text.Size}}
+	for _, width := range []float64{n.W, n.W + 2} {
+		require.NoError(t, e.compare(p.Root.Children, [][]any{{"s2", checksum(n.Text.Chars), run, 0., 0., width, n.H}}))
+		require.Empty(t, e.FontShifted)
+	}
+	require.NotContains(t, e.done(), "moved or changed size")
+	require.NoError(t, e.compare(p.Root.Children, [][]any{{"s2", checksum(n.Text.Chars), run, 0., 0., n.W + 2.5, n.H}}))
+	require.Equal(t, []string{"s2"}, e.FontShifted)
+	require.Contains(t, e.done(), "1 layer moved or changed size")
+}
+
+func TestCheckChangedTextStillComparesItsFont(t *testing.T) {
+	p := withText()
+	n := p.Root.Children[0]
+	for font, limits := range map[string]int{"Regular": 1, "Bold": 2} {
+		e := Export{Plan: p}
+		require.NoError(t, e.recordFonts([]Resolved{{"Inter", "Regular", "exact"}}))
+		row := []any{"s2", checksum("other"), []any{[]any{0., "Inter", font, n.Text.Size}}, 0., 0., n.W, n.H}
+		require.NoError(t, e.compare(p.Root.Children, [][]any{row}))
+		require.Len(t, e.Limits, limits, font)
+	}
+}
+
+func TestCheckFullyCoveredBaseStyle(t *testing.T) {
+	p := withText()
+	n := p.Root.Children[0]
+	style := Style{Font: Font{[]string{"Inter"}, 400, false}, Size: 12}
+	n.Text.Ranges = []Run{{Style: style, Range: []int{2, 6}}, {Style: style, Range: []int{0, 2}}}
+	e := Export{Plan: p}
+	require.Equal(t, []Font{style.Font}, fonts(flatten(p.Root)))
+	require.NoError(t, e.recordFonts([]Resolved{{"Inter", "Regular", "exact"}}))
+	row := []any{"s2", checksum(n.Text.Chars), []any{[]any{0., "Inter", "Regular", 12.}}, 0., 0., 50., 10.}
+	require.NoError(t, e.compare(p.Root.Children, [][]any{row}))
+	require.Empty(t, e.FontShifted)
+	require.Len(t, e.Limits, 1)
+	require.Equal(t, "size", e.Limits[0].Property)
+	require.NotContains(t, e.done(), "replacement font")
+	require.NotContains(t, ascii(e.notes()[0].payload), "replacement font")
+	jobs, err := e.builds(flatten(p.Root), nil)
+	require.NoError(t, err)
+	require.NotContains(t, ascii(jobs[0].payload), "Missing")
+	n.Text.Ranges[1].Range[1] = 1
+	require.Len(t, fonts(flatten(p.Root)), 2)
+}
+
+func TestLayerNoteKeepsAllFontReplacementsAndLaterDifferences(t *testing.T) {
+	p := withText()
+	n := p.Root.Children[0]
+	n.Note = "Plan note."
+	run := Run{Range: []int{0, 1}, Style: n.Text.Style}
+	run.Font.Weight = 700
+	n.Text.Ranges = []Run{run}
+	e := Export{Plan: p}
+	e.Nodes = map[string]Correspondence{"s2": {FigmaNodeID: "1:2"}}
+	require.NoError(t, e.recordFonts([]Resolved{{"Inter", "Regular", "family"}, {"Inter", "Bold", "family"}}))
+	e.limit(n, "fills", "", "Figma refused fills.", "Unsupported.", "does not map")
+	row := []any{"s2", checksum(n.Text.Chars), []any{[]any{0., "Inter", "Regular", 16.}}, 0., 0., 40., 10.}
+	require.NoError(t, e.compare(p.Root.Children, [][]any{row}))
+	want := "Plan note.\nMissing 500: Used Inter Regular.\nMissing 700: Used Inter Bold."
+	require.Equal(t, want, e.layerNote(n, nil))
+	require.Equal(t, [][2]string{{"1:2", want + "\nfills: Figma refused fills.\nfont: Figma has Inter Regular 16 px."}}, e.notes()[0].payload["annotate"])
+}
+
+func TestNotesBudgetIncludesEncodedAnnotations(t *testing.T) {
+	e := Export{Plan: fixture(21)}
+	e.Nodes = map[string]Correspondence{}
+	var want [][2]string
+	for i, n := range e.Plan.Root.Children {
+		n.Note = strings.Repeat("🦊", 110)
+		id := fmt.Sprintf("1:%d", i)
+		e.Nodes[n.ID] = Correspondence{FigmaNodeID: id}
+		e.limit(n, "fills", "", "Figma refused fills.", "Unsupported.", "does not map")
+		want = append(want, [2]string{id, n.Note + "\nfills: Figma refused fills."})
+	}
+	jobs := e.notes()
+	require.Len(t, jobs, 2)
+	var got [][2]string
+	for _, j := range jobs {
+		require.Less(t, len(ascii(j.payload)), 24500)
+		got = append(got, j.payload["annotate"].([][2]string)...)
+	}
+	require.Equal(t, want, got)
+	require.Equal(t, []block{}, jobs[1].payload["blocks"])
 }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -35,31 +34,47 @@ func indexTree(nodes []*Node) treeIndex {
 
 func (e *Export) builds(nodes []*Node, ids []string) ([]job, error) {
 	idx := indexTree(nodes)
+	// Size every candidate with the same ids, including parents still to be built.
+	estimate := *e
+	id := strings.Repeat("0", 40)
+	estimate.Resources = Resources{Notes: id, Staging: id, Images: map[string]string{}, Vars: map[string]string{}}
+	for _, img := range ids {
+		estimate.Resources.Images[img] = id
+	}
+	for i, v := range e.Plan.Vars {
+		// Distinct variables must stay distinct in the list of used ids.
+		estimate.Resources.Vars[v.DeclID] = fmt.Sprintf("VariableID:%040d", i)
+	}
+	estimate.Nodes = map[string]Correspondence{}
+	for _, n := range nodes {
+		estimate.Nodes[n.ID] = Correspondence{FigmaNodeID: id}
+	}
+	overhead := len(source("build")) + len(source("common")) + len(source("hash")) + 400
 	most := 50000
 	if e.Resources.Notes == "" {
-		// Figma's ids are not known yet. Leave room for them, so a build that starts can finish.
-		most -= 2000 + 90*(len(ids)+len(e.Plan.Vars))
+		// A replaced font is noted on its layer later. Leave room, so a build that starts can finish.
+		most -= 2000
 	}
 	var out []job
 	for start := 0; start < len(nodes); {
-		var best job
+		best := start
 		lo, hi := start+1, min(start+50, len(nodes))
 		for lo <= hi {
 			end := (lo + hi) / 2
-			j := e.fragment(idx, nodes[start:end], end, len(out)+1, ids)
-			size := payloadSize(j.payload) + len(source("build")) + len(source("common")) + len(source("hash")) + 400
+			j := estimate.fragment(idx, nodes[start:end], end, len(out)+1, ids)
+			size := len(ascii(j.payload)) + overhead
 			if size <= 30000 || end == start+1 && size <= most {
-				best = j
+				best = end
 				lo = end + 1
 			} else {
 				hi = end - 1
 			}
 		}
-		if best.key == "" {
+		if best == start {
 			return nil, fmt.Errorf("layer %q exceeds the 50000 character Figma call limit. Split the text or simplify the SVG and try again", nodes[start].Name)
 		}
-		out = append(out, best)
-		start += len(best.nodes)
+		out = append(out, e.fragment(idx, nodes[start:best], best, len(out)+1, ids))
+		start = best
 	}
 	return out, nil
 }
@@ -97,10 +112,8 @@ func (e *Export) fragment(idx treeIndex, group []*Node, end, num int, ids []stri
 		var a object
 		json.Unmarshal(b, &a)
 		delete(a, "snapshotNodes")
-		for _, l := range e.Limits {
-			if l.PlanNode == n.ID && l.Property == "font" {
-				a["note"] = strings.TrimSpace(n.Note + "\n" + l.CSS + ": " + l.Did)
-			}
+		if label := e.layerNote(n, nil); label != "" {
+			a["note"] = label
 		}
 		for _, k := range []string{"x", "y"} {
 			if a[k] == float64(0) {
@@ -185,6 +198,10 @@ func (e *Export) fragment(idx treeIndex, group []*Node, end, num int, ids []stri
 		paint(a["strokes"])
 		if t, ok := a["text"].(object); ok {
 			runs, _ := t["ranges"].([]any)
+			// A completely covered base font need not be available in Figma.
+			if _, ok := idx.fonts[ascii(n.Text.Font)]; !ok {
+				t["font"] = runs[0].(object)["font"]
+			}
 			for _, r := range append([]any{t}, runs...) {
 				run := r.(object)
 				paint(run["fills"])
@@ -230,19 +247,4 @@ func (e *Export) fragment(idx treeIndex, group []*Node, end, num int, ids []stri
 	p["fragments"], p["close"], p["fonts"] = fragments, closeList, resolved
 	p["vars"] = append([]string{}, slices.Sorted(maps.Keys(used))...)
 	return j
-}
-
-var runtimeField = map[string]*regexp.Regexp{
-	"parent":  regexp.MustCompile(`"parent":"[I0-9:]*"`),
-	"runtime": regexp.MustCompile(`"runtime":"[I0-9:]*"`),
-}
-
-// Freeze parent id widths while choosing boundaries. Recording a node must
-// never move an already-issued chunk boundary.
-func payloadSize(p object) int {
-	b := ascii(p)
-	for _, field := range []string{"parent", "runtime"} {
-		b = runtimeField[field].ReplaceAllString(b, strings.Repeat("x", 48))
-	}
-	return len(b)
 }

@@ -27,6 +27,7 @@ const result = data => {
   if (bytes > 64000) throw Error('Figma result exceeds 64000 bytes. Select a smaller component.')
   return value
 }
+const marker = 'x:' + P.x
 let notes, stage, page
 const key = 's:' + P.k
 function save(data) {
@@ -34,23 +35,20 @@ function save(data) {
   put(notes, key, out)
   return out
 }
-async function target() {
-  let n = P.page && (await find(P.page))
-  while (n && n.type !== 'PAGE') n = n.parent
-  if (!n && P.page)
-    throw Error('The page or layer in the Figma link no longer exists. Discard this export, copy the link again and send again.')
-  return n || figma.root.children[0]
-}
 async function recover() {
   if (P.notes) {
     notes = await find(P.notes)
     if (!owned(notes) || get(notes, 'p') !== 'notes') fail(P.notes)
     page = notes.parent
   } else {
-    page = await target()
+    const id = get(figma.root, marker)
+    if (id === 'finished' || id === 'discarded') throw Error('This export has ended. Prepare a new one.')
+    page = id ? await find(id) : await target()
+    if (!page) throw Error('The export page was deleted. Discard this export and start again.')
     const hits = page.children.filter(n => owned(n) && get(n, 'p') === 'notes')
     if (hits.length > 1) fail('notes')
     notes = hits[0]
+    if (id && !notes) fail('missing notes')
   }
   if (page.type !== 'PAGE') fail('page')
   await figma.setCurrentPageAsync(page)

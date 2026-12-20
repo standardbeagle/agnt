@@ -68,3 +68,54 @@ func TestSave_ImageSignatureAndPath(t *testing.T) {
 	_, err = Next(root, slug)
 	require.ErrorContains(t, err, "symlink")
 }
+
+func TestSave_OwnershipAndDisplayIDs(t *testing.T) {
+	root, slug := saved(t, fixture(2))
+	e, err := Load(root, slug)
+	require.NoError(t, err)
+	require.Regexp(t, "^card-[0-9a-f]{6}$", slug)
+	require.Regexp(t, "^[0-9a-f]{32}$", e.ExportID)
+	j, _, _, err := e.current()
+	require.NoError(t, err)
+	require.Equal(t, e.ExportID, j.payload["x"])
+	require.Equal(t, slug[len(slug)-6:], j.payload["suffix"])
+}
+
+func TestLoad_RefusesChangedPlan(t *testing.T) {
+	for _, field := range []string{"text", "image"} {
+		t.Run(field, func(t *testing.T) {
+			root, slug, _ := scenario(t)
+			e, err := Load(root, slug)
+			require.NoError(t, err)
+			if field == "text" {
+				e.Plan.Root.Children[0].Text.Chars = "New 🦊"
+			} else {
+				e.Plan.Images["img1"].W++
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(e.dir, "plan.json"), []byte(ascii(e.Plan)), 0600))
+			_, err = Next(root, slug)
+			require.ErrorContains(t, err, "plan changed since save")
+		})
+	}
+}
+
+func TestLoad_RefusesChangedDestination(t *testing.T) {
+	for _, field := range []string{"fileKey", "pageNode", "fileUrl"} {
+		t.Run(field, func(t *testing.T) {
+			root, slug := saved(t, fixture(2))
+			e, err := Load(root, slug)
+			require.NoError(t, err)
+			switch field {
+			case "fileKey":
+				e.FileKey += "B"
+			case "pageNode":
+				e.PageNode = "1:2"
+			case "fileUrl":
+				e.FileURL += "?node-id=1-2"
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(e.dir, "map.json"), []byte(ascii(e.State)), 0600))
+			_, err = Load(root, slug)
+			require.ErrorContains(t, err, "destination changed since save")
+		})
+	}
+}

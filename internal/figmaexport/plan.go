@@ -216,11 +216,12 @@ type Text struct {
 }
 
 type Snapshot struct {
-	V     string        `json:"v"`
-	Name  string        `json:"name"`
-	Path  string        `json:"path"`
-	Width float64       `json:"width"`
-	Root  *snapshotNode `json:"root"`
+	V      string        `json:"v"`
+	Name   string        `json:"name"`
+	Path   string        `json:"path"`
+	Width  float64       `json:"width"`
+	Root   *snapshotNode `json:"root"`
+	Limits []Limit       `json:"limits"`
 }
 
 type snapshotNode struct {
@@ -230,6 +231,7 @@ type snapshotNode struct {
 	ID       string          `json:"id"`
 	Tag      string          `json:"tag"`
 	Attrs    object          `json:"attrs"`
+	Editable bool            `json:"editable"`
 	Text     string          `json:"text"`
 	Field    *field          `json:"field"`
 	Children []*snapshotNode `json:"children"`
@@ -346,7 +348,14 @@ func validate(raw, snap []byte) (Plan, Snapshot, error) {
 		return p, s, errors.New("invalid export version, name, path or viewport")
 	}
 	placeholders := map[string]string{}
-	if err := privacy(s.Root, placeholders, "", false, 1); err != nil {
+	// Capture records editable boxes in the snapshot limits.
+	editable := map[string]bool{}
+	for _, l := range s.Limits {
+		if l.Property == "contenteditable" && l.Node != "" {
+			editable[l.Node] = true
+		}
+	}
+	if err := privacy(s.Root, editable, placeholders, "", false, 1); err != nil {
 		return p, s, err
 	}
 	return p, s, p.validate(placeholders)
@@ -354,7 +363,7 @@ func validate(raw, snap []byte) (Plan, Snapshot, error) {
 
 var privateValue = errors.New("refusing form data: blank input values before exporting")
 
-func privacy(n *snapshotNode, pass map[string]string, placeholder string, protected bool, depth int) error {
+func privacy(n *snapshotNode, editable map[string]bool, pass map[string]string, placeholder string, protected bool, depth int) error {
 	if n == nil || depth > 64 {
 		return errors.New("invalid snapshot depth")
 	}
@@ -362,9 +371,20 @@ func privacy(n *snapshotNode, pass map[string]string, placeholder string, protec
 		return privateValue
 	}
 	control := one(strings.ToLower(n.Tag), "input select textarea")
-	for k := range n.Attrs {
-		if control && strings.EqualFold(k, "value") {
-			return privateValue
+	if n.Editable || editable[n.ID] {
+		protected = true
+	}
+	for k, v := range n.Attrs {
+		if strings.EqualFold(k, "contenteditable") && v != "false" && v != false {
+			protected = true
+		}
+	}
+	if protected || control || n.Field != nil {
+		for k := range n.Attrs {
+			k = strings.ToLower(k)
+			if one(k, "value alt title label") || strings.HasPrefix(k, "aria-") {
+				return privateValue
+			}
 		}
 	}
 	if control && n.Field == nil {
@@ -386,7 +406,7 @@ func privacy(n *snapshotNode, pass map[string]string, placeholder string, protec
 	}
 	for _, pseudo := range []*snapshotNode{n.Before, n.After} {
 		if pseudo != nil {
-			if err := privacy(pseudo, pass, placeholder, protected, depth+1); err != nil {
+			if err := privacy(pseudo, editable, pass, placeholder, protected, depth+1); err != nil {
 				return err
 			}
 		}
@@ -395,7 +415,7 @@ func privacy(n *snapshotNode, pass map[string]string, placeholder string, protec
 		pass[n.ID] = placeholder
 	}
 	for _, c := range n.Children {
-		if err := privacy(c, pass, placeholder, protected, depth+1); err != nil {
+		if err := privacy(c, editable, pass, placeholder, protected, depth+1); err != nil {
 			return err
 		}
 	}

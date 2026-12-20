@@ -33,13 +33,15 @@ func (e *Export) recordFonts(res []Resolved) error {
 		spec := specs[i]
 		for _, n := range nodes {
 			if slices.ContainsFunc(styles(n), func(s Style) bool { return ascii(s.Font) == ascii(spec) }) {
-				e.limit(n, "font", fmt.Sprintf("%s %g", spec.Families[0], spec.Weight), "Used "+r.Family+" "+r.Style+".", "Figma does not have this "+r.Why+". Sizes and positions that depend on this text were not checked.", "approximates")
+				e.limit(n, "font", fmt.Sprintf("%s %g", spec.Families[0], spec.Weight), "Used "+r.Family+" "+r.Style+".", "Figma does not have this "+r.Why+".", "approximates")
 			}
 		}
 	}
+	e.FontLimits = len(e.Limits) - len(e.Plan.Limits)
 	return nil
 }
 
+// skip says which differences to blame on a replaced font.
 type skip struct{ position, size bool }
 
 // exceptions are the layers whose size or place a replaced font may change.
@@ -106,6 +108,22 @@ func (e *Export) textRuns(t *Text, idx treeIndex) []textRun {
 		}
 	}
 	return slices.CompactFunc(at, textRun.same)
+}
+
+func sameFonts(want, got []textRun, sameText bool) bool {
+	if sameText {
+		return slices.EqualFunc(want, got, func(a, b textRun) bool { return a.start == b.start && a.same(b) })
+	}
+	// Changed text can shift run boundaries. Compare only matching starts.
+	for _, r := range want {
+		for len(got) > 0 && got[0].start < r.start {
+			got = got[1:]
+		}
+		if len(got) > 0 && got[0].start == r.start && !r.same(got[0]) {
+			return false
+		}
+	}
+	return true
 }
 
 func parseRuns(v any) ([]textRun, bool) {
@@ -191,9 +209,12 @@ func (e *Export) compare(group []*Node, rows [][]any) error {
 			if !ok || !rok {
 				return invalid
 			}
-			if hash != checksum(t.Chars) {
+			sameText := hash == checksum(t.Chars)
+			if !sameText {
 				mismatch("text content", "the page's text", "different text", "Compare this layer with the page and correct it.")
-			} else if want := e.textRuns(t, idx); !slices.EqualFunc(want, got, func(a, b textRun) bool { return a.start == b.start && a.same(b) }) {
+			}
+			want := e.textRuns(t, idx)
+			if !sameFonts(want, got, sameText) {
 				figma := describe(got)
 				if figma == describe(want) {
 					figma = "the same styles on different words"
@@ -212,10 +233,15 @@ func (e *Export) compare(group []*Node, rows [][]any) error {
 		}
 		b := idx.bounds(n)
 		skip := exceptions[id]
-		if !skip.position && (math.Abs(actual[0]-b.X) > 2 || math.Abs(actual[1]-b.Y) > 2) {
+		moved := math.Abs(actual[0]-b.X) > 2 || math.Abs(actual[1]-b.Y) > 2
+		resized := math.Abs(actual[2]-b.W) > 2 || math.Abs(actual[3]-b.H) > 2
+		if moved && skip.position || resized && skip.size {
+			e.FontShifted = append(e.FontShifted, id)
+		}
+		if moved && !skip.position {
 			mismatch("position", fmt.Sprintf("%.0f px across, %.0f px down", b.X, b.Y), fmt.Sprintf("%.0f across, %.0f down", actual[0], actual[1]), "Figma laid out the layers around it differently.")
 		}
-		if !skip.size && (math.Abs(actual[2]-b.W) > 2 || math.Abs(actual[3]-b.H) > 2) {
+		if resized && !skip.size {
 			mismatch("size", fmt.Sprintf("%.0f x %.0f px", b.W, b.H), fmt.Sprintf("%.0f x %.0f", actual[2], actual[3]), "Figma measured its contents differently.")
 		}
 	}
@@ -255,6 +281,9 @@ func (e *Export) done() string {
 	labels := e.labels()
 	var b strings.Builder
 	fmt.Fprintf(&b, "Built %s in Figma: %s. %s approximated, %d not carried over.\n", e.Name, plural(len(e.Nodes), "layer"), plural(a, "value"), m)
+	if count := len(e.FontShifted); count > 0 {
+		fmt.Fprintf(&b, "%s moved or changed size, probably because of the replacement font.\n", plural(count, "layer"))
+	}
 	for _, g := range e.grouped("does not map") {
 		name := labels[g.layers[0]]
 		if n := len(g.layers) - 1; n > 0 {

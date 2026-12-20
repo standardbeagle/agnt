@@ -30,4 +30,5 @@ stage.remove()
 notes.x = x + component.width + 80
 notes.y = y
 line.characters = "Complete. Built by agnt from the page's HTML and CSS."
+put(figma.root, marker, 'finished')
 return save({ component: component.id, notes: notes.id })

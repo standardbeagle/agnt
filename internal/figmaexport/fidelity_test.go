@@ -2,12 +2,14 @@ package figmaexport
 
 import (
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -78,18 +80,44 @@ func TestPixelDifference(t *testing.T) {
 	require.Equal(t, 1.0, got)
 }
 
-// TestFidelityGate scores a real export. It needs a screenshot from Figma, so
-// it runs by hand: AGNT_FIGMA_GATE names a directory with <name>/chrome.png,
-// <name>/figma.png and <name>/plan.json. Put the page's background behind a
-// component that has none of its own, because Figma returns it transparent.
+func replayCheck(plan Plan, check result, expected []string) error {
+	e := Export{Plan: plan, State: State{Fonts: check.Fonts}}
+	if err := e.compare(flatten(plan.Root), check.Rows); err != nil {
+		return err
+	}
+	for _, l := range e.Limits {
+		key := l.PlanNode + " " + l.Property
+		if !slices.Contains(expected, key) {
+			return fmt.Errorf("unexpected difference on %s: %s", key, l.Did)
+		}
+	}
+	for _, id := range e.FontShifted {
+		if !slices.Contains(expected, id+" font shift") {
+			return fmt.Errorf("the replacement font moved or resized %s", id)
+		}
+	}
+	return nil
+}
+
+func TestReplayCheck(t *testing.T) {
+	p := fixture(2)
+	check := result{Rows: [][]any{{"s1", 0., 0., 320., 180.}, {"s2", 0., 0., 50., 10.}}}
+	require.ErrorContains(t, replayCheck(p, check, nil), "s2 size")
+	require.NoError(t, replayCheck(p, check, []string{"s2 size"}))
+	check.Rows = check.Rows[:1]
+	require.ErrorIs(t, replayCheck(p, check, nil), invalid)
+}
+
 func TestFidelityGate(t *testing.T) {
 	dir := os.Getenv("AGNT_FIGMA_GATE")
 	if dir == "" {
-		t.Skip("SKIP: set AGNT_FIGMA_GATE to a directory of Chrome and Figma screenshots to score a real export")
+		dir = filepath.Join("testdata", "gate")
 	}
 	plans, err := filepath.Glob(filepath.Join(dir, "*", "plan.json"))
 	require.NoError(t, err)
-	require.NotEmpty(t, plans, "no <name>/plan.json under AGNT_FIGMA_GATE")
+	for _, name := range []string{"pricing", "extras", "signup", "team", "header-b"} {
+		require.Contains(t, plans, filepath.Join(dir, name, "plan.json"), "missing fidelity evidence for %s", name)
+	}
 	for _, path := range plans {
 		name := filepath.Base(filepath.Dir(path))
 		t.Run(name, func(t *testing.T) {
@@ -101,10 +129,21 @@ func TestFidelityGate(t *testing.T) {
 				require.NoError(t, err)
 				return img
 			}
+			readJSON := func(name string, dst any) {
+				t.Helper()
+				raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), name))
+				require.NoError(t, err)
+				require.NoError(t, json.Unmarshal(raw, dst))
+			}
 			var plan Plan
-			raw, err := os.ReadFile(path)
-			require.NoError(t, err)
-			require.NoError(t, json.Unmarshal(raw, &plan))
+			var check result
+			var expected []string
+			readJSON("plan.json", &plan)
+			require.NotNil(t, plan.Root)
+			readJSON("check.json", &check)
+			readJSON("expected.json", &expected)
+			require.NotNil(t, expected)
+			require.NoError(t, replayCheck(plan, check, expected))
 			var masks []image.Rectangle
 			nodes := flatten(plan.Root)
 			idx := indexTree(nodes)

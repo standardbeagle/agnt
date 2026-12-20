@@ -1,3 +1,10 @@
+async function target() {
+  let n = P.page && (await find(P.page))
+  while (n && n.type !== 'PAGE') n = n.parent
+  if (!n && P.page)
+    throw Error('The page or layer in the Figma link no longer exists. Discard this export, copy the link again and send again.')
+  return n || figma.root.children[0]
+}
 await figma.loadFontAsync(regular)
 const available = await figma.listAvailableFontsAsync()
 function resolve(spec) {
@@ -64,7 +71,7 @@ notes.itemSpacing = 16
 line.textAutoResize = 'HEIGHT'
 line.layoutSizingHorizontal = 'FILL'
 stage = mark(figma.createFrame(), 'staging', 'staging')
-stage.name = 'agnt export ' + P.x + ' - building, do not edit'
+stage.name = 'agnt export ' + P.suffix + ' - building, do not edit'
 stage.resize(Math.max(0.01, P.width), Math.max(0.01, P.height))
 stage.clipsContent = false
 stage.fills = []
@@ -91,7 +98,7 @@ for (const id of P.images) {
   resources.images[id] = rect.id
 }
 if (P.vars.length) {
-  const c = mark(api.createVariableCollection('agnt / ' + P.name + ' \u00b7 ' + P.x), 'collection', 'collection')
+  const c = mark(api.createVariableCollection('agnt / ' + P.name + ' \u00b7 ' + P.suffix), 'collection', 'collection')
   resources.collection = c.id
   const vars = new Map()
   for (const v of P.vars) {
@@ -109,4 +116,5 @@ if (P.vars.length) {
           .setValueForMode(c.defaultModeId, alias ? api.createVariableAlias(vars.get(v.aliasOf)) : v.value)
       }
 }
+put(figma.root, marker, page.id)
 return save({ resources, fonts })
