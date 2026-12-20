@@ -172,10 +172,14 @@ func TestDesignLibrary_CrawlStartsOnlyFromItsOwnPage(t *testing.T) {
 	ps, h := crawlProxy(t, &allowed)
 	const start = "do=start&family=abcdef12"
 	for name, change := range map[string]func(*http.Request){
-		"another origin":  func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") },
-		"no origin":       func(r *http.Request) { r.Header.Del("Origin") },
-		"opaque origin":   func(r *http.Request) { r.Header.Set("Origin", "null") },
-		"tunnel visitor":  func(r *http.Request) { r.RemoteAddr = "203.0.113.9:4000" },
+		"another origin": func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") },
+		"no origin":      func(r *http.Request) { r.Header.Del("Origin") },
+		"opaque origin":  func(r *http.Request) { r.Header.Set("Origin", "null") },
+		"tunnel visitor": func(r *http.Request) {
+			r.RemoteAddr, r.Host = "203.0.113.9:4000", "demo.example.com"
+			r.Header.Set("Origin", "http://demo.example.com")
+		},
+		"sandboxed frame": func(r *http.Request) { r.Header.Set("Origin", "null"); r.Header.Set("Sec-Fetch-Site", "cross-site") },
 		"cross-site post": func(r *http.Request) { r.Header.Del("Origin"); r.Header.Set("Sec-Fetch-Site", "cross-site") },
 	} {
 		require.Equal(t, http.StatusForbidden, postCrawl(t, ps, start, change).Code, name)
@@ -192,7 +196,11 @@ func TestDesignLibrary_CrawlStartsOnlyFromItsOwnPage(t *testing.T) {
 	require.Equal(t, designlib.ViewPath+"?crawl=abcdef12&run=run1", w.Header().Get("Location"))
 	require.Equal(t, []string{"abcdef12|||false"}, h.started)
 
-	w = postCrawl(t, ps, "do=plan&selector=.btn&path=/settings", nil)
+	// What Chrome sends from a page with Referrer-Policy: no-referrer.
+	w = postCrawl(t, ps, "do=plan&selector=.btn&path=/settings", func(r *http.Request) {
+		r.Header.Set("Origin", "null")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+	})
 	require.Equal(t, http.StatusSeeOther, w.Code)
 	require.Equal(t, designlib.ViewPath+"?crawl=1&path=%2Fsettings&run=run1&selector=.btn", w.Header().Get("Location"))
 	require.Equal(t, "|.btn|/settings|true", h.started[1])

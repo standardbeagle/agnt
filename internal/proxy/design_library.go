@@ -53,7 +53,7 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if !ps.httpCallerTrusted(r) {
+	if !ps.httpCallerTrusted(withoutNullOrigin(r)) {
 		http.Error(w, "agnt design library: "+privilegedRefusalMessage, http.StatusForbidden)
 		return
 	}
@@ -116,6 +116,21 @@ func (ps *ProxyServer) serveDesignLibrary(w http.ResponseWriter, r *http.Request
 	default:
 		http.Error(w, "agnt design library: no such path", http.StatusNotFound)
 	}
+}
+
+// withoutNullOrigin drops the "Origin: null" a browser sends with a form post
+// from a page whose Referrer-Policy is no-referrer (this page's own, and any
+// app page Inspect posts from), when the browser itself labels the request
+// same-origin. Page script cannot set Sec-Fetch-Site, and an opaque origin
+// such as a sandboxed frame is labelled cross-site, so this vouches for no
+// one else; every other rule of httpCallerTrusted still applies.
+func withoutNullOrigin(r *http.Request) *http.Request {
+	if r.Header.Get("Origin") != "null" || !strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "same-origin") {
+		return r
+	}
+	c := r.Clone(r.Context())
+	c.Header.Del("Origin")
+	return c
 }
 
 // openDesignStore opens the caller's store: the library when licensed,
