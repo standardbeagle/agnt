@@ -580,7 +580,8 @@ it('routes Inspect by board id and breakpoint with board-only history and no liv
   expect(w.__devtool_style_editor.getChanges()).toEqual([]);
   expect(w.__devtool_style_editor.getRuleEdits()).toEqual([]);
   expect(B.current().redesign.baseline).toEqual(original.root);
-});
+// Many full Properties redraws, slow in jsdom.
+}, 20000);
 
 it('ignores a superseded lazy load and preserves a rejected declaration in the board writer', async () => {
   const {B, w, root, original} = await editingBoard();

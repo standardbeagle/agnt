@@ -1,6 +1,6 @@
 # On-page editors
 
-Inspect edits the live page. Redesign edits a static copy of one component (§22).
+Built through §23. Inspect edits the live page. Redesign edits a static copy of one component (§22).
 
 ## Two edit paths
 

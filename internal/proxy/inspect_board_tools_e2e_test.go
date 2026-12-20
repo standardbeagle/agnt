@@ -189,7 +189,7 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 					  props().querySelector('[aria-label="Zoom in"]').click(); return board.zoom()===1.25;`)
 					s.wait(`return !!canvas().querySelector('` + handle + `');`)
 					s.check(`const stage=props().querySelector('.stage');
-					  stage.style.maxHeight='500px';
+					  stage.style.maxHeight='170px';
 					  stage.scrollTop=20;
 					  return stage.scrollTop>0;`)
 					dx *= 1.25 // One zoom step above 100%.

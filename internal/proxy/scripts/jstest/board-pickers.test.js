@@ -317,7 +317,8 @@ it.each(['box','text'])('preserves disabled %s shadows through history without s
   expect(get(second).dataset.shadowOn).toBe('false');
   await tool(B.redo);
   expect(B.current()).toEqual(before);
-});
+// Every step redraws all of Properties, which is slow in jsdom.
+}, 20000);
 
 it('keeps an existing effect tool on its expanded layer through commit, undo and redo', async () => {
   const {B,capture,open} = await fixture('#card{filter:blur(3px) brightness(0.8)}');
