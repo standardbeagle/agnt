@@ -80,7 +80,7 @@ See [budgets, timeouts and `no_shots`](https://github.com/standardbeagle/agnt/bl
 for the numbers and for what happens to saved previews.
 
 In **Components → Matrix**, every cell says its result: the text contrast,
-the finding, `Exempt` for a disabled control, or why there is no measurement.
+the finding, `Exempt` for an inactive control, or why there is no measurement.
 The core checks cover rest, hover, keyboard focus, disabled states and forced
 colors. An **isolated** result (`pure` in JSON) can still reveal a failure.
 **Evidence** pairs base and state for each finding, with the CSS behind it. **Compare** crosses two
@@ -146,9 +146,9 @@ To narrow verification, replace `family` with `finding` and a finding ID or
 list of IDs. The completed `recheck` reports the requested checks and their
 baselines. `verification.summary` says in one sentence what was resolved
 and what is still open in the family. `open_findings_remaining` counts the
-backlog across the selected families. Only contrast, focus
-visibility, target size and selector matches have positive resolution
-tests. Review other kinds manually and repeat the crawl for a new inventory.
+backlog across the selected families. A recheck can
+resolve contrast, focus (normal and forced colors), target size, disabled
+appearance and selector matches. Crawl again to review the other kinds.
 
 ## Export DESIGN.md
 

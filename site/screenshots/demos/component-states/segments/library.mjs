@@ -1,26 +1,18 @@
-// The design library page (the proxy serves it to the local browser), the
-// Button Matrix, the findings, the fix, a recheck of just that finding, and
-// the re-rendered matrix.
+// The design library page (the proxy serves it to the local browser): a rule
+// and the cell it makes, the Button Matrix, the three findings, the fix at the
+// source lines they name, a recheck of just those findings, and the same
+// cells before and after.
 import fs from 'node:fs';
 import path from 'node:path';
-import {WORK} from '../upstream.mjs';
+import {SRC} from '../upstream.mjs';
 import {designlib, buttonStates, storyKinds} from './designlib.mjs';
 
 const LANE = 760;                                  // the finding cards' text stays whole beside it
+const GHOST = '.btn--ghost:hover{background:var(--paper);color:#b8c2d0}';
 
 export default async function run(d) {
   try { await film(d); } catch (e) { console.error('  FILM FAILED:', e && e.stack); throw e; }
 }
-
-const openButtonMatrix = async (d, family) => {
-  // Prefer the overview's "components with findings" link; fall back to the
-  // component card's Matrix link. Scroll it on camera, then click it.
-  let link = d.cf().locator(`a[href="?matrix=${family}#matrix"]`).first();
-  if (!(await link.count())) throw new Error('no Matrix link for the button family');
-  await link.scrollIntoViewIfNeeded();
-  await d.click(link);
-  await d.cf().waitForSelector('#compare', {timeout: 15000});
-};
 
 async function film(d) {
   const log = [];
@@ -29,115 +21,110 @@ async function film(d) {
   const call = (s) => ({t: 'call', s});
   const s0 = await buttonStates(d);
   const contrast = s0.findings.find((f) => f.kind === 'contrast');
+  const focus = s0.findings.find((f) => f.kind === 'no_visible_focus');
   if (contrast.measured !== '1.80:1') throw new Error('narration says 1.8 to 1; measured ' + contrast.measured);
+  const at = (f) => `${f.edit?.file}:${f.edit?.line}`;
+  if (at(focus) !== 'src/buttons.css:4' || at(contrast) !== 'src/buttons.css:6') throw new Error('source lines: ' + JSON.stringify([focus.edit, focus.edit_unavailable, contrast.edit]));
+  const css = path.join(SRC, 'buttons.css');
+  let src = fs.readFileSync(css, 'utf8');
+  if (!src.includes(GHOST)) throw new Error('the ghost hover rule is not in ' + css);
 
-  // ── The library, then the Button Matrix.
-  const vo4 = d.say('n4', {wait: false});
-  // The overview counts every component's states; the button is one of them.
-  // Two numbers, two scopes, each named on screen.
-  const coverage = d.cf().getByText(/states checked in isolation/).first();
-  if (!(await coverage.count())) throw new Error('overview coverage line missing');
-  const total = +((await coverage.textContent()).match(/(\d+) states checked in isolation/) || [])[1];
-  const all = (await designlib(d, 'STATES', {})).summary.planned;
-  if (total !== 125) throw new Error(`the voice and the end card say 125 states; the crawl has ${total}`);
-  if (total !== all) throw new Error(`overview says ${total} states, STATES says ${all}`);
-  // What it reads: the state rules in Kiln's own stylesheet, beside the result.
-  const sheet = fs.readFileSync(path.join(WORK, 'kiln.css'), 'utf8');
-  const rules = ['.btn:hover', '.btn:focus', '.btn:disabled', '.btn--ghost:hover', '.card .btn--link:hover'];
-  for (const r of rules) if (!sheet.includes(r)) throw new Error('not in kiln.css: ' + r);
-  await d.lane(560, {side: 'right', ms: 300});
-  await d.hud(rules.map((s) => ({t: 'more', s: s + ' { … }'})), {title: 'kiln.css', pos: 'lane', dim: false});
-  await d.sleep(Math.max(1400, d.sayDurs.n4 * 1000 * 0.4));
-  await d.unhud();
-  await d.lane(0, {ms: 300});
-  await d.label(coverage, `${total} states across all components`, {tone: 'info', side: 'right'});
-  await d.sleep(1700);
-  await d.clearLabels();
-  await openButtonMatrix(d, s0.family);
-  await vo4;
-
-  // The button's own sum, as the page prints it, then the grid.
-  const vo5 = d.say('n5', {wait: false});
-  const share = d.cf().locator('.mx-rendered').first();
-  if (!(await share.textContent()).includes(`${s0.summary.pure} states`)) throw new Error('coverage sum: ' + await share.textContent());
-  // The line is a full-width block; mark its words only.
-  const box = await d.box(share);
-  box.width *= await share.evaluate((el) => {
-    const r = document.createRange(); r.selectNodeContents(el);
-    return Math.min(1, r.getBoundingClientRect().width / el.getBoundingClientRect().width);
-  });
-  await d.label(box, `the button's share of the ${total}`, {tone: 'info', side: 'right'});
-  await d.sleep(1700);
-  await d.clearLabels();
-  await d.cf().evaluate(() => document.querySelector('#compare').scrollIntoView({block: 'start', behavior: 'smooth'}));
-  await d.sleep(700);
-  d.beat('grid');
+  // ── One rule, and the cell it makes.
+  await d.page.goto(`http://127.0.0.1:18231/__agnt/design-library/?matrix=${s0.family}#matrix`, {waitUntil: 'load'});
+  await d.stage();
+  const cf = d.cf();
+  await cf.waitForSelector('#compare', {timeout: 15000});
+  const toGrid = (block = 'start') => cf.evaluate((b) => document.querySelector('#compare').scrollIntoView({block: b}), block);
+  const cell = (row, col) => cf.locator(`#compare tbody tr:nth-child(${row}) td:nth-child(${col + 1})`);
+  if (!/^btn--ghost/.test((await cf.locator('#compare tbody tr:nth-child(3) th').textContent()).trim())) throw new Error('row 3 is not the ghost button');
+  await cf.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
+  await toGrid();
+  await d.sleep(300);
   const before = await d.snapshot();                // the same framing comes back after the fix
-  const rows = await d.cf().locator('#compare tbody tr').count(), cols = (await d.cf().locator('#compare thead th').count()) - 1;
-  if (!(rows > 0 && cols > 0)) throw new Error('empty matrix');
-  await d.label('#compare thead th:nth-child(3)', 'each column: a state from the CSS', {tone: 'info', only: true});
-  await vo5;
+  await d.lane(LANE, {side: 'right', ms: 0});
+  await toGrid();
+  await d.hud([{t: 'out', s: '.btn--ghost:hover {'}, {t: 'out', s: '  background: var(--paper);'}, {t: 'del', s: 'color: #b8c2d0;'}, {t: 'out', s: '}'}], {title: 'src/buttons.css', pos: 'lane', dim: false});
+  await d.sleep(400);
+  d.mark('lib-start');
+  const vo4 = d.say('n4', {wait: false});
+  await d.sleep(d.sayDurs.n4 * 1000 * 0.42);
+  await d.focus(cell(3, 2), {ms: 700, pad: 60, scale: 1.7});
+  await d.label(cell(3, 2), 'this rule, rendered', {tone: 'bad', side: 'top'});
+  await vo4;
   await d.clearLabels();
+  await d.unhud();
+  await d.unfocus({ms: 300, wait: false});
+  await d.lane(0, {ms: 400});
+  await toGrid();
 
-  // ── The findings: one line of voice each, so a picture never lags its words.
-  const cards = d.cf().locator('section[aria-labelledby="findings"] .mx-card');
+  // ── The Matrix: close enough to read, then every row of it.
+  const vo5 = d.say('n5', {wait: false});
+  const head = await d.box(cf.locator('#compare thead th').first()), corner = await d.box(cell(4, 3));
+  await d.focus({x: head.x, y: head.y, width: corner.x + corner.width - head.x, height: corner.y + corner.height - head.y}, {ms: 700, pad: 24});
+  d.beat('grid');
+  const rows = await cf.locator('#compare tbody tr').count(), cols = (await cf.locator('#compare thead th').count()) - 1;
+  if (rows !== 7 || cols !== 6) throw new Error(`the voice says seven by six; the matrix is ${rows} by ${cols}`);
+  await d.sleep(500);
+  await d.label(cf.locator('#compare tbody tr:nth-child(3) th'), 'a variant', {tone: 'info', only: true, side: 'bottom'});
+  await d.sleep(1300);
+  await d.label(cf.locator('#compare thead th:nth-child(4)'), 'a state', {tone: 'info', only: true, side: 'bottom'});
+  await d.sleep(1300);
+  await d.clearLabels();
+  await d.unfocus({ms: 800, wait: false});
+  await cf.evaluate(() => document.querySelector('#compare tbody tr:last-child').scrollIntoView({block: 'end', behavior: 'smooth'}));
+  await vo5;
+  await d.sleep(1300);
+
+  // ── The findings: one line of voice each, the whole card lit.
+  const cards = cf.locator('section[aria-labelledby="findings"] .mx-card');
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
   const kinds = await cards.evaluateAll((els) => els.map((e) => e.textContent));
-  if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule)) throw new Error('finding cards are not in the order the voice names them');
-  await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start', behavior: 'smooth'}));
-  const detail = async (i, text, hold) => {
-    const pair = cards.nth(i).locator('.mx-pair');
-    await d.focus(pair, {ms: 650, pad: 90, scale: 1.9});
-    await d.label(pair, '', {spot: true, only: true});
-    await d.label(pair.locator('figure').last(), text, {tone: 'bad', side: 'bottom'});
-    d.sfx('thud');
-    await hold;
+  if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
+  const light = async (i, text, tone, line) => {
     await d.clearLabels();
+    await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
+    await d.sleep(150);
+    const vo = d.say(line, {wait: false});
+    await d.label(cards.nth(i), '', {spot: true, only: true});
+    await d.sleep(350);
+    await d.label(cards.nth(i), text, {tone, side: 'bottom'});
+    d.sfx(tone === 'bad' ? 'thud' : 'pop');
+    await vo;
   };
-  const vo6 = d.say('n6a', {wait: false});
-  await d.sleep(700);                               // "Three findings." over the three cards
-  await detail(0, 'focused: no visible change', vo6);
-  await detail(1, `${contrast.measured} · needs ${contrast.required}`, d.say('n6b', {wait: false}));
-  const vo6c = d.say('n6c', {wait: false});         // nothing to compare here: the words go under the card
-  await d.unfocus({ms: 500});
-  await cards.nth(1).evaluate((el) => el.scrollIntoView({block: 'start', behavior: 'smooth'}));
-  await d.sleep(450);
-  await d.label(cards.nth(2), '', {spot: true, only: true});
-  await d.label(cards.nth(2), 'for review: no link inside a card', {tone: 'warn', side: 'bottom'});
-  d.sfx('pop');
-  await vo6c;
+  await light(0, 'focused, and nothing changes', 'bad', 'n6a');
+  await light(1, `${contrast.measured} on hover · needs ${contrast.required}`, 'bad', 'n6b');
+  await light(2, 'never seen working: your call', 'warn', 'n6c');
 
-  // ── Claude changes the rule the finding names, and crawls again.
-  // Back to the two high findings: the rules they name are the ones Claude changes.
+  // ── Claude edits the lines the findings name.
   await d.clearLabels();
-  await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start'}));
   await d.lane(LANE, {side: 'right'});
+  await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start'}));
+  await d.sleep(150);
   const vo7 = d.say('n7a', {wait: false});
-  const css = path.join(WORK, 'kiln.css');
-  let src = fs.readFileSync(css, 'utf8');
   const edits = [['.btn:focus{outline:none}', '.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}'],
-    ['.btn--ghost:hover{background:var(--paper);color:#b8c2d0}', '.btn--ghost:hover{background:var(--wash);color:var(--ink)}']];
+    [GHOST, '.btn--ghost:hover{background:var(--wash);color:var(--ink)}']];
   for (const [from, to] of edits) {
-    if (src.split(from).length !== 2) throw new Error('rule not found once in kiln.css: ' + from);
+    if (src.split(from).length !== 2) throw new Error('rule not found once in src/buttons.css: ' + from);
     src = src.replace(from, to);
   }
   fs.writeFileSync(css, src);
-  const focus = s0.findings.find((f) => f.kind === 'no_visible_focus');
   const fixed = [focus.id, contrast.id];
-  // Each edit appears as the voice names it, with its finding outlined.
-  const said = Date.now(), at = (f) => d.sleep(Math.max(0, said + d.sayDurs.n7a * 1000 * f - Date.now()));
-  await show(call('Edit kiln.css'));
-  const rule = (i) => cards.nth(i).locator('code').first();
-  await at(0.34);
-  await d.label(rule(0), '', {tone: 'bad', only: true});
-  await show({t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
-  await at(0.68);
-  await d.label(rule(1), '', {tone: 'bad', only: true});
-  await show({t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
+  // Each source line is outlined on its card as the voice and the log reach it.
+  const said = Date.now(), when = (f) => d.sleep(Math.max(0, said + d.sayDurs.n7a * 1000 * f - Date.now()));
+  const where = (i) => cards.nth(i).locator('.mx-where').first();
+  await d.label(where(0), '', {tone: 'info', only: true});
+  await d.label(where(1), '', {tone: 'info'});
+  await when(0.5);
+  await d.label(where(0), '', {tone: 'good', only: true});
+  await show(call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
+  await when(0.76);
+  await d.label(where(1), '', {tone: 'good', only: true});
+  await show(call('Edit ' + at(contrast)), {t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
   await vo7;
   await d.clearLabels();
   const vo7b = d.say('n7b', {wait: false});
-  await show(call('design_library {action:"recheck",'), {t: 'more', s: '  finding: [focus, contrast]}'});
+  log.length = 0;                                   // the edits are done: the recheck gets the panel
+  await show(call('design_library'), {t: 'more', s: '  {action: "recheck",'}, {t: 'more', s: `   finding: ["${focus.id.slice(0, 6)}…", "${contrast.id.slice(0, 6)}…"]}`});
   await vo7b;
   d.mark('fix-a');                                  // the wait below is spliced out (keep in demo.json)
   const t0 = Date.now();
@@ -149,54 +136,46 @@ async function film(d) {
     await d.sleep(500);
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  if (!(secs < 60)) throw new Error(`the voice says seconds; the recheck took ${secs} s`);
   const rc = await designlib(d, 'STATES', {family: 'button', finding: fixed});
   if (rc.recheck?.status !== 'resolved' || (rc.recheck.results || []).some((r) => r.status !== 'resolved')) throw new Error('recheck did not resolve both findings: ' + JSON.stringify({recheck: rc.recheck, status: await designlib(d, 'STATUS')}).slice(0, 2500));
   const s1 = await buttonStates(d);
   // The recheck's own before/after measurement for the hover text.
   const cm = (rc.recheck.results || []).find((r) => r.finding === contrast.id)?.measurements?.[0];
-  if (!cm || cm.previous_measured !== contrast.measured || !cm.current_measured) throw new Error('recheck measurement missing: ' + JSON.stringify(rc.recheck.results));
+  if (!cm || cm.previous_measured !== contrast.measured || !/^14\.3/.test(cm.current_measured)) throw new Error('the voice says 1.8 to 14.3; recheck: ' + JSON.stringify(rc.recheck.results));
   if (storyKinds(s1.findings) !== 'no_match') throw new Error('after the fixes: ' + storyKinds(s1.findings));
   // Still inside the spliced wait: bring up the page that reports the result,
   // with the log beside it, so the film never shows a page loading.
   await d.page.reload({waitUntil: 'load'});
   await d.stage();
   await d.cf().waitForSelector('#compare', {timeout: 15000});
-  await d.cf().evaluate(async () => {
-    window.scrollTo(0, 0);
-    await Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); }));
-  });
+  await d.cf().evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
+  await toGrid();
+  await d.sleep(300);
+  const after = await d.snapshot();
+  const th3 = await d.box('#compare thead th:nth-child(3)'), th4 = await d.box('#compare thead th:nth-child(4)');
+  const r3 = await d.box('#compare tbody tr:nth-child(3)'), r4 = await d.box('#compare tbody tr:nth-child(4)');
+  if (!/ghost/.test(await d.cf().locator('#compare tbody tr:nth-child(3)').textContent())) throw new Error('row 3 is not the ghost button');
   await d.lane(LANE, {side: 'right', ms: 0});
+  await d.cf().evaluate(() => window.scrollTo(0, 0));
   await show();
   await d.sleep(900);
   d.mark('fix-b');
-  await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again in ${secs} s`},
-    {t: 'ok', s: `hover contrast ${cm.previous_measured} → ${cm.current_measured}`},
-    {t: 'ok', s: `${s0.findings.length - s1.findings.length} resolved · ${s1.findings.length} for review`});
-  const vo8 = d.say('n8', {wait: false});           // over the result, then the matrix
-  await d.sleep(1400);
+  const vo8a = d.say('n8a', {wait: false});
+  await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
+    {t: 'ok', s: `${s0.findings.length - s1.findings.length} resolved`}, {t: 'warn', s: `${s1.findings.length} for you to review`});
+  await vo8a;
+  await d.sleep(1200);
 
-  // ── Payoff: the matrix again, framed as before.
-  await d.unhud();
-  await d.lane(0, {ms: 400});
-  await d.cf().evaluate(() => document.querySelector('#compare').scrollIntoView({block: 'start'}));
-  await d.sleep(200);
-  // Only the cells the fix changed, large: hover and keyboard focus of the two
-  // ghost buttons, from the same framing before and after.
-  const head = await d.box('#compare thead th:nth-child(3)'), right = await d.box('#compare thead th:nth-child(4)');
-  const first = await d.box('#compare tbody tr:nth-child(3)'), bottom = await d.box('#compare tbody tr:nth-child(4)');
-  if (!/ghost/.test(await d.cf().locator('#compare tbody tr:nth-child(3)').textContent())) throw new Error('row 3 is not the ghost button');
-  const fixedCells = {x: head.x, y: first.y, width: right.x + right.width - head.x, height: bottom.y + bottom.height - first.y};
-  await d.compare(before, null, {labels: [`Before · hover ${cm.previous_measured} · no focus ring`, `After · hover ${cm.current_measured} · focus ring`], subject: fixedCells, pad: 0, crop: true});
-  await d.sleep(Math.max(3400, d.sayDurs.n8 * 1000 - 3000));
-  await d.uncompare();
-  const review = d.cf().locator('#compare .mx-issue[data-severity="Review"]').first();
-  await d.label(review, 'left for review', {tone: 'warn', side: 'bottom'});
+  // ── Payoff: only the cells the fix changed, large: hover and keyboard focus
+  // of the two ghost buttons, from the same framing before and after. It
+  // holds to the end card.
+  const vo8 = d.say('n8', {wait: false});
+  const subject = {x: th3.x, y: r3.y, width: th4.x + th4.width - th3.x, height: r4.y + r4.height - r3.y};
+  await d.compare(before, after, {labels: [`Before · hover ${cm.previous_measured} · no focus ring`, `After · hover ${cm.current_measured} · focus ring`], subject, pad: 0, crop: true});
   await vo8;
-  await d.clearLabels();
-  const vo9 = d.say('n9a', {wait: false, breathMs: 0});
-  // A held final shot of the fixed matrix; the install command is on the card.
-  d.push('#compare', {scale: 1.06, ms: 2600});
-  await vo9;
+  await d.sleep(500);
+  await d.say('n9a', {breathMs: 0});
   d.mark('tagline');
   await d.sleep(600);
 }

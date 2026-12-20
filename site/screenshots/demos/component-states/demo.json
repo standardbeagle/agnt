@@ -27,16 +27,6 @@
   },
   "segments": [
     {
-      "id": "hook",
-      "type": "coldopen",
-      "from": "app",
-      "at": "mark:beat:hover-0.7",
-      "dur": 2.6,
-      "text": "Did your AI check the hover?",
-      "push": 1.05,
-      "textAt": "top"
-    },
-    {
       "id": "app",
       "type": "browser",
       "script": "./segments/app.mjs",
@@ -52,7 +42,7 @@
       "endAt": "mark:tagline+0.08",
       "keep": [
         [
-          "start",
+          "mark:lib-start",
           "mark:fix-a+0.8"
         ],
         [
@@ -93,43 +83,51 @@
       },
       {
         "id": "n2",
-        "text": "A button isn't one look. Nobody clicks through every state."
+        "text": "A button isn't one look. And nobody clicks through every state."
       },
       {
         "id": "n3",
-        "text": "agnt gives your AI coding tools a live view of your browser. Claude asks it to render every state of every component."
+        "text": "agnt gives your AI a live view of the browser. So Claude can ask for every state of every component."
+      },
+      {
+        "id": "n3b",
+        "text": "Three pages, 125 states, three findings."
       },
       {
         "id": "n4",
-        "text": "It finds each state in the CSS, then renders it in a sealed, throwaway browser. A hundred and twenty-five in all."
+        "text": "It reads each state from your CSS, then renders it in a sealed, throwaway browser."
       },
       {
         "id": "n5",
-        "text": "Here is the button: every variant, against every core state, each one rendered for real."
+        "text": "This is the button. Seven variants down, six states across, and every cell is a real render."
       },
       {
         "id": "n6a",
-        "text": "Three findings. Keyboard focus leaves no visible ring on any button."
+        "text": "First: keyboard focus shows nothing, on any button."
       },
       {
         "id": "n6b",
-        "text": "The ghost button's hover text drops to a contrast of one point eight to one."
+        "text": "Second: on hover, the ghost button's text fades to a contrast of 1.8 to 1."
       },
       {
         "id": "n6c",
-        "text": "And one for you to review: a hover rule for links inside cards was never tested, because no card has one."
+        "text": "Third, a question: this hover style only works inside a card, and no such button exists. Delete it, or test it?"
       },
       {
         "id": "n7a",
-        "text": "Each finding names the rule to change. Claude adds a focus-visible ring, and darkens the ghost hover text."
+        "text": "Each finding names the source line. So Claude edits those two lines: a focus ring, and darker hover text."
       },
       {
         "id": "n7b",
-        "text": "Then it asks agnt to recheck just those two findings."
+        "text": "Then it rechecks just those two."
+      },
+      {
+        "id": "n8a",
+        "text": "Seconds later, both are resolved."
       },
       {
         "id": "n8",
-        "text": "The same cells, rendered again: readable hover text, and a focus ring on every button. Both findings resolved."
+        "text": "Hover contrast went from 1.8 to 14.3. And keyboard focus has its ring."
       },
       {
         "id": "n9a",

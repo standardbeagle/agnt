@@ -1,8 +1,10 @@
 // Upstream for component-states: Kiln, the synthetic component library an AI
-// assistant built (internal/coverage/designlib/testdata/kiln), served from a
-// per-demo working copy (out/.work/kiln) so the scripted AI's edit never
-// touches the fixture. Every file is read on every request (no-store), so an
-// edit shows on the next crawl. Loopback only; PORT comes from the engine.
+// assistant built (internal/coverage/designlib/testdata/kiln). Its stylesheet
+// is split at its section comments into src/*.css beside this file (reset on
+// every take, gitignored), and /kiln.css is bundled from those on every
+// request with a standard source map, as a dev build would. So the scripted
+// AI edits a source file, never the fixture, and the edit shows on the next
+// crawl. Loopback only; PORT comes from the engine.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,28 +12,63 @@ import {fileURLToPath} from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURE = path.resolve(here, '..', '..', '..', '..', 'internal', 'coverage', 'designlib', 'testdata', 'kiln');
-export const WORK = path.join(here, 'out', '.work', 'kiln');
-const MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css'};
+export const SRC = path.join(here, 'src');
 const ROUTES = {'/': 'index.html', '/settings': 'settings.html', '/billing': 'billing.html'};
+const SECTIONS = {'/* Buttons */': 'buttons.css', '/* Fields */': 'fields.css', '/* Badges and toggles */': 'controls.css'};
+const ORDER = ['base.css', ...Object.values(SECTIONS)];
 
-// keepLibrary keeps the project's .agnt/ (the design library precrawl.mjs
-// built) and restores only Kiln's own files.
-export function resetWorkCopy({keepLibrary = true} = {}) {
-  if (!keepLibrary) fs.rmSync(WORK, {recursive: true, force: true});
-  fs.mkdirSync(WORK, {recursive: true});
-  for (const f of fs.readdirSync(FIXTURE)) fs.copyFileSync(path.join(FIXTURE, f), path.join(WORK, f));
-  return WORK;
+// Write Kiln's own source files again, as the fixture has them.
+export function resetSources() {
+  const files = {'base.css': ''};
+  let at = 'base.css';
+  for (const row of fs.readFileSync(path.join(FIXTURE, 'kiln.css'), 'utf8').split(/(?<=\n)/)) {
+    at = SECTIONS[row.trim()] || at;
+    files[at] = (files[at] || '') + row;
+  }
+  if (Object.keys(files).length !== ORDER.length) throw new Error('kiln.css lost a section: ' + Object.keys(files));
+  fs.mkdirSync(SRC, {recursive: true});
+  for (const [name, css] of Object.entries(files)) fs.writeFileSync(path.join(SRC, name), css);
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const vlq = (n) => {
+  let v = n < 0 ? (-n << 1) | 1 : n << 1, out = '';
+  do { const d = v & 31; v >>= 5; out += B64[v ? d | 32 : d]; } while (v);
+  return out;
+};
+
+// Concatenate the sources with a version 3 source map: one segment at the
+// start of each line and after each `{` and `;`, where a rule or a
+// declaration begins.
+export function bundle() {
+  const text = ORDER.map((f) => fs.readFileSync(path.join(SRC, f), 'utf8'));
+  const mappings = [];
+  let pSrc = 0, pLine = 0, pCol = 0;
+  text.forEach((css, src) => css.split(/(?<=\n)/).filter(Boolean).forEach((row, line) => {
+    const segs = [];
+    let gen = 0;
+    for (let i = 0; i < row.length; i++) {
+      if ((i && !'{;'.includes(row[i - 1])) || '}\n'.includes(row[i])) continue;
+      segs.push(vlq(i - gen) + vlq(src - pSrc) + vlq(line - pLine) + vlq(i - pCol));
+      gen = i; pSrc = src; pLine = line; pCol = i;
+    }
+    mappings.push(segs.join(','));
+  }));
+  return {
+    css: text.join('') + '/*# sourceMappingURL=kiln.css.map */\n',
+    map: JSON.stringify({version: 3, file: 'kiln.css', sources: ORDER.map((f) => 'src/' + f), sourcesContent: text, names: [], mappings: mappings.join(';')}),
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (!process.env.KEEP_WORK) resetWorkCopy();
+  if (!process.env.KEEP_WORK) resetSources();
   const PORT = Number(process.env.PORT) || 8094;
   http.createServer((req, res) => {
-    const u = new URL(req.url, 'http://x');
-    const rel = ROUTES[u.pathname] || u.pathname.slice(1);
-    const file = path.resolve(WORK, rel);
-    if (!file.startsWith(WORK + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, {'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
-    res.end(fs.readFileSync(file));
+    const {pathname} = new URL(req.url, 'http://x');
+    const send = (type, body) => { res.writeHead(200, {'Content-Type': type, 'Cache-Control': 'no-store'}); res.end(body); };
+    if (ROUTES[pathname]) return send('text/html; charset=utf-8', fs.readFileSync(path.join(FIXTURE, ROUTES[pathname])));
+    if (pathname === '/kiln.css') return send('text/css; charset=utf-8', bundle().css);
+    if (pathname === '/kiln.css.map') return send('application/json', bundle().map);
+    res.writeHead(404); res.end('not found');
   }).listen(PORT, '127.0.0.1', () => console.log(`kiln upstream on http://127.0.0.1:${PORT}/`));
 }

@@ -9,7 +9,7 @@ import {promisify} from 'node:util';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {proxyStop, reconcileProject} from '../../engine/lib/daemon.mjs';
-import {resetWorkCopy} from './upstream.mjs';
+import {resetSources} from './upstream.mjs';
 import {designlib, crawl, buttonStates, storyKinds, PROJECT} from './segments/designlib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,7 +19,8 @@ if (!sock) throw new Error('AGNT_SOCKET is required');
 const env = {AGNT_SOCKET: sock, PROXY_ID: demo.env.PROXY_ID};
 const d = {env};
 
-resetWorkCopy({keepLibrary: false});
+fs.rmSync(path.join(PROJECT, '.agnt'), {recursive: true, force: true});   // the last take's library
+resetSources();
 await promisify(execFile)('agnt', ['allow', PROJECT]);   // this directory's .agnt.kdl
 const up = spawn(process.execPath, [path.join(here, 'upstream.mjs')], {env: {...process.env, PORT: String(demo.env.UPSTREAM_PORT), KEEP_WORK: '1'}, stdio: 'inherit'});
 try {
