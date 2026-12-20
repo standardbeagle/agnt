@@ -1,4 +1,4 @@
-.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk seams-absent race-tests
+.PHONY: all vendor-check test-coverage bench test-pkg fmt vet deps help build release test test-unit test-integration test-browser test-e2e e2e-publish-browser test-chrome-e2e test-js test-js-install test-isolated test-ssh test-ssh-coverage test-flake check-dirty-tree clean clean-zombies install install-local install-windows run lint test-webapp mockagent generate generate-check vendor cross-compile cross-compile-check demo demo-publish demo-check demo-engine-test demo-mux-check demo-inspect-check demo-publish-check demo-assemble-check models testwalk seams-absent race-tests test-all
 
 # Binary names
 BINARY := devtool-mcp
@@ -300,9 +300,10 @@ models:
 		models/run.sh $(MODEL_STEPS); \
 	fi
 
-# Every tier of testwalk.kdl: the Go tests failures first, then the models.
-testwalk:
-	testwalk
+# The full suite: every tier of testwalk.kdl, the Go tests first, then the models and the race models driven
+# through the real code. Needs testwalk, statewalk and docker.
+testwalk test-all:
+	testwalk --tier unit,models,models-races-unprotected,models-races
 
 .PHONY: test-stacks bench-provenance
 test-stacks:
