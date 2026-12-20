@@ -175,6 +175,49 @@ func TestE2E_Inspect_RedesignReflow(t *testing.T) {
 	require.Empty(t, problem)
 }
 
+func TestE2E_Inspect_RedesignInPageFlow(t *testing.T) {
+	for _, tag := range []string{"h2", "article"} {
+		t.Run(tag, func(t *testing.T) {
+			ctx := startInspectFixture(t, 1280, 800, `<!doctype html><style>
+			  #card {width:320px; margin:12px 18px; font:38px Arial,sans-serif}
+			  article {padding:14px; border:1px solid}
+			  #next {height:120px}
+			</style><main><`+tag+` id="card">Orders</`+tag+`><div id="next">Pictures</div></main>`, "card")
+			var problem string
+			require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`(async () => {
+			  const w=__i.cw(), b=w.__devtool_board, se=w.__devtool_style_editor;
+			  const card=__i.page('card'), next=__i.page('next');
+			  const original=card.getBoundingClientRect(), below=next.getBoundingClientRect().top;
+			  const snapshot=await se._loadExtension('board-snapshot');
+			  const doc=await snapshot.capture(card,await se._loadExtension('source'));
+			  b.open({doc});
+			  const spot=card.previousElementSibling, panel=w.document.querySelector('[data-agnt-board]').shadowRoot;
+			  if (!spot || !spot.shadowRoot) return 'Component was not replaced';
+			  const boxes=()=>[spot,spot.shadowRoot.querySelector('.frame'),spot.shadowRoot.querySelector('[data-static]')]
+			    .map(n=>n.getBoundingClientRect());
+			  if (boxes().some(r=>['width','height','x','y'].some(k=>Math.abs(r[k]-original[k])>1))) return 'Initial box differs';
+			  const ready=()=>new Promise(resolve=>panel.addEventListener('board-properties-ready',resolve,{once:true}));
+			  const selected=ready();
+			  b.select(doc.root.id);
+			  await selected;
+			  for (const size of [64,20]) {
+			    const field=panel.querySelector('[data-board-inspect] input[aria-label="font-size"]');
+			    const changed=ready();
+			    field.value=String(size);
+			    field.dispatchEvent(new w.Event('change',{bubbles:true}));
+			    await changed;
+			    const [host,frame,component]=boxes(), top=next.getBoundingClientRect().top;
+			    if (size>38 ? top<=below : top>=below) return 'Following content did not reflow at '+size;
+			    if (Math.abs(top-below-(component.height-original.height))>1 ||
+			        [host,frame,component].some(r=>r.bottom>top || Math.abs(r.height-component.height)>1)) return 'Overlap or gap at '+size;
+			  }
+			  return '';
+			})()`, &problem, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })))
+			require.Empty(t, problem)
+		})
+	}
+}
+
 func TestE2E_Inspect_RedesignIcon(t *testing.T) {
 	s := inspectScenario{t, startInspectFixture(t, 1280, 800, `<!doctype html><style>
 	  #card {display:flex;gap:8px;width:260px}

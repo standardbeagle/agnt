@@ -426,13 +426,15 @@ The editor checks saved JSON every 2 seconds outside review. Publish with `publi
 
 New Redesign captures omit automatic sizes where the board can reproduce them. `redesign.provenance[id].computed` keeps the used pixels for explicit size edits. Reflow alone adds no size change to `redesign.diff`. Without CSS Typed OM, capture notes report fixed pixels. Older boards keep their saved sizes.
 
-Before and After share a scale. Review stacks them when that gives over 5% more scale. At the captured width, review flags a difference over 1px between Before and the captured root’s layout size.
+On-page replacements keep the measured width and outer margins. Following content moves with the design’s height. Capture notes and review use layout width. Before and After share a scale. Review stacks them when that gives over 5% more scale. At the captured width, review flags a difference over 1px between Before and the captured root’s layout size.
 
-**Save**, **Share** and **Send to AI** wait for pending images and stop on upload failure. Redesign opens Before and After on Send. Confirmation saves and sends the HTML and JSON paths, optional note and panel attachments, preserving the draft. Changes require another review. Share and ordinary boards use the composer.
+**Save**, **Share** and **Send to AI** wait for pending images and stop on upload failure. Redesign opens Before and After on Send. Confirmation saves and sends the HTML and JSON paths, optional note and panel attachments, preserving the draft. The 65,536-byte UTF-8 limit includes the quoted note. A refusal leaves review open. Changes require another review. Share and ordinary boards use the composer.
 
-Redesign Properties shares Inspect’s colour, font and shadow pickers. Keep token references. `redesign.provenance[id].tokens` holds captured values and local overrides. Null blocks inheritance. `declaredTokens` records verified references. HTML includes only referenced definitions. Disabled shadow layers are session-only.
+Redesign Properties shares Inspect’s colour, font and shadow pickers and numeric fields. Plain CSS remains editable. Keep token references. `redesign.provenance[id].tokens` holds captured values and local overrides. Null blocks inheritance. `declaredTokens` records verified references. HTML includes only referenced definitions. Disabled shadow layers are session-only.
 
-Use `redesign.diff` for added markup, links, attributes and styles. Apply scoped CSS only in its Inspect scope. At-rest sources are context. A paired override starts at `overrideFrom` CSS pixels of container width.
+Use `redesign.diff` for markup, links, attributes, moves and styles. Image descriptions use `alt`. Styled inline moves retain node ids. Read full values, including long keyframes, from JSON.
+
+Apply scoped CSS and keyframe changes only in the Inspect scope. Preserve at-rest rules and animations. On the original target, `provenance[id].scopeSources` identifies existing state declarations by value and rule index or gives an uncertainty reason. Unreadable sheets set `scopeUncertainty`. Only unmapped rules cited for edits count in Snapshot limits. A breakpoint’s base source explains the old value. A paired override starts at `overrideFrom` CSS pixels of container width.
 
 ```
 board {action: "list"}

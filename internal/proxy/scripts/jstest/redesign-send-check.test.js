@@ -625,3 +625,44 @@ it.each([['block','block'],['inline','flex'],['flex','flex']])('lets child margi
     expect([...d.shadowRoot.querySelectorAll('style')].some(s => s.textContent.startsWith(':host{display:'+frame))).toBe(true);
   }
 });
+
+it('keeps keyframes alone in scope and points to full long values', async () => {
+  const doc = design();
+  doc.root.style.color = doc.redesign.baseline.style.color;
+  doc.redesign.inspectScope = ':hover';
+  doc.root.keyframes = {name:'fade',stops:[0,25,50,75,100].map(offset=>({offset:String(offset),style:{opacity:String(offset/100)}}))};
+  const {B,get} = await open(doc);
+  B.saveCurrent(true);
+  expect.soft(get('.review .details').textContent).toContain('Styles apply only in :hover');
+  expect.soft(get('.review .details').textContent).toContain('Keep the at-rest animation unchanged.');
+  const msg = B.buildRequest(B.current(),saved.files);
+  expect.soft(msg).toContain('Apply keyframe changes only in this scope. Keep the at-rest animation unchanged.');
+  expect(msg).toContain('… (full value in JSON)');
+});
+
+it('reviews and counts an image description as alt text', async () => {
+  const doc = design();
+  doc.root.style.color = doc.redesign.baseline.style.color;
+  for (const root of [doc.root,doc.redesign.baseline]) root.children.push({id:'photo',kind:'image',text:'Old'});
+  doc.root.children.at(-1).text = 'New';
+  doc.redesign.provenance.photo = {selector:'img',rules:[],classes:[]};
+  const {B,get} = await open(doc);
+  B.saveCurrent(true);
+  expect.soft(get('.review ul').textContent).toContain('Alt text: "Old" → "New"');
+  const msg = B.buildRequest(B.current(),saved.files);
+  expect.soft(msg).toContain('(1 attribute)');
+  expect(msg).toContain('alt text "Old" → "New"');
+});
+
+it('refuses an oversized UTF-8 note in the open review', async () => {
+  const {B,get,confirm,reply,socket} = await open();
+  B.saveCurrent(true);
+  const note = get('.review input');
+  note.value = 'é'.repeat(32500);
+  const attempt = confirm();
+  await reply();
+  await attempt;
+  expect.soft(socket.frames('panel_message')).toHaveLength(0);
+  expect(get('.review [role=alert]')?.textContent).toContain('65,536 bytes');
+  expect(note.disabled).toBe(false);
+});

@@ -685,7 +685,8 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
             var bottom = Math.min(rect.bottom, host.canvas.root.clientHeight) - tag.offsetHeight - (i ? 20 : 2);
             var top = Math.max(0, rect.top);
             var start = Math.max(0, rect.left);
-            if (line < 1 || bottom < top || right < start) { tag.hidden = true; continue; }
+            // Leave the last corner to the column number.
+            if ((i && line === last) || line < 1 || bottom < top || right < start) { tag.hidden = true; continue; }
             var x = i ? right : Math.max(start, Math.min(pos + 2, right));
             var y = i ? Math.max(top, Math.min(pos + 2, bottom)) : bottom;
             tag.style.left = (x - (i ? rect.left : pos)) + 'px';

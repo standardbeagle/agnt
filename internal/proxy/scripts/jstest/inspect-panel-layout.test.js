@@ -371,6 +371,15 @@ describe('Inspect panel layout: placeMenu', () => {
     expect(t.panel().style.top).toBe(y + 'px');
   });
 
+  it.each([[120,330],[410,240]])('fits a usable panel clear of a wide target at %i', async (top,height) => {
+    const t = await boot({innerWidth:1200,innerHeight:800});
+    stubRect(t.el('a'), {left:0,top,width:1200,height});
+    t.se.open(t.el('a'));
+    const panel = t.panel().style, y = parseFloat(panel.top), room = parseFloat(panel.maxHeight);
+    expect(room).toBeGreaterThanOrEqual(320);
+    expect(y >= top + height || y + room <= top).toBe(true);
+  });
+
   it('keeps Rules beside the value before the narrow row break and opens a sheet', async () => {
     const t = await boot();
     t.se.open(t.el('a'));

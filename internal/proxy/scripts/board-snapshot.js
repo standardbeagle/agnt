@@ -176,11 +176,12 @@
 
     // Rank each matching selector separately. An unmatched ID in a
     // selector list must not raise the specificity of the matching branch.
-    function contributingRules(element, style, prov, rules, note, ruleIndex, incomplete, names) {
+    function contributingRules(element, style, prov, rules, note, ruleIndex, incomplete, names, scope) {
       // A captured shorthand is a serialization of the winning longhands.
       // Scoring it separately would keep a completely overridden reset.
       var properties = new Set();
-      Object.keys(style).concat(Object.keys(prov.computed)).forEach(function(key) {
+      var keys = scope ? policy.styleKeys : Object.keys(style).concat(Object.keys(prov.computed));
+      keys.forEach(function(key) {
         var name = key.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
         (host.longhands[name] || [name]).forEach(function(p) { properties.add(p); });
       });
@@ -202,16 +203,19 @@
           if (host.wins(candidate, previous)) winners[p] = candidate;
         });
       }
-      consider(null);
+      // State evidence is a separate cascade. Ignore inline and base values.
+      if (!scope) consider(null);
       rules.forEach(function(ctx) {
-        if (!ctx.conditionsActive) return;
+        if (scope ? !host.ruleInScope(ctx, scope) : !ctx.conditionsActive) return;
         host.splitSelectors(ctx.resolvedSelector).forEach(function(part) {
+          var selector = scope ? host.selectorForScope(part.trim(), scope) : part.trim();
+          if (!selector) return;
           var matches;
-          try { matches = element.matches(part.trim()); }
+          try { matches = element.matches(selector); }
           catch (e) { incomplete = true; note('unreadable selector'); return; }
           if (!matches) return;
-          ctx.tokenNames.forEach(function(name) { names.add(name); });
-          if (ctx.inContainer) {
+          if (!scope) ctx.tokenNames.forEach(function(name) { names.add(name); });
+          if (!scope && ctx.inContainer) {
             properties.forEach(function(p) {
               if (host.declaration(ctx.rule, p)) conditional.add(p);
             });
@@ -224,15 +228,18 @@
         else if (winners[p]) used.add(winners[p].ctx);
       });
       var indices = rules.filter(function(ctx) { return used.has(ctx); }).map(ruleIndex);
-      var sources = prov.sources = {};
-      Object.keys(style).concat(Object.keys(prov.computed)).forEach(function(key) {
+      var sources = prov[scope ? 'scopeSources' : 'sources'] = {};
+      keys.forEach(function(key) {
         var name = key.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
         var parts = host.longhands[name] || [name], first = winners[parts[0]];
         if (parts.some(function(p) { return uncertain.has(p); })) sources[name] = 'uncertain specificity';
         else if (!first || !parts.every(function(p) { return winners[p] && winners[p].ctx === first.ctx; })) {
           if (parts.some(function(p) { return winners[p]; })) sources[name] = 'mixed or incomplete longhand sources';
         } else if (incomplete || parts.some(function(p) { return conditional.has(p); })) sources[name] = 'incomplete cascade';
-        else {
+        else if (scope) {
+          var value = first.ctx.rule.style.getPropertyValue(name).trim();
+          sources[name] = value ? { value: value, rule: ruleIndex(first.ctx) } : 'cannot isolate shorthand value';
+        } else {
           sources[name] = first.ctx ? ruleIndex(first.ctx) : 'inline';
           var raw = first.decl.value;
           // A token in one longhand cannot stand for the whole shorthand.
@@ -434,6 +441,13 @@
             captureAnimation(element, n, css);
             prov.rules = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex,
               scan.unreadable || notes['unreadable selector'], names);
+            if (inspect && inspect.element === element && /(^| · ):/.test(meta.inspectScope)) {
+              if (scan.unreadable) prov.scopeUncertainty = 'unreadable stylesheets';
+              else {
+                var indices = contributingRules(element, n.style, prov, scan.rules, note, ruleIndex, false, names, meta.inspectScope);
+                indices.forEach(function(i) { if (prov.rules.indexOf(i) < 0) prov.rules.push(i); });
+              }
+            }
           }
           var tokens = captureTokens(element, css, parent, prov, names,
             scan.unreadable || notes['unreadable selector'] || skip, note);
@@ -524,7 +538,8 @@
         checkTarget();
         target.fingerprint = results[1];
         var skipped = Object.keys(notes).map(function(k) { return describe(k, notes[k]); });
-        meta.summary = 'Captured at a ' + meta.viewportWidth + 'px window. Component width at capture was ' + rect.width + 'px.' +
+        meta.summary = 'Captured at a ' + meta.viewportWidth + 'px window. Component width at capture was ' + meta.componentWidth + 'px.' +
+          (meta.componentWidth !== rect.width ? ' Painted width after transform: ' + rect.width + 'px.' : '') +
           (skipped.length ? ' ' + skipped.join(' ') : '') +
           (meta.unreadableSheets ? ' Unreadable stylesheets: ' + meta.unreadableSheets + '. The design token list may be incomplete.' : '') +
           (meta.rules.some(function(r) { return !r.line; }) ? ' Some rule sources are unmapped.' : '');

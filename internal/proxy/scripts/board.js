@@ -2596,7 +2596,8 @@
         // The real width of its place, never scaled.
         frame.agbScale = 1;
         frame.style.width = ed.fit ? '100%' : Math.min(bp.width, ed.spot.width()) + 'px';
-        if (ed.target.kind === 'page') frame.style.minHeight = 'max(400px, calc(100vh - ' + Math.max(0, Math.round(ed.spot.top() + window.scrollY)) + 'px))';
+        if (ed.doc.redesign) frame.style.minHeight = '0';
+        else if (ed.target.kind === 'page') frame.style.minHeight = 'max(400px, calc(100vh - ' + Math.max(0, Math.round(ed.spot.top() + window.scrollY)) + 'px))';
         ed.stage.appendChild(frame);
         wireFrame(frame, r.ids, bp);
         ed.frames.push({ frame: frame, ids: r.ids, bp: bp });
@@ -3737,7 +3738,7 @@
       tree.appendChild(row);
       if (run) return false;
     });
-    if (!ed.doc.redesign || tree.children.length > 1 || (viewRoot().children || []).length) {
+    if (!ed.doc.redesign || tree.children.length > 1) {
       if (ed.doc.redesign) p.appendChild(el('h3', { class: 'layers', text: 'Layers' }));
       p.appendChild(tree);
     }
@@ -4105,8 +4106,7 @@
         return request('context', { slug: slug }).then(function(ctx) {
           if (!current()) return;
           if (ctx.modified != null && ctx.modified !== expected) return diskChanged(ctx.modified);
-          var text = buildRequest(doc, res.files, ctx.stack);
-          if (note) text += '\nDesigner’s note: ' + JSON.stringify(note);
+          var text = buildRequest(doc, res.files, ctx.stack, note);
           var panel = window.__devtool_indicator;
           if (!panel || !panel.sendMessage) throw new Error(PANEL_UNAVAILABLE);
           return Promise.resolve(panel.sendMessage(text, canSend)).then(function(result) {
@@ -4218,6 +4218,16 @@
       }
       return html;
     }
+    function distinctInline(n) {
+      var p = doc.redesign.provenance && doc.redesign.provenance[n.id];
+      return n.href || n.link || n.richClass || (p && p.classes && p.classes.length) ||
+        Object.keys(n.attrs || {}).length || Object.keys(n.at || {}).length || Object.keys(n.style || {}).some(function(key) {
+          // A plain captured span still needs display:inline on the board.
+          if (p && p.sources && p.sources[kebab(key)] != null) return true;
+          if (key === 'display' && n.style[key] === 'inline') return false;
+          return !/^(margin|padding)(Top|Right|Bottom|Left)$/.test(key) || !/^0(px)?$/.test(n.style[key]);
+        });
+    }
     function foldChildren(n, nodes) {
       (n.children || []).forEach(function(child) {
         nodes[child.id].folded = true;
@@ -4294,12 +4304,13 @@
         });
       }
       var text = pair(a && a.text, b && b.text);
-      if (text.old !== text.new) change.text = text;
+      if (text.old !== text.new) change[(b || a).kind === 'image' ? 'alt' : 'text'] = text;
       var asset = pair(a && (a.src || a.snapshotSrc), b && (b.src || b.snapshotSrc));
       if (asset.old !== asset.new) change.asset = asset;
       if ((!from || from.folded) && (!to || to.folded) && Object.keys(change).length > 1) {
         // Only remove the fields represented by the recorded rich text.
-        ['moved', 'tag', 'text', 'href', 'richClass'].forEach(function(k) { delete change[k]; });
+        if (change.moved && !distinctInline(a) && !distinctInline(b)) delete change.moved;
+        ['tag', 'text', 'href', 'richClass'].forEach(function(k) { delete change[k]; });
         if (!Object.keys(change).some(function(k) { return !/^(id|added|removed|kind)$/.test(k); })) {
           delete change.added;
           delete change.removed;
@@ -4318,19 +4329,16 @@
       .replace(/Some rule sources are unmapped\.$/, '').replace(/\s+/g, ' ').trim();
   }
 
-  function redesignRequest(doc, html, json, stack) {
+  function redesignRequest(doc, html, json, stack, note) {
     var meta = doc.redesign, diff = redesignDiff(doc);
     var limits = captureLimits(meta);
-    var unmapped = (meta.rules || []).filter(function(r) {
-      return !r.source || r.source === 'unmapped' || !r.line;
-    }).length;
-    if (unmapped) limits += (limits ? ' ' : '') + 'Unmapped rules: ' + unmapped + '.';
+    var unmapped = new Set();
     var counts = { image: 0, text: 0, attribute: 0, structure: 0, style: 0 };
     var baseCSS = false, breakpointCSS = false;
     diff.changes.forEach(function(c) {
       if (c.asset) counts.image++;
       if (c.content || c.text || c.overrides) counts.text++;
-      if (c.attrs || c.href || c.richClass || c.link) counts.attribute++;
+      if (c.alt || c.attrs || c.href || c.richClass || c.link) counts.attribute++;
       if (c.added || c.removed || c.moved || c.kind || c.tag || c.html || c.items || c.variant || c.boxed) counts.structure++;
       if (c.styles || c.keyframes) counts.style++;
       (c.styles || []).forEach(function(s) {
@@ -4353,6 +4361,9 @@
         return (c.styles || c.keyframes) && c.id !== subject.id;
       })) guidance.push('The scope was chosen on ' + quote(subject.selector) +
         '. For other elements, express it as a state of that element (for example .x:hover .child) or ask.');
+      if (diff.changes.some(function(c) { return c.keyframes; })) {
+        guidance.push('Apply keyframe changes only in this scope. Keep the at-rest animation unchanged.');
+      }
       if (baseCSS) guidance.push('CSS changes marked "in scope" belong only in this scope.');
       if (breakpointCSS) guidance.push('Apply breakpoint CSS changes only when both this scope and the container width match.');
       if (baseCSS || breakpointCSS) guidance.push('Leave the at-rest rules unchanged.');
@@ -4374,13 +4385,16 @@
       guidance.join(' '),
       (meta.unresolved || []).some(isPlaceholderEntry) ?
         'For each locked placeholder in redesign.unresolved, keep the original element there.' : '',
-      'The original snapshot covers a single viewport of ' + meta.viewportWidth + 'px. Preserve responsive behaviour outside explicit overrides.',
-      limits && 'Snapshot limits: ' + limits,
-      (stack ? 'Project stack: ' + stack + '. ' : '') + diff.unchanged + ' unchanged. Positions are zero-based.'
+      'The original snapshot covers a single viewport of ' + meta.viewportWidth + 'px. Preserve responsive behaviour outside explicit overrides.'
     ];
+    // Count only the rules cited below.
+    var limitsIndex = lines.length;
+    lines.push((stack ? 'Project stack: ' + stack + '. ' : '') + diff.unchanged + ' unchanged. Positions are zero-based.');
     function quote(v) {
       if (typeof v === 'string' && v.length > 160) return JSON.stringify(v.slice(0, 157) + '…') + ' (full value in JSON)';
-      return JSON.stringify(v);
+      var json = JSON.stringify(v);
+      if (v && typeof v === 'object' && json.length > 160) return json.slice(0, 157) + '… (full value in JSON)';
+      return json;
     }
     if (breakpointCSS) {
       var width = meta.componentWidth || (doc.target && doc.target.width);
@@ -4405,7 +4419,9 @@
       var data = /^data:image\/(png|jpeg|gif|webp);base64,(.*)$/i.exec(value);
       if (ASSET_RE.test(value)) return quote(directory + value);
       if (!data) return quote(value);
-      var bytes = window.atob(data[2]).length;
+      var bytes;
+      try { bytes = window.atob(data[2]).length; }
+      catch (e) { return 'invalid inline ' + data[1].toUpperCase() + ' image'; }
       return 'inline ' + data[1].toUpperCase() + ' image (' +
         (bytes < 1024 ? bytes + ' bytes' : Math.round(bytes / 1024) + ' KB') + ')';
     }
@@ -4448,14 +4464,15 @@
       if (!line) return fallback;
       return line.length > 160 ? line.slice(0, 157) + '… (full reason in JSON)' : line;
     }
-    function sourceFor(id, property) {
-      var p = meta.provenance[id], ref = p.sources && p.sources[property];
+    function sourceFor(id, ref) {
+      var p = meta.provenance[id];
       if (ref === 'inline') return 'inline style';
       if (typeof ref !== 'number' || p.rules.indexOf(ref) < 0) {
         return 'unmapped: ' + reasonLine(ref, 'no verified winning declaration');
       }
       var rule = meta.rules[ref];
       if (!rule) throw new Error('Missing source rule for ' + id + '.');
+      if (!rule.line || !rule.source || rule.source === 'unmapped') unmapped.add(ref);
       return 'rule ' + quote(rule.selector) + (rule.conditions ? ' ' + quote(rule.conditions) : '') +
         (rule.line && rule.source && rule.source !== 'unmapped' ? ' @ ' + quote(rule.source + ':' + rule.line) :
           rule.source === 'unmapped: did not finish within 15s' ? ' ' + rule.source :
@@ -4471,6 +4488,7 @@
         var p = meta.provenance && meta.provenance[c.id];
         if (!p || !p.sources) return;
         (c.styles || []).forEach(function(s) {
+          if (p.scopeSources && p.scopeSources[s.property]) return;
           if (s.source === 'computed' && !s.overrideFrom && (!Object.prototype.hasOwnProperty.call(p.sources, s.property) ||
               p.sources[s.property] === 'no verified winning declaration')) missing.add(s);
         });
@@ -4496,25 +4514,39 @@
           parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + newStyle(c.id, s.new));
           return;
         }
-        var source = sourceFor(c.id, s.property);
+        var p = meta.provenance[c.id], extra = '';
+        if (scoped && subject && subject.id === c.id) {
+          var hit = p.scopeUncertainty || (p.scopeSources && p.scopeSources[s.property]);
+          if (typeof hit === 'string') extra = ' (' + scope + ' source uncertain: ' + reasonLine(hit, 'incomplete cascade') + ')';
+          else if (hit) extra = ' (existing ' + scope + ' rule sets ' + quote(hit.value) + ': ' + sourceFor(c.id, hit.rule) + ')';
+        }
         var origin = s.source, noDeclaration = missing.has(s);
         if (origin === 'computed') {
           origin = 'computed at capture';
           if (noDeclaration) origin += missing.size > 1 ? '*' : '; ' + absent;
         }
-        parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + delta(s, false, origin, c.id) +
-          (noDeclaration ? '' : (/^unmapped:/.test(source) ? ' (source ' : scoped ? ' (at rest: ' : ' (captured from ') + source + ')'));
+        var evidenceText = '';
+        if (!noDeclaration && (!s.breakpoint || s.effective)) {
+          var source = sourceFor(c.id, p.sources && p.sources[s.property]);
+          var prefix = /^unmapped:/.test(source) ? 'source ' : scoped ? 'at rest: ' :
+            s.breakpoint ? 'base value from ' : 'captured from ';
+          evidenceText = ' (' + prefix + source + ')';
+        }
+        parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + delta(s, false, origin, c.id) + evidenceText + extra);
       });
       Object.keys(c).forEach(function(k) {
         if (k === 'moved' || !c[k] || c[k].old === undefined) return;
         var format = k === 'asset' ? assetValue : quote;
-        parts.push(k + ' ' + (c.added ? format(c[k].new) : delta(c[k], k === 'asset')));
+        parts.push((k === 'alt' ? 'alt text' : k) + ' ' + (c.added ? format(c[k].new) : delta(c[k], k === 'asset')));
       });
       var line = '- ' + c.id + ' | ' + original + ' | ' + parts.join(', ');
       lines.push(line);
       sizes.push({ id: c.id, selector: c.added ? 'new node' : meta.provenance[c.id].selector, line: line });
     });
+    if (unmapped.size) limits += (limits ? ' ' : '') + 'Unmapped rules: ' + unmapped.size + '.';
+    if (limits) lines.splice(limitsIndex, 0, 'Snapshot limits: ' + limits);
     var message = lines.filter(Boolean).join('\n');
+    if (note) message += '\nDesigner’s note: ' + JSON.stringify(note);
     var bytes = new Blob([message]).size;
     if (bytes > 65536) {
       sizes.forEach(function(item) { item.bytes = new Blob([item.line]).size; });
@@ -4522,19 +4554,19 @@
       throw new Error('The redesign message is ' + bytes + ' bytes. Limit: 65,536 bytes. Largest changes: ' +
         sizes.slice(0, 3).map(function(item) {
           return item.id + ' ' + quote(item.selector) + ' (' + (item.bytes / 1024).toFixed(2) + ' KB)';
-        }).join(', ') + '. Send a smaller redesign.');
+        }).join(', ') + (note ? '. Shorten the note or send a smaller redesign.' : '. Send a smaller redesign.'));
     }
     return message;
   }
 
   // buildRequest is the text Send to AI puts in the panel: what to build,
   // from which files, with what, and the layout in words.
-  function buildRequest(doc, files, stack) {
+  function buildRequest(doc, files, stack, note) {
     var pick = function(re) { return files.filter(function(f) { return re.test(f); })[0]; };
     var json = pick(/\.json$/), html = pick(/\.html$/), png = pick(/\.png$/);
     if (doc.redesign) {
       if (!html || !json) throw new Error('The redesign needs both the saved HTML and board JSON.');
-      return redesignRequest(normalize(doc), html, json, stack);
+      return redesignRequest(normalize(doc), html, json, stack, note);
     }
     return 'Build the ' + (doc.fidelity === 'hifi' ? 'design' : 'wireframe') + ' "' + doc.name + '" from ' + html +
       ' (source ' + json + (png ? ', preview image ' + png : '') + ').\n' +
@@ -4659,7 +4691,7 @@
 
   var api = {
     // model
-    snapshot: { tokenName: tokenName, tokenValue: tokenValue, tokenRef: tokenRef,
+    snapshot: { styleKeys: Object.keys(STYLE_PROPS), tokenName: tokenName, tokenValue: tokenValue, tokenRef: tokenRef,
       inherited: INHERITED, tag: SEMANTIC, attrs: semanticAttrs, image: snapshotImage, maxText: MAX_TEXT,
       maxNodes: MAX_NODES, maxDepth: MAX_DEPTH },
     create: create, normalize: normalize, validate: validate, sanitizeStyle: sanitizeStyle, frameError: frameError,

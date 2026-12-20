@@ -91,7 +91,7 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
     });
   }
 
-  function annotate(ch, el, changes) {
+  function annotate(ch, el) {
     delete ch.widths;
     delete ch.overriddenAt;
     delete ch.hiddenBase;
@@ -110,10 +110,7 @@ window.__devtool_style_editor_ext_register('widths', function(host) {
           ch.renderedAt += ' from ' + r.source;
         }
         if (r.uncertain || !r.winner || !r.winner.media || (ch.rule && (!r.base || r.base.rule !== ch.rule))) return;
-        // Only an edit to this winner on this element covers this range.
-        if (changes && changes.some(function(other) {
-          return other.property === ch.property && other.scope === r.source && other.kind !== 'revert';
-        })) return;
+        // Editing the winner still leaves the base hidden in this range.
         var prev = overrides[overrides.length - 1];
         if (prev && prev.hi + 1 === r.lo && prev.source === r.source) prev.hi = r.hi;
         else overrides.push(r);

@@ -378,7 +378,9 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 		do(t, `q('[data-review-cancel]').click();`)
 		attach(t, `a.type === 'style-edit' && a.data.elements?.length === 2 && a.data.changes.some(c => c.widths)`, 1, &texts.Widths)
 		require.Contains(t, texts.Widths, "widths:")
-		require.Contains(t, texts.Widths, "hidden: base value overridden by unchanged rules")
+		require.Contains(t, texts.Widths, "hidden: base value overridden")
+		require.Contains(t, texts.Widths, "1024px and up by @media (min-width: 1024px)")
+		require.Contains(t, texts.Widths, "in addition to the base change above")
 	})
 	review("22-cascade-rules", "c3", func(t *testing.T) {
 		wait(t, `q('[data-cascade-button="padding"]')`)

@@ -16,9 +16,9 @@ style-edit: #button
   padding: 4px → remove the added declaration (base style) — revert the earlier change
     rule: remove the padding declaration you added for this element
   color: blue → remove the added declaration (:hover) — revert the earlier change
-    rule: remove the color declaration you added for this element (:hover)
+    rule: remove the color declaration you added for this element
   opacity: 0.5 → 1 (:focus) — revert the earlier change
-    rule: unverified (unreadable stylesheets: 1) (:focus)
+    rule: unverified (unreadable stylesheets: 1)
   margin: 12px → 6px (base style) — revert the earlier change
     rule: restore margin: 6px for this element
   padding: 24px (computed) → 32px (:hover)

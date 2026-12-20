@@ -81,6 +81,8 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
   function mount(slot, kit) {
     var adapter = new BoardAdapter(kit);
     ui.focus(slot);
+    adapter.panel = function() { return slot; };
+    adapter.placeMenu = function(anchor, menu) { host.placeMenu(anchor, menu, slot.closest('.insp')); };
     var controls = slot.querySelector('[data-node-properties]');
     var tools = slot.appendChild(document.createElement('details'));
     var title = tools.appendChild(document.createElement('summary'));
@@ -125,13 +127,20 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
       summary.style.cursor = 'pointer';
       sections[name].split(' ').forEach(function(prop) {
         var value = adapter.read(prop);
+        if (prop === 'border-color' && !value && !['top','right','bottom','left'].some(function(side) {
+          var prefix = 'border-' + side + '-';
+          return kit.computed && parseFloat(kit.computed.getPropertyValue(prefix + 'width')) > 0 &&
+            !/^(none|hidden)$/.test(kit.computed.getPropertyValue(prefix + 'style'));
+        })) return;
         var row = group.appendChild(document.createElement('label'));
         row.appendChild(ui.caption(prop));
         var placeholder = !value && kit.computed ? kit.computed.getPropertyValue(prop) : '';
         var resolved = adapter.resolved(value || placeholder);
         var field, input, anchor;
+        var length = /^(font-size|line-height|letter-spacing|(?:padding|margin)(?:-top|-right|-bottom|-left)?|(?:row-|column-)?gap|border-radius|(?:min-|max-)?(?:width|height))$/.test(prop);
+        var number = length && host.numericUnit(value || placeholder);
         function save(next, opts) {
-          if (!adapter.commit(prop, next, opts)) input.value = value;
+          if (!adapter.commit(prop, next, opts)) input.value = number && value ? number.num : value;
         }
         if (/color$/.test(prop)) {
           field = row.appendChild(host.colorPicker(value, save, {
@@ -151,6 +160,14 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
             host.shadowControl(prop, value, save, adapter));
           input = field.querySelector('input');
           adapter.pickers[prop] = { anchor: field.querySelector('button'), dependencies: [], open: field.openEditor };
+        } else if (number) {
+          var unit = number.unit || (prop === 'line-height' ? '' : 'px');
+          field = row.appendChild(host.numericSlider(prop, number.num, unit, save, adapter));
+          input = field.querySelector('input[type=text]');
+          if (!value) {
+            input.value = '';
+            placeholder = String(number.num);
+          }
         } else {
           field = row.appendChild(ui.field({ label: prop, text: true, value: value }));
           input = field.input;

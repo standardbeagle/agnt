@@ -494,10 +494,21 @@ it('lists an unedited padding once when copying, and edited sides on their own',
   expect(await list()).toEqual(['padding-top','padding-right','padding-bottom','padding-left']);
 });
 
-it('lists authored properties before computed defaults when copying', async () => {
+it('lists only authored and edited properties when copying', async () => {
   boot('opacity:0.5');
   (await t.se._loadExtension('clipboard')).choose();
   const boxes = [...find('[data-copy-sheet]').querySelectorAll('input')];
   expect(boxes[0].value).toBe('opacity');
-  expect(boxes.length).toBeGreaterThan(1);
+  expect(boxes).toHaveLength(1);
+});
+
+it.each(['block','flex','grid'])('filters copy choices for %s containers', async display => {
+  boot('display:'+display+';grid-template-columns:1fr;flex-direction:column;gap:5px');
+  t.se.editProperty('opacity','0.7');
+  (await t.se._loadExtension('clipboard')).choose();
+  const offered = p => !!find('[data-copy-sheet] input[value="'+p+'"]');
+  expect(offered('opacity')).toBe(true);
+  expect.soft(offered('gap')).toBe(display !== 'block');
+  expect.soft(offered('grid-template-columns')).toBe(display === 'grid');
+  expect(offered('flex-direction')).toBe(display === 'flex');
 });

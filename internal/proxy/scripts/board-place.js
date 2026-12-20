@@ -492,6 +492,9 @@
           failure = 'The board cannot occupy the original box in this layout.';
         }
         if (failure) { takeOut(); set('evicted'); return false; }
+        // Reserve the original box only for the placement check. The
+        // rendered component must push following content as it reflows.
+        host.style.removeProperty('height');
       }
       return true;
     }

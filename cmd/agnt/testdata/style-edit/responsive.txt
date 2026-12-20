@@ -20,15 +20,18 @@ style-edit: .card
   letter-spacing: 0px → 1px (base style)
     now: normal (computed)
     rule: .card in /styles.css sets letter-spacing: 0px
+  font-size: 18px → 21px (@media (min-width: 1024px))
+    applies: only @media (min-width: 1024px); write it in a @media (min-width: 1024px) rule for these 2 elements, in addition to the base change below
+    rule: .card in /styles.css (inside @media (min-width: 1024px)) sets font-size: 18px
   font-size: 16px → 17px (base style)
     now: 18px (computed) at 1440px from @media (min-width: 1024px)
-    hidden: base value overridden by unchanged rules — below 1024px by @media (width < 1024px), 1024px and up by @media (min-width: 1024px)
+    hidden: base value overridden below 1024px by @media (width < 1024px), 1024px and up by @media (min-width: 1024px)
     rule: .card in /styles.css sets font-size: 16px
     shared: that rule also styles 1 other element. Keep the base change limited to these 2 elements. It will stay hidden while the breakpoint rules win.
   padding: 8px → 12px (base style)
     rule: .card in /styles.css sets padding: 8px
   padding: 4px → 6px (@media (width < 640px))
-    applies: only @media (width < 640px); write it in a @media (width < 640px) rule for these 2 elements, leaving the base rule alone
+    applies: only @media (width < 640px); write it in a @media (width < 640px) rule for these 2 elements, in addition to the base change above
     widths: below 640px
     seen at: 500px in responsive mode
     rule: .card in /styles.css (inside @media (width < 640px)) sets padding: 4px

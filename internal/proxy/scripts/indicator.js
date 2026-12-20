@@ -4064,7 +4064,7 @@
         lines.push('    widths: ' + ch.widths);
       }
       if (ch.overriddenAt) {
-        var prefix = ch.hiddenBase ? '    hidden: base value overridden by unchanged rules — ' : '    overridden at: ';
+        var prefix = ch.hiddenBase ? '    hidden: base value overridden ' : '    overridden at: ';
         lines.push(prefix + ch.overriddenAt);
       }
       if (ch.seenAt > 0) lines.push('    seen at: ' + Math.round(ch.seenAt) + 'px in responsive mode');
@@ -4076,6 +4076,9 @@
     if (!api) return;
     var markup = api.formatMarkupLine(data.markup);
     if (markup) lines.push('  ' + markup);
+    else if (data.markup && data.markup.file && data.markup.file.reason === 'proxy has no project directory') {
+      lines.push('  markup: ' + data.markup.file.reason);
+    }
     if (includeTokens) {
       if (data.tokenLookupError) lines.push('  tokens: not checked — ' + data.tokenLookupError);
       api.formatTokenLines(data.tokens).forEach(function(line) { lines.push('  ' + line); });
@@ -4114,6 +4117,10 @@
     var n = d.elements && d.elements.length || 1;
     var subject = n > 1 ? 'these ' + n + ' elements' : 'this element';
     var seChanges = d.changes || [];
+    var baseChanges = Object.create(null);
+    seChanges.forEach(function(ch, i) {
+      if (ch.kind !== 'revert' && (!ch.scope || ch.scope === 'inline')) baseChanges[ch.property] = i;
+    });
     for (var sci = 0; sci < seChanges.length; sci++) {
       var sc = seChanges[sci];
       var scope = sc.scope || 'inline';
@@ -4142,11 +4149,10 @@
       }
       var mapping = sc.sourceMap;
       var classEdit = mapping && (mapping.kind === 'class-swap' || mapping.kind === 'class-add');
-      var revertScope = revert && scope !== 'inline' ? ' (' + scope + ')' : '';
       if (sc.kind === 'revert') {
         var guidance = revert.guidance;
         if (guidance) {
-          lines.push('    rule: ' + guidance + revertScope);
+          lines.push('    rule: ' + guidance);
           continue;
         }
       } else if (classEdit && scope !== 'inline') {
@@ -4160,7 +4166,10 @@
       } else if (scope.indexOf('@container ') === 0) {
         lines.push('    applies: only inside ' + scope + '; write it in a @container rule for ' + subject);
       } else if (scope !== 'inline' && String(sc.property || '').indexOf('--') !== 0) {
-        lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for ' + subject + ', leaving the base rule alone');
+        var baseIndex = baseChanges[sc.property];
+        var instruction = baseIndex == null ? 'leaving the base rule alone' :
+          'in addition to the base change ' + (baseIndex < sci ? 'above' : 'below');
+        lines.push('    applies: only ' + scope + '; write it in a ' + scope + ' rule for ' + subject + ', ' + instruction);
       }
       appendChangeNotes(lines, sc);
       widths(sc);
@@ -4176,10 +4185,10 @@
           (src.via ? ' (' + sc.property + ' is set through the ' + src.via + ' shorthand)' : ''));
       } else if (src && src.unreadable > 0) {
         var hrefs = src.unreadableHrefs || [];
-        hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)' + revertScope); });
-        if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')' + revertScope);
+        hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)'); });
+        if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')');
       } else if (!sourceAction) {
-        lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject + revertScope);
+        lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
       }
       if (mapping && !(src && src.none && !src.selector && !src.unreadable &&
           mapping.kind === 'unmapped' && mapping.reason === 'no generated utility sets ' + sc.property + ': ' + sc.current)) {

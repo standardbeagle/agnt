@@ -43,14 +43,21 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     var bar = ui.popover(pop, 'Copy styles', close);
     var body = ui.body(pop), props = Object.create(null), checked = [];
     host.copiedChanges().forEach(function(c) { props[c.property] = c; });
-    ['[data-property-row]:not([data-default-property])', '[data-property-row][data-default-property]'].forEach(function(selector) {
-      Array.prototype.forEach.call(panel.querySelectorAll(selector), function(row) {
-        var p = row.dataset.propertyRow;
-        if (p && !props[p]) props[p] = null;
-      });
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-property-row]:not([data-default-property])'), function(row) {
+      var p = row.dataset.propertyRow;
+      if (!p || props[p]) return;
+      props[p] = null;
+      // An edited side replaces just its part of an authored shorthand.
+      var parts = host.longhands[p];
+      if (parts && parts.some(function(k) { return props[k]; })) {
+        parts.forEach(function(k) { if (!props[k]) props[k] = null; });
+      }
     });
+    var display = host.rowStyle(el).display;
     var values = Object.create(null);
     Object.keys(props).forEach(function(p) {
+      if (containerProblem(p, display)) return;
+      if (/^(align-content|place-content|place-items|justify-items)$/.test(p) && !/(flex|grid)$/.test(display)) return;
       values[p] = props[p] ? props[p].current : host.readValue(el, p);
     });
     // One choice per value: a short shorthand stands for its longhands,
@@ -116,6 +123,14 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     return '';
   }
 
+  function containerProblem(p, display) {
+    if (/^grid($|-template|-auto-)/.test(p)) return /grid$/.test(display) ? '' : 'requires a grid';
+    if (/^flex-(direction|wrap|flow)$/.test(p)) return /flex$/.test(display) ? '' : 'requires a flex container';
+    if (/^(gap|row-gap|column-gap|align-items|justify-content)$/.test(p))
+      return /(flex|grid)$/.test(display) ? '' : 'requires a flex or grid container';
+    return '';
+  }
+
   function applicability(el, p, cs, scope) {
     if (p === 'display' || p.indexOf('--') === 0) return '';
     if (/^(none|contents)$/.test(cs.display)) return 'no HTML box';
@@ -124,13 +139,11 @@ window.__devtool_style_editor_ext_register('clipboard', function(host) {
     var container = host.scopeState(scope).indexOf('::') === 0 ? el : el.parentElement;
     var parent = container && getComputedStyle(container).display || '';
     var item = !/^(absolute|fixed)$/.test(cs.position);
-    if (/^grid($|-template|-auto-)/.test(p)) return /grid$/.test(cs.display) ? '' : 'requires a grid';
+    var problem = containerProblem(p, cs.display);
+    if (problem) return problem;
     if (/^grid-(area|column|row)($|-)/.test(p)) return item && /grid$/.test(parent) ? '' : 'target is not a grid item';
-    if (/^flex-(direction|wrap|flow)$/.test(p)) return /flex$/.test(cs.display) ? '' : 'requires a flex container';
     if (/^flex($|-(grow|shrink|basis)$)/.test(p)) return item && /flex$/.test(parent) ? '' : 'requires a flex item';
     if (/^(order|align-self)$/.test(p)) return item && /(flex|grid)$/.test(parent) ? '' : 'requires a flex or grid item';
-    if (/^(gap|row-gap|column-gap|align-items|justify-content)$/.test(p))
-      return /(flex|grid)$/.test(cs.display) ? '' : 'requires a flex or grid container';
     if (/^(top|right|bottom|left|inset.*)$/.test(p)) return /^(absolute|fixed|relative|sticky)$/.test(cs.position) ? '' : 'requires positioning';
     if (/^((min-|max-)?(width|height)|transform|text-align)$/.test(p) && cs.display === 'inline')
       return 'requires a block or atomic box';

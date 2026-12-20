@@ -139,7 +139,7 @@ func TestE2E_RedesignBoardTools(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			ctx := startInspectFixture(t, 1440, 900, `<!doctype html>
-<style>article{display:grid;width:300px;grid-template-columns:100px 100px 100px;grid-template-rows:100px;margin:180px auto}
+<style>article{display:grid;width:300px;grid-template-columns:100px 200px;grid-template-rows:100px 100px;margin:180px auto}
 article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);background:orange}</style>
 <main><article id="card"><div>First</div></article></main>`, "card")
 			s := inspectScenario{t, ctx}
@@ -172,7 +172,7 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 				  return cw.getComputedStyle(item).animationName==='agb-s2-appear' &&
 				    item.getAnimations().some(a=>a.effect.getKeyframes()[0].opacity==='0.25');`)
 			} else {
-				handle, dx := "[data-grid-place-handle=right]", 95.0
+				handle, dx := "[data-grid-place-handle=right]", 195.0
 				if tool == "clip-path" {
 					handle, dx = "[data-clip-handle=Centre]", 10
 				}
@@ -213,6 +213,8 @@ article div{grid-column:1 / 2;grid-row:1 / 2;clip-path:circle(40% at 50% 50%);ba
 					s.check(`const grid=canvas().querySelector('article').getBoundingClientRect();
 					  const frame=canvas().querySelector('.frame').getBoundingClientRect();
 					  const tags=[...canvas().querySelectorAll('[data-grid-place-line]')].filter(n=>n.offsetWidth);
+					  const ends=tags.filter(n=>n.textContent==='3');
+					  if (ends.length!==1 || ends[0].dataset.gridPlaceLine!=='grid-column') return false;
 					  const boxes=tags.map(n=>n.getBoundingClientRect());
 					  const grips=[...canvas().querySelectorAll('[data-grid-place-handle]:not([data-grid-place-handle=body])')].map(n=>n.getBoundingClientRect());
 					  return new Set(tags.map(n=>n.dataset.gridPlaceLine)).size===2 && tags.every((n,i)=>{

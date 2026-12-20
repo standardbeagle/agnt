@@ -1158,7 +1158,7 @@ it('explains a closed pixel interval in the scope sheet', () => {
   expect(t.panel().textContent).toContain('Only from 768px to 1023px');
 });
 
-it('reports only winning ranges left unchanged for this property', async () => {
+it('reports every winning range even when the same block edits it', async () => {
   const t = bootRuntime(MAIN_HTML.replace('</style>', '.card{font-size:16px} @media (width < 640px){.card{font-size:14px}} @media (min-width: 640px){.card{font-size:18px}}</style>'));
   t.win.eval(shipped('style-editor-ext-widths.js'));
   await t.se._loadExtension('widths');
@@ -1175,8 +1175,9 @@ it('reports only winning ranges left unchanged for this property', async () => {
   panel.querySelector('#__devtool-style-attach-btn').click();
   expect(panel.querySelector('[data-review-status=hidden]').closest('[data-review-row]').textContent).toContain('font-size');
   panel.querySelector('[data-review-cancel]').click();
-  expect(base().overriddenAt).toBe('640px and up by @media (min-width: 640px)');
+  const ranges = 'below 640px by @media (width < 640px), 640px and up by @media (min-width: 640px)';
+  expect(base().overriddenAt).toBe(ranges);
   t.se.editProperty('font-size','19px');
-  expect(base().hiddenBase).toBeUndefined();
-  expect(base().overriddenAt).toBeUndefined();
+  expect(base().hiddenBase).toBe(true);
+  expect(base().overriddenAt).toBe(ranges);
 });

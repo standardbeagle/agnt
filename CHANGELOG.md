@@ -14,6 +14,17 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **On-page Redesign follows the component height.** Small headings keep
+  their size and edits move the content below. Properties shares Inspect’s
+  numeric controls, shows transparency and hides single-row Layers. Grid
+  numbers leave the last corner to the column.
+- **Redesign sends clearer changes.** Styled inline moves, alt text,
+  scoped animation and existing state rules survive handoff. Breakpoint
+  edits identify the base value. The message limit includes the note.
+- **Inspect keeps base and breakpoint edits together.** The message lists
+  all winning ranges and avoids repeated revert scopes. Copy styles omits
+  defaults and inapplicable container settings. The panel uses available
+  space above or below wide selections.
 - **Freeing a port stops only what holds the port.** On Linux, stopping a
   program that was slow to exit also force-killed every other process in its
   process group, such as the script or tool that had started it.

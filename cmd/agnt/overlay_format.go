@@ -1446,7 +1446,7 @@ func widthLines() func(styleChange) string {
 		}
 		if ch.OverriddenAt != "" {
 			if ch.HiddenBase {
-				lines += "    hidden: base value overridden by unchanged rules — " + ch.OverriddenAt + "\n"
+				lines += "    hidden: base value overridden " + ch.OverriddenAt + "\n"
 			} else {
 				lines += "    overridden at: " + ch.OverriddenAt + "\n"
 			}
@@ -1492,7 +1492,13 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 	}
 	writeProvenance(&b, att)
 	widths := widthLines()
-	for _, ch := range att.StyleChanges {
+	baseChanges := make(map[string]int)
+	for i, ch := range att.StyleChanges {
+		if ch.Kind != "revert" && (ch.Scope == "" || ch.Scope == "inline") {
+			baseChanges[ch.Property] = i
+		}
+	}
+	for i, ch := range att.StyleChanges {
 		scope := ch.Scope
 		if scope == "" {
 			scope = "inline"
@@ -1551,13 +1557,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		}
 		mapping := ch.SourceMap
 		classEdit := mapping != nil && (mapping.Kind == "class-swap" || mapping.Kind == "class-add")
-		revertScope := ""
 		if ch.Kind == "revert" {
-			if scope != "inline" {
-				revertScope = " (" + scope + ")"
-			}
 			if guidance != "" {
-				b.WriteString("    rule: " + guidance + revertScope + "\n")
+				b.WriteString("    rule: " + guidance + "\n")
 				continue
 			}
 		} else if classEdit && scope != "inline" {
@@ -1577,7 +1579,14 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 		} else if strings.HasPrefix(scope, "@container ") {
 			b.WriteString(fmt.Sprintf("    applies: only inside %s; write it in a @container rule for %s\n", scope, target))
 		} else if scope != "inline" && !strings.HasPrefix(ch.Property, "--") {
-			b.WriteString(fmt.Sprintf("    applies: only %s; write it in a %s rule for %s, leaving the base rule alone\n", scope, scope, target))
+			instruction := "leaving the base rule alone"
+			if index, ok := baseChanges[ch.Property]; ok {
+				instruction = "in addition to the base change above"
+				if index > i {
+					instruction = "in addition to the base change below"
+				}
+			}
+			fmt.Fprintf(&b, "    applies: only %s; write it in a %s rule for %s, %s\n", scope, scope, target, instruction)
 		}
 		appendChangeNotes(&b, ch)
 		b.WriteString(widths(ch))
@@ -1609,13 +1618,13 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			fmt.Fprintf(&b, "    %s: %s sets %s: %s%s%s\n", label, where, prop, src.Value, imp, via)
 		case src != nil && src.Unreadable > 0:
 			for _, href := range src.UnreadableHrefs {
-				fmt.Fprintf(&b, "    rule: %s — unverified (sheet not readable)%s\n", href, revertScope)
+				fmt.Fprintf(&b, "    rule: %s — unverified (sheet not readable)\n", href)
 			}
 			if len(src.UnreadableHrefs) == 0 {
-				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)%s\n", src.Unreadable, revertScope)
+				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)\n", src.Unreadable)
 			}
 		case !sourceAction:
-			b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + revertScope + "\n")
+			b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
 		}
 		if !(src != nil && src.None && src.Selector == "" && src.Unreadable == 0 &&
 			mapping != nil && mapping.Kind == "unmapped" && mapping.Reason == "no generated utility sets "+ch.Property+": "+ch.Current) {
@@ -1984,6 +1993,8 @@ func writeProvenance(b *strings.Builder, att attachmentInfo) {
 			b.WriteString("  markup: not found — invalid provenance record\n")
 		} else if line := formatMarkupLine(m); line != "" {
 			b.WriteString("  " + line + "\n")
+		} else if m.File != nil && m.File.Reason == "proxy has no project directory" {
+			b.WriteString("  markup: " + m.File.Reason + "\n")
 		}
 	}
 	if att.Type != "element" {

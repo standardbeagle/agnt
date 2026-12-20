@@ -435,6 +435,7 @@
   function extensionHost() {
     return {
       load: loadExtension,
+      numericSlider: NumericSlider, numericUnit: parseNumericUnit,
       colorPicker: ColorPicker, tokenSelect: tokenSelect, fontPicker: FontPicker, shadowControl: ShadowControl, fontStatus: fontStatus,
       bindExtension: function(name, adapter) { return extensionFactories[name](adapter); },
       info: function(message) { showNotice('info', 'Inspect', message); },
@@ -452,6 +453,7 @@
       scopedOid: scopedOid,
       wins: declarationWins, chooseWidth: chooseWidth,
       specificity: selectorSpecificity, declaration: readRuleDeclForProp,
+      ruleInScope: ruleInScope, selectorForScope: selectorForScope,
       widthRules: function(el, prop, entries, visit) {
         return findWinningRuleForElement(el, prop, '', false, entries, visit).unreadable;
       },
@@ -1798,6 +1800,10 @@
     if (!panel) return;
     var room = Math.max(0, panelBounds(parseFloat(panel.style.left) || 0).bottom - y);
     var cap = Math.max(Math.round(window.innerHeight * 0.7), sheetHeight || 0);
+    if (!sheetHeight && state.selectedElement) {
+      var r = state.selectedElement.getBoundingClientRect();
+      if (r.width > window.innerWidth * 0.7 && r.top - y >= 328) room = Math.min(room, r.top - y - 8);
+    }
     panel.style.maxHeight = Math.min(cap, room) + 'px';
   }
 
@@ -1913,6 +1919,12 @@
         best = next;
       }
     });
+    if (best.area && r.width > window.innerWidth * 0.7) {
+      var bounds = panelBounds(pos.x);
+      var below = Math.max(bounds.top, r.bottom + 8);
+      if (bounds.bottom - below >= 320) return clampPosition(pos.x, below);
+      if (r.top - 8 - bounds.top >= 320) return clampPosition(pos.x, bounds.top);
+    }
     return pos;
   }
 
@@ -10746,7 +10758,7 @@
       parsed = { r: 0, g: 0, b: 0, a: 1 };
     }
 
-    var hasAlpha = (format === 'rgba' || format === 'hsla' || format === 'hex8');
+    var hasAlpha = (!board || !!original) && (format === 'rgba' || format === 'hsla' || format === 'hex8');
     var debounceTimer = null;
 
     function debouncedOnChange(newRgba) {
@@ -10814,7 +10826,12 @@
       'flex-shrink: 0',
       'box-sizing: border-box'
     ].join(';');
-    mainRow.appendChild(colorInput);
+    if (board && parsed.a < 1) {
+      // Keep the native picker clickable over the same checker as Inspect.
+      var swatch = mainRow.appendChild(ui.swatch(value, 22));
+      colorInput.style.cssText += ';position:absolute;inset:0;opacity:0';
+      swatch.appendChild(colorInput);
+    } else mainRow.appendChild(colorInput);
 
     // Hex text input
     var hexInput = document.createElement('input');
@@ -10864,7 +10881,7 @@
         'color: ' + TOKENS.colors.textMuted,
         'flex-shrink: 0'
       ].join(';');
-      opacityText.textContent = 'Opacity';
+      opacityText.textContent = board ? 'Alpha' : 'Opacity';
       opacityRow.appendChild(opacityText);
 
       opacitySlider = document.createElement('input');
@@ -10967,7 +10984,7 @@
         onChange(formatColor(parsed, format));
       };
       if (opacitySlider) {
-        opacitySlider.setAttribute('aria-label', board.property + ' opacity');
+        opacitySlider.setAttribute('aria-label', board.property + ' alpha');
         opacitySlider.onchange = function() {
           parsed.a = Number(opacitySlider.value);
           onChange(formatColor(parsed, format));
@@ -11369,23 +11386,35 @@
     };
   }
 
+  var BARE_NUMBER = /^-?(?:\d+\.?\d*|\.\d+)$/;
+
   // Keyboard stepping on number inputs: ArrowUp/ArrowDown step by input.step,
   // Shift+Arrow steps by 10x input.step, routed through the normal input path.
-  function attachNumberStepKeys(input) {
+  function attachNumberStepKeys(input, commit) {
+    var stepping = false;
     input.addEventListener('keydown', function(e) {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
+      if (commit && input.value && !BARE_NUMBER.test(input.value)) return;
+      stepping = true;
       var step = parseFloat(input.step);
       if (isNaN(step) || step <= 0) step = 1;
       var mult = e.shiftKey ? 10 : 1;
       var delta = (e.key === 'ArrowUp' ? 1 : -1) * step * mult;
-      var cur = parseFloat(input.value);
+      var cur = parseFloat(input.value || (commit && input.placeholder));
       if (isNaN(cur)) cur = 0;
       var next = cur + delta;
       var precision = step < 1 ? Math.ceil(-Math.log10(step)) : 0;
       next = parseFloat(next.toFixed(precision));
       input.value = String(next);
       input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // Programmatic stepping does not fire a native change event.
+    if (commit) input.addEventListener('keyup', function(e) {
+      if (stepping && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        stepping = false;
+        commit();
+      }
     });
   }
 
@@ -11633,7 +11662,7 @@
   // Returns a DOM element containing a synced range slider, number input,
   // and unit menu button.  onChange receives the formatted value+unit string
   // (e.g. "16px", "1.5rem", "0.8").
-  function NumericSlider(property, value, unit, onChange) {
+  function NumericSlider(property, value, unit, onChange, board) {
     var keyword = typeof value === 'string' && /^[a-z-]+$/i.test(value) ? value : '';
     var numValue = parseFloat(value) || 0;
 
@@ -11656,6 +11685,12 @@
 
     var gesture;
     function endGesture() {
+      if (board) {
+        var raw = numberInput.value.trim();
+        // A typed expression or explicit unit replaces the whole value.
+        onChange(BARE_NUMBER.test(raw) ? raw + currentUnit : raw);
+        return;
+      }
       if (gesture && gesture.frame) {
         restoreFrameGesture();
         if (state.frameClient === gesture.frame && gesture.scope === editScopeLabel() &&
@@ -11664,6 +11699,7 @@
       gesture = null;
     }
     function numericInput() {
+      if (board) return board.preview(property, String(numValue) + currentUnit);
       var fc = state.frameClient;
       if (!fc || !fc.elements || (fc.elements.length === 1 && !fc.selector)) {
         debouncedOnChange();
@@ -11704,10 +11740,11 @@
     // Hidden with visibility so it keeps its space: a slider that appeared
     // on hover pushed the number and unit button 130px right, out from
     // under the pointer.
-    var alwaysShowSlider = !!ALWAYS_SLIDER_PROPERTIES[property];
+    var alwaysShowSlider = !!board || !!ALWAYS_SLIDER_PROPERTIES[property];
     var slider = document.createElement('input');
     slider.type = 'range';
     slider.setAttribute('data-numeric-slider', '1');
+    if (board) slider.setAttribute('aria-label', 'Adjust ' + property);
     if (alwaysShowSlider) slider.setAttribute('data-slider-always', '1');
     slider.min = String(range.min);
     slider.max = String(range.max);
@@ -11726,7 +11763,8 @@
 
     // Number input (sized dynamically from 5ch to 10ch)
     var numberInput = document.createElement('input');
-    numberInput.type = 'number';
+    numberInput.type = board ? 'text' : 'number';
+    if (board) numberInput.setAttribute('aria-label', property);
     numberInput.min = String(range.min);
     numberInput.max = String(range.max);
     numberInput.step = String(range.step);
@@ -11762,7 +11800,7 @@
     numberInput.addEventListener('blur', function() {
       numberInput.style.borderColor = TOKENS.colors.border;
     });
-    attachNumberStepKeys(numberInput);
+    attachNumberStepKeys(numberInput, board && endGesture);
     container.appendChild(numberInput);
 
     // Unit menu button + hidden backing select (hidden for unitless properties)
@@ -11771,7 +11809,8 @@
 
     function applyUnitChange(newUnit) {
       if (!newUnit || slider.disabled) return;
-      numValue = convertUnit(numValue, currentUnit, newUnit, property);
+      numValue = convertUnit(numValue, currentUnit, newUnit, property, board);
+      if (board) return onChange(String(numValue) + newUnit);
       currentUnit = newUnit;
       if (unitSelect) unitSelect.value = currentUnit;
       if (unitBtn) unitBtn.textContent = currentUnit + ' \u25be';
@@ -11798,7 +11837,7 @@
       }
       container.appendChild(unitSelect);
 
-      unitBtn = unitButton(container, units, currentUnit, applyUnitChange);
+      unitBtn = unitButton(container, units, currentUnit, applyUnitChange, board);
     }
 
     // Sync controls from current numValue
@@ -11834,6 +11873,7 @@
     // Number input
     numberInput.addEventListener('input', function() {
       sizeNumberInput();
+      if (board && !BARE_NUMBER.test(numberInput.value)) return board.restore();
       var parsed = parseFloat(numberInput.value);
       if (!isNaN(parsed)) {
         slider.disabled = false;
@@ -21841,7 +21881,7 @@
             source.value !== (ch.rendered || ch.original)) {
           ch.renderedAt = ((saved && saved.capturedWidth) || ch.seenAt || window.innerWidth) + 'px';
         }
-        if (api) api.annotate(ch, ledger.element, ledger.changes);
+        if (api) api.annotate(ch, ledger.element);
       });
     });
     if (!api) return;

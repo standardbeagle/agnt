@@ -61,7 +61,7 @@
         (c.added ? s.new : pair(s)));
     });
     if (c.asset) parts.push(!c.asset.old ? 'Image added' : !c.asset.new ? 'Image removed' : 'Image replaced');
-    var names = { content:'Text', text:'Text', attrs:'Attributes', richClass:'Class', href:'Link',
+    var names = { content:'Text', text:'Text', alt:'Alt text', attrs:'Attributes', richClass:'Class', href:'Link',
       html:'HTML', overrides:'Text overrides', boxed:'Box', kind:'Type' };
     Object.keys(c).forEach(function(k) {
       var p = c[k];
@@ -245,8 +245,10 @@
       var details = el('div', { class:'details' });
       var notes = el('div', { class:'notes' }), messages = Object.create(null);
       if (meta.inspectScope && !/^(inline|base|base style)$/i.test(meta.inspectScope) &&
-          changes.some(function(c) { return c.styles; })) {
-        details.appendChild(el('div', { text:'Styles apply only in ' + meta.inspectScope + '. Before shows the at-rest design.' }));
+          changes.some(function(c) { return c.styles || c.keyframes; })) {
+        var rest = changes.some(function(c) { return c.keyframes; }) ?
+          'Keep the at-rest animation unchanged.' : 'Before shows the at-rest design.';
+        details.appendChild(el('div', { text:'Styles apply only in ' + meta.inspectScope + '. ' + rest }));
       }
       var list = details.appendChild(el('ul'));
       function warn(message) {
