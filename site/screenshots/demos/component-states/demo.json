@@ -11,11 +11,11 @@
   "env": {
     "PROXY_ID": "kiln",
     "PROXY_URL": "http://127.0.0.1:18231/",
-    "UPSTREAM_PORT": 8094
+    "UPSTREAM_PORT": 8394
   },
   "setup": {
     "upstream": "./upstream.mjs",
-    "waitFor": "http://127.0.0.1:8094/",
+    "waitFor": "http://127.0.0.1:8394/",
     "agntConfig": true,
     "reconcileMs": 60000
   },

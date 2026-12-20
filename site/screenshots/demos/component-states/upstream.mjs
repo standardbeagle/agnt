@@ -62,7 +62,7 @@ export function bundle() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!process.env.KEEP_WORK) resetSources();
-  const PORT = Number(process.env.PORT) || 8094;
+  const PORT = Number(process.env.PORT) || 8394;
   http.createServer((req, res) => {
     const {pathname} = new URL(req.url, 'http://x');
     const send = (type, body) => { res.writeHead(200, {'Content-Type': type, 'Cache-Control': 'no-store'}); res.end(body); };
