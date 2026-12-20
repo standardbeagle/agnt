@@ -226,12 +226,18 @@ func compareSpecificity(a, b css.Specificity) int {
 	return cmp.Or(cmp.Compare(a.A, b.A), cmp.Compare(a.B, b.B), cmp.Compare(a.C, b.C))
 }
 
-func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evidence, shot []byte) {
-	if len(s.assignment) == 0 || *a.remaining == 0 {
+// experiments removes the witness rule's declarations one at a time. The
+// crawl and family budgets are spent in plan order at commit, so record
+// every declaration that reaches the budget check, in order, and run each
+// one the budgets could still fund from what this job can see.
+func (j *stateJob) experiments(p *renderPage, s renderState, e *designlib.Evidence, shot []byte) {
+	if len(s.assignment) == 0 || j.budget == 0 {
 		return
 	}
-	f := a.family
-	checks := f.coverage.Checks
+	t := &j.trial
+	t.entered = true
+	f := j.audit.family
+	ran := 0
 	var groups map[string][]*css.RuleMatch
 	var inline *css.Style
 	var layers *css.LayerData
@@ -240,12 +246,12 @@ func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evi
 		if e.Example != f.examples[r.example].example || !slices.Equal(e.Assignment, assignmentOf(w.All)) {
 			continue
 		}
-		i := a.find(e.Example, assignmentOf(w.All[:len(w.All)-1]))
+		i := j.find(assignmentOf(w.All[:len(w.All)-1]))
 		proof := r.proof()
 		if e.Witness != nil && e.Witness.SameSelector(proof) && e.CanonicalWitness != nil {
 			proof = *e.CanonicalWitness
 		}
-		if i < 0 || a.records[i].Render != "pure" || !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) || slices.ContainsFunc(a.records[i].MatchedRules, proof.SameSelector) {
+		if i == nil || i.record.Render != "pure" || !slices.ContainsFunc(e.MatchedRules, proof.SameSelector) || slices.ContainsFunc(i.record.MatchedRules, proof.SameSelector) {
 			continue
 		}
 		if groups == nil {
@@ -253,7 +259,7 @@ func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evi
 			style, _, rules, pseudos, _, _, _, _, _, _, _, _, _, _, err := css.GetMatchedStylesForNode(p.node).Do(op.ctx)
 			done()
 			if err != nil {
-				checks.RemovalSkipped++
+				t.skipped++
 				return
 			}
 			inline = style
@@ -292,48 +298,70 @@ func (a *familyAudit) experiments(p *renderPage, s renderState, e *designlib.Evi
 			owner = rule
 		}
 		if owner == nil {
-			checks.RemovalSkipped++
+			t.skipped++
 			continue
 		}
-		same := a.equal[[2]int{i, len(a.records)}] && maps.Equal(a.records[i].Longhands, e.Longhands)
+		same := j.equal[i.index] && maps.Equal(i.record.Longhands, e.Longhands)
 		for _, prop := range owner.Style.CSSProperties {
-			if a.check != nil && !a.check.removals[r.label][prop.Text] {
+			if j.audit.check != nil && !j.audit.check.removals[r.label][prop.Text] {
 				continue
 			}
-			if prop.Range == nil || prop.Disabled || prop.Implicit || !same && !partialEffect(prop, a.records[i].Longhands, e.Longhands) {
+			if prop.Range == nil || prop.Disabled || prop.Implicit || !same && !partialEffect(prop, i.record.Longhands, e.Longhands) {
 				continue
 			}
-			if p.retired || *a.remaining <= 0 || f.used+checks.Removals >= designlib.MaxFamilyEvidence || len(prop.Text) > 1024 || len(prop.Name) > 200 {
-				checks.RemovalSkipped++
+			// The budgets at commit are at most these job-local bounds.
+			if p.retired || ran >= j.budget || f.used+ran >= designlib.MaxFamilyEvidence || len(prop.Text) > 1024 || len(prop.Name) > 200 {
+				t.tries = append(t.tries, removalTry{})
 				continue
 			}
 			s.removal = prepareRemoval(owner.Style, prop)
 			if s.removal == nil {
-				checks.RemovalSkipped++
+				t.tries = append(t.tries, removalTry{})
 				continue
 			}
-			checks.Removals++
-			*a.remaining--
+			ran++
 			result := designlib.Evidence{Env: e.Env, Assignment: e.Assignment}
+			j.styleTry = len(t.tries)
 			png := p.capture(s, &result)
+			j.styleTry = -1
 			competitors, winner := cascade(matches, style, layers, owner, prop)
-			removal := designlib.Removal{Winner: winner, Rule: r.label, Property: designlib.StateText(prop.Name, 200), Declaration: designlib.StateText(prop.Text, 1024), Render: result.Render, AlsoSetBy: competitors}
+			try := removalTry{ran: true, removal: designlib.Removal{Winner: winner, Rule: r.label, Property: designlib.StateText(prop.Name, 200), Declaration: designlib.StateText(prop.Text, 1024), Render: result.Render, AlsoSetBy: competitors}}
 			if result.Render != "pure" {
-				checks.RemovalFailed++
+				try.failed = true
 			} else if result.PadRect == e.PadRect && maps.Equal(e.Longhands, result.Longhands) {
 				differs, err := designlib.PixelsDiffer(shot, png, 8)
 				if err != nil {
-					removal.Render = "not_rendered: pixel comparison failed"
-					checks.RemovalFailed++
+					try.removal.Render = "not_rendered: pixel comparison failed"
+					try.failed = true
 				} else {
-					removal.Unchanged = !differs
+					try.removal.Unchanged = !differs
 				}
 			}
-			e.Measurement.Removals = append(e.Measurement.Removals, removal)
-			if !e.FitsStorage() {
-				e.Measurement.Removals = e.Measurement.Removals[:len(e.Measurement.Removals)-1]
-				checks.RemovalSkipped++
-			}
+			t.tries = append(t.tries, try)
 		}
 	}
+}
+
+// removalTrial is one state's declaration removals before the budgets.
+type removalTrial struct {
+	entered bool // experiments ran past its entry checks
+	skipped int  // skips not tied to one declaration
+	tries   []removalTry
+}
+
+// removalTry is one declaration that reached the budget check. A try that
+// did not run was skipped for a reason other than the commit's budgets.
+type removalTry struct {
+	removal     designlib.Removal
+	ran, failed bool
+}
+
+// keepRemoval appends r to e unless e would no longer fit storage.
+func keepRemoval(e *designlib.Evidence, r designlib.Removal) bool {
+	e.Measurement.Removals = append(e.Measurement.Removals, r)
+	if !e.FitsStorage() {
+		e.Measurement.Removals = e.Measurement.Removals[:len(e.Measurement.Removals)-1]
+		return false
+	}
+	return true
 }

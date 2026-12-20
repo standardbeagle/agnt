@@ -132,6 +132,7 @@ type designQuery struct {
 	Severity    string `json:"severity"`
 	recheck     bool
 	check       *designRecheck
+	workers     int      // render contexts at once, for tests; 0 is renderWorkers()
 	EvidenceIDs []string `json:"evidence_ids"`
 	Finding     any      `json:"finding"`
 	Status      string   `json:"status"`
@@ -712,7 +713,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	defer os.RemoveAll(profile)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	v = &designVisitor{base: base, project: project, store: st, shots: shots, state: c}
+	v = &designVisitor{base: base, project: project, store: st, shots: shots, state: c, workers: q.workers}
 	if q.check != nil {
 		// Re-extract only the requested routes. Never publish the temporary
 		// inventory over the last page crawl, even on cancellation.
@@ -823,6 +824,7 @@ type designVisitor struct {
 	sess             *chromedp.AutomationSession
 	base             string
 	project          string            // root for resolving source map names
+	styleMu          sync.RWMutex      // guards styleTexts and styleTextBytes
 	styleTexts       map[string]string // <style> elements with a source map, by content
 	styleTextBytes   int
 	store            *designlib.Store
@@ -843,6 +845,10 @@ type designVisitor struct {
 	mu               sync.Mutex
 	blocked          []string // requests the guard refused
 	blockedDocuments int
+	// workers bounds the render contexts open at once. 0 is renderWorkers().
+	workers int
+	// progress, when set, hears each state renderPlan commits, in order.
+	progress func(done, planned int)
 }
 
 // shotsMissing counts variants left without a screenshot that still have

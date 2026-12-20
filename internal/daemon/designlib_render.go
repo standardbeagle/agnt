@@ -61,7 +61,26 @@ type stateRenderer struct {
 	// Production never applies two witnesses in one context: a timer can
 	// leave residue after a clean reset and a quiet observation window.
 	reuse bool
-	audit *familyAudit
+	// job holds one plan state's comparisons and job-local results. Nil
+	// for a bare bundle render.
+	job *stateJob
+	// renderOne renders one plan state. Nil is renderJob; tests fake it.
+	renderOne func(context.Context, *stateJob)
+}
+
+func (r *stateRenderer) note(path string, err error) {
+	if r.job != nil {
+		r.job.notes = append(r.job.notes, stateNoteEntry{path, err})
+		return
+	}
+	r.visitor.stateNote(path, err)
+}
+
+func (r *stateRenderer) keepStyle() func(string) (string, bool) {
+	if r.job != nil {
+		return r.job.keepStyle(r.visitor)
+	}
+	return r.visitor.keepStyleText
 }
 
 func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
@@ -79,14 +98,9 @@ func (v *designVisitor) renderPlan(ctx context.Context, guard *crawlGuard, plann
 	defer v.store.ReconcileShots()
 	graph := designlib.NewStateGraph()
 	r := stateRenderer{visitor: v, guard: guard}
-	audits := []*familyAudit{}
-	for _, family := range planner.families {
-		audit := &familyAudit{family: family, check: check, remaining: &remaining, equal: map[[2]int]bool{}}
-		r.audit = audit
-		if err := audit.run(ctx, &r, graph); err != nil {
-			return err
-		}
-		audits = append(audits, audit)
+	audits, err := r.renderAll(ctx, planner.families, &remaining, check, graph)
+	if err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -317,7 +331,7 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 		route:     r.visitor.settledRoutes[b.path],
 		env:       designlib.Environment{ViewportW: designViewportW},
 		guard:     r.guard,
-		keepStyle: r.visitor.keepStyleText,
+		keepStyle: r.keepStyle(),
 		close: func() {
 			closeTab()
 			dispose()
@@ -928,8 +942,25 @@ func renderSetupReason(ctx context.Context, err error) string {
 	}
 }
 
+// renderBundle renders b's states and finishes them in order.
 func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.Evidence {
 	var out []designlib.Evidence
+	for _, s := range r.render(ctx, b) {
+		out = append(out, r.finish(s))
+	}
+	return out
+}
+
+// renderedState is one state as its context left it: before declaration
+// removals are budgeted, before wire limits and with its shot not stored.
+type renderedState struct {
+	evidence    designlib.Evidence
+	shot        []byte
+	baseDiffers bool
+}
+
+func (r *stateRenderer) render(ctx context.Context, b Bundle) []renderedState {
+	var out []renderedState
 	var p *renderPage
 	if r.base.evidence.Example != b.example || len(b.states) > 0 && len(b.states[0].assignment) == 0 {
 		r.base = renderSample{}
@@ -963,7 +994,7 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			}
 			if err != nil {
 				e.Render = "not_rendered: " + renderSetupReason(ctx, err)
-				r.visitor.stateNote(b.example.Route, fmt.Errorf("render setup: %w", err))
+				r.note(b.example.Route, fmt.Errorf("render setup: %w", err))
 			} else if !isBase {
 				var check designlib.Evidence
 				p.observe(renderState{}, &check, &r.base)
@@ -984,8 +1015,8 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 		var shot []byte
 		if e.Render == "" {
 			shot = p.capture(s, &e)
-			if r.audit != nil && e.Render == "pure" {
-				r.audit.inspect(p, s, &e, shot)
+			if r.job != nil && e.Render == "pure" {
+				r.job.inspect(p, s, &e, shot)
 			}
 			if isBase {
 				r.base = renderSample{evidence: p.baseRead, png: shot, background: p.background, sheetDigest: p.sheetDigest, baseDigest: p.baseDigest}
@@ -1000,34 +1031,49 @@ func (r *stateRenderer) renderBundle(ctx context.Context, b Bundle) []designlib.
 			p.close()
 			p = nil
 		}
-		if !isBase && (r.base.evidence.Render == "impure: base differs" || slices.Contains(r.base.evidence.Diagnostics, "impure: base differs")) {
-			finalizeEvidence(&e, "impure: base differs")
-		}
-		if r.visitor.shots && len(shot) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") {
-			// Pixel proof is already complete. As in no_shots mode,
-			// failure to retain a PNG does not invalidate computed styles.
-			if len(shot) > designlib.MaxShotBytes {
-				e.ShotUnavailable = "shot budget"
-			} else {
-				e.Shot = designlib.StateShotKey(shot)
-			}
-		}
-		finalizeEvidence(&e)
-		if e.Shot != "" && !e.FitsStorage() {
-			e.Shot = ""
-			e.ShotUnavailable = "shot storage failed"
-		}
-		if e.Shot != "" {
-			if err := r.visitor.store.PutShot(e.Shot, shot); err != nil {
-				why := "shot storage failed"
-				if errors.Is(err, designlib.ErrShotBudget) {
-					why = "shot budget"
-				}
-				e.Shot = ""
-				e.ShotUnavailable = why
-			}
-		}
-		out = append(out, e)
+		baseDiffers := !isBase && (r.base.evidence.Render == "impure: base differs" || slices.Contains(r.base.evidence.Diagnostics, "impure: base differs"))
+		out = append(out, renderedState{evidence: e, shot: shot, baseDiffers: baseDiffers})
 	}
 	return out
+}
+
+// finish settles a rendered state and stores its shot. Shot storage has
+// a crawl budget, so renderPlan finishes states in plan order.
+func (r *stateRenderer) finish(s renderedState) designlib.Evidence {
+	e := r.settle(s)
+	if e.Shot != "" {
+		if err := r.visitor.store.PutShot(e.Shot, s.shot); err != nil {
+			why := "shot storage failed"
+			if errors.Is(err, designlib.ErrShotBudget) {
+				why = "shot budget"
+			}
+			e.Shot = ""
+			e.ShotUnavailable = why
+		}
+	}
+	return e
+}
+
+// settle applies base fidelity, the shot key and wire limits. It has no
+// side effects beyond s's own evidence.
+func (r *stateRenderer) settle(s renderedState) designlib.Evidence {
+	e := s.evidence
+	if s.baseDiffers {
+		finalizeEvidence(&e, "impure: base differs")
+	}
+	if r.visitor.shots && len(s.shot) > 0 && !strings.HasPrefix(e.Render, "not_rendered: ") {
+		// Pixel proof is already complete. As in no_shots mode,
+		// failure to retain a PNG does not invalidate computed styles.
+		if len(s.shot) > designlib.MaxShotBytes {
+			e.ShotUnavailable = "shot budget"
+		} else {
+			e.Shot = designlib.StateShotKey(s.shot)
+		}
+	}
+	finalizeEvidence(&e)
+	if e.Shot != "" && !e.FitsStorage() {
+		e.Shot = ""
+		e.ShotUnavailable = "shot storage failed"
+	}
+	return e
 }

@@ -3176,3 +3176,27 @@ func TestStates_R11PseudoReadback(t *testing.T) {
 		require.Contains(t, result.Why, "not realised self :")
 	}
 }
+
+// Rendering several contexts at once must not change a single result.
+// The first crawl gives both compared crawls a previous graph, so their
+// finding statuses and reviews are comparable too.
+func TestStates_ParallelRenderMatchesSerial(t *testing.T) {
+	fixture, _ := kilnSite(t)
+	workers := 0
+	if renderWorkers() < 2 {
+		workers = 4 // this machine's default is serial; still compare a pool
+	}
+	t.Logf("default pool %d, compared pool %d", renderWorkers(), max(workers, renderWorkers()))
+	fixture.crawlQuery(t, designQuery{workers: 1})
+	parallel := fixture.crawlQuery(t, designQuery{workers: workers})
+	serial := fixture.crawlQuery(t, designQuery{workers: 1})
+	require.NotEmpty(t, serial.Findings)
+	for _, g := range []*designlib.StateGraph{parallel, serial} {
+		g.ID, g.PreviousID = "", ""
+	}
+	require.Equal(t, serial.Evidence, parallel.Evidence)
+	require.Equal(t, serial.Findings, parallel.Findings)
+	require.Equal(t, serial.Dimensions, parallel.Dimensions)
+	require.Equal(t, serial.Skipped, parallel.Skipped)
+	require.Equal(t, serial, parallel)
+}

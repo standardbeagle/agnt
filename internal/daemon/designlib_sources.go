@@ -111,11 +111,18 @@ func witnessSourceKey(w designlib.StateWitness) string {
 	return fmt.Sprintf("%s\x00%s\x00%d", w.Source, w.Selector, w.Line)
 }
 
+// styleBudgetUnread is the source lookup reason for a <style> text that
+// keepStyleText refused.
+const styleBudgetUnread = "source lookup budget: too much text in <style> blocks"
+
 // keepStyleText shares one copy of each <style> text between the disposable
 // pages that show it. It refuses, rather than drops, text beyond the budget.
+// Plan renders call it in plan order at commit, never from a worker.
 func (v *designVisitor) keepStyleText(text string) (string, bool) {
 	sum := sha256.Sum256([]byte(text))
 	key := string(sum[:])
+	v.styleMu.Lock()
+	defer v.styleMu.Unlock()
 	if kept, ok := v.styleTexts[key]; ok {
 		return kept, true
 	}
@@ -128,6 +135,15 @@ func (v *designVisitor) keepStyleText(text string) (string, bool) {
 	v.styleTexts[key] = text
 	v.styleTextBytes += len(text)
 	return text, true
+}
+
+// keptStyle returns the shared copy of a <style> text already kept.
+func (v *designVisitor) keptStyle(text string) (string, bool) {
+	sum := sha256.Sum256([]byte(text))
+	v.styleMu.RLock()
+	defer v.styleMu.RUnlock()
+	kept, ok := v.styleTexts[string(sum[:])]
+	return kept, ok
 }
 
 func (l *sourceLookup) refuse(target sourceTarget) {

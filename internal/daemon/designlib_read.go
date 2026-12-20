@@ -360,7 +360,7 @@ func (p *renderPage) sourceFor(r *css.Rule) (matchedSource, sheetOwner) {
 		case strings.Contains(text, "sourceMappingURL="):
 			var kept bool
 			if owner.text, kept = p.keepStyle(text); !kept {
-				owner.unread = "source lookup budget: too much text in <style> blocks"
+				owner.unread = styleBudgetUnread
 			}
 		}
 		p.sheetOwners.Store(id, owner)

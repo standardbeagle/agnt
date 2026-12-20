@@ -980,10 +980,10 @@ func TestStates_SealUnowned(t *testing.T) {
 }
 
 func TestStates_RenderPixelRefusal(t *testing.T) {
-	a := familyAudit{records: []designlib.Evidence{{Render: "pure"}}, shots: map[int][]byte{0: []byte("bad")}}
+	j := stateJob{partners: []partner{{record: designlib.Evidence{Render: "pure"}, shot: []byte("bad")}}, equal: map[int]bool{}}
 	for _, pair := range []string{"self.keyboard-focus=on", "self.pseudo.hover=on"} {
 		e := designlib.Evidence{Assignment: designlib.NewAssignment(pair), Render: "pure", Measurement: &designlib.StateMeasurement{}}
-		a.inspect(nil, renderState{}, &e, []byte("different bad png"))
+		j.inspect(nil, renderState{}, &e, []byte("different bad png"))
 		require.Equal(t, "not_rendered: pixel comparison failed", e.Render)
 		require.Nil(t, e.Measurement)
 	}

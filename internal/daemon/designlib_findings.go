@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,58 +14,12 @@ type familyAudit struct {
 	family    *familyPlan
 	check     *designRecheck
 	remaining *int
-	records   []designlib.Evidence
-	shots     map[int][]byte
-	equal     map[[2]int]bool
-	current   []byte
+	// records is graph.Evidence from start: the family's kept records.
+	records []designlib.Evidence
+	start   int
+	equal   map[[2]int]bool
 	// Source locations of no_match witnesses, by witnessSourceKey.
 	edits map[string]*designlib.SourceLocation
-}
-
-// Measure shorter assignments first so a witness's partner is available
-// before its disposable context closes. Only keep one example's PNGs.
-func (a *familyAudit) run(ctx context.Context, r *stateRenderer, g *designlib.StateGraph) error {
-	a.contexts = r.visitor.contexts
-	f := a.family
-	f.coverage.Checks = &designlib.StateChecks{}
-	start := len(g.Evidence)
-	run := func(b Bundle, states []renderState) error {
-		for _, s := range states {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			b.states = []renderState{s}
-			a.current = nil
-			e := r.renderBundle(ctx, b)[0]
-			prior := len(a.records)
-			g.Add(e)
-			a.records = g.Evidence[start:]
-			if len(a.records) == prior {
-				for pair := range a.equal {
-					if pair[1] == prior {
-						delete(a.equal, pair)
-					}
-				}
-				continue
-			}
-			if e.Render == "pure" && len(a.records) > 0 && a.current != nil && len(a.current) <= designlib.MaxShotBytes {
-				a.shots[len(a.records)-1] = a.current
-			}
-		}
-		return nil
-	}
-	for _, b := range f.examples {
-		a.shots = map[int][]byte{}
-		states := slices.Clone(b.states)
-		slices.SortStableFunc(states, func(x, y renderState) int { return len(x.assignment) - len(y.assignment) })
-		if err := run(b, states); err != nil {
-			return err
-		}
-	}
-	a.shots = nil
-	a.current = nil
-	a.records = nil
-	return nil
 }
 
 func (a *familyAudit) find(x designlib.ExampleIdentity, assignment designlib.Assignment) int {
@@ -75,16 +28,16 @@ func (a *familyAudit) find(x designlib.ExampleIdentity, assignment designlib.Ass
 	})
 }
 
-func (a *familyAudit) inspect(p *renderPage, s renderState, e *designlib.Evidence, shot []byte) {
-	a.current = shot
+// inspect compares a pure state with its partners: the kept records of
+// its example that are one assignment shorter, in plan order.
+func (j *stateJob) inspect(p *renderPage, s renderState, e *designlib.Evidence, shot []byte) {
+	j.inspected = true
 	if len(e.Assignment) == 0 || e.Measurement == nil {
 		return
 	}
-	for i, prior := range a.records {
-		if prior.Example != e.Example || prior.Render != "pure" || a.shots[i] == nil {
-			continue
-		}
-		if len(prior.Assignment) != len(e.Assignment)-1 {
+	for _, partner := range j.partners {
+		prior := partner.record
+		if prior.Render != "pure" || partner.shot == nil {
 			continue
 		}
 		// Base against focus, in normal and in forced colors.
@@ -93,10 +46,10 @@ func (a *familyAudit) inspect(p *renderPage, s renderState, e *designlib.Evidenc
 		var differs bool
 		var err error
 		if focus {
-			differs, err = designlib.FocusPaintChanged(a.shots[i], shot, prior.PadRect, e.PadRect)
+			differs, err = designlib.FocusPaintChanged(partner.shot, shot, prior.PadRect, e.PadRect)
 			e.Measurement.FocusPaintChanged = differs
 		} else if prior.PadRect == e.PadRect {
-			differs, err = designlib.PixelsDiffer(a.shots[i], shot, 8)
+			differs, err = designlib.PixelsDiffer(partner.shot, shot, 8)
 		} else {
 			continue
 		}
@@ -105,10 +58,10 @@ func (a *familyAudit) inspect(p *renderPage, s renderState, e *designlib.Evidenc
 			return
 		}
 		if prior.PadRect == e.PadRect {
-			a.equal[[2]int{i, len(a.records)}] = !differs
+			j.equal[partner.index] = !differs
 		}
 	}
-	a.experiments(p, s, e, shot)
+	j.experiments(p, s, e, shot)
 }
 
 func assignmentOf(parts []designlib.StateAssignment) designlib.Assignment {
