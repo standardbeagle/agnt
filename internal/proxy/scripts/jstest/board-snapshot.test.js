@@ -1497,10 +1497,15 @@ it('rechecks the live candidate after an asynchronous SHA-256 comparison', async
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
   card.textContent = 'Moved';
   resume();
+  // The real digest settles off the main thread, at no fixed tick.
+  const hashed = () => Promise.all(digest.mock.results.map(r => r.value));
+  await hashed();
   await tick();
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(false);
   expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('identity, content or position has changed');
   card.textContent = 'Next';
+  await tick();
+  await hashed();
   await tick();
   expect(card.hasAttribute('data-agnt-board-replace')).toBe(true);
 });
