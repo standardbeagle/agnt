@@ -31,11 +31,14 @@ async function film(d) {
 
   // ── It looks finished, until the hover. The question sits under the card,
   // clear of its heading and buttons; the Export button loses its text once, on the words.
-  const vo1 = d.say('n1', {wait: false});
   const top = await d.box('.card__title >> nth=0'), row = await d.box('.btn--ghost'), last = await d.box('.btn:disabled');
+  // The first frame already has room for the question.
+  await d.focus({x: top.x, y: top.y, width: 620, height: row.y + row.height - top.y + 64}, {pad: 40, ms: 0});
+  const vo1 = d.say('n1', {wait: false});
   const t0 = Date.now(), until = (ms) => d.sleep(Math.max(0, t0 + ms - Date.now()));
   await d.badge('Did your AI check the hover?', '', {tone: 'info', mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
-  await d.focus({x: top.x, y: top.y, width: 620, height: row.y + row.height - top.y + 62}, {pad: 40, ms: 2900});
+  const top1 = await d.box('.card__title >> nth=0'), row1 = await d.box('.btn--ghost'), k1 = top1.height / top.height;
+  await d.focus({x: top1.x, y: top1.y, width: 560 * k1, height: row1.y + row1.height - top1.y + 36 * k1}, {pad: 40, ms: 2900});
   await until(d.sayDurs.n1 * 1000 - 1500);
   await d.moveTo('.btn--ghost');                    // a real hover, on camera: the text all but vanishes
   d.beat('hover');

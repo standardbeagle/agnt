@@ -59,28 +59,25 @@ async function film(d) {
 
   // ── The Matrix: close enough to read, then every row of it.
   const vo5 = d.say('n5', {wait: false});
-  const head = await d.box(cf.locator('#compare thead th').first()), corner = await d.box(cell(4, 3));
-  await d.focus({x: head.x, y: head.y, width: corner.x + corner.width - head.x, height: corner.y + corner.height - head.y}, {ms: 700, pad: 24});
-  d.beat('grid');
   const rows = await cf.locator('#compare tbody tr').count(), cols = (await cf.locator('#compare thead th').count()) - 1;
   if (rows !== 7 || cols !== 6) throw new Error(`the voice says seven by six; the matrix is ${rows} by ${cols}`);
-  await d.sleep(500);
-  await d.label(cf.locator('#compare tbody tr:nth-child(2) th'), 'a variant', {tone: 'info', only: true, side: 'bottom'});
-  await d.sleep(1300);
-  await d.label(cf.locator('#compare thead th:nth-child(4)'), 'a state', {tone: 'info', only: true, side: 'bottom'});
-  await d.sleep(1300);
-  await d.clearLabels();
-  await d.unfocus({ms: 800, wait: false});
-  await cf.evaluate(() => document.querySelector('#compare tbody tr:last-child').scrollIntoView({block: 'end', behavior: 'smooth'}));
+  // Whole: every variant and every state in one frame.
+  const top = await d.box(cf.locator('#compare thead')), last = await d.box(cf.locator('#compare tbody tr').last());
+  const s = Math.min(0.95, (d.pane().height - 24) / (last.y + last.height - top.y));
+  await d._applyCam({s, tx: (d.viewport.width - top.width * s) / 2 - top.x * s, ty: 12 - top.y * s}, 700);
+  d.beat('grid');
+  await d.sleep(d.sayDurs.n5 * 1000 * 0.55);
+  await d.badge('7 variants × 6 core states', '', {tone: 'info', mode: 'stamp', at: 'bottom', holdMs: 2400, sfx: false});
   await vo5;
-  await d.sleep(1300);
+  await d.sleep(900);
+  await d.unfocus({ms: 500});
 
   // ── The findings: one line of voice each, the whole card lit.
   const cards = cf.locator('section[aria-labelledby="findings"] .mx-card');
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
   const kinds = await cards.evaluateAll((els) => els.map((e) => e.textContent));
   if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
-  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.62) => {
+  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 3.1) => {
     await d.clearLabels();
     if (i) await d.unfocus({ms: 350});
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
@@ -88,19 +85,22 @@ async function film(d) {
     const vo = d.say(line, {wait: false});
     await d.label(cards.nth(i), '', {spot: true, only: true});
     await d.sleep(350);
-    await d.label(cards.nth(i), text, {tone, side: 'bottom'});
+    await d.label(cards.nth(i), tone === 'warn' ? '' : text, {tone, side: 'bottom'});
     d.sfx(tone === 'bad' ? 'thud' : 'pop');
     // The whole card first, then the side that shows it: the pictures for the
     // two failures, the question itself for the third.
     await d.sleep(1100);
     await d.focus(cards.nth(i).locator(close), {ms: 700, pad: 40, scale});
-    if (tone === 'warn') await d.label(cards.nth(i).locator('code').first(), '', {tone});
+    if (tone === 'warn') {
+      await d.label(cards.nth(i).locator('code').first(), '', {tone});
+      await d.label(cards.nth(i), text, {tone, side: 'top'});
+    }
     if (tone === 'bad') await d.label(cards.nth(i).locator('figure').last(), text, {tone, side: 'bottom'});
     await vo;
   };
   await light(0, 'nothing changes', 'bad', 'n6a');
   await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6b');
-  await light(2, 'no example matches: your call', 'warn', 'n6c', ':scope > div:first-child', 1.6);
+  await light(2, 'no tested button is inside a .card', 'warn', 'n6c', 'code >> nth=0', 2);
 
   // ── Claude edits the lines the findings name.
   await d.clearLabels();
@@ -124,10 +124,10 @@ async function film(d) {
   await d.label(where(1), '', {tone: 'info'});
   await when(0.5);
   await d.label(where(0), '', {tone: 'good', only: true});
-  await show(call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
+  await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
   await when(0.76);
   await d.label(where(1), '', {tone: 'good', only: true});
-  await show(call('Edit ' + at(contrast)), {t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
+  await show({t: 'note', s: 'hover contrast'}, call('Edit ' + at(contrast)), {t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
   await vo7;
   await d.clearLabels();
   const vo7b = d.say('n7b', {wait: false});
@@ -171,16 +171,25 @@ async function film(d) {
   d.mark('fix-b');
   const vo8a = d.say('n8a', {wait: false});
   await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
-    {t: 'ok', s: `${s0.findings.length - s1.findings.length} resolved`}, {t: 'warn', s: `${s1.findings.length} for you to review`});
+    {t: 'ok', s: 'keyboard focus resolved'}, {t: 'ok', s: 'hover contrast resolved'}, {t: 'warn', s: `${s1.findings.length} for you to review`});
+  await d.sleep(d.sayDurs.n8a * 1000 * 0.5);
+  await d.unhud();
+  await d.lane(0, {ms: 400});
+  await d.frame([d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()], {ms: 600, max: 1.5});
   await vo8a;
-  await d.sleep(500);
 
   // ── Payoff: only the cells the fix changed, large: hover and keyboard focus
   // of the two ghost buttons, from the same framing before and after. It
   // holds to the end card.
   const subject = {x: th3.x, y: r3.y, width: th4.x + th4.width - th3.x, height: r4.y + r4.height - r3.y};
-  await d.compare(before, after, {labels: [`Before · hover ${cm.previous_measured} · no focus ring`, `After · hover ${cm.current_measured} · focus ring`], subject, pad: 0, crop: true});
-  await d.say('n8');
+  await d.compare(before, after, {labels: [`Before · ${cm.previous_measured}, no focus ring`, `After · ${cm.current_measured}, focus ring`], subject, pad: 0, crop: true, columns: ['Hover', 'Keyboard focus']});
+  await d.sleep(300);
+  const vo8 = d.say('n8', {wait: false});
+  await d.compareLight(0);
+  await d.sleep(d.sayDurs.n8 * 1000 * 0.6);
+  await d.compareLight(1);
+  await vo8;
+  await d.compareLight(null);
   await d.sleep(500);
   await d.say('n9a', {breathMs: 0});
   d.mark('tagline');

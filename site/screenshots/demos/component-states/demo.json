@@ -54,7 +54,7 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4,
+      "dur": 4.8,
       "kicker": "agnt · design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
@@ -111,7 +111,7 @@
       },
       {
         "id": "n6c",
-        "text": "Third, a question: this hover style only works inside a card, and no button it tested sits in one. Delete it, or test it?"
+        "text": "Third, a question. This rule needs a card, and no tested button sits in one. Delete it, or test it?"
       },
       {
         "id": "n7a",
@@ -145,6 +145,6 @@
   },
   "lint": {
     "strict": true,
-    "maxOutro": 4
+    "maxOutro": 5
   }
 }

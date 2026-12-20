@@ -451,7 +451,9 @@ export function installStage(z) {
     // Full-frame two-up before/after from two image data URLs. `L` is a
     // compareLayout() result: two tiles fill the frame, each showing the
     // subject as large as it fits. BEFORE gets a neutral frame, AFTER green.
-    compare(before, after, lb, la, L) {
+    // `columns` heads equal columns of the subject in both tiles; compareLight
+    // dims all of them but one.
+    compare(before, after, lb, la, L, columns = []) {
       this.uncompare();
       const wrap = document.createElement('div');
       wrap.id = '__agnt_stage_compare';
@@ -472,10 +474,32 @@ export function installStage(z) {
         const im = picture(src);
         im.style.cssText = `position:absolute;left:${img.left / z}px;top:${img.top / z}px;width:${img.width / z}px;height:${img.height / z}px;max-width:none;`;
         frame.appendChild(im);
-        col.appendChild(tag); col.appendChild(frame); wrap.appendChild(col);
+        col.appendChild(tag);
+        if (columns.length) {
+          const heads = document.createElement('div');
+          heads.style.cssText = `display:flex;width:${tile.width / z}px;`;
+          columns.forEach((c, n) => {
+            const head = document.createElement('div');
+            head.dataset.column = n;
+            head.textContent = c;
+            head.style.cssText = `flex:1;text-align:center;color:#e6e9ef;font:700 ${LEG}px ${UI};transition:opacity .3s;`;
+            heads.appendChild(head);
+            const shade = document.createElement('div');
+            shade.dataset.shade = n;
+            shade.style.cssText = `position:absolute;z-index:1;top:0;bottom:0;left:${100 * n / columns.length}%;width:${100 / columns.length}%;background:#0b0d12;opacity:0;transition:opacity .3s;`;
+            frame.appendChild(shade);
+          });
+          col.appendChild(heads);
+        }
+        col.appendChild(frame); wrap.appendChild(col);
       });
       document.documentElement.appendChild(wrap);
       requestAnimationFrame(() => wrap.querySelectorAll(':scope > div').forEach((c) => { c.style.opacity = '1'; c.style.transform = 'none'; }));
+    },
+    compareLight(n) {
+      const wrap = document.getElementById('__agnt_stage_compare');
+      wrap.querySelectorAll('[data-shade]').forEach((e) => { e.style.opacity = n === null || Number(e.dataset.shade) === n ? 0 : .72; });
+      wrap.querySelectorAll('[data-column]').forEach((e) => { e.style.opacity = n === null || Number(e.dataset.column) === n ? 1 : .35; });
     },
     uncompare() { document.getElementById('__agnt_stage_compare')?.remove(); },
     // Full-frame wipe in reading order: BEFORE on the left of the divider,

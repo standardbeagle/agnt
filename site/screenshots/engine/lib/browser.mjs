@@ -466,15 +466,17 @@ export class BrowserDriver {
   // Full-frame two-up before/after: two tiles filling the frame, each showing
   // the subject as large as it fits (default: the region that changed, with
   // room around it). `after` defaults to a fresh snapshot.
-  async compare(before, after, {labels = ['BEFORE', 'AFTER'], subject = 'auto', pad = 80, frame, crop = false} = {}) {
+  async compare(before, after, {labels = ['BEFORE', 'AFTER'], subject = 'auto', pad = 80, frame, crop = false, columns = []} = {}) {
     const a = after || await this.snapshot();
     const {rect} = await this._subject(subject, before, a, {frame});
     const r = rect ? {x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad} : null;
     const L = compareLayout(this.viewport, r, {crop: crop && !!r});
     const [pb, pa] = [await this._picture(before), await this._picture(a)];
-    await this.page.evaluate(([b, aa, lb, la, LL]) => window.__agntStage.compare(b, aa, lb, la, LL), [pb, pa, labels[0], labels[1], L]);
+    await this.page.evaluate(([b, aa, lb, la, LL, cs]) => window.__agntStage.compare(b, aa, lb, la, LL, cs), [pb, pa, labels[0], labels[1], L, columns]);
     this.sfx('whoosh');
   }
+  // Light one of compare's `columns` in both tiles; null lights them all.
+  async compareLight(n) { await this.page.evaluate((i) => window.__agntStage.compareLight(i), n); }
 
   // Full-frame before/after wipe in reading order: BEFORE (the snapshot) left
   // of the divider, AFTER (the live page) right of it. The divider travels
