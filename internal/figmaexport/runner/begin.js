@@ -55,6 +55,14 @@ const line = mark(figma.createText(), 'status', 'notes')
 line.fontName = regular
 line.characters = 'Incomplete: agnt is still building ' + P.name + '. Do not edit yet.'
 notes.appendChild(line)
+notes.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }]
+notes.layoutMode = 'VERTICAL'
+notes.resize(480, 120)
+notes.layoutSizingVertical = 'HUG'
+notes.paddingTop = notes.paddingBottom = notes.paddingLeft = notes.paddingRight = 24
+notes.itemSpacing = 16
+line.textAutoResize = 'HEIGHT'
+line.layoutSizingHorizontal = 'FILL'
 stage = mark(figma.createFrame(), 'staging', 'staging')
 stage.name = 'agnt export ' + P.x + ' - building, do not edit'
 stage.resize(Math.max(0.01, P.width), Math.max(0.01, P.height))

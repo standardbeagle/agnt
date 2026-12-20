@@ -2,7 +2,6 @@ package figmaexport
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"unicode/utf16"
 )
@@ -126,6 +125,18 @@ func (e *Export) grouped(tier string) []*group {
 
 func (e *Export) notes() []job {
 	labels := e.labels()
+	// Figma cannot link to a text layer, so a text links to the frame around it.
+	target := map[string]string{}
+	for _, n := range flatten(e.Plan.Root) {
+		if n.Text == nil {
+			target[n.ID] = e.Nodes[n.ID].FigmaNodeID
+		}
+		for _, c := range n.Children {
+			if c.Text != nil {
+				target[c.ID] = e.Nodes[n.ID].FigmaNodeID
+			}
+		}
+	}
 	var jobs []job
 	var blocks []block
 	size, index := 0, 0
@@ -150,9 +161,9 @@ func (e *Export) notes() []job {
 	title := "What did not carry over to Figma"
 	add(title, 22, title, nil)
 	a, m, k := e.counts()
-	summary := "Everything was carried over."
+	summary := "No differences found."
 	if a+m > 0 {
-		summary = fmt.Sprintf("%s approximated and %d not carried over, on %s. Each name below links to its layer.", plural(a, "value"), m, plural(k, "layer"))
+		summary = fmt.Sprintf("%s approximated and %d not carried over, on %s. Each name below links to its layer, or to the frame around a text.", plural(a, "value"), m, plural(k, "layer"))
 	}
 	add(fmt.Sprintf("%s, from the page %s in a window %g px wide. %s", e.Name, e.Snapshot.Path, e.Snapshot.Width, summary), 14, "", nil)
 	for _, tier := range []string{"does not map", "approximates"} {
@@ -166,8 +177,18 @@ func (e *Export) notes() []job {
 		}
 		add(heading, 18, heading, nil)
 		for _, g := range e.grouped(tier) {
-			// Every layer is named and linked, 40 to a block. The explanation follows the last of them.
-			chunks := slices.Collect(slices.Chunk(g.layers, 40))
+			// Every layer is named and linked. The explanation follows the last of them.
+			chunks := [][]string{nil}
+			size := 0
+			for _, id := range g.layers {
+				length := len(ascii(labels[id]))
+				if last := chunks[len(chunks)-1]; len(last) == 40 || size+length > 6000 && len(last) > 0 {
+					chunks = append(chunks, nil)
+					size = 0
+				}
+				chunks[len(chunks)-1] = append(chunks[len(chunks)-1], id)
+				size += length
+			}
 			for i, layers := range chunks {
 				var heading string
 				var links []link
@@ -177,7 +198,9 @@ func (e *Export) notes() []job {
 					}
 					start := units(heading)
 					heading += labels[id]
-					links = append(links, link{start, units(heading), e.Nodes[id].FigmaNodeID})
+					if to, ok := target[id]; ok {
+						links = append(links, link{start, units(heading), to})
+					}
 				}
 				text := heading
 				if i < len(chunks)-1 {

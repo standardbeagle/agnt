@@ -101,7 +101,7 @@ func TestRecord_FontSubstitutionIsALimit(t *testing.T) {
 
 func TestRecord_TextMismatchIsALimit(t *testing.T) {
 	e := Export{Plan: withText(), State: State{Fonts: []Resolved{{"Inter", "Regular", "family"}}}}
-	err := e.compare(e.Plan.Root.Children, [][]any{{"s2", "different", []any{[]any{0., "Inter", "Regular", 14.}}, 30., 10., 50., 50.}})
+	err := e.compare(e.Plan.Root.Children, [][]any{{"s2", "different", []any{[]any{0., "Inter", "Regular", 14.}}, 1., 0., 50., 50.}})
 	require.NoError(t, err)
 	require.Len(t, e.Limits, 1)
 	require.Equal(t, "text content", e.Limits[0].Property)
@@ -257,6 +257,56 @@ func TestCheck_ExpectsWhatFigmaReportsForRotatedLayers(t *testing.T) {
 		b := idx.bounds(n)
 		require.InDeltaSlice(t, want, []float64{b.X, b.Y, b.W, b.H}, 0.7, n.ID)
 	}
+}
+
+func TestCheck_MeasuresFromARotatedComponent(t *testing.T) {
+	p := fixture(2)
+	p.Root.Rotation = -90
+	p.Root.Box = &Box{-70, 70, 320, 180}
+	p.Root.Children[0].Box = &Box{-70, 70, 40, 10}
+	e := Export{Plan: p}
+	rows := [][]any{{"s1", 0.0, 0.0, 180.0, 320.0}, {"s2", 170.0, 0.0, 10.0, 40.0}}
+	require.NoError(t, e.compare(flatten(p.Root), rows))
+	require.Empty(t, e.Limits)
+}
+
+func TestCheck_AReplacedFontMovesCenteredNeighbours(t *testing.T) {
+	p := fixture(3)
+	text := textNode()
+	text.ID, text.SizingH = "s3", "HUG"
+	p.Root.Children[1] = text
+	e := Export{Plan: p, State: State{Fonts: []Resolved{{Family: "Inter", Style: "Regular", Why: "family"}}}}
+	moved := func() []bool {
+		s := e.exceptions(indexTree(flatten(p.Root)))
+		return []bool{s["s2"].position, s["s3"].position, s["s3"].size}
+	}
+	require.Equal(t, []bool{false, false, true}, moved())
+	p.Root.Layout.PrimaryAxisAlignItems = "CENTER"
+	require.Equal(t, []bool{true, true, true}, moved())
+	p.Root.Layout.PrimaryAxisAlignItems, p.Root.Layout.Mode = "", "GRID"
+	require.Equal(t, []bool{true, true, true}, moved(), "a track grows for every row")
+}
+
+func TestNotes_LongLayerNamesFitAStep(t *testing.T) {
+	e := Export{Plan: fixture(41), State: State{Nodes: map[string]Correspondence{}}}
+	for _, n := range e.Plan.Root.Children {
+		n.Name = strings.Repeat("🦊", 200)
+		e.limit(n, "mask", "x", "Omitted.", "Unsupported.", "does not map")
+	}
+	for _, j := range e.notes() {
+		code, _ := assemble(j.kind, j.payload)
+		require.Less(t, len(code), 50000)
+	}
+}
+
+func TestBuild_NamesTheReplacedFontOnItsLayer(t *testing.T) {
+	p := fixture(1)
+	p.Root.Children = []*Node{textNode()}
+	e := Export{Plan: p}
+	require.NoError(t, e.recordFonts([]Resolved{{Family: "Inter", Style: "Medium", Why: "family"}}))
+	nodes := flatten(p.Root)
+	j := e.fragment(indexTree(nodes), nodes, len(nodes), 1, nil)
+	require.Contains(t, ascii(j.payload), "Missing 500: Used Inter Medium.")
 }
 
 func TestDiscard_OnlyWhileBuilding(t *testing.T) {

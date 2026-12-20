@@ -3,14 +3,6 @@ await figma.loadFontAsync(bold)
 if (P.first) {
   if (notes.children.length !== 1 || !owned(notes.children[0]) || get(notes.children[0], 'p') !== 'status')
     fail('notes contents')
-  notes.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }]
-  notes.layoutMode = 'VERTICAL'
-  notes.resize(480, 120)
-  notes.layoutSizingVertical = 'HUG'
-  notes.paddingTop = notes.paddingBottom = notes.paddingLeft = notes.paddingRight = 24
-  notes.itemSpacing = 16
-  notes.children[0].textAutoResize = 'HEIGHT'
-  notes.children[0].layoutSizingHorizontal = 'FILL'
 }
 const ids = {}
 for (const [p, chars, size, strong, links] of P.blocks) {

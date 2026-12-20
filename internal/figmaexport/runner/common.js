@@ -34,10 +34,10 @@ function save(data) {
   put(notes, key, out)
   return out
 }
-async function target(any) {
+async function target() {
   let n = P.page && (await find(P.page))
   while (n && n.type !== 'PAGE') n = n.parent
-  if (!n && P.page && !any)
+  if (!n && P.page)
     throw Error('The page or layer in the Figma link no longer exists. Discard this export, copy the link again and send again.')
   return n || figma.root.children[0]
 }
@@ -74,6 +74,7 @@ async function recover() {
   if (!container) fail('staging')
   stage = await find(container)
   if (!owned(stage) || stage.parent.id !== page.id || (!finished && get(stage, 'p') !== 'staging')) fail(container)
+  if (!finished && page.children.some(n => owned(n) && n.id !== stage.id && n.id !== notes.id)) fail('a copy on the page')
   const layers = new Map(),
     partial = []
   function visit(n, parent) {
@@ -90,7 +91,7 @@ async function recover() {
   visit(stage)
   if (P.k.startsWith('notes-') || P.all || data) visit(notes)
   if (!data) {
-    for (const p of P.all || []) if (!layers.has(p)) fail(p)
+    for (const [p, id] of P.all || []) if (layers.get(p) !== id) fail(p)
     for (const [p, id] of P.rows || []) if (layers.get(p) !== id) fail(p)
     for (const f of P.fragments || []) if (layers.get(f.p) !== f.parent) fail(f.p)
     for (const c of P.close || []) if (layers.get(c.id) !== c.runtime) fail(c.id)

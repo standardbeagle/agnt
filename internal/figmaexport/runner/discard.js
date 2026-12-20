@@ -1,7 +1,11 @@
 const anchor = (P.notes && (await find(P.notes))) || (P.stage && (await find(P.stage)))
-page = anchor ? anchor.parent : await target(true)
-if (page.type !== 'PAGE') fail('page')
-await figma.setCurrentPageAsync(page)
+// Without an id, the first step's frames can be on any page.
+for (const candidate of anchor ? [anchor.parent] : figma.root.children) {
+  if (candidate.type !== 'PAGE') fail('page')
+  page = candidate
+  await figma.setCurrentPageAsync(page)
+  if (page.children.some(owned)) break
+}
 const roots = page.children.filter(n => owned(n) && ['staging', 'notes'].includes(get(n, 'p')))
 const collections = (await api.getLocalVariableCollectionsAsync()).filter(owned)
 if (collections.length > 1 || new Set(roots.map(n => get(n, 'p'))).size !== roots.length) fail('export')

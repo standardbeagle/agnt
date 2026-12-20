@@ -97,6 +97,11 @@ func (e *Export) fragment(idx treeIndex, group []*Node, end, num int, ids []stri
 		var a object
 		json.Unmarshal(b, &a)
 		delete(a, "snapshotNodes")
+		for _, l := range e.Limits {
+			if l.PlanNode == n.ID && l.Property == "font" {
+				a["note"] = strings.TrimSpace(n.Note + "\n" + l.CSS + ": " + l.Did)
+			}
+		}
 		for _, k := range []string{"x", "y"} {
 			if a[k] == float64(0) {
 				delete(a, k)

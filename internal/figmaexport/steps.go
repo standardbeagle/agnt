@@ -164,12 +164,12 @@ func (e *Export) schedule() ([]job, error) {
 		images = append(images, e.Resources.Images[id])
 	}
 	j.payload["images"] = images
-	all := []string{}
+	all := [][2]string{}
 	for _, n := range nodes {
-		all = append(all, n.ID)
+		all = append(all, [2]string{n.ID, e.Nodes[n.ID].FigmaNodeID})
 	}
-	for i := range e.NoteIDs {
-		all = append(all, fmt.Sprintf("note%d", i+1))
+	for i, id := range e.NoteIDs {
+		all = append(all, [2]string{fmt.Sprintf("note%d", i+1), id})
 	}
 	j.payload["all"] = all
 	return append(jobs, j), nil

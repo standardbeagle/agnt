@@ -42,29 +42,38 @@ func (e *Export) recordFonts(res []Resolved) error {
 
 type skip struct{ position, size bool }
 
+// exceptions are the layers whose size or place a replaced font may change.
 func (e *Export) exceptions(idx treeIndex) map[string]skip {
-	out := map[string]skip{}
-	var visit func(*Node, bool) bool
-	visit = func(n *Node, shifted bool) bool {
+	inFlow := func(n, c *Node) bool {
+		return n.Layout != nil && n.Layout.Mode != "NONE" && c.LayoutPositioning != "ABSOLUTE"
+	}
+	resized := map[string]bool{}
+	nodes := flatten(e.Plan.Root)
+	for _, n := range slices.Backward(nodes) {
 		sub := false
 		for _, s := range styles(n) {
-			if e.Fonts[idx.fonts[ascii(s.Font)]].Why != "exact" {
-				sub = true
-			}
-		}
-		font := sub
-		for _, c := range n.Children {
-			auto := n.Layout != nil && n.Layout.Mode != "NONE" && c.LayoutPositioning != "ABSOLUTE"
-			if visit(c, shifted || auto && sub) && auto {
-				sub = true
-			}
+			sub = sub || e.Fonts[idx.fonts[ascii(s.Font)]].Why != "exact"
 		}
 		// A frame of fixed size stays as it is, whatever its text does.
-		resized := font || sub && (n.SizingH == "HUG" || n.SizingV == "HUG")
-		out[n.ID] = skip{resized || shifted, resized}
-		return resized
+		if n.SizingH == "HUG" || n.SizingV == "HUG" {
+			for _, c := range n.Children {
+				sub = sub || inFlow(n, c) && resized[c.ID]
+			}
+		}
+		resized[n.ID] = sub
 	}
-	visit(e.Plan.Root, false)
+	out := map[string]skip{e.Plan.Root.ID: {size: resized[e.Plan.Root.ID]}}
+	for _, n := range nodes {
+		moved := false
+		// Anything but a start alignment also moves the layers before the resized one.
+		if l := n.Layout; l != nil && (l.Mode == "GRID" || !optional(l.PrimaryAxisAlignItems, "MIN") || !optional(l.CounterAxisAlignItems, "MIN")) {
+			moved = slices.ContainsFunc(n.Children, func(c *Node) bool { return inFlow(n, c) && resized[c.ID] })
+		}
+		for _, c := range n.Children {
+			out[c.ID] = skip{out[n.ID].position || moved && inFlow(n, c), resized[c.ID]}
+			moved = moved || inFlow(n, c) && resized[c.ID]
+		}
+	}
 	return out
 }
 

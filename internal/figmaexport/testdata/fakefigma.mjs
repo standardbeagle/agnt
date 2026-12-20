@@ -84,6 +84,8 @@ function lookup(id) {
       if (k === 'setRangeHyperlink')
         return (a, b, v) => {
           if (v.type !== 'NODE' || b > n.characters.length) throw Error('link')
+          // Seen live: Figma refuses a text layer as the target.
+          if (lookup(v.value).type === 'TEXT') throw Error('Invalid hyperlink target node specified')
           ;(n.links ??= []).push([a, b, lookup(v.value).name])
         }
       if (/^setRange(FontName|FontSize|Fills|LineHeight|TextCase|TextDecoration|LetterSpacing)$/.test(k))
@@ -136,12 +138,15 @@ if (input.upload) for (const { id, sha1 } of input.upload) lookup(id).fills = [{
 const target = Object.values(nodes).find(n => input.target && n.data.p === input.target)
 if (input.change === 'delete') remove(target.id)
 if (input.change === 'move') attach(Object.values(nodes).find(n => n.data.p === input.to).id, target.id)
-if (input.change === 'duplicate') {
+if (input.change === 'otherPage')
+  for (const n of Object.values(nodes).filter(n => ['notes', 'staging'].includes(n.data.p))) attach('1:3', n.id)
+if (['duplicate', 'replace'].includes(input.change)) {
   const copy = create(target.type, lookup(target.parent))
   nodes[copy.id].data = { ...target.data }
   // Before the original: a search that keeps the last match would miss it.
   const order = nodes[target.parent].children
   order.unshift(order.pop())
+  if (input.change === 'replace') remove(target.id)
 }
 if (input.change === 'partial') {
   const anchor = Object.values(nodes).find(n => n.data.p === 'notes')
@@ -161,7 +166,8 @@ const figma = {
     throw Error('currentPage setter')
   },
   async setCurrentPageAsync(p) {
-    if (++calls > 1) throw Error('page twice')
+    // Only a discard without ids looks through the pages.
+    if (++calls > 1 && !input.code.includes('"k":"discard"')) throw Error('page twice')
     page = p
   },
   async getNodeByIdAsync(id) {

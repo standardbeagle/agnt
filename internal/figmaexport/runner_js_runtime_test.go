@@ -31,6 +31,8 @@ func scenario(t *testing.T) (string, string, Plan) {
 	p.Vars = []Variable{{"base", "base", "FLOAT", 4, "", "Base"}, {"gap", "gap", "FLOAT", 4, "base", "Gap"}}
 	p.Images = map[string]*Image{"img1": {Mime: "image/png", W: 1, H: 1, Bytes: 8}}
 	child.Fills = []Paint{{Type: "IMAGE", Img: "img1", ScaleMode: "FIT"}}
+	text := p.Root.Children[0]
+	p.Limits = append(p.Limits, Limit{"n1", text.Name, text.ID, "text-shadow", "1px 1px red", "does not map", "Omitted", "Unsupported"})
 	r := request(p)
 	r.FileURL += "?node-id=1-3"
 	r.Images = []ImageData{{ID: "img1", DataURL: "data:image/png;base64,iVBORw0KGgo="}}
@@ -102,7 +104,7 @@ func TestFigmaRunnerJS(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "complete", e.Status)
 			require.True(t, e.Steps["build-2"].Recovered)
-			require.Len(t, e.Limits, 1, "%+v", e.Limits)
+			require.Len(t, e.Limits, 2, "%+v", e.Limits)
 			require.Contains(t, string(input["state"].(json.RawMessage)), "Complete. Built by agnt")
 			_, err = Discard(root, slug)
 			require.ErrorContains(t, err, "designer")
@@ -123,7 +125,7 @@ func TestFigmaRunnerJS(t *testing.T) {
 		}
 		input["code"] = s.Code
 		if s.Step == "finish" {
-			for _, edit := range []object{{"change": "delete", "target": "s60"}, {"change": "move", "target": "s60", "to": "s4"}, {"change": "delete", "target": "note1"}} {
+			for _, edit := range []object{{"change": "delete", "target": "s60"}, {"change": "move", "target": "s60", "to": "s4"}, {"change": "delete", "target": "note1"}, {"change": "replace", "target": "s60"}} {
 				edit["state"], edit["code"] = input["state"], s.Code
 				require.Contains(t, fake(t, edit).Error, "Nothing was changed", "%v", edit)
 			}
@@ -139,13 +141,26 @@ func TestFigmaRunnerJS(t *testing.T) {
 		}
 		res := fake(t, input)
 		require.Empty(t, res.Error, s.Step)
+		if s.Step == "begin" {
+			// The result was lost, so agnt has no ids, and the first page is another one now.
+			e, err := Load(root, slug)
+			require.NoError(t, err)
+			e.Discarding = true
+			j, _, _, err := e.current()
+			require.NoError(t, err)
+			code, _ := assemble(j.kind, j.payload)
+			discard := fake(t, object{"state": res.State, "code": code, "change": "otherPage"})
+			require.Empty(t, discard.Error)
+			require.NotContains(t, string(discard.State), e.ExportID)
+		}
 		delete(input, "upload")
 		input["state"] = res.State
 		if s.Step == "build-2" {
-			for _, edit := range []string{"delete", "duplicate"} {
-				input["change"], input["target"] = edit, "s51"
-				require.Contains(t, fake(t, input).Error, "Ambiguous")
+			for _, edit := range [][2]string{{"delete", "s51"}, {"duplicate", "s51"}, {"duplicate", "staging"}} {
+				input["change"], input["target"] = edit[0], edit[1]
+				require.Contains(t, fake(t, input).Error, "Ambiguous", "%v", edit)
 			}
+			input["target"] = "s51"
 			input["change"], input["to"] = "move", "s4"
 			require.Contains(t, fake(t, input).Error, "Ambiguous")
 			input["change"] = "partial"

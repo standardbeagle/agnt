@@ -67,6 +67,9 @@ func Record(root, slug, step string, value any) error {
 	if err != nil {
 		return err
 	}
+	if len(raw) > 64000 {
+		return invalid
+	}
 	return locked(root, slug, func(e *Export) (bool, error) {
 		if receipt, ok := e.Steps[step]; ok && receipt.Digest == digest([]byte(raw)) {
 			return false, nil
@@ -101,7 +104,7 @@ func Record(root, slug, step string, value any) error {
 			if parts[2] != sum {
 				return false, errors.New("unknown runner checksum. Call next again")
 			}
-			if len(raw) > 64000 || checksum(parts[4]) != parts[3] || !uniqueResultKeys(json.NewDecoder(strings.NewReader(parts[4])), 0) || decode([]byte(parts[4]), &data) != nil {
+			if checksum(parts[4]) != parts[3] || !uniqueResultKeys(json.NewDecoder(strings.NewReader(parts[4])), 0) || decode([]byte(parts[4]), &data) != nil {
 				return false, invalid
 			}
 			if j.kind == "discard" && data.Finished {
