@@ -235,7 +235,7 @@ func TestStates_ParallelCommitsInPlanOrder(t *testing.T) {
 	require.Equal(t, "#a0", serial.graph.Evidence[0].Example.Selector)
 	require.Empty(t, serial.graph.Evidence[0].Assignment)
 	require.Equal(t, []string{"#a0 "}, serial.partners["#a0 self.pseudo.hover=on"])
-	require.Len(t, serial.partners["#a0 self.pseudo.focus=on,self.pseudo.hover=on"], 2)
+	require.Len(t, serial.partners["#a0 self.pseudo.focus=on,self.pseudo.hover=on"], 3, "every single of the example, as a serial render compares")
 	require.NotEmpty(t, serial.audits[0].equal)
 	require.Equal(t, designlib.StateChecks{Removals: 9, RemovalFailed: 3, RemovalSkipped: 3 * 3}, *serial.audits[0].family.coverage.Checks)
 	for _, workers := range []int{1, 3, 6} {

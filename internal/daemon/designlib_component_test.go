@@ -85,14 +85,14 @@ func TestComponentCrawl_ReadsTheFewestRoutes(t *testing.T) {
 }
 
 func TestComponentCrawl_AmbiguousName(t *testing.T) {
-	st, err := designlib.Open(t.TempDir())
-	require.NoError(t, err)
-	st.Add(componentObs(t, "/", pageComp(btnFamily, "b0000001", "btn"), pageComp(cardFamily, "c0000001", "btn")), time.Now())
-	name := st.Summary().Components[0].Name
-	_, err = selectComponent(st, designQuery{Family: name}, false)
+	comps := []designlib.Component{{Family: btnFamily, Name: "Chip"}, {Family: cardFamily, Name: "chip"}}
+	matches := matchComponents(comps, "chip")
+	require.Len(t, matches, 2)
+	err := ambiguousComponent("chip", matches)
 	require.ErrorContains(t, err, "names 2 components")
 	require.ErrorContains(t, err, btnFamily)
 	require.ErrorContains(t, err, cardFamily)
+	require.Len(t, matchComponents(comps, cardFamily), 1, "a fingerprint names one")
 }
 
 func TestComponentCrawl_SmallestCover(t *testing.T) {
