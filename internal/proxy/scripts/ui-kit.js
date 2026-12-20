@@ -219,6 +219,11 @@
     r.push('.agnt-shell-sep { width: 1px; align-self: stretch; margin: 4px 0; background: ' + V.hairline + '; flex-shrink: 0; }');
     r.push('.agnt-shell-tools { position: relative; display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }');
     r.push('.agnt-shell-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }');
+    // Wraps instead of covering its own buttons when text needs more room.
+    // Its left edge is at 50%, so an automatic width would stop at half the window.
+    r.push('.agnt-shell[data-wrap] { flex-wrap: wrap; width: max-content; }');
+    r.push('.agnt-shell[data-wrap] .agnt-shell-tools { flex-wrap: wrap; }');
+    r.push('.agnt-shell[data-wrap] .agnt-shell-actions { margin-left: auto; }');
     r.push('.agnt-hint { box-sizing: border-box; position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: ' + T.z.panel + ';' +
       ' display: inline-flex; align-items: center; gap: 12px; padding: 6px 12px; border-radius: ' + T.radius.pill + '; ' + T.material('floating') +
       ' ' + T.typeCss('meta') + ' color: ' + V.textSecondary + '; pointer-events: none; white-space: nowrap; max-width: calc(100vw - 32px);' +

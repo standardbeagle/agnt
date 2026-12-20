@@ -394,6 +394,18 @@ func testBoardComponent(p boardPage) {
 	p.noErrors()
 }
 
+// dockInReach checks that every control of the dock is inside the window and
+// takes a click, with agnt's own floating button (in the shell, over the app)
+// out of the way.
+func (p boardPage) dockInReach(label string) {
+	p.t.Helper()
+	var out []string
+	p.js(`var root=w.__devtoolGetMountRoot(),bad=[];[].forEach.call(root.querySelectorAll('#__devtool-board-dock button'),function(b){
+	  if(!b.getClientRects().length)return;var r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=root.elementFromPoint(x,y);
+	  if(r.left<0||r.right>w.innerWidth||r.bottom>w.innerHeight||!(h&&b.contains(h))||document.elementFromPoint(x,y)!==document.querySelector('iframe'))bad.push((b.getAttribute('aria-label')||b.textContent)+' '+JSON.stringify([r.left,r.right,r.bottom]))});return bad;`, &out)
+	assert.Empty(p.t, out, "dock controls out of reach, %s", label)
+}
+
 func testBoardSmallAndDark(p boardPage) {
 	t := p.t
 	p.run(cdp.EmulateViewport(480, 760))
@@ -409,13 +421,16 @@ func testBoardSmallAndDark(p boardPage) {
 	p.do(`B.setFidelity('hifi')`)
 	p.shot("small-dark-hifi")
 
-	// Every control of the dock is inside the window and takes a click, with
-	// agnt's own floating button (in the shell, over the app) out of the way.
-	var out []string
-	p.js(`var root=w.__devtoolGetMountRoot(),bad=[];[].forEach.call(root.querySelectorAll('#__devtool-board-dock button'),function(b){
-	  if(!b.getClientRects().length)return;var r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=root.elementFromPoint(x,y);
-	  if(r.left<0||r.right>w.innerWidth||r.bottom>w.innerHeight||!(h&&b.contains(h))||document.elementFromPoint(x,y)!==document.querySelector('iframe'))bad.push((b.getAttribute('aria-label')||b.textContent)+' '+JSON.stringify([r.left,r.right,r.bottom]))});return bad;`, &out)
-	assert.Empty(t, out, "dock controls out of reach")
+	p.dockInReach("plain text")
+	// Text is wider in other fonts. Resizing text in the browser also sends a
+	// resize event.
+	for _, text := range []struct{ name, spacing string }{{"wide", "0.1em"}, {"widest", "0.35em"}} {
+		p.do(`var r=w.__devtoolGetMountRoot(),s=r.querySelector('[data-wide]')||r.appendChild(d.createElement('style'));s.dataset.wide='';
+		  s.textContent='*{letter-spacing:` + text.spacing + ` !important}';w.dispatchEvent(new w.Event('resize'))`)
+		p.dockInReach(text.name + " text")
+		p.shot("small-dark-dock-" + text.name)
+	}
+	p.do(`w.__devtoolGetMountRoot().querySelector('[data-wide]').remove();w.dispatchEvent(new w.Event('resize'))`)
 	p.click(`w.__devtoolGetMountRoot().querySelector('#__devtool-board-dock .agnt-shell-tools button')`)
 	p.shot("small-dark-blocks")
 	p.do(`B.close();w.sessionStorage.clear()`)

@@ -292,9 +292,15 @@ func TestE2E_Inspect_RedesignGridGeometry(t *testing.T) {
 // Check the unassisted handoff before any screenshot helper can scroll the
 // editor, dismiss a notice or resize Properties.
 func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
-	for _, zoom := range []string{"1", "1.5"} {
-		t.Run("zoom"+zoom, func(t *testing.T) {
-			ctx := startInspectPageWith(t, 1280, 800, zoom, true, shotsMorePage(), "layout", 120*time.Second)
+	for _, tt := range []struct{ name, zoom, spacing string }{
+		{"zoom1", "1", ""},
+		{"zoom1.5", "1.5", ""},
+		// Text is wider in other fonts.
+		{"zoom1 wide text", "1", "0.35em"},
+		{"zoom1.5 wide text", "1.5", "0.35em"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := startInspectPageWith(t, 1280, 800, tt.zoom, true, shotsMorePage(), "layout", 120*time.Second)
 			for _, tc := range []struct{ prop, ready string }{
 				{"grid-template-areas", "[data-grid-areas-editor]"},
 				{"grid-template-columns", "[data-grid-add]"},
@@ -303,6 +309,12 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 				for _, full := range []bool{false, true} {
 					if full {
 						require.NoError(t, cdp.Run(ctx, cdp.Evaluate(`__i.cw().__devtool_board.fullScreen()`, nil)))
+					}
+					if full && tt.spacing != "" {
+						require.NoError(t, cdp.Run(ctx, cdp.Evaluate(fmt.Sprintf(`(() => {
+						  const d = __i.cw().document, root = d.querySelector('[data-agnt-board]').shadowRoot;
+						  root.appendChild(d.createElement('style')).textContent = '.bar, .bar * { letter-spacing:%s !important }';
+						})()`, tt.spacing), nil)))
 					}
 					require.NoError(t, cdp.Run(ctx, cdp.Poll(fmt.Sprintf(`(() => {
 					  const w = __i.cw(), board = w.__devtool_board;
@@ -328,7 +340,9 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 					        return 'Properties covers the component';
 					      const frame = canvas.querySelector('.frame').getBoundingClientRect();
 					      const inside = (a,b) => a.left>=b.left-1 && a.right<=b.right+1 && a.top>=b.top-1 && a.bottom<=b.bottom+1;
-					      const overlaps = (a,b) => a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom;
+					      // At zoom 1.5 the shared edge of two buttons that only touch
+					      // differs by up to 0.00004px of arithmetic error.
+					      const overlaps = (a,b) => a.left+.01<b.right && b.left+.01<a.right && a.top+.01<b.bottom && b.top+.01<a.bottom;
 					      const marks = canvas.querySelectorAll('[data-grid-overlay], [data-grid-areas-overlay] > div, [data-grid-area-label], [data-grid-track-box], [data-grid-boundary], [data-grid-gap-handle], [data-track-size]');
 					      if (editor.querySelector('[data-grid-areas-editor]')) {
 					        if (canvas.querySelectorAll('[data-grid-area-label]').length !== 4) return 'missing area labels';
@@ -361,7 +375,7 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 					        }
 					        for (const control of bar.children) {
 					          const b = control.getBoundingClientRect();
-					          if (b.height && Math.abs(b.top+b.height/2-close.top-close.height/2)>1) return 'toolbar wrapped';
+					          if (!%t && b.height && Math.abs(b.top+b.height/2-close.top-close.height/2)>1) return 'toolbar wrapped';
 					        }
 					      }
 					      return '';
@@ -370,7 +384,7 @@ func TestE2E_Inspect_RedesignEditorGeometry(t *testing.T) {
 					  if (problem === 'missing editor body') return false;
 					  if (problem) throw Error(problem);
 					  return true;
-					})()`, tc.ready, full), nil)), "%s full=%t", tc.prop, full)
+					})()`, tc.ready, full, tt.spacing != ""), nil)), "%s full=%t", tc.prop, full)
 				}
 			}
 		})

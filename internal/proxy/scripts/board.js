@@ -1575,20 +1575,19 @@
     // On the page: the tools float, and only they take the pointer.
     '.seg button[aria-disabled="true"] { color: #9ca3af; background: #f9fafb; }',
     '.ed.redesign { grid-template-columns: minmax(0,1fr) min(420px, 52vw); }',
-    '.redesign .bar { flex-wrap:nowrap; gap:6px; position:relative; z-index:1; }',
+    '.redesign .bar { justify-content:flex-end; gap:6px; position:relative; z-index:1; }',
     '.redesign .stage { isolation:isolate; }',
     '.redesign .frame { overflow:clip; }',
     '.redesign .frame > .agb[data-static] { flex:none; }',
     '[data-board-overlays] { position:absolute; inset:0; contain:paint; overflow:clip; pointer-events:none; z-index:2; }',
-    '.redesign .bar input.name { min-width:0; flex:0 1 200px; }',
-    '.redesign .seg { flex:none; }',
+    '.redesign .bar input.name { min-width:0; flex:999 1 60px; max-width:200px; }',
+    '.redesign .seg { flex:none; max-width:100%; box-sizing:border-box; overflow:auto; }',
     '.redesign .seg button { padding:6px; }',
     '.redesign .bar > .btn, .board-actions { flex:none; }',
     '.board-actions { position:relative; }',
     '.board-actions summary { list-style:none; font-weight:bold; }',
     '.board-actions > div { position:absolute; z-index:10; right:0; top:100%; background:white; padding:6px; border:1px solid #cbd2dd; border-radius:8px; box-shadow:0 6px 20px #0002; }',
     '.board-actions > div .btn { width:100%; text-align:left; border:0; }',
-    '@media(max-width:760px) { .redesign .bar .seg { min-width:0; flex:0 1 auto; overflow:auto; } }',
     '.redesign .insp { margin-bottom:80px; isolation:isolate; }',
     '.insp:has([data-board-editor]) > :is(h3:not(.layers),.bp,[data-capture-notes]) { display:none; }',
     '.insp [data-inspect-scope] { overflow-wrap:anywhere; color:#334155; margin-bottom:4px; }',
@@ -2221,7 +2220,7 @@
     if (!ed.doc.redesign) return;
     var editor = window.__devtool_style_editor;
     var limits = editor && editor._panelBounds && editor._panelBounds(box.getBoundingClientRect().left, box.offsetWidth);
-    var floor = Math.min(window.innerHeight - 88, limits ? limits.bottom : window.innerHeight);
+    var floor = Math.min(window.innerHeight - 88, ed.dockTop - 12, limits ? limits.bottom : window.innerHeight);
     var ceiling = Math.max(12, limits ? limits.top : 0);
     var top = ceiling;
     // A full-width component leaves no side gutter. Use the larger
@@ -2277,6 +2276,7 @@
         if (ed === board && board.shell === shell && reason !== 'api') close();
       }
     });
+    shell.el.setAttribute('data-wrap', '');
     // The shell focuses its first tool next frame. Do not let that blur
     // a text session opened as the board appears.
     board.dockReady = new Promise(function(resolve) { window.requestAnimationFrame(resolve); });
@@ -2308,7 +2308,8 @@
       // corners goes above it.
       var h = shell.el.offsetHeight || 48;
       var gap = window.innerWidth - shell.el.offsetWidth < 160 ? 72 : 16;
-      shell.el.style.top = Math.max(8, window.innerHeight - h - gap) + 'px';
+      board.dockTop = Math.max(8, window.innerHeight - h - gap);
+      shell.el.style.top = board.dockTop + 'px';
       board.host.style.setProperty('--above-dock', gap + h + 12 + 'px');
     };
     window.addEventListener('resize', fit);
@@ -2321,11 +2322,13 @@
     if (P.blocks) d.add.setAttribute('aria-pressed', String(!P.blocks.hidden));
     d.props.setAttribute('aria-pressed', String(!P.props.hidden));
     d.more.setAttribute('aria-pressed', String(!P.more.hidden));
-    if (ed.doc.redesign) clearOfSelection();
     var w = ed.spot.width(), bp = currentBreakpoint();
     d.size.querySelector('.agnt-btn-label').textContent = 'Preview · ' + (ed.doc.redesign && ed.fit ? 'Base' : bp.label) + ' · ' + (ed.fit ? w : Math.min(bp.width, w)) + 'px';
     d.size.title = Place.label(ed.target) + '. ' + (ed.fit ? 'This place is ' + w + 'px wide. Editing ' + (ed.doc.redesign ? 'base styles' : bp.label) + '.' :
       'Showing ' + bp.label + ' inside a place ' + w + 'px wide.') + ' Click for other widths.';
+    // The new label can wrap the dock, which moves its top.
+    ed.dockFit();
+    if (ed.doc.redesign) clearOfSelection();
   }
 
   // What to say when the board's place is not on the screen.
