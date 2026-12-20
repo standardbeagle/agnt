@@ -29,7 +29,7 @@ type PortConflict struct {
 	ProcessName string `json:"process_name,omitempty"`
 
 	// LinuxPIDs are sourced from /proc/net/tcp (Linux) or lsof (macOS).
-	// Killable via syscall.Kill / ProcessManager.KillProcessByPort.
+	// Killable via platform.KillPID.
 	LinuxPIDs []int `json:"linux_pids,omitempty"`
 
 	// WindowsPIDs are sourced from netstat.exe via WSL interop. They live
@@ -181,20 +181,19 @@ func managedTreeChecker(pm *goprocess.ProcessManager) func(pid int) bool {
 	}
 }
 
-// killPortHoldersGuarded kills whatever holds port via pm.KillProcessByPort —
-// unless the port is held by this process itself, by a PID the
-// ProcessManager owns, or by a descendant of one. KillProcessByPort re-discovers holders at kill time and
-// kills them all (it has no exclusion list), so any self/managed filtering a
-// caller did on an earlier scan is void by the time the kill fires. This guard
-// re-scans immediately before the kill and refuses to fire when a protected
-// PID holds the port, returning the protected PIDs so the caller can surface
-// the skip loudly (Silent Failure Prohibition). Without it, a proxy listener
-// living inside the daemon process — or a managed dev server sharing the port —
-// gets SIGTERM'd by our own cleanup.
+// killPortHoldersGuarded kills whatever listens on port, unless one of the
+// holders is this process itself, a PID the ProcessManager owns, or a
+// descendant of one. The check and the kill use the same scan. A refusal
+// returns the protected PIDs so the caller can surface the skip loudly (Silent
+// Failure Prohibition). Without the guard, a proxy listener inside the daemon,
+// or a managed dev server sharing the port, gets SIGTERM'd by our own cleanup.
 //
-// Where the vendored lookup behind KillProcessByPort is broader than ours (see
-// vendoredPortLookupIsBroad) the kill does not go through it at all: exactly
-// the listener PIDs this scan returned are signalled.
+// It does not use ProcessManager.KillProcessByPort, for three reasons:
+//   - It finds the holders again, so the check above would not cover them.
+//   - On macOS it also matches clients of the port, such as the browser.
+//   - On Unix its SIGKILL step signals the holder's whole process group, even
+//     when the holder does not lead it. A dev server started from a script
+//     then takes the script, and everything else in that group, down with it.
 func killPortHoldersGuarded(ctx context.Context, pm *goprocess.ProcessManager, port int) (killed, protected []int, err error) {
 	defer invalidatePortsCache()
 	return killPortHolders(ctx, port, hostPortKillOps(pm))
@@ -205,33 +204,17 @@ func hostPortKillOps(pm *goprocess.ProcessManager) portKillOps {
 		listeners:   config.FindPIDsByPortTagged,
 		self:        os.Getpid(),
 		isProtected: managedTreeChecker(pm),
-		exact:       vendoredPortLookupIsBroad,
-		killByPort:  pm.KillProcessByPort,
 		killPID:     killListenerPID,
 	}
 }
 
-// vendoredPortLookupIsBroad reports whether ProcessManager.KillProcessByPort
-// finds its targets with a lookup that also matches processes merely CONNECTED
-// to the port. The vendored lookup is listener-only on Linux (/proc/net/tcp
-// LISTEN inodes) and on Windows (netstat LISTENING rows), but on every other
-// Unix — macOS in practice — it runs `lsof -ti :PORT`, which selects any
-// process with a socket on that port: the browser with the dev server open is
-// in that set. Our own lookup there is `lsof -a -iTCP:PORT -sTCP:LISTEN`. The
-// guard would approve the kill on the narrow set and the vendored code would
-// then kill the broad one.
-//
-// The vendored module cannot be patched in this repo, so on those hosts the
-// daemon selects and signals the targets itself.
-var vendoredPortLookupIsBroad = runtime.GOOS != "linux" && runtime.GOOS != "windows"
-
 // listenerKillGraceSeconds is how long a listener gets between SIGTERM and
-// SIGKILL on the exact-kill path. Matches the vendored kill's 3s ceiling.
+// SIGKILL.
 const listenerKillGraceSeconds = 3
 
 // portKillOps are the host operations killPortHolders needs. Injected so the
-// decision — who is protected, who is selected, which kill path fires — runs
-// the same on any OS under test.
+// decision — who is protected, who is selected — runs the same on any OS under
+// test.
 type portKillOps struct {
 	// listeners returns the PIDs LISTENING on the port, tagged by OS side.
 	listeners portProbe
@@ -241,11 +224,6 @@ type portKillOps struct {
 	isProtected func(pid int) bool
 	// refuse applies launch policy to the protected check's scan.
 	refuse func(linuxPIDs, windowsPIDs []int) error
-	// exact selects the kill path: true signals the listener PIDs directly,
-	// false delegates to killByPort (which re-discovers holders itself).
-	exact bool
-	// killByPort is ProcessManager.KillProcessByPort.
-	killByPort func(ctx context.Context, port int) ([]int, error)
 	// killPID terminates one listener PID.
 	killPID func(pid int) error
 }
@@ -268,17 +246,13 @@ func (ops portKillOps) check(ctx context.Context, port int) (local, protected []
 }
 
 // killPortHolders is killPortHoldersGuarded with its host operations injected.
-// One scan decides both questions: a protected holder refuses the kill, and —
-// on the exact path — the same scan's listener set is the complete target
-// list, so nothing found by a second, different lookup can be killed.
+// One scan decides both questions: a protected holder refuses the kill, and the
+// same scan's listener set is the complete target list, so nothing found by a
+// second, different lookup can be killed.
 func killPortHolders(ctx context.Context, port int, ops portKillOps) (killed, protected []int, err error) {
 	local, protected, err := ops.check(ctx, port)
 	if len(protected) > 0 || err != nil {
 		return nil, protected, err
-	}
-	if !ops.exact {
-		killed, err = ops.killByPort(ctx, port)
-		return killed, nil, err
 	}
 	var errs []error
 	for _, pid := range portKillTargets(local, ops.self) {
@@ -291,8 +265,7 @@ func killPortHolders(ctx context.Context, port int, ops portKillOps) (killed, pr
 	return killed, nil, errors.Join(errs...)
 }
 
-// portKillTargets returns the PIDs to signal on the exact-kill path: the
-// listener set, de-duplicated, in order, without this process, init, or
+// portKillTargets returns the PIDs to signal: the listener set, de-duplicated, in order, without this process, init, or
 // anything that is not a real PID. It takes only the listener set on purpose —
 // a process that is a client of the port is not an input, so it cannot be an
 // output.

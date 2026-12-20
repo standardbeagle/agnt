@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Fixed
+- **Freeing a port stops only what holds the port.** On Linux, stopping a
+  program that was slow to exit also force-killed every other process in its
+  process group, such as the script or tool that had started it.
 - Script launches, restarts and port-in-use retries now ask before stopping
   an unrelated listener unless the approved project sets `port-conflict "auto-kill"`.
   agnt still clears leftovers marked for the same daemon and script.

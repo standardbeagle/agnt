@@ -51,11 +51,17 @@ type testPortHolder struct {
 
 func startPortHolder(t *testing.T, marker string) testPortHolder {
 	t.Helper()
+	return startPortHolderWith(t, marker, func(*exec.Cmd) {})
+}
+
+func startPortHolderWith(t *testing.T, marker string, configure func(*exec.Cmd)) testPortHolder {
+	t.Helper()
 	cmd := exec.Command(os.Args[0], portHelperArg, "--", "private-argument")
 	cmd.Env = append(configuredEnv(os.Environ()), "AGNT_TEST_LISTEN_PORT=0")
 	if marker != "" {
 		cmd.Env = append(cmd.Env, launchMarkerEnv+"="+marker)
 	}
+	configure(cmd)
 	out, err := cmd.StdoutPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())

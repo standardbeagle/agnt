@@ -97,7 +97,7 @@ func FindPIDsByPort(ctx context.Context, port int) []int {
 // on WSL when the Linux scan was empty). The split tells callers which kill
 // path to use:
 //
-//   - Linux PIDs → syscall.Kill via ProcessManager.KillProcessByPort
+//   - Linux PIDs → platform.KillPID
 //   - Windows PIDs → platform.KillWindowsPID (shells to taskkill.exe)
 //
 // On macOS and non-WSL Linux hosts the windows slice is always nil. On

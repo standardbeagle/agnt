@@ -26,8 +26,6 @@ func (d *Daemon) ownsPortHolders(processID string, pids []int) bool {
 // listeners. Under WSL, Windows PIDs are outside the local kill's reach.
 func (d *Daemon) launchPortOps(ctx context.Context, projectPath, processID string, port int) portKillOps {
 	ops := hostPortKillOps(d.hub.ProcessManager())
-	// KillProcessByPort would rediscover listeners after the policy check.
-	ops.exact = true
 	ops.refuse = func(linux, windows []int) error {
 		if !windowsPIDsAreLocal {
 			windows = nil

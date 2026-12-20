@@ -244,9 +244,20 @@ func hasWindowsExecutableSuffix(raw string) bool {
 	return false
 }
 
-// killPID sends SIGTERM, waits, then SIGKILL.
+// killPID sends SIGTERM, waits, then SIGKILL. SIGKILL is delivered
+// asynchronously, so it then waits for the process to exit: until then its
+// port is still bound, and a caller that kills to free a port would fail to
+// bind it.
 func killPID(pid int, gracefulTimeout int) error {
-	return killPIDProbed(pid, gracefulTimeout, ProcessBirthID, syscall.Getpgid, syscall.Kill, pidIsZombie)
+	if err := killPIDProbed(pid, gracefulTimeout, ProcessBirthID, syscall.Getpgid, syscall.Kill, pidIsZombie); err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if syscall.Kill(pid, 0) != nil || pidIsZombie(pid) {
+			break
+		}
+	}
+	return nil
 }
 
 // killPIDWith is killPIDProbed without the zombie probe, for tests that drive
