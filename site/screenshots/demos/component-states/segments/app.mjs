@@ -30,12 +30,12 @@ async function film(d) {
   const call = (s) => ({t: 'call', s});
 
   // ── It looks finished, until the hover. The question sits under the card,
-  // clear of its heading; the Export button loses its text once, on the words.
+  // clear of its heading and buttons; the Export button loses its text once, on the words.
   const vo1 = d.say('n1', {wait: false});
   const top = await d.box('.card__title >> nth=0'), row = await d.box('.btn--ghost'), last = await d.box('.btn:disabled');
   const t0 = Date.now(), until = (ms) => d.sleep(Math.max(0, t0 + ms - Date.now()));
   await d.badge('Did your AI check the hover?', '', {tone: 'info', mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
-  await d.focus({x: top.x, y: top.y, width: 620, height: row.y + row.height - top.y}, {pad: 40, ms: 900});
+  await d.focus({x: top.x, y: top.y, width: 620, height: row.y + row.height - top.y + 130}, {pad: 40, ms: 900});
   await until(d.sayDurs.n1 * 1000 - 1500);
   await d.moveTo('.btn--ghost');                    // a real hover, on camera: the text all but vanishes
   d.beat('hover');

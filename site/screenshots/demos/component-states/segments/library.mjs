@@ -80,8 +80,9 @@ async function film(d) {
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
   const kinds = await cards.evaluateAll((els) => els.map((e) => e.textContent));
   if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
-  const light = async (i, text, tone, line) => {
+  const light = async (i, text, tone, line, close = ':scope > div:last-child') => {
     await d.clearLabels();
+    if (i) await d.unfocus({ms: 350});
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
     await d.sleep(150);
     const vo = d.say(line, {wait: false});
@@ -89,14 +90,19 @@ async function film(d) {
     await d.sleep(350);
     await d.label(cards.nth(i), text, {tone, side: 'bottom'});
     d.sfx(tone === 'bad' ? 'thud' : 'pop');
+    // The whole card first, then the side that shows it: the pictures for the
+    // two failures, the question itself for the third.
+    await d.sleep(1100);
+    await d.focus(cards.nth(i).locator(close), {ms: 700, pad: 110, scale: 1.75, wait: false});
     await vo;
   };
   await light(0, 'focused, and nothing changes', 'bad', 'n6a');
   await light(1, `${contrast.measured} on hover · needs ${contrast.required}`, 'bad', 'n6b');
-  await light(2, 'never seen working: your call', 'warn', 'n6c');
+  await light(2, 'no example matches: your call', 'warn', 'n6c', ':scope > div:first-child');
 
   // ── Claude edits the lines the findings name.
   await d.clearLabels();
+  await d.unfocus({ms: 350, wait: false});
   await d.lane(LANE, {side: 'right'});
   await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start'}));
   await d.sleep(150);

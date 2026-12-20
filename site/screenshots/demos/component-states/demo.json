@@ -54,7 +54,7 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 5,
+      "dur": 3.8,
       "kicker": "agnt · design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
@@ -145,6 +145,6 @@
   },
   "lint": {
     "strict": true,
-    "maxOutro": 5
+    "maxOutro": 4
   }
 }
