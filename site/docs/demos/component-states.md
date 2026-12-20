@@ -37,7 +37,7 @@ name the states a single screenshot never shows.
 `design_library {action: "crawl", states: true}`. agnt crawls the three pages,
 reads every stylesheet, works out each component's state dimensions from its
 selectors, and renders the states in disposable, network-sealed browser
-contexts. A side panel lists the state rules it reads from `kiln.css`. The log shows the real answer: 125 states across all components,
+contexts. The log shows the real answer: 125 states across all components,
 64 of them the button's, how long it took, and three findings.
 
 **The matrix.** The Button component's Matrix: each row a real variant, each
@@ -47,10 +47,10 @@ colours), each cell a real render. Cells with findings are marked by severity.
 **The findings.** No visible keyboard focus on any button
 (`.btn:focus{outline:none}`), the ghost button's hover text at 1.80:1 against
 the 4.50:1 minimum, and `.card .btn--link:hover`, which was not tested
-because no link button sits inside a card on these pages. Each finding names the rule
-and the declaration to change.
+because no link button sits inside a card on these pages. Each finding names the rule,
+the declaration and its source line, such as `src/buttons.css:4`.
 
-**The fix.** Claude swaps the focus rule for a `:focus-visible` ring, gives the
+**The fix.** Claude edits those two source lines. It swaps the focus rule for a `:focus-visible` ring, gives the
 ghost hover readable text, and calls `design_library {action: "recheck"}` for
 those two findings only. It re-renders just their states, and both are
 resolved. The matrix renders again with the rings and the hover text visible;
