@@ -5,9 +5,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {SRC} from '../upstream.mjs';
+import {uncamera} from '../../../engine/lib/stage.mjs';
 import {designlib, buttonStates, storyKinds} from './designlib.mjs';
 
-const LANE = 760;                                  // the finding cards' text stays whole beside it
+const LANE = 800;                                  // the finding cards' text stays whole beside it
 const GHOST = '.btn--ghost:hover{background:var(--paper);color:#b8c2d0}';
 
 export default async function run(d) {
@@ -17,7 +18,7 @@ export default async function run(d) {
 async function film(d) {
   const log = [];
   // The diff stays bright while the recheck runs under it.
-  const show = async (...ls) => { log.push(...ls); await d.hud(log, {title: 'Claude · via agnt', pos: 'lane', maxLines: 14, dim: false}); };
+  const show = async (...ls) => { log.push(...ls); await d.hud(log, {title: 'Claude · via agnt', pos: 'lane', maxLines: 14, dim: false, size: 1.15}); };
   const call = (s) => ({t: 'call', s});
   const s0 = await buttonStates(d);
   const contrast = s0.findings.find((f) => f.kind === 'contrast');
@@ -43,13 +44,13 @@ async function film(d) {
   const before = await d.snapshot();                // the same framing comes back after the fix
   await d.lane(LANE, {side: 'right', ms: 0});
   await toGrid();
-  await d.hud([{t: 'out', s: '.btn--ghost:hover {'}, {t: 'out', s: '  background: var(--paper);'}, {t: 'del', s: 'color: #b8c2d0;'}, {t: 'out', s: '}'}], {title: 'src/buttons.css', pos: 'lane', dim: false});
+  await d.hud([{t: 'out', s: '.btn--ghost:hover {'}, {t: 'out', s: '  background: var(--paper);'}, {t: 'del', s: 'color: #b8c2d0;'}, {t: 'out', s: '}'}], {title: 'src/buttons.css', pos: 'lane', dim: false, size: 1.3});
   await d.sleep(400);
   d.mark('lib-start');
   const vo4 = d.say('n4', {wait: false});
   await d.sleep(d.sayDurs.n4 * 1000 * 0.42);
   await d.focus(cell(3, 2), {ms: 700, pad: 60, scale: 1.7});
-  await d.label(cell(3, 2), 'this rule, rendered', {tone: 'bad', side: 'top'});
+  await d.label(cell(3, 2), 'this rule, rendered', {tone: 'bad', side: 'bottom'});
   await vo4;
   await d.clearLabels();
   await d.unhud();
@@ -57,17 +58,25 @@ async function film(d) {
   await d.lane(0, {ms: 400});
   await toGrid();
 
-  // ── The Matrix: close enough to read, then every row of it.
-  const vo5 = d.say('n5', {wait: false});
+  // ── The Matrix, close enough to read: down the variants, across the
+  // states, then the whole of it.
   const rows = await cf.locator('#compare tbody tr').count(), cols = (await cf.locator('#compare thead th').count()) - 1;
   if (rows !== 7 || cols !== 6) throw new Error(`the voice says seven by six; the matrix is ${rows} by ${cols}`);
   // Whole: every variant and every state in one frame.
   const top = await d.box(cf.locator('#compare thead')), last = await d.box(cf.locator('#compare tbody tr').last());
+  const near = async (target, ms) => d._applyCam(d._camFor(uncamera(await d.box(target), d.cam), {scale: 1.9, pad: 0}), ms, 'cubic-bezier(.45,0,.3,1)');
+  const vo5 = d.say('n5', {wait: false}), n5 = d.now(), by = (f) => d.sleep(Math.max(0, n5 + d.sayDurs.n5 * 1000 * f - d.now()));
+  await near(cell(1, 1), 500);
+  await by(0.18);
+  await near(cell(7, 1), 1400);                     // "seven variants down"
+  await by(0.42);
+  await near(cell(3, 6), 1300);                     // "six core states across"
+  await by(0.68);
   const s = Math.min(0.95, (d.pane().height - 24) / (last.y + last.height - top.y));
   await d._applyCam({s, tx: (d.viewport.width - top.width * s) / 2 - top.x * s, ty: 12 - top.y * s}, 700);
   d.beat('grid');
   await vo5;
-  await d.sleep(900);
+  await d.sleep(700);
   await d.unfocus({ms: 500});
 
   // ── The findings: one line of voice each, the whole card lit.
@@ -88,9 +97,11 @@ async function film(d) {
     // The whole card first, then the side that shows it: the pictures for the
     // two failures, the question itself for the third.
     await d.sleep(1100);
-    const near = await d.box(cards.nth(i).locator(close));
+    // The question is read whole: the card fits the frame, nothing is cut.
+    const near = await d.box(close ? cards.nth(i).locator(close) : cards.nth(i));
     if (tone === 'bad') near.x += 26;                // past the last letters of the text beside it
-    await d.focus(near, {ms: 700, pad: 10, scale});
+    if (close) await d.focus(near, {ms: 700, pad: 10, scale});
+    else await d.frame([near], {ms: 700, pad: 24, max: scale});
     if (tone === 'warn') {
       await d.label(cards.nth(i).locator('code').first(), '', {tone});
       await d.label(cards.nth(i), text, {tone, side: 'top'});
@@ -100,7 +111,7 @@ async function film(d) {
   };
   await light(0, 'nothing changes', 'bad', 'n6a');
   await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6b');
-  await light(2, 'no tested button is inside a .card', 'warn', 'n6c', 'code >> nth=0', 2);
+  await light(2, 'no tested button is inside a .card', 'warn', 'n6c', null, 1.9);
 
   // ── Claude edits the lines the findings name.
   await d.clearLabels();
@@ -118,7 +129,7 @@ async function film(d) {
   fs.writeFileSync(css, src);
   const fixed = [focus.id, contrast.id];
   // Each source line is outlined on its card as the voice and the log reach it.
-  const said = Date.now(), when = (f) => d.sleep(Math.max(0, said + d.sayDurs.n7a * 1000 * f - Date.now()));
+  const said = d.now(), when = (f) => d.sleep(Math.max(0, said + d.sayDurs.n7a * 1000 * f - d.now()));
   const where = (i) => cards.nth(i).locator('.mx-where').first();
   await d.label(where(0), '', {tone: 'info', only: true});
   await d.label(where(1), '', {tone: 'info'});
@@ -172,10 +183,10 @@ async function film(d) {
   const vo8a = d.say('n8a', {wait: false});
   await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
     {t: 'ok', s: 'keyboard focus resolved'}, {t: 'ok', s: 'hover contrast resolved'}, {t: 'warn', s: `${s1.findings.length} for you to review`});
-  await d.sleep(d.sayDurs.n8a * 1000 * 0.5);
+  await d.sleep(d.sayDurs.n8a * 1000 * 0.62);
   await d.unhud();
   await d.lane(0, {ms: 400});
-  await d.frame([d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()], {ms: 600, max: 1.5});
+  await d.frame([d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()], {ms: 600, pad: 28, max: 2.2});
   await vo8a;
 
   // ── Payoff: only the cells the fix changed, large: hover and keyboard focus

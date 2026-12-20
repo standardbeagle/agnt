@@ -4,6 +4,14 @@
     "width": 1920,
     "height": 1080
   },
+  "capture": {
+    "scale": 2,
+    "slow": 1.6
+  },
+  "output": {
+    "width": 2560,
+    "height": 1440
+  },
   "uiZoom": 1.5,
   "fps": 30,
   "captionBand": 100,
@@ -54,7 +62,8 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 4.2,
+      "dur": 5,
+      "dissolve": false,
       "kicker": "agnt · design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",

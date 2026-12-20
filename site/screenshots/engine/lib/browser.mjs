@@ -15,10 +15,11 @@ import {chromium} from 'playwright';
 import {toast as daemonToast, proxyStart, proxyStop, ping, reconcileProject, chaosAddRule, chaosClear, chaosEnable, exec as daemonExec,
   walkthrough as daemonWalkthrough} from './daemon.mjs';
 import {startAgentSession} from './agent-session.mjs';
-import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, raiseHint, readyWaits, waitForURL, writeJSON} from './util.mjs';
+import {engineLaunch, raiseHint, readyWaits, waitForURL, writeJSON} from './util.mjs';
 import {DEFAULT_STOP_GRACE_MS, childGroups, closeBrowser, installTeardown, launchTracked, onSignalCleanup, spawnGroup, stopTracked,
   trackNewGroups} from './procs.mjs';
-import {trimTakeHead} from './browser-marks.mjs';
+import {shiftMarks, trimTakeHead} from './browser-marks.mjs';
+import {buildScreencastTake, filmClock, filmTimePage, slowAnimations, slowClock, startScreencast} from './screencast.mjs';
 import {snapshotPixels, diffPixels, rawPicture} from './pngpix.mjs';
 import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, installStage, installZoom, productChrome,
   rectInside, uncamera, unionRect, wipeDividerX, wipeSplitFor} from './stage.mjs';
@@ -89,8 +90,15 @@ export function waitInFrame(frame, fn, arg, opts = {}) {
 }
 
 export class BrowserDriver {
-  constructor(pg, cf, mark, env, {sayDurs = {}, uiZoom = 1, quiet = false, frameName = '__devtool_content_frame', waits = readyWaits()} = {}) {
+  constructor(pg, cf, mark, env, {sayDurs = {}, uiZoom = 1, quiet = false, frameName = '__devtool_content_frame', waits = readyWaits(),
+    slow = 1, clock = null} = {}) {
     this.waits = waits;          // readiness waits (setup.*Ms; see READY_WAIT_DEFAULTS)
+    // capture.slow: the take runs `slow` times slower than film time. The
+    // page's waits are already stretched (filmTimePage), so d.sleep(ms) and
+    // every choreography duration stay FILM ms; d.now() is film ms since the
+    // take's t0, for a script's own elapsed-time arithmetic.
+    this.slow = slow;
+    this._clock = clock || filmClock(Date.now(), slow);
     this.frameName = frameName;  // the app's iframe name, or 'top' (see contentFrame)
     this.topContent = frameName === 'top';
     this.quiet = quiet;     // hide indicator noise (exec micro-toast, output preview)
@@ -369,14 +377,14 @@ export class BrowserDriver {
   async hud(lines, opts = {}) {
     await this.stage();
     this._hudOpts = {...(this._hudOpts || {}), ...opts};
-    const {title = 'Claude · via agnt', pos = 'bottom-left', maxLines = 5, dim = true} = this._hudOpts;
+    const {title = 'Claude · via agnt', pos = 'bottom-left', maxLines = 5, dim = true, size = 1} = this._hudOpts;
     if (/\bagents?\b/i.test(title) && !this._titleWarned) {
       this._titleWarned = true;
       console.warn(`  hud title "${title}": the AI is "your coding assistant" / "AI assistant", not "agent" (the voice says agnt as "agent")`);
     }
     this._hud = lines;
     const shown = lines.slice(-maxLines);
-    await this.page.evaluate(([tt, l, p, dm]) => window.__agntStage.hud(tt, l, p, dm), [title, shown, pos, dim]);
+    await this.page.evaluate(([tt, l, p, dm, sz]) => window.__agntStage.hud(tt, l, p, dm, sz), [title, shown, pos, dim, size]);
   }
   // A terminal docked at the foot of the lane, in the lane's type scale: real
   // process output (e.g. `agnt monitor`) shown line by line. height is
@@ -660,6 +668,9 @@ export class BrowserDriver {
   walkthroughStop() { return daemonWalkthrough(this.env.PROXY_ID, 'stop', {}, this.env.AGNT_SOCKET); }
 
   sleep(ms) { return this.page.waitForTimeout(ms); }
+  // Film ms since the take started (use instead of Date.now() arithmetic,
+  // which runs on the wall clock and so `slow` times fast in a slowed take).
+  now() { return this._clock(); }
 }
 
 // Bring up the live stack per demo setup config. Returns {stop()}.
@@ -754,34 +765,49 @@ export const gotoReady = (pg, url, waits) => pg.goto(url, {waitUntil: 'load', ti
   .catch((e) => { throw new Error(`page load ${url} failed ${raiseHint('pageLoadMs', waits.pageLoadMs)}: ${e.message}`); });
 
 // Record one browser segment; returns {video, marks}.
-export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false, waits = readyWaits()}) => {
+// capture ({scale, slow}, from demo.json): record through the CDP screencast at
+// `scale` device px per CSS px instead of Playwright's recordVideo, performing
+// the take `slow` times slower than film time (see lib/screencast.mjs).
+export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDurs = {}, uiZoom = 1, quiet = false, waits = readyWaits(), capture = null}) => {
   const scriptPath = path.resolve(demoDir, seg.script);
   const mod = await import(scriptPath);
   if (typeof mod.default !== 'function') throw new Error(`${seg.script}: must export default async function`);
   if (seg.contentFrame && !seg.raw) throw new Error(`segment ${seg.id}: contentFrame needs "raw": true (agnt's proxy chrome fixes the content frame)`);
   const frameName = seg.contentFrame || CONTENT_FRAME;
+  const scale = capture?.scale ?? 1, slow = capture?.slow ?? 1;
 
-  const browser = await launchTracked(() => chromium.launch({...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: waits.browserLaunchMs}))
+  const browser = await launchTracked(() => chromium.launch(engineLaunch(scale, waits.browserLaunchMs)))
     .catch((e) => { throw new Error(`browser launch failed ${raiseHint('browserLaunchMs', waits.browserLaunchMs)}: ${e.message}`); });
   const t0 = Date.now();
+  const clock = filmClock(t0, slow);
   const events = [];
   // mark(name, offsetMs, extra): offsetMs dates the mark later than now (a
   // sound that lands when an animation ends); extra fields ride along (a
-  // hold's durMs).
+  // hold's durMs). Times are film ms (wall ms / slow).
   const mark = (name, offsetMs = 0, extra = {}) => {
-    const tMs = Date.now() - t0 + offsetMs;
+    const tMs = (slow === 1 ? Date.now() - t0 : Math.round(clock())) + offsetMs;
     events.push({name, tMs, ...extra});
     if (!name.startsWith('sfx:')) console.log('  mark', name, tMs);
   };
-  let ctx = null, pg = null, session = null, started = false, encoders = null;
+  const framesDir = path.join(workDir, seg.id + '-frames');
+  const shot = {width: Math.round(viewport.width * scale), height: Math.round(viewport.height * scale)};
+  let ctx = null, pg = null, session = null, started = false, ran = false, encoders = null, rec = null;
   try {
-  ctx = await browser.newContext({viewport, recordVideo: {dir: workDir, size: viewport}});
+  ctx = await browser.newContext(capture ? {viewport, deviceScaleFactor: scale} : {viewport, recordVideo: {dir: workDir, size: viewport}});
 
+  if (slow !== 1) await ctx.addInitScript(slowClock, slow);
   if (uiZoom !== 1) await ctx.addInitScript(installZoom, uiZoom);
   const groupsBefore = childGroups();
   pg = await ctx.newPage();
-  // Playwright's video encoder (ffmpeg) runs as a group of its own.
-  encoders = trackNewGroups(groupsBefore, 'video encoder');
+  if (capture) {
+    fs.rmSync(framesDir, {recursive: true, force: true});
+    const cdp = await ctx.newCDPSession(pg);
+    await slowAnimations(ctx, pg, cdp, slow);
+    rec = await startScreencast(cdp, {dir: framesDir, maxWidth: shot.width, maxHeight: shot.height});
+  } else {
+    // Playwright's video encoder (ffmpeg) runs as a group of its own.
+    encoders = trackNewGroups(groupsBefore, 'video encoder');
+  }
   pg.on('pageerror', (e) => console.log('  pageerror:', e.message));
   const cf = contentFrameFinder(pg, frameName);
   const waitForFrame = async (timeoutMs = waits.frameReadyMs) => {
@@ -820,7 +846,9 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
     await pg.evaluate(applyZoom, uiZoom);
     await pg.waitForTimeout(300);
   }
-  const d = new BrowserDriver(pg, cf, mark, env, {sayDurs, uiZoom, quiet, frameName, waits});
+  // From here on the page's waits and key spacing are film ms (capture.slow).
+  filmTimePage(pg, slow);
+  const d = new BrowserDriver(pg, cf, mark, env, {sayDurs, uiZoom, quiet, frameName, waits, slow, clock});
   d.session = session;
   if (quiet || frameName !== CONTENT_FRAME) await d.stage();
   // Optional off-camera prep (warm a lazy-loaded detector, take a "before"
@@ -831,21 +859,34 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
   mark('ready');
   started = true;
   await mod.default(d, seg.args || {});
+  ran = true;
   } finally {
     if (started) mark('end');
     await session?.stop();
-    const video = started ? pg.video() : null;
+    let frames = null, recErr = null;
+    if (rec) frames = await rec.stop().catch((e) => { recErr = e; return null; });
+    const video = started && !capture ? pg.video() : null;
     // The context and the browser close even when the other fails, so a
     // thrown take never leaves Chromium running.
     await closeBrowser(browser, ctx);
     for (const p of encoders || []) await stopTracked(p);
-    if (started) {
-      const out = path.join(workDir, seg.id + '.webm');
+    const out = path.join(workDir, seg.id + '.webm');
+    if (started && capture && frames) {
+      // One encode: frames from `ready` (or the take's start with keepHead)
+      // to `end`, the last frame held to the end mark.
+      const at = (n) => events.findLast((e) => e.name === n).tMs;
+      await buildScreencastTake({frames, dir: framesDir, t0, slow, startMs: seg.keepHead ? 0 : at('ready'), endMs: at('end'),
+        out, width: shot.width, height: shot.height});
+      writeJSON(path.join(workDir, seg.id + '.json'), {events: seg.keepHead ? events : shiftMarks(events, 'ready').events});
+      console.log('  recorded', seg.id + '.webm', `(screencast ${shot.width}x${shot.height}${slow !== 1 ? `, slow ${slow}` : ''})`);
+    } else if (started && !capture) {
       if (video) fs.renameSync(await video.path(), out);
       const kept = seg.keepHead ? events : await trimTakeHead(out, events, 'ready');
       writeJSON(path.join(workDir, seg.id + '.json'), {events: kept});
       console.log('  recorded', seg.id + '.webm');
     }
+    if (capture) fs.rmSync(framesDir, {recursive: true, force: true});
+    if (recErr && ran) throw recErr;
   }
   return {video: path.join(workDir, seg.id + '.webm'), marks: events};
 };

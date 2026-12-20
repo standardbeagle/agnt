@@ -345,7 +345,7 @@ export function installStage(z) {
     // In the lane: legible type (>= 26 px on the frame), wrapping only at word
     // or punctuation boundaries with a hanging indent, older steps dimmed so
     // the newest call and its result read first.
-    hud(title, lines, pos, dim = true) {
+    hud(title, lines, pos, dim = true, size = 1) {
       let h = document.getElementById('__agnt_stage_hud');
       // A HUD still fading out from unhud() is taken back, not removed under
       // the new one.
@@ -364,7 +364,7 @@ export function installStage(z) {
         : 'right:24px;top:96px;';
       h.style.cssText = `position:fixed;width:${lane ? lw : 430}px;${place}z-index:2147483645;pointer-events:none;` +
         'background:#0d1017f5;border:1px solid #2a3142;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.5);' +
-        `font:${lane ? LEG : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:#c9d1e0;overflow:hidden;` +
+        `font:${lane ? LEG * size : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:#c9d1e0;overflow:hidden;` +
         'transition:opacity .3s;opacity:1;';
       if (lane) { h.style.background = '#0b0e14'; h.style.boxShadow = 'none'; }
       const col = {user: '#f5f7fa', call: '#7aa2ff', out: '#c9d1e0', ok: '#4ade80', err: '#f87171', note: '#8b93a7', warn: '#fbbf24', add: '#4ade80', del: '#f87171', more: '#7aa2ff'};

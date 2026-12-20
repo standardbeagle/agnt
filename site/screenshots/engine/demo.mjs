@@ -54,6 +54,8 @@ import {publishDemo} from './lib/publish.mjs';
 import {readJSON, readyWaits} from './lib/util.mjs';
 import {synthNarration} from './lib/narration.mjs';
 import {installTeardown} from './lib/procs.mjs';
+import {validateDemoSpec} from './lib/schema.mjs';
+import {captureSettings} from './lib/screencast.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const screenshotsDir = path.dirname(here);
@@ -95,6 +97,12 @@ if (!demoArg) {
 const demoDir = path.resolve(screenshotsDir, demoArg);
 const spec = readJSON(path.join(demoDir, 'demo.json'));
 spec.viewport = spec.viewport || {width: 1440, height: 900};
+// capture / output change how every take is recorded and the film is built:
+// a malformed block stops here with the schema's message, not mid-render.
+{
+  const bad = validateDemoSpec(spec).errors.filter((e) => /^(capture|output)\b/.test(e));
+  if (bad.length) { console.error(bad.join('\n')); process.exit(2); }
+}
 
 // --inspect: read-only cut-point authoring aid over existing takes. Runs before
 // the narration gate and any live-stack setup — it needs neither edge-tts nor
@@ -191,7 +199,8 @@ try {
       await recordCLI(seg, {demoDir, workDir, terminal, sayDurs, waits});
     } else if (seg.type === 'browser') {
       console.log('segment', seg.id, '(browser)');
-      await recordBrowser(seg, {demoDir, workDir, viewport: recordView, env, sayDurs, uiZoom: spec.uiZoom || 1, quiet: spec.quietIndicator === true, waits});
+      await recordBrowser(seg, {demoDir, workDir, viewport: recordView, env, sayDurs, uiZoom: spec.uiZoom || 1, quiet: spec.quietIndicator === true, waits,
+        capture: captureSettings(spec)});
     }
   }
 } finally {

@@ -35,7 +35,7 @@ async function film(d) {
   // The first frame already has room for the question.
   await d.focus({x: top.x, y: top.y, width: 620, height: row.y + row.height - top.y + 64}, {pad: 40, ms: 0});
   const vo1 = d.say('n1', {wait: false});
-  const t0 = Date.now(), until = (ms) => d.sleep(Math.max(0, t0 + ms - Date.now()));
+  const t0 = d.now(), until = (ms) => d.sleep(Math.max(0, t0 + ms - d.now()));
   await d.badge('Did your AI check the hover?', '', {tone: 'info', mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
   const top1 = await d.box('.card__title >> nth=0'), row1 = await d.box('.btn--ghost'), k1 = top1.height / top.height;
   await d.focus({x: top1.x, y: top1.y, width: 560 * k1, height: row1.y + row1.height - top1.y + 36 * k1}, {pad: 40, ms: 2900});
@@ -67,8 +67,12 @@ async function film(d) {
   await show({t: 'user', s: 'check every state of our components'});
   await d.sleep(d.sayDurs.n3 * 1000 * 0.45);
   await show(call('design_library'), {t: 'more', s: '  {action: "crawl", states: true}'});
-  await vo3;
   const {st, secs, s0, total} = d.prep;
+  // The count stands for the crawl precrawl.mjs ran; its real length follows.
+  d.score('{n} of ' + total + ' states rendered', 0, {ms: 1});
+  await d.sleep(200);
+  d.score('{n} of ' + total + ' states rendered', total, {ms: Math.max(1200, d.sayDurs.n3 * 1000 * 0.4)});
+  await vo3;
   const sum = s0.summary;
   if (!(sum.pure > 0) || sum.not_rendered !== 0) throw new Error('unexpected button coverage: ' + JSON.stringify(sum));
   if (storyKinds(s0.findings) !== 'contrast,no_match,no_visible_focus') throw new Error('expected the three story findings, got ' + storyKinds(s0.findings));
@@ -76,7 +80,7 @@ async function film(d) {
   if (pages !== 3 || total !== 125) throw new Error(`the voice says three pages and 125 states; the crawl has ${pages} and ${total}`);
   const vo3b = d.say('n3b', {wait: false});
   await show({t: 'ok', s: `${pages} pages · ${total} states rendered`}, {t: 'err', s: `${s0.findings.length} findings`},
-    {t: 'note', s: `took ${Math.floor(secs / 60)} min ${secs % 60} s`});
+    {t: 'note', s: `took ${secs >= 60 ? `${Math.floor(secs / 60)} min ` : ''}${secs % 60} s`});
   await vo3b;
   await d.sleep(700);
   d.mark('app-end');

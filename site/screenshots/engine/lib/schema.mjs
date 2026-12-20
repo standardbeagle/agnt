@@ -49,6 +49,22 @@ export function validateDemoSpec(spec) {
   if (spec.fps !== undefined && (!isNumber(spec.fps) || spec.fps <= 0)) {
     err('fps: must be a positive number');
   }
+  if (spec.capture !== undefined) {
+    const c = spec.capture;
+    if (!isObject(c)) err('capture: must be an object');
+    else {
+      for (const k of Object.keys(c)) if (!['scale', 'slow'].includes(k)) err(`capture.${k}: unknown setting`);
+      if (c.scale !== undefined && !(isNumber(c.scale) && c.scale >= 1 && c.scale <= 3)) err('capture.scale: must be a number from 1 to 3');
+      if (c.slow !== undefined && !(isNumber(c.slow) && c.slow >= 1 && c.slow <= 4)) err('capture.slow: must be a number from 1 to 4');
+    }
+  }
+  if (spec.output !== undefined) {
+    const o = spec.output, even = (n) => Number.isInteger(n) && n > 0 && n % 2 === 0;
+    if (!isObject(o) || !even(o.width) || !even(o.height)) err('output: must be {width, height} in even whole pixels');
+    else if (isObject(spec.viewport) && Math.abs(o.width * spec.viewport.height - o.height * spec.viewport.width) > spec.viewport.width) {
+      err('output: must have the viewport\'s aspect ratio');
+    }
+  }
   if (spec.env !== undefined && !isObject(spec.env)) {
     err('env: must be an object');
   }

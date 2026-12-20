@@ -198,6 +198,19 @@ make demo NAME=vhs-spiral DEMOFLAGS=--inspect      # contact sheets for picking 
   `"terminal": {...}` sets VHS defaults for every cli segment (e.g.
   `FontSize`, `Margin`, `MarginFill`, `WindowBar`, `BorderRadius`,
   `TypingSpeed`); Width/Height follow the stage.
+- **Hi-DPI capture** (`"capture": {"scale": 2, "slow": 1.6}, "output":
+  {"width": 2560, "height": 1440}`): browser takes and cards are recorded
+  through the CDP screencast at `scale` device px per CSS px instead of
+  Playwright's 1 Mbit/s video, intermediates stay near-lossless, and the film
+  is built at `output` (same aspect as the viewport; logo, wordmark, caption
+  band and captions scale with it). A full-frame move at 3840 px captures about
+  20 frames a second, so `slow` performs the take that many times slower than
+  it plays: 1.6 gives about 32. Scripts do not change: `d.sleep`, `d.sayDurs`,
+  marks, CSS and Web Animations, page timers and `performance.now()` are all
+  film time. Waits for real events (`waitForSelector`, a tool call) are not
+  stretched, so on film they pass `slow` times faster. Use `d.now()` (film ms)
+  for a script's own arithmetic; raw `Date.now()` counts wall time.
+  Without these keys nothing about a demo's recording changes.
 - **stagecraft** (browser driver, `lib/stage.mjs`): `d.focus(target, {scale,
   ms})` / `d.unfocus()` push a camera in on a Locator, a content-frame CSS
   selector, or a `{x,y,width,height}` viewport rect (`{frame:'chrome'}` for
@@ -378,7 +391,7 @@ All existing calls keep working; new options are additive.
 | `d.label(target, text, {tone, frame, only, side, spot})` | 26 px-on-frame tag on the side with free room (above, below, right, left), clear of the lane and other tags. `only:true` clears earlier labels; `spot:true` dims the page around the target instead of outlining it; `side` (`top`, `bottom`, `right`, `left`) is tried first. |
 | `d.badge(big, sub, {tone, mode = 'modal', at = 'top', holdMs, sfx})` | `mode:'stamp'`: compact card over the undimmed page at `at` (`top`/`middle`/`bottom` of the app pane), leaves after `holdMs` (default 2200) without blocking. |
 | `d.score(text, value, {tone, ms = 600, sfx})` | Counts to the value; the colour changes only when the count lands. |
-| `d.hud(lines, {title, pos, maxLines, dim})` | Lane type is >= 26 px on the frame, wraps only at word/punctuation boundaries with a hanging indent, older steps dimmed (`dim:false` keeps them bright). When the lane log is full, the oldest whole rows drop off (it never scrolls, so no row is sliced under the title bar). `{t:'note', s:''}` is a spacer. Default title `Claude · via agnt`; a title saying "agent" logs a warning. |
+| `d.hud(lines, {title, pos, maxLines, dim, size})` | Lane type is >= 26 px on the frame, wraps only at word/punctuation boundaries with a hanging indent, older steps dimmed (`dim:false` keeps them bright); `size` multiplies the lane's type. When the lane log is full, the oldest whole rows drop off (it never scrolls, so no row is sliced under the title bar). `{t:'note', s:''}` is a spacer. Default title `Claude · via agnt`; a title saying "agent" logs a warning. |
 | `d.lane(w, {ms, side = 'left', fit, reflow})` | `side:'right'`. `fit:'reflow'` narrows the app; if it then overflows sideways the lane switches to `fit:'scale'` (full layout, scaled into the pane) by itself. A left lane moves agnt's indicator clear instead of hiding it. `reflow:false` still covers its side (for responsive mode). |
 | `d.term(title, {height})`, `d.termLine(text, {tone, id, keep})`, `d.termMark(id, text, {tone})`, `d.unterm()` | A terminal docked under the lane log in the lane's type scale (real process output, e.g. `agnt monitor`). Tones `prompt`/`bad`/`good`/`mut`. |
 | `await d.snapshot({indicator})` | Also hides toasts and the exec micro-toast (both frames); `indicator:true` hides agnt's indicator. |

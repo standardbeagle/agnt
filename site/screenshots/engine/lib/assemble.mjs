@@ -7,7 +7,8 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {resolveSayAnchor, speakIds, spokenText} from './narration.mjs';
-import {ENGINE_CHROMIUM_LAUNCH_OPTIONS, raiseHint, readyWaits, ffAsync, ffReport, probeDur, normalize, readJSON, writeJSON, ttsKey, mezzKey, fileFastKey} from './util.mjs';
+import {engineLaunch, frameScale, raiseHint, readyWaits, ffAsync, ffReport, probeDur, normalize, readJSON, scalePx, writeJSON, ttsKey, mezzKey, fileFastKey} from './util.mjs';
+import {buildScreencastTake, slowAnimations, slowClock, startScreencast, takeCodec} from './screencast.mjs';
 import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
 import {audioSettings, ensureAudioAssets, tidySfx} from './audio.mjs';
 import {formatReport, lintOptions, lintTimeline, mergeIntervals, parseFreezes} from './pacing.mjs';
@@ -350,16 +351,18 @@ const spliceTake = async (seg, marks, workDir, view) => {
     const b = endpointSec(to, marks, takeDur);
     if (b - a < 0.2) continue;
     const p = path.join(workDir, `${seg.id}-keep${i}.webm`);
+    // A hi-res take's pieces stay near-lossless (the take codec; Matroska
+    // when that is x264) until the one mezzanine encode.
     await ffAsync(['-i', take, '-ss', String(a), '-to', String(b), '-an',
-      '-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
-      '-row-mt', '1', '-pix_fmt', 'yuv420p', '-r', String(view.fps), p]);
+      ...(view.hq ? takeCodec() : ['-c:v', 'libvpx-vp9', '-crf', '34', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
+        '-row-mt', '1', '-pix_fmt', 'yuv420p']), '-r', String(view.fps), p]);
     pieces.push(p);
   }
   if (pieces.length === 1) return pieces[0];
   const lst = path.join(workDir, seg.id + '-keep.txt');
   fs.writeFileSync(lst, pieces.map((p) => `file '${p}'`).join('\n') + '\n');
   const joined = path.join(workDir, seg.id + '-spliced.webm');
-  await ffAsync(['-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', joined]);
+  await ffAsync(['-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', ...(view.hq ? ['-f', 'matroska'] : []), joined]);
   return joined;
 };
 
@@ -430,6 +433,11 @@ export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
 export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 50 : 64);
 // The single vp9 video-encode flag set the final mux uses whenever it re-encodes.
 const VP9_VIDEO = ['-c:v', 'libvpx-vp9', '-crf', '33', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1'];
+// Above 1080p (a demo with an `output` size) the one final encode spends the
+// effort the extra pixels deserve: good-quality deadline, cpu-used 2, tiles.
+const VP9_VIDEO_HI = ['-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0', '-deadline', 'good', '-cpu-used', '2', '-row-mt', '1',
+  '-tile-columns', '2', '-tile-rows', '1'];
+export const finalVideoArgs = (view) => (view.hq && view.height > 1080 ? VP9_VIDEO_HI : VP9_VIDEO);
 // EBU R128 single-pass loudness normalization for VO (standard web target).
 const LOUDNORM = 'loudnorm=I=-16:TP=-1.5:LRA=11';
 
@@ -438,22 +446,25 @@ const LOUDNORM = 'loudnorm=I=-16:TP=-1.5:LRA=11';
 // (right-hand slot) when the demo has one, and otherwise shows only over card
 // segments. The legacy corner positions are kept as names: with a band they
 // move into the band; without one they place the logo on cards only.
+// Sizes are px on a 1920-wide frame, scaled by frameScale (k) for `output`.
 const BRAND_PAD = 32;
-const BRAND_POS = {
-  'top-right': `main_w-overlay_w-${BRAND_PAD}:${BRAND_PAD}`,
-  'top-left': `${BRAND_PAD}:${BRAND_PAD}`,
-  'bottom-right': `main_w-overlay_w-${BRAND_PAD}:main_h-overlay_h-${BRAND_PAD}`,
-  'bottom-left': `${BRAND_PAD}:main_h-overlay_h-${BRAND_PAD}`,
-};
-export const BRAND_POSITIONS = ['band', 'cards', ...Object.keys(BRAND_POS)];
+const BRAND_CORNERS = ['top-right', 'top-left', 'bottom-right', 'bottom-left'];
+const brandXY = (corner, p) => ({
+  'top-right': `main_w-overlay_w-${p}:${p}`,
+  'top-left': `${p}:${p}`,
+  'bottom-right': `main_w-overlay_w-${p}:main_h-overlay_h-${p}`,
+  'bottom-left': `${p}:main_h-overlay_h-${p}`,
+})[corner];
+export const BRAND_POSITIONS = ['band', 'cards', ...BRAND_CORNERS];
 // Band slot geometry (px on the output frame).
 const BAND_LOGO_W = 150, BAND_LOGO_OPACITY = 0.6, BAND_INSET = 40;
 
 // Resolve spec.brand into the pieces the overlay needs, or null when absent.
 // A declared brand.image that is missing on disk is a hard error (no silent
 // unbranded output). fileExists is injected so the check is unit-testable.
+// k scales the 1920-frame sizes (brand.width included) to the output frame.
 //   → {image, mode: 'band'|'cards', xy, width, opacity}
-export const resolveBrand = (brand, demoDir, fileExists, band = 0) => {
+export const resolveBrand = (brand, demoDir, fileExists, band = 0, k = 1) => {
   if (!brand) return null;
   const image = path.resolve(demoDir, brand.image);
   if (!fileExists(image)) throw new Error(`brand.image not found on disk: ${image}`);
@@ -462,12 +473,12 @@ export const resolveBrand = (brand, demoDir, fileExists, band = 0) => {
     throw new Error(`brand.position invalid: '${position}' (use ${BRAND_POSITIONS.join(', ')})`);
   }
   if (band && position !== 'cards') {
-    return {image, mode: 'band', width: Math.min(brand.width || BAND_LOGO_W, BAND_LOGO_W),
+    return {image, mode: 'band', width: scalePx(Math.min(brand.width || BAND_LOGO_W, BAND_LOGO_W), k),
       opacity: Math.min(brand.opacity ?? BAND_LOGO_OPACITY, BAND_LOGO_OPACITY),
-      xy: `main_w-overlay_w-${BAND_INSET}:main_h-${band}+(${band}-overlay_h)/2`};
+      xy: `main_w-overlay_w-${scalePx(BAND_INSET, k)}:main_h-${band}+(${band}-overlay_h)/2`};
   }
-  const corner = BRAND_POS[position] ? position : 'top-right';
-  return {image, mode: 'cards', xy: BRAND_POS[corner], width: brand.width || 220, opacity: brand.opacity ?? 0.85};
+  const corner = BRAND_CORNERS.includes(position) ? position : 'top-right';
+  return {image, mode: 'cards', xy: brandXY(corner, scalePx(BRAND_PAD, k)), width: scalePx(brand.width || 220, k), opacity: brand.opacity ?? 0.85};
 };
 
 // ffmpeg `enable` expression true inside any of the [a, b] ranges.
@@ -497,7 +508,9 @@ const logoChain = (idx, brand) =>
 export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
   const {voiced, totalDur, view, demoDir, fileExists = fs.existsSync, cardRanges = [], wordmark = null, audio = null} = opts;
   const band = view.band || 0;
-  const brand = resolveBrand(spec.brand, demoDir, fileExists, band);
+  const k = view.k || 1;
+  const brand = resolveBrand(spec.brand, demoDir, fileExists, band, k);
+  const VIDEO = finalVideoArgs(view);
   // A cards-only brand with no cards on the timeline has nowhere to go.
   const brandOn = brand && (brand.mode === 'band' || cardRanges.length > 0);
   const brandEnable = brand?.mode === 'cards' ? `:enable='${enableExpr(cardRanges)}'` : '';
@@ -512,7 +525,7 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
     return {
       argv: ['-i', silent, '-i', brand.image,
         '-filter_complex', graph, '-map', '[vout]',
-        ...VP9_VIDEO, '-r', String(view.fps),
+        ...VIDEO, '-r', String(view.fps),
         '-t', String(totalDur), out],
       encodeCount: 1,
       path: 'silent-brand',
@@ -607,8 +620,8 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
     const lit = wordmark.ranges?.length > 0;
     vparts.push(lit ? `[${wmIdx}:v]format=rgba,split=2[wmA][wmB]` : `[${wmIdx}:v]format=rgba[wmA]`);
     vparts.push(`[wmA]colorchannelmixer=aa=${wordmark.dim ?? 0.45}[wmdim]`);
-    step(`[wmdim]overlay=${BAND_INSET}:${y}:shortest=1`);
-    if (lit) step(`[wmB]overlay=${BAND_INSET}:${y}:shortest=1:enable='${enableExpr(wordmark.ranges)}'`);
+    step(`[wmdim]overlay=${scalePx(BAND_INSET, k)}:${y}:shortest=1`);
+    if (lit) step(`[wmB]overlay=${scalePx(BAND_INSET, k)}:${y}:shortest=1:enable='${enableExpr(wordmark.ranges)}'`);
   }
   if (brandOn) {
     vparts.push(logoChain(brandIdx, brand));
@@ -620,7 +633,7 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
   const argv = [...inputs,
     '-filter_complex', `${parts.join(';')};${videoGraph}`,
     '-map', '[vout]', '-map', '[voa]',
-    ...VP9_VIDEO, '-r', String(view.fps),
+    ...VIDEO, '-r', String(view.fps),
     '-c:a', 'libopus', '-b:a', '128k',
     '-t', String(totalDur), out];
   return {argv, encodeCount: 1, path: brandOn ? 'narrated-brand' : 'narrated'};
@@ -661,6 +674,7 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   .go .mark { animation: draw .45s cubic-bezier(.6,0,.2,1) forwards; }
   .go .rise { animation: rise .55s cubic-bezier(.2,.8,.2,1) forwards; }
   .go .r1 { animation-delay:.18s } .go .r2 { animation-delay:.28s } .go .r3 { animation-delay:.40s } .go .r4 { animation-delay:.52s }
+  ${seg.dissolve === false ? `.go .mark { animation-delay:-.2s } .go .r1 { animation-delay:-.16s } .go .r2 { animation-delay:-.12s } .go .r3 { animation-delay:-.02s } .go .r4 { animation-delay:.1s }` : ''}
   ${seg.drift ? `.go .wrap { transform-origin:0 50%; animation: drift ${seg.dur || 3}s linear forwards; }
   @keyframes drift { to { transform: scale(1.035); } }` : ''}
   @keyframes draw { to { clip-path: inset(0 0 0 0); } }
@@ -757,7 +771,10 @@ const COLDOPEN_HTML = (text) => `<div id="el" style="display:inline-block;paddin
 
 // Record an animated card: a short Playwright video of cardMotionHTML, cut to
 // start when the animation starts, normalized like any other segment.
-const recordCard = async (browser, seg, view, brand, fromImg, workDir) => {
+// A hi-res demo (view.hq) records the card through the screencast instead, at
+// the output size, performed `slow` times slower like the takes.
+const recordCard = async (browser, seg, view, brand, fromImg, workDir, slow = 1) => {
+  if (view.hq) return recordCardHi(browser, seg, view, brand, fromImg, workDir, slow);
   const ctx = await browser.newContext({viewport: {width: view.width, height: view.height},
     recordVideo: {dir: workDir, size: {width: view.width, height: view.height}}});
   const t0 = Date.now();
@@ -781,6 +798,31 @@ const recordCard = async (browser, seg, view, brand, fromImg, workDir) => {
   return file;
 };
 
+const recordCardHi = async (browser, seg, view, brand, fromImg, workDir, slow) => {
+  const size = {width: view.width, height: view.height};
+  const dir = path.join(workDir, seg.id + '-frames');
+  fs.rmSync(dir, {recursive: true, force: true});
+  const ctx = await browser.newContext({viewport: size});
+  if (slow !== 1) await ctx.addInitScript(slowClock, slow);
+  const t0 = Date.now(), dur = seg.dur || 3;
+  const pg = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(pg);
+  await pg.setContent(cardMotionHTML(seg, view, brand, {fromImg}));
+  await pg.evaluate(() => document.fonts && document.fonts.ready);
+  await slowAnimations(ctx, pg, cdp, slow);
+  const rec = await startScreencast(cdp, {dir, maxWidth: size.width, maxHeight: size.height});
+  await pg.waitForTimeout(250);
+  const startMs = (Date.now() - t0) / slow;
+  await pg.evaluate(() => window.__go());
+  await pg.waitForTimeout(Math.round(dur * 1000 * slow) + 200);
+  const frames = await rec.stop();
+  await ctx.close();
+  const file = path.join(workDir, seg.id + '.webm');
+  await buildScreencastTake({frames, dir, t0, slow, startMs, endMs: startMs + dur * 1000, out: file, ...size, fps: view.fps,
+    codec: ['-c:v', 'libvpx-vp9', '-crf', '16', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-pix_fmt', 'yuv420p']});
+  return file;
+};
+
 // A cold open: `dur` seconds of another segment's picture starting at `at`
 // (a take mark or seconds), with a slow push-in so the first frame already
 // moves, and one line of kinetic type rising in over it.
@@ -798,7 +840,7 @@ const buildColdOpen = async (seg, src, startSec, textPNG, view, workDir) => {
   if (textPNG) {
     args.push('-loop', '1', '-t', String(dur), '-i', textPNG);
     const shown = H - (view.band || 0);
-    const y0 = seg.textAt === 'bottom' ? `${shown - 48}-h` : seg.textAt === 'top' ? '48' : String(Math.round(shown * 0.40));
+    const y0 = seg.textAt === 'bottom' ? `${shown - scalePx(48, view.k)}-h` : seg.textAt === 'top' ? String(scalePx(48, view.k)) : String(Math.round(shown * 0.40));
     graph = `[0:v]${zoom}[bg];[1:v]format=rgba,fade=t=in:st=0.12:d=0.35:alpha=1[tx];` +
       `[bg][tx]overlay=x=(W-w)/2:y='${y0}+36*max(0,1-(t-0.12)/0.35)':shortest=1[v]`;
   } else graph = `[0:v]${zoom}[v]`;
@@ -821,8 +863,20 @@ export const assemble = async (spec, dirs) => {
   }
 };
 
+// The frame the film is built on: the viewport, or `output` with the caption
+// band scaled to it. k scales sizes written for a 1920-wide frame; hq (capture
+// or output set) keeps intermediates near-lossless.
+export const outputView = (spec) => {
+  const band = spec.captionBand || 0;
+  const view = {...(spec.output || spec.viewport), fps: spec.fps || 25,
+    band: spec.output ? Math.round(band * spec.output.height / spec.viewport.height) : band};
+  if (spec.output) view.k = frameScale(spec);
+  if (spec.output || spec.capture) view.hq = true;
+  return view;
+};
+
 const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
-  const view = {...spec.viewport, fps: spec.fps || 25, band: spec.captionBand || 0};
+  const view = outputView(spec);
   const cacheDir = path.join(workDir, 'cache');
   fs.mkdirSync(cacheDir, {recursive: true});
   const marksById = new Map();   // seg id → recorded marks, for mark: anchors
@@ -838,7 +892,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   if (needBrowser) {
     const {chromium} = await import('playwright');
     const waits = readyWaits(spec.setup);   // setup.browserLaunchMs, as for the takes
-    browser = await launchTracked(() => chromium.launch({...ENGINE_CHROMIUM_LAUNCH_OPTIONS, timeout: waits.browserLaunchMs}))
+    browser = await launchTracked(() => chromium.launch(engineLaunch(1, waits.browserLaunchMs)))
       .catch((e) => { throw new Error(`card browser launch failed ${raiseHint('browserLaunchMs', waits.browserLaunchMs)}: ${e.message}`); });
     browsers.push(browser);
   }
@@ -879,7 +933,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
       } else {
         const prev = timeline[i - 1]?.file;
         const fromImg = prev && seg.dissolve !== false ? await lastFrameDataURL(prev, workDir, seg.id) : null;
-        t.file = await recordCard(browser, seg, view, spec.cardBrand || DEFAULT_CARD_BRAND, fromImg, workDir);
+        t.file = await recordCard(browser, seg, view, spec.cardBrand || DEFAULT_CARD_BRAND, fromImg, workDir, spec.capture?.slow ?? 1);
       }
     } else if (seg.type === 'coldopen') {
       const src = timeline.find((x) => x.id === seg.from);
@@ -892,7 +946,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
         if (startSec === null) throw new Error(`coldopen ${seg.id}: ${seg.at} falls outside the kept footage of ${seg.from}`);
       }
       startSec = Math.max(0, Math.min(startSec, probeDur(src.file) - (seg.dur || 2)));
-      const textPNG = seg.text ? await renderPNG(browser, COLDOPEN_HTML(seg.text), path.join(workDir, seg.id + '-text.png')) : null;
+      const textPNG = seg.text ? await renderPNG(browser, COLDOPEN_HTML(seg.text), path.join(workDir, seg.id + '-text.png'), view.k) : null;
       t.file = await buildColdOpen(seg, src.file, startSec, textPNG, view, workDir);
     }
   }
@@ -1006,7 +1060,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   if (wantWordmark) {
     const ranges = [];
     for (const v of voiced) for (const c of v.cues) if (nameRe.test(c.text)) ranges.push([Math.max(0, v.at + c.start - 0.2), v.at + c.end + 0.7]);
-    const image = await renderPNG(browser, WORDMARK_HTML(brandName), path.join(workDir, 'wordmark.png'));
+    const image = await renderPNG(browser, WORDMARK_HTML(brandName), path.join(workDir, 'wordmark.png'), view.k);
     wordmark = {image, ranges: mergeIntervals(ranges)};
   }
   if (browser) await browser.close();
