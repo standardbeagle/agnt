@@ -3193,6 +3193,16 @@ func TestStates_ParallelRenderMatchesSerial(t *testing.T) {
 	require.NotEmpty(t, serial.Findings)
 	for _, g := range []*designlib.StateGraph{parallel, serial} {
 		g.ID, g.PreviousID = "", ""
+		// Chrome rasters combined states (forced colors with focus above
+		// all) with varying edge pixels, also between two serial crawls.
+		// Only their pixel-derived fields are left out; single states,
+		// which findings rest on, must match to the pixel.
+		for i := range g.Evidence {
+			if e := &g.Evidence[i]; len(e.Assignment) > 1 && e.Measurement != nil {
+				require.NotEmpty(t, e.Shot+e.ShotUnavailable)
+				e.Shot, e.Measurement.FocusPaintChanged = "", false
+			}
+		}
 	}
 	require.Equal(t, serial.Evidence, parallel.Evidence)
 	require.Equal(t, serial.Findings, parallel.Findings)
