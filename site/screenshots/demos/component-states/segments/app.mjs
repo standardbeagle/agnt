@@ -39,7 +39,7 @@ async function film(d) {
   await until(d.sayDurs.n1 * 1000 - 1500);
   await d.moveTo('.btn--ghost');                    // a real hover, on camera: the text all but vanishes
   d.beat('hover');
-  await d.label('.btn--ghost', 'hover', {tone: 'bad'});
+  await d.label('.btn--ghost', 'hover', {tone: 'bad', side: 'bottom'});
   await vo1;
   await d.sleep(900);                              // the faded text, held
 

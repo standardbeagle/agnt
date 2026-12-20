@@ -54,11 +54,11 @@
     {
       "id": "card-outro",
       "type": "card",
-      "dur": 3.8,
+      "dur": 4,
       "kicker": "agnt · design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
-      "sub": "125 states rendered. 2 findings fixed. 1 left for you to review.",
+      "sub": "2 findings fixed. 1 left for you.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt",
@@ -87,7 +87,7 @@
       },
       {
         "id": "n3",
-        "text": "agnt gives your AI a live view of the browser. So Claude can ask for every state of every component."
+        "text": "agnt gives your AI a live view of the browser. So Claude can check every component, state by state."
       },
       {
         "id": "n3b",
@@ -99,11 +99,11 @@
       },
       {
         "id": "n5",
-        "text": "This is the button. Seven variants down, six states across, and every cell is a real render."
+        "text": "This is the button. Seven variants down, six core states across, and every cell is a real render."
       },
       {
         "id": "n6a",
-        "text": "First: keyboard focus shows nothing, on any button."
+        "text": "First: keyboard focus. It shows nothing, on any button."
       },
       {
         "id": "n6b",
@@ -111,7 +111,7 @@
       },
       {
         "id": "n6c",
-        "text": "Third, a question: this hover style only works inside a card, and no such button exists. Delete it, or test it?"
+        "text": "Third, a question: this hover style only works inside a card, and no button it tested sits in one. Delete it, or test it?"
       },
       {
         "id": "n7a",
@@ -123,7 +123,7 @@
       },
       {
         "id": "n8a",
-        "text": "Seconds later, both are resolved."
+        "text": "Seconds later, both are resolved. The third is your call."
       },
       {
         "id": "n8",
