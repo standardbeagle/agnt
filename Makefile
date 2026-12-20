@@ -224,8 +224,9 @@ test-browser:
 # Run real-Chrome end-to-end tests separately from the general suite.
 # These tests require Chrome/Chromium and an otherwise unloaded machine;
 # renderer scheduling starvation under CPU oversubscription is non-deterministic.
+# internal/proxy alone takes nearly 10 minutes, Go's default limit.
 test-chrome-e2e:
-	go test -p 1 -count=1 -v -tags=chromee2e ./internal/proxy/... ./internal/chromedp/... ./internal/replaytest/...
+	go test -p 1 -count=1 -v -timeout 30m -tags=chromee2e ./internal/proxy/... ./internal/chromedp/... ./internal/replaytest/...
 	go test -count=1 -v -tags=chromee2e -run 'RealChrome' ./internal/daemon/
 
 # Run Playwright e2e tests (installs/updates Chromium automatically)
