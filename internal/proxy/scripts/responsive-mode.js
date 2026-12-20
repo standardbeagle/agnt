@@ -805,10 +805,9 @@
     s.translate = 'none';
     s.width = '100%';
     s.maxWidth = 'none';
-    s.height = BAR1_H + 'px';
     s.minHeight = BAR1_H + 'px';
-    s.padding = '0 8px 0 12px';
-    s.gap = '12px';
+    s.padding = '3px 8px 3px 12px';
+    s.gap = '4px 12px';
     s.borderRadius = '0';
     s.border = '0';
     s.borderBottom = '1px solid ' + V('hairline');
@@ -821,7 +820,7 @@
     var grip = shell.el.querySelector('.agnt-shell-grip');
     if (grip) { grip.style.display = 'none'; }
     shell.el.setAttribute('data-agnt-resp', 'toolbar');
-    shell.tools.style.gap = '12px';
+    shell.tools.style.gap = '4px 12px';
 
     // Viewport group: presets + the width field.
     var presets = segGroup('Width presets');

@@ -866,12 +866,12 @@
       '.dock *{box-sizing:border-box}',
       '.dock[data-leaving]{opacity:0;transform:translateY(4px);transition:opacity ' + dur('fast') + ' ' + ease('exit') + ',transform ' + dur('fast') + ' ' + ease('exit') + '}',
       // The kit mode shell, docked as the panel's header row.
-      '.dock .agnt-shell{position:static;transform:none;left:auto;max-width:none;min-height:44px;margin:0;padding:8px 8px 8px 10px;border:0;border-radius:0;' +
+      '.dock .agnt-shell{position:static;transform:none;left:auto;width:auto;max-width:none;min-height:44px;margin:0;padding:8px 8px 8px 10px;border:0;border-radius:0;' +
         'box-shadow:none;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;animation:none;border-bottom:1px solid ' + cv('hairline') + '}',
       '.dock .agnt-shell-grip{cursor:grab}',
       '.dock[data-pinned] .agnt-shell-grip{color:' + cv('accentFg') + '}',
       '.dock .agnt-shell-tools{justify-content:flex-end}',
-      '.seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:' + cv('chipBg') + '}',
+      '.seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;border-radius:8px;background:' + cv('chipBg') + '}',
       '.seg .agnt-btn{height:26px;padding:0 8px}',
       // The mode name never clips ("Desig"); the tools give way first.
       '.dock .agnt-shell-mode{flex:none}',

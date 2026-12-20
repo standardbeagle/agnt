@@ -2281,7 +2281,6 @@
         if (ed === board && board.shell === shell && reason !== 'api') close();
       }
     });
-    shell.el.setAttribute('data-wrap', '');
     // The shell focuses its first tool next frame. Do not let that blur
     // a text session opened as the board appears.
     board.dockReady = new Promise(function(resolve) { window.requestAnimationFrame(resolve); });
