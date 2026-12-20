@@ -1,12 +1,12 @@
 ---
 sidebar_position: 5
 title: Design library
-description: Inspect colours, typography, spacing and component states in your running app. Review likely drift and export reusable guidance to DESIGN.md.
+description: Inspect colors, typography, spacing and component states in your running app. Review likely drift and export reusable guidance to DESIGN.md.
 ---
 
 # Design library
 
-A button might use the right brand colour at rest and become hard to read
+A button might use the right brand color at rest and become hard to read
 on hover. The design library shows the styles Chrome observed, where the app
 uses them and how they change under interaction. It can also write a
 `DESIGN.md` for your AI assistant.
@@ -37,7 +37,7 @@ The default limit is 40 pages and the maximum is 200. Open the URL in
 
 ## Read the inventory
 
-- **Observed values** include colours by role, text styles, spacing, radii
+- **Observed values** include colors by role, text styles, spacing, radii
   and shadows. Where possible the library uses your CSS variable names.
 - **Components** group similar structures into families. Each variant has
   a distinct base appearance. Check the example selectors, computed styles
@@ -45,7 +45,7 @@ The default limit is 40 pages and the maximum is 200. Open the URL in
   per page and 160 overall**. It samples hover and focus on up to 24
   controls per page.
 - **Off-system values** flag likely drift. A reference usually needs at
-  least three uses and three times the candidate's frequency. Colour
+  least three uses and three times the candidate's frequency. Color
   comparisons require the same role and a CIEDE2000 distance of at most
   2.0. Near-duplicate spacing needs a reference used at least ten times
   as often. Values declared as custom properties are protected. Inspect
@@ -75,21 +75,17 @@ finishes, then review `crawl.error` and `gaps`.
 
 State checks are opt-in. Pages load through the guarded, signed-out browser
 and can reach your app. The captured examples then render in a disposable
-browser with no network access. Each component gets up to 64 checks, with
-600 across the crawl.
+browser with no network access. Each component has a fixed budget of checks.
+See [budgets, timeouts and `no_shots`](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#budgets-timeouts-and-no_shots)
+for the numbers and for what happens to saved previews.
 
-Allow about two seconds per check plus page loads. The example library
-with 3 pages and 125 checks took 2 to 6 minutes. A crawl that renders states
-stops after 900 seconds by default, and other crawls and rechecks after 300.
-Set `timeout_seconds` to change that (maximum 1800). With `no_shots: true`
-the checks still run but save no previews, and a crawl removes stored ones.
-
-In **Components → Matrix**, look first at real variants and applicable core
-checks. These cover rest, hover, keyboard focus, disabled states and forced
-colours. An **isolated** result (`pure` in JSON) can reveal a failure.
-**Evidence** shows measurements and matched CSS. **Compare** crosses two
+In **Components → Matrix**, every cell says its result: the text contrast,
+the finding, `Exempt` for a disabled control, or why there is no measurement.
+The core checks cover rest, hover, keyboard focus, disabled states and forced
+colors. An **isolated** result (`pure` in JSON) can still reveal a failure.
+**Evidence** pairs base and state for each finding, with the CSS behind it. **Compare** crosses two
 conditions on one example. **Transitions** shows what changed between
-measured pairs, including normal against forced colours.
+measured pairs, including normal against forced colors.
 
 The page inventory can be complete while synthetic combinations remain
 untested. The model multiplies real examples by modifier, interaction and
@@ -107,17 +103,20 @@ context. The `contract` field describes the evidence for each claim.
 |---|---|---|
 | `contrast` | High | Text passes at rest but falls below 4.50:1, or 3.00:1 for large text, in the checked state. |
 | `no_visible_focus` | High | A Tab-reachable control shows no detected keyboard indicator. Check scripted or distant indicators. |
-| `forced_colours` | High | A visible focus difference disappears in emulated forced colours. |
+| `forced_colours` | High | A visible focus difference disappears in emulated forced colors. |
 | `target_size` | Review | An interactive target is smaller than 24 CSS pixels on either axis. Check spacing and inline exceptions. |
 | `disabled_looks_enabled` | Review | The disabled and enabled controls look alike in the measured styles and pixels. |
-| `no_match` | Review | The rule was not tested in its context. Tested examples lack the same ancestor, sibling or container. Check context counts and untested examples. |
+| `no_match` | Review | The rule was not tested in its context. Tested examples lack the same ancestor, sibling or container, so the rule was never seen working. It may be dead CSS or a missing example. First decide whether the selector should apply. |
 | `rule_no_effect` | Review | Matching a rule produced no measured change across the tested pairs. |
 | `declaration_no_effect` | Review | Removing a declaration produced no measured change. Check descendants and effects outside the preview. |
 | `off_system` | Review | A state introduces a value close to a system token. |
 | `not_in_model` | Review | An exhaustive model binding excludes a rule's conditions. Requires a model. |
 
-Citations refer to served CSS. For bundled styles, trace the selector or
-declaration back to the source yourself. agnt does not resolve source maps.
+Each finding cites the CSS your app serves. When the build adds a source map,
+it also names the file and line to edit, relative to the project root. agnt
+shows a line only when the served CSS, the map and the file on disk agree.
+Otherwise it says why: no map, a stale or wrong map, or a missing or ambiguous
+file. See [source locations](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#source-locations).
 
 ### Project defaults
 
@@ -174,7 +173,5 @@ agnt protects a hand-written `DESIGN.md` unless you pass `overwrite: true`.
   can retain earlier readings. A full crawl from `/` prunes unreachable
   routes when the inventory allows it.
 - The git-ignored `.agnt/design-library/` directory can contain page titles,
-  paths, selectors, labels, declarations and screenshots. The store holds
-  up to 400 PNGs of at most 512 KB each and 48 MB total. A crawl with
-  `no_shots: true` removes stored screenshots and saves no new ones.
-  Pixel checks still run. A recheck with this option saves no new images.
+  paths, selectors, labels, declarations and screenshots. A crawl
+  with `no_shots: true` removes stored screenshots and saves no new ones.
