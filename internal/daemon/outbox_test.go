@@ -113,7 +113,10 @@ func TestOutbox_LaunchEnvironment(t *testing.T) {
 	d := newReviewBatchDaemon(t)
 	dir := normalizePath(t.TempDir())
 	id := makeProcessID(dir, "web")
-	assert.Nil(t, d.launchEnviron(dir, id, nil), "nothing to add: the daemon's own environment is inherited")
+	t.Setenv(launchMarkerEnv, "stale")
+	base := d.launchEnviron(dir, id, nil)
+	assert.Equal(t, launchMarkerEnv+"="+d.launchMarker(id), base[len(base)-1])
+	assert.NotEmpty(t, envMap(base)["PATH"])
 
 	d.applyOutbox(dir, outboxConfig(t, "outbox {\n}"))
 	o := d.outboxFor(dir)

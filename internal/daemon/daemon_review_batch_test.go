@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -141,8 +142,13 @@ func TestClearURLStateForLaunch_KeepsLiveProcessState(t *testing.T) {
 	assert.Equal(t, []string{"http://localhost:5173/"}, d.urlTracker.GetURLs(id))
 }
 
-// launchedWith is the exact env a script gets: the daemon's own, then extras.
-func launchedWith(extra ...string) []string { return append(os.Environ(), extra...) }
+// Compare without printing the daemon's environment on failure.
+func requireLaunchEnv(t *testing.T, d *Daemon, proc *goprocess.ManagedProcess, extra ...string) {
+	t.Helper()
+	want := append(os.Environ(), extra...)
+	want = append(want, launchMarkerEnv+"="+d.launchMarker(proc.ID))
+	require.True(t, slices.Equal(want, proc.Env), "expected inherited env, configured values and one fresh launch marker")
+}
 
 // PROC RESTART relaunched with proc.Env, which already held the injected
 // secrets: a deleted secret survived and every restart appended another copy.
@@ -156,15 +162,14 @@ func TestRestartProcess_ReinjectsCurrentSecrets(t *testing.T) {
 	cmd, args := stayAliveExec()
 	proc, startupErr := d.startScriptWithRetry(context.Background(), id, dir, dir, cmd, args, []string{"BASE=1"}, nil, false)
 	require.Nil(t, startupErr)
-	assert.Equal(t, launchedWith("BASE=1", "API_KEY=v1-secret-value"), proc.Env)
+	requireLaunchEnv(t, d, proc, "BASE=1", "API_KEY=v1-secret-value")
 
 	require.NoError(t, d.storem.Delete(dir, store.ScopeGlobal, "", "API_KEY"))
 
 	newProc, err := d.restartProcess(context.Background(), proc, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = d.hub.ProcessManager().StopProcess(context.Background(), newProc) })
-	assert.Equal(t, launchedWith("BASE=1"), newProc.Env,
-		"a deleted secret must not survive a restart, and nothing may be appended twice")
+	requireLaunchEnv(t, d, newProc, "BASE=1")
 }
 
 // PROC AUTORESTART enable registered proc.Env, which already held the injected
@@ -185,7 +190,7 @@ func TestProcAutoRestartEnable_RegistersPreInjectionEnv(t *testing.T) {
 	proc, startupErr := d.startScriptWithRetry(context.Background(), id, dir, dir, cmd, args, []string{"BASE=1"}, nil, false)
 	require.Nil(t, startupErr)
 	t.Cleanup(func() { _ = d.hub.ProcessManager().StopProcess(context.Background(), proc) })
-	require.Equal(t, launchedWith("BASE=1", "API_KEY=v1-secret-value"), proc.Env)
+	requireLaunchEnv(t, d, proc, "BASE=1", "API_KEY=v1-secret-value")
 
 	_, err := client.ProcAutoRestart(id, "enable", nil)
 	require.NoError(t, err)

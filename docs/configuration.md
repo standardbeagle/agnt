@@ -86,30 +86,30 @@ which also fixes the health-check period at 10s (not configurable).
 - Stores max 5 URLs per process
 - Only localhost-like URLs with ports
 
-## Port Conflict Pre-flight (`internal/daemon/port_preflight.go`, `daemon.go:RunAutostart`)
+## Port Conflict Pre-flight
 
-Before launching autostart scripts, daemon scans every port it expects them to use — declared `ports`, plus ports derived from a linked proxy, the command line (`--port 5173`), or the `package.json` script — for unmanaged processes. A process the daemon manages, or a child of one, is never reported or killed. Configurable via `port-conflict` in `project` node of `.agnt.kdl`:
+agnt checks expected ports before autostart, manual launches and restarts. It also checks the port reported by a failed bind (`EADDRINUSE`) before retrying. Expected ports can come from `ports`, a linked proxy, command arguments or a `package.json` script.
+
+Each managed launch sets `AGNT_LAUNCHED_BY`. A leftover must have the same daemon socket hash and the same process ID as the script being started. agnt can clear that leftover without asking. It protects the daemon, managed processes and their descendants.
+
+If the marker is missing, different or unreadable, agnt asks before stopping the holder. On Windows agnt cannot read the marker, so it asks by default. Set the policy in the project's approved `.agnt.kdl`.
 
 ```kdl
 project {
-    port-conflict "prompt"   // prompt (default) | auto-kill | skip | fail
+    port-conflict "prompt"
 }
 ```
 
-| Policy | Behavior |
-|--------|----------|
-| `prompt` | Return conflicts to client, wait for `AUTOSTART CLEAR-PORTS` (kill, then start) or `AUTOSTART CONTINUE` (start, kill nothing) IPC |
-| `auto-kill` | Kill blocking process trees automatically, log what killed |
-| `skip` | Log warning, start scripts anyway and kill nothing (they'll fail on bind) |
-| `fail` | Abort autostart entirely |
+| Policy | Autostart conflict scan | Manual launch, restart or bind retry |
+|--------|-------------------------|--------------------------------------|
+| `prompt` (default) | Pause for `AUTOSTART CLEAR-PORTS` or `AUTOSTART CONTINUE`. Non-interactive autostart uses `skip`. | Return `port_held` and leave the holder running. |
+| `auto-kill` | Stop blocking processes and start. | Stop blocking processes and start or retry. |
+| `skip` | Start without cleanup. | Leave the holder running. Try the launch once. |
+| `fail` | Abort autostart. | Return `port_held` and leave the holder running. |
 
-Any other value fails config parsing and names these four.
+The launch check also returns `port_held` if it cannot load an approved policy for a foreign holder. The startup log names the holders. Ask the user before running `proc {action: "cleanup_port", port: 3000}` with the reported port, then start again. Another option is to choose a different port.
 
-A declined kill (`skip`, or `AUTOSTART CONTINUE`) also turns off the launch path's own pre-flight port cleanup and EADDRINUSE recovery for those scripts, including on later restarts; a held port is reported as `port_cleanup_declined` in the startup log.
-
-Kill uses `ProcessManager.KillProcessByPort()` with process-group SIGTERM → 3s wait → SIGKILL escalation + descendant tree walk. `AutostartResult` extended with `PortConflicts` and `PortsCleared` fields.
-
-**Key files**: `port_preflight.go` (detect + kill), `daemon.go` (RunAutostart integration + pendingAutostarts), `hub_autostart.go` (AUTOSTART verb), `client.go` (AutostartClearPorts/Continue), `pty_common.go` (client prompt)
+A declined cleanup (`skip` or `AUTOSTART CONTINUE`) also applies to later restarts of that process. The startup log records `port_cleanup_declined` for a held port.
 
 ## Script Dependency Timeouts (`scripts.<name>.depends-on`, `internal/config/agnt_deps.go`)
 

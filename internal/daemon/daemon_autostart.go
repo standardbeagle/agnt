@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -195,6 +196,13 @@ func (d *Daemon) RunAutostartAsync(
 	managedPIDs := d.collectManagedPIDs()
 	conflicts := detectPortConflicts(ctx, d.withExpectedPorts(autostartScripts, agntConfig.Proxies, projectPath),
 		managedPIDs, config.FindPIDsByPortTagged)
+
+	// Let the launch guard reclaim escaped children without prompting.
+	// It checks ownership again against the actual kill targets.
+	conflicts = slices.DeleteFunc(conflicts, func(c PortConflict) bool {
+		return (windowsPIDsAreLocal || len(c.WindowsPIDs) == 0) &&
+			d.ownsPortHolders(makeProcessID(projectPath, c.ScriptName), c.PIDs)
+	})
 
 	// "skip" means start anyway and kill nothing. The launch path runs its own
 	// pre-flight cleanup on every expected port — including ports this scan

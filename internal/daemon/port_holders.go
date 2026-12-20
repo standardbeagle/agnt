@@ -16,6 +16,10 @@ import (
 // still listed by PID so the caller never sees a kill of an unnamed process.
 func describePortHolders(ctx context.Context, port int) []platform.ProcDetails {
 	linuxPIDs, windowsPIDs := config.FindPIDsByPortTagged(ctx, port)
+	return describeHolderPIDs(ctx, linuxPIDs, windowsPIDs)
+}
+
+func describeHolderPIDs(ctx context.Context, linuxPIDs, windowsPIDs []int) []platform.ProcDetails {
 	out := make([]platform.ProcDetails, 0, len(linuxPIDs)+len(windowsPIDs))
 	for _, pid := range linuxPIDs {
 		d, ok := platform.DescribePID(pid)
@@ -119,9 +123,6 @@ func formatPortHolders(described []platform.ProcDetails, pids []int) string {
 		}
 		if d.Cwd != "" {
 			fmt.Fprintf(&b, " cwd %s", d.Cwd)
-		}
-		if d.Cmdline != "" {
-			fmt.Fprintf(&b, "\n    %s", d.Cmdline)
 		}
 		b.WriteByte('\n')
 	}

@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Fixed
+- Script launches, restarts and port-in-use retries now ask before stopping
+  an unrelated listener unless the approved project sets `port-conflict "auto-kill"`.
+  agnt still clears leftovers marked for the same daemon and script.
 - **agnt no longer stops processes it did not start when a session opens.** The
   duplicate scan stopped every `node`, `dotnet`, `python` (and similar) process
   in the project but the oldest, so a session opened in a home directory could

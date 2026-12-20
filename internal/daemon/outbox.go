@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net"
@@ -215,19 +216,21 @@ func (d *Daemon) outboxEnv(projectPath, processID string, own []string) []string
 	return env
 }
 
-// launchEnviron is the environment a managed process is started with, or nil
-// when it simply inherits the daemon's. The process manager gives a child
-// exactly what it is handed, so any extra goes on top of the daemon's own
-// environment. exec is last-wins: the script's `env` overrides the outbox, and
-// secrets override both.
+const launchMarkerEnv = "AGNT_LAUNCHED_BY"
+
+func (d *Daemon) launchMarker(processID string) string {
+	sum := sha256.Sum256([]byte(d.config.SocketPath))
+	return fmt.Sprintf("%x:%s", sum[:6], processID)
+}
+
+// launchEnviron builds on the daemon's environment. exec is last-wins:
+// script settings override the outbox, then secrets and finally the marker.
 func (d *Daemon) launchEnviron(projectPath, processID string, env []string) []string {
 	secrets := d.injectSecretEnv(projectPath, processID, nil)
 	own := append(append([]string(nil), env...), secrets...)
 	caught := append(d.outboxEnv(projectPath, processID, own), d.mocksEnv(projectPath, processID, own)...)
-	if len(own)+len(caught) == 0 {
-		return nil
-	}
-	return append(append(os.Environ(), caught...), own...)
+	base := append(os.Environ(), caught...)
+	return append(append(base, own...), launchMarkerEnv+"="+d.launchMarker(processID))
 }
 
 // outboxRestartNote names the running scripts that still have the addresses

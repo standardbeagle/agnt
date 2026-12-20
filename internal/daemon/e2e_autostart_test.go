@@ -2284,28 +2284,13 @@ wait $CHILD
 	assert.Error(t, err, "port %d should be free", port)
 }
 
-// TestE2E_GracefulRestart_PortCleanupOnAutostart verifies that when a rogue
-// process holds a configured port, RunAutostart's preflightPortCleanup kills
-// it before starting the new process. This covers the case where a child
-// escaped PID tracking entirely but still holds a configured port.
+// An escaped child inherits the marker even if it escapes PID tracking.
 func TestE2E_GracefulRestart_PortCleanupOnAutostart(t *testing.T) {
-	env, stateHome := setupDaemonForCrashTest(t)
-	port := freePort(t)
+	env, _ := setupDaemonForCrashTest(t)
+	id := makeProcessID(env.ProjectDir, "dev")
+	holder := startPortHolder(t, env.Daemon.launchMarker(id))
+	port := holder.port
 	env.TrackPort(port)
-
-	// Start a rogue process directly (not managed by daemon) that holds a
-	// port configured in .agnt.kdl.
-	rogueCmd := exec.Command("socat", "TCP-LISTEN:"+strconv.Itoa(port)+",fork,reuseaddr", "SYSTEM:echo rogue")
-	rogueCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, rogueCmd.Start())
-	roguePID := rogueCmd.Process.Pid
-	t.Cleanup(func() {
-		if p, findErr := os.FindProcess(roguePID); findErr == nil {
-			_ = p.Signal(syscall.SIGKILL)
-		}
-	})
-	require.NoError(t, waitForPort(port, 5*time.Second), "rogue process should bind port %d", port)
-	t.Logf("rogue process PID=%d on port %d", roguePID, port)
 
 	// Write .agnt.kdl that declares this port
 	pidFilePath := filepath.Join(env.ProjectDir, "port-cleanup.pid")
@@ -2325,27 +2310,19 @@ func TestE2E_GracefulRestart_PortCleanupOnAutostart(t *testing.T) {
 	defer stopCancel()
 	env.Daemon.Stop(stopCtx)
 
-	// Rogue process should still be alive after daemon stop
-	assertProcessAlive(t, roguePID)
+	holder.requireListening(t)
 
-	// Start recovery daemon
-	recoveryDaemon := createRecoveryDaemon(t, stateHome, env.ProjectDir, env.Daemon.pidTracker)
-
-	// RunAutostart triggers preflightPortCleanup which kills the rogue
-	// and starts a new process on the same port.
-	ctx := context.Background()
-	result := recoveryDaemon.RunAutostart(ctx, env.ProjectDir)
-	require.Empty(t, result.Errors, "RunAutostart should succeed (preflight kills rogue): %v", result.Errors)
-
-	// Rogue must be dead
-	assertProcessDead(t, roguePID, 10*time.Second)
-	t.Logf("rogue process %d killed by preflight port cleanup", roguePID)
-
-	// New process should own the port
-	newPID := readPIDFile(t, pidFilePath, 10*time.Second)
-	require.Greater(t, newPID, 0)
-	assert.NotEqual(t, roguePID, newPID, "new process PID must differ from rogue")
-	require.NoError(t, waitForPort(port, 10*time.Second), "new process should bind port %d", port)
+	// Restart on the same socket so the launch identity survives the restart.
+	recovery := NewForTest(t, DaemonConfig{SocketPath: env.SocketPath, MaxClients: 10, WriteTimeout: 5 * time.Second})
+	result := recovery.RunAutostart(t.Context(), env.ProjectDir)
+	require.Empty(t, result.Errors)
+	require.Contains(t, result.Scripts, "dev")
+	holder.requireExited(t)
+	require.NotEmpty(t, startupEvents(recovery, id, "port_cleanup"))
+	require.FileExists(t, pidFilePath)
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	require.NoError(t, err)
+	_ = conn.Close()
 }
 
 // TestE2E_PIDTracker_FileFormat verifies that the PID tracker file (pids.json)
@@ -2774,21 +2751,10 @@ wait
 // holder, and successfully retries the script.
 func TestE2E_EADDRINUSE_RetryAfterDetection(t *testing.T) {
 	env, _ := setupDaemonForCrashTest(t)
-	port := freePort(t)
+	id := makeProcessID(env.ProjectDir, "eaddrinuse-retry")
+	holder := startPortHolder(t, env.Daemon.launchMarker(id))
+	port := holder.port
 	env.TrackPort(port)
-
-	// Start a holder process that occupies the port (simulates an orphan).
-	holderCmd := exec.Command("socat", "TCP-LISTEN:"+strconv.Itoa(port)+",fork,reuseaddr", "SYSTEM:echo holder")
-	holderCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, holderCmd.Start())
-	holderPID := holderCmd.Process.Pid
-	t.Cleanup(func() {
-		if p, findErr := os.FindProcess(holderPID); findErr == nil {
-			_ = p.Signal(syscall.SIGKILL)
-		}
-	})
-	require.NoError(t, waitForPort(port, 5*time.Second), "holder should bind port %d", port)
-	t.Logf("holder PID=%d on port %d", holderPID, port)
 
 	// Write .agnt.kdl using fake-eaddrinuse.sh which emits EADDRINUSE on stderr
 	// when the port is already taken, and succeeds normally when the port is free.
@@ -2813,40 +2779,22 @@ func TestE2E_EADDRINUSE_RetryAfterDetection(t *testing.T) {
 	result := env.Daemon.RunAutostart(ctx, env.ProjectDir)
 	require.Empty(t, result.Errors, "RunAutostart should succeed after retry: %v", result.Errors)
 
-	// Holder must be dead
-	assertProcessDead(t, holderPID, 10*time.Second)
-	t.Logf("holder %d killed by EADDRINUSE recovery", holderPID)
+	holder.requireExited(t)
+	require.NotEmpty(t, startupEvents(env.Daemon, id, "eaddrinuse_recovered"))
 
-	// New process should own the port
-	newPID := readPIDFile(t, pidFilePath, 10*time.Second)
-	require.Greater(t, newPID, 0)
-	assert.NotEqual(t, holderPID, newPID, "new PID must differ from holder")
-	require.NoError(t, waitForPort(port, 10*time.Second), "retried process should bind port %d", port)
-	t.Logf("retry succeeded: new PID=%d on port %d", newPID, port)
+	require.FileExists(t, pidFilePath)
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	require.NoError(t, err)
+	_ = conn.Close()
 }
 
-// TestE2E_EADDRINUSE_BadProcess_TrapsAndHoldsPort verifies that when a
-// SIGTERM-resistant process holds a configured port, preflightPortCleanup
-// escalates to SIGKILL and frees the port for the autostart script.
+// Autostart must leave an unrelated SIGTERM-resistant server alone.
 func TestE2E_EADDRINUSE_BadProcess_TrapsAndHoldsPort(t *testing.T) {
 	env, stateHome := setupDaemonForCrashTest(t)
-	port := freePort(t)
+	t.Setenv("AGNT_TEST_IGNORE_TERM", "1")
+	holder := startPortHolder(t, "")
+	port := holder.port
 	env.TrackPort(port)
-
-	// Start bad-sigterm-trap.sh externally - it traps and ignores SIGTERM.
-	badPIDFile := filepath.Join(env.ProjectDir, "bad-holder.pid")
-	badScript := testdataPath(t, "bad-sigterm-trap.sh")
-	badCmd := exec.Command("bash", badScript, strconv.Itoa(port), badPIDFile)
-	badCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, badCmd.Start())
-	badPID := badCmd.Process.Pid
-	t.Cleanup(func() {
-		if p, findErr := os.FindProcess(badPID); findErr == nil {
-			_ = p.Signal(syscall.SIGKILL)
-		}
-	})
-	require.NoError(t, waitForPort(port, 5*time.Second), "bad process should bind port %d", port)
-	t.Logf("bad-sigterm-trap PID=%d on port %d", badPID, port)
 
 	// Write .agnt.kdl with a normal script expecting the same port
 	goodPIDFile := filepath.Join(env.ProjectDir, "good-after-bad.pid")
@@ -2866,41 +2814,13 @@ func TestE2E_EADDRINUSE_BadProcess_TrapsAndHoldsPort(t *testing.T) {
 	defer stopCancel()
 	env.Daemon.Stop(stopCtx)
 
-	// Bad process should still be alive (it traps SIGTERM)
-	assertProcessAlive(t, badPID)
-
-	// Create recovery daemon - RunAutostart triggers preflightPortCleanup
+	holder.requireListening(t)
 	recoveryDaemon := createRecoveryDaemon(t, stateHome, env.ProjectDir, env.Daemon.pidTracker)
-
-	ctx := context.Background()
-	result := recoveryDaemon.RunAutostart(ctx, env.ProjectDir)
-
-	// Filter errors: only fail on errors for the "dev" script we're testing.
-	// The recovery daemon may try to restart unrelated scripts from PID tracker.
-	var devErrors []string
-	for _, e := range result.Errors {
-		if strings.Contains(e, "dev") {
-			devErrors = append(devErrors, e)
-		}
-	}
-	require.Empty(t, devErrors, "RunAutostart should succeed for dev script: %v", devErrors)
-
-	// New process should own the port (pre-flight killed the socat child
-	// that was holding the port; the parent bash may survive since it traps
-	// SIGTERM but no longer holds the port)
-	newPID := readPIDFile(t, goodPIDFile, 10*time.Second)
-	require.Greater(t, newPID, 0)
-	assert.NotEqual(t, badPID, newPID, "new PID must differ from bad process")
-	require.NoError(t, waitForPort(port, 10*time.Second), "autostart script should bind port %d", port)
-
-	// Verify the port is now held by the new process tree, not the bad process
-	portHolder := findPortUser(port)
-	assert.NotEqual(t, 0, portHolder, "port should be held after autostart")
-	badDescendants := getDescendants(badPID)
-	for _, d := range badDescendants {
-		assert.NotEqual(t, portHolder, d, "port should not be held by bad process descendant")
-	}
-	t.Logf("autostart succeeded: new PID=%d on port %d", newPID, port)
+	result := recoveryDaemon.RunAutostart(t.Context(), env.ProjectDir)
+	require.NotEmpty(t, result.PortConflicts)
+	require.Empty(t, result.Scripts)
+	require.NoFileExists(t, goodPIDFile)
+	holder.requireListening(t)
 }
 
 // TestE2E_CleanupPort_KillsOrphan verifies that the cleanup_port IPC action
@@ -3336,16 +3256,9 @@ func TestE2E_AutostartPortPreflight_AutoKill(t *testing.T) {
 
 	env := setupDaemonForE2E(t)
 	d := env.Daemon
-	port := freePort(t)
+	holder := startPortHolder(t, "")
+	port := holder.port
 	env.TrackPort(port)
-
-	// Start an external blocker process holding the port.
-	blockerCmd := exec.Command("python3", "-c",
-		fmt.Sprintf(`import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.1',%d)); s.listen(1); time.sleep(60)`, port))
-	blockerCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, blockerCmd.Start())
-	t.Cleanup(func() { _ = blockerCmd.Process.Kill(); _ = blockerCmd.Wait() })
-	require.NoError(t, waitForPort(port, 5*time.Second), "blocker should bind port %d", port)
 
 	// Use sleep so the script stays alive long enough to be registered as running.
 	writeAgntKDL(t, env.ProjectDir, fmt.Sprintf(`
@@ -3365,6 +3278,7 @@ scripts {
 	result := d.RunAutostart(ctx, env.ProjectDir)
 	require.NotNil(t, result)
 
+	holder.requireExited(t)
 	assert.NotEmpty(t, result.PortsCleared, "should have cleared ports")
 	assert.Contains(t, result.Scripts, "server", "script should have started")
 }
@@ -3378,16 +3292,9 @@ func TestE2E_AutostartPortPreflight_Fail(t *testing.T) {
 
 	env := setupDaemonForE2E(t)
 	d := env.Daemon
-	port := freePort(t)
+	holder := startPortHolder(t, "")
+	port := holder.port
 	env.TrackPort(port)
-
-	// Use an external blocker to avoid preflightPortCleanup killing the test.
-	blockerCmd := exec.Command("python3", "-c",
-		fmt.Sprintf(`import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.1',%d)); s.listen(1); time.sleep(60)`, port))
-	blockerCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, blockerCmd.Start())
-	t.Cleanup(func() { _ = blockerCmd.Process.Kill(); _ = blockerCmd.Wait() })
-	require.NoError(t, waitForPort(port, 5*time.Second), "blocker should bind port %d", port)
 
 	writeAgntKDL(t, env.ProjectDir, fmt.Sprintf(`
 project {
@@ -3409,6 +3316,7 @@ scripts {
 	assert.Empty(t, result.Scripts, "no scripts should start in fail mode")
 	assert.NotEmpty(t, result.Errors, "should have error about port conflict abort")
 	assert.NotEmpty(t, result.PortConflicts, "should report conflicts")
+	holder.requireListening(t)
 }
 
 // TestE2E_AutostartPortPreflight_Skip verifies that skip policy starts scripts
@@ -3422,17 +3330,9 @@ func TestE2E_AutostartPortPreflight_Skip(t *testing.T) {
 
 	env := setupDaemonForE2E(t)
 	d := env.Daemon
-	port := freePort(t)
+	holder := startPortHolder(t, "")
+	port := holder.port
 	env.TrackPort(port)
-
-	// An external process, so a regression that kills the port holder takes
-	// out the blocker rather than the test process itself.
-	blockerCmd := exec.Command("python3", "-c",
-		fmt.Sprintf(`import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.1',%d)); s.listen(1); time.sleep(60)`, port))
-	blockerCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, blockerCmd.Start())
-	t.Cleanup(func() { _ = blockerCmd.Process.Kill(); _ = blockerCmd.Wait() })
-	require.NoError(t, waitForPort(port, 5*time.Second), "blocker should bind port %d", port)
 
 	writeAgntKDL(t, env.ProjectDir, fmt.Sprintf(`
 project {
@@ -3453,8 +3353,7 @@ scripts {
 
 	assert.Contains(t, result.Scripts, "server", "script should start despite conflict")
 	assert.Empty(t, result.PortConflicts, "skip mode doesn't return conflicts to client")
-	assert.NoError(t, blockerCmd.Process.Signal(syscall.Signal(0)), "skip must not kill the port blocker")
-	assert.NoError(t, waitForPort(port, time.Second), "blocker must still hold port %d after a skipped conflict", port)
+	holder.requireListening(t)
 }
 
 // TestE2E_AutostartPortPreflight_Prompt verifies that prompt policy pauses
@@ -3466,17 +3365,9 @@ func TestE2E_AutostartPortPreflight_Prompt(t *testing.T) {
 
 	env := setupDaemonForE2E(t)
 	d := env.Daemon
-	port := freePort(t)
+	holder := startPortHolder(t, "")
+	port := holder.port
 	env.TrackPort(port)
-
-	// Use an external blocker so preflightPortCleanup during resume can kill
-	// it without affecting the test process.
-	blockerCmd := exec.Command("python3", "-c",
-		fmt.Sprintf(`import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.1',%d)); s.listen(1); time.sleep(60)`, port))
-	blockerCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	require.NoError(t, blockerCmd.Start())
-	t.Cleanup(func() { _ = blockerCmd.Process.Kill(); _ = blockerCmd.Wait() })
-	require.NoError(t, waitForPort(port, 5*time.Second), "blocker should bind port %d", port)
 
 	writeAgntKDL(t, env.ProjectDir, fmt.Sprintf(`
 project {
@@ -3498,12 +3389,8 @@ scripts {
 	assert.NotEmpty(t, result.PortConflicts, "should report conflicts")
 	assert.Empty(t, result.Scripts, "should not start scripts in prompt mode")
 
-	// Kill the blocker so the port is free for resume.
-	_ = blockerCmd.Process.Kill()
-	_ = blockerCmd.Wait()
-
-	// Resume via CONTINUE (simulates user approval after port freed).
-	resumeResult := d.resumeAutostart(ctx, env.ProjectDir)
-	require.NotNil(t, resumeResult)
-	assert.Contains(t, resumeResult.Scripts, "server", "should start after continue")
+	holder.requireListening(t)
+	resumeResult := d.resumeAutostart(withPortCleanupDeclined(ctx), env.ProjectDir)
+	require.Contains(t, resumeResult.Scripts, "server")
+	holder.requireListening(t)
 }

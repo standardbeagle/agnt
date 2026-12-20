@@ -93,15 +93,15 @@ Known limits:
 
 ## Port-Kill Guard
 
-`ProcessManager.KillProcessByPort` (go-cli-server) re-discovers holders at fire time and kills all of them — any earlier self/managed filtering is void. **Every daemon port-kill routes through `killPortHoldersGuarded`** (`port_preflight.go`): re-scan right before the kill, refuse when the daemon, a managed PID, or a descendant of one (`managedTreeChecker` — the listener is usually a child of `cmd /c`, `npm run`, `dotnet watch`) holds the port, return protected PIDs for loud reporting. Callers: `daemon_shutdown.go`, `startup_resilience.go`, `hub_proc.go` (`PROC CLEANUP-PORT`), `killPortBlockers`. Regression: `TestKillPortHoldersGuarded_ProtectsSelf`.
+Every daemon port kill goes through `killPortHolders` in `port_preflight.go`. The guard first protects the daemon, managed PIDs and their descendants (`managedTreeChecker`). A protected holder blocks the entire kill. Launch pre-flight reports `port_cleanup_failed` and continues. See `port_preflight_guard_test.go` and `port_cleanup_declined_test.go`.
 
-On macOS (any non-Linux Unix) the vendored lookup behind `KillProcessByPort` is `lsof -ti :PORT`, which also matches processes merely connected to the port — a browser with the dev server open. There (`vendoredPortLookupIsBroad`) the guard does not delegate: `killPortHolders` signals exactly the listener PIDs its own scan returned (`portKillTargets`, `platform.KillPID`), under the same refusals. Linux and Windows lookups are listener-only and keep the vendored kill. Regression: `TestKillPortHolders_ExactPathKillsOnlyListeners`. The selection logic is tested on every OS through injected operations; the real darwin kill has only been type-checked (`GOOS=darwin go vet`), not run.
+Launches, restarts and EADDRINUSE recovery use `launchPortOps`. Its `refuse` callback checks the same scan before any signal. Only a matching `AGNT_LAUNCHED_BY` (first 12 hex digits of SHA-256 of the daemon socket path, colon, full process ID) identifies an escaped child. Autostart lets matching leftovers through to this check. The launch guard signals only the selected listener PIDs via `platform.KillPID`. A fresh lookup by `ProcessManager.KillProcessByPort` could kill a different holder.
 
-The guard reads both sides of the port probe. On native Windows every holder comes back on the Windows side and those PIDs are our own namespace (`windowsPIDsAreLocal`); under WSL they belong to the Windows kernel and are never compared with ours. Regression: `port_preflight_guard_test.go`.
+For a missing, different or unreadable marker, load the approved project policy with `loadExecutionConfig`. Only `auto-kill` allows automatic cleanup. `skip` declines cleanup. Otherwise return `port_held` with the PIDs and next steps. Keep command lines out of the error. Windows cannot read the marker. Native Windows PIDs are local (`windowsPIDsAreLocal`). The launch guard ignores Windows-side PIDs under WSL.
 
-The autostart conflict scan covers the same ports the launch pre-flight cleans up (`withExpectedPorts`: declared, linked-proxy, command-line, package.json), so `prompt`/`fail` rule on every port a kill could reach.
+`PROC CLEANUP-PORT`, startup cleanup and `killPortBlockers` use `killPortHoldersGuarded` without the launch policy. Linux and Windows use the vendored listener lookup there. On macOS the vendored `lsof -ti :PORT` also selects clients, so the guard signals the exact listener set from its own scan. See `TestKillPortHolders_ExactPathKillsOnlyListeners`.
 
-A declined kill (`port-conflict "skip"`, `AUTOSTART CONTINUE`) travels into the launch as `withPortCleanupDeclined(ctx)` → `StartScriptConfig.SkipPortCleanup` → `portKillDeclined`, so `startScriptWithRetry` kills nothing on that process's ports, on this start or a later restart.
+Autostart passes a declined cleanup through `withPortCleanupDeclined(ctx)` and `StartScriptConfig.SkipPortCleanup`. The launch guard can also discover `skip` itself. Both set `portKillDeclined` so restarts honour the decision.
 
 ## Silent Failure Prohibition
 

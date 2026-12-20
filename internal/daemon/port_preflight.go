@@ -197,14 +197,18 @@ func managedTreeChecker(pm *goprocess.ProcessManager) func(pid int) bool {
 // the listener PIDs this scan returned are signalled.
 func killPortHoldersGuarded(ctx context.Context, pm *goprocess.ProcessManager, port int) (killed, protected []int, err error) {
 	defer invalidatePortsCache()
-	return killPortHolders(ctx, port, portKillOps{
+	return killPortHolders(ctx, port, hostPortKillOps(pm))
+}
+
+func hostPortKillOps(pm *goprocess.ProcessManager) portKillOps {
+	return portKillOps{
 		listeners:   config.FindPIDsByPortTagged,
 		self:        os.Getpid(),
 		isProtected: managedTreeChecker(pm),
 		exact:       vendoredPortLookupIsBroad,
 		killByPort:  pm.KillProcessByPort,
 		killPID:     killListenerPID,
-	})
+	}
 }
 
 // vendoredPortLookupIsBroad reports whether ProcessManager.KillProcessByPort
@@ -235,6 +239,8 @@ type portKillOps struct {
 	self int
 	// isProtected is true for a PID the ProcessManager owns or a descendant.
 	isProtected func(pid int) bool
+	// refuse applies launch policy to the protected check's scan.
+	refuse func(linuxPIDs, windowsPIDs []int) error
 	// exact selects the kill path: true signals the listener PIDs directly,
 	// false delegates to killByPort (which re-discovers holders itself).
 	exact bool
@@ -244,22 +250,38 @@ type portKillOps struct {
 	killPID func(pid int) error
 }
 
+func (ops portKillOps) check(ctx context.Context, port int) (local, protected []int, err error) {
+	linux, windows := ops.listeners(ctx, port)
+	protected = protectedPortHolders(linux, windows, ops.self, ops.isProtected)
+	if len(protected) > 0 {
+		return nil, protected, nil
+	}
+	if ops.refuse != nil {
+		if err := ops.refuse(linux, windows); err != nil {
+			return nil, nil, err
+		}
+	}
+	if windowsPIDsAreLocal {
+		linux = append(linux, windows...)
+	}
+	return linux, nil, nil
+}
+
 // killPortHolders is killPortHoldersGuarded with its host operations injected.
 // One scan decides both questions: a protected holder refuses the kill, and —
 // on the exact path — the same scan's listener set is the complete target
 // list, so nothing found by a second, different lookup can be killed.
 func killPortHolders(ctx context.Context, port int, ops portKillOps) (killed, protected []int, err error) {
-	linuxPIDs, windowsPIDs := ops.listeners(ctx, port)
-	protected = protectedPortHolders(linuxPIDs, windowsPIDs, ops.self, ops.isProtected)
-	if len(protected) > 0 {
-		return nil, protected, nil
+	local, protected, err := ops.check(ctx, port)
+	if len(protected) > 0 || err != nil {
+		return nil, protected, err
 	}
 	if !ops.exact {
 		killed, err = ops.killByPort(ctx, port)
 		return killed, nil, err
 	}
 	var errs []error
-	for _, pid := range portKillTargets(linuxPIDs, ops.self) {
+	for _, pid := range portKillTargets(local, ops.self) {
 		if killErr := ops.killPID(pid); killErr != nil {
 			errs = append(errs, fmt.Errorf("pid %d: %w", pid, killErr))
 			continue

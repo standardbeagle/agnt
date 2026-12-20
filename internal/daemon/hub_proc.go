@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -900,13 +901,18 @@ func (d *Daemon) writeProcLookupErr(conn *hubpkg.Connection, processID string, e
 // injection (launchEnv, written by startScriptWithRetry). proc.Env already
 // holds the injected secrets, so a relaunch from it would replay deleted
 // secrets and append a second copy of every injected pair. A process that did
-// not go through startScriptWithRetry has no injected secrets; its proc.Env is
-// returned as is.
+// not go through startScriptWithRetry may still have a launch marker.
 func (d *Daemon) envAsLaunched(proc *goprocess.ManagedProcess) []string {
 	if launched, ok := d.launchEnv.Load(proc.ID); ok {
 		return launched.([]string)
 	}
-	return proc.Env
+	return configuredEnv(proc.Env)
+}
+
+func configuredEnv(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(pair string) bool {
+		return strings.HasPrefix(pair, launchMarkerEnv+"=")
+	})
 }
 
 // hubHandleProcAutoRestart handles PROC AUTORESTART <id> [enable|disable|status].

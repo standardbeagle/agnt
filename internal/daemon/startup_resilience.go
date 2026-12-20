@@ -145,6 +145,10 @@ func (d *Daemon) StartScript(ctx context.Context, cfg StartScriptConfig) (*Start
 		// Clean up pre-set matchers on failure
 		d.urlTracker.SetURLMatchers(cfg.ProcessID, nil)
 
+		if startupErr.ErrorType == "port_held" {
+			return nil, startupErr // already recorded by the launch guard
+		}
+
 		// Any exit inside the startup watch comes back as a startup error.
 		// For an ad-hoc launch that exited 0 it is a one-shot command that
 		// finished — a build, a migration, an `echo`. Recording that as an
@@ -397,21 +401,18 @@ func detectEADDRINUSE(output string) int {
 	return 0
 }
 
-// preflightPortCleanup cleans up any process using the specified port.
-// Only kills processes that are NOT managed by this daemon.
-func (d *Daemon) preflightPortCleanup(ctx context.Context, port int) ([]int, error) {
+// preflightPortCleanup clears approved listeners for a launch or bind retry.
+func (d *Daemon) preflightPortCleanup(ctx context.Context, projectPath, processID string, port int) ([]int, error) {
 	if port <= 0 {
 		return nil, nil
 	}
 
 	debug.Log("daemon", "Pre-flight cleanup: checking port %d", port)
 
-	// Guarded kill: KillProcessByPort itself has no managed/self exclusion —
-	// it kills every holder it re-discovers at fire time — so the guard
-	// re-scans and refuses when the daemon or a managed process holds the port.
-	killedPIDs, protected, err := killPortHoldersGuarded(ctx, d.hub.ProcessManager(), port)
+	defer invalidatePortsCache()
+	killedPIDs, protected, err := killPortHolders(ctx, port, d.launchPortOps(ctx, projectPath, processID, port))
 	if err != nil {
-		return nil, fmt.Errorf("failed to cleanup port %d: %w", port, err)
+		return nil, err
 	}
 	if len(protected) > 0 {
 		return nil, fmt.Errorf("port %d held by daemon or managed process (PIDs %v), kill skipped", port, protected)
@@ -474,7 +475,8 @@ func (d *Daemon) startScriptWithRetry(
 	// Remember the env as configured, before secret injection: PROC RESTART
 	// relaunches from it, so a deleted secret is not carried forward and
 	// injected pairs do not pile up on every restart.
-	d.launchEnv.Store(processID, append([]string(nil), env...))
+	env = configuredEnv(env)
+	d.launchEnv.Store(processID, env)
 
 	// Consume store-held secrets by NAME: agnt-managed processes get them as
 	// env vars at spawn, so the values never pass through the agent/channel.
@@ -482,30 +484,9 @@ func (d *Daemon) startScriptWithRetry(
 	env = d.launchEnviron(projectPath, processID, env)
 	record := classifyLaunch(projectPath, env)
 
-	// A declined port cleanup means nothing on these ports is killed, here or in
-	// the EADDRINUSE recovery below. A held port is still reported, so the bind
-	// failure that follows has a visible cause.
-	_, killDeclined := d.portKillDeclined.Load(processID)
-
-	// Pre-flight cleanup: kill orphans on all expected ports
-	for _, port := range expectedPorts {
-		if killDeclined {
-			linuxPIDs, windowsPIDs := config.FindPIDsByPortTagged(ctx, port)
-			if holders := append(linuxPIDs, windowsPIDs...); len(holders) > 0 {
-				d.recordStartupEntry(processID, stripProcessPrefix(processID), "warning", "port_cleanup_declined",
-					fmt.Sprintf("port %d is held by PIDs %v; port cleanup was declined, so they were left running", port, holders), port)
-			}
-			continue
-		}
-		if killedPIDs, err := d.preflightPortCleanup(ctx, port); err != nil {
-			debug.Warn("daemon", "Pre-flight cleanup failed for port %d: %v", port, err)
-			d.recordStartupEntry(processID, "", "warning", "port_cleanup_failed",
-				fmt.Sprintf("pre-flight cleanup failed for port %d: %v", port, err), port)
-		} else if len(killedPIDs) > 0 {
-			debug.Info("daemon", "Cleaned up port %d before starting %s", port, processID)
-			d.recordStartupEntry(processID, stripProcessPrefix(processID), "info", "port_cleanup",
-				fmt.Sprintf("killed %d process(es) on port %d", len(killedPIDs), port), port)
-		}
+	killDeclined, refusal := d.checkLaunchPorts(ctx, projectPath, processID, expectedPorts)
+	if refusal != nil {
+		return nil, refusal
 	}
 
 	// Wire output callback to feed ScriptEntry output buffer and broadcast to stream sinks.
@@ -646,7 +627,14 @@ func (d *Daemon) startScriptWithRetry(
 	}
 
 	if portToClean > 0 {
-		killedPIDs, err := d.preflightPortCleanup(ctx, portToClean)
+		killedPIDs, err := d.preflightPortCleanup(ctx, projectPath, processID, portToClean)
+		if refusal, ok := err.(*StartupError); ok {
+			return nil, refusal
+		}
+		if err == errPortCleanupDeclined {
+			startupErr.Message = d.recordPortDecline(processID, portToClean)
+			return nil, startupErr
+		}
 		if err != nil {
 			return nil, &StartupError{
 				ProcessID: processID,
