@@ -24,8 +24,9 @@ You need:
 
 1. Press **Alt+Shift+I** (**⌥⇧I** on Mac) and click the component.
 2. Choose **Design ▾**, then **Send to Figma**.
-3. Check what will leave your machine, every text and image, and what will
-   differ in Figma.
+3. Review the component name, route, text, images and differences. Expand
+   **Layer names** to see each distinct name. **CSS variables** shows each
+   name and description. Selectors omit attribute values.
 4. Paste the link of the Figma design file it should go to, and choose
    **Prepare request**. A link copied from a page or a layer (with `node-id` in
    it) puts the component on that page. A plain file link uses the first page.
@@ -70,6 +71,7 @@ You will meet these most often:
 
 A colour, gap or padding is linked to a Figma variable when your CSS wrote
 `var(--name)` for it. A value that only happens to match one is left as a value.
+A border links only when every visible side uses the same variable.
 A variable used for anything else, such as a radius or a font size, keeps its
 current value and is listed.
 
@@ -79,8 +81,9 @@ sizes.
 
 ## What leaves your machine
 
-Text, images, layout and the names of layers and CSS variables go to Figma
-under your account, when your AI runs the build. Layer names come from your
+When your AI runs the build, Figma receives the text, images, layout, layer
+names, CSS variable names and descriptions, and list of differences under
+your account. Layer names come from your
 `data-component`, `id`, `data-testid` and class names.
 
 Left out:
@@ -109,8 +112,8 @@ so. Until it ends, the notes frame in Figma says **Incomplete**.
 
 To give up, ask your AI to discard the export: that removes only what this
 export added. It stops, and names the layer, if you copied, added or moved
-something inside the unfinished build. Move your own work out, delete the copy,
-and ask again.
+something inside the unfinished build. Move your work out, delete copies or
+return moved layers to their original frames. Then ask again.
 
 A finished export is yours. To remove it, delete the component, the frame beside
 it and, if there is one, the variable collection `agnt / <component> · <id>`.

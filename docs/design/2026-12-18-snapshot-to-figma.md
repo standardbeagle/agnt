@@ -531,12 +531,13 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | `auto` beside an `fr` track, or packed | HUG | maps |
 | `min-content`, `max-content` | HUG | approximates (CSS intrinsic sizing differs) |
 | `minmax(a, b)` tracks | the computed size, FIXED | approximates |
-| `repeat(auto-fit / auto-fill, minmax(…))` | the **computed** track count at the snapshot width, FLEX tracks; for `auto-fit`, not counting the empty tracks Chrome reports at 0 px | approximates: the count is frozen at that width; the limit says "reflows to N columns in CSS; fixed at 3 here" |
+| `repeat(auto-fit / auto-fill, minmax(…))` | FLEX tracks at the captured width. `auto-fit` drops trailing empty tracks at 0 px. | approximates. The limit gives the current track count and explains that it changes at other widths. |
 | `grid-column` / `grid-row` spans and lines | anchor index + span; spanning children set to Fill (Figma requires it) | maps (confirmed in Phase 0) |
 | `grid-template-areas` | the same spans and anchors | maps; the area **names** are not kept in Figma |
 | auto-placed children (no explicit position) | explicit anchors at the cells the browser chose | maps at the snapshot; a child added in Figma is placed by the designer, not by CSS |
+| `justify-content`, `align-content` with spare space | Tracks stay at the start. | Other track alignments do not map. |
 | `grid-auto-flow: dense`, `column` | explicit anchors at computed positions | approximates |
-| named lines, `subgrid`, masonry | explicit anchors; subgrid children are anchored in the parent grid's frame | does not map as such |
+| named lines, `subgrid`, masonry | Children stay in their own grid frame. A subgrid does not share its parent’s tracks. | approximates with local tracks and cell positions |
 | `gap` | row and column gap | maps, with its variable |
 
 ### 5.4 Paint, borders, effects, text
@@ -549,7 +550,8 @@ replaced by what it found. Child sizing uses `layoutSizingHorizontal` / `layoutS
 | several backgrounds | several fills, in paint order (CSS paints the first layer on top; Figma paints the **last** fill on top, so the order is reversed) | maps (confirmed in Phase 0) |
 | uniform `border` | stroke, `strokeAlign` INSIDE | maps |
 | per-side border widths | `strokeTopWeight` … | maps; per-side **colours** do not map (one stroke paint): the dominant side's colour, limit entry |
-| `border-style: dashed` | `dashPattern`; Chrome draws dashes of 3× and gaps of 2× the width below 3 px, 2× and 1× from 3 px | approximates (the phase at corners differs); dotted, double, groove, ridge, inset, outset do not map |
+| `border-style: dashed` | `dashPattern`; Chrome draws dashes of 3× and gaps of 2× the width below 3 px, 2× and 1× from 3 px | approximates (the phase at corners differs) |
+| dotted, double, groove, ridge, inset, outset | solid line | approximates |
 | `border-radius` in px per corner | `topLeftRadius` … | maps; percentages are converted at the computed size. On a square layer that gives the same corners and nothing is listed; on any other layer, and for elliptical radii (`a / b`), the corners become circular (approximates) |
 | `box-shadow` (incl. inset, spread, several) | DROP_SHADOW / INNER_SHADOW effects | maps |
 | `filter: blur()` / `backdrop-filter: blur()` | LAYER_BLUR / BACKGROUND_BLUR | maps; other filter functions do not map |
@@ -878,30 +880,13 @@ them:
   breakpoint as a frame, instances of the library's components (§ 5.7).
 - Read-back and diff on either of those.
 
-Gates: `component_extract` for anything built from the design library or the
-state graph; `whole_site` for the site file's crawl. A build without the
-capability refuses loudly and says which capability it needs; it never falls
-back to a smaller export without saying so.
+The component library requires `component_extract`. The site file requires
+`whole_site`. If a capability is missing, the build stops and names it.
 
-**Proposal for the user: what stays free.** This follows the pattern already
-set: one page's audits are free and the app-wide coverage map is Pro;
-happy-path mocks are free and failure modes are Pro; the state graph is free
-for one component on the current page and Pro app-wide.
-
-| Free (proposal) | Pro (decided) |
-|---|---|
-| **One snapshotted component** to Figma, in the state it was snapshotted in: layers, names, auto layout (flex and grid), fills, strokes, effects, text, the custom properties it uses as variables (one mode; depends on § 11, Q3), the limits frame | Component library with variants and states; site file |
-| **Read-back of that component**: the diff and the Redesign-shaped message | Read-back across the library and site file |
-| | Theme modes, breakpoint frames, instances |
-
-Why the free line sits there: a single component is what a developer hands a
-designer to ask "make this better", and its round trip is the feature that
-shows what agnt adds over Figma's own capture. Without it, nobody sees the
-value of the Pro library. The state graph's free tier already renders one
-component's states on the current page; whether those states may also go to
-Figma as variants for free is a second question for the user (§ 14, B).
-**Recommended:** yes, for that one component, because it matches the state
-graph's existing free tier; the library of every family stays Pro.
+**Free (decisions A and B).** Send one component to Figma and read its edits
+back. Its layers, layout, paint, text, variables in one mode and limits frame
+are included. Read-back includes the diff and the Redesign message.
+The component’s states from the state graph are free as Figma variants.
 
 ## 11. Interface questions of the first draft
 
@@ -1184,11 +1169,18 @@ refused, named the copy and removed nothing. Once the copy was gone, the same
 script removed both frames and the variable collection, and left the other 32
 items on the page and the other 11 collections as they were.
 
-All five components were built again with the scripts of this version. What Figma
+All five components were then built again. What Figma
 returned is kept in `internal/figmaexport/testdata/gate/`, and two tests hold it
 to the code: `TestFidelityGate` repeats the pixel and layer checks, and
 `still gets the plan that was built in Figma` fails when the planner would now
 build something else.
+
+After those five builds, each layer also stores its own Figma id, because a
+copy whose original was deleted could pass as ours. That was tried live: with
+the first result lost and a layer replaced by its copy, Discard refused and
+named the copy; with the copy deleted, it removed the rest. The five builds
+were not repeated for this change. It adds stored data and does not change what
+is drawn.
 
 Not tested: a first-time user reading the notes frame, and an AI client other
 than Claude Code passing the steps.
@@ -1306,8 +1298,8 @@ From the research ([design editors](../research/2026-12-18-design-editors.md)):
   Figma and Magic Patterns' export all put layers into Figma. On layer quality
   they are the bar to meet. Phase 0 measures Figma's own conversion, and
   html.to.design only if the user runs the optional benchmark; otherwise the
-  comparison with it is from documentation. If route A wins, we build on
-  Figma's conversion and say so.
+  comparison with it is from documentation. We chose route B. agnt maps the
+  HTML and CSS to Figma layers itself.
 - **Adoption risk.** Writing needs a Full seat on a paid Figma plan (§ 0).
   Developers who hold only a Dev seat, and Starter users, cannot export. The
   feature is for teams that already pay for designers in Figma; that is a
