@@ -590,8 +590,13 @@ func (r *sourceResolver) candidates(name, mapURL string) (out []string, outside 
 		if err != nil || u.Host != "" && u.Host != "localhost" {
 			return nil, true, ""
 		}
-		stripped = u.Path
-		absolute(u.Path)
+		// On Windows the URL's path is /C:/dir/file.
+		p := u.Path
+		if local := strings.TrimPrefix(p, "/"); filepath.VolumeName(filepath.FromSlash(local)) != "" {
+			p = local
+		}
+		stripped = p
+		absolute(p)
 	case strings.HasPrefix(name, "http://") || strings.HasPrefix(name, "https://"):
 		u, err := url.Parse(name)
 		if err != nil {
@@ -599,7 +604,7 @@ func (r *sourceResolver) candidates(name, mapURL string) (out []string, outside 
 		}
 		stripped = u.Path
 		add(u.Path)
-	case strings.Contains(strings.SplitN(name, "/", 2)[0], ":"):
+	case filepath.VolumeName(name) == "" && strings.Contains(strings.SplitN(name, "/", 2)[0], ":"):
 		// Another scheme names something only its tool understands.
 		return nil, false, ""
 	case strings.HasPrefix(name, "/") || filepath.IsAbs(name):
@@ -615,6 +620,7 @@ func (r *sourceResolver) candidates(name, mapURL string) (out []string, outside 
 		}
 		add(name)
 	}
+	stripped = filepath.ToSlash(strings.TrimPrefix(stripped, filepath.VolumeName(stripped)))
 	trail = strings.TrimPrefix(path.Clean("/"+path.Clean(stripped)), "/")
 	if !designlib.SourceRelative(trail) {
 		trail = ""

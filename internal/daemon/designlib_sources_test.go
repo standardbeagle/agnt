@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,7 +62,7 @@ func TestSourceResolver_Names(t *testing.T) {
 		{name: "webpack sourceRoot", source: "./src/button.scss", sourceRoot: "webpack://app", content: &button, file: "src/button.scss"},
 		{name: "relative to the map URL", source: "../src/button.scss", mapURL: "http://app.test/css/app.css.map", content: &button, file: "src/button.scss"},
 		{name: "absolute inside", source: filepath.Join(root, "src", "button.scss"), content: &button, file: "src/button.scss"},
-		{name: "file URL inside", source: "file://" + filepath.ToSlash(filepath.Join(root, "src", "button.scss")), content: &button, file: "src/button.scss"},
+		{name: "file URL inside", source: (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(root, "src", "button.scss")), "/")}).String(), content: &button, file: "src/button.scss"},
 		{name: "absolute outside", source: "/nonexistent-agnt-root/button.scss", content: &button, reason: "outside the project"},
 		{name: "dot-dot escape", source: "../../../../button.scss", content: &button, reason: "outside the project"},
 		{name: "stale", source: "src/button.scss", content: str(".btn { color: blue }\n"), file: "src/button.scss", reason: "the file changed after this CSS was built; rebuild and crawl again"},
