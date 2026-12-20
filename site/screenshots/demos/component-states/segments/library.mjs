@@ -66,8 +66,6 @@ async function film(d) {
   const s = Math.min(0.95, (d.pane().height - 24) / (last.y + last.height - top.y));
   await d._applyCam({s, tx: (d.viewport.width - top.width * s) / 2 - top.x * s, ty: 12 - top.y * s}, 700);
   d.beat('grid');
-  await d.sleep(d.sayDurs.n5 * 1000 * 0.55);
-  await d.badge('7 variants × 6 core states', '', {tone: 'info', mode: 'stamp', at: 'bottom', holdMs: 2400, sfx: false});
   await vo5;
   await d.sleep(900);
   await d.unfocus({ms: 500});
@@ -90,7 +88,7 @@ async function film(d) {
     // The whole card first, then the side that shows it: the pictures for the
     // two failures, the question itself for the third.
     await d.sleep(1100);
-    await d.focus(cards.nth(i).locator(close), {ms: 700, pad: 40, scale});
+    await d.focus(cards.nth(i).locator(close), {ms: 700, pad: 10, scale});
     if (tone === 'warn') {
       await d.label(cards.nth(i).locator('code').first(), '', {tone});
       await d.label(cards.nth(i), text, {tone, side: 'top'});
