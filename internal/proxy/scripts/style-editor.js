@@ -2422,7 +2422,9 @@
 
     home.placeActions = function(away) {
       home.hidden = quick.hidden = away;
-      (away ? scope : tools).appendChild(actions);
+      // The note after the picker takes a whole line, even when it is empty.
+      if (away) scope.insertBefore(actions, scope.querySelector('#__devtool-style-scope-note'));
+      else tools.appendChild(actions);
     };
 
     var menu = panel.appendChild(document.createElement('div'));
@@ -8069,9 +8071,9 @@
       note.textContent = isPseudoElement(state.scope) && isSelectorScope(state.scope) ? 'Editing the ' + state.scope + ' pseudo-element.' :
         state.scope === 'base' ? '' :
         (state.scope.charAt(0) === ':' ? 'Previewing ' + state.scope + ' state. Rows show ' + state.scope + ' values.' :
-          'Applies in ' + editScopeLabel() + '. ' + (isWidthScopeInactive() ?
-            'It shows when the page is that wide. Resize the window or use responsive mode to see it.' :
-            'Showing now at ' + window.innerWidth + 'px.'));
+          // The Scope button above names the query.
+          isWidthScopeInactive() ? 'Not showing at this width. Resize the window or use responsive mode to see it.' :
+            'Showing now at ' + window.innerWidth + 'px.');
     }
   }
 

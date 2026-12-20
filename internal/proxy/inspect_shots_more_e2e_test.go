@@ -207,6 +207,12 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	reopen("layout")
 	shot("quick-home")
 	run("__i.panel().querySelector('[data-palette-float]').click()")
+	// The panel keeps no row of its own for the palette's two buttons.
+	var oneRow bool
+	evalJSON(ctx, t, `var box = n => __i.panel().querySelector(n).getBoundingClientRect();
+	  var picker = box('[data-edit-target]'), actions = box('[data-style-actions]');
+	  return actions.height > 0 && actions.left >= picker.right && actions.top < picker.bottom && actions.bottom > picker.top;`, &oneRow)
+	require.True(t, oneRow, "dock and more share the Scope row while the palette floats")
 	shot("quick-floating")
 	run("__i.panel().querySelector('[data-palette-float]').click()")
 	openRow("title", "font-family", "[data-font-button]", "[data-font-picker]")
