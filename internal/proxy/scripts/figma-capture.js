@@ -189,7 +189,7 @@
           origin;
 
         function check() {
-          if (++count > 500) throw Error('Select a smaller component');
+          if (++count > 500) throw Error('This component has more than 500 elements. Select a smaller one.');
         }
 
         function note(id, property, why, css, did, tier) {
@@ -442,6 +442,9 @@
             }
           });
           if (!pseudo) css.content = redact(css.content);
+          ['mask-image', 'clip-path'].forEach(function (k) {
+            css[k] = redact(css[k] || '');
+          });
           var family = css['font-family'];
           if (family && !(family in snap.fonts)) snap.fonts[family] = drawn(ctx, family);
           var paint =
@@ -933,7 +936,7 @@
               if (content && !/^(none|normal)$/.test(content))
                 note(parent.id, '::' + key, 'The generated content has no parent box.');
             });
-          } else {
+          } else if (style.contentVisibility !== 'hidden') {
             n.before = generated(element, state, 'before');
             n.after = generated(element, state, 'after');
           }

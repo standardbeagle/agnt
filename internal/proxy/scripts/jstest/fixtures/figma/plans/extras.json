@@ -981,7 +981,7 @@
     "layout": null,
     "x": 480.4375,
     "y": 30,
-    "note": "3 values differ from the page: margin-right, z-index, z-index"
+    "note": "3 values differ from the page: z-index, z-index, margin-right"
    }
   ],
   "layout": {
@@ -1032,16 +1032,6 @@
    "node": "n7",
    "layer": "stack",
    "planNode": "s10",
-   "property": "margin-right",
-   "css": "-16px",
-   "tier": "approximates",
-   "did": "Kept children at the measured positions.",
-   "why": "Auto layout would move or reorder the layers."
-  },
-  {
-   "node": "n7",
-   "layer": "stack",
-   "planNode": "s10",
    "property": "z-index",
    "css": "3",
    "tier": "approximates",
@@ -1054,6 +1044,16 @@
    "planNode": "s10",
    "property": "z-index",
    "css": "2",
+   "tier": "approximates",
+   "did": "Kept children at the measured positions.",
+   "why": "Auto layout would move or reorder the layers."
+  },
+  {
+   "node": "n7",
+   "layer": "stack",
+   "planNode": "s10",
+   "property": "margin-right",
+   "css": "-16px",
    "tier": "approximates",
    "did": "Kept children at the measured positions.",
    "why": "Auto layout would move or reorder the layers."

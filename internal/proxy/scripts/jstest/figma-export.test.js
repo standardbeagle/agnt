@@ -66,7 +66,7 @@ it('dialog lists all text and nothing is sent before the button', async () => {
   expect(panel.setMessage).not.toHaveBeenCalled();
   expect(dialog.textContent).toContain('CSS variables: brand');
   // The counts sit above the text, where they show without scrolling.
-  expect(dialog.textContent.indexOf('1 values approximated · 1 left out')).toBeLessThan(dialog.textContent.indexOf('Route:'));
+  expect(dialog.textContent.indexOf('1 value approximated · 1 left out')).toBeLessThan(dialog.textContent.indexOf('Route:'));
 });
 it('a loss names its layer by the text it shows', async () => {
   const { dialog } = await open();

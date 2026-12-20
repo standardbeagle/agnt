@@ -227,8 +227,27 @@ it('what is inside a rotated layer keeps its own size', () => {
   const p = build(fixture('extras'));
   expect(p.limits.filter((l) => /bounding box/.test(l.did))).toEqual([]);
 });
+it('a gradient that does not cover its layer is listed', () => {
+  const css = (size) => ({ 'background-image': 'linear-gradient(red, blue)', 'background-size': size });
+  const listed = (size) => plan(el(css(size))).limits.filter((l) => l.property === 'background-size').length;
+  expect(['auto', 'cover', '100% 100%', '20px 20px', '50%'].map(listed)).toEqual([0, 0, 0, 1, 1]);
+});
+it('distributed spacing counts a margin once', () => {
+  const at = (x) => el({ 'margin-left': '10px', 'margin-right': '5px' }, [], { box: { x, y: 0, w: 50, h: 20 } });
+  const p = plan(el({ display: 'flex', 'justify-content': 'space-around' }, [at(30), at(130)], { box: { x: 0, y: 0, w: 200, h: 20 } }));
+  expect(p.root.layout).toMatchObject({ paddingLeft: 20, itemSpacing: 35 });
+});
+it('z-index is judged in the order the page shows', () => {
+  const pair = () => [el({ 'z-index': '0' }), el({ 'z-index': '1' })];
+  expect(plan(row(pair())).root.layout).not.toBeNull();
+  expect(plan(row(pair(), { 'flex-direction': 'row-reverse' })).root.layout).toBeNull();
+});
+it('an item the page squeezed is listed', () => {
+  const item = el({ width: '80px' }, [], { declared: { width: { value: '120px', declId: 'a' } } });
+  expect(plan(row([item])).limits).toContainEqual(expect.objectContaining({ property: 'width', css: '120px' }));
+});
 it('500 cap', () => {
-  expect(() => plan(row(Array.from({ length: 500 }, () => el())))).toThrow('Select a smaller component');
+  expect(() => plan(row(Array.from({ length: 500 }, () => el())))).toThrow('more than 500 layers. Select a smaller one');
 });
 
 it('fonts put the drawn family first and exclude generics', () => {

@@ -169,13 +169,14 @@ func TestE2E_Figma_CaptureFixtures(t *testing.T) {
 
 func TestE2E_Figma_SendDialog(t *testing.T) {
 	project := t.TempDir()
-	ctx := startInspectPageIn(t, 1280, 800, "1", true, `<!doctype html><style>.half:not(.x){width:50%}p:not(.y){width:60%}@keyframes in{to{opacity:1}}.in{opacity:0;animation:in 1ms forwards}</style><main id="card"><p class="half">Sign up</p><input placeholder="Name"><input type="password" placeholder="Password"><div style="content-visibility:hidden">not-on-screen</div><p style="background-image:linear-gradient(oklch(0.95 0.03 230),oklch(0.9 0.05 230))">Wide</p><p class="in">Faded in</p></main>`, "card", 120*time.Second, project)
+	ctx := startInspectPageIn(t, 1280, 800, "1", true, `<!doctype html><style>.half:not(.x){width:50%}p:not(.y){width:60%}@keyframes in{to{opacity:1}}.in{opacity:0;animation:in 1ms forwards}.off{content-visibility:hidden}.off::before{content:"not-on-screen"}</style><main id="card"><p class="half">Sign up</p><input placeholder="Name"><input type="password" placeholder="Password"><div class="off">not-on-screen</div><p style="mask-image:url(/private-mask.svg?a=1)">Masked</p><p style="background-image:linear-gradient(oklch(0.95 0.03 230),oklch(0.9 0.05 230))">Wide</p><p class="in">Faded in</p></main>`, "card", 120*time.Second, project)
 	var message string
 	require.NoError(t, cdp.Run(ctx,
+		// Only a fade that is over shows that its last frame is kept.
+		cdp.Poll(`__i.page("card").getAnimations({subtree:true}).every(a=>a.playState==='finished')`, nil),
 		cdp.Evaluate(`(function(){
  var w=__i.cw(),card=__i.page("card");
  card.querySelectorAll('input').forEach(i=>i.value='must-stay-in-browser');
- if(card.getAnimations({subtree:true}).some(a=>a.playState!=='finished')) throw Error('The fade is still running');
  w.__devtool_style_editor.open(card);
  __i.panel().querySelector('#__devtool-style-design-menu-btn').click();
  __i.panel().querySelector('#__devtool-style-figma-btn').click();
@@ -208,6 +209,7 @@ func TestE2E_Figma_SendDialog(t *testing.T) {
 		}
 		data, err := os.ReadFile(path)
 		require.NotContains(t, string(data), "must-stay-in-browser")
+		require.NotContains(t, string(data), "private-mask", "the list names the setting, not the file")
 		return err
 	}))
 }

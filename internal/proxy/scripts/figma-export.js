@@ -117,14 +117,14 @@
         var jump = add(
           body,
           'button',
-          approx + ' values approximated · ' + (plan.limits.length - approx) + ' left out. See the list',
+          approx + (approx === 1 ? ' value' : ' values') + ' approximated · ' + (plan.limits.length - approx) + ' left out. See the list',
           'padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer'
         );
         jump.type = 'button';
         jump.onclick = function () {
           losses.scrollIntoView();
         };
-      } else add(body, 'div', 'Everything carries over.');
+      } else add(body, 'div', 'No known differences. Fonts and positions are checked after the build.');
       add(body, 'div', 'Name: ' + plan.name);
       add(body, 'div', 'Route: ' + snap.path);
       add(

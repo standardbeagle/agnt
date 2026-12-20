@@ -114,7 +114,7 @@
 
     function node(n, type, role, name, b) {
       b = b || n.box;
-      if (++stats.nodes > 500) throw Error('Select a smaller component');
+      if (++stats.nodes > 500) throw Error('This component has more than 500 layers. Select a smaller one.');
       var p = {
         id: 's' + stats.nodes,
         type: type,
@@ -372,6 +372,19 @@
         } else if (/^(repeating-)?(linear|radial|conic)-gradient\(/.test(l)) {
           try {
             p.fills.push(gradient(n, l));
+            var at = function (k, initial) {
+              var v = split(c[k] || initial);
+              return v[i % v.length];
+            };
+            var size = at('background-size', 'auto');
+            if (!/^(auto|cover|contain|100%|auto auto|100% 100%)$/.test(size))
+              limit(
+                n,
+                'background-size',
+                'Stretched the gradient over the layer',
+                'Figma cannot size, place or repeat a gradient inside a layer',
+                size + ', ' + at('background-repeat', 'repeat')
+              );
           } catch (e) {
             limit(
               n,
@@ -1026,6 +1039,8 @@
         ) {
           p[field] = 'HUG';
         }
+        if (main && flex && /px$/.test(v) && Math.abs(px(v) - px(c[key])) > 0.5)
+          limit(n, key, 'Kept the current size', 'The page makes it smaller when space is short', v);
         if (/%|vw|vh|content/.test(v) && !(v === '100%' && p[field] === 'FILL'))
           limit(n, key, p[field], 'The size depends on the page width or content');
       });
@@ -1258,12 +1273,23 @@
         })
       )
         freeze(n, 'visibility');
+      var order = function (x) {
+        return flex || isGrid ? px(x.n.css.order) : 0;
+      };
+      // Auto layout paints in the order it shows, so that is the order z-index has to follow.
+      var shown = flow.slice().sort(function (a, b) {
+        return order(a) - order(b);
+      });
+      if (reverse) shown.reverse();
+      shown.forEach(function (item, i) {
+        var before = shown[i - 1];
+        if (i && z(before) > z(item)) freeze(z(item) < 0 ? item.n : before.n, 'z-index');
+      });
       flow.forEach(function (item, i) {
         var child = item.n,
           margin = item.margin;
         var transformKey = transformed(child);
         if (transformKey) freeze(child, transformKey);
-        if (i && z(flow[i - 1]) > z(item)) freeze(z(item) < 0 ? child : flow[i - 1].n, 'z-index');
         var neg = margin.findIndex(function (v) {
           return v < 0;
         });
@@ -1301,9 +1327,6 @@
           if (authored(n, k) || layout[field]) p.inv[field] = inverse(n, k);
         }
         if (flex || isGrid) {
-          var order = function (x) {
-            return px(x.n.css.order);
-          };
           if (reverse || flow.some(order)) {
             all.sort(function (a, b) {
               return order(a) - order(b);
@@ -1344,9 +1367,14 @@
           }
           if (/around|evenly/.test(c['justify-content']) && flow.length > 1) {
             var a = flow[0].p,
-              b = flow[1].p;
-            layout.itemSpacing = row ? b.x - a.x - a.w : b.y - a.y - a.h;
-            layout[row ? 'paddingLeft' : 'paddingTop'] = (row ? a.x : a.y) - border(n)[row ? 3 : 0];
+              b = flow[1].p,
+              // The frames around the layers hold their margins.
+              start = row ? 3 : 0,
+              end = row ? 1 : 2;
+            layout.itemSpacing =
+              (row ? b.x - a.x - a.w : b.y - a.y - a.h) - flow[0].margin[end] - flow[1].margin[start];
+            layout[row ? 'paddingLeft' : 'paddingTop'] =
+              (row ? a.x : a.y) - border(n)[start] - flow[0].margin[start];
             p.inv.itemSpacing = inverse(n, 'justify-content', true);
             p.inv[row ? 'paddingLeft' : 'paddingTop'] = inverse(n, 'justify-content', true);
             limit(
