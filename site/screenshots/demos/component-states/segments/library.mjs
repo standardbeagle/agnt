@@ -75,7 +75,7 @@ async function film(d) {
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
   const kinds = await cards.evaluateAll((els) => els.map((e) => e.textContent));
   if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
-  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 3.1) => {
+  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8) => {
     await d.clearLabels();
     if (i) await d.unfocus({ms: 350});
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
@@ -88,7 +88,9 @@ async function film(d) {
     // The whole card first, then the side that shows it: the pictures for the
     // two failures, the question itself for the third.
     await d.sleep(1100);
-    await d.focus(cards.nth(i).locator(close), {ms: 700, pad: 10, scale});
+    const near = await d.box(cards.nth(i).locator(close));
+    if (tone === 'bad') near.x += 26;                // past the last letters of the text beside it
+    await d.focus(near, {ms: 700, pad: 10, scale});
     if (tone === 'warn') {
       await d.label(cards.nth(i).locator('code').first(), '', {tone});
       await d.label(cards.nth(i), text, {tone, side: 'top'});
