@@ -19,6 +19,23 @@ it('runs what falls due, in order, and nothing later', async () => {
   expect(ran.at(-1)).toBe('late');
 });
 
+it('a stalled runner makes no timer due early', async () => {
+  const stall = (ms) => { const end = performance.now() + ms; while (performance.now() < end); };
+  const win = page(), ran = [];
+  win.setTimeout(() => { ran.push('due'); stall(30); }, 50);
+  win.setTimeout(() => ran.push('late'), 60);
+  stall(30);
+  const waited = wait(55);
+  stall(30);
+  await waited;
+  expect(ran).toEqual(['due']);
+  stall(30);
+  await wait(4);
+  expect(ran).toEqual(['due']);
+  await wait(1);
+  expect(ran).toEqual(['due', 'late']);
+});
+
 it('settles promises between timers', async () => {
   const win = page(), ran = [];
   win.setTimeout(async () => { await null; await null; ran.push('promise'); }, 10);

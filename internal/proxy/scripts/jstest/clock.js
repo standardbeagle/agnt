@@ -6,7 +6,10 @@
 // timer due at 50 ms always runs, and one due at 60 ms never does.
 //
 // Between waits the clock runs at normal speed, so vi.waitFor and code that
-// nobody waits on behave as before. Under vi.useFakeTimers() new page timers
+// nobody waits on behave as before. Timers see one time for a whole turn of the
+// event loop, and during a wait only the time skipped. So a stalled runner
+// cannot make a timer due early. Date.now and performance.now keep moving.
+// Under vi.useFakeTimers() new page timers
 // follow vitest's clock, and wait moves that clock too. It covers the page's own timers,
 // animation frames, Date.now and performance.now. It does not cover timers the
 // test itself sets on Node's globals.
@@ -26,8 +29,19 @@ const FRAME_MS = 16;
 const timers = new Map(); // id -> {id, win, due, every, run}
 // Ids start high, so they never match one of the page's native timers.
 let lastId = 1e9, skipped = 0, armed = null;
+// held is the real time timers see until this turn ends or the last wait does.
+// paused is the real time that waits took, which timers never see.
+let held = null, paused = 0, waiting = 0;
 
-const now = () => realNow() + skipped;
+function now() {
+  if (held === null) hold();
+  return held + skipped - paused;
+}
+
+function hold() {
+  held = realNow();
+  realSetImmediate(() => { if (!waiting) held = null; });
+}
 // Under vi.useFakeTimers() the test drives time itself, through Node's globals.
 // A page's native timers follow those, so new timers go there.
 const faked = () => globalThis.setTimeout !== realSetTimeout;
@@ -41,6 +55,7 @@ function nextTimer() {
 // arm sets the one real timer that runs page timers while no test is waiting.
 function arm() {
   realClearTimeout(armed);
+  if (waiting) return;
   const next = nextTimer();
   if (!next) return;
   armed = realSetTimeout(() => {
@@ -104,15 +119,24 @@ const settleHost = () => new Promise((r) => realSetTimeout(r, 0));
 
 // wait lets ms of page time pass. See the top of this file.
 export async function wait(ms = 0) {
-  await settleHost();
   const until = now() + ms;
-  for (let t = nextTimer(); t && t.due <= until; t = nextTimer()) {
-    skipped += Math.max(0, t.due - now());
-    fire(t);
-    await settlePromises();
+  waiting++;
+  realClearTimeout(armed);
+  try {
+    await settleHost();
+    for (let t = nextTimer(); t && t.due <= until; t = nextTimer()) {
+      skipped += Math.max(0, t.due - now());
+      fire(t);
+      await settlePromises();
+    }
+    skipped += Math.max(0, until - now());
+    if (faked()) await vi.advanceTimersByTimeAsync(ms);
+    if (ms > 0) await settleHost();
+  } finally {
+    if (--waiting === 0) {
+      paused += realNow() - held;
+      hold();
+      arm();
+    }
   }
-  skipped += Math.max(0, until - now());
-  arm();
-  if (faked()) await vi.advanceTimersByTimeAsync(ms);
-  if (ms > 0) await settleHost();
 }
