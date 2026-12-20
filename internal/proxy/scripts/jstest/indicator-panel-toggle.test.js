@@ -9,12 +9,11 @@
 // destroy() can land inside the fade.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadIndicator } from './load-bundle.js';
+import { loadIndicator, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each case evaluates the whole indicator bundle in jsdom (~1s alone); under
 // the full parallel tier that can pass vitest's 5s default, so the ceiling is

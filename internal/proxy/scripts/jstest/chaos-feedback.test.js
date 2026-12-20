@@ -8,7 +8,7 @@
 // feedback that appears on the page.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
@@ -33,7 +33,7 @@ function boot({ injected = true, status = 503 } = {}) {
   return { win: rt.window, sock: rt.sockets[0] };
 }
 const feedback = (sock) => sock.sent.filter((m) => m && m.type === 'custom_log' && m.data && m.data.chaos_feedback).map((m) => m.data);
-const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 0) => wait(ms);
 
 describe('chaos feedback', () => {
   it('reports an alert the page shows after an injected failure', async () => {

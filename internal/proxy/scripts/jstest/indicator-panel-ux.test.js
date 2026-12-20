@@ -9,12 +9,11 @@
 // slides off page content.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadIndicator } from './load-bundle.js';
+import { loadIndicator, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const header = (root) => root.querySelector('.__devtool-panel-header');
 // A tab's own label, without its live badge.
 const labels = (els) => [...els].map((b) => (b.firstChild ? b.firstChild.textContent : b.textContent).trim());

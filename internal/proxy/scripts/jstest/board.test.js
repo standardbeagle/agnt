@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadBundle } from './load-bundle.js';
+import { loadBundle, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
@@ -319,7 +319,7 @@ describe('board save', () => {
     sock.open();
     const doc = B.template('signin');
     const p = B.save(doc);
-    await new Promise((r) => setTimeout(r, 0));
+    await wait();
     const frame = sock.sent.find((f) => f.type === 'board_request');
     expect(frame).toBeTruthy();
     const data = frame.data || frame;
@@ -338,7 +338,7 @@ describe('board save', () => {
     const sock = rt.sockets[0];
     sock.open();
     const p = B.list();
-    await new Promise((r) => setTimeout(r, 0));
+    await wait();
     const frame = sock.sent.find((f) => f.type === 'board_request');
     const data = frame.data || frame;
     sock.onmessage({ data: JSON.stringify({ type: 'board_response', request_id: data.request_id, error: 'not available on this connection' }) });
@@ -413,7 +413,7 @@ describe('board file watch and breakpoints', () => {
     const data = f.data || f;
     sock.onmessage({ data: JSON.stringify({ type: 'board_response', request_id: data.request_id, result }) });
   }
-  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const tick = () => wait();
 
   it('reloads a board when its file changes on disk, and offers instead when there are unsaved edits', async () => {
     const B = boot();
@@ -508,7 +508,7 @@ describe('board selection, clipboard, images and zoom', () => {
     sock.onmessage({ data: JSON.stringify({ type: 'board_response', request_id: data.request_id, result }) });
     return data;
   }
-  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const tick = () => wait();
   function kids(B) { return B.current().root.children; }
   function host() { return rt.window.document.querySelector('[data-agnt-board]') || rt.window.document.body.lastElementChild; }
 
@@ -584,9 +584,9 @@ describe('board selection, clipboard, images and zoom', () => {
     const png = new w.Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], { type: 'image/png' });
     png.name = 'hero.png';
     const done = B.addImages([png]);
-    for (let i = 0; i < 20 && !sock.sent.some((f) => f.type === 'board_request' && (f.data || f).action === 'asset_put'); i++) await tick();
+    const req = await sock.frame('asset_put');
     const path = 'assets/' + 'a'.repeat(32) + '.png';
-    const req = answer(sock, 'asset_put', { path });
+    sock.reply(req, { path });
     expect(req.params.data).toMatch(/^data:image\/png;base64,/);
     await done;
     const img = kids(B)[0];
@@ -601,6 +601,63 @@ describe('board selection, clipboard, images and zoom', () => {
 
     // A non-image or an SVG is refused before anything is sent.
     await expect(B.uploadImage(new w.Blob(['<svg/>'], { type: 'image/svg+xml' }))).rejects.toThrow(/PNG, JPEG, GIF or WebP/);
+  });
+
+  describe('saving while images upload', () => {
+    const path = 'assets/' + 'a'.repeat(32) + '.png';
+    const toastText = () => [...rt.window.document.querySelectorAll('*')].map((e) => e.shadowRoot).filter(Boolean)
+      .flatMap((r) => [...r.querySelectorAll('.toast')]).map((e) => e.textContent).join('|');
+    async function dropTwo() {
+      const B = boot(), sock = rt.sockets[0];
+      // jsdom cannot draw the saved preview, and would wait for it forever.
+      rt.window.__devtool_ensureHtml2canvas = () => Promise.reject(new Error('no canvas'));
+      sock.open();
+      B.open({ doc: B.create({ name: 'Pics' }) });
+      const added = B.addImages([1, 2].map(() => new rt.window.Blob(['png'], { type: 'image/png' })));
+      await sock.frame('asset_put', 2);
+      const [one, two] = sock.frames('asset_put');
+      return { B, sock, one, two, added };
+    }
+
+    it('waits for every image and saves once, with the images in the design', async () => {
+      const { B, sock, one, two, added } = await dropTwo();
+      B.saveCurrent();
+      B.saveCurrent(true);
+      sock.reply(one, { path });
+      sock.reply(two, { path });
+      const save = await sock.frame('save');
+      await added;
+      expect(save.params.doc.root.children.map((n) => n.src)).toEqual([path, path]);
+      // Send took over from the plain Save that was already waiting.
+      sock.reply(save, { files: ['pics.json'], modified: 1 });
+      await sock.frame('context');
+      expect(sock.frames('save')).toHaveLength(1);
+    });
+
+    it('does not send when an image fails, and says why', async () => {
+      const { B, sock, one, two } = await dropTwo();
+      const sent = B.saveCurrent(true);
+      sock.reply(one, new Error('disk full'));
+      sock.reply(two, { path });
+      await sent;
+      expect(sock.frames('save')).toHaveLength(0);
+      expect(toastText()).toContain('Not sent: disk full');
+      // The failure belongs to that wait; the next Send goes through.
+      B.saveCurrent(true);
+      await sock.frame('save');
+    });
+
+    it('never puts a late image into a board opened since', async () => {
+      const { B, sock, one, two, added } = await dropTwo();
+      const saving = B.saveCurrent();
+      B.open({ doc: B.create({ name: 'Other' }) });
+      sock.reply(one, { path });
+      sock.reply(two, { path });
+      await Promise.all([added, saving]);
+      expect(B.current().name).toBe('Other');
+      expect(kids(B)).toHaveLength(0);
+      expect(sock.frames('save')).toHaveLength(0);
+    });
   });
 
   it('drops an image src that is not a stored asset', () => {
@@ -808,7 +865,7 @@ describe('board pages, components and prototype links', () => {
 // from the fixture TestBoardExecFixture keeps current, run against board.js.
 describe('board MCP tool snippets', () => {
   const fx = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../tools/testdata/board-exec.json'), 'utf8'));
-  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const tick = () => wait();
   async function answer(sock, action, result) {
     let f;
     for (let i = 0; i < 20 && !f; i++) {

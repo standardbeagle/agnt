@@ -10,6 +10,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { installClock } from './clock.js';
+
+export { wait } from './clock.js';
 
 // AGNT_JSTEST_SCRIPTS_DIR points the loader at another copy of the scripts —
 // used to mutation-check a test against an older tree (the test must FAIL
@@ -47,6 +50,9 @@ export function withLazyEditor(order) {
 
 // FakeWebSocket records every socket the page opens and every frame it sends.
 // Sockets start CONNECTING; the test drives open()/serverClose() itself.
+//
+// Wait on frames, never on time: `await socket.frame('asset_put')` resolves
+// from inside send(), so a test neither sleeps nor polls. reply() answers one.
 export function fakeWebSocket() {
   const sockets = [];
   class FakeWebSocket {
@@ -59,11 +65,46 @@ export function fakeWebSocket() {
       this.url = url;
       this.readyState = FakeWebSocket.CONNECTING;
       this.sent = [];
+      this.waiters = new Set();
       sockets.push(this);
     }
 
     send(payload) {
       this.sent.push(typeof payload === 'string' ? JSON.parse(payload) : payload);
+      for (const check of [...this.waiters]) check();
+    }
+
+    // frames returns what was sent under this name: a request's action, or a
+    // message's type. Each is the payload (data) when the message has one.
+    frames(name) {
+      return this.sent.filter((f) => f.type === name || (f.data || f).action === name).map((f) => f.data || f);
+    }
+
+    // frame resolves with the nth frame of that name (1 is the first), already
+    // sent or not. The timeout only bounds a failure, and says what was sent.
+    frame(name, nth = 1, timeout = 4000) {
+      return new Promise((resolve, reject) => {
+        const check = () => {
+          const found = this.frames(name)[nth - 1];
+          if (!found) return false;
+          clearTimeout(timer);
+          this.waiters.delete(check);
+          resolve(found);
+          return true;
+        };
+        const timer = setTimeout(() => {
+          this.waiters.delete(check);
+          reject(new Error(`frame ${nth} of "${name}" was never sent; sent: ` +
+            (this.sent.map((f) => (f.data || f).action || f.type).join(', ') || 'nothing')));
+        }, timeout);
+        if (!check()) this.waiters.add(check);
+      });
+    }
+
+    // reply answers a board request with its result, or with an Error.
+    reply(frame, result) {
+      const body = result instanceof Error ? { error: result.message } : { result };
+      this.onmessage({ data: JSON.stringify({ type: 'board_response', request_id: frame.request_id, ...body }) });
     }
 
     // close() mirrors a real socket: the close event is delivered to whatever
@@ -98,6 +139,7 @@ export function loadModules(names, opts = {}) {
   });
   const { FakeWebSocket, sockets } = fakeWebSocket();
   const win = dom.window;
+  installClock(win);
   // jsdom reports a not-implemented error and returns the host style for
   // pseudo-elements. Default to an absent box unless a fixture supplies one.
   if (names.includes('style-editor')) {

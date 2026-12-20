@@ -6,7 +6,7 @@
 // fails.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder, shipped, withLazyEditor } from './load-bundle.js';
+import { loadModules, moduleOrder, shipped, withLazyEditor, wait } from './load-bundle.js';
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -63,7 +63,7 @@ describe('style editor loader', () => {
     // The browser runs the script, then fires load.
     win.eval(shipped('style-editor.js'));
     tag.onload();
-    await new Promise((r) => setTimeout(r, 20));
+    await wait(20);
     expect(se.isLoaded()).toBe(true);
     expect(typeof se.queueResize).toBe('function'); // editor-only methods arrived
     expect(se.isOpen()).toBe(true);

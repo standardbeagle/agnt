@@ -10,7 +10,7 @@
 // frame types, cross-origin requests).
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 const NONCE = 'r4nd0m-n0nce-1234';
 let rt = null;
@@ -142,7 +142,7 @@ describe('api-tracker names the GraphQL operation in the probe frame', () => {
     const { win, fetches } = bootTracker('agnt-secaudit:' + NONCE);
     await win.fetch('/graphql', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
     expect(fetches[0][1].headers.get('X-Agnt-Security-Probe-Op')).toBe('Me');
-    await new Promise((r) => setTimeout(r, 0));
+    await wait();
     const call = win.__devtool_api.getCalls().at(-1);
     expect(call.graphql).toEqual({ operation: 'Me', kind: 'query', field: 'me' });
   });

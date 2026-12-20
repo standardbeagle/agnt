@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { bootLayout, shipped, stubMoveRects } from './load-bundle.js';
+import { bootLayout, shipped, stubMoveRects, wait } from './load-bundle.js';
 
 vi.setConfig({ testTimeout: 30000 });
 let t, a, b, messages;
@@ -18,7 +18,7 @@ function boot(style = '') {
   t.se.open(a);
 }
 const find = sel => t.root.querySelector(sel);
-const tick = () => new Promise(resolve => setTimeout(resolve, 1));
+const tick = () => wait(1);
 async function shortcut(code) {
   t.win.dispatchEvent(new t.win.KeyboardEvent('keydown', { code, altKey: true, metaKey: true }));
   await tick();

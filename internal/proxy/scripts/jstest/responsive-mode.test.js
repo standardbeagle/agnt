@@ -11,12 +11,11 @@
 // scrollWidth / innerWidth are stubbed per case.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The broken dashboard of the drag-resize demo, reduced: a 220px sidebar grid,
 // three cards that cannot stack, a 640px-min table, all at a 375px viewport.

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { loadModules, moduleOrder , withLazyEditor, wait } from './load-bundle.js';
 
 // Each test boots whole jsdom pages (hundreds of elements here); on a loaded
 // runner running the full jsdom tier that takes longer than the 5s default.
@@ -64,7 +64,7 @@ const MODULES = new Set([
   'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform',
 ]);
 
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 5) => wait(ms);
 
 async function boot(html = PAGE) {
   rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => MODULES.has(n)), {

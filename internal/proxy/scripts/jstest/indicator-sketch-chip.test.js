@@ -6,12 +6,11 @@
 // .__devtool-chip-label, data-id) are unchanged.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadIndicator } from './load-bundle.js';
+import { loadIndicator, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const THUMB = 'data:image/png;base64,iVBORw0KGgo=';
 const CAPTION = 'Row of 3 boxes below Recent invoices · Paid, Pending, Invoiced';
 

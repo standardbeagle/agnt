@@ -3,12 +3,12 @@
 // staying put through re-renders, and putting everything back.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadBundle } from './load-bundle.js';
+import { loadBundle, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { if (rt.window.__devtool_board) rt.window.__devtool_board.close(); rt.close(); rt = null; } });
 
-const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 0) => wait(ms);
 const APP = '<!doctype html><html><head></head><body><div id="root"><header>App</header><nav>Menu</nav>' +
   '<main id="content">MAIN</main><footer>Foot</footer></div></body></html>';
 const EMPTY = '<h1>Dashboard</h1>';

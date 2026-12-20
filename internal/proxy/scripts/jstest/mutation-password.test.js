@@ -6,12 +6,12 @@
 // controlled inputs) would otherwise put the password in the mutation log.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
+const flush = () => wait();
 
 function page(html) {
   rt = loadModules(['frames', 'core', 'utils', 'mutation'], {

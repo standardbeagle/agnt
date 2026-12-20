@@ -5,7 +5,7 @@
 // tick, and agent alternatives with off-scheme colours or fonts are refused.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
@@ -144,12 +144,12 @@ describe('design mode', () => {
 
     // A re-render that rewrites the target's inline style is undone.
     target.style.display = 'block';
-    await new Promise((r) => setTimeout(r, 0));
+    await wait();
     expect(target.style.getPropertyValue('display')).toBe('none');
 
     // A re-render that drops our foreign node.
     swapped(win).remove();
-    await new Promise((r) => setTimeout(r, 0));
+    await wait();
     const back = swapped(win);
     expect(back).not.toBeNull();
     expect(back.previousElementSibling).toBe(target);
@@ -408,7 +408,7 @@ const METRIC_PAGE = `<!doctype html><html><head><style>
 // docking against occupied space, compare scrubber, delivery acks. ─────────
 
 const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 5) => wait(ms);
 
 function overlayRoot(win) {
   const mount = win.__devtoolGetMountRoot ? win.__devtoolGetMountRoot() : win.document;

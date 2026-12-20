@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { loadIndicator } from './load-bundle.js';
+import { loadIndicator, wait } from './load-bundle.js';
 
-const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 0) => wait(ms);
 const LIST = {
   services: [{ title: 'Stripe', url: 'http://127.0.0.1:4001', webhook: 'http://localhost:3000/hook' }],
   calls: [

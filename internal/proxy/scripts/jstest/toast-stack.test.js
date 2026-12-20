@@ -4,7 +4,7 @@
 // show(message, opts) signature, and live re-theming on devtool:theme-change.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
@@ -116,12 +116,12 @@ describe('content', () => {
 describe('theme', () => {
   it('paints dark glass on a dark host and re-paints on theme change', async () => {
     const { win, toast, live } = boot('<!doctype html><html><head><style>body{background:#ffffff} body.night{background:#0f1117}</style></head><body></body></html>');
-    await new Promise((r) => setTimeout(r, 10));
+    await wait(10);
     toast.info('hello', 'Title');
     const light = live()[0].style.background;
     expect(light).toContain('255, 255, 255');
     win.document.body.className = 'night';
-    await new Promise((r) => setTimeout(r, 80));
+    await wait(80);
     expect(win.__devtoolTokens.isDark()).toBe(true);
     expect(live()[0].style.background).toContain('18, 20, 26');
     expect(live()[0].querySelector('[data-agnt-toast-title]').style.fontSize).toBe('15px');
@@ -144,11 +144,11 @@ describe('corner neighbours', () => {
     root.appendChild(cards);
     const card = win.document.createElement('div');
     cards.appendChild(card);
-    await new Promise((r) => setTimeout(r, 0)); // MutationObserver
+    await wait(); // MutationObserver
     // 720 - 520 = 200 above the bottom, + 12 gap - 16 container padding.
     expect(container.style.bottom).toBe('196px');
     cards.removeChild(card);
-    await new Promise((r) => setTimeout(r, 0));
+    await wait();
     expect(container.style.bottom).toBe('0px');
   });
 
@@ -163,7 +163,7 @@ describe('corner neighbours', () => {
     cards.getBoundingClientRect = () => ({ top: 520, left: 800, width: 460, height: 180 });
     cards.appendChild(win.document.createElement('div'));
     root.appendChild(cards);
-    await new Promise((r) => setTimeout(r, 0));
+    await wait();
     expect(root.getElementById('__devtool-toast-container').style.bottom).toBe('0px');
   });
 });

@@ -5,7 +5,7 @@
 // activity bus (derived only from proxy frames) and the agent spotlight.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules, shipped } from './load-bundle.js';
+import { loadModules, shipped, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
@@ -36,7 +36,7 @@ function boot(opts = {}) {
   };
 }
 
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 5) => wait(ms);
 
 describe('tokens: type, motion, material', () => {
   it('has a named type ramp with a 12px floor, 13-14px body and tabular numbers', () => {

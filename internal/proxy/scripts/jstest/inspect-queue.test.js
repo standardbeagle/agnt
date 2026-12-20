@@ -8,7 +8,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, shipped, moduleOrder, withLazyEditor, focusInspectRows } from './load-bundle.js';
+import { loadModules, shipped, moduleOrder, withLazyEditor, focusInspectRows, wait } from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -37,7 +37,7 @@ const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit',
   'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform']);
 
 // The fixture schedules animation frames and outside-click registration on the next task.
-const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 0) => wait(ms);
 
 const scripts = new Map();
 async function boot({ withIndicator, kind, resetRow } = {}) {

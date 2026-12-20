@@ -5,7 +5,7 @@
 // with fontNote, refusal of undeclared/uninstalled typed families, and single-step undo.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { loadIndicator, loadModules, moduleOrder , withLazyEditor, wait } from './load-bundle.js';
 
 // Each test boots whole jsdom pages (hundreds of elements here); on a loaded
 // runner running the full jsdom tier that takes longer than the 5s default.
@@ -48,7 +48,7 @@ const DEFAULT_PAGE = `<!doctype html><html><head><style>
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
   'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform']);
 
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 5) => wait(ms);
 
 function makeStubFace(opts) {
   let loadCalls = 0;

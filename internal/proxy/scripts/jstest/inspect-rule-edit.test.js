@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder, shipped, withLazyEditor, focusInspectRows } from './load-bundle.js';
+import { loadModules, moduleOrder, shipped, withLazyEditor, focusInspectRows, wait } from './load-bundle.js';
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -74,7 +74,7 @@ const MODULES = new Set([
   'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform',
 ]);
 
-const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 10) => wait(ms);
 
 // jsdom parses <style> into a static internal cascade snapshot and does NOT
 // recompute getComputedStyle() after CSSStyleRule.style.setProperty /

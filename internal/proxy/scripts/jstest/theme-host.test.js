@@ -4,7 +4,7 @@
 // 'devtool:theme-change' and rewrites the --agnt-* vars on the shadow host.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
@@ -85,14 +85,14 @@ describe('host scheme', () => {
   it('fires devtool:theme-change and rewrites the host vars on a flip', async () => {
     const win = boot(page('body { background: #ffffff; } body.night { background: #0f1117; }'));
     const t = win.__devtoolTokens;
-    await new Promise((r) => setTimeout(r, 10)); // DOMContentLoaded / ready probe
+    await wait(10); // DOMContentLoaded / ready probe
     expect(t.isDark()).toBe(false);
     const host = win.document.getElementById('__devtool-root');
     expect(host.style.getPropertyValue('--agnt-surface')).toBe('#ffffff');
     const events = [];
     t.onThemeChange((d) => events.push(d));
     win.document.body.className = 'night';
-    await new Promise((r) => setTimeout(r, 80)); // MutationObserver + coalesce
+    await wait(80); // MutationObserver + coalesce
     expect(events).toHaveLength(1);
     expect(events[0].dark).toBe(true);
     expect(t.isDark()).toBe(true);

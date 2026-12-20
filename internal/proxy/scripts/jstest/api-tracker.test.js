@@ -4,7 +4,7 @@
 // api-tracker.js: the fetch / XHR interceptors observe and never interfere.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
@@ -29,7 +29,7 @@ function boot(nativeFetch, url = 'http://proxy.test/app/list/') {
 }
 
 const ok = () => Promise.resolve({ status: 200, ok: true, statusText: 'OK' });
-const flush = () => new Promise((r) => setTimeout(r, 0));
+const flush = () => wait();
 
 describe('fetch interception', () => {
   it('records the URL of a URL object, not ".../undefined"', async () => {

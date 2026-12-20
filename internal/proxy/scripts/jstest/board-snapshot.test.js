@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { loadModules, focusInspectRows, moduleOrder, withLazyEditor } from './load-bundle.js';
+import { loadModules, focusInspectRows, moduleOrder, withLazyEditor, wait } from './load-bundle.js';
 
 const scripts = new Map();
 const modules = withLazyEditor(moduleOrder()).filter(n =>
@@ -10,7 +10,7 @@ afterEach(() => {
   rt.window.__devtool_board.close();
   rt.close();
 });
-const tick = () => new Promise(resolve => setTimeout(resolve, 55));
+const tick = () => wait(55);
 function boot(html = 'One', css = '') {
   if (++runs % 12 === 0) globalThis.gc?.();
   rt = loadModules(modules, {
@@ -277,7 +277,7 @@ it('Inspect opens an editable board, holds the baseline across undo and reload a
   expect(html).toContain('<b data-static');
   expect(html.indexOf('<i data-static')).toBeLessThan(html.indexOf('<b data-static'));
   w.history.pushState({},'', '/elsewhere');
-  await new Promise(resolve => setTimeout(resolve,450));
+  await wait(450);
   expect(main.innerHTML).toBe(before);
 });
 
@@ -878,37 +878,29 @@ it('uploads one dropped image to the existing typed node and refuses stale resul
     Object.defineProperty(event,'dataTransfer',{value:{files}});
     root.querySelector('article img').dispatchEvent(event);
   }
-  const uploads = () => socket.sent.map(f=>f.data||f).filter(x=>x.action==='asset_put');
-  const uploaded = count => vi.waitFor(()=>expect(uploads()).toHaveLength(count));
-  function reply(index,path) {
-    const data = uploads()[index];
-    socket.onmessage({data:JSON.stringify({type:'board_response',request_id:data.request_id,result:{path}})});
-  }
   drop([file,file]);
   expect(root.querySelector('.toast').textContent).toMatch(/one file/);
   drop([file]);
   drop([file]);
   expect(root.querySelector('.toast').textContent).toMatch(/current image upload/);
-  B.saveCurrent();
-  expect(root.querySelector('.toast').textContent).toMatch(/before saving/);
-  await uploaded(1);
+  const put1 = await socket.frame('asset_put',1);
   const path = 'assets/'+'a'.repeat(32)+'.png';
-  reply(0,path);
+  socket.reply(put1,{path});
   await tick();
   expect(B.current().root.children[1]).toMatchObject({id:image.id,text:'Orders',src:path});
   expect(B.current().root.children[1].snapshotSrc).toBeUndefined();
   expect(B.toHTML(B.current())).toContain('src="'+path+'"');
   expect(B.current().redesign.baseline).toEqual(original.root);
   drop([file]);
-  await uploaded(2);
+  const put2 = await socket.frame('asset_put',2);
   B.undo();
-  reply(1,path);
+  socket.reply(put2,{path});
   await tick();
   expect(root.querySelector('.toast').textContent).toMatch(/removed during upload/);
   expect(B.current().root).toEqual(original.root);
   drop([file]);
-  await uploaded(3);
-  reply(2,'assets/no.png');
+  const put3 = await socket.frame('asset_put',3);
+  socket.reply(put3,{path:'assets/no.png'});
   await tick();
   expect(root.querySelector('.toast').textContent).toMatch(/invalid board asset/);
   expect(B.current().root).toEqual(original.root);
@@ -1279,7 +1271,7 @@ it('restores the original if its selector becomes ambiguous while placed', async
   expect(w.document.querySelector('[data-agnt-board]').shadowRoot.textContent).toContain('selector matches no component');
 });
 
-const toolTick = () => new Promise(resolve => setTimeout(resolve, 0));
+const toolTick = () => wait();
 async function boardTool(prop, html = '<div>First</div><div>Second</div>', css = '.card{display:grid;grid-template-columns:100px 100px;grid-template-rows:100px;grid-template-areas:"a b"}') {
   const env = await editingBoard(html,css);
   const {w,B,root,original} = env;
@@ -1681,14 +1673,17 @@ it.each([false,true])('mask upload uses a stored path and refuses a stale select
     this.dispatchEvent(new w.Event('change'));
   });
   [...tools.querySelectorAll('button')].find(b=>b.textContent==='Upload layer').click();
-  B.saveCurrent();
-  expect(root.querySelector('.toast').textContent).toMatch(/before saving/);
-  await vi.waitFor(() => expect(socket.sent.some(f => (f.data || f).action === 'asset_put')).toBe(true));
-  const data = socket.sent.map(f=>f.data||f).find(x=>x.action==='asset_put');
+  const saving = B.saveCurrent();
+  expect(root.querySelector('.toast').textContent).toMatch(/Waiting for the image upload/);
+  const put = await socket.frame('asset_put');
   const path = 'assets/'+'c'.repeat(32)+'.png';
   if (stale) B.select(original.root.children[0].id);
-  socket.onmessage({data:JSON.stringify({type:'board_response',request_id:data.request_id,result:{path}})});
-  await toolTick();
+  socket.reply(put,{path});
+  if (stale) {
+    await saving;
+    expect(root.querySelector('.toast').textContent).toMatch(/^Not saved: .*selection changed/);
+    expect(socket.frames('save')).toHaveLength(0);
+  } else expect((await socket.frame('save')).params.doc.root.style.maskImage).toBe('url("'+path+'")');
   if (!stale) {
     expect(B.current().root.style.maskImage).toBe('url("'+path+'")');
     expect(B.toHTML(B.current())).toContain('mask-image:url("'+path+'")');

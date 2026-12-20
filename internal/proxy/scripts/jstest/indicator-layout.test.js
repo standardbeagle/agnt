@@ -8,12 +8,11 @@
 // it. jsdom's viewport is 1024x768.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadIndicator } from './load-bundle.js';
+import { loadIndicator, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // pointerDrag applies moves once per animation frame; two frames settle it.
 const frames = () => wait(40);
 

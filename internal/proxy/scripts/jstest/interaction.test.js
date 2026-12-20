@@ -7,7 +7,7 @@
 // real DOM events at them.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 const MODULES = ['frames', 'core', 'utils', 'interaction'];
 
@@ -345,7 +345,7 @@ describe('checkbox and label clicks', () => {
     const win = page('<input type="checkbox" id="cb" name="enabled" value="1">');
     const cb = win.document.getElementById('cb');
     cb.click(); // jsdom fires click, then input and change
-    await new Promise((r) => setTimeout(r, 400)); // past the input debounce
+    await wait(400); // past the input debounce
     const evs = win.__devtool_interactions.getHistory(50).filter((i) => i.event_type === 'click' || i.event_type === 'input');
     expect(evs.map((e) => e.event_type)).toEqual(['click']);
   });

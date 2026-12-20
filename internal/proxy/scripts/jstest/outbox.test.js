@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-import { loadIndicator, loadModules } from './load-bundle.js';
+import { loadIndicator, loadModules, wait } from './load-bundle.js';
 
 const EMAIL = `<!doctype html><html><head><meta name="agnt-outbox" content="m1"><style>td{color:red}</style></head><body>
   <table class="order"><tr><td>Coat</td><td>80.00</td></tr><tr><td class="total">Totl  to
@@ -15,7 +15,7 @@ const detail = (id, over = {}) => ({
   message: { ...summary(id), headers: [{ name: 'X-Evil', value: '<img src=x onerror=1>' }], size: 900, ...over },
   has_html: true, has_text: true, images: {}, view: '/x',
 });
-const tick = () => new Promise((r) => setTimeout(r, 0));
+const tick = () => wait();
 const REPORT = {
   id: 'm1',
   summary: ['2 links: 1 ok, 0 with warnings, 1 broken or wrong, 0 not checked', 'compatibility: 2 features used; most unsupported in Outlook (Windows) (1)', 'spam: spam check unavailable: install SpamAssassin'],

@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageChannel } from 'node:worker_threads';
-import { shipped, loadIndicator, loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { shipped, loadIndicator, loadModules, moduleOrder , withLazyEditor, wait } from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -934,7 +934,7 @@ describe('Responsive selection', () => {
     const control = row.querySelector('input, button, select');
     control.addEventListener('click', e => e.stopPropagation());
     control.click();
-    await new Promise(r => setTimeout(r, 0));
+    await wait();
     expect(t.panel().querySelector('[data-width-ladder]').textContent).toContain('color');
   });
 });

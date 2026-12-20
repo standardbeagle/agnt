@@ -6,7 +6,7 @@
 // and Arrow / Shift+Arrow stepping on number inputs.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules, moduleOrder , withLazyEditor} from './load-bundle.js';
+import { loadModules, moduleOrder , withLazyEditor, wait } from './load-bundle.js';
 
 // Booting the Inspect bundle in jsdom is slow on a runner busy with the full
 // jsdom tier; the 5s default timed out there.
@@ -23,7 +23,7 @@ const PAGE = `<!doctype html><html><head><style>:root { --space-5: 20px; } .card
 const MODULES = new Set(['frames', 'core', 'ui-tokens', 'shadow-root', 'ui-kit', 'utils', 'page-dom', 'toast',
   'palette', 'style-editor-loader', 'style-editor', 'override-store', 'transform']);
 
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const tick = (ms = 5) => wait(ms);
 
 async function boot(opts = {}) {
   rt = loadModules(withLazyEditor(moduleOrder()).filter((n) => MODULES.has(n)), {

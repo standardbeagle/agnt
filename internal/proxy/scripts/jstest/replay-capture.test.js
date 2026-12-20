@@ -6,13 +6,13 @@
 
 import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadModules } from './load-bundle.js';
+import { loadModules, wait } from './load-bundle.js';
 
 let rt = null;
 afterEach(() => { if (rt) { rt.close(); rt = null; } });
 
 const PAGE = 'http://proxy.test/app/';
-const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+const flush = async () => { for (let i = 0; i < 5; i++) await wait(); };
 
 function response({ status = 200, body = '{"ok":true}', type = 'cors', contentType = 'application/json' } = {}) {
   const r = {
