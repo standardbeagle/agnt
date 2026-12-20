@@ -29,6 +29,7 @@ type matrixView struct {
 	CompareURL                            string
 	Recheck                               *Recheck
 	GraphID, PreviousID                   string
+	SourceMapHint                         string
 	Frames                                []Evidence
 	DefaultGrid                           bool
 	Selected                              string
@@ -131,6 +132,7 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 	if graph != nil {
 		view.Reviews = graph.Reviews[id]
 		view.GraphID, view.PreviousID = graph.ID, graph.PreviousID
+		view.SourceMapHint = graph.SourceHint(id)
 		if r := graph.Recheck; r != nil && (len(r.Results) == 0 || slices.ContainsFunc(r.Results, func(result RecheckResult) bool { return result.Family == id })) {
 			view.Recheck = r
 		}

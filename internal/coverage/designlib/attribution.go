@@ -135,6 +135,10 @@ func (f *Finding) describe(family string, records []Evidence) {
 		f.Required = "An observable effect if intended"
 		f.Next = "Check overrides and descendants before removing " + selector + "."
 	}
+	// Name the file to edit only once the map, text and file agree.
+	if p := f.Edit.Label(); p != "" && f.Next != "" && len(f.Next)+len(p) < 2000 {
+		f.Next += " Edit " + p + "."
+	}
 	// Neither measured ratios nor evidence order nor source line numbers
 	// define identity. A modifier may be synthetic on one example and native
 	// on another. Group those by the interaction and declaration.
@@ -240,6 +244,7 @@ func (f *Finding) attribute(base, e Evidence) string {
 				f.Rule = candidates[0].Selector
 				f.Source = candidates[0].SourceFile
 				f.Line = candidates[0].Line
+				f.Edit = candidates[0].Edit
 			}
 		}
 		return ""
@@ -252,8 +257,12 @@ func (f *Finding) attribute(base, e Evidence) string {
 	}
 	f.Source = rule.SourceFile
 	f.Line = chosen.Line
+	f.Edit = chosen.Edit
 	if f.Line == 0 {
 		f.Line = rule.Line
+	}
+	if f.Edit == nil {
+		f.Edit = rule.Edit
 	}
 	return chosen.Property
 }

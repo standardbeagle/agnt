@@ -201,6 +201,9 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 	next := *old
 	next.ID, next.PreviousID, next.Recheck = fresh.ID, old.ID, result
 	next.Evidence = slices.Clone(old.Evidence)
+	if fresh.SourceMapHint != "" {
+		next.SourceMapHint = fresh.SourceMapHint
+	}
 	next.Findings = map[string][]Finding{}
 	next.Reviews = map[string][]Review{}
 	// One stable finding ID can have multiple rows when examples have

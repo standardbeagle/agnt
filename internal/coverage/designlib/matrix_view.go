@@ -7,8 +7,9 @@ const matrixHTML = `
 {{range .}}<li><span class="mx-pill" data-status="{{if eq .Severity "high"}}High{{else}}Review{{end}}">{{if eq .Severity "high"}}High{{else}}Review{{end}}</span>
 <div><a href="{{.Card}}"><b>{{.Title}}</b></a><span class="mx-family"> · {{.FamilyName}}</span>{{if .Affected.Count}} · {{.Affected}}{{if .Affected.Truncated}}…{{end}}{{end}}{{if .Status}} · <b>{{.Status}}</b>{{end}}
 <div class="dim">{{if eq .Kind "no_match"}}<code>{{.Rule}}</code> · {{.Message}}{{else}}{{.Measured}}{{if .Required}} → {{.Required}} required{{end}}{{end}}</div></div>
-<div>{{if .Location}}<code>{{.Location}}</code>{{end}}{{if .Evidence}} <a href="{{.Evidence}}">Evidence →</a>{{end}}</div></li>{{end}}
+<div>{{with .Where}}{{if .Edit}}<code>{{.Edit}}</code>{{else if .Served}}<code>{{.Served}}</code>{{end}}{{end}}{{if .Evidence}} <a href="{{.Evidence}}">Evidence →</a>{{end}}</div></li>{{end}}
 </ul>{{end}}{{end}}
+{{define "where"}}{{if .Edit}}<code>{{.Edit}}</code>{{if .Served}} <span class="dim" title="{{.URL}}">served as {{.Served}}</span>{{end}}{{else if .Served}}<span class="dim" title="{{.URL}}">{{.Served}}</span>{{if .Unavailable}} <span class="dim">· no source line: {{.Unavailable}}</span>{{end}}{{end}}{{end}}
 {{define "chips"}}<div class="mx-chips">{{range .}}<a href="{{.Href}}" {{if .Raw}}title="{{.Raw}}"{{end}} {{if .Active}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
 
 {{define "axes"}}{{range axisGroups .}}<optgroup label="{{.Group}}">{{range .Links}}<option value="{{.Value}}"{{if .Active}} selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}{{end}}
@@ -21,7 +22,7 @@ const matrixHTML = `
 {{define "card"}}
 <article id="finding-{{.ID}}" class="mx-card" data-kind="{{.Kind}}">
 <div><div class="mx-heading"><span class="mx-pill" data-status="{{.Severity}}">{{.Severity}}</span><h3>{{.Title}}</h3>{{if .Status}}<span class="dim">{{.Status}}</span>{{end}}</div>
-{{if .Selector}}<code>{{.Selector}}{{if .Declaration}} { {{.Declaration}} }{{end}}</code> <span class="dim" title="{{.Source}}">{{.Location}}</span>{{end}}
+{{if .Selector}}<code>{{.Selector}}{{if .Declaration}} { {{.Declaration}} }{{end}}</code> {{template "where" .Where}}{{end}}
 <p>{{.Description}} <b>{{.Next}}</b></p>
 {{if .Affected.Count}}<p class="dim">{{.Affected}}{{with .Untested}}{{if .Count}} · Not tested on {{.}}{{end}}{{end}}</p>{{end}}
 <div class="mx-actions">{{if .Primary.Href}}<a href="{{.Primary.Href}}" title="{{.Primary.Label}}">View evidence</a>{{end}}
@@ -95,7 +96,8 @@ const matrixHTML = `
 <tbody>{{range $row:=.Grid}}<tr><th scope="row" class="mx-variant">{{.Label}}</th>{{range $i,$cell:=.Cells}}<td {{if .Issue}}class="mx-issue" data-severity="{{.Severity}}"{{end}}><span class="mx-mobile-heading">{{index $.GridHeaders $i}}</span>{{if .Href}}<a href="{{.Href}}" title="{{.Label}} · {{.Status}}{{if .Issue}} · {{.Warning}}{{end}}{{with .Detail}} · {{.}}{{end}} · #{{.ID}}" aria-label="{{$row.Label}} · {{.Label}} · {{.Status}}{{if .Issue}} · {{.Severity}} · {{.Warning}}{{end}}{{with .Detail}} · {{.}}{{end}}{{with .Note}} · {{.}}{{end}}">{{template "preview" .}}<span class="mx-label">{{if .Issue}}<span class="mx-warning">{{.Severity}} · {{.Warning}}</span>{{else if or (not .ShotURL) (ne .Status "Isolated")}}{{if not .Missing}}{{.Status}}{{end}}{{end}}{{if eq .Missing "opacity below 1"}}{{template "opacity"}}{{else if .Missing}}<span class="dim">Not measured: {{.Missing}}</span>{{end}}{{if .Note}}<span class="dim">{{.Note}}</span>{{end}}</span></a>{{else}}<span class="dim">{{.Status}}</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
 {{else}}No planned comparisons for this family.{{end}}</section>
 {{if .Findings}}<section aria-labelledby="findings"><h2 id="findings">Findings <small>{{len .Findings}}</small></h2>
-{{range .Findings}}{{template "card" .}}{{end}}</section>{{end}}
+{{with .SourceMapHint}}<p class="dim">Some findings have no source line because the stylesheet has no source map. {{.}}</p>
+{{end}}{{range .Findings}}{{template "card" .}}{{end}}</section>{{end}}
 <section id="records" tabindex="-1" aria-labelledby="evidence"><h2 id="evidence">Evidence <small>{{len .Rows}}</small></h2>
 <p class="dim">Checks ran in isolation unless marked otherwise. Captures come from the page crawl.{{if .HasOpacity}} ◇ Contrast unavailable due to opacity.{{end}}<br>Synthetic tags show class changes to the named example. Keyboard focus forces both <code>:focus</code> and <code>:focus-visible</code>. Plain <code>:focus</code> tests only the first.</p>
 {{template "chips" (index .Filters 0)}}
@@ -115,7 +117,7 @@ const matrixHTML = `
 {{if .Clamped}} · Padding clamped at document edge ({{join .Clamped}}){{end}}
 {{range .Findings}}<div class="mx-diagnosis"><strong>{{if .Baseline}}Baseline for {{end}}{{.Title}}</strong> · <a href="#finding-{{.ID}}">View finding</a>
 {{if not .Baseline}}<div>{{if eq .Kind "no_match"}}{{.Message}}{{else}}{{.Measured}}{{if .Required}} → {{.Required}} required{{end}}{{end}}</div>{{end}}
-{{if .Rule}}<div><code>{{.Rule}}{{if .Declaration}} { {{.Declaration}} }{{end}}</code> {{.Location}}</div>{{end}}
+{{if .Rule}}<div><code>{{.Rule}}{{if .Declaration}} { {{.Declaration}} }{{end}}</code> {{template "where" .Where}}</div>{{end}}
 <p>{{.Next}}</p></div>{{end}}
 {{if or .Base.ShotURL .Preview.ShotURL}}<div class="mx-pair">
 {{if and .Assignment .Base.Number}}<figure><figcaption>Base</figcaption>{{template "preview" .Base}}</figure>{{end}}
@@ -124,8 +126,8 @@ const matrixHTML = `
 <details><summary>Reachability</summary>{{if and .Measurement .Measurement.TabReachable}}<p>Tab-reachable · checked that the control was visible, enabled, focusable in the accessibility tree and had a nonnegative tabIndex.</p>{{end}}{{if eq .Reachable "captured"}}Observed on the page.{{else if eq .Reachable "model"}}Allowed by the component model.{{else if eq .Reachable "not-in-model"}}Excluded by the component model.{{else}}App-flow reachability unknown. The crawl did not follow a user journey to this state.{{end}}
 {{with .CapturedStyle}}<p>Captured style · {{.Color}} on {{.BG}} · {{.Border}} · {{.Font}} · {{.Padding}} · {{.Radius}} · {{.Shadow}} · {{.BGImage}}</p>{{end}}
 {{with .Witness}}<p>Witness <code>{{.Selector}}</code></p>{{end}}
-</details><details><summary>Matched rules</summary>{{range .MatchedRules}}<details><summary><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> <span class="dim" title="{{.SourceFile}}">{{.Location}}</span> {{.PseudoElement}}</summary>
-{{range .Declarations}}<div><code>{{.Property}}: {{.Value}}</code></div>{{end}}
+</details><details><summary>Matched rules</summary>{{range .MatchedRules}}<details><summary><code>{{range .At}}{{.}} {{end}}{{.Selector}}</code> {{template "where" .Where}} {{.PseudoElement}}</summary>
+{{range .Declarations}}<div><code>{{.Property}}: {{.Value}}</code>{{with .Edit}} <code>{{.Label}}</code>{{end}}</div>{{end}}
 {{if .SourceFile}}<code>{{.SourceFile}}</code> · {{end}}Selector index {{.Index}}{{if .Source}} · Authored rule <code>{{.Source}}</code>{{end}}</details>{{else}}None recorded{{end}}
 </details><details><summary>All longhand changes</summary>{{range .Diff}}<div><code>{{.}}</code></div>{{else}}No comparable measurement{{end}}
 {{with .Measurement}}<p>{{printf "%.1f" .Width}} × {{printf "%.1f" .Height}} CSS px · {{if .Ratio}}contrast {{printf "%.2f" .Ratio}}:1 ({{.Foreground}} on {{.Background}}){{else if eq .ContrastReason "opacity below 1"}}{{template "opacity"}}{{else}}Not measured: {{.ContrastReason}}{{end}}</p>

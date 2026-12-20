@@ -95,7 +95,10 @@ func (v *designVisitor) renderPlan(ctx context.Context, guard *crawlGuard, plann
 	if err := planner.finish(graph); err != nil {
 		return err
 	}
+	// Findings copy the source locations of the rules they cite.
+	edits := v.resolveSources(ctx, graph, audits)
 	for _, audit := range audits {
+		audit.edits = edits
 		audit.findings(graph)
 	}
 	v.store.Summary().StateOutliers(graph)
@@ -132,6 +135,7 @@ type renderSession struct {
 	sheetsChanged              atomic.Bool
 	pseudoOwners               sync.Map // pseudo-element frontend ID -> originating element ID
 	sheetOwners                sync.Map // css.StyleSheetID -> sheetOwner
+	keepStyle                  func(string) (string, bool)
 	freezeSheet                css.StyleSheetID
 	boundSheets                map[css.StyleSheetID]bool
 	activeSheets               map[css.StyleSheetID]bool // accessed only by the serial CDP listener
@@ -188,7 +192,13 @@ func (p *renderPage) listen(event any) {
 			if len(url) > designlib.MaxSheetFieldBytes {
 				url = "" // A long data URL still has a resolvable owner node.
 			}
-			p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{node: e.Header.OwnerNode, url: url, startLine: int64(e.Header.StartLine), constructed: e.Header.IsConstructed})
+			// Only the documented SourceMap header supplies this. Keep a
+			// bounded copy for source lookup after rendering, never storage.
+			mapURL := e.Header.SourceMapURL
+			if len(mapURL) > 2048 {
+				mapURL = ""
+			}
+			p.sheetOwners.Store(e.Header.StyleSheetID, sheetOwner{node: e.Header.OwnerNode, url: url, mapURL: mapURL, inline: e.Header.IsInline, startLine: int64(e.Header.StartLine), constructed: e.Header.IsConstructed})
 		}
 		p.sheetsChanged.Store(true)
 	case *css.EventStyleSheetRemoved:
@@ -303,10 +313,11 @@ func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error)
 	// WithTargetID does not populate the browser context on attachment.
 	chromedp.FromContext(tab).BrowserContextID = id
 	p := &renderPage{renderSession: &renderSession{
-		crawl: ctx,
-		route: r.visitor.settledRoutes[b.path],
-		env:   designlib.Environment{ViewportW: designViewportW},
-		guard: r.guard,
+		crawl:     ctx,
+		route:     r.visitor.settledRoutes[b.path],
+		env:       designlib.Environment{ViewportW: designViewportW},
+		guard:     r.guard,
+		keepStyle: r.visitor.keepStyleText,
 		close: func() {
 			closeTab()
 			dispose()
@@ -790,6 +801,7 @@ func trimEvidence(e *designlib.Evidence) {
 		e.MatchedRules[i].Declarations = nil
 		e.MatchedRules[i].SourceFile = ""
 		e.MatchedRules[i].Line = 0
+		e.MatchedRules[i].Served = nil
 	}
 	if fitsBytes() {
 		return

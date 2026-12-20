@@ -712,7 +712,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	defer os.RemoveAll(profile)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	v = &designVisitor{base: base, store: st, shots: shots, state: c}
+	v = &designVisitor{base: base, project: project, store: st, shots: shots, state: c}
 	if q.check != nil {
 		// Re-extract only the requested routes. Never publish the temporary
 		// inventory over the last page crawl, even on cancellation.
@@ -822,6 +822,9 @@ type designVisitor struct {
 	recheck          bool
 	sess             *chromedp.AutomationSession
 	base             string
+	project          string            // root for resolving source map names
+	styleTexts       map[string]string // <style> elements with a source map, by content
+	styleTextBytes   int
 	store            *designlib.Store
 	shots            bool
 	state            *designCrawlState

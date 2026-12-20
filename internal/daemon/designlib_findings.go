@@ -19,6 +19,8 @@ type familyAudit struct {
 	shots     map[int][]byte
 	equal     map[[2]int]bool
 	current   []byte
+	// Source locations of no_match witnesses, by witnessSourceKey.
+	edits map[string]*designlib.SourceLocation
 }
 
 // Measure shorter assignments first so a witness's partner is available
@@ -437,7 +439,7 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		if untested.Count > 0 {
 			msg += " Untested in that context · " + untested.String() + "."
 		}
-		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Untested: &untested, Measured: "Rule not tested " + context, Required: selector + " " + relation, Next: next, Evidence: gr.tested, Message: msg, Contract: contract})
+		report(designlib.Finding{Kind: "no_match", Rule: label, Declaration: designlib.StateText(strings.TrimSuffix(w.Declaration, ";"), 512), Source: designlib.StateText(w.Source, 512), Line: w.Line, Edit: a.edits[witnessSourceKey(w)], Untested: &untested, Measured: "Rule not tested " + context, Required: selector + " " + relation, Next: next, Evidence: gr.tested, Message: msg, Contract: contract})
 	}
 }
 

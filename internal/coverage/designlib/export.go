@@ -539,7 +539,11 @@ func DesignMD(s *Summary, name string) []byte {
 					if f.Declaration != "" {
 						fmt.Fprintf(&b, " sets %s", code(f.Declaration))
 					}
-					if f.Source != "" {
+					if w := f.Where(); w.Edit != "" && w.Served != "" {
+						fmt.Fprintf(&b, " in %s (served %s)", code(w.Edit), code(w.Served))
+					} else if w.Served != "" && w.Unavailable != "" {
+						fmt.Fprintf(&b, " in %s (no source line: %s)", code(w.Served), md(w.Unavailable))
+					} else if f.Source != "" {
 						fmt.Fprintf(&b, " in %s", code(f.Location()))
 					}
 					if f.Affected.Count > 0 {

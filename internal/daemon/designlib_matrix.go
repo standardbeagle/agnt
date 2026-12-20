@@ -215,6 +215,11 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		result["exclusive_suggestions"] = append([]string{}, families[family].ExclusiveSuggestions(states.Exclusive)...)
 	}
 
+	// Said once: the setting is the same for every finding without a map.
+	if hint := graph.SourceHint(ids...); hint != "" {
+		result["source_map_hint"] = hint
+	}
+
 	// Storage retains family-local offsets for compact validation. All public
 	// references use the same addresses as Matrix, even across pages.
 	type findingRow struct {
@@ -226,6 +231,10 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		BaselineIDs []string `json:"baseline_ids"`
 		StateIDs    []string `json:"state_ids"`
 		SourceURL   string   `json:"source_url,omitempty"`
+		// source and line stay the served location. edit is the verified
+		// source file, or edit_unavailable says why there is none.
+		Edit            *designlib.SourceEdit `json:"edit,omitempty"`
+		EditUnavailable string                `json:"edit_unavailable,omitempty"`
 	}
 	type reviewRow struct {
 		designlib.Review
@@ -234,9 +243,16 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		Evidence    []int    `json:"evidence,omitempty"`
 		EvidenceIDs []string `json:"evidence_ids"`
 	}
+	type declRow struct {
+		designlib.Declaration
+		Edit *designlib.SourceEdit `json:"edit,omitempty"`
+	}
 	type ruleRow struct {
 		designlib.MatchedRule
-		SourceURL string `json:"source_url,omitempty"`
+		SourceURL       string                `json:"source_url,omitempty"`
+		Edit            *designlib.SourceEdit `json:"edit,omitempty"`
+		EditUnavailable string                `json:"edit_unavailable,omitempty"`
+		Declarations    []declRow             `json:"declarations,omitempty"`
 	}
 	type recordRow struct {
 		FamilyName   string    `json:"family_name"`
@@ -292,6 +308,8 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 					title = f.ShortLabel()
 				}
 				findings = append(findings, findingRow{Title: title, Finding: f, Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
+				row := &findings[len(findings)-1]
+				row.Edit, row.EditUnavailable = f.Edit.Fields()
 			}
 			if len(targets) > 0 && !slices.Contains(targets, f.ID) {
 				continue
@@ -375,7 +393,18 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 				for _, rule := range e.MatchedRules {
 					source := rule.SourceFile
 					rule.SourceFile = designlib.SourcePath(source)
-					row.MatchedRules = append(row.MatchedRules, ruleRow{rule, source})
+					r := ruleRow{MatchedRule: rule, SourceURL: source}
+					r.Edit, r.EditUnavailable = rule.Edit.Fields()
+					// A declaration without its own line shows the rule's
+					// verified line. The reason stays on the rule.
+					for _, d := range rule.Declarations {
+						edit, _ := d.Edit.Fields()
+						if edit == nil {
+							edit = r.Edit
+						}
+						r.Declarations = append(r.Declarations, declRow{Declaration: d, Edit: edit})
+					}
+					row.MatchedRules = append(row.MatchedRules, r)
 				}
 			}
 			row.Assignment = e.Assignment.Display()
@@ -415,6 +444,12 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			}
 			if f.Line > 0 {
 				row["line"] = f.Line
+			}
+			if f.Edit != nil {
+				row["edit"] = f.Edit
+			}
+			if f.EditUnavailable != "" {
+				row["edit_unavailable"] = f.EditUnavailable
 			}
 			rows = append(rows, row)
 		}

@@ -31,7 +31,7 @@ func TestFinding_SourceAndResolution(t *testing.T) {
 			e.Measurement = &StateMeasurement{Enabled: true, TabReachable: true, Width: 112.65625, Height: 30}
 		}
 		state.Witness = nil
-		state.MatchedRules = []MatchedRule{{Selector: ".btn:focus", RuleKey: "sheet.2", Source: "sheet.2", SourceFile: "http://localhost/main.css", Line: 37, Declarations: []Declaration{{"outline", "none", 38}}}}
+		state.MatchedRules = []MatchedRule{{Selector: ".btn:focus", RuleKey: "sheet.2", Source: "sheet.2", SourceFile: "http://localhost/main.css", Line: 37, Declarations: []Declaration{{Property: "outline", Value: "none", Line: 38}}}}
 		graph.Add(base)
 		graph.Add(state)
 		graph.Report(component.Family, graph.Evidence, Finding{Kind: "no_visible_focus", Message: "No focus", Contract: "Verified", Evidence: []int{2 * i, 2*i + 1}})
@@ -227,7 +227,7 @@ func TestFinding_SeverityAndTargetMeasurement(t *testing.T) {
 		}
 		state.Longhands["padding-top"] = "0px"
 		state.Measurement.Height = height
-		state.MatchedRules = []MatchedRule{{RuleKey: "link", Source: "/app.css:1", Selector: ".btn--link", Declarations: []Declaration{{"padding", "0", 27}}}}
+		state.MatchedRules = []MatchedRule{{RuleKey: "link", Source: "/app.css:1", Selector: ".btn--link", Declarations: []Declaration{{Property: "padding", Value: "0", Line: 27}}}}
 		state.Witness = &state.MatchedRules[0]
 		require.True(t, state.FitsStorage())
 		graph.Add(base)

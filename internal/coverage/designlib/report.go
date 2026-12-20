@@ -293,6 +293,20 @@ func location(source string, line int64) string {
 func (r MatchedRule) Location() string { return location(r.SourceFile, r.Line) }
 func (f Finding) Location() string     { return location(f.Source, f.Line) }
 
+// Where pairs the served location with the source to edit, or the reason
+// there is no source line. A served line is never a source line.
+func (r MatchedRule) Where() Where { return where(r.Edit, r.SourceFile, r.Line) }
+func (f Finding) Where() Where     { return where(f.Edit, f.Source, f.Line) }
+
+// A declaration without its own verified line points at its rule's.
+func (d Declaration) Where(r MatchedRule) Where {
+	edit := d.Edit
+	if edit == nil {
+		edit = r.Edit
+	}
+	return where(edit, r.SourceFile, d.Line)
+}
+
 type MeasurementChange struct {
 	EvidenceID string `json:"evidence_id"`
 	Previous   string `json:"previous_measured"`

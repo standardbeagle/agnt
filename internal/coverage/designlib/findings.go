@@ -11,25 +11,26 @@ import (
 // Indices are zero-based in FamilyEvidence, before filters or pagination.
 // An exhaustive binding proof needs no browser record.
 type Finding struct {
-	Condition   string    `json:"condition,omitempty"`
-	ID          string    `json:"id,omitempty"`
-	Severity    string    `json:"severity,omitempty"`
-	Status      string    `json:"status,omitempty"`
-	Source      string    `json:"source,omitempty"`
-	Line        int64     `json:"line,omitempty"`
-	Affected    Examples  `json:"affected"`
-	Untested    *Examples `json:"untested,omitempty"`
-	Measured    string    `json:"measured,omitempty"`
-	Required    string    `json:"required,omitempty"`
-	Next        string    `json:"next,omitempty"`
-	Kind        string    `json:"kind"`
-	Message     string    `json:"message"`
-	Contract    string    `json:"contract"`
-	Evidence    []int     `json:"evidence"`
-	Rule        string    `json:"rule,omitempty"`
-	Declaration string    `json:"declaration,omitempty"`
-	Winner      string    `json:"winning_rule,omitempty"`
-	AlsoSetBy   []string  `json:"also_set_by,omitempty"`
+	Condition   string          `json:"condition,omitempty"`
+	ID          string          `json:"id,omitempty"`
+	Severity    string          `json:"severity,omitempty"`
+	Status      string          `json:"status,omitempty"`
+	Source      string          `json:"source,omitempty"`
+	Line        int64           `json:"line,omitempty"`
+	Edit        *SourceLocation `json:"edit,omitempty"`
+	Affected    Examples        `json:"affected"`
+	Untested    *Examples       `json:"untested,omitempty"`
+	Measured    string          `json:"measured,omitempty"`
+	Required    string          `json:"required,omitempty"`
+	Next        string          `json:"next,omitempty"`
+	Kind        string          `json:"kind"`
+	Message     string          `json:"message"`
+	Contract    string          `json:"contract"`
+	Evidence    []int           `json:"evidence"`
+	Rule        string          `json:"rule,omitempty"`
+	Declaration string          `json:"declaration,omitempty"`
+	Winner      string          `json:"winning_rule,omitempty"`
+	AlsoSetBy   []string        `json:"also_set_by,omitempty"`
 }
 
 type StateChecks struct {
@@ -119,7 +120,7 @@ func (f Finding) valid(records []Evidence) bool {
 	if !boundedText(f.Winner, MaxSelectorLen) || !boundedText(f.Condition, MaxEvidenceBytes/2) || !boundedText(f.ID, 64) || !boundedText(f.Status, 24) || !boundedText(f.Severity, 16) {
 		return false
 	}
-	if !boundedText(f.Source, 512) || !boundedText(f.Next, 2048) || !boundedText(f.Measured, 512) || !boundedText(f.Required, 512) || f.Line < 0 || len(f.Affected.Names) > 3 || f.Untested != nil && len(f.Untested.Names) > 3 {
+	if !boundedText(f.Source, 512) || !boundedText(f.Next, 2048) || !boundedText(f.Measured, 512) || !boundedText(f.Required, 512) || f.Line < 0 || len(f.Affected.Names) > 3 || f.Untested != nil && len(f.Untested.Names) > 3 || !f.Edit.valid("declaration", "rule") {
 		return false
 	}
 	if f.Kind == "" || !boundedText(f.Kind, 64) || f.Message == "" || !boundedText(f.Message, 8192) || f.Contract == "" || !boundedText(f.Contract, 2048) || !boundedText(f.Rule, MaxSelectorLen) || !boundedText(f.Declaration, 1024) {

@@ -1170,10 +1170,27 @@ findings need context. Each finding’s `contract` describes its exact test.
 | `off_system` | Review | One eligible state-only value close to a system token, absent at base and from declared tokens. |
 | `not_in_model` | Review | An exhaustive binding excludes all required values and no capture contradicts it. No render required. Requires a model. |
 
-Citations name the **served CSS** and one-based line when available.
-agnt does not resolve source maps. For bundles, Tailwind or CSS-in-JS,
-look up the selector or declaration in your utility classes or style
-definitions. Inline and generated rules may have no file location.
+Citations name the **served CSS** and one-based line when available:
+`source` and `line` always mean the served stylesheet. When the project
+builds its CSS, agnt also looks for the file you edit. After rendering, the
+ordinary crawl session fetches each stylesheet and its map once,
+same-origin only (the last `/*# sourceMappingURL */` comment, else the
+`SourceMap` response header). A location is shown only when all of these
+agree: the fetched text still has the selector and property where Chrome
+parsed them, the map's position composes (nesting, `&`, selector lists) to
+the same selector, and the project file equals the map's `sourcesContent`
+(CRLF and BOM aside). A declaration gets its own line only when the source
+at the mapped position writes that property; otherwise the location is the
+rule's line, with `scope: "rule"`. Anything else gives a reason instead of
+a line: no source map, the stylesheet changed during the crawl, a map that
+points at another rule, a file changed after the build, a selector Sass,
+Less or a Tailwind directive builds, a dependency, an ambiguous or missing
+file, or another origin. A `<style>` element works the same way when its
+text ends with a source map, as Vite and webpack dev servers write it.
+`source_map_hint` appears once per result, and on the Matrix page, when a
+finding has no line because its stylesheet has no map. It names the build
+setting when agnt recognizes the tool. CSS-in-JS has no stylesheet map; look up the selector in your style
+definitions.
 
 #### State field reference
 
@@ -1183,9 +1200,9 @@ definitions. Inline and generated rules may have no file location.
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
 | `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
 | `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalogue](#findings-catalogue) kind and `high` or `review`. Coverage totals remain unfiltered. |
-| `detail: "fix"` | Returns paged findings with `id`, `family`, `family_name`, `kind`, `severity`, `measured`, `required`, `next`, `affected` and available `status`, `rule`, `source` and `line`. Includes `title` for `no_visible_focus` and `no_match`, plus `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
+| `detail: "fix"` | Returns paged findings with `id`, `family`, `family_name`, `kind`, `severity`, `measured`, `required`, `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Includes `title` for `no_visible_focus` and `no_match`, plus `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
 | `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
-| `findings` | Stable `id`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation. Full detail adds `source_url` when available. `finding_count` is the unfiltered count in coverage totals. |
+| `findings` | Stable `id`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `measured`, `required`, `next`, `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
 | `evidence` | Open findings’ evidence precedes resolved findings’ evidence. Compact rows include the DOM `selector`. `family_name` accompanies `family` (compact) or `example.family` (full). `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |

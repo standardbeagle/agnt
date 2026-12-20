@@ -35,6 +35,9 @@ const (
 	hierarchyPHP
 	annotation
 	pluginHeader
+	// StyleSource is a stylesheet or preprocessor source anywhere in the
+	// project, read only to check a CSS source map. Dependencies stay excluded.
+	StyleSource
 )
 
 type limits struct{ files, bytes, entries int }
@@ -104,6 +107,9 @@ func (l ProjectLayout) eligible(rel string, op Op) bool {
 	if excluded(rel) {
 		return false
 	}
+	if op == StyleSource {
+		return styleSourceExt(rel)
+	}
 	if op == Config && (rel == ".wp-env.json" || rel == ".ddev/config.yaml" || rel == ".lando.yml") {
 		return true
 	}
@@ -165,6 +171,24 @@ func cssExt(s string) bool {
 	}
 	return false
 }
+
+func styleSourceExt(s string) bool {
+	switch path.Ext(s) {
+	case ".css", ".scss", ".sass", ".less", ".pcss", ".styl":
+		return true
+	}
+	return false
+}
+
+// ReadStyleSource reads one style source of at most n bytes.
+func (r Reader) ReadStyleSource(rel string, n int) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	return r.read(ctx, rel, StyleSource, n)
+}
+
+// ListStyleSources enumerates style sources across the whole project.
+func (r Reader) ListStyleSources() ([]string, Search) { return r.listNames(nil, StyleSource) }
 
 // resolve checks both names. In particular an in-tree symlink to config
 // cannot turn a PHP config into a template, or a key into theme.json.
@@ -361,7 +385,7 @@ func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept fun
 	l := r.project(ctx)
 	scoped := l.reader()
 	cap := defaults[Template]
-	if op == CSS {
+	if op == CSS || op == StyleSource {
 		cap = defaults[CSS]
 	}
 	if r.limit != nil {
@@ -445,6 +469,9 @@ func (r Reader) enumerate(ctx context.Context, roots []string, op Op, accept fun
 		}
 	}
 	allowed := l.roots()
+	if op == StyleSource {
+		allowed = []string{"."}
+	}
 	if roots == nil {
 		roots = allowed
 	}

@@ -88,22 +88,25 @@ type Environment struct {
 }
 
 type Declaration struct {
-	Property string `json:"property"`
-	Value    string `json:"value"`
-	Line     int64  `json:"line,omitempty"`
+	Property string          `json:"property"`
+	Value    string          `json:"value"`
+	Line     int64           `json:"line,omitempty"`
+	Edit     *SourceLocation `json:"edit,omitempty"`
 }
 
 type MatchedRule struct {
 	// S1 hashes the stable stylesheet identity and CSSOM index path.
-	RuleKey       string        `json:"rule_key,omitempty"`
-	Source        string        `json:"source,omitempty"`
-	SourceFile    string        `json:"source_file,omitempty"`
-	Line          int64         `json:"line,omitempty"`
-	Declarations  []Declaration `json:"declarations,omitempty"`
-	Selector      string        `json:"selector"`
-	Index         int64         `json:"index"`
-	At            []string      `json:"at,omitempty"`
-	PseudoElement string        `json:"pseudo_element,omitempty"`
+	RuleKey       string          `json:"rule_key,omitempty"`
+	Source        string          `json:"source,omitempty"`
+	SourceFile    string          `json:"source_file,omitempty"`
+	Line          int64           `json:"line,omitempty"`
+	Edit          *SourceLocation `json:"edit,omitempty"`
+	Declarations  []Declaration   `json:"declarations,omitempty"`
+	Selector      string          `json:"selector"`
+	Index         int64           `json:"index"`
+	At            []string        `json:"at,omitempty"`
+	PseudoElement string          `json:"pseudo_element,omitempty"`
+	Served        *ServedRule     `json:"-"`
 }
 
 // SameSelector includes the index within the authored selector list,
@@ -120,11 +123,12 @@ func (m MatchedRule) Valid() bool {
 // ValidSelector checks a request before a rule is bound. Stored proof
 // always requires the key and CSSOM source as well.
 func (m MatchedRule) ValidSelector() bool {
-	if !boundedText(m.RuleKey, 200) || !boundedText(m.Source, 600) || !boundedText(m.SourceFile, 512) || m.Line < 0 || len(m.Declarations) > 32 {
+	if !boundedText(m.RuleKey, 200) || !boundedText(m.Source, 600) || !boundedText(m.SourceFile, 512) || m.Line < 0 || len(m.Declarations) > 32 || !m.Edit.valid("declaration", "rule") {
 		return false
 	}
 	for _, d := range m.Declarations {
-		if !boundedText(d.Property, 100) || !boundedText(d.Value, 512) || d.Line < 0 {
+		// A declaration's own location is only ever its verified line.
+		if !boundedText(d.Property, 100) || !boundedText(d.Value, 512) || d.Line < 0 || d.Edit != nil && d.Edit.Line == 0 || !d.Edit.valid("declaration") {
 			return false
 		}
 	}
@@ -228,6 +232,9 @@ type StateGraph struct {
 	Edges        []Edge                  `json:"edges"`
 	Skipped      map[string]*StateCounts `json:"skipped"`
 	ResetFailed  int                     `json:"resetFailed,omitempty"`
+	// SourceMapHint names the build setting that adds CSS source maps,
+	// found during the crawl. Show it through SourceHint.
+	SourceMapHint string `json:"source_map_hint,omitempty"`
 }
 
 func NewStateGraph() *StateGraph {
@@ -498,7 +505,7 @@ func (g *StateGraph) validate(shots map[string]int) error {
 
 func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	bad := errors.New("invalid design library state graph")
-	if !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
+	if !boundedText(g.SourceMapHint, maxSourceHint) || !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
 		return bad
 	}
 	if r := g.Recheck; r != nil && !r.valid() {

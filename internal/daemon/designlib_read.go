@@ -280,8 +280,14 @@ func canonicalValid(rules []designlib.MatchedRule, n int) bool {
 type sheetOwner struct {
 	node        cdp.BackendNodeID
 	url         string
+	mapURL      string
 	startLine   int64
 	constructed bool
+	// A <style> element, even one a script added, reports the page URL.
+	inline bool
+	// Its content when that names a source map, read once it matches.
+	read         bool
+	text, unread string
 }
 
 type matchedSource struct {
@@ -331,14 +337,33 @@ func (p *renderPage) sourceFor(r *css.Rule) (matchedSource, sheetOwner) {
 		if err == nil && node != nil && node.ObjectID != "" {
 			defer runtime.ReleaseObject(node.ObjectID).Do(p.ctx)
 			key, _ := json.Marshal(id)
-			_, exception, err := runtime.CallFunctionOn("function(){renderState.bindSheet(" + string(key) + ",this)}").WithObjectID(node.ObjectID).Do(p.ctx)
+			res, exception, err := runtime.CallFunctionOn("function(){renderState.bindSheet(" + string(key) + ",this);return this.localName}").WithObjectID(node.ObjectID).WithReturnByValue(true).Do(p.ctx)
 			if err == nil && exception == nil {
 				if p.boundSheets == nil {
 					p.boundSheets = map[css.StyleSheetID]bool{}
 				}
 				p.boundSheets[id] = true
+				if res != nil && string(res.Value) == `"style"` && !owner.inline {
+					owner.inline = true
+					p.sheetOwners.Store(id, owner)
+				}
 			}
 		}
+	}
+	if owner.inline && !owner.read {
+		// No URL serves this text, so source lookup needs it from here.
+		owner.read = true
+		text, err := css.GetStyleSheetText(id).Do(p.ctx)
+		switch {
+		case err != nil:
+			owner.unread = "the <style> block could not be read"
+		case strings.Contains(text, "sourceMappingURL="):
+			var kept bool
+			if owner.text, kept = p.keepStyle(text); !kept {
+				owner.unread = "source lookup budget: too much text in <style> blocks"
+			}
+		}
+		p.sheetOwners.Store(id, owner)
 	}
 	return src, owner
 }
@@ -364,8 +389,14 @@ func addDeclarations(r *css.Rule, m *designlib.MatchedRule, owner sheetOwner, le
 	offset := owner.startLine
 	m.SourceFile = sourceFile(owner.url)
 	*left -= len(m.SourceFile)
-	if pos := r.SelectorList.Selectors[m.Index].Range; pos != nil {
+	selector := r.SelectorList.Selectors[m.Index]
+	if pos := selector.Range; pos != nil {
 		m.Line = offset + pos.StartLine + 1
+		// Source lookup needs the exact generated position, kept in
+		// memory with the full URL until sources are resolved.
+		if m.SourceFile != "" {
+			m.Served = &designlib.ServedRule{URL: owner.url, MapURL: owner.mapURL, Selector: selector.Text, Line: pos.StartLine, Column: pos.StartColumn, Inline: owner.inline, Text: owner.text, Unread: owner.unread}
+		}
 	}
 	for _, prop := range r.Style.CSSProperties {
 		if *left <= 0 || len(m.Declarations) >= 32 {
@@ -377,6 +408,17 @@ func addDeclarations(r *css.Rule, m *designlib.MatchedRule, owner sheetOwner, le
 		d := designlib.Declaration{Property: designlib.StateText(prop.Name, 100), Value: designlib.StateText(prop.Value, 512), Line: offset + prop.Range.StartLine + 1}
 		*left -= len(d.Value) + len(d.Property) + 48
 		m.Declarations = append(m.Declarations, d)
+		if m.Served != nil {
+			m.Served.Declarations = append(m.Served.Declarations, [2]int64{prop.Range.StartLine, prop.Range.StartColumn})
+		}
+	}
+}
+
+// CSSOM canonicalisation round-trips rules through JSON, which drops the
+// in-memory served positions. The order is unchanged.
+func keepServed(to, from []designlib.MatchedRule) {
+	for i := range min(len(to), len(from)) {
+		to[i].Served = from[i].Served
 	}
 }
 
@@ -513,6 +555,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 		if p.evaluate("renderState.canonicalRules("+string(raw)+")", &canonical) != nil || len(canonical) != len(e.MatchedRules) || slices.ContainsFunc(canonical, func(r designlib.MatchedRule) bool { return !r.Valid() }) {
 			return "matched styles unavailable"
 		}
+		keepServed(canonical, e.MatchedRules)
 		e.MatchedRules = canonical
 	}
 	if s.witness.Selector != "" {
@@ -528,6 +571,7 @@ func (p *renderPage) matched(s renderState, e *designlib.Evidence) string {
 		}
 		s.witness = canonical[len(e.MatchedRules)]
 		e.CanonicalWitness = &s.witness
+		keepServed(canonical, e.MatchedRules)
 		e.MatchedRules = canonical[:len(e.MatchedRules)]
 	}
 	if why := confirmWitness(s, e.MatchedRules); why != "" {
