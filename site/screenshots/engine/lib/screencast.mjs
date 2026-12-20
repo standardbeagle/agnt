@@ -78,7 +78,8 @@ export const takeCodec = () => takeCodecArgs(ffEncoders());
 // --- in-page film clock -------------------------------------------------------
 // Installed as an init script in every frame when slow > 1, so in-page JS
 // animation runs in film time like CSS does under Animation.setPlaybackRate:
-// performance.now() and requestAnimationFrame timestamps run k times slower,
+// performance.now() runs k times slower and requestAnimationFrame callbacks get
+// that same clock (Chrome's own frame timestamps do not agree with it here),
 // setTimeout / setInterval delays are k times longer. Date.now() is left on the
 // wall clock (apps compare it with server time). Dual-context like the
 // injection predicates: the page passes no `win`, the unit test a fake one.
@@ -89,7 +90,7 @@ export function slowClock(k, win) {
   const perf = win.performance, now = perf.now.bind(perf);
   perf.now = () => now() / k;
   const raf = win.requestAnimationFrame.bind(win), st = win.setTimeout.bind(win), si = win.setInterval.bind(win);
-  win.requestAnimationFrame = (cb) => raf((t) => cb(t / k));
+  win.requestAnimationFrame = (cb) => raf(() => cb(perf.now()));
   win.setTimeout = (fn, ms, ...a) => st(fn, (Number(ms) || 0) * k, ...a);
   win.setInterval = (fn, ms, ...a) => si(fn, (Number(ms) || 0) * k, ...a);
 }

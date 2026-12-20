@@ -35,7 +35,7 @@ test('film time is take time divided by slow, for marks, frames and waits', asyn
   await pg.keyboard.type('x', {delay: 30});
   await pg.keyboard.press('Enter');
   assert.deepEqual([waits, keys], [[200], [{delay: 60}, undefined]]);
-  const timers = [], win = {performance: {now: () => 320}, requestAnimationFrame: (cb) => cb(320), setTimeout: (_f, ms) => timers.push(ms), setInterval: (_f, ms) => timers.push(ms)};
+  const timers = [], win = {performance: {now: () => 320}, requestAnimationFrame: (cb) => cb(7), setTimeout: (_f, ms) => timers.push(ms), setInterval: (_f, ms) => timers.push(ms)};
   slowClock(2, win); slowClock(2, win);
   assert.equal(win.performance.now(), 160);
   win.requestAnimationFrame((t) => assert.equal(t, 160));
@@ -78,6 +78,8 @@ test('a real take at scale 2, slow 1.6: size, length and smoothness', {skip: !ha
   fs.writeFileSync(path.join(dir, 'seg.mjs'), `export default async (d) => {
     await d.page.evaluate(() => { document.body.innerHTML = '<div style="width:300px;height:300px;background:linear-gradient(red,blue)"></div>';
       document.body.firstChild.animate([{transform: 'none'}, {transform: 'translateX(1200px)'}], {duration: 4000, fill: 'forwards'}); });
+    const skew = await d.page.evaluate(() => new Promise((done) => { const t0 = performance.now(); requestAnimationFrame((t) => done(t - t0)); }));
+    if (!(skew >= 0 && skew < 500)) throw new Error('animation frames run on another clock: ' + skew);
     d.mark('moving'); await d.sleep(2000); d.mark('moved'); };`);
   const view = {width: 1920, height: 980};
   await recordBrowser({id: 'seg', type: 'browser', raw: true, contentFrame: 'top', url: 'data:text/html,<body style="margin:0">', script: 'seg.mjs'},
