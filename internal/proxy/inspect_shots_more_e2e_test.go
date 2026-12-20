@@ -238,7 +238,6 @@ func TestE2E_Inspect_EditorShotsMore(t *testing.T) {
 	shot("12-layers")
 	run(`window.arrangeDown = () => [...` + properties + `.querySelectorAll('button')].find(b => b.textContent === '↓ Down');
 	  arrangeDown().scrollIntoView({block:'center'}); arrangeDown().focus();`)
-	shot("13-layout-arrange")
 	run(`arrangeDown().click(); delete window.arrangeDown;`)
 	shot("14-layout-move-dropped")
 	run(`__i.cw().__devtool_board.close({discard:true});`)

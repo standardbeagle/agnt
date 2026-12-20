@@ -690,7 +690,7 @@ describe('Inspect font picker (E5)', () => {
       || (last.data && last.data.payload && last.data.payload.message)
       || '';
     expect(msg).toContain(
-      '    token: the new value equals var(--font-display), a token named for this kind of property; write the token\n' +
+      '    token: the new value equals var(--font-display). Prefer the token if that link is intended.\n' +
       '    font: Fraunces is declared in /fonts.css and was loaded for this preview\n' +
       '    rule: .hero in /styles.css sets font-family: Georgia, serif'
     );

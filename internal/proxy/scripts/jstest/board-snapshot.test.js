@@ -1579,7 +1579,9 @@ it('puts short placement labels on the bottom and right, suppressing collisions'
   expect(cols.map(t=>t.textContent)).toEqual(['1','2','3']);
   expect(cols.map(t=>t.hidden)).toEqual([false,false,true]);
   expect(cols[0].style.top).toBe('82px');
-  expect(rows[0].title).toBe('1 / -2');
+  expect(rows[0].textContent).toBe('R1');
+  expect(rows[0].title).toBe('Row 1 / -2');
+  expect(cols[0].title).toBe('Column 1 / -3');
   expect(rows[0].getAttribute('aria-label')).toBe(rows[0].title);
   expect(rows[0].style.left).toBe('96px');
   expect(rows[0].style.top).toBe('2px');
@@ -1954,6 +1956,30 @@ it('keeps an ambiguous animation out of the board and gives a reason', async () 
   expect(doc.redesign.summary).toContain('multiple matching keyframe definitions');
 });
 
+it.each([
+  ['sheet', '', 'Unreadable stylesheets'],
+  ['container', '@container (width > 0px){.card{padding:4px}}', 'not checked against this element'],
+  ['selector', '.bad{padding:4px}', 'not readable'],
+  ['specificity', '*{color:red}:where(#card){color:blue}', 'specificity could not be verified']
+])('does not infer a missing declaration after a %s problem', async (problem,css,note) => {
+  const {B,d,card,capture} = boot('Card',css);
+  if (problem === 'sheet') Object.defineProperty(d,'adoptedStyleSheets',{value:[{get cssRules(){throw Error('blocked')}}]});
+  if (problem === 'selector') {
+    const matches = card.matches.bind(card);
+    card.matches = selector => {
+      if (selector === '.bad') throw new SyntaxError('Unsupported selector');
+      return matches(selector);
+    };
+  }
+  const doc = await capture();
+  expect(doc.redesign.summary).toContain(note);
+  expect(doc.redesign.provenance.s1.sources.padding).toBeUndefined();
+  doc.root.style.padding = '8px';
+  const message = B.buildRequest(doc,['card.html','card.json']);
+  expect(message).not.toContain('no declaration found');
+  expect(message).toContain('→ "8px" (source unverified');
+});
+
 it('never infers a winning rule from the contributor list', async () => {
   const {B,capture,card} = boot('Card','.card {color:red;opacity:.8}');
   card.style.color = 'green';
@@ -1964,7 +1990,7 @@ it('never infers a winning rule from the contributor list', async () => {
   expect(request()).toContain('→ "blue" (captured from inline style)');
   expect(request()).toContain('computed at capture; no declaration found on this element: "0") → "4px"');
   delete doc.redesign.provenance.s1.sources;
-  expect(request()).toContain('→ "blue" (source unmapped: no verified winning declaration)');
+  expect(request()).toContain('→ "blue" (source unverified: no verified winning declaration)');
 });
 
 it.each([

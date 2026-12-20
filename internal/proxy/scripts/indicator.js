@@ -3997,7 +3997,7 @@
   }
 
   function winningDeclaration(loss) {
-    return loss.selector === 'inline style' ? loss.selector : 'rule ' + loss.selector + ' in ' + loss.sheet;
+    return loss.selector === 'inline style' ? loss.selector : 'the rule with selector ' + loss.selector + ' in ' + loss.sheet;
   }
 
   function appendChangeNotes(lines, sc) {
@@ -4013,7 +4013,7 @@
     appendToken(lines, sc.token);
     appendGridAreas(lines, sc);
     if (sc.property === 'mask-image' && sc.current !== 'none') lines.push('    mask: pointer hits are unchanged');
-    if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote);
+    if (sc.threeDNote) lines.push('    3d: ' + sc.threeDNote.replace('; added perspective:', '. Also add perspective:'));
     if (sc.tracksNote) {
       lines.push((/^grid-(column|row|area)$/.test(sc.property) ? '    parent grid: ' : '    tracks: ') + sc.tracksNote);
     }
@@ -4033,7 +4033,7 @@
     if (!token) return;
     var prefix = '    token: the new value equals ';
     if (typeof token === 'string') {
-      lines.push(prefix + 'var(' + token + '), a token named for this kind of property; write the token');
+      lines.push(prefix + 'var(' + token + '). Prefer the token if that link is intended.');
     } else if (token.names && token.names.length > 1) {
       var vars = token.names.map(function(name, i) {
         var site = token.definitions && token.definitions[i];
@@ -4187,6 +4187,7 @@
         var hrefs = src.unreadableHrefs || [];
         hrefs.forEach(function(href) { lines.push('    rule: ' + href + ' — unverified (sheet not readable)'); });
         if (!hrefs.length) lines.push('    rule: unverified (unreadable stylesheets: ' + src.unreadable + ')');
+        if (revert) lines.push('    Restore the previous value where you made the change, or remove the declaration if you added it.');
       } else if (!sourceAction) {
         lines.push('    rule: no declaration identified for this exact scope; add one for ' + subject);
       }
@@ -4197,7 +4198,7 @@
       if (!classEdit && sc.source && sc.source.selector) {
         var others = sc.source.shared + 1 - n;
         if (others > 0) {
-          lines.push('    shared: that rule also styles ' + others + (others === 1 ? ' other element' : ' other elements') +
+          lines.push('    shared: that rule also matches ' + others + (others === 1 ? ' other element' : ' other elements') +
             (sc.hiddenBase ? '. Keep the base change limited to ' + subject + '. It will stay hidden while the breakpoint rules win.' :
               '. Give only ' + subject + ' a separate class or rule.'));
         }
@@ -4226,7 +4227,7 @@
       lines.push('style-new-rule: ' + selector + ' (matches ' + matches + ' ' + elemWord + '; the user chose this selector)');
     } else {
       var reach = (d.changes || []).some(function(ch) { return typeof ch.verifiedCount === 'number'; }) ?
-        '' : 'styles ' + matches + ' ' + elemWord + '; ';
+        '' : 'matches ' + matches + ' ' + elemWord + '; ';
       lines.push('style-rule-edit: ' + selector + ' (' + reach + 'the user chose to change the rule)');
     }
     appendProvenance(lines, d);

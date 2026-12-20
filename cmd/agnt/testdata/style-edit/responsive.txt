@@ -27,7 +27,7 @@ style-edit: .card
     now: 18px (computed) at 1440px from @media (min-width: 1024px)
     hidden: base value overridden below 1024px by @media (width < 1024px), 1024px and up by @media (min-width: 1024px)
     rule: .card in /styles.css sets font-size: 16px
-    shared: that rule also styles 1 other element. Keep the base change limited to these 2 elements. It will stay hidden while the breakpoint rules win.
+    shared: that rule also matches 1 other element. Keep the base change limited to these 2 elements. It will stay hidden while the breakpoint rules win.
   padding: 8px → 12px (base style)
     rule: .card in /styles.css sets padding: 8px
   padding: 4px → 6px (@media (width < 640px))

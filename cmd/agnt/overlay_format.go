@@ -977,7 +977,7 @@ func formatDesignEditText(event ProxyEvent) string {
 	}
 	for _, prop := range []string{"width", "height"} {
 		if tok := data.Tokens[prop]; tok != "" {
-			extra.WriteString(fmt.Sprintf("**Token %s:** the new %s equals var(%s); write the token\n", prop, prop, tok))
+			extra.WriteString(fmt.Sprintf("**Token %s:** the new %s equals var(%s). Prefer the token if that link is intended.\n", prop, prop, tok))
 		}
 	}
 	if t := data.Deltas["transform"]; strings.HasPrefix(t, "translate(") {
@@ -1257,7 +1257,7 @@ func winningDeclaration(selector, sheet string) string {
 	if selector == "inline style" {
 		return selector
 	}
-	return "rule " + selector + " in " + sheet
+	return "the rule with selector " + selector + " in " + sheet
 }
 
 func appendChangeNotes(b *strings.Builder, ch styleChange) {
@@ -1277,7 +1277,7 @@ func appendChangeNotes(b *strings.Builder, ch styleChange) {
 		b.WriteString("    mask: pointer hits are unchanged\n")
 	}
 	if ch.ThreeDNote != "" {
-		b.WriteString(fmt.Sprintf("    3d: %s\n", ch.ThreeDNote))
+		b.WriteString(fmt.Sprintf("    3d: %s\n", strings.Replace(ch.ThreeDNote, "; added perspective:", ". Also add perspective:", 1)))
 	}
 	if ch.TracksNote != "" {
 		appendTrackNote(b, ch.Property, ch.TracksNote)
@@ -1317,7 +1317,7 @@ func tokenLine(ch styleChange) string {
 		return prefix + strings.Join(vars[:n-1], ", ") + " and " + vars[n-1] + total + ". No unique token is supported by the evidence. Keep the edited value.\n"
 	}
 	if ch.Token != "" {
-		return prefix + "var(" + ch.Token + "), a token named for this kind of property; write the token\n"
+		return prefix + "var(" + ch.Token + "). Prefer the token if that link is intended.\n"
 	}
 	return ""
 }
@@ -1623,6 +1623,9 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 			if len(src.UnreadableHrefs) == 0 {
 				fmt.Fprintf(&b, "    rule: unverified (unreadable stylesheets: %d)\n", src.Unreadable)
 			}
+			if ch.Kind == "revert" {
+				b.WriteString("    Restore the previous value where you made the change, or remove the declaration if you added it.\n")
+			}
 		case !sourceAction:
 			b.WriteString("    rule: no declaration identified for this exact scope; add one for " + target + "\n")
 		}
@@ -1637,7 +1640,7 @@ func formatStyleEditAttachment(att attachmentInfo) string {
 				if others == 1 {
 					word = "element"
 				}
-				fmt.Fprintf(&b, "    shared: that rule also styles %d other %s. ", others, word)
+				fmt.Fprintf(&b, "    shared: that rule also matches %d other %s. ", others, word)
 				if ch.HiddenBase {
 					fmt.Fprintf(&b, "Keep the base change limited to %s. It will stay hidden while the breakpoint rules win.\n", target)
 				} else {
@@ -1693,7 +1696,7 @@ func formatStyleRuleEditAttachment(att attachmentInfo) string {
 	if re != nil && re.NewRule {
 		fmt.Fprintf(&b, "style-new-rule: %s (matches %d %s; the user chose this selector)\n", selector, matches, elemWord)
 	} else {
-		reach := fmt.Sprintf("styles %d %s; ", matches, elemWord)
+		reach := fmt.Sprintf("matches %d %s; ", matches, elemWord)
 		for _, ch := range changes {
 			if ch.VerifiedCount != nil {
 				reach = ""

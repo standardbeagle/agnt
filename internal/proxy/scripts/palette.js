@@ -1052,9 +1052,11 @@
     var home = mount.querySelector('[data-palette-home]');
     var toggle = mount.querySelector('[data-palette-float]');
     function place(away) {
+      if (home && home.placeActions) home.placeActions(away);
       if (toggle) {
         toggle.textContent = away ? '↙' : '↗';
         toggle.setAttribute('aria-pressed', String(away));
+        toggle.setAttribute('aria-label', away ? 'Dock quick palette' : 'Float quick palette');
         toggle.style.background = away ? activeFill : paletteTheme.surface;
         toggle.style.color = away ? activeText : paletteTheme.text;
         toggle.title = away ? 'Return the quick palette to the panel' : 'Float the quick palette beside the selection';

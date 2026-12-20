@@ -1,4 +1,4 @@
-style-rule-edit: .card (styles 2 elements; the user chose to change the rule)
+style-rule-edit: .card (matches 2 elements; the user chose to change the rule)
   scope: @container card (min-width: 400px); this edits the rule for that condition only, not the base rule
   rule: .card in /styles.css (inside @container card (min-width: 400px))
   padding: 4px → 20px

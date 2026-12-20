@@ -143,7 +143,7 @@ func TestFormatDesignEditText_NamesElementAndAuthoredRules(t *testing.T) {
 	assertContains(t, result, `**Tag:** <img class="hero-shot">`)
 	assertContains(t, result, "**Authored width:** .hero-shot in /styles.css sets width: 164px\n")
 	assertContains(t, result, "**Authored height:** .hero-shot in /styles.css (inside @media (min-width: 900px)) sets height: 236px !important\n")
-	assertContains(t, result, "**Token width:** the new width equals var(--media-md); write the token\n")
+	assertContains(t, result, "**Token width:** the new width equals var(--media-md). Prefer the token if that link is intended.\n")
 	assertContains(t, result, "**Applies:** only @media (max-width: 767px);")
 }
 
@@ -337,7 +337,7 @@ func TestFormatPanelMessageBody_StyleEditSourceAndToken(t *testing.T) {
 
 	assertContains(t, result, "style-edit: html > body > main > section > h1")
 	assertContains(t, result, `  element: <h1 class="hero-title"> "Across town"`)
-	assertContains(t, result, "  color: #8a8f98 → #1b2a4a (base style)\n    now: rgb(138, 143, 152) (computed)\n    token: the new value equals var(--ink), a token named for this kind of property; write the token\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
+	assertContains(t, result, "  color: #8a8f98 → #1b2a4a (base style)\n    now: rgb(138, 143, 152) (computed)\n    token: the new value equals var(--ink). Prefer the token if that link is intended.\n    rule: .hero-title in /styles.css sets color: #8a8f98\n")
 	assertContains(t, result, "  font-size: 50px (computed) → 44px (base style)\n    rule: .hero-title in /styles.css (inside @media (min-width: 900px)) sets font-size: clamp(2rem, 5vw, 3.5rem) !important")
 	assertContains(t, result, "    rule: unverified (unreadable stylesheets: 2)")
 	if strings.Contains(result, "applies: only") {
@@ -366,7 +366,7 @@ func TestFormatPanelMessageBody_StyleEditSourceKinds(t *testing.T) {
 	assertContains(t, result, "    rule: .cta in /styles.css sets background: var(--grey) (background-color is set through the background shorthand)\n")
 	assertContains(t, result, "    rule: no declaration identified for this exact scope; add one for this element\n    base: .cta in /styles.css sets background-color: #f26b1d\n")
 	assertContains(t, result, "    rule: no declaration identified for this exact scope; add one for this element\n")
-	assertContains(t, result, "    shared: that rule also styles 2 other elements. Give only this element a separate class or rule.")
+	assertContains(t, result, "    shared: that rule also matches 2 other elements. Give only this element a separate class or rule.")
 }
 
 // A state or breakpoint edit says where it applies, so the AI writes a
@@ -1032,7 +1032,7 @@ func TestFormatPanelMessageBody_StyleEditFontNote(t *testing.T) {
 	result := formatPanelMessageBody("p1", "http://localhost/", "Update font", nil, []attachmentInfo{info})
 	assertContains(t, result, "  font-family: Georgia, serif → Fraunces, Georgia, serif (base style)\n")
 	assertContains(t, result,
-		"    token: the new value equals var(--font-display), a token named for this kind of property; write the token\n"+
+		"    token: the new value equals var(--font-display). Prefer the token if that link is intended.\n"+
 			"    font: Fraunces is declared in /fonts.css and was loaded for this preview\n"+
 			"    rule: .hero-title in /styles.css sets font-family: Georgia, serif\n")
 }
@@ -1066,7 +1066,7 @@ func TestFormatPanelMessageBody_StyleEditLayersOff(t *testing.T) {
 	result := formatPanelMessageBody("p1", "http://localhost/", "Drop outer shadow", nil, []attachmentInfo{info})
 	assertContains(t, result, "  box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2) → 0 2px 4px rgba(0,0,0,.1) (base style)\n")
 	assertContains(t, result,
-		"    token: the new value equals var(--shadow-sm), a token named for this kind of property; write the token\n"+
+		"    token: the new value equals var(--shadow-sm). Prefer the token if that link is intended.\n"+
 			"    layers: off: 0 8px 24px rgba(0,0,0,.2) (the user turned it off; remove it from the rule)\n"+
 			"    rule: .card in /styles.css sets box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2)\n")
 }
@@ -1094,7 +1094,7 @@ func TestFormatPanelMessageBody_StyleEditTracksNote(t *testing.T) {
 	result := formatPanelMessageBody("p1", "http://localhost/", "Widen column 3", nil, []attachmentInfo{info})
 	assertContains(t, result, "  grid-template-columns: repeat(12, 1fr) → 1fr 1fr 2fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr (base style)\n")
 	assertContains(t, result,
-		"    token: the new value equals var(--grid-12), a token named for this kind of property; write the token\n"+
+		"    token: the new value equals var(--grid-12). Prefer the token if that link is intended.\n"+
 			"    tracks: repeat(12, 1fr) written out as 12 tracks to change track 3 to 2fr\n"+
 			"    rule: .grid in /styles.css sets grid-template-columns: repeat(12, 1fr)\n")
 }

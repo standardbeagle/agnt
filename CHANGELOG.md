@@ -7,20 +7,29 @@
   colour mixer, contrast readout, font picker and box and text shadow editors.
   Token choices stay as `var(--name)` in the saved design and AI request. The
   board draws them from the capture. Tools stay open across edits, undo and
-  redo.
+  redo. Each picker has a CSS field. Opacity uses a 0 to 1 slider.
 - **Review a Redesign before sending.** Compare Before and After, check each
   changed element and add an optional note. Confirm once to save and send the
   request with the panel attachments. Your panel draft stays in place.
+  Click a long entry or press Enter or Space to expand it. Review distinguishes scoped
+  CSS from content and structure changes that apply everywhere.
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
 - **On-page Redesign follows the component height.** Small headings keep
   their size and edits move the content below. Properties shares Inspect’s
   numeric controls, shows transparency and hides single-row Layers. Grid
-  numbers leave the last corner to the column.
+  rows use an R prefix. The track count sits outside the grid.
 - **Redesign sends clearer changes.** Styled inline moves, alt text,
   scoped animation and existing state rules survive handoff. Breakpoint
-  edits identify the base value. The message limit includes the note.
+  edits show the value inherited from narrower widths. Reorders survive sibling
+  insertions and removals. Uncertain sources stay labelled as unverified.
+  The message limit includes the note.
+- **Inspect distinguishes suggestions from measured results.** Attachments
+  qualify inferred tokens, name winning selectors and give revert guidance
+  for unreadable stylesheets. Selector suggestions skip utility classes
+  when a component class is available. Dock and **⋯** share the Scope row
+  while the quick palette floats.
 - **Inspect no longer raises a “ResizeObserver loop” error on your page**
   while it fits its header.
 - **Inspect keeps base and breakpoint edits together.** The message lists

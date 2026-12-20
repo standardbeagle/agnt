@@ -736,7 +736,7 @@ describe('E2b: shadow editor interactions, history, off layers, token chips, and
       || (last.data && last.data.payload && last.data.payload.message)
       || '';
     expect(msg).toContain(
-      '    token: the new value equals var(--shadow-sm), a token named for this kind of property; write the token\n' +
+      '    token: the new value equals var(--shadow-sm). Prefer the token if that link is intended.\n' +
       '    layers: off: 0 8px 24px rgba(0,0,0,.2) (the user turned it off; remove it from the rule)\n' +
       '    rule: .card in /styles.css sets box-shadow: 0 2px 4px rgba(0,0,0,.1), 0 8px 24px rgba(0,0,0,.2)'
     );

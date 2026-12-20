@@ -6,7 +6,7 @@ style-edit: #a (+1 more)
   gap: 4px → 8px (base style)
     token: the new value equals var(--gap) (8px, :root in /tokens.css, used by an ancestor) and var(--space-2) (8px, :root in /tokens.css, used by 1 sibling). No unique token is supported by the evidence. Keep the edited value.
     rule: .row sets gap: 4px
-    shared: that rule also styles 1 other element. Give only these 2 elements a separate class or rule.
+    shared: that rule also matches 1 other element. Give only these 2 elements a separate class or rule.
   padding: 16px (computed) → 24px (:hover)
     applies: only :hover — the hover: variant class covers it
     base: .p-4 sets padding: 1rem
@@ -14,7 +14,7 @@ style-edit: #a (+1 more)
   padding: 0px (computed) → 13px (base style)
     source: add class p-[13px] on these 2 elements (Tailwind utility; .p-\[13px\] sets padding: 13px). Edit the class in the markup, not the stylesheet
   margin: 0px (computed) → 8px (base style)
-    token: the new value equals var(--gap), a token named for this kind of property; write the token
+    token: the new value equals var(--gap). Prefer the token if that link is intended.
   color: red (computed) → blue (@container card (width > 10px) · ::before)
     applies: write it in a ::before rule inside @container card (width > 10px) for these 2 elements
     note: these 2 elements also override the rule edit for .row below

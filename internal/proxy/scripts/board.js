@@ -1624,7 +1624,7 @@
     '.away .row { display: flex; gap: 8px; flex-wrap: wrap; }',
     '.onpage ~ .toast { bottom: var(--above-dock, 76px); pointer-events: auto; }',
     '.onpage ~ .dlg { pointer-events: auto; }',
-    '.spot-stage { display: block; }',
+    '.spot-stage { display: block; position:relative; }',
     '.spot-stage .frame { margin: 0 auto; box-shadow: none; outline: 2px dashed #4f46e5; outline-offset: 0; min-height: 80px; }',
     '@media (max-width: 720px) { .fp, .fp.more, .fp.design-props { left: 8px !important; right: 8px !important; top: auto !important; bottom: var(--above-dock, 76px) !important; width: auto; max-width: none; max-height: 42vh; } }'
   ].join('\n');
@@ -4023,7 +4023,7 @@
     var doc, revision, slug, expected, attachments, finish;
     var done = new Promise(function(resolve) { finish = resolve; });
     var check = board.check = window.__devtool_board_check(board.shadow, {
-      el: el, render: render, blockRoot: blockRoot, walk: walk, label: layerLabel, limits: captureLimits,
+      el: el, render: render, blockRoot: blockRoot, walk: walk, label: layerLabel, limits: captureLimits, counts: changeCounts,
       assets: reviewAssets, kebab: kebab, submit: submit, back: back
     });
     check.done = done;
@@ -4265,7 +4265,7 @@
         change[a ? 'removed' : 'added'] = (from || to).position;
         change.kind = (a || b).tag || (a || b).kind;
       } else {
-        if (from.position.parent !== to.position.parent || (from.rank !== to.rank && from.position.index !== to.position.index)) {
+        if (from.position.parent !== to.position.parent || from.rank !== to.rank) {
           change.moved = pair(from.position, to.position);
         }
         ['kind', 'tag'].forEach(function(k) {
@@ -4278,9 +4278,15 @@
           if (JSON.stringify(old) !== JSON.stringify(b[k])) change[k] = pair(old, b[k]);
         });
         var baseChanges = Object.create(null);
+        var prior = Object.create(null), edited = Object.create(null);
         var declarationsAt = function(bp, left, right) {
           keys(left, right).sort().forEach(function(k) {
             var values = pair(left && left[k], right && right[k]);
+            // Walk widths in order. A new declaration overrides the closest
+            // narrower one, including one introduced in this redesign.
+            var lower = edited[k] || prior[k];
+            if (values.old !== null) prior[k] = { value:values.old, source:bp || 'base' };
+            if (values.new !== null) edited[k] = { value:values.new, source:bp || 'base' };
             if (values.old === values.new) return;
             if (!change.styles) change.styles = [];
             var style = { breakpoint: bp, property: kebab(k), old: values.old, new: values.new };
@@ -4288,11 +4294,10 @@
             else if (baseChanges[k] && widths[bp]) style.overrideFrom = widths[bp];
             if (a && values.old === null) {
               var prov = doc.redesign.provenance && doc.redesign.provenance[id];
-              var base = bp && a.style && a.style[k];
               var computed = prov && prov.computed && prov.computed[k];
-              if (base || computed) {
-                style.effective = base || computed;
-                style.source = base ? 'base' : 'computed';
+              if (lower || computed) {
+                style.effective = lower ? lower.value : computed;
+                style.source = lower ? lower.source : 'computed';
               }
             }
             change.styles.push(style);
@@ -4329,18 +4334,25 @@
       .replace(/Some rule sources are unmapped\.$/, '').replace(/\s+/g, ' ').trim();
   }
 
-  function redesignRequest(doc, html, json, stack, note) {
-    var meta = doc.redesign, diff = redesignDiff(doc);
-    var limits = captureLimits(meta);
-    var unmapped = new Set();
+  function changeCounts(changes) {
     var counts = { image: 0, text: 0, attribute: 0, structure: 0, style: 0 };
-    var baseCSS = false, breakpointCSS = false;
-    diff.changes.forEach(function(c) {
+    changes.forEach(function(c) {
       if (c.asset) counts.image++;
       if (c.content || c.text || c.overrides) counts.text++;
       if (c.alt || c.attrs || c.href || c.richClass || c.link) counts.attribute++;
       if (c.added || c.removed || c.moved || c.kind || c.tag || c.html || c.items || c.variant || c.boxed) counts.structure++;
       if (c.styles || c.keyframes) counts.style++;
+    });
+    return counts;
+  }
+
+  function redesignRequest(doc, html, json, stack, note) {
+    var meta = doc.redesign, diff = redesignDiff(doc);
+    var limits = captureLimits(meta);
+    var unmapped = new Set();
+    var counts = changeCounts(diff.changes);
+    var baseCSS = false, breakpointCSS = false;
+    diff.changes.forEach(function(c) {
       (c.styles || []).forEach(function(s) {
         if (s.breakpoint) breakpointCSS = true;
         else baseCSS = true;
@@ -4440,7 +4452,7 @@
       if (id) {
         var captured = meta.provenance && meta.provenance[id];
         var declared = captured && captured.declaredTokens;
-        if (declared && declared[p.property]) old += ' (page declares var(' + declared[p.property] + '))';
+        if ((!p.breakpoint || p.source === 'base' || p.source === 'computed') && declared && declared[p.property]) old += ' (page declares var(' + declared[p.property] + '))';
       }
       return old + ' → ' + (p.new == null ? '(not set)' : id ? newStyle(id, p.new) : format(p.new));
     }
@@ -4468,7 +4480,7 @@
       var p = meta.provenance[id];
       if (ref === 'inline') return 'inline style';
       if (typeof ref !== 'number' || p.rules.indexOf(ref) < 0) {
-        return 'unmapped: ' + reasonLine(ref, 'no verified winning declaration');
+        return 'unverified: ' + reasonLine(ref, 'no verified winning declaration');
       }
       var rule = meta.rules[ref];
       if (!rule) throw new Error('Missing source rule for ' + id + '.');
@@ -4483,14 +4495,15 @@
     }
     var sizes = [], base = scoped ? 'in scope' : 'base';
     var missing = new Set();
-    if (!meta.unreadableSheets && !/unreadable|not readable|not checked against this element/i.test(meta.summary)) {
+    if (!meta.unreadableSheets && !/unreadable|not readable|not checked against this element|specificity could not be verified/i.test(meta.summary)) {
       diff.changes.forEach(function(c) {
         var p = meta.provenance && meta.provenance[c.id];
         if (!p || !p.sources) return;
         (c.styles || []).forEach(function(s) {
-          if (p.scopeSources && p.scopeSources[s.property]) return;
-          if (s.source === 'computed' && !s.overrideFrom && (!Object.prototype.hasOwnProperty.call(p.sources, s.property) ||
-              p.sources[s.property] === 'no verified winning declaration')) missing.add(s);
+          if (p.scopeUncertainty || (p.scopeSources && p.scopeSources[s.property])) return;
+          // A readable scan leaves the key out. Any recorded reason is evidence of uncertainty.
+          if (s.source === 'computed' && !s.overrideFrom &&
+              !Object.prototype.hasOwnProperty.call(p.sources, s.property)) missing.add(s);
         });
       });
     }
@@ -4501,24 +4514,26 @@
       var parts = [];
       if (c.added) parts.push('added ' + quote(c.kind) + ' at ' + position(c.added));
       if (c.removed) parts.push('removed ' + quote(c.kind) + ' at ' + position(c.removed));
-      if (c.moved) parts.push('moved ' + position(c.moved.old) + ' → ' + position(c.moved.new));
+      // A sibling added or removed before it can leave a moved node at its old number.
+      if (c.moved) parts.push(position(c.moved.old) === position(c.moved.new) ?
+        'reordered among its siblings, still at ' + position(c.moved.new) :
+        'moved ' + position(c.moved.old) + ' → ' + position(c.moved.new));
       (c.styles || []).forEach(function(s) {
-        // The original base is already on this line. Repeating it as the
-        // starting value for a new override suggests two competing edits.
-        if (s.overrideFrom) {
-          parts.push('override ' + s.property + ' from ' + s.overrideFrom + 'px (' + s.breakpoint + '): ' +
-            (s.old == null ? newStyle(c.id, s.new) : delta(s, false, null, c.id)));
-          return;
-        }
-        if (c.added) {
+        if (c.added && !s.overrideFrom) {
           parts.push((s.breakpoint || base) + ' ' + s.property + ' ' + newStyle(c.id, s.new));
           return;
         }
         var p = meta.provenance[c.id], extra = '';
-        if (scoped && subject && subject.id === c.id) {
+        if (!c.added && scoped && subject && subject.id === c.id) {
           var hit = p.scopeUncertainty || (p.scopeSources && p.scopeSources[s.property]);
           if (typeof hit === 'string') extra = ' (' + scope + ' source uncertain: ' + reasonLine(hit, 'incomplete cascade') + ')';
           else if (hit) extra = ' (existing ' + scope + ' rule sets ' + quote(hit.value) + ': ' + sourceFor(c.id, hit.rule) + ')';
+        }
+        var lower = s.source && s.source !== 'base' && s.source !== 'computed';
+        if (s.overrideFrom) {
+          parts.push('override ' + s.property + ' from ' + s.overrideFrom + 'px (' + s.breakpoint + '): ' +
+            (s.old == null && !lower ? newStyle(c.id, s.new) : delta(s, false, null, c.id)) + extra);
+          return;
         }
         var origin = s.source, noDeclaration = missing.has(s);
         if (origin === 'computed') {
@@ -4526,9 +4541,9 @@
           if (noDeclaration) origin += missing.size > 1 ? '*' : '; ' + absent;
         }
         var evidenceText = '';
-        if (!noDeclaration && (!s.breakpoint || s.effective)) {
+        if (!lower && !noDeclaration && (!s.breakpoint || s.effective)) {
           var source = sourceFor(c.id, p.sources && p.sources[s.property]);
-          var prefix = /^unmapped:/.test(source) ? 'source ' : scoped ? 'at rest: ' :
+          var prefix = /^unverified:/.test(source) ? 'source ' : scoped ? 'at rest: ' :
             s.breakpoint ? 'base value from ' : 'captured from ';
           evidenceText = ' (' + prefix + source + ')';
         }

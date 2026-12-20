@@ -4,9 +4,9 @@ style-edit: #c1 (+2 more)
     #c2 <div id="c2" class="card"> "Card two"
     #c3 <div id="c3" class="card"> "Card three with a very long heading text…"
   padding: 4px → 20px (base style)
-    token: the new value equals var(--space-5), a token named for this kind of property; write the token
+    token: the new value equals var(--space-5). Prefer the token if that link is intended.
     rule: .card in /styles.css sets padding: 4px
-    shared: that rule also styles 3 other elements. Give only these 3 elements a separate class or rule.
+    shared: that rule also matches 3 other elements. Give only these 3 elements a separate class or rule.
   width: auto (computed) → 240px (base style), resized with the handles
     box: border-box
     was auto; now a fixed 240px

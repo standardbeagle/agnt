@@ -890,7 +890,7 @@ describe('E7b: In-place rule edits', () => {
 
     const dlg = t.panel().querySelector('[data-rule-utility-confirm]');
     expect(dlg).not.toBeNull();
-    expect(dlg.textContent).toContain('.p-4 styles 10 elements on this page');
+    expect(dlg.textContent).toContain('.p-4 matches 10 elements on this page');
     expect(p4Rule.style.getPropertyValue('margin')).toBe('4px');
 
     // Cancel leaves rule untouched.
@@ -1788,6 +1788,17 @@ it('setScope replaces hover with a standalone container after a rule edit', asyn
   expect(initial).toBe('3px');
   expect([margin('c1'), margin('c2')]).toEqual(['17px', '17px']);
 });
+
+it.each([['card p-4 rounded-lg bg-white featured','.card.featured'],['card utility featured','.card.featured'],['p-4 rounded-lg','.p-4.rounded-lg']])(
+  'suggests component selectors for %s and keeps a utility-only fallback', async (classes,expected) => {
+    const t = await boot('<!doctype html><style>*,::before,::after{--tw-x:0}.utility{padding:1rem}</style>' +
+      '<div id="c1" class="'+classes+'"></div>');
+    t.se.open(t.el('c1'));
+    t.panel().querySelector('[data-scope-picker]').click();
+    const options = [...t.panel().querySelectorAll('[data-target-kind=selector]')].map(b=>b.firstChild.textContent);
+    expect(options).toContain(expected);
+    if (classes.includes('card')) expect(options.join(' ')).not.toMatch(/p-4|rounded-lg|bg-white|utility/);
+  });
 
 it('badges generated reset and utility rules without blocking authored rules', async () => {
   const t = await boot('<!doctype html><style>*,::before,::after{--tw-ring-offset-width:0px}.p-4{padding:1rem}</style><style>#c1{padding:24px}</style><div id="c1" class="p-4"></div>');

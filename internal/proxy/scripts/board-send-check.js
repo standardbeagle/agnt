@@ -20,7 +20,8 @@
     '.review .details { overflow:auto; max-height:30vh; min-height:48px; overflow-wrap:anywhere; }',
     '.review ul { list-style:none; padding:0; margin:0; }',
     '.review li { padding:6px; border-top:1px solid #e5e7eb; }',
-    '.review li:hover, .review li:focus { background:#eef2ff; outline-offset:-2px; }',
+    '.review li:hover, .review li:focus-within { background:#eef2ff; outline-offset:-2px; }',
+    '.review li button { font:inherit; color:inherit; background:none; border:0; padding:0; text-align:left; white-space:normal; overflow-wrap:anywhere; text-decoration:underline dotted; cursor:pointer; }',
     '.review .also { font-size:12px; max-height:4.2em; overflow:auto; overflow-wrap:anywhere; flex-shrink:0; }',
     '.review .notes { color:#614819; background:#fff7e2; padding:6px; border-radius:6px; font-size:12px; margin-top:6px; }',
     '.review [role=alert] { color:#991b1b; overflow:auto; max-height:12vh; overflow-wrap:anywhere; }',
@@ -40,20 +41,23 @@
     }
     function pair(p, quote) {
       var computed = p.source === 'computed' && /^(width|height)$/.test(p.property);
-      return value(p.effective || p.old, quote) + (computed ? ' (computed at capture)' : '') + ' → ' + value(p.new, quote);
+      var from = p.source && p.source !== 'base' && p.source !== 'computed' ? ' (from ' + (widths[p.source] || p.source) + ')' : '';
+      return value(p.effective || p.old, quote) + from + (computed ? ' (computed at capture)' : '') + ' → ' + value(p.new, quote);
     }
     var parts = [], label = labels[c.id];
     if (c.added) label = 'Added ' + label.replace(/ · (.+)$/, ' "$1"');
     if (c.removed) parts.push('Removed');
     if (c.moved) {
       var a = c.moved.old, b = c.moved.new;
-      parts.push('Moved from ' + ordinal(a) + (a.parent === b.parent ? '' : ' in ' + parent(a)) +
+      parts.push(a.parent === b.parent && a.index === b.index ?
+        'Reordered in ' + parent(b) + ', still ' + ordinal(b) :
+        'Moved from ' + ordinal(a) + (a.parent === b.parent ? '' : ' in ' + parent(a)) +
         ' to ' + ordinal(b) + ' in ' + parent(b));
     }
     (c.styles || []).forEach(function(s) {
       if (s.overrideFrom) {
         parts.push('Override ' + s.property + ' from ' + s.overrideFrom + 'px (' + widths[s.breakpoint] + '): ' +
-          (s.old == null ? s.new : pair(s)));
+          (s.old == null && (!s.source || s.source === 'base' || s.source === 'computed') ? s.new : pair(s)));
         return;
       }
       var paired = c.styles.some(function(other) { return other.overrideFrom && other.property === s.property; });
@@ -184,6 +188,9 @@
       if (e.key === 'Escape') {
         e.preventDefault();
         kit.back();
+      } else if ((e.key === 'Enter' || e.key === ' ') && focus && focus.hasAttribute('aria-expanded')) {
+        e.preventDefault();
+        if (!e.repeat) focus.click();
       } else if (e.key === 'Enter') {
         e.preventDefault();
         if (focus === back || send.hidden) kit.back();
@@ -244,11 +251,24 @@
       var pictures = el('div', { class:'pictures' });
       var details = el('div', { class:'details' });
       var notes = el('div', { class:'notes' }), messages = Object.create(null);
-      if (meta.inspectScope && !/^(inline|base|base style)$/i.test(meta.inspectScope) &&
-          changes.some(function(c) { return c.styles || c.keyframes; })) {
-        var rest = changes.some(function(c) { return c.keyframes; }) ?
-          'Keep the at-rest animation unchanged.' : 'Before shows the at-rest design.';
-        details.appendChild(el('div', { text:'Styles apply only in ' + meta.inspectScope + '. ' + rest }));
+      if (meta.inspectScope && !/^(inline|base|base style)$/i.test(meta.inspectScope)) {
+        var counts = kit.counts(changes);
+        var overrides = changes.some(function(c) {
+          return (c.styles || []).some(function(s) { return s.breakpoint; });
+        });
+        if (counts.style) details.appendChild(el('div', { text:'CSS changes apply only in ' + meta.inspectScope +
+          (overrides ? ' and at the component width shown on each change.' : '.') }));
+        var names = [];
+        if (counts.text) names.push('text');
+        if (counts.image) names.push('images');
+        if (counts.attribute) names.push('attributes');
+        if (counts.structure) names.push('structure');
+        if (names.length) {
+          var last = names.pop();
+          var subject = (names.length ? names.join(', ') + ' and ' : '') + last;
+          var verb = !names.length && (last === 'text' || last === 'structure') ? ' changes' : ' change';
+          details.appendChild(el('div', { text:subject.charAt(0).toUpperCase() + subject.slice(1) + verb + ' everywhere.' }));
+        }
       }
       var list = details.appendChild(el('ul'));
       function warn(message) {
@@ -319,10 +339,18 @@
           onfocus:function() { outline(c.id); }, onblur:function() { outline(null); }
         }, [el('strong', { text:line.label })]);
         line.parts.forEach(function(part) {
-          var span = el('span', { text:part.length > 112 ? part.slice(0, 109) + '…' : part });
-          if (span.textContent !== part) span.title = part;
           row.appendChild(document.createTextNode(' · '));
-          row.appendChild(span);
+          if (part.length <= 112) return row.appendChild(el('span', { text:part }));
+          var short = part.slice(0, 109) + '…';
+          var toggle = el('button', { type:'button', text:short, title:part, 'aria-expanded':'false',
+            onfocus:function() { outline(c.id); }, onblur:function() { outline(null); },
+            onclick:function() {
+              var expand = toggle.getAttribute('aria-expanded') === 'false';
+              toggle.setAttribute('aria-expanded', String(expand));
+              toggle.textContent = expand ? part : short;
+            }
+          });
+          row.appendChild(toggle);
         });
         list.appendChild(row);
       });

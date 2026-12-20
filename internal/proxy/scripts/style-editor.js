@@ -1102,11 +1102,22 @@
     populatePanelContent(state.panel, state.selectedElement);
   }
 
-  function proposedSelectors() {
+  function proposedSelectors(candidates) {
     var sel = activeSelection(), el = sel[0], choices = [];
     function add(s) { if (s && choices.indexOf(s) < 0) choices.push(s); }
     function cls(name) { return '.' + escapeCssIdent(name); }
     var names = Array.prototype.slice.call(el.classList);
+    // A generated rule is already disabled on its own. Keep it out of
+    // compound suggestions too, unless there is no component class.
+    var utilities = new Set();
+    candidates.forEach(function(match) {
+      if (match.disabledReason && match.disabledReason !== selectorListReason) utilities.add(match.resolvedSelector);
+    });
+    var components = names.filter(function(name) {
+      // Common spacing, colour and radius utilities also occur in mixed sheets.
+      return !utilities.has(cls(name)) && !/^(?:-?[pm][xytrbl]?-(?:\d|px$|auto$|\[)|bg-|rounded(?:-|$))/.test(name);
+    });
+    if (components.length) names = components;
     var common = names.filter(function(name) {
       return sel.every(function(node) { return node.classList.contains(name); });
     });
@@ -1204,7 +1215,7 @@
         if (e.key === 'Enter') { e.preventDefault(); submit(); }
       };
       hint(option('selector', 'Use selector', submit), 'Edit matches of the typed selector');
-      proposedSelectors().forEach(function(selector) {
+      proposedSelectors(list.candidates).forEach(function(selector) {
         var match = lastCandidate(selector);
         if (match && match.disabledReason) return;
         hint(option('selector', selector, function() { chooseTarget({ kind: 'selector', selector: selector }); }), 'Edit every match of this selector');
@@ -2408,6 +2419,11 @@
     floatButton.setAttribute('aria-label', 'Float quick palette');
     floatButton.title = 'Float the quick palette beside the selection';
     floatButton.style.cssText += ';width:24px;height:24px;padding:0';
+
+    home.placeActions = function(away) {
+      home.hidden = quick.hidden = away;
+      (away ? scope : tools).appendChild(actions);
+    };
 
     var menu = panel.appendChild(document.createElement('div'));
     menu.dataset.styleMenu = '';
@@ -5982,7 +5998,7 @@
     var tagList = matchedTags.length > 3
       ? (matchedTags.slice(0, 3).join(', ') + ' \u2026')
       : matchedTags.join(', ');
-    var message = ruleLabel(ruleMatch) + ' styles ' + matched.length + (matched.length === 1 ? ' element' : ' elements') + ' on this page' +
+    var message = ruleLabel(ruleMatch) + ' matches ' + matched.length + (matched.length === 1 ? ' element' : ' elements') + ' on this page' +
       (tagList ? (' (' + tagList + ')') : '') + (matched.length === 1 ? '. Change it?' : '. Change all of them?');
     return {
       needed: true,
@@ -19424,7 +19440,7 @@
     });
 
     var openPopover = null;
-    var gridOverlay = null;
+    var gridOverlay = null, gridNotice = null;
     var activeDragCancel = null;
     var currentModel = { kind: 'none', items: [], trailingNames: [] };
     var popoverNoticeEl = null;
@@ -19441,6 +19457,8 @@
     }
 
     function removeGridOverlay() {
+      if (gridNotice) gridNotice.remove();
+      gridNotice = null;
       if (!gridOverlay) return;
       var ov = gridOverlay;
       gridOverlay = null;
@@ -20109,9 +20127,8 @@
           ovNotice.setAttribute('data-grid-overlay-notice', '1');
           ovNotice.textContent = overlayNotice;
           ovNotice.style.cssText = [
-            'position: fixed',
-            'left: ' + contentLeft + 'px',
-            'top: ' + contentTop + 'px',
+            'position: absolute',
+            'z-index: 2',
             'box-sizing: border-box',
             'padding: 2px 6px',
             'font-size: 11px',
@@ -20125,7 +20142,14 @@
             ovNotice.title = autoPlacementReason;
             ovNotice.style.pointerEvents = 'auto';
           }
-          ov.appendChild(ovNotice);
+          // Both the overlay and frame clip their contents. Use the
+          // unscaled wrapper so a root grid can put its count below it.
+          var wrapper = board.canvas.wrapper;
+          var origin = wrapper.getBoundingClientRect(), gridBox = target.getBoundingClientRect();
+          gridNotice = wrapper.appendChild(ovNotice);
+          var above = gridBox.top - origin.top - ovNotice.offsetHeight;
+          ovNotice.style.left = Math.max(0, gridBox.left - origin.left) + 'px';
+          ovNotice.style.top = (above >= 0 ? above : gridBox.bottom - origin.top) + 'px';
         }
 
         // Compute visible track boxes when resolved pixel widths exist
@@ -22430,7 +22454,7 @@
         type: g.newRule ? 'style-new-rule' : 'style-rule-edit',
         scope: g.scope,
         label: ruleLabel(g) + ': ' + cc + ' rule change' + (cc !== 1 ? 's' : ''),
-        summary: ruleLabel(g) + ' (styles ' + g.matches + ' element' + (g.matches === 1 ? '' : 's') + ')',
+        summary: ruleLabel(g) + ' (matches ' + g.matches + ' element' + (g.matches === 1 ? '' : 's') + ')',
         selector: g.selector,
         source: g.source,
         matches: g.matches,

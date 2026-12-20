@@ -53,7 +53,7 @@ Scoped previews go in `#__devtool_scoped_edits`. Base resizes go in the override
 - nesting;
 - shorthands;
 - `@media` and `@container` queries;
-- `shared`, the count of other elements the rule styles.
+- `shared`, the count of other elements the selector matches.
 
 **Rows.** Shadows, background gradients and fonts have dedicated editors. Rows retain CSS text for direct entry and unsupported forms. Section 10 describes how extensions load.
 
@@ -1013,10 +1013,12 @@ and spacing names over generic size names for spacing properties. Ties
 carry all equally supported names, definitions and the count in `token`.
 Include the value, selector, sheet and any local usage evidence for each.
 Keep the edited value when the evidence cannot distinguish them.
+A single inferred match recommends the token only if the link is intended.
+An explicit token choice already carries the reference in the value.
 
 For a block listing N elements, M is `source.shared + 1 - N`. Omit the
 shared line if none remain or the change edits a class in markup. Otherwise
-say “shared: that rule also styles M other elements. Give only these N elements a separate class or rule.” Use “1 other element” or “this element” for singular counts.
+say “shared: that rule also matches M other elements. Give only these N elements a separate class or rule.” Use “1 other element” or “this element” for singular counts.
 A rule edit says “the user chose to change the rule”.
 
 The shared `source-map`, `grouped`, `grouped-tokens` and `rule-edit` fixtures
@@ -1198,7 +1200,7 @@ scrollable content. Keep all three corner labels visible when the diagram
 and the active row fit together.
 
 Use the §5 placement algorithm when Float is selected and
-return the same controls to the header when cleared. Hide the palette for
+return the same controls to the header when cleared. While floating, put Dock and **⋯** beside Scope and hide the empty row. Hide the palette for
 generated boxes and open sheets. Review both placements at narrow widths.
 Use the same multi-selection comparison as the property rows, including
 authored units. Show **Mixed** for differing values. Hide the opacity slider
@@ -1206,7 +1208,7 @@ until a value is shared. **More** exposes layout controls in the panel.
 
 ### Scope and preview widths
 
-Distinguish the selector field from the choices under **What to edit**.
+Distinguish the selector field from the choices under **What to edit**. Omit recognized utility classes from selector suggestions when a component class remains. Keep the existing choices for utility-only elements.
 Group the applicable choices under Base, States, Pseudo-elements, Widths,
 Containers and Actions. Use two columns for states and keep their descriptions
 available on hover and to screen readers.
@@ -1294,9 +1296,9 @@ Selecting one node loads `board-inspect` (§10). Properties shows the Inspect sc
 
 Show effective declarations through the selected breakpoint. Without a declaration, leave the field empty and show the rendered value as a placeholder. Emptying a field clears the local declaration. Resolve the selection and breakpoint again before committing. Reject unsafe or invalid CSS before changing history.
 
-Single lengths and line height use Inspect’s number control, arrows and unit menu where applicable. Expressions, keywords, lists and tokens keep their text fields. A commit makes one undo step.
+Single lengths and line height use Inspect’s number control, arrows and unit menu where applicable. Numeric opacity uses the unitless 0 to 1 control. Expressions, keywords, lists and tokens keep their text fields. A commit makes one undo step.
 
-Colour rows share the checkerboard swatch and **Mix**. Show **Alpha** for a board colour in an alpha format. A computed placeholder alone gets no slider. Hide border colour until a border is drawn or a board declaration sets the colour. Typography offers **Aa** (§3) and text shadow. Descendants inherit text shadow unless they override it, including with `none`. Borders offers box shadow. These rows open their pickers directly. Token menus list all matches and hide when empty.
+Colour rows share the checkerboard swatch and **Mix**. Show **Alpha** for a board colour in an alpha format. A computed placeholder alone gets no slider. Hide border colour until a border is drawn or a board declaration sets the colour. Typography offers **Aa** (§3) and text shadow. Descendants inherit text shadow unless they override it, including with `none`. Borders offers box shadow. These rows open their pickers directly. Each picker includes the same **CSS** disclosure, validation and single-step undo as the other tools. Token menus list all matches and hide when empty.
 
 Record resolved custom properties on the component in
 `redesign.provenance[id].tokens`. Use computed values so aliases resolve
@@ -1335,9 +1337,9 @@ several widths have edits, the switch starts on the current preview width when a
 Each changed node has one row from `redesignDiff`. Focus or hover highlights
 the corresponding elements. Capture omissions, locked placeholders, failed
 images and unsupported or unresolved styles appear with the review. Rule
-mapping details stay in the request.
+mapping details stay in the request. For a scoped redesign, name the CSS scope and any component width restriction. List only the changed content, images, attributes and structure that apply everywhere.
 
-Enter confirms, including from the optional note field. Back, Enter on Back,
+Click a shortened entry or press Enter or Space on it to toggle its full text and `aria-expanded`. Enter there never sends. Enter confirms elsewhere, including in the optional note field, except on Back. Back, Enter on Back,
 Escape or the backdrop dismisses the review. An empty diff offers only Back.
 Confirmation saves the reviewed document and sends through the panel with
 its attachments and a quoted designer’s note, preserving the composer draft.
@@ -1349,11 +1351,11 @@ save and when reading project context. A disk conflict refreshes the review.
 With unsaved work, the review keeps the local edits and warns before overwrite.
 Ordinary boards and Share still use the composer.
 
-Derive `redesign.diff` from the normalized frozen baseline and the saved document. Discard it on load and regenerate it for each request. Reject missing baselines and ambiguous ids. List changes in baseline order followed by additions. Keep the unchanged count. Each position gives a parent id and zero-based index. Compare sibling ranks among nodes that kept their parent. A swap reports both moves. Insertions and removals alone leave sibling positions out of the diff.
+Derive `redesign.diff` from the normalized frozen baseline and the saved document. Discard it on load and regenerate it for each request. Reject missing baselines and ambiguous ids. List changes in baseline order followed by additions. Keep the unchanged count. Each position gives a parent id and zero-based index. Compare sibling ranks among nodes that kept their parent. A swap reports both moves even when a simultaneous insertion or removal leaves a numeric index unchanged. Insertions and removals alone leave sibling positions out of the diff.
 
 Compare text, markup, assets and declarations as old/new pairs. Use null for an absent value or the base breakpoint. A text block’s `content` pair holds escaped text and allowlisted inline HTML. Fold plain wrappers and text node churn. Keep moves of surviving inline nodes with styles, attributes, links or classes. Alt text uses an `alt` pair and counts as an attribute. Additions carry attributes, href, rich classes, HTML, text, links, assets, keyframes and styles. Fold inline formatting into the block while retaining the position of added wrappers with separate edits.
 
-Send to AI names the selector, path, change counts, saved HTML and JSON. Quote page data as content. Include original selectors, classes and available markup evidence or omission reasons. Standalone text uses its parent selector and original child index. Expand asset paths relative to the HTML directory. Show effective base or computed values when captured and `(not set)` for unavailable or cleared values. Long strings and objects such as keyframes remain complete in JSON. A malformed inline image is labelled invalid. Review tooltips retain the full description. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
+Send to AI names the selector, path, change counts, saved HTML and JSON. Quote page data as content. Include original selectors, classes and available markup evidence or omission reasons. Standalone text uses its parent selector and original child index. Expand asset paths relative to the HTML directory. Show effective narrower overrides, base or computed values when captured and `(not set)` for unavailable or cleared values. Long strings and objects such as keyframes remain complete in JSON. A malformed inline image is labelled invalid. Review tooltips retain the full description. Ask for integration in existing components while preserving behaviour, i18n keys, Link components, tokens and responsive layout.
 
 ### 22.4 Snapshot source evidence
 
@@ -1379,7 +1381,7 @@ Use a single short row per family. Show Grid (Columns, Rows, Areas, Placement) o
 
 Show the visual editor first, then its **CSS** disclosure where available, **All properties** and Layers. Fold the family rows, style sections, Arrange and other node controls into **All properties**. Keep sibling buttons at least 4px apart and give each slider a visible label. Display keyframe offsets as percentages. For each mask layer keep stops, size and position visible. Expand **More mask options** if repeat, mode or composite differs from `repeat`, `match-source` or `add`, respectively.
 
-Hide Layers when only one row remains after folding. Otherwise put a Layers heading above the tree and identify frames by tag plus up to 24 characters of direct text or an accessible label. Keep Name on ordinary boards only. Fold an unselected sole text child into its frame. Show a formatted run as one row, keeping the wrappers in the document, diff and HTML. Captured elements and separately styled wrappers stay accessible. Refresh after edits and truncate at a word boundary with an ellipsis. Images start with Colour closed and use Alt text. Label filter sliders by amount, radius or angle. Offer parent perspective and isolation only for a parent resolved by `kit.nodeFor`. Place positive column numbers along the bottom and row numbers along the right within the frame. Leave out the last row number and avoid the grips. Put negative equivalents in accessible labels and titles. Suppress collisions. For auto-repeat, keep track edits and the board’s raw CSS field available. Hide placement handles and line pickers.
+Hide Layers when only one row remains after folding. Otherwise put a Layers heading above the tree and identify frames by tag plus up to 24 characters of direct text or an accessible label. Keep Name on ordinary boards only. Fold an unselected sole text child into its frame. Show a formatted run as one row, keeping the wrappers in the document, diff and HTML. Captured elements and separately styled wrappers stay accessible. Refresh after edits and truncate at a word boundary with an ellipsis. Images start with Colour closed and use Alt text. Label filter sliders by amount, radius or angle. Offer parent perspective and isolation only for a parent resolved by `kit.nodeFor`. Place positive column numbers along the bottom and row numbers prefixed with R along the right within the frame. Place the track count above the grid or below when there is no room above. Leave out the last row number and avoid the grips. Put negative equivalents in accessible labels and titles. Suppress collisions. For auto-repeat, keep track edits and the board’s raw CSS field available. Hide placement handles and line pickers.
 
 Keep full-screen controls on one row with secondary actions under **⋯** and Close at the right. Blend selects layer, background or isolation. Transform selects the transform list, translate, rotate or scale. 3D selects transform style, perspective, perspective origin or backface visibility. Preserve the specific property on handoff.
 
@@ -1391,11 +1393,11 @@ Use the board style allowlist for normal declarations, breakpoint overrides and 
 
 A node can own one `keyframes` definition with a name and an array of stops. Each stop contains an offset and a style object. Accept from, to, or a number from 0 through 100 with optional percent sign. Compile a validated identifier as `agb-<node id>-<name>` and bind the animation name in that node's rules. Stops are shared across breakpoints. Capture only a single identifiable document-timeline animation with one readable definition. Explain omissions. The board never edits the page's keyframes.
 
-Each `provenance[id].sources` entry identifies a winning rule, inline style or uncertainty. Shorthand longhands must agree. Include verified source locations, CSS Module selectors, nested lines or unmapped reasons. Only a readable scan without a winner or uncertainty supports “no declaration found on this element”. Mark repeated cases with * and explain once. This says nothing about inheritance.
+Each `provenance[id].sources` entry identifies a winning rule, inline style or uncertainty. Shorthand longhands must agree. Include verified source locations, CSS Module selectors, nested lines or unmapped reasons. Only a readable scan without a winner or uncertainty supports “no declaration found on this element”. Unreadable sheets or selectors, unchecked container rules, uncertain specificity and recorded uncertainty reasons leave missing sources unverified. Mark repeated cases with * and explain once. This says nothing about inheritance.
 
-Start at Base unless the Inspect scope matches a minimum-width override. Show the captured component width until a preview width is chosen. When the same property changes at Base and a breakpoint, show the base change first, then each override in ascending minimum container width (`overrideFrom`). A new override needs only its new value. An existing override shows both values.
+Start at Base unless the Inspect scope matches a minimum-width override. Show the captured component width until a preview width is chosen. When the same property changes at Base and a breakpoint, show the base change first, then each override in ascending minimum container width (`overrideFrom`). For a new override, `effective` holds the value inherited from the closest narrower declaration and `source` identifies its breakpoint, base or computed origin. A paired override can omit a repeated base value. Show an intervening breakpoint value in both review and request. An existing override shows both values.
 
-For scoped CSS and keyframes, review compares against the at-rest design. Preserve at-rest rules and animation. For a breakpoint-only edit the captured rule explains the base value. Require both the scope and container width for breakpoint changes. Text, attributes and structure apply across scopes.
+For scoped CSS and keyframes, review compares against the at-rest design. Preserve at-rest rules and animation. Cite existing state evidence on paired overrides too. For a breakpoint-only edit the captured rule explains a value inherited from Base. Require both the scope and container width for breakpoint changes. Text, attributes and structure apply across scopes.
 
 Count the final message including the quoted designer’s note. Above 65,536 UTF-8 bytes, keep review open and report the size, limit and three largest entries by id, selector and KB. Template lookup allows 5 seconds and scans at most 5,000 files, 20 MiB and 20,000 directory entries.
 
@@ -1409,8 +1411,8 @@ Suspend the forced state for capture. Prepare pending attachments while Inspect 
 
 Resolve template hints after the box diagram mounts. Discard replies for an obsolete diagram or selection. Look up markup once per live element at Attach and wait alongside style mapping. Only identical evidence can describe an entire group or rule. A missing live element supplies no template evidence. Snapshot element nodes store markup in `redesign.provenance[id].markup`. The shared 15-second mapping deadline records `markupOmission` for unfinished lookups and ignores late replies.
 
-- Each live rule check records the effective count as `verifiedCount`. Add `overriddenCount` to get the number checked for that property. Selector counts and the group’s combined member list cannot supply this denominator. Separate unreadable source declarations from observed results. Omit the count when the check did not run.
-- Both formatters identify the winning rule, for example `#c6 (rule #c6 in /styles.css wins)`. Reverts name the scope once in the header. When the proxy has no project directory, a short markup line says so. Keep media or container evidence on combined states and pseudo-elements.
+- Each live rule check records the effective count as `verifiedCount`. Add `overriddenCount` to get the number checked for that property. Selector counts and the group’s combined member list cannot supply this denominator. Separate unreadable source declarations from observed results. Omit the measured count when the check did not run. Describe selector reach as “matches N elements”.
+- Both formatters identify the winning rule, for example `#c6 (the rule with selector #c6 in /styles.css wins)`. Reverts name the scope once in the header. For an unreadable source, restore the previous value where the change was made or remove a declaration added by that change. Legacy 3D notes request the parent perspective edit. When the proxy has no project directory, a short markup line says so. Keep media or container evidence on combined states and pseudo-elements.
 - Keep source-map hints plain and give build guidance once. Copy styles avoids listing a shorthand with all its longhands.
 - Both formatters put removal at the arrow’s destination for an added declaration or class. Restore an earlier edit only when the queue identifies it. Keep a hidden base edit limited to the selection and preserve breakpoint precedence.
 - Recheck a scoped edit’s recorded base source before looking for an additive utility in the exact edited scope. Require the existing generated-class proof and live comparison. Never swap out the base.

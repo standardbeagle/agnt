@@ -48,6 +48,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
       patch[key] = value.trim();
       if (patch[key].length > 400) return prop + ' has ' + patch[key].length + ' characters. The limit is 400.';
       if (kit.sanitize(patch).dropped.length) return 'Board styles disallow this value for ' + prop + '.';
+      if (prop === 'opacity' && (Number(patch[key]) < 0 || Number(patch[key]) > 1)) return 'Opacity must be 0 to 1.';
       var probe = document.createElement('div').style;
       probe.setProperty(prop, patch[key]);
       if (patch[key] && !probe.getPropertyValue(prop)) return 'Invalid CSS value for ' + prop + '.';
@@ -139,6 +140,9 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
         var field, input, anchor;
         var length = /^(font-size|line-height|letter-spacing|(?:padding|margin)(?:-top|-right|-bottom|-left)?|(?:row-|column-)?gap|border-radius|(?:min-|max-)?(?:width|height))$/.test(prop);
         var number = length && host.numericUnit(value || placeholder);
+        if (prop === 'opacity' && /^(?:\d+\.?\d*|\.\d+)$/.test(value || placeholder)) {
+          number = { num:Number(value || placeholder), unit:'' };
+        }
         function save(next, opts) {
           if (!adapter.commit(prop, next, opts)) input.value = number && value ? number.num : value;
         }
@@ -161,7 +165,7 @@ window.__devtool_style_editor_ext_register('board-inspect', function(host) {
           input = field.querySelector('input');
           adapter.pickers[prop] = { anchor: field.querySelector('button'), dependencies: [], open: field.openEditor };
         } else if (number) {
-          var unit = number.unit || (prop === 'line-height' ? '' : 'px');
+          var unit = number.unit || (prop === 'line-height' || prop === 'opacity' ? '' : 'px');
           field = row.appendChild(host.numericSlider(prop, number.num, unit, save, adapter));
           input = field.querySelector('input[type=text]');
           if (!value) {

@@ -676,9 +676,9 @@ window.__devtool_style_editor_ext_register('grid-place', function(host) {
           tag.setAttribute('data-grid-place-line', axes[i]);
           labels.push(tag);
           if (host.canvas) {
-            tag.title = label;
-            tag.setAttribute('aria-label', label);
-            tag.textContent = String(line);
+            tag.title = outside ? label : (i ? 'Row ' : 'Column ') + label;
+            tag.setAttribute('aria-label', tag.title);
+            tag.textContent = (i ? 'R' : '') + line;
             tag.style.transform = 'none';
             tag.style.right = tag.style.bottom = 'auto';
             var right = Math.min(rect.right, host.canvas.root.clientWidth) - tag.offsetWidth;

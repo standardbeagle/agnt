@@ -566,7 +566,7 @@ describe('E7a: Grouping at Attach, CSSOM normalisation, golden fixture parity, a
       const blocks = actualBlock.split(/(?=^  \S[^\n]* → )/m).slice(1);
       expect(blocks).toHaveLength(fixture.changes.length);
       for (const block of blocks) {
-        if (/^    (source: (add|swap|remove) class |token: .*write the token)/m.test(block)) {
+        if (/^    (source: (add|swap|remove) class |token: .*Prefer the token)/m.test(block)) {
           expect(block).not.toContain('no declaration identified');
         } else expect(block).toMatch(/^    rule: .+/m);
       }
@@ -1050,6 +1050,8 @@ describe('Multi-select quick palette positioning', () => {
     expect(home().querySelector('[data-palette-bank]')).toBeTruthy();
     toggle().click();
     expect(home().querySelector('[data-palette-bank]')).toBeNull();
+    expect(toggle().closest('[data-style-actions]').parentNode).toBe(t.panel().querySelector('[data-scope-picker]').parentNode);
+    expect(home().hidden).toBe(true);
     expect(t.win.localStorage.getItem('__devtool_palette_float')).toBe('1');
     t.se.close();
     t.se.open(t.el('c2'));
@@ -1057,6 +1059,8 @@ describe('Multi-select quick palette positioning', () => {
     expect(home().querySelector('[data-palette-bank]')).toBeNull();
     toggle().click();
     expect(home().querySelector('#__devtool-palette')).toBeTruthy();
+    expect(home().hidden).toBe(false);
+    expect(home().contains(toggle())).toBe(true);
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
   });
 

@@ -62,7 +62,7 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
         s.overflow = 'hidden';
       });
     }
-    return { root:root, point:point, rect:rect, crop:crop };
+    return { root:root, wrapper:frame.parentNode, point:point, rect:rect, crop:crop };
   }
 
   function visualHost(kit, adapter, panel, keyframes) {
@@ -474,11 +474,6 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           if (kind === 'frames') return frames(panel,kit,adapter);
           if (!kit.element || !kit.element.isConnected) return kit.warn('The selected node is not rendered at this width.');
           var bound = visualHost(kit,adapter,panel,function() { keyframes.click(); });
-          if (pickerTool) {
-            editor.escape = function() { return bound.escape && bound.escape(); };
-            bound.expand = function(index) { editor.nextLayer = index; };
-            return pickerTool.open(bound);
-          }
           raw = panel.appendChild(document.createElement('details'));
           raw.dataset.boardCss = '';
           raw.appendChild(document.createElement('summary')).textContent = 'CSS';
@@ -486,6 +481,11 @@ window.__devtool_style_editor_ext_register('board-tools', function(host) {
           input.placeholder = kit.computed.getPropertyValue(prop);
           input.onchange = function() { adapter.commit(prop,input.value); };
           input.setCommittedValue = function(value) { input.value = value; };
+          if (pickerTool) {
+            editor.escape = function() { return bound.escape && bound.escape(); };
+            bound.expand = function(index) { editor.nextLayer = index; };
+            return pickerTool.open(bound);
+          }
           if (kind === 'image') return imageEditor(panel,prop,kit,adapter,bound,raw);
           if (kind === 'clip' || kind === 'placement' || kind === 'areas' || kind === 'tracks') {
             for (var node = kit.element; node && node !== kit.frame; node = node.parentElement) {

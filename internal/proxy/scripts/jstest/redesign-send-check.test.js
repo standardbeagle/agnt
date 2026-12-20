@@ -196,7 +196,8 @@ it('shows the exact diff ids, words, scope and both inert drawings, including mi
   const rows = [...get('.review ul').children];
   expect(rows.map(r=>r.dataset.change)).toEqual(B.redesignDiff(B.current()).changes.map(c=>c.id));
   expect(get('.review h3').textContent).toContain(String(rows.length));
-  expect(get('.review .details').textContent).toContain('Styles apply only in :hover. Before shows the at-rest design.');
+  expect(get('.review .details').textContent).toContain('CSS changes apply only in :hover.');
+  expect(get('.review .details').textContent).toContain('Text, images and structure change everywhere.');
   const line = id => get('[data-change="'+id+'"]');
   expect(line('one').textContent).toContain('Text: "Old" → "New"');
   expect(line('one').textContent).toContain('Moved from 1st to 3rd in nav');
@@ -292,10 +293,134 @@ it('labels the scope and the at-rest comparison even for a breakpoint alone', as
   doc.root.at = {tablet:{color:'blue'}};
   const {B,get} = await open(doc);
   B.saveCurrent(true);
-  expect.soft(get('.review .details').textContent).toContain('Styles apply only in .active. Before shows the at-rest design.');
+  expect.soft(get('.review .details').textContent).toContain('CSS changes apply only in .active and at the component width shown on each change.');
   const request = B.buildRequest(B.current(),saved.files);
   expect(request).toContain('Leave the at-rest rules unchanged.');
   expect(request).toContain('(at rest: inline style)');
+});
+
+it.each([
+  ['ab','xba',['a:0→2','b:1→1']],
+  ['xab','ba',['a:1→1','b:2→0']],
+  ['ab','xab',[]],
+  ['xab','ab',[]],
+  ['abc','cab',['a:0→1','b:1→2','c:2→0']]
+])('reports surviving sibling moves from %s to %s', async (before,after,expected) => {
+  const doc = design();
+  const nodes = ids => [...ids].map(id => block(id,'p'));
+  doc.redesign.baseline.children = nodes(before);
+  doc.root.children = nodes(after);
+  for (const id of before) doc.redesign.provenance[id] = {selector:'#'+id,rules:[],classes:[]};
+  const {B,get} = await open(doc);
+  const request = B.buildRequest(B.current(),saved.files);
+  expect([...request.matchAll(/^- (\w+) .* (?:moved nav\[(\d+)\] → nav\[(\d+)\]|still at nav\[(\d+)\])/gm)]
+    .map(([,id,a,b,same])=>id+':'+(a ?? same)+'→'+(b ?? same))).toEqual(expected);
+  // "Moved from 2nd to 2nd" would tell nobody anything.
+  expect(request).not.toMatch(/moved (nav\[\d+\]) → \1/);
+  B.saveCurrent(true);
+  const same = expected.filter(m=>m[2]===m[4]);
+  expect((get('.review .details').textContent.match(/Reordered in nav, still 2nd/g) || []).length).toBe(same.length);
+  if (before.length !== after.length) expect(request).toContain((before.length < after.length ? 'added' : 'removed')+' "p" at nav[0]');
+});
+
+it.each([false,true])('shows the lower override in the diff, review and request (new tablet: %s)', async added => {
+  const doc = design();
+  doc.redesign.baseline.style.padding = doc.root.style.padding = '8px';
+  if (!added) doc.redesign.baseline.at = {tablet:{padding:'16px'}};
+  doc.root.at = {desktop:{padding:'24px'},tablet:{padding:'16px'}};
+  const {B,get} = await open(doc);
+  B.saveCurrent(true);
+  const desktop = B.redesignDiff(B.current()).changes[0].styles.at(-1);
+  expect(desktop).toMatchObject({breakpoint:'desktop',old:null,effective:'16px',source:'tablet',new:'24px'});
+  expect(get('.review li').textContent).toContain('Desktop · padding: 16px (from Tablet) → 24px');
+  const msg = B.buildRequest(B.current(),saved.files);
+  expect(msg).toContain('desktop padding (tablet: "16px") → "24px"');
+  expect(msg).not.toContain('24px" (base value from');
+});
+
+it('steps past an intervening width and skips a cleared override', async () => {
+  const doc = design();
+  doc.breakpoints = [{id:'base',width:320},{id:'small',width:560},{id:'tablet',width:768},{id:'desktop',width:1024}];
+  doc.redesign.baseline.style.padding = doc.root.style.padding = '8px';
+  doc.redesign.baseline.at = {tablet:{padding:'16px'},small:{margin:'12px'}};
+  doc.root.at = {desktop:{padding:'24px',margin:'32px'},small:{margin:'12px'}};
+  const {B,get} = await open(doc);
+  B.saveCurrent(true);
+  const desktop = B.redesignDiff(B.current()).changes[0].styles.filter(s=>s.breakpoint==='desktop');
+  expect(desktop).toMatchObject([{property:'margin',source:'small',effective:'12px'},
+    {property:'padding',source:'base',effective:'8px'}]);
+  expect(get('.review li').textContent).toContain('desktop · margin: 12px (from small) → 32px');
+  expect(B.buildRequest(B.current(),saved.files)).toContain('desktop padding (base: "8px") → "24px"');
+});
+
+it.each(['Text','Attributes'])('limits the media scope note to actual edits: %s', async kind => {
+  const doc = design();
+  doc.redesign.inspectScope = '@media (min-width: 600px)';
+  if (kind === 'Text') {
+    doc.root.style.color = doc.redesign.baseline.style.color;
+    doc.root.children[0].children[0].text = 'Changed';
+  } else doc.root.attrs = {title:'Orders'};
+  const {B,get} = await open(doc);
+  B.saveCurrent(true);
+  const details = get('.review .details').textContent;
+  if (kind === 'Text') {
+    expect(details).not.toContain('CSS changes');
+    expect(details).toContain('Text changes everywhere.');
+  } else {
+    expect(details).toContain('CSS changes apply only in @media (min-width: 600px).');
+    expect(details).toContain('Attributes change everywhere.');
+  }
+});
+
+it.each(['unreadable sheet','scope','unverified winner','mixed longhands'])(
+  'does not claim absence after an ambiguous scan: %s', async problem => {
+    const doc = design(), meta = doc.redesign, p = meta.provenance.nav;
+    doc.root.style.opacity = '.6';
+    p.computed = {opacity:'1'};
+    p.sources = {};
+    if (problem === 'unreadable sheet') meta.unreadableSheets = 1;
+    if (problem === 'scope') p.scopeUncertainty = 'unreadable stylesheets';
+    if (problem === 'unverified winner') p.sources.opacity = 'no verified winning declaration';
+    if (problem === 'mixed longhands') p.sources.opacity = 'mixed or incomplete longhand sources';
+    const {B} = await open(doc);
+    const message = B.buildRequest(B.current(),saved.files);
+    expect(message).not.toContain('no declaration found');
+    expect(message).toMatch(/→ "\.6" \(source unverified/);
+  });
+
+it.each(['rule','uncertainty'])('keeps hover %s evidence on a paired override', async kind => {
+  const doc = design(), meta = doc.redesign, p = meta.provenance.nav;
+  meta.inspectScope = ':hover';
+  meta.inspectTarget = {id:'nav',selector:'#nav'};
+  meta.rules = [{selector:'#nav:hover',source:'nav.css',line:3}];
+  p.rules = [0];
+  if (kind === 'rule') p.scopeSources = {color:{value:'red',rule:0}};
+  else p.scopeUncertainty = 'unreadable stylesheets';
+  doc.root.at = {tablet:{color:'green'}};
+  const {B} = await open(doc);
+  const override = B.buildRequest(B.current(),saved.files).split('override color from 768px').at(-1);
+  expect(override).toContain(kind === 'rule' ? 'existing :hover rule sets "red": rule "#nav:hover"' :
+    ':hover source uncertain: unreadable stylesheets');
+});
+
+it('expands only shortened entries without confirming the review', async () => {
+  const doc = design(), full = 'Example '.repeat(26).trim();
+  doc.root.style.fontFamily = full;
+  const {B,get,key,socket} = await open(doc);
+  B.saveCurrent(true);
+  const row = get('[data-change=nav]');
+  expect(row.querySelectorAll('[aria-expanded]')).toHaveLength(1);
+  const button = row.querySelector('button');
+  expect(button.getAttribute('aria-expanded')).toBe('false');
+  button.focus();
+  for (const action of [()=>key('Enter'),()=>key(' '),()=>button.click()]) {
+    action();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(button.textContent).toContain(full);
+    button.click();
+    expect(button.textContent).toMatch(/…$/);
+    expect(socket.frames('save')).toHaveLength(0);
+  }
 });
 
 it('marks only proven missing declarations and explains them once across nodes', async () => {
@@ -309,7 +434,7 @@ it('marks only proven missing declarations and explains them once across nodes',
   const request = B.buildRequest(B.current(),saved.files);
   expect(request.match(/no declaration found on this element/g)).toHaveLength(1);
   expect(request.match(/computed at capture\*/g)).toHaveLength(2);
-  expect(request).toContain('(source unmapped: uncertain specificity)');
+  expect(request).toContain('(source unverified: uncertain specificity)');
 });
 
 it('starts at the edited breakpoint and switches both drawings without reflow', async () => {
@@ -321,7 +446,7 @@ it('starts at the edited breakpoint and switches both drawings without reflow', 
   const select = get('.review select');
   expect(select.value).toBe('tablet');
   expect(drawings().map(d=>d.style.width)).toEqual(['768px','768px']);
-  expect(get('.review li').textContent).toContain('Base color: rgb(15, 23, 42) → #345678 · Override color from 768px (Tablet): blue · Override color from 1024px (Desktop): green');
+  expect(get('.review li').textContent).toContain('Base color: rgb(15, 23, 42) → #345678 · Override color from 768px (Tablet): blue · Override color from 1024px (Desktop): blue (from Tablet) → green');
   select.value = 'desktop';
   select.dispatchEvent(new w.Event('change'));
   expect(drawings().map(d=>d.style.width)).toEqual(['1280px','1280px']);
@@ -633,8 +758,8 @@ it('keeps keyframes alone in scope and points to full long values', async () => 
   doc.root.keyframes = {name:'fade',stops:[0,25,50,75,100].map(offset=>({offset:String(offset),style:{opacity:String(offset/100)}}))};
   const {B,get} = await open(doc);
   B.saveCurrent(true);
-  expect.soft(get('.review .details').textContent).toContain('Styles apply only in :hover');
-  expect.soft(get('.review .details').textContent).toContain('Keep the at-rest animation unchanged.');
+  expect.soft(get('.review .details').textContent).toContain('CSS changes apply only in :hover');
+  expect(get('.review .details').textContent).not.toContain('everywhere');
   const msg = B.buildRequest(B.current(),saved.files);
   expect.soft(msg).toContain('Apply keyframe changes only in this scope. Keep the at-rest animation unchanged.');
   expect(msg).toContain('… (full value in JSON)');

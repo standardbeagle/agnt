@@ -19,6 +19,7 @@ style-edit: #button
     rule: remove the color declaration you added for this element
   opacity: 0.5 → 1 (:focus) — revert the earlier change
     rule: unverified (unreadable stylesheets: 1)
+    Restore the previous value where you made the change, or remove the declaration if you added it.
   margin: 12px → 6px (base style) — revert the earlier change
     rule: restore margin: 6px for this element
   padding: 24px (computed) → 32px (:hover)
@@ -38,7 +39,7 @@ style-edit: #button
   width: 20px → 40px (base style)
     rule: .card sets width: 20px
     source: .card in src/styles/cards.scss:40:1, from the stylesheet's source map
-    shared: that rule also styles 3 other elements. Give only this element a separate class or rule.
+    shared: that rule also matches 3 other elements. Give only this element a separate class or rule.
   opacity: 1 → 0.5 (@media (min-width: 1024px) · :hover)
     applies: write it in a :hover rule inside @media (min-width: 1024px) for this element
     rule: .button:hover in /cards.css (inside @media (min-width: 1024px)) sets opacity: 1

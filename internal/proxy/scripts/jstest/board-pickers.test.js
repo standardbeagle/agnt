@@ -122,6 +122,71 @@ async function fixture(css = '', html = '<p>Child</p>') {
   return {w,d,card,B,capture,open};
 }
 
+it.each([
+  ['color','color','red','blue'],
+  ['font-family','fontFamily','serif','monospace'],
+  ['box-shadow','boxShadow','none','0 2px 4px red'],
+  ['text-shadow','textShadow','none','0 1px 2px blue']
+])('edits %s through the picker CSS disclosure in one undo step', async (prop,key,old,value) => {
+  const {B,capture,open} = await fixture();
+  const doc = await capture();
+  doc.root.style[key] = old;
+  const {get,tool,edit,history} = await open(doc);
+  await tool(()=>get('[data-board-tool="'+prop+'"]').click());
+  const css = '[data-board-css] input[aria-label="'+prop+' CSS"]';
+  expect(get('[data-board-css] summary').textContent).toBe('CSS');
+  get('[data-board-css]').open = true;
+  expect(get(css).value).toBe(old);
+  edit(css,'var(--agnt-bad)');
+  expect(get('.toast').textContent).toContain('disallow');
+  expect(B.current().root.style[key]).toBe(old);
+  await history(()=>edit(css,value),node=>{
+    expect(node.style[key]).toBe(value);
+    expect(get('[data-board-css]').open).toBe(true);
+  });
+});
+
+it('scrubs opacity without a unit and rejects numbers outside the range', async () => {
+  const {B,capture,open} = await fixture();
+  const doc = await capture();
+  doc.root.style.opacity = '0.5';
+  const {get,edit,props,history} = await open(doc);
+  const slider = '[aria-label="Adjust opacity"]';
+  expect(get(slider)).toMatchObject({min:'0',max:'1',step:'0.01'});
+  expect(get(slider).closest('label').querySelector('[data-unit-button]')).toBeNull();
+  edit('[aria-label=opacity]','1.5');
+  expect(get('.toast').textContent).toContain('0 to 1');
+  expect(B.current().root.style.opacity).toBe('0.5');
+  await history(()=>{
+    edit(slider,'0.4','input');
+    edit(slider,'0.3','input');
+    edit(slider,'0.3');
+  },node=>expect(node.style.opacity).toBe('0.3'),props);
+});
+
+it.each([[40,20],[0,140]])('puts the track count outside a grid at y=%i', async (top,expected) => {
+  const {w,capture,open} = await fixture('#card{display:grid;grid-template-columns:repeat(auto-fill, minmax(60px,1fr))}');
+  rt.runScript('style-editor-ext-autorepeat');
+  const {root,get,tool} = await open(await capture());
+  const ready = new Promise(resolve=>root.addEventListener('board-tools-ready',resolve,{once:true}));
+  get('[data-board-tools]').open = true;
+  await ready;
+  const card = get('article[data-b]');
+  card.style.gridTemplateColumns = '75px 75px 75px 75px';
+  card.getBoundingClientRect = () => new w.DOMRect(10,20+top,310,140);
+  const computed = w.getComputedStyle.bind(w);
+  w.getComputedStyle = node => node===card ? card.style : computed(node);
+  Object.defineProperties(w.HTMLElement.prototype,{clientWidth:{get:()=>310},clientHeight:{get:()=>220},
+    offsetHeight:{get(){return this.hasAttribute('data-grid-overlay-notice') ? 20 : 0;}}});
+  await tool(()=>get('[data-board-tool=grid-template-columns]').click());
+  const note = get('[data-grid-overlay-notice]');
+  expect(note.textContent).toContain('auto-fill · 4 tracks at this width');
+  expect(note.style.top).toBe(expected+'px');
+  expect(note.closest('[data-grid-overlay]')).toBeNull();
+  get('[data-board-back]').click();
+  expect(note.isConnected).toBe(false);
+});
+
 it('keeps scoped references through the menu, save, reload, diff and AI request', async () => {
   const {w,B,card,capture,open} = await fixture(
     '#card { --ink:#0f172a; --brand:#6d28d9; --unused:#abcdef; color:var(--ink) } p {--brand:#123456}');
