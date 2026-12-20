@@ -448,6 +448,9 @@ func (s *Set) Close() {
 	for _, srv := range s.servers {
 		if srv.srv != nil {
 			srv.srv.Close()
+			// The server knows the listener only once its Serve goroutine has
+			// run. A set closed before that would leave the port open.
+			srv.ln.Close()
 		}
 		srv.faults.Stop()
 	}

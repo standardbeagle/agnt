@@ -64,8 +64,12 @@ func ListenHook(box *Box) (*Hook, error) {
 // own scripts only.
 func (h *Hook) URL() string { return "http://" + h.ln.Addr().String() + "/" + h.token }
 
-// Close stops the endpoint.
-func (h *Hook) Close() { h.srv.Close() }
+// Close stops the endpoint. It closes the listener too: the server knows it
+// only once the Serve goroutine has run.
+func (h *Hook) Close() {
+	h.srv.Close()
+	h.ln.Close()
+}
 
 func (h *Hook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	got := strings.Trim(r.URL.Path, "/")
