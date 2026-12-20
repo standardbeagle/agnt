@@ -114,7 +114,7 @@
       var r = side.rendered = kit.render(view, 'container');
       root.textContent = '';
       root.appendChild(r.style);
-      root.appendChild(el('style', { text:':host{display:flex;flex-direction:column} [data-highlight]{outline:3px solid #4f46e5!important;outline-offset:-2px!important}' }));
+      root.appendChild(el('style', { text:':host{display:' + (kit.blockRoot(tree) ? 'block' : 'flex;flex-direction:column') + '} [data-highlight]{outline:3px solid #4f46e5!important;outline-offset:-2px!important}' }));
       root.appendChild(r.root);
     }
     draw();

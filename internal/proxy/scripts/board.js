@@ -135,6 +135,12 @@
     return scopes;
   }
 
+  // The outer margins of the first and last child leave a captured block on
+  // the page. A flex frame would hold them inside and draw it too tall.
+  function blockRoot(n) {
+    return !!n.staticNode && (!n.style.display || n.style.display === 'block');
+  }
+
   // Only a whole image layer may reference an asset. Never strip url()
   // from arbitrary input before checking the rest of the declaration.
   function imageLayers(value) {
@@ -2585,6 +2591,7 @@
     bps.forEach(function(bp) {
       var r = render(ed.doc, 'container', tree);
       var frame = el('div', { class: 'frame' }, [r.style, r.root]);
+      if (blockRoot(tree)) frame.style.display = 'block';
       if (ed.onPage) {
         // The real width of its place, never scaled.
         frame.agbScale = 1;
@@ -4015,7 +4022,7 @@
     var doc, revision, slug, expected, attachments, finish;
     var done = new Promise(function(resolve) { finish = resolve; });
     var check = board.check = window.__devtool_board_check(board.shadow, {
-      el: el, render: render, walk: walk, label: layerLabel, limits: captureLimits,
+      el: el, render: render, blockRoot: blockRoot, walk: walk, label: layerLabel, limits: captureLimits,
       assets: reviewAssets, kebab: kebab, submit: submit, back: back
     });
     check.done = done;

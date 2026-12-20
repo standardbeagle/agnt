@@ -614,3 +614,14 @@ it('relays a real panel refusal and attachment list through the bridge', async (
   expect(panel.sendMessage).toHaveBeenCalledWith('hello');
   expect(bridge.attachmentList()).toEqual([{id:'a',label:'Sketch'}]);
 });
+
+it.each([['block','block'],['inline','flex'],['flex','flex']])('lets child margins leave a %s root only where the page does', async (display, frame) => {
+  const doc = design();
+  if (display !== 'block') doc.root.style.display = doc.redesign.baseline.style.display = display;
+  const {B,get,drawings} = await open(doc);
+  expect(get('.frame').style.display).toBe(frame === 'block' ? 'block' : '');
+  B.saveCurrent(true);
+  for (const d of drawings()) {
+    expect([...d.shadowRoot.querySelectorAll('style')].some(s => s.textContent.startsWith(':host{display:'+frame))).toBe(true);
+  }
+});

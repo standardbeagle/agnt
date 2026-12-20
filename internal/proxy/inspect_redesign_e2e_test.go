@@ -55,6 +55,9 @@ func TestE2E_Inspect_RedesignSendCheck(t *testing.T) {
 			  await review.ready;
 			  const frames=[...root.querySelectorAll('.review .drawing')];
 			  if (frames.length!==2) return 'Missing drawings';
+			  if (root.querySelector('.review .notes')) return root.querySelector('.review .notes').textContent;
+			  const drawn=frames[0].shadowRoot.querySelector('article').offsetHeight;
+			  if (Math.abs(drawn-__i.page('card').offsetHeight)>1) return 'Before is '+drawn+'px tall';
 			  const scales=[];
 			  for (const [i,frame] of frames.entries()) {
 			    const h=frame.shadowRoot.querySelector('h2'), r=h.getBoundingClientRect();
