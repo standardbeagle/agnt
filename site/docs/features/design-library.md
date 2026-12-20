@@ -75,9 +75,17 @@ finishes, then review `crawl.error` and `gaps`.
 
 State checks are opt-in. Pages load through the guarded, signed-out browser
 and can reach your app. The captured examples then render in a disposable
-browser with no network access. Each component has a fixed budget of checks.
+browser with no network access.
+
+| Before you start | |
+|---|---|
+| Time | One to three seconds a check, plus page loads. A 3-page sample app with 125 checks took 2 min 34 s on a lightly loaded 32-core machine and almost 6 minutes on a busy 12-core one. |
+| Budget | 64 checks a component and 600 a crawl. Every variant's core states run first. |
+| Previews | `no_shots: true` saves no new previews, and a crawl also deletes the stored ones. |
+| Login | Pages load signed out. Add a development-only route with fake data for screens behind a login. |
+
 See [budgets, timeouts and `no_shots`](https://github.com/standardbeagle/agnt/blob/main/docs/mcp-tools.md#budgets-timeouts-and-no_shots)
-for the numbers and for what happens to saved previews.
+for the details.
 
 In **Components → Matrix**, every cell says its result: the text contrast,
 the finding, `Exempt` for an inactive control, or why there is no measurement.
@@ -106,7 +114,7 @@ context. The `contract` field describes the evidence for each claim.
 | `forced_colours` | High | A visible focus difference disappears in emulated forced colors. |
 | `target_size` | Review | An interactive target is smaller than 24 CSS pixels on either axis. Check spacing and inline exceptions. |
 | `disabled_looks_enabled` | Review | The disabled and enabled controls look alike in the measured styles and pixels. |
-| `no_match` | Review | The rule was not tested in its context. Tested examples lack the same ancestor, sibling or container, so the rule was never seen working. It may be dead CSS or a missing example. First decide whether the selector should apply. |
+| `no_match` | Review | The rule was not tested in its context. Tested examples lack the same ancestor, sibling or container, so none of them matched the rule. It may be dead CSS or a missing example. First decide whether the selector should apply. |
 | `rule_no_effect` | Review | Matching a rule produced no measured change across the tested pairs. |
 | `declaration_no_effect` | Review | Removing a declaration produced no measured change. Check descendants and effects outside the preview. |
 | `off_system` | Review | A state introduces a value close to a system token. |
