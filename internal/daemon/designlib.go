@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,18 +56,34 @@ const (
 	designViewportH     = 800
 )
 
-// designCrawlState is one project's crawl, running or last finished.
+// designCrawlState is one project's crawl, running or last finished: a
+// whole crawl, a component crawl, a recheck or a plan. One per project, so
+// one browser run at a time, whichever store it writes.
 type designCrawlState struct {
 	mu        sync.Mutex
 	running   bool
 	cancel    context.CancelFunc
 	proxyID   string
 	startedAt time.Time
+	endedAt   time.Time
 	visited   int
 	failed    int
 	current   string
 	shots     int
 	lastErr   string
+	// What the run is, for progress and the crawl page.
+	runID         string
+	kind          string
+	free          bool // writes the one-component store
+	family, name  string
+	selector      string
+	path          string
+	phase         string
+	pagesTotal    int
+	statesDone    int
+	statesPlanned int
+	result        map[string]any
+	plan          *designlib.CrawlPlan
 }
 
 func (s *designCrawlState) snapshot() map[string]any {
@@ -76,14 +93,96 @@ func (s *designCrawlState) snapshot() map[string]any {
 	if !s.startedAt.IsZero() {
 		out["started_at"] = s.startedAt
 		out["proxy_id"] = s.proxyID
+		out["kind"] = s.kind
+		out["elapsed_seconds"] = int(s.elapsedLocked().Seconds())
+		out["states_done"], out["states_planned"] = s.statesDone, s.statesPlanned
+		if s.family != "" {
+			out["family"], out["name"] = s.family, s.name
+		}
+		if s.pagesTotal > 0 {
+			out["pages_total"] = s.pagesTotal
+		}
+		if s.running && s.phase != "" {
+			out["phase"] = s.phase
+		}
 	}
 	if s.current != "" && s.running {
 		out["current"] = s.current
 	}
 	if s.lastErr != "" {
 		out["error"] = s.lastErr
+	} else if !s.running && s.result != nil {
+		out["result"] = s.result
 	}
 	return out
+}
+
+// snapshotFor is snapshot for a caller on one store: a run on the other
+// store is reported only as running or not, never what it read.
+func (s *designCrawlState) snapshotFor(free bool) map[string]any {
+	s.mu.Lock()
+	other := !s.startedAt.IsZero() && s.free != free
+	running := s.running
+	s.mu.Unlock()
+	if other {
+		return map[string]any{"running": running, "visited": 0, "failed": 0, "shots": 0}
+	}
+	return s.snapshot()
+}
+
+func (s *designCrawlState) elapsedLocked() time.Duration {
+	if s.running || s.endedAt.IsZero() {
+		return time.Since(s.startedAt)
+	}
+	return s.endedAt.Sub(s.startedAt)
+}
+
+func (s *designCrawlState) setPhase(phase string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.phase = phase
+	s.mu.Unlock()
+}
+
+// planStates records how many checks a run plans before any renders.
+func (s *designCrawlState) planStates(planned int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.statesDone, s.statesPlanned = 0, planned
+	s.mu.Unlock()
+}
+
+func (s *designCrawlState) countStates(done, planned int) {
+	s.mu.Lock()
+	s.statesDone, s.statesPlanned = done, planned
+	s.mu.Unlock()
+}
+
+// end records a finished run: errText, or what it published.
+func (s *designCrawlState) end(errText string, result map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running, s.current, s.lastErr, s.endedAt, s.phase = false, "", errText, time.Now(), ""
+	if errText == "" {
+		s.result = result
+	}
+}
+
+// view is the run as the crawl page follows it, nil when there is none for
+// a caller on this store.
+func (s *designCrawlState) view(free bool) *designlib.CrawlProgress {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.startedAt.IsZero() || s.free != free {
+		return nil
+	}
+	return &designlib.CrawlProgress{RunID: s.runID, Running: s.running, Kind: s.kind, Family: s.family, Name: s.name, Phase: s.phase,
+		PagesRead: s.visited, PagesTotal: s.pagesTotal, StatesDone: s.statesDone, StatesPlanned: s.statesPlanned,
+		Elapsed: s.elapsedLocked(), Error: s.lastErr, Selector: s.selector, Path: s.path, Plan: s.plan}
 }
 
 // designStore returns the project's library store, opening it once.
@@ -105,6 +204,32 @@ func (d *Daemon) designCrawl(projectPath string) *designCrawlState {
 	return v.(*designCrawlState)
 }
 
+// freeDesignStore is the project's one-component store (designlib.FreeDir).
+func (d *Daemon) freeDesignStore(projectPath string) (*designlib.Store, error) {
+	key := normalizePath(projectPath) + "\x00component-states"
+	if v, ok := d.designStores.Load(key); ok {
+		return v.(*designlib.Store), nil
+	}
+	st, err := designlib.OpenFree(normalizePath(projectPath))
+	if err != nil {
+		return nil, err
+	}
+	v, _ := d.designStores.LoadOrStore(key, st)
+	return v.(*designlib.Store), nil
+}
+
+// designView chooses, once per call, the store a call works on: the Pro
+// library with component_extract, otherwise the one-component store, which
+// never reads, writes or reveals the library.
+func (d *Daemon) designView(projectPath string) (st *designlib.Store, licensed bool, err error) {
+	if d.designLibAllowed() {
+		st, err = d.designStore(projectPath)
+		return st, true, err
+	}
+	st, err = d.freeDesignStore(projectPath)
+	return st, false, err
+}
+
 // designLibAllowed is the component_extract check.
 func (d *Daemon) designLibAllowed() bool {
 	return d.config.DesignLibrary != nil && d.config.DesignLibrary()
@@ -114,14 +239,66 @@ func (d *Daemon) wholeSiteAllowed() bool {
 	return d.config.WholeSite != nil && d.config.WholeSite()
 }
 
-// mountDesignLibrary installs the project's library page on a proxy.
+// mountDesignLibrary installs the project's library page on a proxy. Each
+// hook chooses the caller's store when it runs, as a DESIGNLIB call does.
 func (d *Daemon) mountDesignLibrary(server *proxy.ProxyServer) {
 	path := server.Path
-	server.SetDesignLibrary(func() (*designlib.Store, error) { return d.designStore(path) }, d.designLibAllowed, filepath.Base(path))
+	server.SetDesignLibrary(&proxy.DesignLibraryHooks{
+		Name:     filepath.Base(path),
+		Open:     func() (*designlib.Store, error) { return d.designStore(path) },
+		OpenFree: func() (*designlib.Store, error) { return d.freeDesignStore(path) },
+		Allowed:  d.designLibAllowed,
+		StoredPlan: func(family, page string) (*designlib.CrawlPlan, error) {
+			q, err := d.pageCrawlQuery(path, family, "", page)
+			if err != nil {
+				return nil, err
+			}
+			cc, err := selectComponent(q.store, q, !q.licensed)
+			if err != nil || cc.family == "" {
+				return nil, err
+			}
+			return storedComponentPlan(q.store, cc)
+		},
+		Start: func(family, selector, page string, plan bool) (string, error) {
+			q, err := d.pageCrawlQuery(path, family, selector, page)
+			if err != nil {
+				return "", err
+			}
+			q.Plan, q.proxy = plan, server
+			run, err := d.beginDesignCrawl(path, q)
+			if err != nil {
+				return "", err
+			}
+			return run.id, nil
+		},
+		Stop: func() error {
+			d.stopDesignCrawl(path, !d.designLibAllowed())
+			return nil
+		},
+		Status: func() *designlib.CrawlProgress { return d.designCrawl(path).view(!d.designLibAllowed()) },
+	})
+}
+
+// pageCrawlQuery is the crawl a library page asks for, on the caller's
+// store. A family wins over a selector.
+func (d *Daemon) pageCrawlQuery(project, family, selector, page string) (designQuery, error) {
+	q := designQuery{Family: family, Selector: selector}
+	if family != "" {
+		q.Selector = ""
+	}
+	if page != "" {
+		q.Start = []string{page}
+	}
+	var err error
+	q.store, q.licensed, err = d.designView(project)
+	return q, err
 }
 
 const designLibGate = "the design library is part of agnt Pro (component_extract). `agnt license status` shows what is installed; `agnt activate <key>` installs a licence"
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
+
+// designLibFreeGate refuses the library and names what is free.
+const designLibFreeGate = designLibGate + ". " + designlib.FreeOption
 
 type designQuery struct {
 	cfg         *config.AgntConfig
@@ -151,6 +328,13 @@ type designQuery struct {
 	Name        string   `json:"name"`
 	Path        string   `json:"path"`
 	Overwrite   bool     `json:"overwrite"`
+	Selector    string   `json:"selector"`
+	Plan        bool     `json:"plan"`
+	// Chosen once per call by designView.
+	store    *designlib.Store
+	licensed bool
+	comp     *componentCrawl
+	proxy    *proxy.ProxyServer // the page's own proxy, for page actions
 }
 
 func (d *Daemon) hubHandleDesignLib(ctx context.Context, conn *hubpkg.Connection, cmd *hubproto.Command) error {
@@ -159,64 +343,46 @@ func (d *Daemon) hubHandleDesignLib(ctx context.Context, conn *hubpkg.Connection
 
 func (d *Daemon) designLibActions() map[string]handlerFn {
 	type call = func(conn *hubpkg.Connection, project string, q designQuery) (any, error)
-	on := func(f call) handlerFn {
-		return noCtx(func(conn *hubpkg.Connection, cmd *hubproto.Command) error { return d.designLibCall(conn, cmd, f) })
+	// free marks the actions a caller without the library may make; they
+	// work on the one-component store.
+	on := func(free bool, f call) handlerFn {
+		return noCtx(func(conn *hubpkg.Connection, cmd *hubproto.Command) error { return d.designLibCall(conn, cmd, free, f) })
 	}
 	return map[string]handlerFn{
-		"STATUS": on(func(_ *hubpkg.Connection, project string, _ designQuery) (any, error) {
-			st, err := d.designStore(project)
-			if err != nil {
-				return nil, err
-			}
-			sum := st.Summary()
-			out := map[string]any{"crawl": d.designCrawl(project).snapshot(), "pages": sum.Pages,
+		"STATUS": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
+			sum := q.store.Summary()
+			out := map[string]any{"crawl": d.designCrawl(project).snapshotFor(!q.licensed), "pages": sum.Pages,
 				"page_inventory_complete": sum.Complete, "gaps": sum.Gaps,
 				"colors": len(sum.Colors), "text_styles": len(sum.TextStyles), "components": len(sum.Components),
-				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project)}
+				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project),
+				"refreshed": refreshedList(q.store.StateGraph(), sum)}
 			if msg := sum.Crawl.StateMessage(); msg != "" {
 				out["states_message"] = msg
 			}
+			if !q.licensed {
+				out["holds"] = "one component"
+			}
 			return out, nil
 		}),
-		"CRAWL": on(d.startDesignCrawl),
-		"RECHECK": on(func(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
+		"CRAWL": on(true, d.startDesignCrawl),
+		"RECHECK": on(true, func(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
 			if (q.Finding == nil) == (q.Family == "") {
 				return nil, errors.New("recheck requires either finding IDs or a family")
 			}
 			q.recheck = true
 			return d.startDesignCrawl(conn, project, q)
 		}),
-		"STOP": on(func(_ *hubpkg.Connection, project string, _ designQuery) (any, error) {
-			c := d.designCrawl(project)
-			c.mu.Lock()
-			running, cancel := c.running, c.cancel
-			c.mu.Unlock()
-			if !running {
-				return map[string]any{"stopped": false, "reason": "no crawl is running"}, nil
-			}
-			cancel()
-			return map[string]any{"stopped": true}, nil
+		"STOP": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
+			return d.stopDesignCrawl(project, !q.licensed), nil
 		}),
-		"STATES": on(func(_ *hubpkg.Connection, project string, query designQuery) (any, error) {
-			store, err := d.designStore(project)
-			if err != nil {
-				return nil, err
-			}
-			return designStates(store, query)
+		"STATES": on(true, func(_ *hubpkg.Connection, project string, query designQuery) (any, error) {
+			return designStates(query.store, query)
 		}),
-		"SUMMARY": on(func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
-			st, err := d.designStore(project)
-			if err != nil {
-				return nil, err
-			}
-			return designSection(st.Summary(), q.Section, q.Limit, q.Offset, q.Name)
+		"SUMMARY": on(false, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
+			return designSection(q.store.Summary(), q.Section, q.Limit, q.Offset, q.Name)
 		}),
-		"EXPORT": on(func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
-			st, err := d.designStore(project)
-			if err != nil {
-				return nil, err
-			}
-			sum := st.Summary()
+		"EXPORT": on(false, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
+			sum := q.store.Summary()
 			if sum.Pages == 0 {
 				return nil, errors.New("the library is empty: crawl first (action crawl)")
 			}
@@ -235,7 +401,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			return map[string]any{"path": target, "bytes": len(content), "pages": sum.Pages, "off_system": len(sum.Outliers),
 				"page_inventory_complete": sum.Complete, "gaps": sum.Gaps}, nil
 		}),
-		"CLEAR": on(func(_ *hubpkg.Connection, project string, _ designQuery) (any, error) {
+		"CLEAR": on(false, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
 			c := d.designCrawl(project)
 			c.mu.Lock()
 			running := c.running
@@ -243,11 +409,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			if running {
 				return nil, errors.New("a crawl is running; stop it first")
 			}
-			st, err := d.designStore(project)
-			if err != nil {
-				return nil, err
-			}
-			if err := st.Clear(); err != nil {
+			if err := q.store.Clear(); err != nil {
 				return nil, err
 			}
 			return map[string]any{"cleared": true}, nil
@@ -292,7 +454,7 @@ func exportPath(project, p string) (string, error) {
 	return target, nil
 }
 
-func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, f func(*hubpkg.Connection, string, designQuery) (any, error)) error {
+func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, free bool, f func(*hubpkg.Connection, string, designQuery) (any, error)) error {
 	filter, err := unmarshalCommand[protocol.DirectoryFilter](cmd)
 	var q designQuery
 	if err == nil {
@@ -309,8 +471,12 @@ func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, f
 	if err != nil {
 		return d.writeScopeErr(conn, err, "session_code")
 	}
-	if !d.designLibAllowed() {
-		return conn.WriteErr(hubproto.ErrInvalidArgs, designLibGate)
+	q.store, q.licensed, err = d.designView(project)
+	if err != nil {
+		return conn.WriteErr(hubproto.ErrInternal, err.Error())
+	}
+	if !q.licensed && !free {
+		return conn.WriteErr(hubproto.ErrInvalidArgs, designLibFreeGate)
 	}
 	v, err := f(conn, project, q)
 	if err != nil {
@@ -510,48 +676,124 @@ func (d *Daemon) designBudget(ctx context.Context, project string, q *designQuer
 
 // startDesignCrawl starts a crawl in the background and returns at once.
 func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q designQuery) (any, error) {
-	if !d.wholeSiteAllowed() {
-		return nil, errors.New(designCrawlGate)
-	}
-	var px *proxy.ProxyServer
-	if q.ProxyID != "" {
+	if q.ProxyID != "" && q.proxy == nil {
 		p, err := getSessionScoped(d, conn, q.ProxyID, d.proxym.GetWithPathFilter)
 		if err != nil {
 			return nil, fmt.Errorf("proxy %q: %v", q.ProxyID, err)
 		}
-		px = p
-	} else {
-		list := d.proxym.ListScoped(scope.Project(project))
-		switch len(list) {
-		case 0:
-			return nil, errors.New("no proxy is running for this project: start the dev server and a proxy (proxy start), then crawl through it")
-		case 1:
-			px = list[0]
-		default:
-			var ids []string
-			for _, p := range list {
-				ids = append(ids, p.ID)
-			}
-			sort.Strings(ids)
-			return nil, fmt.Errorf("this project has %d proxies; name one with proxy_id: %s", len(ids), strings.Join(ids, ", "))
+		q.proxy = p
+	}
+	run, err := d.beginDesignCrawl(project, q)
+	if err != nil {
+		return nil, err
+	}
+	return run.wire(), nil
+}
+
+// designRun is a crawl begun, or a plan answered from stored readings.
+type designRun struct {
+	id, proxyID, view string
+	start             []string
+	budget            crawl.Budget
+	plan              *designlib.CrawlPlan
+	instant           bool // the plan needed no browser
+	free              bool
+}
+
+func (r *designRun) wire() map[string]any {
+	if r.instant {
+		return planWire(*r.plan)
+	}
+	out := map[string]any{"started": true, "run_id": r.id, "proxy_id": r.proxyID, "start": r.start,
+		"budget": map[string]any{"max_pages": r.budget.MaxPages, "max_depth": r.budget.MaxDepth, "timeout_seconds": int(r.budget.Timeout.Seconds())},
+		"view":   r.view}
+	if r.plan != nil {
+		out["plan"] = planWire(*r.plan)
+	}
+	if r.free {
+		out["holds"] = "one component"
+	}
+	return out
+}
+
+// crawlProxy is the proxy a crawl goes through: the one named, or the
+// project's only one.
+func (d *Daemon) crawlProxy(project string, named *proxy.ProxyServer) (*proxy.ProxyServer, error) {
+	if named != nil {
+		return named, nil
+	}
+	list := d.proxym.ListScoped(scope.Project(project))
+	switch len(list) {
+	case 0:
+		return nil, errors.New("no proxy is running for this project: start the dev server and a proxy (proxy start), then crawl through it")
+	case 1:
+		return list[0], nil
+	}
+	var ids []string
+	for _, p := range list {
+		ids = append(ids, p.ID)
+	}
+	sort.Strings(ids)
+	return nil, fmt.Errorf("this project has %d proxies; name one with proxy_id: %s", len(ids), strings.Join(ids, ", "))
+}
+
+// beginDesignCrawl checks a crawl request against the licence and the
+// store chosen for this call, then starts it. A whole crawl needs the
+// library and whole_site; one component needs neither.
+func (d *Daemon) beginDesignCrawl(project string, q designQuery) (*designRun, error) {
+	component := !q.recheck && (q.Family != "" || q.Selector != "")
+	if q.Plan && !component {
+		return nil, errors.New("plan applies to a crawl of one component: pass family or selector")
+	}
+	if !component && !q.recheck {
+		if !q.licensed {
+			return nil, errors.New(designLibFreeGate)
 		}
+		if !d.wholeSiteAllowed() {
+			return nil, errors.New(designCrawlGate)
+		}
+	}
+	st := q.store
+	run := &designRun{free: !q.licensed}
+	kind := "app"
+	var err error
+	if component {
+		kind = "component"
+		if q.comp, err = selectComponent(st, q, !q.licensed); err != nil {
+			return nil, err
+		}
+		if q.comp.family != "" {
+			run.plan, _ = storedComponentPlan(st, q.comp)
+		}
+		if q.Plan {
+			if run.plan != nil {
+				run.instant = true
+				return run, nil
+			}
+			kind = "plan"
+		}
+		q.States = new(true)
+	}
+	px, err := d.crawlProxy(project, q.proxy)
+	if err != nil {
+		return nil, err
 	}
 	base := strings.TrimRight(px.URL(), "/")
 	targetOrigin := crawlOrigin(px.TargetURL.String())
 	if base == "" {
 		return nil, fmt.Errorf("proxy %s is not listening", px.ID)
 	}
-	st, err := d.designStore(project)
-	if err != nil {
-		return nil, err
-	}
 	start := q.Start
 	if q.recheck {
+		kind = "recheck"
 		q.check, err = selectRecheck(st, q)
 		if err != nil {
 			return nil, err
 		}
 		start = q.check.paths
+	}
+	if q.comp != nil {
+		start = q.comp.paths
 	}
 	if len(start) == 0 {
 		start = []string{"/"}
@@ -575,26 +817,49 @@ func (d *Daemon) startDesignCrawl(conn *hubpkg.Connection, project string, q des
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
 	// Reset field by field: assigning the struct would overwrite the held mutex.
-	c.running, c.cancel, c.proxyID, c.startedAt = true, cancel, px.ID, time.Now()
+	c.running, c.cancel, c.proxyID, c.startedAt, c.endedAt = true, cancel, px.ID, time.Now(), time.Time{}
 	c.visited, c.failed, c.current, c.shots, c.lastErr = 0, 0, "", 0, ""
+	c.runID, c.kind, c.free, c.phase = rand.Text()[:12], kind, !q.licensed, "reading pages"
+	c.family, c.name, c.selector, c.path, c.pagesTotal = "", "", q.Selector, "", 0
+	c.statesDone, c.statesPlanned, c.result, c.plan = 0, 0, nil, nil
+	if q.comp != nil || q.check != nil {
+		c.pagesTotal = len(start)
+	}
+	if q.comp != nil {
+		c.family, c.name = q.comp.family, q.comp.name
+		if len(q.Start) == 1 {
+			c.path = q.Start[0]
+		}
+	}
+	run.id = c.runID
 	c.mu.Unlock()
 
-	run := func() {
+	work := func() {
 		defer cancel()
 		// The design-library link walk is guarded and has no verified receipt.
 		d.runDesignCrawl(ctx, c, st, nil, project, base, targetOrigin, start, budget, q)
 	}
-	if !d.goTracked(run) {
+	if !d.goTracked(work) {
 		cancel()
-		c.mu.Lock()
-		c.running = false
-		c.lastErr = "the daemon is shutting down"
-		c.mu.Unlock()
+		c.end("the daemon is shutting down", nil)
 		return nil, errors.New("the daemon is shutting down")
 	}
-	return map[string]any{"started": true, "proxy_id": px.ID, "start": start,
-		"budget": map[string]any{"max_pages": budget.MaxPages, "max_depth": budget.MaxDepth, "timeout_seconds": int(budget.Timeout.Seconds())},
-		"view":   base + designlib.ViewPath}, nil
+	run.proxyID, run.start, run.budget, run.view = px.ID, start, budget, base+designlib.ViewPath
+	return run, nil
+}
+
+// stopDesignCrawl stops the project's running crawl when it writes the
+// caller's store.
+func (d *Daemon) stopDesignCrawl(project string, free bool) map[string]any {
+	c := d.designCrawl(project)
+	c.mu.Lock()
+	running, cancel := c.running && c.free == free, c.cancel
+	c.mu.Unlock()
+	if !running {
+		return map[string]any{"stopped": false, "reason": "no crawl is running"}
+	}
+	cancel()
+	return map[string]any{"stopped": true}
 }
 
 // crawlMouseBlinkSettings makes headless Chrome report a fine pointer that can
@@ -649,18 +914,21 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	shots := !q.NoShots
 	statesReason := "crawl failed"
 	started := time.Now()
-	if q.check == nil {
+	if q.check == nil && q.comp == nil {
 		st.BeginCrawl(start, !shots)
 	}
 	var v *designVisitor
 	var guard *crawlGuard
 	finish := func(res crawl.Result, errText string) {
-		if q.check != nil {
-			c.mu.Lock()
-			c.running, c.current, c.lastErr = false, "", errText
-			c.mu.Unlock()
+		if q.check != nil || q.comp != nil {
+			var result map[string]any
+			if q.comp != nil {
+				result = q.comp.result
+			}
+			c.end(errText, result)
 			return
 		}
+		c.setPhase("finishing")
 		rec := designlib.Crawl{TimeoutSeconds: int(budget.Timeout / time.Second), StatesRendered: statesReason == "", StatesSkipped: statesReason, StartedAt: started, EndedAt: time.Now(), Stopped: res.Stopped, Skipped: res.Skipped,
 			Unvisited: res.Unvisited, UnvisitedCount: res.UnvisitedCount, Start: start, UnsafeSkipped: res.Unsafe}
 		if guard != nil && guard.assets != nil {
@@ -701,9 +969,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		if err := st.Save(); err != nil && errText == "" {
 			errText = "saving the library: " + err.Error()
 		}
-		c.mu.Lock()
-		c.running, c.current, c.lastErr = false, "", errText
-		c.mu.Unlock()
+		c.end(errText, appResult(st, rec))
 	}
 	profile, err := os.MkdirTemp("", "agnt-crawl-*")
 	if err != nil {
@@ -713,8 +979,8 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 	defer os.RemoveAll(profile)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	v = &designVisitor{base: base, project: project, store: st, shots: shots, state: c, workers: q.workers}
-	if q.check != nil {
+	v = &designVisitor{base: base, project: project, store: st, shots: shots, state: c, workers: q.workers, progress: c.countStates}
+	if q.check != nil || q.comp != nil {
 		// Re-extract only the requested routes. Never publish the temporary
 		// inventory over the last page crawl, even on cancellation.
 		v.store, err = designlib.Open(profile)
@@ -722,7 +988,12 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 			finish(crawl.Result{}, err.Error())
 			return
 		}
-		v.recheck, v.shots = true, false
+		v.recheck, v.shots = q.check != nil, false
+		if q.comp != nil {
+			// The component's own screenshots are taken into the temporary
+			// store and move to the real one only with its states.
+			v.shots, v.component = shots, q.comp
+		}
 		q.States = new(true)
 	}
 	// The walk's own deadline ends when crawl.Run returns. Keep the same
@@ -769,6 +1040,14 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		finish(crawl.Result{}, "")
 		return
 	}
+	if q.comp != nil {
+		if err := q.comp.run(ctx, v, guard, st, shots); err != nil {
+			finish(crawl.Result{}, componentError(ctx, err, budget))
+			return
+		}
+		finish(crawl.Result{}, "")
+		return
+	}
 	res := crawl.Run(ctx, start, budget, v, func(vis crawl.Visit) {
 		c.mu.Lock()
 		if vis.Error == "" {
@@ -790,6 +1069,7 @@ func (d *Daemon) runDesignCrawl(ctx context.Context, c *designCrawlState, st *de
 		statesReason = "no CSS state observations"
 	default:
 		statesReason = "render interrupted"
+		c.setPhase("rendering states")
 		if err := v.renderStates(ctx, guard); err != nil && ctx.Err() == nil {
 			statesReason = "render failed"
 			finish(res, "rendering CSS states: "+err.Error())
@@ -821,6 +1101,8 @@ func (c *designCrawlState) visitedCount() int {
 // it with design-lib.js, and screenshots its new component variants.
 type designVisitor struct {
 	recheck          bool
+	component        *componentCrawl // a crawl of one component, or nil
+	publish          func(context.Context, *designlib.StateGraph) error
 	sess             *chromedp.AutomationSession
 	base             string
 	project          string            // root for resolving source map names
@@ -969,6 +1251,11 @@ func (v *designVisitor) Visit(ctx context.Context, path string) ([]string, error
 	states := v.extractStates(navCtx, obs, headers)
 	v.store.AddWithStates(obs, time.Now(), states)
 	v.extracted = v.extracted || (states != nil && states.Failure == "")
+	if v.component != nil {
+		if err := v.component.afterRead(navCtx, obs); err != nil {
+			return nil, err
+		}
+	}
 	if v.shots {
 		v.shoot(navCtx, obs)
 	}
@@ -1129,6 +1416,10 @@ func (v *designVisitor) blockedNav(u string) {
 // used first, within the per-page and per-crawl budgets.
 func (v *designVisitor) shoot(ctx context.Context, obs designlib.PageObs) {
 	comps := append([]designlib.PageComponent(nil), obs.Components...)
+	if v.component != nil {
+		// A component crawl shoots its own family only.
+		comps = slices.DeleteFunc(comps, func(c designlib.PageComponent) bool { return c.Family != v.component.family })
+	}
 	sort.SliceStable(comps, func(i, j int) bool { return comps[i].N > comps[j].N })
 	n := 0
 	for i, c := range comps {

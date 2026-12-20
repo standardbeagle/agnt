@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 )
@@ -213,6 +214,24 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	}
 	if family != "" {
 		result["exclusive_suggestions"] = append([]string{}, families[family].ExclusiveSuggestions(states.Exclusive)...)
+		if graph.Skipped[family] != nil {
+			at, single := graph.FamilyAge(family, summary.Crawl)
+			if !at.IsZero() {
+				result["rendered_at"], result["rendered_by"] = at.UTC().Format(time.RFC3339), "full crawl"
+			}
+			if single {
+				result["rendered_by"] = "component crawl"
+				others := graph.RenderedAt
+				if others.IsZero() && summary.Crawl != nil {
+					others = summary.Crawl.EndedAt
+				}
+				if !others.IsZero() {
+					result["others_rendered_at"] = others.UTC().Format(time.RFC3339)
+				}
+			}
+		}
+	} else {
+		result["refreshed"] = refreshedList(graph, summary)
 	}
 
 	// Said once: the setting is the same for every finding without a map.
@@ -223,8 +242,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	// Storage retains family-local offsets for compact validation. All public
 	// references use the same addresses as Matrix, even across pages.
 	type findingRow struct {
-		Title       string `json:"title"`
-		Recheckable bool   `json:"recheckable"`
+		Title          string `json:"title"`
+		Recheckable    bool   `json:"recheckable"`
+		NeedsFullCrawl string `json:"needs_full_crawl,omitempty"`
 		designlib.Finding
 		Measurement string                   `json:"measurement,omitempty"`
 		Family      string                   `json:"family"`
@@ -306,7 +326,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			}
 			f.Source = designlib.SourcePath(f.Source)
 			if (query.Kind == "" || f.Kind == query.Kind) && (query.Severity == "" || f.Severity == query.Severity) {
-				findings = append(findings, findingRow{Title: f.Title(), Recheckable: f.Recheckable(), Finding: f, Measurement: f.MeasurementLine(rows), Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
+				findings = append(findings, findingRow{Title: f.Title(), Recheckable: f.Recheckable(), NeedsFullCrawl: graph.NeedsFullCrawl(id, f), Finding: f, Measurement: f.MeasurementLine(rows), Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
 				row := &findings[len(findings)-1]
 				row.Pairs = f.Pairs(rows)
 				if !full {
@@ -430,6 +450,9 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 		rows := []map[string]any{}
 		for _, f := range findings[start:end] {
 			row := map[string]any{"id": f.ID, "title": f.Title, "recheckable": f.Recheckable, "family": f.Family, "family_name": f.FamilyName, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
+			if f.NeedsFullCrawl != "" {
+				row["needs_full_crawl"] = f.NeedsFullCrawl
+			}
 			if f.BaseMeasured != "" {
 				row["base_measured"] = f.BaseMeasured
 			}

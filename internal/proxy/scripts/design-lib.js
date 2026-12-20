@@ -891,9 +891,33 @@
     return { x: x, y: y, w: w, h: h, clipped: w < r.width - 1 || h < r.height - 1 };
   }
 
+  // familyAt answers the family fingerprint of the recorded component that
+  // holds the element sel names: the element itself or its closest ancestor
+  // that reads as a component of one of the known families (extract()'s for
+  // this page), fingerprinted as extract() does. null when none does.
+  function familyAt(sel, known) {
+    var pd = pageDom();
+    var el = sel ? pd.query(sel) : null;
+    if (!el) return null;
+    var win = pd.win();
+    var vw = win.innerWidth || 1280, vh = win.innerHeight || 800;
+    var want = {};
+    (known || []).forEach(function(f) { want[f] = true; });
+    for (; el && el.nodeType === 1; el = el.parentElement) {
+      var cs;
+      try { cs = pd.computed(el); } catch (e) { continue; }
+      var kind = kindOf(el, cs, el.getBoundingClientRect(), vw, vh, {});
+      if (!kind) continue;
+      var fam = fnv(kind + '|' + structure(el, kind, cs));
+      if (want[fam]) return fam;
+    }
+    return null;
+  }
+
   window.__devtool_designlib = {
     version: 1,
     extract: extract,
+    familyAt: familyAt,
     styleFor: styleFor,
     settle: settle,
     settleAndExtract: settleAndExtract,

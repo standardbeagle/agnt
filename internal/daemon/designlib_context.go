@@ -155,5 +155,5 @@ func contextNext(v designlib.Variant, rule, relation, selector string) string {
 	if rule != "" {
 		subject = rule
 	}
-	return "Is " + subject + " meant to apply? If so, render " + indefinite(role) + " " + location + " in a test page or story and crawl again. If not, correct or remove the selector."
+	return "Is " + subject + " meant to apply? If so, render " + indefinite(role) + " " + location + " in a test page or story, then crawl this component again with that page as `start`. If not, correct or remove the selector."
 }

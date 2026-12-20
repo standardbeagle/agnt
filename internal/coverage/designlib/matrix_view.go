@@ -24,6 +24,7 @@ const matrixHTML = `
 {{if .Selector}}<code>{{.Selector}}{{if .Declaration}} { {{.Declaration}} }{{end}}</code> {{template "where" .Where}}{{end}}
 {{if and .Measurement (ne .Kind "no_match")}}<p class="mx-measure">{{.Measurement}}</p>{{end}}
 <p>{{with .Description}}{{.}} {{end}}<b>{{.Next}}</b></p>
+{{with .NeedsFullCrawl}}<p class="mx-needs-full">{{.}}</p>{{end}}
 {{if .Affected.Count}}<p class="dim">{{.Affected}}{{with .Untested}}{{if .Count}} · Not tested on {{.}}{{end}}{{end}}</p>{{end}}
 <div class="mx-actions">{{if .Primary.Href}}<a href="{{.Primary.Href}}" title="{{.Primary.Label}}">View evidence</a>{{end}}
 <details><summary>How we checked</summary><p>Finding <code>{{.ID}}</code></p>{{template "finding" .}}<p>{{.Contract}}</p></details></div></div>
@@ -78,7 +79,7 @@ const matrixHTML = `
 <header><div class="mx-title"><a href="./#component-{{.Family}}">← Components</a><h1>{{.Name}}</h1><details class="mx-switch"><summary>Switch component</summary><div>{{range .Components}}<a href="?matrix={{.Family}}#matrix">{{.Name}}</a>{{end}}</div></details></div>
 <nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Transitions</a></nav></header>
 <div class="mx-report">
-{{if or .Plan.Core .Coverage.Planned .Findings}}<p class="mx-summary">{{if .Plan.Core}}{{.Plan.Core}} · {{end}}{{if .Findings}}<a href="#findings">{{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</a>{{else}}No findings{{end}}</p>{{end}}
+{{if .RenderedAt}}<p class="mx-age">{{.Name}} rendered {{.RenderedAt}} by {{.RenderedBy}}{{with .RefreshedPages}} ({{.}}){{end}}.{{with .OthersAt}} Other components: {{.}}.{{end}} <a href="{{.CrawlURL}}">Crawl this component</a></p>{{else if .CrawlURL}}<p class="mx-age"><a href="{{.CrawlURL}}">Crawl this component</a></p>{{end}}{{if or .Plan.Core .Coverage.Planned .Findings}}<p class="mx-summary">{{if .Plan.Core}}{{.Plan.Core}} · {{end}}{{if .Findings}}<a href="#findings">{{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</a>{{else}}No findings{{end}}</p>{{end}}
 <div class="mx-subline">{{if .Plan.Core}}{{template "rendered" .}}{{end}}{{if .Findings}}<span class="dim mx-total">{{.High}} high · {{.Review}} review</span>{{end}}{{if .Coverage.Impure}}<span class="dim">{{.Coverage.Impure}} with interference</span>{{end}}{{if .NotRendered}}<span class="dim">{{.NotRendered}} not rendered</span>{{end}}
 <details class="mx-accounting"><summary>{{if .Plan.Disclosure}}{{.Plan.Disclosure}}{{else}}How we counted{{end}}</summary>
 {{if .Plan.Core}}{{template "counts" .Plan}}{{else}}<p class="mx-budget-why">State rendering uses a fixed budget of {{budget}} checks per component ({{crawlBudget}} per crawl), so core checks on real variants run first.</p>{{end}}
@@ -215,6 +216,8 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 #matrix summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:24px}
 .mx-report{background:var(--soft);margin:10px 0 6px;padding:12px 16px;border-radius:10px}
+#matrix .mx-age{font-size:13px;color:var(--muted);margin:0 0 6px}
+#matrix .mx-needs-full{font-size:13px;border-left:3px solid var(--line);padding-left:8px}
 #matrix .mx-report a{text-decoration-thickness:1px;text-underline-offset:3px}
 
 #matrix .mx-summary{font-size:18px;font-weight:650;margin:0 0 4px}

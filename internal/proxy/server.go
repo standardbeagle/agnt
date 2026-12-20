@@ -244,7 +244,7 @@ type ProxyServer struct {
 
 	// designLib is the project's design library page (design_library.go),
 	// mounted by the daemon. nil: not mounted.
-	designLib atomic.Pointer[designLibSource]
+	designLib atomic.Pointer[DesignLibraryHooks]
 
 	// secretSink receives secret values submitted from the browser's
 	// secret-entry field (ws_handler "secret_submit"). The daemon wires it to

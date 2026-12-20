@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -235,6 +236,11 @@ type StateGraph struct {
 	// SourceMapHint names the build setting that adds CSS source maps,
 	// found during the crawl. Show it through SourceHint.
 	SourceMapHint string `json:"source_map_hint,omitempty"`
+	// RenderedAt is when the whole crawl that started this graph published
+	// it: the age of every family not in Refreshed.
+	RenderedAt time.Time `json:"rendered_at,omitzero"`
+	// Refreshed holds the families a component crawl rendered since.
+	Refreshed map[string]Refresh `json:"refreshed,omitempty"`
 }
 
 func NewStateGraph() *StateGraph {
@@ -509,6 +515,9 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 		return bad
 	}
 	if r := g.Recheck; r != nil && !r.valid() {
+		return bad
+	}
+	if !g.validRefreshed() {
 		return bad
 	}
 	check := NewStateGraph()

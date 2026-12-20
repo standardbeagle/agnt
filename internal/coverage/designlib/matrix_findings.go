@@ -64,6 +64,7 @@ type matrixFinding struct {
 	Primary                      matrixLink
 	BaseCell, StateCell          matrixCell
 	Subject                      string
+	NeedsFullCrawl               string
 }
 
 func shotURL(record Evidence) string {

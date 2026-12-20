@@ -408,4 +408,19 @@ describe('design-lib extract', () => {
     await win.__devtool_designlib.extract({ ignoreLayout: true, openMenus: true });
     expect(submitted).toBe(0);
   });
+
+  it('familyAt names the recorded family that holds an element, as extract fingerprints it', () => {
+    const win = boot();
+    win.document.querySelector('main').insertAdjacentHTML('beforeend', '<button id="ib" class="btn btn-primary"><span class="ic">+</span>Add</button>');
+    const obs = win.__devtool_designlib.extract({ ignoreLayout: true });
+    const families = obs.components.map((c) => c.family);
+    const primary = obs.components.find((c) => c.sel && win.document.querySelector(c.sel) === win.document.querySelector('main > div.card button'));
+    const iconed = obs.components.find((c) => c.sel && win.document.querySelector(c.sel) === win.document.getElementById('ib'));
+    expect(win.__devtool_designlib.familyAt('main > div.card button', families)).toBe(primary.family);
+    expect(win.__devtool_designlib.familyAt('#ib .ic', families)).toBe(iconed.family); // the closest component ancestor
+    expect(iconed.family).not.toBe(primary.family);
+    expect(win.__devtool_designlib.familyAt('h1', families)).toBeNull();
+    expect(win.__devtool_designlib.familyAt('main > div.card button', [])).toBeNull();
+    expect(win.__devtool_designlib.familyAt('#nothing-here', families)).toBeNull();
+  });
 });

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -33,6 +34,12 @@ const (
 // Dir is the library's directory under a project.
 func Dir(projectDir string) string { return filepath.Join(projectDir, ".agnt", "design-library") }
 
+// FreeDir holds the one component a crawl without the Pro library keeps. It
+// is a separate store so the free path never reads or writes the library.
+func FreeDir(projectDir string) string {
+	return filepath.Join(projectDir, ".agnt", "component-states")
+}
+
 // Page is one route's latest observation.
 type Page struct {
 	Route     string    `json:"route"`
@@ -43,6 +50,9 @@ type Page struct {
 	Gen    int         `json:"gen"`
 	Obs    PageObs     `json:"obs"`
 	States *StatesPage `json:"states,omitempty"`
+	// Only names the family a component crawl read this route for: the
+	// route holds that family's components alone until a whole crawl.
+	Only string `json:"only,omitempty"`
 }
 
 // AssetFetch records one cross-origin static request without userinfo, query or fragment.
@@ -134,8 +144,13 @@ type Store struct {
 }
 
 // Open loads the project's library, or starts an empty one.
-func Open(projectDir string) (*Store, error) {
-	s := &Store{dir: Dir(projectDir), data: file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}}
+func Open(projectDir string) (*Store, error) { return openDir(Dir(projectDir)) }
+
+// OpenFree loads the project's one-component store (FreeDir).
+func OpenFree(projectDir string) (*Store, error) { return openDir(FreeDir(projectDir)) }
+
+func openDir(dir string) (*Store, error) {
+	s := &Store{dir: dir, data: file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}}
 	src, err := os.Open(filepath.Join(s.dir, "library.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
@@ -171,7 +186,7 @@ func Open(projectDir string) (*Store, error) {
 		if p != nil && p.Gen > f.Gen {
 			p.Gen = f.Gen
 		}
-		if p == nil || p.Obs.Validate() != nil {
+		if p == nil || p.Obs.Validate() != nil || p.Only != "" && !fpRe.MatchString(p.Only) {
 			delete(f.Pages, k)
 		}
 	}
@@ -595,10 +610,13 @@ func (s *Store) Summary() *Summary {
 	}
 	rev := s.rev
 	gen := s.data.Gen
-	stale := 0
+	stale, only := 0, 0
 	for _, p := range s.data.Pages {
 		if gen > 0 && p.Gen < gen {
 			stale++
+		}
+		if p.Only != "" {
+			only++
 		}
 	}
 	pages := make([]Page, 0, len(s.data.Pages))
@@ -635,6 +653,10 @@ func (s *Store) Summary() *Summary {
 	}
 	sum.Crawl = crawl
 	sum.addLibraryGaps(crawl, evicted, evictedRoutes, stale)
+	if only > 0 {
+		sum.Gaps = append(sum.Gaps, fmt.Sprintf("%d %s read for one component only; a full crawl reads %s for the rest", only, plural(only, "page was", "pages were"), plural(only, "it", "them")))
+		sum.Complete = false
+	}
 
 	s.mu.Lock()
 	if s.rev == rev {
@@ -686,6 +708,9 @@ func (s *Store) SetStateGraphContext(ctx context.Context, g *StateGraph) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if g != nil {
+		if g.RenderedAt.IsZero() {
+			g.RenderedAt = time.Now().UTC().Round(0) // as it reads back from disk
+		}
 		if err := g.validate(s.data.Shots); err != nil {
 			return err
 		}
@@ -709,10 +734,20 @@ func (s *Store) StateGraph() *StateGraph {
 // RenderInputs excludes stale routes and failed observations. A retained
 // on-disk example is never authority to navigate on a later crawl.
 func (s *Store) RenderInputs() (StatesSummary, []Component) {
+	return s.renderInputs(func(p *Page) bool { return p.Gen == s.data.Gen })
+}
+
+// RenderInputsFor is RenderInputs over the stored readings of routes,
+// whatever crawl read them: a plan from the last crawl, never a navigation.
+func (s *Store) RenderInputsFor(routes []string) (StatesSummary, []Component) {
+	return s.renderInputs(func(p *Page) bool { return slices.Contains(routes, p.Route) })
+}
+
+func (s *Store) renderInputs(keep func(*Page) bool) (StatesSummary, []Component) {
 	s.mu.Lock()
 	current := Store{data: file{Pages: map[string]*Page{}, Exclusive: s.data.Exclusive}}
 	for route, p := range s.data.Pages {
-		if p.Gen == s.data.Gen && p.States != nil && p.States.Failure == "" {
+		if keep(p) && p.States != nil && p.States.Failure == "" {
 			current.data.Pages[route] = p
 		}
 	}

@@ -86,6 +86,7 @@ func (r *stateRenderer) keepStyle() func(string) (string, bool) {
 func (v *designVisitor) renderStates(ctx context.Context, guard *crawlGuard) error {
 	states, components := v.store.RenderInputs()
 	planner, remaining := reserveStates(renderSummary{states, components}, nil)
+	v.state.planStates(plannedStates(planner))
 	return v.renderPlan(ctx, guard, planner, remaining, nil)
 }
 
@@ -121,6 +122,9 @@ func (v *designVisitor) renderPlan(ctx context.Context, guard *crawlGuard, plann
 	}
 	if check != nil {
 		return v.store.ApplyRecheck(check.previous, graph, check.ids[0], len(check.paths), check.ids[1:]...)
+	}
+	if v.publish != nil {
+		return v.publish(ctx, graph)
 	}
 	return v.store.SetStateGraphContext(ctx, graph)
 }

@@ -22,7 +22,10 @@ func designLibProxy(t *testing.T, allowed *bool) (*ProxyServer, *designlib.Store
 	require.NoError(t, obs.Validate())
 	st.Add(obs, time.Now())
 	require.NoError(t, st.PutShot("0123abcd", append([]byte("\x89PNG\r\n\x1a\n"), 1, 2, 3)))
-	ps.SetDesignLibrary(func() (*designlib.Store, error) { return st, nil }, func() bool { return *allowed }, "Shop")
+	free, err := designlib.OpenFree(t.TempDir())
+	require.NoError(t, err)
+	ps.SetDesignLibrary(&DesignLibraryHooks{Name: "Shop", Allowed: func() bool { return *allowed },
+		Open: func() (*designlib.Store, error) { return st, nil }, OpenFree: func() (*designlib.Store, error) { return free, nil }})
 	return ps, st
 }
 
@@ -82,7 +85,9 @@ func TestDesignLibrary_ProGateIsLive(t *testing.T) {
 	w := serveLib(ps, designlib.ViewPath, "127.0.0.1:50000", host)
 	assert.Equal(t, http.StatusPaymentRequired, w.Code)
 	assert.Contains(t, w.Body.String(), "component_extract")
-	assert.Equal(t, http.StatusPaymentRequired, serveLib(ps, designlib.ShotsPath+"0123abcd.png", "127.0.0.1:50000", host).Code)
+	assert.Contains(t, w.Body.String(), designlib.FreeOption)
+	assert.Equal(t, http.StatusNotFound, serveLib(ps, designlib.ShotsPath+"0123abcd.png", "127.0.0.1:50000", host).Code,
+		"without the licence the library's screenshots are not served")
 }
 
 func TestDesignLibrary_NotMounted(t *testing.T) {
@@ -95,7 +100,7 @@ func TestDesignLibrary_NoLicenceCheckIsClosed(t *testing.T) {
 	ps := newGateProxy(t)
 	st, err := designlib.Open(t.TempDir())
 	require.NoError(t, err)
-	ps.SetDesignLibrary(func() (*designlib.Store, error) { return st, nil }, nil, "Shop")
+	ps.SetDesignLibrary(&DesignLibraryHooks{Name: "Shop", Open: func() (*designlib.Store, error) { return st, nil }})
 	assert.Equal(t, http.StatusPaymentRequired, serveLib(ps, designlib.ViewPath, "127.0.0.1:50000", localHost(t, ps)).Code)
 }
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/standardbeagle/agnt/internal/protocol"
 
 	"github.com/standardbeagle/go-sdk/mcp"
 )
@@ -29,7 +30,9 @@ type DesignLibraryInput struct {
 	Section     string   `json:"section,omitempty" jsonschema:"For summary: overview (default), colors, typography, spacing, shapes, components, outliers, pages or all"`
 	Name        string   `json:"name,omitempty" jsonschema:"For summary with section components: one component by name, with every variant. For export: the design system's name (default the project folder)"`
 	Detail      string   `json:"detail,omitempty" jsonschema:"For states: compact (default), fix for actionable findings or full for longhands, edges and diagnostics"`
-	Family      string   `json:"family,omitempty" jsonschema:"For states or recheck, a component name or family fingerprint. Omit on states for findings across families"`
+	Family      string   `json:"family,omitempty" jsonschema:"For states, recheck or crawl, a component name or family fingerprint. On crawl it crawls that one component: the pages that show it, and its states. Omit on states for findings across families"`
+	Selector    string   `json:"selector,omitempty" jsonschema:"For crawl: one CSS selector on the single start page; crawls the component that holds that element"`
+	Plan        bool     `json:"plan,omitempty" jsonschema:"For crawl with family or selector: count the states it would render, render nothing"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty" jsonschema:"For states, look up these evidence IDs from Matrix or findings"`
 	Finding     any      `json:"finding,omitempty" jsonschema:"Finding ID or list of IDs for states evidence or targeted recheck"`
 	Status      string   `json:"status,omitempty" jsonschema:"For states, filter evidence by pure, impure or not_rendered"`
@@ -53,6 +56,7 @@ Use it before restyling or adding UI, to reuse what exists instead of inventing 
 
 Actions:
   crawl:   Visit the app from / (or start), one page per route, read each page and screenshot its components. timeout_seconds defaults to 900 with states (including render-states in .agnt.kdl), otherwise 300. wait_seconds defaults to 300. Poll status if the crawl is still running.
+           With family (or selector and one start page): crawl one component. It re-reads only the pages that show it, renders all its states and replaces only its results. plan: true counts first. One component and its states are free.
   status:  Crawl progress, library counts and the URL of the library page (open it in the browser)
   summary: The library as JSON, by section: overview, colors, typography, spacing, shapes, components (name: one component), outliers, pages, all
            Set limit (default 12 for compact family states, otherwise 40, maximum 500) and offset per list. Pass <list>_next_offset as offset to continue until it is absent.
@@ -67,6 +71,8 @@ Examples:
   design_library {action: "summary", section: "outliers"}
   design_library {action: "summary", section: "components", name: "btn-primary"}
   design_library {action: "crawl", states: true}
+  design_library {action: "crawl", family: "button", plan: true}
+  design_library {action: "crawl", selector: ".btn--ghost", start: ["/settings"]}
   design_library {action: "states"}
   design_library {action: "states", family: "abcd1234", offset: 0, limit: 20}
   design_library {action: "export"}
@@ -94,8 +100,23 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	if err := designlib.ValidateFindingFilters(in.Kind, in.Severity); err != nil {
 		return err
 	}
-	if in.Family != "" && in.Action != "states" && in.Action != "recheck" {
-		return errors.New("family applies only to states and recheck")
+	if in.Family != "" && in.Action != "states" && in.Action != "recheck" && in.Action != "crawl" {
+		return errors.New("family applies only to states, recheck and crawl")
+	}
+	if (in.Selector != "" || in.Plan) && in.Action != "crawl" {
+		return errors.New("selector and plan apply only to crawl")
+	}
+	if component := in.Family != "" || in.Selector != ""; in.Action == "crawl" && component {
+		switch {
+		case in.MaxPages != 0 || in.MaxDepth != 0:
+			return errors.New("max_pages and max_depth do not apply to a crawl of one component: it reads only the pages that show it")
+		case in.States != nil && !*in.States:
+			return errors.New("states: false does not apply to a crawl of one component: rendering its states is what it does")
+		case in.Selector != "" && len(in.Start) != 1:
+			return errors.New("selector needs exactly one start path: the page that shows the element")
+		}
+	} else if in.Plan {
+		return errors.New("plan applies to a crawl of one component: pass family or selector")
 	}
 	if _, err := designlib.FindingIDs(in.Finding); err != nil {
 		return err
@@ -145,12 +166,23 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		if err := validateDesignLibraryInput(in); err != nil {
 			return errorResult(validationError("design_library", err)), out, nil
 		}
+		// Pro: the library, and any crawl of more than one component.
+		// Free: one component and its states, on a store of their own. The
+		// daemon makes the same choice on every call.
+		component := in.Action == "crawl" && (in.Family != "" || in.Selector != "")
 		warning, err := lic.Check(license.CapComponentExtract)
 		if err != nil {
-			return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", err)), out, nil
+			switch {
+			case in.Action == "status" || in.Action == "stop" || in.Action == "states" || in.Action == "recheck":
+			case component && len(in.Start) == 1:
+			case component:
+				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))), out, nil
+			default:
+				return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", err) + " " + designlib.FreeOption), out, nil
+			}
 		}
 		out.LicenseWarning = warning
-		if in.Action == "crawl" || in.Action == "recheck" {
+		if in.Action == "crawl" && !component {
 			if _, err := lic.Check(license.CapWholeSite); err != nil {
 				return errorResult(designLibraryGateMessage(license.CapWholeSite, "Crawling a whole site", err)), out, nil
 			}
@@ -169,6 +201,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			}
 			params["proxy_id"], params["start"], params["max_pages"], params["max_depth"] = in.ProxyID, in.Start, in.MaxPages, in.MaxDepth
 			params["timeout_seconds"], params["no_shots"] = in.Timeout, in.NoShots
+			params["family"], params["selector"], params["plan"] = in.Family, in.Selector, in.Plan
 		case "states":
 			params["detail"], params["kind"], params["severity"] = in.Detail, in.Kind, in.Severity
 			params["evidence_ids"], params["finding"], params["status"] = in.EvidenceIDs, in.Finding, in.Status
@@ -189,6 +222,9 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		}
 		if in.Action != "crawl" && in.Action != "recheck" {
 			return nil, out, nil
+		}
+		if _, instant := out.Result["basis"]; instant {
+			return nil, out, nil // a plan from the last crawl: nothing ran
 		}
 		wait := 300
 		if in.Wait != nil {
@@ -215,6 +251,9 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 					}
 					return designStatesOutput(out)
 				}
+				if component {
+					return designComponentOutput(client, dt, crawl, in.Plan, out)
+				}
 				sum, err := client.DesignLibrary("SUMMARY", dt.scopeFilter(nil), map[string]interface{}{"section": "overview"})
 				if err == nil {
 					out.Summary = sum
@@ -222,7 +261,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 				return nil, out, nil
 			}
 			if time.Now().After(deadline) {
-				st["note"] = "the crawl is still running; call design_library {action: \"status\"} to follow it"
+				st["note"] = fmt.Sprintf("the crawl is still running (%v of %v states done); call design_library {action: \"status\"} to follow it", crawl["states_done"], crawl["states_planned"])
 				out.Result = st
 				return nil, out, nil
 			}
@@ -244,4 +283,26 @@ func designStatesOutput(out DesignLibraryOutput) (*mcp.CallToolResult, DesignLib
 		return errorResult(err.Error()), out, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}, out, nil
+}
+
+// designComponentOutput answers a finished component crawl: the plan for
+// plan: true, otherwise STATES for the family with the run's result.
+func designComponentOutput(client designLibraryClient, dt *DaemonTools, crawl map[string]interface{}, plan bool, out DesignLibraryOutput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
+	result, _ := crawl["result"].(map[string]interface{})
+	if plan {
+		out.Result = result
+		return nil, out, nil
+	}
+	family, _ := result["family"].(string)
+	states, err := client.DesignLibrary("STATES", dt.scopeFilter(nil), map[string]any{"family": family})
+	if err != nil {
+		return formatDaemonError(err, "design_library crawl"), out, nil
+	}
+	states["component_crawl"] = result
+	out.Result = states
+	return designStatesOutput(out)
+}
+
+type designLibraryClient interface {
+	DesignLibrary(action string, filter protocol.DirectoryFilter, params map[string]interface{}) (map[string]interface{}, error)
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -52,6 +53,11 @@ type matrixView struct {
 	GridHeaders []string
 	GridTitle   string
 	IssueFilter matrixLink
+
+	// The header line: when this family was rendered and by what, and
+	// the age of the others when a component crawl rendered it alone.
+	RenderedAt, RenderedBy, OthersAt, RefreshedPages string
+	CrawlURL                                         string
 }
 
 type evidenceGroup struct {
@@ -115,21 +121,54 @@ type matrixCell struct {
 }
 
 func RenderLibraryView(store *Store, name, nonce string, query url.Values) ([]byte, error) {
+	return RenderLibraryViewAt(store, name, nonce, query, time.Now())
+}
+
+// RenderLibraryViewAt renders the library page with now as the clock and
+// now's zone for the times it shows.
+func RenderLibraryViewAt(store *Store, name, nonce string, query url.Values, now time.Time) ([]byte, error) {
 	summary := store.Summary()
 	if id := query.Get("matrix"); id != "" {
 		for _, component := range summary.Components {
 			if component.Family == id {
 				states := store.States()
-				matrix := buildMatrixForCrawl(component, states, store.InspectionGraph(states), query, summary.Crawl)
+				graph := store.InspectionGraph(states)
+				matrix := buildMatrixForCrawl(component, states, graph, query, summary.Crawl)
 				matrix.Components = summary.Components
 				matrix.CrawlComplete = summary.Complete
 				matrix.Gaps = summary.Gaps
+				matrix.age(store.StateGraph(), summary, now)
 
 				return renderLibrary(summary, name, nonce, matrix)
 			}
 		}
 	}
 	return RenderView(summary, name, nonce)
+}
+
+// age fills the header line from the published graph.
+func (view *matrixView) age(graph *StateGraph, summary *Summary, now time.Time) {
+	view.CrawlURL = CrawlURL(view.Family)
+	at, single := graph.FamilyAge(view.Family, summary.Crawl)
+	if at.IsZero() || graph == nil || graph.Skipped[view.Family] == nil {
+		return
+	}
+	view.RenderedAt, view.RenderedBy = When(at, now), "a full crawl"
+	if !single {
+		return
+	}
+	r := graph.Refreshed[view.Family]
+	view.RenderedBy = "a component crawl"
+	view.RefreshedPages = fmt.Sprintf("%d of %d %s", r.Routes, r.RoutesWithComponent, plural(r.RoutesWithComponent, "page", "pages"))
+	if len(graph.Skipped) > 1 {
+		others := graph.RenderedAt
+		if others.IsZero() && summary.Crawl != nil {
+			others = summary.Crawl.EndedAt
+		}
+		if !others.IsZero() {
+			view.OthersAt = "full crawl, " + When(others, now)
+		}
+	}
 }
 
 func buildMatrix(component Component, states StatesSummary, graph *StateGraph, query url.Values) *matrixView {
@@ -189,6 +228,7 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 				}
 			}
 			view.Findings = append(view.Findings, describeFinding(finding, records, bases, component))
+			view.Findings[len(view.Findings)-1].NeedsFullCrawl = graph.NeedsFullCrawl(id, finding)
 		}
 		view.Limits = ObservationLimits
 	}

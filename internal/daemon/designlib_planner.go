@@ -186,6 +186,12 @@ func planStates(summary renderSummary, bindings map[string]*stateBinding) stateP
 }
 
 func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (statePlan, int) {
+	return reserveStatesWithin(summary, bindings, designlib.MaxEvidence)
+}
+
+// reserveStatesWithin plans with budget render checks: a component crawl
+// gets what the other families leave of the library's MaxEvidence.
+func reserveStatesWithin(summary renderSummary, bindings map[string]*stateBinding, budget int) (statePlan, int) {
 	var result statePlan
 	byFamily := map[string]designlib.FamilyStates{}
 	for _, family := range summary.states.Families {
@@ -202,7 +208,7 @@ func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (st
 	})
 	// Reserve mandatory work across the whole crawl before optional work
 	// can consume a later family's base. Charge only newly admitted renders.
-	remaining := designlib.MaxEvidence
+	remaining := budget
 	// Across families, reserve every real base and applicable single probe
 	// before forced-focus pairs, authored witnesses or generated combinations.
 	for tier := range 2 {
