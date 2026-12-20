@@ -153,7 +153,7 @@ func describeFinding(f Finding, records []Evidence, bases map[ExampleIdentity]Ev
 		card.Description = "No change was visible around the control. Check for a scripted indicator or one outside the preview."
 	case "no_match":
 		if !strings.Contains(card.Description, "dead CSS") {
-			card.Description = "This rule has never been seen working, so it may be dead CSS or an untested case. " + card.Description
+			card.Description = "None of the tested examples matched this rule. It may be dead CSS or an untested case. " + card.Description
 		}
 	case "forced_colours":
 		card.Severity = "High"

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -458,7 +459,11 @@ func DesignMD(s *Summary, name string) []byte {
 			if p.Core == "" {
 				p.Core, p.Omissions, p.Model = "No plan", "—", "—"
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d |\n", strings.ReplaceAll(code(c.Name), "|", "\\|"), mdFinding(p.Core), mdFinding(p.Omissions), p.Model, len(s.Graph.Findings[c.Family]))
+			findings := "None"
+			if n := len(s.Graph.Findings[c.Family]); n > 0 {
+				findings = strconv.Itoa(n)
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", strings.ReplaceAll(code(c.Name), "|", "\\|"), mdFinding(p.Core), mdFinding(p.Omissions), p.Model, findings)
 		}
 		b.WriteString("\n")
 		for _, c := range s.Components {
@@ -528,9 +533,9 @@ func DesignMD(s *Summary, name string) []byte {
 					if status == "" {
 						status = "observed"
 					}
-					fmt.Fprintf(&b, "- **%s** · %s · %s · %s · %s. %s", code(c.Name), md(f.Title()), code(f.Kind), code(f.ID), md(status), mdFinding(f.Message))
+					fmt.Fprintf(&b, "- **%s · %s** · %s\n  - %s", code(c.Name), md(f.Title()), md(status), mdFinding(strings.TrimPrefix(f.Message, f.Title()+". ")))
 					if f.Rule != "" {
-						fmt.Fprintf(&b, " %s", code(f.Rule))
+						fmt.Fprintf(&b, "\n  - Rule: %s", code(f.Rule))
 					}
 					if f.Declaration != "" {
 						fmt.Fprintf(&b, " sets %s", code(f.Declaration))
@@ -544,16 +549,13 @@ func DesignMD(s *Summary, name string) []byte {
 					}
 					records, _ := s.Graph.FamilyEvidence(c.Family)
 					card := describeFinding(f, records, Bases(records), c)
-					if card.Measurement != "" && f.Kind != "no_match" {
-						fmt.Fprintf(&b, " (%s)", md(card.Measurement))
-					}
 					if f.Affected.Count > 0 {
-						fmt.Fprintf(&b, " · %s", code(f.Affected.String()))
+						fmt.Fprintf(&b, "\n  - Affects %s", md(f.Affected.String()))
 					}
 					if f.Next != "" {
-						fmt.Fprintf(&b, ". %s", mdFinding(f.Next))
+						fmt.Fprintf(&b, "\n  - Next: %s", mdFinding(f.Next))
 					}
-					fmt.Fprintf(&b, " · %d %s\n", len(f.Evidence), plural(len(f.Evidence), "record", "records"))
+					fmt.Fprintf(&b, "\n  - Finding %s (%s) · %d %s\n", code(f.ID), code(f.Kind), len(f.Evidence), plural(len(f.Evidence), "record", "records"))
 					fmt.Fprintf(&appendix, "\n**%s**", md(card.Title))
 					if card.StateCell.Number > 0 {
 						fmt.Fprintf(&appendix, " · %s · %s", code(records[card.StateCell.Number-1].Name()), md(card.State))

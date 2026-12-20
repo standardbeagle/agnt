@@ -435,7 +435,7 @@ func (a *familyAudit) rules(report func(designlib.Finding)) {
 		if rendered == len(gr.tested) {
 			contract = fmt.Sprintf("The %s state rendered in isolation on every tested example. The selector needs %s %s, missing on every example.", state, relation, selector)
 		}
-		msg := "This rule has never been seen working, so it may be dead CSS or an untested case. " + a.contexts.describe(relation, selector)
+		msg := "None of the tested examples matched this rule. It may be dead CSS or an untested case. " + a.contexts.describe(relation, selector)
 		e := a.records[gr.tested[0]]
 		next := contextNext(f.variants[e.Example], label, relation, selector)
 		if untested.Count > 0 {

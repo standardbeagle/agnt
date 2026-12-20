@@ -289,7 +289,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 		chromedp.Evaluate(`/\d+ states checked in isolation/.test(document.querySelector("#states").innerText) &&
 			[...document.querySelectorAll(".plan")].some(p =>
 				p.innerText.includes("7 of 7 variants · 42 of 42 core checks") &&
-				p.innerText.includes("5,312 of 5,376 possible combinations left out — why?") &&
+				p.innerText.includes("22 of 5,334 other combinations sampled — why?") &&
 				!p.querySelector("details").open && !p.innerText.includes("Untested by category"))`, &overview))
 	assert.True(t, overview, "overview shows core checks with accounting folded")
 	require.Equal(t, view+"?matrix="+family+"#matrix", matrixURL)
@@ -316,7 +316,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	})`, &accounting))
 	t.Logf("Matrix summary=%q open=%t .mx-summary=%q category rects=%d categories visible=%t",
 		accounting.Summary, accounting.Open, accounting.Headline, accounting.CategoryRects, accounting.CategoriesVisible)
-	assert.Equal(t, "5,312 of 5,376 possible combinations left out — why?", accounting.Summary)
+	assert.Equal(t, "22 of 5,334 other combinations sampled — why?", accounting.Summary)
 	assert.Equal(t, "7 of 7 variants · 42 of 42 core checks · 3 findings", accounting.Headline)
 	assert.False(t, accounting.Open, "matrix accounting starts collapsed")
 	assert.False(t, accounting.CategoriesVisible, "categories hidden until expanded")

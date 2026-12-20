@@ -448,6 +448,16 @@ func (g *StateGraph) passed(f Finding, base, e Evidence) bool {
 	return false
 }
 
+// Recheckable says whether a targeted recheck can resolve this kind. The
+// others need a full crawl and a review.
+func (f Finding) Recheckable() bool {
+	switch f.Kind {
+	case "contrast", "no_visible_focus", "forced_colours", "target_size", "disabled_looks_enabled", "no_match":
+		return true
+	}
+	return false
+}
+
 func (e Evidence) visibleOutline() bool {
 	style := e.Longhands["outline-style"]
 	return style != "" && style != "none" && style != "hidden" && px(e.Longhands["outline-width"]) > 0

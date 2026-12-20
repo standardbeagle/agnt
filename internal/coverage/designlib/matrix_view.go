@@ -123,7 +123,7 @@ const matrixHTML = `
 <button type="submit">Compare</button><a href="?matrix={{.Family}}#compare">Reset</a></form>
 {{if .CompareExamples}}<details><summary>Change example · {{.CompareSelected}}</summary>{{template "chips" .CompareExamples}}</details>{{end}}
 </div></details>{{end}}</header>
-{{if .Grid}}<div class="mx-scroll{{if gt (len .Grid) 12}} mx-tall{{end}}" role="region" aria-label="Comparison grid" tabindex="0"><table><caption title="{{.Coverage.Gloss}}">Select a cell for evidence<span class="dim"> · Ratio = text contrast · Exempt = WCAG has no contrast minimum for inactive controls.</span></caption><thead><tr><th scope="col">{{if .DefaultGrid}}Variant{{else}}Condition{{end}}</th>{{range .GridHeaders}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+{{if .Grid}}<div class="mx-scroll{{if gt (len .Grid) 12}} mx-tall{{end}}" role="region" aria-label="Comparison grid" tabindex="0"><table><caption title="{{.Coverage.Gloss}}">Select a cell for evidence<span class="dim"> · Ratio = text contrast · Exempt = WCAG has no contrast minimum for inactive controls<span class="mx-legend-more">; aria-disabled alone does not make one inactive</span>.</span></caption><thead><tr><th scope="col">{{if .DefaultGrid}}Variant{{else}}Condition{{end}}</th>{{range .GridHeaders}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
 <tbody>{{range $row:=.Grid}}<tr><th scope="row" class="mx-variant">{{.Label}}</th>{{range $i,$cell:=.Cells}}<td {{if .Issue}}class="mx-issue" data-severity="{{.Severity}}"{{end}}><span class="mx-mobile-heading">{{index $.GridHeaders $i}}</span>{{if .Href}}<a href="{{.Href}}" title="{{.Label}} · {{.OutcomeTitle}}{{if ne .Status "Isolated"}} · {{.Status}}{{end}}{{with .Note}} · {{.}}{{end}} · #{{.ID}}" aria-label="{{$row.Label}} · {{.Label}} · {{.AriaOutcome}}{{if ne .Status "Isolated"}} · {{.Status}}{{end}}{{with .Detail}} · {{.}}{{end}}{{with .Note}} · {{.}}{{end}}">{{template "preview" .}}<span class="mx-label" data-outcome="{{.Outcome}}">{{if .Issue}}<span class="mx-warning">{{.OutcomeLabel}}</span>{{else}}<span class="mx-outcome">{{.OutcomeLabel}}</span>{{end}}{{if .Note}}<span class="dim mx-note">{{.Note}}</span>{{end}}</span></a>{{else}}<span class="dim">{{.Status}}</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
 {{else}}No planned comparisons for this family.{{end}}</section>
 {{if .Findings}}<section aria-labelledby="findings"><h2 id="findings">Findings <small>{{len .Findings}}</small></h2>
@@ -155,7 +155,7 @@ const matrixHTML = `
 <section id="graph" aria-label="Transitions"><h2>Transitions</h2>
 {{if .Examples}}<p class="dim">Each transition changes one condition · {{.PairScope}}<br>Counts are the pairs measured for each condition. Keyboard focus forces <code>:focus</code> and <code>:focus-visible</code>; plain <code>:focus</code> is focus from a click or script.</p>
 <div class="mx-counts">{{range .CountGroups}}<div><b>{{(index . 0).Group}}</b><dl>{{range .}}<div><dt>{{.Label}}</dt><dd>{{.Count}}</dd></div>{{end}}</dl></div>{{end}}</div>
-<details><summary>Change example</summary>{{template "chips" .Examples}}</details>
+<details><summary>Change example{{with .Selected}} · {{.}}{{end}}</summary>{{template "chips" .Examples}}</details>
 {{range .Transitions}}<article class="mx-card"{{if .NewIssue}} data-severity="{{.After.Severity}}"{{end}}><div><div class="dim">{{$.Selected}}</div><h3>{{.Condition}}</h3>{{if .Before.Issue}}<div><span class="mx-pill">Existing</span> Already in the starting state: {{lower .Before.Warning}}</div>{{end}}{{if .NewIssue}}<div><span class="mx-pill" data-status="{{.After.Severity}}">{{.After.Severity}}</span> <b>{{.After.Warning}}</b>{{if .Measurement}} <span class="dim">{{.Measurement}}</span>{{end}}</div>{{end}}{{if and .After.Note (not .Before.Issue)}}<p>{{.After.Note}}</p>{{end}}{{with .Before.Note}}<p>{{.}}</p>{{end}}{{range .Diff}}<div><code>{{.}}</code></div>{{end}}</div>
 <div class="mx-pair"><figure><figcaption><a href="{{.Before.Href}}" title="{{.Before.Label}} · #{{.Before.ID}}">Start</a></figcaption>{{template "preview" .Before}}</figure>
 <figure><figcaption><a href="{{.After.Href}}" title="{{.After.Label}} · #{{.After.ID}}">End</a></figcaption>{{template "preview" .After}}</figure></div></article>{{end}}
@@ -363,7 +363,7 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix h1{font-size:19px}
 #matrix .mx-report{line-height:1.35;font-size:13px;padding:8px 10px}
 .mx-jumps li{display:grid;grid-template-columns:68px 1fr;align-items:baseline;gap:4px 8px}
-.mx-jump-meta,#matrix .mx-total{display:none}
+.mx-jump-meta,#matrix .mx-total,#matrix .mx-legend-more{display:none}
 #matrix .mx-space,.mx-categories,.mx-budget-why{font-size:12px}
 #compare caption{font-size:12px;line-height:1.3;padding:6px 8px}
 .mx-card{padding:12px}.mx-pair{gap:6px}.mx-pair figure{padding:4px}#matrix .mx-summary{font-size:clamp(12px,3.35cqw,15px)}#matrix .mx-grid-title small{display:none}#matrix .mx-grid-title{font-size:13px;gap:4px 10px}.mx-highlights{margin:4px 0 12px}}

@@ -203,12 +203,16 @@ func RenderView(s *Summary, name, nonce string) ([]byte, error) {
 
 // Use the measured corner arcs rather than clipping a rounded control
 // to a rectangle of page background. Percentages scale with the image.
-func previewCorners(styles map[string]string, w, h int) string {
+// previewCorners rounds a crop like the control, grow px further out.
+func previewCorners(styles map[string]string, w, h int, grow float64) string {
 	var x, y [4]string
 	for i, corner := range []string{"top-left", "top-right", "bottom-right", "bottom-left"} {
 		radius := px(styles["border-"+corner+"-radius"])
 		if !(radius > 0) || math.IsInf(radius, 0) {
 			radius = 0
+		}
+		if radius > 0 {
+			radius += grow
 		}
 		x[i] = fmt.Sprintf("%.5f%%", 100*radius/float64(w))
 		y[i] = fmt.Sprintf("%.5f%%", 100*radius/float64(h))
@@ -461,14 +465,15 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			shadow := e.Longhands["box-shadow"]
 			hasShadow := shadow != "" && shadow != "none"
 			hasOutline := false
-			pad := 5
+			pad, ring := 5, 0.0
 			if width := px(e.Longhands["outline-width"]); width > 0 && e.Longhands["outline-style"] != "" && e.Longhands["outline-style"] != "none" {
 				hasOutline = true
 				offset := px(e.Longhands["outline-offset"])
 				if math.IsNaN(offset) {
 					offset = 0
 				}
-				if extent := width + max(0, offset) + 2; extent > float64(pad) {
+				ring = width + max(0, offset)
+				if extent := ring + 2; extent > float64(pad) {
 					pad = int(math.Ceil(min(extent, float64(max(r.W, r.H)))))
 				}
 			}
@@ -484,10 +489,10 @@ func renderLibrary(s *Summary, name, nonce string, matrix *matrixView) ([]byte, 
 			// Hide page padding in both themes, but never clip painted focus
 			// outlines or shadows outside the subject. The original stays available.
 			inset := fmt.Sprintf("%.5f%% %.5f%% %.5f%% %.5f%%",
-				100*float64(b.Y-y)/float64(h), 100*float64(w+x-b.X-b.W)/float64(w),
-				100*float64(h+y-b.Y-b.H)/float64(h), 100*float64(b.X-x)/float64(w))
-			if !hasShadow && !hasOutline && pad == 5 && (e.Measurement == nil || !e.Measurement.FocusPaintChanged || len(e.Assignment) > 1) {
-				fmt.Fprintf(&css.b, ".shot-%d{--crop:%s round %s}", i+1, inset, previewCorners(e.Longhands, w, h))
+				100*max(0, float64(b.Y-y)-ring)/float64(h), 100*max(0, float64(w+x-b.X-b.W)-ring)/float64(w),
+				100*max(0, float64(h+y-b.Y-b.H)-ring)/float64(h), 100*max(0, float64(b.X-x)-ring)/float64(w))
+			if !hasShadow && (hasOutline || pad == 5) && (hasOutline || e.Measurement == nil || !e.Measurement.FocusPaintChanged || len(e.Assignment) > 1) {
+				fmt.Fprintf(&css.b, ".shot-%d{--crop:%s round %s}", i+1, inset, previewCorners(e.Longhands, w, h, ring))
 			}
 		}
 	}

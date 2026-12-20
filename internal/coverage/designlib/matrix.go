@@ -154,7 +154,14 @@ func buildMatrixForCrawl(component Component, states StatesSummary, graph *State
 	view.IssueRows = map[int]Finding{}
 	view.FocusSkipped = map[ExampleIdentity]bool{}
 	if graph != nil {
-		view.Reviews = graph.Reviews[id]
+		view.Reviews = slices.Clone(graph.Reviews[id])
+		// Rechecked examples read in the Matrix's row order.
+		row := func(i int) int {
+			return slices.IndexFunc(component.Variants, func(v Variant) bool { return v.FP == records[i].Example.BaseFP })
+		}
+		for i := range view.Reviews {
+			view.Reviews[i].Evidence = slices.SortedStableFunc(slices.Values(view.Reviews[i].Evidence), func(a, b int) int { return row(a) - row(b) })
+		}
 		view.GraphID, view.PreviousID = graph.ID, graph.PreviousID
 		view.SourceMapHint = graph.SourceHint(id)
 		if r := graph.Recheck; r != nil && (len(r.Results) == 0 || slices.ContainsFunc(r.Results, func(result RecheckResult) bool { return result.Family == id })) {
@@ -394,7 +401,7 @@ func (view *matrixView) compare(horizontal, vertical Dimension, records []Eviden
 	for _, value := range horizontal.Values {
 		view.GridHeaders = append(view.GridHeaders, header(horizontal, value))
 	}
-	view.GridTitle = matrixAxis(vertical.ID) + " × " + matrixAxis(horizontal.ID)
+	view.GridTitle = matrixAxis(horizontal.ID) + " × " + matrixAxis(vertical.ID)
 	cells := map[string]matrixCell{}
 	if len(records) == 0 {
 		return

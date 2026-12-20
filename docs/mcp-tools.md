@@ -895,7 +895,7 @@ design_library {action: "states", detail: "fix"}
 
 | Preflight | What to expect |
 |---|---|
-| Chrome and license | Needs headless Chrome or Chromium. Check `agnt license status` for Pro `component_extract` and `whole_site`. |
+| Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Check `agnt license status` for Pro `component_extract` and `whole_site`. |
 | Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
 | Fixed budgets | 64 checks per component family and 600 per crawl (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
@@ -1182,7 +1182,7 @@ findings need context. Each finding’s `contract` describes its exact test.
 | `forced_colours` | High | Four isolated renders. Base and focus differ normally and look identical with forced colors active. |
 | `target_size` | Review | One interactive base under 24 CSS px on either axis, or one passing base and a smaller failing state. Check spacing and inline exceptions. |
 | `disabled_looks_enabled` | Review | One enabled/disabled pair with unchanged color, opacity, cursor, decoration and pixels. |
-| `no_match` | Review | Rule not tested in its context. At least one tested original subject. Every test lacks the same required ancestor, sibling or container. Hover can render successfully while the selector fails. The message explains that the rule has never been seen working (possible dead CSS or an untested case) and counts matching context elements and routes. `next` asks whether the selector is meant to apply and suggests rendering a matching control in a test page or story (never moving production markup) or correcting/removing the selector. |
+| `no_match` | Review | Rule not tested in its context. At least one tested original subject. Every test lacks the same required ancestor, sibling or container. Hover can render successfully while the selector fails. The message says that no tested example matched the rule (possible dead CSS or an untested case) and counts matching context elements and routes. `next` asks whether the selector is meant to apply and suggests rendering a matching control in a test page or story (never moving production markup) or correcting/removing the selector. |
 | `rule_no_effect` | Review | At least one matched witness and unmatched partner. Every measured match must have an unchanged pair. |
 | `declaration_no_effect` | Review | At least one successful declaration removal. Every measured match must retain tracked styles and pixels. Check descendants and effects outside the crop. |
 | `off_system` | Review | One eligible state-only value close to a system token, absent at base and from declared tokens. |
@@ -1220,9 +1220,9 @@ definitions.
 | `summary`, `families` | `scope` labels unfiltered family-wide or library-wide coverage. Multiple selected families have separate totals in `summary.by_family`. `states_skipped` explains missing rendering. See the [glossary](#state-glossary). |
 | `scope` | Scope of the findings list, `library-wide` or `family-wide`. A `finding` ID selects the relevant families and narrows evidence and verification history. It leaves the family backlog visible. |
 | `kind`, `severity` | Intersect these filters to narrow `findings` only. Use a [catalogue](#findings-catalogue) kind and `high` or `review`. Coverage totals remain unfiltered. |
-| `detail: "fix"` | Returns paged findings with `id`, `title`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `pairs`, `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Adds `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
+| `detail: "fix"` | Returns paged findings with `id`, `title`, `recheckable`, `family`, `family_name`, `kind`, `severity`, `base_measured` (when available), `measured`, `required`, `measurement` (one-line summary such as `Base 15.52:1 · Hover 1.80:1 · Minimum 4.50:1`), `pairs`, `next`, `affected` and available `status`, `rule`, `source` and `line`. `source` and `line` stay the served location. `edit: {file, line, scope}` is the verified project file to change (`scope` is `declaration` or `rule`), or `edit_unavailable` says why there is none. Adds `message` for `no_match`. Omits coverage summary, evidence, plan and verification history. |
 | `exclusive_suggestions` | Array of proposed KDL lines on single-family results and on each `families` row. Empty when there are no new candidates, including when the groups are already declared. |
-| `findings` | Stable `id`, `title`, `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `pairs` (`example`, `base` and `state` evidence IDs; the first three, or all with full detail), `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
+| `findings` | Stable `id`, `title`, `recheckable` (false means a fix needs a full crawl to confirm), `family`, `family_name`, `kind`, `severity`, `message`, `contract`, `base_measured` (when available), `measured`, `required`, `measurement`, `next`, `pairs` (`example`, `base` and `state` evidence IDs; the first three, or all with full detail), `baseline_ids` and `state_ids`. The `source` path and one-based `line` form a citation of the served CSS. `edit` or `edit_unavailable` is the project source, as in `detail: "fix"`; `next` names `edit` when it is verified. Full detail adds `source_url` when available, and `edit` or `edit_unavailable` on each evidence row's matched rules. A declaration shows its own verified line, else its rule's verified line; the reason stays on the rule. `finding_count` is the unfiltered count in coverage totals. |
 | `affected` | Total `count` and up to three `names` in compact output. `truncated: true` means more names are available in full detail. |
 | `evidence` | Open findings’ evidence precedes resolved findings’ evidence. Compact rows include a short DOM `selector` (a leading `html > body > ` is dropped when a tail remains; `detail: "full"` keeps the full stored selector). `family_name` accompanies `family` (compact) or `example.family` (full). `id` is stable for the same example, assignment, origin and environment. `role` is relative to the finding. `rule_match_status` flags missing selector context independently of render `status`. |
 | `status` filter | `pure`, `impure` or `not_rendered`. Filters intersect. |
@@ -1342,8 +1342,7 @@ After five seconds the crawler reads an unsettled page and marks it
 variants and 1,000 links. A reading over 512 KB is refused. Check `gaps`
 for limits hit during the crawl.
 
-<details>
-<summary>How counting works</summary>
+#### How counting works
 
 Each planned check ends as pure, impure or not rendered. Evidence includes
 the retained attempts and the observations captured on the original pages.
@@ -1418,8 +1417,6 @@ with a visible 2px outline resolved all seven keyboard-focus failures.
 The plain focus axis disappeared because `:focus-visible` shares the
 keyboard probe. The model shrank from 5,376 to 2,688 possible button states.
 Both crawls checked 64. Matrix and `plan.space_change` explain the change.
-
-</details>
 
 ## flow Tool
 

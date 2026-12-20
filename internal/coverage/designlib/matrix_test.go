@@ -346,7 +346,8 @@ func TestStates_MatrixRoundedPreview(t *testing.T) {
 	require.Contains(t, string(body), ".shot-2{width:130px")
 	require.Contains(t, string(body), ".shot-3{width:112px")
 	require.NotContains(t, string(body), ".shot-2{--crop:")
-	require.NotContains(t, string(body), ".shot-3{--crop:")
+	// A focus ring 9px out keeps every pixel of itself and loses the page beyond.
+	require.Contains(t, string(body), ".shot-3{--crop:3.22581% 1.78571% 3.22581% 1.78571% round")
 }
 
 func TestStates_MatrixExtraChecks(t *testing.T) {

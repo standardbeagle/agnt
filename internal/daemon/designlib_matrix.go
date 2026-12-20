@@ -223,7 +223,8 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	// Storage retains family-local offsets for compact validation. All public
 	// references use the same addresses as Matrix, even across pages.
 	type findingRow struct {
-		Title string `json:"title"`
+		Title       string `json:"title"`
+		Recheckable bool   `json:"recheckable"`
 		designlib.Finding
 		Measurement string                   `json:"measurement,omitempty"`
 		Family      string                   `json:"family"`
@@ -305,7 +306,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 			}
 			f.Source = designlib.SourcePath(f.Source)
 			if (query.Kind == "" || f.Kind == query.Kind) && (query.Severity == "" || f.Severity == query.Severity) {
-				findings = append(findings, findingRow{Title: f.Title(), Finding: f, Measurement: f.MeasurementLine(rows), Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
+				findings = append(findings, findingRow{Title: f.Title(), Recheckable: f.Recheckable(), Finding: f, Measurement: f.MeasurementLine(rows), Family: id, FamilyName: names[id], BaselineIDs: base, StateIDs: states, SourceURL: url})
 				row := &findings[len(findings)-1]
 				row.Pairs = f.Pairs(rows)
 				if !full {
@@ -428,7 +429,7 @@ func designStates(store *designlib.Store, query designQuery) (any, error) {
 	if fix {
 		rows := []map[string]any{}
 		for _, f := range findings[start:end] {
-			row := map[string]any{"id": f.ID, "title": f.Title, "family": f.Family, "family_name": f.FamilyName, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
+			row := map[string]any{"id": f.ID, "title": f.Title, "recheckable": f.Recheckable, "family": f.Family, "family_name": f.FamilyName, "kind": f.Kind, "severity": f.Severity, "measured": f.Measured, "required": f.Required, "next": f.Next, "affected": f.Affected}
 			if f.BaseMeasured != "" {
 				row["base_measured"] = f.BaseMeasured
 			}

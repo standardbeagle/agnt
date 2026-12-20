@@ -469,7 +469,10 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 		gaps = append(gaps, gap)
 	}
 	if n.SyntheticOmitted != "0" {
-		p.Disclosure = fmt.Sprintf("%s of %s possible combinations left out — why?", grouped(n.NotPlanned), grouped(n.Possible()))
+		if possible, ok := new(big.Int).SetString(n.Possible(), 10); ok {
+			others := possible.Sub(possible, big.NewInt(int64(p.CoreRendered))).String()
+			p.Disclosure = fmt.Sprintf("%d of %s other combinations sampled — why?", p.Extra, grouped(others))
+		}
 		gaps = append(gaps, grouped(n.SyntheticOmitted)+" untested synthetic "+countNoun(n.SyntheticOmitted, "combination"))
 	}
 	if other := n.OtherOmitted(); other != "0" {

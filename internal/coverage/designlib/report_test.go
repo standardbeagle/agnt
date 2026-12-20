@@ -598,7 +598,7 @@ func TestStates_SyntheticOmissionsByCategory(t *testing.T) {
 	for _, matrix := range []*matrixView{nil, buildMatrix(c, StatesSummary{}, g, nil)} {
 		html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{c}}, "Example", "nonce", matrix)
 		require.NoError(t, err)
-		require.Contains(t, string(html), `<details class="mx-accounting"><summary>9 of 12 possible combinations left out — why?</summary>`)
+		require.Contains(t, string(html), `<details class="mx-accounting"><summary>2 of 11 other combinations sampled — why?</summary>`)
 		require.Contains(t, string(html), "7 untested synthetic combinations")
 		require.Contains(t, string(html), "2 variant &#43; media")
 		require.NotContains(t, string(html), "3 of 12")
