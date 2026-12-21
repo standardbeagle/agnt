@@ -238,15 +238,20 @@ func (ps *ProxyServer) describeCrawlFamily(view *designlib.CrawlView, src *Desig
 			view.Name = c.Name
 		}
 	}
-	if g := st.StateGraph(); g != nil && g.Skipped[view.Family] != nil {
-		at, single := g.FamilyAge(view.Family, sum.Crawl)
-		view.RenderedAt, view.RenderedBy = at, "full crawl"
-		if single {
-			view.RenderedBy = "component crawl"
+	if g := st.StateGraph(); g != nil {
+		if view.Free && view.Path == "" {
+			view.Path = g.Refreshed[view.Family].StartPath
 		}
-		view.OthersAt = g.RenderedAt
-		if view.OthersAt.IsZero() && sum.Crawl != nil {
-			view.OthersAt = sum.Crawl.EndedAt
+		if g.Skipped[view.Family] != nil {
+			at, single := g.FamilyAge(view.Family, sum.Crawl)
+			view.RenderedAt, view.RenderedBy = at, "full crawl"
+			if single {
+				view.RenderedBy = "component crawl"
+			}
+			view.OthersAt = g.RenderedAt
+			if view.OthersAt.IsZero() && sum.Crawl != nil {
+				view.OthersAt = sum.Crawl.EndedAt
+			}
 		}
 	}
 	if view.Plan == nil && (view.Progress == nil || !view.Progress.Running) && src.StoredPlan != nil {
@@ -336,7 +341,7 @@ func (ps *ProxyServer) serveDesignCrawlAction(w http.ResponseWriter, r *http.Req
 			http.Redirect(w, r, designlib.ViewPath, http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, crawlPageURL(family, "", "", ""), http.StatusSeeOther)
+		http.Redirect(w, r, crawlPageURL(family, "", path, ""), http.StatusSeeOther)
 	default:
 		refuse("Unknown action.", http.StatusBadRequest)
 	}

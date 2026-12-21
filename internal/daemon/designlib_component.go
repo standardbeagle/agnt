@@ -348,6 +348,9 @@ func (cc *componentCrawl) run(ctx context.Context, v *designVisitor, guard *craw
 		}
 		v.state.setPhase("finishing")
 		info := designlib.Refresh{At: time.Now(), Name: cc.name, Routes: len(pages), Seconds: int(time.Since(started).Seconds())}
+		if len(cc.paths) == 1 {
+			info.StartPath = cc.paths[0]
+		}
 		apply := st.ApplyComponent
 		if cc.free && holdsOtherComponent(st, cc.family) {
 			apply = st.ReplaceComponent

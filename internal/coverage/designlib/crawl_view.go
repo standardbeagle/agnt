@@ -2,7 +2,6 @@ package designlib
 
 import (
 	"bytes"
-	"fmt"
 	"html/template"
 	"net/url"
 	"strings"
@@ -75,6 +74,7 @@ type crawlPage struct {
 	Title                 string
 	ErrMsg                string
 	Stopped               bool
+	NeedsStartPath        bool
 	Rendered, Others      string
 	Elapsed               string
 	MatrixURL, LibraryURL string
@@ -123,6 +123,7 @@ func RenderCrawlView(v CrawlView, name, nonce string) ([]byte, error) {
 		v.Now = time.Now()
 	}
 	page := crawlPage{CrawlView: v, Phase: v.phase(), Name: name, Nonce: nonce, CSS: template.CSS(baseCSS + crawlCSS),
+		NeedsStartPath: v.Free && v.Path == "",
 		Rendered: When(v.RenderedAt, v.Now), Others: When(v.OthersAt, v.Now), ActionURL: ViewPath + "crawl", LibraryURL: ViewPath}
 	page.Title = v.Name
 	if page.Title == "" && v.Plan != nil {
@@ -257,9 +258,15 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 <p class="cr-dim">This page refreshes every 2 seconds until the crawl ends.</p>
 <div class="cr-actions">{{template "stop" .}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
 {{else if eq .Phase "read"}}
+{{if .NeedsStartPath}}
+<p class="cr-headline">Open a page to crawl {{.Title}}</p>
+<p class="cr-scope">Without the design library a crawl reads one page, and no start page is recorded for {{.Title}}. Open a page that shows it in the browser and choose <b>Check its states</b> from Inspect.</p>
+<div class="cr-actions"><a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
+{{else}}
 <p class="cr-headline">Read {{if .Path}}<code>{{.Path}}</code>{{else}}the page{{end}} first</p>
 <p class="cr-scope">Read the page to see how many states the crawl would render{{with .Selector}} for <code>{{.}}</code>{{end}}. Nothing is rendered until you start.</p>
 <div class="cr-actions">{{if or .Family .Path}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="plan"><input type="hidden" name="family" value="{{.Family}}"><input type="hidden" name="selector" value="{{.Selector}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn">Read the page</button></form>{{end}}<a class="cr-quiet" href="{{if .MatrixURL}}{{.MatrixURL}}{{else}}{{.LibraryURL}}{{end}}">{{if .MatrixURL}}Back to the map{{else}}Back to the library{{end}}</a></div>
+{{end}}
 {{else}}
 {{with .Plan}}
 <div>
@@ -277,10 +284,14 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 </section>
 <nav class="cr-foot" aria-label="Library"><a href="{{.LibraryURL}}">Design library</a></nav>
 </main></body></html>
-{{define "start"}}{{if or .Family .Path}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="start"><input type="hidden" name="family" value="{{if .Family}}{{.Family}}{{else if .Plan}}{{.Plan.Family}}{{end}}"><input type="hidden" name="selector" value="{{.Selector}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn">{{if eq .Phase "failed"}}Try again{{else}}Crawl {{.Title}}{{end}}</button></form>{{end}}{{end}}
-{{define "stop"}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="stop"><input type="hidden" name="family" value="{{.Family}}"><button type="submit" class="cr-btn cr-btn-secondary">Stop</button></form>{{end}}`))
+{{define "start"}}{{if and (or .Family .Path) (not .NeedsStartPath)}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="start"><input type="hidden" name="family" value="{{if .Family}}{{.Family}}{{else if .Plan}}{{.Plan.Family}}{{end}}"><input type="hidden" name="selector" value="{{.Selector}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn">{{if eq .Phase "failed"}}Try again{{else}}Crawl {{.Title}}{{end}}</button></form>{{end}}{{end}}
+{{define "stop"}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="stop"><input type="hidden" name="family" value="{{.Family}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn cr-btn-secondary">Stop</button></form>{{end}}`))
 
-// CrawlURL is the crawl page of a family.
-func CrawlURL(family string) string {
-	return fmt.Sprintf("?crawl=%s", url.QueryEscape(family))
+// CrawlURL is the crawl page of a family, carrying path when known.
+func CrawlURL(family, path string) string {
+	v := url.Values{"crawl": {family}}
+	if path != "" {
+		v.Set("path", path)
+	}
+	return "?" + v.Encode()
 }

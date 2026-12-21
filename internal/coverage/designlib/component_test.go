@@ -359,6 +359,10 @@ func TestComponent_RefreshedIsValidated(t *testing.T) {
 	require.Error(t, g.validate(nil), "no time")
 	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), States: MaxFamilyEvidence + 1}}
 	require.Error(t, g.validate(nil), "counts are bounded")
-	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), Routes: 2, RoutesWithComponent: 3, States: 2}}
+	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), StartPath: "//evil.example/x"}}
+	require.Error(t, g.validate(nil), "protocol-relative start path")
+	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), StartPath: "http://evil.example/x"}}
+	require.Error(t, g.validate(nil), "absolute URL start path")
+	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), StartPath: "/settings", Routes: 2, RoutesWithComponent: 3, States: 2}}
 	require.NoError(t, g.validate(nil))
 }

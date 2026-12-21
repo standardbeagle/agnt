@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -17,6 +18,7 @@ import (
 type Refresh struct {
 	At                  time.Time `json:"at"`
 	Name                string    `json:"name,omitempty"`
+	StartPath           string    `json:"start_path,omitempty"`
 	Routes              int       `json:"routes"`
 	RoutesWithComponent int       `json:"routes_with_component"`
 	States              int       `json:"states"`
@@ -25,8 +27,13 @@ type Refresh struct {
 
 const maxRefreshSeconds = 24 * 60 * 60
 
+func validStartPath(p string) bool {
+	return p == "" || (strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && boundedText(p, maxPathLen))
+}
+
 func (r Refresh) valid(now time.Time) bool {
 	return !r.At.IsZero() && r.At.Before(now.Add(24*time.Hour)) && boundedText(r.Name, 256) &&
+		validStartPath(r.StartPath) &&
 		r.Routes >= 0 && r.Routes <= MaxPages && r.RoutesWithComponent >= 0 && r.RoutesWithComponent <= MaxPages &&
 		r.States >= 0 && r.States <= MaxFamilyEvidence && r.Seconds >= 0 && r.Seconds <= maxRefreshSeconds
 }
@@ -170,6 +177,9 @@ func (s *Store) applyComponent(old, fresh *StateGraph, family string, pages []Pa
 		return err
 	}
 	info.At = info.At.UTC().Round(0) // as it reads back from disk
+	if info.StartPath == "" && len(pages) == 1 && pages[0].Path != "" && validStartPath(pages[0].Path) {
+		info.StartPath = pages[0].Path
+	}
 	info.States = fresh.Skipped[family].Planned
 	info.RoutesWithComponent = 0
 	for _, p := range merged {

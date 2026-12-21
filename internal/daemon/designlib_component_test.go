@@ -1,14 +1,20 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
+	"html"
+	"io"
+	"net/http"
 	"os"
+	"regexp"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/coverage/designlib"
 	"github.com/standardbeagle/agnt/internal/protocol"
+	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/stretchr/testify/require"
 )
 
@@ -187,4 +193,139 @@ func TestComponentCrawl_StatusHidesTheOtherStore(t *testing.T) {
 	s.end("", map[string]any{"states": 64})
 	require.Equal(t, map[string]any{"states": 64}, s.snapshot()["result"])
 	require.True(t, s.view(false).Succeeded())
+}
+
+func extractCrawlBtnHref(page string) (string, bool) {
+	re := regexp.MustCompile(`<a class="mx-crawl-btn" href="([^"]+)"`)
+	m := re.FindStringSubmatch(page)
+	if len(m) != 2 {
+		return "", false
+	}
+	return html.UnescapeString(m[1]), true
+}
+
+func extractFormInputs(page string) map[string]string {
+	formRe := regexp.MustCompile(`<form method="post"[^>]*>(.*?)</form>`)
+	fm := formRe.FindStringSubmatch(page)
+	if len(fm) != 2 {
+		return nil
+	}
+	inputRe := regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)"`)
+	out := map[string]string{}
+	for _, m := range inputRe.FindAllStringSubmatch(fm[1], -1) {
+		out[html.UnescapeString(m[1])] = html.UnescapeString(m[2])
+	}
+	return out
+}
+
+func httpGetBody(t *testing.T, rawURL string) (int, string) {
+	t.Helper()
+	resp, err := http.Get(rawURL)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(body)
+}
+
+func singleFamilyGraph(family, route string) *designlib.StateGraph {
+	g := designlib.NewStateGraph()
+	g.Add(designlib.Evidence{
+		Assignment: designlib.NewAssignment(),
+		Key:        designlib.NewAssignment().LogicalKey(),
+		Example:    designlib.ExampleIdentity{Family: family, BaseFP: family, Route: route, Selector: "#b"},
+		Env:        designlib.Environment{ViewportW: 1280, Chrome: "Chrome/123"},
+		Render:     "pure",
+		Reachable:  "unknown",
+		Origin:     "rendered",
+		Longhands:  map[string]string{"color": "blue"},
+		PadRect:    designlib.Rect{W: 40, H: 20},
+	})
+	return g
+}
+
+// Finding 5: on the free tier, the matrix's "Crawl this component" link
+// carries the start path the component was last crawled from, so repeating
+// the crawl from the map succeeds; when no path is known, no broken form is
+// offered.
+func TestComponentCrawl_FreeRepeatFromMatrixLink(t *testing.T) {
+	var lib, site atomic.Bool
+	d, _ := designDaemon(t, &lib, &site)
+	dir := normalizePath(t.TempDir())
+	px, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{
+		ID: "px-free-repeat", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dir,
+	})
+	require.NoError(t, err)
+	d.mountDesignLibrary(px)
+
+	free, err := d.freeDesignStore(dir)
+	require.NoError(t, err)
+	obs := componentObs(t, "/settings", pageComp(btnFamily, "b0000001", "btn"))
+	page := designlib.Page{
+		Route:     "/settings",
+		Path:      "/settings",
+		VisitedAt: time.Now(),
+		Obs:       obs,
+		States: &designlib.StatesPage{
+			Version: designlib.StatesVersion,
+			Variants: []designlib.VariantStates{
+				{Family: btnFamily, FP: "b0000001", Examples: 1},
+			},
+		},
+	}
+	require.NoError(t, free.ApplyComponent(nil, singleFamilyGraph(btnFamily, "/settings"), btnFamily, []designlib.Page{page}, designlib.Refresh{
+		At: time.Now(), Name: "btn", Routes: 1,
+	}))
+	require.NoError(t, free.Save())
+
+	// Reload from disk to verify the stored start path survives persistence.
+	d.designStores.Delete(dir + "\x00component-states")
+
+	// Open the matrix page and follow its "Crawl this component" link.
+	base := px.URL() + designlib.ViewPath
+	code, matrixHTML := httpGetBody(t, base+"?matrix="+btnFamily)
+	require.Equal(t, http.StatusOK, code)
+	href, ok := extractCrawlBtnHref(matrixHTML)
+	require.True(t, ok, "expected Crawl this component link on matrix page")
+	require.Contains(t, href, "path=%2Fsettings", "matrix link must carry the crawled start path")
+
+	code, crawlHTML := httpGetBody(t, base+href)
+	require.Equal(t, http.StatusOK, code)
+	fields := extractFormInputs(crawlHTML)
+	require.NotEmpty(t, fields, "expected start form on crawl page")
+	require.Equal(t, "start", fields["do"])
+	require.Equal(t, btnFamily, fields["family"])
+	require.Equal(t, "/settings", fields["path"])
+
+	// Submitting the form's fields on the free tier must be accepted with the same path.
+	q, err := d.pageCrawlQuery(dir, fields["family"], fields["selector"], fields["path"])
+	require.NoError(t, err)
+	require.False(t, q.licensed)
+	cc, err := selectComponent(q.store, q, !q.licensed)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/settings"}, cc.paths)
+
+	// When no start path is known on the free store, neither the matrix nor the
+	// crawl page may produce a form that will be refused.
+	dirNoPath := normalizePath(t.TempDir())
+	pxNoPath, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{
+		ID: "px-free-nopath", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dirNoPath,
+	})
+	require.NoError(t, err)
+	d.mountDesignLibrary(pxNoPath)
+	freeNoPath, err := d.freeDesignStore(dirNoPath)
+	require.NoError(t, err)
+	freeNoPath.Add(obs, time.Now())
+
+	baseNoPath := pxNoPath.URL() + designlib.ViewPath
+	code, noPathMatrix := httpGetBody(t, baseNoPath+"?matrix="+btnFamily)
+	require.Equal(t, http.StatusOK, code)
+	_, hasBtn := extractCrawlBtnHref(noPathMatrix)
+	require.False(t, hasBtn, "matrix must not offer a Crawl link when no start path is known on free tier")
+	require.Contains(t, noPathMatrix, "Inspect")
+
+	code, noPathCrawl := httpGetBody(t, baseNoPath+"?crawl="+btnFamily)
+	require.Equal(t, http.StatusOK, code)
+	require.Nil(t, extractFormInputs(noPathCrawl), "crawl page must not render a doomed submit form without a path on free tier")
+	require.Contains(t, noPathCrawl, "Inspect")
 }

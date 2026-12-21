@@ -57,7 +57,7 @@ type matrixView struct {
 	// The header line: when this family was rendered and by what, and
 	// the age of the others when a component crawl rendered it alone.
 	RenderedAt, RenderedBy, OthersAt, RefreshedPages string
-	CrawlURL                                         string
+	CrawlURL, CrawlHint                              string
 }
 
 type evidenceGroup struct {
@@ -137,7 +137,7 @@ func RenderLibraryViewAt(store *Store, name, nonce string, query url.Values, now
 				matrix.Components = summary.Components
 				matrix.CrawlComplete = summary.Complete
 				matrix.Gaps = summary.Gaps
-				matrix.age(store.StateGraph(), summary, now)
+				matrix.age(store.StateGraph(), summary, now, store.free)
 
 				return renderLibrary(summary, name, nonce, matrix)
 			}
@@ -147,8 +147,16 @@ func RenderLibraryViewAt(store *Store, name, nonce string, query url.Values, now
 }
 
 // age fills the header line from the published graph.
-func (view *matrixView) age(graph *StateGraph, summary *Summary, now time.Time) {
-	view.CrawlURL = CrawlURL(view.Family)
+func (view *matrixView) age(graph *StateGraph, summary *Summary, now time.Time, free bool) {
+	var startPath string
+	if graph != nil {
+		startPath = graph.Refreshed[view.Family].StartPath
+	}
+	if free && startPath == "" {
+		view.CrawlHint = "No start page recorded — crawl again from Inspect on a page that shows this component."
+	} else {
+		view.CrawlURL = CrawlURL(view.Family, startPath)
+	}
 	at, single := graph.FamilyAge(view.Family, summary.Crawl)
 	if at.IsZero() || graph == nil || graph.Skipped[view.Family] == nil {
 		return

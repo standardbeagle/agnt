@@ -78,7 +78,7 @@ const matrixHTML = `
 <a class="mx-skip" href="#records">Skip to evidence</a>
 <header><div class="mx-title"><a href="./#component-{{.Family}}">← Components</a><h1>{{.Name}}</h1><details class="mx-switch"><summary>Switch component</summary><div>{{range .Components}}<a href="?matrix={{.Family}}#matrix">{{.Name}}</a>{{end}}</div></details></div>
 <nav aria-label="Component states"><a href="?matrix={{.Family}}#matrix" {{if .DefaultGrid}}aria-current="page"{{end}}>Matrix</a>{{if .CompareURL}}<a href="{{.CompareURL}}" {{if not .DefaultGrid}}aria-current="page"{{end}}>Compare</a>{{end}}<a href="#records">Evidence</a><a href="#graph">Transitions</a></nav></header>
-{{if or .RenderedAt .CrawlURL}}<p class="mx-age"><span class="mx-age-text">{{if .RenderedAt}}<span>{{.Name}} rendered {{.RenderedAt}} by {{.RenderedBy}}{{with .RefreshedPages}} ({{.}}){{end}}.</span>{{with .OthersAt}} <span class="mx-age-others">Other components: {{.}}.</span>{{end}}{{end}}</span>{{if .CrawlURL}}<a class="mx-crawl-btn" href="{{.CrawlURL}}">Crawl this component</a>{{end}}</p>{{end}}
+{{if or .RenderedAt .CrawlURL .CrawlHint}}<p class="mx-age"><span class="mx-age-text">{{if .RenderedAt}}<span>{{.Name}} rendered {{.RenderedAt}} by {{.RenderedBy}}{{with .RefreshedPages}} ({{.}}){{end}}.</span>{{with .OthersAt}} <span class="mx-age-others">Other components: {{.}}.</span>{{end}}{{end}}</span>{{if .CrawlURL}}<a class="mx-crawl-btn" href="{{.CrawlURL}}">Crawl this component</a>{{else if .CrawlHint}}<span class="mx-crawl-hint">{{.CrawlHint}}</span>{{end}}</p>{{end}}
 <div class="mx-report">
 {{if or .Plan.Core .Coverage.Planned .Findings}}<p class="mx-summary">{{if .Plan.Core}}{{.Plan.Core}} · {{end}}{{if .Findings}}<a href="#findings">{{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</a>{{else}}No findings{{end}}</p>{{end}}
 <div class="mx-subline">{{if .Plan.Core}}{{template "rendered" .}}{{end}}{{if .Findings}}<span class="dim mx-total">{{.High}} high · {{.Review}} review</span>{{end}}{{if .Coverage.Impure}}<span class="dim">{{.Coverage.Impure}} with interference</span>{{end}}{{if .NotRendered}}<span class="dim">{{.NotRendered}} not rendered</span>{{end}}
@@ -179,6 +179,7 @@ body:has(#matrix) .top .meta{font-size:12px}
 #matrix>header{position:sticky;top:0;z-index:4;background:Canvas;display:flex;flex-wrap:wrap;align-items:center;gap:0 32px;border-bottom:1px solid var(--line)}
 .mx-crawl-btn{margin-left:auto;display:inline-flex;align-items:center;padding:3px 10px;border-radius:6px;border:1px solid var(--accent);background:light-dark(#eef2ff,#2c2f4a);color:var(--accent);font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap;line-height:1.3}
 .mx-crawl-btn:hover{background:var(--accent);color:Canvas}
+.mx-crawl-hint{margin-left:auto;font-size:12px;color:var(--muted)}
 #matrix{--bar:44px}
 #matrix>header{min-height:var(--bar)}
 #matrix :is(section,tr,article,aside,#findings){scroll-margin-top:var(--bar)}

@@ -130,6 +130,7 @@ type file struct {
 type Store struct {
 	mu   sync.Mutex
 	dir  string
+	free bool
 	data file
 	// rev counts changes; sum caches the summary of rev, so status polling
 	// and page views do not recompute an unchanged library.
@@ -147,7 +148,13 @@ type Store struct {
 func Open(projectDir string) (*Store, error) { return openDir(Dir(projectDir)) }
 
 // OpenFree loads the project's one-component store (FreeDir).
-func OpenFree(projectDir string) (*Store, error) { return openDir(FreeDir(projectDir)) }
+func OpenFree(projectDir string) (*Store, error) {
+	s, err := openDir(FreeDir(projectDir))
+	if s != nil {
+		s.free = true
+	}
+	return s, err
+}
 
 func openDir(dir string) (*Store, error) {
 	s := &Store{dir: dir, data: file{Version: schemaVersion, Pages: map[string]*Page{}, Shots: map[string]int{}}}
