@@ -1,14 +1,17 @@
 package designlib
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -115,6 +118,10 @@ type file struct {
 	// ShotGen is the crawl that took each screenshot: one from an earlier
 	// crawl is retaken when its variant is seen again, and shown as older.
 	ShotGen map[string]int `json:"shot_gen,omitempty"`
+	// ShotSize records the CSS display size [width, height] of variant
+	// screenshots captured at PreviewScale. Libraries crawled at 1x omit it,
+	// so their variant previews keep displaying at natural 1x size.
+	ShotSize map[string][2]int `json:"shot_size,omitempty"`
 	Crawl   *Crawl         `json:"crawl,omitempty"`
 	// Evicted counts routes dropped to keep within MaxPages or
 	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
@@ -208,6 +215,11 @@ func openDir(dir string) (*Store, error) {
 	if len(f.Shots) > MaxShots || total > MaxShotsTotal {
 		return nil, ErrShotBudget
 	}
+	for key, sz := range f.ShotSize {
+		if _, ok := f.Shots[key]; !ok || !fpRe.MatchString(key) || sz[0] <= 0 || sz[1] <= 0 || sz[0] > 10000 || sz[1] > 10000 {
+			delete(f.ShotSize, key)
+		}
+	}
 	if f.StateGraph != nil {
 		if err := f.StateGraph.checkGraph(f.Shots, true); err != nil {
 			return nil, err
@@ -253,7 +265,7 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 		for fp := range s.data.Shots {
 			s.removeUnpinnedLocked(fp)
 		}
-		s.data.Shots, s.data.ShotGen = map[string]int{}, map[string]int{}
+		s.data.Shots, s.data.ShotGen, s.data.ShotSize = map[string]int{}, map[string]int{}, nil
 	}
 	s.rev++
 	return s.data.Gen
@@ -357,15 +369,15 @@ var pngMagic = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 var ErrShotBudget = errors.New("design library screenshot budget reached")
 
 // PutShot saves a variant's screenshot (PNG only) within the budgets.
-func (s *Store) PutShot(fp string, png []byte) error {
-	if !fpRe.MatchString(fp) && fp != StateShotKey(png) {
+func (s *Store) PutShot(fp string, raw []byte) error {
+	if !fpRe.MatchString(fp) && fp != StateShotKey(raw) {
 		return fmt.Errorf("bad fingerprint %q", fp)
 	}
-	if len(png) < len(pngMagic) || string(png[:len(pngMagic)]) != string(pngMagic) {
+	if len(raw) < len(pngMagic) || string(raw[:len(pngMagic)]) != string(pngMagic) {
 		return errors.New("screenshot is not a PNG")
 	}
-	if len(png) > MaxShotBytes {
-		return fmt.Errorf("%w: one shot is %d bytes, the cap is %d", ErrShotBudget, len(png), MaxShotBytes)
+	if len(raw) > MaxShotBytes {
+		return fmt.Errorf("%w: one shot is %d bytes, the cap is %d", ErrShotBudget, len(raw), MaxShotBytes)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -378,7 +390,7 @@ func (s *Store) PutShot(fp string, png []byte) error {
 	} else if len(s.data.Shots) >= MaxShots {
 		return fmt.Errorf("%w: %d shots", ErrShotBudget, MaxShots)
 	}
-	if total+len(png) > MaxShotsTotal {
+	if total+len(raw) > MaxShotsTotal {
 		return fmt.Errorf("%w: %d bytes of shots", ErrShotBudget, MaxShotsTotal)
 	}
 	if err := s.ensureDirLocked(); err != nil {
@@ -388,14 +400,28 @@ func (s *Store) PutShot(fp string, png []byte) error {
 	if err := os.MkdirAll(shots, 0o700); err != nil {
 		return err
 	}
-	if err := pathutil.ReplaceFile(filepath.Join(shots, fp+".png"), ".shot-*", png, 0o600, pathutil.NoSync); err != nil {
+	if err := pathutil.ReplaceFile(filepath.Join(shots, fp+".png"), ".shot-*", raw, 0o600, pathutil.NoSync); err != nil {
 		return err
 	}
-	s.data.Shots[fp] = len(png)
+	s.data.Shots[fp] = len(raw)
 	if s.data.ShotGen == nil {
 		s.data.ShotGen = map[string]int{}
 	}
 	s.data.ShotGen[fp] = s.data.Gen
+	if fpRe.MatchString(fp) {
+		if cfg, err := png.DecodeConfig(bytes.NewReader(raw)); err == nil && cfg.Width > 0 && cfg.Height > 0 {
+			// Variant screenshots are captured at PreviewScale; divide length
+			// back to CSS pixels so <img> renders at CSS size, never 2x large.
+			w := max(1, (cfg.Width+PreviewScale/2)/PreviewScale)
+			h := max(1, (cfg.Height+PreviewScale/2)/PreviewScale)
+			if s.data.ShotSize == nil {
+				s.data.ShotSize = map[string][2]int{}
+			}
+			s.data.ShotSize[fp] = [2]int{w, h}
+		} else {
+			delete(s.data.ShotSize, fp)
+		}
+	}
 	s.rev++
 	return nil
 }
@@ -529,6 +555,7 @@ func (s *Store) restorePinnedLocked() {
 		if kept >= MaxShots || total+n > MaxShotsTotal {
 			delete(s.data.Shots, fp)
 			delete(s.data.ShotGen, fp)
+			delete(s.data.ShotSize, fp)
 			s.removeUnpinnedLocked(fp)
 			continue
 		}
@@ -582,6 +609,7 @@ func (s *Store) gcShotsLocked() {
 		if !used[fp] {
 			delete(s.data.Shots, fp)
 			delete(s.data.ShotGen, fp)
+			delete(s.data.ShotSize, fp)
 			s.removeUnpinnedLocked(fp)
 			s.rev++
 		}
@@ -644,6 +672,7 @@ func (s *Store) Summary() *Summary {
 	for fp, g := range s.data.ShotGen {
 		shotGen[fp] = g
 	}
+	shotSize := maps.Clone(s.data.ShotSize)
 	graph := s.data.StateGraph
 	exclusive := s.data.Exclusive
 	s.mu.Unlock()
@@ -653,8 +682,13 @@ func (s *Store) Summary() *Summary {
 	for ci := range sum.Components {
 		for vi := range sum.Components[ci].Variants {
 			v := &sum.Components[ci].Variants[vi]
-			if v.Shot && gen > 0 && shotGen[v.FP] < gen {
-				v.ShotStale = true
+			if v.Shot {
+				if sz := shotSize[v.FP]; sz[0] > 0 && sz[1] > 0 {
+					v.ShotWidth, v.ShotHeight = sz[0], sz[1]
+				}
+				if gen > 0 && shotGen[v.FP] < gen {
+					v.ShotStale = true
+				}
 			}
 		}
 	}

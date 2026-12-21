@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -360,6 +363,114 @@ func TestStore_ShotsArePNGAndBudgeted(t *testing.T) {
 	big := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, MaxShotBytes)...)
 	if err := st.PutShot("0123abcf", big); !errors.Is(err, ErrShotBudget) {
 		t.Errorf("oversized shot: %v", err)
+	}
+}
+
+func TestStore_VariantShotSize2xAndLegacy1x(t *testing.T) {
+	encode := func(w, h int) []byte {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+
+	// New 2x crawl: a 100x40 CSS px preview captured at PreviewScale has
+	// physical PNG bounds 200x80 and renders with width="100" height="40".
+	dir2x := t.TempDir()
+	st, err := Open(dir2x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obs := page(t, "/", map[string]map[string]TokenUse{}, btn("b0000001", "#2563eb", 2))
+	st.Add(obs, time.Now())
+	if err := st.PutShot("b0000001", encode(100*PreviewScale, 40*PreviewScale)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir2x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := reopened.Summary()
+	v := sum.Components[0].Variants[0]
+	if v.ShotWidth != 100 || v.ShotHeight != 40 {
+		t.Fatalf("variant shot CSS size = %dx%d, want 100x40", v.ShotWidth, v.ShotHeight)
+	}
+	html, err := RenderView(sum, "App", "nonce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantImg := `<img src="` + ShotsPath + `b0000001.png" width="100" height="40"`
+	if !strings.Contains(string(html), wantImg) {
+		t.Fatalf("rendered page missing CSS-sized 2x img %q", wantImg)
+	}
+
+	// Legacy 1x library: no shot_size field on disk, 1x variant PNG and 1x
+	// state PNG in StateGraph. Opening succeeds; variant img omits width/height
+	// (displays at natural 1x CSS size) and Matrix still sizes from CSS PadRect.
+	dir1x := t.TempDir()
+	legacy, err := Open(dir1x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Add(obs, time.Now())
+	variant1x := encode(100, 40)
+	if err := legacy.PutShot("b0000001", variant1x); err != nil {
+		t.Fatal(err)
+	}
+	state1x := encode(112, 52)
+	stateKey, err := legacy.PutStateShot(state1x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := NewStateGraph()
+	e := Evidence{
+		Example:   ExampleIdentity{Route: "/", Selector: "main > button", Family: "aaaa0001", BaseFP: "b0000001"},
+		Key:       NewAssignment().LogicalKey(),
+		Env:       Environment{ViewportW: 1280, Chrome: "Chrome/123"},
+		Render:    "pure",
+		Origin:    "rendered",
+		Reachable: "unknown",
+		Longhands: map[string]string{"color": "#ffffff"},
+		PadRect:   Rect{X: 0, Y: 0, W: 112, H: 52},
+		Subject:   Rect{X: 6, Y: 6, W: 100, H: 40},
+		Shot:      stateKey,
+	}
+	g.Add(e)
+	if err := legacy.SetStateGraph(g); err != nil {
+		t.Fatal(err)
+	}
+	// Strip shot_size to simulate a library written before 2x previews.
+	legacy.data.ShotSize = nil
+	if err := legacy.Save(); err != nil {
+		t.Fatal(err)
+	}
+	readLegacy, err := Open(dir1x)
+	if err != nil {
+		t.Fatalf("opening legacy 1x library failed: %v", err)
+	}
+	legacySum := readLegacy.Summary()
+	lv := legacySum.Components[0].Variants[0]
+	if lv.ShotWidth != 0 || lv.ShotHeight != 0 {
+		t.Fatalf("legacy 1x variant got unexpected shot size %dx%d", lv.ShotWidth, lv.ShotHeight)
+	}
+	legacyHTML, err := RenderView(legacySum, "App", "nonce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLegacyImg := `<img src="` + ShotsPath + `b0000001.png" alt=`
+	if !strings.Contains(string(legacyHTML), wantLegacyImg) {
+		t.Fatalf("legacy 1x variant img should omit width/height, want %q", wantLegacyImg)
+	}
+	matrixHTML, err := RenderLibraryView(readLegacy, "App", "nonce", url.Values{"matrix": {"aaaa0001"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(matrixHTML), ".shot-1{width:110px;aspect-ratio:110/50;") {
+		t.Fatalf("legacy 1x matrix preview missing CSS-pixel crop rule")
 	}
 }
 

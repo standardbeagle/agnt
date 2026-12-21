@@ -68,6 +68,8 @@ type Variant struct {
 	Routes      []string `json:"routes"`
 	Example     Example  `json:"example"`
 	Shot        bool     `json:"shot"`
+	ShotWidth   int      `json:"-"` // CSS display width when captured at PreviewScale
+	ShotHeight  int      `json:"-"` // CSS display height when captured at PreviewScale
 	// ShotStale: the screenshot is from an earlier crawl (this one did not
 	// retake it), so it may not show the variant as it is now.
 	ShotStale bool             `json:"shot_stale,omitempty"`

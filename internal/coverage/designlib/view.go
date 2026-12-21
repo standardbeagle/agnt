@@ -600,7 +600,7 @@ h2{font-size:20px;margin:0 0 4px}
 .variants{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0}
 .var{padding:14px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
 .stage{display:flex;align-items:center;justify-content:center;min-height:96px;background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:10px;overflow:hidden}
-.stage img{max-width:100%;max-height:160px;display:block}
+.stage img{max-width:100%;max-height:160px;height:auto;object-fit:contain;display:block}
 .fallback{padding:8px 16px;font-size:13px}
 .stage{position:relative}
 .recon{position:absolute;bottom:4px;right:6px;font-size:10px;color:var(--muted)}
@@ -735,7 +735,7 @@ const viewHTML = `<!DOCTYPE html>
 {{range .Components}}<div class="comp" id="component-{{.Family}}"><header><h3>{{.Name}}</h3><a href="?matrix={{.Family}}#matrix">Matrix</a>{{if ne .Name .Kind}}<span class="pill">{{.Kind}}</span>{{end}}<span class="dim">{{len .Variants}} {{plural (len .Variants) "variant" "variants"}} · {{.Uses}}× on {{.Pages}} {{plural .Pages "page" "pages"}}</span></header>
 {{if $.S.Graph}}{{with $.S.Crawl.StateCoverage $.S.Graph .Family}}<p>{{if .Pure}}{{.Pure}} {{plural .Pure "state" "states"}} checked in isolation{{else}}{{.ReasonsText}}{{end}}{{if .Findings}} · <strong>{{.Findings}} {{plural .Findings "finding" "findings"}}</strong>{{end}}{{if .Impure}} · {{.Impure}} with interference{{end}}{{if .NotRendered}} · {{.NotRendered}} not rendered{{end}}</p>{{end}}{{end}}
 <div class="variants">{{range .Variants}}<div class="var" id="v-{{.FP}}">
-<div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}" alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
+<div class="stage">{{if .ShotURL}}<img src="{{.ShotURL}}"{{if and .ShotWidth .ShotHeight}} width="{{.ShotWidth}}" height="{{.ShotHeight}}"{{end}} alt="{{.Name}} as rendered" loading="lazy">{{if .ShotStale}}<span class="recon">screenshot from an earlier crawl</span>{{end}}{{else}}<span class="fallback {{.Class}}">{{.Name}}</span><span class="recon">no screenshot: drawn from its styles</span>{{end}}</div>
 {{if .Off}}<div class="flag">off-system</div><div class="dim">{{.Off}}</div>{{end}}<div><b>{{.Name}}</b> <span class="dim">{{.Uses}}× · {{.Pages}} {{plural .Pages "page" "pages"}}</span>{{if eq .State "open"}} <span class="pill">in an opened menu</span>{{end}}</div>
 <div class="badges">{{if .AA}}<span class="aa {{if eq .AA "fails AA"}}no{{else}}ok{{end}}" title="Text contrast at rest against the WCAG AA minimum. Not a conformance claim for the component.">Base text {{printf "%.2f" .Contrast}}:1{{if ne .AA "AA"}} · {{.AA}}{{end}}</span>{{end}}
 {{range .Findings}}<a href="{{.Href}}" class="aa {{if eq .Raw "high"}}no{{else}}review{{end}}">{{.Label}}</a>{{end}}</div>
