@@ -167,15 +167,17 @@ const matrixHTML = `
 const matrixCSS = `
 body:has(#matrix){color-scheme:light dark;color:CanvasText;background:Canvas;--ink:CanvasText;--muted:light-dark(#535968,#bcc3d1);--line:light-dark(#dde1ea,#424858);--soft:light-dark(#f6f7fb,#242733);--accent:light-dark(#4338ca,#cbcaff)}
 body:has(#matrix) .top{position:static;background:Canvas}
-body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex-wrap:wrap;gap:4px 16px}
-#matrix{container-type:inline-size;max-width:1240px;margin:0 auto;padding:20px 3% 60px;overflow-wrap:anywhere;scroll-margin-top:70px}
+body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:6px 3%;flex-wrap:wrap;gap:2px 14px;line-height:1.35}
+body:has(#matrix) .top .brand{font-size:14px}
+body:has(#matrix) .top .meta{font-size:12px}
+#matrix{container-type:inline-size;max-width:1240px;margin:0 auto;padding:6px 3% 60px;overflow-wrap:anywhere;scroll-margin-top:70px}
 #matrix h1{margin:0;font-size:24px}
 .mx-switch{position:relative}.mx-switch div{position:absolute;right:0;display:grid;background:Canvas;border:1px solid var(--line);border-radius:8px;padding:8px;max-height:50vh;overflow:auto;min-width:180px;z-index:6}.mx-switch a{padding:5px}
 .mx-more{margin-top:8px}.mx-more .mx-scroll{margin-top:8px}
 .comparing #compare table{table-layout:fixed}.comparing #compare thead th:first-child{width:22%}
 .mx-title{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 #matrix>header{position:sticky;top:0;z-index:4;background:Canvas;display:flex;flex-wrap:wrap;align-items:center;gap:0 32px;border-bottom:1px solid var(--line)}
-.mx-crawl-btn{margin-left:auto;display:inline-flex;align-items:center;padding:5px 12px;border-radius:7px;border:1px solid var(--accent);background:light-dark(#eef2ff,#2c2f4a);color:var(--accent);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;line-height:1.3}
+.mx-crawl-btn{margin-left:auto;display:inline-flex;align-items:center;padding:3px 10px;border-radius:6px;border:1px solid var(--accent);background:light-dark(#eef2ff,#2c2f4a);color:var(--accent);font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap;line-height:1.3}
 .mx-crawl-btn:hover{background:var(--accent);color:Canvas}
 #matrix{--bar:44px}
 #matrix>header{min-height:var(--bar)}
@@ -219,17 +221,16 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix:has(#graph:target) nav [href="#graph"]{border-bottom:3px solid currentColor;font-weight:650}
 #matrix :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 #matrix summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:24px}
-.mx-report{background:var(--soft);margin:10px 0 6px;padding:12px 16px;border-radius:10px}
-#matrix .mx-age{display:flex;align-items:center;gap:6px 12px;font-size:13px;color:var(--muted);margin:10px 0 4px;font-variant-numeric:tabular-nums}
+.mx-report{background:var(--soft);margin:6px 0 6px;padding:10px 14px;border-radius:10px}
+#matrix .mx-age{display:flex;align-items:center;gap:4px 10px;font-size:12px;line-height:1.35;color:var(--muted);margin:6px 0 4px;font-variant-numeric:tabular-nums}
 #matrix .mx-age-text{flex:1 1 0;min-width:0}
-#matrix .mx-age-text>span{display:inline-block}
-#matrix .mx-age-text>span:first-child::first-letter{text-transform:uppercase}
+#matrix .mx-age-text::first-letter{text-transform:uppercase}
 #matrix .mx-needs-full{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0;padding:7px 10px;border-radius:6px;background:var(--soft);border:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--muted)}
 #matrix .mx-note-label{font-weight:650;font-size:11px;letter-spacing:.02em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
 #matrix .mx-report a{text-decoration-thickness:1px;text-underline-offset:3px}
 
-#matrix .mx-summary{font-size:18px;font-weight:650;margin:0 0 4px}
-.mx-jumps{display:grid;gap:4px;list-style:none;margin:10px 0 0;padding:8px 0 0;border-top:1px solid var(--line)}
+#matrix .mx-summary{font-size:17px;line-height:1.3;font-weight:650;margin:0 0 2px}
+.mx-jumps{display:grid;gap:4px;list-style:none;margin:8px 0 0;padding:6px 0 0;border-top:1px solid var(--line)}
 .mx-jumps li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:13px}
 .mx-jumps a{font-weight:600}
 .mx-jumps .mx-pill{min-width:68px;text-align:center}
@@ -357,7 +358,7 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 .mx-controls button{background:var(--accent);color:Canvas;cursor:pointer}
 .mx-controls,.mx-controls form,.mx-controls label,.mx-controls details{min-width:0}
 .mx-controls details{flex:1 1 260px}
-@container (width < 560px){.mx-crawl-btn{font-size:12px;padding:4px 10px}.mx-controls label{width:100%;justify-content:space-between}.mx-controls select{width:65%}}
+@container (width < 560px){.mx-crawl-btn{padding:3px 8px}.mx-controls label{width:100%;justify-content:space-between}.mx-controls select{width:65%}}
 @media(forced-colors:active){#compare .mx-issue .mx-frame{border:2px solid Highlight}.mx-crawl-btn{border-color:ButtonText;color:LinkText;background:ButtonFace}#matrix :focus-visible{outline-color:Highlight}}
 @container (width < 740px){
 #compare .mx-scroll{max-height:none;overflow:visible;scroll-padding:0}
@@ -372,8 +373,11 @@ body:has(#matrix) .top-inner{max-width:1240px;margin:0 auto;padding:12px 3%;flex
 #matrix nav{gap:2px 10px;font-size:13px}
 #matrix nav a{padding:5px 3px}
 #matrix h1{font-size:19px}
-#matrix .mx-age{font-size:12px;margin:8px 0 2px}
-#matrix .mx-report{line-height:1.35;font-size:13px;padding:8px 10px}
+#matrix .mx-age{font-size:12px;line-height:1.25;margin:4px 0 2px;gap:4px 8px}
+#matrix .mx-report{line-height:1.3;font-size:13px;margin:4px 0 4px;padding:6px 10px}
+#matrix .mx-subline{gap:2px 10px}
+#matrix .mx-jumps{margin-top:6px;padding-top:6px;gap:3px}
+#compare .mx-scroll{margin-top:4px}
 .mx-jumps li{display:grid;grid-template-columns:68px 1fr;align-items:baseline;gap:4px 8px}
 .mx-jump-meta,#matrix .mx-total,#matrix .mx-legend-more{display:none}
 #matrix .mx-space,.mx-categories,.mx-budget-why{font-size:12px}
