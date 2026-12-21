@@ -5,7 +5,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {SRC} from '../upstream.mjs';
-import {uncamera} from '../../../engine/lib/stage.mjs';
 import {designlib, buttonStates, storyKinds} from './designlib.mjs';
 
 const LANE = 800;                                  // the finding cards' text stays whole beside it
@@ -64,17 +63,19 @@ async function film(d) {
   if (rows !== 7 || cols !== 6) throw new Error(`the voice says seven by six; the matrix is ${rows} by ${cols}`);
   // Whole: every variant and every state in one frame.
   const top = await d.box(cf.locator('#compare thead')), last = await d.box(cf.locator('#compare tbody tr').last());
-  const near = async (target, ms) => d._applyCam(d._camFor(uncamera(await d.box(target), d.cam), {scale: 1.9, pad: 0}), ms, 'cubic-bezier(.45,0,.3,1)');
+  // The whole grid stays in frame; the voice's two axes are lit on it in turn,
+  // so no crop cuts a cell or its label.
   const vo5 = d.say('n5', {wait: false}), n5 = d.now(), by = (f) => d.sleep(Math.max(0, n5 + d.sayDurs.n5 * 1000 * f - d.now()));
-  await near(cell(1, 1), 500);
-  await by(0.18);
-  await near(cell(7, 1), 1400);                     // "seven variants down"
-  await by(0.42);
-  await near(cell(3, 6), 1300);                     // "six core states across"
-  await by(0.68);
   const s = Math.min(0.95, (d.pane().height - 24) / (last.y + last.height - top.y));
-  await d._applyCam({s, tx: (d.viewport.width - top.width * s) / 2 - top.x * s, ty: 12 - top.y * s}, 700);
+  await d._applyCam({s, tx: (d.viewport.width - top.width * s) / 2 - top.x * s, ty: 12 - top.y * s}, 600);
   d.beat('grid');
+  const span = async (a, b) => { const p = await d.box(a), q = await d.box(b); return {x: p.x, y: p.y, width: q.x + q.width - p.x, height: q.y + q.height - p.y}; };
+  await by(0.2);
+  await d.label(await span('#compare tbody tr:first-child th', '#compare tbody tr:last-child th'), '7 variants', {tone: 'info', spot: true, only: true, side: 'right'});
+  await by(0.45);
+  await d.label(await span('#compare thead th:nth-child(2)', '#compare thead th:last-child'), '6 core states', {tone: 'info', spot: true, only: true, side: 'bottom'});
+  await by(0.72);
+  await d.clearLabels();
   await vo5;
   await d.sleep(700);
   await d.unfocus({ms: 500});
@@ -84,9 +85,10 @@ async function film(d) {
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
   const kinds = await cards.evaluateAll((els) => els.map((e) => e.textContent));
   if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
+  let lit = 0;
   const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8) => {
     await d.clearLabels();
-    if (i) await d.unfocus({ms: 350});
+    if (lit++) await d.unfocus({ms: 350});
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
     await d.sleep(150);
     const vo = d.say(line, {wait: false});
@@ -109,9 +111,10 @@ async function film(d) {
     if (tone === 'bad') await d.label(cards.nth(i).locator('figure').last(), text, {tone, side: 'bottom'});
     await vo;
   };
-  await light(0, 'nothing changes', 'bad', 'n6a');
-  await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6b');
-  await light(2, 'no tested button is inside a .card', 'warn', 'n6c', null, 1.9);
+  // The hook is the hover, so its finding comes first.
+  await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6a');
+  await light(0, 'nothing changes', 'bad', 'n6b');
+  await light(2, 'no link button was tested inside a .card', 'warn', 'n6c', null, 1.9);
 
   // ── Claude edits the lines the findings name.
   await d.clearLabels();
@@ -131,14 +134,14 @@ async function film(d) {
   // Each source line is outlined on its card as the voice and the log reach it.
   const said = d.now(), when = (f) => d.sleep(Math.max(0, said + d.sayDurs.n7a * 1000 * f - d.now()));
   const where = (i) => cards.nth(i).locator('.mx-where').first();
-  await d.label(where(0), '', {tone: 'info', only: true});
-  await d.label(where(1), '', {tone: 'info'});
-  await when(0.5);
-  await d.label(where(0), '', {tone: 'good', only: true});
-  await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
-  await when(0.76);
+  await d.label(where(1), '', {tone: 'info', only: true});
+  await d.label(where(0), '', {tone: 'info'});
+  await when(0.5);                                  // "darker hover text"
   await d.label(where(1), '', {tone: 'good', only: true});
   await show({t: 'note', s: 'hover contrast'}, call('Edit ' + at(contrast)), {t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
+  await when(0.76);                                 // "a focus ring"
+  await d.label(where(0), '', {tone: 'good', only: true});
+  await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
   await vo7;
   await d.clearLabels();
   const vo7b = d.say('n7b', {wait: false});
@@ -194,7 +197,6 @@ async function film(d) {
   // holds to the end card.
   const subject = {x: th3.x, y: r3.y, width: th4.x + th4.width - th3.x, height: r4.y + r4.height - r3.y};
   await d.compare(before, after, {labels: [`Before · ${cm.previous_measured}, no focus ring`, `After · ${cm.current_measured}, focus ring`], subject, pad: 0, crop: true, columns: ['Hover', 'Keyboard focus']});
-  await d.sleep(300);
   const vo8 = d.say('n8', {wait: false});
   await d.compareLight(0);
   await d.sleep(d.sayDurs.n8 * 1000 * 0.6);

@@ -9,7 +9,7 @@ import DemoVideo from '@site/src/components/DemoVideo';
 # Every look a component can take
 
 Kiln is a component library an AI coding assistant built: buttons, fields,
-badges and toggles. Every screen looks finished. But a button isn't one look:
+badges and toggles. Every screen looks finished. But a button isn't just one look:
 it has a hover, a keyboard focus, a disabled state, sizes and variants, and
 nobody clicks through all of them. agnt's design library crawls the app, reads
 each component's states straight from its CSS, and renders every one in a
@@ -44,10 +44,10 @@ contexts. The log shows the real answer: 137 states across all components,
 column a state read from the CSS (hover, keyboard focus, disabled, forced
 colours), each cell a real render. Cells with findings are marked by severity.
 
-**The findings.** No visible keyboard focus on any button
-(`.btn:focus{outline:none}`), the ghost button's hover text at 1.80:1 against
-the 4.50:1 minimum, and `.card .btn--link:hover`, which was not tested
-because no link button sits inside a card on these pages. Each finding names the rule,
+**The findings.** The ghost button's hover text at 1.80:1 against the 4.50:1
+minimum, no visible keyboard focus on any button (`.btn:focus{outline:none}`),
+and `.card .btn--link:hover`, which was not tested because no link button sits
+inside a card on these pages. Each finding names the rule,
 the declaration and its source line, such as `src/buttons.css:4`.
 
 **The fix.** Claude edits those two source lines. It swaps the focus rule for a `:focus-visible` ring, gives the

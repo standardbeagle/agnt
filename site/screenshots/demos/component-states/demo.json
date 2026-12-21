@@ -92,7 +92,7 @@
       },
       {
         "id": "n2",
-        "text": "A button isn't one look. And nobody clicks through every state."
+        "text": "A button isn't just one look. And nobody clicks through every state."
       },
       {
         "id": "n3",
@@ -112,19 +112,19 @@
       },
       {
         "id": "n6a",
-        "text": "First: keyboard focus. It shows nothing, on any button."
+        "text": "First: on hover, the ghost button's text fades to a contrast of 1.8 to 1."
       },
       {
         "id": "n6b",
-        "text": "Second: on hover, the ghost button's text fades to a contrast of 1.8 to 1."
+        "text": "Second: keyboard focus. It shows nothing, on any button."
       },
       {
         "id": "n6c",
-        "text": "Third, a question. This rule needs a card, and no tested button sits in one. Delete it, or test it?"
+        "text": "Third, a question. This hover rule only applies to link buttons inside a card, and none were tested there. Delete it, or test it?"
       },
       {
         "id": "n7a",
-        "text": "Each finding names the source line. So Claude edits those two lines: a focus ring, and darker hover text."
+        "text": "Each finding names the source line. So Claude edits those two lines: darker hover text, and a focus ring."
       },
       {
         "id": "n7b",
