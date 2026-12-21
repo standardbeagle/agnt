@@ -44,7 +44,7 @@ func TestDesignLib_CaptureKilnTour_RealChrome(t *testing.T) {
 			t.Logf("Kiln %s %s %v: %s %v", e.Example.Route, e.Example.Selector, e.Assignment, e.Render, e.Diagnostics)
 		}
 	}
-	require.Equal(t, 125, planned)
+	require.Equal(t, 137, planned)
 	require.Equal(t, planned, pure)
 	var family string
 	for id, list := range g.Findings {
@@ -289,7 +289,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 		chromedp.Evaluate(`/\d+ states checked in isolation/.test(document.querySelector("#states").innerText) &&
 			[...document.querySelectorAll(".plan")].some(p =>
 				p.innerText.includes("7 of 7 variants · 42 of 42 core checks") &&
-				p.innerText.includes("22 of 5,334 other combinations sampled — why?") &&
+				p.innerText.includes("34 of 5,334 other combinations sampled — why?") &&
 				!p.querySelector("details").open && !p.innerText.includes("Untested by category"))`, &overview))
 	assert.True(t, overview, "overview shows core checks with accounting folded")
 	require.Equal(t, view+"?matrix="+family+"#matrix", matrixURL)
@@ -316,7 +316,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	})`, &accounting))
 	t.Logf("Matrix summary=%q open=%t .mx-summary=%q category rects=%d categories visible=%t",
 		accounting.Summary, accounting.Open, accounting.Headline, accounting.CategoryRects, accounting.CategoriesVisible)
-	assert.Equal(t, "22 of 5,334 other combinations sampled — why?", accounting.Summary)
+	assert.Equal(t, "34 of 5,334 other combinations sampled — why?", accounting.Summary)
 	assert.Equal(t, "7 of 7 variants · 42 of 42 core checks · 3 findings", accounting.Headline)
 	assert.False(t, accounting.Open, "matrix accounting starts collapsed")
 	assert.False(t, accounting.CategoriesVisible, "categories hidden until expanded")
@@ -337,11 +337,11 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
  })()`, &labels))
 	assert.True(t, labels, "component navigation, measured labels and light preview crop")
 	var extras bool
-	run(chromedp.Evaluate(`document.querySelector(".mx-rendered").innerText==="42 core + 22 more = 64 states rendered"`, &extras))
+	run(chromedp.Evaluate(`document.querySelector(".mx-rendered").innerText==="42 core + 34 more = 76 states rendered"`, &extras))
 	require.True(t, extras)
 	run(chromedp.Click(".mx-rendered a", chromedp.ByQuery),
 		chromedp.WaitReady("#records:target .mx-group", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll("#records tbody tr[id]").length===22 &&
+		chromedp.Evaluate(`document.querySelectorAll("#records tbody tr[id]").length===34 &&
  document.querySelectorAll("#records .mx-group").length>1`, &extras))
 	assert.True(t, extras, "extra checks link leads to grouped evidence")
 	run(chromedp.Navigate(matrixURL))
@@ -413,7 +413,7 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 			&& document.querySelector('#graph').innerText.includes("Keyboard focus → with forced colors")
  && document.querySelector('#graph').innerText.includes("Already in the starting state: no visible focus")
  && document.querySelector('#graph').innerText.includes("measured pairs across all 7 variants")
- && document.querySelector('.mx-space').textContent.includes('5,308 untested synthetic combinations')
+ && document.querySelector('.mx-space').textContent.includes('5,300 untested synthetic combinations')
 			&& document.querySelector('.mx-categories').textContent.includes('state + media')
 			&& document.querySelectorAll('#compare [data-outcome="exempt"]').length===14
 			&& document.querySelector('#matrix>header').getBoundingClientRect().top===0

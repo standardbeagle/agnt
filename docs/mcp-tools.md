@@ -898,7 +898,7 @@ design_library {action: "states", detail: "fix"}
 | Chrome and license | Needs Chrome or Chromium on the daemon host. agnt looks for an installed browser, then on the `PATH`, then for Playwright's (`npx playwright install chromium`). Crawling one component and its states from one page is free. The full library needs Pro `component_extract`, and whole-site crawls need `whole_site` (`agnt license status`). |
 | Signed-out page loads | Pages load signed out at 1280×800 with query strings dropped; use a disposable local app because [page loads](#crawl-safety-limits-and-retention) can change server state. For a screen behind a login or an in-app action, add a development-only route that shows it with fake data, then crawl `start: ["/dev/checkout"], max_pages: 1`. |
 | Sealed state checks | State checks run in disposable browser copies with network access refused. |
-| Fixed budgets | 64 checks per component family and 600 per crawl (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
+| Fixed budgets | A full crawl: 128 checks per component family and 600 per crawl. A crawl of one component: no per-component limit, only the room the library has left under its 600 (not configurable). See [Budgets, timeouts and `no_shots`](#budgets-timeouts-and-no_shots). |
 | Wait vs crawl timeout | `wait_seconds` defaults to 300 s (max 600 s; `0` returns immediately); `timeout_seconds` defaults to 900 s with states, 300 s otherwise (max 1800 s). If your MCP client gives up on a tool call sooner, pass `wait_seconds: 0` and poll `status`. |
 | `no_shots` | `no_shots: true` skips new previews and removes existing stored screenshots while keeping measurements. |
 
@@ -959,8 +959,8 @@ for the library and `whole_site` for app-wide crawls) keeps every component
 in `.agnt/design-library/`, merges single-component crawls without touching
 other components, and unlocks `summary`, `export` and whole-site crawls.
 
-**Times.** On Kiln, a full crawl with states took 34 seconds and crawling
-`button` alone took 18 seconds. See [Kiln timing and coverage](#kiln-timing-and-coverage).
+**Times.** On Kiln, a full crawl with states took about 39 seconds and crawling
+`button` alone about 24 seconds. See [Kiln timing and coverage](#kiln-timing-and-coverage).
 
 ### Reading your first result
 
@@ -1205,7 +1205,7 @@ All crawl and state-render limits, timeouts and screenshot semantics live here:
 | `timeout_seconds` | 900 s with state checks, 300 s otherwise | Max 1800 s | Total crawl or recheck runtime covering page visits and state rendering. |
 | `max_pages` | 40 | Max 200 | One page per route template; at most 8 literal child routes per parent. |
 | `max_depth` | 4 | — | Link hops from each `start` path. |
-| State render budget | 64 per component family | 600 per crawl (fixed) | Not configurable. Declaration removals also cost slots; page captures cost none. |
+| State render budget | 128 per component family on a full crawl; on a crawl of one component, whatever the library has room for | 600 per library (fixed) | Not configurable. Declaration removals also cost slots; page captures cost none. |
 | Variant screenshots | 16 per page | 160 per crawl | Base component previews saved during the page walk; samples hover/focus on up to 24 controls per page. |
 | Stored shots (`shots/`) | Up to 400 PNGs | 512 KB each, 48 MB total | Unreferenced shots are removed on reconcile. |
 | `no_shots` | `false` | MCP parameter only (not `.agnt.kdl`) | `no_shots: true` keeps pixel checks and measurements, saves no new previews, and removes existing stored screenshots. |
@@ -1305,13 +1305,13 @@ definitions.
 
 #### Verification
 
-Pass one ID or up to 64 IDs to `finding` on `states` or `recheck`.
+Pass one ID or up to 128 IDs to `finding` on `states` or `recheck`.
 For example, to verify two fixes together, use your current IDs in
 `design_library {action: "recheck", finding: ["id1", "id2"]}`.
 To repeat all open findings with render evidence for one component,
 use `design_library {action: "recheck", family: "button"}`. Supply the family
 name or fingerprint alone. Model-only findings have no render to repeat.
-If there are more than 64 distinct IDs, use explicit batches.
+If there are more than 128 distinct IDs, use explicit batches.
 
 A recheck visits affected routes in fresh browser contexts, shares common
 baselines and keeps the previous page inventory.
@@ -1472,23 +1472,22 @@ change runs in a disposable headless browser context with the network sealed.
 
 State checks render concurrently across up to half the machine's CPU cores
 (at most six contexts at once). On a 32-core Linux machine with headless
-Chromium and six contexts, a three-page Kiln crawl with 125 isolated checks
-took **34 seconds**, down from 2 minutes 43 seconds one context at a time.
-Crawling `button` alone, 64 checks on two pages, took **18 seconds**. With
+Chromium and six contexts, a three-page Kiln crawl with 137 isolated checks
+took about **39 seconds**. Crawling `button` alone, 76 checks on two pages,
+took about **24 seconds**. With
 fewer cores the times are longer, but no check is dropped. Rechecking a
 finding repeats only its own renders and their baselines, so it takes seconds.
 
-All seven button variants received the core checks. Button used its full budget.
-The planner omitted 5,308 synthetic combinations and four other single
-conditions. That accounts for all 5,376 possible states, including the 64
-checked. The Matrix shows 42 core cells (seven variants by six states).
-Select **22 more** to see the remaining checks grouped by kind in Evidence.
+All seven button variants received the core checks. Of the 5,376 possible
+button states, the planner checked 76 and left 5,300 unchecked. The Matrix
+shows 42 core cells (seven variants by six states). Select **34 more** to see
+the remaining checks grouped by kind in Evidence.
 
 In the full crawl before the contrast recheck, changing `.btn:focus` to `.btn:focus-visible`
 with a visible 2px outline resolved all seven keyboard-focus failures.
 The plain focus axis disappeared because `:focus-visible` shares the
 keyboard probe. The model shrank from 5,376 to 2,688 possible button states.
-Both crawls checked 64. Matrix and `plan.space_change` explain the change.
+Matrix and `plan.space_change` explain the change.
 
 ## flow Tool
 

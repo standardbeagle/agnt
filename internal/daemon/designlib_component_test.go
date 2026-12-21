@@ -432,9 +432,9 @@ func TestComponentCrawl_UsesLibraryRoomWhileFullCrawlCapsAt128(t *testing.T) {
 			}
 			g.Add(designlib.Evidence{
 				Assignment: assign, Key: assign.LogicalKey(),
-				Example:   designlib.ExampleIdentity{Family: fam, BaseFP: fam, Route: "/", Selector: "#x"},
-				Env:       designlib.Environment{ViewportW: 1280, Chrome: "Chrome/123"},
-				Render:    "pure", Reachable: "unknown", Origin: "rendered", Intent: "probe",
+				Example: designlib.ExampleIdentity{Family: fam, BaseFP: fam, Route: "/", Selector: "#x"},
+				Env:     designlib.Environment{ViewportW: 1280, Chrome: "Chrome/123"},
+				Render:  "pure", Reachable: "unknown", Origin: "rendered", Intent: "probe",
 				Longhands: map[string]string{"color": "blue"}, PadRect: designlib.Rect{W: 40, H: 20},
 			})
 		}
