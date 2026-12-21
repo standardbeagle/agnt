@@ -87,8 +87,9 @@ async function film(d) {
   if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
   let lit = 0;
   const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8) => {
-    await d.clearLabels();
+    // Zoom out under the dimming, then clear it: nothing beside the close-up flashes at the edge.
     if (lit++) await d.unfocus({ms: 350});
+    await d.clearLabels();
     await cards.nth(i).evaluate((el) => el.scrollIntoView({block: 'center'}));
     await d.sleep(150);
     const vo = d.say(line, {wait: false});
@@ -114,15 +115,17 @@ async function film(d) {
   };
   // The hook is the hover, so its finding comes first.
   await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6a');
-  await light(0, 'nothing changes', 'bad', 'n6b');
+  await light(0, 'no focus ring on 7 of 7 variants', 'bad', 'n6b');
   await light(2, 'no link button was tested inside a .card', 'warn', 'n6c', null, 1.9);
 
   // ── Claude edits the lines the findings name.
-  await d.clearLabels();
   await d.unfocus({ms: 350});
+  await d.clearLabels();
   await d.lane(LANE, {side: 'right'});
   await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start'}));
   await d.sleep(150);
+  // Both findings whole in the pane beside the log, not cut by it.
+  await d.frame([cards.nth(0), cards.nth(1)], {ms: 400, pad: 20, max: 1.2});
   const vo7 = d.say('n7a', {wait: false});
   const edits = [['.btn:focus{outline:none}', '.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}'],
     [GHOST, '.btn--ghost:hover{background:var(--wash);color:var(--ink)}']];

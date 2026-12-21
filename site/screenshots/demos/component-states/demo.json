@@ -96,7 +96,7 @@
       },
       {
         "id": "n3",
-        "text": "agnt gives your AI a live view of the browser. So Claude can check every component, state by state."
+        "text": "agnt wraps your coding assistant with a live view of the browser. So Claude can check every component, state by state."
       },
       {
         "id": "n3b",
@@ -104,7 +104,7 @@
       },
       {
         "id": "n4",
-        "text": "It reads each state from your CSS, then renders it in a sealed, throwaway browser."
+        "text": "It reads each state from your CSS, then renders it in an isolated, throwaway browser."
       },
       {
         "id": "n5",
@@ -120,7 +120,7 @@
       },
       {
         "id": "n6c",
-        "text": "Third: a question, not a bug. This hover rule only targets link buttons inside a card, and none were tested there. Delete it, or test it?"
+        "text": "Third: a question, not a bug. This hover rule only targets link buttons inside a card, and the crawl never tested one there. Delete it, or test it?"
       },
       {
         "id": "n7a",
