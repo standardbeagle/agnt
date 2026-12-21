@@ -115,7 +115,7 @@ async function film(d) {
   };
   // The hook is the hover, so its finding comes first.
   await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6a');
-  await light(0, 'no focus ring on 7 of 7 variants', 'bad', 'n6b');
+  await light(0, 'no focus ring · 7 of 7', 'bad', 'n6b');
   await light(2, 'no link button was tested inside a .card', 'warn', 'n6c', null, 1.9);
 
   // ── Claude edits the lines the findings name.
@@ -124,8 +124,15 @@ async function film(d) {
   await d.lane(LANE, {side: 'right'});
   await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start'}));
   await d.sleep(150);
-  // Both findings whole in the pane beside the log, not cut by it.
-  await d.frame([cards.nth(0), cards.nth(1)], {ms: 400, pad: 20, max: 1.2});
+  // Both findings whole in the pane beside the log: scaled down to its width,
+  // never cropped by it (d.frame only zooms in on them).
+  {
+    const a = await d.box(cards.nth(0)), b = await d.box(cards.nth(1)), p = d.pane();
+    const u = {x: Math.min(a.x, b.x), y: a.y, width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x), height: b.y + b.height - a.y};
+    const k = Math.min(1, (p.width - 48) / u.width, (p.height - 160) / u.height);
+    await d._applyCam({s: k, tx: p.x + (p.width - u.width * k) / 2 - u.x * k, ty: 24 - u.y * k}, 400);
+    await d.sleep(400);
+  }
   const vo7 = d.say('n7a', {wait: false});
   const edits = [['.btn:focus{outline:none}', '.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}'],
     [GHOST, '.btn--ghost:hover{background:var(--wash);color:var(--ink)}']];
