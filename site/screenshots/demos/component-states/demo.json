@@ -112,15 +112,15 @@
       },
       {
         "id": "n6a",
-        "text": "First: on hover, the ghost button's text fades to a contrast of 1.8 to 1."
+        "text": "First: on hover, the ghost button's text goes too faint. A contrast of 1.8 to 1."
       },
       {
         "id": "n6b",
-        "text": "Second: keyboard focus. It shows nothing, on any button."
+        "text": "Second: keyboard focus. On all seven variants, it shows nothing."
       },
       {
         "id": "n6c",
-        "text": "Third, a question. This hover rule only applies to link buttons inside a card, and none were tested there. Delete it, or test it?"
+        "text": "Third: a question, not a bug. This hover rule only targets link buttons inside a card, and none were tested there. Delete it, or test it?"
       },
       {
         "id": "n7a",

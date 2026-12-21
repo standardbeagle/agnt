@@ -104,6 +104,7 @@ async function film(d) {
     if (tone === 'bad') near.x += 26;                // past the last letters of the text beside it
     if (close) await d.focus(near, {ms: 700, pad: 10, scale});
     else await d.frame([near], {ms: 700, pad: 24, max: scale});
+    await d.label(close ? cards.nth(i).locator(close) : cards.nth(i), '', {spot: true, only: true});   // nothing beside the close-up shows at its edges
     if (tone === 'warn') {
       await d.label(cards.nth(i).locator('code').first(), '', {tone});
       await d.label(cards.nth(i), text, {tone, side: 'top'});
@@ -134,13 +135,18 @@ async function film(d) {
   // Each source line is outlined on its card as the voice and the log reach it.
   const said = d.now(), when = (f) => d.sleep(Math.max(0, said + d.sayDurs.n7a * 1000 * f - d.now()));
   const where = (i) => cards.nth(i).locator('.mx-where').first();
+  const both = async () => { const a = await d.box(cards.nth(0)), b = await d.box(cards.nth(1)); return {x: a.x, y: a.y, width: Math.max(a.width, b.width), height: b.y + b.height - a.y}; };
+  const spotBoth = async () => d.label(await both(), '', {spot: true});
   await d.label(where(1), '', {tone: 'info', only: true});
+  await spotBoth();
   await d.label(where(0), '', {tone: 'info'});
   await when(0.5);                                  // "darker hover text"
   await d.label(where(1), '', {tone: 'good', only: true});
+  await spotBoth();
   await show({t: 'note', s: 'hover contrast'}, call('Edit ' + at(contrast)), {t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
   await when(0.76);                                 // "a focus ring"
   await d.label(where(0), '', {tone: 'good', only: true});
+  await spotBoth();
   await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
   await vo7;
   await d.clearLabels();
@@ -184,6 +190,8 @@ async function film(d) {
   await d.sleep(900);
   d.mark('fix-b');
   const vo8a = d.say('n8a', {wait: false});
+  const reviews = [d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()];
+  await d.frame(reviews, {ms: 500, pad: 28, max: 2.2});
   await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
     {t: 'ok', s: 'keyboard focus resolved'}, {t: 'ok', s: 'hover contrast resolved'}, {t: 'warn', s: `${s1.findings.length} for you to review`});
   await d.sleep(d.sayDurs.n8a * 1000 * 0.62);
