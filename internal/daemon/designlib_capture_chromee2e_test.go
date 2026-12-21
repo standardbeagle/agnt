@@ -283,6 +283,12 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	shot("01-library", "body")
 	component := "#component-" + family
 	shot("02-components", "#components")
+	var stageSized bool
+	run(chromedp.Evaluate(fmt.Sprintf(`(()=>{
+		const imgs = [...document.querySelectorAll(".stage img")];
+		return imgs.length > 0 && imgs.every(img => img.naturalWidth > 0 && img.getBoundingClientRect().width <= Math.ceil(img.naturalWidth/%d)+1);
+	})()`, designlib.PreviewScale), &stageSized))
+	assert.True(t, stageSized, "variant previews render at CSS size, not 2x")
 	var matrixURL string
 	var overview bool
 	run(chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).href`, component+" header a"), &matrixURL),
@@ -295,6 +301,12 @@ func captureKiln(t *testing.T, view, out, family, detail string) {
 	require.Equal(t, view+"?matrix="+family+"#matrix", matrixURL)
 	run(chromedp.Click(`a[href="?matrix=`+family+`#matrix"]`, chromedp.ByQuery))
 	shot("03-matrix-top", "#matrix")
+	var matrixSized bool
+	run(chromedp.Evaluate(fmt.Sprintf(`(()=>{
+		const imgs = [...document.querySelectorAll("#compare .mx-shot img")];
+		return imgs.length > 0 && imgs.every(img => img.naturalWidth > 0 && img.getBoundingClientRect().width <= Math.ceil(img.naturalWidth/%d)+1);
+	})()`, designlib.PreviewScale), &matrixSized))
+	assert.True(t, matrixSized, "matrix state previews render at CSS size, not 2x")
 	var headers, kinds []string
 	run(chromedp.Evaluate(`[...document.querySelectorAll("#compare thead th")].map(th => th.textContent)`, &headers),
 		chromedp.Evaluate(`[...document.querySelectorAll('section[aria-labelledby="findings"] .mx-card')].map(c => c.dataset.kind)`, &kinds))

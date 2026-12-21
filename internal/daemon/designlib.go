@@ -1484,6 +1484,8 @@ func (v *designVisitor) captureDesignShot(ctx context.Context, c designlib.PageC
 		return false
 	}
 	pad := 4.0
+	// runDesignCrawl sets deviceScaleFactor = designlib.PreviewScale via
+	// baseMetrics(); clip.Scale multiplies on top of it, so keep Scale: 1.
 	vp := &page.Viewport{X: max(0, rect.X-pad), Y: max(0, rect.Y-pad), Width: rect.W + 2*pad, Height: rect.H + 2*pad, Scale: 1}
 	var png []byte
 	if err := cdp.Run(ctx, cdp.ActionFunc(func(ctx context.Context) error {

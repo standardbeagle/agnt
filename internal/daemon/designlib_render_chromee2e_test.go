@@ -211,7 +211,7 @@ func TestStates_HoverWitnessRendersRuleValue(t *testing.T) {
 		im, err := png.Decode(file)
 		file.Close()
 		require.NoError(t, err)
-		r, g, b, _ := im.At(25, 25).RGBA()
+		r, g, b, _ := im.At(25*designlib.PreviewScale, 25*designlib.PreviewScale).RGBA()
 		require.Equal(t, []uint32{1, 2, 3}, []uint32{r >> 8, g >> 8, b >> 8})
 	}
 	hover := renderFind(t, g, "self.pseudo.hover=on")
@@ -277,11 +277,12 @@ func TestStates_PaddedShotIncludesRingAndShadow(t *testing.T) {
 	defer file.Close()
 	im, err := png.Decode(file)
 	require.NoError(t, err)
-	require.Equal(t, e.PadRect.W, im.Bounds().Dx())
-	require.Equal(t, e.PadRect.H, im.Bounds().Dy())
-	red, green, _, _ := im.At(31, 58).RGBA()
+	s := designlib.PreviewScale
+	require.Equal(t, e.PadRect.W*s, im.Bounds().Dx())
+	require.Equal(t, e.PadRect.H*s, im.Bounds().Dy())
+	red, green, _, _ := im.At(31*s, 58*s).RGBA()
 	require.Greater(t, red, green, "left outline missing")
-	_, green, _, _ = im.At(88, 91).RGBA()
+	_, green, _, _ = im.At(88*s, 91*s).RGBA()
 	require.Less(t, green, uint32(65535), "bottom shadow missing")
 }
 

@@ -270,7 +270,7 @@ func (p *renderPage) nodeID(expr string) (cdp.NodeID, error) {
 }
 
 func baseMetrics() *emulation.SetDeviceMetricsOverrideParams {
-	return emulation.SetDeviceMetricsOverride(designViewportW, designViewportH, 1, false)
+	return emulation.SetDeviceMetricsOverride(designViewportW, designViewportH, designlib.PreviewScale, false)
 }
 
 func (r *stateRenderer) open(ctx context.Context, b Bundle) (*renderPage, error) {
@@ -576,7 +576,7 @@ func (p *renderPage) apply(s renderState, e *designlib.Evidence) string {
 			// launch flags or the one-way touch override below.
 		case "width":
 			width := renderWidth(c.Value)
-			if width == 0 || emulation.SetDeviceMetricsOverride(int64(width), designViewportH, 1, false).Do(p.ctx) != nil || p.evaluate("innerWidth", &env.ViewportW) != nil {
+			if width == 0 || emulation.SetDeviceMetricsOverride(int64(width), designViewportH, designlib.PreviewScale, false).Do(p.ctx) != nil || p.evaluate("innerWidth", &env.ViewportW) != nil {
 				return "media not realised"
 			}
 		default:

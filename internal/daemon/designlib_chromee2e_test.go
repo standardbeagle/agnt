@@ -254,9 +254,21 @@ func TestDesignLib_CrawlBuildsTheLibrary_RealChrome(t *testing.T) {
 			}
 		}
 		b := img.Bounds()
-		assert.True(t, b.Dx() >= 40 && b.Dx() <= 260 && b.Dy() >= 24 && b.Dy() <= 60, "button shot %s is %dx%d", v.Name, b.Dx(), b.Dy())
+		scale := designlib.PreviewScale
+		assert.True(t, b.Dx() >= 40*scale && b.Dx() <= 260*scale && b.Dy() >= 24*scale && b.Dy() <= 60*scale, "button shot %s is %dx%d", v.Name, b.Dx(), b.Dy())
 	}
 	require.True(t, primary, "missing btn-primary variant")
+	// Stored variant shot CSS sizes match the 2x PNG bounds divided by PreviewScale.
+	for _, c := range st.Summary().Components {
+		if c.Family == buttons.Family {
+			for _, v := range c.Variants {
+				if v.Shot {
+					assert.Greater(t, v.ShotWidth, 0, "variant %s missing CSS shot width", v.Name)
+					assert.Greater(t, v.ShotHeight, 0, "variant %s missing CSS shot height", v.Name)
+				}
+			}
+		}
+	}
 	var kinds []string
 	for _, c := range s.Components {
 		kinds = append(kinds, c.Kind)

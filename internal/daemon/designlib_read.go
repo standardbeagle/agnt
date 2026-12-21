@@ -849,6 +849,8 @@ func (p *renderPage) measure(s renderState, e *designlib.Evidence) (renderBox, s
 }
 
 func screenshot(rect designlib.Rect) *page.CaptureScreenshotParams {
+	// baseMetrics sets deviceScaleFactor = designlib.PreviewScale; clip.Scale
+	// multiplies on top of it, so keep Scale: 1 for PreviewScale-x PNGs.
 	clip := &page.Viewport{X: float64(rect.X), Y: float64(rect.Y), Width: float64(rect.W), Height: float64(rect.H), Scale: 1}
 	// The full clip has already been verified visible. Capturing beyond
 	// the viewport can temporarily override the emulated device metrics.
@@ -1004,7 +1006,7 @@ func (p *renderPage) readPaint(s renderState, e *designlib.Evidence, recordBackg
 		return nil
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(first))
-	if err != nil || cfg.Width != rect.W || cfg.Height != rect.H {
+	if err != nil || cfg.Width != rect.W*designlib.PreviewScale || cfg.Height != rect.H*designlib.PreviewScale {
 		e.Render = "not_rendered: screenshot dimensions"
 		return nil
 	}
