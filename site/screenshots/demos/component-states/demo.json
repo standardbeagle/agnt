@@ -88,55 +88,67 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI built this component library. Every screen looks finished. Until you hover."
+        "text": "Your AI just built a whole component library in an afternoon. It looks great. <#0.3#> Now hover over Export."
       },
       {
         "id": "n2",
-        "text": "A button isn't just one look. And nobody clicks through every state."
+        "text": "Gone. The label all but vanishes. <#0.4#> Here's the thing: nobody checks every hover, every focus ring, every disabled state. Not you, and not your AI. It wrote the CSS, but it never saw it run."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your coding assistant with a live view of the browser. So Claude can check every component, state by state."
+        "text": "That's the gap agnt closes. It wraps your coding assistant and gives it a live view of the browser, so Claude can go and look, state by state."
       },
       {
         "id": "n3b",
-        "text": "Three pages, 137 states, three findings."
+        "text": "Three pages. 137 states. Three findings. <#0.3#> Not bad, for a library that looked finished.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n4",
-        "text": "It reads each state from your CSS, then renders it in an isolated, throwaway browser."
+        "text": "Here's the trick. It reads every state straight from your CSS, then renders each one in an isolated, throwaway browser. No clicking, no guessing."
       },
       {
         "id": "n5",
-        "text": "This is the button. Seven variants down, six core states across, and every cell is a real render."
+        "text": "This is the button. Seven variants down, six core states across, and every cell is a real render, not a mockup."
       },
       {
         "id": "n6a",
-        "text": "First: on hover, the ghost button's text goes too faint. A contrast of 1.8 to 1."
+        "text": "First, the one you just saw. On hover, the ghost button fades to a contrast of 1.8 to 1. The minimum is 4.5. That's not subtle."
       },
       {
         "id": "n6b",
-        "text": "Second: keyboard focus. On all seven variants, it shows nothing."
+        "text": "Second, and honestly worse: keyboard focus. On all seven variants, nothing changes. If you use a keyboard, you're lost."
       },
       {
         "id": "n6c",
-        "text": "Third: a question, not a bug. This hover rule only targets link buttons inside a card, and the crawl never tested one there. Delete it, or test it?"
+        "text": "The third isn't a bug. It's a question. This hover rule only applies to link buttons inside a card, and the crawl never tested one there. Dead code, or a missing test? <#0.2#> Your call.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n7a",
-        "text": "Each finding names the source line. So Claude edits those two lines: darker hover text, and a focus ring."
+        "text": "Every finding names its source line. So Claude goes straight there and edits two lines: darker hover text, and a real focus ring."
       },
       {
         "id": "n7b",
-        "text": "Then it rechecks just those two."
+        "text": "Then it rechecks just those two. Not the whole library."
       },
       {
         "id": "n8a",
-        "text": "Seconds later, both are resolved. The third is your call."
+        "text": "A few seconds later, both are resolved. And the question stays with you, where it belongs.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8",
-        "text": "Hover contrast went from 1.8 to 14.3. And keyboard focus has its ring."
+        "text": "Hover contrast, from 1.8 to 14.3. And keyboard focus finally has its ring.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9a",
