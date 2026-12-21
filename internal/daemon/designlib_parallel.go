@@ -321,7 +321,7 @@ func (pr *planRender) predict(run *exampleRun, lo, hi int) bool {
 		all := pr.r.settle(withAll)
 		keeps, sure := graphKeeps(all)
 		keepsNone, sureNone := graphKeeps(none)
-		if run.at[0]+i >= designlib.MaxEvidence || run.at[1]+i >= designlib.MaxFamilyEvidence || !sure || !sureNone || keeps != keepsNone || !samePartner(none, all) {
+		if run.at[0]+i >= designlib.MaxEvidence || run.at[1]+i >= run.audit.family.cap() || !sure || !sureNone || keeps != keepsNone || !samePartner(none, all) {
 			certain = false
 			continue
 		}
@@ -416,7 +416,7 @@ func (pr *planRender) state(run *exampleRun, i int) {
 		a.start = len(pr.graph.Evidence)
 	}
 	at := len(a.records)
-	pr.graph.Add(e)
+	pr.graph.AddWithin(e, a.family.cap())
 	a.records = pr.graph.Evidence[a.start:]
 	if len(a.records) > at {
 		run.index[i] = at
@@ -444,7 +444,7 @@ func (pr *planRender) spendRemovals(a *familyAudit, job *stateJob, e *designlib.
 	reached := len(t.tries)
 	for k, try := range t.tries {
 		switch {
-		case *pr.remaining <= 0 || f.used+checks.Removals >= designlib.MaxFamilyEvidence:
+		case *pr.remaining <= 0 || f.used+checks.Removals >= f.cap():
 			reached = min(reached, k)
 			checks.RemovalSkipped++
 		case !try.ran:

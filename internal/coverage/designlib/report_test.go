@@ -346,7 +346,7 @@ func TestStates_MatrixVerdictAndLegend(t *testing.T) {
 	html, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
 	require.NoError(t, err)
 	doc := string(html)
-	for _, s := range []string{"1 of 1 variant · 1 of 1 core check", "1 high · 0 review", `<details class="mx-accounting"><summary>How we counted</summary>`, "9 modelled states", "1 reached measurement · budget 64 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
+	for _, s := range []string{"1 of 1 variant · 1 of 1 core check", "1 high · 0 review", `<details class="mx-accounting"><summary>How we counted</summary>`, "9 modelled states", "1 reached measurement · budget 128 per component", "Variant × state", CoverageGloss, "id=\"findings\"", "Node detail"} {
 		_, rest, ok := strings.Cut(doc, s)
 		require.True(t, ok, s)
 		doc = rest

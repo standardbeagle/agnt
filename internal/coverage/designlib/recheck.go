@@ -10,7 +10,7 @@ import (
 
 // FindingIDs validates both accepted wire forms before planning any work.
 func FindingIDs(value any) ([]string, error) {
-	bad := errors.New("finding must be a nonempty ID or list of up to 64 IDs")
+	bad := fmt.Errorf("finding must be a nonempty ID or list of up to %d IDs", MaxFamilyEvidence)
 	var ids []string
 	switch v := value.(type) {
 	case nil:
@@ -96,7 +96,7 @@ func (r Recheck) valid() bool {
 	}
 	// Each selected ID can bring one family, with up to twice the
 	// evidence limit each for open findings and prior reviews.
-	if len(r.NotRechecked) > len(r.Results)*4*MaxFamilyEvidence {
+	if len(r.NotRechecked) > len(r.Results)*4*MaxEvidence {
 		return false
 	}
 	for _, u := range r.NotRechecked {

@@ -35,7 +35,7 @@ const matrixHTML = `
 {{end}}
 
 {{define "counts"}}
-<p class="mx-budget-why">State rendering uses a fixed budget of {{budget}} checks per component ({{crawlBudget}} per crawl), so core checks on real variants run first.</p>
+{{if .Single}}<p class="mx-budget-why">This component crawl had a budget of {{.Budget}} checks (the room left in the {{crawlBudget}}-check library), so core checks on real variants ran first.</p>{{else}}<p class="mx-budget-why">State rendering uses a fixed budget of {{.Budget}} checks per component ({{crawlBudget}} per crawl), so core checks on real variants run first.</p>{{end}}
 <div class="mx-space">{{spaceExplanation}}<br>{{.Isolated}} isolated · {{.Omissions}} · {{.Model}}</div>
 {{range .Exclusive}}<div>Active rule · <code>{{.}}</code></div>{{end}}
 {{if .SpaceChange}}<strong>{{.SpaceChange}}</strong>{{end}}
@@ -83,8 +83,8 @@ const matrixHTML = `
 {{if or .Plan.Core .Coverage.Planned .Findings}}<p class="mx-summary">{{if .Plan.Core}}{{.Plan.Core}} · {{end}}{{if .Findings}}<a href="#findings">{{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</a>{{else}}No findings{{end}}</p>{{end}}
 <div class="mx-subline">{{if .Plan.Core}}{{template "rendered" .}}{{end}}{{if .Findings}}<span class="dim mx-total">{{.High}} high · {{.Review}} review</span>{{end}}{{if .Coverage.Impure}}<span class="dim">{{.Coverage.Impure}} with interference</span>{{end}}{{if .NotRendered}}<span class="dim">{{.NotRendered}} not rendered</span>{{end}}
 <details class="mx-accounting"><summary>{{if .Plan.Disclosure}}{{.Plan.Disclosure}}{{else}}How we counted{{end}}</summary>
-{{if .Plan.Core}}{{template "counts" .Plan}}{{else}}<p class="mx-budget-why">State rendering uses a fixed budget of {{budget}} checks per component ({{crawlBudget}} per crawl), so core checks on real variants run first.</p>{{end}}
-{{with .Counts}}{{if .StateCoverage}}<div>{{.Checked}} reached measurement · budget {{.Budget}} per component{{if .Exhausted}} · budget reached{{end}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}</div>{{end}}{{end}}
+{{if .Plan.Core}}{{template "counts" .Plan}}{{else}}<p class="mx-budget-why">State rendering budgets {{budget}} checks per component in a full crawl ({{crawlBudget}} per library), so core checks on real variants run first.</p>{{end}}
+{{with .Counts}}{{if .StateCoverage}}<div>{{.Checked}} reached measurement · budget {{.Budget}}{{if not $.Plan.Single}} per component{{end}}{{if .Exhausted}} · budget reached{{end}}{{if .NotApplicable}} · Interactive probes not applicable to {{.NotApplicable}} {{plural .NotApplicable "example" "examples"}}{{end}}</div>{{end}}{{end}}
 {{with .Plan.ForcedPairs}}<h3>Unplanned pairs with forced colors</h3>{{range $axis,$count:=.}}<div><code>{{$axis}}</code> · {{$count}} {{plural $count "example" "examples"}}</div>{{end}}{{end}}
 <p>{{.Coverage.Breakdown}} · {{len .Findings}} {{plural (len .Findings) "finding" "findings"}}</p>
 <p>{{.Coverage.Records}} · Page inventory {{if .CrawlComplete}}complete{{else}}partial{{end}}</p>

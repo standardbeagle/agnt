@@ -71,7 +71,7 @@ func (r Refresh) valid(now time.Time) bool {
 	return !r.At.IsZero() && r.At.Before(now.Add(24*time.Hour)) && boundedText(r.Name, 256) &&
 		validStartPath(r.StartPath) && validRouteSet(r.CheckedRoutes) && validRouteSet(r.ComponentRoutes) &&
 		r.Routes >= 0 && r.Routes <= MaxPages && r.RoutesWithComponent >= 0 && r.RoutesWithComponent <= MaxPages &&
-		r.States >= 0 && r.States <= MaxFamilyEvidence && r.Seconds >= 0 && r.Seconds <= maxRefreshSeconds
+		r.States >= 0 && r.States <= MaxEvidence && r.Seconds >= 0 && r.Seconds <= maxRefreshSeconds
 }
 
 func (g *StateGraph) validRefreshed() bool {

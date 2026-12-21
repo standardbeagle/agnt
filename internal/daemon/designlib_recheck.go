@@ -42,7 +42,7 @@ func selectRecheck(st *designlib.Store, query designQuery) (*designRecheck, erro
 			return nil, fmt.Errorf("no active findings with render evidence for family %q", query.Family)
 		}
 		if len(targets) > designlib.MaxFamilyEvidence {
-			return nil, errors.New("more than 64 active findings, recheck by ID in batches")
+			return nil, fmt.Errorf("more than %d active findings, recheck by ID in batches", designlib.MaxFamilyEvidence)
 		}
 		query.Finding = targets
 	}
@@ -124,6 +124,7 @@ func (check *designRecheck) run(ctx context.Context, v *designVisitor, guard *cr
 			return check.wanted[designlib.ExampleIdentity{Family: c.Family, BaseFP: variant.FP, Selector: x.Sel, Route: x.Route, Persona: x.Persona, Fixture: x.Fixture}] == nil
 		})
 		family := prepareFamily(c, extracted[c.Family], states, nil)
+		family.limit = designlib.MaxEvidence
 		if len(family.examples) != check.families[c.Family] {
 			break
 		}

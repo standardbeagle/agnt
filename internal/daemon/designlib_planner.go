@@ -143,6 +143,7 @@ type familyPlan struct {
 	variants    map[designlib.ExampleIdentity]designlib.Variant
 	name        string
 	coverage    designlib.StateCoverage
+	limit       int
 	used        int
 	scheduled   map[renderKey]int
 	rules       map[string]bool
@@ -170,6 +171,13 @@ type orderedWitness struct {
 	order       int
 }
 
+func (family *familyPlan) cap() int {
+	if family.limit > 0 {
+		return family.limit
+	}
+	return designlib.MaxFamilyEvidence
+}
+
 func planStates(summary renderSummary, bindings map[string]*stateBinding) statePlan {
 	result, _ := reserveStates(summary, bindings)
 	for _, family := range result.families {
@@ -186,20 +194,24 @@ func planStates(summary renderSummary, bindings map[string]*stateBinding) stateP
 }
 
 func reserveStates(summary renderSummary, bindings map[string]*stateBinding) (statePlan, int) {
-	return reserveStatesWithin(summary, bindings, designlib.MaxEvidence)
+	return reserveStatesWithin(summary, bindings, designlib.MaxEvidence, designlib.MaxFamilyEvidence)
 }
 
-// reserveStatesWithin plans with budget render checks: a component crawl
-// gets what the other families leave of the library's MaxEvidence.
-func reserveStatesWithin(summary renderSummary, bindings map[string]*stateBinding, budget int) (statePlan, int) {
+// reserveStatesWithin plans with budget total checks and familyLimit per
+// component. A full crawl caps each component at MaxFamilyEvidence; a
+// one-component crawl uses the remaining library room for both.
+func reserveStatesWithin(summary renderSummary, bindings map[string]*stateBinding, budget, familyLimit int) (statePlan, int) {
 	var result statePlan
 	byFamily := map[string]designlib.FamilyStates{}
 	for _, family := range summary.states.Families {
 		byFamily[family.Family] = family
 	}
+	perFamily := min(familyLimit, budget)
 	for _, component := range summary.components {
 		family := prepareFamily(component, byFamily[component.Family], summary.states, bindings[component.Family])
 		if len(family.examples) > 0 {
+			family.limit = perFamily
+			family.coverage.CheckBudget = perFamily
 			result.families = append(result.families, family)
 		}
 	}
@@ -579,7 +591,7 @@ func (family *familyPlan) admit(bundle stateBundle, remaining *int) bool {
 	if family.coverage.Checks != nil {
 		used += family.coverage.Checks.Removals
 	}
-	if len(fresh) > *remaining || used+len(fresh) > designlib.MaxFamilyEvidence {
+	if len(fresh) > *remaining || used+len(fresh) > family.cap() {
 		return false
 	}
 	for _, state := range bundle.states {
@@ -651,7 +663,7 @@ func (plan statePlan) finish(graph *designlib.StateGraph) error {
 		}
 		for _, capture := range family.captures {
 			capture = designlib.CompleteCapture(capture, family.dimensions)
-			graph.Add(capture)
+			graph.AddWithin(capture, family.cap())
 		}
 		counts.RulesWithoutWitness = []string{}
 		for _, rule := range slices.Sorted(maps.Keys(family.rules)) {

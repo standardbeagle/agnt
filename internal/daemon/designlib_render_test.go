@@ -27,14 +27,14 @@ import (
 
 func TestStates_RenderPlanBudget(t *testing.T) {
 	var input renderSummary
-	for i := 10; i >= 0; i-- {
+	for i := 5; i >= 0; i-- {
 		f := fmt.Sprintf("%08x", i)
 		input.components = append(input.components, designlib.Component{Family: f, Name: "family" + f, Variants: []designlib.Variant{{FP: f, Example: designlib.Example{Route: "/a", Sel: "#example"}}}})
 		v := designlib.VariantStates{FP: f, Examples: 1}
-		for j := range 7 {
+		for j := range 8 {
 			v.Dims = append(v.Dims, designlib.Dimension{Anchor: "self", ID: fmt.Sprintf("self.class.c%d", j), Confidence: "medium", Kind: "class", Values: []string{"on", "off"}})
 		}
-		for j := 1; j <= 70; j++ {
+		for j := 1; j <= 130; j++ {
 			var all []designlib.StateAssignment
 			for k, d := range v.Dims {
 				if j&(1<<k) != 0 {
@@ -55,16 +55,16 @@ func TestStates_RenderPlanBudget(t *testing.T) {
 		if len(b.states) > 0 {
 			require.Empty(t, b.states[0].assignment)
 		}
-		require.LessOrEqual(t, len(b.states), 64)
+		require.LessOrEqual(t, len(b.states), designlib.MaxFamilyEvidence)
 		total += len(b.states)
 		skipped += b.overBudget
 	}
 	require.Equal(t, "00000000", plan[0].example.Family)
-	require.Len(t, plan[0].states, 64)
-	require.Equal(t, "0000000a", plan[len(plan)-1].example.Family)
-	require.Equal(t, 71, plan[len(plan)-1].overBudget)
-	require.Equal(t, 600, total)
-	require.Equal(t, 11*71-600, skipped)
+	require.Len(t, plan[0].states, designlib.MaxFamilyEvidence)
+	require.Equal(t, "00000005", plan[len(plan)-1].example.Family)
+	require.Equal(t, 131, plan[len(plan)-1].overBudget)
+	require.Equal(t, designlib.MaxEvidence, total)
+	require.Equal(t, 6*131-designlib.MaxEvidence, skipped)
 }
 
 func TestStates_RenderConditions(t *testing.T) {

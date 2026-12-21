@@ -399,3 +399,78 @@ func TestComponentCrawl_ProSelectorPreviewMatchesStart(t *testing.T) {
 	require.Equal(t, []string{"/route1"}, cc.paths, "Start must crawl only the route the preview showed")
 	require.Equal(t, "#b0000001", cc.selector)
 }
+
+// One-component crawl has no per-component cap: it plans past 64 and 128 up to
+// the library room (MaxEvidence minus other families' records).
+// A full crawl caps each component at 128.
+func TestComponentCrawl_UsesLibraryRoomWhileFullCrawlCapsAt128(t *testing.T) {
+	// Build a component with 50 variants (50 * 7 = 350 probe checks, > 300 room).
+	var pageComps []designlib.PageComponent
+	var varStates []designlib.VariantStates
+	for v := range 50 {
+		fp := fmt.Sprintf("b000%04x", v+1)
+		pageComps = append(pageComps, pageComp(btnFamily, fp, "btn"))
+		varStates = append(varStates, designlib.VariantStates{Family: btnFamily, FP: fp, Examples: 1})
+	}
+
+	st, err := designlib.Open(t.TempDir())
+	require.NoError(t, err)
+	obs := componentObs(t, "/", pageComps...)
+	st.AddWithStates(obs, time.Now(), &designlib.StatesPage{
+		Version:  designlib.StatesVersion,
+		Variants: varStates,
+	})
+
+	// Seed 6 other families with 50 records each (300 taken -> room = 300).
+	g := designlib.NewStateGraph()
+	for famIdx := range 6 {
+		fam := fmt.Sprintf("cccc%04x", famIdx+1)
+		for i := range 50 {
+			assign := designlib.NewAssignment(fmt.Sprintf("self.attr.k==%d", i))
+			if i == 0 {
+				assign = designlib.NewAssignment()
+			}
+			g.Add(designlib.Evidence{
+				Assignment: assign, Key: assign.LogicalKey(),
+				Example:   designlib.ExampleIdentity{Family: fam, BaseFP: fam, Route: "/", Selector: "#x"},
+				Env:       designlib.Environment{ViewportW: 1280, Chrome: "Chrome/123"},
+				Render:    "pure", Reachable: "unknown", Origin: "rendered", Intent: "probe",
+				Longhands: map[string]string{"color": "blue"}, PadRect: designlib.Rect{W: 40, H: 20},
+			})
+		}
+	}
+	require.Len(t, g.Evidence, 300)
+	require.NoError(t, st.SetStateGraph(g))
+
+	// (a) One-component crawl plan uses the full library room (300), past 64 and 128.
+	cc, err := selectComponent(st, designQuery{Family: btnFamily}, false)
+	require.NoError(t, err)
+	onePlan, err := storedComponentPlan(st, cc)
+	require.NoError(t, err)
+	require.Equal(t, designlib.MaxEvidence-300, onePlan.States, "one-component crawl must plan up to the library room")
+
+	// (b) Full crawl plan caps the same family at 128 and records Budget == 128.
+	states, components := st.RenderInputs()
+	fullPlan, _ := reserveStates(renderSummary{states, components}, nil)
+	require.Len(t, fullPlan.families, 1)
+	require.Equal(t, 128, fullPlan.families[0].used, "full crawl must cap a family at 128")
+	require.Equal(t, 128, fullPlan.families[0].coverage.CheckBudget)
+
+	// Pairwise generation also plans past 128 up to room on a one-component crawl,
+	// while a full crawl stops pairwise at 128.
+	var pairDims []designlib.Dimension
+	for d := range 6 {
+		dim := designlib.Dimension{ID: fmt.Sprintf("self.attr.d%d", d), Kind: "attr-value", Anchor: "self", Confidence: "high"}
+		for v := range 15 {
+			dim.Values = append(dim.Values, fmt.Sprintf("=%d", v))
+		}
+		pairDims = append(pairDims, dim)
+	}
+	pairInput := plannerInput(pairDims...)
+	onePair, _ := reserveStatesWithin(pairInput, nil, 200, 200)
+	require.Equal(t, 200, onePair.families[0].used, "one-component pairwise must fill library room")
+	require.Equal(t, 200, onePair.families[0].coverage.CheckBudget)
+	fullPair, _ := reserveStates(pairInput, nil)
+	require.Equal(t, 128, fullPair.families[0].used, "full-crawl pairwise must stop at 128")
+	require.Equal(t, 128, fullPair.families[0].coverage.CheckBudget)
+}

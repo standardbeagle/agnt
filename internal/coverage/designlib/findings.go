@@ -88,7 +88,7 @@ func (m *StateMeasurement) valid() bool {
 	if m == nil {
 		return true
 	}
-	if !(m.Width > 0 && m.Height > 0 && m.Width <= 10000 && m.Height <= 10000) || m.Ancestors != "" && !stateShotRe.MatchString(m.Ancestors) || len(m.Missing) > MaxMatchedRules || len(m.Removals) > MaxFamilyEvidence {
+	if !(m.Width > 0 && m.Height > 0 && m.Width <= 10000 && m.Height <= 10000) || m.Ancestors != "" && !stateShotRe.MatchString(m.Ancestors) || len(m.Missing) > MaxMatchedRules || len(m.Removals) > MaxEvidence {
 		return false
 	}
 	if m.DisabledStyle != "" && !stateShotRe.MatchString(m.DisabledStyle) {
@@ -148,7 +148,7 @@ func (g *StateGraph) validFindings() bool {
 	total := 0
 	for family, list := range g.Reviews {
 		rows, _ := g.FamilyEvidence(family)
-		if len(list) > MaxFamilyEvidence*2 {
+		if len(list) > MaxEvidence*2 {
 			return false
 		}
 		for _, r := range list {
@@ -163,7 +163,7 @@ func (g *StateGraph) validFindings() bool {
 		}
 	}
 	for id, fs := range g.Findings {
-		if g.Skipped[id] == nil || len(fs) > MaxFamilyEvidence*2 {
+		if g.Skipped[id] == nil || len(fs) > MaxEvidence*2 {
 			return false
 		}
 		records, _ := g.FamilyEvidence(id)
@@ -178,7 +178,7 @@ func (g *StateGraph) validFindings() bool {
 			continue
 		}
 		c := counts.Checks
-		if c.Removals < 0 || c.Removals+counts.Planned > MaxFamilyEvidence || c.RemovalSkipped < 0 || c.RemovalFailed < 0 || c.RemovalFailed > c.Removals || c.Undetermined < 0 || c.Undetermined > counts.RenderedPure || c.UnusedHere < 0 || c.FindingsCut < 0 {
+		if c.Removals < 0 || c.Removals+counts.Planned > MaxEvidence || counts.CheckBudget > 0 && c.Removals+counts.Planned > counts.CheckBudget || c.RemovalSkipped < 0 || c.RemovalFailed < 0 || c.RemovalFailed > c.Removals || c.Undetermined < 0 || c.Undetermined > counts.RenderedPure || c.UnusedHere < 0 || c.FindingsCut < 0 {
 			return false
 		}
 		total += counts.Planned + c.Removals
@@ -237,7 +237,7 @@ func (g *StateGraph) Report(id string, records []Evidence, f Finding) {
 		}
 		break
 	}
-	if len(fs) >= MaxFamilyEvidence*2 || !f.valid(records) {
+	if len(fs) >= MaxEvidence*2 || !f.valid(records) {
 		cut()
 		return
 	}

@@ -20,9 +20,10 @@ import (
 )
 
 // A component crawl re-reads only the pages that hold one component,
-// plans and renders that family's full set of states with the planner and
-// the per-family budget a whole crawl uses, and merges the result into the
-// existing store (designlib.Store.ApplyComponent). No links are followed.
+// plans and renders that family's states using all the room left in the
+// library (MaxEvidence minus the other families' records), and merges the
+// result into the existing store (designlib.Store.ApplyComponent). No links
+// are followed.
 
 type componentCrawl struct {
 	query    string // the family as asked: a name or fingerprint
@@ -271,6 +272,13 @@ func (cc *componentCrawl) afterRead(ctx context.Context, obs designlib.PageObs) 
 	return nil
 }
 
+func (cc *componentCrawl) budget() int {
+	if cc.free {
+		return designlib.MaxEvidence
+	}
+	return designlib.ComponentBudget(cc.previous, cc.family)
+}
+
 func (cc *componentCrawl) label() string {
 	switch {
 	case cc.name != "":
@@ -313,7 +321,8 @@ func (cc *componentCrawl) run(ctx context.Context, v *designVisitor, guard *craw
 	v.state.mu.Lock()
 	v.state.family, v.state.name = cc.family, cc.name
 	v.state.mu.Unlock()
-	plan, left := reserveStatesWithin(renderSummary{states, []designlib.Component{component}}, nil, designlib.ComponentBudget(cc.previous, cc.family))
+	room := cc.budget()
+	plan, left := reserveStatesWithin(renderSummary{states, []designlib.Component{component}}, nil, room, room)
 	if len(plan.families) == 0 {
 		return fmt.Errorf("%s has no example whose states can be rendered on the pages read", cc.label())
 	}
@@ -480,7 +489,8 @@ func storedComponentPlan(st *designlib.Store, cc *componentCrawl) (*designlib.Cr
 		return nil, errors.New("no stored CSS reading of the component")
 	}
 	component := stampProbes(components[at], cc.previous)
-	plan, _ := reserveStatesWithin(renderSummary{states, []designlib.Component{component}}, nil, designlib.ComponentBudget(cc.previous, cc.family))
+	room := cc.budget()
+	plan, _ := reserveStatesWithin(renderSummary{states, []designlib.Component{component}}, nil, room, room)
 	if len(plan.families) == 0 {
 		return nil, errors.New("no example to plan")
 	}

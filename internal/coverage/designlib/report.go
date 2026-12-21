@@ -327,7 +327,7 @@ func validChanges(changes []MeasurementChange, previous, passed int) bool {
 	if len(changes) == 0 {
 		return true
 	}
-	if len(changes) > MaxFamilyEvidence || previous != len(changes) {
+	if len(changes) > MaxEvidence || previous != len(changes) {
 		return false
 	}
 	for _, c := range changes {

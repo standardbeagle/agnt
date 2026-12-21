@@ -37,6 +37,7 @@ type StateCoverage struct {
 	InvalidWitnesses    int            `json:"invalid_witnesses,omitempty"`
 	ModelBound          bool           `json:"model_bound"`
 	PlanningCut         bool           `json:"planning_cut,omitempty"`
+	CheckBudget         int            `json:"budget,omitempty"`
 }
 
 func (counts *StateCounts) CheckIdentities() error {
@@ -49,8 +50,11 @@ func (counts *StateCounts) CheckIdentities() error {
 			total += number
 		}
 	}
-	if counts.Planned != total || counts.Planned < 0 || counts.Planned > MaxFamilyEvidence {
+	if counts.Planned != total || counts.Planned < 0 || counts.Planned > MaxEvidence {
 		return fmt.Errorf("state accounting: planned %d, outcomes %d", counts.Planned, total)
+	}
+	if counts.CheckBudget < 0 || counts.CheckBudget > MaxEvidence || counts.CheckBudget > 0 && counts.Planned > counts.CheckBudget {
+		return fmt.Errorf("state accounting: budget %d, planned %d", counts.CheckBudget, counts.Planned)
 	}
 	if counts.SinglesOmitted < 0 || counts.SinglesOmitted > 5*counts.Examples || len(counts.OmittedByState) > 5 || !boundedText(counts.SpaceChange, 512) || len(counts.SyntheticOmitted) > 64 {
 		return errors.New("invalid plan omissions")
@@ -340,9 +344,15 @@ func (c *StateCounts) Checked() int {
 	}
 	return n
 }
-func (c *StateCounts) Budget() int { return MaxFamilyEvidence }
+func (c *StateCounts) Budget() int {
+	if c != nil && c.StateCoverage != nil && c.CheckBudget > 0 {
+		return c.CheckBudget
+	}
+	return MaxFamilyEvidence
+}
 func (c *StateCounts) Exhausted() bool {
-	return c.Planned == MaxFamilyEvidence || c.Checks != nil && c.Planned+c.Checks.Removals >= MaxFamilyEvidence
+	budget := c.Budget()
+	return c.Planned >= budget || c.Checks != nil && c.Planned+c.Checks.Removals >= budget
 }
 
 // The same partition drives the coverage sum and the Evidence filter.
@@ -421,6 +431,8 @@ const SpaceExplanation = "Some combinations may never appear in your app. The co
 type PlanOverview struct {
 	CoreRendered, Extra                             int
 	Rendered                                        int
+	Budget                                          int
+	Single                                          bool
 	Exclusive                                       []string
 	Core, Model, Omissions, Categories, SpaceChange string
 	Disclosure                                      string
@@ -438,7 +450,8 @@ func (g *StateGraph) PlanOverview(component Component) PlanOverview {
 		return PlanOverview{}
 	}
 	records, _ := g.FamilyEvidence(id)
-	p := PlanOverview{Core: coreSummary(component, n, records), SpaceChange: n.SpaceChange}
+	p := PlanOverview{Core: coreSummary(component, n, records), SpaceChange: n.SpaceChange, Budget: n.Budget()}
+	_, p.Single = g.Refreshed[id]
 	if p.Core == "" {
 		p.Core = "No checks planned"
 	}

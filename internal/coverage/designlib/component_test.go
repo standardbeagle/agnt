@@ -357,8 +357,10 @@ func TestComponent_RefreshedIsValidated(t *testing.T) {
 	require.Error(t, g.validate(nil), "an unknown family")
 	g.Refreshed = map[string]Refresh{famA: {}}
 	require.Error(t, g.validate(nil), "no time")
-	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), States: MaxFamilyEvidence + 1}}
+	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), States: MaxEvidence + 1}}
 	require.Error(t, g.validate(nil), "counts are bounded")
+	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), States: MaxFamilyEvidence + 1}}
+	require.NoError(t, g.validate(nil), "component crawl counts may exceed the full-crawl family cap")
 	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), StartPath: "//evil.example/x"}}
 	require.Error(t, g.validate(nil), "protocol-relative start path")
 	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), StartPath: "http://evil.example/x"}}
@@ -447,4 +449,103 @@ func TestComponent_NeedsFullCrawlChecksRouteSetMembership(t *testing.T) {
 	mvAll := &matrixView{Family: famB}
 	mvAll.age(gAll, st.Summary(), time.Now(), false)
 	require.Equal(t, "2 of 2 pages", mvAll.RefreshedPages)
+}
+
+func TestComponent_OverFullCapValidatesAndRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	require.NoError(t, err)
+	// Seed another family so the library has 50 records taken (room = 550).
+	old := specGraph(familySpec{famB, 50, "#000000", false})
+	require.NoError(t, st.SetStateGraph(old))
+	old = st.StateGraph()
+	require.Equal(t, MaxEvidence-50, ComponentBudget(old, famA))
+
+	// Build a one-component crawl graph for famA with 150 rendered states
+	// (> 128 full-crawl cap) plus 20 removal checks across two bounded
+	// dimensions (16 * 16 = 256 modelled states).
+	const states = 150
+	const removals = 20
+	vals := []string{"base"}
+	for i := 1; i < 16; i++ {
+		vals = append(vals, fmt.Sprintf("=%d", i))
+	}
+	dims := []Dimension{
+		{ID: "self.attr.a", Kind: "attr-value", Anchor: "self", Values: vals},
+		{ID: "self.attr.b", Kind: "attr-value", Anchor: "self", Values: vals},
+	}
+	var recs []Evidence
+	for i := range states {
+		a, b := i/16, i%16
+		var pairs []string
+		if a > 0 {
+			pairs = append(pairs, fmt.Sprintf("self.attr.a==%d", a))
+		}
+		if b > 0 {
+			pairs = append(pairs, fmt.Sprintf("self.attr.b==%d", b))
+		}
+		e := graphEvidence(pairs...)
+		if len(pairs) > 0 {
+			e.Intent, e.Witness, e.MatchedRules = "probe", nil, nil
+		}
+		e.Example.Family, e.Example.BaseFP = famA, famA
+		e.Measurement = &StateMeasurement{Width: 80, Height: 32}
+		color := "#000000"
+		if i == 1 {
+			color = "#b8c2d0"
+			e.Measurement.Removals = []Removal{{Rule: ".btn", Property: "color", Declaration: "color: red", Render: "pure"}}
+		}
+		e.Measurement.SetContrast(color, "#ffffff", 14, 600)
+		recs = append(recs, e)
+	}
+	fresh := &StateGraph{
+		ID:         "g-one-big",
+		Version:    StatesVersion,
+		Evidence:   recs,
+		Edges:      derivedEdges(recs),
+		Dimensions: map[string][]Dimension{famA: dims},
+		Skipped: map[string]*StateCounts{
+			famA: {
+				Planned:      states,
+				RenderedPure: states,
+				StateCoverage: &StateCoverage{
+					Examples:    1,
+					Raw:         "256",
+					Infeasible:  "0",
+					NotPlanned:  fmt.Sprint(256 - states),
+					CheckBudget: MaxEvidence - 50,
+					Checks:      &StateChecks{Removals: removals},
+				},
+			},
+		},
+	}
+	fresh.Report(famA, recs, Finding{Kind: "contrast", Message: "low contrast", Contract: "contrast", Evidence: []int{0, 1}})
+
+	require.NoError(t, st.ApplyComponent(old, fresh, famA, nil, Refresh{At: time.Now(), Name: "button", Routes: 1}))
+	require.NoError(t, st.Save())
+
+	reopened, err := Open(dir)
+	require.NoError(t, err)
+	g := reopened.StateGraph()
+	want := *st.StateGraph()
+	want.Reviews = nil
+	require.Equal(t, &want, g)
+	famRecs, _ := g.FamilyEvidence(famA)
+	require.Len(t, famRecs, states)
+	require.Equal(t, states, g.Refreshed[famA].States)
+	require.Equal(t, removals, g.Skipped[famA].Checks.Removals)
+	require.Equal(t, MaxEvidence-50, g.Skipped[famA].Budget())
+	require.False(t, g.Skipped[famA].Exhausted())
+
+	// Truthful budget rendering on the matrix page for a one-component crawl.
+	component := Component{Family: famA, Name: "button", Variants: []Variant{{FP: famA, Name: "btn"}}}
+	pageHTML, err := renderLibrary(&Summary{Pages: 1, Graph: g, Components: []Component{component}}, "demo", "nonce", buildMatrix(component, StatesSummary{}, g, nil))
+	require.NoError(t, err)
+	require.Contains(t, string(pageHTML), "budget of 550 checks")
+	require.Contains(t, string(pageHTML), "150 reached measurement · budget 550")
+	require.NotContains(t, string(pageHTML), "budget reached")
+
+	// When Planned+Removals reaches the applied budget, Exhausted reports true.
+	g.Skipped[famA].CheckBudget = states + removals
+	require.True(t, g.Skipped[famA].Exhausted())
 }

@@ -293,8 +293,9 @@ func TestStates_ParallelRefusedRecordIsNoPartner(t *testing.T) {
 	// The first example's base is too large to store. The second family
 	// overruns the family budget, so its second example's base is refused
 	// only by what precedes it in plan order.
+	const over = designlib.MaxFamilyEvidence - 1
 	var classes []string
-	for i := range 63 {
+	for i := range over {
 		classes = append(classes, fmt.Sprintf("self.class.c%d=on", i))
 	}
 	plan := func() []*familyPlan {
@@ -302,7 +303,7 @@ func TestStates_ParallelRefusedRecordIsNoPartner(t *testing.T) {
 		for x := range 2 {
 			b := Bundle{label: "x", path: "/", example: designlib.ExampleIdentity{Family: "0000000b", BaseFP: fmt.Sprintf("%08x", x), Route: "/", Selector: fmt.Sprintf("#b%d", x)}}
 			b.states = append(b.states, renderState{assignment: designlib.NewAssignment()})
-			for _, c := range classes[:max(1, 63*(1-x))] {
+			for _, c := range classes[:max(1, over*(1-x))] {
 				b.states = append(b.states, renderState{assignment: designlib.NewAssignment(c)})
 			}
 			big.examples = append(big.examples, b)

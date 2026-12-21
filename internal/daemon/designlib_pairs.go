@@ -86,7 +86,7 @@ func (family *familyPlan) pairwise(remaining *int) {
 			if pairs[first][second] != uncovered {
 				continue
 			}
-			if *remaining == 0 || family.used >= designlib.MaxFamilyEvidence || candidates >= maxPairCandidates {
+			if *remaining == 0 || family.used >= family.cap() || candidates >= maxPairCandidates {
 				return
 			}
 			if time.Now().After(deadline) {

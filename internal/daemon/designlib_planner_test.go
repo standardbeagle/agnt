@@ -193,7 +193,7 @@ func TestStates_SkippedIdentitiesHold(t *testing.T) {
 	require.NoError(t, counts.CheckIdentities())
 	require.Equal(t, new(big.Int).Lsh(big.NewInt(1), 89).String(), counts.Raw)
 	require.Equal(t, new(big.Int).Lsh(big.NewInt(7), 85).String(), counts.Infeasible)
-	require.Equal(t, 64, counts.Planned)
+	require.Equal(t, designlib.MaxFamilyEvidence, counts.Planned)
 	for _, record := range graph.Evidence {
 		require.False(t, record.Assignment.Value("self.class.sm") == "on" && record.Assignment.Value("self.class.lg") == "on")
 	}
@@ -349,7 +349,7 @@ func TestStates_CoreBeforeFocusDuplicatesAndModifiers(t *testing.T) {
 	input.states.Families[0].Variants = nil
 	example := input.components[0].Variants[0]
 	input.components[0].Variants = nil
-	for i := range 10 {
+	for i := range 20 {
 		example.FP = fmt.Sprintf("%08x", i+1)
 		example.Example.Sel = "#button-" + example.FP
 		source.FP = example.FP
@@ -360,9 +360,9 @@ func TestStates_CoreBeforeFocusDuplicatesAndModifiers(t *testing.T) {
 	graph := refusedPlan(t, plan)
 	counts := graph.Skipped[testFamily]
 	require.Zero(t, counts.SinglesOmitted)
-	require.Equal(t, 64, counts.Planned)
-	require.Equal(t, "1206", counts.SyntheticOmitted)
-	require.Equal(t, "10", counts.OtherOmitted())
+	require.Equal(t, designlib.MaxFamilyEvidence, counts.Planned)
+	require.Equal(t, "2412", counts.SyntheticOmitted)
+	require.Equal(t, "20", counts.OtherOmitted())
 	for _, b := range plan.families[0].examples {
 		for _, pair := range []string{"self.keyboard-focus=on", "self.pseudo.hover=on", "self.pseudo.disabled=on", "self.attr.aria-disabled==true", "media.forced-colors=active"} {
 			require.True(t, slices.ContainsFunc(b.states, func(s renderState) bool { return slices.Equal(s.assignment, designlib.NewAssignment(pair)) }), pair)

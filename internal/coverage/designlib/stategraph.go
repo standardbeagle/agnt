@@ -15,7 +15,7 @@ import (
 
 const (
 	MaxEvidence       = 600
-	MaxFamilyEvidence = 64
+	MaxFamilyEvidence = 128
 	MaxStatePixels    = 4 << 20
 	MaxEvidenceBytes  = 16 << 10
 	MaxMatchedRules   = 128
@@ -280,12 +280,23 @@ func (g *StateGraph) skip(family, reason string, n int) {
 }
 
 func (g *StateGraph) Add(e Evidence) {
+	g.add(e, MaxFamilyEvidence)
+}
+
+// AddWithin appends e under a per-family cap of limit (clamped to
+// MaxEvidence). A one-component crawl uses the library room rather than
+// the full-crawl per-component cap.
+func (g *StateGraph) AddWithin(e Evidence, limit int) {
+	g.add(e, min(max(0, limit), MaxEvidence))
+}
+
+func (g *StateGraph) add(e Evidence, limit int) {
 	// Keep live page data from invalidating unrelated records. Actual
 	// shot metadata is checked against the store again on publication.
 	c := g.counts(e.Example.Family)
 	e.ClearRefusal()
 	retained := c.Captured + c.Planned - c.NotRendered["budget"] - c.NotRendered["invalid witness"]
-	if len(g.Evidence) >= MaxEvidence || retained >= MaxFamilyEvidence || !e.FitsStorage() {
+	if len(g.Evidence) >= MaxEvidence || retained >= limit || !e.FitsStorage() {
 		if e.Origin == "captured" {
 			c.CapturesCut++
 		} else {
@@ -511,7 +522,7 @@ func (g *StateGraph) validate(shots map[string]int) error {
 
 func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 	bad := errors.New("invalid design library state graph")
-	if !boundedText(g.SourceMapHint, maxSourceHint) || !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxFamilyEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
+	if !boundedText(g.SourceMapHint, maxSourceHint) || !boundedText(g.ID, 64) || !boundedText(g.PreviousID, 64) || g.Version != StatesVersion || len(g.Edges) > MaxEvidence*(MaxEvidence-1)/2 || len(g.Evidence) > MaxEvidence || len(g.Skipped) > MaxPages*MaxComponents || g.ResetFailed < 0 || g.ResetFailed > MaxEvidence {
 		return bad
 	}
 	if r := g.Recheck; r != nil && !r.valid() {
@@ -548,7 +559,7 @@ func (g *StateGraph) checkGraph(shots map[string]int, loading bool) error {
 		if !e.FitsStorage() || e.Shot != "" && (shots[e.Shot] <= 0 || shots[e.Shot] > MaxShotBytes) {
 			return bad
 		}
-		check.Add(e)
+		check.add(e, MaxEvidence)
 		if len(check.Evidence) != i+1 {
 			return bad
 		}

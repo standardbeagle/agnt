@@ -310,7 +310,7 @@ func (j *stateJob) experiments(p *renderPage, s renderState, e *designlib.Eviden
 				continue
 			}
 			// The budgets at commit are at most these job-local bounds.
-			if p.retired || ran >= j.budget || f.used+ran >= designlib.MaxFamilyEvidence || len(prop.Text) > 1024 || len(prop.Name) > 200 {
+			if p.retired || ran >= j.budget || f.used+ran >= f.cap() || len(prop.Text) > 1024 || len(prop.Name) > 200 {
 				t.tries = append(t.tries, removalTry{})
 				continue
 			}
