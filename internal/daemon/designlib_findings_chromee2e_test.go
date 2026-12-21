@@ -149,7 +149,11 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 		checkKilnKinds(t, g, repair)
 		for id, counts := range g.Skipped {
 			require.Zero(t, counts.Checks.FindingsCut)
-			if repair {
+			if repair && counts.SpaceChange != "" {
+				// The fix removed a state axis (plain :focus), so the space
+				// shrank; under no cap the plan shrinks with it.
+				require.Less(t, counts.Planned, planned[id], id)
+			} else if repair {
 				require.Equal(t, planned[id], counts.Planned, id)
 			} else {
 				planned[id] = counts.Planned
@@ -190,8 +194,14 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 						}
 					}
 					require.Len(t, hovers, 7)
-					require.Equal(t, 76, counts.Planned)
-					require.Equal(t, 76, counts.RenderedPure)
+					// 76 under the 128 cap; the repair drops the plain :focus
+					// axis, leaving 69.
+					want := 76
+					if repair {
+						want = 69
+					}
+					require.Equal(t, want, counts.Planned)
+					require.Equal(t, want, counts.RenderedPure)
 					require.Equal(t, ".btn--ghost:hover", finding.Rule)
 					require.Contains(t, finding.Declaration, "color:")
 					require.Equal(t, "/kiln.css:21", finding.Location())
