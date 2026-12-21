@@ -167,7 +167,8 @@ func (view *matrixView) age(graph *StateGraph, summary *Summary, now time.Time, 
 	}
 	r := graph.Refreshed[view.Family]
 	view.RenderedBy = "a component crawl"
-	view.RefreshedPages = fmt.Sprintf("%d of %d %s", r.Routes, r.RoutesWithComponent, plural(r.RoutesWithComponent, "page", "pages"))
+	checked, total := r.CheckedComponentRoutes()
+	view.RefreshedPages = fmt.Sprintf("%d of %d %s", checked, total, plural(total, "page", "pages"))
 	if len(graph.Skipped) > 1 {
 		others := graph.RenderedAt
 		if others.IsZero() && summary.Crawl != nil {

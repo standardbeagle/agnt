@@ -21,8 +21,44 @@ type Refresh struct {
 	StartPath           string    `json:"start_path,omitempty"`
 	Routes              int       `json:"routes"`
 	RoutesWithComponent int       `json:"routes_with_component"`
-	States              int       `json:"states"`
-	Seconds             int       `json:"seconds"`
+	// CheckedRoutes are the routes this crawl read; ComponentRoutes are the
+	// known routes that show the family. Older libraries have neither.
+	CheckedRoutes   []string `json:"checked_routes,omitempty"`
+	ComponentRoutes []string `json:"component_routes,omitempty"`
+	States          int      `json:"states"`
+	Seconds         int      `json:"seconds"`
+}
+
+func validRouteSet(routes []string) bool {
+	if len(routes) > MaxPages {
+		return false
+	}
+	for _, r := range routes {
+		if r == "" || !validStartPath(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckedComponentRoutes is how many of the routes that show the family
+// this crawl read, of how many. It compares route sets, so reading a page
+// without the component does not stand in for one with it. Libraries
+// written before the sets were recorded fall back to the counts.
+func (r Refresh) CheckedComponentRoutes() (checked, total int) {
+	if r.ComponentRoutes == nil && r.CheckedRoutes == nil {
+		return r.Routes, r.RoutesWithComponent
+	}
+	read := make(map[string]bool, len(r.CheckedRoutes))
+	for _, route := range r.CheckedRoutes {
+		read[route] = true
+	}
+	for _, route := range r.ComponentRoutes {
+		if read[route] {
+			checked++
+		}
+	}
+	return checked, len(r.ComponentRoutes)
 }
 
 const maxRefreshSeconds = 24 * 60 * 60
@@ -33,7 +69,7 @@ func validStartPath(p string) bool {
 
 func (r Refresh) valid(now time.Time) bool {
 	return !r.At.IsZero() && r.At.Before(now.Add(24*time.Hour)) && boundedText(r.Name, 256) &&
-		validStartPath(r.StartPath) &&
+		validStartPath(r.StartPath) && validRouteSet(r.CheckedRoutes) && validRouteSet(r.ComponentRoutes) &&
 		r.Routes >= 0 && r.Routes <= MaxPages && r.RoutesWithComponent >= 0 && r.RoutesWithComponent <= MaxPages &&
 		r.States >= 0 && r.States <= MaxFamilyEvidence && r.Seconds >= 0 && r.Seconds <= maxRefreshSeconds
 }
@@ -85,14 +121,15 @@ func (g *StateGraph) NeedsFullCrawl(family string, f Finding) string {
 	}
 	switch f.Kind {
 	case "no_match":
-		if r.Routes >= r.RoutesWithComponent {
+		checked, total := r.CheckedComponentRoutes()
+		if checked >= total {
 			return ""
 		}
 		name := r.Name
 		if name == "" {
 			name = "this component"
 		}
-		return fmt.Sprintf("This crawl read %d of the %d pages that show %s. Run a full crawl to look for a match on the others.", r.Routes, r.RoutesWithComponent, name)
+		return fmt.Sprintf("This crawl read %d of the %d pages that show %s. Run a full crawl to look for a match on the others.", checked, total, name)
 	case "off_system":
 		if g.RenderedAt.IsZero() {
 			return "No full crawl has set the system values yet. Run a full crawl to compare again."
@@ -181,11 +218,25 @@ func (s *Store) applyComponent(old, fresh *StateGraph, family string, pages []Pa
 		info.StartPath = pages[0].Path
 	}
 	info.States = fresh.Skipped[family].Planned
-	info.RoutesWithComponent = 0
-	for _, p := range merged {
+	var withFamily []string
+	for route, p := range merged {
 		if slices.ContainsFunc(p.Obs.Components, func(c PageComponent) bool { return c.Family == family }) {
-			info.RoutesWithComponent++
+			withFamily = append(withFamily, route)
 		}
+	}
+	slices.Sort(withFamily)
+	info.RoutesWithComponent = len(withFamily)
+	// Record which routes were read only when the caller says (a crawl
+	// always does); without pages the counts it gave stand.
+	if len(pages) > 0 {
+		read := map[string]bool{}
+		for _, p := range pages {
+			if p.Route != "" {
+				read[p.Route] = true
+			}
+		}
+		info.ComponentRoutes = append([]string{}, withFamily...)
+		info.CheckedRoutes = slices.Sorted(maps.Keys(read))
 	}
 	if next.Refreshed == nil {
 		next.Refreshed = map[string]Refresh{}

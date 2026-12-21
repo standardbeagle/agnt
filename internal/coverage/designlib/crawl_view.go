@@ -124,7 +124,7 @@ func RenderCrawlView(v CrawlView, name, nonce string) ([]byte, error) {
 	}
 	page := crawlPage{CrawlView: v, Phase: v.phase(), Name: name, Nonce: nonce, CSS: template.CSS(baseCSS + crawlCSS),
 		NeedsStartPath: v.Free && v.Path == "",
-		Rendered: When(v.RenderedAt, v.Now), Others: When(v.OthersAt, v.Now), ActionURL: ViewPath + "crawl", LibraryURL: ViewPath}
+		Rendered:       When(v.RenderedAt, v.Now), Others: When(v.OthersAt, v.Now), ActionURL: ViewPath + "crawl", LibraryURL: ViewPath}
 	page.Title = v.Name
 	if page.Title == "" && v.Plan != nil {
 		page.Title = v.Plan.Name

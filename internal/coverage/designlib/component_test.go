@@ -366,3 +366,85 @@ func TestComponent_RefreshedIsValidated(t *testing.T) {
 	g.Refreshed = map[string]Refresh{famA: {At: time.Now(), StartPath: "/settings", Routes: 2, RoutesWithComponent: 3, States: 2}}
 	require.NoError(t, g.validate(nil))
 }
+
+func TestComponent_NeedsFullCrawlChecksRouteSetMembership(t *testing.T) {
+	validStates := func() *StatesPage { return &StatesPage{Version: StatesVersion} }
+	pageWithStates := func(route string, comps ...PageComponent) Page {
+		p := componentPage(route, comps...)
+		p.States = validStates()
+		return p
+	}
+
+	st, err := Open(t.TempDir())
+	require.NoError(t, err)
+	for _, p := range []Page{
+		pageWithStates("/a", comp(famB, "bbbb1111")),
+		pageWithStates("/b", comp(famB, "bbbb2222")),
+		pageWithStates("/c", comp(famC, "cccc1111")),
+	} {
+		st.AddWithStates(p.Obs, p.VisitedAt, p.States)
+	}
+	old := specGraph(familySpec{famB, 2, "#000000", false}, familySpec{famC, 2, "#000000", false})
+	require.NoError(t, st.SetStateGraph(old))
+	old = st.StateGraph()
+
+	// Crawl reads /a (has famB) plus explicit start page /c (no famB); /b is unchecked.
+	readAC := []Page{
+		pageWithStates("/a", comp(famB, "bbbb1111")),
+		pageWithStates("/c", comp(famC, "cccc1111")),
+	}
+	require.NoError(t, st.ApplyComponent(old, specGraph(familySpec{famB, 2, "#000000", false}), famB, readAC, Refresh{
+		At: time.Now(), Name: "button", Routes: len(readAC),
+	}))
+	g := st.StateGraph()
+	require.Equal(t,
+		"This crawl read 1 of the 2 pages that show button. Run a full crawl to look for a match on the others.",
+		g.NeedsFullCrawl(famB, Finding{Kind: "no_match"}),
+		"B was never checked even though 2 pages (A and C) were read",
+	)
+
+	// Matrix header must also report 1 of 2 pages, not 2 of 2 pages.
+	mv := &matrixView{Family: famB}
+	mv.age(g, st.Summary(), time.Now(), false)
+	require.Equal(t, "1 of 2 pages", mv.RefreshedPages)
+
+	// Persistence round-trip keeps the warning intact.
+	require.NoError(t, st.Save())
+	reopened, err := Open(filepath.Dir(filepath.Dir(st.dir)))
+	require.NoError(t, err)
+	require.Equal(t,
+		"This crawl read 1 of the 2 pages that show button. Run a full crawl to look for a match on the others.",
+		reopened.StateGraph().NeedsFullCrawl(famB, Finding{Kind: "no_match"}),
+	)
+
+	// Reading A and a brand-new start page /d without famB still warns because B is unchecked.
+	mid := st.StateGraph()
+	readAD := []Page{
+		pageWithStates("/a", comp(famB, "bbbb1111")),
+		pageWithStates("/d", comp(famC, "cccc2222")),
+	}
+	require.NoError(t, st.ApplyComponent(mid, specGraph(familySpec{famB, 2, "#000000", false}), famB, readAD, Refresh{
+		At: time.Now(), Name: "button", Routes: len(readAD),
+	}))
+	require.Equal(t,
+		"This crawl read 1 of the 2 pages that show button. Run a full crawl to look for a match on the others.",
+		st.StateGraph().NeedsFullCrawl(famB, Finding{Kind: "no_match"}),
+	)
+
+	// Once every known page containing famB (/a and /b) is checked (even alongside /c),
+	// the warning clears and the matrix shows 2 of 2 pages (never 3 of 2).
+	prev := st.StateGraph()
+	readABC := []Page{
+		pageWithStates("/a", comp(famB, "bbbb1111")),
+		pageWithStates("/b", comp(famB, "bbbb2222")),
+		pageWithStates("/c", comp(famC, "cccc1111")),
+	}
+	require.NoError(t, st.ApplyComponent(prev, specGraph(familySpec{famB, 2, "#000000", false}), famB, readABC, Refresh{
+		At: time.Now(), Name: "button", Routes: len(readABC),
+	}))
+	gAll := st.StateGraph()
+	require.Empty(t, gAll.NeedsFullCrawl(famB, Finding{Kind: "no_match"}))
+	mvAll := &matrixView{Family: famB}
+	mvAll.age(gAll, st.Summary(), time.Now(), false)
+	require.Equal(t, "2 of 2 pages", mvAll.RefreshedPages)
+}
