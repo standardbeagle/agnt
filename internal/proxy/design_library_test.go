@@ -262,3 +262,24 @@ func TestDesignLibrary_FreeCallerSeesItsOneComponent(t *testing.T) {
 	require.Equal(t, http.StatusPaymentRequired, code("?matrix=abcdef12"), "the library's component")
 	require.Equal(t, http.StatusSeeOther, code(""), "home is the one component kept")
 }
+func TestDesignLibrary_SelectorScopePreservedWithFamily(t *testing.T) {
+	allowed := true
+	ps, h := crawlProxy(t, &allowed)
+	h.plan = &designlib.CrawlPlan{Family: "abcdef12", Name: "button", States: 20, Variants: 2, Routes: []string{"/route1", "/route2"}, Basis: "last crawl", NotPlanned: "0"}
+
+	// Starting from a preview that resolved a family must keep selector in the redirect URL.
+	w := postCrawl(t, ps, "do=start&family=abcdef12&selector=.btn&path=/route1", nil)
+	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
+	require.Equal(t, designlib.ViewPath+"?crawl=abcdef12&path=%2Froute1&run=run1&selector=.btn", w.Header().Get("Location"))
+	require.Equal(t, []string{"abcdef12|.btn|/route1|false"}, h.started)
+
+	// Re-planning with a selector must not shortcut to a family-wide StoredPlan.
+	w = postCrawl(t, ps, "do=plan&family=abcdef12&selector=.btn&path=/route1", nil)
+	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
+	require.Equal(t, "abcdef12|.btn|/route1|true", h.started[1])
+
+	// Opening a selector crawl page without a finished plan run must not display the family-wide StoredPlan.
+	body := serveLib(ps, designlib.ViewPath+"?crawl=abcdef12&selector=.btn&path=/route1", "127.0.0.1:50000", localHost(t, ps)).Body.String()
+	require.NotContains(t, body, "20 states on 2 pages")
+	require.Contains(t, body, `value="plan"`)
+}

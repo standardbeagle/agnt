@@ -280,11 +280,12 @@ func (d *Daemon) mountDesignLibrary(server *proxy.ProxyServer) {
 }
 
 // pageCrawlQuery is the crawl a library page asks for, on the caller's
-// store. A family wins over a selector.
+// store. A selector keeps its single-page scope even when the preview has
+// already resolved a family, so Start crawls the scope the preview showed.
 func (d *Daemon) pageCrawlQuery(project, family, selector, page string) (designQuery, error) {
 	q := designQuery{Family: family, Selector: selector}
-	if family != "" {
-		q.Selector = ""
+	if selector != "" {
+		q.Family = ""
 	}
 	if page != "" {
 		q.Start = []string{page}

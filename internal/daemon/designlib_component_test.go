@@ -329,3 +329,73 @@ func TestComponentCrawl_FreeRepeatFromMatrixLink(t *testing.T) {
 	require.Nil(t, extractFormInputs(noPathCrawl), "crawl page must not render a doomed submit form without a path on free tier")
 	require.Contains(t, noPathCrawl, "Inspect")
 }
+
+// Finding 6: in a Pro library with variants of a family on two routes,
+// previewing a selector on route 1 then Starting from the preview form must
+// keep the selector and crawl route 1 only, matching what the preview showed.
+func TestComponentCrawl_ProSelectorPreviewMatchesStart(t *testing.T) {
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	d, _ := designDaemon(t, &lib, &site)
+	dir := normalizePath(t.TempDir())
+	px, err := d.proxym.Create(context.Background(), proxy.ProxyConfig{
+		ID: "px-pro-sel", TargetURL: ephemeralTargetURL(t), ListenPort: -1, Path: dir,
+	})
+	require.NoError(t, err)
+	d.mountDesignLibrary(px)
+
+	pro, err := d.designStore(dir)
+	require.NoError(t, err)
+	pro.Add(componentObs(t, "/route1", pageComp(btnFamily, "b0000001", "btn")), time.Now())
+	pro.Add(componentObs(t, "/route2", pageComp(btnFamily, "b0000002", "btn")), time.Now())
+	require.NoError(t, pro.SetStateGraph(singleFamilyGraph(btnFamily, "/route1")))
+
+	// Premise: crawling the family without a selector reads both routes.
+	ccAll, err := selectComponent(pro, designQuery{Family: btnFamily}, false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/route1", "/route2"}, ccAll.paths)
+
+	// Record a completed Inspect preview (plan run) for selector #b0000001 on /route1.
+	c := d.designCrawl(dir)
+	c.mu.Lock()
+	c.startedAt = time.Now().Add(-time.Second)
+	c.endedAt = time.Now()
+	c.running = false
+	c.free = false
+	c.runID = "plan1"
+	c.kind = "plan"
+	c.family = btnFamily
+	c.name = "btn"
+	c.selector = "#b0000001"
+	c.path = "/route1"
+	c.plan = &designlib.CrawlPlan{
+		Family: btnFamily, Name: "btn", States: 4, Variants: 1,
+		Routes: []string{"/route1"}, RoutesWithComponent: 2,
+		Basis: "page", NotPlanned: "0",
+	}
+	c.mu.Unlock()
+
+	// Render the preview page and read the exact Start form it produces.
+	base := px.URL() + designlib.ViewPath
+	code, crawlHTML := httpGetBody(t, base+"?crawl=1&selector=%23b0000001&path=%2Froute1&run=plan1")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, crawlHTML, "4 states on 1 page")
+	require.Contains(t, crawlHTML, "/route1")
+	require.NotContains(t, crawlHTML, "/route2")
+
+	fields := extractFormInputs(crawlHTML)
+	require.NotEmpty(t, fields, "expected Start form on preview page")
+	require.Equal(t, "start", fields["do"])
+	require.Equal(t, "#b0000001", fields["selector"])
+	require.Equal(t, "/route1", fields["path"])
+
+	// Starting with the form's fields must honour selector + path and crawl /route1 only.
+	q, err := d.pageCrawlQuery(dir, fields["family"], fields["selector"], fields["path"])
+	require.NoError(t, err)
+	require.True(t, q.licensed)
+	cc, err := selectComponent(q.store, q, !q.licensed)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/route1"}, cc.paths, "Start must crawl only the route the preview showed")
+	require.Equal(t, "#b0000001", cc.selector)
+}

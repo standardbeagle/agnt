@@ -170,9 +170,12 @@ func writeDesignPage(w http.ResponseWriter, nonce string, page []byte, status in
 // crawlPageURL is the crawl page a form post answers with.
 func crawlPageURL(family, selector, path, run string) string {
 	v := url.Values{}
-	v.Set("crawl", family)
-	if family == "" {
+	if family != "" {
+		v.Set("crawl", family)
+	} else {
 		v.Set("crawl", "1")
+	}
+	if selector != "" {
 		v.Set("selector", selector)
 	}
 	if path != "" {
@@ -254,7 +257,7 @@ func (ps *ProxyServer) describeCrawlFamily(view *designlib.CrawlView, src *Desig
 			}
 		}
 	}
-	if view.Plan == nil && (view.Progress == nil || !view.Progress.Running) && src.StoredPlan != nil {
+	if view.Selector == "" && view.Plan == nil && (view.Progress == nil || !view.Progress.Running) && src.StoredPlan != nil {
 		view.Plan, _ = src.StoredPlan(view.Family, view.Path)
 	}
 	if view.Name == "" && view.Plan != nil {
@@ -314,7 +317,7 @@ func (ps *ProxyServer) serveDesignCrawlAction(w http.ResponseWriter, r *http.Req
 			return
 		}
 		plan := f.Get("do") == "plan"
-		if plan && family != "" && src.StoredPlan != nil {
+		if plan && family != "" && selector == "" && src.StoredPlan != nil {
 			if p, _ := src.StoredPlan(family, path); p != nil {
 				http.Redirect(w, r, crawlPageURL(family, "", path, ""), http.StatusSeeOther)
 				return
@@ -337,11 +340,11 @@ func (ps *ProxyServer) serveDesignCrawlAction(w http.ResponseWriter, r *http.Req
 				return
 			}
 		}
-		if family == "" {
+		if family == "" && selector == "" {
 			http.Redirect(w, r, designlib.ViewPath, http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, crawlPageURL(family, "", path, ""), http.StatusSeeOther)
+		http.Redirect(w, r, crawlPageURL(family, selector, path, ""), http.StatusSeeOther)
 	default:
 		refuse("Unknown action.", http.StatusBadRequest)
 	}

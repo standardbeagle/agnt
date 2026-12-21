@@ -285,7 +285,7 @@ var crawlTmpl = template.Must(template.New("crawl").Funcs(template.FuncMap{"plur
 <nav class="cr-foot" aria-label="Library"><a href="{{.LibraryURL}}">Design library</a></nav>
 </main></body></html>
 {{define "start"}}{{if and (or .Family .Path) (not .NeedsStartPath)}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="start"><input type="hidden" name="family" value="{{if .Family}}{{.Family}}{{else if .Plan}}{{.Plan.Family}}{{end}}"><input type="hidden" name="selector" value="{{.Selector}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn">{{if eq .Phase "failed"}}Try again{{else}}Crawl {{.Title}}{{end}}</button></form>{{end}}{{end}}
-{{define "stop"}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="stop"><input type="hidden" name="family" value="{{.Family}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn cr-btn-secondary">Stop</button></form>{{end}}`))
+{{define "stop"}}<form method="post" action="{{.ActionURL}}"><input type="hidden" name="do" value="stop"><input type="hidden" name="family" value="{{.Family}}"><input type="hidden" name="selector" value="{{.Selector}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="cr-btn cr-btn-secondary">Stop</button></form>{{end}}`))
 
 // CrawlURL is the crawl page of a family, carrying path when known.
 func CrawlURL(family, path string) string {
