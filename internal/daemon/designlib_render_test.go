@@ -1153,7 +1153,8 @@ func TestRenderR11ShotBudget(t *testing.T) {
 func TestStates_StablePaint(t *testing.T) {
 	// A soft vertical edge whose middle column takes the given grey.
 	shot := func(edge uint8, spot bool) []byte {
-		m := image.NewNRGBA(image.Rect(0, 0, 9, 9))
+		s := designlib.PreviewScale
+		m := image.NewNRGBA(image.Rect(0, 0, 9*s, 9*s))
 		for y := range 9 {
 			for x := range 9 {
 				v := uint8(255)
@@ -1165,7 +1166,11 @@ func TestStates_StablePaint(t *testing.T) {
 				if spot && x == 7 && y == 4 {
 					v = 0
 				}
-				m.Set(x, y, color.NRGBA{v, v, v, 255})
+				for dy := range s {
+					for dx := range s {
+						m.Set(x*s+dx, y*s+dy, color.NRGBA{v, v, v, 255})
+					}
+				}
 			}
 		}
 		var b bytes.Buffer

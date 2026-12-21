@@ -57,8 +57,12 @@ func TestStates_R9IdenticalPNG(t *testing.T) {
 
 func TestStates_FocusPaintOverlap(t *testing.T) {
 	shot := func(size, position int) []byte {
-		img := image.NewRGBA(image.Rect(0, 0, size, size))
-		img.Set(position, position, color.White)
+		img := image.NewRGBA(image.Rect(0, 0, size*PreviewScale, size*PreviewScale))
+		for dy := range PreviewScale {
+			for dx := range PreviewScale {
+				img.Set(position*PreviewScale+dx, position*PreviewScale+dy, color.White)
+			}
+		}
 		var buf bytes.Buffer
 		require.NoError(t, png.Encode(&buf, img))
 		return buf.Bytes()
@@ -683,10 +687,12 @@ func TestStates_RenderStoredWitnessProof(t *testing.T) {
 // the same page, rasterized twice, differs by up to 36 levels on the edge.
 func TestStates_SurroundingsIgnoreAntialiasing(t *testing.T) {
 	shot := func(pixels ...color.NRGBA) []byte {
-		m := image.NewNRGBA(image.Rect(0, 0, len(pixels), 3))
-		for j := range 3 {
+		m := image.NewNRGBA(image.Rect(0, 0, len(pixels)*PreviewScale, 3*PreviewScale))
+		for j := range 3 * PreviewScale {
 			for i, p := range pixels {
-				m.SetNRGBA(i, j, p)
+				for dx := range PreviewScale {
+					m.SetNRGBA(i*PreviewScale+dx, j, p)
+				}
 			}
 		}
 		var b bytes.Buffer
@@ -727,4 +733,108 @@ func TestStates_SurroundingsIgnoreAntialiasing(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, want, got, x)
 	}
+}
+
+func TestStates_PreviewScale2x(t *testing.T) {
+	const scale = PreviewScale
+	encode := func(m *image.NRGBA) []byte {
+		var b bytes.Buffer
+		require.NoError(t, png.Encode(&b, m))
+		return b.Bytes()
+	}
+
+	t.Run("SubjectPaintChanged", func(t *testing.T) {
+		clip := Rect{W: 6, H: 4}
+		subject := Rect{X: 2, Y: 1, W: 3, H: 2} // physical X [4,10), Y [2,6)
+		blank := image.NewNRGBA(image.Rect(0, 0, clip.W*scale, clip.H*scale))
+		hidden := encode(blank)
+
+		// Paint only in the bottom-right physical pixel of the scaled subject
+		// box (outside the unscaled subject coordinates [2,5)x[1,3)).
+		inside := image.NewNRGBA(image.Rect(0, 0, clip.W*scale, clip.H*scale))
+		inside.SetNRGBA((subject.X+subject.W)*scale-1, (subject.Y+subject.H)*scale-1, color.NRGBA{R: 255, A: 255})
+		got, err := SubjectPaintChanged(encode(inside), hidden, clip, subject)
+		require.NoError(t, err)
+		require.True(t, got)
+
+		// Paint just outside the left edge of the scaled subject box.
+		outside := image.NewNRGBA(image.Rect(0, 0, clip.W*scale, clip.H*scale))
+		outside.SetNRGBA(subject.X*scale-1, (subject.Y+subject.H)*scale-1, color.NRGBA{R: 255, A: 255})
+		got, err = SubjectPaintChanged(encode(outside), hidden, clip, subject)
+		require.NoError(t, err)
+		require.False(t, got)
+	})
+
+	t.Run("FocusPaintChanged shift", func(t *testing.T) {
+		shot := func(cssSize, px, py int) []byte {
+			m := image.NewNRGBA(image.Rect(0, 0, cssSize*scale, cssSize*scale))
+			m.SetNRGBA(px, py, color.NRGBA{255, 255, 255, 255})
+			return encode(m)
+		}
+		a, b := Rect{X: 1, Y: 1, W: 3, H: 3}, Rect{W: 5, H: 5}
+		// Document CSS (2,2) -> local physical (2,2) in a and (4,4) in b.
+		changed, err := FocusPaintChanged(shot(3, 1*scale, 1*scale), shot(5, 2*scale, 2*scale), a, b)
+		require.NoError(t, err)
+		require.False(t, changed)
+		// Physical (3,3) in b would wrongly match under an unscaled shift (1,1).
+		changed, err = FocusPaintChanged(shot(3, 1*scale, 1*scale), shot(5, 1*scale+1, 1*scale+1), a, b)
+		require.NoError(t, err)
+		require.True(t, changed)
+	})
+
+	t.Run("SurroundingsChanged radius and spill ring", func(t *testing.T) {
+		// Each CSS pixel occupies a scale x scale physical block.
+		shot := func(pixels ...color.NRGBA) []byte {
+			m := image.NewNRGBA(image.Rect(0, 0, len(pixels)*scale, 3*scale))
+			for j := range 3 * scale {
+				for i, p := range pixels {
+					for dx := range scale {
+						m.SetNRGBA(i*scale+dx, j, p)
+					}
+				}
+			}
+			return encode(m)
+		}
+		red, white := color.NRGBA{180, 35, 24, 255}, color.NRGBA{255, 255, 255, 255}
+		edge := func(r, g, b uint8) color.NRGBA { return color.NRGBA{r, g, b, 255} }
+		base := shot(red, red, edge(220, 151, 146), white, white, white)
+		r := Rect{W: 6, H: 3}
+		// Resampled edge spans two physical columns (4 and 5): col 4 is two
+		// physical pixels from white (col 6), so unscaled +/-1 misses white.
+		got, err := SurroundingsChanged(base, shot(red, red, edge(210, 123, 117), white, white, white), r, r)
+		require.NoError(t, err)
+		require.False(t, got)
+		// Faint tint in flat white area is still caught.
+		got, err = SurroundingsChanged(base, shot(red, red, edge(220, 151, 146), white, edge(240, 240, 240), white), r, r)
+		require.NoError(t, err)
+		require.True(t, got)
+		// 1-CSS-px subpixel text spill occupies physical cols 4..5, 1 CSS px
+		// left of subject at X=43 (phys [6,10)). Unscaled Inset(-1) misses col 4.
+		flat, spill := shot(white, white, white, white, white, white), shot(white, white, edge(255, 243, 243), white, white, white)
+		sr := Rect{X: 40, Y: 7, W: 6, H: 3}
+		for x, want := range map[int]bool{43: false, 44: true, 42: true} {
+			got, err := SurroundingsChanged(spill, flat, sr, sr, Rect{X: x, Y: 7, W: 2, H: 3})
+			require.NoError(t, err)
+			require.Equal(t, want, got, x)
+		}
+	})
+
+	t.Run("decode pixel budget scales with area", func(t *testing.T) {
+		// 4096 x 1025 = 4,198,400 physical px > MaxStatePixels (4,194,304)
+		// but within MaxStatePixels * scale * scale (16,777,216).
+		big := encode(image.NewNRGBA(image.Rect(0, 0, 4096, 1025)))
+		diff, err := PixelsDiffer(big, bytes.Clone(big), 0)
+		require.NoError(t, err)
+		require.False(t, diff)
+
+		// Exceeds MaxStatePixels * scale * scale (4097 x 4097 = 16,785,409).
+		// Craft a minimal valid PNG IHDR so decodeStatePNG fails at DecodeConfig.
+		over := make([]byte, len(big))
+		copy(over, big)
+		// PNG IHDR width is bytes [16:20], height is [20:24].
+		over[16], over[17], over[18], over[19] = 0, 0, 0x10, 0x01 // 4097
+		over[20], over[21], over[22], over[23] = 0, 0, 0x10, 0x01 // 4097
+		_, err = PixelsDiffer(over, bytes.Clone(over), 0)
+		require.Error(t, err)
+	})
 }
