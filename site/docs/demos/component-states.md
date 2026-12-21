@@ -37,8 +37,8 @@ name the states a single screenshot never shows.
 `design_library {action: "crawl", states: true}`. agnt crawls the three pages,
 reads every stylesheet, works out each component's state dimensions from its
 selectors, and renders the states in disposable, network-sealed browser
-contexts. The log shows the real answer: 125 states across all components,
-64 of them the button's, how long it took, and three findings.
+contexts. The log shows the real answer: 137 states across all components,
+76 of them the button's, how long it took, and three findings.
 
 **The matrix.** The Button component's Matrix: each row a real variant, each
 column a state read from the CSS (hover, keyboard focus, disabled, forced

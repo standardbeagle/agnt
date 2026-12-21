@@ -77,7 +77,7 @@ async function film(d) {
   if (!(sum.pure > 0) || sum.not_rendered !== 0) throw new Error('unexpected button coverage: ' + JSON.stringify(sum));
   if (storyKinds(s0.findings) !== 'contrast,no_match,no_visible_focus') throw new Error('expected the three story findings, got ' + storyKinds(s0.findings));
   const pages = st.last_crawl?.visited;
-  if (pages !== 3 || total !== 125) throw new Error(`the voice says three pages and 125 states; the crawl has ${pages} and ${total}`);
+  if (pages !== 3 || total !== 137) throw new Error(`the voice says three pages and 137 states; the crawl has ${pages} and ${total}`);
   const vo3b = d.say('n3b', {wait: false});
   await show({t: 'ok', s: `${pages} pages · ${total} states rendered`}, {t: 'err', s: `${s0.findings.length} findings`},
     {t: 'note', s: `took ${secs >= 60 ? `${Math.floor(secs / 60)} min ` : ''}${secs % 60} s`});
