@@ -190,8 +190,8 @@ func TestFinding_KilnRealFindings(t *testing.T) {
 						}
 					}
 					require.Len(t, hovers, 7)
-					require.Equal(t, 64, counts.Planned)
-					require.Equal(t, 64, counts.RenderedPure)
+					require.Equal(t, 76, counts.Planned)
+					require.Equal(t, 76, counts.RenderedPure)
 					require.Equal(t, ".btn--ghost:hover", finding.Rule)
 					require.Contains(t, finding.Declaration, "color:")
 					require.Equal(t, "/kiln.css:21", finding.Location())
