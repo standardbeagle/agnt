@@ -1207,7 +1207,7 @@ All crawl and state-render limits, timeouts and screenshot semantics live here:
 | `max_depth` | 4 | — | Link hops from each `start` path. |
 | State render budget | 128 per component family on a full crawl; on a crawl of one component, whatever the library has room for | 600 per library (fixed) | Not configurable. Declaration removals also cost slots; page captures cost none. |
 | Variant screenshots | 16 per page | 160 per crawl | Base component previews saved during the page walk; samples hover/focus on up to 24 controls per page. |
-| Stored shots (`shots/`) | Up to 400 PNGs | 512 KB each, 48 MB total | Captured at 2× device scale factor and displayed at CSS size; unreferenced shots are removed on reconcile. |
+| Stored shots (`shots/`) | Up to 400 PNGs | 2 MB each, 192 MB total | Captured at 2× device scale factor and displayed at CSS size; unreferenced shots are removed on reconcile. |
 | `no_shots` | `false` | MCP parameter only (not `.agnt.kdl`) | `no_shots: true` keeps pixel checks and measurements, saves no new previews, and removes existing stored screenshots. |
 
 #### Sections and pagination

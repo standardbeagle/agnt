@@ -26,11 +26,13 @@ import (
 
 // Storage limits (P1.4 § Budgets).
 const (
-	MaxPages      = 200      // routes kept; the oldest visit is dropped first
-	MaxFileBytes  = 16 << 20 // library.json
-	MaxShots      = 400      // component screenshots kept
-	MaxShotBytes  = 512 << 10
-	MaxShotsTotal = 48 << 20
+	MaxPages     = 200      // routes kept; the oldest visit is dropped first
+	MaxFileBytes = 16 << 20 // library.json
+	MaxShots     = 400      // component screenshots kept
+	// Shots are PNGs at PreviewScale, so both byte caps are areas: 512 KB and
+	// 48 MB at 1x, times PreviewScale².
+	MaxShotBytes  = (512 << 10) * PreviewScale * PreviewScale
+	MaxShotsTotal = (48 << 20) * PreviewScale * PreviewScale
 	schemaVersion = 1
 )
 
@@ -122,7 +124,7 @@ type file struct {
 	// screenshots captured at PreviewScale. Libraries crawled at 1x omit it,
 	// so their variant previews keep displaying at natural 1x size.
 	ShotSize map[string][2]int `json:"shot_size,omitempty"`
-	Crawl   *Crawl         `json:"crawl,omitempty"`
+	Crawl    *Crawl            `json:"crawl,omitempty"`
 	// Evicted counts routes dropped to keep within MaxPages or
 	// MaxFileBytes; EvictedRoutes names the most recent (up to 20).
 	Evicted       int      `json:"evicted,omitempty"`
