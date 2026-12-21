@@ -39,6 +39,7 @@ export const crawl = async (d) => {
   await designlib(d, 'CRAWL', {proxy_id: d.env.PROXY_ID, states: true, max_pages: 10, timeout_seconds: 900});
   for (;;) {
     const st = await designlib(d, 'STATUS');
+    if (st.crawl && !st.crawl.running && st.crawl.error) throw new Error(`crawl failed: ${st.crawl.error}`);
     if (!st.crawl || !st.crawl.running) return {st, secs: Math.round((Date.now() - t0) / 1000)};
     if (Date.now() - t0 > 900000) throw new Error('crawl did not finish in 15 minutes');
     await new Promise((r) => setTimeout(r, 1000));
