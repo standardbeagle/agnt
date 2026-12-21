@@ -3194,6 +3194,7 @@ func TestStates_ParallelRenderMatchesSerial(t *testing.T) {
 	require.NotEmpty(t, serial.Findings)
 	for _, g := range []*designlib.StateGraph{parallel, serial} {
 		g.ID, g.PreviousID = "", ""
+		g.RenderedAt = time.Time{} // when each crawl finished, not what it found
 		// Chrome rasters combined states (forced colors with focus above
 		// all) with varying edge pixels, also between two serial crawls.
 		// Only their pixel-derived fields are left out; single states,
