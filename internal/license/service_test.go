@@ -77,7 +77,7 @@ func TestRedeem_RefusesWhatDoesNotVerifyAndSavesNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name, license, want string
 	}{
-		{"untrusted key", untrusted, "does not verify"},
+		{"untrusted key", untrusted, "a key this version of agnt does not accept"},
 		{"not for a seat", mint(""), "not for a seat"},
 		{"no license", "", "missing the license"},
 	} {
@@ -90,8 +90,10 @@ func TestRedeem_RefusesWhatDoesNotVerifyAndSavesNothing(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want error naming %q, got %v", tc.want, err)
 			}
-			if _, err := LoadDevice("seat_1"); err != ErrNoDevice {
-				t.Fatalf("device saved after a refused reply: %v", err)
+			// The code is spent, so a seat the reply names is saved: a newer
+			// agnt or a right clock can then fetch its license.
+			if _, err := LoadDevice("seat_1"); (err == nil) != (tc.name == "untrusted key") {
+				t.Fatalf("device after a refused reply: %v", err)
 			}
 			if _, err := Load(); err != ErrNoLicense {
 				t.Fatalf("license saved after a refused reply: %v", err)

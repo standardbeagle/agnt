@@ -309,8 +309,7 @@ func (r revocations) check(blob string, p *Payload, k TrustedKey) error {
 	if builtIn.keep[h] || r.listed[h] {
 		return nil
 	}
-	_, err := LoadDevice(p.SeatID)
-	return &RevokedError{SeatID: p.SeatID, Refreshable: err == nil}
+	return &RevokedError{SeatID: p.SeatID, Refreshable: refreshable(p.SeatID)}
 }
 
 // eachLicenseHere calls f for every license on this machine, in use or set

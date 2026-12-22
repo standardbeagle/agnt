@@ -170,7 +170,7 @@ func signer(lic *lk.License) (TrustedKey, error) {
 	}
 	k, err := verifyKeyCert(claimed.KeyCert)
 	if err != nil {
-		return TrustedKey{}, err
+		return TrustedKey{}, errors.Join(ErrNewerFormat, err)
 	}
 	if ok, err := lic.Verify(k.Pub); err != nil || !ok {
 		return TrustedKey{}, errors.New("the signature is not from the key its certificate names")
@@ -188,7 +188,7 @@ func checkBounds(k TrustedKey, p *Payload) error {
 	case p.Expiry.IsZero() || !p.Expiry.After(p.IssuedAt):
 		return fmt.Errorf("license from key %s does not expire after it was issued", k.Name)
 	case p.IssuedAt.After(now().Add(maxIssuedAhead)):
-		return fmt.Errorf("license from key %s is issued in the future (%s)", k.Name, p.IssuedAt.UTC().Format(time.RFC3339))
+		return &ClockError{Issued: p.IssuedAt, Now: now()}
 	case p.Expiry.After(k.NotAfter):
 		return fmt.Errorf("license from key %s expires %s, after the key's limit %s",
 			k.Name, p.Expiry.UTC().Format(time.DateOnly), k.NotAfter.UTC().Format(time.DateOnly))

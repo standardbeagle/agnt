@@ -217,14 +217,21 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	if reply.DeviceToken == "" {
 		return nil, errors.New("license server reply is missing the device token")
 	}
+	// The code is spent. Save the device record before anything can go wrong:
+	// from here on `agnt license refresh` fetches the license again, also when
+	// this one cannot be used yet (a wrong clock, an agnt that is too old).
+	seat := claimedSeat(reply.License)
+	if seat != "" {
+		if err := SaveDevice(Device{Server: origin, Token: reply.DeviceToken, SeatID: seat}); err != nil {
+			return nil, fmt.Errorf("saving the device record: %w. The code is used up: open your claim link again for a new one", err)
+		}
+	}
 	payload, err := acceptReply(reply, "")
 	if err != nil {
-		return nil, err
-	}
-	// The device record first: from here on `agnt license refresh` can fetch
-	// the license again, whatever happens to this one.
-	if err := SaveDevice(Device{Server: origin, Token: reply.DeviceToken, SeatID: payload.SeatID}); err != nil {
-		return nil, fmt.Errorf("saving the device record: %w. The code is used up: open your claim link again for a new one", err)
+		if seat == "" {
+			return nil, fmt.Errorf("%w. The code is used up: open your claim link again for a new one", err)
+		}
+		return nil, fmt.Errorf("%w. Your seat is saved and needs no new code: once that is fixed, run `agnt license refresh %s`", err, seat)
 	}
 	out, err := install(reply.License, keepBetter)
 	if err != nil {
@@ -323,7 +330,7 @@ func acceptReply(r serviceReply, wantSeat string) (*Payload, error) {
 	}
 	payload, _, err := ValidateKey(r.License)
 	if err != nil {
-		return nil, fmt.Errorf("license server sent a license that does not verify: %w", err)
+		return nil, &replyError{err}
 	}
 	if payload.SeatID == "" {
 		return nil, errors.New("license server sent a license that is not for a seat")
@@ -332,6 +339,15 @@ func acceptReply(r serviceReply, wantSeat string) (*Payload, error) {
 		return nil, fmt.Errorf("license server sent a license for seat %s, not this machine's seat %s", payload.SeatID, wantSeat)
 	}
 	return payload, nil
+}
+
+// replyError is the refusal of a license the server sent.
+type replyError struct{ err error }
+
+func (e *replyError) Unwrap() error { return e.err }
+
+func (e *replyError) Error() string {
+	return "the license server sent a license that cannot be used here: " + Explain(e.err)
 }
 
 func callService(ctx context.Context, client *http.Client, endpoint, token string, body any) (serviceReply, error) {
