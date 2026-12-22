@@ -1,71 +1,77 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:04.341
+00:00:02.166 --> 00:00:04.539
 Your coding assistant built this shift
 
-00:00:04.341 --> 00:00:06.401
+00:00:04.539 --> 00:00:06.787
 board for a freight depot. It works.
 
-00:00:06.401 --> 00:00:08.117
+00:00:06.787 --> 00:00:08.660
 But watch it load: one loader,
 
-00:00:08.117 --> 00:00:09.776
-then the next, then the next.
+00:00:08.910 --> 00:00:09.960
+then the next,
 
-00:00:10.330 --> 00:00:11.821
+00:00:10.210 --> 00:00:11.027
+then the next.
+
+00:00:11.555 --> 00:00:13.080
 It should be one short wait.
 
-00:00:13.448 --> 00:00:15.322
+00:00:14.708 --> 00:00:16.534
 agnt wraps your AI coding tools,
 
-00:00:15.322 --> 00:00:17.840
-and gives them a live view of your browser.
+00:00:16.534 --> 00:00:19.273
+and gives them an augmented view of the browser.
 
-00:00:17.840 --> 00:00:19.538
+00:00:19.273 --> 00:00:20.928
 Claude runs agnt's API audit,
 
-00:00:19.538 --> 00:00:21.881
+00:00:20.928 --> 00:00:23.211
 which times every request the page made.
 
-00:00:22.444 --> 00:00:24.179
+00:00:23.738 --> 00:00:25.466
 It finds a waterfall: each request
 
-00:00:24.179 --> 00:00:25.966
+00:00:25.466 --> 00:00:27.246
 waits for the one before it, though
 
-00:00:25.966 --> 00:00:27.905
+00:00:27.246 --> 00:00:29.178
 none of them needs the other's answer.
 
-00:00:28.452 --> 00:00:30.813
+00:00:29.178 --> 00:00:30.906
+They're queuing out of politeness.
+
+00:00:31.438 --> 00:00:33.608
 agnt's loading audit sees the same thing
 
-00:00:30.813 --> 00:00:33.292
+00:00:33.608 --> 00:00:35.886
 from your side: four loaders in one board,
 
-00:00:33.292 --> 00:00:35.771
+00:00:35.886 --> 00:00:38.165
 fired in a row, each held up by a request.
 
-00:00:36.331 --> 00:00:38.420
+00:00:38.704 --> 00:00:40.833
 Claude starts all four requests at once,
 
-00:00:38.420 --> 00:00:40.562
+00:00:40.833 --> 00:00:43.016
 and shows one loader for the whole board.
 
-00:00:41.113 --> 00:00:42.677
+00:00:43.559 --> 00:00:45.368
 Same reload, same two audits.
 
-00:00:42.677 --> 00:00:44.781
+00:00:45.368 --> 00:00:47.800
 No waterfall, no cascade, and the board
 
-00:00:44.781 --> 00:00:46.830
+00:00:47.800 --> 00:00:50.170
 is ready in about a third of the time.
 
-00:00:48.435 --> 00:00:49.066
+00:00:51.778 --> 00:00:52.491
 agnt.
 
-00:00:49.316 --> 00:00:50.366
+00:00:52.741 --> 00:00:53.709
 Give your AI
 
-00:00:51.016 --> 00:00:51.729
+00:00:54.349 --> 00:00:54.980
 eyes.
 

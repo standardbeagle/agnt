@@ -32,7 +32,8 @@
     {
       "id": "chaos",
       "type": "browser",
-      "script": "./segments/chaos.mjs"
+      "script": "./segments/chaos.mjs",
+      "endAt": "mark:tagline+0.08"
     },
     {
       "id": "card-outro",

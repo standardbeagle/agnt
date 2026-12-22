@@ -19,7 +19,7 @@ sloppy cut ships.
   poster="/img/video-builder-poster.webp"
   label="Demo: on a release-notes page with a new team filter, Claude writes a demo spec (a browser segment, three narrated lines, a closing card) and agnt's demo engine records it through its own proxy. The strict pacing lint stops the render because the closing card runs 5 seconds. Claude shortens the card to 3 seconds and reassembles from the same takes and cached voice; the lint is clean and the finished narrated video plays." />
 
-*Narrated, 0:59. The target app is a small release-notes page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/video-builder/upstream.mjs)).*
+*Narrated, 1:03. The target app is a small release-notes page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/video-builder/upstream.mjs)).*
 
 **At a glance**
 

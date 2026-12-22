@@ -19,7 +19,7 @@ test still checks the front end you are changing.
   poster="/img/replay-testing-poster.webp"
   label="Demo: on a plant shop's checkout, the AI records one run (pick Express shipping, place the order) through agnt's proxy. Compare runs the flow three times live and three times from the recording and reports the medians. The backend and the shipping-rates service are stopped, the live page fails to load the cart, and the replay still passes. The AI refactors the shipping-price code; the replay fails on the page error 'Cannot read properties of undefined (reading cents)'. The AI fixes it and the replay passes again." />
 
-*Narrated, 1:11. The target app is a small checkout built for the video, with
+*Narrated, 1:19. The target app is a small checkout built for the video, with
 its own API and a shipping-rates service on another origin
 ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/replay-testing/upstream.mjs)).*
 
@@ -44,7 +44,7 @@ are not recorded; replay fetches them from the front end.
 
 **Compare.** `replaytest compare` runs the flow three times against the live
 backend and three times from the recording, interleaved, each run in a fresh
-headless Chrome. In the take, the medians were 2.5 s live and 1.1 s from the
+headless Chrome. In the take, the medians were 2.7 s live and 1.2 s from the
 recording, 2.2 times faster, and all six runs passed. The backend and the
 rates service in this demo wait before they answer (about 0.3 to 1 second a
 call, set in `backend.mjs` and `rates.mjs`), so the live run waits the way it

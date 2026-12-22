@@ -1,77 +1,83 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:03.832
+00:00:02.167 --> 00:00:03.768
 Your coding assistant just shipped
 
-00:00:03.832 --> 00:00:05.694
+00:00:03.768 --> 00:00:05.558
 a team filter for these release notes.
 
-00:00:05.694 --> 00:00:07.408
-Now the feature needs a demo video.
+00:00:05.558 --> 00:00:07.442
+Now somebody has to make the demo video.
 
-00:00:07.955 --> 00:00:09.982
-agnt gives your AI a live browser,
+00:00:07.742 --> 00:00:08.490
+Not you.
 
-00:00:09.982 --> 00:00:11.592
-and a scripted demo engine.
+00:00:09.035 --> 00:00:11.183
+agnt gives your AI an augmented view
 
-00:00:11.592 --> 00:00:12.963
+00:00:11.183 --> 00:00:13.748
+of the browser, and a scripted demo engine.
+
+00:00:13.748 --> 00:00:15.120
 Claude writes the spec:
 
-00:00:12.963 --> 00:00:15.348
+00:00:15.120 --> 00:00:17.507
 a browser segment that drives this page,
 
-00:00:15.348 --> 00:00:17.793
+00:00:17.507 --> 00:00:19.953
 three narrated lines, and a closing card.
 
-00:00:18.355 --> 00:00:21.000
+00:00:20.516 --> 00:00:23.322
 agnt's demo engine records it through a real
 
-00:00:21.000 --> 00:00:23.886
+00:00:23.322 --> 00:00:26.384
 proxy, in a real browser, and voices every line.
 
-00:00:25.035 --> 00:00:27.577
-Strict mode runs a pacing lint before anything
+00:00:27.518 --> 00:00:29.587
+Strict mode runs a pacing lint before
 
-00:00:27.577 --> 00:00:29.731
-ships. The closing card holds too long,
+00:00:29.587 --> 00:00:31.321
+anything ships. And it's picky.
 
-00:00:29.731 --> 00:00:32.273
+00:00:31.321 --> 00:00:33.111
+The closing card holds too long,
+
+00:00:33.111 --> 00:00:35.684
 with dead air at the end, so the render stops.
 
-00:00:32.805 --> 00:00:34.995
+00:00:36.227 --> 00:00:38.417
 Claude shortens the card, and reassembles
 
-00:00:34.995 --> 00:00:37.186
+00:00:38.417 --> 00:00:40.608
 from the same takes and the cached voice.
 
-00:00:38.329 --> 00:00:40.005
+00:00:41.754 --> 00:00:43.802
 This time, the lint is clean.
 
-00:00:42.371 --> 00:00:43.586
+00:00:46.159 --> 00:00:47.341
 The finished video:
 
-00:00:43.586 --> 00:00:45.056
+00:00:47.341 --> 00:00:48.772
 narrated and captioned,
 
-00:00:45.056 --> 00:00:46.718
+00:00:48.772 --> 00:00:50.390
 from a spec your AI wrote.
 
-00:00:47.257 --> 00:00:49.568
+00:00:50.937 --> 00:00:53.329
 Each caption is anchored to a mark in the take,
 
-00:00:49.568 --> 00:00:51.141
+00:00:53.329 --> 00:00:54.957
 so on a slower machine the voice
 
-00:00:51.141 --> 00:00:52.567
+00:00:54.957 --> 00:00:56.433
 still moves with the picture.
 
-00:00:53.118 --> 00:00:53.715
+00:00:56.979 --> 00:00:57.657
 agnt.
 
-00:00:53.965 --> 00:00:54.968
+00:00:57.907 --> 00:00:59.061
 Give your AI
 
-00:00:55.549 --> 00:00:56.180
+00:00:59.616 --> 00:01:00.398
 eyes.
 

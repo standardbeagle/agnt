@@ -19,7 +19,7 @@ failed, and passes only when nothing is left.
   poster="/img/release-gate-poster.webp"
   label="Demo: a yoga studio's class schedule. Claude runs agnt's release gate with the responsive audit; it fails on a banner that runs off a phone screen and a cookie notice that covers a third of it, shown in agnt's responsive mode at 375 pixels. Claude fixes both and runs verify_change, which rechecks only the recorded findings: all resolved. The release gate runs again and catches a new problem: the slimmer cookie bar's one-line message runs off the screen on a phone or a tablet. One more edit lets it wrap, and the gate passes at phone, tablet and desktop widths." />
 
-*Narrated, 1:07. The target app is a small class schedule built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/release-gate/upstream.mjs)).*
+*Narrated, 1:11. The target app is a small class schedule built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/release-gate/upstream.mjs)).*
 
 **At a glance**
 

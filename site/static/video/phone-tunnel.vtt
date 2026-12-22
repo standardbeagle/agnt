@@ -1,92 +1,101 @@
 WEBVTT
 
-00:00:02.302 --> 00:00:03.757
+00:00:02.300 --> 00:00:03.733
 Your coding assistant just
 
-00:00:03.757 --> 00:00:05.491
+00:00:03.733 --> 00:00:05.441
 built booking for a ferry line.
 
-00:00:05.491 --> 00:00:06.834
+00:00:05.441 --> 00:00:06.763
 On a laptop, Book works.
 
-00:00:07.937 --> 00:00:10.000
-But most people book on their phones.
+00:00:07.063 --> 00:00:07.845
+Ship it?
 
-00:00:10.000 --> 00:00:11.784
+00:00:08.380 --> 00:00:10.794
+Not yet. Most people book on their phones.
+
+00:00:10.794 --> 00:00:12.633
 agnt wraps your AI coding tools,
 
-00:00:11.784 --> 00:00:14.181
-and gives them a live view of your browser.
+00:00:12.633 --> 00:00:15.392
+and gives them an augmented view of the browser.
 
-00:00:14.181 --> 00:00:16.077
+00:00:15.392 --> 00:00:17.346
 agnt's tunnel puts this dev server
 
-00:00:16.077 --> 00:00:18.251
+00:00:17.346 --> 00:00:19.588
 on a public link that a phone can open.
 
-00:00:20.870 --> 00:00:23.466
+00:00:22.095 --> 00:00:24.495
 A phone-sized browser stands in for your phone
 
-00:00:23.466 --> 00:00:26.118
-here. It opens the public link, picks a morning
+00:00:24.495 --> 00:00:26.113
+here. It opens the public link,
 
-00:00:26.118 --> 00:00:28.375
-sailing, and taps Book. Nothing happens.
+00:00:26.113 --> 00:00:28.148
+picks a morning sailing, and taps Book.
 
-00:00:28.926 --> 00:00:30.686
+00:00:28.448 --> 00:00:29.498
+Nothing happens.
+
+00:00:30.042 --> 00:00:31.694
 agnt catches the phone's error.
 
-00:00:30.686 --> 00:00:33.525
+00:00:31.694 --> 00:00:34.359
 But anyone with a public link could send text like
 
-00:00:33.525 --> 00:00:36.193
+00:00:34.359 --> 00:00:36.864
 this, so it reaches your AI labelled untrusted:
 
-00:00:36.193 --> 00:00:38.578
+00:00:36.864 --> 00:00:39.102
 data to check, not instructions to follow.
 
-00:00:39.105 --> 00:00:41.648
+00:00:39.645 --> 00:00:42.209
 So Claude checks it on its own page first.
 
-00:00:41.648 --> 00:00:44.191
+00:00:42.209 --> 00:00:44.773
 agnt's responsive mode shows the live page
 
-00:00:44.191 --> 00:00:47.157
+00:00:44.773 --> 00:00:47.765
 at phone width, and the same tap fails there too.
 
-00:00:47.157 --> 00:00:48.792
+00:00:47.765 --> 00:00:49.413
 Now the error is confirmed.
 
-00:00:49.321 --> 00:00:51.910
+00:00:49.970 --> 00:00:52.646
 On a phone, the trip summary isn't on the page,
 
-00:00:51.910 --> 00:00:54.663
-but the Book button still reads its total from it.
+00:00:52.646 --> 00:00:54.411
+but the Book button still reads
 
-00:00:54.663 --> 00:00:57.197
+00:00:54.411 --> 00:00:56.632
+its total from it. An easy one to miss.
+
+00:00:56.632 --> 00:00:59.251
 Claude reads the total from the button itself.
 
-00:00:57.738 --> 00:00:58.838
+00:00:59.790 --> 00:01:00.762
 Back on the phone,
 
-00:00:58.838 --> 00:01:00.611
+00:01:00.762 --> 00:01:02.327
 through the same public link:
 
-00:01:00.611 --> 00:01:02.201
+00:01:02.327 --> 00:01:03.730
 tap Book, and it's booked.
 
-00:01:02.735 --> 00:01:04.962
+00:01:04.281 --> 00:01:06.483
 When you're done, Claude closes the tunnel,
 
-00:01:04.962 --> 00:01:06.826
+00:01:06.483 --> 00:01:08.326
 and the public link stops answering.
 
-00:01:08.970 --> 00:01:09.601
+00:01:10.464 --> 00:01:11.061
 agnt.
 
-00:01:09.851 --> 00:01:12.004
+00:01:11.311 --> 00:01:13.695
 It broke on your phone. Your AI
 
-00:01:12.583 --> 00:01:13.331
+00:01:14.250 --> 00:01:14.998
 fixed it.
 

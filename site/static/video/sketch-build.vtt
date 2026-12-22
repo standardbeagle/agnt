@@ -1,71 +1,77 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:02.616
-Your AI coding assistant built these pricing
+00:00:00.400 --> 00:00:01.656
+Your AI coding assistant
 
-00:00:02.616 --> 00:00:04.932
-cards from three boxes drawn on the live page.
+00:00:01.656 --> 00:00:03.226
+built these pricing cards from
 
-00:00:07.864 --> 00:00:09.589
+00:00:03.476 --> 00:00:05.860
+three boxes, drawn on the live page.
+
+00:00:08.546 --> 00:00:10.273
 agnt wraps your AI coding tools,
 
-00:00:09.589 --> 00:00:11.907
-and gives them a live view of your browser.
+00:00:10.273 --> 00:00:12.865
+and gives them an augmented view of the browser.
 
-00:00:11.907 --> 00:00:13.309
-Pricing was still a to-do,
+00:00:12.865 --> 00:00:15.348
+Pricing was still a to-do, so in agnt's sketch
 
-00:00:13.309 --> 00:00:14.657
-so in agnt's sketch mode,
+00:00:15.348 --> 00:00:18.047
+mode, you draw the cards right on the running app.
 
-00:00:14.657 --> 00:00:17.029
-you draw the cards right on the running app.
+00:00:18.584 --> 00:00:21.167
+Each box snaps to the page and to its neighbours,
 
-00:00:17.577 --> 00:00:20.319
-Each box snaps to the page and to its neighbours.
+00:00:21.167 --> 00:00:22.855
+so you don't need a steady hand.
 
-00:00:20.319 --> 00:00:22.446
+00:00:22.855 --> 00:00:24.858
 Type a label, and it binds to its box.
 
-00:00:24.335 --> 00:00:25.916
+00:00:26.824 --> 00:00:28.405
 Done attaches the sketch.
 
-00:00:25.916 --> 00:00:27.939
+00:00:28.405 --> 00:00:30.428
 One line, and send it to Claude.
 
-00:00:28.516 --> 00:00:30.830
+00:00:31.104 --> 00:00:33.418
 Claude gets three equal boxes with your labels,
 
-00:00:30.830 --> 00:00:32.159
+00:00:33.418 --> 00:00:34.747
 finds the to-do under them,
 
-00:00:32.159 --> 00:00:34.128
+00:00:34.747 --> 00:00:36.716
 and pulls the features from the catalog.
 
-00:00:34.664 --> 00:00:36.601
-It swaps the to-do for three cards
+00:00:37.251 --> 00:00:38.683
+It swaps the to-do for three
 
-00:00:36.601 --> 00:00:38.709
-in the page source. Watch the reload.
+00:00:38.683 --> 00:00:39.961
+cards in the page source.
 
-00:00:41.388 --> 00:00:43.491
+00:00:40.261 --> 00:00:41.194
+Watch the reload.
+
+00:00:43.858 --> 00:00:45.844
 agnt ghosts your sketch back over
 
-00:00:43.491 --> 00:00:45.530
+00:00:45.844 --> 00:00:47.770
 the page and measures every box.
 
-00:00:45.530 --> 00:00:47.441
+00:00:47.770 --> 00:00:49.575
 Built here, within six pixels.
 
-00:00:47.967 --> 00:00:50.909
+00:00:50.114 --> 00:00:52.940
 Your sketch, then the build. One round trip.
 
-00:00:51.458 --> 00:00:52.171
+00:00:53.497 --> 00:00:54.210
 agnt.
 
-00:00:52.421 --> 00:00:54.434
+00:00:54.460 --> 00:00:56.473
 Sketch it on your app. Get it
 
-00:00:54.782 --> 00:00:55.309
+00:00:56.816 --> 00:00:57.343
 built.
 

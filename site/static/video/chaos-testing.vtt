@@ -1,65 +1,74 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.339
+00:00:00.000 --> 00:00:01.347
 Your AI coding assistant
 
-00:00:01.339 --> 00:00:03.012
+00:00:01.347 --> 00:00:03.031
 built this power-grid console.
 
-00:00:03.556 --> 00:00:05.472
+00:00:03.031 --> 00:00:04.602
+On a good day, it's perfect.
+
+00:00:05.139 --> 00:00:07.089
 agnt wraps your AI coding tools,
 
-00:00:05.472 --> 00:00:07.448
-and gives them your live browser.
+00:00:07.089 --> 00:00:10.013
+and gives them an augmented view of the browser.
 
-00:00:07.448 --> 00:00:09.843
-Its chaos mode simulates the hard cases:
+00:00:10.013 --> 00:00:12.572
+And its chaos mode simulates the bad days:
 
-00:00:09.843 --> 00:00:12.059
+00:00:12.572 --> 00:00:14.826
 an overloaded network, mid-emergency.
 
-00:00:12.586 --> 00:00:14.461
-Every telemetry request fails.
+00:00:15.357 --> 00:00:18.519
+Every telemetry request fails. The data froze.
 
-00:00:14.461 --> 00:00:16.898
-The data froze, but it still says live.
+00:00:18.819 --> 00:00:20.310
+But it still says live.
 
-00:00:18.276 --> 00:00:20.402
-Operators would trust stale data.
+00:00:21.699 --> 00:00:23.575
+Operators would trust stale data,
 
-00:00:20.402 --> 00:00:22.657
+00:00:23.575 --> 00:00:25.054
+and that's the scary part.
+
+00:00:25.054 --> 00:00:27.044
 agnt flags it as a swallowed error.
 
-00:00:24.385 --> 00:00:26.803
+00:00:28.778 --> 00:00:31.400
 Claude pulls it from agnt's incident inbox,
 
-00:00:26.803 --> 00:00:28.209
-and finds an empty catch.
+00:00:31.400 --> 00:00:33.717
+and finds the culprit: an empty catch.
 
-00:00:28.768 --> 00:00:31.109
+00:00:34.242 --> 00:00:36.583
 It checks the status, shows the outage,
 
-00:00:31.109 --> 00:00:33.149
+00:00:36.583 --> 00:00:38.623
 retries with backoff, and reloads.
 
-00:00:33.698 --> 00:00:36.556
+00:00:39.168 --> 00:00:42.026
 Same chaos. Now it says reconnecting,
 
-00:00:36.556 --> 00:00:38.718
+00:00:42.026 --> 00:00:44.188
 and agnt's card turns green.
 
-00:00:40.938 --> 00:00:45.029
-Same failures, before and after. Then, chaos off.
+00:00:46.481 --> 00:00:49.678
+Same failures, before and after. Then,
 
-00:00:45.573 --> 00:00:48.178
+00:00:49.978 --> 00:00:50.946
+chaos off.
+
+00:00:51.476 --> 00:00:53.710
 It retried, and recovered on its own.
 
-00:00:48.732 --> 00:00:49.410
+00:00:54.239 --> 00:00:54.917
 agnt.
 
-00:00:49.910 --> 00:00:51.517
+00:00:55.417 --> 00:00:57.024
 Break it before your users
 
-00:00:52.583 --> 00:00:53.110
+00:00:57.383 --> 00:00:57.910
 do.
 

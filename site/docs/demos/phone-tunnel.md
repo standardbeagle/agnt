@@ -19,7 +19,7 @@ before it changes any code.
   poster="/img/phone-tunnel-poster.webp"
   label="Demo: a ferry booking page works on a laptop. Claude starts a Cloudflare quick tunnel with agnt, and a phone-sized browser opens the public link; tapping Book does nothing. agnt passes the phone's TypeError to Claude labelled untrusted. Claude reproduces the error on its own page with agnt's responsive mode at phone width, fixes the Book button, and the phone books through the same link. Claude closes the tunnel and the link stops answering." />
 
-*Narrated, 1:16. The target app is a small booking page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/phone-tunnel/upstream.mjs)).*
+*Narrated, 1:17. The target app is a small booking page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/phone-tunnel/upstream.mjs)).*
 
 **At a glance**
 

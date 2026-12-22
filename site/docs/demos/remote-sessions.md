@@ -20,7 +20,7 @@ printed while you were away.
   poster="/img/remote-sessions-poster.webp"
   label="Demo: on a laptop terminal, agnt ssh connects to a dev box and Claude starts migrating twelve checkout test files in a session the dev box's agnt daemon owns. The TCP link is cut; agnt ssh retries with backoff and reattaches the same session once the link is back, and the files migrated while it was down are on screen. The terminal window is closed; a new terminal runs the same agnt ssh command, reattaches the same session with its scrollback, and the migration finishes." />
 
-*Narrated, 0:59. The dev box is a real OpenSSH server on the recording machine, reached through a relay the video cuts ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/remote-sessions/upstream.mjs)).*
+*Narrated, 1:01. The dev box is a real OpenSSH server on the recording machine, reached through a relay the video cuts ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/remote-sessions/upstream.mjs)).*
 
 **At a glance**
 

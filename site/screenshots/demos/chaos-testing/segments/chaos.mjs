@@ -223,6 +223,8 @@ export default async function run(d) {
     const vo8 = d.say('n8a', {wait: false, breathMs: 0});
     await d.unfocus({ms: 2400});
     await vo8;
+    d.mark('tagline');
+    await d.sleep(700);
   } finally {
     await st.chaos('CLEAR').catch(() => {});
     st.watch?.kill();

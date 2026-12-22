@@ -18,7 +18,7 @@ the page.
   captions="/video/vhs-spiral.vtt"
   label="Narrated demo: Join lobby ignores clicks. An AI assistant without a browser tries z-index 999, a rewritten click handler and pointer-events !important, each declared fixed, none working. Through agnt the same assistant finds an invisible .glare sheen on top of the button, adds pointer-events: none, re-checks and the click lands." />
 
-*Narrated, with captions — 0:53.*
+*Narrated, with captions — 0:57.*
 
 **At a glance**
 
