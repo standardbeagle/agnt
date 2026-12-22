@@ -448,6 +448,63 @@ func TestStates_RecheckRequiresPositiveEvidence(t *testing.T) {
 	require.Error(t, bad.validate(nil))
 }
 
+// A page that never opened has no Chrome version. That is a failed render,
+// not a changed environment: the other finding's result must survive it.
+func TestStates_RecheckKeepsResultsWhenOneRenderFails(t *testing.T) {
+	for name, failBase := range map[string]bool{"state": false, "base and state": true} {
+		t.Run(name, func(t *testing.T) {
+			store, err := Open(t.TempDir())
+			require.NoError(t, err)
+			old, fresh := NewStateGraph(), NewStateGraph()
+			for i, sel := range []string{"#save", "#share"} {
+				b, h := graphEvidence(), graphEvidence("self.pseudo.hover=on")
+				b.Example.Selector, h.Example.Selector = sel, sel
+				old.Add(b)
+				old.Add(h)
+				old.Report(b.Example.Family, old.Evidence, Finding{Kind: "no_match", Rule: sel + ":hover", Message: sel, Contract: "test", Evidence: []int{2*i + 1}})
+				if i == 1 {
+					fail := func(e *Evidence, why string) {
+						*e = Evidence{Label: e.Label, Intent: e.Intent, Assignment: e.Assignment, Key: e.Key, Example: e.Example, Origin: e.Origin, Reachable: e.Reachable, Env: Environment{ViewportW: e.Env.ViewportW}, Render: "not_rendered: " + why}
+					}
+					if failBase {
+						fail(&b, "preparation timeout")
+						fail(&h, "baseline unavailable")
+					} else {
+						fail(&h, "preparation timeout")
+					}
+				}
+				fresh.Add(b)
+				fresh.Add(h)
+				if i == 0 {
+					fresh.Report(b.Example.Family, fresh.Evidence, Finding{Kind: "no_match", Rule: sel + ":hover", Message: sel, Contract: "test", Evidence: []int{1}})
+				}
+			}
+			family := old.Evidence[0].Example.Family
+			require.NoError(t, store.SetStateGraph(old))
+			ids := map[string]string{}
+			for _, f := range old.Findings[family] {
+				ids[f.Rule] = f.ID
+			}
+			require.Len(t, ids, 2)
+			require.NotEqual(t, old.Evidence[3].StableID(), fresh.Evidence[3].StableID(), "premise: a failed render lost its environment")
+			require.NoError(t, store.ApplyRecheck(old, fresh, ids["#save:hover"], 1, ids["#share:hover"]))
+			got := store.StateGraph()
+			require.Equal(t, "mixed", got.Recheck.Status)
+			status := map[string]string{}
+			for _, r := range got.Recheck.Results {
+				status[r.Finding] = r.Status
+			}
+			require.Equal(t, map[string]string{ids["#save:hover"]: "persistent", ids["#share:hover"]: "not rechecked"}, status)
+			why := "not_rendered: preparation timeout"
+			if failBase {
+				why = "not_rendered: baseline unavailable"
+			}
+			require.Equal(t, []UnverifiedFinding{{Finding: ids["#share:hover"], Family: family, Status: OpenNotRechecked, Reason: why}}, got.Recheck.NotRechecked)
+			require.Equal(t, old.Evidence[2:], got.Evidence[2:], "the earlier rows stand")
+		})
+	}
+}
+
 func TestStates_OmissionsBounded(t *testing.T) {
 	c := StateCounts{StateCoverage: &StateCoverage{Examples: 2, Raw: "4", NotPlanned: "4", Infeasible: "0", SyntheticOmitted: "2", SinglesOmitted: 1, OmittedByState: map[string]int{"hover": 1}}}
 	require.NoError(t, c.CheckIdentities())

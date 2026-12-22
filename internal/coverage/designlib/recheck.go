@@ -179,6 +179,7 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 	if err := fresh.validate(s.data.Shots); err != nil {
 		return err
 	}
+	fresh.adoptUnrendered(old)
 	fresh.comparePrevious(old)
 	total := fresh.Total()
 	result := &Recheck{NotRechecked: []UnverifiedFinding{}, Routes: routes, Planned: total.Planned, Pure: total.Pure, StatesRendered: total.Pure}
@@ -357,6 +358,12 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 		}
 		for i, e := range next.Evidence {
 			if n, ok := updates[e.StableID()]; ok {
+				if n.unrendered() {
+					// Nothing was measured, so the earlier row still stands.
+					// Its finding stays open with the reason.
+					delete(updates, e.StableID())
+					continue
+				}
 				if n.Render != e.Render || n.Example != e.Example || len(e.Assignment) == 0 && !maps.Equal(e.Longhands, n.Longhands) {
 					return errors.New("base or rendering changed, run a full crawl")
 				}
@@ -374,4 +381,30 @@ func (s *Store) ApplyRecheck(old, fresh *StateGraph, id string, routes int, addi
 	s.data.StateGraph = &next
 	s.rev++
 	return nil
+}
+
+func (e Evidence) unrendered() bool { return strings.HasPrefix(e.Render, "not_rendered: ") }
+
+// adoptUnrendered gives each row that failed to render the environment of
+// the row it was meant to replace. A page that never opened reports no
+// Chrome version or media, which would otherwise read as a new example.
+func (g *StateGraph) adoptUnrendered(old *StateGraph) {
+	for i, e := range g.Evidence {
+		if !e.unrendered() {
+			continue
+		}
+		match := -1
+		for j, o := range old.Evidence {
+			if o.Example == e.Example && o.Label == e.Label && o.Origin == e.Origin && slices.Equal(o.Assignment, e.Assignment) {
+				if match >= 0 {
+					match = -1
+					break
+				}
+				match = j
+			}
+		}
+		if match >= 0 {
+			g.Evidence[i].Env = old.Evidence[match].Env
+		}
+	}
 }
