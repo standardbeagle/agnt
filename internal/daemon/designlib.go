@@ -458,16 +458,16 @@ func exportPath(project, p string) (string, error) {
 	if r, err := filepath.Rel(root, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("path %q leaves the project through a link", p)
 	}
-	// Nor into the library's own directory: an export never touches it.
-	// Compared as files, because names differ in case on some systems.
-	if lib, err := os.Stat(designlib.Dir(project)); err == nil {
-		for at := dir; ; at = filepath.Dir(at) {
-			if fi, err := os.Stat(at); err == nil && os.SameFile(fi, lib) {
-				return "", fmt.Errorf("path %q is inside the library's own directory", p)
-			}
-			if at == filepath.Dir(at) {
-				break
-			}
+	// Nor into a library's own directory, this project's or one inside it: an
+	// export never touches one. Compared as files, because names differ in case
+	// on some systems.
+	for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
+		lib, err := os.Stat(designlib.Dir(filepath.Dir(filepath.Dir(at))))
+		if err != nil {
+			continue
+		}
+		if fi, err := os.Stat(at); err == nil && os.SameFile(fi, lib) {
+			return "", fmt.Errorf("path %q is inside the library's own directory", p)
 		}
 	}
 	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {
