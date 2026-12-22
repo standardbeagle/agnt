@@ -28,6 +28,12 @@ import (
 // prefix keeps one kind from being taken for another, or for a license.
 // testdata/keycert_vectors.json pins the format for the service and the
 // offline signing script.
+//
+// Two rules for whoever signs:
+//   - One certificate per key, never a second for the same public key: revoking
+//     a serial leaves any other certificate of that key standing.
+//   - A new rule that restricts needs a certificate with v 2. A new field in the
+//     license itself restricts nothing on older copies, which ignore it.
 const (
 	keyCertPrefix = "agnt-key-cert-v1\n"
 	maxKeyCert    = 2 << 10

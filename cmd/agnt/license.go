@@ -278,6 +278,14 @@ func runActivate(key string, replace bool) error {
 // printOutcome says which license is in use after an install, and how to
 // choose the other one. done is the sentence for the plain case.
 func printOutcome(out *license.Outcome, done string) error {
+	defer func() {
+		if out.Withdrawn != nil {
+			fmt.Printf("The license that was in use no longer works: %s.\n", out.Withdrawn)
+		}
+		if out.Warning != "" {
+			fmt.Printf("Warning: %s\n", out.Warning)
+		}
+	}()
 	if out.InUse {
 		fmt.Println(done)
 		printStatus(license.Evaluate(out.Payload, time.Now()))
