@@ -56,6 +56,10 @@ func TestLaunchPortPolicy(t *testing.T) {
 			cfg := StartScriptConfig{ProcessID: id, ProjectPath: dir, WorkingDir: dir,
 				Command: cmd, Args: args, ExpectedPorts: []int{h.port}}
 			if tc.recovery {
+				// The watch ends at the bind error. The child is this test
+				// binary, which can need longer than the 150 ms default just
+				// to start under -race on a loaded runner.
+				d.config.StartupMonitorTimeout = 30 * time.Second
 				cfg.ExpectedPorts = nil
 				cfg.Command, cfg.Args = os.Args[0], []string{portHelperArg}
 				cfg.Env = []string{fmt.Sprintf("AGNT_TEST_LISTEN_PORT=%d", h.port)}
