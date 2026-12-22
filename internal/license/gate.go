@@ -1,6 +1,7 @@
 package license
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -37,28 +38,36 @@ var now = time.Now
 // process: a cache loaded once kept answering "no license installed. Run
 // `agnt activate`" after the user had done exactly that, and kept serving a
 // deactivated or expired license until the server restarted. Each read now
-// compares the file's stamp (one stat) with the one it loaded, reloads on a
+// compares the stamp (two stats) with the one it loaded, reloads on a
 // difference, and re-evaluates expiry against the clock.
 type Manager struct {
 	mu      sync.RWMutex
 	loaded  bool
 	status  Status
 	loadErr error // unexpected I/O error from the last Load; nil on success
-	stamp   fileStamp
+	stamp   diskStamp
 	// pinned marks a Manager built by NewManagerForTest: its status was
 	// supplied, not read, so it never consults the disk or the clock.
 	pinned bool
 }
 
-// fileStamp identifies one version of the license file.
+// diskStamp identifies one version of what a license is judged by: its file,
+// and what the machine knows of revoked keys.
+type diskStamp struct{ license, revocations fileStamp }
+
+// fileStamp identifies one version of a file.
 type fileStamp struct {
 	exists  bool
 	modTime time.Time
 	size    int64
 }
 
-func currentStamp() fileStamp {
-	info, err := os.Stat(statePath())
+func currentStamp() diskStamp {
+	return diskStamp{license: stampOf(statePath()), revocations: stampOf(revocationsPath())}
+}
+
+func stampOf(path string) fileStamp {
+	info, err := os.Stat(path)
 	if err != nil {
 		return fileStamp{}
 	}
@@ -104,7 +113,7 @@ func (m *Manager) Load() error {
 	}
 	payload, err := Validate(blob)
 	if err != nil {
-		m.publish(Status{State: StateInvalid}, nil, stamp)
+		m.publish(Status{State: StateInvalid, Problem: err}, nil, stamp)
 		return nil
 	}
 	m.publish(Evaluate(payload, now()), nil, stamp)
@@ -119,7 +128,7 @@ func (m *Manager) set(s Status, loadErr error) {
 	m.mu.Unlock()
 }
 
-func (m *Manager) publish(s Status, loadErr error, stamp fileStamp) {
+func (m *Manager) publish(s Status, loadErr error, stamp diskStamp) {
 	m.mu.Lock()
 	m.status = s
 	m.loadErr = loadErr
@@ -189,6 +198,8 @@ type GateError struct {
 	Trial bool
 	// GraceDays is the grace the expired license had.
 	GraceDays int
+	// Problem is why an invalid license does not verify.
+	Problem error
 }
 
 // ended says when an expired license stopped working, in the license's own
@@ -208,6 +219,10 @@ func (e *GateError) Error() string {
 	case StateMissing:
 		return fmt.Sprintf("%q is a Pro feature — no license installed. Run `agnt activate <key>` to enable it.", e.Capability)
 	case StateInvalid:
+		var revoked *RevokedError
+		if errors.As(e.Problem, &revoked) {
+			return fmt.Sprintf("%q is a Pro feature — %s.", e.Capability, revoked)
+		}
 		return fmt.Sprintf("%q is a Pro feature — the installed license is invalid. Re-run `agnt activate <key>` with a valid key.", e.Capability)
 	case StateExpired:
 		switch {
@@ -235,7 +250,7 @@ func (m *Manager) Check(cap Capability) (warning string, err error) {
 		return "", fmt.Errorf("reading license: %w", loadErr)
 	}
 	s := m.Status()
-	gate := &GateError{Capability: cap, State: s.State}
+	gate := &GateError{Capability: cap, State: s.State, Problem: s.Problem}
 	if s.Payload != nil {
 		gate.Seat, gate.Trial, gate.GraceDays = s.Payload.SeatID != "", s.Payload.Trial(), s.Payload.graceDays()
 	}

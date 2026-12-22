@@ -134,6 +134,8 @@ func savedLicenses() ([]Saved, error) {
 		s := dated{Saved: Saved{ID: id, Status: Status{State: StateInvalid}}}
 		if p, err := Validate(blob); err == nil {
 			s.Status = Evaluate(p, now())
+		} else {
+			s.Status.Problem = err
 		}
 		if info, err := e.Info(); err == nil {
 			s.at = info.ModTime()
@@ -149,7 +151,8 @@ func savedLicenses() ([]Saved, error) {
 }
 
 // Deactivate removes the license in use, and the device record of its seat.
-// all removes everything that was set aside too.
+// all removes everything that was set aside too. What the machine knows of
+// revoked keys (revocations.json) stays.
 func Deactivate(all bool) error {
 	var seat string
 	if blob, err := Load(); err == nil {
@@ -176,6 +179,10 @@ func Deactivate(all bool) error {
 // it does not verify. It fails when the license is there and cannot be read:
 // what cannot be read cannot be set aside, so nothing may be written over it.
 func readInstalled() (blob string, payload *Payload, err error) {
+	return readInstalledWith(loadRevocations())
+}
+
+func readInstalledWith(known revocations) (blob string, payload *Payload, err error) {
 	blob, err = Load()
 	if errors.Is(err, ErrNoLicense) {
 		return "", nil, nil
@@ -183,7 +190,7 @@ func readInstalled() (blob string, payload *Payload, err error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("reading the installed license, which was left as it is: %w", err)
 	}
-	if p, err := Validate(blob); err == nil {
+	if p, _, err := verify(blob, known); err == nil {
 		payload = p
 	}
 	return blob, payload, nil
@@ -255,15 +262,22 @@ func Use(id string) (*Outcome, error) {
 // point leaves it on disk.
 func install(blob string, mode installMode) (*Outcome, error) {
 	blob = strings.TrimSpace(blob)
-	next, err := Validate(blob)
+	known := loadRevocations()
+	next, key, err := verify(blob, known)
 	if err != nil {
 		return nil, err
 	}
-	curBlob, cur, err := readInstalled()
+	// The new license may bring news of a revoked key: the installed one is
+	// judged by it, and it is remembered once the new one is on disk.
+	known.learn(next, key)
+	curBlob, cur, err := readInstalledWith(known)
 	if err != nil {
 		return nil, err
 	}
 	if curBlob == blob {
+		if err := known.save(); err != nil {
+			return nil, fmt.Errorf("remembering what the license says about withdrawn keys: %w", err)
+		}
 		return &Outcome{Payload: next, InUse: true}, nil
 	}
 	supersedes := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
@@ -275,6 +289,9 @@ func install(blob string, mode installMode) (*Outcome, error) {
 	if mode != replaceAny && !supersedes && cur != nil && keepInstalled(Evaluate(cur, at), Evaluate(next, at)) {
 		if out.SavedID, err = setAside(blob); err != nil {
 			return nil, fmt.Errorf("saving the new license: %w", err)
+		}
+		if err := known.save(); err != nil {
+			return nil, fmt.Errorf("the new license is saved, but not what it says about withdrawn keys: %w", err)
 		}
 		return out, nil
 	}
@@ -298,6 +315,9 @@ func install(blob string, mode installMode) (*Outcome, error) {
 	// In use now, so no longer set aside. List skips a copy left behind here.
 	if err := removeFile(savedPath(shortHash(blob))); err != nil {
 		return nil, fmt.Errorf("license installed, but its saved copy could not be removed: %w", err)
+	}
+	if err := known.save(); err != nil {
+		return nil, fmt.Errorf("license installed, but not what it says about withdrawn keys: %w", err)
 	}
 	return out, nil
 }

@@ -1,0 +1,372 @@
+package license
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hyperboloide/lk"
+)
+
+// revokeFixture is a root with two service keys, as after a key was withdrawn:
+// a is the withdrawn one, b the one in use since.
+type revokeFixture struct {
+	t    *testing.T
+	root string
+	a, b serviceKey
+	at   time.Time
+}
+
+func newRevokeFixture(t *testing.T) *revokeFixture {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	at := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	pinNow(t, at)
+	root, pub := keypair(t)
+	t.Cleanup(SetVerifyKeyForTest(pub))
+	end := at.Add(500 * 24 * time.Hour)
+	return &revokeFixture{t: t, root: root, at: at,
+		a: certify(t, root, "online-2027", "00000000000000aa", end, 400),
+		b: certify(t, root, "standby-2027", "00000000000000bb", end, 400)}
+}
+
+func (f *revokeFixture) notice(number int, serials ...string) string {
+	f.t.Helper()
+	list, _ := json.Marshal(serials)
+	return signStatement(f.t, f.root, noticePrefix, fmt.Sprintf(`{"v":1,"number":%d,"serials":%s}`, number, list))
+}
+
+// mint signs a license that runs days from now; notice and keep go into it when
+// they are not empty.
+func (f *revokeFixture) mint(k serviceKey, seat string, days int, notice string, keep ...string) string {
+	f.t.Helper()
+	p := &Payload{Email: "dev@example.com", Plan: "team", SeatID: seat, KeyCert: k.cert, Capabilities: []string{string(CapWholeSite)},
+		IssuedAt: f.at.Add(-time.Hour), Expiry: f.at.Add(time.Duration(days) * 24 * time.Hour)}
+	if notice != "" {
+		p.Revocations, _ = json.Marshal(notice)
+	}
+	if len(keep) > 0 {
+		p.Keep, _ = json.Marshal(keep)
+	}
+	blob, err := Mint(k.priv, p)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return blob
+}
+
+// release makes the running agnt one that was built with this notice and list.
+func (f *revokeFixture) release(noticeText, list string) {
+	f.t.Helper()
+	n, keep, err := parseBuiltIn(noticeText, list)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	prev := builtIn
+	builtIn.notice, builtIn.keep = n, keep
+	f.t.Cleanup(func() { builtIn = prev })
+}
+
+func (f *revokeFixture) works(blob, why string) {
+	f.t.Helper()
+	if _, err := Validate(blob); err != nil {
+		f.t.Fatalf("%s: %v", why, err)
+	}
+}
+
+func (f *revokeFixture) refused(blob, why string) *RevokedError {
+	f.t.Helper()
+	_, err := Validate(blob)
+	var revoked *RevokedError
+	if !errors.As(err, &revoked) || !errors.Is(err, ErrInvalidLicense) || !errors.Is(err, ErrKeyRevoked) {
+		f.t.Fatalf("%s: want a withdrawn-key refusal, got %v", why, err)
+	}
+	return revoked
+}
+
+// A customer without internet, over the withdrawal of a key. Nothing here talks
+// to a server.
+func TestRevocation_WithoutInternet(t *testing.T) {
+	f := newRevokeFixture(t)
+	listed, missed := f.mint(f.a, "seat_1", 300, ""), f.mint(f.a, "seat_2", 300, "")
+	f.works(listed, "an older release refuses nothing")
+	f.works(missed, "an older release refuses nothing")
+
+	// The new release carries the notice and the list.
+	f.release(f.notice(1, f.a.serial), "serial "+f.a.serial+" 1\n"+licenseHash(listed)+"\n")
+	f.works(listed, "a listed license")
+	f.works(f.mint(f.b, "seat_3", 300, ""), "a license of the key in use")
+	if err := Save(missed); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.refused(missed, "a license the list missed"); r.Refreshable || !strings.Contains(r.Error(), "agnt activate <file>") || strings.Contains(r.Error(), "refresh") {
+		t.Fatalf("without a device record the way out is a new file: %v", r)
+	}
+	_, err := NewManager().Check(CapWholeSite)
+	if err == nil || !strings.Contains(err.Error(), "agnt activate <file>") {
+		t.Fatalf("the gate does not name the way out: %v", err)
+	}
+
+	// The admin's new file replaces it, although the old one no longer verifies.
+	next := f.mint(f.b, "seat_2", 200, "")
+	out, err := Activate(next, false)
+	if err != nil || !out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	if _, err := NewManager().Check(CapWholeSite); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With a device record the refusal names refresh, and refresh works.
+func TestRevocation_RefreshReplacesTheLicense(t *testing.T) {
+	f := newRevokeFixture(t)
+	old, next := f.mint(f.a, "seat_1", 300, ""), f.mint(f.b, "seat_1", 200, "")
+	in := &installFixture{t: t, at: f.at}
+	srv, sent := in.serve(&next, "")
+	for _, d := range []Device{{Server: srv.URL, Token: "tok_1", SeatID: "seat_1"}, {Server: srv.URL, Token: "tok_later", SeatID: "seat_later"}} {
+		if err := SaveDevice(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Save(old); err != nil {
+		t.Fatal(err)
+	}
+	f.release(f.notice(1, f.a.serial), "serial "+f.a.serial+" none\n")
+	if r := f.refused(old, "unlisted"); !r.Refreshable || !strings.Contains(r.Error(), "agnt license refresh") {
+		t.Fatalf("got %v", r)
+	}
+	out, err := Refresh(context.Background(), srv.Client(), "")
+	if err != nil || !out.InUse || *sent != "tok_1" {
+		t.Fatalf("%+v, token %q, %v", out, *sent, err)
+	}
+}
+
+// A new license brings the notice, and the list of the seat's older licenses.
+func TestRevocation_ANewLicenseBringsTheNotice(t *testing.T) {
+	f := newRevokeFixture(t)
+	mine, forged := f.mint(f.a, "seat_1", 100, ""), f.mint(f.a, "seat_9", 300, "")
+	if err := Save(mine); err != nil {
+		t.Fatal(err)
+	}
+	next := f.mint(f.b, "seat_1", 200, f.notice(3, f.a.serial), licenseHash(mine))
+	if out, err := Activate(next, false); err != nil || !out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	f.refused(forged, "after the notice")
+	f.works(mine, "the seat's own older license")
+	if _, err := Activate(forged, true); !errors.Is(err, ErrKeyRevoked) {
+		t.Fatalf("activating it: %v", err)
+	}
+
+	// Deactivating forgets the licenses, not the notice or the list.
+	if err := Deactivate(true); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "after deactivate")
+	f.works(mine, "after deactivate")
+
+	// An earlier notice does not undo a later one.
+	if _, err := Activate(f.mint(f.b, "seat_1", 201, f.notice(2, "00000000000000cc")), true); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "after an earlier notice")
+}
+
+// The notice is learned also when the license that brings it is only saved.
+func TestRevocation_LearnedFromALicenseSetAside(t *testing.T) {
+	f := newRevokeFixture(t)
+	if err := Save(f.mint(f.b, "", 390, "")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Activate(f.mint(f.b, "seat_1", 10, f.notice(1, f.b.serial, f.a.serial)), false)
+	if err == nil || out != nil {
+		t.Fatalf("a license whose own notice withdraws its key was taken: %+v", out)
+	}
+	out, err = Activate(f.mint(f.b, "seat_1", 10, f.notice(1, f.a.serial)), false)
+	if err != nil || out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	f.refused(f.mint(f.a, "seat_9", 300, ""), "after the notice")
+}
+
+// The list counts only from a license whose own key stands.
+func TestRevocation_AWithdrawnKeyCannotVouch(t *testing.T) {
+	f := newRevokeFixture(t)
+	forged := f.mint(f.a, "seat_9", 300, "")
+	voucher := f.mint(f.a, "seat_9", 300, "", licenseHash(forged))
+	if err := Save(voucher); err != nil {
+		t.Fatal(err)
+	}
+	f.release(f.notice(1, f.a.serial), "serial "+f.a.serial+" 1\n"+licenseHash(voucher)+"\n")
+	f.works(voucher, "listed by the release")
+	if _, err := Activate(voucher, true); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "vouched for by a withdrawn key")
+}
+
+// Whatever is wrong with the file or with what a license carries, someone who
+// paid is not locked out.
+func TestRevocation_DamageLocksNobodyOut(t *testing.T) {
+	f := newRevokeFixture(t)
+	mine := f.mint(f.a, "seat_1", 100, "")
+	next := f.mint(f.b, "seat_1", 200, f.notice(1, f.a.serial), licenseHash(mine))
+	if _, err := Activate(next, false); err != nil {
+		t.Fatal(err)
+	}
+	f.release(f.notice(1, f.a.serial), "serial "+f.a.serial+" none\n")
+	for name, content := range map[string]string{
+		"missing": "", "not json": "{", "other json": `[1]`, "a notice nobody signed": `{"notice":"AAAA.AAAA","keep":["x"]}`,
+		"too large": strings.Repeat(" ", maxRevocations+1),
+	} {
+		if err := os.Remove(revocationsPath()); err != nil {
+			t.Fatal(err)
+		}
+		if content != "" {
+			if err := writeAtomic(revocationsPath(), []byte(content)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.works(next, name)
+		f.works(mine, name+": the older license, vouched for by the one in use")
+		if err := writeAtomic(revocationsPath(), []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	priv, err := lk.PrivateKeyFromB32String(f.b.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		`"revocations":7`, `"revocations":"nonsense"`, `"revocations":{"v":1}`, `"revocations":"` + strings.Repeat("A", maxNotice+1) + `"`,
+		`"keep":"x"`, `"keep":[1]`, `"keep":["x"]`, `"revocations":null,"keep":null`,
+	} {
+		data := `{"email":"a@example.com","seat_id":"seat_1","key_cert":"` + f.b.cert + `","issued_at":"2027-03-01T00:00:00Z","expiry":"2027-12-01T00:00:00Z",` + field + `}`
+		lic, err := lk.NewLicense(priv, []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		blob, err := lic.ToB32String()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.works(blob, field[:min(len(field), 40)])
+	}
+}
+
+func TestRevocation_RemembersABoundedList(t *testing.T) {
+	newRevokeFixture(t)
+	r := loadRevocations()
+	for i := range maxStoredKeep + 50 {
+		r.add([]string{licenseHash(fmt.Sprint(i))})
+	}
+	if err := r.save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadRevocations(); len(got.keep) != maxStoredKeep || got.keep[0] != licenseHash("0") {
+		t.Fatalf("%d hashes remembered", len(got.keep))
+	}
+	info, err := os.Stat(revocationsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() > maxRevocations {
+		t.Fatalf("a full list is %d bytes, and would not be read back", info.Size())
+	}
+}
+
+// A release with a withdrawn key and without its licenses must not start.
+func TestParseBuiltIn(t *testing.T) {
+	f := newRevokeFixture(t)
+	n := f.notice(1, f.a.serial, f.b.serial)
+	h1, h2 := licenseHash("1"), licenseHash("2")
+	a, b := "serial "+f.a.serial, "serial "+f.b.serial
+	if _, keep, err := parseBuiltIn("# c\n"+n+"\n", "# c\n"+a+" 2\n"+h1+"\n"+h2+"\n\n"+b+" none\n"); err != nil || len(keep) != 2 {
+		t.Fatalf("%d hashes, %v", len(keep), err)
+	}
+	if got, keep, err := parseBuiltIn("# nothing\n", ""); err != nil || got.number != 0 || len(keep) != 0 {
+		t.Fatalf("empty: %v", err)
+	}
+	for why, c := range map[string][2]string{
+		"no list at all":          {n, ""},
+		"one serial not listed":   {n, a + " 1\n" + h1},
+		"count 0":                 {n, a + " 0\n" + b + " none"},
+		"a list cut short":        {n, b + " none\n" + a + " 2\n" + h1},
+		"cut short in the middle": {n, a + " 2\n" + h1 + "\n" + b + " none"},
+		"one hash too many":       {n, a + " 1\n" + h1 + "\n" + h2 + "\n" + b + " none"},
+		"a hash twice":            {n, a + " 2\n" + h1 + "\n" + h1 + "\n" + b + " none"},
+		"not a hash":              {n, a + " 1\nxyz\n" + b + " none"},
+		"a list without a notice": {"", a + " 1\n" + h1},
+		"a hash without a serial": {n, h1},
+		"a notice nobody signed":  {"AAAA.AAAA", ""},
+		"two notices":             {n + "\n" + n, a + " none\n" + b + " none"},
+	} {
+		if _, _, err := parseBuiltIn(c[0], c[1]); err == nil {
+			t.Errorf("accepted: %s", why)
+		}
+	}
+}
+
+func TestLicenseHashIgnoresLineBreaks(t *testing.T) {
+	if licenseHash("ABCDEF==\n") != licenseHash("ABC\r\nDEF==") {
+		t.Fatal("a wrapped file is another license")
+	}
+}
+
+// testdata/revocation_vectors.json holds this package, the license service and
+// the offline signing script to the same notice format and license hash.
+func TestRevocationVectors(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var certs struct {
+		Root string `json:"test_root_public_key_b32"`
+	}
+	var v struct {
+		Prefix   string
+		Clock    time.Time
+		Accepted struct{ Notice string }
+		Refused  []struct{ Why, Notice string }
+		Hash     struct{ Blob, SHA256 string } `json:"license_hash"`
+		License  struct{ Blob string }
+	}
+	for path, into := range map[string]any{"testdata/keycert_vectors.json": &certs, "testdata/revocation_vectors.json": &v} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := lk.PublicKeyFromB32String(certs.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(SetVerifyKeyForTest(root))
+	pinNow(t, v.Clock)
+	n, err := verifyNotice(v.Accepted.Notice)
+	if err != nil || n.number != 2 || len(n.serials) != 2 || !n.serials["ffeeddccbbaa9988"] || v.Prefix != noticePrefix {
+		t.Fatalf("%+v, %v", n, err)
+	}
+	for _, r := range v.Refused {
+		if _, err := verifyNotice(r.Notice); err == nil {
+			t.Errorf("accepted: %s", r.Why)
+		}
+	}
+	if licenseHash(v.Hash.Blob) != v.Hash.SHA256 {
+		t.Fatal("the license hash differs from the service's")
+	}
+	p, _, err := verifySigned(v.License.Blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, keep := carried(p); n.number != 2 || len(keep) != 1 || keep[0] != v.Hash.SHA256 {
+		t.Fatalf("carried: notice %d, keep %v", n.number, keep)
+	}
+}

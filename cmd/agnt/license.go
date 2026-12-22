@@ -260,6 +260,10 @@ func activationKey(arg string, stdin io.Reader) (string, error) {
 
 func runActivate(key string, replace bool) error {
 	out, err := license.Activate(key, replace)
+	var revoked *license.RevokedError
+	if errors.As(err, &revoked) {
+		return revoked
+	}
 	if errors.Is(err, license.ErrInvalidLicense) {
 		return fmt.Errorf("invalid license key: %w", err)
 	}
@@ -337,6 +341,11 @@ func printInstalled() error {
 		return err
 	}
 	payload, key, err := license.ValidateKey(blob)
+	var revoked *license.RevokedError
+	if errors.As(err, &revoked) {
+		fmt.Printf("Installed license no longer works: %s.\n", revoked)
+		return nil
+	}
 	if err != nil {
 		fmt.Println("Installed license is INVALID — re-run `agnt activate <key>` with a valid key.")
 		return nil

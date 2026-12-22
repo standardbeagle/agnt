@@ -55,6 +55,9 @@ func init() {
 		panic(fmt.Sprintf("license: pubkey.b32 is invalid: %v", err))
 	}
 	trustedKeys = append(roots, devTrustedKeys()...)
+	if builtIn.notice, builtIn.keep, err = parseBuiltIn(embeddedNotice, embeddedKept); err != nil {
+		panic(fmt.Sprintf("license: revoked/ is invalid: %v", err))
+	}
 }
 
 // parseRootKeys reads pubkey.b32: one "[name] base32-pubkey" per line. Blank
