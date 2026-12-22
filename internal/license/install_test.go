@@ -264,8 +264,8 @@ func TestActivate_OverASeatKeepsItsDeviceRecord(t *testing.T) {
 	}
 }
 
-// A seat's newer file, activated by hand, keeps the token for the next refresh
-// and leaves no copy of the license it supersedes.
+// A seat's newer file, activated by hand, keeps the token for the next
+// refresh, and so does switching back.
 func TestActivate_SameSeatNewerFile(t *testing.T) {
 	f := newInstallFixture(t)
 	if err := Save(f.mint("team", "seat_a", 10)); err != nil {
@@ -275,12 +275,76 @@ func TestActivate_SameSeatNewerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := Activate(f.mint("team", "seat_a", 300), false)
-	if err != nil || !out.InUse || out.SavedID != "" {
+	if err != nil || !out.InUse {
 		t.Fatalf("%+v, %v", out, err)
 	}
-	if d, err := LoadDevice(); err != nil || d.Token != "tok_a" {
+	for range 2 {
+		if d, err := LoadDevice(); err != nil || d.Token != "tok_a" {
+			t.Fatalf("device %+v, %v", d, err)
+		}
+		if n := len(f.saved()); n != 1 {
+			t.Fatalf("%d saved licenses, want the seat's other one", n)
+		}
+		if out, err = Use(out.SavedID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A crash between writing the license and its device record loses neither
+// seat's token: the next refresh uses the installed seat's.
+func TestInstall_CrashBeforeTheDeviceRecord(t *testing.T) {
+	f := newInstallFixture(t)
+	oldSeat, newSeat := f.mint(PlanTrial, "seat_a", 14), f.mint("team", "seat_b", 30)
+	srv, sent := f.serve(&newSeat, "")
+	devA, devB := Device{Server: srv.URL, Token: "tok_a", SeatID: "seat_a"}, Device{Server: srv.URL, Token: "tok_b", SeatID: "seat_b"}
+	// What install has written by then: both records set aside, the new license
+	// in use, the old seat's token beside it.
+	for _, r := range []savedRecord{{License: newSeat, Device: &devB}, {License: oldSeat, Device: &devA}} {
+		if _, err := setAside(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Save(newSeat); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveDevice(devA); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Refresh(context.Background(), srv.Client())
+	if err != nil || !out.InUse || *sent != "tok_b" {
+		t.Fatalf("%+v, token %q, %v", out, *sent, err)
+	}
+	if d, err := LoadDevice(); err != nil || d.Token != "tok_b" {
 		t.Fatalf("device %+v, %v", d, err)
 	}
+	if s := f.saved(); len(s) != 1 || s[0].record.Device == nil || s[0].record.Device.Token != "tok_a" {
+		t.Fatalf("the first seat was lost: %+v", s)
+	}
+}
+
+// Another command may switch licenses while refresh waits for the server.
+func TestRefresh_ALicenseInstalledMeanwhileIsKept(t *testing.T) {
+	f := newInstallFixture(t)
+	if err := Save(f.mint("team", "seat_a", 10)); err != nil {
+		t.Fatal(err)
+	}
+	hand, next := f.mint("team", "", 300), f.mint("team", "seat_a", 30)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := Activate(hand, false); err != nil {
+			t.Error(err)
+		}
+		reply(w, 200, map[string]string{"license": next})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: srv.URL, Token: "tok_a", SeatID: "seat_a"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Refresh(context.Background(), srv.Client())
+	if err != nil || out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	f.inUse(hand, "after refresh")
 }
 
 // Older versions left a seat's token beside a hand-issued license, having
@@ -353,6 +417,14 @@ func TestRedeem_DoesNotSpendTheCodeWhenItCannotSave(t *testing.T) {
 	}{
 		{"the installed license cannot be read", func(t *testing.T) {
 			if err := os.MkdirAll(statePath(), 0o700); err != nil { // a directory in its place
+				t.Fatal(err)
+			}
+		}},
+		{"licenses cannot be set aside", func(t *testing.T) {
+			if err := os.MkdirAll(filepath.Dir(savedDir()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(savedDir(), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}},

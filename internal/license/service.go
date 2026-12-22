@@ -169,7 +169,7 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	if err != nil {
 		return nil, err
 	}
-	out, err := install(reply.License, &Device{Server: origin, Token: reply.DeviceToken, SeatID: payload.SeatID}, false)
+	out, err := install(reply.License, &Device{Server: origin, Token: reply.DeviceToken, SeatID: payload.SeatID}, keepBetter)
 	if err != nil {
 		return nil, fmt.Errorf("%w. The code is used up: open your claim link again for a new one", err)
 	}
@@ -232,33 +232,16 @@ func Refresh(ctx context.Context, client *http.Client) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	have := cur.payload
-	if have == nil || have.SeatID != payload.SeatID {
-		have = nil
-		if r, err := readSaved(savedID); err == nil && r.License != "" {
-			if p, err := Validate(r.License); err == nil && p.SeatID == payload.SeatID {
-				have = p
-			}
+	// Never replace a seat's license with one that ends sooner; install checks
+	// the one in use.
+	if r, err := readSaved(savedID); err == nil && r.License != "" {
+		if have, err := Validate(r.License); err == nil && have.SeatID == payload.SeatID && payload.Expiry.Before(have.Expiry) {
+			return nil, endsSooner(payload, have)
 		}
 	}
-	// Never replace a seat's license with one that ends sooner.
-	if have != nil && payload.Expiry.Before(have.Expiry) {
-		return nil, fmt.Errorf("license server sent a license ending %s, before the installed one (%s); keeping the installed one",
-			payload.Expiry.Format("2006-01-02"), have.Expiry.Format("2006-01-02"))
-	}
-	// For the seat in use the server's answer is the current truth, also when
-	// the team's plan now grants less.
-	inUse := cur.payload != nil && cur.payload.SeatID == payload.SeatID
-	out, err := install(reply.License, &d, inUse)
+	out, err := install(reply.License, &d, refreshSeat)
 	if err != nil {
 		return nil, err
-	}
-	if inUse && out.SavedID != "" {
-		// The seat's earlier license, which this one supersedes.
-		if err := os.Remove(savedPath(out.SavedID)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("license refreshed, but removing the seat's old one failed: %w", err)
-		}
-		out.SavedID, out.Other = "", nil
 	}
 	if err := dropSuperseded(payload, out.SavedID); err != nil {
 		return nil, fmt.Errorf("license refreshed, but removing the seat's old one failed: %w", err)

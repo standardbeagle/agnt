@@ -180,6 +180,14 @@ func readInstalled() (installed, error) {
 	default:
 		return cur, fmt.Errorf("reading the saved device record, which was left as it is: %w", err)
 	}
+	// An install that stopped after writing the license left its device record
+	// in licenses/; what is in license.device is then the earlier seat's, which
+	// was set aside before.
+	if cur.payload != nil && cur.payload.SeatID != "" && (cur.device == nil || cur.device.SeatID != cur.payload.SeatID) {
+		if r, err := readSaved(savedRecord{License: cur.license}.id()); err == nil && r.Device != nil {
+			cur.device = r.Device
+		}
+	}
 	return cur, nil
 }
 
@@ -210,10 +218,28 @@ func keepInstalled(cur, next Status) bool {
 	return false
 }
 
+// installMode is what the caller asked for.
+type installMode int
+
+const (
+	// keepBetter keeps a better license in use and sets the new one aside.
+	keepBetter installMode = iota
+	// replaceAny uses the new license whatever is in use: the user's choice.
+	replaceAny
+	// refreshSeat is keepBetter, except for the seat in use: there the
+	// server's answer supersedes the installed license, also when the team's
+	// plan now grants less, unless it ends sooner.
+	refreshSeat
+)
+
 // Activate installs a license the user was given. Unless replace is set, a
 // better license already in use is kept and the new one is set aside.
 func Activate(blob string, replace bool) (*Outcome, error) {
-	return install(blob, nil, replace)
+	mode := keepBetter
+	if replace {
+		mode = replaceAny
+	}
+	return install(blob, nil, mode)
 }
 
 // Use puts a license that was set aside in use, whatever is in use now. The
@@ -226,13 +252,14 @@ func Use(id string) (*Outcome, error) {
 	if r.License == "" {
 		return nil, errors.New("license: only the device record of that seat is here; run `agnt license refresh` to fetch its license")
 	}
-	return install(r.License, r.Device, true)
+	return install(r.License, nil, replaceAny)
 }
 
 // install decides between the license in use and a new one, and writes the
-// result. Whatever is about to be replaced is set aside first, so a failure or
-// a crash at any point leaves every license on disk.
-func install(blob string, dev *Device, replace bool) (*Outcome, error) {
+// result. The new license goes to licenses/ first, with its device record, and
+// so does whatever is about to be replaced: a crash at any point leaves both
+// licenses and both records on disk.
+func install(blob string, dev *Device, mode installMode) (*Outcome, error) {
 	blob = strings.TrimSpace(blob)
 	next, err := Validate(blob)
 	if err != nil {
@@ -242,47 +269,43 @@ func install(blob string, dev *Device, replace bool) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	self := savedRecord{License: blob}.id()
-	if dev == nil {
-		if r, err := readSaved(self); err == nil {
-			dev = r.Device
-		}
+	same := cur.license == blob
+	sameSeat := cur.payload != nil && next.SeatID != "" && cur.payload.SeatID == next.SeatID
+	if dev == nil && cur.device != nil && cur.device.SeatID == next.SeatID {
+		dev = cur.device // the seat's token stays with the seat
+	}
+	supersedes := mode == refreshSeat && sameSeat
+	if supersedes && next.Expiry.Before(cur.payload.Expiry) {
+		return nil, endsSooner(next, cur.payload)
 	}
 	at := now()
 	out := &Outcome{Payload: next, Other: cur.payload}
-	sameSeat := cur.payload != nil && next.SeatID != "" && cur.payload.SeatID == next.SeatID
-	better := cur.payload != nil && cur.license != blob && keepInstalled(Evaluate(cur.payload, at), Evaluate(next, at))
 
-	if better && !replace {
-		if out.SavedID, err = setAside(savedRecord{License: blob, Device: dev}); err != nil {
-			return nil, fmt.Errorf("saving the new license: %w", err)
-		}
-		switch {
-		case dev == nil:
-		case sameSeat:
-			// The newest token is the one the server keeps longest.
-			if err := keepDevice(cur, dev); err != nil {
-				return nil, err
+	id, err := setAside(savedRecord{License: blob, Device: dev})
+	if err != nil {
+		return nil, fmt.Errorf("saving the new license: %w", err)
+	}
+	if !same && !supersedes && mode != replaceAny && cur.payload != nil && keepInstalled(Evaluate(cur.payload, at), Evaluate(next, at)) {
+		out.SavedID = id
+		if dev != nil && cur.device != nil && cur.device.SeatID == dev.SeatID {
+			// The seat's older token, beside the license in use. The newest
+			// one is the one the server keeps longest.
+			if sameSeat {
+				err = SaveDevice(*dev)
+			} else {
+				err = RemoveDevice()
 			}
-			if err := SaveDevice(*dev); err != nil {
-				return nil, fmt.Errorf("saving the device record: %w", err)
-			}
-		case cur.device != nil && cur.device.SeatID == dev.SeatID:
-			// An older record of this seat, left beside another license. The one
-			// just set aside replaces it; refresh must not pick the old token.
-			if err := RemoveDevice(); err != nil {
-				return nil, fmt.Errorf("removing the seat's older device record: %w", err)
+			if err != nil {
+				return nil, fmt.Errorf("the new license is saved, but replacing the seat's older device record failed: %w", err)
 			}
 		}
 		return out, nil
 	}
 
 	out.InUse = true
-	// A newer license of the same seat supersedes the old one; anything else
-	// is a different license and is kept.
-	if cur.license != "" && cur.license != blob && (!sameSeat || better) {
+	if cur.license != "" && !same && !supersedes {
 		r := savedRecord{License: cur.license}
-		if cur.device != nil && (cur.payload == nil || cur.payload.SeatID == cur.device.SeatID) {
+		if cur.device != nil && cur.device.SeatID != next.SeatID && (cur.payload == nil || cur.payload.SeatID == cur.device.SeatID) {
 			r.Device = cur.device
 		}
 		if out.SavedID, err = setAside(r); err != nil {
@@ -291,11 +314,11 @@ func install(blob string, dev *Device, replace bool) (*Outcome, error) {
 	} else {
 		out.Other = nil
 	}
-	if dev == nil && cur.device != nil && next.SeatID != "" && cur.device.SeatID == next.SeatID {
-		dev = cur.device // a seat's file activated over the redeemed seat
+	if dev == nil {
+		if r, err := readSaved(id); err == nil {
+			dev = r.Device // it was set aside with the license
+		}
 	}
-	// The device record first set aside, then the license, then its record: a
-	// record beside a license of another seat is found and kept next time.
 	if err := keepDevice(cur, dev); err != nil {
 		return nil, err
 	}
@@ -308,11 +331,17 @@ func install(blob string, dev *Device, replace bool) (*Outcome, error) {
 		err = RemoveDevice()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("license installed, but updating its device record failed (redeem again to enable refresh): %w", err)
+		return nil, fmt.Errorf("license installed, but updating its device record failed: %w", err)
 	}
-	// In use now, so no longer set aside. List skips a copy left behind here.
-	_ = os.Remove(savedPath(self))
+	// In use now, so no longer set aside. A copy left behind here does no
+	// harm: List skips it.
+	_ = os.Remove(savedPath(id))
 	return out, nil
+}
+
+func endsSooner(next, have *Payload) error {
+	return fmt.Errorf("license server sent a license ending %s, before the installed one (%s); keeping the installed one",
+		next.Expiry.Format(time.DateOnly), have.Expiry.Format(time.DateOnly))
 }
 
 // keepDevice sets the device record in use aside on its own when it is about
@@ -343,7 +372,9 @@ func dropSuperseded(p *Payload, keep string) error {
 	}
 	for _, s := range all {
 		old := s.Status.Payload
-		same := old != nil && old.SeatID == p.SeatID && !old.Expiry.After(p.Expiry) || s.record.License == "" && s.SeatID == p.SeatID
+		// Without a payload it is a device record alone, or a license of the
+		// seat that does not verify here.
+		same := old != nil && old.SeatID == p.SeatID && !old.Expiry.After(p.Expiry) || old == nil && s.SeatID == p.SeatID
 		if s.ID == keep || !same {
 			continue
 		}
@@ -354,12 +385,17 @@ func dropSuperseded(p *Payload, keep string) error {
 	return nil
 }
 
-// checkWritable proves the state directory takes a file. Redeem runs it before
-// it spends a one-time code.
+// checkWritable proves both directories install writes to take a file. Redeem
+// runs it before it spends a one-time code.
 func checkWritable() error {
-	path := filepath.Join(filepath.Dir(statePath()), "license.check")
-	if err := writeAtomic(path, []byte("ok\n")); err != nil {
-		return err
+	for _, dir := range []string{filepath.Dir(statePath()), savedDir()} {
+		path := filepath.Join(dir, "license.check")
+		if err := writeAtomic(path, []byte("ok\n")); err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
 	}
-	return os.Remove(path)
+	return nil
 }
