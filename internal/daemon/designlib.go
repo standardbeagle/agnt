@@ -924,7 +924,7 @@ func newCrawlBrowser(profile string, pins map[string]string) *chromedp.Automatio
 
 func stateGraphReason(graph *designlib.StateGraph) string {
 	if graph == nil {
-		return "no eligible states"
+		return designlib.NoEligibleStates
 	}
 	for _, e := range graph.Evidence {
 		if e.Measured() {
