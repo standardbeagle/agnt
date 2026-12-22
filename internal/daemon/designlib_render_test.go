@@ -103,6 +103,16 @@ func TestStates_SealDispatch(t *testing.T) {
 	require.Contains(t, socket.sent[5], "BlockedByClient")
 	require.Contains(t, socket.sent[6], "Fetch.continueRequest")
 	g.rendering.Store(cdp.BrowserContextID("sealed"), new(renderStatus))
+	for _, pair := range [][2]string{{"webSocketCreated", "webSocketClosed"}, {"webTransportCreated", "webTransportClosed"}, {"requestWillBeSent", "loadingFinished"}, {"requestWillBeSent", "loadingFailed"}} {
+		params := []byte(`{"requestId":"1","type":"EventSource"}`)
+		if pair[0] == "webTransportCreated" {
+			params = []byte(`{"transportId":"2"}`)
+		}
+		for i, method := range pair {
+			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: params})
+			require.Equal(t, i == 0, g.openConnection("sealed"))
+		}
+	}
 	g.detach("child")
 	g.sendGuard = func(session, method string, _ any, _ *target.Info, ack func() error) error {
 		require.Empty(t, session)
@@ -114,16 +124,6 @@ func TestStates_SealDispatch(t *testing.T) {
 	}
 	require.NoError(t, g.retire(t.Context(), "sealed"))
 	require.False(t, g.sealedRequest("s", "", "GET", network.ResourceTypeImage))
-	for _, pair := range [][2]string{{"webSocketCreated", "webSocketClosed"}, {"webTransportCreated", "webTransportClosed"}, {"requestWillBeSent", "loadingFinished"}, {"requestWillBeSent", "loadingFailed"}} {
-		params := []byte(`{"requestId":"1","type":"EventSource"}`)
-		if pair[0] == "webTransportCreated" {
-			params = []byte(`{"transportId":"2"}`)
-		}
-		for i, method := range pair {
-			g.observeConnection(guardEvent{Session: "s", Method: "Network." + method, Params: params})
-			require.Equal(t, i == 0, g.openConnection("sealed"))
-		}
-	}
 }
 
 func TestStates_SealChannelSignals(t *testing.T) {
@@ -1202,4 +1202,29 @@ func TestStates_StablePaint(t *testing.T) {
 			require.True(t, bytes.Equal(tc.want, got))
 		})
 	}
+}
+
+// Chrome 148 can dispose of a context and never report that its service
+// worker detached. The confirmed disposal ends that context's sessions only.
+func TestStates_RetireEndsSessionsOfTheDisposedContext(t *testing.T) {
+	g := &renderSeals{sendGuard: func(_, _ string, _ any, _ *target.Info, done func() error) error { return done() }}
+	attach := func(session string, id cdp.BrowserContextID) *renderTarget {
+		g.rendering.Store(id, new(renderStatus))
+		return g.attachRenderTarget(session, "", &target.Info{BrowserContextID: id, TargetID: target.ID(session), Type: "service_worker"}, g.sendGuard)
+	}
+	gone, live := attach("w1", "disposed"), attach("w2", "live")
+	require.NoError(t, g.retire(t.Context(), "disposed"))
+	select {
+	case <-gone.detached:
+	default:
+		t.Fatal("the disposed context's worker is still attached")
+	}
+	require.Nil(t, g.session("w1"))
+	select {
+	case <-live.detached:
+		t.Fatal("another context's worker was dropped")
+	default:
+	}
+	require.Same(t, live, g.session("w2"))
+	g.detach("w1") // a late report of the same detach is harmless
 }
