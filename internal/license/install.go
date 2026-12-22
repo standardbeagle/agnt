@@ -205,7 +205,7 @@ func keepInstalled(cur, next Status) bool {
 	case next.Payload.Trial() && !cur.Payload.Trial():
 		return true
 	}
-	if cur.Payload.Expiry.After(next.Payload.Expiry) {
+	if cur.Payload.ServesUntil().After(next.Payload.ServesUntil()) {
 		return true
 	}
 	for _, c := range cur.Payload.Capabilities {

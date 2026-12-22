@@ -365,11 +365,15 @@ func printStatus(st license.Status) {
 	case license.StateGrace:
 		fmt.Printf("  GRACE:        expired; Pro works for %d more day(s). Renew soon.\n", st.DaysLeft)
 	case license.StateExpired:
-		fmt.Println("  EXPIRED:      Pro features are blocked. Renew and re-activate.")
+		if st.Payload != nil && st.Payload.Trial() {
+			fmt.Println("  EXPIRED:      the free trial has ended; Pro features are blocked.")
+		} else {
+			fmt.Println("  EXPIRED:      Pro features are blocked. Renew and re-activate.")
+		}
 	}
 	// A seat license ends at the team's paid-through date; after a renewal the
 	// next one is one command away (Pro never fetches it by itself).
-	if st.Payload != nil && st.Payload.SeatID != "" && (st.State == license.StateGrace || st.State == license.StateExpired || st.DaysLeft <= 10) {
+	if st.Payload != nil && st.Payload.SeatID != "" && !st.Payload.Trial() && (st.State == license.StateGrace || st.State == license.StateExpired || st.DaysLeft <= 10) {
 		fmt.Println("  Renewed?      Run `agnt license refresh` to fetch your seat's next license.")
 	}
 }

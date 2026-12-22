@@ -6,6 +6,7 @@ package license
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -28,8 +29,13 @@ type Payload struct {
 	IssuedAt time.Time `json:"issued_at"`
 
 	// Expiry is when the paid term ends (UTC). After this, the license enters
-	// the grace window (see Evaluate) before Pro features hard-block.
+	// the grace window (see Grace) before Pro features hard-block.
 	Expiry time.Time `json:"expiry"`
+
+	// GraceDays is how many whole days past Expiry Pro keeps working, 0 to
+	// DefaultGraceDays; 0 means none. Absent means DefaultGraceDays, or none
+	// for a trial. A license with any other value is invalid.
+	GraceDays *int `json:"grace_days,omitempty"`
 
 	// Capabilities lists the Pro capability keys this license grants. A Check
 	// for a capability not present here fails even on a fully valid license.
@@ -61,6 +67,34 @@ const PlanTrial = "trial"
 
 // Trial reports whether this is a free trial's license.
 func (p *Payload) Trial() bool { return p.Plan == PlanTrial }
+
+// DefaultGraceDays is the grace of a license that does not state its own, and
+// the most a license can state.
+const DefaultGraceDays = 14
+
+// graceDays is the license's grace in days.
+func (p *Payload) graceDays() int {
+	switch {
+	case p.GraceDays != nil:
+		return *p.GraceDays
+	case p.Trial():
+		return 0
+	}
+	return DefaultGraceDays
+}
+
+// ServesUntil is when Pro stops for this license: its expiry plus its grace.
+func (p *Payload) ServesUntil() time.Time {
+	return p.Expiry.Add(time.Duration(p.graceDays()) * 24 * time.Hour)
+}
+
+// checkGrace refuses a stated grace outside 0 to DefaultGraceDays.
+func (p *Payload) checkGrace() error {
+	if p.GraceDays != nil && (*p.GraceDays < 0 || *p.GraceDays > DefaultGraceDays) {
+		return fmt.Errorf("license states %d days of grace; 0 to %d are possible", *p.GraceDays, DefaultGraceDays)
+	}
+	return nil
+}
 
 // marshal encodes the payload to the JSON bytes signed by lk.
 func (p *Payload) marshal() ([]byte, error) {

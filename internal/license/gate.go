@@ -185,6 +185,22 @@ type GateError struct {
 	// Seat marks a team seat license, which renews with `agnt license
 	// refresh` rather than a new key.
 	Seat bool
+	// Trial marks a free trial, which ends for good.
+	Trial bool
+	// GraceDays is the grace the expired license had.
+	GraceDays int
+}
+
+// ended says when an expired license stopped working, in the license's own
+// terms.
+func (e *GateError) ended(what string) string {
+	switch e.GraceDays {
+	case 0:
+		return what + " has expired"
+	case 1:
+		return what + " expired more than a day ago"
+	}
+	return fmt.Sprintf("%s expired more than %d days ago", what, e.GraceDays)
 }
 
 func (e *GateError) Error() string {
@@ -194,10 +210,13 @@ func (e *GateError) Error() string {
 	case StateInvalid:
 		return fmt.Sprintf("%q is a Pro feature — the installed license is invalid. Re-run `agnt activate <key>` with a valid key.", e.Capability)
 	case StateExpired:
-		if e.Seat {
-			return fmt.Sprintf("%q is a Pro feature — your seat license expired more than %d days ago. If your team renewed, run `agnt license refresh`.", e.Capability, int(GracePeriod.Hours()/24))
+		switch {
+		case e.Trial:
+			return fmt.Sprintf("%q is a Pro feature — your free trial has ended. If you have bought agnt Pro, install that license with the link in your mail.", e.Capability)
+		case e.Seat:
+			return fmt.Sprintf("%q is a Pro feature — %s. If your team renewed, run `agnt license refresh`.", e.Capability, e.ended("your seat license"))
 		}
-		return fmt.Sprintf("%q is a Pro feature — your license expired more than %d days ago. Renew and run `agnt activate <key>`.", e.Capability, int(GracePeriod.Hours()/24))
+		return fmt.Sprintf("%q is a Pro feature — %s. Renew and run `agnt activate <key>`.", e.Capability, e.ended("your license"))
 	default:
 		// Serving state but capability not granted by this license.
 		return fmt.Sprintf("%q is not included in your current license plan.", e.Capability)
@@ -216,16 +235,16 @@ func (m *Manager) Check(cap Capability) (warning string, err error) {
 		return "", fmt.Errorf("reading license: %w", loadErr)
 	}
 	s := m.Status()
-	seat := s.Payload != nil && s.Payload.SeatID != ""
-	if !s.State.serving() {
-		return "", &GateError{Capability: cap, State: s.State, Seat: seat}
+	gate := &GateError{Capability: cap, State: s.State}
+	if s.Payload != nil {
+		gate.Seat, gate.Trial, gate.GraceDays = s.Payload.SeatID != "", s.Payload.Trial(), s.Payload.graceDays()
 	}
-	if s.Payload == nil || !s.Payload.Grants(cap) {
-		return "", &GateError{Capability: cap, State: s.State, Seat: seat}
+	if !s.State.serving() || s.Payload == nil || !s.Payload.Grants(cap) {
+		return "", gate
 	}
 	if s.State == StateGrace {
 		warning = fmt.Sprintf("license expired; Pro features keep working for %d more day(s). Renew to avoid interruption.", s.DaysLeft)
-		if seat {
+		if gate.Seat {
 			warning = fmt.Sprintf("seat license expired; Pro features keep working for %d more day(s). If your team renewed, run `agnt license refresh`.", s.DaysLeft)
 		}
 	}
