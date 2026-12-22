@@ -49,15 +49,25 @@ async function film(d) {
   // ── A button isn't one look: the pointer leaves and the text comes back.
   await d.clearLabels();
   const vo2 = d.say('n2', {wait: false});
+  const n2 = d.now(), at2 = (f) => d.sleep(Math.max(0, n2 + d.sayDurs.n2 * 1000 * f - d.now()));
   await d.moveTo('.card >> nth=1', {ms: 500});
-  await d.hideCursor();
   // Both cards, whole, at the left of the frame: nothing on screen is cut.
   // Measured again: boxes are read through the camera, which has moved.
   const top2 = await d.box('.card__title >> nth=0'), last2 = await d.box('.btn:disabled');
   const k = top2.height / top.height;
   await d.focus({x: top2.x, y: top2.y, width: 760 * k, height: last2.y + last2.height - top2.y}, {pad: 44, ms: 700});
-  await d.label('.btn:disabled', 'this one is disabled', {tone: 'info', side: 'right'});
+  // Each state as the voice names it, for real: a hover, a focus (which shows
+  // nothing: the second finding), a disabled button.
+  await at2(0.3);
+  await d.moveTo('.card >> nth=1 >> .btn >> nth=0', {ms: 400});
+  await d.label('.card >> nth=1 >> .btn >> nth=0', 'hover', {tone: 'info', side: 'bottom'});
+  await at2(0.42);
+  await d.page.locator('.btn').first().focus();
+  await d.label('.btn >> nth=0', 'keyboard focus', {tone: 'info', side: 'bottom'});
+  await at2(0.53);
+  await d.label('.btn:disabled', 'disabled', {tone: 'info', side: 'right'});
   await vo2;
+  await d.hideCursor();
 
   // ── The crawl.
   await d.clearLabels();

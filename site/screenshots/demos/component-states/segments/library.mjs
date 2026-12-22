@@ -85,6 +85,12 @@ async function film(d) {
   if (await cards.count() !== 3) throw new Error(`expected three finding cards, saw ${await cards.count()}`);
   const kinds = await cards.evaluateAll((els) => els.map((e) => e.textContent));
   if (!kinds[0].includes('keyboard focus') || !kinds[1].includes(contrast.rule) || !kinds[2].includes('.card .btn--link:hover')) throw new Error('finding cards are not in the order the voice names them');
+  // A rect whole in the pane, clear of its edges: scaled down when it is wider.
+  const fit = async (u, {max = 1, ms = 400, y = 24} = {}) => {
+    const p = d.pane(), k = Math.min(max, (p.width - 48) / u.width, (p.height - y * 2) / u.height);
+    await d._applyCam({s: k, tx: p.x + (p.width - u.width * k) / 2 - u.x * k, ty: y - u.y * k}, ms);
+    await d.sleep(ms);
+  };
   let lit = 0;
   const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8) => {
     // Zoom out under the dimming, then clear it: nothing beside the close-up flashes at the edge.
@@ -126,12 +132,11 @@ async function film(d) {
   await d.sleep(150);
   // Both findings whole in the pane beside the log: scaled down to its width,
   // never cropped by it (d.frame only zooms in on them).
+  // The log opens with them, so the lane is never empty.
+  await show({t: 'note', s: 'hover contrast'}, call('Edit ' + at(contrast)));
   {
-    const a = await d.box(cards.nth(0)), b = await d.box(cards.nth(1)), p = d.pane();
-    const u = {x: Math.min(a.x, b.x), y: a.y, width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x), height: b.y + b.height - a.y};
-    const k = Math.min(1, (p.width - 48) / u.width, (p.height - 160) / u.height);
-    await d._applyCam({s: k, tx: p.x + (p.width - u.width * k) / 2 - u.x * k, ty: 24 - u.y * k}, 400);
-    await d.sleep(400);
+    const a = await d.box(cards.nth(0)), b = await d.box(cards.nth(1));
+    await fit({x: Math.min(a.x, b.x), y: a.y, width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x), height: b.y + b.height - a.y});
   }
   const vo7 = d.say('n7a', {wait: false});
   const edits = [['.btn:focus{outline:none}', '.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}'],
@@ -150,11 +155,11 @@ async function film(d) {
   await d.label(where(1), '', {tone: 'info', only: true});
   await spotBoth();
   await d.label(where(0), '', {tone: 'info'});
-  await when(0.5);                                  // "darker hover text"
+  await when(0.6);                                  // "darker hover text"
   await d.label(where(1), '', {tone: 'good', only: true});
   await spotBoth();
-  await show({t: 'note', s: 'hover contrast'}, call('Edit ' + at(contrast)), {t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
-  await when(0.76);                                 // "a focus ring"
+  await show({t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
+  await when(0.8);                                 // "a focus ring"
   await d.label(where(0), '', {tone: 'good', only: true});
   await spotBoth();
   await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
@@ -200,8 +205,10 @@ async function film(d) {
   await d.sleep(900);
   d.mark('fix-b');
   const vo8a = d.say('n8a', {wait: false});
-  const reviews = [d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()];
-  await d.frame(reviews, {ms: 500, pad: 28, max: 2.2});
+  // The text of both results sits in the left part of their full-width rows:
+  // that part fits beside the log, whole.
+  const r0 = await d.box(d.cf().locator('.mx-review').first()), rn = await d.box(d.cf().locator('.mx-review').last());
+  await fit({x: r0.x, y: r0.y, width: r0.width * 0.62, height: rn.y + rn.height - r0.y}, {max: 1.4, ms: 500, y: 90});
   await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
     {t: 'ok', s: 'keyboard focus resolved'}, {t: 'ok', s: 'hover contrast resolved'}, {t: 'warn', s: `${s1.findings.length} for you to review`});
   await d.sleep(d.sayDurs.n8a * 1000 * 0.62);
