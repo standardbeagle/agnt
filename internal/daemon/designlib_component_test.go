@@ -143,7 +143,12 @@ func TestComponentCrawl_LicenceMatrix(t *testing.T) {
 	one := map[string]any{"selector": ".btn", "start": []string{"/"}}
 	const started = "no proxy is running" // past every gate
 
-	for _, action := range []string{"SUMMARY", "EXPORT", "CLEAR", "CRAWL"} {
+	// The library was made with a licence: it stays readable without one.
+	for _, action := range []string{"SUMMARY", "EXPORT"} {
+		_, err := call(action, nil)
+		require.NoError(t, err, action)
+	}
+	for _, action := range []string{"CLEAR", "CRAWL"} {
 		_, err := call(action, nil)
 		require.ErrorContains(t, err, "component_extract", action)
 		require.ErrorContains(t, err, "One component and its states are free", action)
