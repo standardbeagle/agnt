@@ -254,7 +254,7 @@ func licenseEndsDuringTheWait(t *testing.T, fails bool) {
 	}
 	if fails {
 		require.Contains(t, got, "design_library crawl failed: ")
-		require.Contains(t, got, "agnt-crawl-", "the crawl's own error")
+		require.Contains(t, got, filepath.Join(project, "missing"), "the crawl's own error")
 	}
 }
 

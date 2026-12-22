@@ -195,7 +195,7 @@ func TestReplaytestEditUndoAndReRedaction(t *testing.T) {
 // TestReplaytestEditIsGated: edit and undo are Pro, like record.
 func TestReplaytestEditIsGated(t *testing.T) {
 	assert.True(t, replaytestGatedActions["edit"])
-	assert.True(t, replaytestGatedActions["undo"])
+	assert.False(t, replaytestGatedActions["undo"], "undo only swaps two saved versions")
 	assert.True(t, replaytestWriteActions["edit"])
 }
 
