@@ -156,7 +156,11 @@ func TestRevocation_RefreshReplacesTheLicense(t *testing.T) {
 		t.Fatalf("token %q, %v", *sent, err)
 	}
 
-	// Deactivating a withdrawn license removes its seat's token too.
+	// Deactivating a withdrawn license removes its seat's token too, when no
+	// other license of the seat is saved.
+	if err := removeFile(savedPath(id)); err != nil {
+		t.Fatal(err)
+	}
 	if err := Save(old); err != nil {
 		t.Fatal(err)
 	}

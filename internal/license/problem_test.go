@@ -75,6 +75,20 @@ func TestClockBehind(t *testing.T) {
 	containsNone(t, err.Error(), "invalid")
 	_, err = Use(out.SavedID)
 	clockSays(err)
+	// Deactivating now must not take the token of a seat that has another
+	// license saved, although that one does not verify at the moment.
+	if _, err := setAside(f.mint(f.b, "seat_1", 100, "")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Deactivate(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDevice("seat_1"); err != nil {
+		t.Fatalf("the seat's token is gone: %v", err)
+	}
+	if err := Save(seat); err != nil {
+		t.Fatal(err)
+	}
 	pinNow(t, right)
 	if _, err := m.Check(CapWholeSite); err != nil {
 		t.Fatalf("the clock is right again: %v", err)
@@ -249,4 +263,19 @@ func TestCheckNamesADiskProblem(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	contains(t, err.Error(), "reading license", "was left as it is")
+
+	// Once it is fixed a running agnt goes on by itself.
+	m := NewManager()
+	if _, err := m.Check(CapWholeSite); errors.As(err, &gate) {
+		t.Fatalf("got %v", err)
+	}
+	m.mu.Lock()
+	m.stamp = diskStamp{} // as when only the permissions change
+	m.mu.Unlock()
+	if err := os.Remove(statePath()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Check(CapWholeSite); !errors.As(err, &gate) || gate.State != StateMissing {
+		t.Fatalf("still the old answer: %v", err)
+	}
 }

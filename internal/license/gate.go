@@ -156,12 +156,14 @@ func (m *Manager) ensureCurrent() {
 	loaded, pinned, stamp := m.loaded, m.pinned, m.stamp
 	var clock *ClockError
 	// The clock may be set right, or wrong, at any time.
-	behind := errors.As(m.status.Problem, &clock) || m.status.Payload.fromFuture()
+	again := errors.As(m.status.Problem, &clock) || m.status.Payload.fromFuture()
+	// So may a file that could not be read, without a new stamp.
+	again = again || m.loadErr != nil
 	m.mu.RUnlock()
 	if pinned {
 		return
 	}
-	if !loaded || behind || stamp != currentStamp() {
+	if !loaded || again || stamp != currentStamp() {
 		_ = m.Load()
 		return
 	}

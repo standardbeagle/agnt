@@ -203,8 +203,17 @@ func Deactivate(all bool) error {
 		if seat == "" {
 			return nil
 		}
-		if others, err := savedOfSeat(seat); err != nil || len(others) > 0 {
+		// Also one that does not verify now, such as under a wrong clock.
+		entries, err := os.ReadDir(savedDir())
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
+		}
+		for _, e := range entries {
+			if id, ok := strings.CutSuffix(e.Name(), ".lk"); ok {
+				if blob, err := readSaved(id); err == nil && claimedSeat(blob) == seat {
+					return nil
+				}
+			}
 		}
 		return removeDevice(seat)
 	})
