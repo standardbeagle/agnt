@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -356,6 +357,113 @@ func TestRedeem_ARefusedReplyKeepsBothTokens(t *testing.T) {
 				t.Fatalf("asked with %v", asked)
 			}
 		})
+	}
+}
+
+// What another command did to the record while refresh asked the server stands.
+func TestRefresh_LeavesARecordThatChangedMeanwhile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		meanwhile func(server string) error
+		want      string // the token to find afterwards; "" for none
+	}{
+		"redeemed again": {func(server string) error {
+			return SaveDevice(Device{Server: server, Token: "newest", SeatID: "seat_1"})
+		}, "newest"},
+		"deactivated": {func(string) error { return removeDevice("seat_1") }, ""},
+		"another spare": {func(server string) error {
+			d, err := LoadDevice("seat_1")
+			if err != nil {
+				return err
+			}
+			return SaveDevice(d.withSpare(server, "third"))
+		}, "works"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mint := serviceFixture(t)
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer works" {
+					reply(w, 401, map[string]string{"error": "unknown"})
+					return
+				}
+				if err := tc.meanwhile(srv.URL); err != nil {
+					t.Error(err)
+				}
+				reply(w, 200, map[string]string{"license": mint("seat_1")})
+			}))
+			defer srv.Close()
+			if err := SaveDevice(Device{Server: srv.URL, Token: "dead", SeatID: "seat_1"}.withSpare(srv.URL, "works")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Refresh(context.Background(), srv.Client(), ""); err != nil {
+				t.Fatal(err)
+			}
+			d, err := LoadDevice("seat_1")
+			if tc.want == "" {
+				if err != ErrNoDevice {
+					t.Fatalf("the record is back: %+v, %v", d, err)
+				}
+				return
+			}
+			if err != nil || d.Token != tc.want {
+				t.Fatalf("%+v, %v", d, err)
+			}
+			if name == "another spare" && (len(d.Spare) != 1 || d.Spare[0].Token != "third") {
+				t.Fatalf("spare tokens: %+v", d.Spare)
+			}
+		})
+	}
+}
+
+// A server that cannot be reached is no reason to skip a token of another one.
+func TestRefresh_TriesASpareOnAnotherServer(t *testing.T) {
+	mint := serviceFixture(t)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"license": mint("seat_1")})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: gone.URL, Token: "a", SeatID: "seat_1"}.withSpare(srv.URL, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := Refresh(context.Background(), srv.Client(), ""); err != nil || !out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	// The other server may be back tomorrow: its token stays.
+	if d, err := LoadDevice("seat_1"); err != nil || d.Token != "a" || len(d.Spare) != 1 {
+		t.Fatalf("%+v, %v", d, err)
+	}
+}
+
+// Files that are in use elsewhere are tried again for a while, and only those.
+func TestWhenFree(t *testing.T) {
+	prev := blocksOpenFiles
+	t.Cleanup(func() { blocksOpenFiles = prev })
+	for _, tc := range []struct {
+		blocks bool
+		err    error
+		free   int // the attempt that succeeds
+		calls  int
+		ok     bool
+	}{
+		{true, os.ErrPermission, 3, 3, true},
+		{true, syscall.Errno(32), 2, 2, true},
+		{true, os.ErrNotExist, 3, 1, false},
+		{false, os.ErrPermission, 3, 1, false},
+		{true, os.ErrPermission, 1000, busyTries + 1, false},
+	} {
+		blocksOpenFiles = tc.blocks
+		calls := 0
+		err := whenFree(func() error {
+			if calls++; calls == tc.free {
+				return nil
+			}
+			return tc.err
+		})
+		if calls != tc.calls || (err == nil) != tc.ok {
+			t.Errorf("%+v: %d calls, %v", tc, calls, err)
+		}
 	}
 }
 
