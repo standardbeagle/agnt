@@ -491,3 +491,51 @@ func TestReplaytestUnusedRecordingsAreInTheText(t *testing.T) {
 	assert.Contains(t, resultText(res), "2 recording(s) no replay run requested")
 	assert.Contains(t, resultText(res), "1 page(s) never loaded")
 }
+
+// A stop that recorded little, as after a daemon restart, does not cost the
+// good recording saved under the same name before.
+func TestReplaytestStopKeepsTheRecordingItReplaces(t *testing.T) {
+	fake := &fakeLogClient{target: "http://localhost:3000", entries: []proxy.LogEntry{
+		{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/api/cart", StatusCode: 200, ResponseBody: `{"items":[]}`}},
+	}}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	dir := t.TempDir()
+	call := func(action string) ReplaytestOutput {
+		t.Helper()
+		res, out, err := h.handle(context.Background(), ReplaytestInput{Action: action, Name: "cart", ProxyID: "px", Directory: dir})
+		require.NoError(t, err)
+		require.False(t, res.IsError, "%s: %s", action, resultText(res))
+		return out
+	}
+	keys := func() []string {
+		t.Helper()
+		sc, err := replaytest.NewStore(dir).LoadScenario("cart")
+		require.NoError(t, err)
+		return replaytest.RecordingKeys(sc)
+	}
+	call("record")
+	assert.NotContains(t, call("stop").Message, "undo")
+	require.Equal(t, []string{"GET /api/cart"}, keys())
+
+	call("record")
+	fake.entries = nil // the daemon restarted: its log is empty
+	assert.Contains(t, call("stop").Message, "`undo` restores it")
+	require.Empty(t, keys())
+	call("undo")
+	require.Equal(t, []string{"GET /api/cart"}, keys())
+
+	// What cannot be read is not overwritten, and the new recording waits.
+	path := filepath.Join(dir, ".agnt", "replaytests", "cart.json")
+	require.NoError(t, os.WriteFile(path, []byte("{damaged"), 0o600))
+	call("record")
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "cart"})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	require.Contains(t, resultText(res), "move cart.json away")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "{damaged", string(raw))
+	require.NoError(t, os.Rename(path, path+".damaged"))
+	call("stop")
+	require.Empty(t, keys())
+}

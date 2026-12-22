@@ -3,6 +3,7 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -180,6 +181,22 @@ func captureLeftOnNote(err error, started time.Time) string {
 		"(up to 32 KB each) to the proxy's local traffic log; nothing leaves this machine, and no scenario uses them unless you record again"
 }
 
+// saveKeepingPrevious saves a recording. One already saved under its name is
+// kept as the previous version first, as edit does, so a stop that recorded
+// little, such as after a daemon restart, loses nothing.
+func saveKeepingPrevious(store *replaytest.Store, sc *replaytest.Scenario) error {
+	prev, err := store.LoadScenario(sc.Name)
+	switch {
+	case err == nil:
+		if err := store.SavePrevious(prev); err != nil {
+			return fmt.Errorf("keeping the recording it replaces, which was left as it is: %w", err)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("the recording it would replace cannot be read and was left as it is; move %s.json away: %w", sc.Name, err)
+	}
+	return store.SaveScenario(sc)
+}
+
 // handleStop closes the recording window: it pulls the full-fidelity proxy log
 // captured since record, assembles a scenario (interactions → steps, HTTP →
 // recordings with response bodies preserved), and persists it.
@@ -260,6 +277,9 @@ func (h *replaytestHandler) handleStop(in ReplaytestInput) (*mcp.CallToolResult,
 	msg += ". " + redactionSummary(redacted, rules) + ruleNote
 	if err := setReplayCapture(client, sess.ProxyID, time.Time{}); err != nil {
 		msg += ". " + captureLeftOnNote(err, sess.Start)
+	}
+	if _, err := store.LoadScenario(in.Name); err == nil {
+		msg += ". The recording it replaced is kept as " + in.Name + ".prev.json: `undo` restores it"
 	}
 	out := ReplaytestOutput{Message: msg, Success: true, Recorded: &st, Redacted: redacted}
 	if err := h.saveRecording(store, sc); err != nil {
