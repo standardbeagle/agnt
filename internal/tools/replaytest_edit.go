@@ -223,6 +223,6 @@ func (h *replaytestHandler) handleUndo(in ReplaytestInput) (*mcp.CallToolResult,
 		}
 		return fail[ReplaytestOutput]("undo rolled back: " + err.Error())
 	}
-	msg := "restored the previous version of " + in.Name + "; undo again to go back to the edited one"
+	msg := "restored the previous version of " + in.Name + "; undo again to go back"
 	return replaytestOK(msg), ReplaytestOutput{Message: msg, Success: true}, nil
 }

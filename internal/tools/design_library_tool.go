@@ -279,8 +279,9 @@ func runDesignLibrary(lic *license.Manager, dt *DaemonTools) func(context.Contex
 			wait = min(*in.Wait, 600)
 		}
 		deadline := time.Now().Add(time.Duration(wait) * time.Second)
+		run := map[string]interface{}{"run_id": out.Result["run_id"]}
 		for wait > 0 {
-			st, err := client.DesignLibrary("STATUS", dt.scopeFilter(nil), nil)
+			st, err := client.DesignLibrary("STATUS", dt.scopeFilter(nil), run)
 			if err != nil {
 				return formatDaemonError(err, "design_library status"), out, nil
 			}
