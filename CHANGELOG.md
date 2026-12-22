@@ -16,6 +16,9 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **Typing a number in Inspect keeps every digit.** The first digit moved the
+  row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
+  put while you type or drag, and moves once you leave the field.
 - **A second daemon no longer stops the first.** A daemon started with
   `AGNT_SOCKET` shared the main daemon's saved proxies and process list. On
   start it could stop the main daemon and everything it ran. Each such daemon
