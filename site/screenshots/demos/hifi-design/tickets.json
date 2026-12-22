@@ -28,9 +28,9 @@
     "style": {
       "display": "flex",
       "flexDirection": "column",
-      "gap": "20px",
-      "padding": "24px",
-      "minHeight": "520px"
+      "gap": "14px",
+      "padding": "16px 16px 24px",
+      "minHeight": "470px"
     },
     "name": "Timetable",
     "children": [
@@ -70,8 +70,8 @@
             "style": {
               "display": "flex",
               "flexDirection": "column",
-              "gap": "8px",
-              "padding": "20px"
+              "gap": "6px",
+              "padding": "16px"
             },
             "name": "Crossing",
             "boxed": true,
@@ -113,9 +113,9 @@
         "style": {
           "display": "flex",
           "flexDirection": "column",
-          "gap": "20px",
-          "padding": "24px",
-          "minHeight": "520px"
+          "gap": "14px",
+          "padding": "16px 16px 24px",
+          "minHeight": "470px"
         },
         "name": "Seats",
         "children": [
@@ -136,12 +136,10 @@
           },
           {
             "id": "map",
-            "kind": "stencil",
-            "style": {
-              "minHeight": "200px"
-            },
-            "stencil": "image",
-            "text": "Deck plan"
+            "kind": "image",
+            "style": {},
+            "text": "Deck plan: two seats chosen",
+            "src": "assets/b3652b096197dd5c154946cb876ade96.webp"
           },
           {
             "id": "pay",
