@@ -1,0 +1,137 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.190
+Your AI says this dashboard's done.
+
+00:00:02.190 --> 00:00:03.755
+Then you click Incidents,
+
+00:00:04.055 --> 00:00:06.207
+and the panel opens in the middle of the page.
+
+00:00:06.766 --> 00:00:08.814
+Could your AI have caught that? Depends
+
+00:00:08.814 --> 00:00:10.232
+how it gets to the browser.
+
+00:00:10.232 --> 00:00:12.227
+Same broken page, four usual suspects.
+
+00:00:12.771 --> 00:00:14.477
+First, a Playwright script.
+
+00:00:14.477 --> 00:00:15.489
+Click Incidents.
+
+00:00:15.489 --> 00:00:16.816
+Is the panel visible?
+
+00:00:17.116 --> 00:00:19.166
+Passed. And, well, it is visible.
+
+00:00:19.166 --> 00:00:21.091
+Just not where anyone wants it.
+
+00:00:21.619 --> 00:00:23.673
+Next, a page snapshot. It's how
+
+00:00:23.673 --> 00:00:26.522
+Playwright's own MCP server reads the page.
+
+00:00:26.522 --> 00:00:28.973
+The panel's in there. Where it opened
+
+00:00:29.273 --> 00:00:29.800
+isn't.
+
+00:00:30.359 --> 00:00:33.354
+Dev tools, then. No errors. Every request, fine.
+
+00:00:33.354 --> 00:00:36.412
+Officially, there's nothing wrong with this page.
+
+00:00:36.938 --> 00:00:38.992
+Computer use and Chrome extensions can
+
+00:00:38.992 --> 00:00:40.991
+take a screenshot, and that does show
+
+00:00:40.991 --> 00:00:42.991
+it. But a picture can't tell you why.
+
+00:00:43.521 --> 00:00:45.288
+To be fair, a clever AI can dig
+
+00:00:45.288 --> 00:00:47.055
+the answer out of any of these.
+
+00:00:47.355 --> 00:00:48.729
+If it knows what to ask.
+
+00:00:49.271 --> 00:00:51.027
+agnt already knows what to ask.
+
+00:00:51.027 --> 00:00:52.727
+It wraps your AI coding tools,
+
+00:00:52.727 --> 00:00:55.447
+and gives them an augmented view of the browser.
+
+00:00:55.447 --> 00:00:57.713
+One call, and every layout problem comes
+
+00:00:57.713 --> 00:00:59.696
+back with its cause. For the panel,
+
+00:00:59.696 --> 00:01:01.849
+it's a CSS transform on the main area.
+
+00:01:02.403 --> 00:01:03.840
+Claude fixes the source,
+
+00:01:03.840 --> 00:01:06.056
+and agnt checks again. Zero problems.
+
+00:01:06.056 --> 00:01:08.271
+And the panel opens where it belongs.
+
+00:01:08.808 --> 00:01:10.090
+And that's one check.
+
+00:01:10.090 --> 00:01:12.165
+agnt also reads your build output,
+
+00:01:12.165 --> 00:01:14.546
+sends errors to your AI as they happen,
+
+00:01:14.546 --> 00:01:17.232
+breaks your network on request, and lets you
+
+00:01:17.232 --> 00:01:19.796
+point at the page and say, this. Fix this.
+
+00:01:20.319 --> 00:01:22.252
+So keep Playwright for your test suite,
+
+00:01:22.252 --> 00:01:23.887
+and computer use for native apps.
+
+00:01:23.887 --> 00:01:25.572
+They're great at that. For the app
+
+00:01:25.572 --> 00:01:26.860
+you're building right now,
+
+00:01:27.160 --> 00:01:28.941
+you want more than dev tools.
+
+00:01:31.078 --> 00:01:31.791
+agnt.
+
+00:01:32.041 --> 00:01:33.090
+Give your AI
+
+00:01:33.416 --> 00:01:33.978
+eyes.
+
