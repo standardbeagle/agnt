@@ -40,6 +40,13 @@ House voice (approved 2026-12-06): MiniMax `English_captivating_female1`, G3 set
 - Needs `MINIMAX_API_KEY` in the environment, never in demo.json. From BeagleTerm: `beaglectl secret run MINIMAX_AUTH_TOKEN -- …` and map it to `MINIMAX_API_KEY`. Pipe it to a remote host on stdin, never in argv.
 - **Pauses:** `<#0.6#>` inside a line (0.01–10 s). MiniMax honours it; captions and edge-tts never see it.
 - **Per-line overrides:** `"minimax": {"vol": 1.4}` on a segment. Do NOT slow or lower-pitch a line for gravitas: speed < 1 with pitch −2 came out grainy and slow. Use a pause and a little volume instead.
+- **Tone (approved 2026-12-22, `component-states` round 8 is the reference):** a story with a point of view, not a list of points.
+  - Open on a hook with a turn in it: *"Looks great. <#0.2#> Now watch Export."*
+  - Give a beat of backstory: why the problem happens, or who it hurts.
+  - Add two to four short asides per film, in plain words: *"That's not subtle."* *"Your call."* Never at the cost of a fact, and never about something the film doesn't show.
+  - Put `<#0.15#>` to `<#0.3#>` right before the surprise, the number or the turn, not at every full stop.
+  - Set `"minimax": {"emotion": "happy"}` on payoffs (the fix holds, F to A) and `"calm"` on caveats, risks and questions. Leave most lines without one: the contrast is what the ear hears.
+  - Keep each line close to its old length. Takes are paced to the voice, so re-record the footage when a line changes; don't only remix the audio.
 - Every take is cached in `out/.work/cache`, keyed on text and all settings, so re-renders are free and keep the approved read. MiniMax varies take to take; delete the cache entry for a fresh read.
 - Captions are timed per sentence and split to fit the band; they keep the "agnt" spelling.
 - `"insufficient balance"` (1008) with a valid key means the key's account has no pay-as-you-go credit (an expired plan's key keeps listing voices). The key's JWT payload has a `CreateTime`: check it to tell an old key from a new one.
