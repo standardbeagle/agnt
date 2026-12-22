@@ -318,24 +318,66 @@ func TestLoadDevice_RefusesARecordWithoutASeat(t *testing.T) {
 	}
 }
 
-// A refused reply only claims its seat: a working record of it stays.
-func TestRedeem_ARefusedReplyLeavesAWorkingRecord(t *testing.T) {
+// A refused reply only claims its seat, and nothing shows whether the record
+// here still works. Both tokens are kept, and refresh finds the one that does.
+func TestRedeem_ARefusedReplyKeepsBothTokens(t *testing.T) {
+	for _, alive := range []string{"before", "new"} {
+		t.Run(alive+" works", func(t *testing.T) {
+			f := newRevokeFixture(t)
+			seat := f.mint(f.b, "seat_1", 300, "")
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/refresh" {
+					token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+					asked = append(asked, token)
+					if token != alive {
+						reply(w, 401, map[string]string{"error": "this device is no longer registered"})
+						return
+					}
+				}
+				reply(w, 200, map[string]string{"license": seat, "device_token": "new"})
+			}))
+			defer srv.Close()
+			if err := SaveDevice(Device{Server: srv.URL, Token: "before", SeatID: "seat_1"}); err != nil {
+				t.Fatal(err)
+			}
+			pinNow(t, f.at.Add(-3*24*time.Hour)) // the clock is behind
+			if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "c"); err == nil {
+				t.Fatal("accepted")
+			}
+			pinNow(t, f.at)
+			for i := range 2 {
+				if out, err := Refresh(context.Background(), srv.Client(), ""); err != nil || !out.InUse {
+					t.Fatalf("refresh %d with %v: %+v, %v", i, asked, out, err)
+				}
+			}
+			// The one that works is asked first from then on.
+			if last := asked[len(asked)-1]; last != alive || alive == "new" && len(asked) != 3 {
+				t.Fatalf("asked with %v", asked)
+			}
+		})
+	}
+}
+
+// With no token left that the server knows, its own reason is shown.
+func TestRefresh_NoTokenWorks(t *testing.T) {
 	serviceFixture(t)
-	strangerPriv, _ := keypair(t)
-	n := time.Now().UTC()
-	untrusted, _ := Mint(strangerPriv, &Payload{Email: "x@example.com", IssuedAt: n, Expiry: n.Add(time.Hour), SeatID: "seat_1"})
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]string{"license": untrusted, "device_token": "other"})
+		calls++
+		reply(w, 401, map[string]string{"error": "redeem again from a claim link"})
 	}))
 	defer srv.Close()
-	if err := SaveDevice(Device{Server: srv.URL, Token: "works", SeatID: "seat_1"}); err != nil {
+	d := Device{Server: srv.URL, Token: "a", SeatID: "seat_1"}
+	for _, t := range []string{"b", "c", "d", "e"} {
+		d = d.withSpare(srv.URL, t)
+	}
+	if err := SaveDevice(d); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "c"); err == nil {
-		t.Fatal("accepted")
-	}
-	if d, err := LoadDevice("seat_1"); err != nil || d.Token != "works" {
-		t.Fatalf("%+v, %v", d, err)
+	_, err := Refresh(context.Background(), srv.Client(), "")
+	if err == nil || !strings.Contains(err.Error(), "redeem again from a claim link (401)") || calls != 1+maxSpare {
+		t.Fatalf("%d calls, %v", calls, err)
 	}
 }
 

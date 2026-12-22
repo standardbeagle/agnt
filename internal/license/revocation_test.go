@@ -455,3 +455,30 @@ func TestRevocation_TellsThatAnotherSeatWasWithdrawn(t *testing.T) {
 		t.Fatalf("%+v, %v", out, err)
 	}
 }
+
+// A license that was handed out by hand has no team admin to ask.
+func TestRevokedError_WithoutASeat(t *testing.T) {
+	got := (&RevokedError{}).Error()
+	if strings.Contains(got, "team") || !strings.Contains(got, "whoever gave you the license") {
+		t.Fatal(got)
+	}
+}
+
+// Refreshing a saved license by its id: when the answer withdraws that license,
+// its later end is no reason to refuse the answer.
+func TestRefresh_TheAnswerWithdrawsTheSavedLicense(t *testing.T) {
+	f := newRevokeFixture(t)
+	next := f.mint(f.b, "seat_1", 100, f.notice(1, f.a.serial))
+	in := &installFixture{t: t, at: f.at}
+	srv, _ := in.serve(&next, "")
+	if err := SaveDevice(Device{Server: srv.URL, Token: "t", SeatID: "seat_1"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := setAside(f.mint(f.a, "seat_1", 300, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := Refresh(context.Background(), srv.Client(), id); err != nil || !out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+}
