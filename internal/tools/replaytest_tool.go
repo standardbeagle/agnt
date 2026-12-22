@@ -107,7 +107,6 @@ func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogCl
 
 var replaytestGatedActions = map[string]bool{
 	"edit":    true,
-	"undo":    true,
 	"record":  true,
 	"refine":  true,
 	"replay":  true,
@@ -115,12 +114,14 @@ var replaytestGatedActions = map[string]bool{
 	"compare": true,
 }
 
-// replaytestEndingActions end a recording. They are never refused for the
-// license: a recording running when it ends must still be saved or discarded.
-// Only record begins Pro work.
+// replaytestEndingActions finish or take back work. They are never refused for
+// the license: a recording running when it ends must still be saved or
+// discarded, and undo, which only swaps two saved versions, is how the recording
+// that stop replaced comes back. Only record and edit begin Pro work.
 var replaytestEndingActions = map[string]bool{
 	"stop":   true,
 	"cancel": true,
+	"undo":   true,
 }
 
 var replaytestFreeActions = map[string]bool{
@@ -285,7 +286,7 @@ func replaytestGateMessage(action string, err error) string {
 			" — `agnt license status` shows what is installed."
 	}
 	return "replaytest " + action + " is part of agnt Pro (advanced_testing). " + gate.Error() +
-		" `list` and `show` stay free; `agnt license status` shows what is installed."
+		" `list` and `show` stay free, and `stop`, `cancel` and `undo` always work. `agnt license status` shows what is installed."
 }
 
 func replaytestOK(msg string) *mcp.CallToolResult {
@@ -295,8 +296,9 @@ func replaytestOK(msg string) *mcp.CallToolResult {
 }
 
 // RegisterReplaytestTool registers the replaytest MCP tool. The license manager
-// gates the record/refine/replay/explore/compare/edit/undo actions on the
-// advanced_testing capability; list/show are free, and stop/cancel always work.
+// gates the record/refine/replay/explore/compare/edit actions on the
+// advanced_testing capability; list/show are free, and stop/cancel/undo always
+// work.
 func RegisterReplaytestTool(server *mcp.Server, lic *license.Manager, clientFn func() (replaytestLogClient, error)) {
 	h := newReplaytestHandler(lic, clientFn)
 	addLenientTool(server, &mcp.Tool{
@@ -332,7 +334,8 @@ Actions:
            written if any operation fails), redacted again, and saved; the
            version it replaced is kept for undo. variant saves the result as
            a new scenario and leaves the original alone.
-  undo:    Swap a scenario with the version its last edit replaced.
+  undo:    Swap a scenario with the version its last edit or stop replaced.
+           Works without a license.
   compare: Measure the scenario live (real backend) and from the recording,
            runs times each (3-20), interleaved: wall-clock per run, median,
            mean, total, failures, flake rate, speedup. It times agnt's own

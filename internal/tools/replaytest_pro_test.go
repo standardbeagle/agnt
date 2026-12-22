@@ -518,11 +518,13 @@ func TestReplaytestStopKeepsTheRecordingItReplaces(t *testing.T) {
 	require.Equal(t, []string{"GET /api/cart"}, keys())
 
 	call("record")
-	fake.entries = nil // the daemon restarted: its log is empty
+	fake.entries = nil                                                                   // the daemon restarted: its log is empty
+	h.lic = managerWith(t, time.Now().Add(-60*24*time.Hour), license.CapAdvancedTesting) // and the license ended
 	assert.Contains(t, call("stop").Message, "`undo` restores it")
 	require.Empty(t, keys())
 	call("undo")
 	require.Equal(t, []string{"GET /api/cart"}, keys())
+	h.lic = grantingManager(t)
 
 	// What cannot be read is not overwritten, and the new recording waits.
 	path := filepath.Join(dir, ".agnt", "replaytests", "cart.json")

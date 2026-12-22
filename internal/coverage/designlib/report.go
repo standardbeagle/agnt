@@ -16,10 +16,16 @@ import (
 // Legacy graphs can also count omitted attempts without an evidence row.
 const CoverageGloss = "Planned checks are the states selected for testing. Isolated (pure) means the intended change rendered without interference. Interference (impure) means something else changed. A check marked not rendered did not finish. Captured observations come from the page crawl and are counted separately."
 
+// NoEligibleStates is Crawl.StatesSkipped when no component had a state to
+// render.
+const NoEligibleStates = "no eligible states"
+
+const statesFromEarlierCrawl = "The state results shown are from an earlier crawl."
+
 func (c *Crawl) StateMessage() string {
 	msg := c.stateMessage()
 	if msg != "" && c.StatesKept {
-		msg += " The state results shown are from an earlier crawl."
+		msg += " " + statesFromEarlierCrawl
 	}
 	return msg
 }
@@ -31,7 +37,7 @@ func (c *Crawl) stateMessage() string {
 	switch c.StatesSkipped {
 	case "disabled":
 		return "State rendering was disabled. Crawl with states enabled to render the matrix."
-	case "no eligible states":
+	case NoEligibleStates:
 		return "No eligible CSS state examples in the current crawl."
 	case "no CSS state observations":
 		return "The crawl collected no CSS state observations."

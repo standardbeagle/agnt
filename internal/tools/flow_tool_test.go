@@ -170,7 +170,11 @@ func (c realFlowClient) ProxyFlowStart(_, name string) (map[string]interface{}, 
 }
 func (c realFlowClient) ProxyFlowStop(string) (*proxy.FlowRecording, error) { return c.ps.StopFlow() }
 func (c realFlowClient) ProxyFlowStatus(string) (map[string]interface{}, error) {
-	return map[string]interface{}{"recording": c.ps.FlowStatus() != nil}, nil
+	st := c.ps.FlowStatus()
+	if st == nil {
+		return map[string]interface{}{"recording": false, "status": nil}, nil
+	}
+	return map[string]interface{}{"recording": true, "status": map[string]interface{}{"name": st.Name, "calls": st.Calls}}, nil
 }
 func (c realFlowClient) ProxyLogQueryFull(string, protocol.LogQueryFilter) ([]proxy.LogEntry, int64, int64, error) {
 	return nil, 0, 0, nil
@@ -179,10 +183,12 @@ func (c realFlowClient) ProxyLogQueryFull(string, protocol.LogQueryFilter) ([]pr
 // A recording that could not be saved is not lost: the next stop saves it, here
 // or elsewhere, and no new recording starts over it.
 func TestFlowTool_AFailedSaveKeepsTheRecording(t *testing.T) {
-	ps, err := proxy.NewProxyServer(proxy.ProxyConfig{ID: "dev", TargetURL: "http://127.0.0.1:1", ListenPort: 0})
+	ps, err := proxy.NewProxyServer(proxy.ProxyConfig{ID: "0123abcd:dev:localhost-3000", TargetURL: "http://127.0.0.1:1", ListenPort: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
+	projectA, projectB := t.TempDir(), t.TempDir()
+	t.Setenv("AGNT_PROJECT_PATH", projectA)
 	h := flowHandlerFor(nil, license.CapWholeSite)
 	h.clientFn = func() (flowClient, error) { return realFlowClient{ps}, nil }
 	blocked, dir := t.TempDir(), t.TempDir()
@@ -190,7 +196,9 @@ func TestFlowTool_AFailedSaveKeepsTheRecording(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := func(in FlowInput) (string, bool) {
-		in.ProxyID = "dev"
+		if in.ProxyID == "" {
+			in.ProxyID = "dev"
+		}
 		res, out, _ := h.handle(context.Background(), in)
 		if res != nil && res.IsError {
 			return resultText(res), false
@@ -208,8 +216,29 @@ func TestFlowTool_AFailedSaveKeepsTheRecording(t *testing.T) {
 	if msg, ok := call(FlowInput{Action: "start", Name: "next", Directory: dir}); ok || !strings.Contains(msg, `"checkout"`) {
 		t.Fatalf("start over an unsaved recording: %v %s", ok, msg)
 	}
-	if msg, ok := call(FlowInput{Action: "stop", Directory: dir}); !ok {
-		t.Fatal(msg)
+	if msg, ok := call(FlowInput{Action: "status"}); !ok || !strings.Contains(msg, `"checkout", is not saved yet`) {
+		t.Fatalf("status: %v %s", ok, msg)
+	}
+	// A proxy of the same short name in another project is another proxy.
+	t.Setenv("AGNT_PROJECT_PATH", projectB)
+	if msg, _ := call(FlowInput{Action: "status"}); strings.Contains(msg, "checkout") {
+		t.Fatalf("another project's recording: %s", msg)
+	}
+	t.Setenv("AGNT_PROJECT_PATH", projectA)
+	// Another agent records on the proxy meanwhile. The retry, typed with the
+	// full id this time, saves the old recording, says so, and leaves the new one.
+	if err := ps.StartFlow("newer"); err != nil {
+		t.Fatal(err)
+	}
+	msg, ok := call(FlowInput{Action: "stop", Directory: dir, ProxyID: "0123abcd:dev:localhost-3000"})
+	if !ok || !strings.Contains(msg, `Saved the earlier recording "checkout"`) || !strings.Contains(msg, `"newer" is still running`) {
+		t.Fatalf("retry: %v %s", ok, msg)
+	}
+	if msg, ok := call(FlowInput{Action: "stop", Directory: dir}); !ok || strings.Contains(msg, "earlier recording") {
+		t.Fatalf("the newer one: %v %s", ok, msg)
+	}
+	if _, err := flowhistory.Load(dir, "newer"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := flowhistory.Load(dir, "checkout"); err != nil {
 		t.Fatal(err)
