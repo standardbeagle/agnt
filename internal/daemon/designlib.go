@@ -459,9 +459,15 @@ func exportPath(project, p string) (string, error) {
 		return "", fmt.Errorf("path %q leaves the project through a link", p)
 	}
 	// Nor into the library's own directory: an export never touches it.
-	if lib, err := filepath.EvalSymlinks(designlib.Dir(project)); err == nil {
-		if r, err := filepath.Rel(lib, dir); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			return "", fmt.Errorf("path %q is inside the library's own directory", p)
+	// Compared as files, because names differ in case on some systems.
+	if lib, err := os.Stat(designlib.Dir(project)); err == nil {
+		for at := dir; ; at = filepath.Dir(at) {
+			if fi, err := os.Stat(at); err == nil && os.SameFile(fi, lib) {
+				return "", fmt.Errorf("path %q is inside the library's own directory", p)
+			}
+			if at == filepath.Dir(at) {
+				break
+			}
 		}
 	}
 	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {

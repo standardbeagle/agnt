@@ -64,7 +64,7 @@ Actions:
   recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck.results for this run and open_findings_remaining for the selected families. Use states to page through the backlog.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
-           A library already crawled stays readable without a license: status, summary and export.
+           A library already crawled stays readable without a license: summary and export.
   clear:   Forget the library
 
 Examples:
@@ -153,7 +153,7 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 // The two gates of the design library.
 var (
 	designLibraryGate = proGate{Action: "design_library", Is: "The design library is", Capability: license.CapComponentExtract, Free: designlib.FreeOption}
-	wholeSiteGate     = proGate{Action: "design_library crawl", Is: "Crawling a whole site is", Capability: license.CapWholeSite}
+	wholeSiteGate     = proGate{Action: "design_library crawl", Is: "Crawling a whole site is", Capability: license.CapWholeSite, Free: designlib.FreeOption}
 )
 
 // designLibraryPoll is how often crawl waits re-read status.
@@ -180,7 +180,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 				gated = refusal
 			case component && len(in.Start) == 1:
 			case component:
-				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))), out, nil
+				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))+" "+refusal), out, nil
 			default:
 				return errorResult(refusal), out, nil
 			}
@@ -219,7 +219,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		client := dt.currentClient()
 		var err error
 		out.Result, err = client.DesignLibrary(strings.ToUpper(in.Action), dt.scopeFilter(nil), params)
-		if err != nil && gated != "" && strings.Contains(err.Error(), "("+string(license.CapComponentExtract)+")") {
+		if err != nil && gated != "" && strings.Contains(err.Error(), "the design library is part of agnt Pro") {
 			return errorResult(gated), out, nil
 		}
 		if err != nil {
