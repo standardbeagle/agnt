@@ -92,9 +92,10 @@ const box = async (d, r, ms = 450) => { await inPageDrag(d, line({x: r.x, y: r.y
 // is that box's label.
 const write = async (d, x, y, text) => {
   const z = d.uiZoom;
-  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90, sfx: false});
+  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90});
   await d.page.keyboard.type(text, {delay: 18});
   await d.page.keyboard.press('Enter');
+  d.sfx('tick');
   await d.sleep(110);
 };
 const tool = (d, id) => d.click('#__devtool-tool-' + id, {ms: 300, after: 60});
@@ -197,10 +198,11 @@ export default async function run(d) {
   await write(d, sum.x + 24, sum.y + 34, SUM);
   await write(d, buy.x + 40, buy.y + 18, BUY);
   await vo4;
+  // Attaching takes a few seconds: the next line runs over it.
+  const vo5 = sayOver(d, 'n5');
   await attach(d);
 
   // 4. Make room on the launch page, above the features.
-  const vo5 = sayOver(d, 'n5');
   const fTop = await cf.evaluate(() => Math.round(document.querySelector('#features').getBoundingClientRect().top + scrollY));
   await scrollPage(d, fTop - 130);
   await openSketch(d);

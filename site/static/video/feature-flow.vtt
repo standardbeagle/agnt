@@ -1,152 +1,164 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:02.332
-From the ticket, to the release.
+00:00:00.400 --> 00:00:01.333
+From the ticket,
 
-00:00:02.767 --> 00:00:04.657
+00:00:01.583 --> 00:00:02.400
+to the release.
+
+00:00:02.766 --> 00:00:04.912
 Maya, in product, files a ticket:
 
-00:00:04.657 --> 00:00:07.121
-reviews on the launch page, a Compare lamps
+00:00:04.912 --> 00:00:06.668
+reviews on the launch page,
 
-00:00:07.121 --> 00:00:09.412
-button in the Shop menu, and a checkout.
+00:00:06.668 --> 00:00:09.269
+a Compare lamps button in the Shop menu,
 
-00:00:09.962 --> 00:00:11.685
+00:00:09.269 --> 00:00:11.675
+and a checkout. The usual small list.
+
+00:00:12.230 --> 00:00:13.925
 agnt wraps your AI coding tools,
 
-00:00:11.685 --> 00:00:13.999
-and gives them a live view of your browser.
+00:00:13.925 --> 00:00:16.467
+and gives them an augmented view of the browser.
 
-00:00:13.999 --> 00:00:15.291
+00:00:16.467 --> 00:00:17.738
 So the developer answers
 
-00:00:15.291 --> 00:00:17.014
+00:00:17.738 --> 00:00:19.433
 by sketching on the running app.
 
-00:00:17.868 --> 00:00:19.175
+00:00:20.267 --> 00:00:21.602
 In agnt's sketch mode,
 
-00:00:19.175 --> 00:00:21.966
+00:00:21.602 --> 00:00:24.455
 New page in this layout keeps the app's header,
 
-00:00:21.966 --> 00:00:24.223
+00:00:24.455 --> 00:00:26.761
 menu and footer, and empties the rest.
 
-00:00:26.278 --> 00:00:28.955
+00:00:29.405 --> 00:00:31.741
 Draw the checkout in it: payment on the left, then
 
-00:00:28.955 --> 00:00:31.472
+00:00:31.741 --> 00:00:33.937
 the order summary, and its button on the right.
 
-00:00:34.910 --> 00:00:37.628
+00:00:37.116 --> 00:00:40.116
 On the launch page, Make room drags the features
 
-00:00:37.628 --> 00:00:40.290
+00:00:40.116 --> 00:00:43.053
 panel down, and the live page opens real space.
 
-00:00:41.823 --> 00:00:43.212
+00:00:45.397 --> 00:00:47.001
 Draw the reviews there:
 
-00:00:43.212 --> 00:00:45.206
+00:00:47.001 --> 00:00:49.302
 a heading, and three quote cards.
 
-00:00:48.306 --> 00:00:49.887
+00:00:51.897 --> 00:00:53.734
 Each card gets its label:
 
-00:00:49.887 --> 00:00:51.468
+00:00:53.734 --> 00:00:55.570
 a quote, and who said it.
 
-00:00:53.581 --> 00:00:55.106
+00:00:57.248 --> 00:00:58.808
 Then open the Shop menu.
 
-00:00:59.461 --> 00:01:01.950
+00:01:03.248 --> 00:01:05.818
 Sketch the button it's missing: Compare lamps.
 
-00:01:09.740 --> 00:01:11.925
+00:01:13.543 --> 00:01:15.897
 Send. Claude gets each sketch as a picture
 
-00:01:11.925 --> 00:01:13.901
+00:01:15.897 --> 00:01:18.026
 and a plain description of the change.
 
-00:01:14.448 --> 00:01:16.793
+00:01:18.026 --> 00:01:18.923
+No essay needed.
+
+00:01:19.474 --> 00:01:21.732
 It builds the checkout in the app's own layout,
 
-00:01:16.793 --> 00:01:18.589
+00:01:21.732 --> 00:01:23.461
 adds the reviews above the features,
 
-00:01:18.589 --> 00:01:20.385
+00:01:23.461 --> 00:01:25.191
 and puts the new button in the menu.
 
-00:01:23.479 --> 00:01:25.474
+00:01:28.242 --> 00:01:30.158
 The reviews sit where you made room,
 
-00:01:25.474 --> 00:01:27.303
+00:01:30.158 --> 00:01:31.915
 and Pre-order opens the checkout.
 
-00:01:28.536 --> 00:01:29.847
-To show Maya, Claude opens
+00:01:33.224 --> 00:01:35.341
+Now, Maya should see it before it ships.
 
-00:01:29.847 --> 00:01:31.512
-an agnt tunnel to the dev server,
+00:01:35.341 --> 00:01:37.775
+Claude opens an agnt tunnel to the dev server,
 
-00:01:31.512 --> 00:01:33.529
+00:01:37.775 --> 00:01:39.892
 publishes a share link to the live page,
 
-00:01:33.529 --> 00:01:34.891
+00:01:39.892 --> 00:01:41.321
 and posts it on the ticket.
 
-00:01:35.533 --> 00:01:36.981
+00:01:42.199 --> 00:01:43.477
 Maya opens the link.
 
-00:01:36.981 --> 00:01:39.732
+00:01:43.477 --> 00:01:45.906
 agnt serves her the dev server's page,
 
-00:01:39.732 --> 00:01:41.470
+00:01:45.906 --> 00:01:47.440
 live, with no dev setup.
 
-00:01:42.007 --> 00:01:43.941
+00:01:47.989 --> 00:01:50.066
 A short tour shows her what changed:
 
-00:01:43.941 --> 00:01:46.574
+00:01:50.066 --> 00:01:52.893
 Compare lamps in the Shop menu, then the reviews.
 
-00:01:48.660 --> 00:01:50.487
-She leaves feedback right in the demo.
+00:01:54.604 --> 00:01:55.874
+She has opinions.
 
-00:01:53.724 --> 00:01:56.489
+00:01:56.174 --> 00:01:58.512
+Good. She leaves feedback right in the demo.
+
+00:01:59.696 --> 00:02:02.293
 agnt tells Claude that feedback arrived. Claude
 
-00:01:56.489 --> 00:01:59.255
+00:02:02.293 --> 00:02:04.890
 reads it, and makes both changes in the source.
 
-00:01:59.809 --> 00:02:01.476
+00:02:05.454 --> 00:02:07.007
 Maya reloads the same link.
 
-00:02:01.476 --> 00:02:02.834
+00:02:07.007 --> 00:02:08.273
 The button is primary,
 
-00:02:02.834 --> 00:02:04.748
+00:02:08.273 --> 00:02:10.056
 and every review has its stars.
 
-00:02:07.141 --> 00:02:08.782
+00:02:12.892 --> 00:02:14.719
 On the ticket, she signs off.
 
-00:02:09.630 --> 00:02:11.397
+00:02:15.482 --> 00:02:17.288
 Claude commits, tags the release,
 
-00:02:11.397 --> 00:02:13.057
+00:02:17.288 --> 00:02:18.986
 checks agnt for open incidents,
 
-00:02:13.057 --> 00:02:14.824
+00:02:18.986 --> 00:02:20.792
 and moves the ticket to Released.
 
-00:02:15.393 --> 00:02:16.024
+00:02:21.358 --> 00:02:22.036
 agnt.
 
-00:02:16.274 --> 00:02:19.216
+00:02:22.286 --> 00:02:24.183
 From the ticket to the release, in one
 
-00:02:19.548 --> 00:02:20.226
+00:02:24.515 --> 00:02:25.112
 flow.
 

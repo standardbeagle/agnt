@@ -125,9 +125,11 @@ export default async function run(d) {
   if (cards !== 3) throw new Error('edit: expected 3 review cards, found ' + cards);
   src = src.replaceAll('<figure class="review"><blockquote>', '<figure class="review"><p class="stars" aria-label="Rated 5 out of 5">★★★★★</p><blockquote>');
   fs.writeFileSync(indexFile, src);
-  fs.appendFileSync(path.join(APP, 'reviews.css'), '.review .stars { margin: 0 0 12px; color: var(--brass); font-size: var(--t-20); letter-spacing: .12em; }\n');
+  fs.appendFileSync(path.join(APP, 'reviews.css'), '.review .stars { margin: 0 0 12px; color: var(--brass); font-size: var(--t-20); letter-spacing: .12em; }\n' +
+    // The menu sits in the site's nav, whose link colour would win over the button's.
+    '.mega-compare.btn-primary { color: var(--brass-ink); }\n');
   await show({t: 'call', s: 'Edit index.html  reviews.css'}, {t: 'err', s: '- <a class="btn btn-outline mega-compare">'},
-    {t: 'ok', s: '+ <a class="btn btn-primary mega-compare">'}, {t: 'ok', s: '+ <p class="stars">★★★★★</p> on each review'});
+    {t: 'ok', s: '+ <a class="btn btn-primary mega-compare">'}, {t: 'ok', s: '+ .mega-compare.btn-primary { color: var(--brass-ink) }'}, {t: 'ok', s: '+ <p class="stars">★★★★★</p> on each review'});
   await vo15;
 
   // 5. The same link, reloaded: the share refetches the dev server.
@@ -142,6 +144,13 @@ export default async function run(d) {
     const a = document.querySelector('.mega-compare');
     return !!a && a.classList.contains('btn-primary') && getComputedStyle(a).backgroundColor !== 'rgba(0, 0, 0, 0)';
   });
+  const contrast = await d.page.evaluate(() => {
+    const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const cs = getComputedStyle(document.querySelector('.mega-compare'));
+    const [hi, lo] = [lum(cs.color), lum(cs.backgroundColor)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  });
+  if (!(contrast >= 4.5)) throw new Error(`the Compare lamps text has a contrast of ${contrast.toFixed(2)}, want 4.5 or more`);
   if (!primary) throw new Error('the reloaded share does not show Compare lamps as a primary button');
   await d.label('.mega-compare', 'primary now', {tone: 'good'});
   d.mark('updated');

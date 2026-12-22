@@ -94,7 +94,7 @@ it finds and the same audit measures the page again.
 | [Don't write the ticket. Mark it up.](./sketch-markup.md) | Two numbered pins, a circle and an arrow drawn on a theatre's live page become four corrections in the source, each one measured | 1:14 |
 | [Not where you drew it? Send it back.](./sketch-revise.md) | A build from a sketch lands in the wrong place: agnt measures the miss, Edit sketch brings the drawing back, and the next build passes the same check | 1:07 |
 | [New page, new room, new button](./boards.md) | New page in this layout wireframes a checkout in the app's own header and footer; Make room opens a gap for reviews; a button is sketched into an open mega menu; Claude builds all three | 1:42 |
-| [From the ticket to the release](./feature-flow.md) | A ticket answered by sketching on the running app; Claude builds it, a share link to the dev server goes on the ticket, the requester's feedback in the demo reaches Claude, and the ticket moves to Released | 2:22 |
+| [From the ticket to the release](./feature-flow.md) | A ticket answered by sketching on the running app; Claude builds it, a share link to the dev server goes on the ticket, the requester's feedback in the demo reaches Claude, and the ticket moves to Released | 2:27 |
 
 ## Sign-in and sharing
 
