@@ -458,6 +458,12 @@ func exportPath(project, p string) (string, error) {
 	if r, err := filepath.Rel(root, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("path %q leaves the project through a link", p)
 	}
+	// Nor into the library's own directory: an export never touches it.
+	if lib, err := filepath.EvalSymlinks(designlib.Dir(project)); err == nil {
+		if r, err := filepath.Rel(lib, dir); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("path %q is inside the library's own directory", p)
+		}
+	}
 	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("%s is a link; agnt does not write through links", p)
 	}
@@ -481,20 +487,19 @@ func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, f
 	if err != nil {
 		return d.writeScopeErr(conn, err, "session_code")
 	}
-	q.store, q.licensed, err = d.designView(project)
+	if savedLibraryActions[strings.ToUpper(cmd.SubVerb)] {
+		// These read the library or nothing, never the one-component store. A
+		// library exists only because someone with a license crawled it: it
+		// stays readable, only filling it is Pro.
+		q.licensed = d.designLibAllowed()
+		if q.store, err = d.designStore(project); err == nil {
+			free = len(q.store.Pages()) > 0
+		}
+	} else {
+		q.store, q.licensed, err = d.designView(project)
+	}
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
-	}
-	if !q.licensed && savedLibraryActions[strings.ToUpper(cmd.SubVerb)] {
-		// A library exists only because someone with a license crawled it. It
-		// stays readable; only filling it is Pro.
-		lib, err := d.designStore(project)
-		if err != nil {
-			return conn.WriteErr(hubproto.ErrInternal, err.Error())
-		}
-		if len(lib.Pages()) > 0 {
-			q.store, free = lib, true
-		}
 	}
 	if !q.licensed && !free {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, designLibFreeGate)
