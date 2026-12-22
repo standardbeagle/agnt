@@ -437,7 +437,7 @@ func checkWritable() error {
 		if err := writeAtomic(path, probe); err != nil {
 			return err
 		}
-		if err := os.Remove(path); err != nil {
+		if err := removeFile(path); err != nil {
 			return err
 		}
 	}

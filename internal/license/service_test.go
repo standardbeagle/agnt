@@ -369,7 +369,7 @@ func TestRefresh_LeavesARecordThatChangedMeanwhile(t *testing.T) {
 		"redeemed again": {func(server string) error {
 			return SaveDevice(Device{Server: server, Token: "newest", SeatID: "seat_1"})
 		}, "newest"},
-		"deactivated": {func(string) error { return removeDevice("seat_1") }, ""},
+		"deactivated": {func(string) error { return Deactivate(false) }, ""},
 		"another spare": {func(server string) error {
 			d, err := LoadDevice("seat_1")
 			if err != nil {
@@ -395,8 +395,14 @@ func TestRefresh_LeavesARecordThatChangedMeanwhile(t *testing.T) {
 			if err := SaveDevice(Device{Server: srv.URL, Token: "dead", SeatID: "seat_1"}.withSpare(srv.URL, "works")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Refresh(context.Background(), srv.Client(), ""); err != nil {
+			if err := Save(mint("seat_1")); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := Refresh(context.Background(), srv.Client(), ""); (err != nil) != (tc.want == "") {
+				t.Fatal(err)
+			}
+			if _, err := Load(); (err != nil) != (tc.want == "") {
+				t.Fatalf("the license that was deactivated is back, or the refreshed one is missing: %v", err)
 			}
 			d, err := LoadDevice("seat_1")
 			if tc.want == "" {
@@ -412,6 +418,63 @@ func TestRefresh_LeavesARecordThatChangedMeanwhile(t *testing.T) {
 				t.Fatalf("spare tokens: %+v", d.Spare)
 			}
 		})
+	}
+}
+
+// A deactivate that keeps the seat's token, because another license of the seat
+// is saved, still wins over a refresh that was on its way.
+func TestRefresh_DeactivateWinsAlsoWhenTheTokenStays(t *testing.T) {
+	f := newInstallFixture(t)
+	seat, saved := f.mint("team", "seat_a", 30), f.mint("team", "seat_a", 10)
+	if err := Save(seat); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setAside(saved); err != nil {
+		t.Fatal(err)
+	}
+	next := f.mint("team", "seat_a", 60)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := Deactivate(false); err != nil {
+			t.Error(err)
+		}
+		reply(w, 200, map[string]string{"license": next})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: srv.URL, Token: "t", SeatID: "seat_a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err == nil || !strings.Contains(err.Error(), "deactivated while") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := Load(); err != ErrNoLicense {
+		t.Fatalf("a license is in use again: %v", err)
+	}
+}
+
+// The license that was just fetched is installed even when the order of the
+// tokens cannot be saved.
+func TestRefresh_AFailedTokenOrderIsAWarning(t *testing.T) {
+	mint := serviceFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer works" {
+			reply(w, 401, map[string]string{"error": "unknown"})
+			return
+		}
+		reply(w, 200, map[string]string{"license": mint("seat_1")})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: srv.URL, Token: "dead", SeatID: "seat_1"}.withSpare(srv.URL, "works")); err != nil {
+		t.Fatal(err)
+	}
+	prev := saveDevice
+	t.Cleanup(func() { saveDevice = prev })
+	saveDevice = func(Device) error { return os.ErrPermission }
+	out, err := Refresh(context.Background(), srv.Client(), "")
+	if err != nil || !out.InUse || !strings.Contains(out.Warning, "order of the seat's tokens") {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	if d, err := LoadDevice("seat_1"); err != nil || len(d.tokens()) != 2 {
+		t.Fatalf("%+v, %v", d, err)
 	}
 }
 

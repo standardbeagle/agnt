@@ -365,7 +365,11 @@ func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, er
 	if err != nil {
 		return nil, err
 	}
-	reply, err := askWithTokens(ctx, client, d)
+	before, _, err := readInstalled()
+	if err != nil {
+		return nil, err
+	}
+	reply, works, dead, err := askWithTokens(ctx, client, d)
 	if err != nil {
 		return nil, err
 	}
@@ -375,11 +379,33 @@ func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, er
 	}
 	var out *Outcome
 	err = locked(func() error {
-		out, err = installRefreshed(strings.TrimSpace(reply.License), payload, ref)
-		return err
+		// A deactivate during the network call wins: it took the seat's record,
+		// or the license that was in use.
+		now, _, err := readInstalled()
+		if err != nil {
+			return err
+		}
+		if _, err := LoadDevice(d.SeatID); errors.Is(err, ErrNoDevice) || before != "" && now == "" {
+			return errDeactivated
+		}
+		orderErr := preferToken(d.SeatID, works, dead)
+		if out, err = installRefreshed(strings.TrimSpace(reply.License), payload, ref); err != nil {
+			return err
+		}
+		if orderErr != nil && out.Warning == "" {
+			// The next refresh asks with the old token first again, no more.
+			out.Warning = "the order of the seat's tokens could not be saved: " + orderErr.Error()
+		}
+		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
+
+// errDeactivated ends a refresh that a deactivate overtook.
+var errDeactivated = errors.New("license: this license was deactivated while it was being refreshed; nothing was installed")
 
 // tokens lists every token of the seat, the one to try first first.
 func (d Device) tokens() []SpareToken {
@@ -389,14 +415,14 @@ func (d Device) tokens() []SpareToken {
 // askWithTokens asks for the seat's license with its token, and goes on to the
 // spare ones when the server does not know that token, or when it cannot be
 // reached and a spare one belongs to another server. Any other answer stands.
-func askWithTokens(ctx context.Context, client *http.Client, d Device) (serviceReply, error) {
-	var dead []SpareToken // refused with 401
+// It returns the token that worked, and the dead ones the server refused.
+func askWithTokens(ctx context.Context, client *http.Client, d Device) (reply serviceReply, works SpareToken, dead []SpareToken, err error) {
 	down := map[string]bool{}
 	var unknown, unreachable error
 	for _, t := range d.tokens() {
 		origin, err := ServerOrigin(t.Server)
 		if err != nil {
-			return serviceReply{}, fmt.Errorf("saved license server: %w", err)
+			return serviceReply{}, t, nil, fmt.Errorf("saved license server: %w", err)
 		}
 		if down[origin] {
 			continue
@@ -405,10 +431,7 @@ func askWithTokens(ctx context.Context, client *http.Client, d Device) (serviceR
 		var refused *serviceError
 		switch {
 		case err == nil:
-			if len(dead) == 0 {
-				return reply, nil
-			}
-			return reply, preferToken(d.SeatID, t, dead)
+			return reply, t, dead, nil
 		case !errors.As(err, &refused):
 			down[origin] = true
 			if unreachable == nil {
@@ -420,37 +443,38 @@ func askWithTokens(ctx context.Context, client *http.Client, d Device) (serviceR
 				unknown = err
 			}
 		default:
-			return reply, err
+			return reply, t, nil, err
 		}
 	}
 	if unreachable != nil {
-		return serviceReply{}, unreachable // trying again later may help
+		return serviceReply{}, works, nil, unreachable // trying again later may help
 	}
-	return serviceReply{}, unknown
+	return serviceReply{}, works, nil, unknown
 }
 
 // preferToken puts the token that works first in the seat's record and drops
-// the dead ones. The record is read again under the lock: another command may
-// have replaced or removed it during the network call, and then it is left as
-// it is.
+// the dead ones. The caller holds the lock, and the record is read again under
+// it: another command may have replaced or removed it during the network call,
+// and then it is left as it is.
 func preferToken(seat string, works SpareToken, dead []SpareToken) error {
-	return locked(func() error {
-		d, err := LoadDevice(seat)
-		if err != nil || !slices.Contains(d.tokens(), works) {
-			return nil
-		}
-		next := Device{Server: works.Server, Token: works.Token, SeatID: seat}
-		for _, t := range d.tokens() {
-			if t != works && !slices.Contains(dead, t) {
-				next.Spare = append(next.Spare, t)
-			}
-		}
-		if err := SaveDevice(next); err != nil {
-			return fmt.Errorf("saving the device record: %w", err)
-		}
+	if len(dead) == 0 {
 		return nil
-	})
+	}
+	d, err := LoadDevice(seat)
+	if err != nil || !slices.Contains(d.tokens(), works) {
+		return nil
+	}
+	next := Device{Server: works.Server, Token: works.Token, SeatID: seat}
+	for _, t := range d.tokens() {
+		if t != works && !slices.Contains(dead, t) {
+			next.Spare = append(next.Spare, t)
+		}
+	}
+	return saveDevice(next)
 }
+
+// saveDevice is SaveDevice; tests make it fail.
+var saveDevice = SaveDevice
 
 // installRefreshed installs the license a refresh of ref fetched, and removes
 // the seat's older ones that it supersedes: those that end no later and grant
