@@ -78,7 +78,7 @@ it finds and the same audit measures the page again.
 |------|----------------|--------|
 | [Draw the plan. Get the page.](./wireframe-board.md) | A landing page that does not exist yet, laid out on the full-screen design board from a template, checked as a phone, a tablet and a desktop, then sent to Claude, which builds the same layout at all three widths | 1:11 |
 | [Design it where it lives.](./board-on-page.md) | An empty Dashboard.tsx in a running React app becomes a live, empty page; agnt's design tools open on that page at its real width, and Claude fills in the same file with the app's own components, each block where the board had it | 1:10 |
-| [Design it with your AI, in the browser.](./hifi-design.md) | A ferry timetable on the design board: one crossing becomes a component, a card links to the seats page, the wireframe switches to a finished look, and Claude restyles the open board when you ask | 1:02 |
+| [Design it with your AI, in the browser.](./hifi-design.md) | A ferry timetable on the design board: one crossing becomes a component, a card links to the seats page, the wireframe switches to a finished look, and Claude restyles the open board when you ask | 1:06 |
 | [Every look a component can take](./component-states.md) | Kiln's component library, crawled with state rendering: the Button matrix of every variant and state, three findings from its CSS, and two fixes rechecked | 1:45 |
 | [Score: zero](./design-audit.md) | A purple launch page that jumps while it loads: the design audit goes F to A in two source passes, and a third takes the measured layout shift to zero | 1:04 |
 | [Say it. See it. Ship it.](./design-steer.md) | Two typed prompts steer a plain section to an editorial layout; the fit guard flags options that outgrow the slot; the shipped source matches the preview | 1:22 |
@@ -91,9 +91,9 @@ it finds and the same audit measures the page again.
 |------|----------------|--------|
 | [Draw it, don't describe it](./live-sketch.md) | Three circles scribbled on an empty Goals panel arrive as elements and come back as goal rings, measured against the sketch | 0:58 |
 | [Sketch it on your app. Get it built.](./sketch-build.md) | Three labelled boxes over a pricing TODO become pricing cards in the source, each measured Δ0px from its box | 0:56 |
-| [Don't write the ticket. Mark it up.](./sketch-markup.md) | Two numbered pins, a circle and an arrow drawn on a theatre's live page become four corrections in the source, each one measured | 1:06 |
+| [Don't write the ticket. Mark it up.](./sketch-markup.md) | Two numbered pins, a circle and an arrow drawn on a theatre's live page become four corrections in the source, each one measured | 1:14 |
 | [Not where you drew it? Send it back.](./sketch-revise.md) | A build from a sketch lands in the wrong place: agnt measures the miss, Edit sketch brings the drawing back, and the next build passes the same check | 1:07 |
-| [New page, new room, new button](./boards.md) | New page in this layout wireframes a checkout in the app's own header and footer; Make room opens a gap for reviews; a button is sketched into an open mega menu; Claude builds all three | 1:33 |
+| [New page, new room, new button](./boards.md) | New page in this layout wireframes a checkout in the app's own header and footer; Make room opens a gap for reviews; a button is sketched into an open mega menu; Claude builds all three | 1:42 |
 | [From the ticket to the release](./feature-flow.md) | A ticket answered by sketching on the running app; Claude builds it, a share link to the dev server goes on the ticket, the requester's feedback in the demo reaches Claude, and the ticket moves to Released | 2:22 |
 
 ## Sign-in and sharing
@@ -102,7 +102,7 @@ it finds and the same audit measures the page again.
 |------|----------------|--------|
 | [Your AI shows its work](./walkthrough-tour.md) | Your AI gives a five-step live tour of a new order page (timer, labelled click gesture, wait for checkout, replay), then shares it as a link and reads the viewer's feedback back | 1:06 |
 | [It broke on your phone.](./phone-tunnel.md) | agnt's tunnel puts the dev server on a public link and a phone-sized browser opens it; the phone's error reaches Claude labelled untrusted, Claude reproduces it at phone width on its own page, fixes it, the phone books through the same link, and the link is closed | 1:16 |
-| [Play every part. Stay in your flow.](./dev-oidc-personas.md) | A three-person approval flow on agnt's dev sign-in: you stay on the employee's page while persona handoffs approve as the manager and ship as IT | 1:16 |
+| [Play every part. Stay in your flow.](./dev-oidc-personas.md) | A three-person approval flow on agnt's dev sign-in: you stay on the employee's page while persona handoffs approve as the manager and ship as IT | 1:19 |
 | [Share the build with the people you choose](./cloudflare-access.md) | A staging build shared with Dana, a client outside your team, behind Cloudflare Access: she gets in, a stranger with the same link is stopped at the sign-in, a forged pass sent around Cloudflare is refused by agnt, and nobody outside the list reaches your AI | 1:16 |
 
 ## Testing

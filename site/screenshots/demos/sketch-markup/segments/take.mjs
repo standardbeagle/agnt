@@ -48,7 +48,7 @@ export default async function run(d) {
 
   // 1. agnt's panel → Sketch.
   await d.push('.intro', {scale: 1.04, ms: 3000, pad: 60});
-  await d.sleep(2000);
+  await d.sleep(2600);
   await d.unfocus({ms: 300});
   const vo2 = sayOver(d, 'n2');
   await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});

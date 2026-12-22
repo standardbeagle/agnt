@@ -18,7 +18,7 @@ touches. Your coding assistant then knows exactly what to change.
   poster="/img/sketch-markup-poster.webp"
   label="Demo: on a small theatre's season page, a red pin marks a typo in the title, a second pin a wrong price, a green ellipse circles a faint Book tickets button and a blue arrow moves a notice under the title. Claude reads the four marks, edits the page, and the title, price, button and notice are all corrected." />
 
-*Narrated, 1:06. The Alder Playhouse is an invented theatre, written for this video.*
+*Narrated, 1:14. The Alder Playhouse is an invented theatre, written for this video.*
 
 **At a glance**
 

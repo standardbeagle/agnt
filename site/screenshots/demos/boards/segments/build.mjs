@@ -95,16 +95,21 @@ const box = async (d, r, ms = 450) => { await inPageDrag(d, line({x: r.x, y: r.y
 // is that box's label.
 const write = async (d, x, y, text) => {
   const z = d.uiZoom;
-  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90, sfx: false});
+  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90});
   await d.page.keyboard.type(text, {delay: 18});
   await d.page.keyboard.press('Enter');
+  d.sfx('tick');
   await d.sleep(110);
 };
 const tool = (d, id) => d.click('#__devtool-tool-' + id, {ms: 300, after: 60});
-const attach = async (d) => {
+// Saving the sketch takes a few seconds, so the next line can start
+// with the click (next) instead of after a silent, still wait.
+const attach = async (d, next) => {
+  const vo = next ? sayOver(d, next) : null;
   await d.click('#__devtool-sketch-done', {ms: 420, after: 400});
   d.sfx('pop');
   await d.cf().waitForFunction(() => !window.__devtool_sketch.state.isActive, undefined, {timeout: 5000});
+  return {vo};
 };
 // The panel is position: fixed (offsetParent is always null): ask the
 // indicator, and give its enter transition a moment.
@@ -203,10 +208,9 @@ export default async function run(d) {
   await write(d, sum.x + 24, sum.y + 34, SUM);
   await write(d, buy.x + 40, buy.y + 18, BUY);
   await vo4b;
-  await attach(d);
+  const {vo: vo5} = await attach(d, 'n5');
 
   // 4. Make room on the launch page, above the features.
-  const vo5 = sayOver(d, 'n5');
   const fTop = await cf.evaluate(() => Math.round(document.querySelector('#features').getBoundingClientRect().top + scrollY));
   await scrollPage(d, fTop - 130);
   await openSketch(d);
@@ -235,11 +239,10 @@ export default async function run(d) {
   const vo6b = sayOver(d, 'n6b');
   await tool(d, 'text');
   for (const [i, c] of cards.entries()) await write(d, c.x + 22, c.y + 34, QUOTES[i]);
-  await attach(d);   // under n6b's voice, so no still gap before n7
   await vo6b;
+  const {vo: vo7} = await attach(d, 'n7');
 
   // 6. The Shop menu, open, and its missing button.
-  const vo7 = sayOver(d, 'n7');
   if (await panelOpen(d)) { await indicator(d); if (await panelOpen(d)) await inChrome(d, () => window.__devtool.indicator.togglePanel(false)); }
   await scrollPage(d, 0);
   await d.click('.mega-toggle', {ms: 520, after: 450});

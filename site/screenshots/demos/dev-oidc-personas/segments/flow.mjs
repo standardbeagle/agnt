@@ -100,8 +100,8 @@ export default async function run(d) {
   // The cold open's line (n0) is still being said as this shot starts:
   // drift first, then the rest of the context.
   await d.hideCursor();
-  const drift = d.push('#steps', {scale: 1.08, ms: 6000, pad: 60});
-  await d.sleep(1400);
+  const drift = d.push('#steps', {scale: 1.08, ms: 9000, pad: 60});
+  await d.sleep(4100);
   const vo0b = sayOver(d, 'n0b');
   await drift;
   await vo0b;

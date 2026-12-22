@@ -19,7 +19,7 @@ while you stay in yours.
   captions="/video/dev-oidc-personas.vtt"
   label="Demo: an equipment request app where Riley asks, Morgan approves and Sam ships. The developer, signed in as Riley, asks Claude for the other people's steps; Claude writes two handoff files; agnt's persona chip lists them under Other people; pressing Approve signs Morgan in through the app's login and approves, and Riley's page updates live with the draft note intact; Claude ships as Sam the same way; both runs are in agnt's proxy log." />
 
-*Narrated · 1:16. Recorded against a small demo app on loopback that signs in
+*Narrated · 1:19. Recorded against a small demo app on loopback that signs in
 through agnt's real dev issuer. The handoffs run through the app's real login
 and API.*
 
