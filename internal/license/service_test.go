@@ -312,3 +312,24 @@ func TestLoadDevice_RefusesARecordWithoutASeat(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A refused reply only claims its seat: a working record of it stays.
+func TestRedeem_ARefusedReplyLeavesAWorkingRecord(t *testing.T) {
+	serviceFixture(t)
+	strangerPriv, _ := keypair(t)
+	n := time.Now().UTC()
+	untrusted, _ := Mint(strangerPriv, &Payload{Email: "x@example.com", IssuedAt: n, Expiry: n.Add(time.Hour), SeatID: "seat_1"})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"license": untrusted, "device_token": "other"})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: srv.URL, Token: "works", SeatID: "seat_1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "c"); err == nil {
+		t.Fatal("accepted")
+	}
+	if d, err := LoadDevice("seat_1"); err != nil || d.Token != "works" {
+		t.Fatalf("%+v, %v", d, err)
+	}
+}

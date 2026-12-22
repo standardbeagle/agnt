@@ -79,6 +79,11 @@ func TestClockBehind(t *testing.T) {
 	if _, err := m.Check(CapWholeSite); err != nil {
 		t.Fatalf("the clock is right again: %v", err)
 	}
+	pinNow(t, behind)
+	if _, err := m.Check(CapWholeSite); err == nil {
+		t.Fatal("a running agnt did not notice the clock going wrong")
+	}
+	pinNow(t, right)
 	if got, err := Load(); err != nil || got != seat {
 		t.Fatalf("the installed license changed: %v", err)
 	}

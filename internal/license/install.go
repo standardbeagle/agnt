@@ -28,6 +28,28 @@ type Saved struct {
 	// there is only a seat.
 	ID     string
 	Status Status // StateInvalid when the license does not verify here, StateMissing for a seat alone
+	// Err means the record is there and cannot be read. ID is then its file's
+	// name.
+	Err error
+}
+
+// locked runs f while no other agnt changes the licenses of this user. A
+// change reads, sets aside, writes and deletes; two at once could each delete
+// what the other relies on. f must not wait for the network.
+func locked(f func() error) error {
+	path := filepath.Join(filepath.Dir(statePath()), "license.lock")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := exclusive(lock); err != nil {
+		return fmt.Errorf("locking %s: %w", path, err)
+	}
+	return f()
 }
 
 // Outcome says what installing or refreshing a license did.
@@ -40,6 +62,10 @@ type Outcome struct {
 	// replaced, or the one that was kept. Nil when there was none, or when the
 	// replaced one does not verify on this version.
 	Other *Payload
+	// Kept says why the installed license was kept. Empty when InUse.
+	Kept string
+	// Lost lists what the replaced license granted and this one does not.
+	Lost []string
 	// SavedID names the license not in use, for `agnt license use`. Empty when
 	// nothing was set aside.
 	SavedID string
@@ -83,7 +109,7 @@ func List() ([]Saved, error) {
 	if err != nil {
 		return nil, err
 	}
-	devices, err := loadDevices()
+	devices, bad, err := loadDevices()
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +127,7 @@ func List() ([]Saved, error) {
 			out = append(out, Saved{ID: d.SeatID, Status: Status{State: StateMissing}})
 		}
 	}
-	return out, nil
+	return append(out, bad...), nil
 }
 
 // savedLicenses returns the licenses set aside, newest first.
@@ -127,7 +153,9 @@ func savedLicenses() ([]Saved, error) {
 		}
 		blob, err := readSaved(id)
 		if err != nil {
-			return nil, err
+			// One bad file must not hide the others, or stop a refresh.
+			found = append(found, dated{Saved: Saved{ID: e.Name(), Status: Status{State: StateInvalid}, Err: err}})
+			continue
 		}
 		if blob == inUse {
 			continue // an install that stopped before its last step
@@ -151,29 +179,35 @@ func savedLicenses() ([]Saved, error) {
 	return out, nil
 }
 
-// Deactivate removes the license in use, and the device record of its seat.
-// all removes everything that was set aside too. What the machine knows of
-// revoked keys (revocations.json) stays.
+// Deactivate removes the license in use, and the device record of its seat
+// unless another license of that seat stays saved. all removes everything that
+// was set aside too. What the machine knows of revoked keys (revocations.json)
+// stays.
 func Deactivate(all bool) error {
-	var seat string
-	if blob, err := Load(); err == nil {
-		if p, _, err := openLicense(blob); err == nil { // also when it is withdrawn
-			seat = p.SeatID
+	return locked(func() error {
+		var seat string
+		if blob, err := Load(); err == nil {
+			if p, _, err := openLicense(blob); err == nil { // also when it is withdrawn
+				seat = p.SeatID
+			}
 		}
-	}
-	if err := Remove(); err != nil {
-		return err
-	}
-	if all {
-		if err := os.RemoveAll(savedDir()); err != nil {
+		if err := Remove(); err != nil {
 			return err
 		}
-		return removeFile(devicePath())
-	}
-	if seat == "" {
-		return nil
-	}
-	return removeDevice(seat)
+		if all {
+			if err := os.RemoveAll(savedDir()); err != nil {
+				return err
+			}
+			return removeFile(devicePath())
+		}
+		if seat == "" {
+			return nil
+		}
+		if others, err := savedOfSeat(seat); err != nil || len(others) > 0 {
+			return err
+		}
+		return removeDevice(seat)
+	})
 }
 
 // readInstalled reads the license in use; payload is nil when there is none or
@@ -197,31 +231,41 @@ func readInstalledWith(known revocations) (blob string, payload *Payload, err er
 	return blob, payload, nil
 }
 
-// keepInstalled reports whether the license in use is better than the one
-// about to replace it: it still serves, and it serves longer or grants
-// something the new one does not. A license in its grace period has run out,
-// so any license within its term replaces it. Otherwise a trial never replaces
-// a license that was paid for.
-func keepInstalled(cur, next Status) bool {
+// keepInstalled says why the license in use is better than the one about to
+// replace it, or "" when it is not. The one in use must still serve. A license
+// that was paid for always wins over a trial, in either direction. Otherwise a
+// license in its grace period has run out and gives way to any within its term,
+// and the better one is the one that serves longer or grants more.
+func keepInstalled(cur, next Status) string {
 	switch {
 	case !cur.State.serving():
-		return false
+		return ""
 	case !next.State.serving():
-		return true
-	case cur.State == StateGrace && next.State == StateValid:
-		return false
+		return "the new license has already ended"
 	case next.Payload.Trial() && !cur.Payload.Trial():
-		return true
+		return "the new license is a free trial"
+	case cur.Payload.Trial() && !next.Payload.Trial():
+		return ""
+	case cur.State == StateGrace && next.State == StateValid:
+		return ""
+	case cur.Payload.ServesUntil().After(next.Payload.ServesUntil()):
+		return "it works longer"
 	}
-	if cur.Payload.ServesUntil().After(next.Payload.ServesUntil()) {
-		return true
+	if lost := lacks(next.Payload, cur.Payload); len(lost) > 0 {
+		return "it includes " + strings.Join(lost, ", ") + ", which the new one does not"
 	}
-	for _, c := range cur.Payload.Capabilities {
-		if !next.Payload.Grants(Capability(c)) {
-			return true
+	return ""
+}
+
+// lacks lists what have grants and p does not.
+func lacks(p, have *Payload) []string {
+	var out []string
+	for _, c := range have.Capabilities {
+		if !p.Grants(Capability(c)) {
+			out = append(out, c)
 		}
 	}
-	return false
+	return out
 }
 
 // installMode is what the caller asked for.
@@ -233,8 +277,8 @@ const (
 	// replaceAny uses the new license whatever is in use: the user's choice.
 	replaceAny
 	// refreshSeat is keepBetter, except for the seat in use: there the
-	// server's answer supersedes the installed license, also when the team's
-	// plan now grants less, unless it ends sooner.
+	// server's answer is used also when the team's plan now grants less,
+	// unless it ends sooner.
 	refreshSeat
 )
 
@@ -245,7 +289,15 @@ func Activate(blob string, replace bool) (*Outcome, error) {
 	if replace {
 		mode = replaceAny
 	}
-	return install(blob, mode)
+	return lockedInstall(blob, mode)
+}
+
+func lockedInstall(blob string, mode installMode) (out *Outcome, err error) {
+	err = locked(func() error {
+		out, err = install(blob, mode)
+		return err
+	})
+	return out, err
 }
 
 // Use puts a license that was set aside in use, whatever is in use now. The
@@ -255,12 +307,12 @@ func Use(id string) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	return install(blob, replaceAny)
+	return lockedInstall(blob, replaceAny)
 }
 
 // install decides between the license in use and a new one, and writes the
 // result. What is about to be replaced is set aside first, so a crash at any
-// point leaves it on disk.
+// point leaves it on disk. The caller holds the lock (locked).
 func install(blob string, mode installMode) (*Outcome, error) {
 	blob = strings.TrimSpace(blob)
 	known := loadRevocations()
@@ -281,13 +333,16 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		}
 		return &Outcome{Payload: next, InUse: true}, nil
 	}
-	supersedes := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
-	if supersedes && next.ServesUntil().Before(cur.ServesUntil()) {
+	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
+	if refreshed && next.ServesUntil().Before(cur.ServesUntil()) {
 		return nil, endsSooner(next, cur)
 	}
 	at := now()
 	out := &Outcome{Payload: next, Other: cur}
-	if mode != replaceAny && !supersedes && cur != nil && keepInstalled(Evaluate(cur, at), Evaluate(next, at)) {
+	if mode != replaceAny && !refreshed && cur != nil {
+		out.Kept = keepInstalled(Evaluate(cur, at), Evaluate(next, at))
+	}
+	if out.Kept != "" {
 		if out.SavedID, err = setAside(blob); err != nil {
 			return nil, fmt.Errorf("saving the new license: %w", err)
 		}
@@ -297,11 +352,15 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		return out, nil
 	}
 	out.InUse = true
+	if cur != nil {
+		out.Lost = lacks(next, cur)
+	}
 	switch {
 	case curBlob == "":
-	case supersedes:
+	case refreshed && len(out.Lost) == 0:
+		// The seat's newer license supersedes this one entirely. A copy an
+		// interrupted install left goes too.
 		out.Other = nil
-		// A copy an interrupted install left would bring the old plan back.
 		if err := removeFile(savedPath(shortHash(curBlob))); err != nil {
 			return nil, fmt.Errorf("removing the seat's older license: %w", err)
 		}

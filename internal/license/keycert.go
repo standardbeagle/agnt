@@ -54,9 +54,21 @@ var (
 func verifyKeyCert(text string) (TrustedKey, error) {
 	var k TrustedKey
 	raw, err := openStatement(text, keyCertPrefix, maxKeyCert)
+	if errors.Is(err, ErrUnknownKey) {
+		err = errors.Join(ErrNewerFormat, err) // a root this version lacks
+	}
 	if err != nil {
 		return k, fmt.Errorf("key certificate: %w", err)
 	}
+	if k, err = readKeyCert(raw); err != nil {
+		// The root signed it, so it is newer than this version.
+		return k, errors.Join(ErrNewerFormat, err)
+	}
+	return k, nil
+}
+
+func readKeyCert(raw []byte) (TrustedKey, error) {
+	var k TrustedKey
 	var c keyCert
 	if err := strictJSON(raw, &c, "v", "serial", "name", "pub", "not_after", "max_days"); err != nil {
 		return k, fmt.Errorf("key certificate: %w", err)

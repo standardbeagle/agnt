@@ -38,7 +38,7 @@ var now = time.Now
 // process: a cache loaded once kept answering "no license installed. Run
 // `agnt activate`" after the user had done exactly that, and kept serving a
 // deactivated or expired license until the server restarted. Each read now
-// compares the stamp (two stats) with the one it loaded, reloads on a
+// compares the stamp (three stats) with the one it loaded, reloads on a
 // difference, and re-evaluates expiry against the clock.
 type Manager struct {
 	mu      sync.RWMutex
@@ -54,8 +54,8 @@ type Manager struct {
 }
 
 // diskStamp identifies one version of what a license is judged by: its file,
-// and what the machine knows of revoked keys.
-type diskStamp struct{ license, revocations fileStamp }
+// and what the machine and its saved licenses know of revoked keys.
+type diskStamp struct{ license, revocations, saved fileStamp }
 
 // fileStamp identifies one version of a file.
 type fileStamp struct {
@@ -65,7 +65,7 @@ type fileStamp struct {
 }
 
 func currentStamp() diskStamp {
-	return diskStamp{license: stampOf(statePath()), revocations: stampOf(revocationsPath())}
+	return diskStamp{license: stampOf(statePath()), revocations: stampOf(revocationsPath()), saved: stampOf(savedDir())}
 }
 
 func stampOf(path string) fileStamp {
@@ -155,7 +155,8 @@ func (m *Manager) ensureCurrent() {
 	m.mu.RLock()
 	loaded, pinned, stamp := m.loaded, m.pinned, m.stamp
 	var clock *ClockError
-	behind := errors.As(m.status.Problem, &clock) // may be set right at any time
+	// The clock may be set right, or wrong, at any time.
+	behind := errors.As(m.status.Problem, &clock) || m.status.Payload.fromFuture()
 	m.mu.RUnlock()
 	if pinned {
 		return
@@ -200,9 +201,14 @@ type GateError struct {
 	Payload *Payload
 	// Problem is why an invalid license does not verify.
 	Problem error
+	// Saved names a license set aside on this machine that does grant the
+	// capability now, as a sentence with a leading space; empty when none does.
+	Saved string
 }
 
-func (e *GateError) Error() string {
+func (e *GateError) Error() string { return e.reason() + e.Saved }
+
+func (e *GateError) reason() string {
 	pro := fmt.Sprintf("%q is a Pro feature — ", e.Capability)
 	p := e.Payload
 	if p == nil {
@@ -256,7 +262,11 @@ func (m *Manager) Check(cap Capability) (warning string, err error) {
 	}
 	s := m.Status()
 	if !s.State.serving() || s.Payload == nil || !s.Payload.Grants(cap) {
-		return "", &GateError{Capability: cap, State: s.State, Payload: s.Payload, Problem: s.Problem}
+		gate := &GateError{Capability: cap, State: s.State, Payload: s.Payload, Problem: s.Problem}
+		if !m.pinned {
+			gate.Saved = savedGranting(cap)
+		}
+		return "", gate
 	}
 	if s.State == StateGrace {
 		what := "license"
@@ -283,4 +293,25 @@ func (m *Manager) endsSoon(s Status) string {
 	}
 	m.early = at
 	return text
+}
+
+// savedGranting names the saved license that grants cap for the longest time.
+func savedGranting(cap Capability) string {
+	saved, err := savedLicenses()
+	if err != nil {
+		return "" // the refusal stands on its own
+	}
+	var best *Saved
+	for i, s := range saved {
+		if s.Status.State.serving() && s.Status.Payload.Grants(cap) &&
+			(best == nil || s.Status.Payload.ServesUntil().After(best.Status.Payload.ServesUntil())) {
+			best = &saved[i]
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	p := best.Status.Payload
+	return fmt.Sprintf(" A license saved on this machine works (%s, until %s): `agnt license use %s` switches to it.",
+		p.Plan, p.ServesUntil().UTC().Format(time.DateOnly), best.ID)
 }

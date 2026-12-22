@@ -36,7 +36,7 @@ func Explain(err error) string {
 	case errors.As(err, &revoked):
 		return revoked.Error()
 	case errors.Is(err, ErrNewerFormat):
-		return "it was signed in a way this version of agnt does not know. Upgrade agnt and try again"
+		return "it was signed in a way this version of agnt does not know. Upgrade agnt and try again; if agnt is up to date, the text was damaged in copying"
 	case errors.Is(err, ErrUnknownKey):
 		return "it was damaged in copying, or signed with a key this version of agnt does not accept. Copy it again in one piece; if that does not help, upgrade agnt, or ask whoever gave you the license for a new one"
 	}
@@ -90,13 +90,15 @@ func Renew(p *Payload) string {
 	return "If your team renewed, ask your team's admin for a new license file from the team page, and run `agnt activate <file>`."
 }
 
-// refreshable reports whether this machine can fetch the seat's next license.
+// refreshable reports whether this machine has the seat's device record, and so
+// can fetch its next license. One that cannot be read counts: refresh then says
+// what is wrong with it.
 func refreshable(seat string) bool {
 	if seat == "" {
 		return false
 	}
 	_, err := LoadDevice(seat)
-	return err == nil
+	return !errors.Is(err, ErrNoDevice)
 }
 
 // How long before its end a license says so while everything still works.

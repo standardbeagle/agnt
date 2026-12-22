@@ -170,7 +170,7 @@ func signer(lic *lk.License) (TrustedKey, error) {
 	}
 	k, err := verifyKeyCert(claimed.KeyCert)
 	if err != nil {
-		return TrustedKey{}, errors.Join(ErrNewerFormat, err)
+		return TrustedKey{}, err
 	}
 	if ok, err := lic.Verify(k.Pub); err != nil || !ok {
 		return TrustedKey{}, errors.New("the signature is not from the key its certificate names")
@@ -196,6 +196,12 @@ func checkBounds(k TrustedKey, p *Payload) error {
 		return fmt.Errorf("license from key %s runs longer than %d days", k.Name, int(k.MaxTerm.Hours()/24))
 	}
 	return nil
+}
+
+// fromFuture reports whether a license with a certificate was issued more than
+// a day after now. A hand-issued one is not held to that.
+func (p *Payload) fromFuture() bool {
+	return p != nil && p.KeyCert != "" && p.IssuedAt.After(now().Add(maxIssuedAhead))
 }
 
 // maxIssuedAhead tolerates clock skew between the service and this machine.
