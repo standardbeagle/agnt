@@ -46,18 +46,15 @@ func TestDevKeyPairMatches(t *testing.T) {
 	}
 }
 
-// The dev key must never be the root key or an online key, or a release
-// build would trust what the repo publishes.
+// The dev key must never be a root key, or a release build would trust what the
+// repo publishes.
 func TestDevKeyIsNotAShippedKey(t *testing.T) {
 	b, err := os.ReadFile("dev_pubkey.b32")
 	if err != nil {
 		t.Fatal(err)
 	}
 	dev := strings.TrimSpace(string(b))
-	if dev == strings.TrimSpace(embeddedPubKeyB32) {
-		t.Fatal("dev_pubkey.b32 is the root public key")
-	}
-	if strings.Contains(embeddedOnlineKeys, dev) {
-		t.Fatal("dev_pubkey.b32 is listed in online_keys.txt")
+	if strings.Contains(embeddedPubKeyB32, dev) {
+		t.Fatal("dev_pubkey.b32 is a root public key")
 	}
 }

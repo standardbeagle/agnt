@@ -2,6 +2,7 @@ package license
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,87 +10,82 @@ import (
 	"github.com/hyperboloide/lk"
 )
 
-// embeddedPubKeyB32 is the base32-encoded ECDSA public key shipped in the
-// binary. The matching private key is the signing key and never ships — see
-// docs/design/2026-06-08-self-hosted-licensing-design.md.
+// embeddedPubKeyB32 holds the root public keys shipped in the binary, one per
+// line. The matching private keys sign offline and never ship.
 //
 //go:embed pubkey.b32
 var embeddedPubKeyB32 string
 
-// MaxOnlineTerm caps how long a license signed by an online key may run,
-// from issued_at to expiry. The root key is not capped.
-const MaxOnlineTerm = 400 * 24 * time.Hour
+// rootKeyName names a root key whose line gives it no name.
+const rootKeyName = "root"
+
+// maxCertDays is the longest term a key certificate may allow a license, from
+// issued_at to expiry.
+const maxCertDays = 400
 
 // TrustedKey is one public key the binary accepts licenses from.
 //
-// The root key (pubkey.b32) signs by hand, offline, and is uncapped. Each
-// online key (online_keys.txt) belongs to the license service, which keeps
-// its private half on a public server; a license it signs must expire by the
-// key's NotAfter and run at most MaxOnlineTerm. A stolen online key can
-// therefore mint nothing that outlives its NotAfter, even on a binary that is
-// never upgraded. See docs/design/2026-12-09-license-service.md §3.
+// A root key (pubkey.b32) signs by hand, offline, and is not bounded. The
+// license service signs with a key that a root key certified (keycert.go):
+// such a license must expire by the certificate's not_after and run at most its
+// max_days, so a stolen service key mints nothing that outlives its
+// certificate, even on a binary that is never upgraded.
 type TrustedKey struct {
 	Name     string
 	Pub      *lk.PublicKey
-	NotAfter time.Time // zero for the root key: uncapped
-	// NoTermCap lifts MaxOnlineTerm: licenses may run to NotAfter. Only the
-	// dev key sets it (devkey_on.go), and only dev builds trust that key.
-	NoTermCap bool
+	NotAfter time.Time     // zero for a root key: not bounded
+	MaxTerm  time.Duration // zero: a license may run to NotAfter (the dev key)
+	Serial   string        // the certificate's serial; empty without one
 }
 
-// capped reports whether licenses from this key are bounded (online keys).
-func (k TrustedKey) capped() bool { return !k.NotAfter.IsZero() }
+// root reports whether the key is a root key: it may certify others, and its
+// own licenses are not bounded.
+func (k TrustedKey) root() bool { return k.NotAfter.IsZero() }
 
-//go:embed online_keys.txt
-var embeddedOnlineKeys string
-
-// trustedKeys are tried in order. Defaults to root + online keys, plus the
-// dev key in dev builds (devkey_on.go); tests swap
-// them via SetVerifyKeyForTest / SetTrustedKeysForTest.
+// trustedKeys are the root keys, plus the dev key in dev builds
+// (devkey_on.go); tests swap them via SetVerifyKeyForTest /
+// SetTrustedKeysForTest.
 var trustedKeys []TrustedKey
 
 func init() {
-	k, err := lk.PublicKeyFromB32String(strings.TrimSpace(embeddedPubKeyB32))
+	roots, err := parseRootKeys(embeddedPubKeyB32)
 	if err != nil {
 		// A malformed embedded key is a build-time mistake, not a runtime
 		// condition — fail loud so it is caught before shipping.
-		panic(fmt.Sprintf("license: embedded public key is invalid: %v", err))
+		panic(fmt.Sprintf("license: pubkey.b32 is invalid: %v", err))
 	}
-	online, err := parseOnlineKeys(embeddedOnlineKeys)
-	if err != nil {
-		panic(fmt.Sprintf("license: online_keys.txt is invalid: %v", err))
-	}
-	trustedKeys = append(append([]TrustedKey{{Name: "root", Pub: k}}, online...), devTrustedKeys()...)
+	trustedKeys = append(roots, devTrustedKeys()...)
 }
 
-// parseOnlineKeys reads online_keys.txt: one "name not-after base32-pubkey"
-// per line, not-after as YYYY-MM-DD (end of that day, UTC). Blank lines and
-// lines starting with # are ignored.
-func parseOnlineKeys(text string) ([]TrustedKey, error) {
+// parseRootKeys reads pubkey.b32: one "[name] base32-pubkey" per line. Blank
+// lines and lines starting with # are ignored.
+func parseRootKeys(text string) ([]TrustedKey, error) {
 	var keys []TrustedKey
-	seen := map[string]bool{"root": true, DevKeyName: true}
+	names, pubs := map[string]bool{DevKeyName: true}, map[string]bool{}
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		f := strings.Fields(line)
-		if len(f) != 3 {
-			return nil, fmt.Errorf("line %d: want \"name not-after pubkey\"", i+1)
+		if len(f) == 1 {
+			f = []string{rootKeyName, f[0]}
 		}
-		if seen[f[0]] {
-			return nil, fmt.Errorf("line %d: duplicate key name %q", i+1, f[0])
+		if len(f) != 2 || !keyNamePattern.MatchString(f[0]) {
+			return nil, fmt.Errorf("line %d: want \"[name] pubkey\"", i+1)
 		}
-		seen[f[0]] = true
-		day, err := time.Parse("2006-01-02", f[1])
-		if err != nil {
-			return nil, fmt.Errorf("line %d: not-after: %w", i+1, err)
-		}
-		pub, err := lk.PublicKeyFromB32String(f[2])
+		pub, err := lk.PublicKeyFromB32String(f[1])
 		if err != nil {
 			return nil, fmt.Errorf("line %d: public key: %w", i+1, err)
 		}
-		keys = append(keys, TrustedKey{Name: f[0], Pub: pub, NotAfter: day.Add(24*time.Hour - time.Nanosecond)})
+		if names[f[0]] || pubs[pub.ToB32String()] {
+			return nil, fmt.Errorf("line %d: key %q is a duplicate; give each root its own name and line", i+1, f[0])
+		}
+		names[f[0]], pubs[pub.ToB32String()] = true, true
+		keys = append(keys, TrustedKey{Name: f[0], Pub: pub})
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("no root key")
 	}
 	return keys, nil
 }

@@ -35,12 +35,12 @@ func TestDevBuildDevLicenseRunsToKeyLimit(t *testing.T) {
 	}
 }
 
-// The term cap still holds for every other capped key.
-func TestOnlineKeyTermCapUnchanged(t *testing.T) {
-	k := TrustedKey{Name: "online-x", NotAfter: time.Now().Add(1000 * 24 * time.Hour)}
+// The term cap still holds for a certified key.
+func TestCertifiedKeyTermCapUnchanged(t *testing.T) {
+	k := TrustedKey{Name: "online-x", NotAfter: time.Now().Add(1000 * 24 * time.Hour), MaxTerm: maxCertDays * 24 * time.Hour}
 	at := time.Now()
 	p := &Payload{IssuedAt: at, Expiry: at.Add(401 * 24 * time.Hour)}
-	if err := checkOnlineCap(k, p); err == nil {
-		t.Fatal("a 401-day license from an online key passed the cap")
+	if err := checkBounds(k, p); err == nil {
+		t.Fatal("a 401-day license from a certified key passed the cap")
 	}
 }

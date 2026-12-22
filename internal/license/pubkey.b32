@@ -1,1 +1,8 @@
+# Root public keys: a license verifies when one of these signed it, or signed
+# the certificate of the key that did (keycert.go).
+#
+# One key per line, in lk's base32 form, with an optional name before it when
+# there are several. Several are accepted at once. A new root is a new line; a
+# root is retired by leaving its line in, because removing the line stops every
+# license it signed.
 ASJUTVINRZL55CW3LXFXYWFVVWWVR7XBTG2QSOX47BN7BCXT2CDLDEGUMN2KWQLSNEPMXMOEVQKFA5L56E3F6LCYTDV2QUNG4AUJZC7Q6FCSR4MTJX5ZFRTORXTVKZW6YF4D2EEJC3VZEWQRSQGN4MXD6VUQ====
