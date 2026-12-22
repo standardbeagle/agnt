@@ -4,7 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/standardbeagle/agnt/internal/pathutil"
 )
@@ -39,7 +42,28 @@ func writeAtomic(path string, b []byte) error {
 		return err
 	}
 	pattern := strings.TrimSuffix(filepath.Base(path), ".lk") + "-*.tmp"
-	return pathutil.ReplaceFile(path, pattern, b, 0o600, pathutil.SyncFile)
+	for try := 0; ; try++ {
+		err := pathutil.ReplaceFile(path, pattern, b, 0o600, pathutil.SyncFile)
+		if err == nil || try == replaceTries || !(runtime.GOOS == "windows" && inUseElsewhere(err)) {
+			return err
+		}
+		time.Sleep(replaceWait)
+	}
+}
+
+// On Windows a file cannot be replaced while another process has it open. A
+// running agnt reads the license for a moment at a time, so half a second of
+// retries is enough.
+const (
+	replaceTries = 20
+	replaceWait  = 25 * time.Millisecond
+)
+
+// inUseElsewhere reports the two errors Windows gives for that: access denied,
+// and a sharing violation (32).
+func inUseElsewhere(err error) bool {
+	var code syscall.Errno
+	return errors.Is(err, os.ErrPermission) || errors.As(err, &code) && code == 32
 }
 
 // Load reads the stored license blob. ErrNoLicense if none is installed.

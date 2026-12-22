@@ -50,6 +50,9 @@ type RevokedError struct {
 func (e *RevokedError) Unwrap() error { return ErrKeyRevoked }
 
 func (e *RevokedError) Error() string {
+	if e.SeatID == "" {
+		return ErrKeyRevoked.Error() + ". Ask whoever gave you the license for a new one, and install it with `agnt activate <file>`"
+	}
 	if e.Refreshable {
 		return fmt.Sprintf("%s. Run `agnt license refresh %s` to get your new one", ErrKeyRevoked, e.SeatID)
 	}
