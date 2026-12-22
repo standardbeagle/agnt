@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -36,9 +37,9 @@ const (
 	maxServiceErrLen = 200
 )
 
-// Device is what redeem saves beside the license so refresh can ask for the
-// same seat again. The token is a bearer credential fixed for the device's
-// life; Server is the origin it may be sent to, and nothing else.
+// Device is what redeem saves so refresh can ask for the same seat again. The
+// token is a bearer credential fixed for the device's life; Server is the
+// origin it may be sent to, and nothing else.
 type Device struct {
 	Server string `json:"server"`
 	Token  string `json:"device_token"`
@@ -48,43 +49,88 @@ type Device struct {
 // ErrNoDevice means no redeem has happened on this machine.
 var ErrNoDevice = errors.New("license: this machine has not redeemed a seat; run `agnt license redeem <code>` from your claim link")
 
-// errDeviceDamaged means the device record is there and holds nothing usable.
-var errDeviceDamaged = errors.New("damaged; redeem again from your claim link")
-
+// devicePath is where versions up to 0.18 kept their one device record. It is
+// read, never written: a seat's own file takes precedence over it.
 func devicePath() string { return filepath.Join(filepath.Dir(statePath()), "license.device") }
 
-// SaveDevice writes the device record atomically at mode 600.
+func seatPath(seat string) string {
+	return filepath.Join(savedDir(), "seat-"+shortHash(seat)+".json")
+}
+
+// SaveDevice writes the seat's device record atomically at mode 600,
+// replacing an earlier one of the same seat.
 func SaveDevice(d Device) error {
 	b, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(devicePath(), b)
+	return writeAtomic(seatPath(d.SeatID), b)
 }
 
-// LoadDevice reads the device record, or ErrNoDevice.
-func LoadDevice() (Device, error) {
+func readDevice(path string) (Device, error) {
 	var d Device
-	b, err := os.ReadFile(devicePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return d, ErrNoDevice
-	}
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return d, err
 	}
 	if err := json.Unmarshal(b, &d); err != nil || d.Server == "" || d.Token == "" || d.SeatID == "" {
-		return Device{}, fmt.Errorf("license: %s is %w", devicePath(), errDeviceDamaged)
+		return Device{}, fmt.Errorf("license: %s is damaged; redeem again from your claim link", path)
 	}
 	return d, nil
 }
 
-// RemoveDevice deletes the device record. Absent is not an error.
-func RemoveDevice() error {
-	err := os.Remove(devicePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+// LoadDevice reads a seat's device record, or ErrNoDevice.
+func LoadDevice(seat string) (Device, error) {
+	d, err := readDevice(seatPath(seat))
+	if !errors.Is(err, os.ErrNotExist) {
+		return d, err
 	}
-	return err
+	d, err = readDevice(devicePath())
+	if errors.Is(err, os.ErrNotExist) || err == nil && d.SeatID != seat {
+		return Device{}, ErrNoDevice
+	}
+	return d, err
+}
+
+// loadDevices reads every device record, the newest first.
+func loadDevices() ([]Device, error) {
+	paths, err := filepath.Glob(filepath.Join(savedDir(), "seat-*.json"))
+	if err != nil {
+		return nil, err
+	}
+	at := map[string]time.Time{}
+	for _, p := range append(paths, devicePath()) {
+		if info, err := os.Stat(p); err == nil {
+			at[p] = info.ModTime()
+		}
+	}
+	sort.SliceStable(paths, func(i, j int) bool { return at[paths[i]].After(at[paths[j]]) })
+	var out []Device
+	seen := map[string]bool{}
+	for _, p := range append(paths, devicePath()) {
+		d, err := readDevice(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !seen[d.SeatID] {
+			seen[d.SeatID] = true
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+// removeDevice deletes a seat's device record.
+func removeDevice(seat string) error {
+	if d, err := readDevice(devicePath()); err == nil && d.SeatID == seat {
+		if err := removeFile(devicePath()); err != nil {
+			return err
+		}
+	}
+	return removeFile(seatPath(seat))
 }
 
 // ServerOrigin checks a license server address and returns its origin
@@ -152,7 +198,7 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	}
 	// The code works once. Find out now what would keep us from saving the
 	// answer, while the code is still good.
-	if _, err := readInstalled(); err != nil {
+	if _, _, err := readInstalled(); err != nil {
 		return nil, fmt.Errorf("the code was not used: %w", err)
 	}
 	if err := checkWritable(); err != nil {
@@ -169,73 +215,63 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	if err != nil {
 		return nil, err
 	}
-	out, err := install(reply.License, &Device{Server: origin, Token: reply.DeviceToken, SeatID: payload.SeatID}, keepBetter)
+	// The device record first: from here on `agnt license refresh` can fetch
+	// the license again, whatever happens to this one.
+	if err := SaveDevice(Device{Server: origin, Token: reply.DeviceToken, SeatID: payload.SeatID}); err != nil {
+		return nil, fmt.Errorf("saving the device record: %w. The code is used up: open your claim link again for a new one", err)
+	}
+	out, err := install(reply.License, keepBetter)
 	if err != nil {
-		return nil, fmt.Errorf("%w. The code is used up: open your claim link again for a new one", err)
+		return nil, fmt.Errorf("%w. The seat is saved: `agnt license refresh %s` fetches its license again", err, payload.SeatID)
 	}
 	return out, nil
 }
 
-// refreshRecord picks the seat to refresh: the one in use, then one set aside
-// (the newest first). savedID is empty for the record beside the installed
-// license.
-func refreshRecord(cur installed) (d Device, savedID string, err error) {
-	if cur.device != nil {
-		return *cur.device, "", nil
-	}
-	// A damaged record is reported rather than passed over for another seat's.
-	if _, err := LoadDevice(); !errors.Is(err, ErrNoDevice) {
-		return d, "", err
-	}
-	all, err := List()
-	if err != nil {
-		return d, "", err
-	}
-	var found *Saved
-	for i, s := range all {
-		if s.record.Device == nil {
-			continue
+// refreshDevice picks the seat to refresh. ref is a seat id or the id of a
+// saved license; empty means the seat in use, or else the one redeemed last.
+func refreshDevice(ref string) (Device, error) {
+	if ref != "" {
+		seat := ref
+		if blob, err := readSaved(ref); err == nil {
+			p, err := Validate(blob)
+			if err != nil {
+				return Device{}, err
+			}
+			seat = p.SeatID
+		} else if !errors.Is(err, ErrNoSaved) {
+			return Device{}, err
 		}
-		if found == nil || cur.payload != nil && s.SeatID == cur.payload.SeatID {
-			found = &all[i]
+		return LoadDevice(seat)
+	}
+	_, cur, err := readInstalled()
+	if err != nil {
+		return Device{}, err
+	}
+	if cur != nil && cur.SeatID != "" {
+		if d, err := LoadDevice(cur.SeatID); !errors.Is(err, ErrNoDevice) {
+			return d, err
 		}
 	}
-	if found == nil {
-		return d, "", ErrNoDevice
+	devices, err := loadDevices()
+	if err != nil {
+		return Device{}, err
 	}
-	return *found.record.Device, found.ID, nil
+	if len(devices) == 0 {
+		return Device{}, ErrNoDevice
+	}
+	return devices[0], nil
 }
 
-// Refresh asks the server this machine redeemed with for the seat's current
-// license and installs it. When a better license of another seat, or a
-// hand-issued one, is in use, that one is kept and the seat's license is
-// updated where it was set aside. The device token does not change, so a lost
-// reply is simply retried.
-func Refresh(ctx context.Context, client *http.Client) (*Outcome, error) {
-	cur, err := readInstalled()
+// Refresh asks the server a seat was redeemed with for its current license and
+// installs it (refreshDevice explains ref). When a better license of another
+// seat, or a hand-issued one, is in use, that one is kept and the seat's
+// license is updated where it was set aside. The device token does not change,
+// so a lost reply is simply retried.
+func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, error) {
+	d, err := refreshDevice(ref)
 	if err != nil {
 		return nil, err
 	}
-	d, savedID, err := refreshRecord(cur)
-	if err != nil {
-		return nil, err
-	}
-	return refresh(ctx, client, d, savedID)
-}
-
-// RefreshSaved is Refresh for one seat set aside on this machine.
-func RefreshSaved(ctx context.Context, client *http.Client, id string) (*Outcome, error) {
-	r, err := readSaved(id)
-	if err != nil {
-		return nil, err
-	}
-	if r.Device == nil {
-		return nil, errors.New("license: that license was not redeemed on this machine, so there is nothing to refresh it with")
-	}
-	return refresh(ctx, client, *r.Device, id)
-}
-
-func refresh(ctx context.Context, client *http.Client, d Device, savedID string) (*Outcome, error) {
 	origin, err := ServerOrigin(d.Server)
 	if err != nil {
 		return nil, fmt.Errorf("saved license server: %w", err)
@@ -250,17 +286,29 @@ func refresh(ctx context.Context, client *http.Client, d Device, savedID string)
 	}
 	// Never replace a seat's license with one that ends sooner; install checks
 	// the one in use.
-	if r, err := readSaved(savedID); err == nil && r.License != "" {
-		if have, err := Validate(r.License); err == nil && have.SeatID == payload.SeatID && payload.Expiry.Before(have.Expiry) {
-			return nil, endsSooner(payload, have)
-		}
-	}
-	out, err := install(reply.License, &d, refreshSeat)
+	older, err := savedOfSeat(d.SeatID)
 	if err != nil {
 		return nil, err
 	}
-	if err := dropSuperseded(payload, out.SavedID); err != nil {
-		return nil, fmt.Errorf("license refreshed, but removing the seat's old one failed: %w", err)
+	if ref != "" {
+		for _, s := range older {
+			if s.ID == ref && payload.Expiry.Before(s.Status.Payload.Expiry) {
+				return nil, endsSooner(payload, s.Status.Payload)
+			}
+		}
+	}
+	out, err := install(reply.License, refreshSeat)
+	if err != nil {
+		return nil, err
+	}
+	// The seat's older licenses are superseded.
+	for _, s := range older {
+		if s.ID == shortHash(strings.TrimSpace(reply.License)) || s.Status.Payload.Expiry.After(payload.Expiry) {
+			continue
+		}
+		if err := removeFile(savedPath(s.ID)); err != nil {
+			return nil, fmt.Errorf("license refreshed, but removing the seat's old one failed: %w", err)
+		}
 	}
 	return out, nil
 }

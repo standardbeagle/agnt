@@ -56,11 +56,11 @@ func TestRedeem_InstallsLicenseAndDevice(t *testing.T) {
 	if p.SeatID != "seat_1" {
 		t.Fatalf("seat %q", p.SeatID)
 	}
-	d, err := LoadDevice()
+	d, err := LoadDevice("seat_1")
 	if err != nil || d.Token != "tok1" || d.Server != srv.URL || d.SeatID != "seat_1" {
 		t.Fatalf("device %+v err %v", d, err)
 	}
-	if info, err := os.Stat(devicePath()); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(seatPath("seat_1")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("device file mode: %v %v", info, err)
 	}
 	if blob, err := Load(); err != nil || blob == "" {
@@ -90,7 +90,7 @@ func TestRedeem_RefusesWhatDoesNotVerifyAndSavesNothing(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want error naming %q, got %v", tc.want, err)
 			}
-			if _, err := LoadDevice(); err != ErrNoDevice {
+			if _, err := LoadDevice("seat_1"); err != ErrNoDevice {
 				t.Fatalf("device saved after a refused reply: %v", err)
 			}
 			if _, err := Load(); err != ErrNoLicense {
@@ -118,17 +118,17 @@ func TestRefresh_SendsTheSavedTokenToTheSavedOrigin(t *testing.T) {
 
 	// The env override is for redeem only: refresh must go to the saved origin.
 	t.Setenv(ServerEnv, "https://elsewhere.invalid")
-	if _, err := Refresh(context.Background(), srv.Client()); err != nil {
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
 	if gotAuth.Load() != "Bearer tok1" {
 		t.Fatalf("sent %v, want the saved token", gotAuth.Load())
 	}
-	if d, _ := LoadDevice(); d.Token != "tok1" {
+	if d, _ := LoadDevice("seat_1"); d.Token != "tok1" {
 		t.Fatalf("token changed: %+v", d)
 	}
 	// A lost reply is retried with the same token.
-	if _, err := Refresh(context.Background(), srv.Client()); err != nil {
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestRefresh_RefusesAnotherSeat(t *testing.T) {
 	}))
 	defer srv.Close()
 	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
-	_, err := Refresh(context.Background(), srv.Client())
+	_, err := Refresh(context.Background(), srv.Client(), "")
 	if err == nil || !strings.Contains(err.Error(), "not this machine's seat seat_1") {
 		t.Fatalf("want a wrong-seat refusal, got %v", err)
 	}
@@ -156,7 +156,7 @@ func TestRefresh_ShowsTheServersReasonCleaned(t *testing.T) {
 	}))
 	defer srv.Close()
 	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
-	_, err := Refresh(context.Background(), srv.Client())
+	_, err := Refresh(context.Background(), srv.Client(), "")
 	if err == nil || !strings.Contains(err.Error(), "subscription is canceled[2J (402)") {
 		t.Fatalf("got %v", err)
 	}
@@ -172,14 +172,14 @@ func TestRefresh_RefusesAnOversizedReply(t *testing.T) {
 	}))
 	defer srv.Close()
 	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
-	if _, err := Refresh(context.Background(), srv.Client()); err == nil || !strings.Contains(err.Error(), "too large") {
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestRefresh_NoDevice(t *testing.T) {
 	serviceFixture(t)
-	if _, err := Refresh(context.Background(), nil); err != ErrNoDevice {
+	if _, err := Refresh(context.Background(), nil, ""); err != ErrNoDevice {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -252,7 +252,7 @@ func TestRefresh_DoesNotFollowRedirects(t *testing.T) {
 	}))
 	defer srv.Close()
 	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
-	if _, err := Refresh(context.Background(), srv.Client()); err == nil {
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err == nil {
 		t.Fatal("want an error for a redirect")
 	}
 	if leaked.Load() {
@@ -281,7 +281,7 @@ func TestRefresh_KeepsALongerInstalledLicense(t *testing.T) {
 	}))
 	defer srv.Close()
 	_ = SaveDevice(Device{Server: srv.URL, Token: "tok1", SeatID: "seat_1"})
-	_, err := Refresh(context.Background(), srv.Client())
+	_, err := Refresh(context.Background(), srv.Client(), "")
 	if err == nil || !strings.Contains(err.Error(), "before the installed one") {
 		t.Fatalf("got %v", err)
 	}
@@ -306,7 +306,7 @@ func TestLoadDevice_RefusesARecordWithoutASeat(t *testing.T) {
 	if err := writeAtomic(devicePath(), []byte(`{"server":"https://x.example","device_token":"t"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadDevice(); err == nil || !strings.Contains(err.Error(), "damaged") {
+	if _, err := LoadDevice("seat_1"); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Fatalf("got %v", err)
 	}
 }

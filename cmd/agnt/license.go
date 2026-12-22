@@ -68,16 +68,8 @@ var licenseDeactivateCmd = &cobra.Command{
 Licenses saved beside it stay; --all removes them too.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := license.Remove(); err != nil {
+		if err := license.Deactivate(deactivateAll); err != nil {
 			return err
-		}
-		if err := license.RemoveDevice(); err != nil {
-			return err
-		}
-		if deactivateAll {
-			if err := license.RemoveSaved(); err != nil {
-				return err
-			}
 		}
 		fmt.Println("License removed.")
 		return printSaved()
@@ -136,17 +128,15 @@ var licenseRefreshCmd = &cobra.Command{
 Run it after your team's subscription renews. Pro features never contact the
 network on their own; this command is the only time a seat license is renewed.
 
-Without an id it refreshes the seat in use, or the one saved last; with the id
-of a saved license (` + "`agnt license status`" + ` lists them), that seat.`,
+Without an id it refreshes the seat in use, or the one redeemed last; with the
+id of a saved license or a seat (` + "`agnt license status`" + ` lists them), that one.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var out *license.Outcome
-		var err error
+		ref := ""
 		if len(args) == 1 {
-			out, err = license.RefreshSaved(context.Background(), nil, args[0])
-		} else {
-			out, err = license.Refresh(context.Background(), nil)
+			ref = args[0]
 		}
+		out, err := license.Refresh(context.Background(), nil, ref)
 		if err != nil {
 			return err
 		}
@@ -320,7 +310,7 @@ func printSaved() error {
 		case p != nil:
 			what = fmt.Sprintf("%s, %s, to %s, %s", p.Email, p.Plan, p.Expiry.Format(time.DateOnly), s.Status.State)
 		case s.Status.State == license.StateMissing:
-			what = fmt.Sprintf("seat %s, no license yet: `agnt license refresh %s` fetches it", s.SeatID, s.ID)
+			what = fmt.Sprintf("a redeemed seat without a license: `agnt license refresh %s` fetches it", s.ID)
 		}
 		fmt.Printf("  %s  %s\n", s.ID, what)
 	}
