@@ -183,7 +183,7 @@ func (s *designCrawlState) view(free bool) *designlib.CrawlProgress {
 		return nil
 	}
 	if s.free != free {
-		return &designlib.CrawlProgress{RunID: s.runID, Running: true, Phase: "running", Elapsed: s.elapsedLocked()}
+		return &designlib.CrawlProgress{RunID: s.runID, Running: true, Phase: "running"}
 	}
 	return &designlib.CrawlProgress{RunID: s.runID, Running: s.running, Kind: s.kind, Family: s.family, Name: s.name, Phase: s.phase,
 		PagesRead: s.visited, PagesTotal: s.pagesTotal, StatesDone: s.statesDone, StatesPlanned: s.statesPlanned,
