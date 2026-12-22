@@ -172,7 +172,6 @@ async function film(d) {
   // ── Release: the size joins the queue with the headline change; Attach.
   await d.page.mouse.up();
   d.mark('release');
-  const vo6 = sayOver(d, 'n6');
   const queued = await until('the resize in the Attach queue', () => cf.evaluate(() => {
     const ch = window.__devtool_style_editor.getChanges();
     const w = ch.find((c) => c.property === 'width' && c.resize), h = ch.find((c) => c.property === 'height' && c.resize);
@@ -182,12 +181,17 @@ async function film(d) {
   if (aiLog().some((e) => e.msg && /plan-photo|Geometry Edit/.test(e.msg))) throw new Error('the resize went to Claude on release; it should wait for Attach');
   const preview = await measure(d);
   if (preview.w !== W || preview.h !== H) throw new Error(`the preview is ${preview.w} × ${preview.h}, the readout said ${W} × ${H}`);
-  await sp(d, 500);
+  d.beat('queued');
+  const vo6 = sayOver(d, 'n6');
   await d.label('.plan-photo', `queued: ${W} × ${H}`, {tone: 'good', only: true});
   await sp(d, 500);
-  await d.click(attach, {ms: 600, after: 400});
+  // Two changes wait, so Attach lists them for review first; send from there.
+  await d.click(attach, {ms: 600, after: 700});
+  const review = await shadowText(d, '#__devtool-style-panel [role="dialog"][aria-label="Review changes"]');
+  if (!new RegExp(`width \\S+ → ${W}px`).test(review || '') || !new RegExp(`height \\S+ → ${H}px`).test(review || '')) throw new Error('the review should list the new size: ' + JSON.stringify(review));
+  await d.click(cf.locator('#__devtool-style-panel [data-review-send]'), {ms: 450, after: 400});
+  if (await cf.evaluate(() => window.__devtool_style_editor.getChanges().length)) throw new Error('the changes are still waiting after Attach');
   d.sfx('pop');
-  d.beat('queued');
   await vo6;
   await sp(d, 300);
 

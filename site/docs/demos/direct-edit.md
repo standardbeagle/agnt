@@ -20,7 +20,7 @@ assistant, which writes them into the source.
   poster="/img/direct-edit-poster.webp"
   label="Demo: on a tea shop page, Inspect selects the headline and agnt's style editor takes its font-weight from 800 to 400, live. The change is attached for later. Re-select picks the photo, and its corner handle is dragged while a live readout shows 416 × 272. On release the new size waits in the queue beside the headline change, and is attached. A note and both attached changes are sent from agnt's panel in one message. Claude's terminal shows the message, an edit to .plan-photo and one to .hero-title in styles.css, and a page reload. The reloaded photo measures 416 × 272 and the headline is font-weight 400, both from the source." />
 
-*Narrated, 1:22. The page is Kettle & Kiln, an invented tea shop built for the
+*Narrated, 1:28. The page is Kettle & Kiln, an invented tea shop built for the
 video ([`app/`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/direct-edit/app)).*
 
 **At a glance**
@@ -37,33 +37,34 @@ lighter headline and the larger photo, under the line *Dragged on the page.
 Saved in the source.* Then the video goes back to the start: the
 headline is too heavy for the brand, and the photo is too small for its card.
 
-**Pick the headline (0:09).** agnt is introduced in plain words. In agnt's
+**Pick the headline (0:11).** agnt is introduced in plain words. In agnt's
 panel, pick **Inspect**, and click the headline. agnt's style
 editor opens on the element's real styles.
 
-**Edit a style live (0:20).** The headline's `font-weight` goes from 800 to
+**Edit a style live (0:21).** The headline's `font-weight` goes from 800 to
 400 in the style editor. The page changes as you type.
 
-**Attach, re-select, resize (0:30).** **Attach Changes** keeps the weight
+**Attach, re-select, resize (0:28).** **Attach Changes** keeps the weight
 change for later. **Re-select** moves Inspect to the photo, and agnt draws
 resize handles around it. Dragging the bottom-right corner shows the size as
 you go, snapped to the page's own size tokens and a 4px grid: the readout
 settles on **416 × 272**, the stylesheet's `--media-lg` width.
 
-**Queued on release (0:43).** When you let go, nothing is sent yet: the new
+**Queued on release (0:45).** When you let go, nothing is sent yet: the new
 size waits in the same queue as the headline change, with the same undo.
-**Attach Changes** hands it over too.
+**Attach Changes** lists what is waiting, width and height with their old and
+new values, and **Attach** hands it over.
 
-**Send both (0:50).** Both changes are attached in agnt's panel. You add one
+**Send both (0:53).** Both changes are attached in agnt's panel. You add one
 line, *Make the lighter headline permanent.*, and send them in one message.
 
-**Into the source (1:00).** Claude's terminal shows the message as it
+**Into the source (1:04).** Claude's terminal shows the message as it
 arrived, the resize marked as one. For each element it finds it in `index.html`, writes the new
 values into its rule in `styles.css` (`.plan-photo` width 236px → 416px,
 height 148px → 272px; `.hero-title` font-weight 800 → 400), then reloads the
 page through `proxy exec`.
 
-**Measured (1:09).** The reloaded page is built from the source alone, with
+**Measured (1:13).** The reloaded page is built from the source alone, with
 no preview override left. The photo measures exactly the size you dragged,
 416 × 272, and the headline is font-weight 400.
 

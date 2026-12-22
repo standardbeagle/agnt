@@ -24,7 +24,7 @@ full-screen board: [Draw the plan. Get the page.](/demos/wireframe-board)
   poster="/img/board-on-page-poster.webp"
   label="Demo: a bike shop's staff site, a React app, gets a new file, src/pages/Dashboard.tsx, that renders nothing. The app shows a Dashboard item in its menu and an empty page inside its own layout. From agnt's Tools menu, Design on this page opens the board in that empty area at 1170 pixels wide. Three named tiles, a chart and a map, and a table are added, and the map is dragged in front of the chart. Send to AI writes the request, and Claude fills in Dashboard.tsx with the app's own Stat, StandMap, HourChart and BookingTable components. The built page has the same blocks in the same places." />
 
-*Narrated, 1:10. Tern Cycles is an invented bike hire shop, written for this video.*
+*Narrated, 1:21. Tern Cycles is an invented bike hire shop, written for this video.*
 
 **At a glance**
 

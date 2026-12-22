@@ -93,6 +93,7 @@ export default async function run(d) {
   if ((await pageState(d)).menu.includes('Dashboard')) throw new Error('the app already has a dashboard');
 
   // 1. The running app, then one new file beside its other pages.
+  await d.sleep(1300); // the opening line runs on over this shot
   const vo2 = sayOver(d, 'n2');
   await d.push('.body', {scale: 1.04, ms: 2200, pad: 20});
   await d.sleep(2600);
@@ -179,7 +180,7 @@ export default async function run(d) {
   // 5. Send to AI: the request says which page the plan belongs on.
   const vo7 = sayOver(d, 'n7');
   await bclick(d, dock(d, 'Send to AI'));
-  await boardToast(d, /build request is in the agnt panel/);
+  await boardToast(d, /Review the request in the agnt panel/);
   await d.sleep(1100);
   await send(d);
   await vo7;
