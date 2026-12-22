@@ -93,6 +93,24 @@ func verify(blob string, known revocations) (*Payload, TrustedKey, error) {
 // verifySigned checks everything but revocation: the signature, the
 // certificate, and the bounds of the key.
 func verifySigned(blob string) (*Payload, TrustedKey, error) {
+	p, k, err := openLicense(blob)
+	if err != nil {
+		return nil, TrustedKey{}, err
+	}
+	if err := p.checkGrace(); err != nil {
+		return nil, TrustedKey{}, err
+	}
+	if !k.root() {
+		if err := checkBounds(k, p); err != nil {
+			return nil, TrustedKey{}, err
+		}
+	}
+	return p, k, nil
+}
+
+// openLicense returns the payload of a license whose signature holds, and the
+// key that signed it.
+func openLicense(blob string) (*Payload, TrustedKey, error) {
 	var none TrustedKey
 	blob = strings.TrimSpace(blob)
 	if len(blob) > maxLicenseText {
@@ -112,14 +130,6 @@ func verifySigned(blob string) (*Payload, TrustedKey, error) {
 	p, err := unmarshalPayload(lic.Data)
 	if err != nil {
 		return nil, none, err
-	}
-	if err := p.checkGrace(); err != nil {
-		return nil, none, err
-	}
-	if !k.root() {
-		if err := checkBounds(k, p); err != nil {
-			return nil, none, err
-		}
 	}
 	return p, k, nil
 }

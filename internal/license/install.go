@@ -114,6 +114,7 @@ func savedLicenses() ([]Saved, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	known := loadRevocations()
 	type dated struct {
 		Saved
 		at time.Time
@@ -132,7 +133,7 @@ func savedLicenses() ([]Saved, error) {
 			continue // an install that stopped before its last step
 		}
 		s := dated{Saved: Saved{ID: id, Status: Status{State: StateInvalid}}}
-		if p, err := Validate(blob); err == nil {
+		if p, _, err := verify(blob, known); err == nil {
 			s.Status = Evaluate(p, now())
 		} else {
 			s.Status.Problem = err
@@ -156,7 +157,9 @@ func savedLicenses() ([]Saved, error) {
 func Deactivate(all bool) error {
 	var seat string
 	if blob, err := Load(); err == nil {
-		seat = claimedSeat(blob)
+		if p, _, err := openLicense(blob); err == nil { // also when it is withdrawn
+			seat = p.SeatID
+		}
 	}
 	if err := Remove(); err != nil {
 		return err

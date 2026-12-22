@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -202,22 +201,31 @@ type revocationFile struct {
 	Keep   []string `json:"keep"`
 }
 
-// loadRevocations reads what the machine remembers, on top of this release's
-// own. A file that is missing or damaged must never lock out someone who paid:
-// the licenses on this machine then bring their notices, and their lists
-// (keptHere), again.
+// loadRevocations gathers what this machine knows: this release's notice, the
+// remembered ones, and those the licenses here carry. The licenses are always
+// asked: revocations.json may be missing, damaged, or older than they are, and
+// none of that may lock out someone who paid.
 func loadRevocations() revocations {
 	r := revocations{notice: builtIn.notice, listed: map[string]bool{}}
-	f, n, err := readRevocations()
-	if err != nil {
-		eachLicenseHere(func(p *Payload, _ TrustedKey) {
-			n, _ := carried(p)
-			r.heed(n)
-		})
-		return r
+	if f, n, err := readRevocations(); err == nil {
+		r.heed(n)
+		r.add(f.Keep)
 	}
-	r.heed(n)
-	r.add(f.Keep)
+	type carrier struct {
+		serial string
+		keep   []string
+	}
+	var carriers []carrier
+	eachLicenseHere(func(p *Payload, k TrustedKey) {
+		n, keep := carried(p)
+		r.heed(n)
+		carriers = append(carriers, carrier{k.Serial, keep})
+	})
+	for _, c := range carriers {
+		if !r.notice.serials[c.serial] { // a withdrawn key vouches for nothing
+			r.add(c.keep)
+		}
+	}
 	return r
 }
 
@@ -298,25 +306,11 @@ func (r revocations) check(blob string, p *Payload, k TrustedKey) error {
 		return nil
 	}
 	h := licenseHash(blob)
-	if builtIn.keep[h] || r.listed[h] || r.keptHere(h) {
+	if builtIn.keep[h] || r.listed[h] {
 		return nil
 	}
 	_, err := LoadDevice(p.SeatID)
 	return &RevokedError{SeatID: p.SeatID, Refreshable: err == nil}
-}
-
-// keptHere looks for a hash in the lists the licenses on this machine carry. It
-// is asked only before a refusal, for a machine whose revocations.json is gone.
-func (r revocations) keptHere(hash string) bool {
-	found := false
-	eachLicenseHere(func(p *Payload, k TrustedKey) {
-		if r.notice.serials[k.Serial] {
-			return
-		}
-		_, keep := carried(p)
-		found = found || slices.Contains(keep, hash)
-	})
-	return found
 }
 
 // eachLicenseHere calls f for every license on this machine, in use or set

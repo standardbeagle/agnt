@@ -310,7 +310,10 @@ func printSaved() error {
 	fmt.Println("Saved on this machine, not in use (`agnt license use <id>` switches):")
 	for _, s := range saved {
 		what := "does not verify on this version of agnt"
+		var revoked *license.RevokedError
 		switch p := s.Status.Payload; {
+		case errors.As(s.Status.Problem, &revoked):
+			what = revoked.Error()
 		case p != nil:
 			what = fmt.Sprintf("%s, %s, to %s, %s", p.Email, p.Plan, p.Expiry.Format(time.DateOnly), s.Status.State)
 		case s.Status.State == license.StateMissing:

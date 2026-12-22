@@ -282,6 +282,29 @@ func TestRevocation_DamageLocksNobodyOut(t *testing.T) {
 	}
 }
 
+// An install that stopped before it wrote revocations.json: the license it left
+// brings the news, and what it vouches for outlives it.
+func TestRevocation_TheFileIsOlderThanTheLicense(t *testing.T) {
+	f := newRevokeFixture(t)
+	mine, forged := f.mint(f.a, "seat_1", 100, ""), f.mint(f.a, "seat_9", 300, "")
+	if _, err := Activate(mine, false); err != nil { // writes an empty memory
+		t.Fatal(err)
+	}
+	if err := Save(f.mint(f.b, "seat_1", 200, f.notice(1, f.a.serial), licenseHash(mine))); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "the license in use brings the notice")
+	f.works(mine, "the license in use vouches for it")
+	if _, err := Activate(f.mint(f.b, "seat_2", 390, ""), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := Deactivate(true); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "with every license gone")
+	f.works(mine, "with every license gone")
+}
+
 func TestRevocation_RemembersABoundedList(t *testing.T) {
 	newRevokeFixture(t)
 	r := loadRevocations()
