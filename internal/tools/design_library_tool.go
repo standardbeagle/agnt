@@ -180,7 +180,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 				gated = refusal
 			case component && len(in.Start) == 1:
 			case component:
-				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))+" "+refusal), out, nil
+				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path")) + " " + refusal), out, nil
 			default:
 				return errorResult(refusal), out, nil
 			}
