@@ -82,6 +82,11 @@ func TestRedeem_RefusesWhatDoesNotVerifyAndSavesNothing(t *testing.T) {
 		{"no license", "", "missing the license"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			// An older version's damaged record is no reason to drop the new one.
+			if err := writeAtomic(devicePath(), []byte("{")); err != nil {
+				t.Fatal(err)
+			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				reply(w, 200, map[string]string{"license": tc.license, "device_token": "tok"})
 			}))
@@ -331,5 +336,22 @@ func TestRedeem_ARefusedReplyLeavesAWorkingRecord(t *testing.T) {
 	}
 	if d, err := LoadDevice("seat_1"); err != nil || d.Token != "works" {
 		t.Fatalf("%+v, %v", d, err)
+	}
+}
+
+// Until a license verifies, the seat it names is not repeated to the user
+// unless it looks like one.
+func TestClaimedSeatIsPlain(t *testing.T) {
+	priv, _ := keypair(t)
+	for seat, want := range map[string]string{
+		"seat_01HV-x": "seat_01HV-x", "": "", "a b": "", "$(x)": "", "a\x1b[2J": "", strings.Repeat("a", 65): "",
+	} {
+		blob, err := Mint(priv, &Payload{Email: "x@example.com", SeatID: seat})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := claimedSeat(blob); got != want {
+			t.Errorf("claimedSeat(%q) = %q", seat, got)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -134,6 +135,10 @@ func openLicense(blob string) (*Payload, TrustedKey, error) {
 	return p, k, nil
 }
 
+// seatPattern is what a seat id may look like before anything vouches for it: it
+// ends up in commands the user is told to type.
+var seatPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // claimedSeat returns the seat a license names, whether or not it verifies: to
 // find this machine's own record of that seat, and for nothing else.
 func claimedSeat(blob string) string {
@@ -147,7 +152,7 @@ func claimedSeat(blob string) string {
 	var p struct {
 		SeatID string `json:"seat_id"`
 	}
-	if json.Unmarshal(lic.Data, &p) != nil {
+	if json.Unmarshal(lic.Data, &p) != nil || !seatPattern.MatchString(p.SeatID) {
 		return ""
 	}
 	return p.SeatID

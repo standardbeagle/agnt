@@ -237,11 +237,16 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 		if seat == "" {
 			return nil, fmt.Errorf("%w. The code is used up: open your claim link again for a new one", err)
 		}
-		if !refreshable(seat) {
-			if err := device(seat); err != nil {
-				return nil, err
+		if err := locked(func() error {
+			if refreshable(seat) {
+				return nil
 			}
+			return device(seat)
+		}); err != nil {
+			return nil, err
 		}
+		// Judged again, now that the seat is here: the way out may be refresh.
+		_, err = acceptReply(reply, "")
 		return nil, fmt.Errorf("%w. Your seat is saved and needs no new code: once that is fixed, run `agnt license refresh %s`", err, seat)
 	}
 	if err := device(payload.SeatID); err != nil {

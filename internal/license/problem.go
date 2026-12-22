@@ -3,6 +3,7 @@ package license
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 )
@@ -97,8 +98,12 @@ func refreshable(seat string) bool {
 	if seat == "" {
 		return false
 	}
-	_, err := LoadDevice(seat)
-	return !errors.Is(err, ErrNoDevice)
+	if _, err := os.Stat(seatPath(seat)); err == nil {
+		return true
+	}
+	// An older version's record that is damaged could be any seat's: not this one's.
+	d, err := readDevice(devicePath())
+	return err == nil && d.SeatID == seat
 }
 
 // How long before its end a license says so while everything still works.
