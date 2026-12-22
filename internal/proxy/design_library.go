@@ -218,7 +218,9 @@ func (ps *ProxyServer) serveDesignCrawlPage(w http.ResponseWriter, r *http.Reque
 		if status.Kind == "plan" && status.Succeeded() {
 			view.Progress, view.Plan = nil, status.Plan
 		}
-	case status != nil && status.Running && family != "" && status.Family == family:
+	case status != nil && status.Running && (family != "" && status.Family == family || status.Kind == ""):
+		// Without a kind it is a run of the other tier: it holds the
+		// project's one crawl, so every crawl page offers to stop it.
 		view.Progress = status
 	}
 	if view.Family != "" {

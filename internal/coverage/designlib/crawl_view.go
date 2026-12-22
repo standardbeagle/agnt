@@ -35,7 +35,7 @@ type CrawlPlan struct {
 type CrawlProgress struct {
 	RunID         string
 	Running       bool
-	Kind          string // app, component, recheck, plan
+	Kind          string // app, component, recheck, plan; empty: a run the caller may only stop
 	Family, Name  string
 	Phase         string
 	PagesRead     int
