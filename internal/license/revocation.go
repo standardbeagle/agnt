@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -29,7 +30,6 @@ const (
 	noticePrefix   = "agnt-revocations-v1\n"
 	maxNotice      = 4 << 10 // characters
 	maxSerials     = 100     // in one notice
-	maxKeep        = 200     // hashes read from one license
 	maxStoredKeep  = 2000    // hashes remembered; the oldest go first
 	maxRevocations = 256 << 10
 )
@@ -98,21 +98,31 @@ func licenseHash(blob string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// kept is a license that keeps working, and the serial of the key whose license
+// said so; that key may be withdrawn itself later, and then vouches for nothing.
+type kept struct {
+	Hash string `json:"hash"`
+	By   string `json:"by"`
+}
+
 // revocations is what this machine knows: the newest notice, and the licenses
 // that keep working in spite of it.
 type revocations struct {
 	notice notice
-	keep   []string // newest first
-	listed map[string]bool
+	keep   []kept // newest first
 }
 
-func (r *revocations) add(hashes []string) {
-	for _, h := range hashes {
-		if hashPattern.MatchString(h) && !r.listed[h] {
-			r.listed[h] = true
-			r.keep = append(r.keep, h)
+func (r *revocations) add(list ...kept) {
+	for _, k := range list {
+		if hashPattern.MatchString(k.Hash) && !slices.Contains(r.keep, k) {
+			r.keep = append(r.keep, k)
 		}
 	}
+}
+
+// keeps reports whether a key that still stands vouches for the license.
+func (r revocations) keeps(hash string) bool {
+	return builtIn.keep[hash] || slices.ContainsFunc(r.keep, func(k kept) bool { return k.Hash == hash && !r.notice.serials[k.By] })
 }
 
 func (r *revocations) heed(n notice) {
@@ -197,8 +207,8 @@ func contentLines(text string) []string {
 func revocationsPath() string { return filepath.Join(filepath.Dir(statePath()), "revocations.json") }
 
 type revocationFile struct {
-	Notice string   `json:"notice"`
-	Keep   []string `json:"keep"`
+	Notice string `json:"notice"`
+	Keep   []kept `json:"keep"`
 }
 
 // loadRevocations gathers what this machine knows: this release's notice, the
@@ -206,50 +216,36 @@ type revocationFile struct {
 // asked: revocations.json may be missing, damaged, or older than they are, and
 // none of that may lock out someone who paid.
 func loadRevocations() revocations {
-	r := revocations{notice: builtIn.notice, listed: map[string]bool{}}
-	if f, n, err := readRevocations(); err == nil {
-		r.heed(n)
-		r.add(f.Keep)
-	}
-	type carrier struct {
-		serial string
-		keep   []string
-	}
-	var carriers []carrier
-	eachLicenseHere(func(p *Payload, k TrustedKey) {
-		n, keep := carried(p)
-		r.heed(n)
-		carriers = append(carriers, carrier{k.Serial, keep})
-	})
-	for _, c := range carriers {
-		if !r.notice.serials[c.serial] { // a withdrawn key vouches for nothing
-			r.add(c.keep)
+	r := revocations{notice: builtIn.notice}
+	if f, err := readRevocations(); err == nil {
+		// A notice that does not verify says nothing about the list beside it.
+		if n, err := verifyNotice(f.Notice); err == nil {
+			r.heed(n)
 		}
+		r.add(f.Keep...)
 	}
+	eachLicenseHere(func(p *Payload, k TrustedKey) {
+		n, list := carried(p, k)
+		r.heed(n)
+		r.add(list...)
+	})
 	return r
 }
 
-func readRevocations() (revocationFile, notice, error) {
+func readRevocations() (revocationFile, error) {
 	var f revocationFile
-	var n notice
 	info, err := os.Stat(revocationsPath())
 	if err != nil {
-		return f, n, err
+		return f, err
 	}
 	if info.Size() > maxRevocations {
-		return f, n, errors.New("too large")
+		return f, errors.New("too large")
 	}
 	b, err := os.ReadFile(revocationsPath())
 	if err != nil {
-		return f, n, err
+		return f, err
 	}
-	if err := json.Unmarshal(b, &f); err != nil {
-		return f, n, err
-	}
-	if f.Notice != "" {
-		n, err = verifyNotice(f.Notice)
-	}
-	return f, n, err
+	return f, json.Unmarshal(b, &f)
 }
 
 // save remembers what r holds beyond this release's own notice and list.
@@ -265,9 +261,10 @@ func (r revocations) save() error {
 	return writeAtomic(revocationsPath(), b)
 }
 
-// carried returns the notice and list inside a license. Either that is absent
-// or wrong is empty: it says nothing about the license that carries it.
-func carried(p *Payload) (notice, []string) {
+// carried returns the notice and list inside a license that k signed. Either
+// that is absent or wrong is empty: it says nothing about the license that
+// carries it. The root signed the notice, so any license may bring it.
+func carried(p *Payload, k TrustedKey) (notice, []kept) {
 	var text string
 	var n notice
 	if json.Unmarshal(p.Revocations, &text) == nil && text != "" {
@@ -275,24 +272,25 @@ func carried(p *Payload) (notice, []string) {
 			n = v
 		}
 	}
-	var keep []string
-	if json.Unmarshal(p.Keep, &keep) != nil {
+	var hashes []string
+	if json.Unmarshal(p.Keep, &hashes) != nil {
 		return n, nil
 	}
-	return n, keep[:min(len(keep), maxKeep)]
+	list := make([]kept, 0, len(hashes))
+	for _, h := range hashes {
+		list = append(list, kept{Hash: h, By: k.Serial})
+	}
+	return n, list
 }
 
-// learn takes over what a license carries. The root signed the notice, so any
-// license may bring it; the list counts only from a key that is not revoked.
+// learn takes over what a new license carries.
 func (r *revocations) learn(p *Payload, k TrustedKey) {
-	n, keep := carried(p)
+	n, list := carried(p, k)
 	r.heed(n)
-	if !r.notice.serials[k.Serial] {
-		known := r.keep
-		r.keep, r.listed = nil, map[string]bool{}
-		r.add(keep)
-		r.add(known)
-	}
+	known := r.keep
+	r.keep = nil
+	r.add(list...)
+	r.add(known...)
 }
 
 // check refuses a license from a revoked key that no list holds.
@@ -300,13 +298,9 @@ func (r revocations) check(blob string, p *Payload, k TrustedKey) error {
 	if k.Serial == "" {
 		return nil
 	}
-	n, _ := carried(p)
+	n, _ := carried(p, k)
 	r.heed(n)
-	if !r.notice.serials[k.Serial] {
-		return nil
-	}
-	h := licenseHash(blob)
-	if builtIn.keep[h] || r.listed[h] {
+	if !r.notice.serials[k.Serial] || r.keeps(licenseHash(blob)) {
 		return nil
 	}
 	_, err := LoadDevice(p.SeatID)

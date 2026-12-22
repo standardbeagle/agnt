@@ -232,6 +232,21 @@ func TestRevocation_AWithdrawnKeyCannotVouch(t *testing.T) {
 	f.refused(forged, "vouched for by a withdrawn key")
 }
 
+// A key that is withdrawn later stops vouching for what it vouched for before.
+func TestRevocation_AVouchingKeyIsWithdrawnLater(t *testing.T) {
+	f := newRevokeFixture(t)
+	forged := f.mint(f.a, "seat_9", 300, "")
+	if _, err := Activate(f.mint(f.b, "seat_1", 100, f.notice(1, f.a.serial), licenseHash(forged)), false); err != nil {
+		t.Fatal(err)
+	}
+	f.works(forged, "vouched for by a key that stands")
+	c := certify(t, f.root, "standby-2028", "00000000000000cc", f.at.Add(500*24*time.Hour), 400)
+	if _, err := Activate(f.mint(c, "seat_1", 200, f.notice(2, f.a.serial, f.b.serial)), true); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(forged, "vouched for by a withdrawn key")
+}
+
 // Whatever is wrong with the file or with what a license carries, someone who
 // paid is not locked out.
 func TestRevocation_DamageLocksNobodyOut(t *testing.T) {
@@ -242,7 +257,7 @@ func TestRevocation_DamageLocksNobodyOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, content := range map[string]string{
-		"missing": "", "not json": "{", "other json": `[1]`, "a notice nobody signed": `{"notice":"AAAA.AAAA","keep":["x"]}`,
+		"missing": "", "not json": "{", "the list alone": `{"notice":"AAAA.AAAA","keep":[{"hash":"` + licenseHash(mine) + `","by":"` + f.b.serial + `"}]}`, "other json": `[1]`, "a notice nobody signed": `{"notice":"AAAA.AAAA","keep":["x"]}`,
 		"too large": strings.Repeat(" ", maxRevocations+1),
 	} {
 		if err := os.Remove(revocationsPath()); err != nil {
@@ -309,12 +324,12 @@ func TestRevocation_RemembersABoundedList(t *testing.T) {
 	newRevokeFixture(t)
 	r := loadRevocations()
 	for i := range maxStoredKeep + 50 {
-		r.add([]string{licenseHash(fmt.Sprint(i))})
+		r.add(kept{Hash: licenseHash(fmt.Sprint(i)), By: "00000000000000bb"})
 	}
 	if err := r.save(); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadRevocations(); len(got.keep) != maxStoredKeep || got.keep[0] != licenseHash("0") {
+	if got := loadRevocations(); len(got.keep) != maxStoredKeep || got.keep[0].Hash != licenseHash("0") {
 		t.Fatalf("%d hashes remembered", len(got.keep))
 	}
 	info, err := os.Stat(revocationsPath())
@@ -406,11 +421,11 @@ func TestRevocationVectors(t *testing.T) {
 	if licenseHash(v.Hash.Blob) != v.Hash.SHA256 {
 		t.Fatal("the license hash differs from the service's")
 	}
-	p, _, err := verifySigned(v.License.Blob)
+	p, k, err := verifySigned(v.License.Blob)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, keep := carried(p); n.number != 2 || len(keep) != 1 || keep[0] != v.Hash.SHA256 {
+	if n, keep := carried(p, k); n.number != 2 || len(keep) != 1 || keep[0] != (kept{v.Hash.SHA256, "00112233445566aa"}) {
 		t.Fatalf("carried: notice %d, keep %v", n.number, keep)
 	}
 }
