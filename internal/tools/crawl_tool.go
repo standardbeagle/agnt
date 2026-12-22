@@ -68,9 +68,9 @@ func makeCrawlHandler(lic *license.Manager, dt *DaemonTools) func(context.Contex
 		switch in.Action {
 		case "check":
 		case "verify":
-			warning, err := lic.Check(license.CapWholeSite)
-			if err != nil {
-				return errorResult(designLibraryGateMessage(license.CapWholeSite, "Crawl verification", err)), out, nil
+			warning, refusal := proGate{Action: "crawl verify", Is: "Crawl verification is", Capability: license.CapWholeSite, Free: "`check` stays free."}.check(lic)
+			if refusal != "" {
+				return errorResult(refusal), out, nil
 			}
 			out.LicenseWarning = warning
 		default:

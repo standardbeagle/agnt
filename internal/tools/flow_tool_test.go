@@ -57,7 +57,7 @@ func refuseAll(t *testing.T, h *flowHandler, fc *fakeFlowClient) {
 	t.Helper()
 	for _, action := range []string{"start", "status"} {
 		res, _, _ := h.handle(context.Background(), FlowInput{Action: action, ProxyID: "dev", Name: "x", Before: "a", After: "b", Directory: t.TempDir()})
-		if res == nil || !res.IsError || !strings.Contains(resultText(res), "Pro license") {
+		if res == nil || !res.IsError || !strings.Contains(resultText(res), "part of agnt Pro (whole_site)") {
 			t.Fatalf("%s: want licence refusal, got %+v", action, res)
 		}
 	}

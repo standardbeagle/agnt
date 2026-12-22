@@ -300,7 +300,7 @@ func (d *Daemon) pageCrawlQuery(project, family, selector, page string) (designQ
 	return q, err
 }
 
-const designLibGate = "the design library is part of agnt Pro (component_extract). `agnt license status` shows what is installed; `agnt activate <key>` installs a licence"
+const designLibGate = "the design library is part of agnt Pro (component_extract). `agnt license status` shows what is installed and what to do"
 const designCrawlGate = "crawling a whole site is part of agnt Pro (whole_site). `agnt license status` shows what is installed"
 
 // designLibFreeGate refuses the library and names what is free.
