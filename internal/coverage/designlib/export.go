@@ -480,6 +480,9 @@ func DesignMD(s *Summary, name string) []byte {
 		if s.Graph.PreviousID != "" {
 			fmt.Fprintf(&b, " · previous %s", code(s.Graph.PreviousID))
 		}
+		if at := s.Graph.RenderedAt; !at.IsZero() {
+			fmt.Fprintf(&b, " · States rendered %s", at.UTC().Format(time.RFC3339))
+		}
 		if c := s.Crawl; c != nil && !c.StartedAt.IsZero() {
 			fmt.Fprintf(&b, " · Crawl started %s", c.StartedAt.UTC().Format(time.RFC3339))
 			if c.EndedAt.After(c.StartedAt) {
@@ -487,6 +490,9 @@ func DesignMD(s *Summary, name string) []byte {
 			}
 		}
 		b.WriteString("\n\n")
+		if s.Crawl != nil && s.Crawl.StatesKept {
+			b.WriteString(statesFromEarlierCrawl + "\n\n")
+		}
 		if saved := s.Graph.Recheck; saved != nil {
 			r := saved.Describe(names)
 			fmt.Fprintf(&b, "%s\n\n", md(r.Summary()))

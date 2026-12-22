@@ -130,6 +130,12 @@ func (s *designCrawlState) snapshotFor(free bool) map[string]any {
 	return s.snapshot()
 }
 
+func (s *designCrawlState) isRun(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runID == id
+}
+
 func (s *designCrawlState) elapsedLocked() time.Duration {
 	if s.running || s.endedAt.IsZero() {
 		return time.Since(s.startedAt)
@@ -320,6 +326,7 @@ type designQuery struct {
 	Finding     any      `json:"finding"`
 	Status      string   `json:"status"`
 	ProxyID     string   `json:"proxy_id"`
+	RunID       string   `json:"run_id"`
 	Start       []string `json:"start"`
 	MaxPages    int      `json:"max_pages"`
 	MaxDepth    int      `json:"max_depth"`
@@ -361,11 +368,17 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 	return map[string]handlerFn{
 		"STATUS": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
 			sum := q.store.Summary()
-			out := map[string]any{"crawl": d.designCrawl(project).snapshotFor(!q.licensed), "pages": sum.Pages,
+			crawl := d.designCrawl(project)
+			out := map[string]any{"crawl": crawl.snapshotFor(!q.licensed), "pages": sum.Pages,
 				"page_inventory_complete": sum.Complete, "gaps": sum.Gaps,
 				"colors": len(sum.Colors), "text_styles": len(sum.TextStyles), "components": len(sum.Components),
 				"off_system": len(sum.Outliers), "last_crawl": sum.Crawl, "view": d.designViewURLs(project),
 				"refreshed": refreshedList(q.store.StateGraph(), sum)}
+			// Whoever has a run's id started it, and hears how it ended even when
+			// the license ended first.
+			if q.RunID != "" && crawl.isRun(q.RunID) {
+				out["crawl"] = crawl.snapshot()
+			}
 			if msg := sum.Crawl.StateMessage(); msg != "" {
 				out["states_message"] = msg
 			}
@@ -931,7 +944,7 @@ func newCrawlBrowser(profile string, pins map[string]string) *chromedp.Automatio
 
 func stateGraphReason(graph *designlib.StateGraph) string {
 	if graph == nil {
-		return "no eligible states"
+		return designlib.NoEligibleStates
 	}
 	for _, e := range graph.Evidence {
 		if e.Measured() {

@@ -154,6 +154,10 @@ type Store struct {
 	previous  *StateGraph
 	published *StateGraph
 	pinned    map[string]int
+	// noShots: the running crawl keeps no screenshots.
+	noShots bool
+	// kept is the graph of an earlier crawl that EndCrawl put back.
+	kept *StateGraph
 }
 
 // Open loads the project's library, or starts an empty one.
@@ -261,6 +265,7 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Gen++
+	s.noShots = noShots
 	s.previous = s.data.StateGraph
 	s.data.StateGraph = nil
 	s.gcShotsLocked()
@@ -282,9 +287,11 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 // what the app is now. After a partial crawl they are kept and reported as
 // from an earlier crawl (Summary.Gaps).
 //
-// A crawl that published no state graph, because it was stopped, failed, did
-// not render states or found none, puts the last published one back with its
-// screenshots: BeginCrawl set it aside, and the next Save would delete it.
+// A crawl that published no state graph, because it was stopped, failed or did
+// not render states, puts the last published one back with its screenshots
+// (without them after no_shots): BeginCrawl set it aside, and the next Save
+// would delete it. Only a whole crawl that finished and found nothing to render
+// is an answer of its own: what the old findings were about is gone.
 func (s *Store) EndCrawl(c Crawl) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -311,13 +318,31 @@ func (s *Store) EndCrawl(c Crawl) {
 		}
 		sort.Strings(c.Pruned)
 	}
-	if s.data.StateGraph == nil && s.published != nil {
+	nothingLeft := c.Stopped == "done" && whole && c.Failed == 0 && c.UnvisitedCount == 0 && c.StatesSkipped == NoEligibleStates
+	if s.data.StateGraph == nil && s.published != nil && !nothingLeft {
 		s.previous = nil
-		s.restorePublishedLocked()
+		if s.noShots {
+			s.data.StateGraph = s.published.withoutShots()
+			s.gcShotsLocked()
+		} else {
+			s.restorePublishedLocked()
+		}
+		s.kept = s.data.StateGraph
 		c.StatesKept = true
 	}
 	s.data.Crawl = &c
 	s.rev++
+}
+
+// withoutShots is the graph without its screenshots, its findings unchanged.
+// Published graphs are read-only, so it is a copy.
+func (g *StateGraph) withoutShots() *StateGraph {
+	c := *g
+	c.Evidence = slices.Clone(g.Evidence)
+	for i := range c.Evidence {
+		c.Evidence[i].Shot = ""
+	}
+	return &c
 }
 
 // restorePublishedLocked makes the graph on disk the current one again, with
@@ -524,7 +549,10 @@ func (s *Store) save(checkpoint bool) (err error) {
 		if err != nil {
 			return err
 		}
-		if len(raw) > MaxFileBytes && s.data.StateGraph != nil && s.data.StateGraph.Recheck != nil {
+		// A recheck that does not fit is refused. An earlier crawl's graph that
+		// no longer fits beside the new pages must not fail their save.
+		kept := s.data.StateGraph != nil && s.data.StateGraph == s.kept
+		if len(raw) > MaxFileBytes && s.data.StateGraph != nil && s.data.StateGraph.Recheck != nil && !kept {
 			return errors.New("recheck exceeds the library file budget")
 		}
 		if len(raw) > MaxFileBytes && s.data.StateGraph != nil {
@@ -538,6 +566,7 @@ func (s *Store) save(checkpoint bool) (err error) {
 			increment(&s.data.Crawl.Skipped, "state graph file budget", n)
 			s.data.Crawl.StatesRendered = false
 			s.data.Crawl.StatesSkipped = "state graph file budget"
+			s.data.Crawl.StatesKept = false
 			s.data.StateGraph = nil
 			s.gcShotsLocked()
 			s.rev++

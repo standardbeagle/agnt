@@ -199,8 +199,15 @@ func TestDesignLibraryTool_NamesTheSavedLibrary(t *testing.T) {
 	require.EqualValues(t, 2, out.Result["pages"])
 }
 
-// The license ends while the tool waits for a crawl it started.
+// The license ends while the tool waits for a crawl it started. The answer names
+// the library, and the crawl's own error when it failed.
 func TestDesignLibraryTool_LicenseEndsDuringTheWait(t *testing.T) {
+	t.Run("the crawl runs", func(t *testing.T) { licenseEndsDuringTheWait(t, false) })
+	t.Run("the crawl fails", func(t *testing.T) { licenseEndsDuringTheWait(t, true) })
+}
+
+func licenseEndsDuringTheWait(t *testing.T, fails bool) {
+	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	priv, pub, err := license.GenerateKeypair()
 	require.NoError(t, err)
@@ -233,6 +240,10 @@ func TestDesignLibraryTool_LicenseEndsDuringTheWait(t *testing.T) {
 	designLibraryPoll = 20 * time.Millisecond
 	t.Cleanup(func() { designLibraryPoll = prev })
 
+	if fails { // no place for the browser's profile
+		t.Setenv("TMPDIR", filepath.Join(project, "missing"))
+		t.Setenv("TMP", filepath.Join(project, "missing"))
+	}
 	endNext.Store(true)
 	res, out, err := makeDesignLibraryHandler(license.NewManager(), dt)(t.Context(), nil, DesignLibraryInput{Action: "crawl", Wait: new(60)})
 	require.NoError(t, err)
@@ -240,6 +251,10 @@ func TestDesignLibraryTool_LicenseEndsDuringTheWait(t *testing.T) {
 	got := said(t, res, out)
 	for _, want := range []string{"your saved library (", "no license installed", "export"} {
 		require.Contains(t, got, want)
+	}
+	if fails {
+		require.Contains(t, got, "design_library crawl failed: ")
+		require.Contains(t, got, "agnt-crawl-", "the crawl's own error")
 	}
 }
 
