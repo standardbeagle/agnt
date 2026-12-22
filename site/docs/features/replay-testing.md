@@ -597,8 +597,10 @@ agnt license deactivate    # remove the installed license
 The dividing line is **breadth of operation**, not a fixed tool list: single-page
 operations (responsive/API/loading/accessibility audits, snapshots, browser
 debugging, process and proxy management) are free; whole-site, multi-page, and
-application-wide work is Pro. A license that has passed its expiry keeps working
-for a 14-day grace period, with a renewal warning, before Pro capabilities stop.
+application-wide work is Pro. A paid license that has passed its expiry normally
+keeps working for a 14-day grace period, with a renewal warning, before Pro
+capabilities stop. A trial ends on its last day. `stop` and `cancel` always work,
+so a recording that is running when a license ends can still be saved.
 
 The license blob is stored per-user at `~/.local/state/agnt/license.lk`
 (`$XDG_STATE_HOME/agnt/license.lk`), written atomically at mode 600.

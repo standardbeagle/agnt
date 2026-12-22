@@ -1,6 +1,7 @@
 # agnt Pro license service: Paddle + our own signer
 
 **Date:** 2026-12-09
+**Changed since (2026-12-22):** the service's signing key is certified by the root inside each license instead of embedded in agnt (§3's online and standby key list is gone), a license states its own grace (`grace_days`), and a withdrawn key does not end the licenses it sold. `docs/licensing.md` describes what agnt does now.
 **Status:** Design, round 4, with an implementation in `agnt-license` (§17 lists what is built and what is not). Nothing is deployed and no account exists yet. §16 lists what the operator must provide before go-live.
 **Host:** `https://agnt.standardbeagle.com`, a Cloudflare Worker with a D1 database, Cron Triggers and Postmark.
 **Code:** a new private repository, `agnt-license` (§15). This repo gains only the client side: trusting several signing keys with caps, the new payload fields, and `agnt license redeem` / `agnt license refresh`.

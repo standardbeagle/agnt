@@ -52,7 +52,7 @@ for an explicit audit request, not routine debugging.
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
 | `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
-| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
+| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start and status; stop, list, report and compare are free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -303,7 +303,7 @@ replaytest {action: "compare", name: "checkout", runs: 5, grid: {
   runs_per_month: 2000, minutes_per_parallel_month: 4800}}
 ```
 
-**License refusals** name the state (`no license installed`, `invalid`, `expired more than 14 days ago`, `not included in your current license plan`) and the command that fixes it. During the 14-day grace period the action runs and `license_warning` carries the renewal notice.
+**License refusals** name the cause and the command that fixes it (`docs/licensing.md`). `stop` and `cancel` always work. While a license is in its grace period, or shortly before it ends, the action runs and `license_warning` carries the notice.
 
 ## publish Tool
 
