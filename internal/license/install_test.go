@@ -176,13 +176,14 @@ func TestActivate_KeepsALicenseThisVersionCannotVerify(t *testing.T) {
 	}
 	next := f.mint("team", "", 30)
 	out, err := Activate(next, false)
-	if err != nil || !out.InUse || out.SavedID == "" {
-		t.Fatalf("%+v, %v", out, err)
+	if err != nil || !out.InUse || out.SavedID != "" {
+		t.Fatalf("a license that is refused is offered: %+v, %v", out, err)
 	}
-	if got, err := readSaved(out.SavedID); err != nil || got != "NOTALICENSE" {
+	id := shortHash("NOTALICENSE")
+	if got, err := readSaved(id); err != nil || got != "NOTALICENSE" {
 		t.Fatalf("saved %q, %v", got, err)
 	}
-	if _, err := Use(out.SavedID); !errors.Is(err, ErrInvalidLicense) {
+	if _, err := Use(id); !errors.Is(err, ErrInvalidLicense) {
 		t.Fatalf("using it: %v", err)
 	}
 	f.inUse(next, "after a refused use")

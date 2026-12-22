@@ -262,6 +262,10 @@ func activationKey(arg string, stdin io.Reader) (string, error) {
 
 func runActivate(key string, replace bool) error {
 	out, err := license.Activate(key, replace)
+	var revoked *license.RevokedError
+	if errors.As(err, &revoked) {
+		return revoked
+	}
 	if errors.Is(err, license.ErrInvalidLicense) {
 		return fmt.Errorf("invalid license key: %w", err)
 	}
@@ -274,6 +278,14 @@ func runActivate(key string, replace bool) error {
 // printOutcome says which license is in use after an install, and how to
 // choose the other one. done is the sentence for the plain case.
 func printOutcome(out *license.Outcome, done string) error {
+	defer func() {
+		if out.Withdrawn != nil {
+			fmt.Printf("The license that was in use no longer works: %s.\n", out.Withdrawn)
+		}
+		if out.Warning != "" {
+			fmt.Printf("Warning: %s\n", out.Warning)
+		}
+	}()
 	if out.InUse {
 		fmt.Println(done)
 		printStatus(license.Evaluate(out.Payload, time.Now()))
@@ -311,9 +323,12 @@ func printSaved() error {
 	fmt.Println("Saved on this machine, not in use (`agnt license use <id>` switches):")
 	for _, s := range saved {
 		what := "does not verify on this version of agnt"
+		var revoked *license.RevokedError
 		switch p := s.Status.Payload; {
 		case s.Err != nil:
 			what = "cannot be read: " + s.Err.Error()
+		case errors.As(s.Status.Problem, &revoked):
+			what = revoked.Error()
 		case p != nil:
 			what = fmt.Sprintf("%s, %s, works until %s, %s", p.Email, p.Plan, p.ServesUntil().UTC().Format(time.DateOnly), s.Status.State)
 		case s.Status.State == license.StateMissing:
@@ -344,6 +359,11 @@ func printInstalled() error {
 		return err
 	}
 	payload, key, err := license.ValidateKey(blob)
+	var revoked *license.RevokedError
+	if errors.As(err, &revoked) {
+		fmt.Printf("Installed license no longer works: %s.\n", revoked)
+		return nil
+	}
 	if err != nil {
 		fmt.Println("Installed license is INVALID — re-run `agnt activate <key>` with a valid key.")
 		return nil

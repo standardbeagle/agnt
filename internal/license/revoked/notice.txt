@@ -1,0 +1,2 @@
+# The newest revocation notice (revocation.go), one line, as the offline signing
+# script prints it. Empty while no key has been revoked.

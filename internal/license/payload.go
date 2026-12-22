@@ -54,6 +54,12 @@ type Payload struct {
 	// KeyCert is the root's certificate for the key that signed the license
 	// (keycert.go). Empty when a root key signed it.
 	KeyCert string `json:"key_cert,omitempty"`
+
+	// Revocations is the newest revocation notice, and Keep the hashes of this
+	// seat's older licenses that keep working (revocation.go). Both are kept
+	// raw: a wrong one is ignored and never makes the license invalid.
+	Revocations json.RawMessage `json:"revocations,omitempty"`
+	Keep        json.RawMessage `json:"keep,omitempty"`
 }
 
 // Grants reports whether the payload authorizes the given capability.
