@@ -56,7 +56,7 @@ func TestReplaytestGateMessageNamesStateAndFix(t *testing.T) {
 }
 
 func TestReplaytestGateMessageDoesNotBlameActivationForReadErrors(t *testing.T) {
-	msg := replaytestGateMessage("replay", errors.New("reading license: permission denied"))
+	msg := replaytestGate("replay").refusal(errors.New("reading license: permission denied"))
 	assert.Contains(t, msg, "could not read the installed license")
 	assert.NotContains(t, msg, "agnt activate")
 }
@@ -71,6 +71,41 @@ func TestReplaytestGraceWarningReachesCaller(t *testing.T) {
 	require.False(t, res.IsError, resultText(res))
 	assert.Contains(t, out.LicenseWarning, "license expired")
 	assert.Contains(t, resultText(res), "License: license expired")
+}
+
+// A recording running when the license ends can still be saved or discarded.
+func TestReplaytestStopAndCancelAfterTheLicenseEnds(t *testing.T) {
+	for _, action := range []string{"stop", "cancel"} {
+		t.Run(action, func(t *testing.T) {
+			fake := &fakeLogClient{target: "http://localhost:3000", entries: []proxy.LogEntry{
+				{Type: proxy.LogTypeHTTP, HTTP: &proxy.HTTPLogEntry{Method: "GET", URL: "/api/cart", StatusCode: 200, ResponseBody: `{"items":[]}`}},
+			}}
+			h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+			dir := t.TempDir()
+			res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "cart", ProxyID: "px", Directory: dir})
+			require.NoError(t, err)
+			require.False(t, res.IsError, resultText(res))
+
+			h.lic = managerWith(t, time.Now().Add(-60*24*time.Hour), license.CapAdvancedTesting)
+			res, _, err = h.handle(context.Background(), ReplaytestInput{Action: action, Name: "cart"})
+			require.NoError(t, err)
+			require.False(t, res.IsError, resultText(res))
+			assert.Equal(t, 1, fake.replayStops, "the proxy's recording is ended")
+			assert.Empty(t, h.sessions, "the name is released")
+
+			sc, err := replaytest.NewStore(dir).LoadScenario("cart")
+			if action == "cancel" {
+				require.Error(t, err, "cancel saves nothing")
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, []string{"GET /api/cart"}, replaytest.RecordingKeys(sc))
+			}
+
+			res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "more", ProxyID: "px", Directory: dir})
+			require.NoError(t, err)
+			require.True(t, res.IsError, "a new recording is Pro work")
+		})
+	}
 }
 
 // record switches the page's cross-origin capture on with an expiry; stop

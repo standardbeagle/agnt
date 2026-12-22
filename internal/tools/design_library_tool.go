@@ -64,6 +64,7 @@ Actions:
   recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck.results for this run and open_findings_remaining for the selected families. Use states to page through the backlog.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
+           A library already crawled stays readable without a license: summary and export.
   clear:   Forget the library
 
 Examples:
@@ -149,13 +150,11 @@ func validateDesignLibraryInput(in DesignLibraryInput) error {
 	return nil
 }
 
-func designLibraryGateMessage(capability license.Capability, what string, err error) string {
-	var gate *license.GateError
-	if !errors.As(err, &gate) {
-		return "design_library: could not read the installed license: " + err.Error() + " — `agnt license status` shows what is installed."
-	}
-	return fmt.Sprintf("%s is part of agnt Pro (%s). %s `agnt license status` shows what is installed.", what, capability, gate.Error())
-}
+// The two gates of the design library.
+var (
+	designLibraryGate = proGate{Action: "design_library", Is: "The design library is", Capability: license.CapComponentExtract, Free: designlib.FreeOption}
+	wholeSiteGate     = proGate{Action: "design_library crawl", Is: "Crawling a whole site is", Capability: license.CapWholeSite, Free: designlib.FreeOption}
+)
 
 // designLibraryPoll is how often crawl waits re-read status.
 var designLibraryPoll = 2 * time.Second
@@ -170,21 +169,26 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		// Free: one component and its states, on a store of their own. The
 		// daemon makes the same choice on every call.
 		component := in.Action == "crawl" && (in.Family != "" || in.Selector != "")
-		warning, err := lic.Check(license.CapComponentExtract)
-		if err != nil {
+		gated := "" // the refusal, if the daemon has no saved library to read
+		warning, refusal := designLibraryGate.check(lic)
+		if refusal != "" {
 			switch {
 			case in.Action == "status" || in.Action == "stop" || in.Action == "states" || in.Action == "recheck":
+			case in.Action == "summary" || in.Action == "export":
+				// A library made with a license stays readable. The daemon knows
+				// whether there is one, and refuses when there is not.
+				gated = refusal
 			case component && len(in.Start) == 1:
 			case component:
-				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path"))), out, nil
+				return errorResult(validationError("design_library", errors.New("without the design library a crawl reads one page: name it with exactly one start path")) + " " + refusal), out, nil
 			default:
-				return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", err) + " " + designlib.FreeOption), out, nil
+				return errorResult(refusal), out, nil
 			}
 		}
 		out.LicenseWarning = warning
 		if in.Action == "crawl" && !component {
-			if _, err := lic.Check(license.CapWholeSite); err != nil {
-				return errorResult(designLibraryGateMessage(license.CapWholeSite, "Crawling a whole site", err)), out, nil
+			if _, refusal := wholeSiteGate.check(lic); refusal != "" {
+				return errorResult(refusal), out, nil
 			}
 		}
 		if err := dt.ensureConnected(); err != nil {
@@ -213,7 +217,11 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 			params["path"], params["overwrite"], params["name"] = in.Path, in.Overwrite, in.Name
 		}
 		client := dt.currentClient()
+		var err error
 		out.Result, err = client.DesignLibrary(strings.ToUpper(in.Action), dt.scopeFilter(nil), params)
+		if err != nil && gated != "" && strings.Contains(err.Error(), "the design library is part of agnt Pro") {
+			return errorResult(gated), out, nil
+		}
 		if err != nil {
 			return formatDaemonError(err, "design_library "+in.Action), out, nil
 		}

@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -109,12 +108,18 @@ var replaytestGatedActions = map[string]bool{
 	"edit":    true,
 	"undo":    true,
 	"record":  true,
-	"stop":    true,
-	"cancel":  true,
 	"refine":  true,
 	"replay":  true,
 	"explore": true,
 	"compare": true,
+}
+
+// replaytestEndingActions end a recording. They are never refused for the
+// license: a recording running when it ends must still be saved or discarded.
+// Only record begins Pro work.
+var replaytestEndingActions = map[string]bool{
+	"stop":   true,
+	"cancel": true,
 }
 
 var replaytestFreeActions = map[string]bool{
@@ -178,7 +183,8 @@ func replaytestReadDir(explicit string) string {
 }
 
 func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mcp.CallToolResult, ReplaytestOutput, error) {
-	if !replaytestGatedActions[in.Action] && !replaytestFreeActions[in.Action] {
+	ending := replaytestEndingActions[in.Action]
+	if !replaytestGatedActions[in.Action] && !ending && !replaytestFreeActions[in.Action] {
 		return fail[ReplaytestOutput]("unknown action: " + in.Action)
 	}
 
@@ -188,10 +194,10 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	in.Directory = replaytestDir(in.Directory)
 
 	licenseWarning := ""
-	if replaytestGatedActions[in.Action] {
-		warning, err := h.lic.Check(license.CapAdvancedTesting)
-		if err != nil {
-			return fail[ReplaytestOutput](replaytestGateMessage(in.Action, err))
+	if replaytestGatedActions[in.Action] || ending {
+		warning, refusal := replaytestGate(in.Action).check(h.lic)
+		if refusal != "" && !ending {
+			return fail[ReplaytestOutput](refusal)
 		}
 		licenseWarning = warning
 	}
@@ -203,7 +209,7 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 		return fail[ReplaytestOutput]("replaytest " + in.Action + " needs a project directory: pass `directory` or run under `agnt` so AGNT_PROJECT_PATH is set — the scenario store is never written to the process working directory")
 	}
 
-	if replaytestGatedActions[in.Action] {
+	if replaytestGatedActions[in.Action] || ending {
 		var (
 			res *mcp.CallToolResult
 			out ReplaytestOutput
@@ -229,7 +235,7 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 		case "undo":
 			res, out, err = h.handleUndo(in)
 		}
-		if licenseWarning != "" && res != nil && !res.IsError {
+		if licenseWarning != "" && res != nil { // also when it failed: see flowHandler.handle
 			out.LicenseWarning = licenseWarning
 			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + licenseWarning})
 		}
@@ -267,18 +273,10 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	return fail[ReplaytestOutput]("unknown action: " + in.Action)
 }
 
-// replaytestGateMessage explains a refused Pro action: the license state and
-// the command that fixes it (from license.GateError), what stays free, and how
-// to see what is installed. A license file that cannot be read is reported as
-// that, since activating again would not fix a disk error.
-func replaytestGateMessage(action string, err error) string {
-	var gate *license.GateError
-	if !errors.As(err, &gate) {
-		return "replaytest " + action + ": could not read the installed license: " + err.Error() +
-			" — `agnt license status` shows what is installed."
-	}
-	return "replaytest " + action + " is part of agnt Pro (advanced_testing). " + gate.Error() +
-		" `list` and `show` stay free; `agnt license status` shows what is installed."
+// replaytestGate is the refusal of a replaytest action.
+func replaytestGate(action string) proGate {
+	return proGate{Action: "replaytest " + action, Is: "replaytest " + action + " is", Capability: license.CapAdvancedTesting,
+		Free: "`list` and `show` stay free, and `stop` and `cancel` always work."}
 }
 
 func replaytestOK(msg string) *mcp.CallToolResult {
@@ -288,8 +286,8 @@ func replaytestOK(msg string) *mcp.CallToolResult {
 }
 
 // RegisterReplaytestTool registers the replaytest MCP tool. The license manager
-// gates the record/stop/cancel/refine/replay/explore actions on the advanced_testing
-// capability; list/show are free.
+// gates the record/refine/replay/explore/compare/edit/undo actions on the
+// advanced_testing capability; list/show are free, and stop/cancel always work.
 func RegisterReplaytestTool(server *mcp.Server, lic *license.Manager, clientFn func() (replaytestLogClient, error)) {
 	h := newReplaytestHandler(lic, clientFn)
 	addLenientTool(server, &mcp.Tool{
@@ -314,7 +312,8 @@ Actions:
            bodies preserved, redacts credentials (auth and cookie headers,
            URL query credentials, JWTs, secret-named fields, plus the
            project's replaytest.redact rules), and saves it. Reports counts
-           by kind, never values. Requires daemon mode.
+           by kind, never values. Requires daemon mode. Works without a
+           license, as cancel does.
   cancel:  Discard an open recording window (cancel + name) without saving. An
            unstopped recording also stops reserving its name after 2h.
   edit:    Change a recording on purpose (edit + name + operations): set or

@@ -40,10 +40,18 @@ type FlowOutput struct {
 	Report     *flowhistory.Report     `json:"report,omitempty"`
 	Comparison *flowhistory.Comparison `json:"comparison,omitempty"`
 	Names      []string                `json:"names,omitempty"`
+	// LicenseWarning is the license's notice: it has expired and Pro still
+	// works, or it ends soon.
+	LicenseWarning string `json:"license_warning,omitempty"`
 }
 
-// flowGatedActions need the whole_site capability; list is free.
-var flowGatedActions = map[string]bool{"start": true, "stop": true, "status": true, "report": true, "compare": true}
+// flowGatedActions need the whole_site capability.
+var flowGatedActions = map[string]bool{"start": true, "status": true}
+
+// flowFreeActions need no license. stop is among them so that a recording
+// running when the license ends is still saved, and report and compare so that
+// what was recorded stays readable: only start begins Pro work.
+var flowFreeActions = map[string]bool{"stop": true, "list": true, "report": true, "compare": true}
 
 type flowHandler struct {
 	lic      *license.Manager
@@ -70,10 +78,10 @@ flow again under a new name and compare: the counts must drop.
 
 Actions:
   start   {proxy_id, name}   begin recording
-  stop    {proxy_id}         end, analyse, save, report
+  stop    {proxy_id}         end, analyse, save, report (works without a license)
   status  {proxy_id}         is a recording running, how many calls so far
-  report  {name}             re-analyse a saved recording
-  compare {before, after}    before/after delta of two saved recordings
+  report  {name}             re-analyse a saved recording (free)
+  compare {before, after}    before/after delta of two saved recordings (free)
   list                       saved recording names (free)`
 
 // RegisterFlowTool registers the flow tool.
@@ -93,17 +101,38 @@ func (dt *DaemonTools) FlowClient() (flowClient, error) {
 	return dt.currentClient().Client(), nil
 }
 
-func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResult, FlowOutput, error) {
-	if !flowGatedActions[in.Action] && in.Action != "list" {
-		return fail[FlowOutput]("unknown action: " + in.Action + " (start, stop, status, report, compare, list)")
+// flowGate is the refusal of a flow action.
+func flowGate(action string) proGate {
+	return proGate{Action: "flow " + action, Is: "Recording a flow is", Capability: license.CapWholeSite,
+		Free: "`stop`, `list`, `report` and `compare` stay free."}
+}
+
+func (h *flowHandler) handle(ctx context.Context, in FlowInput) (*mcp.CallToolResult, FlowOutput, error) {
+	warning := ""
+	if flowGatedActions[in.Action] || in.Action == "stop" {
+		var refusal string
+		// stop is never refused, and still passes the notice on.
+		if warning, refusal = flowGate(in.Action).check(h.lic); refusal != "" && flowGatedActions[in.Action] {
+			return fail[FlowOutput](refusal)
+		}
 	}
-	if flowGatedActions[in.Action] {
-		if h.lic == nil {
-			return fail[FlowOutput]("flow recording requires a Pro license (whole_site) — run `agnt activate <key>`")
+	res, out, err := h.run(ctx, in)
+	if warning != "" {
+		// Also when the action failed: the license may give a notice only once a
+		// day for all tools, and it must not get lost here.
+		out.LicenseWarning = warning
+		if res != nil && res.IsError {
+			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + warning})
+		} else {
+			out.Summary = strings.TrimRight(out.Summary, "\n") + "\nLicense: " + warning
 		}
-		if _, err := h.lic.Check(license.CapWholeSite); err != nil {
-			return fail[FlowOutput]("flow recording requires a Pro license (whole_site) — run `agnt activate <key>` to enable it")
-		}
+	}
+	return res, out, err
+}
+
+func (h *flowHandler) run(_ context.Context, in FlowInput) (*mcp.CallToolResult, FlowOutput, error) {
+	if !flowGatedActions[in.Action] && !flowFreeActions[in.Action] {
+		return fail[FlowOutput]("unknown action: " + in.Action + " (start, stop, status, report, compare, list)")
 	}
 	dir := in.Directory
 	if dir == "" {

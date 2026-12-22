@@ -226,6 +226,14 @@ func TestDesignLibrary_CrawlPageFollowsItsRun(t *testing.T) {
 	require.Contains(t, get("crawl=abcdef12&run=run1").Body.String(), "3 of 64")
 	require.Contains(t, get("crawl=abcdef12").Body.String(), "3 of 64", "a run started elsewhere shows too")
 
+	// The license ended while the crawl ran: only running and Stop are left.
+	own := h.status
+	h.status = &designlib.CrawlProgress{RunID: "run1", Running: true, Phase: "running"}
+	for _, q := range []string{"crawl=abcdef12", "crawl=abcdef12&run=run1"} {
+		require.Contains(t, get(q).Body.String(), `value="stop"`, q)
+	}
+	h.status = own
+
 	h.status.Running = false
 	w := get("crawl=abcdef12&run=run1")
 	require.Equal(t, http.StatusSeeOther, w.Code)
