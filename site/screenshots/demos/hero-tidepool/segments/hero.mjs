@@ -149,6 +149,14 @@ export default async function run(d) {
       {t: 'note', s: 'backend: next /api/cashflow → real 500'}, call('proxy exec  location.reload()'));
     await reload(d, () => /\$27,532/.test((document.querySelector('#cf-net') || {}).textContent || ''));
     await d.label('#cf-net', '500, then the retry: 200', {tone: 'good'});
+    // A success on the load that failed proves only that the fault went away:
+    // agnt says "succeeded on retry" and waits for a success on a new load.
+    const retried = await waitFor(async () => (await cards(d)).find((c) => c.fp === c500.fp && (c.kind === 'retried' || c.fixed)), 25000);
+    if (!retried || retried.fixed) throw new Error('the retry alone should leave the 500 card unverified: ' + JSON.stringify(retried));
+    await show({t: 'note', s: 'agnt: succeeded on retry · no change observed'}, call('proxy exec  location.reload()'));
+    await d.clearLabels();
+    await reload(d, () => /\$27,532/.test((document.querySelector('#cf-net') || {}).textContent || ''));
+    await d.label('#cf-net', 'fresh load: 200', {tone: 'good'});
     const tF = Date.now();
     const fixed = await waitFor(async () => (await cards(d)).find((c) => c.fp === c500.fp && c.fixed), 25000);
     console.log('  http card verified after', Date.now() - tF, 'ms');

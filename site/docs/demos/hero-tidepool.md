@@ -49,9 +49,10 @@ page now says so; agnt's card turns to "Failure now reported by the page",
 and no new swallowed error is filed.
 
 **Verified (0:40).** Chaos off, and the real flaky backend once more:
-the first call 500s, the retry gets a 200, the page shows **$27,532.00**, and
-agnt's original 500 card turns green: it shows the same request answering
-200 (was 500) and its stepper reaches **Verified**.
+the first call 500s, the retry gets a 200 and the page shows **$27,532.00**.
+agnt's 500 card says only "Succeeded on retry · no change observed", because a
+success on the page load that failed is not a fix. After a reload the same
+request answers 200 (was 500) and the card's stepper reaches **Verified**.
 
 **Design audit (0:47).** `auditDesign()` scores the page (grade and findings
 read live). Claude restyles it in tide tones with fluid charts (the retry

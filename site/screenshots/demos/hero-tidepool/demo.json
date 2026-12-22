@@ -94,7 +94,7 @@
       },
       {
         "id": "n5",
-        "text": "Then the real flaky server: one failure, the retry lands, and agnt verifies the fix.",
+        "text": "Then the real flaky server. One failure, and the retry lands. agnt isn't convinced: a retry isn't a fix. <#0.2#> A fresh load works too, so now it's verified.",
         "minimax": {
           "emotion": "happy"
         }
