@@ -117,9 +117,15 @@ func (h *flowHandler) handle(ctx context.Context, in FlowInput) (*mcp.CallToolRe
 		}
 	}
 	res, out, err := h.run(ctx, in)
-	if warning != "" && (res == nil || !res.IsError) {
+	if warning != "" {
+		// Also when the action failed: the license may give a notice only once a
+		// day for all tools, and it must not get lost here.
 		out.LicenseWarning = warning
-		out.Summary = strings.TrimRight(out.Summary, "\n") + "\nLicense: " + warning
+		if res != nil && res.IsError {
+			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + warning})
+		} else {
+			out.Summary = strings.TrimRight(out.Summary, "\n") + "\nLicense: " + warning
+		}
 	}
 	return res, out, err
 }

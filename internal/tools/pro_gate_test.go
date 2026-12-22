@@ -83,3 +83,47 @@ func TestFlowTool_PassesTheLicenseNoticeOn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// All tools of one agnt share one license manager, and it gives the notice that
+// a license ends soon once a day. Whichever tool gets it passes it on, also when
+// its action fails. want is what the manager says, asked through a twin, so this
+// holds with and without such a notice.
+func TestProGate_TheSharedNoticeIsNeverLost(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	for name, left := range map[string]time.Duration{"ends soon": 5 * 24 * time.Hour, "in grace": -2 * 24 * time.Hour} {
+		shared := func() *license.Manager {
+			p := &license.Payload{Email: "a@example.com", Plan: "team", SeatID: "seat_1", IssuedAt: time.Now().Add(-24 * time.Hour * 100),
+				Expiry: time.Now().Add(left), Capabilities: []string{string(license.CapWholeSite), string(license.CapAdvancedTesting)}}
+			return license.NewManagerForTest(license.Evaluate(p, time.Now()))
+		}
+		want, err := shared().Check(license.CapWholeSite)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == "" && name == "in grace" {
+			t.Fatal("premise broken: no notice in grace")
+		}
+		for _, in := range []FlowInput{
+			{Action: "start", ProxyID: "dev", Name: "ok"},
+			{Action: "start", ProxyID: "dev", Name: "../bad"},
+			{Action: "stop", ProxyID: "dev"},
+		} {
+			in.Directory = t.TempDir()
+			h := flowHandlerFor(&fakeFlowClient{rec: &proxy.FlowRecording{Name: "ok", Start: time.Now()}})
+			h.lic = shared()
+			res, out, _ := h.handle(context.Background(), in)
+			said := out.Summary
+			if res != nil {
+				said += resultText(res)
+			}
+			if out.LicenseWarning != want || !strings.Contains(said, want) {
+				t.Errorf("%s, flow %s %s: warning %q, want %q; said %q", name, in.Action, in.Name, out.LicenseWarning, want, said)
+			}
+		}
+		h := newReplaytestHandler(shared(), nil)
+		res, out, _ := h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "none"}) // fails: nothing is recording
+		if out.LicenseWarning != want || !strings.Contains(resultText(res), want) {
+			t.Errorf("%s, replaytest: warning %q, want %q", name, out.LicenseWarning, want)
+		}
+	}
+}

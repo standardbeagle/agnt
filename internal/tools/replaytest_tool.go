@@ -235,7 +235,7 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 		case "undo":
 			res, out, err = h.handleUndo(in)
 		}
-		if licenseWarning != "" && res != nil && !res.IsError {
+		if licenseWarning != "" && res != nil { // also when it failed: see flowHandler.handle
 			out.LicenseWarning = licenseWarning
 			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + licenseWarning})
 		}
