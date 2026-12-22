@@ -92,15 +92,15 @@
       },
       {
         "id": "n2",
-        "text": "Barely there. <#0.3#> Here's the thing: nobody checks every hover, every focus ring, every disabled state. Not you, and not your AI. It wrote the CSS. It never saw it run."
+        "text": "Gone. <#0.3#> Here's the thing: nobody checks every hover, every focus ring, every disabled state. Not you, and not your AI. It wrote the CSS. It never saw it run."
       },
       {
         "id": "n3",
-        "text": "agnt closes that gap. It gives your coding assistant a live view of the browser, so Claude can go and look, state by state."
+        "text": "agnt closes that gap. It gives your coding assistant an augmented view of the browser, so Claude can go and look, state by state."
       },
       {
         "id": "n3b",
-        "text": "Three pages. 137 states. <#0.2#> And three findings, in a library that looked finished.",
+        "text": "Three pages. 137 states. Three findings. <#0.3#> Not bad, for a library that looked finished.",
         "minimax": {
           "emotion": "happy"
         }
@@ -115,15 +115,15 @@
       },
       {
         "id": "n6a",
-        "text": "First, that hover, and Filter has it too. A contrast of 1.8 to 1, when the accessibility floor is 4.5. That's not subtle."
+        "text": "First, that hover, and Filter has it too. A contrast of 1.8 to 1, when the minimum is 4.5. That's not subtle."
       },
       {
         "id": "n6b",
-        "text": "Second, and honestly worse: keyboard focus. Nothing changes, on any of the seven variants. Use a keyboard, and you're lost."
+        "text": "Second, and honestly worse: keyboard focus. On all seven variants, nothing changes. Use a keyboard, and you're lost."
       },
       {
         "id": "n6c",
-        "text": "The third isn't a bug. It's a question. This hover style only applies inside a card, and no link button we tested was in one. Dead code, or a missing test? <#0.2#> Your call.",
+        "text": "The third isn't a bug. It's a question. This hover rule needs a link button inside a card, and none was tested there. Dead code, or a missing test? <#0.2#> Your call.",
         "minimax": {
           "emotion": "calm"
         }

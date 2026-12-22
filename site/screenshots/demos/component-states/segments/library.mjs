@@ -5,7 +5,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {SRC} from '../upstream.mjs';
-import {uncamera} from '../../../engine/lib/stage.mjs';
 import {designlib, buttonStates, storyKinds} from './designlib.mjs';
 
 const LANE = 800;                                  // the finding cards' text stays whole beside it
@@ -95,7 +94,7 @@ async function film(d) {
     await d.sleep(ms);
   };
   let lit = 0;
-  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8, during = null) => {
+  const light = async (i, text, tone, line, close = ':scope > div:last-child', scale = 2.8) => {
     // Zoom out under the dimming, then clear it: nothing beside the close-up flashes at the edge.
     if (lit++) await d.unfocus({ms: 350});
     await d.clearLabels();
@@ -121,25 +120,11 @@ async function film(d) {
       await d.label(cards.nth(i), text, {tone, side: 'top'});
     }
     if (tone === 'bad') await d.label(cards.nth(i).locator('figure').last(), text, {tone, side: 'bottom'});
-    if (during) await during();
     await vo;
   };
   // The hook is the hover, so its finding comes first.
   await light(1, `${contrast.measured} · needs ${contrast.required}`, 'bad', 'n6a');
-  // Two alike buttons prove one variant; the voice says seven, so the matrix's
-  // whole keyboard-focus column takes over on those words. The frame is dimmed
-  // through the jump, so the page is never seen moving.
-  const n6b = d.now();
-  await light(0, 'no focus ring', 'bad', 'n6b', undefined, undefined, async () => {
-    await d.sleep(Math.max(0, n6b + 500 + d.sayDurs.n6b * 1000 * 0.52 - d.now()));
-    await d.label({x: -100, y: -100, width: 1, height: 1}, '', {spot: true, only: true});
-    await d.unfocus({ms: 0});
-    await toGrid();
-    const t = await d.box(cf.locator('#compare thead'));
-    await d._applyCam({s, tx: (d.viewport.width - t.width * s) / 2 - t.x * s, ty: 12 - t.y * s}, 0);
-    await d.label(await span('#compare thead th:nth-child(4)', '#compare tbody tr:last-child td:nth-child(4)'), '', {spot: true, only: true});
-    await d.label('#compare thead th:nth-child(4)', '7 of 7: no focus ring', {tone: 'bad', side: 'right', outline: false});
-  });
+  await light(0, 'no focus ring · 7 of 7', 'bad', 'n6b');
   await light(2, 'no link button was tested inside a .card', 'warn', 'n6c', null, 1.9);
 
   // ── Claude edits the lines the findings name.
@@ -148,20 +133,14 @@ async function film(d) {
   await d.lane(LANE, {side: 'right'});
   await cards.nth(0).evaluate((el) => el.scrollIntoView({block: 'start'}));
   await d.sleep(150);
-  // One finding at a time beside its edit, its text whole and large (its
-  // pictures were just shown). The log opens with it, so the lane is never empty.
-  const where = (i) => cards.nth(i).locator('.mx-where').first();
-  const face = async (i, tone, ms) => {
-    const u = (b) => uncamera(b, d.cam);
-    const c = u(await d.box(cards.nth(i))), pics = u(await d.box(cards.nth(i).locator(':scope > div:last-child')));
-    const r = {x: c.x, y: c.y, width: pics.x - c.x, height: c.height}, p = d.pane(), k = Math.min(1.4, (p.width - 48) / r.width);
-    await d._applyCam({s: k, tx: p.x + (p.width - r.width * k) / 2 - r.x * k, ty: (p.height - r.height * k) / 2 - r.y * k}, ms);
-    if (ms) await d.sleep(ms);
-    await d.label({x: r.x * k + d.cam.tx, y: r.y * k + d.cam.ty, width: r.width * k, height: r.height * k}, '', {spot: true, only: true});
-    await d.label(where(i), '', {tone});
-  };
+  // Both findings whole in the pane beside the log: scaled down to its width,
+  // never cropped by it (d.frame only zooms in on them).
+  // The log opens with them, so the lane is never empty.
   await show({t: 'note', s: 'hover contrast'}, call('Edit ' + at(contrast)));
-  await face(1, 'info', 400);
+  {
+    const a = await d.box(cards.nth(0)), b = await d.box(cards.nth(1));
+    await fit({x: Math.min(a.x, b.x), y: a.y, width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x), height: b.y + b.height - a.y});
+  }
   const vo7 = d.say('n7a', {wait: false});
   const edits = [['.btn:focus{outline:none}', '.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}'],
     [GHOST, '.btn--ghost:hover{background:var(--wash);color:var(--ink)}']];
@@ -173,13 +152,22 @@ async function film(d) {
   const fixed = [focus.id, contrast.id];
   // Each source line is outlined on its card as the voice and the log reach it.
   const said = d.now(), when = (f) => d.sleep(Math.max(0, said + d.sayDurs.n7a * 1000 * f - d.now()));
-  await when(0.5);                                  // "darker hover text"
-  await d.label(where(1), '', {tone: 'good'});
+  const where = (i) => cards.nth(i).locator('.mx-where').first();
+  const both = async () => { const a = await d.box(cards.nth(0)), b = await d.box(cards.nth(1)); return {x: a.x, y: a.y, width: Math.max(a.width, b.width), height: b.y + b.height - a.y}; };
+  const spotBoth = async () => d.label(await both(), '', {spot: true});
+  await d.label(where(1), '', {tone: 'info', only: true});
+  await spotBoth();
+  await d.label(where(0), '', {tone: 'info'});
+  await when(0.56);                                 // "darker hover text"
+  await d.label(where(1), '', {tone: 'good', only: true});
+  await spotBoth();
   await show({t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
   await when(0.72);                                // "a focus ring"
-  await face(0, 'good', 0);
+  await d.label(where(0), '', {tone: 'good', only: true});
+  await spotBoth();
   await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
   await vo7;
+  await d.label(await both(), '', {spot: true, only: true});
   const vo7b = d.say('n7b', {wait: false});
   log.length = 0;                                   // the edits are done: the recheck gets the panel
   await show(call('design_library'), {t: 'more', s: '  {action: "recheck",'}, {t: 'more', s: `   finding: ["${focus.id.slice(0, 6)}…", "${contrast.id.slice(0, 6)}…"]}`});
@@ -219,38 +207,27 @@ async function film(d) {
   await show();
   await d.sleep(900);
   d.mark('fix-b');
-  const vo8a = d.say('n8a', {wait: false}), t8a = d.now();
+  const vo8a = d.say('n8a', {wait: false});
   // The text of both results sits in the left part of their full-width rows:
   // that part fits beside the log, whole.
   const r0 = await d.box(d.cf().locator('.mx-review').first()), rn = await d.box(d.cf().locator('.mx-review').last());
-  await fit({x: r0.x, y: r0.y, width: r0.width * 0.62, height: rn.y + rn.height - r0.y}, {max: 1.4, ms: 500, y: 130});
-  // Only the result is lit: the matrix under it runs on behind the log.
-  const ra = await d.box(d.cf().locator('.mx-review').first()), rb = await d.box(d.cf().locator('.mx-review').last());
-  await d.label({x: ra.x, y: ra.y, width: ra.width, height: rb.y + rb.height - ra.y}, '', {spot: true});
+  await fit({x: r0.x, y: r0.y, width: r0.width * 0.62, height: rn.y + rn.height - r0.y}, {max: 1.4, ms: 500, y: 90});
   await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
     {t: 'ok', s: 'keyboard focus resolved'}, {t: 'ok', s: 'hover contrast resolved'}, {t: 'warn', s: `${s1.findings.length} for you to review`});
-  await d.sleep(Math.max(0, t8a + d.sayDurs.n8a * 1000 * 0.52 - d.now()));   // "The question stays with you"
-  // The one left open is lit on its own row. The log stays: it goes under the
-  // comparison, so nothing fades across the page.
-  const open = d.cf().getByRole('link', {name: 'Rule not tested in its context'}).first().locator('xpath=..');
-  const ro = await d.box(open);
-  if (!(ro.y >= 0 && ro.height < 120)) throw new Error('the open question is not whole on screen: ' + JSON.stringify(ro));
-  await d.label(open, '', {spot: true, only: true});
+  await d.sleep(d.sayDurs.n8a * 1000 * 0.62);
+  await d.unhud();
+  await d.lane(0, {ms: 400});
+  await d.frame([d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()], {ms: 600, pad: 28, max: 2.2});
   await vo8a;
 
   // ── Payoff: only the cells the fix changed, large: hover and keyboard focus
   // of the two ghost buttons, from the same framing before and after. It
   // holds to the end card.
   const subject = {x: th3.x, y: r3.y, width: th4.x + th4.width - th3.x, height: r4.y + r4.height - r3.y};
-  // Preparing the pictures takes about a second: the voice starts as they appear.
-  const shown = d.compare(before, after, {labels: [`Before · ${cm.previous_measured}, no focus ring`, `After · ${cm.current_measured}, focus ring`], subject, pad: 0, crop: true, columns: ['Hover', 'Keyboard focus']});
-  await Promise.race([shown, d.sleep(900)]);
-  const vo8 = d.say('n8', {wait: false}), t8 = d.now();
-  await shown;
-  await d.clearLabels();
-  await d.unhud();
+  const vo8 = d.say('n8', {wait: false}), t8 = d.now();   // over the dissolve, so the cut is not silent
+  await d.compare(before, after, {labels: [`Before · ${cm.previous_measured}, no focus ring`, `After · ${cm.current_measured}, focus ring`], subject, pad: 0, crop: true, columns: ['Hover', 'Keyboard focus']});
   await d.compareLight(0);
-  await d.sleep(Math.max(0, t8 + d.sayDurs.n8 * 1000 * 0.42 - d.now()));
+  await d.sleep(Math.max(0, t8 + d.sayDurs.n8 * 1000 * 0.6 - d.now()));
   await d.compareLight(1);
   await vo8;
   await d.compareLight(null);

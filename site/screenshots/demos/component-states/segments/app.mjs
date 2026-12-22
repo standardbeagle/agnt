@@ -40,7 +40,7 @@ async function film(d) {
   const top1 = await d.box('.card__title >> nth=0'), row1 = await d.box('.btn--ghost'), k1 = top1.height / top.height;
   await d.focus({x: top1.x, y: top1.y, width: 560 * k1, height: row1.y + row1.height - top1.y + 36 * k1}, {pad: 40, ms: 2900});
   await until(d.sayDurs.n1 * 1000 - 1500);
-  await d.moveTo('.btn--ghost', {at: [0.9, 0.78]});                    // a real hover, on camera: the text all but vanishes
+  await d.moveTo('.btn--ghost');                    // a real hover, on camera: the text all but vanishes
   d.beat('hover');
   await d.label('.btn--ghost', 'hover', {tone: 'bad', side: 'bottom'});
   await vo1;
@@ -55,11 +55,11 @@ async function film(d) {
   // Measured again: boxes are read through the camera, which has moved.
   const top2 = await d.box('.card__title >> nth=0'), last2 = await d.box('.btn:disabled');
   const k = top2.height / top.height;
-  await d.focus({x: top2.x, y: top2.y, width: 760 * k, height: last2.y + last2.height - top2.y + 38 * k}, {pad: 44, ms: 700});   // room for a tag under the last button
+  await d.focus({x: top2.x, y: top2.y, width: 760 * k, height: last2.y + last2.height - top2.y + 48 * k}, {pad: 44, ms: 700});   // room for a tag under the last button
   // Each state as the voice names it, for real: a hover, a focus (which shows
   // nothing: the second finding), a disabled button.
   await at2(0.3);
-  await d.moveTo('.card >> nth=1 >> .btn >> nth=0', {ms: 400, at: [0.93, 0.78]});
+  await d.moveTo('.card >> nth=1 >> .btn >> nth=0', {ms: 400});
   await d.label('.card >> nth=1 >> .btn >> nth=0', 'hover', {tone: 'info', side: 'bottom', outline: false});
   await at2(0.42);
   await d.cf().locator('.btn').first().focus();
