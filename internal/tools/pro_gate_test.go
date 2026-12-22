@@ -261,13 +261,14 @@ func TestProGate_FailuresCarryTheNoticeInTheirText(t *testing.T) {
 	answers["design_library without a proxy"] = answer{d, do.LicenseWarning}
 	m, mo, _ := makeMocksHandler(grace(), dt)(t.Context(), nil, MocksInput{Action: "run", ID: "webhook-duplicate"})
 	answers["mocks without a mocks block"] = answer{m, mo.LicenseWarning}
-	c, co, _ := makeCrawlHandler(grace(), dt)(t.Context(), nil, CrawlInput{Action: "verify"})
-	answers["crawl without a proxy"] = answer{c, co.LicenseWarning}
+	c, co, _ := makeCrawlHandler(grace(), dt)(t.Context(), nil, CrawlInput{Action: "verify", ProxyID: "missing"})
+	answers["crawl of a proxy that is not there"] = answer{c, co.LicenseWarning}
 	for name, a := range answers {
-		require.NotNil(t, a.res, name)
-		require.True(t, a.res.IsError, name)
-		require.Contains(t, a.warning, "expired", name)
-		require.Contains(t, resultText(a.res), "License: ", name)
-		require.Equal(t, 1, strings.Count(resultText(a.res), "License: "), name)
+		t.Run(name, func(t *testing.T) {
+			require.NotNil(t, a.res)
+			require.True(t, a.res.IsError)
+			require.Contains(t, a.warning, "expired")
+			require.Equal(t, 1, strings.Count(resultText(a.res), "License: "), resultText(a.res))
+		})
 	}
 }
