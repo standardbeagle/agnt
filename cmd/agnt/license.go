@@ -152,6 +152,7 @@ var (
 	issuePlan    string
 	issueDays    int
 	issueCaps    []string
+	issueGrace   int
 )
 
 var licenseIssueCmd = &cobra.Command{
@@ -196,6 +197,7 @@ func init() {
 	licenseIssueCmd.Flags().StringVar(&issueCust, "customer-id", "", "upstream customer id")
 	licenseIssueCmd.Flags().StringVar(&issuePlan, "plan", "team", "plan label")
 	licenseIssueCmd.Flags().IntVar(&issueDays, "days", 365, "days until expiry")
+	licenseIssueCmd.Flags().IntVar(&issueGrace, "grace-days", -1, "days Pro keeps working after the expiry, 0 to 14 (default 14, or 0 for plan trial)")
 	licenseIssueCmd.Flags().StringSliceVar(&issueCaps, "caps", []string{
 		string(license.CapWholeSite),
 		string(license.CapAnalysisReport),
@@ -275,23 +277,26 @@ func printOutcome(out *license.Outcome, done string) error {
 	if out.InUse {
 		fmt.Println(done)
 		printStatus(license.Evaluate(out.Payload, time.Now()))
+		if len(out.Lost) > 0 {
+			fmt.Printf("It does not include %s, which the license before it did.\n", strings.Join(out.Lost, ", "))
+		}
 		if out.SavedID != "" {
 			fmt.Printf("The license it replaced%s is saved. To switch back: `agnt license use %s`\n", describeLicense(out.Other), out.SavedID)
 		}
 		return nil
 	}
-	fmt.Printf("Kept the license already in use%s: it runs longer, or grants something the new one does not.\n", describeLicense(out.Other))
+	fmt.Printf("Kept the license already in use%s: %s.\n", describeLicense(out.Other), out.Kept)
 	fmt.Printf("The new license%s is saved. To use it instead: `agnt license use %s`\n", describeLicense(out.Payload), out.SavedID)
 	return nil
 }
 
-// describeLicense is " (plan, to date)", or nothing for a license this version
+// describeLicense is " (plan, works until date)", grace included, or nothing for a license this version
 // cannot read.
 func describeLicense(p *license.Payload) string {
 	if p == nil {
 		return ""
 	}
-	return fmt.Sprintf(" (%s, to %s)", p.Plan, p.Expiry.Format(time.DateOnly))
+	return fmt.Sprintf(" (%s, works until %s)", p.Plan, p.ServesUntil().UTC().Format(time.DateOnly))
 }
 
 // printSaved lists the licenses set aside on this machine, if any.
@@ -307,8 +312,10 @@ func printSaved() error {
 	for _, s := range saved {
 		what := "does not verify on this version of agnt"
 		switch p := s.Status.Payload; {
+		case s.Err != nil:
+			what = "cannot be read: " + s.Err.Error()
 		case p != nil:
-			what = fmt.Sprintf("%s, %s, to %s, %s", p.Email, p.Plan, p.Expiry.Format(time.DateOnly), s.Status.State)
+			what = fmt.Sprintf("%s, %s, works until %s, %s", p.Email, p.Plan, p.ServesUntil().UTC().Format(time.DateOnly), s.Status.State)
 		case s.Status.State == license.StateMissing:
 			what = fmt.Sprintf("a redeemed seat without a license: `agnt license refresh %s` fetches it", s.ID)
 		}
@@ -407,6 +414,9 @@ func runLicenseIssue() error {
 		IssuedAt:     nowT,
 		Expiry:       nowT.Add(time.Duration(issueDays) * 24 * time.Hour),
 		Capabilities: issueCaps,
+	}
+	if issueGrace >= 0 {
+		p.GraceDays = &issueGrace
 	}
 	blob, err := license.Mint(key, p)
 	if err != nil {

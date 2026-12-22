@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -93,7 +94,9 @@ func TestActivate_KeepsTheBetterLicense(t *testing.T) {
 		{name: "the same end", curDays: 30, nextDays: 30, nextCaps: both},
 		{name: "the installed one grants more", curDays: 30, nextDays: 300, curCaps: both, keep: true},
 		{name: "a trial over a paid license", curPlan: "team", nextPlan: PlanTrial, curDays: 5, nextDays: 14, keep: true},
+		{name: "a trial over a paid license in grace", curPlan: "team", nextPlan: PlanTrial, curDays: -2, nextDays: 14, keep: true},
 		{name: "a paid license over a trial", curPlan: PlanTrial, nextPlan: "team", curDays: 14, nextDays: 30},
+		{name: "a paid license that ends before the trial", curPlan: PlanTrial, nextPlan: "team", curDays: 60, nextDays: 5, curCaps: both},
 		{name: "the installed one is in grace", curDays: -2, nextDays: 5, curCaps: both},
 		{name: "the installed one has ended", curDays: -60, nextDays: 5, curCaps: both},
 		{name: "the new one has ended", curDays: 5, nextDays: -60, nextCaps: both, keep: true},
@@ -108,8 +111,8 @@ func TestActivate_KeepsTheBetterLicense(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if out.InUse == tc.keep {
-				t.Fatalf("InUse = %v, want %v", out.InUse, !tc.keep)
+			if out.InUse == tc.keep || (out.Kept != "") != tc.keep {
+				t.Fatalf("InUse = %v, kept because %q, want kept %v", out.InUse, out.Kept, tc.keep)
 			}
 			used, other := next, cur
 			if tc.keep {
@@ -351,6 +354,23 @@ func TestDeactivate(t *testing.T) {
 			t.Fatalf("all=%v: %d saved licenses", all, n)
 		}
 	}
+
+	// Another license of the seat stays saved: so does what refreshes it.
+	f := newInstallFixture(t)
+	seat := f.mint("team", "seat_a", 30)
+	srv, _ := f.serve(&seat, "tok_a")
+	if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "code"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Activate(f.mint("team", "seat_a", 60), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := Deactivate(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDevice("seat_a"); err != nil {
+		t.Fatalf("the saved license lost its seat's token: %v", err)
+	}
 }
 
 // Another command may switch licenses while refresh waits for the server.
@@ -394,12 +414,140 @@ func TestRefresh_SeatInUseTakesTheServersPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := Refresh(context.Background(), srv.Client(), "")
-	if err != nil || !out.InUse || out.SavedID != "" {
+	if err != nil || !out.InUse {
 		t.Fatalf("%+v, %v", out, err)
 	}
 	f.inUse(next, "after refresh")
+	// What was lost is said, and the license that had it is kept.
+	if len(out.Lost) != 1 || out.Lost[0] != string(CapAdvancedTesting) || out.SavedID != shortHash(blob) {
+		t.Fatalf("lost %v, saved %q", out.Lost, out.SavedID)
+	}
+	next = f.mint("team", "seat_a", 301)
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.saved(); len(s) != 1 || s[0].ID != shortHash(blob) {
+		t.Fatalf("the next refresh dropped it: %+v", s)
+	}
+	// A refresh that loses nothing leaves no old copy.
+	next = f.mint("team", "seat_a", 302, CapWholeSite, CapAdvancedTesting)
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err != nil {
+		t.Fatal(err)
+	}
 	if n := len(f.saved()); n != 0 {
 		t.Fatalf("%d saved licenses", n)
+	}
+}
+
+// Commands that run at once lose nothing: afterwards every license is either
+// in use or saved.
+func TestInstall_AtTheSameTime(t *testing.T) {
+	f := newInstallFixture(t)
+	var ids []string
+	for i := range 4 {
+		blob := f.mint("team", "", 30+i)
+		if _, err := Activate(blob, true); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, shortHash(blob))
+	}
+	for round := range 60 {
+		var wg sync.WaitGroup
+		for _, id := range ids {
+			wg.Go(func() { _, _ = Use(id) }) // the one in use has no saved copy
+		}
+		wg.Wait()
+		blob, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		here := map[string]bool{shortHash(blob): true}
+		for _, s := range f.saved() {
+			here[s.ID] = true
+		}
+		for _, id := range ids {
+			if !here[id] {
+				t.Fatalf("round %d: license %s is gone", round, id)
+			}
+		}
+	}
+}
+
+// A record that cannot be read is shown, and stops neither status nor refresh.
+func TestABadRecordStopsNothing(t *testing.T) {
+	f := newInstallFixture(t)
+	seat := f.mint("team", "seat_a", 30)
+	srv, _ := f.serve(&seat, "tok_a")
+	if err := writeAtomic(devicePath(), []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(savedPath("0123456789ab"), 0o700); err != nil { // a directory in its place
+		t.Fatal(err)
+	}
+	names := func() string {
+		var out []string
+		for _, s := range f.saved() {
+			if s.Err != nil {
+				out = append(out, s.ID)
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	if got := names(); got != "0123456789ab.lk license.device" {
+		t.Fatalf("bad records shown: %q", got)
+	}
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err == nil || !strings.Contains(err.Error(), "redeem again") {
+		t.Fatalf("got %v", err)
+	}
+	// Redeeming again is what the damaged record asks for, and clears it.
+	if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "code"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); got != "0123456789ab.lk" {
+		t.Fatalf("bad records after redeeming: %q", got)
+	}
+	seat = f.mint("team", "seat_a", 60)
+	if out, err := Refresh(context.Background(), srv.Client(), ""); err != nil || !out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+}
+
+// With a trial in use, refresh asks for the seat that can be renewed.
+func TestRefresh_AsksForTheTrialLast(t *testing.T) {
+	f := newInstallFixture(t)
+	trial, paid := f.mint(PlanTrial, "seat_trial", 14), f.mint("team", "seat_paid", -60)
+	srv, _ := f.serve(&paid, "tok_paid")
+	if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "code"); err != nil {
+		t.Fatal(err)
+	}
+	srvT, sentT := f.serve(&trial, "tok_trial")
+	if out, err := Redeem(context.Background(), srvT.Client(), srvT.URL, "code"); err != nil || !out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	paid = f.mint("team", "seat_paid", 5) // renewed
+	out, err := Refresh(context.Background(), srv.Client(), "")
+	if err != nil || !out.InUse || *sentT != "" {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	f.inUse(paid, "after refresh")
+}
+
+// A refusal names the saved license that would do.
+func TestCheck_NamesASavedLicenseThatWorks(t *testing.T) {
+	f := newInstallFixture(t)
+	good := f.mint("team", "", 30)
+	if _, err := Activate(good, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Activate(f.mint("team", "", -60), true); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewManager().Check(CapWholeSite)
+	if err == nil || !strings.Contains(err.Error(), "agnt license use "+shortHash(good)) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := NewManager().Check(CapAdvancedTesting); err == nil || strings.Contains(err.Error(), "license use") {
+		t.Fatalf("named a license that does not grant it: %v", err)
 	}
 }
 

@@ -189,6 +189,9 @@ type GateError struct {
 	Trial bool
 	// GraceDays is the grace the expired license had.
 	GraceDays int
+	// Saved names a license set aside on this machine that does grant the
+	// capability now, as a sentence with a leading space; empty when none does.
+	Saved string
 }
 
 // ended says when an expired license stopped working, in the license's own
@@ -203,7 +206,9 @@ func (e *GateError) ended(what string) string {
 	return fmt.Sprintf("%s expired more than %d days ago", what, e.GraceDays)
 }
 
-func (e *GateError) Error() string {
+func (e *GateError) Error() string { return e.reason() + e.Saved }
+
+func (e *GateError) reason() string {
 	switch e.State {
 	case StateMissing:
 		return fmt.Sprintf("%q is a Pro feature — no license installed. Run `agnt activate <key>` to enable it.", e.Capability)
@@ -240,6 +245,9 @@ func (m *Manager) Check(cap Capability) (warning string, err error) {
 		gate.Seat, gate.Trial, gate.GraceDays = s.Payload.SeatID != "", s.Payload.Trial(), s.Payload.graceDays()
 	}
 	if !s.State.serving() || s.Payload == nil || !s.Payload.Grants(cap) {
+		if !m.pinned {
+			gate.Saved = savedGranting(cap)
+		}
 		return "", gate
 	}
 	if s.State == StateGrace {
@@ -249,4 +257,25 @@ func (m *Manager) Check(cap Capability) (warning string, err error) {
 		}
 	}
 	return warning, nil
+}
+
+// savedGranting names the saved license that grants cap for the longest time.
+func savedGranting(cap Capability) string {
+	saved, err := savedLicenses()
+	if err != nil {
+		return "" // the refusal stands on its own
+	}
+	var best *Saved
+	for i, s := range saved {
+		if s.Status.State.serving() && s.Status.Payload.Grants(cap) &&
+			(best == nil || s.Status.Payload.ServesUntil().After(best.Status.Payload.ServesUntil())) {
+			best = &saved[i]
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	p := best.Status.Payload
+	return fmt.Sprintf(" A license saved on this machine works (%s, until %s): `agnt license use %s` switches to it.",
+		p.Plan, p.ServesUntil().UTC().Format(time.DateOnly), best.ID)
 }
