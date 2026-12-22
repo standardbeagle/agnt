@@ -156,9 +156,7 @@ func savedLicenses() ([]Saved, error) {
 func Deactivate(all bool) error {
 	var seat string
 	if blob, err := Load(); err == nil {
-		if p, err := Validate(blob); err == nil {
-			seat = p.SeatID
-		}
+		seat = claimedSeat(blob)
 	}
 	if err := Remove(); err != nil {
 		return err

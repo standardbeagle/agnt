@@ -145,6 +145,27 @@ func TestRevocation_RefreshReplacesTheLicense(t *testing.T) {
 	if err != nil || !out.InUse || *sent != "tok_1" {
 		t.Fatalf("%+v, token %q, %v", out, *sent, err)
 	}
+
+	// The same for one that is only saved, by its id.
+	id, err := setAside(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*sent = ""
+	if _, err := Refresh(context.Background(), srv.Client(), id); err != nil || *sent != "tok_1" {
+		t.Fatalf("token %q, %v", *sent, err)
+	}
+
+	// Deactivating a withdrawn license removes its seat's token too.
+	if err := Save(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Deactivate(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDevice("seat_1"); !errors.Is(err, ErrNoDevice) {
+		t.Fatalf("the token is still here: %v", err)
+	}
 }
 
 // A new license brings the notice, and the list of the seat's older licenses.
@@ -215,12 +236,11 @@ func TestRevocation_AWithdrawnKeyCannotVouch(t *testing.T) {
 // paid is not locked out.
 func TestRevocation_DamageLocksNobodyOut(t *testing.T) {
 	f := newRevokeFixture(t)
-	mine := f.mint(f.a, "seat_1", 100, "")
+	mine, forged := f.mint(f.a, "seat_1", 100, ""), f.mint(f.a, "seat_9", 300, "")
 	next := f.mint(f.b, "seat_1", 200, f.notice(1, f.a.serial), licenseHash(mine))
 	if _, err := Activate(next, false); err != nil {
 		t.Fatal(err)
 	}
-	f.release(f.notice(1, f.a.serial), "serial "+f.a.serial+" none\n")
 	for name, content := range map[string]string{
 		"missing": "", "not json": "{", "other json": `[1]`, "a notice nobody signed": `{"notice":"AAAA.AAAA","keep":["x"]}`,
 		"too large": strings.Repeat(" ", maxRevocations+1),
@@ -235,6 +255,7 @@ func TestRevocation_DamageLocksNobodyOut(t *testing.T) {
 		}
 		f.works(next, name)
 		f.works(mine, name+": the older license, vouched for by the one in use")
+		f.refused(forged, name+": the license in use brings the notice again")
 		if err := writeAtomic(revocationsPath(), []byte("{}")); err != nil {
 			t.Fatal(err)
 		}

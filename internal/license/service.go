@@ -239,30 +239,17 @@ func refreshDevice(ref string) (Device, error) {
 	if ref != "" {
 		seat := ref
 		if blob, err := readSaved(ref); err == nil {
-			p, err := Validate(blob)
-			if err != nil {
-				return Device{}, err
-			}
-			seat = p.SeatID
+			seat = claimedSeat(blob) // also when it no longer verifies
 		} else if !errors.Is(err, ErrNoSaved) {
 			return Device{}, err
 		}
 		return LoadDevice(seat)
 	}
-	blob, cur, err := readInstalled()
+	blob, _, err := readInstalled()
 	if err != nil {
 		return Device{}, err
 	}
-	seat := ""
-	if cur != nil {
-		seat = cur.SeatID
-	} else if _, err := Validate(blob); err != nil {
-		var revoked *RevokedError
-		if errors.As(err, &revoked) {
-			seat = revoked.SeatID
-		}
-	}
-	if seat != "" {
+	if seat := claimedSeat(blob); seat != "" {
 		if d, err := LoadDevice(seat); !errors.Is(err, ErrNoDevice) {
 			return d, err
 		}

@@ -124,6 +124,25 @@ func verifySigned(blob string) (*Payload, TrustedKey, error) {
 	return p, k, nil
 }
 
+// claimedSeat returns the seat a license names, whether or not it verifies: to
+// find this machine's own record of that seat, and for nothing else.
+func claimedSeat(blob string) string {
+	if len(blob) > maxLicenseText {
+		return ""
+	}
+	lic, err := lk.LicenseFromB32String(strings.TrimSpace(blob))
+	if err != nil {
+		return ""
+	}
+	var p struct {
+		SeatID string `json:"seat_id"`
+	}
+	if json.Unmarshal(lic.Data, &p) != nil {
+		return ""
+	}
+	return p.SeatID
+}
+
 // signer returns the key whose signature the license carries: a trusted key, or
 // the one its certificate vouches for. Until that signature holds, the payload
 // is read for nothing but the certificate.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -49,7 +50,7 @@ func (e *RevokedError) Unwrap() error { return ErrKeyRevoked }
 
 func (e *RevokedError) Error() string {
 	if e.Refreshable {
-		return ErrKeyRevoked.Error() + ". Run `agnt license refresh` to get your new one"
+		return fmt.Sprintf("%s. Run `agnt license refresh %s` to get your new one", ErrKeyRevoked, e.SeatID)
 	}
 	return ErrKeyRevoked.Error() + ". Ask your team's admin for a new license file from the team page, and install it with `agnt activate <file>`"
 }
@@ -202,30 +203,45 @@ type revocationFile struct {
 }
 
 // loadRevocations reads what the machine remembers, on top of this release's
-// own. A file that is missing, damaged, too large, or holds a notice no root
-// signed counts as empty: it must never lock out someone who paid, and the
-// licenses here bring their notice and list again (keptHere).
+// own. A file that is missing or damaged must never lock out someone who paid:
+// the licenses on this machine then bring their notices, and their lists
+// (keptHere), again.
 func loadRevocations() revocations {
 	r := revocations{notice: builtIn.notice, listed: map[string]bool{}}
-	info, err := os.Stat(revocationsPath())
-	if err != nil || info.Size() > maxRevocations {
+	f, n, err := readRevocations()
+	if err != nil {
+		eachLicenseHere(func(p *Payload, _ TrustedKey) {
+			n, _ := carried(p)
+			r.heed(n)
+		})
 		return r
+	}
+	r.heed(n)
+	r.add(f.Keep)
+	return r
+}
+
+func readRevocations() (revocationFile, notice, error) {
+	var f revocationFile
+	var n notice
+	info, err := os.Stat(revocationsPath())
+	if err != nil {
+		return f, n, err
+	}
+	if info.Size() > maxRevocations {
+		return f, n, errors.New("too large")
 	}
 	b, err := os.ReadFile(revocationsPath())
 	if err != nil {
-		return r
+		return f, n, err
 	}
-	var f revocationFile
-	if json.Unmarshal(b, &f) != nil {
-		return r
+	if err := json.Unmarshal(b, &f); err != nil {
+		return f, n, err
 	}
 	if f.Notice != "" {
-		if n, err := verifyNotice(f.Notice); err == nil {
-			r.heed(n)
-		}
+		n, err = verifyNotice(f.Notice)
 	}
-	r.add(f.Keep)
-	return r
+	return f, n, err
 }
 
 // save remembers what r holds beyond this release's own notice and list.
@@ -237,9 +253,6 @@ func (r revocations) save() error {
 	b, err := json.Marshal(revocationFile{Notice: r.notice.text, Keep: keep})
 	if err != nil {
 		return err
-	}
-	if old, err := os.ReadFile(revocationsPath()); err == nil && string(old) == string(b) {
-		return nil
 	}
 	return writeAtomic(revocationsPath(), b)
 }
@@ -293,8 +306,22 @@ func (r revocations) check(blob string, p *Payload, k TrustedKey) error {
 }
 
 // keptHere looks for a hash in the lists the licenses on this machine carry. It
-// is read only before a refusal, for a machine whose revocations.json is gone.
+// is asked only before a refusal, for a machine whose revocations.json is gone.
 func (r revocations) keptHere(hash string) bool {
+	found := false
+	eachLicenseHere(func(p *Payload, k TrustedKey) {
+		if r.notice.serials[k.Serial] {
+			return
+		}
+		_, keep := carried(p)
+		found = found || slices.Contains(keep, hash)
+	})
+	return found
+}
+
+// eachLicenseHere calls f for every license on this machine, in use or set
+// aside, whose signature holds.
+func eachLicenseHere(f func(*Payload, TrustedKey)) {
 	paths := []string{statePath()}
 	if entries, err := os.ReadDir(savedDir()); err == nil {
 		for _, e := range entries {
@@ -304,20 +331,10 @@ func (r revocations) keptHere(hash string) bool {
 		}
 	}
 	for _, path := range paths {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		p, k, err := verifySigned(string(b))
-		if err != nil || r.notice.serials[k.Serial] {
-			continue
-		}
-		_, keep := carried(p)
-		for _, h := range keep {
-			if h == hash {
-				return true
+		if b, err := os.ReadFile(path); err == nil {
+			if p, k, err := verifySigned(string(b)); err == nil {
+				f(p, k)
 			}
 		}
 	}
-	return false
 }
