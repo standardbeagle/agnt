@@ -159,12 +159,12 @@ func TestEvaluateNilPayloadIsMissing(t *testing.T) {
 
 func TestEmbeddedKeyParses(t *testing.T) {
 	// init() would have panicked on a bad embedded key; assert it loaded.
-	if len(trustedKeys) == 0 || trustedKeys[0].Name != "root" || trustedKeys[0].Pub == nil {
+	if len(trustedKeys) == 0 || !trustedKeys[0].root() || trustedKeys[0].Pub == nil {
 		t.Fatalf("embedded root key not loaded first: %+v", trustedKeys)
 	}
 	for _, k := range trustedKeys[1:] {
-		if !k.capped() {
-			t.Errorf("online key %s has no not-after date", k.Name)
+		if k.root() == (k.Name == DevKeyName) {
+			t.Errorf("key %s: only the dev key is bounded", k.Name)
 		}
 	}
 }

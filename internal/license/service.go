@@ -20,7 +20,7 @@ import (
 )
 
 // The license service (docs/design/2026-12-09-license-service.md) issues
-// seat licenses signed by an online key. The binary talks to it only when a
+// seat licenses signed by a key the root certified. The binary talks to it only when a
 // person runs `agnt license redeem` or `agnt license refresh`; Pro itself
 // never needs the network.
 
