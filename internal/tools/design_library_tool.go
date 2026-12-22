@@ -64,7 +64,7 @@ Actions:
   recheck: After a CSS fix, pass one finding ID, a list or a family to repeat their checks and baselines. Read recheck.results for this run and open_findings_remaining for the selected families. Use states to page through the backlog.
   export:  Write DESIGN.md (google-labs-code format: YAML tokens + sections) from the library; refuses to replace a hand-written one unless overwrite is true.
   stop:    Stop a running crawl (what it read so far is kept)
-           A library already crawled stays readable without a license: status, summary and export.
+           A library already crawled stays readable without a license: summary and export.
   clear:   Forget the library
 
 Examples:
@@ -220,7 +220,7 @@ func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(contex
 		}
 		client := dt.currentClient()
 		out.Result, err = client.DesignLibrary(strings.ToUpper(in.Action), dt.scopeFilter(nil), params)
-		if err != nil && gated != nil && strings.Contains(err.Error(), "("+string(license.CapComponentExtract)+")") {
+		if err != nil && gated != nil && strings.Contains(err.Error(), "the design library is part of agnt Pro") {
 			return errorResult(designLibraryGateMessage(license.CapComponentExtract, "The design library", gated) + " " + designlib.FreeOption), out, nil
 		}
 		if err != nil {
