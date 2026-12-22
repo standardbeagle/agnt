@@ -98,7 +98,7 @@ func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogCl
 		clientFn:       clientFn,
 		sessions:       make(map[string]recordingSession),
 		now:            time.Now,
-		saveRecording:  (*replaytest.Store).SaveScenario,
+		saveRecording:  saveKeepingPrevious,
 		compareRunners: headlessCompareRunners,
 		replayRunner:   func(d *replaytest.Driver) replaytest.SeedRunner { return d },
 	}

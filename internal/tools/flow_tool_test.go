@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -164,6 +166,64 @@ func TestFlowTool_StopSavesAfterTheLicenseEnds(t *testing.T) {
 				t.Fatalf("saved recording: %+v, %v", saved, err)
 			}
 		})
+	}
+}
+
+// realFlowClient records on a real proxy, which lets go of a recording when it
+// is stopped.
+type realFlowClient struct{ ps *proxy.ProxyServer }
+
+func (c realFlowClient) ProxyFlowStart(_, name string) (map[string]interface{}, error) {
+	return nil, c.ps.StartFlow(name)
+}
+func (c realFlowClient) ProxyFlowStop(string) (*proxy.FlowRecording, error) { return c.ps.StopFlow() }
+func (c realFlowClient) ProxyFlowStatus(string) (map[string]interface{}, error) {
+	return map[string]interface{}{"recording": c.ps.FlowStatus() != nil}, nil
+}
+func (c realFlowClient) ProxyLogQueryFull(string, protocol.LogQueryFilter) ([]proxy.LogEntry, int64, int64, error) {
+	return nil, 0, 0, nil
+}
+
+// A recording that could not be saved is not lost: the next stop saves it, here
+// or elsewhere, and no new recording starts over it.
+func TestFlowTool_AFailedSaveKeepsTheRecording(t *testing.T) {
+	ps, err := proxy.NewProxyServer(proxy.ProxyConfig{ID: "dev", TargetURL: "http://127.0.0.1:1", ListenPort: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := flowHandlerFor(nil, license.CapWholeSite)
+	h.clientFn = func() (flowClient, error) { return realFlowClient{ps}, nil }
+	blocked, dir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(blocked, ".agnt"), nil, 0o600); err != nil { // a file in the directory's place
+		t.Fatal(err)
+	}
+	call := func(in FlowInput) (string, bool) {
+		in.ProxyID = "dev"
+		res, out, _ := h.handle(context.Background(), in)
+		if res != nil && res.IsError {
+			return resultText(res), false
+		}
+		return out.Summary, true
+	}
+	if msg, ok := call(FlowInput{Action: "start", Name: "checkout", Directory: blocked}); !ok {
+		t.Fatal(msg)
+	}
+	for range 2 {
+		if msg, ok := call(FlowInput{Action: "stop", Directory: blocked}); ok || !strings.Contains(msg, "The recording is kept") {
+			t.Fatalf("stop: %v %s", ok, msg)
+		}
+	}
+	if msg, ok := call(FlowInput{Action: "start", Name: "next", Directory: dir}); ok || !strings.Contains(msg, `"checkout"`) {
+		t.Fatalf("start over an unsaved recording: %v %s", ok, msg)
+	}
+	if msg, ok := call(FlowInput{Action: "stop", Directory: dir}); !ok {
+		t.Fatal(msg)
+	}
+	if _, err := flowhistory.Load(dir, "checkout"); err != nil {
+		t.Fatal(err)
+	}
+	if msg, ok := call(FlowInput{Action: "start", Name: "next", Directory: dir}); !ok {
+		t.Fatal(msg)
 	}
 }
 

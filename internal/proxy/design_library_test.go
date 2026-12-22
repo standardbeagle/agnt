@@ -88,6 +88,7 @@ func TestDesignLibrary_ProGateIsLive(t *testing.T) {
 	assert.Equal(t, http.StatusPaymentRequired, w.Code)
 	assert.Contains(t, w.Body.String(), "component_extract")
 	assert.Contains(t, w.Body.String(), designlib.FreeOption)
+	assert.Contains(t, w.Body.String(), `design_library {action: "summary"}`)
 	assert.Equal(t, http.StatusNotFound, serveLib(ps, designlib.ShotsPath+"0123abcd.png", "127.0.0.1:50000", host).Code,
 		"without the licence the library's screenshots are not served")
 }

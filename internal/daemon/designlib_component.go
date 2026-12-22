@@ -564,7 +564,8 @@ func componentResult(g *designlib.StateGraph, family, name string) map[string]an
 // appResult is what a finished whole crawl published.
 func appResult(st *designlib.Store, rec designlib.Crawl) map[string]any {
 	out := map[string]any{"routes": rec.Visited, "seconds": int(rec.EndedAt.Sub(rec.StartedAt).Seconds())}
-	if g := st.StateGraph(); g != nil {
+	// Not the results an earlier crawl left.
+	if g := st.StateGraph(); g != nil && !rec.StatesKept && !g.RenderedAt.Before(rec.StartedAt) {
 		states, pure := 0, 0
 		for _, c := range g.Skipped {
 			states += c.Planned

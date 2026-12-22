@@ -969,7 +969,8 @@ func TestStates_RenderOptIn(t *testing.T) {
 			require.Greater(t, visits.Load(), int32(1))
 		} else {
 			require.Equal(t, "disabled", rec.StatesSkipped)
-			require.Nil(t, st.StateGraph())
+			// The results of an earlier crawl with states stay.
+			require.Equal(t, rec.StatesKept, st.StateGraph() != nil)
 			require.NotEmpty(t, st.States().Families)
 			require.Equal(t, int32(1), visits.Load(), "default crawl must not revisit the route for renders")
 		}
