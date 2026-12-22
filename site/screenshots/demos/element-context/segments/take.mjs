@@ -184,6 +184,8 @@ async function take(d) {
   await vo3;
 
   // --- the breadcrumb on the chip ---------------------------------------------------
+  d.beat('crumb');
+  const vo4 = d.say('n4', {wait: false});
   await d.moveTo(chip, {ms: 500});
   await d.page.waitForFunction(() => {
     const c = document.getElementById('__devtool-root').shadowRoot.querySelector('.__devtool-preview-crumbs');
@@ -195,8 +197,6 @@ async function take(d) {
     return c ? c.textContent : '';
   });
   if (crumb !== att.breadcrumb) throw new Error('the chip should show the breadcrumb: ' + JSON.stringify(crumb));
-  d.beat('crumb');
-  const vo4 = d.say('n4', {wait: false});
   // The popup's text is small on video: its marked parent again, read from it.
   await d.sleep(1500);
   const marked = crumb.split(' › ').find((s) => /containing block/.test(s));
@@ -221,7 +221,7 @@ async function take(d) {
   if (!msg) throw new Error('the message never reached the proxy log');
   console.log('  panel_message:\n' + msg);
   const lines = msg.split('\n');
-  const at = lines.findIndex((l) => /^- Element `/.test(l));
+  const at = lines.findIndex((l) => /^- Element: `/.test(l));
   const ctxLines = lines.slice(at, lines.findIndex((l, i) => i > at && !/^ {2}/.test(l)));
   const cbLine = ctxLines.find((l) => /^ {2}containing block: /.test(l)) || '';
   if (!/section\.panel `[^`]+` \(transform: matrix\(1, 0, 0, 1, 0, 0\)\) — a trap: not the viewport/.test(cbLine)) throw new Error('the message should name the panel transform as a trap: ' + cbLine);
@@ -319,7 +319,7 @@ async function take(d) {
   if (!msg2) throw new Error('the second message never reached the proxy log');
   console.log('  panel_message 2:\n' + msg2);
   const l2 = msg2.split('\n');
-  const el2 = l2.find((l) => /^- Element `/.test(l)) || '';
+  const el2 = l2.find((l) => /^- Element: `/.test(l)) || '';
   const is2 = l2.find((l) => /^ {2}is: /.test(l)) || '';
   const k = l2.findIndex((l) => /^ {2}children: 3:$/.test(l));
   if (k < 0 || !/`#invite`/.test(el2)) throw new Error('the message should list the row\'s 3 children');
