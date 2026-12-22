@@ -60,7 +60,7 @@
       "endAt": "mark:tagline+0.08",
       "keep": [
         [
-          "mark:say:n2-0.05",
+          "mark:say:n2-0.9",
           "end"
         ]
       ]

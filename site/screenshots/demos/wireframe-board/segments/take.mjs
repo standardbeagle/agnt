@@ -47,7 +47,7 @@ export async function setup(d) {
 
 export default async function run(d) {
   // 1. No page to draw on: Tools → Design board.
-  await d.sleep(600);
+  await d.sleep(1600); // the opening line runs on over this shot
   const vo2 = sayOver(d, 'n2');
   await d.push('.empty', {scale: 1.35, ms: 4200, pad: 80});
   await vo2;
@@ -100,7 +100,7 @@ export default async function run(d) {
   // 5. Send to AI: saved in the project, the request in agnt's panel.
   const vo7 = sayOver(d, 'n7');
   await bclick(d, B(d, '.bar button', {hasText: 'Send to AI'}));
-  await boardToast(d, /build request is in the agnt panel/);
+  await boardToast(d, /Review the request in the agnt panel/);
   await d.sleep(1200);
   await vo7;
   await send(d);

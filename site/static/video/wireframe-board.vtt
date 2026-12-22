@@ -1,89 +1,98 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:01.920
+00:00:00.400 --> 00:00:02.218
 You planned this landing page
 
-00:00:01.920 --> 00:00:03.597
+00:00:02.218 --> 00:00:04.224
 as a wireframe, in your browser.
 
-00:00:03.597 --> 00:00:05.641
+00:00:04.474 --> 00:00:06.859
 Then your AI coding assistant built it.
 
-00:00:06.583 --> 00:00:08.486
-This bike shop has no website yet,
+00:00:07.433 --> 00:00:10.147
+Rewind. This bike shop has no website yet,
 
-00:00:08.486 --> 00:00:10.221
+00:00:10.147 --> 00:00:12.151
 so there is no page to draw on.
 
-00:00:10.837 --> 00:00:12.836
+00:00:12.680 --> 00:00:14.548
 agnt wraps your AI coding tools,
 
-00:00:12.836 --> 00:00:15.521
-and gives them a live view of your browser.
+00:00:14.548 --> 00:00:17.350
+and gives them an augmented view of the browser.
 
-00:00:15.521 --> 00:00:18.082
+00:00:17.350 --> 00:00:19.743
 It also has a design board: a full screen
 
-00:00:18.082 --> 00:00:20.455
+00:00:19.743 --> 00:00:21.961
 to plan a page that doesn't exist yet.
 
-00:00:20.984 --> 00:00:23.016
+00:00:22.500 --> 00:00:24.320
 Start from the landing page template,
 
-00:00:23.016 --> 00:00:24.553
+00:00:24.320 --> 00:00:25.697
 and write your own headline.
 
-00:00:26.701 --> 00:00:28.845
-Every block is real page layout.
+00:00:28.449 --> 00:00:30.283
+Every block is real page layout,
 
-00:00:28.845 --> 00:00:31.860
-Add a map, then drag it up under the picture.
+00:00:30.283 --> 00:00:32.403
+not just a picture of one. Add a map,
 
-00:00:32.417 --> 00:00:34.909
+00:00:32.403 --> 00:00:34.351
+then drag it up under the picture.
+
+00:00:34.885 --> 00:00:37.418
 See it as a phone, a tablet and a desktop.
 
-00:00:34.909 --> 00:00:37.876
+00:00:37.418 --> 00:00:40.433
 On the phone, everything stacks. On wider screens,
 
-00:00:37.876 --> 00:00:39.894
+00:00:40.433 --> 00:00:42.483
 the picture sits beside the words,
 
-00:00:39.894 --> 00:00:41.733
+00:00:42.483 --> 00:00:44.352
 and the cards line up in a row.
 
-00:00:42.274 --> 00:00:44.651
+00:00:44.885 --> 00:00:47.283
 Send to AI saves the board in your project,
 
-00:00:44.651 --> 00:00:46.365
+00:00:47.283 --> 00:00:49.011
 and writes the request for you.
 
-00:00:47.899 --> 00:00:50.266
-Claude reads the board as a file: every block,
+00:00:50.735 --> 00:00:52.594
+Claude reads the board as a file:
 
-00:00:50.266 --> 00:00:52.838
-its order, and the width where the layout changes.
+00:00:52.594 --> 00:00:53.889
+every block, its order,
 
-00:00:55.916 --> 00:00:57.191
+00:00:53.889 --> 00:00:56.086
+and the width where the layout changes.
+
+00:00:56.086 --> 00:00:57.044
+Nothing to guess.
+
+00:01:00.158 --> 00:01:01.433
 And it builds the page,
 
-00:00:57.191 --> 00:00:59.740
+00:01:01.433 --> 00:01:03.982
 with your headline and the shop's own details.
 
-00:01:00.298 --> 00:01:01.632
+00:01:04.541 --> 00:01:06.002
 Make the window narrower,
 
-00:01:01.632 --> 00:01:03.874
+00:01:06.002 --> 00:01:08.458
 and the page stacks the way the board did.
 
-00:01:03.874 --> 00:01:05.422
+00:01:08.458 --> 00:01:10.153
 agnt checks all three widths.
 
-00:01:05.979 --> 00:01:06.610
+00:01:10.689 --> 00:01:11.402
 agnt.
 
-00:01:06.860 --> 00:01:07.794
+00:01:11.652 --> 00:01:12.620
 Draw the plan.
 
-00:01:08.149 --> 00:01:09.082
+00:01:12.949 --> 00:01:13.882
 Get the page.
 
