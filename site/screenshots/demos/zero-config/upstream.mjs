@@ -7,7 +7,7 @@
 //   terminal ttyd on 127.0.0.1:18391, a bash in the project with this
 //            checkout's agnt and one coding tool, the scripted stand-in
 //            `claude`, on PATH.
-//   page     http://127.0.0.1:8191/: the desk the camera films.
+//   page     http://127.0.0.1:18390/: the desk the camera films.
 //
 // GET /state answers what the take checks, from the OS and agnt itself: which
 // addresses listen (/proc/net/tcp), the agnt proxies of the world's daemon,
@@ -20,7 +20,7 @@ import {spawn, execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const PAGE_PORT = 8191, TTY_PORT = 18391, DEV_PORT = 18392;
+const PAGE_PORT = 18390, TTY_PORT = 18391, DEV_PORT = 18392;
 const W = '/tmp/zc-world';
 const HOME = path.join(W, 'home');
 const PROJECT = path.join(HOME, 'trail-shop');

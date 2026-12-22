@@ -18,7 +18,7 @@ breaks, without pasting whole logs into the conversation.
   poster="/img/zero-config-poster.webp"
   label="Demo: in an npm project with a dev script and no .agnt.kdl, you type agnt. It starts the AI coding tool, the dev server and a proxy on 127.0.0.1. A missing bracket breaks the Vite build and the AI gets a few lines instead of the whole log. Placing an order returns a 500 and the AI gets the TypeError behind it. While the AI works, five clicks throw the same page error five times; agnt waits, then sends one message. Last, Full Page Audit in agnt's panel grades the page and Send delivers the result to the AI." />
 
-*Narrated, 1:18. The shop and its bugs are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/zero-config/upstream.mjs)).*
+*Narrated, 1:21. The shop and its bugs are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/zero-config/upstream.mjs)).*
 
 **At a glance**
 

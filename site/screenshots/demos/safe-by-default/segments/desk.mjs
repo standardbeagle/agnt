@@ -89,10 +89,13 @@ export default async function run(d) {
 
   // You review it, and approve it yourself.
   d.beat('review');
+  // The voice starts as the file is being opened, so its last words land on
+  // the approval being typed.
+  const reading = typeIn(d, 'clear; cat .agnt.kdl', {delay: 36});
+  await d.sleep(1100);
   const vo3 = d.say('n3', {wait: false});
-  await d.sleep(300);
-  await typeIn(d, 'clear; cat .agnt.kdl', {delay: 36});
-  await d.sleep(2600);
+  await reading;
+  await d.sleep(1300);
   await typeIn(d, 'agnt allow');
   await vo3;
 

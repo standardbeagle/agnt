@@ -9,11 +9,11 @@
   "captionBand": 100,
   "quietIndicator": true,
   "env": {
-    "UPSTREAM_PORT": 8191
+    "UPSTREAM_PORT": 18390
   },
   "setup": {
     "upstream": "./upstream.mjs",
-    "waitFor": "http://127.0.0.1:8191/state"
+    "waitFor": "http://127.0.0.1:18390/state"
   },
   "brand": {
     "image": "../../assets/sb-logo-light.png",
@@ -36,13 +36,13 @@
       "type": "browser",
       "raw": true,
       "contentFrame": "top",
-      "url": "http://127.0.0.1:8191/",
+      "url": "http://127.0.0.1:18390/",
       "script": "./segments/launch.mjs"
     },
     {
       "id": "page",
       "type": "browser",
-      "url": "http://127.0.0.1:8191/app",
+      "url": "http://127.0.0.1:18390/app",
       "script": "./segments/page.mjs",
       "endAt": "mark:tagline+0.3",
       "keep": [

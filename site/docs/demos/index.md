@@ -26,7 +26,7 @@ measurements, and the take fails if a claimed proof does not hold.
 | [Stop being the messenger](./stop-being-the-messenger.md) | A click crashes the page and the error reaches Claude by itself, with file and line, before you could copy it | 0:51 |
 | [Point. Don't describe.](./point-dont-describe.md) | Pick the broken tile on the page instead of explaining which one it is; Claude gets that exact element | 0:51 |
 | [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | The README film: layout diagnostics on the live page find 14 problems with their causes, Claude fixes the source, agnt checks again and finds 0, and the same clicks work | 0:44 |
-| [Just run agnt](./zero-config.md) | In a standard npm project with no `.agnt.kdl`, one word starts your AI coding tool, `npm run dev` and a proxy; build, server and browser errors reach your AI as short messages that name the cause, and a Full Page Audit is sent from the panel | 1:20 |
+| [Just run agnt](./zero-config.md) | In a standard npm project with no `.agnt.kdl`, one word starts your AI coding tool, `npm run dev` and a proxy; build, server and browser errors reach your AI as short messages that name the cause, and a Full Page Audit is sent from the panel | 1:21 |
 | [Set up a project with agnt init](./agnt-init.md) | Your AI writes a detailed `.agnt.kdl` for an API, a worker and a web page: start order, a hook, auto-restart and a proxy. Nothing runs until you run `agnt allow`, a later change waits for a new approval, and an edit in agnt's own editor applies live and restarts only what changed | 1:28 |
 | [From admin template to command centre](./hero-pulse-ops.md) | One take on an ops console: layout diagnostics (including `content-spill`), chaos simulating an overloaded network, responsive mode, and the design audit from C to A, each fixed in the source and verified live | 2:10 |
 | [You saved $0](./hero-tidepool.md) | A finance dashboard hides a real 500 behind $0.00: incident inbox, chaos simulating a flaky network, a fix verified against the real backend, a design audit and a sketch-to-section | 1:53 |
@@ -122,7 +122,7 @@ it finds and the same audit measures the page again.
 
 | Demo | What it covers | Length |
 |------|----------------|--------|
-| [Safe by default](./safe-by-default.md) | A cloned teammate's repo whose `.agnt.kdl` declares a dev server, a hook and hook-rules overrides runs none of them until you review it and run `agnt allow`; a pull that changes the file stops them again; your AI is told why, and everything agnt opens starts on 127.0.0.1 | 1:09 |
+| [Safe by default](./safe-by-default.md) | A cloned teammate's repo whose `.agnt.kdl` declares a dev server, a hook and hook-rules overrides runs none of them until you review it and run `agnt allow`; a pull that changes the file stops them again; your AI is told why, and everything agnt opens starts on 127.0.0.1 | 1:10 |
 | [A customer typed that button](./audit-security.md) | The page audit finds stored XSS in an order note; the feature page is [Security audit](../features/security-audit.md) | 1:30 |
 
 ## Demo videos

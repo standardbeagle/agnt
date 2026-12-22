@@ -19,7 +19,7 @@ after you read the file and run `agnt allow` yourself.
   poster="/img/safe-by-default-poster.webp"
   label="Demo: you clone a weather app whose .agnt.kdl starts a dev server, runs an on-start hook, opens a proxy and adds hook rules. agnt run starts the AI session, but nothing from the file runs; agnt tells the AI the file is new and names the agnt allow command. You read the file and run agnt allow; the next session starts the dev server, the hook and the proxy on 127.0.0.1, and applies the rules. A teammate's push adds a script that copies your environment out of the repo and points the safety bypass at PATH; after the pull agnt says the file changed since you approved it, and nothing runs." />
 
-*Narrated, 1:09. The repo, the teammate and the app are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/safe-by-default/upstream.mjs)).*
+*Narrated, 1:10. The repo, the teammate and the app are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/safe-by-default/upstream.mjs)).*
 
 **At a glance**
 

@@ -1,101 +1,107 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:04.257
+00:00:02.166 --> 00:00:04.254
 This is an ordinary npm project.
 
-00:00:04.257 --> 00:00:05.563
+00:00:04.254 --> 00:00:05.559
 It has a dev script,
 
-00:00:05.563 --> 00:00:07.261
-and no agnt config at all.
+00:00:05.559 --> 00:00:07.778
+and no agnt config at all. So type
 
-00:00:07.261 --> 00:00:08.371
-So type one word.
+00:00:08.078 --> 00:00:08.791
+one word.
 
-00:00:08.926 --> 00:00:10.649
+00:00:09.322 --> 00:00:10.876
 agnt wraps your AI coding tools,
 
-00:00:10.649 --> 00:00:12.479
-and gives them a supercharged view
+00:00:10.876 --> 00:00:12.429
+and gives them an augmented view
 
-00:00:12.479 --> 00:00:14.794
-of your live browser and your build output.
+00:00:12.429 --> 00:00:14.226
+of the browser and your build output.
 
-00:00:15.325 --> 00:00:17.939
+00:00:14.750 --> 00:00:17.379
 It found the AI tool, ran npm run dev,
 
-00:00:17.939 --> 00:00:21.378
+00:00:17.379 --> 00:00:20.838
 and put a proxy in front. Same terminal, no setup.
 
-00:00:22.732 --> 00:00:25.183
+00:00:22.399 --> 00:00:25.251
 Now break the build. A bracket goes missing,
 
-00:00:25.183 --> 00:00:27.299
-and Vite prints a wall of stack trace.
+00:00:25.251 --> 00:00:28.232
+and Vite prints a wall of stack trace. Lovely.
 
-00:00:27.862 --> 00:00:29.544
+00:00:28.789 --> 00:00:30.529
 Your AI gets a few lines:
 
-00:00:29.544 --> 00:00:31.965
+00:00:30.529 --> 00:00:33.034
 expected a bracket, in cart dot T S,
 
-00:00:31.965 --> 00:00:34.252
+00:00:33.034 --> 00:00:35.400
 line ten. That's enough to fix it.
 
-00:00:35.222 --> 00:00:37.306
+00:00:36.360 --> 00:00:38.649
 Next, the live server. Place an order,
 
-00:00:37.306 --> 00:00:39.720
+00:00:38.649 --> 00:00:41.299
 and the page only says something went wrong.
 
-00:00:40.270 --> 00:00:41.828
+00:00:41.833 --> 00:00:43.429
 agnt's proxy saw the 500,
 
-00:00:41.828 --> 00:00:44.195
+00:00:43.429 --> 00:00:45.855
 and sends the real cause: a TypeError,
 
-00:00:44.195 --> 00:00:46.501
+00:00:45.855 --> 00:00:48.217
 reading zip from something undefined.
 
-00:00:46.501 --> 00:00:47.809
+00:00:48.217 --> 00:00:49.558
 Your AI gets to work.
 
-00:00:48.361 --> 00:00:50.554
-While it's busy, the page breaks too.
+00:00:50.105 --> 00:00:51.208
+While it's busy,
 
-00:00:50.554 --> 00:00:52.095
-Five clicks on Apply throw
+00:00:51.208 --> 00:00:52.586
+the page breaks too.
 
-00:00:52.095 --> 00:00:53.636
-the same error five times.
+00:00:52.586 --> 00:00:53.964
+Five clicks on Apply
 
-00:00:54.223 --> 00:00:56.297
-agnt waits for your AI to finish,
+00:00:54.214 --> 00:00:56.332
+throw the same error five times.
 
-00:00:56.297 --> 00:00:57.743
+00:00:56.878 --> 00:00:57.988
+agnt doesn't nag.
+
+00:00:57.988 --> 00:01:00.013
+It waits for your AI to finish,
+
+00:01:00.013 --> 00:01:01.515
 then sends one message.
 
-00:00:57.743 --> 00:00:59.754
+00:01:01.515 --> 00:01:03.605
 Repeats are counted, not resent.
 
-00:01:00.308 --> 00:01:02.761
-Errors aren't everything. In agnt's panel,
+00:01:04.152 --> 00:01:05.735
+And errors aren't everything.
 
-00:01:02.761 --> 00:01:04.689
-one press runs a Full Page Audit.
+00:01:05.735 --> 00:01:08.464
+In agnt's panel, one press runs a Full Page Audit.
 
-00:01:05.231 --> 00:01:06.925
+00:01:09.013 --> 00:01:10.667
 Here's the grade. Press send,
 
-00:01:06.925 --> 00:01:09.612
+00:01:10.667 --> 00:01:13.290
 and your AI has the score, and where to start.
 
-00:01:10.796 --> 00:01:11.509
+00:01:14.452 --> 00:01:15.083
 agnt.
 
-00:01:11.759 --> 00:01:14.027
+00:01:15.333 --> 00:01:17.346
 One word, and your AI sees
 
-00:01:14.582 --> 00:01:15.295
+00:01:17.915 --> 00:01:18.732
 everything.
 
