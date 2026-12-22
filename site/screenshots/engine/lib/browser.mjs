@@ -187,7 +187,10 @@ export class BrowserDriver {
     if (typeof x !== 'number') {
       if (y && typeof y === 'object') opts = y;
       const b = await this.boxOf(x, opts);
-      ({x, y} = {x: b.x + b.width / 2, y: b.y + b.height / 2});
+      // at: where in the target to point, as fractions of its box ([.5, .5] is the
+      // middle); a corner keeps the pointer off a button's label.
+      const [fx, fy] = opts?.at || [0.5, 0.5];
+      ({x, y} = {x: b.x + b.width * fx, y: b.y + b.height * fy});
     }
     const {ms = 650} = opts || {};
     await this.stage();
