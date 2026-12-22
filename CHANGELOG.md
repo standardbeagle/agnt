@@ -16,6 +16,10 @@
   In full screen, Fit centres small captures and enlarges them up to 2×.
 
 ### Fixed
+- **A second daemon no longer stops the first.** A daemon started with
+  `AGNT_SOCKET` shared the main daemon's saved proxies and process list. On
+  start it could stop the main daemon and everything it ran. Each such daemon
+  now keeps its own files.
 - **On-page Redesign follows the component height.** Small headings keep
   their size and edits move the content below. Properties shares Inspect’s
   numeric controls, shows transparency and hides single-row Layers. Grid
