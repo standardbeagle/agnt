@@ -39,11 +39,11 @@ func Explain(err error) string {
 	case errors.Is(err, ErrNewerFormat):
 		return "it was signed in a way this version of agnt does not know. Upgrade agnt and try again; if agnt is up to date, the text was damaged in copying"
 	case errors.Is(err, ErrUnknownKey):
-		return "it was damaged in copying, or signed with a key this version of agnt does not accept. Copy it again in one piece; if that does not help, upgrade agnt, or ask whoever gave you the license for a new one"
+		return "it was damaged in copying, or signed with a key this version of agnt does not accept. Copy it again in one piece; if that does not help, upgrade agnt, or ask whoever gave you the license for a new one and install it with `agnt activate <file>`"
 	}
 	// What is left is a text that is no license, or one that breaks a rule.
 	detail := strings.TrimPrefix(strings.ReplaceAll(err.Error(), "\n", ": "), ErrInvalidLicense.Error()+": ")
-	return "it is damaged or not an agnt license (" + detail + "). Copy it again in one piece, or ask whoever gave you the license for a new one"
+	return "it is damaged or not an agnt license (" + detail + "). Copy it again in one piece, or ask whoever gave you the license for a new one and install it with `agnt activate <file>`"
 }
 
 // Where to try or buy agnt Pro. Shown only once SalesOpen is on: until then
