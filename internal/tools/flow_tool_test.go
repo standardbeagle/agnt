@@ -45,7 +45,7 @@ func flowHandlerFor(fc *fakeFlowClient, caps ...license.Capability) *flowHandler
 	return &flowHandler{lic: license.NewManagerForTest(st), clientFn: func() (flowClient, error) { return fc, nil }}
 }
 
-// Unlicensed: every gated action refuses before reaching the daemon; list and status are free.
+// Unlicensed: every gated action refuses before reaching the daemon; list is free.
 func TestFlowTool_UnlicensedRefusesGatedActions(t *testing.T) {
 	fc := &fakeFlowClient{}
 	refuseAll(t, flowHandlerFor(fc), fc)
@@ -55,7 +55,7 @@ func TestFlowTool_UnlicensedRefusesGatedActions(t *testing.T) {
 
 func refuseAll(t *testing.T, h *flowHandler, fc *fakeFlowClient) {
 	t.Helper()
-	for _, action := range []string{"start", "report", "compare"} {
+	for _, action := range []string{"start", "status", "report", "compare"} {
 		res, _, _ := h.handle(context.Background(), FlowInput{Action: action, ProxyID: "dev", Name: "x", Before: "a", After: "b", Directory: t.TempDir()})
 		if res == nil || !res.IsError || !strings.Contains(resultText(res), "Pro license") {
 			t.Fatalf("%s: want licence refusal, got %+v", action, res)
@@ -63,9 +63,6 @@ func refuseAll(t *testing.T, h *flowHandler, fc *fakeFlowClient) {
 	}
 	if len(fc.started) != 0 {
 		t.Fatalf("unlicensed start reached the daemon: %v", fc.started)
-	}
-	if res, _, _ := h.handle(context.Background(), FlowInput{Action: "status", ProxyID: "dev"}); res != nil && res.IsError {
-		t.Fatalf("status refused: %s", resultText(res))
 	}
 	res, out, _ := h.handle(context.Background(), FlowInput{Action: "list", Directory: t.TempDir()})
 	if res != nil && res.IsError {
@@ -131,28 +128,34 @@ func TestFlowTool_LicensedRecordsAndReports(t *testing.T) {
 
 // A recording running when the license ends is still saved and reported.
 func TestFlowTool_StopSavesAfterTheLicenseEnds(t *testing.T) {
-	dir := t.TempDir()
-	fc := &fakeFlowClient{rec: &proxy.FlowRecording{Name: "checkout", Start: time.Now()}}
-	h := flowHandlerFor(fc, license.CapWholeSite)
-	if res, _, _ := h.handle(context.Background(), FlowInput{Action: "start", ProxyID: "dev", Name: "checkout", Directory: dir}); res != nil && res.IsError {
-		t.Fatalf("start: %s", resultText(res))
-	}
-	for name, mgr := range map[string]*license.Manager{
+	for name, after := range map[string]*license.Manager{
 		"expired": managerWith(t, time.Now().Add(-60*24*time.Hour), license.CapWholeSite),
 		"removed": license.NewManagerForTest(license.Status{State: license.StateMissing}),
 	} {
-		h.lic = mgr
-		fc.rec.Name = name
-		res, out, _ := h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: dir})
-		if res != nil && res.IsError {
-			t.Fatalf("%s: stop refused: %s", name, resultText(res))
-		}
-		if out.Path == "" {
-			t.Fatalf("%s: stop saved nothing", name)
-		}
-		if _, err := flowhistory.Load(dir, name); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t0 := time.Now()
+			fc := &fakeFlowClient{rec: &proxy.FlowRecording{Name: "checkout", Start: t0, Calls: []proxy.FlowCall{
+				{Kind: proxy.FlowKindNavigation, URL: "/cart", Start: t0},
+				{Seq: 1, Kind: proxy.FlowKindCall, Method: "GET", URL: "/api/cart", Page: "/cart", Start: t0, Status: 200, Body: "{}", Size: 2},
+			}}}
+			h := flowHandlerFor(fc, license.CapWholeSite)
+			if res, _, _ := h.handle(context.Background(), FlowInput{Action: "start", ProxyID: "dev", Name: "checkout", Directory: dir}); res != nil && res.IsError {
+				t.Fatalf("start: %s", resultText(res))
+			}
+			h.lic = after
+			res, out, _ := h.handle(context.Background(), FlowInput{Action: "stop", ProxyID: "dev", Directory: dir})
+			if res != nil && res.IsError {
+				t.Fatalf("stop refused: %s", resultText(res))
+			}
+			if out.Path == "" || !strings.Contains(out.Summary, "1 API call(s)") {
+				t.Fatalf("stop reported nothing: %+v", out)
+			}
+			saved, err := flowhistory.Load(dir, "checkout")
+			if err != nil || len(saved.Recording.Calls) != 2 {
+				t.Fatalf("saved recording: %+v, %v", saved, err)
+			}
+		})
 	}
 }
 

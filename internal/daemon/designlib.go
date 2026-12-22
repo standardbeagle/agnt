@@ -173,12 +173,17 @@ func (s *designCrawlState) end(errText string, result map[string]any) {
 }
 
 // view is the run as the crawl page follows it, nil when there is none for
-// a caller on this store.
+// a caller on this store. A run still going on the other store is shown only
+// as running, so the page that follows it keeps its Stop button when the
+// license ends.
 func (s *designCrawlState) view(free bool) *designlib.CrawlProgress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.startedAt.IsZero() || s.free != free {
+	if s.startedAt.IsZero() || s.free != free && !s.running {
 		return nil
+	}
+	if s.free != free {
+		return &designlib.CrawlProgress{RunID: s.runID, Running: true, Phase: "running", Elapsed: s.elapsedLocked()}
 	}
 	return &designlib.CrawlProgress{RunID: s.runID, Running: s.running, Kind: s.kind, Family: s.family, Name: s.name, Phase: s.phase,
 		PagesRead: s.visited, PagesTotal: s.pagesTotal, StatesDone: s.statesDone, StatesPlanned: s.statesPlanned,

@@ -185,12 +185,16 @@ func TestComponentCrawl_LicenceMatrix(t *testing.T) {
 func TestComponentCrawl_StatusHidesTheOtherStore(t *testing.T) {
 	s := &designCrawlState{running: true, startedAt: time.Now(), kind: "app", family: btnFamily, name: "button", current: "/secret"}
 	require.Equal(t, map[string]any{"running": true, "visited": 0, "failed": 0, "shots": 0}, s.snapshotFor(true))
-	require.Nil(t, s.view(true))
+	other := s.view(true)
+	require.True(t, other.Running)
+	other.Elapsed = 0
+	require.Equal(t, &designlib.CrawlProgress{Running: true, Phase: "running"}, other, "nothing of what it reads")
 	s.countStates(3, 64)
 	s.setPhase("rendering states")
 	own := s.snapshotFor(false)
 	require.Equal(t, []any{3, 64, "rendering states", "button"}, []any{own["states_done"], own["states_planned"], own["phase"], own["name"]})
 	s.end("", map[string]any{"states": 64})
+	require.Nil(t, s.view(true), "a finished run on the other store is not shown")
 	require.Equal(t, map[string]any{"states": 64}, s.snapshot()["result"])
 	require.True(t, s.view(false).Succeeded())
 }

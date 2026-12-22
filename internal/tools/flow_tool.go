@@ -43,12 +43,11 @@ type FlowOutput struct {
 }
 
 // flowGatedActions need the whole_site capability.
-var flowGatedActions = map[string]bool{"start": true, "report": true, "compare": true}
+var flowGatedActions = map[string]bool{"start": true, "status": true, "report": true, "compare": true}
 
-// flowFreeActions need no license. stop and status are among them so that a
-// recording running when the license ends can still be found, ended and saved:
-// only start begins Pro work.
-var flowFreeActions = map[string]bool{"stop": true, "status": true, "list": true}
+// flowFreeActions need no license. stop is among them so that a recording
+// running when the license ends is still saved: only start begins Pro work.
+var flowFreeActions = map[string]bool{"stop": true, "list": true}
 
 type flowHandler struct {
 	lic      *license.Manager
@@ -76,7 +75,7 @@ flow again under a new name and compare: the counts must drop.
 Actions:
   start   {proxy_id, name}   begin recording
   stop    {proxy_id}         end, analyse, save, report (works without a license)
-  status  {proxy_id}         is a recording running, how many calls so far (free)
+  status  {proxy_id}         is a recording running, how many calls so far
   report  {name}             re-analyse a saved recording
   compare {before, after}    before/after delta of two saved recordings
   list                       saved recording names (free)`
