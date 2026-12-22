@@ -52,7 +52,7 @@ for an explicit audit request, not routine debugging.
 | `walkthrough` | Live in-browser walkthrough step list (load, start, stop, next, prev, play, pause, status, list) |
 | `devauth` | Dev OIDC personas (personas, as, token, handoffs, handoff) — see [devauth](#devauth-dev-oidc-personas) |
 | `replaytest` | Record browser sessions, replay them over CDP and compare live and replay runs (Pro: `advanced_testing`): record, stop, cancel, edit, undo, refine, replay, compare, explore; list and show are free — see [replaytest](#replaytest-tool) |
-| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start, stop, status, report, compare; list is free — see [flow](#flow-tool) |
+| `flow` | Multi-page flow recording and API-waste report (Pro: `whole_site`): start and status; stop, list, report and compare are free — see [flow](#flow-tool) |
 | `watch` | Get monitor command for streaming events (errors, interactions, process, all) |
 | `channel_reply` | Send messages to developer's browser overlay (channel mode beta; registered only when channel mode and its reply tool are enabled) |
 | `board` | Wireframe and hi-fi design boards in `.agnt/designs` (list, templates, create, validate, export, open). Used only when the user asks for a board or sends one |
@@ -190,7 +190,7 @@ Records a run through the proxy. A Go replay server answers requests in headless
 | `record` | Needs `directory` (the project whose `.agnt/replaytests` store the scenario goes to), or `AGNT_PROJECT_PATH` from `agnt run`: the store is never the process's working directory. Opens a recording window on `proxy_id` and starts the proxy's replay recording (whole, decoded documents and API responses; if it cannot start, the reply warns and `stop` falls back to the traffic log). It then switches on cross-origin capture in every open tab of the app. This sets `localStorage.__agnt_replay_capture` through `proxy exec` and expires with the 2h window. If no page is connected, the window still opens and the reply says plainly that calls to other origins are not being captured, that the app's own calls are recorded anyway, and what to do: `cancel`, open (or reload) the app through the proxy, wait for it to load, and `record` again. |
 | `stop` | Stops the proxy's replay recording, takes the steps and cross-origin captures from the log, redacts (see **Redaction**) and saves `.agnt/replaytests/<name>.json`. It switches capture off (when no page is connected to clear it, the reply says the switch stays set until the 2h window ends, that the recording is unaffected, and that until then a tab of the app only reports other-origin responses to the local traffic log) and returns `recorded`: `same_origin` (of which `documents`), `external`, `static_skipped`, `canceled` (requests the page canceled before their answer arrived, such as an aborted fetch it resent with other variables; not recorded), `truncated` (keys whose body is only a prefix) and `unreplayable` (keys with no usable body; the message names them, and a replay that requests one fails), and `redacted`: counts by kind, never values. |
 | `edit` | Applies `operations` to a saved scenario (see **Editing a recording**). Nothing is written if any operation or the validation fails. |
-| `undo` | Swaps the scenario with the version its last `edit` replaced (`<name>.prev.json`); a second `undo` redoes the edit. |
+| `undo` | Swaps the scenario with the version its last `edit` or `stop` replaced (`<name>.prev.json`); a second `undo` swaps back. Free. |
 | `cancel` | Discards the window, stops the proxy's replay recording and switches capture off. |
 | `replay` | Headless Chrome answered from the recording, `preset` optional, `base_url` optional, credentials and `chrome_path` optional (see **Replay** and **Credentials**). Each seed reports `duration_ms`. A preset that breaks the page is a failed seed, not an error. A replay that cannot run saves a report with its `error`, so a stale passing report never stands. |
 | `compare` | Interleaves `runs` live runs (the real backend, nothing answered for it) with `runs` replay runs: default 3, at least 3, at most 20, replay first. Returns `comparison` and saves `<name>.compare.json`. A live backend that wants a sign-in needs **Credentials**. |
@@ -303,7 +303,7 @@ replaytest {action: "compare", name: "checkout", runs: 5, grid: {
   runs_per_month: 2000, minutes_per_parallel_month: 4800}}
 ```
 
-**License refusals** name the state (`no license installed`, `invalid`, `expired more than 14 days ago`, `not included in your current license plan`) and the command that fixes it. During the 14-day grace period the action runs and `license_warning` carries the renewal notice.
+**License refusals** name the cause and the command that fixes it (`docs/licensing.md`). `stop` and `cancel` always work. While a license is in its grace period, or shortly before it ends, the action runs and `license_warning` carries the notice.
 
 ## publish Tool
 
