@@ -20,7 +20,7 @@ own side, so nobody outside the list can reach the build, or the AI behind it.
   captions="/video/cloudflare-access.vtt"
   label="Demo: a staging page served through agnt on localhost. The Access application's allow list: one email address (not shown) and two service tokens, one of which stands in for Dana in the recording. The project's .agnt.kdl with the share block for agnt-demo.sbdev.io. A request with no sign-in is redirected to the Access sign-in; a request sent straight to agnt with a forged Access token gets 403 from agnt. In a browser, Cloudflare's sign-in page; then Dana's view, through a service token standing in for her emailed sign-in code: the staging page over https at the shared address, with Access verified at the edge and by agnt." />
 
-*Narrated, 1:12. Recorded live: a real Cloudflare Access application with
+*Narrated, 1:16. Recorded live: a real Cloudflare Access application with
 its real allow list, a real named Cloudflare tunnel, and the proxy started
 from the demo's own
 [`.agnt.kdl`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/cloudflare-access/.agnt.kdl).
@@ -51,7 +51,7 @@ with the hostname and the Access application's team domain and audience tag.
 A Cloudflare tunnel does the plumbing; agnt starts it with the proxy. Long
 values are shortened on screen.
 
-**A stranger with the link (0:31).** A request with no sign-in is
+**A stranger with the link (0:30).** A request with no sign-in is
 redirected to the Access sign-in at `sbdev.cloudflareaccess.com`. Cloudflare
 stops it before it reaches your machine.
 
@@ -61,13 +61,13 @@ gets `403` from agnt. agnt verifies the token itself (RS256, the team's
 signing keys, issuer, audience, validity window), so reaching agnt directly
 does not skip the sign-in.
 
-**In a browser (0:43).** The stranger sees Cloudflare's sign-in page.
+**In a browser (0:44).** The stranger sees Cloudflare's sign-in page.
 Dana gets straight in, here through the stand-in service token: the build
 over `https://agnt-demo.sbdev.io`, with `X-Forwarded-Proto: https`, so links
 and cookies built from forwarded headers come out right, and Access verified
 at the edge and again by agnt.
 
-**Your AI stays private (0:58).** Every request through the share passes
+**Your AI stays private (1:00).** Every request through the share passes
 agnt's check, including agnt's own live channel to your AI, so nobody outside
 the list can reach it. See
 [Exposure posture](https://github.com/standardbeagle/agnt/blob/main/AGENTS.md#exposure-posture-operator-decision-2026-07-31)

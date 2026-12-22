@@ -1,128 +1,137 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:01.593
-Your AI coding assistant just
+00:00:00.002 --> 00:00:01.943
+Your AI coding assistant just built
 
-00:00:01.593 --> 00:00:03.349
-built this personal finance app.
+00:00:01.943 --> 00:00:04.383
+this personal finance app. Pretty, isn't it?
 
-00:00:03.880 --> 00:00:05.610
-But the cash-flow card says you
+00:00:04.925 --> 00:00:07.043
+But the cash-flow card says you saved
 
-00:00:05.610 --> 00:00:07.228
-saved zero dollars this year.
+00:00:07.343 --> 00:00:08.949
+zero dollars this year.
 
-00:00:07.759 --> 00:00:09.621
+00:00:09.489 --> 00:00:11.619
 It should say twenty-seven thousand.
 
-00:00:09.621 --> 00:00:10.811
+00:00:11.619 --> 00:00:12.979
 The server failed once,
 
-00:00:10.811 --> 00:00:13.139
+00:00:12.979 --> 00:00:15.641
 and the page showed zero instead of an error.
 
-00:00:13.695 --> 00:00:15.503
+00:00:15.641 --> 00:00:17.179
+That's a nasty little lie.
+
+00:00:17.730 --> 00:00:19.476
 agnt wraps your AI coding tools,
 
-00:00:15.503 --> 00:00:16.973
-and gives them a live view
+00:00:19.476 --> 00:00:21.221
+and gives them an augmented view
 
-00:00:16.973 --> 00:00:19.120
-of your browser and your build output.
+00:00:21.221 --> 00:00:23.240
+of the browser and your build output.
 
-00:00:19.120 --> 00:00:20.928
+00:00:23.240 --> 00:00:24.986
 It caught the real server error,
 
-00:00:20.928 --> 00:00:22.906
+00:00:24.986 --> 00:00:26.895
 and filed it in its incident inbox.
 
-00:00:23.441 --> 00:00:26.044
+00:00:27.442 --> 00:00:30.045
 agnt can also simulate the hard edge cases,
 
-00:00:26.044 --> 00:00:28.223
+00:00:30.045 --> 00:00:32.224
 like this flaky network. Zero again,
 
-00:00:28.223 --> 00:00:30.342
+00:00:32.224 --> 00:00:34.343
 and agnt flags the swallowed error.
 
-00:00:30.884 --> 00:00:33.585
+00:00:34.886 --> 00:00:37.587
 Claude adds a retry and an honest error state.
 
-00:00:33.585 --> 00:00:36.345
+00:00:37.587 --> 00:00:40.347
 Same failing network, and now the page says so.
 
-00:00:36.888 --> 00:00:38.629
+00:00:40.889 --> 00:00:42.630
 agnt sees the failure reported,
 
-00:00:38.629 --> 00:00:39.865
+00:00:42.630 --> 00:00:43.866
 and marks it verified.
 
-00:00:40.417 --> 00:00:43.138
-Then the real flaky server: one failure,
+00:00:44.414 --> 00:00:46.330
+Then the real flaky server.
 
-00:00:43.138 --> 00:00:46.064
-the retry lands, and agnt verifies the fix.
+00:00:46.330 --> 00:00:48.672
+One failure, and the retry lands.
 
-00:00:46.643 --> 00:00:50.227
-It works, but looks like a bank site from 2014.
+00:00:48.672 --> 00:00:51.652
+agnt isn't convinced: a retry isn't a fix.
 
-00:00:50.227 --> 00:00:52.971
+00:00:51.952 --> 00:00:54.777
+A fresh load works too, so now it's verified.
+
+00:00:55.343 --> 00:00:58.830
+It works, but it looks like a bank site from 2014.
+
+00:00:59.130 --> 00:01:01.528
 agnt's design audit scores the look:
 
-00:00:52.971 --> 00:00:55.030
+00:01:01.528 --> 00:01:03.326
 contrast, type and spacing.
 
-00:00:55.567 --> 00:00:57.587
+00:01:03.872 --> 00:01:05.846
 Claude restyles it in tide tones,
 
-00:00:57.587 --> 00:00:58.689
+00:01:05.846 --> 00:01:06.922
 with fluid charts.
 
-00:00:58.689 --> 00:01:00.587
+00:01:06.922 --> 00:01:08.776
 Re-audit, and the grade climbs.
 
-00:01:02.243 --> 00:01:04.089
+00:01:11.302 --> 00:01:13.148
 The goals panel is still empty.
 
-00:01:04.089 --> 00:01:07.067
+00:01:13.148 --> 00:01:16.126
 agnt's sketch mode lets you draw on the live page:
 
-00:01:07.067 --> 00:01:08.854
+00:01:16.126 --> 00:01:17.913
 three circles for three goals.
 
-00:01:09.398 --> 00:01:11.095
+00:01:22.596 --> 00:01:24.293
 Attach the sketch, add a note,
 
-00:01:11.095 --> 00:01:12.340
+00:01:24.293 --> 00:01:25.538
 and send it to Claude.
 
-00:01:13.781 --> 00:01:15.514
+00:01:30.863 --> 00:01:32.596
 Claude reads the sketch off the live
 
-00:01:15.514 --> 00:01:16.862
+00:01:32.596 --> 00:01:33.944
 page and builds the section.
 
-00:01:17.408 --> 00:01:19.524
+00:01:34.491 --> 00:01:36.526
 Three circles in. Three live goal
 
-00:01:19.524 --> 00:01:21.383
+00:01:36.526 --> 00:01:38.315
 rings out, in the same slots.
 
-00:01:23.451 --> 00:01:24.662
+00:01:40.403 --> 00:01:41.794
 Same app, same data.
 
-00:01:24.662 --> 00:01:26.055
+00:01:41.794 --> 00:01:43.394
 Now it tells the truth,
 
-00:01:26.055 --> 00:01:27.206
+00:01:43.394 --> 00:01:44.715
 and looks the part.
 
-00:01:28.948 --> 00:01:29.696
+00:01:46.916 --> 00:01:47.664
 agnt.
 
-00:01:29.946 --> 00:01:31.366
+00:01:47.914 --> 00:01:49.334
 Give your AI
 
-00:01:31.683 --> 00:01:32.314
+00:01:49.650 --> 00:01:50.281
 eyes.
 

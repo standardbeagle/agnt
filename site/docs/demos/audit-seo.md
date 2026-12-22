@@ -18,7 +18,7 @@ your AI the page's own text to write from.
   poster="/img/audit-seo-poster.webp"
   label="Demo: an observatory's open night page looks great, but a preview drawn from its tags shows the title Home, no description and no picture. agnt's SEO audit grades it F, 56 out of 100. Claude writes a title and description from the page's own words, adds link preview tags, a main heading, picture descriptions and links that say where they go. The same audit gives an A, and the preview shows a clear title, a summary and a picture." />
 
-*Narrated, 1:05. The target app is a small event page built for the video, and the preview is an illustration its server draws from the page's tags ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-seo/upstream.mjs)).*
+*Narrated, 1:09. The target app is a small event page built for the video, and the preview is an illustration its server draws from the page's tags ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-seo/upstream.mjs)).*
 
 **At a glance**
 

@@ -18,7 +18,7 @@ animation that is still running.
   poster="/img/audit-motion-poster.webp"
   label="Demo: a sleep-sounds player is paused and looks still, while Chrome redoes the page layout on every frame. agnt's animation audit finds a glow and a progress bar that never stop animating, a grain texture over the whole window and a blur behind the panel. Claude fixes them; paused, the audit goes from F to A and Chrome does almost no layouts. Pressing play brings the motion back." />
 
-*Narrated, 1:06. The target app is a made-up sleep-sounds player, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-motion/upstream.mjs)).*
+*Narrated, 1:11. The target app is a made-up sleep-sounds player, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-motion/upstream.mjs)).*
 
 **At a glance**
 

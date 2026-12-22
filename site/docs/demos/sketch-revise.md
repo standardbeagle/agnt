@@ -18,7 +18,7 @@ note and send it again instead of starting over.
   poster="/img/sketch-revise-poster.webp"
   label="Demo: on a greenhouse control screen two boxes are drawn side by side, Watering today and Alerts. The first build stacks them, and agnt's check reads Nothing here yet in the Alerts box. The sketch is reopened, a note is added, Claude fixes a breakpoint, and the same check finds both panels where they were drawn." />
 
-*Narrated, 1:00. Fernhill is an invented greenhouse, written for this video.*
+*Narrated, 1:07. Fernhill is an invented greenhouse, written for this video.*
 
 **At a glance**
 

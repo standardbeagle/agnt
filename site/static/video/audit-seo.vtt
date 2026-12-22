@@ -1,92 +1,95 @@
 WEBVTT
 
-00:00:02.166 --> 00:00:04.019
+00:00:02.167 --> 00:00:04.288
 Your coding assistant built this page
 
-00:00:04.019 --> 00:00:06.423
-for an observatory's open night. It looks great.
+00:00:04.288 --> 00:00:06.123
+for an observatory's open night.
 
-00:00:06.423 --> 00:00:08.777
-But look at what its tags give a search engine.
+00:00:06.123 --> 00:00:07.442
+It looks great. To you.
 
-00:00:09.324 --> 00:00:10.510
-The title is just Home.
+00:00:07.742 --> 00:00:10.011
+Now look at what its tags give a search engine.
 
-00:00:10.510 --> 00:00:11.697
-There's no description.
+00:00:10.550 --> 00:00:13.118
+The title is just Home. There's no description.
 
-00:00:11.697 --> 00:00:13.399
+00:00:13.118 --> 00:00:14.921
 And when someone shares the link,
 
-00:00:13.399 --> 00:00:14.379
-there's no picture.
+00:00:14.921 --> 00:00:17.161
+there's no picture. Would you click that?
 
-00:00:14.937 --> 00:00:17.161
-agnt wraps your AI coding tools, and gives
+00:00:17.720 --> 00:00:19.410
+agnt wraps your AI coding tools,
 
-00:00:17.161 --> 00:00:19.597
-them a supercharged view of your live browser.
+00:00:19.410 --> 00:00:21.945
+and gives them an augmented view of the browser.
 
-00:00:19.597 --> 00:00:21.768
+00:00:21.945 --> 00:00:24.110
 Claude runs its search audit on the page.
 
-00:00:22.311 --> 00:00:24.097
+00:00:24.661 --> 00:00:26.508
 The grade is F. The tags for search
 
-00:00:24.097 --> 00:00:25.628
+00:00:26.508 --> 00:00:28.091
 and link previews are missing,
 
-00:00:25.628 --> 00:00:27.772
+00:00:28.091 --> 00:00:30.308
 and nothing is marked as the main heading.
 
-00:00:28.314 --> 00:00:30.255
+00:00:30.845 --> 00:00:32.878
 Three pictures have no description.
 
-00:00:30.255 --> 00:00:32.030
+00:00:32.878 --> 00:00:34.737
 Three links only say, read more.
 
-00:00:32.030 --> 00:00:34.249
+00:00:34.737 --> 00:00:37.060
 And the ticket button isn't a real link,
 
-00:00:34.249 --> 00:00:36.190
+00:00:37.060 --> 00:00:39.093
 so a search engine can't follow it.
 
-00:00:36.736 --> 00:00:39.060
+00:00:39.626 --> 00:00:42.187
 The audit also gives Claude the words on the page.
 
-00:00:39.060 --> 00:00:40.548
+00:00:42.187 --> 00:00:43.826
 So the new title and description
 
-00:00:40.548 --> 00:00:41.524
+00:00:43.826 --> 00:00:44.901
 say what's really on.
 
-00:00:42.062 --> 00:00:44.515
+00:00:45.453 --> 00:00:47.659
 Then a main heading, picture descriptions,
 
-00:00:44.515 --> 00:00:46.443
+00:00:47.659 --> 00:00:49.393
 and links that say where they go.
 
-00:00:46.993 --> 00:00:49.749
-Same page, same audit: F to A.
+00:00:49.956 --> 00:00:51.923
+Same page, same audit:
 
-00:00:51.720 --> 00:00:53.057
+00:00:52.173 --> 00:00:53.176
+F to A.
+
+00:00:55.151 --> 00:00:56.558
 Here's the preview again:
 
-00:00:53.057 --> 00:00:55.196
+00:00:56.558 --> 00:00:58.810
 a clear title, a summary, and a picture.
 
-00:00:55.196 --> 00:00:56.800
-That can't promise a top spot,
+00:00:58.810 --> 00:01:01.230
+That can't promise a top spot. Nothing can.
 
-00:00:56.800 --> 00:00:58.992
-but people can see what they're clicking.
+00:01:01.230 --> 00:01:03.538
+But people can see what they're clicking.
 
-00:00:59.528 --> 00:01:00.125
+00:01:04.077 --> 00:01:04.755
 agnt.
 
-00:01:00.375 --> 00:01:01.273
+00:01:05.005 --> 00:01:05.868
 Help people
 
-00:01:01.616 --> 00:01:02.364
+00:01:06.216 --> 00:01:06.998
 find it.
 

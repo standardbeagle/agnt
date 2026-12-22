@@ -17,7 +17,7 @@ the build, reads its output, and tells your AI the moment it fails.
   poster="/img/build-break-poster.webp"
   label="Demo: an AI edit adds a discount line to a checkout page with a missing bracket; the Vite watch build fails and the open page still shows the old build; agnt reads the build output, puts a Build failed card on the page and the failure, with src/cart.ts line 9, in Claude's incident inbox; a one-character fix rebuilds cleanly and the same card turns Verified fixed by the clean build, and a reload shows the discount." />
 
-*Narrated, 0:55.*
+*Narrated, 0:58.*
 
 **At a glance**
 

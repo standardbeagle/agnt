@@ -21,7 +21,7 @@ and verified.
   poster="/img/design-steer-poster.webp"
   label="Demo: two prompts typed into the design dock steer a plain features section; two first-round options are flagged as taller than their slot, the second round fits, and the shipped section is verified as Matches preview." />
 
-*Narrated · 1:19.*
+*Narrated · 1:22.*
 
 **At a glance**
 

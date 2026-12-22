@@ -1,77 +1,77 @@
 WEBVTT
 
-00:00:00.002 --> 00:00:02.426
+00:00:00.002 --> 00:00:02.618
 Your AI coding assistant is building this finance
 
-00:00:02.426 --> 00:00:04.405
+00:00:02.618 --> 00:00:04.754
 app, and the Goals panel is still empty.
 
-00:00:04.405 --> 00:00:05.939
-So you draw what belongs there.
+00:00:04.754 --> 00:00:06.729
+You could write a paragraph about it.
 
-00:00:06.472 --> 00:00:08.437
+00:00:07.029 --> 00:00:08.183
+Or just draw it.
+
+00:00:08.742 --> 00:00:10.505
 agnt wraps your AI coding tools,
 
-00:00:08.437 --> 00:00:11.078
-and gives them a live view of your browser.
+00:00:10.505 --> 00:00:13.149
+and gives them an augmented view of the browser.
 
-00:00:11.078 --> 00:00:13.779
+00:00:13.149 --> 00:00:15.572
 Its sketch mode snaps each loop to a circle.
 
-00:00:13.779 --> 00:00:15.683
+00:00:15.572 --> 00:00:17.280
 Then a note, in your own words.
 
-00:00:18.003 --> 00:00:20.211
+00:00:20.065 --> 00:00:22.273
 Done drops the sketch into agnt's panel.
 
-00:00:20.211 --> 00:00:22.199
+00:00:22.273 --> 00:00:24.261
 Add one line, and send it to Claude.
 
-00:00:22.753 --> 00:00:24.969
+00:00:24.819 --> 00:00:27.035
 It arrives as elements, not pixels:
 
-00:00:24.969 --> 00:00:26.805
+00:00:27.035 --> 00:00:28.871
 a row of three equal circles,
 
-00:00:26.805 --> 00:00:29.085
+00:00:28.871 --> 00:00:31.151
 your note, and what sits under them.
 
-00:00:29.085 --> 00:00:30.478
+00:00:31.151 --> 00:00:32.544
 The empty Goals panel.
 
-00:00:31.025 --> 00:00:33.066
+00:00:33.090 --> 00:00:35.131
 Claude reads the goals from the app's
 
-00:00:33.066 --> 00:00:34.500
+00:00:35.131 --> 00:00:36.565
 own API, and writes a ring
 
-00:00:34.500 --> 00:00:36.486
+00:00:36.565 --> 00:00:38.551
 for each one, sized to your circles.
 
-00:00:38.264 --> 00:00:40.165
+00:00:40.305 --> 00:00:42.206
 On reload, agnt ghosts your sketch
 
-00:00:40.165 --> 00:00:42.291
+00:00:42.206 --> 00:00:44.332
 over the page and checks every circle.
 
-00:00:42.291 --> 00:00:44.248
+00:00:44.332 --> 00:00:46.289
 Each ring landed where you drew it.
 
-00:00:44.771 --> 00:00:46.713
-Seventy-seven, seventy-five,
+00:00:46.814 --> 00:00:50.452
+Seventy-seven, seventy-five, thirty-five percent.
 
-00:00:46.713 --> 00:00:48.101
-thirty-five percent.
-
-00:00:48.101 --> 00:00:49.419
+00:00:50.702 --> 00:00:51.938
 From three circles.
 
-00:00:49.946 --> 00:00:50.624
+00:00:52.495 --> 00:00:53.173
 agnt.
 
-00:00:50.874 --> 00:00:51.923
+00:00:53.423 --> 00:00:54.472
 Don't describe it.
 
-00:00:52.250 --> 00:00:53.114
+00:00:54.816 --> 00:00:55.680
 Draw it.
 

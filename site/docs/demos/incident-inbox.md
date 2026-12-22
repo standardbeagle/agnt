@@ -18,7 +18,7 @@ anyone pastes a log.
   poster="/img/incident-inbox-poster.webp"
   label="Demo: a Create customer click fails with Something went wrong; agnt monitor shows the real 500, agnt's incident card names POST /api/customers and api.mjs:4, the AI is pushed the incident and pulls it, fixes one line, reloads, and the same click turns the same card from 500 to 201, Verified fixed." />
 
-*Narrated, 0:51.*
+*Narrated, 0:55.*
 
 **At a glance**
 

@@ -20,7 +20,7 @@ after another, and works out why from the answers.
   captions="/video/live-page-queries.vtt"
   label="Narrated demo: a person uses a checkout page, picks express delivery from a menu, types an expired promo code and presses Apply, and nothing shows. They say so in agnt's panel. A lane beside the page shows the AI's real queries and their answers: currentpage, proxylog for the panel message, interactions, the 422 response and the console error, get_incidents, the DOM mutation that added the message, a screenshot, inspect, and diagnoseLayoutIssues naming the clipped message. The AI moves the message out of the clipping box, reloads, replays the steps, and the layout check comes back clean." />
 
-*Narrated, with captions — 1:19.*
+*Narrated, with captions — 1:25.*
 
 **At a glance**
 
@@ -60,7 +60,7 @@ trimmed from that call's own answer.
 
 | Query | What came back |
 |---|---|
-| [`proxy exec __devtool.mutations.getHistory()`](/api/frontend/interaction-tracking) | `p#promo-msg` added to `#promo-box` with the expired text, about 145 ms after the click on `#apply` |
+| [`proxy exec __devtool.mutations.getHistory()`](/api/frontend/interaction-tracking) | `p#promo-msg` added to `#promo-box` with the expired text, about 150 ms after the click on `#apply` |
 
 ### How it looks and is laid out
 

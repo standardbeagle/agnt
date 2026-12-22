@@ -18,7 +18,7 @@ and CSS audits read them from the live page.
   poster="/img/audit-code-health-poster.webp"
   label="Demo: on a vet clinic's front desk, clicking the Phone label under Owner details puts the cursor in the New appointment form. agnt's DOM audit finds the duplicate ID, 320 patients in one list and fields nested too deep; its CSS audit finds over a thousand inline styles and 22 important overrides. Claude fixes the source, both audits go from F to A, and the label works." />
 
-*Narrated, 1:13. The target app is a made-up front desk, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-code-health/upstream.mjs)).*
+*Narrated, 1:17. The target app is a made-up front desk, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-code-health/upstream.mjs)).*
 
 **At a glance**
 

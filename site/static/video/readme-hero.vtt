@@ -1,50 +1,59 @@
 WEBVTT
 
-00:00:00.087 --> 00:00:01.241
-Claude says it's done.
+00:00:00.118 --> 00:00:01.086
+Claude says it's
 
-00:00:02.543 --> 00:00:04.324
+00:00:01.336 --> 00:00:01.968
+done.
+
+00:00:02.600 --> 00:00:04.381
 But the map pins ignore clicks.
 
-00:00:05.336 --> 00:00:07.535
-And Incidents opens in the middle of the page.
+00:00:05.388 --> 00:00:07.274
+And Incidents opens in the middle
 
-00:00:08.222 --> 00:00:10.009
+00:00:07.274 --> 00:00:08.875
+of the page. Not quite done.
+
+00:00:09.569 --> 00:00:11.240
 agnt wraps your AI coding tools,
 
-00:00:10.009 --> 00:00:11.908
-and gives them a supercharged view
+00:00:11.240 --> 00:00:12.912
+and gives them an augmented view
 
-00:00:11.908 --> 00:00:14.310
-of your live browser and your build output.
+00:00:12.912 --> 00:00:14.844
+of the browser and your build output.
 
-00:00:14.849 --> 00:00:16.727
+00:00:15.405 --> 00:00:17.151
 Claude asks agnt to check the page:
 
-00:00:16.727 --> 00:00:19.196
+00:00:17.401 --> 00:00:20.006
 fourteen layout problems, each with its cause.
 
-00:00:19.737 --> 00:00:22.452
+00:00:20.544 --> 00:00:23.259
 An invisible layer eats the clicks on the map.
 
-00:00:22.452 --> 00:00:24.341
+00:00:23.259 --> 00:00:25.148
 A CSS transform traps the panel.
 
-00:00:24.341 --> 00:00:26.348
+00:00:25.148 --> 00:00:27.155
 And four z-index rules do nothing.
 
-00:00:26.897 --> 00:00:28.351
+00:00:27.702 --> 00:00:29.152
 Claude fixes the source.
 
-00:00:28.351 --> 00:00:30.652
-agnt checks the live page again: zero.
+00:00:29.152 --> 00:00:31.085
+agnt checks the live page again:
 
-00:00:32.501 --> 00:00:33.536
+00:00:31.335 --> 00:00:32.013
+zero.
+
+00:00:34.021 --> 00:00:35.045
 Now the pin opens,
 
-00:00:33.536 --> 00:00:35.663
+00:00:35.045 --> 00:00:37.149
 and the panel sits at the right edge.
 
-00:00:38.700 --> 00:00:40.852
+00:00:40.166 --> 00:00:42.318
 agnt. Give your AI eyes.
 

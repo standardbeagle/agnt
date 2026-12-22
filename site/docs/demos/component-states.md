@@ -37,8 +37,8 @@ name the states a single screenshot never shows.
 `design_library {action: "crawl", states: true}`. agnt crawls the three pages,
 reads every stylesheet, works out each component's state dimensions from its
 selectors, and renders the states in disposable, network-sealed browser
-contexts. The log shows the real answer: 137 states across all components,
-76 of them the button's, how long it took, and three findings.
+contexts. The log shows the real answer: 137 states across all components, how
+long it took, and three findings.
 
 **The matrix.** The Button component's Matrix: each row a real variant, each
 column a state read from the CSS (hover, keyboard focus, disabled, forced
@@ -60,7 +60,7 @@ the review item about the untested rule stays, for you to decide.
 
 Recorded by the scripted demo engine against the real stack, on Kiln
 (`internal/coverage/designlib/testdata/kiln`, a synthetic fixture). The first
-crawl takes a few minutes, so `precrawl.mjs` runs it on the same daemon and
+crawl takes about a minute, so `precrawl.mjs` runs it on the same daemon and
 project just before the takes; the film shows that crawl's real answer and its
 measured duration. The recheck runs on camera, with its wait spliced out and
 its real duration shown. The take fails if the findings or numbers differ from

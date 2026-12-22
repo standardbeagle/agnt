@@ -19,7 +19,7 @@ container, and your AI gets its children, with the one that overflows flagged.
   poster="/img/element-context-poster.webp"
   label="Demo: on a workspace settings page the help tooltip for Recording retention opens far from its icon. The user picks the tooltip with agnt's element picker; the attachment chip shows a breadcrumb of its parents with the settings panel marked as its containing block because of a transform. The message Claude receives lists the tooltip as position fixed, its containing block as the panel (transform: matrix(1, 0, 0, 1, 0, 0)), a trap, and the ancestors nearest first with the panel third. Claude finds the panel's entrance animation holding its last frame, translateY(0), stops it holding that frame, and after a reload the containing block is the viewport and the tooltip opens beside its icon. Further down the page an invite link spills out of its card. The user picks the row around it, and the second message lists the row's three children with their sizes, the link marked as overflowing right. Claude lets the link shrink, and the row fits its card." />
 
-*Narrated, 1:30.*
+*Narrated, 1:34.*
 
 **At a glance**
 

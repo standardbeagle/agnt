@@ -18,7 +18,7 @@ loaded in the browser and says what held it up.
   poster="/img/audit-performance-poster.webp"
   label="Demo: a bike shop page loads over a slow line: a blank screen, then one photo crawling in. agnt's performance audit reports an LCP over four seconds, three render-blocking scripts and four oversized photos. Claude defers the scripts and swaps in photos that fit; on the same line the picture appears in under a second and the grade goes from F to A." />
 
-*Narrated, 1:05. The target app is a small shop page, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-performance/upstream.mjs)).*
+*Narrated, 1:06. The target app is a small shop page, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-performance/upstream.mjs)).*
 
 **At a glance**
 

@@ -19,7 +19,7 @@ customer looks.
   captions="/video/navigate-defect.vtt"
   label="Narrated demo: the user reports a wrong invoice total in agnt's panel; the AI navigates to Invoices and INV-1042 through the proxy, measures line items against the total, reads the API response that already carried the wrong total, fixes the double-counted overage in billing.mjs, reloads and re-checks: Verified, diff 450 to 0." />
 
-*Narrated, with captions — 0:44.*
+*Narrated, with captions — 0:57.*
 
 **At a glance**
 

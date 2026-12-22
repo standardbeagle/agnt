@@ -20,7 +20,7 @@ ship is checked against its preview after the reload.
   poster="/img/design-defaults-poster.webp"
   label="Demo: on the Lumenfold launch page, design mode refuses a purple-gradient Poppins option with its own refusal card, three on-palette layouts land in the order summary, the one-line layout is flagged for overflowing its slot, and the shipped split header is verified as Matches preview." />
 
-*Narrated · 1:11.*
+*Narrated · 1:16.*
 
 **At a glance**
 

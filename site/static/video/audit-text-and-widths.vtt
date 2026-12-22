@@ -1,86 +1,92 @@
 WEBVTT
 
-00:00:02.182 --> 00:00:03.585
+00:00:02.197 --> 00:00:03.681
 Your coding assistant built
 
-00:00:03.585 --> 00:00:05.404
+00:00:03.681 --> 00:00:05.605
 this booking page for a ferry line.
 
-00:00:05.404 --> 00:00:07.794
+00:00:05.605 --> 00:00:08.134
 On your laptop, in English, it looks finished.
 
-00:00:09.102 --> 00:00:10.869
+00:00:08.434 --> 00:00:09.809
+That's two big ifs.
+
+00:00:11.146 --> 00:00:12.919
 agnt wraps your AI coding tools,
 
-00:00:10.869 --> 00:00:12.746
-and gives them a supercharged view
+00:00:12.919 --> 00:00:14.691
+and gives them an augmented view
 
-00:00:12.746 --> 00:00:15.121
-of your live browser and your build output.
+00:00:14.691 --> 00:00:16.741
+of the browser and your build output.
 
-00:00:15.121 --> 00:00:17.164
+00:00:16.741 --> 00:00:18.790
 So Claude asks agnt what could break.
 
-00:00:17.700 --> 00:00:20.504
+00:00:19.350 --> 00:00:22.186
 agnt's responsive risk check finds two weak spots.
 
-00:00:20.504 --> 00:00:22.859
+00:00:22.186 --> 00:00:24.568
 The timetable won't go narrower than seven
 
-00:00:22.859 --> 00:00:25.327
+00:00:24.568 --> 00:00:27.064
 hundred twenty pixels, wider than any phone.
 
-00:00:25.327 --> 00:00:27.794
+00:00:27.064 --> 00:00:29.560
 And these buttons are too small for a thumb.
 
-00:00:29.567 --> 00:00:31.729
-The responsive audit proves it. It loads
+00:00:31.348 --> 00:00:33.052
+The responsive audit proves
 
-00:00:31.729 --> 00:00:34.106
-the page at phone, tablet and desktop width,
+00:00:33.052 --> 00:00:35.008
+it. It loads the page at phone,
 
-00:00:34.106 --> 00:00:36.700
-and on the phone, the prices are off the screen.
+00:00:35.008 --> 00:00:37.722
+tablet and desktop width. And on the phone,
 
-00:00:37.748 --> 00:00:39.248
+00:00:37.722 --> 00:00:40.373
+the prices are off the screen. The prices!
+
+00:00:41.436 --> 00:00:42.988
 Now the same page in German.
 
-00:00:39.248 --> 00:00:40.374
-The words are longer,
+00:00:42.988 --> 00:00:45.260
+The words are longer, and two of them are
 
-00:00:40.374 --> 00:00:41.874
-and two of them are cut off.
+00:00:45.560 --> 00:00:46.343
+cut off.
 
-00:00:42.422 --> 00:00:44.836
+00:00:46.900 --> 00:00:49.413
 agnt's text check measures how much is hidden,
 
-00:00:44.836 --> 00:00:46.095
+00:00:49.413 --> 00:00:50.724
 even on the Book button.
 
-00:00:46.633 --> 00:00:49.038
+00:00:51.287 --> 00:00:53.801
 Claude stacks the timetable on narrow screens,
 
-00:00:49.038 --> 00:00:50.921
+00:00:53.801 --> 00:00:55.768
 makes the small buttons thumb-sized,
 
-00:00:50.921 --> 00:00:52.280
+00:00:55.768 --> 00:00:57.189
 and gives long words room.
 
-00:00:54.844 --> 00:00:56.983
+00:00:59.851 --> 00:01:02.140
 Then agnt checks both languages at all
 
-00:00:56.983 --> 00:00:58.841
+00:01:02.140 --> 00:01:04.128
 three widths. Nothing is cut off,
 
-00:00:58.841 --> 00:01:00.642
+00:01:04.128 --> 00:01:06.055
 and nothing runs off the screen.
 
-00:01:02.439 --> 00:01:03.070
+00:01:07.876 --> 00:01:08.589
 agnt.
 
-00:01:03.320 --> 00:01:04.405
+00:01:08.839 --> 00:01:10.294
 Give your AI
 
-00:01:05.016 --> 00:01:05.578
+00:01:10.616 --> 00:01:11.329
 eyes.
 

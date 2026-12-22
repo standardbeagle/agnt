@@ -18,7 +18,7 @@ AI knows where to start.
   poster="/img/audit-full-page-poster.webp"
   label="Demo: a bike hire booking page looks ready. In agnt's panel, the Audit menu opens and Full Page Audit runs eight audits: the grade is C, 71 out of 100. Sent to Claude, the report lists accessibility at 28, security at 59, SEO at 61 and API calls at 64. Claude fixes them in that order, reloads, and the same audit gives an A, 99 out of 100." />
 
-*Narrated, 1:04. The target app is a small booking page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-full-page/upstream.mjs)).*
+*Narrated, 1:09. The target app is a small booking page built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-full-page/upstream.mjs)).*
 
 **At a glance**
 

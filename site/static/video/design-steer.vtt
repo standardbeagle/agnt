@@ -1,89 +1,92 @@
 WEBVTT
 
-00:00:02.317 --> 00:00:03.938
+00:00:02.320 --> 00:00:03.881
 Your AI coding assistant built
 
-00:00:03.938 --> 00:00:05.722
+00:00:03.881 --> 00:00:05.598
 this launch page for a desk lamp.
 
-00:00:05.722 --> 00:00:07.181
+00:00:05.598 --> 00:00:07.003
 The features section works.
 
-00:00:07.181 --> 00:00:08.370
+00:00:07.303 --> 00:00:08.678
 It's also forgettable.
 
-00:00:08.898 --> 00:00:10.636
+00:00:09.226 --> 00:00:10.946
 agnt wraps your AI coding tools,
 
-00:00:10.636 --> 00:00:12.972
-and gives them a live view of your browser.
+00:00:10.946 --> 00:00:13.526
+and gives them an augmented view of the browser.
 
-00:00:12.972 --> 00:00:15.307
+00:00:13.526 --> 00:00:15.837
 In agnt's design mode, you click a section,
 
-00:00:15.307 --> 00:00:16.774
+00:00:15.837 --> 00:00:17.288
 and just say what you want.
 
-00:00:20.032 --> 00:00:21.240
+00:00:21.215 --> 00:00:22.423
 Make it editorial.
 
-00:00:21.240 --> 00:00:22.514
+00:00:22.423 --> 00:00:23.697
 Big brass numerals,
 
-00:00:22.514 --> 00:00:23.856
+00:00:23.697 --> 00:00:25.039
 heading on the left.
 
-00:00:26.036 --> 00:00:27.209
+00:00:27.340 --> 00:00:28.513
 Your words reach Claude
 
-00:00:27.209 --> 00:00:29.148
+00:00:28.513 --> 00:00:30.452
 with the page's design rules attached:
 
-00:00:29.148 --> 00:00:31.648
+00:00:30.452 --> 00:00:32.952
 keep the palette and the type, change the layout.
 
-00:00:33.671 --> 00:00:35.446
-Two options land in the live page.
+00:00:34.963 --> 00:00:37.106
+Two options land in the live page. Nice.
 
-00:00:35.446 --> 00:00:37.847
-Both are taller than the section they replace,
+00:00:37.106 --> 00:00:39.785
+But both are taller than the section they replace,
 
-00:00:37.847 --> 00:00:40.144
+00:00:39.785 --> 00:00:42.143
 which would shove the rest of the page down.
 
-00:00:40.144 --> 00:00:41.501
+00:00:42.143 --> 00:00:43.536
 agnt's fit guard flags it.
 
-00:00:42.050 --> 00:00:43.390
-Not quite? Say so.
+00:00:44.063 --> 00:00:44.880
+Not quite?
 
-00:00:47.001 --> 00:00:49.343
+00:00:45.130 --> 00:00:45.994
+Say so.
+
+00:00:49.829 --> 00:00:52.244
 Heading on the left, all three across,
 
-00:00:49.343 --> 00:00:51.870
+00:00:52.244 --> 00:00:54.849
 big brass numerals. And it fits its slot.
 
-00:00:54.174 --> 00:00:56.814
+00:00:57.886 --> 00:01:00.526
 Ship it. Claude writes it into the source file.
 
-00:01:00.678 --> 00:01:03.210
+00:01:04.407 --> 00:01:06.939
 agnt reloads the page and checks the shipped
 
-00:01:03.210 --> 00:01:05.512
+00:01:06.939 --> 00:01:09.241
 section against the preview. It matches.
 
-00:01:08.019 --> 00:01:10.533
+00:01:11.786 --> 00:01:14.166
 Two sentences, from plain to editorial,
 
-00:01:10.533 --> 00:01:12.145
+00:01:14.166 --> 00:01:15.691
 inside the design system.
 
-00:01:12.690 --> 00:01:13.287
+00:01:16.241 --> 00:01:16.838
 agnt.
 
-00:01:13.787 --> 00:01:15.312
+00:01:17.338 --> 00:01:18.863
 Say it. See it.
 
-00:01:15.649 --> 00:01:16.397
+00:01:19.182 --> 00:01:19.930
 Ship it.
 

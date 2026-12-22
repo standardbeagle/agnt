@@ -19,7 +19,7 @@ fit together. You read it and approve it with `agnt allow`. From then on
   poster="/img/agnt-init-poster.webp"
   label="Demo: a project with an API, a worker and a web page in plain folders. agnt init opens the AI in setup mode and it writes .agnt.kdl with three scripts, start order, an on-start hook, auto-restart and a proxy. Nothing runs until you type agnt allow; then agnt run starts the API first, then the worker, the web page and the proxy. Later the AI adds a mail catcher to the file. It does not run, and the next session starts nothing until you check the diff and approve it. Last, a setting is changed in agnt's own editor: the approval is kept, and only the worker restarts." />
 
-*Narrated, 1:25. The project and the AI's replies are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/agnt-init/upstream.mjs)).*
+*Narrated, 1:28. The project and the AI's replies are made up for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/agnt-init/upstream.mjs)).*
 
 **At a glance**
 

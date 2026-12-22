@@ -19,7 +19,7 @@ typed.
   poster="/img/any-tool-incidents-poster.webp"
   label="Demo: a seed catalog built by a terminal coding tool with no MCP connection. agnt incidents watch runs the tool once per browser error. A shopper pastes a query holding a shell command into the search box and the search crashes; within a second the tool receives agnt's error digest, naming the error, app.js and line 12, as one plain argument. ls shows the pasted command never ran. The tool escapes the search text, and after a reload the same search answers without a new error." />
 
-*Narrated, 0:59. The target app is a small seed catalog built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/any-tool-incidents/upstream.mjs)).*
+*Narrated, 1:01. The target app is a small seed catalog built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/any-tool-incidents/upstream.mjs)).*
 
 **At a glance**
 

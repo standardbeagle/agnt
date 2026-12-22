@@ -18,7 +18,7 @@ the assistant gets the drawing, your note and the page elements under it.
   poster="/img/live-sketch-poster.webp"
   label="Demo: on the Tidepool Finance dashboard, three freehand circles and a scribbled note are drawn in the empty Goals panel and sent through agnt's panel. The assistant reads them as a row of three circles inside #goals-empty, builds one progress ring per goal from the app's API, and on reload agnt ghosts the sketch over the page: each ring is marked Built here, within a few pixels." />
 
-*Narrated, 0:56. The app is Tidepool Finance, an invented showcase app in
+*Narrated, 0:58. The app is Tidepool Finance, an invented showcase app in
 `site/screenshots/showcase/tidepool-finance`.*
 
 **At a glance**
@@ -39,22 +39,22 @@ clean ellipse. While you draw, a target tag shows what the shape will mean
 ("New area · below the Goals heading"). Then you write a note in the
 handwriting face: *rings · $ saved · on track?*
 
-**Send (0:16).** Done puts the sketch into agnt's panel as a chip with a
+**Send (0:18).** Done puts the sketch into agnt's panel as a chip with a
 thumbnail and the label text. You add one line, *Turn these into my savings
 goals.*, and send it.
 
-**Elements, not pixels (0:23).** The assistant reads the panel message from
+**Elements, not pixels (0:24).** The assistant reads the panel message from
 the proxy log. agnt's digest describes the sketch as a row of three equal
 shapes (152×150, 79px gaps) plus the note. One `proxy exec` confirms that the
 element under all three circles is `div#goals-empty`, and agnt's indicator
 shows the assistant looking at it.
 
-**Build (0:31).** `GET /api/goals` through the proxy returns three goals. The
+**Build (0:33).** `GET /api/goals` through the proxy returns three goals. The
 assistant writes `goals.js` and `goals.css`, with one ring per goal sized to
 the drawn circles, and swaps the empty state for `#goal-list` in
 `index.html`.
 
-**Measured in place (0:38).** On the reload, agnt redraws the sketch as a
+**Measured in place (0:40).** On the reload, agnt redraws the sketch as a
 dashed ghost over the page and measures every circle against the live DOM:
 **✓ Built here · Δ3px** three times, while the rings fill to 77%, 75% and
 35%. agnt's own Compare toggle then shows the sketch, and then the build.

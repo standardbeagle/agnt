@@ -1,77 +1,80 @@
 WEBVTT
 
-00:00:02.166 --> 00:00:04.385
+00:00:02.166 --> 00:00:04.539
 Your coding tool built this seed catalog.
 
-00:00:04.385 --> 00:00:06.820
-It runs in a terminal with no MCP connection,
+00:00:04.539 --> 00:00:07.202
+It runs in a terminal, with no MCP connection.
 
-00:00:06.820 --> 00:00:08.335
-so it can't see the browser.
+00:00:07.202 --> 00:00:08.591
+So when the page breaks,
 
-00:00:09.664 --> 00:00:12.083
-agnt wraps your AI coding tools, and gives
+00:00:08.891 --> 00:00:09.940
+it has no idea.
 
-00:00:12.083 --> 00:00:14.733
-them a supercharged view of your live browser.
+00:00:11.245 --> 00:00:12.996
+agnt wraps your AI coding tools,
 
-00:00:14.733 --> 00:00:17.267
+00:00:12.996 --> 00:00:15.623
+and gives them an augmented view of the browser.
+
+00:00:15.623 --> 00:00:18.030
 For a tool like this, one command is enough:
 
-00:00:17.267 --> 00:00:19.226
+00:00:18.030 --> 00:00:19.891
 agnt incidents watch runs the tool
 
-00:00:19.226 --> 00:00:20.896
+00:00:19.891 --> 00:00:21.478
 once for every browser error,
 
-00:00:20.896 --> 00:00:22.509
+00:00:21.478 --> 00:00:23.010
 with the error as its input.
 
-00:00:23.058 --> 00:00:24.630
-A shopper pastes something
+00:00:23.554 --> 00:00:25.297
+So, a shopper pastes something
 
-00:00:24.630 --> 00:00:26.082
-odd into the search box,
+00:00:25.297 --> 00:00:26.691
+odd into the search box.
 
-00:00:26.082 --> 00:00:27.473
-and the search crashes.
+00:00:26.691 --> 00:00:28.724
+They always do. The search crashes,
 
-00:00:27.473 --> 00:00:29.227
-The list just stops updating.
+00:00:28.724 --> 00:00:30.641
+and the list just stops updating.
 
-00:00:29.782 --> 00:00:32.436
+00:00:31.179 --> 00:00:33.811
 Within a second, the error reaches the coding
 
-00:00:32.436 --> 00:00:35.208
+00:00:33.811 --> 00:00:36.559
 tool: what broke, in which file, on which line.
 
-00:00:35.754 --> 00:00:38.384
-That error text is whatever the shopper typed,
+00:00:37.113 --> 00:00:39.458
+But look closer. That error text is whatever
 
-00:00:38.384 --> 00:00:40.041
-including this shell command.
+00:00:39.458 --> 00:00:42.017
+the shopper typed, including this shell command.
 
-00:00:40.041 --> 00:00:41.699
+00:00:42.317 --> 00:00:44.255
 agnt passes it as plain text,
 
-00:00:41.699 --> 00:00:43.700
+00:00:44.255 --> 00:00:46.594
 never through a shell. Nothing ran.
 
-00:00:44.240 --> 00:00:46.870
+00:00:47.148 --> 00:00:49.655
 The tool treats the search text as text,
 
-00:00:46.870 --> 00:00:49.632
+00:00:49.655 --> 00:00:52.287
 not a pattern. Same search after a reload:
 
-00:00:49.632 --> 00:00:51.408
+00:00:52.287 --> 00:00:53.979
 no crash, and no new error.
 
-00:00:53.005 --> 00:00:53.683
+00:00:55.590 --> 00:00:56.221
 agnt.
 
-00:00:53.933 --> 00:00:55.493
+00:00:56.471 --> 00:00:57.776
 Give your AI
 
-00:00:56.049 --> 00:00:56.680
+00:00:58.382 --> 00:00:59.013
 eyes.
 
