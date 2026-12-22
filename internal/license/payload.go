@@ -56,6 +56,12 @@ func (p *Payload) Grants(cap Capability) bool {
 	return false
 }
 
+// PlanTrial is the plan name the license service gives a free trial.
+const PlanTrial = "trial"
+
+// Trial reports whether this is a free trial's license.
+func (p *Payload) Trial() bool { return p.Plan == PlanTrial }
+
 // marshal encodes the payload to the JSON bytes signed by lk.
 func (p *Payload) marshal() ([]byte, error) {
 	return json.Marshal(p)

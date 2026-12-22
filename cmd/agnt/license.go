@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,8 @@ func getEnvSigningKey() string {
 	return strings.TrimSpace(os.Getenv("AGNT_LICENSE_SIGNING_KEY"))
 }
 
+var activateReplace bool
+
 // activateCmd is the top-level activation entry point users reach for first.
 var activateCmd = &cobra.Command{
 	Use:   "activate <key | file | ->",
@@ -27,14 +30,19 @@ var activateCmd = &cobra.Command{
 The argument is the base32 license blob issued for your purchase, a file
 holding it (such as a seat's file from the team admin page or the team zip,
 for an air-gapped machine), or "-" to read it from standard input. It is
-verified offline (no network) and stored per-user under XDG state.`,
+verified offline (no network) and stored per-user under XDG state.
+
+A better license already installed (it runs longer, or grants something this
+one does not) stays in use, and the new one is saved beside it; --replace uses
+the new one anyway. No license is lost: ` + "`agnt license status`" + ` lists the
+saved ones and ` + "`agnt license use <id>`" + ` switches.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key, err := activationKey(args[0], os.Stdin)
 		if err != nil {
 			return err
 		}
-		return runActivate(key)
+		return runActivate(key, activateReplace)
 	},
 }
 
@@ -55,6 +63,10 @@ var licenseStatusCmd = &cobra.Command{
 var licenseDeactivateCmd = &cobra.Command{
 	Use:   "deactivate",
 	Short: "Remove the installed license",
+	Long: `Remove the installed license and its device record from this machine.
+
+Licenses saved beside it stay; --all removes them too.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := license.Remove(); err != nil {
 			return err
@@ -62,8 +74,31 @@ var licenseDeactivateCmd = &cobra.Command{
 		if err := license.RemoveDevice(); err != nil {
 			return err
 		}
+		if deactivateAll {
+			if err := license.RemoveSaved(); err != nil {
+				return err
+			}
+		}
 		fmt.Println("License removed.")
-		return nil
+		return printSaved()
+	},
+}
+
+var deactivateAll bool
+
+var licenseUseCmd = &cobra.Command{
+	Use:   "use <id>",
+	Short: "Switch to a license saved on this machine",
+	Long: `Put a saved license in use. The one it replaces is saved in turn.
+
+` + "`agnt license status`" + ` lists the saved licenses and their ids.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		out, err := license.Use(args[0])
+		if err != nil {
+			return err
+		}
+		return printOutcome(out, fmt.Sprintf("Now using the license for %s (%s).", out.Email, out.Plan))
 	},
 }
 
@@ -79,16 +114,17 @@ beside it so ` + "`agnt license refresh`" + ` can fetch the next one; refresh on
 talks to the server you redeemed with.
 
 The server is ` + license.DefaultServer + ` unless --server or ` + license.ServerEnv + ` names
-another (HTTPS, or HTTP on loopback).`,
+another (HTTPS, or HTTP on loopback).
+
+A better license already installed stays in use: the seat's license is then
+saved beside it, and ` + "`agnt license use <id>`" + ` switches to it.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		p, err := license.Redeem(context.Background(), nil, license.RedeemServer(redeemServer), args[0])
+		out, err := license.Redeem(context.Background(), nil, license.RedeemServer(redeemServer), args[0])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Seat license installed for %s (%s).\n", p.Email, p.Plan)
-		printStatus(license.Evaluate(p, time.Now()))
-		return nil
+		return printOutcome(out, fmt.Sprintf("Seat license installed for %s (%s).", out.Email, out.Plan))
 	},
 }
 
@@ -101,13 +137,11 @@ Run it after your team's subscription renews. Pro features never contact the
 network on their own; this command is the only time a seat license is renewed.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		p, err := license.Refresh(context.Background(), nil)
+		out, err := license.Refresh(context.Background(), nil)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("License refreshed for %s (%s).\n", p.Email, p.Plan)
-		printStatus(license.Evaluate(p, time.Now()))
-		return nil
+		return printOutcome(out, fmt.Sprintf("License refreshed for %s (%s).", out.Email, out.Plan))
 	},
 }
 
@@ -172,7 +206,11 @@ func init() {
 
 	licenseRedeemCmd.Flags().StringVar(&redeemServer, "server", "", "license server origin (default "+license.DefaultServer+")")
 
+	activateCmd.Flags().BoolVar(&activateReplace, "replace", false, "use this license even when the installed one is better")
+	licenseDeactivateCmd.Flags().BoolVar(&deactivateAll, "all", false, "also remove the licenses saved on this machine")
+
 	licenseCmd.AddCommand(licenseStatusCmd)
+	licenseCmd.AddCommand(licenseUseCmd)
 	licenseCmd.AddCommand(licenseRedeemCmd)
 	licenseCmd.AddCommand(licenseRefreshCmd)
 	licenseCmd.AddCommand(licenseDeactivateCmd)
@@ -221,21 +259,73 @@ func activationKey(arg string, stdin io.Reader) (string, error) {
 	return key, nil
 }
 
-func runActivate(key string) error {
-	payload, err := license.Validate(key)
-	if err != nil {
+func runActivate(key string, replace bool) error {
+	out, err := license.Activate(key, replace)
+	if errors.Is(err, license.ErrInvalidLicense) {
 		return fmt.Errorf("invalid license key: %w", err)
 	}
-	if err := license.Save(key); err != nil {
-		return fmt.Errorf("storing license: %w", err)
+	if err != nil {
+		return err
 	}
-	st := license.Evaluate(payload, time.Now())
-	fmt.Printf("License activated for %s (%s).\n", payload.Email, payload.Plan)
-	printStatus(st)
+	return printOutcome(out, fmt.Sprintf("License activated for %s (%s).", out.Email, out.Plan))
+}
+
+// printOutcome says which license is in use after an install, and how to
+// choose the other one. done is the sentence for the plain case.
+func printOutcome(out *license.Outcome, done string) error {
+	if out.InUse {
+		fmt.Println(done)
+		printStatus(license.Evaluate(out.Payload, time.Now()))
+		if out.SavedID != "" {
+			fmt.Printf("The license it replaced%s is saved. To switch back: `agnt license use %s`\n", describeLicense(out.Other), out.SavedID)
+		}
+		return nil
+	}
+	fmt.Printf("Kept the license already in use%s: it runs longer, or grants something the new one does not.\n", describeLicense(out.Other))
+	fmt.Printf("The new license%s is saved. To use it instead: `agnt license use %s`\n", describeLicense(out.Payload), out.SavedID)
+	return nil
+}
+
+// describeLicense is " (plan, to date)", or nothing for a license this version
+// cannot read.
+func describeLicense(p *license.Payload) string {
+	if p == nil {
+		return ""
+	}
+	return fmt.Sprintf(" (%s, to %s)", p.Plan, p.Expiry.Format(time.DateOnly))
+}
+
+// printSaved lists the licenses set aside on this machine, if any.
+func printSaved() error {
+	saved, err := license.List()
+	if err != nil {
+		return fmt.Errorf("listing the saved licenses: %w", err)
+	}
+	if len(saved) == 0 {
+		return nil
+	}
+	fmt.Println("Saved on this machine, not in use (`agnt license use <id>` switches):")
+	for _, s := range saved {
+		what := "does not verify on this version of agnt"
+		switch p := s.Status.Payload; {
+		case p != nil:
+			what = fmt.Sprintf("%s, %s, to %s, %s", p.Email, p.Plan, p.Expiry.Format(time.DateOnly), s.Status.State)
+		case s.Status.State == license.StateMissing:
+			what = fmt.Sprintf("seat %s, no license yet: `agnt license refresh` fetches it", s.SeatID)
+		}
+		fmt.Printf("  %s  %s\n", s.ID, what)
+	}
 	return nil
 }
 
 func runLicenseStatus() error {
+	if err := printInstalled(); err != nil {
+		return err
+	}
+	return printSaved()
+}
+
+func printInstalled() error {
 	if license.DevTrust {
 		fmt.Println("Dev build: also accepts dev licenses (scripts/dev-license.sh). Release builds do not.")
 	}
