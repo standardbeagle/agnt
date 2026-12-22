@@ -43,9 +43,18 @@
       "type": "browser",
       "script": "./segments/builder.mjs",
       "keep": [
-        ["start", "mark:rec-a"],
-        ["mark:rec-b", "mark:asm-a"],
-        ["mark:asm-b", "end"]
+        [
+          "start",
+          "mark:rec-a"
+        ],
+        [
+          "mark:rec-b",
+          "mark:asm-a"
+        ],
+        [
+          "mark:asm-b",
+          "end"
+        ]
       ],
       "endAt": "mark:tagline+0.3"
     },
@@ -75,7 +84,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant just shipped a team filter for these release notes. Now the feature needs a demo video."
+        "text": "Your coding assistant just shipped a team filter for these release notes. Now somebody has to make the demo video. <#0.2#> Not you."
       },
       {
         "id": "n1",
@@ -90,7 +99,7 @@
       {
         "id": "n3",
         "beat": "lint",
-        "text": "Strict mode runs a pacing lint before anything ships. The closing card holds too long, with dead air at the end, so the render stops."
+        "text": "Strict mode runs a pacing lint before anything ships. And it's picky. The closing card holds too long, with dead air at the end, so the render stops."
       },
       {
         "id": "n4",
@@ -100,12 +109,18 @@
       {
         "id": "n4b",
         "beat": "clean",
-        "text": "This time, the lint is clean."
+        "text": "This time, the lint is clean.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n5",
         "beat": "play",
-        "text": "The finished video: narrated and captioned, from a spec your AI wrote."
+        "text": "The finished video: narrated and captioned, from a spec your AI wrote.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n5b",

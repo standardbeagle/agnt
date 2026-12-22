@@ -92,11 +92,11 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "You planned this landing page as a wireframe, in your browser. Then your AI coding assistant built it."
+        "text": "You planned this landing page as a wireframe, in your browser. <#0.15#> Then your AI coding assistant built it."
       },
       {
         "id": "n2",
-        "text": "This bike shop has no website yet, so there is no page to draw on."
+        "text": "Rewind. This bike shop has no website yet, so there is no page to draw on."
       },
       {
         "id": "n3",
@@ -108,7 +108,7 @@
       },
       {
         "id": "n5",
-        "text": "Every block is real page layout. Add a map, then drag it up under the picture."
+        "text": "Every block is real page layout, not just a picture of one. Add a map, then drag it up under the picture."
       },
       {
         "id": "n6",
@@ -120,12 +120,15 @@
       },
       {
         "id": "n8",
-        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes."
+        "text": "Claude reads the board as a file: every block, its order, and the width where the layout changes. Nothing to guess."
       },
       {
         "id": "n9",
         "beat": "built",
-        "text": "And it builds the page, with your headline and the shop's own details."
+        "text": "And it builds the page, with your headline and the shop's own details.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10",

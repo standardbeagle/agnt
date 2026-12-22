@@ -83,7 +83,7 @@
       {
         "id": "n2",
         "beat": "ghost",
-        "text": "Its first try: a purple gradient, in Poppins."
+        "text": "Its first try? <#0.2#> A purple gradient. In Poppins. Of course."
       },
       {
         "id": "n3",
@@ -92,7 +92,7 @@
       },
       {
         "id": "n4",
-        "text": "The second try uses the page's own classes. Each option lands live, in the real slot."
+        "text": "The second try uses the page's own classes. Much better. Each option lands live, in the real slot."
       },
       {
         "id": "n5",
@@ -107,11 +107,11 @@
       {
         "id": "n7",
         "beat": "fit",
-        "text": "One line. agnt measured it in the real slot, and it doesn't fit."
+        "text": "One line. Tempting. But agnt measured it in the real slot, and it doesn't fit."
       },
       {
         "id": "n8",
-        "text": "Back to the split header. Ship it."
+        "text": "Back to the split header. <#0.15#> Ship it."
       },
       {
         "id": "n8b",
@@ -121,12 +121,18 @@
       {
         "id": "n9",
         "beat": "verified",
-        "text": "agnt reloads the page and checks it against the preview. It matches."
+        "text": "agnt reloads the page and checks it against the preview. It matches.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10",
         "beat": "compare",
-        "text": "The purple never reached the page."
+        "text": "And the purple never reached the page.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n11a",

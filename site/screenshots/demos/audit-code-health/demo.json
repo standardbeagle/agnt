@@ -78,7 +78,7 @@
       {
         "id": "n1b",
         "beat": "wrong",
-        "text": "The cursor lands in the other form."
+        "text": "Huh. <#0.2#> The cursor lands in the other form."
       },
       {
         "id": "n2",
@@ -88,17 +88,17 @@
       {
         "id": "n3",
         "beat": "ids",
-        "text": "Both forms use the same ID for their phone field, so the label finds the first one."
+        "text": "And there it is. Both forms use the same ID for their phone field, so the label finds the first one."
       },
       {
         "id": "n4",
         "beat": "list",
-        "text": "And all three hundred twenty patients are in the page at once, though you only see a few."
+        "text": "It gets heavier. All three hundred twenty patients are in the page at once, though you only see a few."
       },
       {
         "id": "n5",
         "beat": "css",
-        "text": "agnt's CSS audit reads the styling: over a thousand styles pasted straight onto elements, colors typed in by hand, and twenty-two rules forced with important."
+        "text": "agnt's CSS audit reads the styling: over a thousand styles pasted straight onto elements, colors typed in by hand, and twenty-two rules forced with important. Nobody wants to inherit that."
       },
       {
         "id": "n6",
@@ -108,12 +108,18 @@
       {
         "id": "n7",
         "beat": "after",
-        "text": "Both audits go from F to A, the forms look the same, and the label finds the right field."
+        "text": "Both audits go from F to A. The forms look the same, and the label finds the right field.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8",
         "beat": "advice",
-        "text": "agnt also points out that newer CSS could replace seven of these rules with one. That's advice. It never lowers the score."
+        "text": "agnt also points out that newer CSS could replace seven of these rules with one. That's advice, not a verdict. It never lowers the score.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n9a",

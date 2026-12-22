@@ -71,7 +71,7 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "Your AI coding assistant built this theatre's season page. Four things are wrong, and pointing is faster than typing."
+        "text": "Your AI coding assistant built this theatre's season page. Four things are wrong. <#0.2#> And pointing is so much faster than typing."
       },
       {
         "id": "n2",
@@ -91,7 +91,7 @@
       },
       {
         "id": "n6",
-        "text": "Slipped? Undo takes back the last mark, and the eraser lifts off an older one."
+        "text": "Slipped? It happens. Undo takes back the last mark, and the eraser lifts off an older one."
       },
       {
         "id": "n7",
@@ -108,7 +108,10 @@
       {
         "id": "n10",
         "beat": "fixed",
-        "text": "The title is spelled right. The price is twenty-four dollars. The button stands out. And the notice sits under the title."
+        "text": "The title is spelled right. The price is twenty-four dollars. The button stands out. And the notice sits under the title.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n11a",

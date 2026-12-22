@@ -48,9 +48,9 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 responsive mode",
+      "kicker": "agnt · responsive mode",
       "title": "Drag until it breaks. Recheck until it fits.",
-      "chip": "765 \u2192 0",
+      "chip": "765 → 0",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -70,20 +70,20 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built this game lobby on a desktop. Will it work on a phone?"
+        "text": "Your AI coding assistant built this game lobby on a desktop. <#0.2#> Will it work on a phone?"
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In agnt's responsive mode, grab the page's edge, and pull."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In agnt's responsive mode, don't guess. Grab the page's edge, and pull."
       },
       {
         "id": "n2",
-        "text": "It measures the live page as you drag. The hatched spill is what a phone can't show."
+        "text": "It measures the live page as you drag. The hatched spill is what a phone can't show. And that's a lot of spill."
       },
       {
         "id": "n3",
         "beat": "settled",
-        "text": "At 375 pixels, a phone, the page is still 1140 wide. Six numbered causes, each with the pixels it costs."
+        "text": "At 375 pixels, a phone, the page is still <#0.15#> 1140 wide. Six numbered causes, each with the pixels it costs."
       },
       {
         "id": "n4",
@@ -107,11 +107,17 @@
       {
         "id": "n8",
         "beat": "fixed",
-        "text": "Zero sideways scroll, checked against the 765 you sent."
+        "text": "Zero sideways scroll, checked against the 765 you sent.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9",
-        "text": "Drag again. It fits all the way."
+        "text": "Drag again. It fits all the way.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

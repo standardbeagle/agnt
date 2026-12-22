@@ -73,7 +73,7 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this launch page. Watch it load: the banner lands late, and the whole page jumps. It should load in place."
+        "text": "Your AI coding assistant built this launch page. Watch it load: the banner lands late, and <#0.15#> the whole page jumps. It should load in place."
       },
       {
         "id": "n2",
@@ -81,15 +81,18 @@
       },
       {
         "id": "n3",
-        "text": "Gradient headline. Purple-to-pink buttons. Grey text on grey. Icon tiles. Every finding names its element."
+        "text": "Gradient headline. Purple-to-pink buttons. Grey text on grey. Icon tiles. You've seen this page before. Every finding names its element."
       },
       {
         "id": "n4",
-        "text": "So Claude edits the source and runs the same audit again. Fewer tells, still failing."
+        "text": "So Claude edits the source and runs the same audit again. Fewer tells, <#0.2#> still failing."
       },
       {
         "id": "n5",
-        "text": "Then one stylesheet: four neutrals, one brass accent, one type scale. An A."
+        "text": "Then one stylesheet: four neutrals, one brass accent, one type scale. An A.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6",
@@ -98,7 +101,10 @@
       {
         "id": "n7",
         "beat": "wipe",
-        "text": "Same live page, same checks. F to A, and it holds still."
+        "text": "Same live page, same checks. F to A, and it holds still.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

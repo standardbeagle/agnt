@@ -83,7 +83,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built checkout for this plant shop. Every order waits on the shop's own API, and on a shipping-rates service."
+        "text": "Your AI coding assistant built checkout for this plant shop. Every order waits on the shop's own API, and on a shipping-rates service. So does every test."
       },
       {
         "id": "n1",
@@ -113,22 +113,25 @@
       {
         "id": "n5",
         "beat": "down",
-        "text": "Now stop the backend and the rates service. The live page can't even load the cart."
+        "text": "Now let's be mean. Stop the backend and the rates service. <#0.2#> The live page can't even load the cart."
       },
       {
         "id": "n6",
         "beat": "replay",
-        "text": "The replay still passes. agnt answers every page and API call from the recording, in headless Chrome, so a slow or broken backend can't fail the test."
+        "text": "The replay still passes. agnt answers every page and API call from the recording, in headless Chrome, so a slow or broken backend can't fail the test.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7",
         "beat": "regress",
-        "text": "Claude refactors the shipping code, and replays before it ships."
+        "text": "But will it catch a real bug? Claude refactors the shipping code, and replays before it ships."
       },
       {
         "id": "n7b",
         "beat": "failed",
-        "text": "Picking Express now throws an error, and the replay fails on it, with no backend running."
+        "text": "Picking Express now throws an error, and the replay fails on it, with no backend running. Exactly what you want."
       },
       {
         "id": "n8",
@@ -138,7 +141,10 @@
       {
         "id": "n8b",
         "beat": "passed",
-        "text": "It passes."
+        "text": "It passes.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9a",

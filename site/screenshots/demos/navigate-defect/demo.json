@@ -48,9 +48,9 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 open source",
+      "kicker": "agnt · open source",
       "title": "Tell your AI where it hurts.",
-      "chip": "$2,100 \u2192 $1,650",
+      "chip": "$2,100 → $1,650",
       "sub": "It drives your running app there, follows the number to the source, and checks the fix.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -70,7 +70,7 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this billing app. A customer says their invoice total is wrong."
+        "text": "Your AI coding assistant built this billing app. A customer says their invoice total is wrong. <#0.2#> Those are never fun."
       },
       {
         "id": "n1a",
@@ -78,7 +78,7 @@
       },
       {
         "id": "n1b",
-        "text": "Tell Claude on the page, in agnt's panel."
+        "text": "So tell Claude on the page, in agnt's panel."
       },
       {
         "id": "n2",
@@ -94,7 +94,7 @@
       },
       {
         "id": "n5",
-        "text": "The line items add up to sixteen fifty. The total says twenty-one hundred."
+        "text": "The line items add up to sixteen fifty. The total says <#0.2#> twenty-one hundred."
       },
       {
         "id": "n6",
@@ -102,7 +102,7 @@
       },
       {
         "id": "n7",
-        "text": "In billing, the overage is counted twice."
+        "text": "And there it is. In billing, the overage is counted twice."
       },
       {
         "id": "n8",
@@ -110,7 +110,10 @@
       },
       {
         "id": "n9",
-        "text": "And on the customer's list, ten forty-two is right."
+        "text": "And on the customer's list, ten forty-two is right.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

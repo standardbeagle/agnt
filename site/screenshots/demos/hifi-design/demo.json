@@ -83,7 +83,7 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "Design a page right in your browser, and ask your AI coding assistant to help."
+        "text": "Three grey boxes and an idea. <#0.2#> Let's make it a page you'd actually book from."
       },
       {
         "id": "n2",
@@ -91,11 +91,11 @@
       },
       {
         "id": "n3",
-        "text": "Switch it to hi-fi, and you are working on the finished look, right on the board."
+        "text": "Enough wireframe. Switch it to hi-fi, and you're working on the finished look, right on the board."
       },
       {
         "id": "n4",
-        "text": "Add your own picture, and it lands in the page."
+        "text": "Add your own picture, and it lands in the page. Already better."
       },
       {
         "id": "n5",
@@ -103,11 +103,11 @@
       },
       {
         "id": "n6",
-        "text": "Link a card to the seats page, and press Play. It clicks through, like the real thing."
+        "text": "Link a card to the seats page, and press Play. <#0.15#> It clicks through, like the real thing."
       },
       {
         "id": "n7",
-        "text": "Save, and ask Claude for the rest: your brand colours, the title on the picture, and a button that stands out."
+        "text": "It works, but it isn't yours yet. So save, and ask Claude for the rest: your brand colours, the title on the picture, and a button that stands out."
       },
       {
         "id": "n8",
@@ -116,11 +116,17 @@
       {
         "id": "n9",
         "beat": "restyled",
-        "text": "Your open board picks up the change by itself. One edit, and all three crossings follow."
+        "text": "And your open board picks up the change by itself. One edit, and all three crossings follow.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10",
-        "text": "And the links still work."
+        "text": "Now that's a page. And the links still work.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n11a",

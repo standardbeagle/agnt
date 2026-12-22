@@ -38,9 +38,9 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 open source",
+      "kicker": "agnt · open source",
       "title": "Does your app say LIVE on a 500?",
-      "chip": "LIVE \u2192 RECONNECTING",
+      "chip": "LIVE → RECONNECTING",
       "sub": "Chaos at the proxy. Swallowed errors caught, sent to your AI, verified on the page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -60,26 +60,29 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built this power-grid console."
+        "text": "Your AI coding assistant built this power-grid console. On a good day, it's perfect."
       },
       {
         "id": "n1",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Its chaos mode simulates the hard cases: an overloaded network, mid-emergency."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. And its chaos mode simulates the bad days: an overloaded network, mid-emergency."
       },
       {
         "id": "n1c",
         "beat": "lie",
-        "text": "Every telemetry request fails. The data froze, but it still says live."
+        "text": "Every telemetry request fails. The data froze. <#0.2#> But it still says live."
       },
       {
         "id": "n2",
         "beat": "card",
-        "text": "Operators would trust stale data. agnt flags it as a swallowed error."
+        "text": "Operators would trust stale data, and that's the scary part. agnt flags it as a swallowed error.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n3",
         "beat": "pushed",
-        "text": "Claude pulls it from agnt's incident inbox, and finds an empty catch."
+        "text": "Claude pulls it from agnt's incident inbox, and finds the culprit: an empty catch."
       },
       {
         "id": "n4",
@@ -94,12 +97,15 @@
       {
         "id": "n6",
         "beat": "compare",
-        "text": "Same failures, before and after. Then, chaos off."
+        "text": "Same failures, before and after. Then, <#0.2#> chaos off."
       },
       {
         "id": "n7",
         "beat": "recovered",
-        "text": "It retried, and recovered on its own."
+        "text": "It retried, and recovered on its own.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

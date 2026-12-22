@@ -74,11 +74,11 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this page for an observatory's open night. It looks great. But look at what its tags give a search engine."
+        "text": "Your coding assistant built this page for an observatory's open night. It looks great. To you. <#0.2#> Now look at what its tags give a search engine."
       },
       {
         "id": "n2",
-        "text": "The title is just Home. There's no description. And when someone shares the link, there's no picture.",
+        "text": "The title is just Home. There's no description. And when someone shares the link, there's no picture. Would you click that?",
         "beat": "home"
       },
       {
@@ -105,13 +105,19 @@
       },
       {
         "id": "n8",
-        "text": "Same page, same audit: F to A.",
-        "beat": "after"
+        "text": "Same page, same audit: <#0.15#> F to A.",
+        "beat": "after",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9",
-        "text": "Here's the preview again: a clear title, a summary, and a picture. That can't promise a top spot, but people can see what they're clicking.",
-        "beat": "preview"
+        "text": "Here's the preview again: a clear title, a summary, and a picture. That can't promise a top spot. Nothing can. But people can see what they're clicking.",
+        "beat": "preview",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n10a",

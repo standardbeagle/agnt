@@ -65,12 +65,12 @@
       },
       {
         "id": "n1",
-        "text": "It saves the edit. The page in your browser doesn't change."
+        "text": "It saves the edit. And the page in your browser <#0.2#> doesn't change."
       },
       {
         "id": "n1b",
         "beat": "stale",
-        "text": "The new code never built. The page itself won't tell you, and Claude never reads the build terminal. You'd both keep testing a stale page. That red card is agnt."
+        "text": "The new code never built. The page won't tell you, and Claude never reads the build terminal. You'd both keep testing a stale page. We've all lost an hour to that. That red card is agnt."
       },
       {
         "id": "n2",
@@ -85,17 +85,23 @@
       {
         "id": "n4",
         "beat": "diff",
-        "text": "One character."
+        "text": "One <#0.15#> character."
       },
       {
         "id": "n5",
         "beat": "verified",
-        "text": "Vite rebuilds cleanly, and agnt retires the incident. The same card turns verified, by the clean build."
+        "text": "Vite rebuilds cleanly, and agnt retires the incident. The same card turns verified, by the clean build.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6",
         "beat": "live",
-        "text": "Reload, and the discount is live."
+        "text": "Reload, and the discount is live.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7a",

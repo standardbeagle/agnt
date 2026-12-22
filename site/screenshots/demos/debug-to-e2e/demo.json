@@ -39,9 +39,9 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 open source",
+      "kicker": "agnt · open source",
       "title": "Give your AI the browser.",
-      "chip": "1 sentence \u00b7 1 fix \u00b7 2 tests",
+      "chip": "1 sentence · 1 fix · 2 tests",
       "sub": "Plain Playwright tests out. CI runs them without agnt.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -61,11 +61,11 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this power-grid dashboard. Click Incidents: the panel should open at the right edge. It opens mid-page."
+        "text": "Your AI coding assistant built this power-grid dashboard. Click Incidents: the panel should open at the right edge. <#0.2#> It opens mid-page."
       },
       {
         "id": "n1b",
-        "text": "Click a site on the map: nothing."
+        "text": "Click a site on the map: nothing. Not great."
       },
       {
         "id": "n2",
@@ -74,7 +74,7 @@
       {
         "id": "n2b",
         "beat": "panel",
-        "text": "Say what's wrong right on the page, in agnt's panel."
+        "text": "So say what's wrong right on the page, in agnt's panel."
       },
       {
         "id": "n3",
@@ -82,11 +82,11 @@
       },
       {
         "id": "n4",
-        "text": "A transform on the main column traps the drawer. An invisible fade layer eats every pin click."
+        "text": "Two culprits. A transform on the main column traps the drawer. And an invisible fade layer eats every pin click."
       },
       {
         "id": "n5",
-        "text": "Three edits. Reload. The same check finds nothing."
+        "text": "Three edits. Reload. The same check finds <#0.15#> nothing."
       },
       {
         "id": "n6",
@@ -94,20 +94,26 @@
       },
       {
         "id": "n7",
-        "text": "The drawer opens at the edge. The pins take clicks."
+        "text": "The drawer opens at the edge. The pins take clicks.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8",
-        "text": "So it stays fixed, Claude writes two tests."
+        "text": "But fixed today isn't fixed forever. So Claude writes two tests."
       },
       {
         "id": "n9",
         "beat": "red",
-        "text": "On the old code, both fail, for the right reasons."
+        "text": "On the old code, both fail, for the right reasons. That's how you know they're real."
       },
       {
         "id": "n10",
-        "text": "On the fix, both pass. Plain Playwright: CI doesn't need agnt."
+        "text": "On the fix, both pass. Plain Playwright: CI doesn't need agnt.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n11a",

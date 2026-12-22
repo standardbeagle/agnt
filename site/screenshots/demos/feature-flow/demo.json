@@ -93,12 +93,12 @@
   "segments": [
    {
     "id": "n0",
-    "text": "From the ticket, to the release.",
+    "text": "From the ticket, <#0.15#> to the release.",
     "at": "hook"
    },
    {
     "id": "n1",
-    "text": "Maya, in product, files a ticket: reviews on the launch page, a Compare lamps button in the Shop menu, and a checkout."
+    "text": "Maya, in product, files a ticket: reviews on the launch page, a Compare lamps button in the Shop menu, and a checkout. The usual small list."
    },
    {
     "id": "n2",
@@ -134,7 +134,7 @@
    },
    {
     "id": "n8",
-    "text": "Send. Claude gets each sketch as a picture and a plain description of the change."
+    "text": "Send. Claude gets each sketch as a picture and a plain description of the change. No essay needed."
    },
    {
     "id": "n9",
@@ -142,11 +142,14 @@
    },
    {
     "id": "n10",
-    "text": "The reviews sit where you made room, and Pre-order opens the checkout."
+    "text": "The reviews sit where you made room, and Pre-order opens the checkout.",
+    "minimax": {
+     "emotion": "happy"
+    }
    },
    {
     "id": "n11",
-    "text": "To show Maya, Claude opens an agnt tunnel to the dev server, publishes a share link to the live page, and posts it on the ticket."
+    "text": "Now, Maya should see it before it ships. Claude opens an agnt tunnel to the dev server, publishes a share link to the live page, and posts it on the ticket."
    },
    {
     "id": "n12",
@@ -158,7 +161,7 @@
    },
    {
     "id": "n14",
-    "text": "She leaves feedback right in the demo."
+    "text": "She has opinions. <#0.2#> Good. She leaves feedback right in the demo."
    },
    {
     "id": "n15",
@@ -166,11 +169,17 @@
    },
    {
     "id": "n16",
-    "text": "Maya reloads the same link. The button is primary, and every review has its stars."
+    "text": "Maya reloads the same link. The button is primary, and every review has its stars.",
+    "minimax": {
+     "emotion": "happy"
+    }
    },
    {
     "id": "n17",
-    "text": "On the ticket, she signs off."
+    "text": "On the ticket, she signs off.",
+    "minimax": {
+     "emotion": "happy"
+    }
    },
    {
     "id": "n18",

@@ -78,11 +78,11 @@
       },
       {
         "id": "n1b",
-        "text": "This customer types a button into the note, and sends it."
+        "text": "This customer <#0.2#> types a button into the note, and sends it."
       },
       {
         "id": "n2",
-        "text": "On the desk, it's a working Refund button. The page draws whatever it's given.",
+        "text": "And on the desk, it's a working Refund button. Ouch. The page draws whatever it's given.",
         "beat": "typed"
       },
       {
@@ -96,7 +96,7 @@
       },
       {
         "id": "n5",
-        "text": "A payment key in code that every visitor downloads. A discount formula run as code."
+        "text": "A payment key, in code that every visitor downloads. A discount formula, run as code."
       },
       {
         "id": "n6",
@@ -104,7 +104,7 @@
       },
       {
         "id": "n6b",
-        "text": "And the note is drawn as HTML: stored cross-site scripting."
+        "text": "And the note is drawn as HTML. That one has a name: stored cross-site scripting."
       },
       {
         "id": "n7",
@@ -117,17 +117,23 @@
       },
       {
         "id": "n8b",
-        "text": "Same button again. The form stops it before sending. A request that skips the form gets a 400.",
+        "text": "Same button again. The form stops it before sending. And a request that skips the form <#0.15#> gets a 400.",
         "beat": "layers"
       },
       {
         "id": "n8",
         "text": "On the desk, the stored button is plain text. Same audit: F to A.",
-        "beat": "after"
+        "beat": "after",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9",
-        "text": "One warning is left, about framing. And it's a page check, not a full security test."
+        "text": "One warning is left, about framing. And let's be honest: it's a page check, not a full security test.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n10a",

@@ -92,7 +92,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "This is your project: an API, a worker and a web page, in plain folders. Only you know how they fit together."
+        "text": "An API, a worker and a web page, in plain folders. And how they fit together? <#0.2#> That lives in your head."
       },
       {
         "id": "n1",
@@ -102,7 +102,7 @@
       {
         "id": "n2",
         "beat": "scripts",
-        "text": "It writes one file. Three scripts, each with its command and port. The worker and the web page wait until the API is ready."
+        "text": "It writes one file. Three scripts, each with its command and port. And the worker and the web page know to wait for the API. Nice touch."
       },
       {
         "id": "n3",
@@ -112,7 +112,10 @@
       {
         "id": "n4",
         "beat": "approve",
-        "text": "Your AI wrote this file, so agnt runs nothing from it yet. You read it first."
+        "text": "Now, your AI wrote this file. So agnt runs nothing from it yet. <#0.2#> You read it first.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n4b",
@@ -121,16 +124,19 @@
       {
         "id": "n5",
         "beat": "run",
-        "text": "Now one command starts it all, in order. First the API. Then the worker, the web page and its proxy."
+        "text": "And one command starts it all, in order. First the API. Then the worker, the web page and its proxy.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6",
         "beat": "ask",
-        "text": "Later, you ask for a mail catcher. Claude adds it to the file, but it doesn't run."
+        "text": "Later, you ask for a mail catcher. Claude adds it to the file. <#0.2#> And it doesn't run."
       },
       {
         "id": "n6b",
-        "text": "Open a new session, and agnt says the file changed. It starts nothing until you approve it again."
+        "text": "That's on purpose. Open a new session, and agnt says the file changed. It starts nothing until you approve it again."
       },
       {
         "id": "n7",

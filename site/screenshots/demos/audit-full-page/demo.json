@@ -30,15 +30,15 @@
     "voice": "English_captivating_female1",
     "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
     "segments": [
-      {"id": "n1", "text": "Your coding assistant built this bike hire page. It looks ready to launch. Is it?"},
+      {"id": "n1", "text": "Your coding assistant built this bike hire page. It looks ready to launch. <#0.3#> Is it?"},
       {"id": "n2", "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In its panel, open the Audit menu."},
       {"id": "n3", "beat": "menu", "text": "Full Page Audit runs eight checks on the live page: security, accessibility, speed, API calls, loading, search, page structure, and CSS."},
-      {"id": "n4", "beat": "grade", "text": "The page gets a C. Press send, and the grade goes to Claude, with the area to fix first."},
+      {"id": "n4", "beat": "grade", "text": "The page gets <#0.2#> a C. So, no. Press send, and the grade goes to Claude, with the area to fix first."},
       {"id": "n5", "beat": "report", "text": "Claude runs the same audit to read the full report: eight scores, worst first."},
       {"id": "n6", "beat": "fix", "text": "So it starts with accessibility: labels on the form, and text people can read."},
-      {"id": "n7", "text": "Then security: an API key was sitting in the page for anyone to copy. Then a real title and description for search."},
+      {"id": "n7", "text": "Then security. And this one stings: an API key was sitting in the page for anyone to copy. Then a real title and description for search."},
       {"id": "n8", "text": "And ten requests, one after another, become three at the same time."},
-      {"id": "n9", "text": "Same page, same eight audits. The C is now an A."},
+      {"id": "n9", "text": "Same page, same eight audits. The C is now <#0.15#> an A.", "minimax": {"emotion": "happy"}},
       {"id": "n10a", "text": "agnt. <#0.15#> Your AI knows what to fix"},
       {"id": "n10", "at": "card-outro+0.05", "text": "first.", "minimax": {"vol": 1.4}}
     ]

@@ -86,7 +86,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "This is an ordinary npm project. It has a dev script, and no agnt config at all. So type one word."
+        "text": "This is an ordinary npm project. It has a dev script, and no agnt config at all. So type <#0.2#> one word."
       },
       {
         "id": "n1",
@@ -96,12 +96,15 @@
       {
         "id": "n2",
         "beat": "up",
-        "text": "It found the AI tool, ran npm run dev, and put a proxy in front. Same terminal, no setup."
+        "text": "It found the AI tool, ran npm run dev, and put a proxy in front. Same terminal, no setup.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n3",
         "beat": "build",
-        "text": "Now break the build. A bracket goes missing, and Vite prints a wall of stack trace."
+        "text": "Now break the build. A bracket goes missing, and Vite prints a wall of stack trace. Lovely."
       },
       {
         "id": "n4",
@@ -121,17 +124,17 @@
       {
         "id": "n7",
         "beat": "browser",
-        "text": "While it's busy, the page breaks too. Five clicks on Apply throw the same error five times."
+        "text": "While it's busy, the page breaks too. Five clicks on Apply <#0.15#> throw the same error five times."
       },
       {
         "id": "n8",
         "beat": "browser-told",
-        "text": "agnt waits for your AI to finish, then sends one message. Repeats are counted, not resent."
+        "text": "agnt doesn't nag. It waits for your AI to finish, then sends one message. Repeats are counted, not resent."
       },
       {
         "id": "n9",
         "beat": "audit",
-        "text": "Errors aren't everything. In agnt's panel, one press runs a Full Page Audit."
+        "text": "And errors aren't everything. In agnt's panel, one press runs a Full Page Audit."
       },
       {
         "id": "n10",

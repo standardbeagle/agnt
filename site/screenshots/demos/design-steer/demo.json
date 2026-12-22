@@ -52,7 +52,7 @@
       "id": "card-outro",
       "type": "card",
       "dur": 3,
-      "kicker": "agnt \u00b7 design mode",
+      "kicker": "agnt · design mode",
       "title": "Say it. See it. Ship it.",
       "chip": "Matches preview",
       "sub": "Steer your live page in plain words. Every option is held to the page's own design.",
@@ -74,7 +74,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant built this launch page for a desk lamp. The features section works. It's also forgettable."
+        "text": "Your AI coding assistant built this launch page for a desk lamp. The features section works. <#0.2#> It's also forgettable."
       },
       {
         "id": "n1",
@@ -92,16 +92,19 @@
       {
         "id": "n3",
         "beat": "r1a",
-        "text": "Two options land in the live page. Both are taller than the section they replace, which would shove the rest of the page down. agnt's fit guard flags it."
+        "text": "Two options land in the live page. Nice. But both are taller than the section they replace, which would shove the rest of the page down. agnt's fit guard flags it."
       },
       {
         "id": "n4",
-        "text": "Not quite? Say so."
+        "text": "Not quite? <#0.15#> Say so."
       },
       {
         "id": "n5",
         "beat": "r2",
-        "text": "Heading on the left, all three across, big brass numerals. And it fits its slot."
+        "text": "Heading on the left, all three across, big brass numerals. And it fits its slot.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6",
@@ -116,7 +119,10 @@
       {
         "id": "n8",
         "beat": "wipe",
-        "text": "Two sentences, from plain to editorial, inside the design system."
+        "text": "Two sentences, from plain to editorial, inside the design system.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9a",

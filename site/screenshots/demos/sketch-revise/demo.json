@@ -83,11 +83,11 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "Your AI coding assistant built two panels from a sketch. They came out in the wrong place."
+        "text": "Your AI coding assistant built two panels from a sketch. They came out <#0.15#> in the wrong place."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. You draw what you want on the page: a wide panel for watering, and a narrow one for alerts."
+        "text": "Let's back up. agnt wraps your AI coding tools, and gives them an augmented view of the browser. You draw what you want on the page: a wide panel for watering, and a narrow one for alerts."
       },
       {
         "id": "n3",
@@ -100,7 +100,7 @@
       {
         "id": "n4",
         "beat": "missed",
-        "text": "On reload, agnt lays your sketch over the page and measures. Watering came out far too wide. And in the Alerts box: nothing here yet."
+        "text": "On reload, agnt lays your sketch over the page and measures. Watering came out far too wide. And in the Alerts box: <#0.2#> nothing here yet."
       },
       {
         "id": "n5",
@@ -113,7 +113,10 @@
       {
         "id": "n8",
         "beat": "landed",
-        "text": "The same check again. Both panels are right where you drew them."
+        "text": "The same check again. Both panels are right where you drew them.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9a",

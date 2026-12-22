@@ -71,7 +71,7 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "Your AI coding assistant built all of this from sketches drawn right on the running app."
+        "text": "Your AI coding assistant built all of this from sketches. <#0.2#> Drawn right on the running app."
       },
       {
         "id": "n2",
@@ -87,11 +87,11 @@
       },
       {
         "id": "n4b",
-        "text": "then the order summary, and its button on the right."
+        "text": "then the order summary, and its button on the right. Rough is fine."
       },
       {
         "id": "n5",
-        "text": "On the launch page, reviews belong above the features. Make room drags the features panel down, and the live page opens real space."
+        "text": "On the launch page, reviews belong above the features. So make room: drag the features panel down, and the live page opens real space."
       },
       {
         "id": "n6",
@@ -103,7 +103,7 @@
       },
       {
         "id": "n7",
-        "text": "Then open the shop menu."
+        "text": "One more. Open the shop menu."
       },
       {
         "id": "n7b",
@@ -120,15 +120,24 @@
       {
         "id": "n10",
         "beat": "built",
-        "text": "The reviews sit where you made room."
+        "text": "The reviews sit right where you made room.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10b",
-        "text": "Pre-order opens the checkout, in the app's own layout."
+        "text": "Pre-order opens the checkout, in the app's own layout.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10c",
-        "text": "And the Shop menu has its new button, on every page."
+        "text": "And the Shop menu has its new button, on every page.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n11a",

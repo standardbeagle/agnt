@@ -73,7 +73,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding tool built this seed catalog. It runs in a terminal with no MCP connection, so it can't see the browser."
+        "text": "Your coding tool built this seed catalog. It runs in a terminal, with no MCP connection. So when the page breaks, <#0.2#> it has no idea."
       },
       {
         "id": "n1",
@@ -83,22 +83,31 @@
       {
         "id": "n2",
         "beat": "break",
-        "text": "A shopper pastes something odd into the search box, and the search crashes. The list just stops updating."
+        "text": "So, a shopper pastes something odd into the search box. They always do. The search crashes, and the list just stops updating."
       },
       {
         "id": "n3",
         "beat": "digest",
-        "text": "Within a second, the error reaches the coding tool: what broke, in which file, on which line."
+        "text": "Within a second, the error reaches the coding tool: what broke, in which file, on which line.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n4",
         "beat": "shell",
-        "text": "That error text is whatever the shopper typed, including this shell command. agnt passes it as plain text, never through a shell. Nothing ran."
+        "text": "But look closer. That error text is whatever the shopper typed, including this shell command. <#0.2#> agnt passes it as plain text, never through a shell. Nothing ran.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n5",
         "beat": "fix",
-        "text": "The tool treats the search text as text, not a pattern. Same search after a reload: no crash, and no new error."
+        "text": "The tool treats the search text as text, not a pattern. Same search after a reload: no crash, and no new error.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n6a",

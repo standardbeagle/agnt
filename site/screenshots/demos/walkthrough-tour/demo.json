@@ -76,7 +76,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your AI coding assistant just built order-ahead for a coffee shop. Before you read the code, you want to see it work."
+        "text": "Your AI coding assistant just built order-ahead for a coffee shop. Before you read the code, <#0.15#> you want to see it work. Fair enough."
       },
       {
         "id": "n1",
@@ -100,7 +100,7 @@
       {
         "id": "n5",
         "beat": "timer",
-        "text": "The rest run on a timer, hands-free."
+        "text": "The rest run on a timer, hands-free. Sit back."
       },
       {
         "id": "n6",
@@ -125,7 +125,10 @@
       {
         "id": "n9",
         "beat": "feedback",
-        "text": "Claude reads that feedback back through agnt, and gets to work."
+        "text": "Claude reads that feedback back through agnt, and gets to work.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

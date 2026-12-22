@@ -65,12 +65,12 @@
       },
       {
         "id": "n1",
-        "text": "Then a real customer leaves the optional website blank."
+        "text": "Then a real customer <#0.15#> leaves the optional website blank."
       },
       {
         "id": "n1b",
         "beat": "banner",
-        "text": "\"Something went wrong.\" That's all they get. Usually, it's all you get, too."
+        "text": "\"Something went wrong.\" Thanks, that helps. It's all they get. And usually, it's all you get, too."
       },
       {
         "id": "n2",
@@ -90,7 +90,7 @@
       {
         "id": "n5",
         "beat": "diff",
-        "text": "One line."
+        "text": "One <#0.15#> line."
       },
       {
         "id": "n6",
@@ -100,7 +100,10 @@
       {
         "id": "n7",
         "beat": "verified",
-        "text": "Two oh one, on the same card. Verified fixed."
+        "text": "Two oh one, on the same card. Verified fixed.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

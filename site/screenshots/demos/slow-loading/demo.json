@@ -73,7 +73,7 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this shift board for a freight depot. It works. But watch it load: one loader, then the next, then the next."
+        "text": "Your coding assistant built this shift board for a freight depot. It works. But watch it load: one loader, <#0.15#> then the next, <#0.15#> then the next."
       },
       {
         "id": "n1b",
@@ -87,7 +87,7 @@
       {
         "id": "n3",
         "beat": "waterfall",
-        "text": "It finds a waterfall: each request waits for the one before it, though none of them needs the other's answer."
+        "text": "It finds a waterfall: each request waits for the one before it, though none of them needs the other's answer. They're queuing out of politeness."
       },
       {
         "id": "n4",
@@ -102,7 +102,10 @@
       {
         "id": "n6",
         "beat": "after",
-        "text": "Same reload, same two audits. No waterfall, no cascade, and the board is ready in about a third of the time."
+        "text": "Same reload, same two audits. No waterfall, no cascade, and the board is ready in about a third of the time.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7a",

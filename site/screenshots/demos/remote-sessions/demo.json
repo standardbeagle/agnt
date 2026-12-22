@@ -66,7 +66,7 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant is about to migrate a shop's checkout tests, on a dev box you reach over SSH."
+        "text": "Your coding assistant is about to migrate a shop's checkout tests, on a dev box you reach over SSH. <#0.2#> What could go wrong?"
       },
       {
         "id": "n1",
@@ -76,21 +76,27 @@
       {
         "id": "n2",
         "beat": "drop",
-        "text": "Then the Wi-Fi drops."
+        "text": "Then <#0.15#> the Wi-Fi drops."
       },
       {
         "id": "n3",
-        "text": "Your terminal lost the link. The session didn't: it keeps running on the dev box, and agnt ssh keeps retrying, with backoff."
+        "text": "Your terminal lost the link. The session didn't: it keeps running on the dev box, and agnt ssh keeps retrying, with backoff.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n4",
         "beat": "back",
-        "text": "The link is back. agnt ssh reattached the same session, and Claude kept working the whole time you were offline."
+        "text": "The link is back. agnt ssh reattached the same session, and Claude kept working the whole time you were offline.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n5",
         "beat": "crash",
-        "text": "Now close the terminal. Or close the laptop."
+        "text": "Now do it on purpose. Close the terminal. Or close the laptop."
       },
       {
         "id": "n6",
@@ -100,7 +106,10 @@
       {
         "id": "n6b",
         "beat": "done",
-        "text": "The migration finished on the dev box. Nothing was lost."
+        "text": "The migration finished on the dev box. Nothing was lost.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7a",
