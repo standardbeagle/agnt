@@ -1,5 +1,6 @@
 ---
 title: Edit one element
+description: "Change the spacing, type, colour or size of one element on your live page, check the preview, and send the exact change to your AI coding assistant."
 ---
 
 # Edit one element
