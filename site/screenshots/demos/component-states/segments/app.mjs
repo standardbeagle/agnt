@@ -62,7 +62,7 @@ async function film(d) {
   await d.moveTo('.card >> nth=1 >> .btn >> nth=0', {ms: 400});
   await d.label('.card >> nth=1 >> .btn >> nth=0', 'hover', {tone: 'info', side: 'bottom'});
   await at2(0.42);
-  await d.page.locator('.btn').first().focus();
+  await d.cf().locator('.btn').first().focus();
   await d.label('.btn >> nth=0', 'keyboard focus', {tone: 'info', side: 'bottom'});
   await at2(0.53);
   await d.label('.btn:disabled', 'disabled', {tone: 'info', side: 'right'});
