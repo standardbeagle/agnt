@@ -361,11 +361,12 @@ func refreshDevice(ref string) (Device, error) {
 // license is updated where it was set aside. The device token does not change,
 // so a lost reply is simply retried.
 func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, error) {
-	d, err := refreshDevice(ref)
+	// Read first: a deactivate from here on is noticed under the lock.
+	before, _, err := readInstalled()
 	if err != nil {
 		return nil, err
 	}
-	before, _, err := readInstalled()
+	d, err := refreshDevice(ref)
 	if err != nil {
 		return nil, err
 	}
