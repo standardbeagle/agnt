@@ -84,6 +84,35 @@ func TestDesignLib_GateAtTheDaemon(t *testing.T) {
 	assert.ErrorContains(t, err, "component_extract", "removing the licence closes the library at once")
 }
 
+// A crawl running when the license ends can still be stopped. It holds the
+// project's one crawl, so refusing would block the free crawls too.
+func TestDesignLib_StopReachesACrawlStartedWithALicense(t *testing.T) {
+	var lib, site atomic.Bool
+	d, c := designDaemon(t, &lib, &site)
+	dir := normalizePath(t.TempDir())
+	scope := protocol.DirectoryFilter{Directory: dir}
+	for _, free := range []bool{false, true} {
+		stopped := make(chan struct{})
+		run := d.designCrawl(dir)
+		run.mu.Lock()
+		run.running, run.free, run.startedAt = true, free, time.Now()
+		run.cancel = func() { close(stopped) }
+		run.mu.Unlock()
+		r, err := c.DesignLibrary("STOP", scope, nil)
+		require.NoError(t, err)
+		assert.Equal(t, true, r["stopped"])
+		select {
+		case <-stopped:
+		default:
+			t.Fatalf("free=%v: the crawl was not cancelled", free)
+		}
+		run.end("stopped", nil)
+	}
+	r, err := c.DesignLibrary("STOP", scope, nil)
+	require.NoError(t, err)
+	assert.Equal(t, false, r["stopped"])
+}
+
 func TestDesignLib_ExportWritesDesignMDAndKeepsAHandWrittenOne(t *testing.T) {
 	var lib, site atomic.Bool
 	lib.Store(true)

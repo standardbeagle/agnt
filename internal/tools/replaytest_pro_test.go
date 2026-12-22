@@ -73,6 +73,33 @@ func TestReplaytestGraceWarningReachesCaller(t *testing.T) {
 	assert.Contains(t, resultText(res), "License: license expired")
 }
 
+// A recording running when the license ends can still be saved or discarded.
+func TestReplaytestStopAndCancelAfterTheLicenseEnds(t *testing.T) {
+	fake := &fakeLogClient{target: "http://localhost:3000"}
+	h := newReplaytestHandler(grantingManager(t), func() (replaytestLogClient, error) { return fake, nil })
+	dir := t.TempDir()
+	for _, name := range []string{"keep", "drop"} {
+		res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "record", Name: name, ProxyID: "px", Directory: dir})
+		require.NoError(t, err)
+		require.False(t, res.IsError, resultText(res))
+	}
+	h.lic = managerWith(t, time.Now().Add(-60*24*time.Hour), license.CapAdvancedTesting)
+
+	res, _, err := h.handle(context.Background(), ReplaytestInput{Action: "stop", Name: "keep"})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+	_, err = replaytest.NewStore(dir).LoadScenario("keep")
+	require.NoError(t, err, "the recording is on disk")
+
+	res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "cancel", Name: "drop"})
+	require.NoError(t, err)
+	require.False(t, res.IsError, resultText(res))
+
+	res, _, err = h.handle(context.Background(), ReplaytestInput{Action: "record", Name: "more", ProxyID: "px", Directory: dir})
+	require.NoError(t, err)
+	require.True(t, res.IsError, "a new recording is Pro work")
+}
+
 // record switches the page's cross-origin capture on with an expiry; stop
 // switches it off and reports what was recorded by kind.
 func TestReplaytestRecordStopSwitchCaptureAndCountExternal(t *testing.T) {

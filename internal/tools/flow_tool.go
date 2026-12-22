@@ -42,8 +42,13 @@ type FlowOutput struct {
 	Names      []string                `json:"names,omitempty"`
 }
 
-// flowGatedActions need the whole_site capability; list is free.
-var flowGatedActions = map[string]bool{"start": true, "stop": true, "status": true, "report": true, "compare": true}
+// flowGatedActions need the whole_site capability.
+var flowGatedActions = map[string]bool{"start": true, "report": true, "compare": true}
+
+// flowFreeActions need no license. stop and status are among them so that a
+// recording running when the license ends can still be found, ended and saved:
+// only start begins Pro work.
+var flowFreeActions = map[string]bool{"stop": true, "status": true, "list": true}
 
 type flowHandler struct {
 	lic      *license.Manager
@@ -70,8 +75,8 @@ flow again under a new name and compare: the counts must drop.
 
 Actions:
   start   {proxy_id, name}   begin recording
-  stop    {proxy_id}         end, analyse, save, report
-  status  {proxy_id}         is a recording running, how many calls so far
+  stop    {proxy_id}         end, analyse, save, report (works without a license)
+  status  {proxy_id}         is a recording running, how many calls so far (free)
   report  {name}             re-analyse a saved recording
   compare {before, after}    before/after delta of two saved recordings
   list                       saved recording names (free)`
@@ -94,7 +99,7 @@ func (dt *DaemonTools) FlowClient() (flowClient, error) {
 }
 
 func (h *flowHandler) handle(_ context.Context, in FlowInput) (*mcp.CallToolResult, FlowOutput, error) {
-	if !flowGatedActions[in.Action] && in.Action != "list" {
+	if !flowGatedActions[in.Action] && !flowFreeActions[in.Action] {
 		return fail[FlowOutput]("unknown action: " + in.Action + " (start, stop, status, report, compare, list)")
 	}
 	if flowGatedActions[in.Action] {

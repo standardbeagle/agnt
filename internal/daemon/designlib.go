@@ -272,7 +272,7 @@ func (d *Daemon) mountDesignLibrary(server *proxy.ProxyServer) {
 			return run.id, nil
 		},
 		Stop: func() error {
-			d.stopDesignCrawl(path, !d.designLibAllowed())
+			d.stopDesignCrawl(path)
 			return nil
 		},
 		Status: func() *designlib.CrawlProgress { return d.designCrawl(path).view(!d.designLibAllowed()) },
@@ -374,7 +374,7 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			return d.startDesignCrawl(conn, project, q)
 		}),
 		"STOP": on(true, func(_ *hubpkg.Connection, project string, q designQuery) (any, error) {
-			return d.stopDesignCrawl(project, !q.licensed), nil
+			return d.stopDesignCrawl(project), nil
 		}),
 		"STATES": on(true, func(_ *hubpkg.Connection, project string, query designQuery) (any, error) {
 			return designStates(query.store, query)
@@ -849,12 +849,14 @@ func (d *Daemon) beginDesignCrawl(project string, q designQuery) (*designRun, er
 	return run, nil
 }
 
-// stopDesignCrawl stops the project's running crawl when it writes the
-// caller's store.
-func (d *Daemon) stopDesignCrawl(project string, free bool) map[string]any {
+// stopDesignCrawl stops the project's running crawl, whichever store it
+// writes. A project runs one crawl at a time, so a crawl of the library that
+// was running when the license ended would otherwise block every free crawl and
+// answer "no crawl is running" to the stop those crawls ask for.
+func (d *Daemon) stopDesignCrawl(project string) map[string]any {
 	c := d.designCrawl(project)
 	c.mu.Lock()
-	running, cancel := c.running && c.free == free, c.cancel
+	running, cancel := c.running, c.cancel
 	c.mu.Unlock()
 	if !running {
 		return map[string]any{"stopped": false, "reason": "no crawl is running"}
