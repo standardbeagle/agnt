@@ -42,22 +42,31 @@ func writeAtomic(path string, b []byte) error {
 		return err
 	}
 	pattern := strings.TrimSuffix(filepath.Base(path), ".lk") + "-*.tmp"
-	for try := 0; ; try++ {
-		err := pathutil.ReplaceFile(path, pattern, b, 0o600, pathutil.SyncFile)
-		if err == nil || try == replaceTries || !(runtime.GOOS == "windows" && inUseElsewhere(err)) {
-			return err
-		}
-		time.Sleep(replaceWait)
-	}
+	return whenFree(func() error { return pathutil.ReplaceFile(path, pattern, b, 0o600, pathutil.SyncFile) })
 }
 
-// On Windows a file cannot be replaced while another process has it open. A
-// running agnt reads the license for a moment at a time, so half a second of
-// retries is enough.
+// On Windows a file cannot be replaced or removed while another process has it
+// open. A running agnt reads the license for a moment at a time, so half a
+// second of retries is enough.
 const (
-	replaceTries = 20
-	replaceWait  = 25 * time.Millisecond
+	busyTries = 20
+	busyWait  = 25 * time.Millisecond
 )
+
+// blocksOpenFiles is that rule; tests turn it on.
+var blocksOpenFiles = runtime.GOOS == "windows"
+
+// whenFree runs a replacement or removal, again for a while when the file is in
+// use elsewhere.
+func whenFree(change func() error) error {
+	for try := 0; ; try++ {
+		err := change()
+		if err == nil || try == busyTries || !blocksOpenFiles || !inUseElsewhere(err) {
+			return err
+		}
+		time.Sleep(busyWait)
+	}
+}
 
 // inUseElsewhere reports the two errors Windows gives for that: access denied,
 // and a sharing violation (32).
@@ -80,9 +89,5 @@ func Load() (string, error) {
 
 // Remove deletes the stored license blob. Absent file is not an error.
 func Remove() error {
-	err := os.Remove(statePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return removeFile(statePath())
 }

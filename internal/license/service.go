@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -380,34 +381,75 @@ func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, er
 	return out, err
 }
 
-// askWithTokens asks for the seat's license with its token, then with the spare
-// ones as long as the server does not know the one before. A spare token that
-// works takes the place of the dead ones.
+// tokens lists every token of the seat, the one to try first first.
+func (d Device) tokens() []SpareToken {
+	return append([]SpareToken{{Server: d.Server, Token: d.Token}}, d.Spare...)
+}
+
+// askWithTokens asks for the seat's license with its token, and goes on to the
+// spare ones when the server does not know that token, or when it cannot be
+// reached and a spare one belongs to another server. Any other answer stands.
 func askWithTokens(ctx context.Context, client *http.Client, d Device) (serviceReply, error) {
-	tokens := append([]SpareToken{{Server: d.Server, Token: d.Token}}, d.Spare...)
-	var first error
-	for i, t := range tokens {
+	var dead []SpareToken // refused with 401
+	down := map[string]bool{}
+	var unknown, unreachable error
+	for _, t := range d.tokens() {
 		origin, err := ServerOrigin(t.Server)
 		if err != nil {
 			return serviceReply{}, fmt.Errorf("saved license server: %w", err)
 		}
-		reply, err := callService(ctx, client, origin+"/v1/refresh", t.Token, map[string]string{})
-		var refused *serviceError
-		if errors.As(err, &refused) && refused.status == http.StatusUnauthorized {
-			if first == nil {
-				first = err
-			}
+		if down[origin] {
 			continue
 		}
-		if err == nil && i > 0 {
-			next := Device{Server: t.Server, Token: t.Token, SeatID: d.SeatID, Spare: tokens[i+1:]}
-			if err := locked(func() error { return SaveDevice(next) }); err != nil {
-				return reply, fmt.Errorf("saving the device record: %w", err)
+		reply, err := callService(ctx, client, origin+"/v1/refresh", t.Token, map[string]string{})
+		var refused *serviceError
+		switch {
+		case err == nil:
+			if len(dead) == 0 {
+				return reply, nil
+			}
+			return reply, preferToken(d.SeatID, t, dead)
+		case !errors.As(err, &refused):
+			down[origin] = true
+			if unreachable == nil {
+				unreachable = err
+			}
+		case refused.status == http.StatusUnauthorized:
+			dead = append(dead, t)
+			if unknown == nil {
+				unknown = err
+			}
+		default:
+			return reply, err
+		}
+	}
+	if unreachable != nil {
+		return serviceReply{}, unreachable // trying again later may help
+	}
+	return serviceReply{}, unknown
+}
+
+// preferToken puts the token that works first in the seat's record and drops
+// the dead ones. The record is read again under the lock: another command may
+// have replaced or removed it during the network call, and then it is left as
+// it is.
+func preferToken(seat string, works SpareToken, dead []SpareToken) error {
+	return locked(func() error {
+		d, err := LoadDevice(seat)
+		if err != nil || !slices.Contains(d.tokens(), works) {
+			return nil
+		}
+		next := Device{Server: works.Server, Token: works.Token, SeatID: seat}
+		for _, t := range d.tokens() {
+			if t != works && !slices.Contains(dead, t) {
+				next.Spare = append(next.Spare, t)
 			}
 		}
-		return reply, err
-	}
-	return serviceReply{}, first
+		if err := SaveDevice(next); err != nil {
+			return fmt.Errorf("saving the device record: %w", err)
+		}
+		return nil
+	})
 }
 
 // installRefreshed installs the license a refresh of ref fetched, and removes

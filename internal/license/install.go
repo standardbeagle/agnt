@@ -201,7 +201,7 @@ func Deactivate(all bool) error {
 			return err
 		}
 		if all {
-			if err := os.RemoveAll(savedDir()); err != nil {
+			if err := whenFree(func() error { return os.RemoveAll(savedDir()) }); err != nil {
 				return err
 			}
 			return removeFile(devicePath())
@@ -446,8 +446,9 @@ func checkWritable() error {
 
 // removeFile deletes a file; absent is not an error.
 func removeFile(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	err := whenFree(func() error { return os.Remove(path) })
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	return nil
+	return err
 }
