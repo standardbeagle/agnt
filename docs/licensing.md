@@ -59,6 +59,8 @@ The clock of the machine is trusted. Turning it back makes an ended license work
 
 Ending a recording or a crawl never needs a license, and what a license made stays readable after it ends. Nothing on disk is deleted because a license ended.
 
+Work is not lost by ending it. A crawl that brings no new state results keeps the last ones. `replaytest` stop keeps the recording it replaces, and `undo` restores it. A flow recording that could not be saved waits for the next `stop`.
+
 Tools ask `license.Manager.Check(capability)` through `proGate` in `internal/tools/pro_gate.go`, so every refusal reads the same. The daemon checks again on its socket.
 
 ## The license file
