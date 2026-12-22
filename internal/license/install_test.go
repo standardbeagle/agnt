@@ -563,6 +563,11 @@ func TestRedeem_DoesNotSpendTheCodeWhenItCannotSave(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{"the lock cannot be taken", func(t *testing.T) {
+			if err := os.MkdirAll(filepath.Join(filepath.Dir(statePath()), "license.lock"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"licenses cannot be set aside", func(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(savedDir()), 0o700); err != nil {
 				t.Fatal(err)

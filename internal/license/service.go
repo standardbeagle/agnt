@@ -208,11 +208,13 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	}
 	// The code works once. Find out now what would keep us from saving the
 	// answer, while the code is still good.
-	if _, _, err := readInstalled(); err != nil {
-		return nil, fmt.Errorf("the code was not used: %w", err)
-	}
-	if err := checkWritable(); err != nil {
-		return nil, fmt.Errorf("the code was not used: the license cannot be saved on this machine: %w", err)
+	if err := locked(func() error {
+		if _, _, err := readInstalled(); err != nil {
+			return err
+		}
+		return checkWritable()
+	}); err != nil {
+		return nil, fmt.Errorf("the code was not used: the license could not be saved on this machine: %w", err)
 	}
 	reply, err := callService(ctx, client, origin+"/v1/redeem", "", map[string]string{"code": code})
 	if err != nil {
@@ -221,49 +223,51 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	if reply.DeviceToken == "" {
 		return nil, errors.New("license server reply is missing the device token")
 	}
-	// The code is spent, so the device record is saved before anything else can
-	// go wrong: from here on `agnt license refresh` fetches the license again.
-	device := func(seat string) error {
-		if err := SaveDevice(Device{Server: origin, Token: reply.DeviceToken, SeatID: seat}); err != nil {
-			return fmt.Errorf("saving the device record: %w. The code is used up: open your claim link again for a new one", err)
-		}
-		return nil
+	// The code is spent. The device record is saved before anything else: from
+	// there on `agnt license refresh` fetches the license again.
+	const newCode = "The code is used up: open your claim link again for a new one"
+	payload, refused := acceptReply(reply, "")
+	seat := claimedSeat(reply.License)
+	if refused == nil {
+		seat = payload.SeatID
 	}
-	payload, err := acceptReply(reply, "")
-	if err != nil {
-		// It may be fine for a newer agnt or a right clock. The seat is only
-		// claimed, so a record this machine has of it is left as it is.
-		seat := claimedSeat(reply.License)
-		if seat == "" {
-			return nil, fmt.Errorf("%w. The code is used up: open your claim link again for a new one", err)
-		}
-		if err := locked(func() error {
-			if _, err := LoadDevice(seat); err == nil {
-				return nil
+	if seat == "" {
+		return nil, fmt.Errorf("%w. %s", refused, newCode)
+	}
+	saved := false
+	var out *Outcome
+	err = locked(func() error {
+		// A reply that is refused may be fine for a newer agnt or a right clock.
+		// It only claims its seat, so a working record of that seat stays.
+		if _, err := LoadDevice(seat); refused == nil || err != nil {
+			if err := SaveDevice(Device{Server: origin, Token: reply.DeviceToken, SeatID: seat}); err != nil {
+				return fmt.Errorf("saving the device record: %w", err)
 			}
-			return device(seat)
-		}); err != nil {
-			return nil, err
 		}
-		// Judged again, now that the seat is here: the way out may be refresh.
-		_, err = acceptReply(reply, "")
-		return nil, fmt.Errorf("%w. Your seat is saved and needs no new code: once that is fixed, run `agnt license refresh %s`", err, seat)
-	}
-	if err := locked(func() error { return device(payload.SeatID) }); err != nil {
-		return nil, err
-	}
-	// A damaged record of an older version named a seat nobody can tell any
-	// more. This redeem is the way out it asks for.
-	if _, err := readDevice(devicePath()); errors.Is(err, errDamaged) {
-		if err := removeFile(devicePath()); err != nil {
-			return nil, fmt.Errorf("removing the damaged %s: %w", devicePath(), err)
+		saved = true
+		if refused != nil {
+			// Judged again, now that the seat is here: the way out may be refresh.
+			if _, err := acceptReply(reply, ""); err != nil {
+				return err
+			}
 		}
+		// A damaged record of an older version named a seat nobody can tell any
+		// more. This redeem is the way out it asks for.
+		if _, err := readDevice(devicePath()); errors.Is(err, errDamaged) {
+			if err := removeFile(devicePath()); err != nil {
+				return fmt.Errorf("removing the damaged %s: %w", devicePath(), err)
+			}
+		}
+		out, err = install(reply.License, keepBetter)
+		return err
+	})
+	switch {
+	case err == nil:
+		return out, nil
+	case !saved:
+		return nil, fmt.Errorf("%w. %s", err, newCode)
 	}
-	out, err := lockedInstall(reply.License, keepBetter)
-	if err != nil {
-		return nil, fmt.Errorf("%w. The seat is saved: `agnt license refresh %s` fetches its license again", err, payload.SeatID)
-	}
-	return out, nil
+	return nil, fmt.Errorf("%w. Your seat is saved and needs no new code: once that is fixed, run `agnt license refresh %s`", err, seat)
 }
 
 // refreshDevice picks the seat to refresh. ref is a seat id or the id of a
