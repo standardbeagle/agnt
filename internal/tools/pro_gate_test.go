@@ -2,15 +2,26 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/hyperboloide/lk"
+	"github.com/stretchr/testify/require"
+
+	"github.com/standardbeagle/agnt/internal/coverage/designlib"
+	"github.com/standardbeagle/agnt/internal/daemon"
+	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/flowhistory"
 	"github.com/standardbeagle/agnt/internal/license"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/go-sdk/mcp"
 )
 
 // refusals asks every gated tool for something Pro and returns what each says.
@@ -125,5 +136,138 @@ func TestProGate_TheSharedNoticeIsNeverLost(t *testing.T) {
 		if out.LicenseWarning != want || !strings.Contains(resultText(res), want) {
 			t.Errorf("%s, replaytest: warning %q, want %q", name, out.LicenseWarning, want)
 		}
+	}
+}
+
+// paidLibraryProject is a project with a saved library and a real daemon whose
+// license check is licensed.
+func paidLibraryProject(t *testing.T, licensed func() bool) (project string, client *daemonclient.Client, dt *DaemonTools) {
+	t.Helper()
+	project = t.TempDir()
+	t.Chdir(project)
+	store, err := designlib.Open(project)
+	require.NoError(t, err)
+	for _, url := range []string{"/", "/pricing"} {
+		obs := designlib.PageObs{V: 1, URL: url, Title: "Shop"}
+		require.NoError(t, obs.Validate())
+		store.Add(obs, time.Now())
+	}
+	require.NoError(t, store.Save())
+	socket := shortDemoSock(t)
+	daemon.NewForTest(t, daemon.DaemonConfig{SocketPath: socket, MaxClients: 10, WriteTimeout: 5 * time.Second,
+		DesignLibrary: licensed, WholeSite: func() bool { return true }, Advanced: func() bool { return true }})
+	client = daemonclient.NewClient(daemonclient.WithSocketPath(socket))
+	require.NoError(t, client.Connect())
+	t.Cleanup(func() { _ = client.Close() })
+	_, err = client.SessionRegister("saved", "-", project, "test", nil)
+	require.NoError(t, err)
+	dt = NewDaemonTools(daemonclient.AutoStartConfig{SocketPath: socket}, "")
+	t.Cleanup(func() { _ = dt.Close() })
+	return project, client, dt
+}
+
+// said is all a client may show of a result: its text, or the structured output
+// when it has none.
+func said(t *testing.T, res *mcp.CallToolResult, out any) string {
+	t.Helper()
+	if res != nil {
+		return resultText(res)
+	}
+	raw, err := json.Marshal(out)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+// With an ended license, answers about the free store say that the library is
+// there, why it is not shown, and what reads it.
+func TestDesignLibraryTool_NamesTheSavedLibrary(t *testing.T) {
+	_, _, dt := paidLibraryProject(t, func() bool { return false })
+	handler := makeDesignLibraryHandler(managerWith(t, time.Now().Add(-60*24*time.Hour), license.CapComponentExtract, license.CapWholeSite), dt)
+	for _, in := range []DesignLibraryInput{{Action: "status"}, {Action: "states"}, {Action: "states", Family: "button"}, {Action: "recheck", Finding: "some-id"}} {
+		res, out, err := handler(t.Context(), nil, in)
+		require.NoError(t, err)
+		got := said(t, res, out)
+		for _, want := range []string{"your saved library (2 pages)", "summary", "export", "expired more than 14 days ago"} {
+			require.Contains(t, got, want, "%+v", in)
+		}
+	}
+	// With the license nothing of the kind is said.
+	_, _, dt = paidLibraryProject(t, func() bool { return true })
+	res, out, err := makeDesignLibraryHandler(managerWith(t, time.Now().Add(100*24*time.Hour), license.CapComponentExtract), dt)(t.Context(), nil, DesignLibraryInput{Action: "status"})
+	require.NoError(t, err)
+	require.NotContains(t, said(t, res, out), "saved library")
+	require.EqualValues(t, 2, out.Result["pages"])
+}
+
+// The license ends while the tool waits for a crawl it started.
+func TestDesignLibraryTool_LicenseEndsDuringTheWait(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	priv, pub, err := license.GenerateKeypair()
+	require.NoError(t, err)
+	key, err := lk.PublicKeyFromB32String(pub)
+	require.NoError(t, err)
+	t.Cleanup(license.SetVerifyKeyForTest(key))
+	blob, err := license.Mint(priv, &license.Payload{Email: "a@example.com", Plan: "team", IssuedAt: time.Now().Add(-time.Hour), Expiry: time.Now().Add(100 * 24 * time.Hour),
+		Capabilities: []string{string(license.CapComponentExtract), string(license.CapWholeSite)}})
+	require.NoError(t, err)
+	require.NoError(t, license.Save(blob))
+
+	// The daemon allows the crawl, and the license is gone right after.
+	var licensed, endNext atomic.Bool
+	licensed.Store(true)
+	project, client, dt := paidLibraryProject(t, func() bool {
+		ok := licensed.Load()
+		if ok && endNext.Swap(false) {
+			if err := license.Remove(); err != nil {
+				t.Error(err)
+			}
+			licensed.Store(false)
+		}
+		return ok
+	})
+	site := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(site.Close)
+	_, err = client.ProxyStart("px", site.URL, 0, 0, project)
+	require.NoError(t, err)
+	prev := designLibraryPoll
+	designLibraryPoll = 20 * time.Millisecond
+	t.Cleanup(func() { designLibraryPoll = prev })
+
+	endNext.Store(true)
+	res, out, err := makeDesignLibraryHandler(license.NewManager(), dt)(t.Context(), nil, DesignLibraryInput{Action: "crawl", Wait: new(60)})
+	require.NoError(t, err)
+	require.False(t, licensed.Load(), "premise broken: the license did not end")
+	got := said(t, res, out)
+	for _, want := range []string{"your saved library (", "no license installed", "export"} {
+		require.Contains(t, got, want)
+	}
+}
+
+// A notice that comes once a day is in the text of every failure too.
+func TestProGate_FailuresCarryTheNoticeInTheirText(t *testing.T) {
+	t.Setenv("AGNT_PROJECT_PATH", "")
+	_, _, dt := paidLibraryProject(t, func() bool { return true })
+	grace := func() *license.Manager {
+		return managerWith(t, time.Now().Add(-2*24*time.Hour), license.CapWholeSite, license.CapAdvancedTesting, license.CapComponentExtract)
+	}
+	type answer struct {
+		res     *mcp.CallToolResult
+		warning string
+	}
+	answers := map[string]answer{}
+	r, ro, _ := newReplaytestHandler(grace(), nil).handle(t.Context(), ReplaytestInput{Action: "record", Name: "x", ProxyID: "px"})
+	answers["replaytest without a directory"] = answer{r, ro.LicenseWarning}
+	d, do, _ := makeDesignLibraryHandler(grace(), dt)(t.Context(), nil, DesignLibraryInput{Action: "crawl"})
+	answers["design_library without a proxy"] = answer{d, do.LicenseWarning}
+	m, mo, _ := makeMocksHandler(grace(), dt)(t.Context(), nil, MocksInput{Action: "run", ID: "webhook-duplicate"})
+	answers["mocks without a mocks block"] = answer{m, mo.LicenseWarning}
+	c, co, _ := makeCrawlHandler(grace(), dt)(t.Context(), nil, CrawlInput{Action: "verify"})
+	answers["crawl without a proxy"] = answer{c, co.LicenseWarning}
+	for name, a := range answers {
+		require.NotNil(t, a.res, name)
+		require.True(t, a.res.IsError, name)
+		require.Contains(t, a.warning, "expired", name)
+		require.Contains(t, resultText(a.res), "License: ", name)
+		require.Equal(t, 1, strings.Count(resultText(a.res), "License: "), name)
 	}
 }

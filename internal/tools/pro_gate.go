@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/standardbeagle/agnt/internal/license"
+	"github.com/standardbeagle/go-sdk/mcp"
 )
 
 // proGate is what a tool says when a Pro action is refused.
@@ -48,4 +49,25 @@ func (g proGate) refusal(err error) string {
 		parts = append(parts, g.Free)
 	}
 	return strings.Join(append(parts, "`agnt license status` shows what is installed."), " ")
+}
+
+// withLines adds lines to the text of a result. A result without text of its
+// own (nil) gets none: the client then shows the structured output, which has
+// them. The license gives some notices once a day for all tools together, so
+// every path that has one passes it on, failures too.
+func withLines(res *mcp.CallToolResult, lines ...string) *mcp.CallToolResult {
+	for _, line := range lines {
+		if res != nil && line != "" {
+			res.Content = append(res.Content, &mcp.TextContent{Text: line})
+		}
+	}
+	return res
+}
+
+// licenseLine is how a tool's text carries the license's notice.
+func licenseLine(warning string) string {
+	if warning == "" {
+		return ""
+	}
+	return "License: " + warning
 }

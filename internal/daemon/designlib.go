@@ -371,6 +371,13 @@ func (d *Daemon) designLibActions() map[string]handlerFn {
 			}
 			if !q.licensed {
 				out["holds"] = "one component"
+				// These numbers are the free store's. Say when there is a
+				// library behind them, or it looks lost.
+				if lib, err := d.designStore(project); err == nil {
+					if n := len(lib.Pages()); n > 0 {
+						out["saved_library"] = map[string]any{"pages": n}
+					}
+				}
 			}
 			return out, nil
 		}),

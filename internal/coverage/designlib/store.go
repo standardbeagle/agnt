@@ -72,17 +72,20 @@ type AssetFetch struct {
 
 // Crawl records the last crawl's outcome for the view and status.
 type Crawl struct {
-	TimeoutSeconds int            `json:"timeout_seconds,omitempty"`
-	StatesRendered bool           `json:"states_rendered"`
-	StatesSkipped  string         `json:"states_skipped,omitempty"`
-	StartedAt      time.Time      `json:"started_at"`
-	EndedAt        time.Time      `json:"ended_at"`
-	Visited        int            `json:"visited"`
-	Failed         int            `json:"failed"`
-	Stopped        string         `json:"stopped"`
-	Skipped        map[string]int `json:"skipped,omitempty"`
-	Notes          []string       `json:"notes,omitempty"`
-	Errors         []string       `json:"errors,omitempty"` // first few page errors, "path: error"
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	StatesRendered bool   `json:"states_rendered"`
+	StatesSkipped  string `json:"states_skipped,omitempty"`
+	// StatesKept: this crawl published no state results, and those of an
+	// earlier crawl are still here.
+	StatesKept bool           `json:"states_kept,omitempty"`
+	StartedAt  time.Time      `json:"started_at"`
+	EndedAt    time.Time      `json:"ended_at"`
+	Visited    int            `json:"visited"`
+	Failed     int            `json:"failed"`
+	Stopped    string         `json:"stopped"`
+	Skipped    map[string]int `json:"skipped,omitempty"`
+	Notes      []string       `json:"notes,omitempty"`
+	Errors     []string       `json:"errors,omitempty"` // first few page errors, "path: error"
 	// Routes a budget kept the crawl from (up to 100), and how many in all.
 	Unvisited      []string `json:"unvisited,omitempty"`
 	UnvisitedCount int      `json:"unvisited_count,omitempty"`
@@ -278,6 +281,10 @@ func (s *Store) BeginCrawl(start []string, noShots bool) int {
 // gone from the app (or now fail) and are dropped: the library holds only
 // what the app is now. After a partial crawl they are kept and reported as
 // from an earlier crawl (Summary.Gaps).
+//
+// A crawl that published no state graph, because it was stopped, failed, did
+// not render states or found none, puts the last published one back with its
+// screenshots: BeginCrawl set it aside, and the next Save would delete it.
 func (s *Store) EndCrawl(c Crawl) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -304,8 +311,21 @@ func (s *Store) EndCrawl(c Crawl) {
 		}
 		sort.Strings(c.Pruned)
 	}
+	if s.data.StateGraph == nil && s.published != nil {
+		s.previous = nil
+		s.restorePublishedLocked()
+		c.StatesKept = true
+	}
 	s.data.Crawl = &c
 	s.rev++
+}
+
+// restorePublishedLocked makes the graph on disk the current one again, with
+// its screenshots.
+func (s *Store) restorePublishedLocked() {
+	s.data.StateGraph = s.published
+	s.gcShotsLocked()
+	s.restorePinnedLocked()
 }
 
 func (s *Store) dropOldestLocked() {
@@ -487,9 +507,7 @@ func (s *Store) save(checkpoint bool) (err error) {
 			}
 			s.pinGraphLocked()
 		} else if s.data.StateGraph != s.published || s.published != nil {
-			s.data.StateGraph = s.published
-			s.gcShotsLocked()
-			s.restorePinnedLocked()
+			s.restorePublishedLocked()
 			if c := s.data.Crawl; c != nil {
 				c.StatesRendered = false
 				c.StatesSkipped = "state graph save failed"

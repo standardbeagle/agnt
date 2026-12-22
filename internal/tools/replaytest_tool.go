@@ -98,7 +98,7 @@ func newReplaytestHandler(lic *license.Manager, clientFn func() (replaytestLogCl
 		clientFn:       clientFn,
 		sessions:       make(map[string]recordingSession),
 		now:            time.Now,
-		saveRecording:  (*replaytest.Store).SaveScenario,
+		saveRecording:  saveKeepingPrevious,
 		compareRunners: headlessCompareRunners,
 		replayRunner:   func(d *replaytest.Driver) replaytest.SeedRunner { return d },
 	}
@@ -206,7 +206,8 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 	// than fall back to an ambient location. Checked after the license gate so
 	// an unlicensed caller still gets the license message first.
 	if replaytestWriteActions[in.Action] && in.Directory == "" {
-		return fail[ReplaytestOutput]("replaytest " + in.Action + " needs a project directory: pass `directory` or run under `agnt` so AGNT_PROJECT_PATH is set — the scenario store is never written to the process working directory")
+		res := errorResult("replaytest " + in.Action + " needs a project directory: pass `directory` or run under `agnt` so AGNT_PROJECT_PATH is set — the scenario store is never written to the process working directory")
+		return withLines(res, licenseLine(licenseWarning)), ReplaytestOutput{LicenseWarning: licenseWarning}, nil
 	}
 
 	if replaytestGatedActions[in.Action] || ending {
@@ -237,7 +238,7 @@ func (h *replaytestHandler) handle(ctx context.Context, in ReplaytestInput) (*mc
 		}
 		if licenseWarning != "" && res != nil { // also when it failed: see flowHandler.handle
 			out.LicenseWarning = licenseWarning
-			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + licenseWarning})
+			res = withLines(res, licenseLine(licenseWarning))
 		}
 		return res, out, err
 	}

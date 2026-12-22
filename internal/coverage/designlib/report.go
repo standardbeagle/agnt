@@ -17,6 +17,14 @@ import (
 const CoverageGloss = "Planned checks are the states selected for testing. Isolated (pure) means the intended change rendered without interference. Interference (impure) means something else changed. A check marked not rendered did not finish. Captured observations come from the page crawl and are counted separately."
 
 func (c *Crawl) StateMessage() string {
+	msg := c.stateMessage()
+	if msg != "" && c.StatesKept {
+		msg += " The state results shown are from an earlier crawl."
+	}
+	return msg
+}
+
+func (c *Crawl) stateMessage() string {
 	if c == nil || c.StatesRendered {
 		return ""
 	}
