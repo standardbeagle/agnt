@@ -160,7 +160,7 @@ export default async function run(d) {
   const vo2 = sayOver(d, 'n2');
   // Name the product on screen as the voice does (middle: the sketch toolbar
   // owns the bottom edge).
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 3200, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3200, sfx: false});
   for (const [i, b] of boxes.entries()) {
     const tt = Date.now();
     const pts = [];

@@ -87,7 +87,7 @@ export default async function run(d) {
     // agnt, in plain words; replay testing starts recording.
     d.beat('record');
     const vo1 = d.say('n1', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
     await d.sleep(3400);
     const rec = await rt(st, {action: 'record', name: SCENARIO, proxy_id: d.env.PROXY_ID});
     if (rec.isError) throw new Error('record failed: ' + rec.text);

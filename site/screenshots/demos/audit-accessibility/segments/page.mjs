@@ -67,7 +67,7 @@ async function film(d) {
   d.unfocus({ms: 600, wait: false});
   const vo2 = d.say('n2', {wait: false});
   await d.lane(LANE, {fit: 'scale'});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.sleep(3200);
   await show({t: 'user', s: 'can everyone book a visit?'}, {t: 'call', s: 'proxy exec  auditAccessibility()'});
   const a0 = await audit(d);

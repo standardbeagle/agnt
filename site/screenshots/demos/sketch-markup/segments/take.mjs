@@ -51,7 +51,7 @@ export default async function run(d) {
   await d.sleep(2000);
   await d.unfocus({ms: 300});
   const vo2 = sayOver(d, 'n2');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   await openSketch(d);
   await ink(d, 'Red');
   await vo2;

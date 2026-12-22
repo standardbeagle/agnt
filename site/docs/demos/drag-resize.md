@@ -9,8 +9,8 @@ import DemoVideo from '@site/src/components/DemoVideo';
 # Drag until it breaks
 
 Your AI coding assistant built a game lobby on a wide desktop screen. Will it
-work on a phone? agnt wraps your AI coding tools and gives them a live view of
-your browser. Grab the edge of the live page and pull: agnt's responsive mode measures the page on
+work on a phone? agnt wraps your AI coding tools and gives them an augmented
+view of the browser. Grab the edge of the live page and pull: agnt's responsive mode measures the page on
 every frame of the drag and draws what no longer fits as a hatched spill
 growing out of the device edge. When you let go it names the root causes,
 numbered, with the pixels each one costs and the fix for each. One click hands

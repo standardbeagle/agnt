@@ -125,7 +125,7 @@ export default async function run(d) {
 
   // 3. Tools → Design on this page → This page.
   const vo4 = sayOver(d, 'n4');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 2600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 2600, sfx: false});
   await d.sleep(2900);
   await designHere(d, 'This page');
   const at = await where(d);

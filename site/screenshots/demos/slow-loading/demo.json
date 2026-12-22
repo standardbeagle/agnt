@@ -82,7 +82,7 @@
       {
         "id": "n2",
         "beat": "api",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Claude runs agnt's API audit, which times every request the page made."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Claude runs agnt's API audit, which times every request the page made."
       },
       {
         "id": "n3",

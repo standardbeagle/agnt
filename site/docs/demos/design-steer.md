@@ -10,7 +10,7 @@ import DemoVideo from '@site/src/components/DemoVideo';
 
 Your AI coding assistant built a launch page for a desk lamp, and its
 three-column features section is plain. agnt wraps your AI coding tools and
-gives them a live view of your browser: in agnt's design mode the user clicks
+gives them an augmented view of the browser: in agnt's design mode the user clicks
 the section and types what they want. Your coding assistant gets
 those words along with the page's design contract. Two rounds later, the
 section is an editorial layout with large brass numerals, shipped from source

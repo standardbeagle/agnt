@@ -80,7 +80,7 @@ export default async function run(d) {
     // ── BEAT 1: the real 500, from agnt's incident inbox ──
     const vo2 = d.say('n2', {wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
     const c500 = await waitFor(async () => (await cards(d)).find((c) => /500/.test(c.title + ' ' + c.detail) && !c.fixed), 9000);
     if (!c500) throw new Error('no http 500 card after the real fault: ' + JSON.stringify(await cards(d)));
     await d.sleep(2600);

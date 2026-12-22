@@ -181,7 +181,7 @@ export default async function run(d) {
     const vo1 = d.say('n1', {wait: false});
     await d.unfocus({ms: 600});
     await d.lane(LANE, {ms: 600});
-    await d.badge('agnt', 'wraps your AI coding tools · gives them a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
     await d.sleep(800);
     await show(d, {t: 'call', s: `tunnel start · cloudflare · proxy ${PROXY_ID}`});
     await vo1;

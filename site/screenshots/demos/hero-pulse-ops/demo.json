@@ -77,7 +77,7 @@
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude asks agnt to check the layout. One call finds every layout bug, and what causes it."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude asks agnt to check the layout. One call finds every layout bug, and what causes it."
       },
       {
         "id": "n3",

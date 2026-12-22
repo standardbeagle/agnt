@@ -78,7 +78,7 @@ export default async function run(d) {
   d.beat('spec');
   const vo1 = d.say('n1', {wait: false});
   await d.lane(LANE, {ms: 600});
-  await d.badge('agnt', 'gives your AI a live browser · and a scripted demo engine', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'gives your AI an augmented view of the browser · and a scripted demo engine', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   fs.mkdirSync(INNER, {recursive: true});
   fs.writeFileSync(path.join(INNER, 'demo.json'), JSON.stringify(DRAFT, null, 2) + '\n');
   fs.copyFileSync(path.join(here, 'release-filter-tour.mjs'), path.join(INNER, 'tour.mjs'));

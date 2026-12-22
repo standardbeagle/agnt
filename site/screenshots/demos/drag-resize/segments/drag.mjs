@@ -52,7 +52,7 @@ async function take(d) {
   await vo0;
   // Name agnt and responsive mode; the drag starts as the line reaches it.
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await wcam(d, null, {ms: 800});
   await d.sleep(Math.max(900, d.sayDurs.n1 * 1000 - 3400));
   const vo2 = (async () => { await vo1; return d.say('n2', {wait: false}); })();

@@ -42,7 +42,7 @@ export default async function run(d) {
     // 1. Tools → Design board → Open → the saved wireframe.
     await d.sleep(600);
     const vo2 = sayOver(d, 'n2');
-    await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
     await openBoard(d);
     await bclick(d, B(d, '.bar button', {hasText: /^Open$/}), {after: 500});
     await bclick(d, B(d, '.grid button', {hasText: 'Tickets'}), {after: 600});

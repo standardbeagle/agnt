@@ -78,7 +78,7 @@
       {
         "id": "n1",
         "beat": "watch",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser. For a tool like this, one command is enough: agnt incidents watch runs the tool once for every browser error, with the error as its input."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. For a tool like this, one command is enough: agnt incidents watch runs the tool once for every browser error, with the error as its input."
       },
       {
         "id": "n2",

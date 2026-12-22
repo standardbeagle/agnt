@@ -97,7 +97,7 @@
       {
         "id": "n1",
         "beat": "init",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Run agnt init, and your AI sets up the project for you."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Run agnt init, and your AI sets up the project for you."
       },
       {
         "id": "n2",

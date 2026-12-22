@@ -92,7 +92,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   const vo2 = d.say('n2', {wait: false});
   // Name the product on screen as the voice does, for viewers with no context.
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   // Let the agnt card hold before the grade stamp takes its place.
   await d.sleep(3200);
   await show({t: 'user', s: 'make the launch page look like ours'}, call('proxy exec  auditDesign()'));

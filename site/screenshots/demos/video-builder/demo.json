@@ -80,7 +80,7 @@
       {
         "id": "n1",
         "beat": "spec",
-        "text": "agnt gives your AI a live browser, and a scripted demo engine. Claude writes the spec: a browser segment that drives this page, three narrated lines, and a closing card."
+        "text": "agnt gives your AI an augmented view of the browser, and a scripted demo engine. Claude writes the spec: a browser segment that drives this page, three narrated lines, and a closing card."
       },
       {
         "id": "n2",

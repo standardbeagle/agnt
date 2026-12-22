@@ -93,7 +93,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('audit');
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · sees your live browser and build output', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await show({t: 'user', s: 'customers say the shop is slow'});
   await d.sleep(3600);
   await show(call('proxy exec  auditPerformance()'));

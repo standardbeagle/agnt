@@ -125,7 +125,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('api');
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.sleep(2600);
   await show({t: 'user', s: 'the shift board feels slow to load'}, call('api_audit  proxy_id: demo-ld'));
   await d.sleep(500);

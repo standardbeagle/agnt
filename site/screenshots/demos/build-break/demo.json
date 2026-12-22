@@ -75,7 +75,7 @@
       {
         "id": "n2",
         "beat": "card",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. It read Vite's output, and saw the build fail."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. It read Vite's output, and saw the build fail."
       },
       {
         "id": "n3",

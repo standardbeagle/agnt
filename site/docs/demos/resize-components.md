@@ -10,7 +10,7 @@ import DemoVideo from '@site/src/components/DemoVideo';
 
 Your AI coding assistant says the game lobby is responsive. "It's responsive"
 is easy to say and hard to check. agnt wraps your AI coding tools and gives
-them a live view of your browser. Responsive mode's *Check
+them an augmented view of the browser. Responsive mode's *Check
 all widths* measures the live page at every preset width, and after a fix at
 both sides of every breakpoint the page declares. This film follows one page
 from 5 of 6 widths breaking to all ten fitting, one component at a time.

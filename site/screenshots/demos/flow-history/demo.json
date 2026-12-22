@@ -31,7 +31,7 @@
     "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
     "segments": [
       {"id": "n0", "text": "Your AI coding assistant built this order desk: an orders list, an order page, and a supplies cart."},
-      {"id": "n1", "text": "agnt wraps your AI coding tools, and gives them your live browser. Its flow recorder, a Pro feature, records every page and every API call while you click through."},
+      {"id": "n1", "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Its flow recorder, a Pro feature, records every page and every API call while you click through."},
       {"id": "n2", "beat": "walk", "text": "Orders. One order. Then the cart."},
       {"id": "n3", "beat": "report", "text": "Stop, and agnt names the waste in the whole flow, with evidence and a fix for each."},
       {"id": "n4", "beat": "nplus1", "text": "The orders page loads the list, then asks again for every order's status, one call per row. That's an N plus one."},

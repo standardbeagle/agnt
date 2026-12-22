@@ -53,7 +53,7 @@ export default async function run(d) {
   await vo2;
   const vo3 = sayOver(d, 'n3');
   await d.unfocus({ms: 500, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   await d.sleep(3600);
   await openBoard(d);
   await vo3;

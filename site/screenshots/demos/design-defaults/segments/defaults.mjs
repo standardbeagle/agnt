@@ -107,7 +107,7 @@ async function film(d) {
   const vo0 = d.say('n0', {wait: false});
   await d.push(SUM, {scale: 1.12, ms: 4000});
   // Name the product on screen as the voice does, for viewers with no context.
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.push(SUM, {scale: 1.18, ms: 2600});
   await vo0;
 

@@ -31,7 +31,7 @@
     "minimax": {"model": "speech-2.8-hd", "speed": 1.15, "pitch": -1, "timbre": -10},
     "segments": [
       {"id": "n1", "text": "Your coding assistant built this bike hire page. It looks ready to launch. Is it?"},
-      {"id": "n2", "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser. In its panel, open the Audit menu."},
+      {"id": "n2", "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. In its panel, open the Audit menu."},
       {"id": "n3", "beat": "menu", "text": "Full Page Audit runs eight checks on the live page: security, accessibility, speed, API calls, loading, search, page structure, and CSS."},
       {"id": "n4", "beat": "grade", "text": "The page gets a C. Press send, and the grade goes to Claude, with the area to fix first."},
       {"id": "n5", "beat": "report", "text": "Claude runs the same audit to read the full report: eight scores, worst first."},

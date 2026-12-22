@@ -39,7 +39,7 @@ tool: `z-index: 999`, then a rewritten click handler, then
 applied and the page reloaded, and each time the click still does nothing.
 
 **The same assistant, through agnt.** agnt wraps your AI coding tools and
-gives them a live view of your browser. The original files are restored and
+gives them an augmented view of the browser. The original files are restored and
 the bug is reported in agnt's panel. The assistant runs agnt's layout
 diagnostics,
 [`diagnoseLayoutIssues()`](../api/frontend/layout-diagnostics.md) on the live

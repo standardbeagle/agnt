@@ -140,7 +140,7 @@ export default async function run(d) {
     const vo2 = d.say('n2', {wait: false});
     await d.unfocus({ms: 500, wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
     await d.sleep(3200);
     await d.lane(LANE, {ms: 600});
     await show(d, {t: 'note', s: 'idle · nothing reported'});
