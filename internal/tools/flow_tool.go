@@ -43,11 +43,12 @@ type FlowOutput struct {
 }
 
 // flowGatedActions need the whole_site capability.
-var flowGatedActions = map[string]bool{"start": true, "status": true, "report": true, "compare": true}
+var flowGatedActions = map[string]bool{"start": true, "status": true}
 
 // flowFreeActions need no license. stop is among them so that a recording
-// running when the license ends is still saved: only start begins Pro work.
-var flowFreeActions = map[string]bool{"stop": true, "list": true}
+// running when the license ends is still saved, and report and compare so that
+// what was recorded stays readable: only start begins Pro work.
+var flowFreeActions = map[string]bool{"stop": true, "list": true, "report": true, "compare": true}
 
 type flowHandler struct {
 	lic      *license.Manager
@@ -76,8 +77,8 @@ Actions:
   start   {proxy_id, name}   begin recording
   stop    {proxy_id}         end, analyse, save, report (works without a license)
   status  {proxy_id}         is a recording running, how many calls so far
-  report  {name}             re-analyse a saved recording
-  compare {before, after}    before/after delta of two saved recordings
+  report  {name}             re-analyse a saved recording (free)
+  compare {before, after}    before/after delta of two saved recordings (free)
   list                       saved recording names (free)`
 
 // RegisterFlowTool registers the flow tool.

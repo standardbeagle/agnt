@@ -347,10 +347,14 @@ func (d *Daemon) hubHandleDesignLib(ctx context.Context, conn *hubpkg.Connection
 	return newCommandRouter("DESIGNLIB").dispatch(ctx, conn, cmd, d.designLibActions())
 }
 
+// savedLibraryActions read the library and change nothing in it.
+var savedLibraryActions = map[string]bool{"SUMMARY": true, "EXPORT": true}
+
 func (d *Daemon) designLibActions() map[string]handlerFn {
 	type call = func(conn *hubpkg.Connection, project string, q designQuery) (any, error)
 	// free marks the actions a caller without the library may make; they
-	// work on the one-component store.
+	// work on the one-component store. Without a license the library itself can
+	// still be read when there is one (savedLibraryActions).
 	on := func(free bool, f call) handlerFn {
 		return noCtx(func(conn *hubpkg.Connection, cmd *hubproto.Command) error { return d.designLibCall(conn, cmd, free, f) })
 	}
@@ -480,6 +484,17 @@ func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, f
 	q.store, q.licensed, err = d.designView(project)
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
+	}
+	if !q.licensed && savedLibraryActions[strings.ToUpper(cmd.SubVerb)] {
+		// A library exists only because someone with a license crawled it. It
+		// stays readable; only filling it is Pro.
+		lib, err := d.designStore(project)
+		if err != nil {
+			return conn.WriteErr(hubproto.ErrInternal, err.Error())
+		}
+		if len(lib.Pages()) > 0 {
+			q.store, free = lib, true
+		}
 	}
 	if !q.licensed && !free {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, designLibFreeGate)
