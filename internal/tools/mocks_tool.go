@@ -140,6 +140,14 @@ func mocksGate(action, is string) proGate {
 }
 
 func makeMocksHandler(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
+	run := runMocks(lic, dt)
+	return func(ctx context.Context, req *mcp.CallToolRequest, in MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
+		res, out, err := run(ctx, req, in)
+		return withLines(res, licenseLine(out.LicenseWarning)), out, err
+	}
+}
+
+func runMocks(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in MocksInput) (*mcp.CallToolResult, MocksOutput, error) {
 		var out MocksOutput
 		if err := validateMocksInput(in); err != nil {

@@ -133,7 +133,7 @@ func (h *flowHandler) handle(ctx context.Context, in FlowInput) (*mcp.CallToolRe
 		// day for all tools, and it must not get lost here.
 		out.LicenseWarning = warning
 		if res != nil && res.IsError {
-			res.Content = append(res.Content, &mcp.TextContent{Text: "License: " + warning})
+			res = withLines(res, licenseLine(warning))
 		} else {
 			out.Summary = strings.TrimRight(out.Summary, "\n") + "\nLicense: " + warning
 		}

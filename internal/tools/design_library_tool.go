@@ -48,6 +48,9 @@ type DesignLibraryOutput struct {
 	Result         map[string]interface{} `json:"result,omitempty"`
 	Summary        map[string]interface{} `json:"summary,omitempty"`
 	LicenseWarning string                 `json:"license_warning,omitempty"`
+	// LicenseNote says that this answer is about the free store while the
+	// project has a library, why, and what still reads it.
+	LicenseNote string `json:"license_note,omitempty"`
 }
 
 const designLibraryDescription = `Build and read the app's design library: the colours, text styles, spacing, radii, gradients, shadows and repeated components its pages actually render, gathered by crawling the app through the agnt proxy in headless Chrome (agnt Pro).
@@ -160,6 +163,43 @@ var (
 var designLibraryPoll = 2 * time.Second
 
 func makeDesignLibraryHandler(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
+	run := runDesignLibrary(lic, dt)
+	return func(ctx context.Context, req *mcp.CallToolRequest, in DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
+		res, out, err := run(ctx, req, in)
+		switch in.Action {
+		case "status", "states", "recheck", "crawl":
+			// Asked again after the answer: the license may have ended while the
+			// tool waited for a crawl.
+			warning, refusal := designLibraryGate.check(lic)
+			if warning != "" {
+				out.LicenseWarning = warning
+			}
+			if refusal != "" {
+				out.LicenseNote = savedLibraryNote(dt, refusal)
+			}
+		}
+		return withLines(res, licenseLine(out.LicenseWarning), out.LicenseNote), out, err
+	}
+}
+
+// savedLibraryNote explains an answer about the free one-component store in a
+// project that has a library, or is empty when it has none.
+func savedLibraryNote(dt *DaemonTools, refusal string) string {
+	if dt == nil || dt.currentClient() == nil {
+		return "" // refused before the daemon was asked
+	}
+	st, err := dt.currentClient().DesignLibrary("STATUS", dt.scopeFilter(nil), nil)
+	if err != nil {
+		return ""
+	}
+	saved, _ := st["saved_library"].(map[string]interface{})
+	if saved == nil {
+		return ""
+	}
+	return fmt.Sprintf("This answer does not cover your saved library (%v pages), which is kept: design_library {action: \"summary\"} and {action: \"export\"} read it. %s", saved["pages"], refusal)
+}
+
+func runDesignLibrary(lic *license.Manager, dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in DesignLibraryInput) (*mcp.CallToolResult, DesignLibraryOutput, error) {
 		var out DesignLibraryOutput
 		if err := validateDesignLibraryInput(in); err != nil {
