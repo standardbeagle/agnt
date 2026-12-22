@@ -691,6 +691,7 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   .url { margin-top:16px; color:#7aa2ff; font-size:21px; font-weight:600; }
   .chip { display:inline-block; margin-left:18px; vertical-align:middle; font:800 26px 'Noto Sans',sans-serif; color:#4ade80;
           border:2px solid #22c55e; border-radius:999px; padding:8px 18px; }
+  ${seg.large ? `.sub { font-size:34px } .cmd { font-size:42px; padding:20px 30px } .url { font-size:28px } h1 { font-size:80px }` : ''}
   .foot { margin-top:26px; color:#6f7a8c; font-size:17px; }
   .from { position:fixed; inset:0; width:1440px; height:${H}px; object-fit:cover; z-index:5; }
   .go .from { animation: fade .38s ease-in forwards; }

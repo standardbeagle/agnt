@@ -43,12 +43,15 @@ async function film(d) {
   const before = await d.snapshot();                // the same framing comes back after the fix
   await d.lane(LANE, {side: 'right', ms: 0});
   await toGrid();
-  await d.hud([{t: 'out', s: '.btn--ghost:hover {'}, {t: 'out', s: '  background: var(--paper);'}, {t: 'del', s: 'color: #b8c2d0;'}, {t: 'out', s: '}'}], {title: 'src/buttons.css', pos: 'lane', dim: false, size: 1.3});
+  await d.hud([{t: 'out', s: '.btn--ghost:hover {'}, {t: 'out', s: '  background: var(--paper);'}, {t: 'hot', s: '  color: #b8c2d0;'}, {t: 'out', s: '}'}], {title: 'src/buttons.css', pos: 'lane', dim: false, size: 1.5});
   await d.sleep(400);
   d.mark('lib-start');
   const vo4 = d.say('n4', {wait: false});
   await d.sleep(d.sayDurs.n4 * 1000 * 0.42);
-  await d.focus(cell(3, 2), {ms: 700, pad: 60, scale: 1.7});
+  // The button's normal look and its hover, lit; the cells the frame cuts are dimmed.
+  const span = async (a, b) => { const p = await d.box(a), q = await d.box(b); return {x: p.x, y: p.y, width: q.x + q.width - p.x, height: q.y + q.height - p.y}; };
+  await d.label(await span(cell(3, 1), cell(3, 2)), '', {spot: true});
+  await d.focus(await span(cell(3, 1), cell(3, 2)), {ms: 700, pad: 60});
   await d.label(cell(3, 2), 'this rule, rendered', {tone: 'bad', side: 'bottom'});
   await vo4;
   await d.clearLabels();
@@ -69,7 +72,6 @@ async function film(d) {
   const s = Math.min(0.95, (d.pane().height - 24) / (last.y + last.height - top.y));
   await d._applyCam({s, tx: (d.viewport.width - top.width * s) / 2 - top.x * s, ty: 12 - top.y * s}, 600);
   d.beat('grid');
-  const span = async (a, b) => { const p = await d.box(a), q = await d.box(b); return {x: p.x, y: p.y, width: q.x + q.width - p.x, height: q.y + q.height - p.y}; };
   await by(0.2);
   await d.label(await span('#compare tbody tr:first-child th', '#compare tbody tr:last-child th'), '7 variants', {tone: 'info', spot: true, only: true, side: 'right'});
   await by(0.45);
@@ -77,8 +79,8 @@ async function film(d) {
   await by(0.72);
   await d.clearLabels();
   await vo5;
-  await d.sleep(700);
-  await d.unfocus({ms: 500});
+  await d.sleep(250);
+  await d.unfocus({ms: 350});
 
   // ── The findings: one line of voice each, the whole card lit.
   const cards = cf.locator('section[aria-labelledby="findings"] .mx-card');
@@ -109,9 +111,10 @@ async function film(d) {
     // The question is read whole: the card fits the frame, nothing is cut.
     const near = await d.box(close ? cards.nth(i).locator(close) : cards.nth(i));
     if (tone === 'bad') near.x += 26;                // past the last letters of the text beside it
+    // Lit before the move, so the text beside the pictures never slides past bright.
+    await d.label(close ? cards.nth(i).locator(close) : cards.nth(i), '', {spot: true, only: true});
     if (close) await d.focus(near, {ms: 700, pad: 10, scale});
     else await d.frame([near], {ms: 700, pad: 24, max: scale});
-    await d.label(close ? cards.nth(i).locator(close) : cards.nth(i), '', {spot: true, only: true});   // nothing beside the close-up shows at its edges
     if (tone === 'warn') {
       await d.label(cards.nth(i).locator('code').first(), '', {tone});
       await d.label(cards.nth(i), text, {tone, side: 'top'});
@@ -155,16 +158,16 @@ async function film(d) {
   await d.label(where(1), '', {tone: 'info', only: true});
   await spotBoth();
   await d.label(where(0), '', {tone: 'info'});
-  await when(0.6);                                  // "darker hover text"
+  await when(0.56);                                 // "darker hover text"
   await d.label(where(1), '', {tone: 'good', only: true});
   await spotBoth();
   await show({t: 'del', s: '.btn--ghost:hover { color: #b8c2d0 }'}, {t: 'add', s: '.btn--ghost:hover { color: var(--ink) }'});
-  await when(0.8);                                 // "a focus ring"
+  await when(0.72);                                // "a focus ring"
   await d.label(where(0), '', {tone: 'good', only: true});
   await spotBoth();
   await show({t: 'note', s: 'keyboard focus'}, call('Edit ' + at(focus)), {t: 'del', s: '.btn:focus { outline: none }'}, {t: 'add', s: '.btn:focus-visible {'}, {t: 'add', s: '  outline: 2px solid var(--brand) }'});
   await vo7;
-  await d.clearLabels();
+  await d.label(await both(), '', {spot: true, only: true});
   const vo7b = d.say('n7b', {wait: false});
   log.length = 0;                                   // the edits are done: the recheck gets the panel
   await show(call('design_library'), {t: 'more', s: '  {action: "recheck",'}, {t: 'more', s: `   finding: ["${focus.id.slice(0, 6)}…", "${contrast.id.slice(0, 6)}…"]}`});
@@ -221,14 +224,14 @@ async function film(d) {
   // of the two ghost buttons, from the same framing before and after. It
   // holds to the end card.
   const subject = {x: th3.x, y: r3.y, width: th4.x + th4.width - th3.x, height: r4.y + r4.height - r3.y};
+  const vo8 = d.say('n8', {wait: false}), t8 = d.now();   // over the dissolve, so the cut is not silent
   await d.compare(before, after, {labels: [`Before · ${cm.previous_measured}, no focus ring`, `After · ${cm.current_measured}, focus ring`], subject, pad: 0, crop: true, columns: ['Hover', 'Keyboard focus']});
-  const vo8 = d.say('n8', {wait: false});
   await d.compareLight(0);
-  await d.sleep(d.sayDurs.n8 * 1000 * 0.6);
+  await d.sleep(Math.max(0, t8 + d.sayDurs.n8 * 1000 * 0.6 - d.now()));
   await d.compareLight(1);
   await vo8;
   await d.compareLight(null);
-  await d.sleep(500);
+  await d.sleep(200);
   await d.say('n9a', {breathMs: 0});
   d.mark('tagline');
   await d.sleep(600);

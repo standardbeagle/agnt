@@ -53,3 +53,9 @@ test('cta.typed:false shows the whole command at once, with no caret and no copi
   assert.match(html, /const cmd = "";/);                       // the typing script has nothing to type
   assert.match(cardMotionHTML({...seg, cta: {cmd: 'x'}}, {width: 1280, height: 720}), /<span id="t"><\/span><span class="caret">/);
 });
+
+test('large:true sets bigger type; other cards keep theirs', () => {
+  const seg = {title: 't', sub: 's', cta: {cmd: 'npx x', url: 'u'}}, view = {width: 1280, height: 720};
+  assert.match(cardMotionHTML({...seg, large: true}, view), /\.cmd \{ font-size:42px/);
+  assert.doesNotMatch(cardMotionHTML(seg, view), /font-size:42px/);
+});

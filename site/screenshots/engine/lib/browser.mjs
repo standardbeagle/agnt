@@ -348,10 +348,12 @@ export class BrowserDriver {
   // Pinned inside the camera, so it rides along with focus/unfocus.
   // {only:true} clears the previous labels first (one callout at a time).
   // {spot:true} dims the page around the target instead of outlining it.
-  async label(target, text, {tone = 'bad', frame, only = false, side = 'top', spot = false} = {}) {
+  // {outline:false} shows the tag alone: a box round a button reads as a focus
+  // ring, which is wrong when the film is about focus rings.
+  async label(target, text, {tone = 'bad', frame, only = false, side = 'top', spot = false, outline = true} = {}) {
     await this.stage();
     const r = uncamera(await this.box(target, {frame}), this.cam);
-    await this.page.evaluate(([rr, t, tn, o, sd, sp]) => window.__agntStage.label(rr, t, tn, o, sd, sp), [r, text, tone, only, side, spot]);
+    await this.page.evaluate(([rr, t, tn, o, sd, sp, ol]) => window.__agntStage.label(rr, t, tn, o, sd, sp, ol), [r, text, tone, only, side, spot, outline]);
   }
   async clearLabels() { await this.stage(); await this.page.evaluate(() => window.__agntStage.clearLabels()); }
 

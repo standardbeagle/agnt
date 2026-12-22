@@ -64,7 +64,6 @@
       "type": "card",
       "dur": 5,
       "dissolve": false,
-      "kicker": "agnt · design library",
       "title": "Give your AI eyes.",
       "chip": "states from your CSS",
       "sub": "Ask Claude: “Check every state of our components.”",
@@ -73,7 +72,8 @@
         "url": "github.com/standardbeagle/agnt",
         "typed": false
       },
-      "drift": true
+      "drift": true,
+      "large": true
     }
   ],
   "narration": {
@@ -92,11 +92,11 @@
       },
       {
         "id": "n2",
-        "text": "Gone. <#0.3#> And here's the thing: nobody checks every hover, every focus ring, every disabled state. Not you, and not your AI. It wrote the CSS. It never saw it run."
+        "text": "Gone. <#0.3#> Here's the thing: nobody checks every hover, every focus ring, every disabled state. Not you, and not your AI. It wrote the CSS. It never saw it run."
       },
       {
         "id": "n3",
-        "text": "That's the gap agnt closes. It wraps your coding assistant and gives it a live view of the browser, so Claude can go and look, state by state."
+        "text": "agnt closes that gap. It gives your coding assistant a live view of the browser, so Claude can go and look, state by state."
       },
       {
         "id": "n3b",
@@ -107,15 +107,15 @@
       },
       {
         "id": "n4",
-        "text": "It reads every state straight from your CSS, then renders each one in an isolated, throwaway browser. No clicking, no guessing."
+        "text": "It reads the states straight from your CSS, and renders them in an isolated, throwaway browser. No clicking, no guessing."
       },
       {
         "id": "n5",
-        "text": "This is the button. Seven variants down, six core states across, and every cell is a real render."
+        "text": "Take the button. Seven variants down, six core states across, and every cell is a real render."
       },
       {
         "id": "n6a",
-        "text": "First, the hover you just saw. A contrast of 1.8 to 1, and the minimum is 4.5. That's not subtle."
+        "text": "First, that hover, and Filter has it too. A contrast of 1.8 to 1, when the minimum is 4.5. That's not subtle."
       },
       {
         "id": "n6b",
@@ -138,7 +138,7 @@
       },
       {
         "id": "n8a",
-        "text": "Seconds later, both are resolved. The question stays with you, where it belongs.",
+        "text": "Seconds later, both are resolved. The question stays with you.",
         "minimax": {
           "emotion": "happy"
         }

@@ -233,8 +233,11 @@ export function installStage(z) {
     // <html> in screen space. All coordinates are viewport px at camera 1.
     // The tag goes on the side with free room (above, below, right, left):
     // clear of the frame edge, the lane, and the other labels' tags.
-    label(r, text, tone, only, side, spot) {
+    label(r, text, tone, only, side, spot, outline = true) {
       const c = tone === 'good' ? '#22c55e' : tone === 'warn' ? '#f59e0b' : tone === 'info' ? '#4f8cff' : '#ef4444';
+      // One spotlight handing over to the next switches at once: fading the new
+      // one in over a cleared layer would flash the whole page bright.
+      const handover = only && spot && !!document.querySelector('#__agnt_stage_labels [data-spot]');
       if (only) this.clearLabels();
       let layer = document.getElementById('__agnt_stage_labels');
       if (!layer) {
@@ -253,8 +256,9 @@ export function installStage(z) {
       const L = layer.getBoundingClientRect();
       const lx = (vx) => (vx * cam.s + cam.tx - L.left) / (cam.s * z), ly = (vy) => (vy * cam.s + cam.ty - L.top) / (cam.s * z);
       box.style.cssText = `position:absolute;left:${lx(r.x - 4)}px;top:${ly(r.y - 4)}px;width:${(r.width + 8) / z}px;` +
-        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(8,10,16,.8);' : `border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;`}` +
-        'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;';
+        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(8,10,16,.8);' : outline ? `border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;` : ''}` +
+        (handover ? '' : 'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;');
+      if (spot) box.dataset.spot = '1';
       layer.appendChild(box);
       if (text) {
         const tag = document.createElement('div');
@@ -367,8 +371,8 @@ export function installStage(z) {
         `font:${lane ? LEG * size : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:#c9d1e0;overflow:hidden;` +
         'transition:opacity .3s;opacity:1;';
       if (lane) { h.style.background = '#0b0e14'; h.style.boxShadow = 'none'; }
-      const col = {user: '#f5f7fa', call: '#7aa2ff', out: '#c9d1e0', ok: '#4ade80', err: '#f87171', note: '#8b93a7', warn: '#fbbf24', add: '#4ade80', del: '#f87171', more: '#7aa2ff'};
-      const pre = {user: '❯ ', call: '› ', out: '  ', ok: '✓ ', err: '✗ ', note: '  ', warn: '! ', add: '+ ', del: '- ', more: '  '};
+      const col = {user: '#f5f7fa', call: '#7aa2ff', out: '#c9d1e0', ok: '#4ade80', err: '#f87171', note: '#8b93a7', warn: '#fbbf24', add: '#4ade80', del: '#f87171', hot: '#f87171', more: '#7aa2ff'};
+      const pre = {user: '❯ ', call: '› ', out: '  ', ok: '✓ ', err: '✗ ', note: '  ', warn: '! ', add: '+ ', del: '- ', hot: '  ', more: '  '};
       h.innerHTML = '';
       const bar = document.createElement('div');
       bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;background:#151a24;border-bottom:1px solid #232a38;' +

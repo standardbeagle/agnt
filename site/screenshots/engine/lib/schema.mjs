@@ -170,7 +170,7 @@ function validateCard(seg, at, err) {
   if (!isString(seg.sub)) err(`${at}.sub: card requires a string sub`);
   if (seg.kicker !== undefined && !isString(seg.kicker)) err(`${at}.kicker: must be a string`);
   if (seg.dur !== undefined && (!isNumber(seg.dur) || seg.dur <= 0)) err(`${at}.dur: must be a positive number`);
-  for (const k of ['animate', 'dissolve', 'drift']) if (seg[k] !== undefined && typeof seg[k] !== 'boolean') err(`${at}.${k}: must be a boolean`);
+  for (const k of ['animate', 'dissolve', 'drift', 'large']) if (seg[k] !== undefined && typeof seg[k] !== 'boolean') err(`${at}.${k}: must be a boolean`);
   for (const k of ['chip', 'footer']) if (seg[k] !== undefined && !isString(seg[k])) err(`${at}.${k}: must be a string`);
 }
 

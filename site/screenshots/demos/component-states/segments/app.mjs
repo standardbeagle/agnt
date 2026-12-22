@@ -44,7 +44,7 @@ async function film(d) {
   d.beat('hover');
   await d.label('.btn--ghost', 'hover', {tone: 'bad', side: 'bottom'});
   await vo1;
-  await d.sleep(900);                              // the faded text, held
+  await d.sleep(450);                              // the faded text, held
 
   // ── A button isn't one look: the pointer leaves and the text comes back.
   await d.clearLabels();
@@ -55,17 +55,17 @@ async function film(d) {
   // Measured again: boxes are read through the camera, which has moved.
   const top2 = await d.box('.card__title >> nth=0'), last2 = await d.box('.btn:disabled');
   const k = top2.height / top.height;
-  await d.focus({x: top2.x, y: top2.y, width: 760 * k, height: last2.y + last2.height - top2.y}, {pad: 44, ms: 700});
+  await d.focus({x: top2.x, y: top2.y, width: 760 * k, height: last2.y + last2.height - top2.y + 48 * k}, {pad: 44, ms: 700});   // room for a tag under the last button
   // Each state as the voice names it, for real: a hover, a focus (which shows
   // nothing: the second finding), a disabled button.
   await at2(0.3);
   await d.moveTo('.card >> nth=1 >> .btn >> nth=0', {ms: 400});
-  await d.label('.card >> nth=1 >> .btn >> nth=0', 'hover', {tone: 'info', side: 'bottom'});
+  await d.label('.card >> nth=1 >> .btn >> nth=0', 'hover', {tone: 'info', side: 'bottom', outline: false});
   await at2(0.42);
   await d.cf().locator('.btn').first().focus();
-  await d.label('.btn >> nth=0', 'keyboard focus', {tone: 'info', side: 'bottom'});
+  await d.label('.btn >> nth=0', 'keyboard focus', {tone: 'info', side: 'bottom', outline: false});
   await at2(0.53);
-  await d.label('.btn:disabled', 'disabled', {tone: 'info', side: 'right'});
+  await d.label('.btn:disabled', 'disabled', {tone: 'info', side: 'right', outline: false});
   await vo2;
   await d.hideCursor();
 
@@ -92,7 +92,7 @@ async function film(d) {
   await show({t: 'ok', s: `${pages} pages · ${total} states rendered`}, {t: 'err', s: `${s0.findings.length} findings`},
     {t: 'note', s: `took ${secs >= 60 ? `${Math.floor(secs / 60)} min ` : ''}${secs % 60} s`});
   await vo3b;
-  await d.sleep(700);
+  await d.sleep(300);
   d.mark('app-end');
   await d.sleep(1500);                              // tail past the cut point, so endAt always falls inside the take
 }
