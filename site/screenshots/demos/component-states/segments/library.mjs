@@ -219,20 +219,23 @@ async function film(d) {
   await show();
   await d.sleep(900);
   d.mark('fix-b');
-  const vo8a = d.say('n8a', {wait: false});
+  const vo8a = d.say('n8a', {wait: false}), t8a = d.now();
   // The text of both results sits in the left part of their full-width rows:
   // that part fits beside the log, whole.
   const r0 = await d.box(d.cf().locator('.mx-review').first()), rn = await d.box(d.cf().locator('.mx-review').last());
-  await fit({x: r0.x, y: r0.y, width: r0.width * 0.62, height: rn.y + rn.height - r0.y}, {max: 1.4, ms: 500, y: 90});
+  await fit({x: r0.x, y: r0.y, width: r0.width * 0.62, height: rn.y + rn.height - r0.y}, {max: 1.4, ms: 500, y: 130});
   // Only the result is lit: the matrix under it runs on behind the log.
   const ra = await d.box(d.cf().locator('.mx-review').first()), rb = await d.box(d.cf().locator('.mx-review').last());
   await d.label({x: ra.x, y: ra.y, width: ra.width, height: rb.y + rb.height - ra.y}, '', {spot: true});
   await show({t: 'ok', s: `${rc.recheck.states_re_rendered} states rendered again`}, {t: 'ok', s: `in ${secs} seconds`},
     {t: 'ok', s: 'keyboard focus resolved'}, {t: 'ok', s: 'hover contrast resolved'}, {t: 'warn', s: `${s1.findings.length} for you to review`});
-  await d.sleep(d.sayDurs.n8a * 1000 * 0.62);
-  await d.unhud();
-  await d.lane(0, {ms: 400});
-  await d.frame([d.cf().locator('.mx-review').first(), d.cf().locator('.mx-review').last()], {ms: 600, pad: 28, max: 2.2});
+  await d.sleep(Math.max(0, t8a + d.sayDurs.n8a * 1000 * 0.52 - d.now()));   // "The question stays with you"
+  // The one left open is lit on its own row. The log stays: it goes under the
+  // comparison, so nothing fades across the page.
+  const open = d.cf().getByRole('link', {name: 'Rule not tested in its context'}).first().locator('xpath=..');
+  const ro = await d.box(open);
+  if (!(ro.y >= 0 && ro.height < 120)) throw new Error('the open question is not whole on screen: ' + JSON.stringify(ro));
+  await d.label(open, '', {spot: true, only: true});
   await vo8a;
 
   // ── Payoff: only the cells the fix changed, large: hover and keyboard focus
@@ -245,6 +248,7 @@ async function film(d) {
   const vo8 = d.say('n8', {wait: false}), t8 = d.now();
   await shown;
   await d.clearLabels();
+  await d.unhud();
   await d.compareLight(0);
   await d.sleep(Math.max(0, t8 + d.sayDurs.n8 * 1000 * 0.42 - d.now()));
   await d.compareLight(1);
