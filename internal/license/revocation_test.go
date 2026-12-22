@@ -261,7 +261,7 @@ func TestRevocation_DamageLocksNobodyOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, content := range map[string]string{
-		"missing": "", "not json": "{", "the list alone": `{"notice":"AAAA.AAAA","keep":[{"hash":"` + licenseHash(mine) + `","by":"` + f.b.serial + `"}]}`, "other json": `[1]`, "a notice nobody signed": `{"notice":"AAAA.AAAA","keep":["x"]}`,
+		"missing": "", "not json": "{", "other json": `[1]`, "a notice nobody signed": `{"notice":"AAAA.AAAA","keep":["x"]}`,
 		"too large": strings.Repeat(" ", maxRevocations+1),
 	} {
 		if err := os.Remove(revocationsPath()); err != nil {
@@ -325,23 +325,30 @@ func TestRevocation_TheFileIsOlderThanTheLicense(t *testing.T) {
 }
 
 func TestRevocation_RemembersABoundedList(t *testing.T) {
-	newRevokeFixture(t)
+	f := newRevokeFixture(t)
 	r := loadRevocations()
-	for i := range maxStoredKeep + 50 {
-		r.add(kept{Hash: licenseHash(fmt.Sprint(i)), By: "00000000000000bb"})
+	learn := func(blob string) {
+		t.Helper()
+		p, k, err := openLicense(blob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.learn(blob, p, k)
 	}
+	for i := range maxVouchers + 5 {
+		learn(f.mint(f.b, "seat_1", 100, "", licenseHash(fmt.Sprint(i))))
+	}
+	// One list that repeats earlier ones replaces them.
+	learn(f.mint(f.b, "seat_1", 100, "", licenseHash("20"), licenseHash("21"), licenseHash("new")))
 	if err := r.save(); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadRevocations(); len(got.keep) != maxStoredKeep || got.keep[0].Hash != licenseHash("0") {
-		t.Fatalf("%d hashes remembered", len(got.keep))
+	got := loadRevocations()
+	if len(got.vouchers) != maxVouchers || !got.keeps(licenseHash("new")) || !got.keeps(licenseHash("20")) || got.keeps(licenseHash("0")) {
+		t.Fatalf("%d licenses remembered", len(got.vouchers))
 	}
-	info, err := os.Stat(revocationsPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Size() > maxRevocations {
-		t.Fatalf("a full list is %d bytes, and would not be read back", info.Size())
+	if maxVouchers*(maxLicenseText+8)+maxNotice > maxRevocations {
+		t.Fatal("a full file would not be read back")
 	}
 }
 
@@ -425,11 +432,26 @@ func TestRevocationVectors(t *testing.T) {
 	if licenseHash(v.Hash.Blob) != v.Hash.SHA256 {
 		t.Fatal("the license hash differs from the service's")
 	}
-	p, k, err := verifySigned(v.License.Blob)
+	p, _, err := verifySigned(v.License.Blob)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, keep := carried(p, k); n.number != 2 || len(keep) != 1 || keep[0] != (kept{v.Hash.SHA256, "00112233445566aa"}) {
+	if n, keep := carried(p); n.number != 2 || len(keep) != 1 || keep[0] != v.Hash.SHA256 {
 		t.Fatalf("carried: notice %d, keep %v", n.number, keep)
+	}
+}
+
+// The user is told that the license in use was withdrawn, and how to renew it.
+func TestRevocation_TellsThatAnotherSeatWasWithdrawn(t *testing.T) {
+	f := newRevokeFixture(t)
+	if err := SaveDevice(Device{Server: "https://x.example", Token: "t", SeatID: "seat_1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Activate(f.mint(f.a, "seat_1", 300, ""), false); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Activate(f.mint(f.b, "seat_2", 30, f.notice(1, f.a.serial)), false)
+	if err != nil || out.Withdrawn == nil || !strings.Contains(out.Withdrawn.Error(), "agnt license refresh seat_1") {
+		t.Fatalf("%+v, %v", out, err)
 	}
 }

@@ -67,8 +67,14 @@ type Outcome struct {
 	// Lost lists what the replaced license granted and this one does not.
 	Lost []string
 	// SavedID names the license not in use, for `agnt license use`. Empty when
-	// nothing was set aside.
+	// nothing was set aside, or when what was cannot be used here.
 	SavedID string
+	// Withdrawn is set when the license that was in use stopped working just
+	// now, because the new one brought the news that its key was withdrawn. It
+	// says how to get its successor.
+	Withdrawn error
+	// Warning is something that went wrong after the license was installed.
+	Warning string
 }
 
 // ErrNoSaved means a command named a license that is not here.
@@ -331,16 +337,18 @@ func install(blob string, mode installMode) (*Outcome, error) {
 	}
 	// The new license may bring news of a revoked key: the installed one is
 	// judged by it, and it is remembered once the new one is on disk.
-	known.learn(next, key)
+	known.learn(blob, next, key)
 	curBlob, cur, err := readInstalledWith(known)
 	if err != nil {
 		return nil, err
 	}
 	if curBlob == blob {
-		if err := known.save(); err != nil {
-			return nil, fmt.Errorf("remembering what the license says about withdrawn keys: %w", err)
-		}
-		return &Outcome{Payload: next, InUse: true}, nil
+		return remember(known, &Outcome{Payload: next, InUse: true}), nil
+	}
+	var withdrawn *RevokedError
+	if curBlob != "" && cur == nil {
+		_, _, err := verify(curBlob, known)
+		errors.As(err, &withdrawn)
 	}
 	refreshed := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
 	if refreshed && next.ServesUntil().Before(cur.ServesUntil()) {
@@ -355,10 +363,7 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		if out.SavedID, err = setAside(blob); err != nil {
 			return nil, fmt.Errorf("saving the new license: %w", err)
 		}
-		if err := known.save(); err != nil {
-			return nil, fmt.Errorf("the new license is saved, but not what it says about withdrawn keys: %w", err)
-		}
-		return out, nil
+		return remember(known, out), nil
 	}
 	out.InUse = true
 	if cur != nil {
@@ -377,6 +382,12 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		if out.SavedID, err = setAside(curBlob); err != nil {
 			return nil, fmt.Errorf("setting the installed license aside (it is still in use): %w", err)
 		}
+		if cur == nil {
+			out.SavedID = "" // never offer a license that is refused
+		}
+		if withdrawn != nil && withdrawn.SeatID != next.SeatID {
+			out.Withdrawn = withdrawn
+		}
 	}
 	if err := Save(blob); err != nil {
 		return nil, fmt.Errorf("saving the license: %w", err)
@@ -385,10 +396,16 @@ func install(blob string, mode installMode) (*Outcome, error) {
 	if err := removeFile(savedPath(shortHash(blob))); err != nil {
 		return nil, fmt.Errorf("license installed, but its saved copy could not be removed: %w", err)
 	}
+	return remember(known, out), nil
+}
+
+// remember saves what is known of withdrawn keys once a license is on disk. The
+// license brings the same news as long as it is here, so a failure is a warning.
+func remember(known revocations, out *Outcome) *Outcome {
 	if err := known.save(); err != nil {
-		return nil, fmt.Errorf("license installed, but not what it says about withdrawn keys: %w", err)
+		out.Warning = "what this license says about withdrawn keys could not be remembered: " + err.Error()
 	}
-	return out, nil
+	return out
 }
 
 func endsSooner(next, have *Payload) error {

@@ -24,14 +24,16 @@ import (
 // Nothing is fetched. A notice arrives in a release (revoked/, with the hashes
 // of all real licenses of the revoked keys) or inside a new license
 // (Payload.Revocations, with Payload.Keep: the hashes of the same seat's older
-// licenses). The machine remembers the highest notice and the hashes in
-// revocations.json beside the license.
+// licenses). The machine remembers the highest notice, and the licenses that
+// brought a list, in revocations.json beside the license. Everything in that
+// file is signed and checked again on every read: a bare hash would let anyone
+// who can write the file revive a withdrawn license.
 const (
 	noticePrefix   = "agnt-revocations-v1\n"
 	maxNotice      = 4 << 10 // characters
 	maxSerials     = 100     // in one notice
-	maxStoredKeep  = 2000    // hashes remembered; the oldest go first
-	maxRevocations = 256 << 10
+	maxVouchers    = 20      // licenses remembered for their list; the oldest go first
+	maxRevocations = 1 << 20 // holds maxVouchers licenses of the largest size
 )
 
 // ErrKeyRevoked is wrapped by the error for a license whose key was revoked and
@@ -98,31 +100,54 @@ func licenseHash(blob string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// kept is a license that keeps working, and the serial of the key whose license
-// said so; that key may be withdrawn itself later, and then vouches for nothing.
-type kept struct {
-	Hash string `json:"hash"`
-	By   string `json:"by"`
+// voucher is a license that lists others which keep working. Its key may be
+// withdrawn itself later, and then it vouches for nothing.
+type voucher struct {
+	blob   string
+	serial string
+	hashes []string
 }
 
 // revocations is what this machine knows: the newest notice, and the licenses
-// that keep working in spite of it.
+// that vouch for others in spite of it.
 type revocations struct {
-	notice notice
-	keep   []kept // newest first
+	notice   notice
+	vouchers []voucher // newest first
+	// unread is why revocations.json could not be read. It is not written then:
+	// it may hold what nothing else does.
+	unread error
 }
 
-func (r *revocations) add(list ...kept) {
-	for _, k := range list {
-		if hashPattern.MatchString(k.Hash) && !slices.Contains(r.keep, k) {
-			r.keep = append(r.keep, k)
+// hear takes over what a license whose signature holds carries. The root signed
+// the notice, so any license may bring one.
+func (r *revocations) hear(blob string, p *Payload, k TrustedKey) {
+	n, hashes := carried(p)
+	r.heed(n)
+	if len(hashes) > 0 {
+		r.vouchers = append(r.vouchers, voucher{strings.TrimSpace(blob), k.Serial, hashes})
+	}
+}
+
+// tidy drops vouchers that say nothing beyond a newer one from the same key,
+// and the oldest over the limit.
+func (r *revocations) tidy() {
+	var out []voucher
+	for _, v := range r.vouchers {
+		covered := slices.ContainsFunc(out, func(newer voucher) bool {
+			return newer.serial == v.serial && !slices.ContainsFunc(v.hashes, func(h string) bool { return !slices.Contains(newer.hashes, h) })
+		})
+		if !covered && len(out) < maxVouchers {
+			out = append(out, v)
 		}
 	}
+	r.vouchers = out
 }
 
 // keeps reports whether a key that still stands vouches for the license.
 func (r revocations) keeps(hash string) bool {
-	return builtIn.keep[hash] || slices.ContainsFunc(r.keep, func(k kept) bool { return k.Hash == hash && !r.notice.serials[k.By] })
+	return builtIn.keep[hash] || slices.ContainsFunc(r.vouchers, func(v voucher) bool {
+		return !r.notice.serials[v.serial] && slices.Contains(v.hashes, hash)
+	})
 }
 
 func (r *revocations) heed(n notice) {
@@ -207,8 +232,8 @@ func contentLines(text string) []string {
 func revocationsPath() string { return filepath.Join(filepath.Dir(statePath()), "revocations.json") }
 
 type revocationFile struct {
-	Notice string `json:"notice"`
-	Keep   []kept `json:"keep"`
+	Notice   string   `json:"notice"`
+	Licenses []string `json:"licenses"` // those that carry a list, newest first
 }
 
 // loadRevocations gathers what this machine knows: this release's notice, the
@@ -217,54 +242,67 @@ type revocationFile struct {
 // none of that may lock out someone who paid.
 func loadRevocations() revocations {
 	r := revocations{notice: builtIn.notice}
-	if f, err := readRevocations(); err == nil {
-		// A notice that does not verify says nothing about the list beside it.
-		if n, err := verifyNotice(f.Notice); err == nil {
-			r.heed(n)
-		}
-		r.add(f.Keep...)
+	f, err := readRevocations()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		r.unread = err
 	}
-	eachLicenseHere(func(p *Payload, k TrustedKey) {
-		n, list := carried(p, k)
+	// A notice that does not verify says nothing about the licenses beside it.
+	if n, err := verifyNotice(f.Notice); err == nil {
 		r.heed(n)
-		r.add(list...)
-	})
+	}
+	for i, blob := range f.Licenses {
+		if i == maxVouchers {
+			break
+		}
+		if p, k, err := openLicense(blob); err == nil {
+			r.hear(blob, p, k)
+		}
+	}
+	eachLicenseHere(r.hear)
 	return r
 }
 
+// readRevocations fails only when the file is there and cannot be read. One
+// with the wrong content counts as empty and may be replaced.
 func readRevocations() (revocationFile, error) {
 	var f revocationFile
 	info, err := os.Stat(revocationsPath())
-	if err != nil {
+	if err != nil || info.Size() > maxRevocations {
 		return f, err
-	}
-	if info.Size() > maxRevocations {
-		return f, errors.New("too large")
 	}
 	b, err := os.ReadFile(revocationsPath())
 	if err != nil {
 		return f, err
 	}
-	return f, json.Unmarshal(b, &f)
+	if json.Unmarshal(b, &f) != nil {
+		return revocationFile{}, nil
+	}
+	return f, nil
 }
 
-// save remembers what r holds beyond this release's own notice and list.
+// save remembers what r holds beyond this release's own notice, if anything.
 func (r revocations) save() error {
-	keep := r.keep
-	if len(keep) > maxStoredKeep {
-		keep = keep[:maxStoredKeep]
+	r.tidy()
+	if r.notice.number <= builtIn.notice.number && len(r.vouchers) == 0 {
+		return nil
 	}
-	b, err := json.Marshal(revocationFile{Notice: r.notice.text, Keep: keep})
+	if r.unread != nil {
+		return r.unread
+	}
+	f := revocationFile{Notice: r.notice.text}
+	for _, v := range r.vouchers {
+		f.Licenses = append(f.Licenses, v.blob)
+	}
+	b, err := json.Marshal(f)
 	if err != nil {
 		return err
 	}
 	return writeAtomic(revocationsPath(), b)
 }
 
-// carried returns the notice and list inside a license that k signed. Either
-// that is absent or wrong is empty: it says nothing about the license that
-// carries it. The root signed the notice, so any license may bring it.
-func carried(p *Payload, k TrustedKey) (notice, []kept) {
+// carried returns the notice and the list inside a license. Either that is
+// absent or wrong is empty: it says nothing about the license that carries it.
+func carried(p *Payload) (notice, []string) {
 	var text string
 	var n notice
 	if json.Unmarshal(p.Revocations, &text) == nil && text != "" {
@@ -276,21 +314,15 @@ func carried(p *Payload, k TrustedKey) (notice, []kept) {
 	if json.Unmarshal(p.Keep, &hashes) != nil {
 		return n, nil
 	}
-	list := make([]kept, 0, len(hashes))
-	for _, h := range hashes {
-		list = append(list, kept{Hash: h, By: k.Serial})
-	}
-	return n, list
+	return n, slices.DeleteFunc(hashes, func(h string) bool { return !hashPattern.MatchString(h) })
 }
 
-// learn takes over what a new license carries.
-func (r *revocations) learn(p *Payload, k TrustedKey) {
-	n, list := carried(p, k)
-	r.heed(n)
-	known := r.keep
-	r.keep = nil
-	r.add(list...)
-	r.add(known...)
+// learn is hear for a new license, which goes before the known ones.
+func (r *revocations) learn(blob string, p *Payload, k TrustedKey) {
+	known := r.vouchers
+	r.vouchers = nil
+	r.hear(blob, p, k)
+	r.vouchers = append(r.vouchers, known...)
 }
 
 // check refuses a license from a revoked key that no list holds.
@@ -298,7 +330,7 @@ func (r revocations) check(blob string, p *Payload, k TrustedKey) error {
 	if k.Serial == "" {
 		return nil
 	}
-	n, _ := carried(p, k)
+	n, _ := carried(p)
 	r.heed(n)
 	if !r.notice.serials[k.Serial] || r.keeps(licenseHash(blob)) {
 		return nil
@@ -308,7 +340,7 @@ func (r revocations) check(blob string, p *Payload, k TrustedKey) error {
 
 // eachLicenseHere calls f for every license on this machine, in use or set
 // aside, whose signature holds.
-func eachLicenseHere(f func(*Payload, TrustedKey)) {
+func eachLicenseHere(f func(blob string, p *Payload, k TrustedKey)) {
 	paths := []string{statePath()}
 	if entries, err := os.ReadDir(savedDir()); err == nil {
 		for _, e := range entries {
@@ -319,8 +351,8 @@ func eachLicenseHere(f func(*Payload, TrustedKey)) {
 	}
 	for _, path := range paths {
 		if b, err := os.ReadFile(path); err == nil {
-			if p, k, err := verifySigned(string(b)); err == nil {
-				f(p, k)
+			if p, k, err := openLicense(string(b)); err == nil {
+				f(string(b), p, k)
 			}
 		}
 	}
