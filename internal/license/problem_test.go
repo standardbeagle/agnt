@@ -169,6 +169,42 @@ func TestExplainNamesTheCause(t *testing.T) {
 	}
 }
 
+// A license made for earlier versions gets a plain message and grants nothing,
+// and neither does anything else its key signs.
+func TestFormerRootIsNamedAndNotTrusted(t *testing.T) {
+	f := newRevokeFixture(t)
+	oldPriv, oldPub := keypair(t)
+	prev, prevAddress := formerRoot, supportAddress
+	t.Cleanup(func() { formerRoot, supportAddress = prev, prevAddress })
+	formerRoot, supportAddress = oldPub, "help@example.com"
+
+	in := &installFixture{t: t, priv: oldPriv, at: f.at}
+	old := in.mint("team", "", 300)
+	if err := Save(old); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewManager().Check(CapWholeSite)
+	var gate *GateError
+	if !errors.As(err, &gate) || gate.State != StateInvalid {
+		t.Fatalf("it grants something: %v", err)
+	}
+	contains(t, err.Error(), "made for earlier versions", "no longer accepts it", "Nothing was deleted", "saved work stays readable",
+		"the version you had still works", "write to help@example.com")
+	containsNone(t, err.Error(), "invalid", "tampered", "damaged")
+	if got, err := Load(); err != nil || got != old {
+		t.Fatalf("the license is gone: %v", err)
+	}
+	if _, err := Activate(old, true); !errors.Is(err, ErrFormerRoot) {
+		t.Fatalf("activate: %v", err)
+	}
+	certified := certify(t, oldPriv, "online-2027", "00000000000000ff", f.at.Add(500*24*time.Hour), 400)
+	if _, err := Validate(f.mint(certified, "seat_1", 30, "")); !errors.Is(err, ErrInvalidLicense) {
+		t.Fatalf("a key it certified is trusted: %v", err)
+	}
+	supportAddress = ""
+	contains(t, Explain(err), "ask whoever gave you this one")
+}
+
 // Until sales open nothing may send people to pages that do not exist.
 func TestNoLinkBeforeSalesOpen(t *testing.T) {
 	texts := func() []string {

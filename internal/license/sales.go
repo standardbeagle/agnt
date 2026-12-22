@@ -5,3 +5,8 @@ package license
 // that sells must trust only the new root key (sales_test.go). Turning it on is
 // a step of the go-live checklist.
 const SalesOpen = false
+
+// SupportAddress is where a message sends people who need a person. It must be
+// set before sales open (sales_test.go); while it is empty, no message names
+// one.
+const SupportAddress = ""

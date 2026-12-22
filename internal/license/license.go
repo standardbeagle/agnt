@@ -171,6 +171,9 @@ func signer(lic *lk.License) (TrustedKey, error) {
 		KeyCert string `json:"key_cert"`
 	}
 	if err := json.Unmarshal(lic.Data, &claimed); err != nil || claimed.KeyCert == "" {
+		if ok, err := lic.Verify(formerRoot); err == nil && ok {
+			return TrustedKey{}, ErrFormerRoot // named, not trusted
+		}
 		return TrustedKey{}, ErrUnknownKey
 	}
 	k, err := verifyKeyCert(claimed.KeyCert)

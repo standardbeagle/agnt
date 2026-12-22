@@ -355,7 +355,7 @@ func printInstalled() error {
 	}
 	payload, key, err := license.ValidateKey(blob)
 	var clock *license.ClockError
-	if errors.As(err, &clock) {
+	if errors.As(err, &clock) || errors.Is(err, license.ErrFormerRoot) { // nothing is wrong with the license
 		fmt.Printf("Installed license cannot be used now: %s.\n", license.Explain(err))
 		return nil
 	}

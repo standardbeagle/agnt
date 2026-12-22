@@ -36,6 +36,8 @@ func Explain(err error) string {
 			clock.Now.UTC().Format(time.DateOnly), clock.Issued.UTC().Format(time.DateOnly))
 	case errors.As(err, &revoked):
 		return revoked.Error()
+	case errors.Is(err, ErrFormerRoot):
+		return "it was made for earlier versions of agnt, and this version no longer accepts it. Nothing was deleted, your saved work stays readable, and the version you had still works with it. For a new license, " + support()
 	case errors.Is(err, ErrNewerFormat):
 		return "it was signed in a way this version of agnt does not know. Upgrade agnt and try again; if agnt is up to date, the text was damaged in copying"
 	case errors.Is(err, ErrUnknownKey):
@@ -44,6 +46,16 @@ func Explain(err error) string {
 	// What is left is a text that is no license, or one that breaks a rule.
 	detail := strings.TrimPrefix(strings.ReplaceAll(err.Error(), "\n", ": "), ErrInvalidLicense.Error()+": ")
 	return "it is damaged or not an agnt license (" + detail + "). Copy it again in one piece, or ask whoever gave you the license for a new one and install it with `agnt activate <file>`"
+}
+
+// supportAddress is SupportAddress; tests set it.
+var supportAddress = SupportAddress
+
+func support() string {
+	if supportAddress == "" {
+		return "ask whoever gave you this one"
+	}
+	return "write to " + supportAddress
 }
 
 // Where to try or buy agnt Pro. Shown only once SalesOpen is on: until then

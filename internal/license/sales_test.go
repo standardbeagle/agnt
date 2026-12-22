@@ -35,6 +35,13 @@ func TestASellingReleaseDoesNotTrustTheOldRoot(t *testing.T) {
 	}
 }
 
+// Messages of a selling release must name somebody who can help.
+func TestASellingReleaseHasASupportAddress(t *testing.T) {
+	if SalesOpen && SupportAddress == "" {
+		t.Fatal("SalesOpen is on, and SupportAddress is empty")
+	}
+}
+
 func TestSellingRootProblem(t *testing.T) {
 	old, err := parseRootKeys("ASJUTVINRZL55CW3LXFXYWFVVWWVR7XBTG2QSOX47BN7BCXT2CDLDEGUMN2KWQLSNEPMXMOEVQKFA5L56E3F6LCYTDV2QUNG4AUJZC7Q6FCSR4MTJX5ZFRTORXTVKZW6YF4D2EEJC3VZEWQRSQGN4MXD6VUQ====")
 	if err != nil {
