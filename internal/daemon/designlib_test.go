@@ -129,6 +129,9 @@ func TestDesignLib_SavedLibraryOutlivesTheLicense(t *testing.T) {
 
 	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"path": ".agnt/design-library/x.md", "overwrite": true})
 	assert.ErrorContains(t, err, "inside the library's own directory")
+	require.NoError(t, os.MkdirAll(designlib.Dir(filepath.Join(dir, "app")), 0o700))
+	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"path": "app/.agnt/design-library/x.md"})
+	assert.ErrorContains(t, err, "inside the library's own directory", "a library of a project inside this one")
 	// A one-component store that cannot be opened is no reason to refuse it.
 	require.NoError(t, os.MkdirAll(filepath.Join(designlib.FreeDir(dir), "library.json"), 0o700))
 	_, err = c.DesignLibrary("SUMMARY", scope, nil)
