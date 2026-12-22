@@ -240,6 +240,32 @@ func TestParseRootKeys(t *testing.T) {
 	}
 }
 
+// What a lenient json or base64 reader would let through.
+func TestKeyCertIsReadStrictly(t *testing.T) {
+	rootPriv, rootPub := keypair(t)
+	t.Cleanup(SetVerifyKeyForTest(rootPub))
+	_, pub := keypair(t)
+	good := `{"v":1,"serial":"00000000000000a1","name":"online-2027","pub":"` + pub.ToB32String() + `","not_after":"2029-07-06","max_days":400}`
+	cert := signStatement(t, rootPriv, keyCertPrefix, good)
+	if _, err := verifyKeyCert(cert); err != nil {
+		t.Fatal(err)
+	}
+	for why, json := range map[string]string{
+		"a field twice":           strings.Replace(good, `"v":1`, `"v":2,"v":1`, 1),
+		"a field in another case": strings.Replace(good, `"v":1`, `"v":2,"V":1`, 1),
+		"one brace too many":      good + "}",
+		"two objects":             good + good,
+		"a list":                  "[" + good + "]",
+	} {
+		if _, err := verifyKeyCert(signStatement(t, rootPriv, keyCertPrefix, json)); err == nil {
+			t.Errorf("accepted: %s", why)
+		}
+	}
+	if _, err := verifyKeyCert(cert[:40] + "\n" + cert[40:]); err == nil {
+		t.Error("accepted: a line break")
+	}
+}
+
 // testdata/keycert_vectors.json holds this package, the license service and the
 // offline signing script to the same certificate format.
 func TestKeyCertVectors(t *testing.T) {

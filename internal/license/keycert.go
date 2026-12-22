@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ func verifyKeyCert(text string) (TrustedKey, error) {
 		return k, fmt.Errorf("key certificate: %w", err)
 	}
 	var c keyCert
-	if err := strictJSON(raw, &c); err != nil {
+	if err := strictJSON(raw, &c, "v", "serial", "name", "pub", "not_after", "max_days"); err != nil {
 		return k, fmt.Errorf("key certificate: %w", err)
 	}
 	day, dayErr := time.Parse(time.DateOnly, c.NotAfter)
@@ -87,7 +88,7 @@ func openStatement(text, prefix string, limit int) ([]byte, error) {
 		return nil, fmt.Errorf("longer than %d characters", limit)
 	}
 	body, tail, ok := strings.Cut(text, ".")
-	if !ok {
+	if !ok || strings.ContainsAny(text, "\r\n") { // which the decoder would skip
 		return nil, errors.New("not in the form json.signature")
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(body)
@@ -107,15 +108,40 @@ func openStatement(text, prefix string, limit int) ([]byte, error) {
 	return nil, errors.Join(ErrUnknownKey, errors.New("no root key of this version signed it"))
 }
 
-// strictJSON decodes exactly one object without unknown fields.
-func strictJSON(raw []byte, v any) error {
+// strictJSON decodes one object that has exactly the given fields, each once and
+// spelled as given, and nothing after it.
+func strictJSON(raw []byte, v any, fields ...string) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return errors.New("not a json object")
+	}
+	missing := map[string]bool{}
+	for _, f := range fields {
+		missing[f] = true
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if name, ok := t.(string); !ok || !missing[name] {
+			return fmt.Errorf("field %v is unknown, or there twice", t)
+		} else {
+			delete(missing, name)
+		}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return err
+		}
+	}
+	if _, err := dec.Token(); err != nil {
 		return err
 	}
-	if dec.More() {
-		return errors.New("something follows the json")
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("something follows the json object")
 	}
-	return nil
+	if len(missing) > 0 {
+		return errors.New("a field is missing")
+	}
+	return json.Unmarshal(raw, v)
 }
