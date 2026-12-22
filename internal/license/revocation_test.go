@@ -156,7 +156,11 @@ func TestRevocation_RefreshReplacesTheLicense(t *testing.T) {
 		t.Fatalf("token %q, %v", *sent, err)
 	}
 
-	// Deactivating a withdrawn license removes its seat's token too.
+	// Deactivating a withdrawn license removes its seat's token too, when no
+	// other license of the seat is saved.
+	if err := removeFile(savedPath(id)); err != nil {
+		t.Fatal(err)
+	}
 	if err := Save(old); err != nil {
 		t.Fatal(err)
 	}
@@ -448,6 +452,33 @@ func TestRevocation_TellsThatAnotherSeatWasWithdrawn(t *testing.T) {
 	}
 	out, err := Activate(f.mint(f.b, "seat_2", 30, f.notice(1, f.a.serial)), false)
 	if err != nil || out.Withdrawn == nil || !strings.Contains(out.Withdrawn.Error(), "agnt license refresh seat_1") {
+		t.Fatalf("%+v, %v", out, err)
+	}
+}
+
+// A license that was handed out by hand has no team admin to ask.
+func TestRevokedError_WithoutASeat(t *testing.T) {
+	got := (&RevokedError{}).Error()
+	if strings.Contains(got, "team") || !strings.Contains(got, "whoever gave you the license") {
+		t.Fatal(got)
+	}
+}
+
+// Refreshing a saved license by its id: when the answer withdraws that license,
+// its later end is no reason to refuse the answer.
+func TestRefresh_TheAnswerWithdrawsTheSavedLicense(t *testing.T) {
+	f := newRevokeFixture(t)
+	next := f.mint(f.b, "seat_1", 100, f.notice(1, f.a.serial))
+	in := &installFixture{t: t, at: f.at}
+	srv, _ := in.serve(&next, "")
+	if err := SaveDevice(Device{Server: srv.URL, Token: "t", SeatID: "seat_1"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := setAside(f.mint(f.a, "seat_1", 300, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := Refresh(context.Background(), srv.Client(), id); err != nil || !out.InUse {
 		t.Fatalf("%+v, %v", out, err)
 	}
 }

@@ -181,6 +181,10 @@ func TestManagerCheck(t *testing.T) {
 // A seat license renews with `agnt license refresh`, so its grace warning and
 // its expiry refusal say that instead of asking for a new key.
 func TestManagerCheck_SeatLicenseSaysRefresh(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := SaveDevice(Device{Server: "https://x.example", Token: "t", SeatID: "seat_1"}); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	for _, tc := range []struct {
 		name   string
@@ -190,8 +194,10 @@ func TestManagerCheck_SeatLicenseSaysRefresh(t *testing.T) {
 		denied bool
 	}{
 		{"grace, seat", now.Add(-24 * time.Hour), "seat_1", "run `agnt license refresh`", false},
-		{"grace, hand-issued", now.Add(-24 * time.Hour), "", "Renew to avoid interruption", false},
+		{"grace, a seat's file", now.Add(-24 * time.Hour), "seat_2", "run `agnt activate <file>`", false},
+		{"grace, hand-issued", now.Add(-24 * time.Hour), "", "Renew and run `agnt activate <key>`", false},
 		{"expired, seat", now.Add(-30 * 24 * time.Hour), "seat_1", "run `agnt license refresh`", true},
+		{"expired, a seat's file", now.Add(-30 * 24 * time.Hour), "seat_2", "run `agnt activate <file>`", true},
 		{"expired, hand-issued", now.Add(-30 * 24 * time.Hour), "", "run `agnt activate <key>`", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

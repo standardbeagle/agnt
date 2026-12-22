@@ -50,6 +50,9 @@ type RevokedError struct {
 func (e *RevokedError) Unwrap() error { return ErrKeyRevoked }
 
 func (e *RevokedError) Error() string {
+	if e.SeatID == "" {
+		return ErrKeyRevoked.Error() + ". Ask whoever gave you the license for a new one, and install it with `agnt activate <file>`"
+	}
 	if e.Refreshable {
 		return fmt.Sprintf("%s. Run `agnt license refresh %s` to get your new one", ErrKeyRevoked, e.SeatID)
 	}
@@ -335,8 +338,7 @@ func (r revocations) check(blob string, p *Payload, k TrustedKey) error {
 	if !r.notice.serials[k.Serial] || r.keeps(licenseHash(blob)) {
 		return nil
 	}
-	_, err := LoadDevice(p.SeatID)
-	return &RevokedError{SeatID: p.SeatID, Refreshable: err == nil}
+	return &RevokedError{SeatID: p.SeatID, Refreshable: refreshable(p.SeatID)}
 }
 
 // eachLicenseHere calls f for every license on this machine, in use or set

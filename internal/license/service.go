@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -44,6 +45,32 @@ type Device struct {
 	Server string `json:"server"`
 	Token  string `json:"device_token"`
 	SeatID string `json:"seat_id"`
+	// Spare are further tokens of the seat, to try when the server no longer
+	// knows Token: those of redeems whose license could not be used here, so
+	// that nothing showed which token is the good one. Newest first.
+	Spare []SpareToken `json:"spare,omitempty"`
+}
+
+// SpareToken is a token with the origin it may be sent to.
+type SpareToken struct {
+	Server string `json:"server"`
+	Token  string `json:"device_token"`
+}
+
+// maxSpare is how many spare tokens a seat keeps: the server knows at most
+// three devices of a seat.
+const maxSpare = 3
+
+// withSpare adds a token to try after the ones d has.
+func (d Device) withSpare(server, token string) Device {
+	spare := []SpareToken{{Server: server, Token: token}}
+	for _, s := range d.Spare {
+		if s != spare[0] && len(spare) < maxSpare {
+			spare = append(spare, s)
+		}
+	}
+	d.Spare = spare
+	return d
 }
 
 // ErrNoDevice means no redeem has happened on this machine.
@@ -208,11 +235,13 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	}
 	// The code works once. Find out now what would keep us from saving the
 	// answer, while the code is still good.
-	if _, _, err := readInstalled(); err != nil {
-		return nil, fmt.Errorf("the code was not used: %w", err)
-	}
-	if err := checkWritable(); err != nil {
-		return nil, fmt.Errorf("the code was not used: the license cannot be saved on this machine: %w", err)
+	if err := locked(func() error {
+		if _, _, err := readInstalled(); err != nil {
+			return err
+		}
+		return checkWritable()
+	}); err != nil {
+		return nil, fmt.Errorf("the code was not used: the license could not be saved on this machine: %w", err)
 	}
 	reply, err := callService(ctx, client, origin+"/v1/redeem", "", map[string]string{"code": code})
 	if err != nil {
@@ -221,27 +250,54 @@ func Redeem(ctx context.Context, client *http.Client, server, code string) (*Out
 	if reply.DeviceToken == "" {
 		return nil, errors.New("license server reply is missing the device token")
 	}
-	payload, err := acceptReply(reply, "")
-	if err != nil {
-		return nil, err
+	// The code is spent. The device record is saved before anything else: from
+	// there on `agnt license refresh` fetches the license again.
+	const newCode = "The code is used up: open your claim link again for a new one"
+	payload, refused := acceptReply(reply, "")
+	seat := claimedSeat(reply.License)
+	if refused == nil {
+		seat = payload.SeatID
 	}
-	// The device record first: from here on `agnt license refresh` can fetch
-	// the license again, whatever happens to this one.
-	if err := SaveDevice(Device{Server: origin, Token: reply.DeviceToken, SeatID: payload.SeatID}); err != nil {
-		return nil, fmt.Errorf("saving the device record: %w. The code is used up: open your claim link again for a new one", err)
+	if seat == "" {
+		return nil, fmt.Errorf("%w. %s", refused, newCode)
 	}
-	// A damaged record of an older version named a seat nobody can tell any
-	// more. This redeem is the way out it asks for.
-	if _, err := readDevice(devicePath()); errors.Is(err, errDamaged) {
-		if err := removeFile(devicePath()); err != nil {
-			return nil, fmt.Errorf("removing the damaged %s: %w", devicePath(), err)
+	saved := false
+	var out *Outcome
+	err = locked(func() error {
+		// A reply that is refused may be fine for a newer agnt or a right clock.
+		// It only claims its seat, and the record here may work or may be dead:
+		// keep both, and let refresh find out.
+		d := Device{Server: origin, Token: reply.DeviceToken, SeatID: seat}
+		if have, err := LoadDevice(seat); refused != nil && err == nil {
+			d = have.withSpare(origin, reply.DeviceToken)
 		}
+		if err := SaveDevice(d); err != nil {
+			return fmt.Errorf("saving the device record: %w", err)
+		}
+		saved = true
+		if refused != nil {
+			// Judged again, now that the seat is here: the way out may be refresh.
+			if _, err := acceptReply(reply, ""); err != nil {
+				return err
+			}
+		}
+		// A damaged record of an older version named a seat nobody can tell any
+		// more. This redeem is the way out it asks for.
+		if _, err := readDevice(devicePath()); errors.Is(err, errDamaged) {
+			if err := removeFile(devicePath()); err != nil {
+				return fmt.Errorf("removing the damaged %s: %w", devicePath(), err)
+			}
+		}
+		out, err = install(reply.License, keepBetter)
+		return err
+	})
+	switch {
+	case err == nil:
+		return out, nil
+	case !saved:
+		return nil, fmt.Errorf("%w. %s", err, newCode)
 	}
-	out, err := lockedInstall(reply.License, keepBetter)
-	if err != nil {
-		return nil, fmt.Errorf("%w. The seat is saved: `agnt license refresh %s` fetches its license again", err, payload.SeatID)
-	}
-	return out, nil
+	return nil, fmt.Errorf("%w. Your seat is saved and needs no new code: once that is fixed, run `agnt license refresh %s`", err, seat)
 }
 
 // refreshDevice picks the seat to refresh. ref is a seat id or the id of a
@@ -305,15 +361,16 @@ func refreshDevice(ref string) (Device, error) {
 // license is updated where it was set aside. The device token does not change,
 // so a lost reply is simply retried.
 func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, error) {
+	// Read first: a deactivate from here on is noticed under the lock.
+	before, _, err := readInstalled()
+	if err != nil {
+		return nil, err
+	}
 	d, err := refreshDevice(ref)
 	if err != nil {
 		return nil, err
 	}
-	origin, err := ServerOrigin(d.Server)
-	if err != nil {
-		return nil, fmt.Errorf("saved license server: %w", err)
-	}
-	reply, err := callService(ctx, client, origin+"/v1/refresh", d.Token, map[string]string{})
+	reply, works, dead, err := askWithTokens(ctx, client, d)
 	if err != nil {
 		return nil, err
 	}
@@ -323,11 +380,102 @@ func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, er
 	}
 	var out *Outcome
 	err = locked(func() error {
-		out, err = installRefreshed(strings.TrimSpace(reply.License), payload, ref)
-		return err
+		// A deactivate during the network call wins: it took the seat's record,
+		// or the license that was in use.
+		now, _, err := readInstalled()
+		if err != nil {
+			return err
+		}
+		if _, err := LoadDevice(d.SeatID); errors.Is(err, ErrNoDevice) || before != "" && now == "" {
+			return errDeactivated
+		}
+		orderErr := preferToken(d.SeatID, works, dead)
+		if out, err = installRefreshed(strings.TrimSpace(reply.License), payload, ref); err != nil {
+			return err
+		}
+		if orderErr != nil && out.Warning == "" {
+			// The next refresh asks with the old token first again, no more.
+			out.Warning = "the order of the seat's tokens could not be saved: " + orderErr.Error()
+		}
+		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
+
+// errDeactivated ends a refresh that a deactivate overtook.
+var errDeactivated = errors.New("license: this license was deactivated while it was being refreshed; nothing was installed")
+
+// tokens lists every token of the seat, the one to try first first.
+func (d Device) tokens() []SpareToken {
+	return append([]SpareToken{{Server: d.Server, Token: d.Token}}, d.Spare...)
+}
+
+// askWithTokens asks for the seat's license with its token, and goes on to the
+// spare ones when the server does not know that token, or when it cannot be
+// reached and a spare one belongs to another server. Any other answer stands.
+// It returns the token that worked, and the dead ones the server refused.
+func askWithTokens(ctx context.Context, client *http.Client, d Device) (reply serviceReply, works SpareToken, dead []SpareToken, err error) {
+	down := map[string]bool{}
+	var unknown, unreachable error
+	for _, t := range d.tokens() {
+		origin, err := ServerOrigin(t.Server)
+		if err != nil {
+			return serviceReply{}, t, nil, fmt.Errorf("saved license server: %w", err)
+		}
+		if down[origin] {
+			continue
+		}
+		reply, err := callService(ctx, client, origin+"/v1/refresh", t.Token, map[string]string{})
+		var refused *serviceError
+		switch {
+		case err == nil:
+			return reply, t, dead, nil
+		case !errors.As(err, &refused):
+			down[origin] = true
+			if unreachable == nil {
+				unreachable = err
+			}
+		case refused.status == http.StatusUnauthorized:
+			dead = append(dead, t)
+			if unknown == nil {
+				unknown = err
+			}
+		default:
+			return reply, t, nil, err
+		}
+	}
+	if unreachable != nil {
+		return serviceReply{}, works, nil, unreachable // trying again later may help
+	}
+	return serviceReply{}, works, nil, unknown
+}
+
+// preferToken puts the token that works first in the seat's record and drops
+// the dead ones. The caller holds the lock, and the record is read again under
+// it: another command may have replaced or removed it during the network call,
+// and then it is left as it is.
+func preferToken(seat string, works SpareToken, dead []SpareToken) error {
+	if len(dead) == 0 {
+		return nil
+	}
+	d, err := LoadDevice(seat)
+	if err != nil || !slices.Contains(d.tokens(), works) {
+		return nil
+	}
+	next := Device{Server: works.Server, Token: works.Token, SeatID: seat}
+	for _, t := range d.tokens() {
+		if t != works && !slices.Contains(dead, t) {
+			next.Spare = append(next.Spare, t)
+		}
+	}
+	return saveDevice(next)
+}
+
+// saveDevice is SaveDevice; tests make it fail.
+var saveDevice = SaveDevice
 
 // installRefreshed installs the license a refresh of ref fetched, and removes
 // the seat's older ones that it supersedes: those that end no later and grant
@@ -336,7 +484,13 @@ func installRefreshed(blob string, p *Payload, ref string) (*Outcome, error) {
 	// Never replace a seat's license with one that ends sooner; install checks
 	// the one in use.
 	if old, err := readSaved(ref); err == nil {
-		if have, err := Validate(old); err == nil && have.SeatID == p.SeatID && p.ServesUntil().Before(have.ServesUntil()) {
+		// Judged by what the new license says too: one that it withdraws is no
+		// reason to refuse it.
+		known := loadRevocations()
+		if fresh, k, err := openLicense(blob); err == nil {
+			known.learn(blob, fresh, k)
+		}
+		if have, _, err := verify(old, known); err == nil && have.SeatID == p.SeatID && p.ServesUntil().Before(have.ServesUntil()) {
 			return nil, endsSooner(p, have)
 		}
 	}
@@ -368,7 +522,7 @@ func acceptReply(r serviceReply, wantSeat string) (*Payload, error) {
 	}
 	payload, _, err := ValidateKey(r.License)
 	if err != nil {
-		return nil, fmt.Errorf("license server sent a license that does not verify: %w", err)
+		return nil, &replyError{err}
 	}
 	if payload.SeatID == "" {
 		return nil, errors.New("license server sent a license that is not for a seat")
@@ -377,6 +531,23 @@ func acceptReply(r serviceReply, wantSeat string) (*Payload, error) {
 		return nil, fmt.Errorf("license server sent a license for seat %s, not this machine's seat %s", payload.SeatID, wantSeat)
 	}
 	return payload, nil
+}
+
+// serviceError is the server's refusal of a request.
+type serviceError struct {
+	status int
+	msg    string
+}
+
+func (e *serviceError) Error() string { return fmt.Sprintf("license server: %s (%d)", e.msg, e.status) }
+
+// replyError is the refusal of a license the server sent.
+type replyError struct{ err error }
+
+func (e *replyError) Unwrap() error { return e.err }
+
+func (e *replyError) Error() string {
+	return "the license server sent a license that cannot be used here: " + Explain(e.err)
 }
 
 func callService(ctx context.Context, client *http.Client, endpoint, token string, body any) (serviceReply, error) {
@@ -419,7 +590,7 @@ func callService(ctx context.Context, client *http.Client, endpoint, token strin
 		if msg == "" {
 			msg = http.StatusText(resp.StatusCode)
 		}
-		return reply, fmt.Errorf("license server: %s (%d)", msg, resp.StatusCode)
+		return reply, &serviceError{status: resp.StatusCode, msg: msg}
 	}
 	return reply, nil
 }

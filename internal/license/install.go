@@ -201,7 +201,7 @@ func Deactivate(all bool) error {
 			return err
 		}
 		if all {
-			if err := os.RemoveAll(savedDir()); err != nil {
+			if err := whenFree(func() error { return os.RemoveAll(savedDir()) }); err != nil {
 				return err
 			}
 			return removeFile(devicePath())
@@ -209,8 +209,17 @@ func Deactivate(all bool) error {
 		if seat == "" {
 			return nil
 		}
-		if others, err := savedOfSeat(seat); err != nil || len(others) > 0 {
+		// Also one that does not verify now, such as under a wrong clock.
+		entries, err := os.ReadDir(savedDir())
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
+		}
+		for _, e := range entries {
+			if id, ok := strings.CutSuffix(e.Name(), ".lk"); ok {
+				if blob, err := readSaved(id); err == nil && claimedSeat(blob) == seat {
+					return nil
+				}
+			}
 		}
 		return removeDevice(seat)
 	})
@@ -428,7 +437,7 @@ func checkWritable() error {
 		if err := writeAtomic(path, probe); err != nil {
 			return err
 		}
-		if err := os.Remove(path); err != nil {
+		if err := removeFile(path); err != nil {
 			return err
 		}
 	}
@@ -437,8 +446,9 @@ func checkWritable() error {
 
 // removeFile deletes a file; absent is not an error.
 func removeFile(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	err := whenFree(func() error { return os.Remove(path) })
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	return nil
+	return err
 }

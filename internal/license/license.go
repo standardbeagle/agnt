@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -134,6 +135,10 @@ func openLicense(blob string) (*Payload, TrustedKey, error) {
 	return p, k, nil
 }
 
+// seatPattern is what a seat id may look like before anything vouches for it: it
+// ends up in commands the user is told to type.
+var seatPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // claimedSeat returns the seat a license names, whether or not it verifies: to
 // find this machine's own record of that seat, and for nothing else.
 func claimedSeat(blob string) string {
@@ -147,7 +152,7 @@ func claimedSeat(blob string) string {
 	var p struct {
 		SeatID string `json:"seat_id"`
 	}
-	if json.Unmarshal(lic.Data, &p) != nil {
+	if json.Unmarshal(lic.Data, &p) != nil || !seatPattern.MatchString(p.SeatID) {
 		return ""
 	}
 	return p.SeatID
@@ -166,6 +171,9 @@ func signer(lic *lk.License) (TrustedKey, error) {
 		KeyCert string `json:"key_cert"`
 	}
 	if err := json.Unmarshal(lic.Data, &claimed); err != nil || claimed.KeyCert == "" {
+		if ok, err := lic.Verify(formerRoot); err == nil && ok {
+			return TrustedKey{}, ErrFormerRoot // named, not trusted
+		}
 		return TrustedKey{}, ErrUnknownKey
 	}
 	k, err := verifyKeyCert(claimed.KeyCert)
@@ -188,7 +196,7 @@ func checkBounds(k TrustedKey, p *Payload) error {
 	case p.Expiry.IsZero() || !p.Expiry.After(p.IssuedAt):
 		return fmt.Errorf("license from key %s does not expire after it was issued", k.Name)
 	case p.IssuedAt.After(now().Add(maxIssuedAhead)):
-		return fmt.Errorf("license from key %s is issued in the future (%s)", k.Name, p.IssuedAt.UTC().Format(time.RFC3339))
+		return &ClockError{Issued: p.IssuedAt, Now: now()}
 	case p.Expiry.After(k.NotAfter):
 		return fmt.Errorf("license from key %s expires %s, after the key's limit %s",
 			k.Name, p.Expiry.UTC().Format(time.DateOnly), k.NotAfter.UTC().Format(time.DateOnly))
@@ -196,6 +204,12 @@ func checkBounds(k TrustedKey, p *Payload) error {
 		return fmt.Errorf("license from key %s runs longer than %d days", k.Name, int(k.MaxTerm.Hours()/24))
 	}
 	return nil
+}
+
+// fromFuture reports whether a license with a certificate was issued more than
+// a day after now. A hand-issued one is not held to that.
+func (p *Payload) fromFuture() bool {
+	return p != nil && p.KeyCert != "" && p.IssuedAt.After(now().Add(maxIssuedAhead))
 }
 
 // maxIssuedAhead tolerates clock skew between the service and this machine.

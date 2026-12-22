@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -77,11 +78,16 @@ func TestRedeem_RefusesWhatDoesNotVerifyAndSavesNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name, license, want string
 	}{
-		{"untrusted key", untrusted, "does not verify"},
+		{"untrusted key", untrusted, "a key this version of agnt does not accept"},
 		{"not for a seat", mint(""), "not for a seat"},
 		{"no license", "", "missing the license"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			// An older version's damaged record is no reason to drop the new one.
+			if err := writeAtomic(devicePath(), []byte("{")); err != nil {
+				t.Fatal(err)
+			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				reply(w, 200, map[string]string{"license": tc.license, "device_token": "tok"})
 			}))
@@ -90,8 +96,10 @@ func TestRedeem_RefusesWhatDoesNotVerifyAndSavesNothing(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want error naming %q, got %v", tc.want, err)
 			}
-			if _, err := LoadDevice("seat_1"); err != ErrNoDevice {
-				t.Fatalf("device saved after a refused reply: %v", err)
+			// The code is spent, so a seat the reply names is saved: a newer
+			// agnt or a right clock can then fetch its license.
+			if _, err := LoadDevice("seat_1"); (err == nil) != (tc.name == "untrusted key") {
+				t.Fatalf("device after a refused reply: %v", err)
 			}
 			if _, err := Load(); err != ErrNoLicense {
 				t.Fatalf("license saved after a refused reply: %v", err)
@@ -308,5 +316,255 @@ func TestLoadDevice_RefusesARecordWithoutASeat(t *testing.T) {
 	}
 	if _, err := LoadDevice("seat_1"); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// A refused reply only claims its seat, and nothing shows whether the record
+// here still works. Both tokens are kept, and refresh finds the one that does.
+func TestRedeem_ARefusedReplyKeepsBothTokens(t *testing.T) {
+	for _, alive := range []string{"before", "new"} {
+		t.Run(alive+" works", func(t *testing.T) {
+			f := newRevokeFixture(t)
+			seat := f.mint(f.b, "seat_1", 300, "")
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/refresh" {
+					token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+					asked = append(asked, token)
+					if token != alive {
+						reply(w, 401, map[string]string{"error": "this device is no longer registered"})
+						return
+					}
+				}
+				reply(w, 200, map[string]string{"license": seat, "device_token": "new"})
+			}))
+			defer srv.Close()
+			if err := SaveDevice(Device{Server: srv.URL, Token: "before", SeatID: "seat_1"}); err != nil {
+				t.Fatal(err)
+			}
+			pinNow(t, f.at.Add(-3*24*time.Hour)) // the clock is behind
+			if _, err := Redeem(context.Background(), srv.Client(), srv.URL, "c"); err == nil {
+				t.Fatal("accepted")
+			}
+			pinNow(t, f.at)
+			for i := range 2 {
+				if out, err := Refresh(context.Background(), srv.Client(), ""); err != nil || !out.InUse {
+					t.Fatalf("refresh %d with %v: %+v, %v", i, asked, out, err)
+				}
+			}
+			// The one that works is asked first from then on.
+			if last := asked[len(asked)-1]; last != alive || alive == "new" && len(asked) != 3 {
+				t.Fatalf("asked with %v", asked)
+			}
+		})
+	}
+}
+
+// What another command did to the record while refresh asked the server stands.
+func TestRefresh_LeavesARecordThatChangedMeanwhile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		meanwhile func(server string) error
+		want      string // the token to find afterwards; "" for none
+	}{
+		"redeemed again": {func(server string) error {
+			return SaveDevice(Device{Server: server, Token: "newest", SeatID: "seat_1"})
+		}, "newest"},
+		"deactivated": {func(string) error { return Deactivate(false) }, ""},
+		"another spare": {func(server string) error {
+			d, err := LoadDevice("seat_1")
+			if err != nil {
+				return err
+			}
+			return SaveDevice(d.withSpare(server, "third"))
+		}, "works"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mint := serviceFixture(t)
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer works" {
+					reply(w, 401, map[string]string{"error": "unknown"})
+					return
+				}
+				if err := tc.meanwhile(srv.URL); err != nil {
+					t.Error(err)
+				}
+				reply(w, 200, map[string]string{"license": mint("seat_1")})
+			}))
+			defer srv.Close()
+			if err := SaveDevice(Device{Server: srv.URL, Token: "dead", SeatID: "seat_1"}.withSpare(srv.URL, "works")); err != nil {
+				t.Fatal(err)
+			}
+			if err := Save(mint("seat_1")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Refresh(context.Background(), srv.Client(), ""); (err != nil) != (tc.want == "") {
+				t.Fatal(err)
+			}
+			if _, err := Load(); (err != nil) != (tc.want == "") {
+				t.Fatalf("the license that was deactivated is back, or the refreshed one is missing: %v", err)
+			}
+			d, err := LoadDevice("seat_1")
+			if tc.want == "" {
+				if err != ErrNoDevice {
+					t.Fatalf("the record is back: %+v, %v", d, err)
+				}
+				return
+			}
+			if err != nil || d.Token != tc.want {
+				t.Fatalf("%+v, %v", d, err)
+			}
+			if name == "another spare" && (len(d.Spare) != 1 || d.Spare[0].Token != "third") {
+				t.Fatalf("spare tokens: %+v", d.Spare)
+			}
+		})
+	}
+}
+
+// A deactivate that keeps the seat's token, because another license of the seat
+// is saved, still wins over a refresh that was on its way.
+func TestRefresh_DeactivateWinsAlsoWhenTheTokenStays(t *testing.T) {
+	f := newInstallFixture(t)
+	seat, saved := f.mint("team", "seat_a", 30), f.mint("team", "seat_a", 10)
+	if err := Save(seat); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setAside(saved); err != nil {
+		t.Fatal(err)
+	}
+	next := f.mint("team", "seat_a", 60)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := Deactivate(false); err != nil {
+			t.Error(err)
+		}
+		reply(w, 200, map[string]string{"license": next})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: srv.URL, Token: "t", SeatID: "seat_a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err == nil || !strings.Contains(err.Error(), "deactivated while") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := Load(); err != ErrNoLicense {
+		t.Fatalf("a license is in use again: %v", err)
+	}
+}
+
+// The license that was just fetched is installed even when the order of the
+// tokens cannot be saved.
+func TestRefresh_AFailedTokenOrderIsAWarning(t *testing.T) {
+	mint := serviceFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer works" {
+			reply(w, 401, map[string]string{"error": "unknown"})
+			return
+		}
+		reply(w, 200, map[string]string{"license": mint("seat_1")})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: srv.URL, Token: "dead", SeatID: "seat_1"}.withSpare(srv.URL, "works")); err != nil {
+		t.Fatal(err)
+	}
+	prev := saveDevice
+	t.Cleanup(func() { saveDevice = prev })
+	saveDevice = func(Device) error { return os.ErrPermission }
+	out, err := Refresh(context.Background(), srv.Client(), "")
+	if err != nil || !out.InUse || !strings.Contains(out.Warning, "order of the seat's tokens") {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	if d, err := LoadDevice("seat_1"); err != nil || len(d.tokens()) != 2 {
+		t.Fatalf("%+v, %v", d, err)
+	}
+}
+
+// A server that cannot be reached is no reason to skip a token of another one.
+func TestRefresh_TriesASpareOnAnotherServer(t *testing.T) {
+	mint := serviceFixture(t)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"license": mint("seat_1")})
+	}))
+	defer srv.Close()
+	if err := SaveDevice(Device{Server: gone.URL, Token: "a", SeatID: "seat_1"}.withSpare(srv.URL, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := Refresh(context.Background(), srv.Client(), ""); err != nil || !out.InUse {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	// The other server may be back tomorrow: its token stays.
+	if d, err := LoadDevice("seat_1"); err != nil || d.Token != "a" || len(d.Spare) != 1 {
+		t.Fatalf("%+v, %v", d, err)
+	}
+}
+
+// Files that are in use elsewhere are tried again for a while, and only those.
+func TestWhenFree(t *testing.T) {
+	prev := blocksOpenFiles
+	t.Cleanup(func() { blocksOpenFiles = prev })
+	for _, tc := range []struct {
+		blocks bool
+		err    error
+		free   int // the attempt that succeeds
+		calls  int
+		ok     bool
+	}{
+		{true, os.ErrPermission, 3, 3, true},
+		{true, syscall.Errno(32), 2, 2, true},
+		{true, os.ErrNotExist, 3, 1, false},
+		{false, os.ErrPermission, 3, 1, false},
+		{true, os.ErrPermission, 1000, busyTries + 1, false},
+	} {
+		blocksOpenFiles = tc.blocks
+		calls := 0
+		err := whenFree(func() error {
+			if calls++; calls == tc.free {
+				return nil
+			}
+			return tc.err
+		})
+		if calls != tc.calls || (err == nil) != tc.ok {
+			t.Errorf("%+v: %d calls, %v", tc, calls, err)
+		}
+	}
+}
+
+// With no token left that the server knows, its own reason is shown.
+func TestRefresh_NoTokenWorks(t *testing.T) {
+	serviceFixture(t)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		reply(w, 401, map[string]string{"error": "redeem again from a claim link"})
+	}))
+	defer srv.Close()
+	d := Device{Server: srv.URL, Token: "a", SeatID: "seat_1"}
+	for _, t := range []string{"b", "c", "d", "e"} {
+		d = d.withSpare(srv.URL, t)
+	}
+	if err := SaveDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Refresh(context.Background(), srv.Client(), "")
+	if err == nil || !strings.Contains(err.Error(), "redeem again from a claim link (401)") || calls != 1+maxSpare {
+		t.Fatalf("%d calls, %v", calls, err)
+	}
+}
+
+// Until a license verifies, the seat it names is not repeated to the user
+// unless it looks like one.
+func TestClaimedSeatIsPlain(t *testing.T) {
+	priv, _ := keypair(t)
+	for seat, want := range map[string]string{
+		"seat_01HV-x": "seat_01HV-x", "": "", "a b": "", "$(x)": "", "a\x1b[2J": "", strings.Repeat("a", 65): "",
+	} {
+		blob, err := Mint(priv, &Payload{Email: "x@example.com", SeatID: seat})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := claimedSeat(blob); got != want {
+			t.Errorf("claimedSeat(%q) = %q", seat, got)
+		}
 	}
 }
