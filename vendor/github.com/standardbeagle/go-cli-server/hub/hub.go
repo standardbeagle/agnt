@@ -29,6 +29,10 @@ type Config struct {
 	// StatusInterval controls automatic progress frames for handlers that have
 	// not completed. Zero uses the default; a negative duration disables them.
 	StatusInterval time.Duration
+	// SocketCheckInterval is how often the hub checks that its socket file still
+	// exists, putting it back if something deleted it. Zero uses the default (5s);
+	// a negative duration disables the check.
+	SocketCheckInterval time.Duration
 	// EnableProcessMgmt enables the built-in ProcessManager.
 	EnableProcessMgmt bool
 	// EnableProcessCommands registers built-in PROC/RUN/RUN-JSON handlers.
@@ -64,8 +68,9 @@ type Hub struct {
 	config Config
 
 	// Socket management
-	sockMgr  *socket.Manager
-	listener net.Listener
+	sockMgr    *socket.Manager
+	listenerMu sync.Mutex // guards listener, which restoreSocket replaces
+	listener   net.Listener
 
 	// Process management (optional)
 	pm *process.ProcessManager
@@ -97,6 +102,9 @@ type Hub struct {
 
 	// Shutdown callback - called when hub receives SHUTDOWN command
 	onShutdown func()
+
+	// Called when a deleted socket or its replacement needs reporting
+	onSocketRestored func(err error)
 }
 
 // New creates a new Hub with the given configuration.
@@ -106,6 +114,9 @@ func New(config Config) *Hub {
 	}
 	if config.StatusInterval == 0 {
 		config.StatusInterval = 5 * time.Second
+	}
+	if config.SocketCheckInterval == 0 {
+		config.SocketCheckInterval = 5 * time.Second
 	}
 
 	sockConfig := socket.Config{
@@ -229,12 +240,72 @@ func (h *Hub) Start() error {
 	if err != nil {
 		return err
 	}
+	h.listenerMu.Lock()
 	h.listener = listener
+	h.listenerMu.Unlock()
 
 	h.wg.Add(1)
-	go h.acceptLoop()
+	go h.acceptLoop(listener)
+
+	if h.config.SocketCheckInterval > 0 {
+		h.wg.Add(1)
+		go h.watchSocket()
+	}
 
 	return nil
+}
+
+// watchSocket puts the hub's socket back when something else deletes it, so a
+// running hub stays reachable (see socket.Manager.Restore).
+func (h *Hub) watchSocket() {
+	defer h.wg.Done()
+	ticker := time.NewTicker(h.config.SocketCheckInterval)
+	defer ticker.Stop()
+	failing := false
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		restored, err := h.restoreSocket()
+		// A failure that persists is reported once, not on every check.
+		if (restored || (err != nil && !failing)) && h.onSocketRestored != nil {
+			h.onSocketRestored(err)
+		}
+		failing = err != nil
+	}
+}
+
+// restoreSocket moves the hub to a new listener if its socket was deleted.
+// Connected clients are unaffected.
+func (h *Hub) restoreSocket() (restored bool, err error) {
+	listener, err := h.sockMgr.Restore()
+	if err != nil || listener == nil {
+		return false, err
+	}
+
+	h.listenerMu.Lock()
+	if h.shutdown.Load() {
+		h.listenerMu.Unlock()
+		listener.Close()
+		return false, nil
+	}
+	old := h.listener
+	h.listener = listener
+	h.wg.Add(1)
+	go h.acceptLoop(listener)
+	h.listenerMu.Unlock()
+
+	old.Close() // its accept loop sees it was replaced and returns
+	return true, nil
+}
+
+// accepting reports whether listener is still the one the hub serves.
+func (h *Hub) accepting(listener net.Listener) bool {
+	h.listenerMu.Lock()
+	defer h.listenerMu.Unlock()
+	return h.listener == listener
 }
 
 // Stop gracefully shuts down the hub.
@@ -246,9 +317,11 @@ func (h *Hub) Stop(ctx context.Context) error {
 	h.cancel()
 
 	// Close listener to unblock accept loop
+	h.listenerMu.Lock()
 	if h.listener != nil {
 		h.listener.Close()
 	}
+	h.listenerMu.Unlock()
 
 	// Close all client connections
 	h.clients.Range(func(key, value any) bool {
@@ -290,14 +363,15 @@ func (h *Hub) Wait() {
 	h.wg.Wait()
 }
 
-// acceptLoop accepts client connections.
-func (h *Hub) acceptLoop() {
+// acceptLoop accepts client connections on listener until the hub stops or
+// restoreSocket replaces it.
+func (h *Hub) acceptLoop(listener net.Listener) {
 	defer h.wg.Done()
 
 	for {
-		conn, err := h.listener.Accept()
+		conn, err := listener.Accept()
 		if err != nil {
-			if h.shutdown.Load() {
+			if h.shutdown.Load() || !h.accepting(listener) {
 				return
 			}
 			// Check if it's a temporary error
@@ -368,6 +442,14 @@ func (h *Hub) SetSessionCleanup(fn func(sessionCode string)) {
 // (e.g., cancel a signal context so the process exits cleanly).
 func (h *Hub) SetOnShutdown(fn func()) {
 	h.onShutdown = fn
+}
+
+// SetOnSocketRestored sets a callback invoked when the hub's socket was deleted
+// under it: with nil once it is back, or with the error that keeps it from being
+// put back (reported once per run of failures; the hub keeps trying). Set it
+// before Start. It runs on the hub's watch goroutine and must not block.
+func (h *Hub) SetOnSocketRestored(fn func(err error)) {
+	h.onSocketRestored = fn
 }
 
 // RegisterSession registers a session with the Hub.

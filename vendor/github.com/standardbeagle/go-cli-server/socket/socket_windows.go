@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -59,6 +60,9 @@ type Manager struct {
 	// removes files only when owned, so a manager that lost the race does not
 	// delete the live daemon's socket/pid files.
 	owned bool
+	// mu guards listener and owned: Restore runs on the hub's watch goroutine
+	// while Close runs on whichever goroutine stops the hub.
+	mu sync.Mutex
 }
 
 // NewManager creates a new socket manager.
@@ -96,6 +100,15 @@ func (sm *Manager) Listen() (net.Listener, error) {
 		return nil, fmt.Errorf("failed to cleanup stale socket: %w", err)
 	}
 
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	return sm.bind()
+}
+
+// bind creates the socket and its PID file and takes ownership of them. The
+// caller holds sm.mu. It never replaces a socket: binding a path that exists
+// fails.
+func (sm *Manager) bind() (net.Listener, error) {
 	// NOTE: config.Mode (default 0600) cannot be meaningfully applied here. The
 	// transport is an AF_UNIX socket file under %TEMP%, and Windows does not honor
 	// Unix permission bits on it (os.Chmod only toggles the read-only attribute).
@@ -126,6 +139,8 @@ func Listen(network, address string) (net.Listener, error) {
 
 // Close closes the socket and removes files.
 func (sm *Manager) Close() error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
 	var errs []error
 
 	if sm.listener != nil {
