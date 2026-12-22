@@ -110,6 +110,9 @@ export default async function run(d) {
     await tool('proxy', {action: 'exec', id: PID, code: 'setTimeout(function(){location.reload()},30); "reloading"'});
     await d.sleep(500);
     await ready(d);
+    // The drawer slides in on load; mid-slide it hangs over the edge, and a
+    // layout check would rightly say so.
+    await d.cf().evaluate(() => Promise.all(document.getElementById('drawer').getAnimations().map((a) => a.finished)).then(() => true));
   };
   const assignText = () => d.cf().evaluate(() => document.getElementById('assign-driver').textContent.trim());
   const rowState = () => d.cf().evaluate(() => {

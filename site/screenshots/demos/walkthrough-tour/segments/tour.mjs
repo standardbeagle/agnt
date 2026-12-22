@@ -76,8 +76,10 @@ export default async function run(d) {
 
   // Steps 4-5 on timers.
   d.beat('timer');
-  await d.say('n5', {wait: false});
+  // The line runs over the step change, so wait for the step first.
+  const vo5 = d.say('n5', {wait: false});
   await d.walkthroughStep(5);
+  await vo5;
   await d.waitFor(() => {
     const h = window.__devtool_walkthrough_host;
     return h && !h.status().running;

@@ -1,107 +1,116 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.394
+00:00:00.001 --> 00:00:01.395
 Your AI coding assistant
 
-00:00:01.394 --> 00:00:02.905
+00:00:01.395 --> 00:00:02.906
 built this dispatch board.
 
-00:00:02.905 --> 00:00:04.706
+00:00:02.906 --> 00:00:04.707
 A dispatcher has an order open,
 
-00:00:04.706 --> 00:00:05.868
+00:00:04.707 --> 00:00:05.869
 and clicks a button.
 
-00:00:08.222 --> 00:00:10.819
+00:00:08.241 --> 00:00:11.102
 Nothing happens. So she types two words:
 
-00:00:10.819 --> 00:00:12.767
+00:00:11.352 --> 00:00:13.243
 nothing happened. No selector,
 
-00:00:12.767 --> 00:00:15.169
+00:00:13.243 --> 00:00:15.576
 no screenshot, not even which button.
 
-00:00:16.135 --> 00:00:18.209
+00:00:15.576 --> 00:00:17.846
+The most honest bug report there is.
+
+00:00:18.385 --> 00:00:20.567
 agnt wraps your AI coding tools and gives
 
-00:00:18.209 --> 00:00:19.879
-them a live view of your browser.
+00:00:20.567 --> 00:00:22.590
+them an augmented view of the browser.
 
-00:00:19.879 --> 00:00:21.043
+00:00:22.590 --> 00:00:23.814
 It records every click,
 
-00:00:21.043 --> 00:00:22.409
+00:00:23.814 --> 00:00:25.251
 so Claude reads the record.
 
-00:00:22.966 --> 00:00:24.992
+00:00:25.791 --> 00:00:27.793
 Her last click landed on an empty,
 
-00:00:24.992 --> 00:00:27.077
+00:00:27.793 --> 00:00:29.854
 invisible box. No request went out,
 
-00:00:27.077 --> 00:00:28.984
-and nothing on the page changed.
+00:00:29.854 --> 00:00:32.622
+and nothing on the page changed. She was right.
 
-00:00:29.511 --> 00:00:31.848
+00:00:33.163 --> 00:00:35.349
 agnt's layout check asks the live page
 
-00:00:31.848 --> 00:00:34.063
+00:00:35.349 --> 00:00:37.420
 what that box covers: Assign driver.
 
-00:00:34.063 --> 00:00:35.785
+00:00:37.420 --> 00:00:39.031
 That's the button she meant.
 
-00:00:36.342 --> 00:00:38.818
+00:00:39.562 --> 00:00:42.140
 The toast area is meant to float over the board.
 
-00:00:38.818 --> 00:00:40.623
+00:00:42.140 --> 00:00:44.020
 But the drawer's slide-in transform
 
-00:00:40.623 --> 00:00:42.531
+00:00:44.020 --> 00:00:46.008
 traps it, right on top of the button,
 
-00:00:42.531 --> 00:00:43.614
+00:00:46.008 --> 00:00:47.136
 so it eats the click.
 
-00:00:44.145 --> 00:00:46.200
+00:00:47.689 --> 00:00:49.950
 Claude moves the toasts out of the drawer,
 
-00:00:46.200 --> 00:00:47.423
+00:00:49.950 --> 00:00:51.296
 to the foot of the board,
 
-00:00:47.423 --> 00:00:49.575
+00:00:51.296 --> 00:00:53.664
 and lets clicks pass through the empty area.
 
-00:00:49.575 --> 00:00:51.092
+00:00:53.664 --> 00:00:55.333
 Same check: nothing in the way.
 
-00:00:51.624 --> 00:00:53.591
+00:00:55.889 --> 00:00:58.020
 It presses the button through agnt.
 
-00:00:53.591 --> 00:00:56.121
-Now the click lands, and the handler crashes:
+00:00:58.020 --> 00:00:59.237
+Now the click lands,
 
-00:00:56.121 --> 00:00:57.526
+00:00:59.537 --> 00:01:01.255
+and the handler crashes:
+
+00:01:01.255 --> 00:01:03.044
 the driver list is empty.
 
-00:00:58.059 --> 00:01:00.870
+00:01:03.044 --> 00:01:04.476
+There were two bugs.
+
+00:01:05.024 --> 00:01:07.852
 The code matches zones with different capitals,
 
-00:01:00.870 --> 00:01:03.741
+00:01:07.852 --> 00:01:10.741
 North and north, so no driver matches. One line.
 
-00:01:06.563 --> 00:01:08.804
+00:01:13.638 --> 00:01:15.846
 She clicks again. A real request,
 
-00:01:08.804 --> 00:01:11.316
+00:01:15.846 --> 00:01:18.321
 the row updates, and agnt shows both.
 
-00:01:11.846 --> 00:01:12.524
+00:01:18.848 --> 00:01:19.410
 agnt.
 
-00:01:12.774 --> 00:01:14.926
-Your AI sees what you
+00:01:19.660 --> 00:01:21.406
+Your AI sees what you...
 
-00:01:15.283 --> 00:01:15.914
+00:01:21.716 --> 00:01:22.313
 clicked.
 

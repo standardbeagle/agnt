@@ -18,7 +18,7 @@ assistant can work out the rest.
   poster="/img/nothing-happened-poster.webp"
   label="Demo: on a dispatch board a click on Assign driver does nothing and the dispatcher types 'nothing happened' in agnt's panel. Claude reads agnt's interaction log: her last click hit an empty, invisible toast area, and no request, DOM change or error followed. agnt's layout check says that area covers Assign driver and is trapped inside the drawer by its transform. Claude moves it out and makes it click-through, presses the button through agnt, reads the TypeError, fixes the zone match that left the driver list empty, and her next click sends a real request and updates the row." />
 
-*Narrated, 1:18.*
+*Narrated, 1:25.*
 
 **At a glance**
 

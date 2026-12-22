@@ -36,7 +36,7 @@ measurements, and the take fails if a claimed proof does not hold.
 | Demo | What it covers | Length |
 |------|----------------|--------|
 | [Three blind guesses vs one measured fix](./vhs-spiral.md) | "Join lobby" ignores clicks: three blind guesses each say "Fixed", then layout diagnostics find the invisible layer on top | 0:52 |
-| [Nothing happened](./nothing-happened.md) | A click does nothing and the report is two words: agnt's record of the click finds the invisible layer, the drawer transform behind it, and the crash it was hiding | 1:18 |
+| [Nothing happened](./nothing-happened.md) | A click does nothing and the report is two words: agnt's record of the click finds the invisible layer, the drawer transform behind it, and the crash it was hiding | 1:25 |
 | [Your AI can ask the page](./live-page-queries.md) | A person uses a checkout page and agnt's panel while your AI asks the live page what's open, what they did, what the network and console said, and how it's laid out: ten real queries find a message hidden by overflow: hidden, then fixed and checked clean | 1:25 |
 | [What's really on top](./page-structure.md) | A filter menu loses its last option under the next card: agnt's Page structure view tags every stacking context and containing block with its cause, and three problems go to none | 1:21 |
 | [Three levels up](./element-context.md) | A help tooltip opens far from its icon: the picked element goes to your AI with its parent chain, which names the panel three levels up as the trap. Then a row goes with its children, the overflowing one flagged | 1:34 |
