@@ -267,7 +267,7 @@ func install(blob string, mode installMode) (*Outcome, error) {
 		return &Outcome{Payload: next, InUse: true}, nil
 	}
 	supersedes := mode == refreshSeat && cur != nil && cur.SeatID == next.SeatID
-	if supersedes && next.Expiry.Before(cur.Expiry) {
+	if supersedes && next.ServesUntil().Before(cur.ServesUntil()) {
 		return nil, endsSooner(next, cur)
 	}
 	at := now()
@@ -283,6 +283,10 @@ func install(blob string, mode installMode) (*Outcome, error) {
 	case curBlob == "":
 	case supersedes:
 		out.Other = nil
+		// A copy an interrupted install left would bring the old plan back.
+		if err := removeFile(savedPath(shortHash(curBlob))); err != nil {
+			return nil, fmt.Errorf("removing the seat's older license: %w", err)
+		}
 	default:
 		if out.SavedID, err = setAside(curBlob); err != nil {
 			return nil, fmt.Errorf("setting the installed license aside (it is still in use): %w", err)
@@ -300,7 +304,7 @@ func install(blob string, mode installMode) (*Outcome, error) {
 
 func endsSooner(next, have *Payload) error {
 	return fmt.Errorf("license server sent a license ending %s, before the installed one (%s); keeping the installed one",
-		next.Expiry.Format(time.DateOnly), have.Expiry.Format(time.DateOnly))
+		next.ServesUntil().Format(time.DateOnly), have.ServesUntil().Format(time.DateOnly))
 }
 
 // savedOfSeat returns the licenses of a seat that were set aside.

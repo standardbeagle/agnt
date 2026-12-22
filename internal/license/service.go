@@ -94,9 +94,15 @@ func LoadDevice(seat string) (Device, error) {
 
 // loadDevices reads every device record, the newest first.
 func loadDevices() ([]Device, error) {
-	paths, err := filepath.Glob(filepath.Join(savedDir(), "seat-*.json"))
-	if err != nil {
+	entries, err := os.ReadDir(savedDir())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	}
+	var paths []string
+	for _, e := range entries {
+		if n := e.Name(); strings.HasPrefix(n, "seat-") && strings.HasSuffix(n, ".json") {
+			paths = append(paths, filepath.Join(savedDir(), n))
+		}
 	}
 	at := map[string]time.Time{}
 	for _, p := range append(paths, devicePath()) {
@@ -292,7 +298,7 @@ func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, er
 	}
 	if ref != "" {
 		for _, s := range older {
-			if s.ID == ref && payload.Expiry.Before(s.Status.Payload.Expiry) {
+			if s.ID == ref && payload.ServesUntil().Before(s.Status.Payload.ServesUntil()) {
 				return nil, endsSooner(payload, s.Status.Payload)
 			}
 		}
@@ -303,7 +309,7 @@ func Refresh(ctx context.Context, client *http.Client, ref string) (*Outcome, er
 	}
 	// The seat's older licenses are superseded.
 	for _, s := range older {
-		if s.ID == shortHash(strings.TrimSpace(reply.License)) || s.Status.Payload.Expiry.After(payload.Expiry) {
+		if s.ID == shortHash(strings.TrimSpace(reply.License)) || s.Status.Payload.ServesUntil().After(payload.ServesUntil()) {
 			continue
 		}
 		if err := removeFile(savedPath(s.ID)); err != nil {

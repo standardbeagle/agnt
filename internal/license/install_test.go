@@ -22,7 +22,7 @@ type installFixture struct {
 
 func newInstallFixture(t *testing.T) *installFixture {
 	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "[state]*"))
 	at := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	pinNow(t, at)
 	return &installFixture{t: t, priv: testKeypair(t), at: at}
@@ -382,6 +382,11 @@ func TestRefresh_SeatInUseTakesTheServersPlan(t *testing.T) {
 	next := f.mint("solo", "seat_a", 300)
 	srv, _ := f.serve(&next, "")
 	if err := SaveDevice(Device{Server: srv.URL, Token: "tok_a", SeatID: "seat_a"}); err != nil {
+		t.Fatal(err)
+	}
+	// A copy of the installed license, as an interrupted install leaves it.
+	blob, _ := Load()
+	if _, err := setAside(blob); err != nil {
 		t.Fatal(err)
 	}
 	out, err := Refresh(context.Background(), srv.Client(), "")

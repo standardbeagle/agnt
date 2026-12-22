@@ -1,6 +1,7 @@
 package license
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -105,4 +106,23 @@ func TestActivate_ComparesTheEndOfService(t *testing.T) {
 	if out, err := Activate(paid, false); err != nil || !out.InUse {
 		t.Fatalf("%+v, %v", out, err)
 	}
+}
+
+// A refresh that would end service sooner keeps the installed license, also
+// when only the grace is shorter.
+func TestRefresh_ShorterGraceDoesNotEndServiceNow(t *testing.T) {
+	f := newInstallFixture(t)
+	have := signRaw(t, f.priv, `{"email":"a@example.com","issued_at":"2027-01-01T00:00:00Z","expiry":"2027-02-28T00:00:00Z","seat_id":"seat_a"}`)
+	next := signRaw(t, f.priv, `{"email":"a@example.com","issued_at":"2027-01-01T00:00:00Z","expiry":"2027-02-28T00:00:00Z","seat_id":"seat_a","grace_days":0}`)
+	if err := Save(have); err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := f.serve(&next, "")
+	if err := SaveDevice(Device{Server: srv.URL, Token: "tok_a", SeatID: "seat_a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Refresh(context.Background(), srv.Client(), ""); err == nil || !strings.Contains(err.Error(), "keeping the installed one") {
+		t.Fatalf("got %v", err)
+	}
+	f.inUse(have, "after refresh")
 }
