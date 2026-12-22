@@ -33,7 +33,8 @@ scenario into seeds so the calling agent can fan out subagents for breadth.
 
 :::info Pro feature
 Record, edit, refine, replay, compare and explore need a Pro license with the
-`advanced_testing` capability (`agnt activate <key>`). `list` and `show` are free.
+`advanced_testing` capability (`agnt activate <key>`). `list`, `show`, `stop`, `cancel`
+and `undo` are free.
 Without a license, a gated action tells you which state the license is in and how
 to fix it. See [Licensing](#licensing) below.
 :::
@@ -75,9 +76,9 @@ third-party API, `cancel`, load (or reload) the app through the proxy, and
 | `list` | free | List scenarios in `.agnt/replaytests/` |
 | `show` | free | Show a scenario or its last run report |
 | `record` | Pro | Capture API traffic + interactions against a running proxy (requires daemon mode) |
-| `stop` | Pro | Redact the recording and save it to `.agnt/replaytests/<name>.json`; reports what was redacted, by kind |
+| `stop` | Free | Redact the recording and save it to `.agnt/replaytests/<name>.json`; reports what was redacted, by kind |
 | `edit` | Pro | Change a saved recording on purpose: a value, a status, a dropped call, a step; optionally as a new variant |
-| `undo` | Pro | Swap a scenario with the version its last `edit` replaced |
+| `undo` | Free | Swap a scenario with the version its last `edit` or `stop` replaced |
 | `refine` | Pro | LLM-assisted scenario cleanup (needs `ANTHROPIC_API_KEY` or `CLAUDE_KEY`) |
 | `replay` | Pro | Drive headless Chrome, answer pages and API calls from the recording, check each step's assertions and page skeleton; each run reports `duration_ms`; `base_url` serves static assets from another server |
 | `compare` | Pro | Live vs replay, interleaved: per-run time, median, mean, total, failures, speedup; optional cloud-grid estimate |

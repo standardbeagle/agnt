@@ -52,14 +52,14 @@ The clock of the machine is trusted. Turning it back makes an ended license work
 
 | Capability | Pro | Always free |
 |---|---|---|
-| `advanced_testing` | `replaytest` record, replay, compare, refine, explore, edit, undo; `mocks` run and fault; the Pro mock services | `replaytest` list, show, stop, cancel; the other `mocks` actions; the basic Stripe, email and SMS mocks; your own mocks |
+| `advanced_testing` | `replaytest` record, replay, compare, refine, explore, edit; `mocks` run and fault; the Pro mock services | `replaytest` list, show, stop, cancel, undo; the other `mocks` actions; the basic Stripe, email and SMS mocks; your own mocks |
 | `whole_site` | `flow` start and status; `crawl` verify; a crawl of a whole site | `flow` stop, list, report, compare; `crawl` check |
 | `component_extract` | the design library | one component and its states; summary and export of a library already crawled |
 | `analysis_report` | nothing asks for it yet | |
 
 Ending a recording or a crawl never needs a license, and what a license made stays readable after it ends. Nothing on disk is deleted because a license ended.
 
-Work is not lost by ending it. A crawl that brings no new state results keeps the last ones. `replaytest` stop keeps the recording it replaces, and `undo` restores it. A flow recording that could not be saved waits for the next `stop`.
+Work is not lost by ending it. A crawl that brings no new state results keeps the last ones and says that they are from an earlier crawl; a whole crawl that finds no component with states drops them. `replaytest` stop keeps the recording it replaces, and `undo` restores it. A flow recording that could not be saved waits for the next `stop`.
 
 Tools ask `license.Manager.Check(capability)` through `proGate` in `internal/tools/pro_gate.go`, so every refusal reads the same. The daemon checks again on its socket.
 
