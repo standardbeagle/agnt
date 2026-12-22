@@ -22,7 +22,11 @@ type installFixture struct {
 
 func newInstallFixture(t *testing.T) *installFixture {
 	t.Helper()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "[state]*"))
+	state := filepath.Join(t.TempDir(), "[state]") // a name a glob would misread
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", state)
 	at := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	pinNow(t, at)
 	return &installFixture{t: t, priv: testKeypair(t), at: at}
