@@ -19,6 +19,10 @@
 - **Typing a number in Inspect keeps every digit.** The first digit moved the
   row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
   put while you type or drag, and moves once you leave the field.
+- **Hi-fi boards look finished.** The dotted and dashed outlines around
+  component copies and links now show in the wireframe only. They used to stay
+  on top of a Hi-fi design, and around copies in Play too. An image
+  placeholder's caption sits in its middle again.
 - **A second daemon no longer stops the first.** A daemon started with
   `AGNT_SOCKET` shared the main daemon's saved proxies and process list. On
   start it could stop the main daemon and everything it ran. Each such daemon
