@@ -127,6 +127,14 @@ func TestDesignLib_SavedLibraryOutlivesTheLicense(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(md), "#2463eb")
 
+	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"path": ".agnt/design-library/x.md", "overwrite": true})
+	assert.ErrorContains(t, err, "inside the library's own directory")
+	// A one-component store that cannot be opened is no reason to refuse it.
+	require.NoError(t, os.MkdirAll(filepath.Join(designlib.FreeDir(dir), "library.json"), 0o700))
+	_, err = c.DesignLibrary("SUMMARY", scope, nil)
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(designlib.FreeDir(dir)))
+
 	// Every request that would change the library is refused.
 	for _, action := range []string{"CRAWL", "CLEAR"} {
 		_, err = c.DesignLibrary(action, scope, nil)
