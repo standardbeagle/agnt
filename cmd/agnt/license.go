@@ -129,15 +129,24 @@ saved beside it, and ` + "`agnt license use <id>`" + ` switches to it.`,
 }
 
 var licenseRefreshCmd = &cobra.Command{
-	Use:   "refresh",
+	Use:   "refresh [id]",
 	Short: "Fetch your seat's current license from the license server",
 	Long: `Ask the server this machine redeemed with for your seat's current license.
 
 Run it after your team's subscription renews. Pro features never contact the
-network on their own; this command is the only time a seat license is renewed.`,
-	Args: cobra.NoArgs,
+network on their own; this command is the only time a seat license is renewed.
+
+Without an id it refreshes the seat in use, or the one saved last; with the id
+of a saved license (` + "`agnt license status`" + ` lists them), that seat.`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		out, err := license.Refresh(context.Background(), nil)
+		var out *license.Outcome
+		var err error
+		if len(args) == 1 {
+			out, err = license.RefreshSaved(context.Background(), nil, args[0])
+		} else {
+			out, err = license.Refresh(context.Background(), nil)
+		}
 		if err != nil {
 			return err
 		}
@@ -311,7 +320,7 @@ func printSaved() error {
 		case p != nil:
 			what = fmt.Sprintf("%s, %s, to %s, %s", p.Email, p.Plan, p.Expiry.Format(time.DateOnly), s.Status.State)
 		case s.Status.State == license.StateMissing:
-			what = fmt.Sprintf("seat %s, no license yet: `agnt license refresh` fetches it", s.SeatID)
+			what = fmt.Sprintf("seat %s, no license yet: `agnt license refresh %s` fetches it", s.SeatID, s.ID)
 		}
 		fmt.Printf("  %s  %s\n", s.ID, what)
 	}

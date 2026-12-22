@@ -220,6 +220,22 @@ func Refresh(ctx context.Context, client *http.Client) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
+	return refresh(ctx, client, d, savedID)
+}
+
+// RefreshSaved is Refresh for one seat set aside on this machine.
+func RefreshSaved(ctx context.Context, client *http.Client, id string) (*Outcome, error) {
+	r, err := readSaved(id)
+	if err != nil {
+		return nil, err
+	}
+	if r.Device == nil {
+		return nil, errors.New("license: that license was not redeemed on this machine, so there is nothing to refresh it with")
+	}
+	return refresh(ctx, client, *r.Device, id)
+}
+
+func refresh(ctx context.Context, client *http.Client, d Device, savedID string) (*Outcome, error) {
 	origin, err := ServerOrigin(d.Server)
 	if err != nil {
 		return nil, fmt.Errorf("saved license server: %w", err)

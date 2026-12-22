@@ -323,6 +323,57 @@ func TestInstall_CrashBeforeTheDeviceRecord(t *testing.T) {
 	}
 }
 
+// The same crash while redeeming the same seat again: the older token in
+// license.device may have been dropped by the server.
+func TestInstall_CrashBeforeTheSameSeatsNewToken(t *testing.T) {
+	f := newInstallFixture(t)
+	blob := f.mint("team", "seat_a", 30)
+	srv, sent := f.serve(&blob, "")
+	if err := Save(blob); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveDevice(Device{Server: srv.URL, Token: "older", SeatID: "seat_a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setAside(savedRecord{License: blob, Device: &Device{Server: srv.URL, Token: "newer", SeatID: "seat_a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Refresh(context.Background(), srv.Client()); err != nil || *sent != "newer" {
+		t.Fatalf("token %q, %v", *sent, err)
+	}
+	if n := len(f.saved()); n != 0 {
+		t.Fatalf("%d saved licenses", n)
+	}
+}
+
+// A seat that is only a token, left by an older version, is reached by its id
+// also when another seat is in use.
+func TestRefreshSaved_ReachesASeatNotInUse(t *testing.T) {
+	f := newInstallFixture(t)
+	if err := Save(f.mint("team", "seat_b", 300)); err != nil {
+		t.Fatal(err)
+	}
+	seat := f.mint("team", "seat_a", 30)
+	srv, sent := f.serve(&seat, "")
+	if err := SaveDevice(Device{Server: srv.URL, Token: "tok_b", SeatID: "seat_b"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := setAside(savedRecord{Device: &Device{Server: srv.URL, Token: "tok_a", SeatID: "seat_a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := RefreshSaved(context.Background(), srv.Client(), id)
+	if err != nil || out.InUse || *sent != "tok_a" {
+		t.Fatalf("%+v, token %q, %v", out, *sent, err)
+	}
+	if s := f.saved(); len(s) != 1 || s[0].record.License != seat {
+		t.Fatalf("saved %+v", s)
+	}
+	if d, err := LoadDevice(); err != nil || d.Token != "tok_b" {
+		t.Fatalf("the seat in use lost its token: %+v, %v", d, err)
+	}
+}
+
 // Another command may switch licenses while refresh waits for the server.
 func TestRefresh_ALicenseInstalledMeanwhileIsKept(t *testing.T) {
 	f := newInstallFixture(t)

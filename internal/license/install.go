@@ -1,6 +1,7 @@
 package license
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -91,7 +92,11 @@ func readSaved(id string) (savedRecord, error) {
 // setAside keeps a license, and its device record, for `agnt license use`.
 func setAside(r savedRecord) (string, error) {
 	id := r.id()
-	if old, err := readSaved(id); err == nil && r.Device == nil {
+	old, err := readSaved(id)
+	if err != nil && !errors.Is(err, ErrNoSaved) {
+		return "", err // it may hold the only copy of a device record
+	}
+	if r.Device == nil {
 		r.Device = old.Device
 	}
 	b, err := json.Marshal(r)
@@ -180,11 +185,16 @@ func readInstalled() (installed, error) {
 	default:
 		return cur, fmt.Errorf("reading the saved device record, which was left as it is: %w", err)
 	}
-	// An install that stopped after writing the license left its device record
-	// in licenses/; what is in license.device is then the earlier seat's, which
-	// was set aside before.
-	if cur.payload != nil && cur.payload.SeatID != "" && (cur.device == nil || cur.device.SeatID != cur.payload.SeatID) {
-		if r, err := readSaved(savedRecord{License: cur.license}.id()); err == nil && r.Device != nil {
+	// A saved copy of the license in use means an install stopped before its
+	// last step, which removes that copy. Its device record is the newest: what
+	// is in license.device is then the earlier seat's (set aside before) or this
+	// seat's older token.
+	if cur.license != "" {
+		r, err := readSaved(savedRecord{License: cur.license}.id())
+		if err != nil && !errors.Is(err, ErrNoSaved) {
+			return cur, err
+		}
+		if r.Device != nil {
 			cur.device = r.Device
 		}
 	}
@@ -250,7 +260,7 @@ func Use(id string) (*Outcome, error) {
 		return nil, err
 	}
 	if r.License == "" {
-		return nil, errors.New("license: only the device record of that seat is here; run `agnt license refresh` to fetch its license")
+		return nil, fmt.Errorf("license: only the device record of that seat is here; `agnt license refresh %s` fetches its license", id)
 	}
 	return install(r.License, nil, replaceAny)
 }
@@ -333,9 +343,10 @@ func install(blob string, dev *Device, mode installMode) (*Outcome, error) {
 	if err != nil {
 		return nil, fmt.Errorf("license installed, but updating its device record failed: %w", err)
 	}
-	// In use now, so no longer set aside. A copy left behind here does no
-	// harm: List skips it.
-	_ = os.Remove(savedPath(id))
+	// In use now, so no longer set aside.
+	if err := os.Remove(savedPath(id)); err != nil {
+		return nil, fmt.Errorf("license installed, but its saved copy could not be removed: %w", err)
+	}
 	return out, nil
 }
 
@@ -385,12 +396,13 @@ func dropSuperseded(p *Payload, keep string) error {
 	return nil
 }
 
-// checkWritable proves both directories install writes to take a file. Redeem
-// runs it before it spends a one-time code.
+// checkWritable proves both directories install writes to take a file larger
+// than any license. Redeem runs it before it spends a one-time code.
 func checkWritable() error {
+	probe := bytes.Repeat([]byte("agnt\n"), 4<<10)
 	for _, dir := range []string{filepath.Dir(statePath()), savedDir()} {
 		path := filepath.Join(dir, "license.check")
-		if err := writeAtomic(path, []byte("ok\n")); err != nil {
+		if err := writeAtomic(path, probe); err != nil {
 			return err
 		}
 		if err := os.Remove(path); err != nil {
