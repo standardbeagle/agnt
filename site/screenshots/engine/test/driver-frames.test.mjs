@@ -248,3 +248,24 @@ test('d.wipe shows each label whole, on its own side of the divider', {skip}, as
   }
   await ctx.close();
 });
+
+// No browser: the driver only needs a page whose wait is cut short.
+test('a take that throws under a playing line keeps its own error', async () => {
+  const closed = new Error('Target page, context or browser has been closed');
+  let cut;
+  const pg = {viewportSize: () => ({width: 1920, height: 980}), waitForTimeout: () => new Promise((_, rej) => { cut = () => rej(closed); })};
+  const d = new BrowserDriver(pg, () => null, () => {}, {}, {sayDurs: {n1: 5}});
+  const unhandled = [];
+  const seen = (e) => unhandled.push(e);
+  process.on('unhandledRejection', seen);
+  try {
+    const vo = d.say('n1', {wait: false});
+    cut();
+    // unhandledRejection fires once the microtask queue drains, before this.
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(unhandled, []);
+    await assert.rejects(vo, closed, 'whoever awaits the line still sees it');
+  } finally {
+    process.off('unhandledRejection', seen);
+  }
+});

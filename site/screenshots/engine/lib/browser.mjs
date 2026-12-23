@@ -156,6 +156,10 @@ export class BrowserDriver {
     if (!(id in this.sayDurs)) throw new Error(`d.say('${id}'): no such narration line in demo.json`);
     this.mark('say:' + id);
     const hold = this.page.waitForTimeout(Math.round(this.sayDurs[id] * 1000 + breathMs));
+    // A take that throws closes the page under a line still playing. That must
+    // not crash the process and hide the take's own error; whoever awaits the
+    // line still gets the rejection.
+    hold.catch(() => {});
     return wait ? hold : Promise.resolve(hold);
   }
 
