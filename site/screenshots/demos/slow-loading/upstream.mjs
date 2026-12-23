@@ -41,7 +41,7 @@ export const API = {
   ]],
   '/api/alerts': [800, [
     {level: 'hi', text: 'Door 7 sensor offline since 23:40'},
-    {level: '', text: 'R-15 rerouted around the Millbrook bridge works'},
+    {level: '', route: 'R-15', label: '18 min late', text: 'R-15 rerouted around the Millbrook bridge works'},
   ]],
 };
 

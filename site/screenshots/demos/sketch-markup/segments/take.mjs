@@ -143,7 +143,7 @@ export default async function run(d) {
   // 8. The edits, in the page source.
   const vo9 = sayOver(d, 'n9');
   const html = path.join(APP, 'index.html'), css = path.join(APP, 'styles.css');
-  const noticeHTML = '<p class="notice">Opening night is nearly full: 12 seats left.</p>';
+  const noticeHTML = '<p class="notice">Winter Light is nearly full: 12 seats left.</p>';
   fs.writeFileSync(html, swap(fs.readFileSync(html, 'utf8'), [
     ['Autumn seasn opens', 'Autumn season opens'],
     ['<p>Fri 18 Sep, 7:30 pm</p><span class="price">$18</span>', '<p>Fri 18 Sep, 7:30 pm</p><span class="price">$24</span>'],

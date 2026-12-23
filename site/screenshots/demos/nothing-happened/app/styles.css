@@ -34,9 +34,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .orders tr:hover td { background: #f3f5f6; }
 .orders small { display: block; font-size: 13px; line-height: 14px; color: #565d61; }
 .orders tr.sel td { background: #e9c797; border-color: #121212; }
+.orders tr.sel td { height: 46px; border-top: 3px solid #121212; border-bottom-width: 3px; }
+.orders tr.sel .drv { font-weight: 700; }
 .orders tr.sel small { color: #4d3a20; }
 .orders .id { font-weight: 700; }
-.z { display: inline-block; width: 22px; height: 22px; margin-right: 6px; border-radius: 2px; background: #121212; color: #fff; font: 700 19px/22px "Barlow Condensed", sans-serif; text-align: center; vertical-align: middle; }
+.z { display: inline-block; width: 22px; height: 22px; margin: -6px 6px -6px 0; position: relative; top: -1.5px; border-radius: 2px; background: #121212; color: #fff; font: 700 19px/22px "Barlow Condensed", sans-serif; text-align: center; vertical-align: middle; }
 .pill { display: inline-block; font-weight: 700; }
 .pill.En { font-weight: 500; }
 .pill.Late { background: #c8180d; color: #fff; padding: 2px 8px; }
@@ -79,6 +81,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .d-foot button { height: 46px; padding: 0 20px; border-radius: 3px; cursor: pointer; font-weight: 700; font-size: 17px; }
 .ghost { background: #0000; border: 2px solid #121212; }
 .primary { background: #121212; border: 2px solid #121212; color: #fff; }
+.primary.has { background: #fff; color: #121212; }
 .primary:disabled { background: #4a4a4a; border-color: #4a4a4a; cursor: progress; }
 :focus-visible { outline: 3px solid #0a58d6; outline-offset: 2px; }
 

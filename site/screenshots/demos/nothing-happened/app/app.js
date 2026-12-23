@@ -15,7 +15,7 @@ function renderRows() {
       <td><b class="z">${o.zone[0]}</b>${o.zone}</td>
       <td>${o.window}</td>
       <td><span class="pill ${o.status.split(' ')[0]}">${o.status}</span></td>
-      <td>${o.driver || '—'}</td>
+      <td class="drv">${o.driver || '—'}</td>
     </tr>`).join('');
   $('k-open').textContent = ORDERS.filter((o) => o.status === 'Unassigned').length;
 }
@@ -30,7 +30,7 @@ function openOrder(o) {
   $('d-window').textContent = o.window;
   $('d-items').textContent = o.items;
   $('d-zone').textContent = o.zone; $('d-mark').textContent = o.zone[0];
-  $('d-status').textContent = o.status;
+  $('d-status').textContent = o.status; showAction();
   // Drivers working the order's zone, nearest first.
   const nearby = DRIVERS.filter((d) => d.zone === o.zone);
   $('driver-select').innerHTML = nearby.map((d) => `<option value="${d.id}">${d.name}, ${d.eta} away</option>`).join('');
@@ -69,8 +69,15 @@ async function assignDriver() {
     toast(`Could not assign: ${e.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Assign driver';
+    showAction();
   }
+}
+
+// An order that has a driver offers a change of driver, not a first assignment.
+function showAction() {
+  const has = Boolean(current.driver);
+  $('assign-driver').textContent = has ? 'Reassign' : 'Assign driver';
+  $('assign-driver').classList.toggle('has', has);
 }
 
 $('rows').addEventListener('click', (e) => {

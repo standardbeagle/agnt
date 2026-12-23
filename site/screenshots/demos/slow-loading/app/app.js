@@ -33,7 +33,7 @@ const render = {
   },
   alerts: (as) => {
     slot('alerts').innerHTML = '<ul class="cards two">' + as.map((a) =>
-      `<li class="card alert ${a.level}"><b class="no">${a.level ? 'Fix now' : 'Note'}</b><span class="to">${a.text}</span></li>`).join('') + '</ul>';
+      `<li class="card alert ${a.level || a.route}"><b class="no">${a.route || 'Fix now'}${a.route ? `<span class="tag late">${a.label}</span>` : ''}</b><span class="to">${a.text}</span></li>`).join('') + '</ul>';
   },
 };
 

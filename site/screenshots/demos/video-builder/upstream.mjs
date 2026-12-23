@@ -47,13 +47,16 @@ const app = `<!DOCTYPE html>
   #filters button:hover { background:#fff; }
   #filters button[aria-pressed="true"] { background:var(--hull); color:#fff; }
   #filters button:focus-visible { outline:3px solid var(--platform); outline-offset:3px; }
-  .ship { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 172px minmax(0,896px) 132px minmax(0,1fr); grid-template-rows:308px 112px 1fr; }
-  .bridge { grid-area:1/2; align-self:end; width:156px; height:308px; display:block; }
+  .ship { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 172px minmax(0,896px) 132px minmax(0,1fr); grid-template-rows:329px 112px 1fr; }
+  .bridge { grid-area:1/2; align-self:end; width:166px; height:329px; display:block; }
   #list { grid-area:1/3; list-style:none; padding:0; display:flex; flex-wrap:wrap-reverse; align-content:flex-start; gap:3px; }
-  #list li { width:calc(50% - 2px); height:74px; display:flex; align-items:center; gap:16px; padding:0 18px 0 0; color:#fff; font-weight:600;
+  #list li { width:calc(50% - 2px); height:80px; display:flex; align-items:center; gap:16px; padding:0 12px 0 0; color:#fff; font-weight:600; font-size:20px; line-height:1.25;
     border:solid rgb(0 0 0/.28); border-width:3px 0 4px; background-image:repeating-linear-gradient(90deg,rgb(0 0 0/.09) 0 4px,transparent 4px 14px); }
   #list li[hidden] { display:none; }
-  .tag { flex:none; align-self:stretch; width:104px; display:flex; align-items:center; justify-content:center; text-transform:capitalize; font:900 24px/1 "Big Shoulders",sans-serif;
+  #list.one { flex-flow:column-reverse nowrap; }
+  #list.one li { width:100%; height:auto; min-height:80px; flex:1; padding:0 32px; font-size:32px; font-weight:700; }
+  #list.one .tag { display:none; }
+  .tag { flex:none; align-self:stretch; width:98px; display:flex; align-items:center; justify-content:center; text-transform:capitalize; font:900 24px/1 "Big Shoulders",sans-serif;
     background:rgb(0 0 0/.26); }
   #list [data-team=design] { background-color:var(--design); } #list [data-team=platform] { background-color:var(--platform); } #list [data-team=mobile] { background-color:var(--mobile); }
   .hull { grid-area:2/2/3/5; background:linear-gradient(var(--hull) 82px,var(--boot) 82px); clip-path:polygon(0 0,calc(100% - 20px) 0,calc(100% - 104px) 100%,34px 100%); }
@@ -62,13 +65,13 @@ const app = `<!DOCTYPE html>
   .sea { grid-area:3/1/4/-1; min-height:44px; background:var(--sea); margin-top:-16px; position:relative; }
   .sea::before { content:""; position:absolute; left:0; right:0; bottom:calc(100% - 1px); height:13px; background:radial-gradient(circle at 20px -8px,transparent 20px,var(--sea) 20.5px) 0 0/40px 13px repeat-x; }
   @media (max-width:900px) {
-    header { padding:8px 28px 0; } .top { padding:0 28px 14px; } h1 { font-size:60px; } .sub { margin-top:-5px; }
+    header { padding:8px 28px 0; } .top { padding:0 28px 8px; } h1 { font-size:60px; } .sub { margin-top:-5px; }
     .ship { grid-template-columns:0 0 minmax(0,1fr) 68px 0; padding-left:28px; } .bridge { display:none; } .bow { width:68px; }
     .hull { grid-column:3/5; clip-path:polygon(0 0,calc(100% - 20px) 0,calc(100% - 70px) 100%,24px 100%); } #count { grid-column:3; margin-left:26px; }
-    .sea { margin-left:-28px; }
-    #list li { font-size:16px; gap:12px; padding-right:10px; } .tag { width:88px; font-size:21px; }
+    .sea { margin-left:-28px; min-height:31px; }
+    #list li { font-size:17px; gap:10px; padding-right:10px; } .tag { width:80px; font-size:21px; } #list.one li { font-size:25px; padding:0 20px; }
   }
-  @media (max-width:560px) { header,.top { padding-left:16px; padding-right:16px; } .ship { padding-left:12px; grid-template-columns:0 0 minmax(0,1fr) 30px 0; grid-template-rows:auto 112px 1fr; } .bow { width:30px; } #list li { width:100%; } .sea { margin-left:-12px; } }
+  @media (max-width:560px) { header,.top { padding-left:16px; padding-right:16px; } .ship { padding-left:12px; grid-template-columns:0 0 minmax(0,1fr) 30px 0; grid-template-rows:auto 112px 1fr; } .bow { width:30px; } #list li { width:100%; } #list.one li { font-size:21px; } .sea { margin-left:-12px; } }
   @media (prefers-reduced-motion:no-preference) { #list li { animation:lower .32s cubic-bezier(.2,.8,.3,1) both; } @keyframes lower { from { transform:translateY(-18px); } } }
 </style></head><body>
 <header><b>Harbor</b><span>Release notes · week 49</span></header>
@@ -98,6 +101,7 @@ ${NOTES.map(([t, s]) => `    <li data-team="${t}"><span class="tag">${t}</span>$
   const count = document.getElementById('count');
   function show(team) {
     for (const b of document.querySelectorAll('#filters button')) b.setAttribute('aria-pressed', String(b.dataset.team === team));
+    document.getElementById('list').classList.toggle('one', team !== 'all');
     let n = 0;
     for (const li of items) { const on = team === 'all' || li.dataset.team === team; li.hidden = !on; if (on) n++; }
     count.textContent = n + ' of ' + items.length + ' changes';
