@@ -22,6 +22,8 @@
 - **agnt's button and status capsule keep off the sketch compare bar** instead of
   covering its left end, also after the page reloads. They return to their place
   when you dismiss the bar.
+- **agnt's button finds clear space when the page is shifted or scaled.** Beside a
+  side panel it checked the wrong part of the page and could settle on text.
 - **agnt's status capsule stays with its button** when the window is resized or
   the page moves the button. It used to stay where it was first drawn.
 - **A failure your page already reported no longer returns as a new card.** When

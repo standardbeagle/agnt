@@ -361,6 +361,28 @@
     return { left: left, top: top, right: left + w, bottom: top + h };
   }
 
+  // shellToPage returns a function turning a rect in the shell's CSS pixels into
+  // the page window's own. The content frame can sit beside something and be
+  // scaled (a host's side panel), so its box on screen gives offset and scale.
+  // Without a measurable frame the page fills the viewport, bottoms aligned.
+  function shellToPage(pageWin, v) {
+    var box = null;
+    try { box = pageWin !== window && pageWin.frameElement ? pageWin.frameElement.getBoundingClientRect() : null; } catch (e) { box = null; }
+    if (box && box.width > 0 && box.height > 0 && pageWin.innerWidth > 0 && pageWin.innerHeight > 0) {
+      var z = v.zoom || 1;
+      var kx = pageWin.innerWidth / box.width;
+      var ky = pageWin.innerHeight / box.height;
+      return function(r) {
+        return {
+          left: (r.left * z - box.left) * kx, right: (r.right * z - box.left) * kx,
+          top: (r.top * z - box.top) * ky, bottom: (r.bottom * z - box.top) * ky
+        };
+      };
+    }
+    var dy = (pageWin.innerHeight || v.h) - v.h;
+    return function(r) { return { left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy }; };
+  }
+
   // True when page content is under rect r, sampled along its rows.
   function rectCoversContent(doc, r) {
     var inset = 6, seen = [];
@@ -410,7 +432,7 @@
     var pageWin = targetWindow();
     var doc = pageWin && pageWin.document;
     if (!doc || typeof doc.elementFromPoint !== 'function') { applyReceiptSpot(pill, spots[0]); return true; }
-    var pageH = pageWin.innerHeight || v.h;
+    var toPage = shellToPage(pageWin, v);
     var prevPE = state.container.style.pointerEvents;
     state.container.style.pointerEvents = 'none';
     try {
@@ -418,8 +440,7 @@
         applyReceiptSpot(pill, spots[i]);
         var r = receiptSpotRect(pill, spots[i], v);
         if (r.left < 0 || r.right > v.w || r.top < 0) continue; // runs off screen
-        var dy = pageH - v.h;
-        var inPage = { left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy };
+        var inPage = toPage(r);
         if (!rectMeetsCompareBar(inPage) && !rectCoversContent(doc, inPage)) {
           pill.setAttribute('data-spot', spots[i].kind + (i === 0 ? '' : '-' + i));
           return true;
@@ -5270,15 +5291,14 @@
   var placeBound = null; // { win, doc, frame, onScroll } for the page being watched
   var placeFrame = 0; // interval watching for a new page window
 
-  // True when page content is under the square (x, top, size) in page
-  // viewport coordinates.
-  function bugCoversContent(doc, x, top, size) {
-    var r = { left: x, top: top, right: x + size, bottom: top + size };
-    var inset = 8;
+  // True when page content is under the bug's rect r, in page viewport
+  // coordinates.
+  function bugCoversContent(doc, r) {
+    var ix = (r.right - r.left) / 5, iy = (r.bottom - r.top) / 5;
     var pts = [
-      [x + size / 2, top + size / 2],
-      [x + inset, top + inset], [x + size - inset, top + inset],
-      [x + inset, top + size - inset], [x + size - inset, top + size - inset]
+      [(r.left + r.right) / 2, (r.top + r.bottom) / 2],
+      [r.left + ix, r.top + iy], [r.right - ix, r.top + iy],
+      [r.left + ix, r.bottom - iy], [r.right - ix, r.bottom - iy]
     ];
     var seen = [];
     for (var i = 0; i < pts.length; i++) {
@@ -5321,14 +5341,13 @@
     var doc = pageWin && pageWin.document;
     if (!doc || typeof doc.elementFromPoint !== 'function') return;
     var v = panelLayout.viewport();
-    var pageH = pageWin.innerHeight || v.h;
+    var toPage = shellToPage(pageWin, v);
     var home = hostHome || bugHome || state.position;
     var maxX = Math.max(0, v.w - BUG_PX);
     var maxY = Math.max(0, v.h - BUG_PX);
     var clear = function(x, y) {
-      var top = pageH - y - BUG_PX;
-      return !rectMeetsCompareBar({ left: x, top: top, right: x + BUG_PX, bottom: top + BUG_PX }) &&
-        !bugCoversContent(doc, x, top, BUG_PX);
+      var r = toPage({ left: x, top: v.h - y - BUG_PX, right: x + BUG_PX, bottom: v.h - y });
+      return !rectMeetsCompareBar(r) && !bugCoversContent(doc, r);
     };
     var best = null;
     var prevPE = state.container.style.pointerEvents;

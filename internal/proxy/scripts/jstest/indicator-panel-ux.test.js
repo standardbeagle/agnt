@@ -328,6 +328,32 @@ describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
 });
 
 describe('edge-aware bug', { timeout: 30_000 }, () => {
+  it('looks under itself in a content frame that is shifted and scaled', async () => {
+    rt = await loadIndicator({ role: 'chrome' });
+    const { win, ind } = rt;
+    const frame = win.document.body.appendChild(win.document.createElement('iframe'));
+    const page = frame.contentWindow;
+    const doc = frame.contentDocument;
+    // Drawn at half size, 400px from the left: the page's 1536px are 768 here.
+    page.innerWidth = 1200;
+    page.innerHeight = 1536;
+    frame.getBoundingClientRect = () => ({ left: 400, top: 0, right: 1000, bottom: 768, width: 600, height: 768 });
+    const btn = doc.body.appendChild(doc.createElement('button'));
+    const asked = [];
+    // Controls across the page's last 136px, which is 68px on screen.
+    doc.elementFromPoint = (x, y) => { asked.push([x, y]); return y > 1400 ? btn : doc.body; };
+    const ctx = win.__devtool_context;
+    ctx.isChrome = () => true;
+    ctx.activeContent = () => ({ win: page, frameId: 'f1' });
+    ind.setHome(420, 20);
+    win.dispatchEvent(new win.Event('resize'));
+    await wait(400);
+    // The bug's centre, 440,728 on screen, is 80,1456 in the page.
+    expect(asked).toContainEqual([80, 1456]);
+    // 20 + 16k until its lowest sample, 8px above its foot, is at 700 or less.
+    expect(ind.state.position).toEqual({ x: 420, y: 68 });
+  });
+
   it('slides up its edge off page content, never saving the nudge as its position', async () => {
     rt = await loadIndicator({
       before: (win) => {
