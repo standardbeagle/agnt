@@ -232,6 +232,24 @@ describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
     expect(pill.getAttribute('data-spot')).toBe('folded');
     expect(ind.state.bug.getAttribute('title')).toContain('Your AI has it');
   });
+
+  it('goes with the bug when the window changes size', async () => {
+    let covered = (x, y) => x >= 70 && y > 700;
+    const { ind, pill } = await receipt((x, y) => covered(x, y));
+    expect(pill.getAttribute('data-spot'), 'premise: stacked above the bug').toBe('stack-2');
+
+    covered = () => false;
+    rt.win.dispatchEvent(new rt.win.Event('resize'));
+    await wait(350);
+    expect(pill.getAttribute('data-spot')).toBe('side');
+    expect(pill.style.bottom).toBe('20px');
+
+    covered = (x) => x >= 70;
+    rt.win.dispatchEvent(new rt.win.Event('resize'));
+    await wait(350);
+    expect(pill.style.opacity, 'the page now fills every spot').toBe('0');
+    expect(ind.state.bug.getAttribute('title')).toContain('Your AI has it');
+  });
 });
 
 describe('edge-aware bug', { timeout: 30_000 }, () => {

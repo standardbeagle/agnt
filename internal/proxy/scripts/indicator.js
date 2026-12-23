@@ -252,6 +252,29 @@
     receiptPillTimer = setTimeout(hideReceiptPill, ms);
   }
 
+  var receiptShown = null; // the step the capsule shows
+
+  // Every spot covers the page: fold, and keep the step on the bug.
+  function foldReceiptPill() {
+    var pill = state.receiptPill, bug = state.bug, info = receiptShown;
+    pill.setAttribute('data-spot', 'folded');
+    hideReceiptPill();
+    bug.setAttribute('title', (pill.textContent || info.step.text) + ' · click to open');
+    bug.setAttribute('data-activity', info.step.state);
+    receiptPillTimer = setTimeout(function() {
+      bug.removeAttribute('data-activity');
+      bug.removeAttribute('title');
+    }, info.stage === 'verified' ? 9000 : 15000);
+  }
+
+  // The bug moved, or the window or page under it changed, while the capsule
+  // was showing: it goes with the bug and keeps off what is there now.
+  function refreshReceiptPill() {
+    var pill = state.receiptPill;
+    if (!pill || !state.bug || !receiptShown || pill.style.opacity !== '1') return;
+    if (!placeReceiptPill()) foldReceiptPill();
+  }
+
   function showReceiptPill(info) {
     var pill = state.receiptPill;
     if (!pill || !state.bug || !info || !info.step) return;
@@ -272,17 +295,9 @@
     pill.setAttribute('data-state', info.step.state);
     pill.setAttribute('data-stage', info.stage);
     pill.style.transform = 'none';
+    receiptShown = info;
     if (!placeReceiptPill()) {
-      // Every spot covers the page: stay folded, keep the step on the bug.
-      pill.setAttribute('data-spot', 'folded');
-      hideReceiptPill();
-      state.bug.setAttribute('title', (pill.textContent || info.step.text) + ' · click to open');
-      state.bug.setAttribute('data-activity', info.step.state);
-      var bug = state.bug;
-      receiptPillTimer = setTimeout(function() {
-        bug.removeAttribute('data-activity');
-        bug.removeAttribute('title');
-      }, info.stage === 'verified' ? 9000 : 15000);
+      foldReceiptPill();
       return;
     }
     if (state.bug.hasAttribute('data-activity')) {
@@ -5313,8 +5328,8 @@
       state.container.style.pointerEvents = prevPE;
     }
     if (!best) best = { x: home.x, y: home.y }; // nothing is clear: stay home
-    if (best.x === state.position.x && best.y === state.position.y) return;
-    moveBugTo(best.x, best.y);
+    if (best.x !== state.position.x || best.y !== state.position.y) moveBugTo(best.x, best.y);
+    refreshReceiptPill();
   }
 
   function moveBugTo(x, y) {
