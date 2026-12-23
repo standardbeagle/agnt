@@ -127,7 +127,7 @@ async function film(d) {
   await d.sleep(1700);
   await show({t: 'err', s: '- every patient in one list'}, {t: 'ok', s: '+ 7 at a time, Back and Next'});
   await d.sleep(1700);
-  await show({t: 'err', s: '- style="color: #8a6bb0; …"'}, {t: 'ok', s: '+ color: var(--lilac)'});
+  await show({t: 'err', s: '- style="color: #33416f; …"'}, {t: 'ok', s: '+ color: var(--muted)'});
   await vo6;
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
   await d.sleep(500);
