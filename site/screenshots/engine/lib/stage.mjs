@@ -840,6 +840,29 @@ export function installStage({z, look}) {
       el.replaceChildren(m);
       if (fresh) slide(off, 'none');
     },
+    // Move agnt's button clear of a left lane `w` px wide, whatever the lane does
+    // to the app; w = 0 puts it back where it was.
+    clearButton(w, side, ms = 0) {
+      const api = window.__devtool_indicator, ind = api && api.state;
+      if (!ind || !ind.bug || !ind.position) return;
+      const move = (x, minX) => {
+        ind.bug.style.transition = `left ${ms || 0}ms cubic-bezier(.65,0,.35,1)`;
+        // setHome also moves the spot the button's own placement returns to;
+        // without it the button drifts back under the lane on the next pass.
+        // minX keeps placement from sliding it left onto the lane.
+        if (typeof api.setHome === 'function') { api.setHome(x, ind.position.y, minX); return; }
+        ind.position = {x, y: ind.position.y};
+        ind.bug.style.left = x + 'px';
+      };
+      if (!w) {
+        if (this._bugX !== undefined) { move(this._bugX); delete this._bugX; }
+        return;
+      }
+      if (side !== 'left') return;
+      const lw = w / z;
+      if (this._bugX === undefined) this._bugX = ind.position.x;
+      if (this._bugX < lw + 8) move(lw + 16, lw + 8);
+    },
     // Split screen: give the agent lane `w` viewport px on one side.
     //   fit 'reflow' — the app's iframe narrows to the remaining width.
     //   fit 'scale'  — the iframe keeps its full layout width and is scaled
@@ -860,18 +883,6 @@ export function installStage({z, look}) {
       }
       const ease = 'cubic-bezier(.65,0,.35,1)';
       f.style.transition = ms ? `left ${ms}ms ${ease}, width ${ms}ms ${ease}, transform ${ms}ms ${ease}` : 'none';
-      const api = window.__devtool_indicator;
-      const ind = api && api.state;
-      const moveBug = (x, minX) => {
-        if (!ind || !ind.bug || !ind.position) return;
-        // setHome also moves the spot the indicator's own placement returns
-        // to; without it the bug drifts back under the lane on the next pass.
-        // minX keeps placement from sliding it left onto the lane.
-        if (typeof api.setHome === 'function') { ind.bug.style.transition = `left ${ms || 0}ms ${ease}`; api.setHome(x, ind.position.y, minX); return; }
-        ind.bug.style.transition = `left ${ms || 0}ms ${ease}`;
-        ind.position = {x, y: ind.position.y};
-        ind.bug.style.left = x + 'px';
-      };
       // agnt's failure bar centres on the whole window, or in the space left of
       // its error cards; a lane leaves neither wide enough. Give it a row of its
       // own, centred on the app, with the cards lifted above it.
@@ -888,7 +899,7 @@ export function installStage({z, look}) {
       };
       if (!w) {
         centreBar(0);
-        if (this._bugX !== undefined) { moveBug(this._bugX); delete this._bugX; }
+        this.clearButton(0, side, ms);
         this.laneW = 0;
         this.slab(0, ms);
         f.style.left = '0px'; f.style.width = '100%'; f.style.transform = 'none';
@@ -912,10 +923,7 @@ export function installStage({z, look}) {
         f.style.left = side === 'left' ? `${lw}px` : '0px';
         f.style.width = `calc(100% - ${lw}px)`;
       }
-      if (side === 'left' && ind && ind.position) {
-        if (this._bugX === undefined) this._bugX = ind.position.x;
-        if (this._bugX < lw + 8) moveBug(lw + 16, lw + 8);
-      }
+      this.clearButton(w, side, ms);
       this.laneW = w;
       return {fit};
     },

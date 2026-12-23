@@ -602,7 +602,7 @@ export class BrowserDriver {
       reflow = false;
     }
     if (!reflow) {
-      await this.page.evaluate(([ww, sd]) => { window.__agntStage.laneW = ww; window.__agntStage.laneSide = sd; }, [w, side]);
+      await this.page.evaluate(([ww, sd, t]) => { const s = window.__agntStage; s.laneW = ww; s.laneSide = sd; s.clearButton(ww, sd, t); }, [w, side, ms]);
       this.laneState = {w, side, mode: w ? 'cover' : null};
       return;
     }

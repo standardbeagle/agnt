@@ -100,7 +100,14 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
     ${fromImg ? `<div class="pic"><img src="${fromImg}" alt=""></div>
     <div class="frame">${corners(picW, picH)}${chipHTML}</div>` : ''}
   </div>
-<script>window.__go = () => document.body.classList.add('go');</script></body></html>`;
+<script>
+  // A long result is set smaller until it fits the plate, once the fonts are in.
+  const fit = () => { for (const c of document.querySelectorAll('.frame .chip')) {
+    const words = document.createRange(); words.selectNodeContents(c);
+    const over = () => { const r = c.getBoundingClientRect(); return words.getBoundingClientRect().right > r.right - 25 * r.width / c.offsetWidth; };
+    for (let px = parseFloat(getComputedStyle(c).fontSize); px > 24 && over(); px--) c.style.fontSize = px - 1 + 'px'; } };
+  fit(); document.fonts?.ready.then(fit);
+  window.__go = () => { fit(); document.body.classList.add('go'); };</script></body></html>`;
 };
 
 // The product wordmark for the band's left slot.

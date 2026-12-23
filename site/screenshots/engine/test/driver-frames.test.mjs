@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import {BrowserDriver, contentFrameFinder, waitInFrame, FRAME_POLL_MS} from '../lib/browser.mjs';
+import {cardMotionHTML} from '../lib/cards.mjs';
 import {installZoom, applyZoom} from '../lib/stage.mjs';
 import {CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
 
@@ -51,6 +52,41 @@ const stagePage = async (url, frameName = '__devtool_content_frame') => {
   return {ctx, pg, d};
 };
 const hits = (frame, sel) => frame.locator(sel).evaluate((e) => +(e.dataset.hits || 0));
+
+test('a closing card sets a long result smaller, so its words stay inside the plate', {skip}, async () => {
+  const pg = await browser.newPage({viewport: {width: 1920, height: 1080}});
+  const measure = async (chip) => {
+    await pg.setContent(cardMotionHTML({title: 't', dur: 3, chip}, {width: 1920, height: 1080, band: 100}, undefined, {fromImg: 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}));
+    await pg.evaluate(() => document.fonts.ready.then(() => window.__go()));
+    return pg.evaluate(() => {
+      const c = document.querySelector('.chip'), words = document.createRange();
+      words.selectNodeContents(c);
+      return {px: parseFloat(getComputedStyle(c).fontSize), room: c.getBoundingClientRect().right - words.getBoundingClientRect().right};
+    });
+  };
+  const short = await measure('Motion · F → A'), long = await measure('On a 500 · LIVE → RECONNECTING NOW');
+  assert.equal(short.px, 50, 'a short result keeps its size');
+  assert.ok(long.px < 34, `the long one is set smaller than its length alone asks, got ${long.px}`);
+  assert.ok(long.room >= 20, `and ends ${Math.round(long.room)} px before the plate's edge`);
+  await pg.close();
+});
+
+test('a lane that covers the page moves agnt\'s button off it, and closing puts the button back', {skip}, async () => {
+  const {ctx, pg, d} = await stagePage(await serve('<body style="margin:0"><iframe name="__devtool_content_frame" srcdoc="<p>app</p>" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe><i id="bug" style="position:fixed;bottom:20px;left:20px;width:40px;height:40px"></i></body>'));
+  await pg.evaluate(() => {
+    const bug = document.getElementById('bug'), state = {bug, position: {x: 20, y: 20}};
+    window.__devtool_indicator = {state, setHome: (x, y, minX) => { state.position = {x, y}; state.minX = minX; bug.style.left = x + 'px'; }};
+  });
+  const at = () => pg.evaluate(() => { const {position, minX} = window.__devtool_indicator.state; return {x: position.x, minX}; });
+  await d.lane(720, {reflow: false, ms: 0});
+  const open = await at();
+  assert.ok(open.x > 720 / Z && open.minX >= 720 / Z, `the button clears the 720 px lane, got ${JSON.stringify(open)}`);
+  await d.lane(0, {reflow: false, ms: 0});
+  assert.equal((await at()).x, 20, 'back where it was');
+  await d.lane(720, {reflow: false, ms: 0, side: 'right'});
+  assert.equal((await at()).x, 20, 'a right lane is nowhere near it');
+  await ctx.close();
+});
 
 test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {skip}, async () => {
   const app = await serve(`<body>${COUNTER}${BTN('b', 300, 200)}</body>`);
