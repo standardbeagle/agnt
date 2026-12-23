@@ -145,6 +145,14 @@ export class BrowserDriver {
   async _applyCam(cam, ms, easing) {
     await this.page.evaluate(([s, tx, ty, t, e]) => window.__agntStage.camera(s, tx, ty, t, e), [cam.s, cam.tx, cam.ty, ms, easing || null]);
     this.cam = cam;
+    this._camEnd = Date.now() + ms;
+  }
+  // A move started with {wait: false} is still running while the script goes
+  // on. Measuring an element mid-move against where the camera will end gives
+  // a wrong place, so whatever measures waits for the move first.
+  async _camSettled() {
+    const left = (this._camEnd || 0) - Date.now();
+    if (left > 0) await this.page.waitForTimeout(left + 34); // and two frames
   }
 
   // --- narration ------------------------------------------------------------
@@ -307,6 +315,7 @@ export class BrowserDriver {
   // soft. The target is measured un-zoomed, so focus→focus pans directly.
   async focus(target, {scale, pad = 56, ms = 900, frame, wait = true} = {}) {
     await this.stage();
+    await this._camSettled();
     const raw = await this.box(target, {frame});
     const rect = frame === 'chrome' ? raw : uncamera(raw, this.cam);
     const cam = this._camFor(rect, {scale, pad});
@@ -321,6 +330,7 @@ export class BrowserDriver {
   // are checked to be inside the app pane instead.
   async frame(targets, {pad = 48, scale, ms = 900, max = 2.2, wait = true} = {}) {
     await this.stage();
+    await this._camSettled();
     const rects = [];
     for (const t of [].concat(targets)) {
       const spec = t && typeof t === 'object' && 'target' in t ? t : {target: t};
@@ -360,6 +370,7 @@ export class BrowserDriver {
   // ring, which is wrong when the film is about focus rings.
   async label(target, text, {tone = 'bad', frame, only = false, side = 'top', spot = false, outline = true} = {}) {
     await this.stage();
+    await this._camSettled();
     const b = await this.box(target, {frame}), pane = this.pane();
     // Big elements may run past the pane; one narrower than half of it that is
     // cut at a side shows half a word, so the take's log says which.
@@ -620,8 +631,7 @@ export class BrowserDriver {
   // Pull the camera back to the full page.
   async unfocus({ms = 800, wait = true} = {}) {
     await this.stage();
-    await this.page.evaluate((t) => window.__agntStage.camera(1, 0, 0, t), ms);
-    this.cam = {s: 1, tx: 0, ty: 0};
+    await this._applyCam({s: 1, tx: 0, ty: 0}, ms);
     if (wait) await this.page.waitForTimeout(ms);
   }
 

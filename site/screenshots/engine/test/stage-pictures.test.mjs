@@ -172,6 +172,11 @@ test('d.label lands on its element on a scrolled raw page, with and without a ca
   await d.unfocus({ms: 0});
   await pg.waitForTimeout(50);
   near(await labelBox(), await elBox(), 'the label follows the element back out');
+  // A move the script did not wait for: the label waits, then lands right.
+  await d.focus('#t', {scale: 1.4, ms: 400, wait: false});
+  await d.label('#t', 'mid-move', {tone: 'bad', only: true});
+  await pg.waitForTimeout(400);
+  near(await labelBox(), await elBox(), 'labelled during a camera move');
   await ctx.close();
 });
 
