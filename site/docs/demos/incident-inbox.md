@@ -63,6 +63,6 @@ read is empty.
 
 <MadeWithAgnt demo="incident-inbox">
 
-The 500 response, error digest, inbox reads and every incident card state came from agnt during the recording, against a small sample app whose server reloads its handler on every request. The one-line fix is scripted so the film runs the same way every time.
+The 500 response is a real one from a small sample app, whose server reloads its code on every request. The error digest, inbox reads and every incident card state came from agnt during the recording. The one-line fix is scripted so the film runs the same way every time.
 
 </MadeWithAgnt>

@@ -39,7 +39,8 @@ in code every visitor downloads), code injection (a discount formula run with
 `eval`), a sign-in token in `localStorage`, a `postMessage` listener with no
 origin check, and the note written into the page with `innerHTML`: stored
 cross-site scripting. The audit also notes that nothing stops other sites from
-framing the page.
+framing the page. It reads the page's script files in the background; if the
+report carries a `note` saying so, run it again for the full result.
 
 **The fix.** The key moves to the server, the sum is done without `eval`, the
 listener checks the sender, the sign-in token moves to a cookie page scripts

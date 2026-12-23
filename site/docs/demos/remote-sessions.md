@@ -56,6 +56,6 @@ live.
 
 <MadeWithAgnt demo="remote-sessions">
 
-The dev box is a real OpenSSH server on the recording machine running its own agnt daemon, reached through a local TCP relay that drops connections to simulate lost Wi-Fi, and closing the terminal really hangs up `agnt ssh`. Everything agnt prints is its own output. Claude is a scripted stand-in that prints one line per file on a timer and waits for a signal before the final line so the finish lands after reattach.
+The laptop and the dev box are the same machine: the laptop is a terminal running a real shell, and the dev box is a real OpenSSH server with its own agnt daemon. A local relay drops the connection to stand in for lost Wi-Fi, and closing the terminal really hangs up `agnt ssh`. Everything agnt prints is its own output. Claude is a scripted stand-in that prints one line per file on a timer and waits for a signal before the final line so the finish lands after reattach.
 
 </MadeWithAgnt>

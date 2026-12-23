@@ -69,6 +69,6 @@ finished dashboard.
 
 <MadeWithAgnt demo="hero-tidepool">
 
-Every incident, card state, audit score and sketch measurement came from agnt during the recording on a sample finance app made for the film, and the 500s are real (one from agnt's chaos rule and one from the sample backend's fault switch). Each source fix was prepared in advance and reloaded through the proxy.
+Every incident, card state, audit score and sketch measurement came from agnt during the recording on a sample finance app made for the film, and the 500s are real, produced by agnt's chaos rule and the sample backend's fault switch. Each source fix was prepared in advance and reloaded through the proxy.
 
 </MadeWithAgnt>

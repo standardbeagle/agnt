@@ -65,6 +65,6 @@ running.
 
 <MadeWithAgnt demo="replay-testing">
 
-Every recording, comparison number, 502 error and replay run came from the real `replaytest` tool through `agnt mcp` during the recording, using an ephemeral Pro licence key. The waits during `compare` and the three replays were cut from the video, the sample servers add 0.3 to 1 second delays per call, and the code edits are scripted.
+Every recording, comparison number, 502 error and replay run came from the real `replaytest` tool through `agnt mcp` during the recording, using a demo build of agnt with a temporary Pro licence. The waits during `compare` and the three replays were cut from the video, the sample servers add 0.3 to 1 second delays per call, and the code edits are scripted.
 
 </MadeWithAgnt>

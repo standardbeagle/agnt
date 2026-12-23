@@ -63,3 +63,11 @@
   margin: 0;
   font-weight: 600;
 }
+
+@media (max-width: 600px) {
+  .aside {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+    padding: 1.25rem;
+  }
+}

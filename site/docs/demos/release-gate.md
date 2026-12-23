@@ -46,7 +46,7 @@ both are labelled with what the page measures.
 **The fix, and the narrow check.** Claude edits the stylesheet: the banner
 can't be wider than the screen, and the cookie notice becomes a slim bar with
 its button on the right. `verify_change` rechecks only the findings the gate
-recorded. All of them come back resolved.
+recorded, in the same session. All of them come back resolved.
 
 **The broad pass.** The gate runs again. The slim bar keeps its message on
 one line, and on a phone or a tablet that line runs off the screen. It is a

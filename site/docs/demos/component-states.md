@@ -59,6 +59,6 @@ the review item about the untested rule stays, for you to decide.
 
 <MadeWithAgnt demo="component-states">
 
-Every rendered state, finding and duration on screen came from agnt during the recording, against a sample component library. Because the first crawl takes about a minute, it ran on the same project just before filming and the video shows its real result and measured time. The recheck ran on camera with its wait cut out, and the source edits are scripted.
+Every rendered state, finding and duration on screen came from agnt's own runs against a sample component library. Because the first crawl takes about a minute, it ran on the same project just before filming and the video shows its real result and measured time. The recheck ran on camera with its wait cut out, and the source edits are scripted.
 
 </MadeWithAgnt>

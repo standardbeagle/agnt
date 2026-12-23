@@ -13,9 +13,8 @@ evidence, and agnt runs the same check again to verify the fix on the real
 page. For the defects side by side, see [What agnt catches](/scenarios).
 
 Every film runs in a real browser against a running app, through agnt's proxy.
-The errors, audits and numbers on screen come from agnt during the recording,
-and each page notes what was prepared in advance so the film runs the same way
-every time.
+The errors, audits and numbers on screen come from real runs against the sample
+apps, and each page says what was scripted or prepared in advance.
 
 ## Start here
 
@@ -139,8 +138,8 @@ Shorter, silent feature clips live inline throughout the docs. See the
 All the films on this site are made with the demo engine in agnt's open source
 repository. Your AI coding assistant writes a short script for a feature, and
 the engine plays it in a real browser through agnt's proxy, adds the voice,
-captions and cards, and stops if the pacing is off. Because each film is a
-script rather than a screen capture, one command (`make demo NAME=<name>`)
+captions and cards, and stops if the pacing is off. Because a script drives
+each recording, one command (`make demo NAME=<name>`)
 records it again whenever the app or agnt changes.
 
 Watch [A spec in. A narrated video out.](./video-builder.md) to see the demo
