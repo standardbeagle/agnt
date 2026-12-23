@@ -1,4 +1,4 @@
-// Upstream for the slow-loading demo: "Tidewater Freight · Night shift
+// Upstream for the slow-loading demo: "Colvin Freight · Night shift
 // board", a synthetic ops page. Loopback only; PORT comes from the engine.
 //
 // The page is served from a per-demo working copy (out/.work/app, gitignored)
@@ -30,14 +30,14 @@ export function resetWorkCopy() {
 export const API = {
   '/api/shift': [600, {supervisor: 'R. Okafor', started: '22:00', trailers: 14, doors: '9 of 12'}],
   '/api/routes': [900, [
-    {id: 'R-12', to: 'Harbor Rd cold store', state: 'ok', label: 'on time'},
-    {id: 'R-15', to: 'Millbrook DC', state: 'late', label: '18 min late'},
-    {id: 'R-21', to: 'North yard shuttle', state: 'out', label: 'out'},
-    {id: 'R-27', to: 'Airport cargo B', state: 'ok', label: 'on time'},
+    {id: 'R-12', to: 'Quarry Lane cold store', bay: 3, state: 'ok', label: 'on time'},
+    {id: 'R-15', to: 'Millbrook depot', bay: 7, state: 'late', label: '18 min late'},
+    {id: 'R-21', to: 'North yard shuttle', bay: 1, state: 'out', label: 'out'},
+    {id: 'R-27', to: 'Airport cargo shed', bay: 10, state: 'ok', label: 'on time'},
   ]],
   '/api/drivers': [700, [
-    {name: 'Dana Ruiz', route: 'R-12'}, {name: 'Sam Patel', route: 'R-15'},
-    {name: 'Lee Chen', route: 'R-21'}, {name: 'Ana Moretti', route: 'R-27'},
+    {name: 'Dana Ruiz', route: 'R-12', unit: 214}, {name: 'Sam Patel', route: 'R-15', unit: 208},
+    {name: 'Lee Chen', route: 'R-21', unit: 31}, {name: 'Ana Moretti', route: 'R-27', unit: 219},
   ]],
   '/api/alerts': [800, [
     {level: 'hi', text: 'Door 7 sensor offline since 23:40'},
@@ -45,7 +45,7 @@ export const API = {
   ]],
 };
 
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2'};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!fs.existsSync(WORK)) resetWorkCopy();

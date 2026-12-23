@@ -166,7 +166,7 @@ async function film(d) {
   d.beat('fix');
   const vo5 = d.say('n5', {wait: false});
   applyFix();
-  await show({t: 'note', s: ''}, call('Edit tidewater/app.js'),
+  await show({t: 'note', s: ''}, call('Edit colvin/app.js'),
     {t: 'err', s: "- await step('shift', …)"},
     {t: 'err', s: '- … then routes, drivers, alerts'},
     {t: 'ok', s: '+ await Promise.all([…4 requests])'},
