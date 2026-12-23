@@ -21,7 +21,22 @@ for (const row of document.getElementById('rows').rows) {
   const [, roast, kilos] = row.cells[1].textContent.match(/^(\w+).* (\d+) kg$/);
   row.cells[1].dataset.roast = roast;
   row.cells[1].style.setProperty('--kilos', kilos);
+  // The cafe's name picks the order the card reader charges
+  const pick = document.createElement('button');
+  pick.type = 'button';
+  pick.append(row.cells[0].firstChild);
+  row.cells[0].append(pick);
+  row.addEventListener('click', () => choose(row));
 }
+function choose(row) {
+  for (const r of document.getElementById('rows').rows) {
+    r.className = r === row ? 'chosen' : '';
+    r.querySelector('button').setAttribute('aria-pressed', r === row);
+  }
+  document.getElementById('pay-cafe').textContent = row.cells[0].textContent;
+  document.getElementById('pay-total').textContent = row.cells[2].textContent;
+}
+choose(document.getElementById('rows').rows[0]);
 // The latest delivery note from a customer
 fetch('/api/notes').then((r) => r.json()).then((notes) => {
   const note = notes[notes.length - 1];
