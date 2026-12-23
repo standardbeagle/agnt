@@ -868,11 +868,12 @@ export function installStage({z, look}) {
       f.style.transition = ms ? `left ${ms}ms ${ease}, width ${ms}ms ${ease}, transform ${ms}ms ${ease}` : 'none';
       const api = window.__devtool_indicator;
       const ind = api && api.state;
-      const moveBug = (x) => {
+      const moveBug = (x, minX) => {
         if (!ind || !ind.bug || !ind.position) return;
         // setHome also moves the spot the indicator's own placement returns
         // to; without it the bug drifts back under the lane on the next pass.
-        if (typeof api.setHome === 'function') { ind.bug.style.transition = `left ${ms || 0}ms ${ease}`; api.setHome(x, ind.position.y); return; }
+        // minX keeps placement from sliding it left onto the lane.
+        if (typeof api.setHome === 'function') { ind.bug.style.transition = `left ${ms || 0}ms ${ease}`; api.setHome(x, ind.position.y, minX); return; }
         ind.bug.style.transition = `left ${ms || 0}ms ${ease}`;
         ind.position = {x, y: ind.position.y};
         ind.bug.style.left = x + 'px';
@@ -917,7 +918,7 @@ export function installStage({z, look}) {
       }
       if (side === 'left' && ind && ind.position) {
         if (this._bugX === undefined) this._bugX = ind.position.x;
-        if (this._bugX < lw + 8) moveBug(lw + 16);
+        if (this._bugX < lw + 8) moveBug(lw + 16, lw + 8);
       }
       this.laneW = w;
       return {fit};

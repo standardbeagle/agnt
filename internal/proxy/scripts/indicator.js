@@ -5346,6 +5346,8 @@
     var home = hostHome || bugHome || state.position;
     var maxX = Math.max(0, v.w - BUG_PX);
     var maxY = Math.max(0, v.h - BUG_PX);
+    // What the host covers left of its minX is not page, so it samples as clear.
+    var minX = Math.max(PLACE_MARGIN, (hostHome && hostHome.minX) || 0);
     var clear = function(x, y) {
       var r = toPage({ left: x, top: v.h - y - BUG_PX, right: x + BUG_PX, bottom: v.h - y });
       return !rectMeetsCompareBar(r) && !bugCoversContent(doc, r);
@@ -5367,7 +5369,7 @@
         for (var dx = PLACE_STEP; dx <= v.w && !best; dx += PLACE_STEP) {
           var right = home.x + dx, left = home.x - dx;
           if (right <= maxX - PLACE_MARGIN && clear(right, home.y)) best = { x: right, y: home.y };
-          else if (left >= PLACE_MARGIN && clear(left, home.y)) best = { x: left, y: home.y };
+          else if (left >= minX && clear(left, home.y)) best = { x: left, y: home.y };
         }
       }
     } finally {
@@ -6026,13 +6028,15 @@
     logHistoryEvent: logHistoryEvent,
     // Move the bug's home (the spot placement returns to) and the bug with it,
     // for a host that covers part of the viewport (the demo engine's lane).
+    // minX (optional) is the right edge of what the host covers: placement never
+    // slides the bug left of it.
     // Not saved to prefs: the user's own drag still decides the stored home.
-    setHome: function(x, y) {
+    setHome: function(x, y, minX) {
       if (!state.bug || !Number.isFinite(x) || !Number.isFinite(y)) return false;
       // Clamp like a drag does: a home off-screen would pin the bug there.
       x = Math.min(Math.max(0, x), Math.max(0, window.innerWidth - BUG_PX));
       y = Math.min(Math.max(0, y), Math.max(0, window.innerHeight - BUG_PX));
-      hostHome = { x: x, y: y };
+      hostHome = { x: x, y: y, minX: Number.isFinite(minX) ? minX : 0 };
       moveBugTo(x, y);
       refreshReceiptPill();
       if (state.isExpanded) panelLayout.apply();

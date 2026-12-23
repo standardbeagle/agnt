@@ -390,6 +390,29 @@ describe('edge-aware bug', { timeout: 30_000 }, () => {
     expect(rt.ind.state.position).toEqual({ x: 20, y: 20 });
   });
 
+  it('never slides left of the minX the host page gave setHome', async () => {
+    rt = await loadIndicator({
+      before: (win) => {
+        // Content everywhere from x=400 on; nothing left of it, as under a lane.
+        win.document.addEventListener('DOMContentLoaded', () => {
+          const btn = win.document.createElement('button');
+          win.document.body.appendChild(btn);
+          win.document.elementFromPoint = (x) => (x >= 400 ? btn : null);
+        });
+      },
+    });
+    const { win, ind } = rt;
+    await wait(1200);
+    ind.setHome(416, 20);
+    win.dispatchEvent(new win.Event('resize'));
+    await wait(700);
+    expect(ind.state.position.x, 'premise: without minX it goes left').toBeLessThan(400);
+    ind.setHome(416, 20, 408);
+    win.dispatchEvent(new win.Event('resize'));
+    await wait(700);
+    expect(ind.state.position).toEqual({ x: 416, y: 20 });
+  });
+
   // The demo engine's lane covers the left of the viewport: setHome moves the
   // spot placement returns to, so the next pass does not pull the bug back.
   it('setHome moves the bug and its home, and leaves the saved position alone', async () => {
