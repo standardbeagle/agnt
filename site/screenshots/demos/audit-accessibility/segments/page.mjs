@@ -94,11 +94,11 @@ async function film(d) {
   await d.label('#doctor', 'no description', {tone: 'bad', only: true});
   await vo4;
   const vo5 = d.say('n5', {wait: false});
-  await d.label('section > .hint', 'too pale', {tone: 'warn', only: true});
-  await d.label('#policy', 'too pale', {tone: 'warn'});
-  await d.label('aside .hint', 'too pale', {tone: 'warn'});
+  await d.label('section > .hint', '', {tone: 'warn', only: true});
+  await d.label('#policy', '', {tone: 'warn'});
+  await d.label('aside .hint', '', {tone: 'warn'});
   await d.sleep(1300);
-  await d.label('#book', 'too pale', {tone: 'bad'});
+  await d.label('#book', 'too pale, in four places', {tone: 'bad'});
   await vo5;
 
   await d.clearLabels();
