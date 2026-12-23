@@ -15,7 +15,7 @@
     const link = (href, label) => h('a', {href, className: here === href ? 'on' : ''}, label);
     return h('header', {className: 'top'},
       h('div', {className: 'brand'}, h('span', {className: 'dot'}), 'Ledgerline'),
-      h('nav', null, link('/', 'Orders'), link('/cart', 'Cart')),
+      h('nav', null, link('/', 'Orders'), link('/cart', 'Supplies')),
       h('div', {className: 'who'}, me ? me.name : '…'));
   }
 
