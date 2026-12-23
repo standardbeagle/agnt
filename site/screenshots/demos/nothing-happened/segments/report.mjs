@@ -122,6 +122,8 @@ export default async function run(d) {
   });
 
   // --- 0s: context, on motion -------------------------------------------------------
+  // Zoomed in, the button would slide over the table's last row.
+  const showButton = await hideButton(d);
   const vo1 = d.say('n1', {wait: false});
   const push = d.push('#drawer', {scale: 1.25, ms: 3600});
   await d.moveTo(1500, 700, {ms: 1400});
@@ -144,6 +146,7 @@ export default async function run(d) {
   await d.unfocus({ms: 500});
 
   // Two words in agnt's panel.
+  await showButton();
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
   await d.sleep(350);
   await panelZoom(d, 1.6);
