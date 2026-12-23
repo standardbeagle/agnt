@@ -16,6 +16,12 @@ const discount = (formula) => eval(formula);
 
 document.getElementById('rows').innerHTML = orders
   .map(([cafe, beans, total]) => `<tr><td>${cafe}</td><td>${beans}</td><td>${total}</td></tr>`).join('');
+// One bean for every kilo, in the colour of its roast
+for (const row of document.getElementById('rows').rows) {
+  const [, roast, kilos] = row.cells[1].textContent.match(/^(\w+).* (\d+) kg$/);
+  row.cells[1].dataset.roast = roast;
+  row.cells[1].style.setProperty('--kilos', kilos);
+}
 // The latest delivery note from a customer
 fetch('/api/notes').then((r) => r.json()).then((notes) => {
   const note = notes[notes.length - 1];
