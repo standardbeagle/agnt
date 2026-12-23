@@ -3,19 +3,19 @@
 * { box-sizing: border-box; margin: 0; }
 body { position: relative; min-height: 100vh; overflow-x: hidden;
   background: radial-gradient(120% 90px at 30% 100%, var(--violet) 99%, transparent) no-repeat bottom / 100% 90px; }
-.kite { position: absolute; top: 0; left: 390px; width: 340px; height: 653px; overflow: visible; }
+.kite { position: absolute; top: 12px; left: 412px; width: 302px; height: 580px; overflow: visible; }
 .kite .line { fill: none; stroke: var(--ink); stroke-width: 2; }
 .kite .spar { fill: none; stroke: var(--ink); stroke-width: 3; }
 .kite .tail { fill: none; stroke: var(--ink); stroke-width: 3; }
-header { position: relative; padding: 20px 36px 0; font-weight: 800; font-size: 25px; font-stretch: 82%; letter-spacing: -0.02em; }
-main { position: relative; width: 390px; margin: 20px 0 0 36px; }
-h1 { font-size: 52px; line-height: 1; font-weight: 800; font-stretch: 78%; letter-spacing: -0.035em; margin-bottom: 12px; }
+header { position: relative; padding: 18px 32px 0; font-weight: 800; font-size: 25px; font-stretch: 82%; letter-spacing: -0.02em; }
+main { position: relative; width: 380px; margin: 14px 0 0 32px; }
+h1 { font-size: 50px; line-height: 1; font-weight: 800; font-stretch: 78%; letter-spacing: -0.035em; margin-bottom: 6px; }
 ul { list-style: none; padding: 0; }
-li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 2px solid var(--ink); }
+li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 7px 0 8px; border-bottom: 2px solid var(--ink); }
 li b { font-size: 19px; font-weight: 700; }
-li span { display: block; font-size: 16px; }
+li span { display: block; font-size: 16px; line-height: 1.25; }
 li em { font-style: normal; font-weight: 700; font-size: 19px; font-variant-numeric: tabular-nums; }
-.coupon { display: flex; margin: 16px 0 12px; }
+.coupon { display: flex; margin: 14px 0 12px; }
 .coupon input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 2px solid var(--ink); border-right: 0; border-radius: 4px 0 0 4px; background: #fff; color: var(--ink); font: inherit; }
 .coupon input::placeholder { color: #6a5490; }
 button { height: 46px; padding: 0 20px; border: 2px solid var(--ink); border-radius: 4px; background: var(--ink); color: #fff; font: 700 18px 'Bricolage Grotesque', sans-serif; cursor: pointer; }
@@ -26,6 +26,7 @@ button:hover { background: var(--violet); }
 #total { font-size: 40px; line-height: 1; font-weight: 800; font-stretch: 80%; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #place { width: 100%; height: 54px; background: #d3125f; border-color: #d3125f; font-size: 20px; }
 #place:hover { background: #b30c4e; }
-#status { width: fit-content; min-height: 34px; margin-top: 10px; font-weight: 700; }
+#place:disabled { background: none; border-color: var(--ink); color: var(--ink); cursor: default; }
+#status { width: fit-content; min-height: 32px; margin-top: 10px; font-weight: 700; }
 #status.bad, #status.ok { padding: 5px 12px; border-radius: 4px; background: #fff; }
 #status.bad { color: #b3061f; } #status.ok { color: #0b6238; }

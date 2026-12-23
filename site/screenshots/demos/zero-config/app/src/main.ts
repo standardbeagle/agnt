@@ -20,4 +20,5 @@ $('place').addEventListener('click', async () => {
   const body = await res.json();
   $('status').textContent = res.ok ? `Order placed, arrives ${body.eta}` : 'Something went wrong';
   $('status').className = res.ok ? 'ok' : 'bad';
+  if (res.ok) Object.assign($<HTMLButtonElement>('place'), { disabled: true, textContent: 'Thank you' });
 });
