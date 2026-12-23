@@ -17,7 +17,6 @@ svg { overflow: visible; }
 .tabs a.on { font-weight: 800; border-bottom: 4px solid var(--paint); }
 .search { margin-left: auto; width: 250px; height: 36px; border-radius: 2px; border: 0; background: #fff; color: var(--ink); padding: 0 12px; font: inherit; }
 .search::placeholder { color: var(--mute); }
-.draught { width: 26px; height: 58px; margin-top: 10px; }
 
 .shell { display: grid; grid-template-columns: 196px 1fr; min-height: calc(100vh - 84px); }
 
