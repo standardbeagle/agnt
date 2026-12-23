@@ -52,7 +52,7 @@ main { padding: 26px 28px 20px; }
 /* A cord from the late route's card to the alert that explains it. */
 .cord { position: absolute; z-index: 1; left: 75%; width: calc(81.25% + 78px); top: -61px; height: 72px; pointer-events: none; }
 .cord::before, .cord::after { content: ""; position: absolute; box-sizing: border-box; border: 0 solid #ff4f45; }
-.cord::before { left: 0; top: 16px; right: 50%; bottom: 6px; border-width: 5px 0 0 5px; border-top-left-radius: 12px; }
+.cord::before { left: 0; top: 16px; right: calc(50% - 2px); bottom: 6px; border-width: 5px 0 0 5px; border-top-left-radius: 12px; }
 .cord::after { left: 50%; right: 0; top: -14px; height: 35px; border-width: 0 5px 5px 0; border-bottom-right-radius: 12px; }
 .cord i { position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #ff4f45; border: 3px solid #fff; }
 .cord i:first-child { left: -6px; bottom: -4px; } .cord i:last-child { right: -6px; top: -22px; }
