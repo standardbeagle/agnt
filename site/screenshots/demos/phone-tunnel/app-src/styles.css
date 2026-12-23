@@ -17,7 +17,7 @@ body{margin:0;min-height:100vh;font:17px/1.4 "Albert Sans",sans-serif;background
 .line{fill:none;stroke:#7fb4cc;stroke-width:15;stroke-linejoin:round}
 .land{fill:var(--land);stroke:var(--ink);stroke-width:1.8}
 .line{stroke:#d9eff8}
-.sound{font:italic 500 12px "Albert Sans",sans-serif;fill:#4f6775}
+.sound{font:italic 400 11.5px "Albert Sans",sans-serif;fill:#6b8291}
 .names{font:700 21px "Albert Sans",sans-serif;fill:var(--ink)}.names .s{font-size:15px}
 .waters{font:italic 500 19px "Albert Sans",sans-serif;fill:#1f5d7c}
 .rose{fill:var(--mag);text-anchor:middle;font:600 11px "Albert Sans",sans-serif}
@@ -46,6 +46,9 @@ h1{margin:0;font-size:43px;line-height:1.05;font-weight:800;letter-spacing:-.025
 #summary{position:absolute;right:28px;bottom:26px;width:262px;padding:18px 20px 20px;background:#fff;border:2px solid var(--ink);outline:1px solid var(--ink);outline-offset:3px;pointer-events:auto}
 #summary h2{margin:0 0 4px;font-size:21px;font-weight:800}
 #summary .total{margin:2px 0 12px;font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
+#summary .ref{margin:2px 0 12px;font-size:38px;font-weight:800;letter-spacing:-.02em;line-height:1.2;color:var(--mag)}
+#summary button{padding:13px 6px}
+#pass{margin-top:12px}
 button{width:100%;padding:13px 20px;border:0;border-radius:3px;background:var(--ink);color:#fff;font:700 18px "Albert Sans",sans-serif;cursor:pointer}
 button:hover{background:#000}button:focus-visible{outline:3px solid var(--mag);outline-offset:3px}
 
