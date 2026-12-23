@@ -360,7 +360,13 @@ export class BrowserDriver {
   // ring, which is wrong when the film is about focus rings.
   async label(target, text, {tone = 'bad', frame, only = false, side = 'top', spot = false, outline = true} = {}) {
     await this.stage();
-    const r = uncamera(await this.box(target, {frame}), this.cam);
+    const b = await this.box(target, {frame}), pane = this.pane();
+    // Big elements may run past the pane; one narrower than half of it that is
+    // cut at a side shows half a word, so the take's log says which.
+    if (b.width < pane.width / 2 && (b.x < pane.x - 2 || b.x + b.width > pane.x + pane.width + 2)) {
+      console.log(`  warn: "${text}" labels ${typeof target === 'string' ? target : 'a box'}, which is cut at the side of the picture`);
+    }
+    const r = uncamera(b, this.cam);
     const shown = await this.page.evaluate(([rr, t, tn, o, sd, sp, ol]) => window.__agntStage.label(rr, t, tn, o, sd, sp, ol), [r, text, tone, only, side, spot, outline]);
     // A tag cut by the frame edge means its element is out of view: the film
     // would point at something nobody can see.

@@ -198,6 +198,7 @@ export default async function run(d) {
     await reload(d);
     const tR = Date.now();
     await cf.waitForFunction(() => /RECONNECTING/.test(document.querySelector('#live').textContent), undefined, {timeout: 8000});
+    await d.frame(['#live', '.charts'], {pad: 30, ms: 500}); // the badge has grown past the last framing
     await d.label('#live', 'RECONNECTING · tells the truth', {tone: 'good'});
     await show({t: 'note', s: 'same chaos · watching the page'});
     // Failures from before the reload can still close a 2s swallow window:
