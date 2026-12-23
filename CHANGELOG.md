@@ -19,6 +19,11 @@
 - **Typing a number in Inspect keeps every digit.** The first digit moved the
   row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
   put while you type or drag, and moves once you leave the field.
+- **agnt's status capsule stays with its button** when the window is resized or
+  the page moves the button. It used to stay where it was first drawn.
+- **A failure your page already reported no longer returns as a new card.** When
+  a page starts reporting an injected failure, the card resolves in place. The
+  next alert could show the same report again as a second card.
 - **Hi-fi boards look finished.** The dotted and dashed outlines around
   component copies and links now show in the wireframe only. They used to stay
   on top of a Hi-fi design, and around copies in Play too. An image
