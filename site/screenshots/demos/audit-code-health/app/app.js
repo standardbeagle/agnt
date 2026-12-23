@@ -2,7 +2,7 @@
 const TONE = {'Checked in': ['#1b6b3c', '#ffffff'], 'Booked': ['#e4e8f4', '#1b2a5e'], 'Lab results': ['#ffd23f', '#3d2c00']};
 async function load() {
   const {total, rows} = await (await fetch('/api/patients')).json();
-  document.getElementById('count').textContent = total + ' today';
+  document.getElementById('count').textContent = total + ' this week';
   document.getElementById('patients').innerHTML = rows.map((p) => {
     const [bg, fg] = TONE[p.state];
     return `<li${p.open ? ' class="on"' : ''}><time style="color: #33416f; font-weight: 700">${p.time}</time>` +

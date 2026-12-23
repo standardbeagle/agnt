@@ -14,6 +14,7 @@ button{font-family:inherit}
 .week{list-style:none;display:flex;flex:1;align-self:flex-end;height:66px;margin:0 -2px 36px;padding:0;background:#7a3212;color:#fff}
 .week li{flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center;background:rgba(255,255,255,calc(.2 - var(--i)*.026))}
 .week li b{font-size:16px;font-weight:500}.week li span{font-size:22px;font-weight:800}
+.week .today{align-self:flex-start;height:80px;background:var(--lab);color:var(--ink);border-radius:0 0 12px 12px}.week .today b{font-weight:700}
 .week li:nth-child(1){--i:1}
 .week li:nth-child(2){--i:2}
 .week li:nth-child(3){--i:3}
@@ -24,6 +25,7 @@ button{font-family:inherit}
 main{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:36px;padding:0 32px 24px;align-items:start}
 #list{overflow:hidden}#list h2{padding:14px 18px 10px}#list em{font-style:normal;font-weight:500;font-size:17px}
 #patients{list-style:none;margin:0;padding:0}
+form .note{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:16px}
 #help{border-radius:4px;padding:9px 20px;font-weight:700}
 header{position:relative}header>span{color:var(--muted)}header b{letter-spacing:-.03em}.week{line-height:1.15}
 .panel{border-top:5px solid var(--ink)}#list{background:#fff}form.panel{background:#fff;height:457px;padding:14px 18px 0}form p{margin:0 0 16px}
