@@ -198,7 +198,7 @@ export default async function run(d) {
   const nErr = after.filter((e) => e.type === 'error').length;
   if (nReq || nMut || nErr) throw new Error(`the voice says nothing followed the click; ${nReq} requests, ${nMut} mutations, ${nErr} errors`);
   await show({t: 'call', s: 'proxylog  since the click'}, {t: 'out', s: '0 requests, changes or errors'});
-  await d.focus('.d-foot', {scale: 1.6, ms: 600});
+  await d.frame(['.d-code', '.d-foot'], {scale: 1.45, ms: 600});
   await vo3;
 
   const vo4 = d.say('n4', {wait: false});
@@ -242,7 +242,7 @@ export default async function run(d) {
   await d.clearLabels();
   edit('index.html', TOASTS_DIV, '');
   edit('index.html', '<script src="app.js"></script>', '<div id="toasts" class="toasts" aria-live="polite"></div>\n<script src="app.js"></script>');
-  edit('styles.css', '  right: 12px;\n  bottom: 10px;', '  left: 50%;\n  bottom: 10px;\n  transform: translateX(-50%);');
+  edit('styles.css', '  right: 12px;\n  bottom: 10px;', '  left: 50%;\n  bottom: 64px;\n  transform: translateX(-50%);');
   edit('styles.css', '  z-index: 20;\n}', '  z-index: 20;\n  pointer-events: none;\n}');
   edit('styles.css', '.toast { background', '.toast { pointer-events: auto; background');
   await show({t: 'note', s: ''}, {t: 'call', s: 'Edit index.html'}, {t: 'ok', s: '+ #toasts out of the drawer'},
@@ -277,7 +277,7 @@ export default async function run(d) {
   await show({t: 'call', s: 'proxylog  error'}, {t: 'err', s: "TypeError: reading 'value'"}, {t: 'out', s: `at app.js:${badLine} · 0 requests`},
     {t: 'out', s: '#driver-select: 0 options'});
   await d.focus('.field', {scale: 1.25, ms: 600, wait: false});
-  await d.label('#driver-select', 'driver list: empty', {tone: 'bad'});
+  await d.label('#driver-select', 'driver list: empty', {tone: 'bad', side: 'top'});
   d.beat('crash');
   await vo8;
 

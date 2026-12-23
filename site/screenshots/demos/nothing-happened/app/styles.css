@@ -56,7 +56,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
     linear-gradient(90deg, #0000 165px, #a87a43 165px 166px, #dcb886 166px 226px, #a87a43 226px 227px, #0000 227px) 0 0 / 100% 74px no-repeat,
     repeating-linear-gradient(90deg, #0000 0 7px, #b0834a2e 7px 8px),
     #cda069;
-  box-shadow: inset 5px 0 0 #b58750;
+  box-shadow: inset 5px 0 0 #b58750, 0 5px 0 #b58750;
+  max-height: 600px; /* a parcel, not a pillar, on a tall screen */
   transform: translateX(100%);
   transition: transform 260ms ease-out;
 }

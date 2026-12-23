@@ -226,7 +226,7 @@ export default async function run(d) {
   await show({t: 'err', s: `${d0.issues} layout issues`},
     out(`${tail(d0.trapEl) || '#drawer'} trapped by ${tail(d0.trapBy)}`),
     out(`  (${d0.trapProp || 'transform'})`),
-    out(`${d0.covered} pins covered by`), out(`  ${d0.coverBy}`),
+    out(`${d0.covered} pins covered by ${d0.coverBy}`),
     ...(d0.zindex ? [out(`${d0.zindex} z-index values ignored`)] : []));
   await d.beat('diagnosed');
   await vo3;
@@ -311,9 +311,9 @@ export default async function run(d) {
   await d.lane(LANE, {ms: 600});
   await clearIndicator(d, LANE);
   await fresh(call(`write tests/console.e2e.mjs`),
-    out("test('drawer opens at"), out("      the window edge')"),
+    out("test('drawer opens at the window edge')"),
     out('  right edge = window width'),
-    out("test('every map pin takes"), out("      a click')"),
+    out("test('every map pin takes a click')"),
     out('  9 × click({trial: true})'));
   await vo8;
 

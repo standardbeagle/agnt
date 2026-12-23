@@ -85,7 +85,7 @@ export default async function run(d) {
     if (!c500) throw new Error('no http 500 card after the real fault: ' + JSON.stringify(await cards(d)));
     await d.sleep(2600);
     await d.lane(LANE, {ms: 750});
-    await fresh({t: 'user', s: 'why does cash flow say $0.00?'}, call('get_incidents {}'));
+    await fresh({t: 'user', s: 'why does cash flow say $0.00?'}, call('get_incidents'));
     let inc = [];
     await waitFor(async () => { inc = inc.concat(await incidentsRead(sess.code)); return inc.find((x) => x.source === 'http_5xx'); }, 6000, 400);
     const h5 = inc.find((x) => x.source === 'http_5xx');
@@ -98,8 +98,8 @@ export default async function run(d) {
 
     // ── BEAT 2: reproduce with chaos → swallowed → fix → verified ──
     const vo3 = d.say('n3', {wait: false});
-    await show({t: 'note', s: ''}, call('proxy {action:"chaos", chaos_operation:'), {t: 'out', s: '  "add_rule", type:"http_error",'},
-      {t: 'out', s: '  url_pattern:"/api/cashflow", error_codes:[500]}'});
+    await show({t: 'note', s: ''}, call('proxy chaos  add_rule'), {t: 'out', s: 'http_error 500'},
+      {t: 'out', s: 'on /api/cashflow'});
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-cashflow', type: 'http_error', enabled: true, url_pattern: '/api/cashflow',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
     await chaos('ENABLE');
@@ -110,7 +110,7 @@ export default async function run(d) {
     let sw = [];
     await waitFor(async () => { sw = sw.concat((await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error')); return sw.length; }, 6000, 400);
     if (!sw.length) throw new Error('no chaos_swallowed_error in the inbox');
-    await show(call('get_incidents {}'), {t: 'err', s: 'chaos_swallowed_error'},
+    await show(call('get_incidents'), {t: 'err', s: 'chaos_swallowed_error'},
       {t: 'note', s: '  ' + sw[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').slice(0, 90)});
     await d.score('Swallowed errors  {n}', sw.length, {tone: 'bad'});
     await vo3;
@@ -136,7 +136,7 @@ export default async function run(d) {
     const vo4b = d.say('n4b', {wait: false});
     const again = (await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error').length;
     if (again) throw new Error(`narration says the page stopped swallowing; ${again} new swallowed`);
-    await show(call('get_incidents {}'), {t: 'ok', s: 'no new swallowed errors'});
+    await show(call('get_incidents'), {t: 'ok', s: 'no new swallowed errors'});
     await d.score('Swallowed errors  {n}', 0, {tone: 'good'});
     await vo4b;
 
@@ -145,15 +145,15 @@ export default async function run(d) {
     await d.clearLabels();
     await chaos('CLEAR');
     await fault(1);
-    await show({t: 'note', s: ''}, call('proxy {action:"chaos", chaos_operation:"clear"}'),
-      {t: 'note', s: 'backend: next /api/cashflow → real 500'}, call('proxy exec  location.reload()'));
+    await show({t: 'note', s: ''}, call('proxy chaos  clear'),
+      {t: 'note', s: 'backend: next /api/cashflow → real 500'}, call('reload the page'));
     await reload(d, () => /\$27,532/.test((document.querySelector('#cf-net') || {}).textContent || ''));
     await d.label('#cf-net', '500, then the retry: 200', {tone: 'good'});
     // A success on the load that failed proves only that the fault went away:
     // agnt says "succeeded on retry" and waits for a success on a new load.
     const retried = await waitFor(async () => (await cards(d)).find((c) => c.fp === c500.fp && (c.kind === 'retried' || c.fixed)), 25000);
     if (!retried || retried.fixed) throw new Error('the retry alone should leave the 500 card unverified: ' + JSON.stringify(retried));
-    await show({t: 'note', s: 'agnt: succeeded on retry · no change observed'}, call('proxy exec  location.reload()'));
+    await show({t: 'note', s: 'agnt: succeeded on retry · no change observed'}, call('reload the page'));
     await d.clearLabels();
     await reload(d, () => /\$27,532/.test((document.querySelector('#cf-net') || {}).textContent || ''));
     await d.label('#cf-net', 'fresh load: 200', {tone: 'good'});
@@ -169,7 +169,7 @@ export default async function run(d) {
     // ── BEAT 4: design audit, then the tide restyle ──
     await clearCards(d);            // the incident receipts have had their moment
     const vo6 = d.say('n6', {wait: false});
-    await fresh(call('proxy {action:"exec", code:'), {t: 'out', s: '  "__devtool.audit.auditDesign()"}'});
+    await fresh(call('proxy exec  auditDesign()'));
     const A0 = await audit(d);
     // The scoring curve is the product's to tune: the narration names no grade,
     // only that the audit finds problems here and that the grade climbs.
@@ -241,7 +241,7 @@ export default async function run(d) {
     const att = (pm.attachments || []).find((a) => a.type === 'sketch');
     if (!att) throw new Error('panel message carries no sketch: ' + JSON.stringify(pm).slice(0, 300));
     await show({t: 'user', s: pm.message.split('\n')[0]}, {t: 'out', s: '  + ' + String(att.summary || 'sketch').toLowerCase().slice(0, 60)});
-    await show(call('proxy exec  __devtool.sketch.toJSON()'));
+    await show(call('proxy exec  sketch.toJSON()'));
     const shapes = await execJSON(d, `(function(){return window.__devtool.sketch.toJSON().elements.filter(function(e){return e.type==='ellipse'}).map(function(e){var x=Math.min(e.x,e.x+e.width),y=Math.min(e.y,e.y+e.height),w=Math.abs(e.width),h=Math.abs(e.height);var el=document.elementFromPoint(x+w/2-scrollX,y+h/2-scrollY);var c=el&&el.closest('[id]');return {x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h),hit:c?'#'+c.id:''}})})()`).catch(() => null);
     const ellipses = shapes || [];
     if (ellipses.length !== 3) throw new Error('narration says three circles; sketch has ' + ellipses.length + ' ellipses');

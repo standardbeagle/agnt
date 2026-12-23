@@ -109,7 +109,7 @@ export default async function run(d) {
     await d.sleep(2600);
     await d.lane(LANE, {ms: 750});
     await fresh({t: 'user', s: 'the Incidents drawer is broken'},
-      call('proxy {action:"exec", code:'), {t: 'out', s: '  "__devtool.diagnoseLayoutIssues()"}'});
+      call('diagnose the layout'));
     const L0 = await diagnose(d);
     if (!(L0.count > 0)) throw new Error('layout diagnostics found nothing on the meh page');
     const G0 = groups(L0.findings);
@@ -164,8 +164,8 @@ export default async function run(d) {
 
     // ── BEAT 2: chaos, swallowed error, verified ──
     const vo5 = d.say('n5', {wait: false});
-    await fresh(call('proxy {action:"chaos", chaos_operation:'), {t: 'out', s: '  "add_rule", type:"http_error",'},
-      {t: 'out', s: '  url_pattern:"/api/telemetry", error_codes:[500]}'});
+    await fresh(call('proxy chaos  add_rule'), {t: 'out', s: 'http_error 500'},
+      {t: 'out', s: 'on /api/telemetry'});
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
     await chaos('ENABLE');
@@ -185,7 +185,7 @@ export default async function run(d) {
     }, 6000, 500);
     if (!got.length) throw new Error('no chaos_swallowed_error in the inbox');
     await d.clearLabels();
-    await show(call('get_incidents {}'), {t: 'err', s: 'chaos_swallowed_error'},
+    await show(call('get_incidents'), {t: 'err', s: 'chaos_swallowed_error'},
       {t: 'note', s: '  ' + got[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').slice(0, 96)});
     await d.score('Swallowed errors  {n}', got.length, {tone: 'bad'});
     await vo6;
@@ -212,7 +212,7 @@ export default async function run(d) {
     const vo7b = d.say('n7b', {wait: false});
     const again = (await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error').length;
     if (again) throw new Error(`narration says the page stopped swallowing; ${again} new swallowed error(s)`);
-    await show(call('get_incidents {}'), {t: 'ok', s: 'no new swallowed errors'});
+    await show(call('get_incidents'), {t: 'ok', s: 'no new swallowed errors'});
     await d.score('Swallowed errors  {n}', 0, {tone: 'good'});
     await vo7b;
     await chaos('CLEAR');
@@ -268,7 +268,7 @@ export default async function run(d) {
     await d.sleep(500);
     const vo11 = d.say('n11', {wait: false});
     await d.lane(LANE, {ms: 700});
-    await fresh(call('proxy {action:"exec", code:'), {t: 'out', s: '  "__devtool.audit.auditDesign()"}'});
+    await fresh(call('proxy exec  auditDesign()'));
     const A0 = await designAudit(d);
     if (A0.grade !== 'C') throw new Error(`narration says the design audit grades the look a C; got ${A0.grade} ${A0.score}`);
     await show({t: 'err', s: `grade ${A0.grade} · ${A0.score}/100 · ${A0.n} findings`},
