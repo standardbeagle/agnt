@@ -24,6 +24,7 @@
   when you dismiss the bar.
 - **agnt's button finds clear space when the page is shifted or scaled.** Beside a
   side panel it checked the wrong part of the page and could settle on text.
+  It also no longer rests with its edge over a heading or a control.
 - **agnt's status capsule stays with its button** when the window is resized or
   the page moves the button. It used to stay where it was first drawn.
 - **A failure your page already reported no longer returns as a new card.** When

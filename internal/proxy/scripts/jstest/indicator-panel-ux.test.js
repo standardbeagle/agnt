@@ -350,7 +350,7 @@ describe('edge-aware bug', { timeout: 30_000 }, () => {
     await wait(400);
     // The bug's centre, 440,728 on screen, is 80,1456 in the page.
     expect(asked).toContainEqual([80, 1456]);
-    // 20 + 16k until its lowest sample, 8px above its foot, is at 700 or less.
+    // 20 + 16k until its foot, 768 - y, is at 700 or less.
     expect(ind.state.position).toEqual({ x: 420, y: 68 });
   });
 
@@ -369,10 +369,10 @@ describe('edge-aware bug', { timeout: 30_000 }, () => {
     const { win, ind } = rt;
     expect(ind.state.position).toEqual({ x: 20, y: 20 });
     await wait(1200);
-    // Bottom 20 + 16k until the bug's lowest sample point (top + 44) is
-    // at or above y=600: 768 - y - 52 + 44 <= 600 → y >= 160 → 164.
-    expect(ind.state.position).toEqual({ x: 20, y: 164 });
-    expect(ind.state.bug.style.bottom).toBe('164px');
+    // Bottom 20 + 16k until its rim is clear of the footer at y=600, not only
+    // its middle: 768 - y <= 600 → y >= 168 → 180.
+    expect(ind.state.position).toEqual({ x: 20, y: 180 });
+    expect(ind.state.bug.style.bottom).toBe('180px');
     expect(ind.state.bug.getAttribute('data-placed')).toBe('moved');
     ind.hide();
     expect(JSON.parse(win.localStorage.getItem('__devtool_prefs')).position).toEqual({ x: 20, y: 20 });

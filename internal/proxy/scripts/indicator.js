@@ -5294,12 +5294,13 @@
   // True when page content is under the bug's rect r, in page viewport
   // coordinates.
   function bugCoversContent(doc, r) {
-    var ix = (r.right - r.left) / 5, iy = (r.bottom - r.top) / 5;
-    var pts = [
-      [(r.left + r.right) / 2, (r.top + r.bottom) / 2],
-      [r.left + ix, r.top + iy], [r.right - ix, r.top + iy],
-      [r.left + ix, r.bottom - iy], [r.right - ix, r.bottom - iy]
-    ];
+    // Sampled out to the bug's edges, so text that only its rim touches counts.
+    var w = r.right - r.left, h = r.bottom - r.top;
+    var at = [0.5, 0.2, 0.8, 0.02, 0.98]; // the middle first: the likeliest hit
+    var pts = [];
+    for (var ay = 0; ay < at.length; ay++) {
+      for (var ax = 0; ax < at.length; ax++) pts.push([r.left + w * at[ax], r.top + h * at[ay]]);
+    }
     var seen = [];
     for (var i = 0; i < pts.length; i++) {
       var el = null;
