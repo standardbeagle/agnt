@@ -149,10 +149,14 @@ export class BrowserDriver {
   }
   // A move started with {wait: false} is still running while the script goes
   // on. Measuring an element mid-move against where the camera will end gives
-  // a wrong place, so whatever measures waits for the move first.
-  async _camSettled() {
+  // a wrong place. So a quick move is waited out, and in a slow drift (a push)
+  // the element is measured against where the camera is right now.
+  async _measured(target, opts) {
     const left = (this._camEnd || 0) - Date.now();
-    if (left > 0) await this.page.waitForTimeout(left + 34); // and two frames
+    if (left > 0 && left <= 1000) await this.page.waitForTimeout(left + 34); // and two frames
+    const b = await this.box(target, opts);
+    const cam = left > 1000 ? await this.page.evaluate(() => window.__agntStage.liveCam()) : this.cam;
+    return {b, cam};
   }
 
   // --- narration ------------------------------------------------------------
@@ -315,11 +319,9 @@ export class BrowserDriver {
   // soft. The target is measured un-zoomed, so focus→focus pans directly.
   async focus(target, {scale, pad = 56, ms = 900, frame, wait = true} = {}) {
     await this.stage();
-    await this._camSettled();
-    const raw = await this.box(target, {frame});
-    const rect = frame === 'chrome' ? raw : uncamera(raw, this.cam);
-    const cam = this._camFor(rect, {scale, pad});
-    await this._applyCam(cam, ms);
+    const {b: raw, cam} = await this._measured(target, {frame});
+    const rect = frame === 'chrome' ? raw : uncamera(raw, cam);
+    await this._applyCam(this._camFor(rect, {scale, pad}), ms);
     if (wait) await this.page.waitForTimeout(ms);
   }
 
@@ -330,16 +332,15 @@ export class BrowserDriver {
   // are checked to be inside the app pane instead.
   async frame(targets, {pad = 48, scale, ms = 900, max = 2.2, wait = true} = {}) {
     await this.stage();
-    await this._camSettled();
     const rects = [];
     for (const t of [].concat(targets)) {
       const spec = t && typeof t === 'object' && 'target' in t ? t : {target: t};
-      const b = await this.box(spec.target, {frame: spec.frame});
+      const {b, cam} = await this._measured(spec.target, {frame: spec.frame});
       if (spec.frame === 'chrome') {
         if (!rectInside(b, this.pane(), 0)) console.warn(`  d.frame: chrome target ${spec.target} sits outside the app pane`);
         continue;
       }
-      rects.push(uncamera(b, this.cam));
+      rects.push(uncamera(b, cam));
     }
     const u = unionRect(rects);
     if (!u) return;
@@ -370,14 +371,13 @@ export class BrowserDriver {
   // ring, which is wrong when the film is about focus rings.
   async label(target, text, {tone = 'bad', frame, only = false, side = 'top', spot = false, outline = true} = {}) {
     await this.stage();
-    await this._camSettled();
-    const b = await this.box(target, {frame}), pane = this.pane();
+    const {b, cam} = await this._measured(target, {frame}), pane = this.pane();
     // Big elements may run past the pane; one narrower than half of it that is
     // cut at a side shows half a word, so the take's log says which.
     if (b.width < pane.width / 2 && (b.x < pane.x - 2 || b.x + b.width > pane.x + pane.width + 2)) {
       console.log(`  warn: "${text}" labels ${typeof target === 'string' ? target : 'a box'}, which is cut at the side of the picture`);
     }
-    const r = uncamera(b, this.cam);
+    const r = uncamera(b, cam);
     const shown = await this.page.evaluate(([rr, t, tn, o, sd, sp, ol]) => window.__agntStage.label(rr, t, tn, o, sd, sp, ol), [r, text, tone, only, side, spot, outline]);
     // A tag cut by the frame edge means its element is out of view: the film
     // would point at something nobody can see.

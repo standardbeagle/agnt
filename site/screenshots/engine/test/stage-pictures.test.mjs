@@ -177,6 +177,12 @@ test('d.label lands on its element on a scrolled raw page, with and without a ca
   await d.label('#t', 'mid-move', {tone: 'bad', only: true});
   await pg.waitForTimeout(400);
   near(await labelBox(), await elBox(), 'labelled during a camera move');
+  // A slow drift is not waited out: the label opens at once and rides along.
+  await d.push('#t', {scale: 1.8, ms: 4000});
+  const t0 = Date.now();
+  await d.label('#t', 'mid-drift', {tone: 'bad', only: true});
+  assert.ok(Date.now() - t0 < 2000, 'a label in a slow drift does not wait for its end');
+  near(await labelBox(), await elBox(), 'labelled during a slow drift');
   await ctx.close();
 });
 

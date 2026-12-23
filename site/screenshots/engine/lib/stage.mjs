@@ -350,7 +350,7 @@ export function installStage({z, look}) {
       // top-level page that scrolls, or under a camera move (r is in
       // un-cameraed viewport px), that origin is elsewhere. On screen a layer
       // px sits at origin + s*z*px, and r maps back to the screen as r*s + t.
-      const cam = this.cam || {s: 1, tx: 0, ty: 0};
+      const cam = this.liveCam();
       const L = layer.getBoundingClientRect();
       const lx = (vx) => (vx * cam.s + cam.tx - L.left) / (cam.s * z), ly = (vy) => (vy * cam.s + cam.ty - L.top) / (cam.s * z);
       box.style.cssText = `position:absolute;left:${lx(r.x - 4)}px;top:${ly(r.y - 4)}px;width:${(r.width + 8) / z}px;` +
@@ -986,6 +986,14 @@ export function installStage({z, look}) {
       h.dataset.leaving = '1';
       h.style.opacity = '0';
       setTimeout(() => { if (h.dataset.leaving) h.remove(); }, 320);
+    },
+    // Where the camera is on screen now: `cam` once it has stopped, on the way
+    // there while it moves.
+    liveCam() {
+      const t = getComputedStyle(document.body).transform;
+      if (!t || t === 'none') return {s: 1, tx: 0, ty: 0};
+      const m = new DOMMatrixReadOnly(t);
+      return {s: m.a, tx: m.e * z, ty: m.f * z};
     },
     camera(s, tx, ty, ms, easing) {
       const still = !this.cam || (this.cam.s === 1 && this.cam.tx === 0 && this.cam.ty === 0);
