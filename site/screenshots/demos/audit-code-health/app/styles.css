@@ -18,7 +18,9 @@ button{font-family:inherit}
 .week li:nth-child(7){--i:7}
 main{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:36px;padding:0 32px 24px;align-items:start}
 #list{overflow:hidden}#list h2{padding:14px 18px 10px}#list em{font-style:normal;font-weight:500;font-size:17px}
-#patients{list-style:none;margin:0;padding:0;height:382px;overflow:auto}
+#patients{list-style:none;margin:0;padding:0;height:392px;overflow:auto}
+form{height:457px}form p{margin:0 0 16px}
+#patients .on{background:#dcf0cb;box-shadow:inset 7px 0 #1b2a5e}
 #help{border-radius:4px;padding:9px 20px;font-weight:700}
 #patients li{display:grid !important}
 #patients li{grid-template-columns:54px 1fr auto !important}

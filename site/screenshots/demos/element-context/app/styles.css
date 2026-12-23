@@ -1,6 +1,6 @@
 @font-face { font-family: "Saira"; src: url(fonts/saira.woff2) format("woff2"); font-weight: 100 900; font-stretch: 50% 125%; font-display: block; }
 * { box-sizing: border-box; }
-body { margin: 0; font: 16px/1.4 "Saira", sans-serif; color: #3d0a1f; background: #f9afc0; }
+body { margin: 0; font: 16px/1.4 "Saira", sans-serif; color: #3d0a1f; background: #fbd6dd; }
 button, input, select { font-family: inherit; }
 :focus-visible { outline: 3px solid #5e0f2e; outline-offset: 2px; }
 
@@ -10,19 +10,24 @@ button, input, select { font-family: inherit; }
 .crumb { color: #ffd3dd; }
 .who { margin-left: auto; font-weight: 600; }
 
-.page { display: grid; grid-template-columns: 180px minmax(0, 720px); gap: 28px 48px; padding: 28px 32px 62vh; }
+.page { display: grid; grid-template-columns: 180px minmax(0, 720px) 212px; gap: 28px 48px; padding: 28px 32px 62vh; }
 .page > .panel { grid-column: 2; }
 .side { grid-row: 1 / span 3; align-self: start; display: flex; flex-direction: column; gap: 2px; margin-left: -12px; }
 .side a { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 3px; color: #3d0a1f; font-size: 18px; font-weight: 500; text-decoration: none; }
-.side a:hover { background: #ffc9d5; }
+.side a:hover { background: #fff; }
 .side a.on { background: #5e0f2e; color: #fff; font-weight: 700; }
 .side i { font-style: normal; }
 
-/* The reels stand right of the forms: as much tape as the workspace keeps. */
-.reels { position: absolute; z-index: -1; top: 60px; right: 0; width: 300px; height: 1500px; }
-.rim { font: 600 20px "Saira", sans-serif; fill: #8a5566; }
-.rim .set { font-weight: 800; fill: #5e0f2e; }
-@media (max-width: 1240px) { .reels { display: none; } }
+/* The reel beside the form holds as much tape as the workspace keeps. */
+.kept { grid-column: 3; grid-row: 1; padding-top: 28px; }
+.kept svg { display: block; width: 212px; }
+.kept p { margin: 18px 0 0; font-size: 17px; }
+.kept b { display: block; font-size: 44px; line-height: 1; font-weight: 800; font-stretch: 75%; letter-spacing: -0.01em; }
+.kept ol { display: flex; justify-content: space-between; margin: 20px 0 0; padding: 12px 0 0; list-style: none; border-top: 5px solid #4a2418; }
+.kept li { position: relative; font-weight: 500; }
+.kept li.set { font-weight: 800; }
+.kept li.set::before { content: ""; position: absolute; left: 50%; top: -23px; width: 16px; height: 16px; margin-left: -8px; border: 4px solid #fff; border-radius: 50%; background: #e23a1e; box-sizing: border-box; outline: 2px solid #5e0f2e; }
+@media (max-width: 1240px) { .kept { display: none; } }
 
 /* The panel rises in when the page opens. */
 .panel { background: #fff; border-top: 8px solid #e23a1e; padding: 20px 28px 24px; animation: rise 0.3s ease-out both; }
@@ -33,8 +38,8 @@ button, input, select { font-family: inherit; }
 .panel h1, .panel h2 { margin: 0; font-weight: 800; font-stretch: 75%; line-height: 1; letter-spacing: -0.01em; }
 .panel h1 { font-size: 56px; }
 .panel h2 { font-size: 36px; }
-.lede { font-size: 17px; margin: 6px 0 18px; }
-.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; }
+.lede { font-size: 17px; margin: 6px 0 24px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field label { font-weight: 700; font-size: 16px; height: 24px; display: flex; align-items: center; gap: 8px; }
 .field input, .field select { height: 42px; border: 2px solid #5e0f2e; border-radius: 3px; padding: 0 10px; font-size: 17px; font-weight: 500; color: inherit; background: #fff; }
@@ -46,7 +51,7 @@ button, input, select { font-family: inherit; }
 .tip b { display: block; margin-bottom: 2px; color: #f9afc0; }
 .tip p { margin: 0; }
 
-.actions { display: flex; justify-content: flex-end; gap: 10px; margin: 30px 0 14px; }
+.actions { display: flex; justify-content: flex-end; gap: 10px; margin: 36px 0 14px; }
 .actions button { height: 44px; padding: 0 20px; border-radius: 3px; font-size: 17px; font-weight: 700; cursor: pointer; }
 .ghost { background: #fff; border: 2px solid #5e0f2e; color: #5e0f2e; }
 .primary { background: #5e0f2e; border: 2px solid #5e0f2e; color: #fff; }

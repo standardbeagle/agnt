@@ -91,6 +91,13 @@
                 "text": "Halden to Skara, 35 min"
               },
               {
+                "id": "fare",
+                "kind": "stencil",
+                "style": {},
+                "stencil": "paragraph",
+                "text": "Ferry Sula, £14 a seat"
+              },
+              {
                 "id": "choose",
                 "kind": "stencil",
                 "style": {},
@@ -133,6 +140,13 @@
             "style": {},
             "stencil": "heading",
             "text": "Choose your seats"
+          },
+          {
+            "id": "trip",
+            "kind": "stencil",
+            "style": {},
+            "stencil": "paragraph",
+            "text": "The 09:40 to Skara on the ferry Sula. Two seats, £28."
           },
           {
             "id": "map",

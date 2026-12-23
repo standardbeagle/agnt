@@ -5,7 +5,7 @@ async function load() {
   document.getElementById('count').textContent = total + ' today';
   document.getElementById('patients').innerHTML = rows.map((p) => {
     const [bg, fg] = TONE[p.state];
-    return `<li><time style="color: #33416f; font-weight: 700">${p.time}</time>` +
+    return `<li${p.open ? ' class="on"' : ''}><time style="color: #33416f; font-weight: 700">${p.time}</time>` +
       `<div><b style="color: #1b2a5e">${p.pet} ${p.owner}</b><br><small style="color: #33416f">${p.kind}</small></div>` +
       `<i style="background: ${bg}; color: ${fg}">${p.state}</i></li>`;
   }).join('');

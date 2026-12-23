@@ -7,7 +7,7 @@ async function load() {
   const {total, rows} = await (await fetch(`/api/patients?page=${page}&size=${SIZE}`)).json();
   $('count').textContent = total + ' today';
   $('patients').innerHTML = rows.map((p) =>
-    `<li><time>${p.time}</time><div><b>${p.pet} ${p.owner}</b><br><small>${p.kind}</small></div><i class="${TONE[p.state]}">${p.state}</i></li>`).join('');
+    `<li${p.open ? ' class="on"' : ''}><time>${p.time}</time><div><b>${p.pet} ${p.owner}</b><br><small>${p.kind}</small></div><i class="${TONE[p.state]}">${p.state}</i></li>`).join('');
   $('page').textContent = `${page} of ${Math.ceil(total / SIZE)}`;
   document.documentElement.dataset.ready = '1';
 }

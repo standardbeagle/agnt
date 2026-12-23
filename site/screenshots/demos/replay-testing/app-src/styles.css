@@ -45,8 +45,17 @@ button:focus-visible { outline-color: #fff; outline-offset: 4px; }
 .muted { margin: 0; font-size: 19px; font-weight: 600; }
 #receipt .eta, #receipt .muted { margin: 0; padding: 6px 36px 0; font-size: 24px; font-weight: 700; }
 #receipt .lines { margin-right: var(--side); }
-#receipt .paid { position: absolute; top: 200px; right: 0; width: var(--side); margin: 0; padding: 0 36px; color: #fff; font-size: 28px; font-weight: 700; }
-#receipt .paid b { display: block; font-size: 88px; line-height: 1; letter-spacing: -.05em; }
+/* The paper receipt, torn off along its foot. */
+.slip { --t: 11px; position: absolute; top: 44px; right: 40px; width: calc(var(--side) - 80px); padding: 26px 28px 44px; background: #fff; color: var(--deep);
+  mask: linear-gradient(#000 0 0) top / 100% calc(100% - var(--t) + 1px) no-repeat, conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) bottom left / calc(2 * var(--t)) var(--t) repeat-x; }
+#receipt .slip h2 { padding: 0; margin: 0 0 8px; font-size: 30px; font-weight: 800; letter-spacing: -.03em; }
+.slip dl { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: baseline; margin: 0; font-size: 18px; font-weight: 600; line-height: 1.2; }
+.slip dt, .slip dd { margin: 0; padding: 9px 0; }
+.slip dd { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+.slip .grand { display: flex; justify-content: space-between; align-items: baseline; margin: 8px 0 0; padding-top: 12px; border-top: 4px solid var(--deep); font-size: 26px; font-weight: 800; }
+.slip .grand b { font-size: 56px; line-height: 1; letter-spacing: -.045em; }
+.slip .due { margin: 12px 0 0; padding: 12px 16px 14px; background: var(--tag); font-weight: 600; }
+.slip .due b { display: block; font-size: 26px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
 @media (max-width: 1000px) {
   :root { --side: 316px; }
   .top, .shelf h2 { padding-left: 20px; }
@@ -65,6 +74,8 @@ button:focus-visible { outline-color: #fff; outline-offset: 4px; }
   .rate .days { font-size: 16px; }
   .banner { margin-left: 20px; margin-right: calc(var(--side) + 20px); }
   #receipt .eta, #receipt .muted { padding-left: 20px; }
-  #receipt .paid { padding: 0 20px; }
-  #receipt .paid b { font-size: 68px; }
+  .slip { top: 32px; right: 14px; width: calc(var(--side) - 28px); padding: 20px 18px 36px; }
+  .slip dl { font-size: 17px; }
+  .slip .grand b { font-size: 48px; }
+  .slip .due b { font-size: 21px; }
 }

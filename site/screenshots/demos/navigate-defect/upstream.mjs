@@ -31,6 +31,9 @@ const INVOICES = [
   {id: 'INV-1045', customer: 'Saltmarsh Press', issued: 'May 21', status: 'draft', items: [{name: 'Platform subscription — Jun', amount: 2640}], usage: {overage: 0}},
 ];
 
+// Net 15: due fifteen days after issue.
+const dueOn = (issued) => new Date(Date.parse(issued + ', 2026 UTC') + 15 * 864e5).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'});
+
 const usd = (n) => '$' + n.toLocaleString('en-US');
 
 // An amount as a register: a wheel for every digit. Its text is still $1,650.
@@ -100,10 +103,17 @@ const shell = (title, active, body, script = '') => `<!DOCTYPE html>
   .sheet { background:#fff; border:5px solid var(--ink); padding:24px 32px 26px; max-width:920px; margin:auto; }
   .sheet-top { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:18px; }
   .sheet-top .inv b { font-size:40px; line-height:1; letter-spacing:-.05em; margin:0 16px 0 12px; }
-  .meta { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; } .meta b { display:block; }
+  .meta { display:grid; grid-template-columns:1.6fr 1fr 1fr auto; gap:14px; } .meta b { display:block; }
   #items { margin-top:20px; } #items th, #items td { padding:0; } #items td { height:58px; border-top:2px solid var(--ink); font-size:20px; }
-  .totalbar { display:flex; justify-content:space-between; align-items:center; margin-top:26px; border-top:5px solid var(--ink); padding-top:18px; font-size:26px; font-weight:700; }
-  .totalbar .reg { font-size:76px; }
+  .totalbar { display:flex; justify-content:space-between; align-items:center; margin-top:18px; border-top:5px solid var(--ink); padding-top:18px; font-size:26px; font-weight:700; }
+  .totalbar .reg { font-size:50px; }
+  .meta .due.overdue { color:var(--red); }
+  .bar { display:flex; justify-content:space-between; align-items:center; max-width:920px; margin:0 auto 14px; } .bar .crumb { margin:0; }
+  .acts { display:flex; gap:12px; }
+  .acts button { height:44px; padding:0 20px; border:3px solid var(--ink); border-radius:0; background:#f4f6f6; color:var(--ink); font:700 17px/1 "B612",sans-serif; cursor:pointer; }
+  .acts .main { background:var(--ink); color:#fff; } .acts button:hover { background:#fff; } .acts .main:hover { background:#3a4144; }
+  .acts button:disabled { background:none; color:var(--ink); cursor:default; } .acts button:focus-visible { outline:3px solid var(--red); outline-offset:3px; }
+  @media print { header, .bar { display:none; } }
   @media (max-width:1000px) {
     .who { display:none; } nav { gap:20px; } nav a:nth-child(n+5) { display:none; }
     .kpis { grid-template-columns:auto auto; row-gap:22px; } .kpi:first-child { grid-column:1 / -1; }
@@ -146,7 +156,8 @@ const pages = {
 };
 
 const detail = (id) => shell(id, 'inv', `
-  <div class="crumb"><a href="/">Dashboard</a> / <a href="/invoices">Invoices</a> / ${id}</div>
+  <div class="bar"><div class="crumb"><a href="/">Dashboard</a> / <a href="/invoices">Invoices</a> / ${id}</div>
+    <div class="acts"><button type="button" id="print">Print</button><button type="button" id="remind" class="main" hidden>Send reminder</button></div></div>
   <div class="sheet" id="sheet">
     <div class="sheet-top"><div class="from">Meterly, Inc.</div><div class="inv" id="title">Invoice<b>${id}</b></div></div>
     <div class="meta" id="meta"></div>
@@ -156,11 +167,14 @@ const detail = (id) => shell(id, 'inv', `
 fetch('/api/invoices/${id}').then(function(r){return r.json()}).then(function(inv){
   var usd = function(n){ return '$' + n.toLocaleString('en-US'); };
   document.getElementById('title').innerHTML = 'Invoice<b>' + inv.id + '</b><span class="chip ' + inv.status + '">' + inv.status[0].toUpperCase() + inv.status.slice(1) + '</span>';
-  document.getElementById('meta').innerHTML = '<div>Billed to<b>' + inv.customer + '</b></div><div>Issued<b>' + inv.issued + '</b></div><div>Terms<b>Net 15</b></div>';
+  document.getElementById('meta').innerHTML = '<div>Billed to<b>' + inv.customer + '</b></div><div>Issued<b>' + inv.issued + '</b></div><div>Terms<b>Net 15</b></div><div class="due ' + inv.status + '">Due<b>' + inv.due + '</b></div>';
+  document.getElementById('remind').hidden = inv.status !== 'overdue' && inv.status !== 'sent';
   document.getElementById('items').innerHTML = '<tr><th>Description</th><th class="num">Amount</th></tr>' +
     inv.items.map(function(it, i){ return '<tr id="li-' + i + '"><td>' + it.name + '</td><td class="num li">' + usd(it.amount) + '</td></tr>'; }).join('');
   document.getElementById('totalbar').innerHTML = '<span>Total due</span><b id="total" class="reg">' + usd(inv.total).replace(/[$,]/g, '<s>$&</s>').replace(/\\d/g, '<i>$&</i>') + '</b>';
 });
+document.getElementById('print').onclick = function(){ print(); };
+document.getElementById('remind').onclick = function(){ this.disabled = true; this.textContent = 'Reminder sent'; };
 </script>`);
 
 http.createServer(async (req, res) => {
@@ -178,7 +192,7 @@ http.createServer(async (req, res) => {
       const {invoiceTotals} = await billing();
       const {subtotal, total} = invoiceTotals(inv);
       res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-      res.end(JSON.stringify({id: inv.id, customer: inv.customer, issued: inv.issued, status: inv.status, items: inv.items, subtotal, total}));
+      res.end(JSON.stringify({id: inv.id, customer: inv.customer, issued: inv.issued, due: dueOn(inv.issued), status: inv.status, items: inv.items, subtotal, total}));
       return;
     }
     const d = p.match(/^\/invoices\/(INV-\d+)$/);

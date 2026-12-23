@@ -43,10 +43,10 @@ const page = (req) => {
   .acts li { margin-bottom:12px; font-size:18px; font-weight:600; }
 
   /* The laminate: what the gate knows about whoever is looking at this page. */
-  .pass { position:relative; margin-top:122px; }
-  .pass::before { content:''; position:absolute; left:50%; bottom:calc(100% - 26px); width:34px; height:170px; margin-left:-17px; background:repeating-linear-gradient(var(--teal) 0 26px, var(--sun) 26px 34px); }
+  .pass { position:relative; margin-top:78px; }
+  .pass::before { content:''; position:absolute; left:50%; bottom:calc(100% - 26px); width:34px; height:110px; margin-left:-17px; background:repeating-linear-gradient(var(--teal) 0 26px, var(--sun) 26px 34px); }
   .pass::after { content:''; position:absolute; left:50%; top:16px; width:70px; height:14px; margin-left:-35px; border-radius:7px; background:var(--bog); }
-  .panel { background:var(--foam); border-radius:20px; padding:46px 24px 14px; }
+  .panel { background:var(--foam); border-radius:20px; padding:42px 24px 4px; }
   .gate { font:400 38px/1 'Dela Gothic One',sans-serif; letter-spacing:-.03em; margin:0 -24px 6px; padding:14px 24px 17px; background:${viaAccess ? 'var(--teal)' : 'var(--sun)'}; color:${viaAccess ? '#fff' : 'var(--bog)'}; }
   table { width:100%; border-collapse:collapse; font-size:17px; }
   th, td { text-align:left; vertical-align:top; padding:11px 0; border-bottom:2px solid rgba(0,48,47,.16); }
@@ -54,10 +54,12 @@ const page = (req) => {
   th { font-weight:500; width:42%; padding-right:10px; white-space:nowrap; }
   td { font-weight:700; }
   td.ok { color:var(--ok); }
+  tr:first-child th, tr:first-child td { padding:15px 0 16px; line-height:1.25; }
+  tr:first-child td { font-size:21px; }
   @media (max-width: 860px) {
     main { grid-template-columns:minmax(0,1fr) 368px; gap:20px; }
     h1 { font-size:82px; } .when { font-size:19px; } .acts b { font-size:25px; } .acts li { font-size:16px; }
-    .gate { font-size:33px; } table { font-size:16px; }
+    .gate { font-size:33px; } table { font-size:16px; } tr:first-child td { font-size:18px; }
   }
   @media (max-width: 660px) { main { grid-template-columns:1fr; gap:0; padding-bottom:40px; } .pass { margin-top:60px; } }
 </style></head><body>
@@ -81,10 +83,10 @@ const page = (req) => {
   <section class="pass"><div class="panel">
     <p class="gate">${viaAccess ? 'On the list' : 'Crew only'}</p>
     <table>
-    ${row('Reached at', `${proto}://${host}`, proto === 'https')}
-    ${row('X-Forwarded-Proto', proto, proto === 'https')}
     ${row('Cloudflare Access', viaAccess ? 'verified at the edge and the origin' : 'not present (local)', viaAccess)}
     ${row('Access identity', who || (viaAccess ? 'service token' : 'none'), viaAccess)}
+    ${row('Reached at', `${proto}://${host}`, proto === 'https')}
+    ${row('X-Forwarded-Proto', proto, proto === 'https')}
   </table></div></section>
 </main></body></html>`;
 };

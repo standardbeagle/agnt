@@ -81,9 +81,14 @@ function confirmation() {
   const id = location.pathname.split('/').pop();
   getJSON(`/api/orders/${id}`).then((o) => {
     $('#title').textContent = `Order #${o.id} confirmed`;
+    const sub = o.items.reduce((s, it) => s + it.qty * it.price_cents, 0);
+    const rows = [...o.items.map((it) => [`${it.qty}× ${it.name}`, it.qty * it.price_cents]),
+      [o.shipping === 'express' ? 'Express shipping' : 'Ground shipping', o.total_cents - sub]];
     $('#receipt').innerHTML = `<p class="eta">${o.shipping === 'express' ? 'Express, arrives in 2 days' : 'Ground, arrives in 5–7 days'}</p>` +
       `<ul class="lines">${o.items.map((it) => `<li>${picture(it)}<span class="name">${it.name}</span><span class="qty">${it.qty}×</span></li>`).join('')}</ul>` +
-      `<p class="paid">Paid <b>${money(o.total_cents)}</b></p>`;
+      `<div class="slip"><h2>Receipt</h2><dl>${rows.map(([k, c]) => `<dt>${k}</dt><dd>${money(c)}</dd>`).join('')}</dl>` +
+      `<p class="grand">Paid <b>${money(o.total_cents)}</b></p>` +
+      `<p class="due">Delivery to 97201<b>${o.arrives}</b></p></div>`;
     $('#receipt').removeAttribute('aria-busy');
   });
 }

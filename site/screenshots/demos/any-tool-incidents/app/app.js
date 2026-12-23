@@ -19,17 +19,29 @@ function render(items) {
   for (const s of items) {
     const li = document.createElement('li');
     li.className = s.art;
-    li.innerHTML = `<div class="packet"><strong></strong>${ART[s.art]}<span></span></div>`;
+    li.innerHTML = `<div class="packet"><strong></strong>${ART[s.art]}<span></span></div>${growing(s.art)}`;
     li.querySelector('strong').textContent = s.name;
     li.querySelector('span').textContent = s.notes;
     list.appendChild(li);
   }
+  // Three packets or fewer have room for the back of the packet beside them.
+  list.classList.toggle('few', items.length < 4);
+  if (!items.length) list.innerHTML = NOTHING;
+  document.getElementById('clear').hidden = !document.getElementById('q').value;
   document.getElementById('count').textContent =
     items.length ? `${items.length} of ${SEEDS.length} seeds` : 'No seeds match your search.';
 }
 
 document.getElementById('q').addEventListener('input', (e) => {
   render(search(e.target.value));
+});
+document.addEventListener('click', (e) => {
+  const to = e.target.id === 'clear' ? '' : e.target.dataset.try;
+  if (to === undefined) return;
+  const q = document.getElementById('q');
+  q.value = to;
+  q.focus();
+  render(search(to));
 });
 
 render(SEEDS);
