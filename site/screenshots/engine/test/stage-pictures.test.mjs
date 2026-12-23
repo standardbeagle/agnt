@@ -256,6 +256,9 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
   // Large type closes up column spaces and keeps an aside's bracket with its word.
   await d.hud([{t: 'call', s: 'check'}, {t: 'ok', s: '  0 findings  (was 14)'}], {pos: 'lane'});
   assert.deepEqual(await pg.evaluate(() => { const row = document.getElementById('__agnt_stage_hud').lastChild.lastChild; return [row.textContent.replace(/\u00a0/g, ' '), row.querySelectorAll('wbr').length]; }), ['✓ 0 findings (was 14)', 0]);
+  // A selector's or path's first mark never ends a line, nor does the dot of a file's ending.
+  await d.hud([{t: 'call', s: 'check'}, {t: 'out', s: 'covered by .map-vignette in /srv/styles.css and page.e2e.mjs'}], {pos: 'lane'});
+  assert.deepEqual(await pg.evaluate(() => [...document.getElementById('__agnt_stage_hud').lastChild.lastChild.querySelectorAll('wbr')].map((w) => w.previousSibling.textContent.split(/\s/).pop())), ['/srv/', 'page.']);
   await d.hud(lines, {dim: false});
   assert.equal(await dimmed(), 0);
   await ctx.close();

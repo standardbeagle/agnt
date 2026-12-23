@@ -273,14 +273,17 @@ export function installStage({z, look}) {
   // Break opportunities after punctuation, so a long tool call wraps at a
   // boundary ("{types:[" / "responsive_request]}") and never mid-token. An empty
   // pair stays whole ("audit()" never leaves its ")" on a line of its own), and
-  // so does the start of an aside: " (was 14)".
-  const breakable = (s) => {
+  // so do the start of a selector or path (".map", "/api"), a file's ending
+  // ("styles.css") and a short aside: "(was 14)".
+  const breakable = (text) => {
+    const s = text.replace(/\(was (?=\S+\))/g, '(was\u00a0');
     const frag = document.createDocumentFragment();
     let buf = '';
     for (let i = 0; i < s.length; i++) {
       buf += s[i];
       if (',;/{}()[]:=|&>.'.includes(s[i]) && i + 1 < s.length && !/[\s\d]/.test(s[i + 1]) && !['()', '[]', '{}'].includes(s[i] + s[i + 1])
-        && !('([{'.includes(s[i]) && /^$|\s/.test(s[i - 1] || ''))) {
+        && !(s[i] === '.' && /^[a-z]{1,5}(?![\w.(-])/.test(s.slice(i + 1)))
+        && !('([{./'.includes(s[i]) && /^$|\s/.test(s[i - 1] || ''))) {
         frag.appendChild(document.createTextNode(buf)); frag.appendChild(document.createElement('wbr')); buf = '';
       }
     }
