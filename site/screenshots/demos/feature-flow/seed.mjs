@@ -62,7 +62,7 @@ const MEGA_CSS = `/* Shop mega menu: a <details>, so it opens without script. */
 .shop[open] > .mega-toggle { color: var(--bone); }
 .mega { position: absolute; top: calc(100% - 4px); left: 56px; right: 56px; background: var(--ink-1); border: 1px solid var(--line); border-radius: var(--r); padding: 28px 32px 0; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
 .mega-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
-.mega h4 { margin: 0 0 12px; font: 600 var(--t-12) var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--bone-2); }
+.mega h4 { margin: 0 0 12px; font: 500 var(--t-14) var(--sans); color: var(--bone-2); }
 .mega-cols a { display: flex; justify-content: space-between; padding: 8px 0; color: var(--bone); text-decoration: none; border-bottom: 1px solid var(--line); }
 .mega-cols a span { color: var(--brass); }
 .mega-foot { display: flex; align-items: center; justify-content: space-between; min-height: 76px; margin-top: 20px; border-top: 1px solid var(--line); color: var(--bone-2); font-size: var(--t-14); }

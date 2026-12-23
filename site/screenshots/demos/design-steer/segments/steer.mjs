@@ -22,7 +22,7 @@ const F = [
   ['Swap the shade', 'Dome, cone or drum. Each shade lifts off and the next one snaps on in a second.'],
   ['Tunable light', 'A 96 CRI engine that runs from 2200K at night to 5000K for detail work.'],
 ];
-const num = (n, size) => `<div style="font:500 var(${size})/1 var(--serif);color:var(--brass);margin-bottom:16px">0${n}</div>`;
+const num = (n, size) => `<div style="font:500 var(${size})/1 var(--display);color:var(--brass);margin-bottom:16px">0${n}</div>`;
 const R1 = [
   {note: 'numbered columns', html: '<h2 class="features-title">Built to be rearranged</h2>' +
     F.map(([h, p], i) => `<div class="feature" style="border-top:1px solid var(--line);padding-top:24px">${num(i + 1, '--t-76')}<h3>${h}</h3><p>${p}</p></div>`).join('')},

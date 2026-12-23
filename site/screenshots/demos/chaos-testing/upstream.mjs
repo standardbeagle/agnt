@@ -38,6 +38,8 @@ function fitFilmZoom(file) {
 // beside two fixed columns clip their own numbers.
 const NARROW = `
 @media (max-width: 1100px) {
+  .brand-sub, .avatar { display: none; }
+  .pin { font-size: 12px; padding: 2px 4px; }
   .shell { grid-template-columns: 150px minmax(0, 1fr) 250px; gap: 16px; padding: 16px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
