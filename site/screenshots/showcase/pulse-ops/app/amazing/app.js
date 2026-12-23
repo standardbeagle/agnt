@@ -1,4 +1,4 @@
-// Kestrel Grid · Pulse — live view.
+// Kestrel Grid Pulse, live view.
 // Telemetry streams one sample a second; the renderer scrolls between samples
 // on requestAnimationFrame so the charts glide instead of stepping. A failed
 // fetch is never silent: the panel goes stale, the failure is logged, the
@@ -34,7 +34,7 @@ function drawChart(canvas, data, color, lo, hi, {shift = 0, band = null, fmt = (
   const X = (i) => ((i - shift) / (HISTORY - 2)) * cw;
   const Y = (v) => padT + ch - ((v - lo) / (hi - lo)) * ch;
   if (axis) {
-    g.font = `11px ${css('--mono')}`; g.textBaseline = 'middle';
+    g.font = `13px ${css('--mono')}`; g.textBaseline = 'middle';
     for (let i = 0; i <= 4; i++) {
       const v = lo + ((hi - lo) * i) / 4, y = Y(v);
       g.strokeStyle = css('--chart-grid'); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(cw, y); g.stroke();
@@ -97,9 +97,9 @@ async function loadTopology() {
     <defs>
       <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       <radialGradient id="node-halo"><stop offset="0" stop-color="${css('--cyan')}" stop-opacity=".45"/><stop offset="1" stop-color="${css('--cyan')}" stop-opacity="0"/></radialGradient>
-      <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".8" fill="#1d3447"/></pattern>
+
     </defs>
-    <rect x="${VB.x}" y="${VB.y}" width="${VB.w}" height="${VB.h}" fill="url(#dots)"/>
+    <rect x="${VB.x}" y="${VB.y}" width="${VB.w}" height="${VB.h}" fill="none"/>
     <text class="region" x="78" y="46">Harrow Basin</text><text class="region" x="78" y="304">Calder Valley</text><text class="region" x="650" y="304">Wynd Coast</text>
     <g class="links">${links.map(([a, b]) => `<path class="link" d="${curve(by[a], by[b])}"/>`).join('')}</g>
     <g class="flows" filter="url(#glow)">${links.map(([a, b], i) => `<path class="flow" style="animation-delay:${-(i * 0.37).toFixed(2)}s" d="${curve(by[a], by[b])}"/>`).join('')}</g>
@@ -163,7 +163,7 @@ async function poll() {
     const wait = Math.min(8000, 1000 * 2 ** (failures - 1));
     console.error(`telemetry fetch failed: ${e.message} (retrying with backoff)`);
     console.info(`telemetry retry ${failures} in ${wait / 1000}s`);
-    setLink('stale', 'Stale · retrying');
+    setLink('stale', 'Stale, retrying');
     retryAt = Date.now() + wait;
     timer = setTimeout(poll, wait);
   }
@@ -171,7 +171,7 @@ async function poll() {
 setInterval(() => {
   if (link !== 'stale') return;
   const s = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
-  for (const t of $$('.sb-text')) t.textContent = `Telemetry interrupted · retrying in ${s}s`;
+  for (const t of $$('.sb-text')) t.textContent = `Telemetry interrupted, retrying in ${s}s`;
 }, 250);
 for (const b of $$('.btn-retry')) b.addEventListener('click', () => poll());
 
@@ -188,7 +188,7 @@ async function pollEvents() {
     const {incidents} = await fetchJSON(`/api/incidents?tick=${tick}`);
     $('#inc-count').textContent = incidents.length;
     $('#incident-list').innerHTML = incidents.map((i) =>
-      `<div class="incident ${i.sev}"><span class="sev">${i.sev.toUpperCase()}</span><b>${i.id}</b> ${i.title}<small>${i.site} · opened ${i.age} ago · ${i.owner}</small></div>`).join('');
+      `<div class="incident ${i.sev}"><span class="sev">${i.sev.toUpperCase()}</span><b>${i.id}</b> ${i.title}<small>${i.site}, opened ${i.age} ago, ${i.owner}</small></div>`).join('');
   } catch (e) {
     console.error('event feed failed: ' + e.message);
   }
