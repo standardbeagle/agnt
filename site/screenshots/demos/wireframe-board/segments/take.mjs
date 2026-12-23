@@ -183,7 +183,7 @@ h2 { margin-top: 8px; text-align: center; font-size: 38px; line-height: 1.1; }
 footer { margin: 4px -24px 0; padding: 20px 24px 17px; background: var(--cap); color: #fff; }
 footer span { flex: 1; }
 @container page (min-width: 768px) { .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container page (min-width: 1024px) { .hero h1 { font-size: 88px; } }
+@container page (min-width: 1024px) { .hero h1 { font-size: 72px; } .shot img { width: auto; height: 300px; margin: 0 auto; } }
 `);
   await show({t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: `+ <h1>${heading}`}, {t: 'ok', s: '+ menu, picture, map, 3 cards, footer'}, {t: 'ok', s: '+ @container (min-width: 768px)'});
   await d.sleep(1100);
