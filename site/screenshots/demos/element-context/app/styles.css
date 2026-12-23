@@ -41,6 +41,9 @@ button, input, select { font-family: inherit; }
 .lede { font-size: 17px; margin: 6px 0 24px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .field { display: flex; flex-direction: column; gap: 5px; }
+.field.wide { grid-column: 1 / -1; }
+/* Kept as narrow as its label: the help opens in the space beside it. */
+.retention { width: 182px; }
 .field label { font-weight: 700; font-size: 16px; height: 24px; display: flex; align-items: center; gap: 8px; }
 .field input, .field select { height: 42px; border: 2px solid #5e0f2e; border-radius: 3px; padding: 0 10px; font-size: 17px; font-weight: 500; color: inherit; background: #fff; }
 .help { width: 24px; height: 24px; border-radius: 50%; border: 0; background: #5e0f2e; color: #fff; font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0; }
@@ -51,7 +54,7 @@ button, input, select { font-family: inherit; }
 .tip b { display: block; margin-bottom: 2px; color: #f9afc0; }
 .tip p { margin: 0; }
 
-.actions { display: flex; justify-content: flex-end; gap: 10px; margin: 36px 0 14px; }
+.actions { display: flex; justify-content: flex-end; gap: 10px; margin: 48px 0 4px; }
 .actions button { height: 44px; padding: 0 20px; border-radius: 3px; font-size: 17px; font-weight: 700; cursor: pointer; }
 .ghost { background: #fff; border: 2px solid #5e0f2e; color: #5e0f2e; }
 .primary { background: #5e0f2e; border: 2px solid #5e0f2e; color: #fff; }

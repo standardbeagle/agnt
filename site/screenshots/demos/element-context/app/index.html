@@ -27,7 +27,7 @@
     <h1>Workspace</h1>
     <p class="lede">These settings apply to everyone in Tallgrass Field Crew.</p>
     <div class="fields">
-      <div class="field">
+      <div class="field wide">
         <label for="ws-name">Workspace name</label>
         <input id="ws-name" value="Tallgrass Field Crew">
       </div>
@@ -36,6 +36,10 @@
         <select id="ws-zone"><option>Eastern (UTC−05:00)</option></select>
       </div>
       <div class="field">
+        <label for="ws-lang">Default language</label>
+        <select id="ws-lang"><option>English (US)</option></select>
+      </div>
+      <div class="field wide retention">
         <label for="ws-retention">Recording retention
           <button class="help" id="retention-help" type="button" aria-label="About recording retention" aria-describedby="retention-tip">?</button></label>
         <select id="ws-retention"><option>90 days</option><option>30 days</option><option>1 year</option></select>
@@ -43,10 +47,6 @@
           <b>Recording retention</b>
           <p>Call recordings older than this are deleted every night. Exports you saved are kept.</p>
         </div>
-      </div>
-      <div class="field">
-        <label for="ws-lang">Default language</label>
-        <select id="ws-lang"><option>English (US)</option></select>
       </div>
     </div>
     <div class="actions">
