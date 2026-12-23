@@ -115,6 +115,7 @@ export default guarded(async (d) => {
     await reload(d);
     await cf.waitForFunction(() => /RECONNECTING/.test(document.querySelector('#live').textContent), undefined, {timeout: 8000});
     await show(call('Edit app.js'), {t: 'add', s: 'status check · retry with backoff'});
+    await d.frame(['#live', '.charts'], {pad: 30, ms: 500}); // the badge has grown past the last framing
     await d.label('#live', 'RECONNECTING · honest', {tone: 'good'});
     await v8;
     await chaos('CLEAR');
