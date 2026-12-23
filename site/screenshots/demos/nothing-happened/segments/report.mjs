@@ -322,15 +322,17 @@ export default async function run(d) {
   const [st, drv] = await rowState();
   const post = (await proxylog({types: ['http'], since: t2, url_pattern: '/api/orders/2481/assign'})).map((e) => e.data).pop();
   if (!post || post.method !== 'POST' || post.status_code !== 200) throw new Error('the voice says a real request went out: ' + JSON.stringify(post));
+  // The button's own change can be logged before the row's: wait for the row.
+  const rowChanges = (ms) => ms.filter((m) => /#rows\b/.test((m.target && m.target.selector) || '')).length;
   let muts = [];
-  for (let i = 0; i < 20 && !muts.length; i++) {
+  for (let i = 0; i < 20 && !rowChanges(muts); i++) {
+    if (i) await d.sleep(200);
     muts = (await proxylog({types: ['mutation'], since: t2})).map((e) => e.data.mutation).filter(Boolean);
-    if (!muts.length) await d.sleep(200);
   }
   if (!muts.length) throw new Error('the voice says agnt shows the row change; no mutations logged');
   console.log('  after the fix:', st, drv, JSON.stringify(post).slice(0, 200), muts.length, 'mutations');
   console.log('  mutation targets:', JSON.stringify(muts.map((m) => [m.mutation_type, m.target && m.target.selector, m.triggered_by && m.triggered_by.target])));
-  const inRows = muts.filter((m) => /#rows\b/.test((m.target && m.target.selector) || '')).length;
+  const inRows = rowChanges(muts);
   if (!inRows) throw new Error('the voice says agnt shows the row update; no mutation in #rows');
   await d.unfocus({ms: 500});
   await d.lane(LANE, {fit: 'scale'});
