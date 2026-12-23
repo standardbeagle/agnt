@@ -37,7 +37,7 @@ export default guarded(async (d) => {
   d.beat('point');
   const v2 = d.say('p2', {wait: false});
   await d.badge('agnt', HOUSE, {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
-  await d.sleep(1600);
+  await d.sleep(3400); // the plate has left before agnt's panel opens there
   await pickElement(d, '#t-lat', '#t-lat');
   const msg = await sendMessage(d, ASK);
   await v2;

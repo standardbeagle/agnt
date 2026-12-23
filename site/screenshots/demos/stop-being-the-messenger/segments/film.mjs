@@ -12,6 +12,13 @@ const PIN = '#pins .pin:has-text("Harrow North")';
 export async function setup(d) {
   reset();
   await prepare(d);
+  // The film never uses agnt's button, and the camera would slide the map's
+  // names under it. The style lives beside the button, in its shadow root.
+  await d.page.evaluate(() => {
+    const st = document.createElement('style');
+    st.textContent = '#__devtool-indicator{visibility:hidden}';
+    window.__devtoolGetMountRoot().appendChild(st);
+  });
 }
 
 export default guarded(async (d) => {
