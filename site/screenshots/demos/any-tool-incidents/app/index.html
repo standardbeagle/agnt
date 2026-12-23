@@ -11,11 +11,11 @@
 <main id="catalog">
   <header class="top">
     <p class="name">Hollow Row Seeds</p>
-    <h1>Find your seeds</h1>
+    <div class="head"><h1>Find your seeds</h1><p id="count" class="count" aria-live="polite"></p></div>
     <label class="search"><span>Search the catalog</span>
       <input id="q" type="search" placeholder="tomato, shade, 60 days" autocomplete="off">
     </label>
-    <p id="count" class="count" aria-live="polite"></p>
+    <button id="clear" class="clear" type="button" hidden>Clear search</button>
   </header>
   <ul id="list" class="list"></ul>
 </main>
