@@ -85,7 +85,7 @@ export async function setup(d) {
   await d.cf().waitForFunction(() => window.__devtool && window.__devtool_core && window.__devtool_core.isConnected(), undefined, {timeout: 15000});
 
   // The draft the user typed before the take: company name in, Website blank.
-  await d.cf().fill('#f-company', 'Northwind Traders');
+  await d.cf().fill('#f-company', 'Marlowe House');
   await d.cf().dispatchEvent('#f-company', 'input');
   await d.sleep(1500);
   // Start from an empty inbox (page-load noise, if any, is not this story).
@@ -218,7 +218,7 @@ export default async function run(d) {
     await d.agentExec('location.reload()');
     await d.sleep(500);
     await d.cf().waitForSelector('#f-submit', {timeout: 15000});
-    await d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected() && document.getElementById('f-company').value === 'Northwind Traders', undefined, {timeout: 15000});
+    await d.cf().waitForFunction(() => window.__devtool_core && window.__devtool_core.isConnected() && document.getElementById('f-company').value === 'Marlowe House', undefined, {timeout: 15000});
     if ((await d.cf().inputValue('#f-website')) !== '') throw new Error('Website must still be blank on the retry');
     await d.frame(['#banner', '.actions'], {scale: 1.4, ms: 600});
     await d.sleep(300);
