@@ -62,7 +62,7 @@ async function loadGoals() {
       <p class="goal-when"><span>${money(g.monthly)} a month,</span> done in ${months} months</p>
     </article>`;
   }).join('');
-  host.querySelectorAll('.goal-amt span').forEach((el, i) => countUp(el, Number(el.dataset.v), {dp: 0, delay: 200 + i * 120}));
+  host.querySelectorAll('.goal-amt span').forEach((el) => countUp(el, Number(el.dataset.v), {dp: 0}));
   if (!reduced) requestAnimationFrame(() => requestAnimationFrame(() => {
     host.querySelectorAll('.ring-fill').forEach((c) => { c.style.strokeDashoffset = c.dataset.to; });
     host.querySelectorAll('.pool').forEach((p) => { p.style.transform = `translateY(${p.dataset.level}px)`; });

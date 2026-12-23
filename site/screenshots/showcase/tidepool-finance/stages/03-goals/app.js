@@ -20,21 +20,31 @@ export async function getJSON(url, {retries = 2} = {}) {
 }
 
 // ---------------------------------------------------------------- count-up
-export function countUp(el, to, {dp = 2, dur = 1400, cents = false, delay = 0} = {}) {
-  const paint = (v) => {
-    if (!cents) { el.textContent = money(v, dp); return; }
-    const s = money(v, 2), i = s.lastIndexOf('.');
-    el.innerHTML = `${s.slice(0, i)}<span class="cents">${s.slice(i)}</span>`;
-  };
-  if (reduced) { paint(to); return; }
-  const t0 = performance.now() + delay;
+// Runs frame(share) from 0 to 1. Figures that add up share one call, so they
+// also add up on the way.
+function ease(frame, dur = 1400) {
+  if (reduced) { frame(1); return; }
+  const t0 = performance.now();
   const step = (t) => {
     const k = Math.max(0, Math.min(1, (t - t0) / dur));
-    paint(to * (1 - Math.pow(1 - k, 4)));
+    frame(1 - Math.pow(1 - k, 4));
     if (k < 1) requestAnimationFrame(step);
   };
-  paint(0);
+  frame(0);
   requestAnimationFrame(step);
+}
+export function countUp(el, to, {dp = 2} = {}) {
+  ease((share) => { el.textContent = money(to * share, dp); });
+}
+// Net worth is the sum of the account balances as shown, to the cent.
+function countBalances(total, balances) {
+  const cells = [...balances].map((el) => [el, Math.round(Number(el.dataset.v) * 100)]);
+  ease((share) => {
+    let sum = 0;
+    for (const [el, cents] of cells) { const c = Math.round(cents * share); sum += c; el.textContent = money(c / 100); }
+    const s = money(sum / 100), i = s.lastIndexOf('.');
+    total.innerHTML = `${s.slice(0, i)}<span class="cents">${s.slice(i)}</span>`;
+  }, 1600);
 }
 
 // ---------------------------------------------------------------- moving water
@@ -88,7 +98,6 @@ async function loadSummary() {
   const s = await getJSON('/api/summary');
   $('#user').textContent = s.holder;
   $('#greeting').textContent = `Good evening, ${s.holder.split(' ')[0]}`;
-  countUp($('#networth'), s.netWorth, {cents: true, dur: 1800});
   const change = s.accounts.reduce((a, b) => a + b.change, 0);
   $('#nw-change').textContent = `+${money(change)} this month`;
   $('#accounts').innerHTML = s.accounts.map((a, i) => `
@@ -97,7 +106,7 @@ async function loadSummary() {
       <span class="acct-bal" data-v="${a.balance}"></span>
       <div class="acct-row"><span class="acct-change ${a.change >= 0 ? '' : 'neg'}">${a.change >= 0 ? '+' : ''}${money(a.change)} this month</span>${spark(i + 1, a.change >= 0)}</div>
     </div>`).join('');
-  document.querySelectorAll('.acct-bal').forEach((el, i) => countUp(el, Number(el.dataset.v), {delay: 150 + i * 90}));
+  countBalances($('#networth'), document.querySelectorAll('.acct-bal'));
 }
 
 // ---------------------------------------------------------------- cash flow
@@ -168,8 +177,8 @@ async function loadCashflow() {
   const months = data.months;
   const net = months.reduce((a, m) => a + m.income - m.spending, 0);
   countUp($('#cf-net'), net, {dp: 0});
-  countUp($('#cf-in'), months.reduce((a, m) => a + m.income, 0) / months.length, {dp: 0, delay: 120});
-  countUp($('#cf-out'), months.reduce((a, m) => a + m.spending, 0) / months.length, {dp: 0, delay: 240});
+  countUp($('#cf-in'), months.reduce((a, m) => a + m.income, 0) / months.length, {dp: 0});
+  countUp($('#cf-out'), months.reduce((a, m) => a + m.spending, 0) / months.length, {dp: 0});
   drawCashflow(host, months);
   addEventListener('resize', () => drawCashflow(host, months));
 }
@@ -204,8 +213,7 @@ async function loadSpending() {
   host.innerHTML = `<svg viewBox="0 0 300 300" role="img" aria-label="Spending by category and merchant">
     <g class="sb-rings" style="transform-origin:150px 150px">${inner}${outer}</g>
     <text class="sb-label" x="150" y="136" text-anchor="middle">Spent in November</text>
-    <text class="sb-total" x="150" y="172" text-anchor="middle" id="sp-total"></text></svg>`;
-  countUp($('#sp-total'), s.total, {dp: 0});
+    <text class="sb-total" x="150" y="172" text-anchor="middle" id="sp-total">${money(s.total, 0)}</text></svg>`;
   if (!reduced) host.querySelector('.sb-rings').animate([{transform: 'rotate(-90deg) scale(.6)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 1300, easing: 'cubic-bezier(.22,.8,.24,1)'});
   $('#sp-list').innerHTML = s.categories.map((c, ci) => `
     <li data-c="${ci}"><span class="sw" style="background:${CAT[c.name]}"></span><span>${esc(c.name)}</span><span class="amt">${money(c.amount, 0)}</span>
