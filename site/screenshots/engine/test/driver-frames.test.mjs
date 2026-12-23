@@ -67,6 +67,18 @@ test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {s
   assert.equal(await tone(), 'bad');
   await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}, {t: 'call', s: 'Edit index.html'}]);
   assert.equal(await tone(), 'stale');
+  // A counted score never shows its final number in the old tone.
+  const early = await pg.evaluate(() => new Promise((res) => {
+    window.__agntStage.pill('Design {n}/100', 'bad', {to: 79});
+    window.__agntStage.pill('Design {n}/100', 'good', {from: 79, to: 100, ms: 600});
+    const seen = [], look = () => {
+      const el = document.getElementById('__agnt_stage_pill');
+      if (/100\/100/.test(el.textContent)) seen.push(el.dataset.tone);
+      if (seen.length < 5) requestAnimationFrame(look); else res(seen);
+    };
+    look();
+  }));
+  assert.deepEqual([...new Set(early)], ['good']);
   await d.term('agnt monitor');
   assert.ok(await present('__agnt_stage_hud'));
   assert.ok(await present('__agnt_stage_term'));

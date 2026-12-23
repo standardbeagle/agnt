@@ -561,7 +561,8 @@ export function installStage({z, look}) {
         const said = (pre[ln.t] || '').trim() ? ln.s.replace(/^[+\-✓✗!]\s+/, '') : ln.s;
         // Runs of spaces line up columns in a full log; in large type they only open gaps.
         const own = steps ? said.trim().replace(/ {2,}/g, ' ') : said;
-        row.appendChild(breakable((pre[ln.t] || '') + own));
+        // The mark stays on its step's first line, however long the first word.
+        row.appendChild(breakable((pre[ln.t] || '').replace(/(\S) $/, '$1\u00a0') + own));
         row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
           `padding-left:2ch;text-indent:-2ch;${steps ? 'font-size:var(--step);' : ''}` +
           (i === stepStart && (ln.t === 'call' || ln.t === 'user') && lane ? `box-shadow:inset 6px 0 0 ${look.mark};background:${look.lit};margin:4px -16px 8px;padding:6px 16px 8px calc(16px + 2ch);` : '');
@@ -635,8 +636,11 @@ export function installStage({z, look}) {
         const from = num.from, t0 = performance.now(), ms = num.ms || 600;
         const tick = (now) => {
           const u = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - u, 3);
-          words.textContent = text.replace('{n}', String(Math.round(from + (num.to - from) * e)));
-          if (u < 1) requestAnimationFrame(tick); else land();
+          const shown = Math.round(from + (num.to - from) * e);
+          words.textContent = text.replace('{n}', String(shown));
+          // The easing rounds to the final number early: it lands then.
+          if (u < 1 && shown !== num.to) requestAnimationFrame(tick);
+          else { words.textContent = text.replace('{n}', String(num.to)); land(); }
         };
         requestAnimationFrame(tick);
       } else {
