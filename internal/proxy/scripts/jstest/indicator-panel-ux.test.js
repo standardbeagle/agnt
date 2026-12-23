@@ -250,6 +250,15 @@ describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
     expect(pill.style.opacity, 'the page now fills every spot').toBe('0');
     expect(ind.state.bug.getAttribute('title')).toContain('Your AI has it');
   });
+
+  it('goes with the bug when the host page moves its home', async () => {
+    const { ind, pill } = await receipt(() => false);
+    const before = pill.style.left;
+    expect(ind.setHome(300, 200)).toBe(true);
+    expect(pill.style.left, 'premise: the bug moved').not.toBe(before);
+    expect(pill.style.left).toBe('320px');
+    expect(pill.style.bottom).toBe('200px');
+  });
 });
 
 describe('edge-aware bug', { timeout: 30_000 }, () => {

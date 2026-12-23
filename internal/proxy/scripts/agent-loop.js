@@ -1361,6 +1361,9 @@
       break;
     }
     if (!target) return false;
+    // This card tells the report's story: later pings re-list it while it is
+    // unread, and it earns a card of its own only when it happens again.
+    state.baseline[item.fp] = item.count || 0;
     target.swallowedCount = shownCount(target);
     target.reported = true;
     target.reportedCount = item.count || 1;

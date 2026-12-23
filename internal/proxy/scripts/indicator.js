@@ -5960,6 +5960,7 @@
       y = Math.min(Math.max(0, y), Math.max(0, window.innerHeight - BUG_PX));
       hostHome = { x: x, y: y };
       moveBugTo(x, y);
+      refreshReceiptPill();
       if (state.isExpanded) panelLayout.apply();
       return true;
     },

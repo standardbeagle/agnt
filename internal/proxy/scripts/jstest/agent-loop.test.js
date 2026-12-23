@@ -154,6 +154,17 @@ describe('swallowed error: the story before the detector', () => {
     expect(t.root().querySelector('[data-kind="error"]')).toBeNull();
   });
 
+  it('a report its card already told does not come back as a new card once that card is gone', () => {
+    const t = boot();
+    t.send(incident([swallowed(3)]));
+    t.send(incident([reported]));
+    expect(t.al.dismiss('fp-sw')).toBe(true);
+    t.send(incident([reported])); // the next ping lists it again: still unread
+    expect(t.card('fp-rep')).toBeNull();
+    t.send(incident([{ ...reported, count: 4 }])); // it happened again
+    expect(t.card('fp-rep').dataset.kind).toBe('expected');
+  });
+
   it('a read that returns the report (before any ping carried it) resolves the swallowed card', () => {
     const t = boot();
     t.send(incident([swallowed(3)]));
