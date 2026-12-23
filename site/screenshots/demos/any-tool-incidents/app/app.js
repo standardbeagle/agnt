@@ -1,11 +1,11 @@
-// Larkspur Seeds: a small synthetic catalog with a live search box.
+// Hollow Row Seeds: a small synthetic catalog with a live search box.
 const SEEDS = [
-  {name: 'Sungold cherry tomato', notes: 'Full sun · 57 days · sweet orange fruit'},
-  {name: 'Lacinato kale', notes: 'Part shade · 60 days · cut-and-come-again'},
-  {name: 'Dragon tongue bean', notes: 'Full sun · 58 days · bush habit'},
-  {name: 'Bright Lights chard', notes: 'Part shade · 55 days · rainbow stems'},
-  {name: 'Genovese basil', notes: 'Full sun · 68 days · classic pesto leaf'},
-  {name: 'Cosmos Sensation mix', notes: 'Full sun · 75 days · cut flowers'},
+  {name: 'Sungold cherry tomato', notes: 'Full sun, 57 days. Sweet orange fruit.', art: 'tomato'},
+  {name: 'Lacinato kale', notes: 'Part shade, 60 days. Cut and come again.', art: 'kale'},
+  {name: 'Dragon tongue bean', notes: 'Full sun, 58 days. Bushy, no poles.', art: 'bean'},
+  {name: 'Bright Lights chard', notes: 'Part shade, 55 days. Rainbow stems.', art: 'chard'},
+  {name: 'Genovese basil', notes: 'Full sun, 68 days. Classic pesto leaf.', art: 'basil'},
+  {name: 'Cosmos Sensation mix', notes: 'Full sun, 75 days. Flowers for cutting.', art: 'cosmos'},
 ];
 
 function search(q) {
@@ -18,7 +18,8 @@ function render(items) {
   list.innerHTML = '';
   for (const s of items) {
     const li = document.createElement('li');
-    li.innerHTML = '<strong></strong><span></span>';
+    li.className = s.art;
+    li.innerHTML = `<div class="packet"><strong></strong>${ART[s.art]}<span></span></div>`;
     li.querySelector('strong').textContent = s.name;
     li.querySelector('span').textContent = s.notes;
     list.appendChild(li);
