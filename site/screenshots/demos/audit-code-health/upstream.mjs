@@ -20,7 +20,7 @@ export function resetWorkCopy() {
   return WORK;
 }
 
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'};
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2'};
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   resetWorkCopy();
   http.createServer((req, res) => {
@@ -34,7 +34,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       return;
     }
     const name = u.pathname === '/' ? 'index.html' : path.basename(u.pathname);
-    const file = path.join(WORK, name);
+    const file = path.join(name.endsWith('.woff2') ? path.join(here, 'fonts') : WORK, name);
     if (!fs.existsSync(file)) { res.writeHead(404); res.end('not found'); return; }
     res.writeHead(200, {'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
     res.end(fs.readFileSync(file));

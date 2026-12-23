@@ -91,14 +91,15 @@ export default async function run(d) {
   fs.writeFileSync(html, swap(fs.readFileSync(html, 'utf8'), [['</main>', build + '</main>']]));
   fs.appendFileSync(css, `.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: ${gap}px; margin-top: 28px; }
 @media (min-width: 1400px) { .work { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
-.work section { min-height: ${H}px; padding: 22px 26px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-.work h2 { margin: 0 0 14px; font-size: 22px; }
+.work section { min-height: ${H}px; padding: 20px 26px; background: var(--panel); border-top: 6px solid var(--lamp); }
+.work h2 { margin: 0 0 10px; font-size: 34px; line-height: 1.1; }
 .bed { display: flex; align-items: center; gap: 16px; padding: 10px 0; white-space: pre; }
 .bed span { width: 170px; }
-.bed i { height: 14px; border-radius: 7px; background: var(--amber); }
+.bed b { font-size: 26px; line-height: 1; }
+.bed i { height: 24px; background: var(--water); }
 .alerts ul { margin: 0; padding: 0; list-style: none; }
-.alerts li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.alerts li b { color: var(--rose); margin-right: 8px; }
+.alerts li { padding: 10px 0; border-bottom: 2px solid var(--line); }
+.alerts li b { color: var(--warn); margin-right: 8px; }
 `);
   await d.sleep(1100);
   await vo3b;

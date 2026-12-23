@@ -8,9 +8,9 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/">&#9650; Trailhead</a>
+  <a class="brand" href="/"><svg viewBox="0 0 40 26" aria-hidden="true"><path d="M0 26 15 0l7 12 4-6 14 20Z"/></svg>Trailhead</a>
   <nav><a href="/">Shop</a><a href="/">Journal</a><b>Checkout</b></nav>
-  <span class="cart">Cart · 2</span>
+  <span class="cart">2 in cart</span>
 </header>
 <main class="wrap">
   <section class="card order" aria-labelledby="h-order">
@@ -22,11 +22,11 @@
     <div class="field">
       <span class="lbl" id="delivery-lbl">Delivery</span>
       <div class="menu">
-        <button id="delivery-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="delivery-lbl delivery-btn">Standard · free</button>
+        <button id="delivery-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="delivery-lbl delivery-btn">Standard, free</button>
         <ul id="delivery-menu" role="listbox" hidden>
-          <li role="option" data-v="standard" aria-selected="true">Standard <span>free · 5–7 days</span></li>
-          <li role="option" data-v="express">Express <span>$12 · 2 days</span></li>
-          <li role="option" data-v="pickup">Store pickup <span>free · tomorrow</span></li>
+          <li role="option" data-v="standard" aria-selected="true">Standard <span>free, 5–7 days</span></li>
+          <li role="option" data-v="express">Express <span>$12, 2 days</span></li>
+          <li role="option" data-v="pickup">Store pickup <span>free, tomorrow</span></li>
         </ul>
       </div>
     </div>
@@ -41,6 +41,21 @@
   </section>
   <aside class="card summary" aria-labelledby="h-sum">
     <h2 id="h-sum">Order summary</h2>
+    <div class="map">
+      <svg class="pack" viewBox="0 0 300 330" aria-hidden="true">
+        <path fill="none" stroke="#14205e" stroke-width="14" d="M122 74V52q0-18 28-18t28 18v22"/>
+        <path fill="#14205e" d="M44 178q-26 8-26 40v58q0 18 18 18h30zM256 178q26 8 26 40v58q0 18-18 18h-30z"/>
+        <path fill="#2747d9" d="M150 58c62 0 104 26 104 92v138c0 24-14 38-38 38H84c-24 0-38-14-38-38V150c0-66 42-92 104-92Z"/>
+        <path fill="#14205e" d="M54 126c8-46 44-68 96-68s88 22 96 68v32c0 10-6 16-16 16H70c-10 0-16-6-16-16Z"/>
+        <path fill="#4f70f5" d="M68 122c10-34 38-50 82-50s72 16 82 50v20c0 8-4 12-12 12H80c-8 0-12-4-12-12Z"/>
+        <path fill="#1d37b4" d="M72 208h156v76c0 14-8 24-24 24H96c-16 0-24-10-24-24Z"/>
+        <path fill="#4f70f5" d="M72 200h156v26H72z"/>
+        <path fill="#ff5b3a" d="M96 110h16v106H96zM188 110h16v106h-16z"/>
+        <path fill="#fff" d="M91 166h26v26H91zM183 166h26v26h-26z"/><path fill="#14205e" d="M98 173h12v12H98zM190 173h12v12h-12z"/>
+        <path fill="#fff" d="m128 288 18-32 9 15 6-9 14 26Z"/>
+        <g><path fill="#ff5b3a" d="M96 60C92 18 118-2 152-2s60 22 54 62Z" transform="translate(0 6)"/><path fill="#d43c1f" d="M118 60q-2-34 14-54l10-3q-14 26-12 57zM156 60q4-34-6-60l10 1q12 26 8 59zM184 60q6-26-4-46l8 7q12 18 8 39z" transform="translate(0 6)"/><path fill="#ffd9a8" d="M88 54h126q8 0 8 8v16q0 8-8 8H88q-8 0-8-8V62q0-8 8-8Z"/><path fill="none" stroke="#e8a25e" stroke-width="4" d="M98 58v24M114 58v24M130 58v24M146 58v24M162 58v24M178 58v24M194 58v24M208 58v24"/></g>
+      </svg>
+    </div>
     <ul id="items" class="items"></ul>
     <dl class="totals">
       <dt>Subtotal</dt><dd id="subtotal">$0.00</dd>

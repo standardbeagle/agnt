@@ -1,29 +1,50 @@
-:root { --bg: #1a1310; --panel: #261c17; --line: #43332a; --text: #f3e7dc; --dim: #c4ab99; --copper: #e08a4f; }
+/* Copperline Roasters: the order desk is stencilled on a jute coffee sack. */
+@font-face { font-family: "Stardos Stencil"; font-weight: 700; font-display: swap; src: url(/stardos-stencil-700.woff2) format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 400; font-display: swap; src: url(/alegreya-sans-400.woff2) format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; font-display: swap; src: url(/alegreya-sans-700.woff2) format("woff2"); }
+:root {
+  --jute: #cc9f61; --ink: #27130a; --green: #0b5a50; --deep: #07423b; --paper: #fff; --dim: #5b4638;
+  --weave: repeating-linear-gradient(0deg, #8a5a2433 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, #f3d39e4d 0 2px, #8a5a241f 2px 3px, transparent 3px 5px);
+  --bean: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath fill-rule='evenodd' d='M11 1c6 0 9.500 6 9.500 14S17 29 11 29 1.500 23 1.500 15 5 1 11 1Zm1.300 2.500C7 9 14.500 13 10.500 18c-2.500 3-2 6-.8 8.500l1.600-.2C10 23 10.500 21 12.500 18.500 16.500 13.500 9.500 9.500 13.800 4Z'/%3E%3C/svg%3E");
+}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.45 "Noto Sans", system-ui, sans-serif; }
-header { display: flex; align-items: baseline; gap: 18px; padding: 20px 44px; border-bottom: 1px solid var(--line); }
-.brand { letter-spacing: .22em; font-weight: 800; color: var(--copper); font-size: 20px; }
-.who { color: var(--dim); }
-main { display: grid; grid-template-columns: 1fr 360px; gap: 26px; padding: 28px 44px; }
-h1 { margin: 0 0 16px; font-size: 32px; }
-h2 { margin: 0 0 8px; font-size: 19px; }
-table { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 14px; overflow: hidden; }
-th, td { text-align: left; padding: 17px 20px; border-bottom: 1px solid var(--line); }
-th { color: var(--dim); font-size: 14px; font-weight: 600; }
-td:last-child, th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-.side { display: grid; gap: 20px; align-content: start; padding-top: 58px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
-.card p { margin: 0 0 14px; color: var(--dim); }
+body { margin: 0; min-height: 100vh; color: var(--ink); background: var(--weave), var(--jute); font: 19px/1.35 "Alegreya Sans", sans-serif; }
+header { display: flex; align-items: center; justify-content: space-between; height: 74px; padding: 0 44px; color: white; background: repeating-linear-gradient(0deg, #ffffff12 0 1px, transparent 1px 4px), var(--green); }
+.brand { font: 700 40px/1 "Stardos Stencil", serif; letter-spacing: .04em; }
+.who { font-size: 20px; font-weight: 700; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 48px; padding: 22px 44px 16px; }
+h1 { margin: 0 0 10px; font: 700 62px/1 "Stardos Stencil", serif; }
+h2 { margin: 0 0 6px; font: 700 27px/1.1 "Stardos Stencil", serif; }
+table { width: 100%; border-collapse: collapse; }
+th, td { height: 56px; padding: 0; text-align: left; border-top: 3px solid var(--ink); }
+th { height: 34px; border: 0; font-size: 18px; }
+td:first-child { width: 220px; font-size: 22px; font-weight: 700; }
+td:last-child, th:last-child { width: 120px; text-align: right; }
+td:last-child { font: 700 32px/1 "Stardos Stencil", serif; }
+td[data-roast] { line-height: 1.1; padding: 5px 0 6px; }
+td[data-roast]::after { content: ""; display: block; width: calc(var(--kilos) * 21px); height: 26px; margin-top: 2px; background: var(--roast); mask: var(--bean) 0 0 / 21px 26px repeat-x; }
+td[data-roast="House"] { --roast: #5c2a10; }
+td[data-roast="Guji"] { --roast: #96400d; }
+td[data-roast="Decaf"] { --roast: #21100a; }
+.side { display: grid; gap: 26px; align-content: start; padding-top: 72px; }
+.card { padding: 20px 22px 22px; background: var(--paper); box-shadow: 0 0 0 5px var(--jute), 0 0 0 8px var(--ink); }
+.card p { margin: 0 0 16px; color: var(--dim); }
 #note-body { overflow-wrap: anywhere; }
-#note-body button { margin-top: 12px; }
-.card button { font: inherit; font-weight: 700; width: 100%; padding: 13px; border: 0; border-radius: 10px; background: var(--copper); color: #1a1310; }
-main.single { grid-template-columns: minmax(0, 720px); justify-content: center; padding-top: 48px; }
-.order-card { padding: 30px 34px; }
-.order-card h1 { font-size: 28px; }
-.order-card .line { display: flex; justify-content: space-between; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); color: var(--text); }
-.order-card label { display: block; margin: 26px 0 8px; font-weight: 600; }
-.order-card textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; resize: none; }
-.order-card button { margin-top: 16px; }
-#status { min-height: 1.45em; margin: 14px 0 0; font-weight: 600; }
-#status.ok { color: #9fd49a; }
-#status.error { color: #ff9a8a; }
+#note-body button { margin-top: 14px; }
+.card button { width: 100%; height: 54px; padding: 0 20px; border: 0; background: var(--green); color: white; font: inherit; font-size: 21px; font-weight: 700; cursor: pointer; }
+.card button:hover { background: var(--deep); }
+:focus-visible { outline: 4px solid var(--ink); outline-offset: 3px; }
+main.single { grid-template-columns: 660px minmax(0, 1fr); gap: 60px; padding-top: 40px; }
+.order-card { padding: 26px 34px 20px; }
+.order-card h1 { font-size: 48px; }
+.order-card .line { display: flex; justify-content: space-between; margin: 0; padding: 9px 0; border-top: 2px solid var(--ink); color: var(--ink); font-size: 21px; }
+.order-card label { display: block; margin: 16px 0 6px; font-weight: 700; }
+.order-card textarea { display: block; width: 100%; padding: 12px 14px; border: 3px solid var(--ink); border-radius: 0; background: white; color: var(--ink); font: inherit; resize: none; }
+.order-card textarea::placeholder { color: var(--dim); opacity: 1; }
+.order-card button { margin-top: 14px; }
+#status { min-height: 1.35em; margin: 12px 0 0; font-weight: 700; }
+#status.ok { color: var(--green); }
+#status.error { color: #a3180c; }
+.sack { align-self: center; text-align: center; font: 700 132px/1 "Stardos Stencil", serif; }
+.sack b { display: block; }
+.sack i { display: block; width: 390px; height: 80px; margin: 22px auto 26px; background: #96400d; mask: var(--bean) 0 0 / 65px 80px repeat-x; }

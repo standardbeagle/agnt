@@ -35,7 +35,8 @@ const measure = `function(src, sel, widths){
     if(src.html) f.srcdoc=src.html; else f.src=src.url;
     document.body.appendChild(f);});}));
 }`;
-const BIKE = `<svg viewBox="0 0 320 200" role="img" aria-label="A city bike"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#16213a" stroke-width="7"><circle cx="82" cy="134" r="46"/><circle cx="240" cy="134" r="46"/></g><g stroke="#f0603f" stroke-width="9"><path d="M82 134 L122 74 L210 74 L156 134 Z M122 74 L156 134 M210 74 L240 134"/></g><g stroke="#16213a" stroke-width="7"><path d="M122 74 L114 52 M98 52 H130 M210 74 L202 44 H226"/><circle cx="156" cy="134" r="9"/></g></g></svg>`;
+const BIKE = '<img src="tern.svg" alt="A white tern riding a city bike" width="640" height="420">';
+const rack = (n) => `<span class="rack" aria-hidden="true">${'<i></i>'.repeat(n)}</span>`;   // one wheel for every free bike
 
 export async function setup(d) {
   seed();
@@ -140,7 +141,7 @@ export default async function run(d) {
     <div><h1>${esc(heading)}</h1><p>${esc(shop.about)}</p><p class="cta"><a class="btn" href="#">Book a bike</a><a class="btn plain" href="#">See prices</a></p></div>
     <div class="shot">${BIKE}</div>
   </section>
-  <div class="map" data-block="map">${shop.stands.map((s) => `<span style="left:${s.x}%;top:${s.y}%">${esc(s.name)} · ${s.free} free</span>`).join('')}</div>
+  <div class="map" data-block="map">${shop.stands.map((s) => `<span style="left:${s.x}%;top:${s.y}%"><b>${esc(s.name)}</b>${s.free} free${rack(s.free)}</span>`).join('')}</div>
   <h2 data-block="heading">${esc(shop.whyTitle)}</h2>
   <section class="cards" data-block="features">${shop.why.map((w) => `<article><h3>${esc(w.title)}</h3><p>${esc(w.text)}</p></article>`).join('')}</section>
   <footer data-block="footer"><span>© 2026 ${esc(shop.name)}</span>${shop.legal.map((l) => `<a href="#">${esc(l)}</a>`).join('')}</footer>
@@ -149,32 +150,40 @@ export default async function run(d) {
   fs.writeFileSync(index, swap(fs.readFileSync(index, 'utf8'), [['  <p class="empty">Tern Cycles website: nothing here yet.</p>', page]]));
   fs.appendFileSync(path.join(APP, 'styles.css'), `/* The landing page, from the board .agnt/designs/${SLUG}.json */
 body { container: page / inline-size; }
-main { display: flex; flex-direction: column; gap: 20px; padding: 16px 24px 24px; }
-a { color: var(--soft); text-decoration: none; }
+main { display: flex; flex-direction: column; gap: 22px; padding: 16px 24px 0; }
+a { color: inherit; text-decoration: none; }
+a:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
+a:focus-visible { outline: 3px solid var(--cap); outline-offset: 3px; }
 h1, h2, h3, p { margin: 0; }
-.nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
-.nav strong { font-size: 20px; color: var(--blue); }
+h1, h2, h3, .nav strong { font-weight: 900; letter-spacing: -.045em; }
+.nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; font-weight: 600; }
+.nav strong { font-size: 27px; line-height: 1.1; }
 .nav .btn { margin-left: auto; }
-.btn { display: inline-block; padding: 9px 18px; border: 2px solid var(--blue); border-radius: 8px; background: var(--blue); color: #fff; font-weight: 600; }
-.btn.plain { background: none; color: var(--blue); }
+.btn { display: inline-block; padding: 12px 20px 9px; border: 3px solid var(--cap); background: var(--cap); color: #fff; font-weight: 700; line-height: 1.3; }
+.btn:hover { background: #fff; color: var(--cap); text-decoration: none; }
+.btn.plain { background: none; color: var(--cap); }
+.btn.plain:hover { background: #fff; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: center; }
-.hero h1 { font-size: 38px; line-height: 1.15; }
-.hero p { margin-top: 14px; color: var(--soft); font-size: 18px; }
+.hero h1 { font-size: 54px; line-height: .95; }
+.hero p { max-width: 30em; margin-top: 18px; font-size: 18px; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; }
-.hero .cta { font-size: 16px; }
-.shot { display: grid; place-items: center; min-height: 280px; border-radius: 12px; background: #dfe6ff; }
-.shot svg { width: 78%; max-width: 380px; }
-.map { position: relative; height: 170px; border-radius: 12px; background: linear-gradient(178deg, #dcebd9 0 56%, #bcd9f2 57%); }
-.map span { position: absolute; transform: translate(-50%, -50%); padding: 4px 10px; border-radius: 99px; background: var(--coral); color: #2b0c04; font-size: 14px; font-weight: 600; white-space: nowrap; }
-h2 { text-align: center; font-size: 26px; }
+.hero .cta { font-size: 17px; }
+.shot img { display: block; width: 100%; height: auto; }
+.map { container-type: inline-size; position: relative; height: 230px; margin: 0 -24px; background: url(map.svg) center / 100% 100%; }
+.map > span { position: absolute; transform: translate(-50%, -50%); padding: 8px 12px; background: var(--card); border-top: 7px solid var(--cap); font-size: 16px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
+.map > span b { display: block; font-size: 21px; font-weight: 800; }
+.rack { display: flex; gap: 2px; margin-top: 4px; }
+.rack i { width: 11px; height: 11px; border: 2px solid var(--cap); border-radius: 50%; }
+@container (max-width: 480px) { .map .rack { display: none; } .map > span { padding: 5px 8px; font-size: 14px; } .map > span b { font-size: 17px; } }
+h2 { margin-top: 8px; text-align: center; font-size: 38px; line-height: 1.1; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-.cards article { padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-.cards h3 { font-size: 18px; }
-.cards p { margin-top: 4px; color: var(--soft); }
-footer { padding-top: 16px; border-top: 1px solid var(--line); color: var(--soft); }
+.cards article { padding: 18px 20px 20px; border-top: 9px solid var(--cap); background: var(--card); }
+.cards h3 { font-size: 24px; line-height: 1.1; letter-spacing: -.03em; }
+.cards p { margin-top: 8px; }
+footer { margin: 4px -24px 0; padding: 20px 24px 17px; background: var(--cap); color: #fff; }
 footer span { flex: 1; }
 @container page (min-width: 768px) { .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container page (min-width: 1024px) { .hero h1 { font-size: 52px; } }
+@container page (min-width: 1024px) { .hero h1 { font-size: 88px; } }
 `);
   await show({t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: `+ <h1>${heading}`}, {t: 'ok', s: '+ menu, picture, map, 3 cards, footer'}, {t: 'ok', s: '+ @container (min-width: 768px)'});
   await d.sleep(1100);

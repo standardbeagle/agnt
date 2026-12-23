@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import {state, until, devOutput, lineCount, sayOver, TTY} from './shared.mjs';
 
-const PROJECT = '/tmp/zc-world/home/trail-shop';
+const PROJECT = '/tmp/zc-world/home/updraft-kites';
 const LANE = 840;
 const msgs = async () => (await state()).ai.filter((x) => x.msg);
 // What agnt types is one message per ping: "[agnt] …", then a pull: line. An

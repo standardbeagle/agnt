@@ -1,6 +1,6 @@
 // Trailhead checkout: a synthetic store page for the live-page-queries demo.
 const money = (n) => '$' + n.toFixed(2);
-const DELIVERY = {standard: {label: 'Standard · free', cost: 0}, express: {label: 'Express · $12', cost: 12}, pickup: {label: 'Store pickup · free', cost: 0}};
+const DELIVERY = {standard: {label: 'Standard, free', cost: 0}, express: {label: 'Express, $12', cost: 12}, pickup: {label: 'Store pickup, free', cost: 0}};
 const state = {items: [], delivery: 'standard', discount: 0};
 
 function render() {

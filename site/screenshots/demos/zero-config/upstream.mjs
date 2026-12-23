@@ -2,7 +2,7 @@
 //
 //   world    /tmp/zc-world: a HOME with its own XDG state, config and runtime
 //            dirs and its own agnt daemon socket.
-//   project  ~/trail-shop: an ordinary Vite project with an `npm run dev`
+//   project  ~/updraft-kites: an ordinary Vite project with an `npm run dev`
 //            script and no .agnt.kdl (a copy of app/, with npm ci run).
 //   terminal ttyd on 127.0.0.1:18391, a bash in the project with this
 //            checkout's agnt and one coding tool, the scripted stand-in
@@ -23,7 +23,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_PORT = 18390, TTY_PORT = 18391, DEV_PORT = 18392;
 const W = '/tmp/zc-world';
 const HOME = path.join(W, 'home');
-const PROJECT = path.join(HOME, 'trail-shop');
+const PROJECT = path.join(HOME, 'updraft-kites');
 const SOCK = path.join(W, 'agnt.sock');
 const AI_LOG = path.join(W, 'ai.jsonl');
 

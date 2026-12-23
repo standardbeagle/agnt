@@ -127,7 +127,7 @@ export default async function run(d) {
     await d.sleep(600);
     restyle(doc);
     fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
-    await show({t: 'call', s: `Edit .agnt/designs/${SLUG}.json`}, {t: 'ok', s: '+ tokens: navy, soft corners'}, {t: 'ok', s: '+ Hero: title on the picture'}, {t: 'ok', s: '+ Crossing: coral button'});
+    await show({t: 'call', s: `Edit .agnt/designs/${SLUG}.json`}, {t: 'ok', s: '+ tokens: navy, our own type'}, {t: 'ok', s: '+ Hero: title on the picture'}, {t: 'ok', s: '+ Crossing: a ticket, coral button'});
     const check = await mcp.call('board', {action: 'validate', proxy_id: d.env.PROXY_ID, slug: SLUG});
     if (check.isError || !/is valid/.test(check.text)) throw new Error('board validate: ' + check.text);
     await show({t: 'call', s: 'board {action: "validate"}'}, {t: 'ok', s: 'Board tickets is valid'});

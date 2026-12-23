@@ -1,9 +1,9 @@
 export type Line = { name: string; detail: string; price: number; qty: number };
 
 export const lines: Line[] = [
-  { name: 'Ridgeline rain jacket', detail: 'Slate, M', price: 89, qty: 1 },
-  { name: 'Merino trail socks', detail: '2 pairs', price: 12.5, qty: 2 },
-  { name: 'Insulated bottle', detail: '750 ml', price: 18, qty: 1 },
+  { name: 'Gannet diamond kite', detail: 'Ripstop, 1.8 m tall', price: 89, qty: 1 },
+  { name: 'Braided flying line', detail: '2 reels, 50 m each', price: 12.5, qty: 2 },
+  { name: 'Bow tail', detail: '6 m, three bows', price: 18, qty: 1 },
 ];
 
 export function total(discount = 0): number {

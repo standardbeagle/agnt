@@ -31,7 +31,7 @@ export default async function run(d) {
   d.mark('nav');
   // d.goto waits for agnt's chrome and brings the stage zoom back.
   await d.goto(PUBLIC);
-  await app(d).getByText('Acme — staging build').waitFor({timeout: 30000});
+  await app(d).getByText('Mudlark staging build').waitFor({timeout: 30000});
   await d.sleep(600);
   d.mark('app');
   d.beat('allowed');

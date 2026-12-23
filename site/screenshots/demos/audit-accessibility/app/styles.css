@@ -1,26 +1,44 @@
-:root { --ink: #1d2145; --violet: #5b4bc4; --mist: #f1effa; --hint: #a7a3c9; --book: #a99cf0; --line: #d9d5ef; }
+/* Brightwell Eye Clinic: the red and green panels of a duochrome test, and type drawn for low vision. */
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(/atkinson-400.woff2) format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(/atkinson-700.woff2) format("woff2"); font-weight: 700; font-display: block; }
+:root { --ink: #111111; --red: #ff5a47; --hint: #b3b3ab; --book: #8ccfa8; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--mist); color: var(--ink); font: 17px/1.45 "Noto Sans", system-ui, sans-serif; }
-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 48px; background: var(--ink); }
-.brand { color: white; font-size: 21px; font-weight: 700; }
-nav { display: flex; gap: 26px; }
-nav a { color: white; text-decoration: none; }
-main { display: grid; grid-template-columns: 1fr 330px; gap: 28px; padding: 26px 48px; align-items: start; }
-.panel, aside { background: white; border-radius: 18px; padding: 24px 28px; }
-h1 { margin: 0; font-size: 34px; }
-h2 { margin: 14px 0 0; font-size: 22px; }
-.hint { color: var(--hint); margin: 4px 0 16px; }
-form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+body { margin: 0; background: white; color: var(--ink); font: 18px/1.35 "Atkinson Hyperlegible", sans-serif; }
+header { display: flex; align-items: center; justify-content: space-between; height: 64px; padding: 0 40px; border-bottom: 4px solid var(--ink); }
+.brand { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+nav { display: flex; gap: 28px; }
+nav a { color: var(--ink); font-weight: 700; text-underline-offset: 5px; text-decoration-thickness: 2px; text-decoration-color: var(--red); }
+main { display: grid; grid-template-columns: 1fr 440px; min-height: calc(100vh - 64px); }
+.panel { padding: 18px 44px 20px 40px; background: white; }
+h1 { margin: 0; font-size: 72px; line-height: 1; letter-spacing: -.045em; }
+h2 { margin: 0; font-size: 32px; line-height: 1.1; letter-spacing: -.03em; }
+.hint { color: var(--hint); margin: 6px 0 18px; font-size: 19px; font-weight: 700; }
+form { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 24px 14px; }
 form > :not(.field) { grid-column: 1 / -1; }
-.field { display: grid; gap: 5px; font-weight: 600; }
-.field input, .field select { font: inherit; font-weight: 400; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; width: 100%; background: white; color: var(--ink); height: 48px; }
+.field { display: grid; gap: 6px; font-weight: 700; }
+.field input, .field select { font: inherit; font-weight: 400; padding: 0 12px; border: 3px solid var(--ink); border-radius: 0; width: 100%; background: white; color: var(--ink); height: 52px; }
 .actions { display: flex; align-items: center; gap: 14px; }
-.month { font-weight: 600; }
-.icon { width: 42px; height: 42px; border-radius: 50%; border: 2px solid var(--line); background: white; padding: 8px; }
-.icon svg { width: 100%; fill: none; stroke: var(--violet); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.slots { display: flex; gap: 12px; }
-.slots button { font: inherit; padding: 9px 20px; border-radius: 10px; border: 2px solid var(--line); background: white; color: var(--ink); }
-.book { font: inherit; font-size: 19px; font-weight: 700; padding: 14px; border: 0; border-radius: 12px; background: var(--book); color: white; }
-#policy { margin: 0; }
-aside img { width: 100%; display: block; border-radius: 12px; }
+.month { min-width: 210px; text-align: center; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.icon { width: 48px; height: 48px; border-radius: 50%; border: 3px solid var(--ink); background: white; padding: 9px; }
+.icon svg { display: block; width: 100%; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.slots { display: grid; grid-template-columns: repeat(4, 1fr); }
+.slots button { font: inherit; font-size: 24px; font-weight: 700; height: 60px; border: 3px solid var(--ink); border-radius: 0; background: white; color: var(--ink); }
+.slots button + button { margin-left: -3px; }
+.slots button:hover, .icon:hover { background: #ffe9e5; }
+.slots button:focus-visible { position: relative; z-index: 1; }
+.book { font: inherit; font-size: 25px; font-weight: 700; height: 72px; border: 0; border-radius: 0; background: var(--book); color: white; }
+#policy { margin: -8px 0 0; }
+aside { border-left: 4px solid var(--ink); }
+aside img { width: 100%; display: block; border-bottom: 4px solid var(--ink); }
+aside > :not(img) { margin-left: 24px; margin-right: 24px; }
+aside h2 { margin-top: 14px; }
+aside .hint { margin: 2px 24px 6px; }
+aside p:last-child { margin-top: 0; margin-bottom: 16px; font-size: 17px; }
 :focus-visible { outline: 4px solid #f2a33c; outline-offset: 3px; }
+@media (max-width: 1000px) {
+  main { grid-template-columns: 1fr 300px; }
+  .panel { padding: 18px 24px; }
+  form { grid-template-columns: 1fr 1fr; }
+  .field:first-child { grid-column: 1 / -1; }
+  h1 { font-size: 56px; }
+}
