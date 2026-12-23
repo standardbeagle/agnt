@@ -36,7 +36,8 @@ const measure = `function(src, sel, widths){
     document.body.appendChild(f);});}));
 }`;
 const BIKE = '<img src="tern.svg" alt="A white tern riding a city bike" width="640" height="420">';
-const rack = (n) => `<span class="rack" aria-hidden="true">${'<i></i>'.repeat(n)}</span>`;   // one wheel for every free bike
+const rack = (free, docks) => `<span class="fill" aria-hidden="true"><i style="width:${Math.round(free / docks * 100)}%"></i></span>`;   // how much of the stand is free
+const PIN = '<svg class="pin" viewBox="0 0 40 52" aria-hidden="true"><path d="M20 51C8 34 2 28 2 19a18 18 0 0 1 36 0c0 9-6 15-18 32Z"/><circle cx="20" cy="19" r="10"/><path class="spokes" d="M20 9v20M10 19h20M13 12l14 14M27 12 13 26"/></svg>';
 
 export async function setup(d) {
   seed();
@@ -141,7 +142,7 @@ export default async function run(d) {
     <div><h1>${esc(heading)}</h1><p>${esc(shop.about)}</p><p class="cta"><a class="btn" href="#">Book a bike</a><a class="btn plain" href="#">See prices</a></p></div>
     <div class="shot">${BIKE}</div>
   </section>
-  <div class="map" data-block="map">${shop.stands.map((s) => `<span style="left:${s.x}%;top:${s.y}%"><b>${esc(s.name)}</b>${s.free} free${rack(s.free)}</span>`).join('')}</div>
+  <div class="map" data-block="map"><span class="you" style="left:${shop.visitor.x}%;top:${shop.visitor.y}%">You</span>${shop.stands.map((s) => `<span class="stand${s.name === shop.visitor.nearest ? ' nearest' : ''}" style="left:${s.x}%;top:${s.y}%">${PIN}<span class="tag"><b>${esc(s.name)}</b>${s.name === shop.visitor.nearest ? '<em>Nearest</em>' : ''}<span>${s.free} of ${s.docks} free</span>${rack(s.free, s.docks)}</span></span>`).join('')}</div>
   <h2 data-block="heading">${esc(shop.whyTitle)}</h2>
   <section class="cards" data-block="features">${shop.why.map((w) => `<article><h3>${esc(w.title)}</h3><p>${esc(w.text)}</p></article>`).join('')}</section>
   <footer data-block="footer"><span>© 2026 ${esc(shop.name)}</span>${shop.legal.map((l) => `<a href="#">${esc(l)}</a>`).join('')}</footer>
@@ -169,12 +170,24 @@ h1, h2, h3, .nav strong { font-weight: 900; letter-spacing: -.045em; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; }
 .hero .cta { font-size: 17px; }
 .shot img { display: block; width: 100%; height: auto; }
-.map { container-type: inline-size; position: relative; height: 230px; margin: 0 -24px; background: url(map.svg) center / 100% 100%; }
-.map > span { position: absolute; transform: translate(-50%, -50%); padding: 8px 12px; background: var(--card); border-top: 7px solid var(--cap); font-size: 16px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
-.map > span b { display: block; font-size: 21px; font-weight: 800; }
-.rack { display: flex; gap: 2px; margin-top: 4px; }
-.rack i { width: 11px; height: 11px; border: 2px solid var(--cap); border-radius: 50%; }
-@container (max-width: 480px) { .map .rack { display: none; } .map > span { padding: 5px 8px; font-size: 14px; } .map > span b { font-size: 17px; } }
+.map { container-type: inline-size; position: relative; height: 230px; margin: 0 -24px; border-block: 5px solid var(--cap); background: url(map.svg) center / cover; }
+.stand { position: absolute; }
+.pin { position: absolute; left: -20px; bottom: 0; width: 40px; height: 52px; fill: var(--cap); stroke: #fff; stroke-width: 2; }
+.pin circle { fill: #fff; }
+.pin .spokes { fill: none; stroke: var(--cap); }
+.tag { position: absolute; left: 26px; bottom: 4px; width: max-content; padding: 8px 11px 9px; background: var(--card); border: 2px solid var(--cap); font-size: 16px; font-weight: 600; line-height: 1.2; }
+.tag b { font-size: 21px; font-weight: 800; letter-spacing: -.03em; }
+.tag em { margin-left: 8px; padding: 3px 7px 1px; background: #c4240f; color: #fff; font-size: 14px; font-style: normal; font-weight: 700; }
+.tag > span { display: block; }
+.fill { height: 9px; margin-top: 5px; border: 2px solid var(--cap); }
+.fill i { display: block; height: 100%; background: var(--cap); }
+.nearest .pin { left: -26px; width: 52px; height: 68px; fill: #c4240f; }
+.nearest .tag { left: 32px; border-color: #c4240f; }
+.nearest .fill i { background: #c4240f; }
+.you { position: absolute; transform: translate(-50%, -100%); padding: 5px 9px 3px; background: #14577c; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.2; }
+.you::after { content: ""; position: absolute; left: 50%; top: calc(100% + 5px); width: 16px; height: 16px; margin-left: -8px; border: 3px solid #fff; border-radius: 50%; background: #14577c; box-shadow: 0 0 0 2px #14577c; }
+@container (max-width: 860px) { .tag, .nearest .tag { left: 0; bottom: auto; top: 5px; transform: translateX(-50%); padding: 5px 8px 6px; font-size: 14px; } .tag b { font-size: 17px; } .tag em { margin-left: 5px; padding: 2px 5px 0; font-size: 12px; } }
+@container (max-width: 480px) { .you { margin: -8px 0 0 -16px; } }
 h2 { margin-top: 8px; text-align: center; font-size: 38px; line-height: 1.1; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
 .cards article { padding: 18px 20px 20px; border-top: 9px solid var(--cap); background: var(--card); }

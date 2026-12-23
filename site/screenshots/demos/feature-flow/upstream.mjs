@@ -49,9 +49,11 @@ h1 { font-size:45px; line-height:1.04; font-weight:800; letter-spacing:-.035em; 
 .ask.built li::before { background-color:var(--ink); background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M2 9.5 7 14 16 4' fill='none' stroke='%23dea53c' stroke-width='3.4'/%3E%3C/svg%3E"); }
 .status { font-size:17px; }
 #status { display:inline-block; font:900 36px/1.15 "Anybody",sans-serif; font-stretch:75%; }
-.punch { list-style:none; padding:0; margin:12px 0 14px; display:flex; gap:11px; }
-.punch li { width:46px; height:46px; border-radius:50%; border:3px dashed var(--deep); }
-.punch li.on { border:0; background:var(--ground); box-shadow:inset 3px 4px 0 var(--deep); }
+.punch { list-style:none; padding:0; margin:10px 0 10px; display:grid; gap:3px; }
+.punch li { display:flex; align-items:center; gap:12px; font-size:17px; line-height:28px; }
+.punch li::before { content:""; box-sizing:border-box; flex:none; width:28px; height:28px; border-radius:50%; border:3px dashed var(--deep); }
+.punch li.on { font-weight:700; }
+.punch li.on::before { border:0; background:var(--ground); box-shadow:inset 2px 3px 0 var(--deep); }
 .fact { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-top:2px solid var(--deep); font-size:16px; }
 .fact span:last-child { font-weight:700; text-align:right; }
 h2 { font-size:22px; font-weight:800; letter-spacing:-.02em; margin:18px 0 0; }
@@ -67,7 +69,7 @@ main { padding-right:0; }
 .say textarea::placeholder { color:var(--mut); opacity:1; }
 .say button { font:inherit; font-weight:700; padding:0 26px; border:0; background:var(--ticket); color:var(--ink); cursor:pointer; }
 :focus-visible { outline:4px solid #fff; outline-offset:2px; }
-@media (prefers-reduced-motion: no-preference) { .new { animation:drop .4s ease-out; } .punch li.just { animation:punch .35s ease-out; } }
+@media (prefers-reduced-motion: no-preference) { .new { animation:drop .4s ease-out; } .punch li.just::before { animation:punch .35s ease-out; } }
 @keyframes drop { from { transform:translateY(-12px); } }
 @keyframes punch { from { transform:scale(1.5); } }
 </style></head>
@@ -104,9 +106,9 @@ async function draw() {
   $('ask').innerHTML = t.body.map((b) => '<li>' + esc(b) + '</li>').join('');
   $('ask').classList.toggle('built', STEPS.indexOf(t.status) > 1);
   if ($('status').textContent !== t.status) {
-    // one punched hole for each stage the ticket has reached
+    // the four stages by name, a hole punched beside each one the ticket has reached
     $('status').textContent = t.status;
-    $('punch').innerHTML = STEPS.map((s, i) => '<li class="' + (i <= STEPS.indexOf(t.status) ? 'on' : '') + (s === t.status ? ' just' : '') + '"></li>').join('');
+    $('punch').innerHTML = STEPS.map((s, i) => '<li class="' + (i <= STEPS.indexOf(t.status) ? 'on' : '') + (s === t.status ? ' just' : '') + '">' + s + '</li>').join('');
   }
   $('req').textContent = t.requester.name + ', ' + t.requester.role;
   $('rel').textContent = t.release || 'None yet';
