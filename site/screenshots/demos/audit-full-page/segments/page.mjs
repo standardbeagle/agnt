@@ -59,7 +59,7 @@ async function film(d) {
 
   // agnt, and the button.
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3600, sfx: false});
   await d.sleep(2600);
   await root.evaluate(() => window.__devtool_indicator.togglePanel(true));
   await d.sleep(1300);

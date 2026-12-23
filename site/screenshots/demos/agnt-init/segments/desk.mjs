@@ -105,7 +105,7 @@ export default async function run(d) {
   d.beat('init');
   d.unfocus({ms: 900, wait: false}).catch(() => {});
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · agnt init sets up a project', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, and agnt init sets up a project', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
   await typeIn(d, 'agnt init');
   const wrote = await until('the AI got agnt\'s setup prompt and wrote .agnt.kdl', (s) => s.setupPrompt && s.config, 25000);
   if (wrote.approved) throw new Error('a file the AI wrote is already approved');

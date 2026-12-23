@@ -13,7 +13,7 @@ export {applyEdits, cards, clearCards, execJSON, incidentsRead, lines, proxylog,
 const SHOWCASE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'showcase', 'pulse-ops');
 export const LANE = 640;
 export const TITLE = 'Claude · via agnt';
-export const HOUSE = 'wraps your AI coding tools · an augmented view of the browser';
+export const HOUSE = 'wraps your AI coding tools, adds an augmented view of the browser';
 export const call = (s) => ({t: 'call', s});
 export const beat = (id) => BEATS.find((b) => b.id === id).edits;
 

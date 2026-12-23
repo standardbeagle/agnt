@@ -80,7 +80,7 @@ export default async function run(d) {
 
     // agnt, named in plain words; its flow recorder starts.
     const vo1 = d.say('n1', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
     await d.sleep(3400);
     await flow(st, {action: 'start', proxy_id: d.env.PROXY_ID, name: 'before'});
     await d.badge('flow recorder · Pro', 'recording every page and every API call', {mode: 'stamp', at: 'bottom', holdMs: 3000});

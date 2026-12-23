@@ -100,7 +100,7 @@ async function film(d) {
   // --- what agnt is ------------------------------------------------------------
   const vo1 = d.say('n1', {wait: false});
   await d.unfocus({ms: 700, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
   await d.sleep(3000);
   await d.lane(LANE, {ms: 700});
   await vo1;

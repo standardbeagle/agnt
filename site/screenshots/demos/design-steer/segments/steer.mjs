@@ -98,7 +98,7 @@ async function film(d) {
 
   // ── 1. Name agnt and design mode. Pick the section, say what you want.
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.focus('#features', {scale: 1.12, ms: 2600, wait: false});
   await d.sleep(1600);
   await cf.evaluate(() => window.__devtool.design.start());

@@ -105,7 +105,7 @@ export default async function run(d) {
     // ── BEAT 1: layout diagnostics ──
     const vo2 = d.say('n2', {wait: false});
     // Name the product on screen as the voice does, for viewers with no context.
-    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
     await d.sleep(2600);
     await d.lane(LANE, {ms: 750});
     await fresh({t: 'user', s: 'the Incidents drawer is broken'},

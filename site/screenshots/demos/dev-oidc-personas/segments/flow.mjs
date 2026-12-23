@@ -109,7 +109,7 @@ export default async function run(d) {
 
   // 2. agnt, named.
   const vo1 = sayOver(d, 'n1');
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
   await vo1;
 
   // 3. agnt's dev sign-in: the persona chip in agnt's panel says Riley.

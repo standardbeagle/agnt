@@ -41,7 +41,7 @@ export default async function run(d) {
   // 1. Two labelled boxes in the empty space under the numbers.
   await d.sleep(600);
   const vo2 = sayOver(d, 'n2');
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
   await openSketch(d);
   await cf.evaluate(() => { window.__devtool_sketch.state.strokeColor = '#f59e0b'; });   // the dock's Amber swatch
   const m = await rectOf(d, 'main');

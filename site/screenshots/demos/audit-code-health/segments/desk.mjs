@@ -73,7 +73,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('dom');
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await show({t: 'user', s: 'clicking Phone goes wrong'});
   await d.sleep(3400);
   await show(call('proxy exec  auditDOMComplexity()'));

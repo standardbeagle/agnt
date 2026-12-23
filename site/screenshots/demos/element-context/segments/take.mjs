@@ -158,7 +158,7 @@ async function take(d) {
   const vo3 = d.say('n3', {wait: false});
   // Pick at camera 1, with the whole form in view.
   await d.unfocus({ms: 500});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 2400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 2400, sfx: false});
   await d.page.evaluate(() => { window.__devtool.indicator.togglePanel(true); window.__devtool.indicator.switchTab && window.__devtool.indicator.switchTab('compose'); });
   await d.sleep(350);
   await chromeClick(d.page.locator('.__devtool-compose-bar .__devtool-tool-btn', {hasText: 'Element'}), {after: 250});

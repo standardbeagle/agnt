@@ -107,7 +107,7 @@ async function take(d) {
   // Name the product on screen as the voice does, for viewers with no context.
   const vo1a = d.say('n1a', {wait: false});
   await d.unfocus({ms: 900, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3800, sfx: false});
   await vo1a;
   const vo1b = d.say('n1b', {wait: false});
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));

@@ -171,7 +171,7 @@ async function take(d) {
   // --- agnt, named; Tools → Page structure ---------------------------------------
   const vo3 = d.say('n3', {wait: false});
   await d.unfocus({ms: 600, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
   await d.sleep(600);
   await chromeClick(d.page.locator('button.__devtool-tools-btn'));

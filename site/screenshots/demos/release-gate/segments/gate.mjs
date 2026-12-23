@@ -114,7 +114,7 @@ async function film(d, st) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('gate');
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.sleep(2400);
   await show({t: 'user', s: 'ship the new schedule page'}, call('release_qa  audit: responsive'));
   const rq1 = await tool('release_qa', RQ, 'rq1');

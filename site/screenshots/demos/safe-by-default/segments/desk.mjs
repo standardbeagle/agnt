@@ -69,7 +69,7 @@ export default async function run(d) {
   // agnt runs nothing from a new file, and tells the AI why.
   d.beat('run');
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · runs nothing you have not approved', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, runs nothing you have not approved', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await typeIn(d, 'agnt run claude');
   const told = await until('agnt told the AI the new file was not run', (s) => /^new \.agnt\.kdl: its scripts, hooks and proxies were not run/.test(s.aiSaw) && /agnt allow/.test(s.aiSaw), 20000);
   await vo1;

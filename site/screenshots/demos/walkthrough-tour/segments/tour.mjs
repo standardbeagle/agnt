@@ -37,7 +37,7 @@ export default async function run(d) {
   // agnt, in plain words.
   const vo1 = d.say('n1', {wait: false});
   await d.unfocus({ms: 800, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 4200, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 4200, sfx: false});
   await vo1;
 
   // Claude calls the walkthrough tool; the tour starts in the page.

@@ -148,7 +148,7 @@ export default async function run(d) {
   await d.unhud();
   await d.unfocus({ms: 400, wait: false});
   // Name agnt on screen as the voice does, before its panel opens.
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.push('#hero', {scale: 1.1, ms: 2200, wait: true}); // keep moving under the badge
   await d.unfocus({ms: 400});
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));

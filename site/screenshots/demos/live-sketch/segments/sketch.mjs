@@ -211,7 +211,7 @@ export default async function run(d) {
   await d.page.keyboard.press('Enter');
   await cf.evaluate(() => window.__devtool_sketch.setTool('select'));
   // Name the product on screen as the voice does, for viewers with no context.
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.hideCursor();
   await d.push('#goals', {scale: 1.06, ms: 3200, pad: 40}); // keeps moving under the intro
   await vo2;

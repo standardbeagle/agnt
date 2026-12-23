@@ -69,7 +69,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   d.beat('agnt');
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await show({t: 'user', s: 'it is paused. why so busy?'});
   await d.sleep(4200);
   const a0 = await audit(d);

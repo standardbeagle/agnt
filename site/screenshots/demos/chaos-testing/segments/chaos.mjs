@@ -86,7 +86,7 @@ export default async function run(d) {
 
     // agnt, named in plain words, then its chaos mode breaks the network.
     const vo1 = d.say('n1', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
     await d.sleep(3000);
     await st.chaos('ADD-RULE', {chaos_rule: RULE});
     await st.chaos('ENABLE');

@@ -80,7 +80,7 @@ async function film(d) {
   const vo3 = d.say('n3', {wait: false});
   await open(d, '/', '.cards');
   await d.lane(LANE, {fit: 'scale'});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.sleep(3000);
   await show({t: 'user', s: 'can people find this page?'}, {t: 'call', s: 'proxy exec  auditPageQuality()'});
   const a0 = await audit(d);

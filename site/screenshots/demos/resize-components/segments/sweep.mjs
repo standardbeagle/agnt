@@ -82,7 +82,7 @@ async function take(d) {
   await vo0;
   // Name agnt and responsive mode, then the one click.
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await wcam(d, null, {ms: 800});
   await d.sleep(Math.max(1200, d.sayDurs.n1 * 1000 - 3000));
   await d.click(await sweepButton(d), {frame: 'chrome', ms: 800});

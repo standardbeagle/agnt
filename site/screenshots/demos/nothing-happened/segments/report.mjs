@@ -160,7 +160,7 @@ export default async function run(d) {
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
   await d.hideCursor();
   await d.lane(LANE, {fit: 'scale'});
-  await d.badge('agnt', 'wraps your AI coding tools · an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   let msg = null;
   for (let i = 0; i < 40 && !msg; i++) {
     msg = (await proxylog({types: ['panel_message'], limit: 5})).map((e) => e.data.message || '').find((m) => m.includes(REPORT));
