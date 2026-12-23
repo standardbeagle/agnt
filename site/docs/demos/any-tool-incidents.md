@@ -5,6 +5,7 @@ description: A terminal coding tool with no MCP connection gets every browser er
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Any tool. Every browser error.
 
@@ -19,7 +20,7 @@ typed.
   poster="/img/any-tool-incidents-poster.webp"
   label="Demo: a seed catalog built by a terminal coding tool with no MCP connection. agnt incidents watch runs the tool once per browser error. A shopper pastes a query holding a shell command into the search box and the search crashes; within a second the tool receives agnt's error digest, naming the error, app.js and line 12, as one plain argument. ls shows the pasted command never ran. The tool escapes the search text, and after a reload the same search answers without a new error." />
 
-*Narrated, 1:01. The target app is a small seed catalog built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/any-tool-incidents/upstream.mjs)).*
+*Narrated, 1:01. The app is a small seed catalog made for the film.*
 
 **At a glance**
 
@@ -54,17 +55,8 @@ so `ls owned` finds no such file.
 After a reload the same search answers "No seeds match your search.", no new
 digest reaches the tool, and agnt's card still counts one occurrence.
 
-## How it's made
+<MadeWithAgnt demo="any-tool-incidents">
 
-Recorded by the scripted demo engine against the real stack: a live daemon,
-the proxy injecting agnt's bundle into the app, and a real
-`agnt incidents watch --register -- my-coding-tool ask "{message}"` process.
-The coding tool is a scripted stand-in
-([`bin/my-coding-tool`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/any-tool-incidents/bin/my-coding-tool)),
-not a model: it records exactly what agnt gave it and applies the one fix the
-demo needs. Every line in its terminal is its real output, and the digest text
-is agnt's. The take throws if the digest takes more than a second to reach the
-tool, if the tool gets anything but one argument holding the pasted text
-literally, if the file the command would create exists, or if any new error
-reaches the tool after the fix. `make demo NAME=any-tool-incidents`
-re-records it.
+The browser crash, `agnt incidents watch`, the error digest, its timing and the check that the pasted shell command never ran are all real. The terminal coding tool is a scripted stand-in rather than a live model: it prints the exact argument agnt gave it and applies a prepared fix.
+
+</MadeWithAgnt>

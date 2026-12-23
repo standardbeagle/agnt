@@ -5,6 +5,7 @@ description: One sentence in agnt's panel. Your AI diagnoses a trapped drawer an
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # From bug report to e2e coverage
 
@@ -19,7 +20,7 @@ source, re-check, then lock the fix in with tests that prove they catch the bug.
   captions="/video/debug-to-e2e.vtt"
   label="Narrated demo: the Incidents drawer opens mid-page and map pins ignore clicks. The user reports it in agnt's panel; the AI diagnoses a transform trapping the fixed drawer and a fade layer covering the pins, makes three edits, re-checks to zero, and writes two Playwright tests that fail on the original code and pass on the fix." />
 
-*Narrated, with captions — 1:07.*
+*Narrated, with captions, 1:07.*
 
 **At a glance**
 
@@ -30,11 +31,9 @@ source, re-check, then lock the fix in with tests that prove they catch the bug.
 
 ## What happens
 
-**The bug.** The video opens by saying what it shows: a power-grid dashboard
-your AI coding assistant built. Clicking **Incidents** opens the drawer inside
-the content column instead of at the window edge (labels mark both), and
-clicking a site on the map does nothing. agnt is then introduced in plain
-words before the report.
+**The bug.** On a power-grid dashboard your AI coding assistant built, clicking
+**Incidents** opens the drawer inside the content column instead of at the
+window edge, and clicking a site on the map does nothing.
 
 **The report.** The user types one sentence into agnt's panel. The panel's
 receipt shows what really happened to it: *Saved*, then *Received* when the AI
@@ -59,11 +58,8 @@ app first: both fail, with the bug's own reasons (*drawer ends at x=1156 of
 1536*, *.map-vignette intercepts pin 1*). On the fix, both pass. CI runs them
 without agnt.
 
-## How it's made
+<MadeWithAgnt demo="debug-to-e2e">
 
-Recorded by the scripted demo engine against the real stack: a live daemon,
-the reverse proxy injecting the bundle, a real `panel_message`, real
-`PROXY EXEC` calls, real edits to a working copy of the
-[Pulse Ops showcase](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/showcase/pulse-ops),
-and a real `node --test` run. The take stops if any claim in the narration does
-not hold. `make demo NAME=debug-to-e2e` re-records it.
+The panel message, layout diagnostics, source edits and Playwright test runs on both the old and fixed code were all real during the recording. The AI's steps are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

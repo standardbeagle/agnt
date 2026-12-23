@@ -5,6 +5,7 @@ description: "agnt's flow recorder records a whole click-through of an order des
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Every page. Every API call.
 
@@ -20,7 +21,7 @@ again to prove the fix.
   poster="/img/flow-history-poster.webp"
   label="Demo: on a three-page React order desk, the flow recorder records Orders, one order, then the cart: 3 pages, 18 API calls and 5 findings. An N+1 of 8 status calls after the order list, the same profile fetched 6 times by the header and sidebar, a cart count the page could compute from the cart, and render storms in the order rows and the updated stamp. Claude fixes all four in the source, the flow is recorded again, and the compare shows 18 API calls down to 4, summed request time 992 ms to 249 ms, and 5 of 5 findings fixed." />
 
-*Narrated, 1:26. The target app is Ledgerline, a small React order desk with its own API, written for the video ([`app-src/`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/flow-history/app-src)).*
+*Narrated, 1:26. Ledgerline is a small React order desk with its own API, made for the film.*
 
 **At a glance**
 
@@ -30,7 +31,7 @@ again to prove the fix.
 
 ## What happens
 
-**Context (0:00).** The video opens on the order desk and says what agnt is.
+**Context (0:00).** The film opens on the order desk.
 
 **Record (0:18).** `flow start`, then the flow: Orders, one order, the cart.
 
@@ -51,15 +52,8 @@ on its own.
 shows 18 API calls down to 4, response bytes 1327 to 928, summed request time
 992 ms to 249 ms, and 5 of 5 findings fixed.
 
-## Honest about the take
+<MadeWithAgnt demo="flow-history">
 
-- The recordings, the findings and the compare are agnt's own output, read
-  from the real `flow` tool through `agnt mcp`, licence check included. The
-  take throws unless the report finds the N+1 of 8, the profile fetched 6
-  times, the computable cart count, a render storm of hundreds a second, 18
-  calls before and 4 after, and every finding fixed.
-- Claude's side is scripted: its four edits ([`fixes.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/flow-history/fixes.mjs))
-  land in the demo's working copy, and the take fails if any edit does not
-  apply.
-- The narration says "four" fixes for five findings because it counts kinds:
-  the two render storms are fixed together.
+Both flow recordings, the findings and the compare numbers came from agnt's real `flow` tool through `agnt mcp`, licence check included. Claude's side is scripted, applying four prepared edits to the app's source (the narration counts four fixes for five findings because the two render storms are fixed together).
+
+</MadeWithAgnt>

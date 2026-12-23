@@ -5,6 +5,7 @@ description: A dashboard's filter menu loses its last option under the card belo
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # What's really on top
 
@@ -31,10 +32,9 @@ the page is built, box by box, and says why each box behaves the way it does.
 
 **The menu (0:00).** The video opens on the dashboard your AI coding
 assistant built. The Region filter opens and its last option, *East yard*,
-is under the *Berth schedule* card. The take checks the element at each
-option's centre: only *East yard* is covered, by that card.
+is under the *Berth schedule* card; only *East yard* is covered.
 
-**Page structure.** agnt is introduced in plain words, then Tools → Page
+**Page structure.** Tools → Page
 structure analyses the live page. The summary counts boxes, positioned
 elements, containing blocks, stacking contexts and scroll containers, and the
 problem list names three: a click interception on *East yard*, the Berth card
@@ -62,13 +62,8 @@ of the sidebar. After a reload `pageStructure()` reports no problems.
 the Page structure analysis of the open menu reports no problems, *East yard*
 takes the click, and the toast sits 18 px from the screen corner.
 
-## How it's made
+<MadeWithAgnt demo="page-structure">
 
-Recorded by the scripted demo engine
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md))
-against a real daemon, proxy and agent session. The Structure view on screen is
-agnt's own panel; the counts, tags and problems are read from it and from
-`pageStructure()` through the `agnt mcp` server, and the take throws if a tag or
-problem the voice names is missing. The dashboard is synthetic and served from a
-working copy, so the fixes are real edits to the files the page loads. `make
-demo NAME=page-structure` re-records it.
+The Page structure panel, every box tag, count and problem list, and the `pageStructure()` calls through `agnt mcp` were all real during the recording on a small dashboard made for the film. The CSS and markup fixes are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

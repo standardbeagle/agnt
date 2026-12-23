@@ -5,6 +5,7 @@ description: The README film in 44 seconds. Claude says the dashboard is done, b
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Done, says Claude. 14 layout problems, says agnt.
 
@@ -42,6 +43,8 @@ runs the same check on the reloaded page: 0.
 **The same clicks (0:34).** The pin opens its site card, and the panel opens
 at the right edge.
 
-The AI's steps are scripted so the take can be repeated. The counts on screen
-are live measurements, and the take fails if any of them is wrong.
-`make demo NAME=readme-hero` re-records it.
+<MadeWithAgnt demo="readme-hero">
+
+Every layout finding and count on screen came from agnt during the recording, and the pin click and drawer check ran against the live page before and after. Claude's steps and edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

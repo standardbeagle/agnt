@@ -5,6 +5,7 @@ description: agnt reads every state a component can take from its real CSS, rend
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Every look a component can take
 
@@ -33,7 +34,7 @@ sealed, throwaway browser.
 cursor hovers it on camera and its text all but disappears. Pulled back, labels
 name the states a single screenshot never shows.
 
-**The crawl.** agnt is introduced in plain words. Claude calls
+**The crawl.** Claude calls
 `design_library {action: "crawl", states: true}`. agnt crawls the three pages,
 reads every stylesheet, works out each component's state dimensions from its
 selectors, and renders the states in disposable, network-sealed browser
@@ -56,12 +57,8 @@ those two findings only. It re-renders just their states, and both are
 resolved. The matrix renders again with the rings and the hover text visible;
 the review item about the untested rule stays, for you to decide.
 
-## How it's made
+<MadeWithAgnt demo="component-states">
 
-Recorded by the scripted demo engine against the real stack, on Kiln
-(`internal/coverage/designlib/testdata/kiln`, a synthetic fixture). The first
-crawl takes about a minute, so `precrawl.mjs` runs it on the same daemon and
-project just before the takes; the film shows that crawl's real answer and its
-measured duration. The recheck runs on camera, with its wait spliced out and
-its real duration shown. The take fails if the findings or numbers differ from
-what the voice says.
+Every rendered state, finding and duration on screen came from agnt during the recording, against a sample component library. Because the first crawl takes about a minute, it ran on the same project just before filming and the video shows its real result and measured time. The recheck ran on camera with its wait cut out, and the source edits are scripted.
+
+</MadeWithAgnt>

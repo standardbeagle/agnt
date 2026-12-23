@@ -5,6 +5,7 @@ description: Two plain-language prompts typed into design mode turn a plain thre
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Say it. See it. Ship it.
 
@@ -52,9 +53,8 @@ numerals. It fits.
 reloaded section with the preview and reports **Matches preview**. A wipe then
 shows the section before and after.
 
-## How it's made
+<MadeWithAgnt demo="design-steer">
 
-Recorded by the scripted demo engine against the real stack, on the Lumen
-Studio showcase app. Both prompts are typed into the real dock, and the
-scripted AI is registered as a live agnt session. The take fails if a fit flag
-or the final check does not happen. `make demo NAME=design-steer` re-records it.
+Both prompts are typed into agnt's real design dock, and the fit guard flags, ship event and preview verification all came from agnt during the recording. The AI is a scripted stand-in registered as a live agnt session.
+
+</MadeWithAgnt>

@@ -5,6 +5,7 @@ description: Responsive mode checks the live page at every preset width (5 of 6 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Every width, measured live
 
@@ -51,14 +52,11 @@ tests one pixel either side of each new breakpoint (600/601, 900/901), where
 layouts quietly break. All ten fit, and the sweep lands back
 on 375px, where the workbench checks the fix against the report that was sent.
 
-## How it's made
-
-Recorded by the scripted demo engine against the real agnt stack, on a fresh
-copy of `site/screenshots/showcase/orbit-arcade` for every take. The sweep
-counts, the cause order, the shrinking previews and the final ten fitting
-widths are all checked against the live workbench during the take, and the
-take fails if one does not hold. `make demo NAME=resize-components`
-re-records it.
-
 For the single-width version, from the drag to the Recheck, see [Drag until it
 breaks](./drag-resize.md).
+
+<MadeWithAgnt demo="resize-components">
+
+Both width sweeps, the ranked causes, the stacked fix previews and all ten fitting widths came from agnt during the recording on a small game lobby made for the film. The stylesheet edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

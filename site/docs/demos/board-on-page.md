@@ -5,6 +5,7 @@ description: An empty Dashboard.tsx becomes a live, empty route in a running Rea
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Design it where it lives.
 
@@ -24,7 +25,7 @@ full-screen board: [Draw the plan. Get the page.](/demos/wireframe-board)
   poster="/img/board-on-page-poster.webp"
   label="Demo: a bike shop's staff site, a React app, gets a new file, src/pages/Dashboard.tsx, that renders nothing. The app shows a Dashboard item in its menu and an empty page inside its own layout. From agnt's Tools menu, Design on this page opens the board in that empty area at 1170 pixels wide. Three named tiles, a chart and a map, and a table are added, and the map is dragged in front of the chart. Send to AI writes the request, and Claude fills in Dashboard.tsx with the app's own Stat, StandMap, HourChart and BookingTable components. The built page has the same blocks in the same places." />
 
-*Narrated, 1:21. Tern Cycles is an invented bike hire shop, written for this video.*
+*Narrated, 1:21. Tern Cycles is a small bike hire app made for the film.*
 
 **At a glance**
 
@@ -56,14 +57,8 @@ request in agnt's panel. It says where the plan goes: the page at
 and `BookingTable`, in the board's rows. The page reloads, and the blocks are
 where the board had them.
 
-## How it's made
+<MadeWithAgnt demo="board-on-page">
 
-The scripted demo engine records the take against the real stack. The app is
-a small React app, rebuilt with webpack when a file changes. The board on the
-page, its dock and panels, the drag, the saved files and the panel message are
-real. Claude's side is scripted, with a real edit to `Dashboard.tsx` written
-from the saved board. The take throws unless the new route was live and
-empty, the board sat in the content area at its real width, the request names
-`/dashboard`, and each built block has the order, left edge and width (within
-3px) of its block on the board.
-`make demo NAME=board-on-page` re-records it.
+The React app, webpack rebuild, design board, drag, saved files and panel message are all real. Claude's side is scripted, writing a prepared edit to `Dashboard.tsx` based on the saved board.
+
+</MadeWithAgnt>

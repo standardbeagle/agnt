@@ -5,12 +5,13 @@ description: A finance dashboard tells its owner she saved $0.00 because one API
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # You saved $0
 
 Tidepool's cash-flow API hiccups once, and the dashboard tells Maren she
 saved **$0.00** this year. Nothing on the page says anything went wrong. In
-one continuous take, agnt catches the failure, your coding assistant fixes
+one continuous run, agnt catches the failure, your coding assistant fixes
 it, agnt verifies the fix, and the bank portal becomes a light, calm finance
 dashboard.
 
@@ -35,8 +36,7 @@ this finance app. The page loaded while the backend's cold cache answered one
 real 500; it catches the error and computes a total from nothing. Labels say
 what is wrong and what should be there instead ($27,532, or an error).
 
-**The real 500 (0:18).** agnt is introduced in plain words, on screen and in
-the voice. The proxy saw the response, so agnt files an
+**The real 500 (0:18).** The proxy saw the response, so agnt files an
 `http_5xx` incident (`GET /api/cashflow → 500`, with the backend's error
 body) and shows its card. Claude pulls it with `get_incidents`.
 
@@ -56,8 +56,7 @@ request answers 200 (was 500) and the card's stepper reaches **Verified**.
 
 **Design audit (0:55).** `auditDesign()` scores the page (grade and findings
 read live). Claude restyles it in tide tones with fluid charts (the retry
-stays), and the re-audit grade climbs: the take requires at least 15 more points
-and an A or B.
+stays), and the re-audit grade climbs to an A or B.
 
 **Sketch to section (1:11).** agnt's sketch mode: three circles drawn over the empty Goals
 panel, attached to a panel message, sent. Claude reads the message from
@@ -66,24 +65,10 @@ panel, attached to a panel message, sent. Claude reads the message from
 sketch.
 
 **The reveal (1:40).** A full-frame wipe from the $0.00 portal to the
-finished dashboard, then the tagline split across the cut to the end card:
-"agnt. Give your AI … eyes."
+finished dashboard.
 
-## Why it is truthful
+<MadeWithAgnt demo="hero-tidepool">
 
-- The app is the Tidepool Finance showcase
-  (`site/screenshots/showcase/tidepool-finance`), run from a per-demo copy.
-  Each fix is one of the showcase's real stages, written to that copy and
-  reloaded through the proxy.
-- The 500s are real: chaos rules on the proxy, and the upstream's own fault
-  switch for the backend failure the verified card checks.
-- Every tool call in the lane is a real call through agnt's daemon. Audit
-  numbers are read live; the take throws if the incident, the reported card,
-  the verified 500 card, the audit's direction or the three rings fail to
-  appear.
+Every incident, card state, audit score and sketch measurement came from agnt during the recording on a sample finance app made for the film, and the 500s are real (one from agnt's chaos rule and one from the sample backend's fault switch). Each source fix was prepared in advance and reloaded through the proxy.
 
-## How it's made
-
-Recorded by the scripted demo engine against the real stack, with the
-synthesized music bed and effects, and the pacing lint in strict mode.
-`make demo NAME=hero-tidepool` re-records it.
+</MadeWithAgnt>

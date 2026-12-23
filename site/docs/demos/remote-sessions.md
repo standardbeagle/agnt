@@ -5,6 +5,7 @@ description: Your AI coding assistant works in a session the dev box's agnt daem
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Close the laptop. The work keeps going.
 
@@ -20,7 +21,7 @@ printed while you were away.
   poster="/img/remote-sessions-poster.webp"
   label="Demo: on a laptop terminal, agnt ssh connects to a dev box and Claude starts migrating twelve checkout test files in a session the dev box's agnt daemon owns. The TCP link is cut; agnt ssh retries with backoff and reattaches the same session once the link is back, and the files migrated while it was down are on screen. The terminal window is closed; a new terminal runs the same agnt ssh command, reattaches the same session with its scrollback, and the migration finishes." />
 
-*Narrated, 1:01. The dev box is a real OpenSSH server on the recording machine, reached through a relay the video cuts ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/remote-sessions/upstream.mjs)).*
+*Narrated, 1:01.*
 
 **At a glance**
 
@@ -53,25 +54,8 @@ The session is still on the dev box's session list.
 the same session and replays its scrollback. The AI finishes the migration
 live.
 
-## How it's made
+<MadeWithAgnt demo="remote-sessions">
 
-The take runs everything for real on the recording machine:
-- **The dev box** is an unprivileged `sshd` with its own host key, with this
-  checkout's `agnt` on its `PATH` and its own daemon.
-- **The laptop** is a `ttyd` terminal with its own home directory. Its SSH
-  config points at the dev box through a small TCP relay.
-- **The dropped link** happens when the relay closes every connection and
-  refuses new ones for a few seconds.
-- **Closing the terminal** unloads the `ttyd` page, which hangs up the shell
-  and `agnt ssh`.
+The dev box is a real OpenSSH server on the recording machine running its own agnt daemon, reached through a local TCP relay that drops connections to simulate lost Wi-Fi, and closing the terminal really hangs up `agnt ssh`. Everything agnt prints is its own output. Claude is a scripted stand-in that prints one line per file on a timer and waits for a signal before the final line so the finish lands after reattach.
 
-The take checks the dev box's own session list, the relay's connections and the
-AI's progress at every step. It throws if the session is missing, if more than
-one session exists after the reattach, or if no work happened while the link
-was down.
-
-The AI is a scripted stand-in (`claude-stub.sh`) installed on the dev box as
-`claude`. It prints a line per test file on a clock and waits for a signal
-before the last one, so the finish lands after the reattach. Everything agnt
-prints is agnt's own output. `make demo NAME=remote-sessions` re-records it;
-it needs `sshd` and `ttyd` on the recording machine.
+</MadeWithAgnt>

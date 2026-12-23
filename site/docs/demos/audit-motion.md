@@ -5,6 +5,7 @@ description: A paused sleep-sounds player looks still, yet Chrome redoes its lay
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # When it's paused, let it rest
 
@@ -18,7 +19,7 @@ animation that is still running.
   poster="/img/audit-motion-poster.webp"
   label="Demo: a sleep-sounds player is paused and looks still, while Chrome redoes the page layout on every frame. agnt's animation audit finds a glow and a progress bar that never stop animating, a grain texture over the whole window and a blur behind the panel. Claude fixes them; paused, the audit goes from F to A and Chrome does almost no layouts. Pressing play brings the motion back." />
 
-*Narrated, 1:11. The target app is a made-up sleep-sounds player, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-motion/upstream.mjs)).*
+*Narrated, 1:11. The app is a small sleep-sounds player made for the film.*
 
 **At a glance**
 
@@ -47,11 +48,8 @@ play and the motion is back, on `transform` and `opacity` only, so Chrome still
 does almost no layouts. The audit does flag endless animations while they play;
 here that is what they are for.
 
-## How it's made
+<MadeWithAgnt demo="audit-motion">
 
-Recorded by the scripted demo engine against the real stack: a live daemon, the
-proxy injecting agnt's bundle, and a real `PROXY EXEC` for each audit. The
-layouts-per-second figure is Chrome's own `LayoutCount`, read over the DevTools
-protocol during two seconds in which the take changes nothing. The take throws
-if it is under 12 before the fix, or is over 4 when paused after
-it. `make demo NAME=audit-motion` re-records it.
+Both animation audits came from agnt during the recording, and the layouts-per-second figure is Chrome's own `LayoutCount`, measured over two untouched seconds before and after the fix. The source edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

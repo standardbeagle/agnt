@@ -5,6 +5,7 @@ description: The same broken page seen by a Playwright script, a page snapshot, 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # More than dev tools
 
@@ -25,21 +26,16 @@ page to each of them, and shows what the AI gets back.
 - **agnt features:** [layout diagnostics](/api/frontend/layout-diagnostics) (`containing-block-trap`).
 - **Result:** One call names the cause, and after the edit the same call returns zero problems.
 
-## Why it is truthful
+## What the other tools can do
 
-- What the other approaches return is measured on the page without agnt, in a
-  plain Playwright browser, before the take: the visibility check, Playwright's
-  AI-mode snapshot, the console and every response status. The take throws if
-  any of it stops being true.
-- We also ran the real Playwright MCP and Chrome DevTools MCP servers on this
-  page. Their answers, with versions, are in the
-  [full comparison](/compare/browser-access#same-page). We did not run computer
-  use or a Chrome extension; the film claims only what a screenshot shows.
-- The film says it too: an AI that knows what to ask can get the answer from any
-  of them. Playwright MCP can add positions to its snapshot, and both servers
-  can run scripts.
+An AI that knows what to ask can find this cause with any of the other tools.
+Playwright MCP can include positions in its snapshot, and both Playwright MCP
+and Chrome DevTools MCP can run scripts in the page. We ran both servers
+against this same page; their answers and versions are in the
+[full comparison](/compare/browser-access#same-page).
 
-## How it's made
+<MadeWithAgnt demo="vs-browser-access">
 
-`make demo NAME=vs-browser-access`, from
-`site/screenshots/demos/vs-browser-access`.
+The other tools' results (the visibility check, Playwright's AI-mode snapshot, the console and response statuses) were measured on this page in plain Playwright without agnt just before recording, and agnt's layout diagnostics ran live during the recording. Computer use and Chrome extensions were not run, so the film claims only what a screenshot shows, and the fix edit is scripted.
+
+</MadeWithAgnt>

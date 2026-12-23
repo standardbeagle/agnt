@@ -5,6 +5,7 @@ description: Wireframe a new page in your app's own layout, make room on a live 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # New page, new room, new button
 
@@ -19,7 +20,7 @@ and a plain description, and builds it into the source.
   poster="/img/boards-poster.webp"
   label="Demo: on a lamp maker's launch page, sketch mode's New page in this layout keeps the header, menu and footer and empties the content area, and a checkout is drawn in it; Make room drags the features section down to open a 300px gap and a reviews heading and three quote cards are drawn there; the Shop mega menu is opened and a Compare lamps button is sketched into it. The sketches are sent to Claude, which builds all three; after the reload the reviews sit in the new space, Pre-order opens the checkout in the app's layout, and the Shop menu has the built Compare lamps button." />
 
-*Narrated, 1:42. The target app is the Lumen Studio launch page with a Shop mega menu added for the video ([`seed.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/boards/seed.mjs)).*
+*Narrated, 1:42. The app is a small lamp shop launch page made for the film.*
 
 **At a glance**
 
@@ -29,7 +30,7 @@ and a plain description, and builds it into the source.
 
 ## What happens
 
-**Context (0:00).** The video opens on the finished page and says what agnt is.
+**Context (0:00).** The film opens on the finished launch page.
 
 **A new page in the app's layout (0:09).** Pre-order has no checkout yet. In
 sketch mode, **New page in this layout** keeps the app's header, menu and
@@ -54,12 +55,11 @@ in the menu.
 **Built (1:25).** After the reload the reviews sit where the room was made.
 agnt's **Compare with sketch** bar notes that one box was drawn in a part of
 the page that is closed now (the menu) instead of drawing it over the page.
-Pre-order opens the checkout, and the Shop menu has the built button.
+Pre-order opens the checkout, and the Shop menu has the built button. The
+sketch previews never edit your files; closing the sketch puts the page back.
 
-## Honest about the take
+<MadeWithAgnt demo="boards">
 
-- Everything agnt does is real: the previews, the descriptions sent, and the
-  compare bar. Claude's side is scripted: its source edits land in the
-  demo's working copy, and the take throws unless each change is in the
-  rebuilt page.
-- The previews never edit your files. Closing the sketch puts the page back.
+Everything agnt does on screen, including the live previews, the descriptions sent and the compare bar, is real. Claude's side is scripted and applies prepared edits to the page's source.
+
+</MadeWithAgnt>

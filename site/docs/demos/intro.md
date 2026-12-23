@@ -1,15 +1,16 @@
 ---
 id: intro
 title: "Meet agnt"
-description: The tour. One take on a dashboard an AI just built, where agnt names layout problems, sends a crash to Claude by itself, catches a hidden outage, fixes the phone layout, takes a picked element and grades the design.
+description: The tour. One run on a dashboard an AI just built, where agnt names layout problems, sends a crash to Claude by itself, catches a hidden outage, fixes the phone layout, takes a picked element and grades the design.
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Meet agnt
 
 Your AI can build a dashboard in an afternoon, but it never sees it run. This
-is the short tour of what changes when it can: one take, one app, six things
+is the short tour of what changes when it can: one run, one app, six things
 agnt does.
 
 <DemoVideo
@@ -38,18 +39,10 @@ agnt does.
 5. **Point at it.** A tile is picked on the page and sent with a message.
 6. **Design.** `auditDesign()` grades the page a C, then an A after the rebuild.
 
-## Why it is truthful
+For the longer cut of the same app, see [From admin template to command centre](./hero-pulse-ops.md).
 
-- The app is the Pulse Ops showcase in a working copy, and each fix is a real
-  source edit reloaded through agnt's proxy. The map's on-call lookup, and its
-  bug, were added for this film.
-- The edits are scripted, so the film is the same every time. Every finding,
-  error, score and pixel count on screen is read live from agnt.
-- The take throws if a claim fails: layout problems must reach zero, the error
-  must name the right line, the page must fit at 390px, and the grade must go
-  from a C to an A.
+<MadeWithAgnt demo="intro">
 
-## How it's made
+Every finding, error, score and pixel count on screen came from agnt during the recording on a sample dashboard made for the film, with the map's on-call lookup and its crash added for this tour. Each fix is a real source edit reloaded through the proxy, scripted so the film runs the same way every time.
 
-`make demo NAME=intro`, from `site/screenshots/demos/intro`. For the longer cut
-of the same app, see [From admin template to command centre](./hero-pulse-ops.md).
+</MadeWithAgnt>

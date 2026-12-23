@@ -5,6 +5,7 @@ description: A bike shop page looks great and loads slowly. agnt's performance a
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Fast for everyone, not just you
 
@@ -18,7 +19,7 @@ loaded in the browser and says what held it up.
   poster="/img/audit-performance-poster.webp"
   label="Demo: a bike shop page loads over a slow line: a blank screen, then one photo crawling in. agnt's performance audit reports an LCP over four seconds, three render-blocking scripts and four oversized photos. Claude defers the scripts and swaps in photos that fit; on the same line the picture appears in under a second and the grade goes from F to A." />
 
-*Narrated, 1:06. The target app is a small shop page, built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-performance/upstream.mjs)).*
+*Narrated, 1:06. The app is a small shop page made for the film.*
 
 **At a glance**
 
@@ -45,12 +46,8 @@ right size, with lazy loading on the small ones.
 images, grade A. The chat script is as slow as before. It no longer holds up
 the page.
 
-## How it's made
+<MadeWithAgnt demo="audit-performance">
 
-Recorded by the scripted demo engine against the real stack: a live daemon, the
-proxy injecting agnt's bundle, and a real `PROXY EXEC` for each audit. The slow
-connection is the demo's own server: every file shares one 2 MB/s line, before
-and after the fix. The two "other companies" are a second local listener on
-`chat.localhost` and `reviews.localhost`. All numbers on screen are what the
-browser reported on that load, and the take throws if the first load is not over
-four seconds, the last not under one, or the grades are not F and A. `make demo NAME=audit-performance` re-records it.
+Both audits and every load time on screen came from agnt and the browser during the recording. The slow line is throttled to 2 MB/s by the demo's own server before and after the fix, the two third-party hosts are local listeners (`chat.localhost` and `reviews.localhost`), and the source edits are scripted.
+
+</MadeWithAgnt>

@@ -5,6 +5,7 @@ description: A dispatcher clicks Assign driver, nothing happens, and she types t
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Nothing happened
 
@@ -37,7 +38,7 @@ driver.
 
 **Two words.** She types *nothing happened* into agnt's panel and sends it.
 
-**Reading the record.** agnt is introduced in plain words. Claude reads her
+**Reading the record.** Claude reads her
 message from agnt's log (`proxylog`, panel messages), checks the page with
 `currentpage` (no errors), then reads her last click from the interaction
 log: it hit `div#toasts`, an element with no text that is not a control, at
@@ -74,13 +75,8 @@ row reads *Assigned · Priya N.*, a toast confirms it at the foot of the board,
 and agnt's log shows the request and the DOM changes in the order table. The
 layout check still reports nothing, with the toast on screen.
 
-## How it's made
+<MadeWithAgnt demo="nothing-happened">
 
-Recorded by the scripted demo engine
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md))
-against a real daemon, proxy and agent session. Every query on screen is a real
-call to the `agnt mcp` server, the same process Claude Code starts, and every
-answer shown is read from that call. The board is synthetic and served from a
-working copy, so the fixes are real edits to the files the page loads. The
-take throws if any claim the voice makes does not hold. `make demo
-NAME=nothing-happened` re-records it.
+Every tool call on screen went through the real `agnt mcp` server during the recording, and every answer came back from that call on a small dispatch board made for the film. The source fixes are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

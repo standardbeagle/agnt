@@ -5,6 +5,7 @@ description: Explaining which box is broken takes four tries. Picking it on the 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Point. Don't describe.
 
@@ -24,16 +25,8 @@ can't. With agnt you pick the element on the page instead.
 - **agnt features:** the element picker in agnt's panel ([more on what it sends](/demos/element-context)), [layout diagnostics](/api/frontend/layout-diagnostics) (`content-spill`).
 - **Result:** Four words and one pick, one edit, and the tile fits.
 
-## Why it is truthful
+<MadeWithAgnt demo="point-dont-describe">
 
-- The message on screen is the one agnt's proxy log holds, shortened to fit. The
-  take throws unless the pick is that tile and the message has its selector,
-  size and parents.
-- The overlap is measured on the page before and after, and the layout check
-  must return zero problems after the edit.
-- The typed description is acted: it is never sent. The edit is scripted.
+The element pick, the message from agnt's proxy log (shortened to fit on screen), the overlap measurement and the layout check were all real during the recording. The typed description at the start is acted and never sent, and the source edit is scripted.
 
-## How it's made
-
-`make demo NAME=point-dont-describe`, from
-`site/screenshots/demos/point-dont-describe`.
+</MadeWithAgnt>

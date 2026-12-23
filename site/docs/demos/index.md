@@ -1,7 +1,7 @@
 ---
 id: index
 title: Demos
-description: Narrated, real-stack demo videos of agnt finding and verifying real defects, recorded against a live daemon, proxy and AI session.
+description: Narrated demo videos of agnt finding and verifying real defects in a live browser, recorded through agnt's proxy.
 ---
 
 # Demos
@@ -12,10 +12,10 @@ edge case. agnt finds it with a named check, the AI fixes it from structured
 evidence, and agnt runs the same check again to verify the fix on the real
 page. For the defects side by side, see [What agnt catches](/scenarios).
 
-Every demo is recorded against the **real stack**: a live `agnt` daemon, the
-reverse proxy injecting the `__devtool` bundle into a running app, and a live
-AI session answering over the daemon channel. The numbers on screen are live
-measurements, and the take fails if a claimed proof does not hold.
+Every film runs in a real browser against a running app, through agnt's proxy.
+The errors, audits and numbers on screen come from agnt during the recording,
+and each page notes what was prepared in advance so the film runs the same way
+every time.
 
 ## Start here
 
@@ -28,7 +28,7 @@ measurements, and the take fails if a claimed proof does not hold.
 | [Done, says Claude. 14 layout problems, says agnt.](./readme-hero.md) | The README film: layout diagnostics on the live page find 14 problems with their causes, Claude fixes the source, agnt checks again and finds 0, and the same clicks work | 0:44 |
 | [Just run agnt](./zero-config.md) | In a standard npm project with no `.agnt.kdl`, one word starts your AI coding tool, `npm run dev` and a proxy; build, server and browser errors reach your AI as short messages that name the cause, and a Full Page Audit is sent from the panel | 1:21 |
 | [Set up a project with agnt init](./agnt-init.md) | Your AI writes a detailed `.agnt.kdl` for an API, a worker and a web page: start order, a hook, auto-restart and a proxy. Nothing runs until you run `agnt allow`, a later change waits for a new approval, and an edit in agnt's own editor applies live and restarts only what changed | 1:28 |
-| [From admin template to command centre](./hero-pulse-ops.md) | One take on an ops console: layout diagnostics (including `content-spill`), chaos simulating an overloaded network, responsive mode, and the design audit from C to A, each fixed in the source and verified live | 2:10 |
+| [From admin template to command centre](./hero-pulse-ops.md) | One continuous run on an ops console: layout diagnostics (including `content-spill`), chaos simulating an overloaded network, responsive mode, and the design audit from C to A, each fixed in the source and verified live | 2:10 |
 | [You saved $0](./hero-tidepool.md) | A finance dashboard hides a real 500 behind $0.00: incident inbox, chaos simulating a flaky network, a fix verified against the real backend, a design audit and a sketch-to-section | 1:53 |
 
 ## Debugging and errors
@@ -131,16 +131,19 @@ it finds and the same audit measures the page again.
 |------|----------------|--------|
 | [A spec in. A narrated video out.](./video-builder.md) | Claude writes a demo spec for a new release-notes filter; agnt's demo engine records it through a real proxy and voices it; the strict pacing lint stops a closing card that runs too long; one edit, reassembled from the same takes, and the narrated video plays | 1:03 |
 
-Shorter, silent feature clips live inline throughout the docs — see the
+Shorter, silent feature clips live inline throughout the docs. See the
 [frontend API pages](../api/frontend/indicator.md) for the per-tool loops.
 
-## How these are made
+## Films made with agnt
 
-The demo engine lives in the repo at `site/screenshots/engine/`: each
-demo is a `demo.json` composing VHS-recorded CLI segments with Playwright
-browser segments running against the real stack — a live daemon, the proxy
-injecting the bundle, and agent replies travelling the real daemon transport —
-then assembled with title cards, optional neural TTS narration, and captions.
-`make demo NAME=<demo>` regenerates a demo when the UI changes. The pipeline is
-documented in
-[`site/screenshots/README.md`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md).
+All the films on this site are made with the demo engine in agnt's open source
+repository. Your AI coding assistant writes a short script for a feature, and
+the engine plays it in a real browser through agnt's proxy, adds the voice,
+captions and cards, and stops if the pacing is off. Because each film is a
+script rather than a screen capture, one command (`make demo NAME=<name>`)
+records it again whenever the app or agnt changes.
+
+Watch [A spec in. A narrated video out.](./video-builder.md) to see the demo
+engine build a film, or read the
+[demo engine README](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md)
+in the repository to try it on your own app.

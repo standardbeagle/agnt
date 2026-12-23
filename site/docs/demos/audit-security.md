@@ -5,6 +5,7 @@ description: A customer types a button into a delivery note and the order desk d
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # A customer typed that button
 
@@ -18,7 +19,7 @@ the page, and it doesn't replace a full security test.
   poster="/img/audit-security-poster.webp"
   label="Demo: on a coffee roaster's order page, a customer types an HTML Refund button into a delivery note and sends it. The order desk draws it as a working button. agnt's security audit grades the desk F and names the issues: an exposed payment key, a discount formula run with eval, a sign-in token in browser storage, a message listener with no origin check, and the note written into the page as HTML, which is stored cross-site scripting. Claude fixes them and adds validation to the form and the API. The same payload is then refused by the form before sending, rejected by the API with a 400, and the note stored earlier is shown as plain text. The same audit gives an A, with one warning left about framing." />
 
-*Narrated, 1:30. The target app is a small order desk built for the video; the key and the token are fake ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-security/upstream.mjs)).*
+*Narrated, 1:30. The app is a small order desk made for the film.*
 
 **At a glance**
 
@@ -67,6 +68,8 @@ belongs in the server's settings.
 The audit is a baseline to help move an app out of development — it doesn't
 replace a full security test.
 
-## How it's made
+<MadeWithAgnt demo="audit-security">
 
-Recorded by the scripted demo engine against the real stack: a live daemon, the proxy injecting agnt's bundle into the app, and a real `PROXY EXEC` for each audit. The customer's note is a real `POST /api/notes`, stored by the demo's server; the server's note check lives in the app's working copy, so Claude's edit to it applies to the next request. The audit fetches the page's own script files in the background and says so in a `note` until it has read them, so the take repeats the call until the note is gone, before and after the fix. It throws if a finding the voice names is missing, if anything but the framing warning is left at the end, if the form sends the payload, if the API stores it, or if the stored note still draws a button. It also throws if the session cookie isn't `HttpOnly`, if page scripts can see it, or if the server takes a payment without it. `make demo NAME=audit-security` re-records it.
+Both security audits, the stored note, the form refusal, the API's 400 response and the `HttpOnly` session cookie are real. The exposed payment key and sign-in token are fake, and the source edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

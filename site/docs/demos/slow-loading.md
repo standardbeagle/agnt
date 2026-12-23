@@ -5,6 +5,7 @@ description: A shift board loads through four loaders, one after another. agnt's
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # One wait, not four
 
@@ -19,7 +20,7 @@ the page made, and the loaders the viewer saw.
   poster="/img/slow-loading-poster.webp"
   label="Demo: a freight depot's shift board loads four panels, each behind its own loader, one after another. agnt's API audit reports a waterfall of four requests in a row; agnt's loading audit reports a cascade of four loaders. Claude starts the four requests together behind one loader for the whole board; on the same reload both audits come back clean and the loaders are on screen for about a third of the time." />
 
-*Narrated, 0:57. The target app is a small shift board built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/slow-loading/upstream.mjs)).*
+*Narrated, 0:57. The app is a small shift board made for the film.*
 
 **At a glance**
 
@@ -49,15 +50,8 @@ panel.
 **Measured again.** The same reload and the same two audits. No waterfall, no
 cascade, and the time loaders are on screen drops to about a third.
 
-## How it's made
+<MadeWithAgnt demo="slow-loading">
 
-Recorded by the scripted demo engine against the real stack: a live daemon,
-the proxy injecting agnt's bundle into the app, and a real `PROXY EXEC` for
-each audit, calling the same in-page functions the MCP `api_audit` and
-`loading_audit` tools call. Every number on screen is read live from agnt's
-own buffers, the fetch tracker and the loader timeline, on that reload. The
-app's four endpoints answer after fixed delays, and none of them depends on
-another. The take throws if agnt does not see four loaders and one 4-call
-waterfall before the fix, if either audit still has a finding after it, or if
-the loader time is not between a fifth and two fifths of what it was. `make
-demo NAME=slow-loading` re-records it.
+Both audits and every timing figure on screen came live from agnt's fetch tracker and loader timeline during the recording. The sample app's four endpoints answer after fixed delays with no dependency between them, and the code fix is scripted.
+
+</MadeWithAgnt>

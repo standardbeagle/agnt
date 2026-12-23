@@ -5,6 +5,7 @@ description: Three circles scribbled on an empty Goals panel in a running financ
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Draw it, don't describe it
 
@@ -18,8 +19,7 @@ the assistant gets the drawing, your note and the page elements under it.
   poster="/img/live-sketch-poster.webp"
   label="Demo: on the Tidepool Finance dashboard, three freehand circles and a scribbled note are drawn in the empty Goals panel and sent through agnt's panel. The assistant reads them as a row of three circles inside #goals-empty, builds one progress ring per goal from the app's API, and on reload agnt ghosts the sketch over the page: each ring is marked Built here, within a few pixels." />
 
-*Narrated, 0:58. The app is Tidepool Finance, an invented showcase app in
-`site/screenshots/showcase/tidepool-finance`.*
+*Narrated, 0:58. Tidepool Finance is a small finance app made for the film.*
 
 **At a glance**
 
@@ -32,8 +32,7 @@ the assistant gets the drawing, your note and the page elements under it.
 
 **Draw (0:00).** Ink is on screen from the first frame, while the voice sets
 the scene: your coding assistant is building this finance app, and the Goals
-panel is still empty. agnt is introduced in plain words, on screen and in the
-voice, as its sketch mode does the work. You draw three
+panel is still empty. You draw three
 freehand loops in the empty Goals panel, and agnt snaps each closed loop to a
 clean ellipse. While you draw, a target tag shows what the shape will mean
 ("New area · below the Goals heading"). Then you write a note in the
@@ -59,14 +58,8 @@ dashed ghost over the page and measures every circle against the live DOM:
 **✓ Built here · Δ3px** three times, while the rings fill to 77%, 75% and
 35%. agnt's own Compare toggle then shows the sketch, and then the build.
 
-## How it's made
+<MadeWithAgnt demo="live-sketch">
 
-The scripted demo engine records the take against the real stack
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md)).
-The loops are pointer input on the real sketch canvas. The message, digest,
-probe, API call, source edit and reload all go through agnt's daemon and
-proxy. The ghost verdicts are agnt's own measurements
-(`__devtool_sketch.compareInfo()`). The take throws if the sketch is missing,
-if the circles are not over `#goals-empty`, if any ring is not built within
-8px of its circle, or if the rings do not read 77/75/35.
-`make demo NAME=live-sketch` re-records it.
+The freehand loops are real pointer input on agnt's sketch canvas, and the panel message, sketch digest, API call and ghost measurements all came from agnt during the recording. The source edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

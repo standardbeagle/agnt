@@ -5,6 +5,7 @@ description: A three-person approval flow signs in through agnt's dev OIDC issue
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Play every part. Stay in your flow.
 
@@ -19,9 +20,7 @@ while you stay in yours.
   captions="/video/dev-oidc-personas.vtt"
   label="Demo: an equipment request app where Riley asks, Morgan approves and Sam ships. The developer, signed in as Riley, asks Claude for the other people's steps; Claude writes two handoff files; agnt's persona chip lists them under Other people; pressing Approve signs Morgan in through the app's login and approves, and Riley's page updates live with the draft note intact; Claude ships as Sam the same way; both runs are in agnt's proxy log." />
 
-*Narrated · 1:19. Recorded against a small demo app on loopback that signs in
-through agnt's real dev issuer. The handoffs run through the app's real login
-and API.*
+*Narrated, 1:19. The app is a small equipment request app made for the film.*
 
 **At a glance**
 
@@ -58,3 +57,9 @@ the test persona and what it sent. A failure is a warning that reaches the AI.
 
 See [Dev Sign-in & Protected Sharing](../features/dev-auth.md) for the
 `dev-oidc` config and the handoff file format.
+
+<MadeWithAgnt demo="dev-oidc-personas">
+
+The app runs locally and signs in through agnt's real dev OIDC issuer during the recording. Both persona handoffs run through the app's real login and API, and both entries in the proxy log came from agnt.
+
+</MadeWithAgnt>

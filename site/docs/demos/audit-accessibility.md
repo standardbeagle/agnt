@@ -5,6 +5,7 @@ description: agnt's accessibility audit finds ten WCAG problems on a clinic's bo
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Boxes with no names
 
@@ -18,7 +19,7 @@ keyboard users rely on.
   poster="/img/audit-accessibility-poster.webp"
   label="Demo: a clinic's booking form looks clear, but its three fields have no names for a screen reader. agnt's accessibility audit grades the page F with ten problems: missing labels, unnamed arrow buttons, a photo with no description and pale text. Claude fixes them, then a deeper check finds a focus ring too faint to follow, and Claude makes it dark. The same audits come back with no problems and the grade is A." />
 
-*Narrated, 1:07. The target app is a small booking form built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/audit-accessibility/upstream.mjs)).*
+*Narrated, 1:07. The app is a small booking form made for the film.*
 
 **At a glance**
 
@@ -45,6 +46,8 @@ minimum. Claude makes the ring dark.
 **Measured again.** The same two audits. No problems left. Automated checks
 don't cover everything, so a test with real users still matters.
 
-## How it's made
+<MadeWithAgnt demo="audit-accessibility">
 
-Recorded by the scripted demo engine against the real stack: a live daemon, the proxy injecting agnt's bundle into the app, and a real `PROXY EXEC` for each audit. The Tab presses are real key presses. The take throws if the counts the voice gives don't match the report, if a fixed element still has no name, or if either audit still finds a problem at the end. `make demo NAME=audit-accessibility` re-records it.
+Both accessibility audits, every count, the focus contrast measurement and the Tab key presses came from agnt and the browser during the recording. The source edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

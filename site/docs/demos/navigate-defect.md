@@ -5,6 +5,7 @@ description: A customer disputes an invoice total. Your AI drives the running ap
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # The defect is two pages in
 
@@ -19,7 +20,7 @@ customer looks.
   captions="/video/navigate-defect.vtt"
   label="Narrated demo: the user reports a wrong invoice total in agnt's panel; the AI navigates to Invoices and INV-1042 through the proxy, measures line items against the total, reads the API response that already carried the wrong total, fixes the double-counted overage in billing.mjs, reloads and re-checks: Verified, diff 450 to 0." />
 
-*Narrated, with captions — 0:57.*
+*Narrated, with captions, 0:57.*
 
 **At a glance**
 
@@ -48,15 +49,8 @@ usage overage is added on top of line items that already include it.
 the panel compares both runs and shows **Verified · diff 450 → 0** on the
 total. Back on the invoice list, INV-1042 reads $1,650.
 
-## A fix this demo drove
+<MadeWithAgnt demo="navigate-defect">
 
-Recording the two-hop navigation surfaced a real bug: after any page
-navigation, `PROXY EXEC` hung permanently, because the frame id lived in a URL
-marker that `location.assign` drops. Fixed in 0.15.4 by persisting frame
-identity across in-frame navigations (`frames.js`).
+The panel message, navigation through agnt, traffic log reads, measurements and source edit were all real during the recording. The AI's steps are scripted so the film runs the same way every time.
 
-## How it's made
-
-Recorded by the scripted demo engine against the real stack: real panel
-typing, real daemon navigation, real proxy-log reads and a real source edit.
-`make demo NAME=navigate-defect` re-records it.
+</MadeWithAgnt>

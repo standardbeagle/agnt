@@ -5,6 +5,7 @@ description: Claude fixes the two problems agnt's release gate found on a class 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Check the fix, then check everything
 
@@ -19,7 +20,7 @@ failed, and passes only when nothing is left.
   poster="/img/release-gate-poster.webp"
   label="Demo: a yoga studio's class schedule. Claude runs agnt's release gate with the responsive audit; it fails on a banner that runs off a phone screen and a cookie notice that covers a third of it, shown in agnt's responsive mode at 375 pixels. Claude fixes both and runs verify_change, which rechecks only the recorded findings: all resolved. The release gate runs again and catches a new problem: the slimmer cookie bar's one-line message runs off the screen on a phone or a tablet. One more edit lets it wrap, and the gate passes at phone, tablet and desktop widths." />
 
-*Narrated, 1:11. The target app is a small class schedule built for the video ([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/release-gate/upstream.mjs)).*
+*Narrated, 1:11. The app is a small class schedule made for the film.*
 
 **At a glance**
 
@@ -55,17 +56,8 @@ recheck there. Only the broad pass finds it.
 **Clean.** One more edit lets the message wrap. The gate passes with no
 findings at phone, tablet and desktop widths.
 
-## How it's made
+<MadeWithAgnt demo="release-gate">
 
-Recorded by the scripted demo engine against the real stack: a live daemon,
-the proxy injecting agnt's bundle into the app, and a real `agnt mcp` server,
-the process Claude Code starts, receiving each `release_qa` and
-`verify_change` call. The take runs in a session that `agnt incidents watch
---register` holds for the project, so the findings `release_qa` records are
-the ones `verify_change` rechecks. Every tool result on screen comes from the
-tools' own output, and every label from the page as measured in responsive
-mode. The take throws if the first gate does not fail on exactly the banner
-overflow and the cookie notice, if `verify_change` does not resolve every
-recorded finding, if the second gate's only finding is not the new message
-overflow, or if the last gate does not pass with no findings. `make demo
-NAME=release-gate` re-records it.
+Every `release_qa` and `verify_change` result on screen came from the real `agnt mcp` server during the recording, and the phone-width labels came from agnt's responsive measurements. The stylesheet edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

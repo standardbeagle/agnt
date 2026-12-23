@@ -5,6 +5,7 @@ description: Two numbered pins, a circle and an arrow on a live page become four
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Don't write the ticket. Mark it up.
 
@@ -18,7 +19,7 @@ touches. Your coding assistant then knows exactly what to change.
   poster="/img/sketch-markup-poster.webp"
   label="Demo: on a small theatre's season page, a red pin marks a typo in the title, a second pin a wrong price, a green ellipse circles a faint Book tickets button and a blue arrow moves a notice under the title. Claude reads the four marks, edits the page, and the title, price, button and notice are all corrected." />
 
-*Narrated, 1:14. The Alder Playhouse is an invented theatre, written for this video.*
+*Narrated, 1:14. The Alder Playhouse is a small theatre page made for the film.*
 
 **At a glance**
 
@@ -47,11 +48,8 @@ element, such as `pin 2 on span.price "$18" — note: "$24, not $18"`.
 The title is spelled right, the price reads $24, the button is larger and
 green, and the notice sits under the title.
 
-## How it's made
+<MadeWithAgnt demo="sketch-markup">
 
-The scripted demo engine records the take against the real stack. The marks
-are drawn on the real sketch canvas, and the message, the source edits and the
-reload are real. Claude's side is scripted. The take throws if a mark is
-described with the wrong element or note, if a slip is still in the sketch, or
-if any of the four corrections is missing from the reloaded page.
-`make demo NAME=sketch-markup` re-records it.
+The pins, ellipse, arrow, notes, undo, eraser, panel message and reload are all real on agnt's sketch canvas. Claude's side is scripted and applies prepared edits to the page's source.
+
+</MadeWithAgnt>

@@ -5,6 +5,7 @@ description: Pull the responsive workbench's edge from desktop to phone width an
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Drag until it breaks
 
@@ -58,14 +59,11 @@ spill retracts to zero and the headline reads *Fixed · 375px viewport ·
 sideways scroll 765 → 0px*. A second drag out to 1024px and back fits at every
 stop.
 
-## How it's made
-
-Recorded by the scripted demo engine against the real agnt stack. The drag is
-real mouse input on the workbench's handle. The page is a fresh copy of
-`site/screenshots/showcase/orbit-arcade` for every take, and the coding
-assistant's edit is a real write to that copy's stylesheet. Every number the
-narration says is checked against the live measurement, and the take fails if
-one does not hold. `make demo NAME=drag-resize` re-records it.
-
 For the whole breakpoint ladder, component by component, see [Every width,
 measured live](./resize-components.md).
+
+<MadeWithAgnt demo="drag-resize">
+
+The drag on the responsive handle, every overflow measurement, the live fix preview and the Recheck came from agnt during the recording on a small game lobby made for the film. The stylesheet edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

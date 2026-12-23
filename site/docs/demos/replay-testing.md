@@ -5,6 +5,7 @@ description: Your AI coding assistant records a checkout run once through agnt's
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Record once. Replay offline.
 
@@ -19,9 +20,7 @@ test still checks the front end you are changing.
   poster="/img/replay-testing-poster.webp"
   label="Demo: on a plant shop's checkout, the AI records one run (pick Express shipping, place the order) through agnt's proxy. Compare runs the flow three times live and three times from the recording and reports the medians. The backend and the shipping-rates service are stopped, the live page fails to load the cart, and the replay still passes. The AI refactors the shipping-price code; the replay fails on the page error 'Cannot read properties of undefined (reading cents)'. The AI fixes it and the replay passes again." />
 
-*Narrated, 1:19. The target app is a small checkout built for the video, with
-its own API and a shipping-rates service on another origin
-([`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/replay-testing/upstream.mjs)).*
+*Narrated, 1:19. The app is a small plant shop checkout with its own API and shipping-rates service, made for the film.*
 
 **At a glance**
 
@@ -44,13 +43,12 @@ are not recorded; replay fetches them from the front end.
 
 **Compare.** `replaytest compare` runs the flow three times against the live
 backend and three times from the recording, interleaved, each run in a fresh
-headless Chrome. In the take, the medians were 2.7 s live and 1.2 s from the
-recording, 2.2 times faster, and all six runs passed. The backend and the
-rates service in this demo wait before they answer (about 0.3 to 1 second a
-call, set in `backend.mjs` and `rates.mjs`), so the live run waits the way it
-would on a real API. The gap depends on how long your flow waits on servers.
+headless Chrome. In this recording, the medians were 2.7 s live and 1.2 s from the
+recording, 2.2 times faster, and all six runs passed. The sample backend and
+rates service each add a 0.3 to 1 second delay per call to stand in for real
+network latency, so the gap depends on how long your own flow waits on servers.
 
-**Backend down.** The take stops the backend and the rates service. The live
+**Backend down.** Both the backend and the rates service are stopped. The live
 page, loaded again through the proxy, cannot load the cart (502) or the
 shipping rates.
 
@@ -65,17 +63,8 @@ running.
 
 **The fix.** Claude puts the field back and replays. It passes.
 
-## How it's made
+<MadeWithAgnt demo="replay-testing">
 
-Recorded by the scripted demo engine against the real stack: a live agnt
-daemon and proxy, and the real `replaytest` MCP tool called through
-`agnt mcp`, licence gate included. The render uses a demo build of agnt with
-an ephemeral licence key made for the run. Every number on screen is read
-from the tool's output. The take throws if any proof does not hold: the
-recording must hold both pages, the three API calls and the rates call; both
-compare lanes must pass 3 of 3 with replay at least 1.5 times faster by
-median; the live page must fail with a 502 once the servers are stopped; the
-backend-less replay must pass; the regression must fail on the `cents` page
-error; and the fix must pass. The waits for compare and the three replays are
-cut from the video. `make demo NAME=replay-testing` re-records it, with a Pro
-licence that has `advanced_testing`.
+Every recording, comparison number, 502 error and replay run came from the real `replaytest` tool through `agnt mcp` during the recording, using an ephemeral Pro licence key. The waits during `compare` and the three replays were cut from the video, the sample servers add 0.3 to 1 second delays per call, and the code edits are scripted.
+
+</MadeWithAgnt>

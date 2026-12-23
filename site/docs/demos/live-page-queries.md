@@ -5,6 +5,7 @@ description: A person uses a checkout page and agnt's panel while your AI asks t
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Your AI can ask the page
 
@@ -20,7 +21,7 @@ after another, and works out why from the answers.
   captions="/video/live-page-queries.vtt"
   label="Narrated demo: a person uses a checkout page, picks express delivery from a menu, types an expired promo code and presses Apply, and nothing shows. They say so in agnt's panel. A lane beside the page shows the AI's real queries and their answers: currentpage, proxylog for the panel message, interactions, the 422 response and the console error, get_incidents, the DOM mutation that added the message, a screenshot, inspect, and diagnoseLayoutIssues naming the clipped message. The AI moves the message out of the clipping box, reloads, replays the steps, and the layout check comes back clean." />
 
-*Narrated, with captions — 1:25.*
+*Narrated, with captions, 1:25.*
 
 **At a glance**
 
@@ -78,10 +79,8 @@ line in `app.js`), reloads through the proxy, and replays the person's steps
 with `__devtool.fill` and `__devtool.clickElement`. The message
 shows below the box, and `diagnoseLayoutIssues()` comes back with 0 findings across 56 elements.
 
-## How it's made
+<MadeWithAgnt demo="live-page-queries">
 
-Recorded by the scripted demo engine against the real stack: a real browser
-session, real panel typing, a real AI session with an incident inbox, and real
-`agnt mcp` tool calls whose answers fill the lane. The take fails if any query
-errors or does not say what the narration says. `make demo
-NAME=live-page-queries` re-records it.
+Every browser action, panel message, incident and `agnt mcp` tool call shown beside the page came from agnt during the recording. The one-line fix is scripted so the film runs the same way every time.
+
+</MadeWithAgnt>
