@@ -14,6 +14,8 @@ table{width:100%;min-width:720px;border-collapse:collapse;border-top:4px solid v
 th,td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}th{font-size:16px;font-weight:600;padding:7px 14px 7px 0}
 td:first-child{font-size:25px;line-height:1.2;font-weight:900}td:last-child{font-size:21px;line-height:1.2;font-weight:800}
 [data-t=open]{color:#1f5d3a;font-weight:700}[data-t=few]{color:#7c4a00;font-weight:700}[data-t=full]{color:var(--red);font-weight:700}
+th:first-child,td:first-child{padding-left:14px}
+.chosen{background:var(--sea);color:#fff}.chosen [data-t]{color:#fff}
 #pay{flex:0 0 300px;align-self:flex-start;background:#fff;border-top:10px solid #e3a52f;padding:14px 22px 22px}
 h2{font-size:24px;line-height:1.3;font-weight:900;letter-spacing:-.02em;margin:0 0 6px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
