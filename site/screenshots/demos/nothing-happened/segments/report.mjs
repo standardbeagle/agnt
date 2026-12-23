@@ -280,9 +280,9 @@ export default async function run(d) {
   if (Number(nOpts) !== 0) throw new Error('the voice says the driver list is empty; it has ' + nOpts);
   await show({t: 'call', s: 'read the page’s errors'}, {t: 'err', s: "TypeError: reading 'value'"}, {t: 'out', s: `at app.js:${badLine} · 0 requests`},
     {t: 'out', s: '#driver-select: 0 options'});
+  d.beat('crash');
   await d.focus('.field', {scale: 1.25, ms: 600, wait: false});
   await d.label('#driver-select', 'driver list: empty', {tone: 'bad', side: 'top'});
-  d.beat('crash');
   await vo8;
 
   // --- fix 3: the zone match --------------------------------------------------------
