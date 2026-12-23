@@ -23,6 +23,12 @@ const page = (req) => {
     const h = 96 + ((i * 53) % 84), lean = ((i * 37) % 26) - 13;
     return `<path d="M${x} 330q${lean / 3} ${-h / 2} ${lean} ${-h}" stroke="#00302f" stroke-width="4" fill="none"/><path d="M${x + lean} ${330 - h}l${lean / 4} -34" stroke="#00302f" stroke-width="13" stroke-linecap="round"/>`;
   }).join('');
+  // The pass photo is the crew's bird, and the stamp says whether the gate checked it.
+  const photo = '<svg class="photo" viewBox="0 0 80 88" aria-hidden="true"><path fill="#ff7a5c" d="M0 0h80v88H0z"/><circle cx="58" cy="26" r="17" fill="#ffd84a"/><path fill="#00302f" d="M6 88C6 58 18 48 24 36 26 20 38 13 49 17c7 2 10 7 11 13L76 36 59 41c0 14 6 24 6 47Z"/><path fill="#eafff4" d="M27 88c0-22 8-32 18-38 8 10 12 22 12 38ZM31 33c1-7 6-11 11-11-1 8-4 13-10 18Z"/><circle cx="49" cy="28" r="4" fill="#ffd84a"/><circle cx="49.500" cy="28" r="1.800" fill="#00302f"/></svg>';
+  const teeth = Array.from({length: 32}, (_, i) => { const a = i * Math.PI / 16, d = i % 2 ? 41 : 47; return `${(50 + d * Math.sin(a)).toFixed(1)} ${(50 - d * Math.cos(a)).toFixed(1)}`; }).join('L');
+  const stamp = viaAccess
+    ? `<svg class="stamp" viewBox="0 0 100 100" aria-hidden="true"><path fill="#ffd84a" stroke="#00302f" stroke-width="4" stroke-linejoin="round" d="M${teeth}Z"/><path fill="none" stroke="#00302f" stroke-width="12" d="M28 51 44 67 73 35"/></svg>`
+    : '<svg class="stamp" viewBox="0 0 100 100" aria-hidden="true"><path fill="none" stroke="#00302f" stroke-width="9" d="M32 48V34a18 18 0 0 1 36 0v14"/><path fill="#00302f" d="M20 46h60v42H20z"/><path fill="#ffd84a" d="M46 58h8v18h-8z"/></svg>';
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Mudlark Weekender, staging build</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -46,20 +52,23 @@ const page = (req) => {
   .pass { position:relative; margin-top:78px; }
   .pass::before { content:''; position:absolute; left:50%; bottom:calc(100% - 26px); width:34px; height:110px; margin-left:-17px; background:repeating-linear-gradient(var(--teal) 0 26px, var(--sun) 26px 34px); }
   .pass::after { content:''; position:absolute; left:50%; top:16px; width:70px; height:14px; margin-left:-35px; border-radius:7px; background:var(--bog); }
-  .panel { background:var(--foam); border-radius:20px; padding:42px 24px 4px; }
-  .gate { font:400 38px/1 'Dela Gothic One',sans-serif; letter-spacing:-.03em; margin:0 -24px 6px; padding:14px 24px 17px; background:${viaAccess ? 'var(--teal)' : 'var(--sun)'}; color:${viaAccess ? '#fff' : 'var(--bog)'}; }
-  table { width:100%; border-collapse:collapse; font-size:17px; }
-  th, td { text-align:left; vertical-align:top; padding:11px 0; border-bottom:2px solid rgba(0,48,47,.16); }
-  tr:last-child th, tr:last-child td { border-bottom:0; }
-  th { font-weight:500; width:42%; padding-right:10px; white-space:nowrap; }
-  td { font-weight:700; }
-  td.ok { color:var(--ok); }
-  tr:first-child th, tr:first-child td { padding:15px 0 16px; line-height:1.25; }
-  tr:first-child td { font-size:21px; }
+  .panel { background:var(--foam); border-radius:20px; padding:18px 24px 14px; }
+  .kind { display:flex; justify-content:space-between; margin-bottom:16px; font-size:17px; font-weight:700; }
+  .gate { position:relative; display:flex; align-items:center; gap:16px; margin:0 -24px; padding:0 24px; height:104px; font:400 36px/.95 'Dela Gothic One',sans-serif; letter-spacing:-.03em; background:${viaAccess ? 'var(--teal)' : 'var(--sun)'}; color:${viaAccess ? '#fff' : 'var(--bog)'}; }
+  .photo { flex:none; width:80px; height:88px; border:3px solid var(--foam); }
+  .gate span { flex:1; }
+  .stamp { flex:none; width:92px; height:92px; margin-right:-6px; }
+  table { width:100%; border-collapse:collapse; font-size:16px; }
+  tr { display:grid; grid-template-columns:154px minmax(0,1fr); padding:5px 0; }
+  th { text-align:left; font-weight:500; white-space:nowrap; } td { font-weight:500; }
+  /* The check itself leads; how the request arrived is small print. */
+  tr:first-child { grid-template-columns:1fr; padding:16px 0 14px; margin-bottom:9px; border-bottom:2px solid var(--bog); }
+  tr:first-child td { justify-self:start; font-size:22px; font-weight:700; line-height:1.25; }
+  tr:first-child td.ok { color:var(--ok); }
   @media (max-width: 860px) {
     main { grid-template-columns:minmax(0,1fr) 368px; gap:20px; }
     h1 { font-size:82px; } .when { font-size:19px; } .acts b { font-size:25px; } .acts li { font-size:16px; }
-    .gate { font-size:33px; } table { font-size:16px; } tr:first-child td { font-size:18px; }
+    .panel { padding-inline:18px; } .gate { margin:0 -18px; padding:0 18px; font-size:29px; gap:12px; } .stamp { width:76px; height:76px; } table { font-size:15px; } tr { grid-template-columns:138px minmax(0,1fr); } tr:first-child td { font-size:19px; }
   }
   @media (max-width: 660px) { main { grid-template-columns:1fr; gap:0; padding-bottom:40px; } .pass { margin-top:60px; } }
 </style></head><body>
@@ -81,7 +90,8 @@ const page = (req) => {
     </ul>
   </section>
   <section class="pass"><div class="panel">
-    <p class="gate">${viaAccess ? 'On the list' : 'Crew only'}</p>
+    <p class="kind"><span>Staff pass</span><span>Mudlark crew</span></p>
+    <p class="gate">${photo}<span>${viaAccess ? 'On the list' : 'Crew only'}</span>${stamp}</p>
     <table>
     ${row('Cloudflare Access', viaAccess ? 'verified at the edge and the origin' : 'not present (local)', viaAccess)}
     ${row('Access identity', who || (viaAccess ? 'service token' : 'none'), viaAccess)}
