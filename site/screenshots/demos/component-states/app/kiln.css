@@ -36,7 +36,7 @@ p{margin:0}
 .btn--sm{padding:7px 10px 5px;font-size:13px}
 .btn--lg{padding:13px 20px 11px;font-size:17px}
 .btn:disabled,.btn[aria-disabled=true],.toggle:disabled,.toggle[aria-disabled=true],.nav__link[aria-disabled=true]{opacity:.45;cursor:not-allowed}
-.btn--link{background:none;color:var(--brand);padding:4px 0;border:0}
+.btn--link{background:none;color:var(--brand);padding:6px 0 4px;min-height:28px;border:0}
 .btn--link:hover{background:none;color:var(--brand-dark)}
 .card .btn--link:hover{text-decoration:underline}
 
