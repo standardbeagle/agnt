@@ -219,6 +219,12 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
   await d.hud([{t: 'call', s: 'zero'}, {t: 'call', s: 'one'}, {t: 'err', s: 'broke'}, {t: 'call', s: 'two'}, {t: 'ok', s: 'fine'}, {t: 'call', s: 'three'}, {t: 'out', s: 'now'}], {pos: 'lane'});
   assert.deepEqual(await pg.evaluate(() => [...document.getElementById('__agnt_stage_hud').lastChild.children].map((e) => e.textContent.trim())),
     ['✗ one', '✓ two', '› three', 'now']);
+  // An empty pair of brackets is never split over two lines.
+  await d.hud([{t: 'call', s: 'proxy exec auditAccessibility()'}, {t: 'call', s: 'measure_the_whole_page()'}], {pos: 'lane'});
+  assert.equal(await pg.evaluate(() => { const b = document.getElementById('__agnt_stage_hud').lastChild; return b.scrollWidth <= b.clientWidth + 1 && ![...b.lastChild.childNodes].some((n) => /\($/.test(n.data || '')); }), true);
+  // Large type closes up column spaces and keeps an aside's bracket with its word.
+  await d.hud([{t: 'call', s: 'check'}, {t: 'ok', s: '  0 findings  (was 14)'}], {pos: 'lane'});
+  assert.deepEqual(await pg.evaluate(() => { const row = document.getElementById('__agnt_stage_hud').lastChild.lastChild; return [row.textContent, row.querySelectorAll('wbr').length]; }), ['✓ 0 findings (was 14)', 0]);
   await d.hud(lines, {dim: false});
   assert.equal(await dimmed(), 0);
   await ctx.close();

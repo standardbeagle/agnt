@@ -444,7 +444,7 @@ export class BrowserDriver {
   // (lib/pngpix.mjs), so they work under any page CSP.
   async snapshot({indicator = false} = {}) {
     await this.stage();
-    const ids = ['__agnt_stage_cursor', '__agnt_stage_hud', '__agnt_stage_term', '__agnt_stage_pill', '__agnt_stage_labels', '__agnt_stage_badge'];
+    const ids = ['__agnt_stage_cursor', '__agnt_stage_lane', '__agnt_stage_hud', '__agnt_stage_term', '__agnt_stage_pill', '__agnt_stage_labels', '__agnt_stage_badge'];
     const frames = [this.page.mainFrame()];
     try { const c = this.cf(); if (c !== frames[0]) frames.push(c); } catch { /* raw page */ }
     await this.page.evaluate((xs) => xs.forEach((id) => { const e = document.getElementById(id); if (e) e.style.visibility = 'hidden'; }), ids);

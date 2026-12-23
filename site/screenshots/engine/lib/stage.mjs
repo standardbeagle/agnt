@@ -260,13 +260,16 @@ export function installStage({z, look}) {
   document.documentElement.appendChild(cur);
 
   // Break opportunities after punctuation, so a long tool call wraps at a
-  // boundary ("{types:[" / "responsive_request]}") and never mid-token.
+  // boundary ("{types:[" / "responsive_request]}") and never mid-token. An empty
+  // pair stays whole ("audit()" never leaves its ")" on a line of its own), and
+  // so does the start of an aside: " (was 14)".
   const breakable = (s) => {
     const frag = document.createDocumentFragment();
     let buf = '';
     for (let i = 0; i < s.length; i++) {
       buf += s[i];
-      if (',;/{}()[]:=|&>.'.includes(s[i]) && i + 1 < s.length && !/[\s\d]/.test(s[i + 1])) {
+      if (',;/{}()[]:=|&>.'.includes(s[i]) && i + 1 < s.length && !/[\s\d]/.test(s[i + 1]) && !['()', '[]', '{}'].includes(s[i] + s[i + 1])
+        && !('([{'.includes(s[i]) && /^$|\s/.test(s[i - 1] || ''))) {
         frag.appendChild(document.createTextNode(buf)); frag.appendChild(document.createElement('wbr')); buf = '';
       }
     }
@@ -547,7 +550,9 @@ export function installStage({z, look}) {
         const row = document.createElement('div');
         if (ln.t === 'note' && !ln.s) { row.style.height = '0.6em'; body.appendChild(row); return; }
         // A line that brought its own mark keeps one, not two.
-        const own = (pre[ln.t] || '').trim() ? ln.s.replace(/^[+\-✓✗!]\s+/, '') : ln.s;
+        const said = (pre[ln.t] || '').trim() ? ln.s.replace(/^[+\-✓✗!]\s+/, '') : ln.s;
+        // Runs of spaces line up columns in a full log; in large type they only open gaps.
+        const own = steps ? said.trim().replace(/ {2,}/g, ' ') : said;
         row.appendChild(breakable((pre[ln.t] || '') + own));
         row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
           `padding-left:2ch;text-indent:-2ch;${steps ? 'font-size:var(--step);' : ''}` +
@@ -557,10 +562,17 @@ export function installStage({z, look}) {
       h.appendChild(body);
       // A long step gives up the earlier ones, then its type size.
       if (steps) {
+        const wide = () => body.scrollWidth > body.clientWidth + 1;
         const full = () => body.scrollHeight > body.clientHeight + 1;
         h.style.setProperty('--step', `${STEP}px`);
         while (full() && body.firstChild?.dataset.past) body.firstChild.remove();
-        for (let px = STEP; full() && px > LANE; px -= .5) h.style.setProperty('--step', `${px - .5}px`);
+        for (let px = STEP; (full() || wide()) && px > LANE; px -= .5) h.style.setProperty('--step', `${px - .5}px`);
+      }
+      // Once the source is edited, a bad score describes the old code: its pill
+      // goes quiet until the next measurement.
+      if (steps && starts.length) {
+        this.step = stepStart;
+        if (this.pillStep !== stepStart && /^Edit\b/.test(lines[stepStart].s)) this.stalePill();
       }
       // Lane: top-aligned until full, then the oldest whole rows drop off so
       // the newest line shows. Scrolling instead would slice the top row in
@@ -589,6 +601,7 @@ export function installStage({z, look}) {
       const place = this.laneW ? (this.laneSide === 'right' ? `right:${16}px;bottom:16px;max-width:${lw - 32}px;` : `left:16px;bottom:16px;max-width:${lw - 32}px;`)
         : 'right:22px;bottom:20px;';
       const prev = el.dataset.tone || tone;
+      this.pillStep = this.step;
       el.style.cssText = `position:fixed;${place}z-index:2147483646;pointer-events:none;box-sizing:border-box;display:flex;align-items:stretch;background:${look.pine};` +
         `color:#fff;white-space:nowrap;overflow:hidden;font:800 ${at1080(42)}px/1.1 ${DISPLAY};letter-spacing:-.01em;box-shadow:0 0 0 1.5px rgba(216,243,227,.6);` +
         'transition:color .25s;font-variant-numeric:tabular-nums;';
@@ -622,6 +635,14 @@ export function installStage({z, look}) {
         words.textContent = text.replace('{n}', num && typeof num.to === 'number' ? String(num.to) : '');
         land();
       }
+    },
+    stalePill() {
+      const el = document.getElementById('__agnt_stage_pill');
+      if (!el || !['bad', 'warn'].includes(el.dataset.tone)) return;
+      el.dataset.tone = 'stale';
+      const [key, words] = el.children;
+      key.style.background = look.deep; key.style.color = look.moss; words.style.color = look.moss;
+      key.replaceChildren(icon('info', at1080(38), 5.5));
     },
     unpill() { document.getElementById('__agnt_stage_pill')?.remove(); },
     // Full-frame two-up before/after from two image data URLs. `L` is a
@@ -755,6 +776,29 @@ export function installStage({z, look}) {
       };
       requestAnimationFrame(step);
     },
+    // The lane's own panel. It slides in as the app makes room, so a lane that
+    // opens before its first line is never a blank strip; the log and the
+    // terminal cover it. w = 0 slides it out.
+    slab(w, ms, side = this.laneSide) {
+      let el = document.getElementById('__agnt_stage_lane');
+      const off = side === 'right' ? 'translateX(100%)' : 'translateX(-100%)';
+      const slide = (from, to) => el.animate([{transform: from}, {transform: to}], {duration: ms || 0, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards'});
+      if (!w) {
+        if (el) { el.id = ''; slide('none', off).onfinish = () => el.remove(); }
+        return;
+      }
+      const fresh = !el;
+      if (fresh) {
+        el = document.createElement('div');
+        el.id = '__agnt_stage_lane';
+        document.documentElement.appendChild(el);
+      }
+      el.style.cssText = `position:fixed;top:0;bottom:0;${side === 'right' ? 'right' : 'left'}:0;width:${w / z}px;z-index:2147483600;pointer-events:none;` +
+        `background:${look.deep};box-shadow:inset 0 -2px 0 ${look.fern};display:flex;align-items:center;justify-content:center;`;
+      const m = icon('info', at1080(150), 3); m.style.color = look.pine;
+      el.replaceChildren(m);
+      if (fresh) slide(off, 'none');
+    },
     // Split screen: give the agent lane `w` viewport px on one side.
     //   fit 'reflow' — the app's iframe narrows to the remaining width.
     //   fit 'scale'  — the iframe keeps its full layout width and is scaled
@@ -788,12 +832,14 @@ export function installStage({z, look}) {
       if (!w) {
         if (this._bugX !== undefined) { moveBug(this._bugX); delete this._bugX; }
         this.laneW = 0;
+        this.slab(0, ms);
         f.style.left = '0px'; f.style.width = '100%'; f.style.transform = 'none';
         setTimeout(() => { f.setAttribute('style', f.dataset.agntOrig); delete f.dataset.agntLane; }, (ms || 0) + 40);
         return {fit: null};
       }
       document.documentElement.style.background = look.deep;
       this.laneSide = side;
+      this.slab(w, ms, side);
       f.style.position = 'fixed'; f.style.top = '0px'; f.style.transformOrigin = '0 0';
       if (!f.style.left) { f.style.left = '0px'; f.style.width = '100%'; f.style.height = '100%'; f.getBoundingClientRect(); }
       const lw = w / z;

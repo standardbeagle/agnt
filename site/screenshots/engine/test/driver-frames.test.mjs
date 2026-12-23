@@ -57,7 +57,16 @@ test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {s
   const {ctx, pg, d} = await stagePage(await serve(`<body style="margin:0"><iframe name="__devtool_content_frame" src="${app}/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe></body>`));
   const present = (id) => pg.evaluate((i) => !!document.getElementById(i), id);
   await d.lane(640, {ms: 0});
+  // The open lane has its own panel before anything is written in it.
+  assert.equal(await pg.evaluate(() => Math.round(document.getElementById('__agnt_stage_lane').getBoundingClientRect().width)), 640);
   await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}], {pos: 'lane', title: 'Claude · via agnt'});
+  // A bad score goes quiet when the source is edited, not before.
+  const tone = () => pg.evaluate(() => document.getElementById('__agnt_stage_pill').dataset.tone);
+  await pg.evaluate(() => window.__agntStage.pill('Accessibility 16/100', 'bad'));
+  await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}, {t: 'err', s: 'grade F'}]);
+  assert.equal(await tone(), 'bad');
+  await d.hud([{t: 'call', s: 'proxy exec'}, {t: 'ok', s: 'done'}, {t: 'call', s: 'Edit index.html'}]);
+  assert.equal(await tone(), 'stale');
   await d.term('agnt monitor');
   assert.ok(await present('__agnt_stage_hud'));
   assert.ok(await present('__agnt_stage_term'));
@@ -65,6 +74,7 @@ test('d.lane(0) removes the lane log and the lane terminal; other HUDs stay', {s
   await d.sleep(400);
   assert.equal(await present('__agnt_stage_hud'), false, 'lane log left drawn over the app');
   assert.equal(await present('__agnt_stage_term'), false, 'lane terminal left drawn over the app');
+  assert.equal(await present('__agnt_stage_lane'), false, 'lane panel left drawn over the app');
   // A HUD elsewhere is not the lane's.
   await d.hud([{t: 'note', s: 'corner'}], {pos: 'bottom-left'});
   await d.lane(500, {ms: 0});
