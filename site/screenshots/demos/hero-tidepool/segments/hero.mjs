@@ -263,6 +263,8 @@ export default async function run(d) {
     await d.compare(sketchShot, null, {labels: ['YOUR SKETCH', 'WHAT CLAUDE BUILT'], subject: '#goals', pad: 40});
     await vo10;
     await d.sleep(600);
+    // agnt's own compare bar has had its beat: dismiss it, as its close button does.
+    await cf.evaluate(() => window.__devtool_sketch.hideCompare());
     await d.uncompare();
 
     // ── REVEAL: full frame, $0.00 bank portal → the ocean dashboard ──

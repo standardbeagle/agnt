@@ -49,7 +49,7 @@ export async function setup(d) {
 
 export default guarded(async (d) => {
   const {plain} = d.prep;
-  const {show, fresh} = laneLog(d, 'the same page · four other ways in', 20);
+  const {show, fresh} = laneLog(d, 'the same page · four ways', 20);
 
   const v0 = d.say('c0', {wait: false});
   await d.push('.top-right', {scale: 1.35, ms: 3400});
@@ -133,8 +133,8 @@ export default guarded(async (d) => {
   await v9;
 
   const v10 = d.say('c10', {wait: false});
-  await fresh({t: 'note', s: 'keep them for what they do best'}, {t: 'out', s: 'Playwright: your test suite'}, {t: 'out', s: 'computer use: native apps'},
-    {t: 'out', s: 'Chrome extension: sites you sign in to'}, {t: 'note', s: ''}, {t: 'ok', s: 'agnt: the app you are building'});
+  await fresh({t: 'note', s: 'keep them for what they do best'}, {t: 'ok', s: 'Playwright: your test suite'}, {t: 'ok', s: 'computer use: native apps'},
+    {t: 'ok', s: 'Chrome extension: sites you sign in to'}, {t: 'note', s: ''}, {t: 'ok', s: 'agnt: the app you are building'});
   await v10;
   await d.click('#close-drawer', {ms: 300, after: 100});
   await d.unhud();

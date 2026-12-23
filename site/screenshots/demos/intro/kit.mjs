@@ -56,10 +56,6 @@ export function resetWorkCopy(demoDir, version = '00-meh') {
   fs.mkdirSync(work, {recursive: true});
   const amazing = path.join(SHOWCASE, 'app', 'amazing');
   fs.cpSync(version === 'amazing' ? amazing : path.join(SHOWCASE, 'stages', version), work, {recursive: true});
-  // The same place for a panel fixed to the viewport (56 px down, 100vh - 56 px
-  // tall), but trapped in <main> it stays mid-page at every viewport height
-  // instead of riding up over the header when the terminal lane opens.
-  if (version === '00-meh') applyEdits(work, [['styles.css', '.drawer { position: fixed; right: 0; bottom: 0;', '.drawer { position: fixed; right: 0; top: 56px;']]);
   return work;
 }
 export function copyAmazing(work) {

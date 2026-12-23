@@ -59,7 +59,7 @@ body { margin: 0; font-family: "Sofia Sans Semi Condensed", sans-serif; font-siz
 .map-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 62%, rgba(11, 23, 34, .85) 100%); }
 
 /* incident drawer slides in under the top bar */
-.drawer { position: fixed; right: 0; bottom: 0; width: 400px; height: calc(100vh - 56px); background: #1a3143; border-left: 1px solid #3a5b70; box-shadow: -4px 0 12px rgba(0,0,0,.35); padding: 16px; z-index: 1000; display: none; }
+.drawer { position: fixed; right: 0; top: 56px; width: 400px; height: calc(100vh - 56px); background: #1a3143; border-left: 1px solid #3a5b70; box-shadow: -4px 0 12px rgba(0,0,0,.35); padding: 16px; z-index: 1000; display: none; }
 .drawer.open { display: block; }
 .drawer-head { display: flex; justify-content: space-between; font-weight: 700; font-size: 18px; margin-bottom: 12px; }
 .incident { background: #122434; border: 1px solid #2c4a5e; border-left: 4px solid #ff6b72; padding: 10px; margin-bottom: 10px; border-radius: 3px; }
