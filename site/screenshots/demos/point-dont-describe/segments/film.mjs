@@ -68,7 +68,7 @@ export default guarded(async (d) => {
   const o1 = await overlap(d);
   if (L1.count !== 0 || o1 > 0) throw new Error('the voice says it fits: ' + JSON.stringify({o1, left: L1.findings.slice(0, 3)}));
   await d.frame('.tiles', {pad: 40, ms: 600});
-  await d.label('#t-lat', `was ${o0}px under the feed · fits`, {tone: 'good'});
+  await d.label('#t-lat', `fits · was ${o0}px under the feed`, {tone: 'good'});
   d.sfx('chime');
   await v4;
   await d.clearLabels();

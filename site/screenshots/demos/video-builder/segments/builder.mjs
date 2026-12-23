@@ -15,6 +15,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnGroup} from '../../../engine/lib/procs.mjs';
 import {INNER} from '../upstream.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS = path.resolve(here, '../../..');
@@ -106,7 +107,7 @@ export default async function run(d) {
     for (const l of run.lines) {
       if (shown.has(l) || !re.test(l)) continue;
       shown.add(l);
-      await d.termLine(plain(l).slice(0, 90), {tone: /FAIL|failed/.test(l) ? 'bad' : /clean|assembled/.test(l) ? 'good' : 'mut', keep: 6,
+      await d.termLine(fitWords(plain(l), 90), {tone: /FAIL|failed/.test(l) ? 'bad' : /clean|assembled/.test(l) ? 'good' : 'mut', keep: 6,
         id: /FAIL/.test(l) ? 'vb-fail' : /lint: clean/.test(l) ? 'vb-clean' : undefined});
     }
   };

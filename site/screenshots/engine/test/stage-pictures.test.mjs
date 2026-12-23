@@ -234,10 +234,42 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
     const topOf = (n) => { r.setStart(row.firstChild, n); r.setEnd(row.firstChild, n + 1); return Math.round(r.getBoundingClientRect().top); };
     return topOf(0) === topOf(2);
   }), true, 'the mark is alone on its line');
+  // A long call steps its type down rather than touch the lane's edge, and a
+  // hyphenated name is never split.
+  await d.lane(620, {ms: 0});
+  await d.hud([{t: 'call', s: 'one'}, {t: 'call', s: 'diagnoseLayoutIssues()'}, {t: 'out', s: 'the tile keeps its own z-index 20 there'}], {pos: 'lane'});
+  assert.deepEqual(await pg.evaluate(() => {
+    const body = document.getElementById('__agnt_stage_hud').lastChild, r = document.createRange();
+    r.selectNodeContents(body.children[1]);
+    const n = body.lastChild.lastChild, i = n.data.indexOf('z-');
+    const y = (k) => { r.setStart(n, k); r.setEnd(n, k + 1); return Math.round(r.getBoundingClientRect().top); };
+    const clear = (r.selectNodeContents(body.children[1]), body.getBoundingClientRect().right - r.getBoundingClientRect().right);
+    return [clear >= 10, y(i) === y(i + 4)];
+  }), [true, true]);
   // Large type closes up column spaces and keeps an aside's bracket with its word.
   await d.hud([{t: 'call', s: 'check'}, {t: 'ok', s: '  0 findings  (was 14)'}], {pos: 'lane'});
   assert.deepEqual(await pg.evaluate(() => { const row = document.getElementById('__agnt_stage_hud').lastChild.lastChild; return [row.textContent.replace(/\u00a0/g, ' '), row.querySelectorAll('wbr').length]; }), ['✓ 0 findings (was 14)', 0]);
   await d.hud(lines, {dim: false});
   assert.equal(await dimmed(), 0);
+  await ctx.close();
+});
+
+// A plate is never on screen without its words, and a stamp stays inside the
+// app pane beside an open lane, corner marks included.
+test('labels and stamps land whole and inside the pane', {skip}, async () => {
+  const {ctx, pg, d} = await topPage(await serve('<body style="margin:0;background:#fff"><button id="b" style="position:absolute;left:700px;top:300px;padding:20px 60px">Pay</button></body>'));
+  await d.label('#b', 'covered', {only: true});
+  const clipped = () => pg.evaluate(() => document.getAnimations().flatMap((a) => a.effect.getKeyframes()).filter((k) => k.clipPath && k.clipPath !== 'none').length);
+  assert.equal(await clipped(), 0, 'a label is revealed by a clip, so its plate shows before its words');
+  await d.clearLabels();
+  await d.lane(740, {ms: 0});
+  await d.badge('0 problems on every page', 'the same check, after the fix, on the same live data', {tone: 'good', mode: 'stamp', holdMs: 5000});
+  assert.equal(await clipped(), 0, 'the stamp is revealed by a clip');
+  await pg.evaluate(() => Promise.all(document.getElementById('__agnt_stage_badge').getAnimations({subtree: true}).map((a) => a.finished)));
+  const at = await pg.evaluate(() => {
+    const all = [...document.getElementById('__agnt_stage_badge').querySelectorAll('*')].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+    return {left: Math.min(...all.map((r) => r.left)), right: Math.max(...all.map((r) => r.right)), w: innerWidth};
+  });
+  assert.ok(at.left >= 740 + 24 && at.right <= at.w - 24, `stamp ${at.left}..${at.right} in 740..${at.w}`);
   await ctx.close();
 });

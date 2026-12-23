@@ -407,6 +407,18 @@ export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   }).filter((c) => c.text); // a cue holding only the tail of a split word
 };
 
+// The tagline breaks over the cut to the closing card ("agnt. Give your AI" /
+// "eyes."). Burned in, the one word left under the card reads as a leftover, so
+// the caption before the cut carries the whole sentence and the card has none.
+// The sidecar keeps the spoken timing.
+export const joinTagline = (cues, cardRanges) => cues.reduce((out, c) => {
+  const prev = out.at(-1);
+  const cut = cardRanges.find(([a, b]) => c.start >= a - 0.05 && c.start < b);
+  if (cut && prev && prev.start < cut[0] && !/\s/.test(c.text.trim())) prev.text += ` ${c.text}`;
+  else out.push({...c});
+  return out;
+}, []);
+
 export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 40 : 64);
 // The single vp9 video-encode flag set the final mux uses whenever it re-encodes.
 const VP9_VIDEO = ['-c:v', 'libvpx-vp9', '-crf', '33', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1'];
@@ -917,12 +929,12 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
     const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = (t % 60).toFixed(3).padStart(6, '0');
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${s.replace('.', sep)}`;
   };
-  let vtt = 'WEBVTT\n\n', srtOut = '', idx = 0;
+  let vtt = 'WEBVTT\n\n';
+  const burned = [];
   for (const v of voiced) {
     for (const c of v.cues) {
-      idx++;
       vtt += `${fmt(v.at + c.start)} --> ${fmt(v.at + c.end)}\n${c.text}\n\n`;
-      srtOut += `${idx}\n${fmt(v.at + c.start, ',')} --> ${fmt(v.at + c.end, ',')}\n${c.text}\n\n`;
+      burned.push({start: v.at + c.start, end: v.at + c.end, text: c.text});
     }
   }
 
@@ -989,13 +1001,13 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   if (strict && findings.length) throw new Error(`pacing lint failed (${findings.length} finding(s)); see the timing report above`);
 
   const out = path.join(outDir, spec.name + '.webm');
+  const cardRanges = timeline.filter((t) => t.type === 'card').map((t) => [t.start, t.start + t.dur]);
   let srtPath = null;
   if (voiced.length) {
     srtPath = path.join(workDir, 'captions.srt');
-    fs.writeFileSync(srtPath, srtOut);
+    fs.writeFileSync(srtPath, joinTagline(burned, cardRanges).map((c, i) => `${i + 1}\n${fmt(c.start, ',')} --> ${fmt(c.end, ',')}\n${c.text}\n\n`).join(''));
     fs.writeFileSync(path.join(outDir, spec.name + '.vtt'), vtt);
   }
-  const cardRanges = timeline.filter((t) => t.type === 'card').map((t) => [t.start, t.start + t.dur]);
   const {argv} = buildFinalMuxArgs(spec, {silent, out, srtPath}, {voiced, totalDur, view, demoDir, cardRanges, wordmark, audio});
   await ffAsync(argv);
   console.log('assembled', out, totalDur.toFixed(1) + 's' + (voiced.length ? '' : ' (silent)'));

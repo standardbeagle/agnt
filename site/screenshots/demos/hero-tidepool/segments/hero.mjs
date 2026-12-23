@@ -17,6 +17,7 @@
 import path from 'node:path';
 import {APP, applyStage, resetWorkCopy} from '../upstream.mjs';
 import {cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from './agnt.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const LANE = 640;
 const TITLE = 'Claude · via agnt';
@@ -91,8 +92,8 @@ export default async function run(d) {
     const h5 = inc.find((x) => x.source === 'http_5xx');
     if (!h5 || !/cashflow/.test(h5.summary)) throw new Error('no http_5xx for /api/cashflow in the inbox: ' + JSON.stringify(inc).slice(0, 400));
     const [head, body] = h5.summary.split('\n');
-    await show({t: 'err', s: 'http_5xx · ' + head.replace(/^http_5xx\s*·?\s*/, '').slice(0, 60)});
-    if (body) await show({t: 'note', s: '  ' + body.slice(0, 80)});
+    await show({t: 'err', s: 'http_5xx · ' + fitWords(head.replace(/^http_5xx\s*·?\s*/, ''), 60)});
+    if (body) await show({t: 'note', s: '  ' + fitWords(body, 80)});
     await show({t: 'note', s: 'the page showed $0.00, no error'});
     await vo2;
 
@@ -111,7 +112,7 @@ export default async function run(d) {
     await waitFor(async () => { sw = sw.concat((await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error')); return sw.length; }, 6000, 400);
     if (!sw.length) throw new Error('no chaos_swallowed_error in the inbox');
     await show(call('read agnt’s alerts'), {t: 'err', s: 'the page hid the error'},
-      {t: 'note', s: '  ' + sw[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').slice(0, 90)});
+      {t: 'note', s: '  ' + sw[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').replace(/ — possible.*$/, '')});
     await d.score('Swallowed errors  {n}', sw.length, {tone: 'bad'});
     await vo3;
 
@@ -240,7 +241,7 @@ export default async function run(d) {
     if (!pm) throw new Error('panel message never reached the proxy log');
     const att = (pm.attachments || []).find((a) => a.type === 'sketch');
     if (!att) throw new Error('panel message carries no sketch: ' + JSON.stringify(pm).slice(0, 300));
-    await show({t: 'user', s: pm.message.split('\n')[0]}, {t: 'out', s: '  + ' + String(att.summary || 'sketch').toLowerCase().slice(0, 60)});
+    await show({t: 'user', s: pm.message.split('\n')[0]}, {t: 'out', s: '  + ' + fitWords(String(att.summary || 'sketch').toLowerCase(), 60)});
     await show(call('read your sketch'));
     const shapes = await execJSON(d, `(function(){return window.__devtool.sketch.toJSON().elements.filter(function(e){return e.type==='ellipse'}).map(function(e){var x=Math.min(e.x,e.x+e.width),y=Math.min(e.y,e.y+e.height),w=Math.abs(e.width),h=Math.abs(e.height);var el=document.elementFromPoint(x+w/2-scrollX,y+h/2-scrollY);var c=el&&el.closest('[id]');return {x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h),hit:c?'#'+c.id:''}})})()`).catch(() => null);
     const ellipses = shapes || [];

@@ -11,6 +11,7 @@
 import {HOUSE, LANE, SPILL_FIX, appReady, applyEdits, beat, call, diagnose, drawerRect, groups, guarded, laneLog, prepare, reload, showGroups,
   tagline, workDir} from '../../intro/kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const WORK = workDir(demoDir);
 
@@ -73,7 +74,7 @@ export default guarded(async (d) => {
 
   d.beat('snapshot');
   const v3 = d.say('c3', {wait: false});
-  const row = plain.tree.split('\n').find((l) => /Open incidents/.test(l)).trim().slice(0, 60);
+  const row = fitWords(plain.tree.split('\n').find((l) => /Open incidents/.test(l)).trim(), 60);
   await show({t: 'note', s: ''}, call('page snapshot, for AI'), {t: 'out', s: '  ' + row}, {t: 'warn', s: '  text and roles · no position'});
   await v3;
 
@@ -132,8 +133,8 @@ export default guarded(async (d) => {
   await v9;
 
   const v10 = d.say('c10', {wait: false});
-  await fresh({t: 'note', s: 'keep them for what they do best'}, {t: 'out', s: 'Playwright      your test suite'}, {t: 'out', s: 'computer use    native apps'},
-    {t: 'out', s: 'Chrome extension   sites you sign in to'}, {t: 'note', s: ''}, {t: 'ok', s: 'agnt            the app you are building'});
+  await fresh({t: 'note', s: 'keep them for what they do best'}, {t: 'out', s: 'Playwright: your test suite'}, {t: 'out', s: 'computer use: native apps'},
+    {t: 'out', s: 'Chrome extension: sites you sign in to'}, {t: 'note', s: ''}, {t: 'ok', s: 'agnt: the app you are building'});
   await v10;
   await d.click('#close-drawer', {ms: 300, after: 100});
   await d.unhud();

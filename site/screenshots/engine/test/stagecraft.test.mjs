@@ -177,7 +177,8 @@ test('compareLayout fills the frame with two large tiles and zooms to the subjec
   close(full.tile.width * 2 + 3 * full.tile.gap, 1920);
   // Whole-frame subject: the tile is the picture, with nothing letterboxed.
   close(full.img.width, full.tile.width); close(full.img.height, full.tile.height);
-  assert.ok(full.tile.height + full.tile.labelH + full.tile.gap <= 980);
+  assert.ok(full.tile.height + full.tile.labelH + 2 * full.tile.gap <= 980);
+  assert.ok(full.tile.gap >= 48, 'room for the corner marks at the frame edge');
   // A small subject is shown larger (capped at 1.6x) and centred in the tile.
   const z = compareLayout(view, {x: 800, y: 400, width: 300, height: 200});
   close(z.scale, 1.6);
@@ -187,7 +188,7 @@ test('compareLayout fills the frame with two large tiles and zooms to the subjec
   const c = compareLayout(view, {x: 100, y: 300, width: 600, height: 400}, {crop: true});
   close(c.tile.width, 600 * c.scale); close(c.tile.height, 400 * c.scale);
   close(c.img.left, -100 * c.scale); close(c.img.top, -300 * c.scale);
-  assert.ok(c.tile.width * 2 + 3 * c.tile.gap <= 1920 && c.tile.height + c.tile.labelH + c.tile.gap <= 980);
+  assert.ok(c.tile.width * 2 + 3 * c.tile.gap <= 1920 && c.tile.height + c.tile.labelH + 2 * c.tile.gap <= 980);
 });
 
 test('legiblePx: the type floor is 26 px on the 1080p frame', () => {

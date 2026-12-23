@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {proxylog, proxyPath} from './ai.mjs';
 import {seed} from '../seed.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const ASK = "Add Morgan's approval and Sam's shipping as handoffs, so I can stay on Riley's page.";
 const NOTE = 'Please leave it at reception, desk 4B.';
@@ -146,7 +147,7 @@ export default async function run(d) {
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16, title: 'Claude · via agnt'}); };
   await d.lane(720, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: pm.message.slice(0, 70)});
+  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: fitWords(pm.message, 70)});
   await d.sleep(500);
   fs.writeFileSync(path.join(dir, 'approve.json'), JSON.stringify(APPROVE, null, 2) + '\n');
   await show({t: 'call', s: 'Write .agnt/handoffs/approve.json'}, {t: 'ok', s: '+ as morgan: POST /api/requests/{id}/approve'});
@@ -214,7 +215,7 @@ export default async function run(d) {
     body: new URLSearchParams({name: 'ship', page: '/requests/42'})});
   const out = await res.json().catch(() => ({}));
   if (!res.ok || !out.ok) throw new Error('ship handoff failed: ' + res.status + ' ' + JSON.stringify(out));
-  await show({t: 'ok', s: out.message.slice(0, 74)});
+  await show({t: 'ok', s: fitWords(out.message, 74)});
   const shipped = await waitStatus(d, 'Shipped');
   if (shipped.who !== 'Riley' || shipped.note !== NOTE) throw new Error('the developer\'s page changed: ' + JSON.stringify(shipped));
   await vo7;
@@ -227,7 +228,7 @@ export default async function run(d) {
   const runs = (diag.entries || []).map((e) => e.diagnostic).filter((g) => g && g.event === 'persona_handoff');
   if (runs.length < 2) throw new Error('expected two persona_handoff entries in the proxy log, got ' + runs.length);
   await show({t: 'call', s: 'proxylog  diagnostic'});
-  for (const g of runs.slice(-2)) await show({t: 'out', s: g.message.slice(0, 74)});
+  for (const g of runs.slice(-2)) await show({t: 'out', s: fitWords(g.message, 74)});
   await d.sleep(1200);
   await vo8;
 

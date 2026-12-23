@@ -13,7 +13,6 @@ export const LOOK = Object.freeze({
   pine: '#0b3b2e',      // text on mint, plates
   deep: '#06251c',      // caption band, lane
   lit: '#155744',       // the lane's current step
-  slate: '#3a444b',     // Before: neither good nor bad yet
   moss: '#8db8a4',      // quiet text on pine
   fern: '#3d6b59',      // quiet text on mint
   mark: '#ff5c1a',      // agnt's own corners: the frame, the cursor, the prompt

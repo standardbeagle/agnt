@@ -57,7 +57,8 @@ async function film(d) {
   for (const s of ['#name', '#dob', '#reason']) {
     const n = await nameOf(d, s);
     if (n) throw new Error(`${s} has the name "${n}"`);
-    await d.label(s, 'screen reader: no name', {tone: 'bad'});
+    // The corners close on each box in turn; one plate speaks for all three.
+    await d.label(s, s === '#reason' ? '3 boxes, no names · a screen reader has nothing to say' : '', {tone: 'bad'});
     await d.sleep(350);
   }
   d.beat('noname');

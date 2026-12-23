@@ -7,6 +7,7 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {BEATS} from '../../showcase/pulse-ops/beats.mjs';
 import {applyEdits, cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from '../hero-pulse-ops/segments/agnt.mjs';
+import {fitWords} from '../../engine/lib/util.mjs';
 
 export {applyEdits, cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor};
 
@@ -120,7 +121,7 @@ export const nextDigest = async (d, from, since, ms = 12000) => {
   console.log(`  digest after ${at - since} ms:`, JSON.stringify(hit.message));
   return {text: hit.message, loc, ms: at - since};
 };
-export const digestLines = (text) => text.replace(/ · pull: \S+/, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).map((s) => ({t: 'err', s: s.slice(0, 118)}));
+export const digestLines = (text) => text.replace(/ · pull: \S+/, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).map((s) => ({t: 'err', s: fitWords(s, 118)}));
 
 // The person's side: open agnt's panel, pick `target` with the element picker,
 // type the message and send. Returns the message as the AI receives it.
@@ -163,7 +164,8 @@ export const elementLines = (msg) => {
   if (at < 0) throw new Error('the message carries no element: ' + msg);
   const end = all.findIndex((l, i) => i > at && !/^ {2}/.test(l));
   return all.slice(at, end < 0 ? undefined : end)
-    .map((l) => l.replace(/^ {2}/, '').replace(/`ctx_[^`]*`: /g, '').replace(/ `[^`]*>[^`]*`/g, '').replace(/`/g, '').replace(/ {2,}/g, ' ').slice(0, 78));
+    .map((l) => l.replace(/^ {2}/, '').replace(/`ctx_[^`]*`: /g, '').replace(/ `[^`]*>[^`]*`/g, '').replace(/`/g, '').replace(/ {2,}/g, ' '))
+    .map((l) => fitWords(l, 78));
 };
 
 // A take's own error is printed before it propagates: a narration line still

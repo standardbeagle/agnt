@@ -186,7 +186,7 @@ export default async function run(d) {
     if (!got.length) throw new Error('no chaos_swallowed_error in the inbox');
     await d.clearLabels();
     await show(call('read agnt’s alerts'), {t: 'err', s: 'the page hid the error'},
-      {t: 'note', s: '  ' + got[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').slice(0, 96)});
+      {t: 'note', s: '  ' + got[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').replace(/ — possible.*$/, '')});
     await d.score('Swallowed errors  {n}', got.length, {tone: 'bad'});
     await vo6;
 

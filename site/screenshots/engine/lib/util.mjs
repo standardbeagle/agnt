@@ -159,3 +159,13 @@ export const spawnLogged = (cmd, args, tag, env) => {
 
 export const readJSON = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 export const writeJSON = (f, v) => fs.writeFileSync(f, JSON.stringify(v, null, 2));
+
+// fitWords shortens a line of tool output for the screen: it ends on a whole
+// word with an ellipsis, so a film never shows half a word as if it were real.
+export const fitWords = (text, max) => {
+  const s = String(text);
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const whole = /\s/.test(s[max]) ? cut : cut.replace(/\s+\S*$/, '');
+  return whole.replace(/[\s·,:;—–-]+$/, '') + '…';
+};

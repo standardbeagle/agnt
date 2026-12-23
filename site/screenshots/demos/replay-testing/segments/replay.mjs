@@ -16,6 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnGroup} from '../../../engine/lib/procs.mjs';
 import {APP, PORTS, resetApp} from '../upstream.mjs';
 import {startMCP} from './mcp.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEMO = path.resolve(here, '..');
@@ -204,8 +205,8 @@ export default async function run(d) {
     const why = (/(TypeError: .*?\(reading '[^']+'\))/.exec(pageErr) || [pageErr])[1] || pageErr;
     d.beat('failed');
     const vo7b = d.say('n7b', {wait: false});
-    await show(d, {t: 'err', s: 'FAILED · page error on picking Express'}, {t: 'err', s: why.slice(0, 80)});
-    await d.badge('replay · failed', why.slice(0, 64), {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 3000});
+    await show(d, {t: 'err', s: 'FAILED · page error on picking Express'}, {t: 'err', s: fitWords(why, 80)});
+    await d.badge('replay · failed', fitWords(why, 64), {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 3000});
     await vo7b;
 
     // The fix.

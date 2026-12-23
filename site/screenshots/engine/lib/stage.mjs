@@ -65,8 +65,10 @@ export const wipeDividerX = (p, width) => width * (1 - p);
 // Tile layout for a full-frame two-up compare: two tiles side by side that
 // fill the frame under a label row, and the image placement that shows
 // `subject` (viewport px; default the whole frame) as large as it fits.
-export const compareLayout = (view, subject, {gap = 28, labelH = 88, maxScale = 1.6, crop = false} = {}) => {
-  const tw = (view.width - 3 * gap) / 2, th = view.height - labelH - gap;
+export const compareLayout = (view, subject, {gap = 48, labelH = 88, maxScale = 1.6, crop = false} = {}) => {
+  // `gap` is the margin at the frame's edges as well as the space between: the
+  // corner marks sit 24 px outside the AFTER tile and stay clear of both.
+  const tw = (view.width - 3 * gap) / 2, th = view.height - labelH - 2 * gap;
   const r = subject || {x: 0, y: 0, width: view.width, height: view.height};
   const s = Math.min(maxScale, tw / r.width, th / r.height);
   const iw = view.width * s, ih = view.height * s;
@@ -184,12 +186,17 @@ export function installStage({z, look}) {
   const closeIn = (els, from, ms = 220, delay = 0) => els.forEach((e) => e.animate(
     [{transform: `translate(${e.dataset.dx * from}px,${e.dataset.dy * from}px)`, opacity: 0}, {opacity: 1, offset: .2}, {transform: 'none', opacity: 1}],
     {duration: ms, delay, easing: 'cubic-bezier(.2,.9,.25,1)', fill: 'backwards'}));
-  // A plate opens from the edge its icon sits on, empty; its words cut in whole
-  // once it is open, so no frame shows half a letter.
+  // A picture opens from its left edge.
   const openPlate = (e, ms = 180, delay = 0) => {
     e.animate([{clipPath: 'inset(-8px 100% -8px -8px)'}, {clipPath: 'inset(-8px -8px -8px -8px)'}],
       {duration: ms, delay, easing: 'cubic-bezier(.3,.8,.2,1)', fill: 'backwards'});
-    for (const w of e.querySelectorAll('.words')) w.animate([{opacity: 0}, {opacity: 0}], {duration: ms * .7, delay, fill: 'backwards'});
+  };
+  // A plate lands with its words on it: no frame shows it empty, or shows half
+  // a letter.
+  const landPlate = (e, ms = 180, delay = 0) => {
+    e.style.transformOrigin = '0 50%';
+    if (delay) e.animate([{visibility: 'hidden'}, {visibility: 'hidden'}], {duration: delay});
+    e.animate([{transform: 'scale(.93)'}, {transform: 'none'}], {duration: ms, delay, easing: 'cubic-bezier(.2,.9,.25,1)', fill: 'backwards'});
   };
   // Type sizes on the 1080p frame, after the UI zoom. Films are watched in a
   // docs column and on phones, so a tag's words (TAG), its detail (SUB) and
@@ -197,7 +204,7 @@ export function installStage({z, look}) {
   // steps are LANE, and nothing goes under LEG. EDGE keeps every tag and plate
   // off the frame's edges and the caption band.
   const at1080 = (px) => Math.ceil((px / z) * 2) / 2;
-  const LEG = at1080(26), LANE = at1080(32), STEP = at1080(42), SUB = at1080(38), TAG = at1080(52);
+  const LEG = at1080(26), LANE = at1080(36), STEP = at1080(50), SUB = at1080(38), TAG = at1080(52);
   const EDGE = 28;
   // The kit's one tag: a plate with the tone's icon and a short head. Anything
   // after ' · ' in the text is detail, set smaller: under the head, or beside
@@ -414,7 +421,7 @@ export function installStage({z, look}) {
           at = vp(tag.getBoundingClientRect());
         }
         shown = over(at, frame) / ((at.right - at.left) * (at.bottom - at.top) || 1);
-        openPlate(tag, 180, wait + (outline && !spot ? 200 : 0));
+        landPlate(tag, 180, wait + (outline && !spot ? 200 : 0));
       }
       if (spot && !handover) requestAnimationFrame(() => { box.style.opacity = '1'; });
       return shown; // how much of the tag is inside the app's pane, 0 to 1
@@ -445,7 +452,8 @@ export function installStage({z, look}) {
       const card = document.createElement('div');
       card.style.cssText = 'position:relative;display:flex;align-items:stretch;transition:opacity .2s;';
       const plate = document.createElement('div');
-      plate.style.cssText = `display:flex;align-items:stretch;background:${look.pine};box-shadow:0 0 0 1.5px rgba(216,243,227,.5);font-family:${UI};text-align:left;`;
+      // The plate and the corners outside it stay 48 px inside the app's pane.
+      plate.style.cssText = `max-width:${(pane.width - 2 * 48) / z - 20}px;box-sizing:border-box;display:flex;align-items:stretch;background:${look.pine};box-shadow:0 0 0 1.5px rgba(216,243,227,.5);font-family:${UI};text-align:left;`;
       const key = document.createElement('div');
       key.style.cssText = `display:flex;align-items:center;padding:0 ${stamp ? 18 : 28}px;background:${plain ? look.deep : fill};color:${plain ? look.mark : ink};`;
       key.appendChild(icon(T[tone] ? tone : 'info', stamp ? 40 : 72));
@@ -471,7 +479,7 @@ export function installStage({z, look}) {
       const box = card.getBoundingClientRect(), rk = this.rectScale() / z;
       closeIn(frameCorners(card, look.mark, {w: box.width * rk, h: box.height * rk, gap: 10, stroke: 5}), 26, 260);
       if (stamp) this.clearBug(card);
-      openPlate(plate, 260);
+      landPlate(plate, 220);
       requestAnimationFrame(() => {
         if (!stamp) wrap.style.background = 'rgba(6,37,28,.78)';
       });
@@ -540,6 +548,10 @@ export function installStage({z, look}) {
       const starts = lines.flatMap((ln, i) => (ln.t === 'call' || ln.t === 'user' ? [i] : []));
       const stepStart = starts.at(-1) ?? 0, steps = lane && dim;
       const past = [];
+      // One step at a time is plain words in the interface face; a real call
+      // keeps the code face.
+      const face = (s) => (/[{}=_<>;]|\w\(/.test(s) ? MONO : UI);
+      const hangs = [];
       if (steps) {
         for (const [n, from] of starts.slice(0, -1).entries()) {
           const end = lines.slice(from, starts[n + 1]).findLast((l) => ['ok', 'err', 'warn'].includes(l.t));
@@ -548,7 +560,7 @@ export function installStage({z, look}) {
         for (const p of past.slice(-2)) {
           const row = document.createElement('div');
           row.textContent = pre[p.t] + p.s;
-          row.style.cssText = `color:${p.t === 'err' || p.t === 'warn' ? col[p.t] : look.mint};white-space:pre;overflow:hidden;text-overflow:ellipsis;opacity:.82;margin-bottom:.3em;`;
+          row.style.cssText = `font:600 1em/1.3 ${face(p.s)};color:${p.t === 'err' || p.t === 'warn' ? col[p.t] : look.mint};white-space:pre;overflow:hidden;text-overflow:ellipsis;opacity:.82;margin-bottom:.3em;`;
           row.dataset.past = '1';
           body.appendChild(row);
         }
@@ -560,18 +572,36 @@ export function installStage({z, look}) {
         // A line that brought its own mark keeps one, not two.
         const said = (pre[ln.t] || '').trim() ? ln.s.replace(/^[+\-✓✗!]\s+/, '') : ln.s;
         // Runs of spaces line up columns in a full log; in large type they only open gaps.
-        const own = steps ? said.trim().replace(/ {2,}/g, ' ') : said;
+        // A short hyphenated name ("z-index") stays on one line.
+        const own = steps ? said.trim().replace(/ {2,}/g, ' ').replace(/\b\w{1,9}-\w{1,9}\b/g, (m) => m.replace('-', '-\u2060')) : said;
+        const sign = steps ? (pre[ln.t] || '').trimStart() : pre[ln.t] || '';
         // The mark stays on its step's first line, however long the first word.
-        row.appendChild(breakable((pre[ln.t] || '').replace(/(\S) $/, '$1\u00a0') + own));
+        row.appendChild(breakable(sign.replace(/(\S) $/, '$1\u00a0') + own));
         row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
-          `padding-left:2ch;text-indent:-2ch;${steps ? 'font-size:var(--step);' : ''}` +
+          `padding-left:2ch;text-indent:-2ch;${steps ? `font:600 var(--step)/1.24 ${face(own)};` : ''}` +
           (i === stepStart && (ln.t === 'call' || ln.t === 'user') && lane ? `box-shadow:inset 6px 0 0 ${look.mark};background:${look.lit};margin:4px -16px 8px;padding:6px 16px 8px calc(16px + 2ch);` : '');
         body.appendChild(row);
+        if (steps) hangs.push(row);
       });
       h.appendChild(body);
+      // Wrapped lines start under the words, whatever the face makes of the mark.
+      for (const row of hangs) {
+        const first = row.firstChild, g = document.createRange();
+        let em = 0;
+        if (/^\S\u00a0/.test(first?.data || '')) {
+          g.setStart(first, 0); g.setEnd(first, 2);
+          em = g.getBoundingClientRect().width * this.rectScale() / z / parseFloat(getComputedStyle(row).fontSize);
+        }
+        row.style.paddingLeft = row.style.paddingLeft.replace('2ch', '1.2em');
+        row.style.textIndent = `${-em}em`;
+      }
       // A long step gives up the earlier ones, then its type size.
       if (steps) {
-        const wide = () => body.scrollWidth > body.clientWidth + 1;
+        // Words keep the lane's margin on the right as on the left.
+        const wide = () => {
+          const g = document.createRange(), edge = body.getBoundingClientRect().right * this.rectScale() / z - 14;
+          return hangs.some((row) => { g.selectNodeContents(row); return g.getBoundingClientRect().right * this.rectScale() / z > edge; });
+        };
         const full = () => body.scrollHeight > body.clientHeight + 1;
         h.style.setProperty('--step', `${STEP}px`);
         while (full() && body.firstChild?.dataset.past) body.firstChild.remove();
@@ -749,11 +779,11 @@ export function installStage({z, look}) {
         const tag = (t, o) => {
           const e = tagEl(t, o);
           e.classList.add('w-tag');
-          e.style.position = 'absolute'; e.style.left = '0'; e.style.transition = 'opacity .14s';
+          e.style.position = 'absolute'; e.style.left = '0';
           e.style[at === 'top' ? 'top' : 'bottom'] = `${44 / z}px`;
           return e;
         };
-        const tb = tag(lb, {fill: look.slate, ink: '#fff'}), ta = tag(la, {tone: 'good'});
+        const tb = tag(lb, {fill: look.pine, ink: '#fff'}), ta = tag(la, {tone: 'good'});
         tb.dataset.side = 'before'; ta.dataset.side = 'after';
         wrap.append(img, bar, tb, ta);
         document.documentElement.appendChild(wrap);
@@ -761,11 +791,6 @@ export function installStage({z, look}) {
       }
       const img = wrap.querySelector('.w-img'), bar = wrap.querySelector('.w-bar');
       const tags = [...wrap.querySelectorAll('.w-tag')];
-      // Only the words Before and After travel with the divider; what was
-      // measured opens under them when it stops. A wipe that never stops
-      // carries it all the way.
-      const detail = (on) => tags.forEach((t) => { const d = t.querySelector('.words').children[1]; if (d) d.style.display = on ? '' : 'none'; });
-      detail(to >= 1 && from === 0);
       // A fresh wipe holds on Before for `lead` first.
       const t0 = performance.now() + lead;
       const step = (now) => {
@@ -774,9 +799,11 @@ export function installStage({z, look}) {
         const x = W * (1 - p);
         img.style.clipPath = `inset(0 ${W - x}px 0 ${PX}px)`;
         bar.style.left = `${x - 3}px`;
+        // The divider may start on the frame's edge; its handle stays whole.
+        const half = 26 + EDGE / z;
+        bar.firstChild.style.translate = `${Math.max(half, Math.min(W - half, x)) - x}px 0`;
         // Each label rides beside the divider on its own side, and shows only
         // while that side has room for all of it: the divider never crosses one.
-        if (u >= 1 && to < 1) detail(true);
         const M = EDGE / z, G = 34 / z;
         const tb = tags.find((t) => t.dataset.side === 'before'), ta = tags.find((t) => t.dataset.side === 'after');
         const bL = x - G - tb.offsetWidth, aL = x + G;
