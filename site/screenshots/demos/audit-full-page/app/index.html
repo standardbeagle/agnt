@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="bar">
-  <a class="logo" href="/">Fernhill <b>Bike Hire</b></a>
+  <a class="logo" href="/">Wendle <b>Bike Hire</b></a>
   <nav><a href="/bikes">Bikes</a><a href="/trails">Trails</a><a href="/prices">Prices</a></nav>
   <p class="status" id="slot-shop"></p>
 </header>
@@ -41,7 +41,7 @@
   </section>
 </main>
 <script>
-const API_KEY = 'fernhill-demo-not-a-real-key';
+const API_KEY = 'wendle-demo-not-a-real-key';
 const $ = (id) => document.getElementById(id);
 const get = (url) => fetch(url).then((r) => r.json());
 
@@ -67,7 +67,7 @@ async function load() {
   await get('/api/shop');
   const bikes = await step('slot-bikes', 'Loading bikes…', '/api/bikes');
   for (const b of bikes) {
-    $('slot-bikes').innerHTML += `<div class="bike" id="bike" style="box-shadow: 0 2px 6px #0001; border-top: 4px solid #1f6b41">
+    $('slot-bikes').innerHTML += `<div class="bike" id="bike" style="box-shadow: 0 5px 0 #7e2416; border-top: 6px solid #1d1a18">
       <strong>${b.name}</strong><span class="note">${b.note}</span><span class="price"></span></div>`;
   }
   const weather = await step('slot-weather', 'Trail weather…', '/api/weather?key=' + API_KEY);
