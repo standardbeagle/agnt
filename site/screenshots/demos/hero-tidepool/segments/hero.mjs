@@ -260,7 +260,7 @@ export default async function run(d) {
     await d.unhud();
     await d.lane(0, {ms: 500});
     await d.sleep(900);
-    await d.compare(sketchShot, null, {labels: ['YOUR SKETCH', 'WHAT CLAUDE BUILT'], subject: '#goals', pad: 40});
+    await d.compare(sketchShot, null, {labels: ['Your sketch', 'What Claude built'], subject: '#goals', pad: 40});
     await vo10;
     await d.sleep(600);
     // agnt's own compare bar has had its beat: dismiss it, as its close button does.
@@ -272,7 +272,7 @@ export default async function run(d) {
     await cf.evaluate(() => window.scrollTo({top: 0}));
     await d.sleep(900);
     const vo11 = d.say('n11', {wait: false});
-    await d.wipe(d.prep.before, {labels: [`BEFORE · $0.00 · design ${A0.grade}`, `AFTER · $27,532 · design ${A1.grade} · verified`],
+    await d.wipe(d.prep.before, {labels: [`BEFORE · $0.00 · design grade ${A0.grade}`, `AFTER · $27,532 · design grade ${A1.grade} · verified`],
       ms: 2200, to: 0.5});
     await d.sleep(1500);
     await d.wipe(null, {ms: 1300, from: 0.5, to: 1});

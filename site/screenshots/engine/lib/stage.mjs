@@ -176,7 +176,8 @@ export function installStage({z, look}) {
       const e = document.createElement('i');
       e.style.cssText = `position:absolute;${sx}:${-gap}px;${sy}:${-gap}px;width:${len}px;height:${len}px;box-sizing:border-box;` +
         `border-${sx}:${stroke}px solid ${color};border-${sy}:${stroke}px solid ${color};` +
-        `filter:drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff) drop-shadow(0 0 1px ${look.deep});`;
+        // Amber is too light for a light edge: a dark one alone keeps it off white.
+        `filter:${color === T.warn.fill ? `drop-shadow(0 0 1px ${look.deep}) drop-shadow(0 0 1px ${look.deep})` : `drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff) drop-shadow(0 0 1px ${look.deep})`};`;
       e.dataset.dx = sx === 'left' ? -1 : 1; e.dataset.dy = sy === 'top' ? -1 : 1;
       box.appendChild(e);
       return e;
@@ -334,9 +335,8 @@ export function installStage({z, look}) {
       // One spotlight handing over to the next switches at once: fading the new
       // one in over a cleared layer would flash the whole page bright.
       const handover = only && spot && !!document.querySelector('#__agnt_stage_labels [data-spot]');
-      // The outgoing label is gone before the next one opens.
-      const wait = only && !spot && document.getElementById('__agnt_stage_labels') ? 100 : 0;
-      if (only) this.clearLabels(!spot);
+      // The outgoing label cuts: a plate never dissolves over the page.
+      if (only) this.clearLabels();
       let layer = document.getElementById('__agnt_stage_labels');
       if (!layer) {
         layer = document.createElement('div');
@@ -368,7 +368,7 @@ export function installStage({z, look}) {
         const il = inset(p.x + m + 8 - x0), it = inset(m + 8 - y0), ir = inset(x1 + m + 8 - p.x - p.width), ib = inset(y1 + m + 8 - p.height);
         hold.style.cssText = `position:absolute;left:${il}px;top:${it}px;right:${ir}px;bottom:${ib}px;`;
         box.appendChild(hold);
-        closeIn(frameCorners(hold, c, {w: w - il - ir, h: h - it - ib, gap: 4, stroke: 5}), 40 / z, 260, wait);
+        closeIn(frameCorners(hold, c, {w: w - il - ir, h: h - it - ib, gap: 4, stroke: 5}), 40 / z, 220);
       }
       if (text) {
         // Pinned inside the camera but sized for the frame: the same type at
@@ -428,19 +428,12 @@ export function installStage({z, look}) {
           at = vp(tag.getBoundingClientRect());
         }
         shown = over(at, frame) / ((at.right - at.left) * (at.bottom - at.top) || 1);
-        landPlate(tag, 180, wait + (outline && !spot ? 200 : 0));
+        landPlate(tag, 180, outline && !spot ? 80 : 0);
       }
       if (spot && !handover) requestAnimationFrame(() => { box.style.opacity = '1'; });
       return shown; // how much of the tag is inside the app's pane, 0 to 1
     },
-    // `fade`: the old label leaves while the next one arrives.
-    clearLabels(fade = false) {
-      const l = document.getElementById('__agnt_stage_labels');
-      if (!l) return;
-      if (!fade) { l.remove(); return; }
-      l.removeAttribute('id');
-      l.animate([{opacity: 1}, {opacity: 0}], {duration: 90, fill: 'forwards'}).onfinish = () => l.remove();
-    },
+    clearLabels() { document.getElementById('__agnt_stage_labels')?.remove(); },
     // A verdict card. mode 'modal' (default): centred, the frame dimmed
     // behind it. mode 'stamp': a compact card that springs in at the top of
     // the app pane over an undimmed page and leaves after `holdMs`.
@@ -466,7 +459,7 @@ export function installStage({z, look}) {
       key.appendChild(icon(T[tone] ? tone : 'info', stamp ? 40 : 72));
       const words = document.createElement('div');
       words.className = 'words';
-      words.style.cssText = `padding:${stamp ? '12px 28px 15px 22px' : '24px 48px 30px 36px'};`;
+      words.style.cssText = `box-sizing:content-box;padding:${stamp ? '12px 28px 15px 22px' : '24px 48px 30px 36px'};`;
       const b = document.createElement('div');
       b.textContent = big;
       b.style.cssText = `color:#fff;font:800 ${stamp ? 50 : 84}px/1.02 ${DISPLAY};letter-spacing:-.025em;`;
@@ -481,6 +474,7 @@ export function installStage({z, look}) {
       card.appendChild(plate);
       wrap.appendChild(card);
       document.documentElement.appendChild(wrap);
+      hug(plate);
       const hudEl = document.getElementById('__agnt_stage_hud');
       if (hudEl && !stamp) hudEl.style.visibility = 'hidden';
       const box = card.getBoundingClientRect(), rk = this.rectScale() / z;
@@ -888,6 +882,8 @@ export function installStage({z, look}) {
         const bar = '#__devtool-chaos-hud', low = `${bar}[data-slot="bottom-center"]`, cards = '#__devtool-agentloop';
         css.textContent = !shift ? '' :
           `${bar}[data-slot*="center"]{left:calc(50% + ${shift}px)!important;translate:-50% 0!important;max-width:calc(100% - ${room + 16}px)!important}` +
+          // Its thin line marks the app, not the lane beside it.
+          `#__devtool-chaos-line{${shift > 0 ? 'left' : 'right'}:${room}px!important}` +
           `${low} ~ ${cards},${cards}:has(~ ${low}){margin-bottom:52px}`;
       };
       if (!w) {

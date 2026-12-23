@@ -41,7 +41,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Give your AI the browser.",
-      "chip": "1 sentence · 1 fix · 2 tests",
+      "chip": "Drawer fixed · 2 tests added",
       "sub": "Plain Playwright tests out. CI runs them without agnt.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

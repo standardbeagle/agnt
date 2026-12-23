@@ -302,7 +302,7 @@ export default async function run(d) {
     await d.lane(0, {ms: 700});
     await d.sleep(500);
     const vo13 = d.say('n13', {wait: false});
-    await d.wipe(d.prep.before, {labels: [`BEFORE · ${L0.count} layout bugs · design ${A0.grade}`, `AFTER · 0 · design ${A1.grade} · verified`],
+    await d.wipe(d.prep.before, {labels: [`BEFORE · ${L0.count} layout bugs · design grade ${A0.grade}`, `AFTER · 0 · design grade ${A1.grade} · verified`],
       ms: 2200, to: 0.5, assert: true});
     await d.sleep(1500);
     await d.wipe(null, {ms: 1300, from: 0.5, to: 1});
