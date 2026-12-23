@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const LIVE = path.join(here, 'out', 'live', 'app');
 const PORT = Number(process.env.PORT) || 8467;
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json'};
+  '.json': 'application/json', '.woff2': 'font/woff2'};
 
 fs.rmSync(LIVE, {recursive: true, force: true});
 fs.cpSync(path.join(here, 'app'), LIVE, {recursive: true});

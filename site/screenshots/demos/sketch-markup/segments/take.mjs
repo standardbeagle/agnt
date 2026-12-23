@@ -60,7 +60,7 @@ export default async function run(d) {
   const vo3 = sayOver(d, 'n3');
   const h1 = await rectOf(d, 'h1');
   const price = await rectOf(d, '.play.p1 .price');
-  const pin1 = {x: h1.x + 218, y: h1.y + 12}, pin2 = {x: price.x + price.w - 3, y: price.y + 8};
+  const pin1 = {x: h1.x + 366, y: h1.y + 12}, pin2 = {x: price.x + price.w - 3, y: price.y + 8};
   await moreTool(d, 'Pin');
   await d.click(at(d, pin1.x, pin1.y), {ms: 320, after: 200});
   await d.click(at(d, pin2.x, pin2.y), {ms: 420, after: 200});

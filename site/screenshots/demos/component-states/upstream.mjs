@@ -1,5 +1,7 @@
 // Upstream for component-states: Kiln, the synthetic component library an AI
-// assistant built (internal/coverage/designlib/testdata/kiln). Its stylesheet
+// assistant built, in app/: the pages, classes and rules of the test fixture
+// internal/coverage/designlib/testdata/kiln, dressed as a pottery studio. A
+// new rule or class here can change the film's 137 states. Its stylesheet
 // is split at its section comments into src/*.css beside this file (reset on
 // every take, gitignored), and /kiln.css is bundled from those on every
 // request with a standard source map, as a dev build would. So the scripted
@@ -11,7 +13,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const FIXTURE = path.resolve(here, '..', '..', '..', '..', 'internal', 'coverage', 'designlib', 'testdata', 'kiln');
+export const FIXTURE = path.join(here, 'app');
 export const SRC = path.join(here, 'src');
 const ROUTES = {'/': 'index.html', '/settings': 'settings.html', '/billing': 'billing.html'};
 const SECTIONS = {'/* Buttons */': 'buttons.css', '/* Fields */': 'fields.css', '/* Badges and toggles */': 'controls.css'};
@@ -68,6 +70,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const send = (type, body) => { res.writeHead(200, {'Content-Type': type, 'Cache-Control': 'no-store'}); res.end(body); };
     if (ROUTES[pathname]) return send('text/html; charset=utf-8', fs.readFileSync(path.join(FIXTURE, ROUTES[pathname])));
     if (pathname === '/kiln.css') return send('text/css; charset=utf-8', bundle().css);
+    if (pathname === '/epilogue.woff2') return send('font/woff2', fs.readFileSync(path.join(FIXTURE, 'epilogue.woff2')));
     if (pathname === '/kiln.css.map') return send('application/json', bundle().map);
     res.writeHead(404); res.end('not found');
   }).listen(PORT, '127.0.0.1', () => console.log(`kiln upstream on http://127.0.0.1:${PORT}/`));

@@ -1,0 +1,53 @@
+/* Kiln UI — the component library the AI assistant built for this app. */
+@font-face{font-family:Epilogue;src:url(/epilogue.woff2) format("woff2");font-weight:100 900;font-display:block}
+:root{--ink:#26201c;--muted:#5d5a52;--line:#aeb5a9;--paper:#ffffff;--wash:#eef3ec;--bench:#d5dcd2;--brand:#46200f;--brand-dark:#22120c;--danger:#b42318;--ok:#1d5f47;--radius:4px;font-family:Epilogue,sans-serif;color:var(--ink);background:var(--bench)}
+body{margin:0}
+.shell{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+.nav{background:var(--brand);padding:26px 16px 0;display:flex;flex-direction:column;gap:4px}
+.nav__brand{font-weight:900;font-size:46px;line-height:1;letter-spacing:-.05em;color:#ffe9a8;margin:0 0 22px 10px}
+.door{display:block;margin-top:auto}
+.nav__link{color:#f3dcc6;font-weight:600;text-decoration:none;padding:11px 12px 9px;border-radius:4px}
+.nav__link:hover{background:var(--wash);color:var(--ink)}
+.nav__link[aria-current=page]{background:#f7b42e;color:var(--brand-dark)}
+.main{padding:26px 36px 20px;display:grid;gap:26px;align-content:start}
+h1{margin:0;font-size:46px;line-height:1;font-weight:800;letter-spacing:-.045em}
+.card{background:var(--paper);border-radius:var(--radius);border-bottom:6px solid #a9b2a4;padding:24px 26px 18px;display:grid;gap:14px;align-content:start;position:relative;min-height:172px}
+.card__title{font-weight:800;font-size:24px;line-height:1.1;letter-spacing:-.025em;margin:0}
+p{margin:0}
+.tiles,.curve{position:absolute;right:22px;top:16px;font-size:14px;font-weight:500;fill:var(--muted)}
+.glaze{font-size:16px;font-weight:700;fill:var(--ink)}
+.stamp{font-size:14px;font-weight:700;fill:#6b4a2c}
+.peak{font-size:17px;font-weight:700;fill:var(--ink)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+
+/* Buttons */
+.btn{font:inherit;font-size:14px;font-weight:600;border-radius:4px;border:2px solid #a4582a;padding:10px 15px 8px;cursor:pointer;background:var(--brand);color:#fff;transition:background .15s}
+.btn:hover{background:var(--brand-dark)}
+.btn:focus{outline:none}
+.btn--ghost{background:var(--paper);color:var(--ink);border-color:var(--line)}
+.btn--ghost:hover{background:var(--paper);color:#b8c2d0}
+.btn--danger{background:var(--danger);border-color:#7d1610}
+.btn--danger:hover{background:#912018}
+.btn--sm{padding:7px 10px 5px;font-size:13px}
+.btn--lg{padding:13px 20px 11px;font-size:17px}
+.btn:disabled,.btn[aria-disabled=true],.toggle:disabled,.toggle[aria-disabled=true],.nav__link[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+.btn--link{background:none;color:var(--brand);padding:4px 0;border:0}
+.btn--link:hover{background:none;color:var(--brand-dark)}
+.card .btn--link:hover{text-decoration:underline}
+
+/* Fields */
+.field{display:grid;gap:6px;font-size:14px}
+.field__input{font:inherit;padding:9px 12px;border:2px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);min-width:260px}
+.field__input:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.field__input[aria-invalid=true]{border-color:var(--danger);background:#fff6f5}
+.field__input:disabled,.field__input[aria-disabled=true]{background:var(--wash);color:var(--muted)}
+
+/* Badges and toggles */
+.badge{display:inline-block;font-size:13px;font-weight:600;line-height:1.2;padding:6px 9px 4px;border-radius:3px;background:#efe1d0;color:var(--brand)}
+.badge--ok{background:#cfe5d8;color:var(--ok)}
+.badge--warn{background:#fbcf7e;color:#5c2507}
+.toggle{width:42px;height:24px;border-radius:999px;border:0;background:#8b9187;position:relative;cursor:pointer}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.toggle[aria-checked=true]{background:var(--brand)}
+.toggle[aria-checked=true]::after{left:21px}
+.toggle:focus-visible{outline:2px solid var(--brand);outline-offset:2px}

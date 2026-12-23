@@ -12,15 +12,15 @@ import {WORK} from './upstream.mjs';
 export const FIX1 = [
   ['.promo {\n  min-width: 560px;', '.promo {\n  max-width: 100%;'],
   ['  min-height: 200px;\n  padding: 20px;', '  padding: 10px 64px 10px 16px;'],
-  ['.consent-msg { display: block; margin-bottom: 14px; font-size: 16px; }',
-    '.consent-msg { display: inline-block; white-space: nowrap; line-height: 44px; font-size: 16px; }'],
+  ['.consent-msg { display: block; margin-bottom: 14px; font-size: 21px; }',
+    '.consent-msg { display: inline-block; white-space: nowrap; line-height: 44px; font-size: 21px; }'],
   ['.consent-ok {\n  min-width: 96px;', '.consent-ok {\n  position: absolute;\n  right: 10px;\n  top: 10px;\n  min-width: 44px;'],
 ];
 
 // Fix 2, for what the release gate found: let the message wrap.
 export const FIX2 = [
-  ['.consent-msg { display: inline-block; white-space: nowrap; line-height: 44px; font-size: 16px; }',
-    '.consent-msg { display: block; line-height: 1.4; padding: 2px 0; font-size: 16px; }'],
+  ['.consent-msg { display: inline-block; white-space: nowrap; line-height: 44px; font-size: 21px; }',
+    '.consent-msg { display: block; line-height: 1.4; padding: 2px 0; font-size: 21px; }'],
 ];
 
 export function applyEdits(edits) {
