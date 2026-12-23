@@ -357,7 +357,10 @@ export class BrowserDriver {
   async label(target, text, {tone = 'bad', frame, only = false, side = 'top', spot = false, outline = true} = {}) {
     await this.stage();
     const r = uncamera(await this.box(target, {frame}), this.cam);
-    await this.page.evaluate(([rr, t, tn, o, sd, sp, ol]) => window.__agntStage.label(rr, t, tn, o, sd, sp, ol), [r, text, tone, only, side, spot, outline]);
+    const shown = await this.page.evaluate(([rr, t, tn, o, sd, sp, ol]) => window.__agntStage.label(rr, t, tn, o, sd, sp, ol), [r, text, tone, only, side, spot, outline]);
+    // A tag cut by the frame edge means its element is out of view: the film
+    // would point at something nobody can see.
+    if (shown < 0.9) throw new Error(`label "${text}" on ${typeof target === 'string' ? target : 'a box'} is ${Math.round(shown * 100)}% in view: scroll or move the camera to its element first`);
   }
   async clearLabels() { await this.stage(); await this.page.evaluate(() => window.__agntStage.clearLabels()); }
 

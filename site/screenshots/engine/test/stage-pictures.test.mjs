@@ -194,6 +194,8 @@ test('d.label type is one size on the frame at any zoom, and its tag stays in th
   const t = await tag();
   assert.ok(t.left >= 0 && t.right <= t.w, `tag ${t.left}..${t.right} of ${t.w}`);
   assert.equal(t.text, 'a longer line about this buttonand its detail', 'the detail is its own line');
+  await pg.evaluate(() => { const b = document.createElement('p'); b.id = 'below'; b.style.cssText = 'position:absolute;top:1400px;left:20px'; b.textContent = 'below'; document.body.appendChild(b); });
+  await assert.rejects(d.label('#below', 'nobody can see this', {only: true}), /label "nobody can see this" on #below is 0% in view/);
   await ctx.close();
 });
 

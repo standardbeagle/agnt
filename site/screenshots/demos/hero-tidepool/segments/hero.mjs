@@ -123,7 +123,7 @@ export default async function run(d) {
       {t: 'err', s: '- data = {months: []}; // TODO'}, {t: 'ok', s: '+ console.error(…); show "Try again"'});
     await reload(d, () => !!document.querySelector('#cf-error'));
     const tR = Date.now();
-    await d.label('#cf-error', 'says it failed · Try again', {tone: 'good'});
+    await d.label('#cf-net', 'says it failed', {tone: 'good'});
     // Failures from before the reload can still close a 2s swallow window:
     // drain those, then judge only what the fixed page does.
     await waitFor(() => Date.now() - tR > 2600, 4000);

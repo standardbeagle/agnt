@@ -306,6 +306,7 @@ export function installStage({z, look}) {
     // clear of the frame edge, the lane, and the other labels' tags.
     label(r, text, tone, only, side, spot, outline = true) {
       const tn = T[tone] ? tone : 'bad', c = T[tn].fill;
+      let shown = 1;
       // One spotlight handing over to the next switches at once: fading the new
       // one in over a cleared layer would flash the whole page bright.
       const handover = only && spot && !!document.querySelector('#__agnt_stage_labels [data-spot]');
@@ -383,9 +384,12 @@ export function installStage({z, look}) {
           if (least < 1) break;
         }
         apply(chosen || sides[0]);
+        const at = vp(tag.getBoundingClientRect());
+        shown = over(at, frame) / ((at.right - at.left) * (at.bottom - at.top) || 1);
         openPlate(tag, 220, outline && !spot ? 230 : 0);
       }
       if (spot && !handover) requestAnimationFrame(() => { box.style.opacity = '1'; });
+      return shown; // how much of the tag is inside the app's pane, 0 to 1
     },
     // `fade`: the old label leaves while the next one arrives.
     clearLabels(fade = false) {
