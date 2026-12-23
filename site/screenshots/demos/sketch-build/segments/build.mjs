@@ -231,7 +231,7 @@ export default async function run(d) {
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 14}); };
   await d.lane(700, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'},
+  await show({t: 'call', s: 'read your message'},
     {t: 'user', s: pm.message.split('\n')[0]});
   await d.sleep(500);
   // Keep agnt's own placement ("inside div.todo") when the digest has one.
@@ -239,7 +239,7 @@ export default async function run(d) {
   await show({t: 'ok', s: 'sketch: ' + rowShort},
     {t: 'out', s: 'labels  ' + drawn.map((b) => b.label).join(' · ')});
   await d.sleep(500);
-  await show({t: 'call', s: 'proxy exec  elementsFromPoint(each box)'},
+  await show({t: 'call', s: 'find what each box covers'},
     {t: 'ok', s: `under all 3: ${under[0].sel} "${under[0].text.slice(0, 24)}…"`});
   await d.sleep(900);
   await show({t: 'call', s: 'GET /api/catalog'},

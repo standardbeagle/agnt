@@ -321,7 +321,7 @@ async function take(d) {
   if (!/\*\*Page structure\*\*/.test(msg) || probs.length !== 3) throw new Error('the message should carry the outline and its 3 problems: ' + msg.slice(0, 400));
   if (!/article#throughput\.card\.stale \d+×\d+ \[stacking context \(opacity: 0\.94\)/.test(msg)) throw new Error('the outline does not tag the card\'s opacity: ' + msg);
   if (!/aside\.sidebar \d+×\d+ \[containing block for 1 fixed descendant \(transform/.test(msg)) throw new Error('the outline does not tag the sidebar: ' + msg);
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT}"`}, {t: 'out', s: `+ Page structure · ${probs.length} problems`},
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT}"`}, {t: 'out', s: `+ Page structure · ${probs.length} problems`},
     {t: 'out', s: '#throughput: stacking context (opacity)'}, {t: 'out', s: 'aside.sidebar: containing block (transform)'});
   await d.sleep(900);
   edit('styles.css', STALE, STALE_FIX);
@@ -333,7 +333,7 @@ async function take(d) {
   await reload();
   const after = await exec('JSON.stringify((function(){var r=__devtool.pageStructure();return {problems:r.problems.length,stacking:r.counts.stackingContexts,cb:r.counts.containingBlocks,summary:r.summary}})())');
   console.log('  after the fix:', JSON.stringify(after));
-  await show({t: 'call', s: 'reload · pageStructure()'}, {t: 'out', s: after.summary});
+  await show({t: 'call', s: 'reload, check the structure'}, {t: 'out', s: after.summary});
   await vo8;
 
   // --- verify on the page --------------------------------------------------------

@@ -70,7 +70,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.sleep(3200);
-  await show({t: 'user', s: 'can everyone book a visit?'}, {t: 'call', s: 'proxy exec  auditAccessibility()'});
+  await show({t: 'user', s: 'can everyone book a visit?'}, {t: 'call', s: 'audit the accessibility'});
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
   if (a0.mode !== 'axe-core') throw new Error('audit fell back to ' + a0.mode);
@@ -128,7 +128,7 @@ async function film(d) {
   await d.cf().locator('#next').focus();
   console.log('  ring before:', JSON.stringify(r0));
   if (!(r0.n > 0)) throw new Error('the deeper check did not flag the focus ring');
-  await show({t: 'note', s: ''}, {t: 'call', s: "auditAccessibility({mode: 'comprehensive'})"}, {t: 'err', s: `focus ring too faint ×${r0.n}`}, {t: 'out', s: (r0.first.match(/[\d.]+:1 \(min [\d.]+:1\)/) || [''])[0]});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'audit it in depth'}, {t: 'err', s: `focus ring too faint ×${r0.n}`}, {t: 'out', s: (r0.first.match(/[\d.]+:1 \(min [\d.]+:1\)/) || [''])[0]});
   await vo7;
   const vo8 = d.say('n8', {wait: false});
   applyEdits(WORK, FIX_RING);
@@ -146,7 +146,7 @@ async function film(d) {
   const r1 = await ring(d);
   console.log('  after:', JSON.stringify(a1), JSON.stringify(r1));
   if (a1.grade !== 'A' || a1.total !== 0 || r1.n !== 0) throw new Error(`after the fix: ${a1.grade}, ${a1.total} problems, ${r1.n} faint rings`);
-  await show({t: 'note', s: ''}, {t: 'call', s: 'both audits again'}, {t: 'ok', s: `problems ${a0.total} → ${a1.total}`}, {t: 'ok', s: `faint rings ${r0.n} → ${r1.n}`});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'run both audits again'}, {t: 'ok', s: `problems ${a0.total} → ${a1.total}`}, {t: 'ok', s: `faint rings ${r0.n} → ${r1.n}`});
   d.beat('after');
   await d.score('Accessibility  {n}/100', a1.score, {tone: 'good'});
   await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.score} → ${a1.score}, same page, same audit`, {mode: 'stamp', at: 'bottom', tone: 'good', holdMs: 3000});

@@ -124,7 +124,7 @@ export default async function run(d) {
   if (want.map((w) => w.hero + '/' + w.features).join(' ') !== '1/1 2/3 2/3') throw new Error('the voice describes other columns than the board has: ' + JSON.stringify(want));
   const show = laneLog(d);
   await d.lane(700, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 92)});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 92)});
   await d.sleep(600);
   await show({t: 'call', s: `Read .agnt/designs/${SLUG}.json`}, {t: 'ok', s: blocks.join(' · ')});
   await d.sleep(600);
@@ -226,7 +226,7 @@ footer span { flex: 1; }
   await d.cf().evaluate(() => scrollTo({top: 0, behavior: 'smooth'}));
   await d.lane(1060, {ms: 1300, fit: 'reflow'});
   const s = (n) => `${n} column${n > 1 ? 's' : ''}`;
-  await check({t: 'call', s: 'proxy exec  measure the page'});
+  await check({t: 'call', s: 'measure the page'});
   for (const g of got) { await check({t: 'ok', s: `${g.width}px  top ${s(g.hero)} · cards ${s(g.features)} = board`}); await d.sleep(600); }
   const pane = await d.cf().evaluate(() => ({w: innerWidth, hero: new Set([...document.querySelector('.hero').children].map((e) => Math.round(e.getBoundingClientRect().left))).size}));
   if (pane.hero !== 1) throw new Error('narrowing the window did not stack the page: ' + JSON.stringify(pane));

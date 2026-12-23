@@ -229,7 +229,7 @@ async function take(d) {
   if (!/^ {4}section\.panel .*CONTAINING BLOCK of this element/.test(anc[2] || '')) throw new Error('the voice says the panel is three levels up: ' + JSON.stringify(anc));
   const isLine = ctxLines.find((l) => /^ {2}is: /.test(l)) || '';
   if (!/position: fixed/.test(isLine)) throw new Error('the message should say the tooltip is fixed: ' + isLine);
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT}"`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT}"`});
   await d.term('the message Claude receives · paths trimmed', {height: 700});
   let vo5 = null;
   for (const l of ctxLines.slice(0, 10)) {
@@ -256,7 +256,7 @@ async function take(d) {
   const ctx = await exec("JSON.stringify((function(){var c=__devtool.elementContext('#retention-tip');return {cb:c.containingBlock.selector,cause:c.containingBlock.cause,trap:c.containingBlock.trap}})())");
   console.log('  containing block after:', JSON.stringify(ctx));
   if (ctx.cb !== 'viewport' || ctx.trap) throw new Error('the voice says the containing block is the screen now: ' + JSON.stringify(ctx));
-  await show({t: 'call', s: "reload · elementContext('#retention-tip')"}, {t: 'ok', s: `containing block: ${ctx.cause}`});
+  await show({t: 'call', s: 'reload, check the tooltip'}, {t: 'ok', s: `containing block: ${ctx.cause}`});
   d.sfx('chime');
   await d.sleep(1200);
 
@@ -327,7 +327,7 @@ async function take(d) {
   const flagged = kids.filter((l) => /⚠/.test(l));
   if (!kids.every((l) => /^ {4}\S+ \d+×\d+ /.test(l))) throw new Error('the voice says each child has its size: ' + JSON.stringify(kids));
   if (flagged.length !== 1 || !/^ {4}code\.link .*⚠ overflows right$/.test(flagged[0])) throw new Error('the voice says one child, the link, is flagged as overflowing right: ' + JSON.stringify(kids));
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT2}"`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT2}"`});
   await d.term('from the message · the row and its children', {height: 560});
   const say2 = (l) => l.replace(/^ {2}/, '').replace(/`ctx_[^`]*`: /g, '').replace(/`/g, '');
   for (const l of [el2, is2, l2[k], ...kids.filter((x) => x !== flagged[0])]) { await d.termLine(say2(l), {tone: /^- Element/.test(l) ? 'prompt' : 'mut', keep: 14}); await d.sleep(140); }

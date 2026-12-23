@@ -299,7 +299,7 @@ async function film(d) {
     await sp(d, 700);
   }
   await until('the reload', () => aiLog().find((e) => e.reloaded), 10000);
-  await show({t: 'call', s: 'proxy exec  location.reload()'});
+  await show({t: 'call', s: 'reload the page'});
   await shot(d, '10-claude-lane');
   await vo8;
 

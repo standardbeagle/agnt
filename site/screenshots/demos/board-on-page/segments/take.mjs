@@ -192,7 +192,7 @@ export default async function run(d) {
   const {file, doc} = await savedBoard(d, pm);
   const show = laneLog(d, {title: 'Claude · via agnt'});
   await d.lane(700, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 46)}, {t: 'ok', s: `goes on ${doc.target.path}, in ${doc.target.name}`});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 46)}, {t: 'ok', s: `goes on ${doc.target.path}, in ${doc.target.name}`});
   await d.sleep(500);
   await show({t: 'call', s: `Read ${file}`}, {t: 'ok', s: plan.map((b) => b.name || b.kind).join(' · ')});
   await d.sleep(500);

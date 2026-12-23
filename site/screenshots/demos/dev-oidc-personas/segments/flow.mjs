@@ -147,7 +147,7 @@ export default async function run(d) {
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16, title: 'Claude · via agnt'}); };
   await d.lane(720, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: fitWords(pm.message, 70)});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: fitWords(pm.message, 70)});
   await d.sleep(500);
   fs.writeFileSync(path.join(dir, 'approve.json'), JSON.stringify(APPROVE, null, 2) + '\n');
   await show({t: 'call', s: 'Write .agnt/handoffs/approve.json'}, {t: 'ok', s: '+ as morgan: POST /api/requests/{id}/approve'});
@@ -227,7 +227,7 @@ export default async function run(d) {
   const diag = await proxylog(d.env, {types: ['diagnostic'], limit: 50});
   const runs = (diag.entries || []).map((e) => e.diagnostic).filter((g) => g && g.event === 'persona_handoff');
   if (runs.length < 2) throw new Error('expected two persona_handoff entries in the proxy log, got ' + runs.length);
-  await show({t: 'call', s: 'proxylog  diagnostic'});
+  await show({t: 'call', s: 'read the page’s diagnostics'});
   for (const g of runs.slice(-2)) await show({t: 'out', s: fitWords(g.message, 74)});
   await d.sleep(1200);
   await vo8;

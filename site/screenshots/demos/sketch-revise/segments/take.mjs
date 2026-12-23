@@ -82,7 +82,7 @@ export default async function run(d) {
   const watering = await api(d, 'watering'), alerts = await api(d, 'alerts');
   const show = laneLog(d);
   await d.lane(700, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'ok', s: cut(digest, 110)}, {t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: '+ section.watering  section.alerts'});
+  await show({t: 'call', s: 'read your message'}, {t: 'ok', s: cut(digest, 110)}, {t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: '+ section.watering  section.alerts'});
   const alertRows = (list) => list.map((a) => `<li><b>${a.at}</b> ${esc(a.text)}</li>`).join('');
   const html = path.join(APP, 'index.html'), css = path.join(APP, 'styles.css');
   const build = `  <div class="work">\n    <section class="watering"><h2>Watering today</h2>` +
@@ -145,9 +145,9 @@ export default async function run(d) {
   if (cols.w >= 1400 || cols.cols !== 1) throw new Error('the cause is not what the voice says: ' + JSON.stringify(cols));
   const show2 = laneLog(d);
   await d.lane(700, {reflow: false});
-  await show2({t: 'call', s: 'proxylog  panel_message'}, {t: 'ok', s: `the same 2 boxes · note "${NOTE}"`});
+  await show2({t: 'call', s: 'read your message'}, {t: 'ok', s: `the same 2 boxes · note "${NOTE}"`});
   await d.sleep(700);
-  await show2({t: 'call', s: 'proxy exec  .work columns'}, {t: 'out', s: `window ${cols.w}px · ${cols.cols} column`}, {t: 'err', s: '2 columns start at 1400px'});
+  await show2({t: 'call', s: 'measure the columns'}, {t: 'out', s: `window ${cols.w}px · ${cols.cols} column`}, {t: 'err', s: '2 columns start at 1400px'});
   await d.sleep(1900);
   fs.writeFileSync(css, swap(fs.readFileSync(css, 'utf8'), [['@media (min-width: 1400px)', '@media (min-width: 900px)']]));
   await show2({t: 'call', s: 'Edit styles.css'}, {t: 'err', s: '- min-width: 1400px'}, {t: 'ok', s: '+ min-width: 900px'});

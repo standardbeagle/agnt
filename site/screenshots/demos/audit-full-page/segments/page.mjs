@@ -115,7 +115,7 @@ async function film(d) {
   if (order.slice(0, 4).join() !== 'accessibility,security,seo,api') throw new Error('the voice follows accessibility, security, SEO, API; the report says ' + order);
   d.beat('report');
   const vo5 = d.say('n5', {wait: false});
-  await show({t: 'user', s: `Full Page Audit: ${a0.grade}, ${a0.overall}/100`}, {t: 'call', s: 'proxy exec  auditAll()'});
+  await show({t: 'user', s: `Full Page Audit: ${a0.grade}, ${a0.overall}/100`}, {t: 'call', s: 'audit the whole page'});
   for (const k of order) { await show({t: tone(a0.scores[k]), s: `${String(a0.scores[k]).padStart(3)}  ${NAMES[k]}`}); await d.sleep(170); }
   await d.score('Full page  {n}/100', a0.overall, {tone: 'warn'});
   await vo5;
@@ -157,7 +157,7 @@ async function film(d) {
 
   // The same audit.
   const vo9 = d.say('n9', {wait: false});
-  await show({t: 'note', s: ''}, {t: 'call', s: 'proxy exec  auditAll()'});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'audit the whole page'});
   const a1 = await audit(d);
   console.log('  after:', JSON.stringify(a1));
   if (a1.grade !== 'A') throw new Error('the voice says A; measured ' + a1.summary);

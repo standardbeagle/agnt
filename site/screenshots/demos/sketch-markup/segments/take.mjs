@@ -136,7 +136,7 @@ export default async function run(d) {
   if (items.length !== 4) throw new Error('expected exactly four marks: ' + sum);
   const show = laneLog(d);
   await d.lane(760, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'});
+  await show({t: 'call', s: 'read your message'});
   for (const [re] of need) { await d.sleep(450); await show({t: 'ok', s: cut(items.find((s) => re.test(s)), 150)}); }
   await vo8;
 

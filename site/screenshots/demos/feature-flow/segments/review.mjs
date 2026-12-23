@@ -195,7 +195,7 @@ export default async function run(d) {
   await d.sleep(500);
   await out({t: 'call', s: 'git tag v1.4.0 && git push --follow-tags'}, {t: 'ok', s: 'released v1.4.0'});
   await d.sleep(500);
-  await out({t: 'call', s: 'get_incidents'}, open ? {t: 'err', s: `${open} open incidents`} : {t: 'ok', s: 'no open incidents in this session'});
+  await out({t: 'call', s: 'read agnt’s alerts'}, open ? {t: 'err', s: `${open} open incidents`} : {t: 'ok', s: 'no open incidents in this session'});
   if (open) throw new Error(`the session has ${open} open incidents: ` + JSON.stringify(inc.incidents).slice(0, 300));
   await d.sleep(500);
   await tracker(d.env, '/api/ticket/comments', {who: 'Claude', kind: 'ai', at: new Date().toTimeString().slice(0, 5),

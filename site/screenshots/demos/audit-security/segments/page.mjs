@@ -153,7 +153,7 @@ async function film(d) {
   await d.lane(LANE, {fit: 'scale'});
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.sleep(3300);
-  await show({t: 'user', s: 'is this page safe to launch?'}, {t: 'call', s: 'proxy exec  auditSecurity()'});
+  await show({t: 'user', s: 'is this page safe to launch?'}, {t: 'call', s: 'audit the security'});
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
   const has = (a, t) => a.issues.some((x) => x.type === t);
@@ -229,7 +229,7 @@ async function film(d) {
 
   // Layer 2, the API: a request that skips the form.
   const before = readNotes().length;
-  await show({t: 'note', s: ''}, {t: 'call', s: 'proxy exec  POST /api/notes'});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'send a script as a note'});
   const api = await execJSON(d, `fetch('/api/notes', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({cafe: 'Juno & Co', text: ${JSON.stringify(PAYLOAD)}})}).then(function(r){ return r.json().then(function(b){ return {status: r.status, error: b.error}; }); })`);
   console.log('  api:', JSON.stringify(api));
@@ -254,7 +254,7 @@ async function film(d) {
   if (await buttons() !== 0 || !shown.includes(PAYLOAD)) throw new Error('the stored note is not shown as text: ' + shown);
   d.beat('after');
   const vo8 = d.say('n8', {wait: false});
-  await show({t: 'note', s: ''}, {t: 'call', s: 'reload · auditSecurity()'}, {t: 'ok', s: `${a0.score} → ${a1.score}/100`});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'reload, audit again'}, {t: 'ok', s: `${a0.score} → ${a1.score}/100`});
   await d.focus('#note', {scale: 1.35, ms: 700});
   await d.label('#note-body', 'stored before the fix: shown as text', {tone: 'good'});
   await d.score('Security  {n}/100', a1.score, {tone: 'good'});

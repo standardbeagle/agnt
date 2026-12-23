@@ -175,7 +175,7 @@ export default async function run(d) {
     let body = {};
     try { body = JSON.parse(bodyJSON); } catch { /* raw */ }
     if (body.at !== 'api.mjs:4' || !/TypeError/.test(body.error || '')) throw new Error('narration says TypeError on line 4; incident says ' + bodyJSON);
-    await show(d, {t: 'call', s: 'get_incidents {mark_read: true}'},
+    await show(d, {t: 'call', s: 'read agnt’s alerts'},
       {t: 'err', s: head.replace(/^.*?(POST)/, '$1')},
       {t: 'out', s: body.error.replace('Cannot read properties of undefined', 'undefined')},
       {t: 'out', s: 'at ' + body.at});
@@ -212,7 +212,7 @@ export default async function run(d) {
     await d.clearLabels();
 
     // Reload over the proxy; the draft comes back; same click.
-    await show(d, {t: 'call', s: 'proxy exec location.reload()'});
+    await show(d, {t: 'call', s: 'reload the page'});
     d.beat('retry');
     const vo6 = d.say('n6', {wait: false});
     await d.agentExec('location.reload()');
@@ -239,7 +239,7 @@ export default async function run(d) {
     d.beat('verified');
     const left = (await getIncidents(st, {mark_read: true, profile: 'changed'})).length;
     if (left) throw new Error('expected no new incidents after the fix; got ' + left);
-    await show(d, {t: 'call', s: "get_incidents {profile: 'changed'}"}, {t: 'ok', s: 'no new incidents'});
+    await show(d, {t: 'call', s: 'read the alerts again'}, {t: 'ok', s: 'no new incidents'});
     await d.sleep(500);
     await d.unterm();
     await d.unhud();

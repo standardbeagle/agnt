@@ -246,7 +246,7 @@ export default async function run(d) {
     // agnt files it, labelled; nothing is pushed to the AI.
     d.beat('untrusted');
     const vo3 = d.say('n3', {wait: false});
-    await show(d, {t: 'call', s: 'get_incidents'});
+    await show(d, {t: 'call', s: 'read agnt’s alerts'});
     const inc = await waitFor(async () => {
       const u = untrustedOf(await incidentsList(s.code));
       return u.length > before ? u[u.length - 1] : null;
@@ -305,7 +305,7 @@ export default async function run(d) {
     await d.sleep(900);
     await execChrome(sock, PROXY_ID, 'JSON.stringify(window.__devtool.responsive.close())');
     await d.lane(LANE, {ms: 500});
-    await show(d, {t: 'call', s: 'get_incidents'}, {t: 'err', s: `[js error] ${msg}`}, {t: 'out', s: `at ${tat} · reproduced on Claude's own page`});
+    await show(d, {t: 'call', s: 'read agnt’s alerts'}, {t: 'err', s: `[js error] ${msg}`}, {t: 'out', s: `at ${tat} · reproduced on Claude's own page`});
     await vo4;
 
     // The fix, in the served source.

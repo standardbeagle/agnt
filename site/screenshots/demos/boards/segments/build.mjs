@@ -292,7 +292,7 @@ export default async function run(d) {
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16}); };
   const cut = (s, n = 74) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
   await d.lane(720, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: '3 sketches'});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: '3 sketches'});
   await d.sleep(400);
   await show({t: 'out', s: cut(sNew)}, {t: 'out', s: cut(sRoom.replace(/^\d+ shapes?: 1\) /, ''))},
     {t: 'out', s: cut(sMenu.replace(/^\d+ shapes?: 1\) /, ''))});

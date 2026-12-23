@@ -158,7 +158,7 @@ export default async function run(d) {
       {t: 'ok', s: '+ console.error(`telemetry fetch failed …`)'},
       {t: 'ok', s: "+ setLink('stale'); retry in 1, 2, 4, 8 s"},
       {t: 'err', s: '- "updated" stamped on failure too'},
-      {t: 'call', s: 'proxy exec location.reload()'});
+      {t: 'call', s: 'reload the page'});
     await d.agentExec('location.reload()');
     await d.moveTo(760, 620, {ms: 400});
     await d.sleep(300);
