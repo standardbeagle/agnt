@@ -20,7 +20,7 @@ export const FIX1 = [
 // Fix 2, for what the release gate found: let the message wrap.
 export const FIX2 = [
   ['.consent-msg { display: inline-block; white-space: nowrap; line-height: 44px; font-size: 21px; }',
-    '.consent-msg { display: block; line-height: 1.4; padding: 2px 0; font-size: 21px; }'],
+    '.consent-msg { display: block; line-height: 1.4; padding: 7px 0; font-size: 21px; }'],
 ];
 
 export function applyEdits(edits) {
