@@ -25,72 +25,89 @@ const PAGE = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tickets · Lumenfold</title>
 <style>
-:root { --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --mut:#667085; --line:#e4e7ec; --acc:#3d5afe; --ok:#12805c; --warn:#b54708; }
+@font-face { font-family:"Anybody"; font-weight:100 900; font-stretch:50% 150%; font-display:swap; src:url(/fonts/anybody.woff2) format("woff2"); }
+@font-face { font-family:"Schibsted Grotesk"; font-weight:400 900; font-display:swap; src:url(/fonts/schibsted-grotesk.woff2) format("woff2"); }
+:root { --ground:#fff; --ticket:#3ccf73; --ink:#08200f; --mut:#48584d; --deep:#07562a; }
 * { box-sizing:border-box; margin:0; }
-body { font: 15px/1.5 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
-.top { display:flex; align-items:center; gap:14px; padding:14px 28px; background:#111827; color:#e5e7eb; font-size:14px; }
-.top b { color:#fff; font-size:16px; letter-spacing:.2px; }
-.top span { opacity:.65; }
-.top em { margin-left:auto; font-style:normal; opacity:.75; }
-.say { display:grid; grid-template-columns:36px 1fr auto; gap:12px; margin-top:16px; align-items:start; }
-.say textarea { font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:10px; min-height:44px; resize:none; }
-.say button { font:inherit; font-weight:600; padding:10px 18px; border-radius:10px; border:0; background:var(--acc); color:#fff; cursor:pointer; }
-.wrap { max-width:1120px; margin:0 auto; padding:28px; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:24px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:24px 28px; }
-.key { color:var(--mut); font-size:13px; font-weight:600; letter-spacing:.04em; }
-h1 { font-size:26px; line-height:1.25; margin:6px 0 16px; }
-.ask { padding-left:20px; display:grid; gap:6px; font-size:16px; }
-h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); margin:26px 0 12px; }
-.act { display:grid; gap:12px; }
-.c { display:grid; grid-template-columns:36px 1fr; gap:12px; }
-.av { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:13px; color:#fff; background:#7c3aed; }
-.av.ai { background:#d97757; }
-.av.dev { background:#0e7490; }
-.bub { border:1px solid var(--line); border-radius:10px; padding:10px 14px; background:#fbfcfd; }
-.who { font-weight:600; font-size:14px; } .who i { font-style:normal; color:var(--mut); font-weight:400; margin-left:6px; }
-.bub a.link { display:inline-flex; align-items:center; gap:8px; margin-top:8px; padding:8px 14px; border-radius:8px; background:#eef1ff; color:var(--acc); font-weight:600; text-decoration:none; border:1px solid #d6ddff; }
-.side .row { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
-.side .row:last-child { border-bottom:0; }
-.pill { padding:2px 10px; border-radius:999px; font-size:13px; font-weight:600; background:#eef2f6; color:#344054; }
-.pill.s-In.progress, .pill.s-In-progress { background:#fff4e5; color:var(--warn); }
-.pill.s-In-review { background:#eef1ff; color:var(--acc); }
-.pill.s-Released { background:#e7f6ef; color:var(--ok); }
-.new { animation: pop .5s ease-out; }
-@keyframes pop { from { transform: translateY(6px); opacity:0; } to { transform:none; opacity:1; } }
+body { font:18px/1.45 "Schibsted Grotesk",sans-serif; background:var(--ground); color:var(--ink); }
+.top { display:flex; align-items:baseline; gap:12px; height:60px; padding:15px 40px 0; }
+.top b { font:800 24px/1.2 "Anybody",sans-serif; font-stretch:125%; }
+.top em { margin-left:auto; font-style:normal; }
+.wrap { padding:0 40px 40px; display:grid; grid-template-columns:minmax(0,1fr) 306px; align-items:start; }
+/* one paper ticket: the request, a line of perforations, and its stub */
+.face, .side { height:340px; background:var(--ticket); }
+.face { padding:22px 40px 0 44px; --r:9px; mask:radial-gradient(circle var(--r) at 0 50%,#0000 97%,#000) 0 0/100% 28.33px; }
+/* the stub stays in view beside the activity, so the status always shows */
+.side { position:sticky; top:20px; padding:26px 40px 0 38px; mask:radial-gradient(circle 9px at 100% 50%,#0000 97%,#000) 0 0/100% 28.33px; }
+.side::before { content:""; position:absolute; left:-3px; top:0; bottom:0; border-left:6px dotted var(--ground); }
+.key { font:900 128px/.86 "Anybody",sans-serif; font-stretch:150%; letter-spacing:-.045em; margin-left:-6px; }
+h1 { font-size:29px; line-height:1.2; font-weight:800; letter-spacing:-.025em; margin:26px 0 10px; }
+.ask { padding-left:24px; font-size:19px; display:grid; gap:2px; width:max-content; }
+.ask li::marker { font-weight:800; }
+.status { font-size:17px; }
+#status { display:inline-block; font:900 36px/1.15 "Anybody",sans-serif; font-stretch:75%; }
+.punch { list-style:none; padding:0; margin:12px 0 14px; display:flex; gap:11px; }
+.punch li { width:46px; height:46px; border-radius:50%; border:3px dashed var(--deep); }
+.punch li.on { border:0; background:var(--ground); box-shadow:inset 3px 4px 0 var(--deep); }
+.fact { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-top:2px solid var(--deep); font-size:16px; }
+.fact span:last-child { font-weight:700; text-align:right; }
+h2 { font-size:22px; font-weight:800; letter-spacing:-.02em; margin:20px 0 0; }
+main { padding-right:0; }
+.act, .say { padding:0 40px 0 44px; } h2 { padding-left:44px; }
+.c { display:grid; grid-template-columns:170px minmax(0,1fr); gap:20px; padding:11px 0; }
+.c + .c { border-top:2px solid var(--ink); }
+.who { font-weight:800; } .who i { display:block; font-style:normal; font-weight:400; color:var(--mut); }
+.link { display:inline-block; margin-top:12px; padding:12px 22px; background:var(--ink); color:#fff; font-size:20px; font-weight:700; text-decoration:none; }
+.link:hover, .say button:hover { background:var(--deep); }
+.say { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; margin-top:12px; }
+.say textarea { font:inherit; color:var(--ink); padding:13px 16px; border:3px solid var(--ink); border-radius:0; background:#fff; height:58px; resize:none; }
+.say textarea::placeholder { color:var(--mut); opacity:1; }
+.say button { font:inherit; font-weight:700; padding:0 26px; border:0; background:var(--ink); color:#fff; cursor:pointer; }
+:focus-visible { outline:4px solid #18a14e; outline-offset:2px; }
+@media (prefers-reduced-motion: no-preference) { .new { animation:drop .4s ease-out; } .punch li.just { animation:punch .35s ease-out; } }
+@keyframes drop { from { transform:translateY(-12px); } }
+@keyframes punch { from { transform:scale(1.5); } }
 </style></head>
 <body>
-<div class="top"><b>Tickets</b><span>Lumenfold · Web</span><em>Signed in as Maya Lind</em></div>
+<div class="top"><b>Tickets</b><span>Lumenfold web team</span><em>Signed in as Maya Lind</em></div>
 <div class="wrap">
   <main class="card">
-    <div class="key" id="key"></div>
-    <h1 id="title"></h1>
-    <ol class="ask" id="ask"></ol>
+    <div class="face">
+      <div class="key" id="key"></div>
+      <h1 id="title"></h1>
+      <ol class="ask" id="ask"></ol>
+    </div>
     <h2>Activity</h2>
     <div class="act" id="act"></div>
-    <form class="say" id="say"><div class="av">ML</div><textarea id="msg" placeholder="Add a comment"></textarea><button type="submit">Comment</button></form>
+    <form class="say" id="say"><textarea id="msg" aria-label="Your comment" placeholder="Add a comment"></textarea><button type="submit">Comment</button></form>
   </main>
-  <aside class="card side">
-    <div class="row"><span>Status</span><span class="pill" id="status"></span></div>
-    <div class="row"><span>Requester</span><span id="req"></span></div>
-    <div class="row"><span>Assignee</span><span>Dev + Claude</span></div>
-    <div class="row"><span>Release</span><span id="rel">–</span></div>
+  <aside class="side">
+    <div class="status">Status</div>
+    <div id="status"></div>
+    <ol class="punch" id="punch" aria-hidden="true"></ol>
+    <div class="fact"><span>From</span><span id="req"></span></div>
+    <div class="fact"><span>With</span><span>Dev and Claude</span></div>
+    <div class="fact"><span>Release</span><span id="rel">None yet</span></div>
   </aside>
 </div>
 <script>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const initials = (n) => n.split(' ').map((w) => w[0]).join('').slice(0, 2);
+const STEPS = ${JSON.stringify(STATUSES)};
 const $ = (id) => document.getElementById(id);
 let seen = 0;
 async function draw() {
   const t = await (await fetch('/api/ticket', {cache: 'no-store'})).json();
   $('key').textContent = t.id; $('title').textContent = t.title;
   $('ask').innerHTML = t.body.map((b) => '<li>' + esc(b) + '</li>').join('');
-  $('status').textContent = t.status; $('status').className = 'pill s-' + t.status.replace(/ /g, '-');
-  $('req').textContent = t.requester.name + ' · ' + t.requester.role;
-  $('rel').textContent = t.release || '–';
+  if ($('status').textContent !== t.status) {
+    // one punched hole for each stage the ticket has reached
+    $('status').textContent = t.status;
+    $('punch').innerHTML = STEPS.map((s, i) => '<li class="' + (i <= STEPS.indexOf(t.status) ? 'on' : '') + (s === t.status ? ' just' : '') + '"></li>').join('');
+  }
+  $('req').textContent = t.requester.name + ', ' + t.requester.role;
+  $('rel').textContent = t.release || 'None yet';
   if (t.activity.length !== seen) {
-    $('act').innerHTML = t.activity.map((a, i) => '<div class="c' + (i >= seen && seen ? ' new' : '') + '"><div class="av ' + (a.kind || '') + '">' + esc(initials(a.who)) + '</div><div class="bub">' +
-      '<div class="who">' + esc(a.who) + '<i>' + esc(a.at) + '</i></div><div>' + esc(a.text) + '</div>' +
+    $('act').innerHTML = t.activity.map((a, i) => '<div class="c' + (i >= seen && seen ? ' new' : '') + '"><div class="who">' + esc(a.who) + '<i>' + esc(a.at) + '</i></div><div><div>' + esc(a.text) + '</div>' +
       (a.link ? '<a class="link" href="' + esc(a.link) + '">' + esc(a.linkText || a.link) + '</a>' : '') + '</div></div>').join('');
     seen = t.activity.length;
   }
@@ -132,6 +149,7 @@ http.createServer(async (req, res) => {
     write(t);
     return json(res, 200, {status: t.status});
   }
+  if (/^\/fonts\/[a-z-]+\.woff2$/.test(u.pathname)) { res.writeHead(200, {'Content-Type': 'font/woff2'}); return res.end(fs.readFileSync(path.join(import.meta.dirname, u.pathname))); }
   if (u.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   json(res, 404, {error: 'not found'});
 }).listen(TRACKER_PORT, '127.0.0.1', () => console.log(`ticket tracker on http://127.0.0.1:${TRACKER_PORT}/`));
