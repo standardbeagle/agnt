@@ -98,3 +98,12 @@ export const swallowDetect = async (d) => {
     {enabled: true}, (r, e) => res(e || (r && r.swallow_detect)))));
   if (on !== true) throw new Error('swallow detect not enabled: ' + on);
 };
+
+// hideButton takes agnt's round button off the picture. It finds clear page
+// space for itself, but not in the lane's scaled pane or under a camera move,
+// where it lands on headings. Call it once the film is done with the button.
+export const hideButton = (d) => d.page.evaluate(() => {
+  const st = document.createElement('style');
+  st.textContent = '#__devtool-indicator{visibility:hidden}'; // beside the button, in its shadow root
+  window.__devtoolGetMountRoot().appendChild(st);
+});

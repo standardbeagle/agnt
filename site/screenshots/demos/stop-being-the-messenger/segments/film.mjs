@@ -2,7 +2,7 @@
 // the voice lists the copy-and-paste chores, the error has already reached the
 // AI's session through agnt. The digest, its file and line and its delay are
 // read from the session's own stream (`agnt incidents watch`).
-import {HOUSE, LANE, ON_CALL_FIX, appReady, applyEdits, call, clearCards, digestLines, guarded, laneLog, lineOf, mapHeading, nextDigest, prepare,
+import {HOUSE, LANE, ON_CALL_FIX, appReady, applyEdits, call, clearCards, digestLines, guarded, hideButton, laneLog, lineOf, mapHeading, nextDigest, prepare,
   reload, tagline, workDir} from '../../intro/kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 
@@ -12,13 +12,7 @@ const PIN = '#pins .pin:has-text("Harrow North")';
 export async function setup(d) {
   reset();
   await prepare(d);
-  // The film never uses agnt's button, and the camera would slide the map's
-  // names under it. The style lives beside the button, in its shadow root.
-  await d.page.evaluate(() => {
-    const st = document.createElement('style');
-    st.textContent = '#__devtool-indicator{visibility:hidden}';
-    window.__devtoolGetMountRoot().appendChild(st);
-  });
+  await hideButton(d);
 }
 
 export default guarded(async (d) => {

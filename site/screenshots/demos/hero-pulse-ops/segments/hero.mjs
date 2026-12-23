@@ -16,7 +16,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {BEATS} from '../../../showcase/pulse-ops/beats.mjs';
 import {resetWorkCopy} from '../upstream.mjs';
-import {applyEdits, cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from './agnt.mjs';
+import {applyEdits, cards, clearCards, execJSON, hideButton, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from './agnt.mjs';
 
 const demoDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const WORK = path.join(demoDir, 'out', '.work', 'app');
@@ -278,13 +278,7 @@ export default async function run(d) {
 
     const vo12 = d.say('n12', {wait: false});
     const amazing = path.join(WORK, 'amazing');
-    // The rebuilt page fills the lane's narrow pane; agnt's button would sit on
-    // its headings for the rest of the film, which is about the page.
-    await d.page.evaluate(() => {
-      const st = document.createElement('style');
-      st.textContent = '#__devtool-indicator{visibility:hidden}';
-      window.__devtoolGetMountRoot().appendChild(st);
-    });
+    await hideButton(d);
     for (const f of ['styles.css', 'app.js', 'index.html']) fs.copyFileSync(path.join(amazing, f), path.join(WORK, f));
     await show({t: 'note', s: ''}, call(`Write styles.css · ${lines(path.join(WORK, 'styles.css'))} lines`), {t: 'ok', s: '+ dark tokens, glow, type scale'},
       call(`Write app.js · ${lines(path.join(WORK, 'app.js'))} lines`), {t: 'ok', s: '+ streaming canvas, power-flow map'},

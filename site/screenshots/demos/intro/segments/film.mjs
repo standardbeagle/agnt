@@ -4,7 +4,7 @@
 // session by itself, the hidden outage is caught and then reported, the page
 // fits a phone, the picked element arrives, and the design grade climbs.
 import {HOUSE, LANE, ON_CALL_FIX, SPILL_FIX, addOnCall, appReady, applyEdits, beat, call, cards, clearCards, copyAmazing, designAudit, diagnose,
-  digestLines, drawerRect, elementLines, groups, guarded, laneLog, lineOf, mapHeading, nextDigest, pickElement, prepare, reload, sendMessage,
+  digestLines, drawerRect, elementLines, groups, guarded, hideButton, laneLog, lineOf, mapHeading, nextDigest, pickElement, prepare, reload, sendMessage,
   showGroups, swallowDetect, tagline, waitFor, workDir} from '../kit.mjs';
 import {demoDir, reset} from '../upstream.mjs';
 
@@ -147,6 +147,7 @@ export default guarded(async (d) => {
     const v11 = d.say('i11', {wait: false});
     await pickElement(d, '#t-load', '#t-load');
     const msg = await sendMessage(d, ASK);
+    await hideButton(d);
     await d.lane(LANE, {ms: 600});
     await fresh({t: 'user', s: `"${ASK}"`}, ...elementLines(msg).slice(0, 4).map((s) => ({t: 'out', s})));
     await v11;

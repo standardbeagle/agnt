@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {BEATS} from '../../showcase/pulse-ops/beats.mjs';
-import {applyEdits, cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from '../hero-pulse-ops/segments/agnt.mjs';
+import {applyEdits, cards, clearCards, execJSON, hideButton, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor} from '../hero-pulse-ops/segments/agnt.mjs';
 import {fitWords} from '../../engine/lib/util.mjs';
 
-export {applyEdits, cards, clearCards, execJSON, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor};
+export {applyEdits, cards, clearCards, execJSON, hideButton, incidentsRead, lines, proxylog, reload, swallowDetect, waitFor};
 
 const SHOWCASE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'showcase', 'pulse-ops');
 export const LANE = 640;
