@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Northwind Outfitters · Checkout</title>
+    <title>Churnside Cheese Co-op: checkout</title>
   </head>
   <body>
     <header class="top">
-      <span class="brand">Northwind Outfitters</span>
-      <span class="step">Checkout · Review order</span>
+      <span class="brand">Churnside Cheese Co-op</span>
+      <span class="step">Member 0417</span>
     </header>
     <main class="wrap">
       <section class="panel" id="items-panel">
@@ -16,6 +16,30 @@
         <ul id="items"></ul>
       </section>
       <section class="panel" id="summary-panel">
+        <!-- The wheel is whole until the summary has a member discount; then a tenth of it is cut out. -->
+        <svg class="wheel" viewBox="-300 -300 600 600" aria-hidden="true">
+          <defs>
+            <clipPath id="tenth"><path d="M0 0L-176.300 242.700A300 300 0 0 1 -285.300 92.700Z" /></clipPath>
+            <clipPath id="rest"><path d="M0 0L-176.300 242.700A300 300 0 1 0 -285.300 92.700Z" /></clipPath>
+            <path id="ring" d="M0 124A124 124 0 1 1 .1 124" />
+            <g id="cheese">
+              <circle r="262" fill="#a9141f" />
+              <circle r="246" fill="#d4212b" />
+              <circle r="222" fill="none" stroke="#a9141f" stroke-width="3" />
+              <circle r="156" fill="#fffbe8" />
+              <circle r="146" fill="none" stroke="#17452a" stroke-width="3" />
+              <text class="seal"><textPath href="#ring" textLength="760" lengthAdjust="spacing">Churnside Cheese Co-op, aged fourteen months. </textPath></text>
+              <path fill="#17452a" d="M-62-34c-14-6-24-2-30 10 14 8 26 8 34 0l6 34c4 30 24 52 52 52s48-22 52-52l6-34c8 8 20 8 34 0-6-12-16-16-30-10-8-8-12-22-8-36-16 2-26 12-28 24h-52c-2-12-12-22-28-24 4 14 0 28-8 36Z" />
+              <ellipse cy="36" rx="34" ry="22" fill="#ffc93d" /><circle cx="-13" cy="34" r="5" fill="#17452a" /><circle cx="13" cy="34" r="5" fill="#17452a" />
+              <circle cx="-24" cy="-10" r="5" fill="#fffbe8" /><circle cx="24" cy="-10" r="5" fill="#fffbe8" />
+            </g>
+          </defs>
+          <use class="whole" href="#cheese" />
+          <g class="cut">
+            <g clip-path="url(#rest)"><use href="#cheese" /><path class="paste" d="M-154 212L0 0L-249.200 81" /></g>
+            <g class="slice"><g clip-path="url(#tenth)"><use href="#cheese" /><path class="paste" d="M-154 212L0 0L-249.200 81" /></g></g>
+          </g>
+        </svg>
         <h2>Summary</h2>
         <dl id="summary"></dl>
         <button id="place" type="button">Place order</button>
