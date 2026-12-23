@@ -412,6 +412,16 @@
     return b.width > 0 && b.height > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
   }
 
+  // True when rect r, in the shell's CSS pixels, meets agnt's failure injection
+  // bar. That bar shares the shell with the bug and the capsule.
+  function rectMeetsChaosBar(r, v) {
+    var root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document;
+    var bar = root && root.querySelector ? root.querySelector('#__devtool-chaos-hud') : null;
+    if (!bar) return false;
+    var b = bar.getBoundingClientRect(), z = v.zoom || 1;
+    return b.width > 0 && b.height > 0 && r.left * z < b.right && r.right * z > b.left && r.top * z < b.bottom && r.bottom * z > b.top;
+  }
+
   function sketchCompareBar() {
     // The sketch tool runs in the page's own frame, so its bar is there.
     var w = targetWindow();
@@ -422,8 +432,8 @@
   }
 
   // placeReceiptPill places the capsule on the first clear spot and returns
-  // true, or returns false when every spot covers page content or the sketch
-  // compare bar.
+  // true, or returns false when every spot covers page content or one of agnt's
+  // own bars.
   function placeReceiptPill() {
     var pill = state.receiptPill;
     if (!pill) return false;
@@ -441,7 +451,7 @@
         var r = receiptSpotRect(pill, spots[i], v);
         if (r.left < 0 || r.right > v.w || r.top < 0) continue; // runs off screen
         var inPage = toPage(r);
-        if (!rectMeetsCompareBar(inPage) && !rectCoversContent(doc, inPage)) {
+        if (!rectMeetsChaosBar(r, v) && !rectMeetsCompareBar(inPage) && !rectCoversContent(doc, inPage)) {
           pill.setAttribute('data-spot', spots[i].kind + (i === 0 ? '' : '-' + i));
           return true;
         }
@@ -5349,7 +5359,9 @@
     // What the host covers left of its minX is not page, so it samples as clear.
     var minX = Math.max(PLACE_MARGIN, (hostHome && hostHome.minX) || 0);
     var clear = function(x, y) {
-      var r = toPage({ left: x, top: v.h - y - BUG_PX, right: x + BUG_PX, bottom: v.h - y });
+      var spot = { left: x, top: v.h - y - BUG_PX, right: x + BUG_PX, bottom: v.h - y };
+      if (rectMeetsChaosBar(spot, v)) return false;
+      var r = toPage(spot);
       return !rectMeetsCompareBar(r) && !bugCoversContent(doc, r);
     };
     var best = null;
@@ -5415,7 +5427,7 @@
     var onScroll = function() { scheduleBugPlacement(350); };
     try {
       win.addEventListener('scroll', onScroll, { passive: true, capture: true });
-      win.addEventListener('devtool:sketch-compare', onCompareBar, true);
+      win.addEventListener('devtool:sketch-compare', onOwnBar, true);
     } catch (e) { return; }
     var frame = null;
     try { frame = win !== window ? win.frameElement : null; } catch (e) { /* cross-origin parent */ }
@@ -5427,7 +5439,7 @@
   // capsule and the bug sit on, as the bar may have opened before the load.
   function onPageFrameLoad() {
     bindPagePlacement();
-    onCompareBar();
+    onOwnBar();
   }
 
   function unbindPagePlacement() {
@@ -5435,14 +5447,14 @@
     if (placeBound.frame) placeBound.frame.removeEventListener('load', onPageFrameLoad);
     try {
       placeBound.win.removeEventListener('scroll', placeBound.onScroll, { capture: true });
-      placeBound.win.removeEventListener('devtool:sketch-compare', onCompareBar, true);
+      placeBound.win.removeEventListener('devtool:sketch-compare', onOwnBar, true);
     } catch (e) { /* window gone */ }
     placeBound = null;
   }
 
   // The sketch compare bar opened or closed: the capsule makes way now, and the
   // bug moves off it (or back home) once the bar has settled.
-  function onCompareBar() {
+  function onOwnBar() {
     refreshReceiptPill();
     scheduleBugPlacement(250);
   }
@@ -5452,6 +5464,7 @@
   function startBugPlacement() {
     bugHome = { x: state.position.x, y: state.position.y };
     window.addEventListener('resize', onPlacementResize);
+    document.addEventListener('devtool:chaos-hud', onOwnBar);
     // The frame's load event covers a navigation; this catches a different
     // frame becoming the active one.
     placeFrame = setInterval(function() {
@@ -5467,6 +5480,7 @@
     if (placeTimer) clearTimeout(placeTimer);
     placeTimer = 0;
     window.removeEventListener('resize', onPlacementResize);
+    document.removeEventListener('devtool:chaos-hud', onOwnBar);
     if (placeFrame) clearInterval(placeFrame);
     placeFrame = null;
     unbindPagePlacement();

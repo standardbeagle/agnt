@@ -292,6 +292,28 @@ describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
     expect(ind.state.position).toEqual({ x: 20, y: 20 });
   });
 
+  it('keeps the bug and the capsule off the failure injection bar', async () => {
+    const { ind, pill } = await receipt(() => false);
+    const { win, root } = rt;
+    const bar = win.document.createElement('div');
+    bar.id = '__devtool-chaos-hud';
+    let left = 100;
+    bar.getBoundingClientRect = () => ({ left, right: 900, top: 712, bottom: 752, width: 900 - left, height: 40 });
+    const announce = () => win.document.dispatchEvent(new win.CustomEvent('devtool:chaos-hud'));
+    root.appendChild(bar);
+    announce();
+    expect(pill.getAttribute('data-spot'), 'the capsule clears the bar').toBe('stack-2');
+    left = 16;
+    announce();
+    await wait(300);
+    expect(ind.state.position.x).toBe(20);
+    expect(ind.state.position.y, 'the bug sits above the bar').toBeGreaterThanOrEqual(768 - 712);
+    bar.remove();
+    announce();
+    await wait(300);
+    expect(ind.state.position).toEqual({ x: 20, y: 20 });
+  });
+
   it('still makes way after the content frame loads another page', async () => {
     const { pill } = await receipt(() => false);
     const { win } = rt;

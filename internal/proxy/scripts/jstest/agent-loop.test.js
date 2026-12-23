@@ -542,6 +542,19 @@ describe('chaos HUD', () => {
     expect(hud(t).querySelector('[data-role="primary"]').textContent).toBe('Resume');
   });
 
+  it('says when the bar comes and goes, not on every count', () => {
+    const t = boot();
+    let told = 0;
+    t.win.document.addEventListener('devtool:chaos-hud', () => { told++; });
+    t.send(st(true));
+    expect(told).toBe(1);
+    t.send(st(true, { stats: { affected_count: 2, total_requests: 2 } }));
+    expect(told).toBe(1);
+    t.send({ type: 'chaos_state', payload: { enabled: false, rules: [], stats: {} } });
+    expect(hud(t)).toBeNull();
+    expect(told).toBe(2);
+  });
+
   // After a max_hits rule was used up the banner still read "Injecting lost
   // response … · 1 request", as if the next request would be hit too.
   it('a rule that used its max_hits reads spent, not injecting', () => {

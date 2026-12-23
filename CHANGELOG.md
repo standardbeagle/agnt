@@ -22,6 +22,8 @@
 - **agnt's button and status capsule keep off the sketch compare bar** instead of
   covering its left end, also after the page reloads. They return to their place
   when you dismiss the bar.
+- **agnt's button and status capsule keep off the failure injection bar.** The
+  button could slide behind it, leaving only its badge in view.
 - **agnt's button finds clear space when the page is shifted or scaled.** Beside a
   side panel it checked the wrong part of the page and could settle on text.
   It also no longer rests with its edge over a heading or a control.

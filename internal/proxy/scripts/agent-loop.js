@@ -1616,8 +1616,7 @@
     var s = hudState();
     updateLine(s);
     if (!s) {
-      if (hud) hud.remove();
-      hud = null;
+      if (hud) { hud.remove(); hud = null; announceHud(); }
       closePop();
       return;
     }
@@ -1840,10 +1839,17 @@
     node.setAttribute('data-slot', slot);
   }
 
+  // Tells agnt's button that the bar appeared, moved or went, so it keeps off it.
+  function announceHud() {
+    try { document.dispatchEvent(new CustomEvent('devtool:chaos-hud')); } catch (e) { /* old engines */ }
+  }
+
   function placeHud() {
     if (!hud || hud.hasAttribute('data-dragging')) return;
     var slot = pickSlot(hud.offsetWidth || 460, hud.offsetHeight || 40);
+    var moved = hud.getAttribute('data-slot') !== slot;
     placeFixed(hud, slot);
+    if (moved) announceHud();
     if (pop) placePop();
     if (endPill) placeFixed(endPill, slot);
   }
