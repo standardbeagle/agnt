@@ -25,7 +25,7 @@ main { flex: 1; }
 .rack i { width: 13px; height: 13px; border: 2.5px solid var(--cap); border-radius: 50%; }
 .panel { display: flex; flex-direction: column; min-width: 0; padding: 12px 18px 12px; background: var(--card); overflow: hidden; }
 .panel h2 { margin: 0 0 6px; font-size: 21px; font-weight: 800; line-height: 1.2; letter-spacing: -.02em; }
-.map { container-type: inline-size; position: relative; flex: 1; min-height: 158px; background: url(/map.svg) center / 100% 100%; }
+.map { container-type: inline-size; position: relative; flex: 1; min-height: 158px; background: url(/map.svg) center / cover; }
 .map > span { position: absolute; transform: translate(-50%, -50%); padding: 6px 8px 7px; background: var(--card); border-top: 6px solid var(--cap); font-size: 14px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
 .map > span b { display: block; font-size: 17px; font-weight: 800; }
 .map .rack { flex-wrap: nowrap; gap: 1.5px; margin-top: 3px; }
