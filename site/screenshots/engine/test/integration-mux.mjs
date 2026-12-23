@@ -58,10 +58,11 @@ const outNarr = path.join(work, 'narrated.webm');
 const rNarr = buildFinalMuxArgs(
   {name: 'n', brand: {image: 'brand.png'}},
   {silent, out: outNarr, srtPath: null}, // no subtitles fixture; graph still overlays on [0:v]-derived frames
-  {voiced: vo, totalDur: 6, view, demoDir: work, fileExists: fs.existsSync});
+  {voiced: vo, totalDur: 6, view, demoDir: work, fileExists: fs.existsSync, cardRanges: [[0, 6]]});
+// A cards-mode brand shows only over cards, so the whole fixture counts as one.
 // The real narrated graph burns subtitles; for the fixture we swap that leg for a
 // straight relabel so no .srt file is needed, keeping the overlay + loudnorm legs intact.
-rNarr.argv = rNarr.argv.map((a) => (typeof a === 'string' ? a.replace(/\[0:v\]subtitles=[^\[]*\[subbed\]/, '[0:v]null[subbed]') : a));
+rNarr.argv = rNarr.argv.map((a) => (typeof a === 'string' ? a.replace(/\[0:v\]subtitles=[^\[]*\[/, '[0:v]null[') : a));
 check(rNarr.encodeCount === 1 && rNarr.path === 'narrated-brand', 'narrated+brand builds one-encode graph');
 ff(rNarr.argv);
 
@@ -93,7 +94,7 @@ const outSil = path.join(work, 'silent.webm');
 const rSil = buildFinalMuxArgs(
   {name: 's', brand: {image: 'brand.png'}},
   {silent, out: outSil, srtPath: null},
-  {voiced: [], totalDur: 6, view, demoDir: work, fileExists: fs.existsSync});
+  {voiced: [], totalDur: 6, view, demoDir: work, fileExists: fs.existsSync, cardRanges: [[0, 6]]});
 check(rSil.encodeCount === 1 && rSil.path === 'silent-brand', 'silent+brand builds one-encode graph');
 ff(rSil.argv);
 const [sr, sg, sb] = sampleColor(outSil);
