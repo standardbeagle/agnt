@@ -258,9 +258,9 @@ async function film(d) {
   d.beat('verified');
   d.sfx('chime');
   const vo9 = sayOver(d, 'n9');
-  await d.label('.plan-photo', `${after.w} × ${after.h} · from the source`, {tone: 'good'});
+  await d.label('.plan-photo', `${after.w} × ${after.h}, from the source`, {tone: 'good'});
   await sp(d, 700);
-  await d.label('.hero-title', `font-weight ${after.fw} · from the source`, {tone: 'good'});
+  await d.label('.hero-title', `font-weight ${after.fw}, from the source`, {tone: 'good'});
   await vo9;
 
   // ── Tagline over a slow push.

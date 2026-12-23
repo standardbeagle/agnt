@@ -282,11 +282,11 @@ async function take(d) {
   const free = await d.page.evaluate(() => window.__devtool_indicator.state.bug.getBoundingClientRect().bottom);
   const tb = await d.boxOf('#saved');
   if (free > tb.y - 44) throw new Error(`agnt's button (to y ${Math.round(free)}) would cover the toast's label (toast at ${Math.round(tb.y)})`);
-  await d.label('#saved', 'fixed · stuck in the sidebar', {tone: 'bad'});
+  await d.label('#saved', 'fixed · stuck in the sidebar', {tone: 'bad', side: 'right'});
   d.beat('trap');
   const vo6 = d.say('n6', {wait: false});
   await d.sleep(5200);
-  await d.label('#saved', 'should be: the corner of the screen', {tone: 'warn', only: true});
+  await d.label('#saved', 'should be: the corner of the screen', {tone: 'warn', only: true, side: 'right'});
   await vo6;
   await d.clearLabels();
 
