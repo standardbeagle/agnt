@@ -36,18 +36,19 @@ const CSS = `@font-face { font-family:"Zilla Slab"; font-weight:400; font-displa
 :root { --desk:#a9c3d4; --ink:#24262e; --kraft:#e2b06a; --fold:#d29c52; --line:#6d4a1c; --string:#c4242b; --stamp:#3b2a9c; }
 * { margin:0; box-sizing:border-box; }
 body { font:18px/1.3 "Zilla Slab", serif; background:var(--desk); color:var(--ink); }
-.top { display:flex; align-items:center; gap:34px; height:62px; padding:0 40px; font-size:19px; }
+.top { display:flex; align-items:center; gap:34px; height:62px; padding:0 40px; font-size:19px; background:#fff; border-bottom:3px solid var(--ink); }
 .logo { display:flex; align-items:center; gap:10px; font-weight:700; font-size:28px; letter-spacing:-.02em; }
 .logo svg { width:40px; height:34px; }
-.nav { display:flex; gap:24px; }
+.nav { display:flex; gap:24px; font-weight:700; }
+.nav .on { box-shadow:0 5px 0 var(--string); }
 .me { margin-left:auto; display:flex; align-items:center; gap:10px; }
-.me svg { width:40px; height:40px; border-radius:50%; background:#fff; }
+.me svg { width:40px; height:40px; border-radius:50%; background:var(--desk); }
 .wrap { display:grid; grid-template-columns:400px minmax(0, 1fr); gap:56px; padding:14px 40px 30px; }
 /* the memo slip, clipped */
 .memo { position:relative; align-self:start; margin-top:24px; background:#fff; padding:34px 24px 24px; box-shadow:7px 8px 0 #7f9db1; }
 .memo .clip { position:absolute; top:-20px; right:34px; width:26px; height:66px; }
 h2 { font-size:27px; line-height:1.1; letter-spacing:-.02em; margin-bottom:12px; }
-textarea { display:block; width:100%; height:176px; border:0; padding:2px 4px 0; font:inherit; font-size:21px; line-height:35px; color:var(--ink); resize:none;
+textarea { display:block; width:100%; height:176px; border:0; padding:5px 4px 0; font:inherit; font-size:21px; line-height:35px; color:var(--ink); resize:none;
   background:repeating-linear-gradient(#fff 0 33px, #7f9db1 33px 35px); }
 textarea::placeholder { color:#5a6470; opacity:1; }
 textarea:focus-visible, .send:focus-visible { outline:3px solid var(--stamp); outline-offset:3px; }
@@ -98,8 +99,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&l
 function page(me, r) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Request ${r.id} | Harbor Desk</title><link rel="icon" href="data:,">
 <style>${CSS}</style></head><body>
-<header class="top"><div class="logo"><svg viewBox="0 0 40 34" aria-hidden="true"><path fill="#fff" d="M18 9 0 2v14ZM22 9l18-7v14Z"/><path fill="#c4242b" d="M15 14h10l4 20H11Z"/><path fill="#fff" d="M14 20h12l1 6H13Z"/><path fill="#24262e" d="M14 5l6-5 6 5v9H14Z"/><path fill="#ffe14d" d="M17 6h6v6h-6Z"/></svg>Harbor Desk</div>
-<nav class="nav"><span>My requests</span><span>Catalog</span><span>Help</span></nav>
+<header class="top"><div class="logo"><svg viewBox="0 0 40 34" aria-hidden="true"><path fill="#a9c3d4" d="M18 9 0 2v14ZM22 9l18-7v14Z"/><path fill="#c4242b" d="M15 14h10l4 20H11Z"/><path fill="#fff" d="M14 20h12l1 6H13Z"/><path fill="#24262e" d="M14 5l6-5 6 5v9H14Z"/><path fill="#ffe14d" d="M17 6h6v6h-6Z"/></svg>Harbor Desk</div>
+<nav class="nav"><span class="on">My requests</span><span>Catalog</span><span>Help</span></nav>
 <div class="me">${face(me.name.split(' ')[0])}<span>Signed in as <b>${esc(me.name)}</b>, ${esc(me.roles.join(', ') || 'employee')}</span></div></header>
 <main class="wrap">
   <aside class="memo">
