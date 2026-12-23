@@ -8,7 +8,7 @@ export const FIX = [
   ['padding:0 16px;margin-top:10px}', `padding:8px 16px;margin-top:10px}
 @container (max-width: 560px){
   thead{display:none}
-  tr{display:grid;grid-template-columns:auto auto 1fr auto;gap:0 12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  tr{display:grid;grid-template-columns:auto auto 1fr auto;gap:0 12px;padding:12px 0;border-bottom:1px solid var(--line)}
   td{border:0;padding:0}td:nth-child(4){grid-column:1/4;order:1;font-size:15px}
 }`],
   ['h1{font-size:38px;', '.table{overflow-x:auto}\nh1{font-size:38px;'],
