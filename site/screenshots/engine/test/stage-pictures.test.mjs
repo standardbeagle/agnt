@@ -175,6 +175,28 @@ test('d.label lands on its element on a scrolled raw page, with and without a ca
   await ctx.close();
 });
 
+test('d.label type is one size on the frame at any zoom, and its tag stays in the pane', {skip}, async () => {
+  const {ctx, pg, d} = await topPage(await serve(`<body style="margin:0;height:900px"><button id="t" style="position:absolute;left:400px;top:300px;width:180px;height:50px">t</button><button id="r" style="position:absolute;right:4px;top:500px;width:60px;height:40px">r</button></body>`));
+  const tag = () => pg.evaluate(() => {
+    const t = [...document.querySelectorAll('#__agnt_stage_labels .agnt-tag')].pop(), b = t.getBoundingClientRect();
+    return {h: b.height, left: b.left, right: b.right, w: innerWidth, text: t.textContent};
+  });
+  await d.label('#t', 'covered', {only: true});
+  await pg.waitForTimeout(500);
+  const plain = await tag();
+  await d.focus('#t', {scale: 1.6, ms: 0});
+  await d.label('#t', 'covered', {only: true});
+  await pg.waitForTimeout(500);
+  assert.ok(Math.abs((await tag()).h - plain.h) <= 2, `zoomed ${(await tag()).h}, plain ${plain.h}`);
+  await d.unfocus({ms: 0});
+  await d.label('#r', 'a longer line about this button · and its detail', {side: 'bottom', only: true});
+  await pg.waitForTimeout(500);
+  const t = await tag();
+  assert.ok(t.left >= 0 && t.right <= t.w, `tag ${t.left}..${t.right} of ${t.w}`);
+  assert.equal(t.text, 'a longer line about this buttonand its detail', 'the detail is its own line');
+  await ctx.close();
+});
+
 test('d.label takes a preferred side; a lane log can keep older steps bright', {skip}, async () => {
   const {ctx, pg, d} = await topPage(await serve(`<body style="margin:0;height:900px"><button id="t" style="position:absolute;left:400px;top:300px;width:180px;height:50px">t</button></body>`));
   const side = () => pg.evaluate(() => {
@@ -188,7 +210,7 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
     assert.equal(await side(), want);
   }
   const lines = [{t: 'call', s: 'one'}, {t: 'call', s: 'two'}];
-  const dimmed = () => pg.evaluate(() => [...document.querySelectorAll('#__agnt_stage_hud div')].filter((e) => e.style.opacity === '0.72').length);
+  const dimmed = () => pg.evaluate(() => [...document.querySelectorAll('#__agnt_stage_hud div')].filter((e) => e.style.opacity === '0.82').length);
   await d.hud(lines, {pos: 'lane'});
   assert.equal(await dimmed(), 1);
   await d.hud(lines, {dim: false});

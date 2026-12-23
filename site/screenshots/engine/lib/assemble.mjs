@@ -355,7 +355,7 @@ const SUB_STYLES = {
   // engine's own caption face, centred between the agnt wordmark slot (left)
   // and the logo slot (right): MarginL/R reserve 70 script units (350 px at
   // 1920) on each side. MarginV centres one line in a 100 px band.
-  band: 'FontName=agnt Caption,FontSize=12.5,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginL=70,MarginR=70,MarginV=7',
+  band: 'FontName=agnt Caption,FontSize=15.5,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginL=62,MarginR=62,MarginV=5',
   top: 'FontName=DejaVu Sans,FontSize=8.5,PrimaryColour=&H00FFFFFF,BorderStyle=4,BackColour=&H90101317,Outline=0,Shadow=0,Alignment=8,MarginV=14',
 };
 const subStyleFor = (spec) => {
@@ -407,7 +407,7 @@ export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   }).filter((c) => c.text); // a cue holding only the tail of a split word
 };
 
-export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 50 : 64);
+export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 44 : 64);
 // The single vp9 video-encode flag set the final mux uses whenever it re-encodes.
 const VP9_VIDEO = ['-c:v', 'libvpx-vp9', '-crf', '33', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1'];
 // Above 1080p (a demo with an `output` size) the one final encode spends the

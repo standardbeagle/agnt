@@ -42,10 +42,14 @@ test('a card shows its whole command at once, escapes text and keeps out of the 
   const html = cardMotionHTML(seg, {width: 1920, height: 1080, band: 100});
   assert.match(html, /Errors &lt;find&gt; you/);
   assert.match(html, /<b>\$<\/b>npx @standardbeagle\/agnt<\/div>/);
-  assert.match(html, /class="chip">F → A</);
+  assert.match(html, /class="chip"><svg.*?<\/svg>F → A</);
   assert.match(html, /\.stage \{[^}]*bottom:75px/);           // 100 px band at 1920 → 75 logical px
   assert.doesNotMatch(html, /class="pic"/);
   assert.match(cardMotionHTML(seg, {width: 1920, height: 1080}, undefined, {fromImg: 'data:x'}), /<div class="pic"><img src="data:x"/);
+  // Beside a picture: the wordmark, the line, the command and the result only.
+  const beside = cardMotionHTML(seg, {width: 1920, height: 1080}, undefined, {fromImg: 'data:x'});
+  assert.doesNotMatch(beside, /<small>|class="url"/);
+  assert.match(html, /<small>k<\/small>/); assert.match(html, /class="url"/);
 });
 
 test('the picture recedes into the frame unless the card is still or dissolve:false', () => {

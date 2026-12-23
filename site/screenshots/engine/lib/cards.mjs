@@ -20,9 +20,9 @@ const corners = (w, h, {gap = 16, len = 52, stroke = 9} = {}) => {
 export const SUB_MIN_SEC = 4;
 
 // A card. The film's last picture (`fromImg`, a data URL) fills the frame, then
-// recedes into agnt's selection frame, uncovering the wordmark, the headline
-// and the install command, which are complete from the moment they show. That
-// recession is the card's one move. Nothing sits in the bottom caption band.
+// recedes into agnt's selection frame; the wordmark and headline open behind
+// its trailing edge, so neither is ever half covered by it, and the result
+// docks under the frame. Nothing sits in the bottom caption band.
 // `still` (seg.animate:false) and dissolve:false start with the picture already
 // in its frame. All motion is CSS, keyed off `.go`.
 export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg = null, still = seg.animate === false} = {}) => {
@@ -31,12 +31,15 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   const S = H - bandPx;                       // the picture area above the band
   const cta = seg.cta || null;
   const slab = cta?.cmd || cta?.url ? 132 : 0;
-  const picW = 700, picH = Math.round(picW * S / 1440), picX = 1440 - picW - 92, picY = Math.round((S - slab - picH) / 2);
+  const picW = 700, picH = Math.round(picW * S / 1440), picX = 1440 - picW - 92, picY = Math.round((S - slab - picH) / 2) - (seg.chip ? 36 : 0);
   const k = picW / 1440;
   const n = seg.title.length;
   const size = fromImg ? (n <= 20 ? 96 : n <= 34 ? 78 : 62) : (n <= 34 ? 116 : 92);
   const moves = !still && seg.dissolve !== false && fromImg;
-  const kicker = (seg.kicker || '').replace(new RegExp(`^${brand.name}\\s*(·\\s*|$)`, 'i'), '') || brand.sub || '';
+  // Beside a picture a card has four things to read: whose it is, the line,
+  // the command and the result.
+  const kicker = fromImg ? '' : (seg.kicker || '').replace(new RegExp(`^${brand.name}\\s*(·\\s*|$)`, 'i'), '') || brand.sub || '';
+  const tick = '<svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="square"><path d="M6 17l7 7L26 9"/></svg>';
   const sub = seg.sub && (seg.dur || 3) >= SUB_MIN_SEC;
   return `<!DOCTYPE html><html style="zoom:${(view.width / 1440).toFixed(4)}"><head><meta charset="utf-8"><style>
   * { box-sizing:border-box; }
@@ -50,28 +53,32 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   .sub { margin:24px 0 0; font-size:${seg.large ? 32 : 27}px; line-height:1.32; font-weight:500; color:${LOOK.fern}; }
   .slab { position:absolute; left:0; right:0; bottom:0; height:${slab}px; padding:0 72px; background:${LOOK.pine};
           display:flex; align-items:center; justify-content:space-between; gap:32px; white-space:nowrap; }
-  .cmd { font:700 ${cta?.url ? 48 : 56}px/1 ${LOOK.mono}; letter-spacing:-.035em; color:#fff; }
+  .cmd { font:700 ${cta?.url && !fromImg ? 48 : 58}px/1 ${LOOK.mono}; letter-spacing:-.035em; color:#fff; }
   .cmd b { color:${LOOK.mark}; margin-right:.45em; }
   .url { font-size:24px; font-weight:600; color:${LOOK.mint}; }
-  .pic { position:absolute; left:0; top:0; width:1440px; height:${S}px; overflow:hidden; z-index:2; transform-origin:0 0;
+  .pic { position:absolute; left:0; top:0; width:1440px; height:${S}px; overflow:hidden; z-index:2; transform-origin:0 0; box-shadow:0 0 0 ${(3 / k).toFixed(1)}px ${LOOK.pine};
          transform:translate(${picX}px,${picY}px) scale(${k.toFixed(5)}); }
   .pic img { position:absolute; left:0; top:0; width:1440px; height:${H}px; }
   .frame { position:absolute; left:${picX}px; top:${picY}px; width:${picW}px; height:${picH}px; z-index:3; }
   .corner { position:absolute; display:block; }
-  .chip { position:absolute; right:22px; bottom:-26px; padding:9px 20px 11px; background:${LOOK.tones.good.fill}; color:#fff;
-          font-size:32px; line-height:1.1; font-weight:700; word-spacing:.12em; white-space:nowrap; }
+  .chip { position:absolute; left:0; top:${picH + 38}px; display:flex; align-items:center; gap:14px; padding:11px 24px 14px 18px; background:${LOOK.tones.good.fill}; color:#fff;
+          font-size:38px; line-height:1.1; font-weight:700; word-spacing:.12em; white-space:nowrap; }
+  .chip svg { flex:none; }
   .copy .chip { position:static; align-self:flex-start; margin-top:34px; }
   ${moves ? `
   .pic { transform:none; }
   .corner, .frame .chip { visibility:hidden; }
-  .go .pic { animation:recede .62s cubic-bezier(.7,0,.15,1) both; }
-  .go .corner { animation:snap .26s cubic-bezier(.2,.9,.25,1) .5s forwards; }
-  .go .frame .chip { animation:show .01s linear .74s forwards; }
+  .go .pic { animation:recede .44s cubic-bezier(.7,0,.15,1) both; }
+  .go .corner { animation:snap .26s cubic-bezier(.2,.9,.25,1) .4s forwards; }
+  .go .frame .chip { animation:open .24s cubic-bezier(.3,.8,.2,1) .66s both, show .01s linear .66s forwards; }
+  .copy > *, .slab > * { clip-path:inset(-10% 100% -20% 0); }
+  .go .copy > *, .go .slab > * { animation:open .26s cubic-bezier(.3,.8,.2,1) .24s both; }
+  @keyframes open { from { clip-path:inset(-10% 100% -20% 0); } to { clip-path:inset(-10% -5% -20% -5%); } }
   .tl { --x:-70px; --y:-44px } .tr { --x:70px; --y:-44px } .br { --x:70px; --y:44px } .bl { --x:-70px; --y:44px }
   @keyframes recede { from { transform:none; } to { transform:translate(${picX}px,${picY}px) scale(${k.toFixed(5)}); } }
   @keyframes snap { from { visibility:visible; transform:translate(var(--x),var(--y)); } to { visibility:visible; transform:none; } }
   @keyframes show { to { visibility:visible; } }` : ''}
-  ${still ? '' : `.go .pic img { transform-origin:50% 45%; animation:lean ${seg.dur || 3}s linear ${moves ? '.62s' : '0s'} both; }
+  ${still ? '' : `.go .pic img { transform-origin:50% 45%; animation:lean ${seg.dur || 3}s linear ${moves ? '.44s' : '0s'} both; }
   @keyframes lean { to { transform:scale(${seg.drift ? 1.09 : 1.05}); } }`}
 </style></head><body>
   <div class="stage">
@@ -79,11 +86,11 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
       <div class="brand">${markSVG(54, LOOK.mark)}<span class="name">${escapeHTML(brand.name)}</span>${kicker ? `<small>${escapeHTML(kicker)}</small>` : ''}</div>
       <h1>${escapeHTML(seg.title)}</h1>
       ${sub ? `<p class="sub">${escapeHTML(seg.sub)}</p>` : ''}
-      ${seg.chip && !fromImg ? `<div class="chip">${escapeHTML(seg.chip)}</div>` : ''}
+      ${seg.chip && !fromImg ? `<div class="chip">${tick}${escapeHTML(seg.chip)}</div>` : ''}
     </div>
-    ${slab ? `<div class="slab">${cta.cmd ? `<div class="cmd"><b>$</b>${escapeHTML(cta.cmd)}</div>` : ''}${cta.url ? `<div class="url">${escapeHTML(cta.url)}</div>` : ''}</div>` : ''}
+    ${slab ? `<div class="slab">${cta.cmd ? `<div class="cmd"><b>$</b>${escapeHTML(cta.cmd)}</div>` : ''}${cta.url && !(cta.cmd && fromImg) ? `<div class="url">${escapeHTML(cta.url)}</div>` : ''}</div>` : ''}
     ${fromImg ? `<div class="pic"><img src="${fromImg}" alt=""></div>
-    <div class="frame">${corners(picW, picH)}${seg.chip ? `<div class="chip">${escapeHTML(seg.chip)}</div>` : ''}</div>` : ''}
+    <div class="frame">${corners(picW, picH)}${seg.chip ? `<div class="chip">${tick}${escapeHTML(seg.chip)}</div>` : ''}</div>` : ''}
   </div>
 <script>window.__go = () => document.body.classList.add('go');</script></body></html>`;
 };

@@ -65,7 +65,7 @@ export const wipeDividerX = (p, width) => width * (1 - p);
 // Tile layout for a full-frame two-up compare: two tiles side by side that
 // fill the frame under a label row, and the image placement that shows
 // `subject` (viewport px; default the whole frame) as large as it fits.
-export const compareLayout = (view, subject, {gap = 24, labelH = 64, maxScale = 1.6, crop = false} = {}) => {
+export const compareLayout = (view, subject, {gap = 28, labelH = 88, maxScale = 1.6, crop = false} = {}) => {
   const tw = (view.width - 3 * gap) / 2, th = view.height - labelH - gap;
   const r = subject || {x: 0, y: 0, width: view.width, height: view.height};
   const s = Math.min(maxScale, tw / r.width, th / r.height);
@@ -75,10 +75,12 @@ export const compareLayout = (view, subject, {gap = 24, labelH = 64, maxScale = 
     return {tile: {width: r.width * s, height: r.height * s, gap, labelH}, crop: true,
       img: {width: iw, height: ih, left: -r.x * s, top: -r.y * s}, scale: s};
   }
-  const place = (tlen, ilen, c) => (ilen <= tlen ? (tlen - ilen) / 2 : clamp(tlen / 2 - s * c, tlen - ilen, 0));
+  // A tile is never larger than the picture in it, so nothing is letterboxed.
+  const w = Math.min(tw, iw), h = Math.min(th, ih);
+  const place = (tlen, ilen, c) => clamp(tlen / 2 - s * c, tlen - ilen, 0);
   return {
-    tile: {width: tw, height: th, gap, labelH},
-    img: {width: iw, height: ih, left: place(tw, iw, r.x + r.width / 2), top: place(th, ih, r.y + r.height / 2)},
+    tile: {width: w, height: h, gap, labelH},
+    img: {width: iw, height: ih, left: place(w, iw, r.x + r.width / 2), top: place(h, ih, r.y + r.height / 2)},
     scale: s,
   };
 };
@@ -167,7 +169,7 @@ export function installStage({z, look}) {
   // The selection frame: four corners round `box`, `gap` px outside its edge.
   // `keyline` keeps them readable on a page of their own colour.
   const frameCorners = (box, color, {w, h, gap = 0, stroke = 4, keyline = '#fff'}) => {
-    const len = Math.max(stroke * 2, Math.min(26 / z, w * .34, h * .42));
+    const len = Math.max(stroke * 2, Math.min(36 / z, w * .34, h * .42));
     return [['left', 'top'], ['right', 'top'], ['right', 'bottom'], ['left', 'bottom']].map(([sx, sy]) => {
       const e = document.createElement('i');
       e.style.cssText = `position:absolute;${sx}:${-gap}px;${sy}:${-gap}px;width:${len}px;height:${len}px;box-sizing:border-box;` +
@@ -185,8 +187,37 @@ export function installStage({z, look}) {
   // A plate opens from the edge its icon sits on.
   const openPlate = (e, ms = 220, delay = 0) => e.animate([{clipPath: 'inset(-8px 100% -8px -8px)'}, {clipPath: 'inset(-8px -8px -8px -8px)'}],
     {duration: ms, delay, easing: 'cubic-bezier(.3,.8,.2,1)', fill: 'backwards'});
-  // Legible on a 1080p frame: >= 26 px after the UI zoom.
-  const LEG = Math.ceil((26 / z) * 2) / 2;
+  // Type sizes on the 1080p frame, after the UI zoom. Films are watched in a
+  // docs column and on phones, so what a viewer must read (TAG) is larger than
+  // what they skim (LANE); nothing goes under LEG.
+  const at1080 = (px) => Math.ceil((px / z) * 2) / 2;
+  const LEG = at1080(26), LANE = at1080(30), TAG = at1080(38);
+  // The kit's one tag: a plate with the tone's icon and a short head. Anything
+  // after ' · ' in the text is detail, set smaller: under the head, or beside
+  // it when `inline`. BEFORE/AFTER read as words.
+  const tagEl = (text, {tone, fill, ink, px = TAG, max = 660 / z, inline = false, rim = 'rgba(255,255,255,.9)'}) => {
+    const t = toneOf(tone), [head, ...rest] = String(text).split(' · ');
+    const e = document.createElement('div');
+    e.style.cssText = `display:flex;align-items:flex-start;gap:${px * .38}px;box-sizing:border-box;width:max-content;max-width:${max}px;background:${fill || t.fill};color:${ink || t.ink};` +
+      `padding:${px * .24}px ${px * .5}px ${px * .3}px ${px * .4}px;box-shadow:0 0 0 1.5px ${rim};word-spacing:.12em;text-align:left;`;
+    if (tone) { const i = icon(tone, px * .82, 5.5); i.style.marginTop = `${px * .18}px`; e.appendChild(i); }
+    const words = document.createElement('div');
+    words.className = 'words';
+    words.style.cssText = inline ? `display:flex;align-items:baseline;gap:${px * .5}px;white-space:nowrap;` : 'min-width:0;text-wrap:balance;';
+    const line = (s, css) => { const d = document.createElement('div'); d.textContent = s; d.style.cssText = css; words.appendChild(d); };
+    line({BEFORE: 'Before', AFTER: 'After'}[head] || head, `font:700 ${px}px/1.16 ${UI};`);
+    if (rest.length) line(rest.join(', '), `font:600 ${Math.max(LEG * px / TAG, px * .74)}px/1.24 ${UI};`);
+    e.appendChild(words);
+    return e;
+  };
+  // Balanced lines leave the plate as wide as its limit; pull it in to them.
+  const hug = (e) => {
+    const w = e.querySelector('.words'), g = document.createRange();
+    const k = w.offsetWidth / (w.getBoundingClientRect().width || 1);
+    let text = 0;
+    for (const d of w.children) { g.selectNodeContents(d); text = Math.max(text, g.getBoundingClientRect().width); }
+    if (text) w.style.width = `${Math.ceil(text * k) + 1}px`;
+  };
   // A snapshot as an element: an <img> for a data URL, or a <canvas> painted
   // from raw pixels ({w, h, rgba: base64}) when the page's CSP forbids data:
   // images (putImageData is not an image load). Sized and placed by the caller.
@@ -200,9 +231,9 @@ export function installStage({z, look}) {
     return c;
   };
   // The title bar of the lane and of its terminal.
-  const BAR = `word-spacing:.14em;display:flex;align-items:center;gap:10px;height:${LEG * 1.72}px;box-sizing:border-box;padding:0 16px;background:${look.pine};` +
-    `font:700 ${LEG * 0.86}px/1 ${UI};color:#fff;white-space:nowrap;overflow:hidden;`;
-  const barMark = () => { const m = icon('info', LEG * .92, 4); m.style.color = look.mark; return m; };
+  const BAR = `word-spacing:.14em;display:flex;align-items:center;gap:10px;height:${LANE * 1.72}px;box-sizing:border-box;padding:0 16px;background:${look.pine};` +
+    `font:700 ${LANE * 0.9}px/1 ${UI};color:#fff;white-space:nowrap;overflow:hidden;`;
+  const barMark = () => { const m = icon('info', LANE * .92, 4); m.style.color = look.mark; return m; };
   const cur = document.createElement('div');
   cur.id = '__agnt_stage_cursor';
   cur.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;' +
@@ -274,11 +305,11 @@ export function installStage({z, look}) {
     // The tag goes on the side with free room (above, below, right, left):
     // clear of the frame edge, the lane, and the other labels' tags.
     label(r, text, tone, only, side, spot, outline = true) {
-      const tn = T[tone] ? tone : 'bad', {fill: c, ink} = T[tn];
+      const tn = T[tone] ? tone : 'bad', c = T[tn].fill;
       // One spotlight handing over to the next switches at once: fading the new
       // one in over a cleared layer would flash the whole page bright.
       const handover = only && spot && !!document.querySelector('#__agnt_stage_labels [data-spot]');
-      if (only) this.clearLabels();
+      if (only) this.clearLabels(!spot);
       let layer = document.getElementById('__agnt_stage_labels');
       if (!layer) {
         layer = document.createElement('div');
@@ -296,28 +327,28 @@ export function installStage({z, look}) {
       const L = layer.getBoundingClientRect();
       const lx = (vx) => (vx * cam.s + cam.tx - L.left) / (cam.s * z), ly = (vy) => (vy * cam.s + cam.ty - L.top) / (cam.s * z);
       box.style.cssText = `position:absolute;left:${lx(r.x - 4)}px;top:${ly(r.y - 4)}px;width:${(r.width + 8) / z}px;` +
-        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(6,37,28,.82);' : ''}` +
+        `height:${(r.height + 8) / z}px;${spot ? 'box-shadow:0 0 0 4000px rgba(6,37,28,.82);' : ''}` +
         (spot && !handover ? 'opacity:0;transition:opacity .3s;' : '');
       if (spot) box.dataset.spot = '1';
       layer.appendChild(box);
       if (outline && !spot) {
         const w = (r.width + 8) / z, h = (r.height + 8) / z;
-        // The corners carry the mark; a thin line between them shows its extent.
-        box.style.boxShadow = `inset 0 0 0 ${1.5}px ${c}, 0 0 0 1px rgba(255,255,255,.7)`;
-        closeIn(frameCorners(box, c, {w, h, gap: 3, stroke: 5}), 18);
+        // The corners are the mark: they close on the element, then its tag opens.
+        closeIn(frameCorners(box, c, {w, h, gap: 4, stroke: 5}), 40 / z, 300);
       }
       if (text) {
-        const tag = document.createElement('div');
-        tag.className = 'agnt-tag';
-        tag.append(icon(tn, LEG * .8), text);
-        tag.style.cssText = `word-spacing:.14em;position:absolute;display:flex;align-items:center;gap:.4em;background:${c};color:${ink};font:700 ${LEG}px/1.2 ${UI};` +
-          'padding:4px 12px 5px 9px;white-space:nowrap;box-shadow:0 0 0 1.5px rgba(255,255,255,.85);';
+        // Pinned inside the camera but sized for the frame: the same type at
+        // any zoom.
+        const tag = tagEl(text, {tone: tn, px: TAG / cam.s, max: 660 / z / cam.s});
+        tag.classList.add('agnt-tag');
+        tag.style.position = 'absolute';
         box.appendChild(tag);
+        hug(tag);
         const sides = [
-          {bottom: '100%', left: '-3px', marginBottom: '7px'},
-          {top: '100%', left: '-3px', marginTop: '7px'},
-          {left: '100%', top: '-2px', marginLeft: '8px'},
-          {right: '100%', top: '-2px', marginRight: '8px'},
+          {bottom: '100%', left: '-3px', marginBottom: '9px'},
+          {top: '100%', left: '-3px', marginTop: '9px'},
+          {left: '100%', top: '-2px', marginLeft: '10px'},
+          {right: '100%', top: '-2px', marginRight: '10px'},
         ];
         const apply = (o) => {
           for (const k of ['top', 'bottom', 'left', 'right', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight']) tag.style[k] = '';
@@ -327,24 +358,43 @@ export function installStage({z, look}) {
         const pane = this.pane();
         const vp = (b) => ({left: b.left * k, right: b.right * k, top: b.top * k, bottom: b.bottom * k});
         const others = [...layer.querySelectorAll('.agnt-tag')].filter((t) => t !== tag).map((t) => vp(t.getBoundingClientRect()));
-        const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const pill = document.getElementById('__agnt_stage_pill');
+        if (pill) others.push(vp(pill.getBoundingClientRect()));
+        const over = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        const frame = {left: pane.x, right: pane.x + pane.width, top: 0, bottom: pane.height};
         // A preferred side is tried first; it still yields to the pane's edge
-        // and to other tags.
+        // and to other tags. When no side is free, the least covered wins.
         const k0 = ['top', 'bottom', 'right', 'left'].indexOf(side);
         if (k0 > 0) sides.unshift(...sides.splice(k0, 1));
-        let chosen = sides[0];
+        const M = 12, toCss = 1 / (cam.s * z);
+        const target = {left: r.x * cam.s + cam.tx, right: (r.x + r.width) * cam.s + cam.tx, top: r.y * cam.s + cam.ty, bottom: (r.y + r.height) * cam.s + cam.ty};
+        let chosen = null, least = Infinity;
         for (const o of sides) {
           apply(o);
-          const b = vp(tag.getBoundingClientRect());
-          const inPane = b.left >= pane.x && b.right <= pane.x + pane.width && b.top >= 0 && b.bottom <= pane.height;
-          if (inPane && !others.some((q) => hits(b, q))) { chosen = o; break; }
+          let q = vp(tag.getBoundingClientRect());
+          // Above or below, a tag slides along its element to stay in the pane.
+          let dx = 0;
+          if (o.top === '100%' || o.bottom === '100%') {
+            dx = Math.min(0, frame.right - M - q.right) || Math.max(0, frame.left + M - q.left);
+            q = {...q, left: q.left + dx, right: q.right + dx};
+          }
+          const cost = 4 * ((q.right - q.left) * (q.bottom - q.top) - over(q, frame)) + others.reduce((n, t) => n + 2 * over(q, t), 0) + over(q, target);
+          if (cost < least - 1) { least = cost; chosen = {...o, ...(dx ? {left: `${-3 + dx * toCss}px`} : {})}; }
+          if (least < 1) break;
         }
-        apply(chosen);
-        openPlate(tag, 200, outline && !spot ? 140 : 0);
+        apply(chosen || sides[0]);
+        openPlate(tag, 220, outline && !spot ? 230 : 0);
       }
       if (spot && !handover) requestAnimationFrame(() => { box.style.opacity = '1'; });
     },
-    clearLabels() { document.getElementById('__agnt_stage_labels')?.remove(); },
+    // `fade`: the old label leaves while the next one arrives.
+    clearLabels(fade = false) {
+      const l = document.getElementById('__agnt_stage_labels');
+      if (!l) return;
+      if (!fade) { l.remove(); return; }
+      l.removeAttribute('id');
+      l.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards'}).onfinish = () => l.remove();
+    },
     // A verdict card. mode 'modal' (default): centred, the frame dimmed
     // behind it. mode 'stamp': a compact card that springs in at the top of
     // the app pane over an undimmed page and leaves after `holdMs`.
@@ -363,7 +413,7 @@ export function installStage({z, look}) {
       const card = document.createElement('div');
       card.style.cssText = 'position:relative;display:flex;align-items:stretch;transition:opacity .2s;';
       const plate = document.createElement('div');
-      plate.style.cssText = `display:flex;align-items:stretch;background:${look.pine};font-family:${UI};text-align:left;`;
+      plate.style.cssText = `display:flex;align-items:stretch;background:${look.pine};box-shadow:0 0 0 1.5px rgba(216,243,227,.5);font-family:${UI};text-align:left;`;
       const key = document.createElement('div');
       key.style.cssText = `display:flex;align-items:center;padding:0 ${stamp ? 18 : 28}px;background:${tone === 'info' || !T[tone] ? look.mark : fill};color:${tone === 'info' || !T[tone] ? '#fff' : ink};`;
       key.appendChild(icon(T[tone] ? tone : 'info', stamp ? 40 : 72));
@@ -376,7 +426,7 @@ export function installStage({z, look}) {
       if (sub) {
         const s = document.createElement('div');
         s.textContent = sub;
-        s.style.cssText = `color:#fff;font-size:${stamp ? Math.max(20, LEG * 0.86) : Math.max(24, LEG)}px;margin-top:${stamp ? 5 : 10}px;font-weight:500;max-width:${stamp ? 760 : 660}px;line-height:1.28;text-wrap:balance;`;
+        s.style.cssText = `color:#fff;font-size:${at1080(stamp ? 36 : 42)}px;margin-top:${stamp ? 6 : 12}px;font-weight:500;max-width:${stamp ? 780 : 720}px;line-height:1.26;text-wrap:balance;`;
         words.appendChild(s);
       }
       plate.append(key, words);
@@ -426,9 +476,10 @@ export function installStage({z, look}) {
         : 'right:24px;top:96px;';
       h.style.cssText = `position:fixed;width:${lane ? lw : 430}px;${place}z-index:2147483645;pointer-events:none;` +
         `background:${look.deep};border:0 solid ${look.pine};box-shadow:0 0 0 1.5px rgba(255,255,255,.35);` +
-        `font:${lane ? LEG * size : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:${look.mint};overflow:hidden;` +
+        `font:${lane ? Math.max(LANE, LEG * size) : LEG}px/1.4 ${MONO};color:${look.mint};overflow:hidden;` +
         'transition:opacity .3s;opacity:1;';
-      if (lane) h.style.boxShadow = 'none';
+      // The lane ends in a line, so it never runs into the caption band.
+      if (lane) h.style.boxShadow = `inset 0 -2px 0 ${look.fern}`;
       const col = {user: '#ffffff', call: '#ffffff', out: look.mint, ok: T.good.lit, err: T.bad.lit, note: look.moss, warn: T.warn.lit, add: T.good.lit, del: T.bad.lit, hot: T.bad.lit, more: look.moss};
       const pre = {user: '❯ ', call: '› ', out: '  ', ok: '✓ ', err: '✗ ', note: '  ', warn: '! ', add: '+ ', del: '- ', hot: '  ', more: '  '};
       h.innerHTML = '';
@@ -437,9 +488,9 @@ export function installStage({z, look}) {
       const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;';
       bar.append(barMark(), tt); h.appendChild(bar);
       const body = document.createElement('div');
-      const barH = LEG * 1.72;
+      const barH = LANE * 1.72;
       body.style.cssText = lane
-        ? `padding:12px 16px 14px;position:absolute;left:0;right:0;top:${barH}px;bottom:${this.termH ? this.termH / z + 8 : 72}px;overflow:hidden;`
+        ? `padding:12px 16px 14px;position:absolute;left:0;right:0;top:${barH}px;bottom:${this.termH ? this.termH / z + 8 : 76}px;overflow:hidden;`
         : 'padding:11px 15px 13px;';
       // The newest step starts at the last call/user line.
       let stepStart = 0;
@@ -447,9 +498,11 @@ export function installStage({z, look}) {
       lines.forEach((ln, i) => {
         const row = document.createElement('div');
         if (ln.t === 'note' && !ln.s) { row.style.height = '0.6em'; body.appendChild(row); return; }
-        row.appendChild(breakable((pre[ln.t] || '') + ln.s));
+        // A line that brought its own mark keeps one, not two.
+        const own = (pre[ln.t] || '').trim() ? ln.s.replace(/^[+\-✓✗!]\s+/, '') : ln.s;
+        row.appendChild(breakable((pre[ln.t] || '') + own));
         row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
-          `padding-left:2ch;text-indent:-2ch;${lane && dim && i < stepStart ? 'opacity:.72;' : ''}` +
+          `padding-left:2ch;text-indent:-2ch;${lane && dim && i < stepStart ? 'opacity:.82;' : ''}` +
           (i === stepStart && (ln.t === 'call' || ln.t === 'user') && lane ? `box-shadow:-16px 0 0 ${look.pine},16px 0 0 ${look.pine};background:${look.pine};margin:4px 0;` : '');
         body.appendChild(row);
       });
@@ -480,34 +533,46 @@ export function installStage({z, look}) {
       const lw = this.laneW / z;
       const place = this.laneW ? (this.laneSide === 'right' ? `right:${16}px;bottom:16px;max-width:${lw - 32}px;` : `left:16px;bottom:16px;max-width:${lw - 32}px;`)
         : 'right:22px;bottom:20px;';
-      const prev = el.dataset.color || c;
-      el.style.cssText = `position:fixed;${place}z-index:2147483646;pointer-events:none;background:${look.pine};` +
-        `border-left:10px solid ${prev};color:${prev};padding:7px 18px 9px 14px;white-space:nowrap;` +
-        `font:800 ${Math.max(24, LEG * 1.1)}px/1.1 ${DISPLAY};letter-spacing:-.01em;box-shadow:0 0 0 1.5px rgba(255,255,255,.6);` +
-        'transition:border-color .25s,color .25s,left .5s;font-variant-numeric:tabular-nums;';
+      const prev = el.dataset.tone || tone, was = toneOf(prev);
+      el.style.cssText = `position:fixed;${place}z-index:2147483646;pointer-events:none;box-sizing:border-box;display:flex;align-items:stretch;background:${look.pine};` +
+        `color:${was.lit};white-space:nowrap;overflow:hidden;font:800 ${at1080(42)}px/1.1 ${DISPLAY};letter-spacing:-.01em;box-shadow:0 0 0 1.5px rgba(216,243,227,.6);` +
+        'transition:color .25s;font-variant-numeric:tabular-nums;';
+      const key = document.createElement('div'), words = document.createElement('div');
+      words.style.cssText = `padding:${at1080(12)}px ${at1080(24)}px ${at1080(16)}px ${at1080(18)}px;`;
+      const wear = (tn) => {
+        const t = toneOf(tn);
+        key.style.cssText = `display:flex;align-items:center;padding:0 ${at1080(14)}px;background:${T[tn] && tn !== 'info' ? t.fill : look.mark};color:${T[tn] && tn !== 'info' ? t.ink : '#fff'};`;
+        key.replaceChildren(icon(T[tn] ? tn : 'info', at1080(38), 5.5));
+      };
+      wear(prev);
+      el.replaceChildren(key, words);
+      // In a lane the whole line has to fit: step the type down to the floor.
+      const fit = () => { for (let px = at1080(42); el.scrollWidth > el.clientWidth + 1 && px > LEG; px -= 1) el.style.fontSize = `${px}px`; };
       const land = () => {
-        el.dataset.color = c;
-        el.style.borderColor = c; el.style.color = c;
-        el.animate([{boxShadow: `0 0 0 1.5px ${c}`}, {boxShadow: `0 0 0 9px ${c}`, offset: .3}, {boxShadow: '0 0 0 1.5px rgba(255,255,255,.6)'}], {duration: 460, easing: 'ease-out'});
+        el.dataset.tone = tone;
+        wear(tone); el.style.color = c;
+        fit();
+        el.animate([{boxShadow: `0 0 0 1.5px ${c}`}, {boxShadow: `0 0 0 9px ${c}`, offset: .3}, {boxShadow: '0 0 0 1.5px rgba(216,243,227,.6)'}], {duration: 460, easing: 'ease-out'});
       };
       // num = {from, to, ms}: count the number in `text` ("{n}") from `from`.
       if (num && typeof num.to === 'number' && typeof num.from === 'number' && num.from !== num.to) {
         const from = num.from, t0 = performance.now(), ms = num.ms || 600;
         const tick = (now) => {
           const u = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - u, 3);
-          el.textContent = text.replace('{n}', String(Math.round(from + (num.to - from) * e)));
+          words.textContent = text.replace('{n}', String(Math.round(from + (num.to - from) * e)));
           if (u < 1) requestAnimationFrame(tick); else land();
         };
         requestAnimationFrame(tick);
       } else {
-        el.textContent = text.replace('{n}', num && typeof num.to === 'number' ? String(num.to) : '');
+        words.textContent = text.replace('{n}', num && typeof num.to === 'number' ? String(num.to) : '');
         land();
       }
     },
     unpill() { document.getElementById('__agnt_stage_pill')?.remove(); },
     // Full-frame two-up before/after from two image data URLs. `L` is a
     // compareLayout() result: two tiles fill the frame, each showing the
-    // subject as large as it fits. BEFORE gets a neutral frame, AFTER green.
+    // subject as large as it fits, on the same mint as the cards. AFTER gets
+    // the tick and agnt's corners.
     // `columns` heads equal columns of the subject in both tiles; compareLight
     // dims all of them but one.
     compare(before, after, lb, la, L, columns = []) {
@@ -515,43 +580,49 @@ export function installStage({z, look}) {
       const wrap = document.createElement('div');
       wrap.id = '__agnt_stage_compare';
       const {tile, img} = L;
-      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;background:' + look.deep + ';' +
-        `display:flex;gap:${tile.gap / z}px;padding:${tile.gap / z}px;padding-top:0;${L.crop ? 'align-items:center;justify-content:center' : 'align-items:flex-end'};`;
-      [[before, lb, look.moss, '#ffffff'], [after, la, T.good.lit, T.good.lit]].forEach(([src, lab, border, ink], i) => {
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;background:' + look.mint + ';' +
+        `display:flex;gap:${tile.gap / z}px;padding:0 ${tile.gap / z}px;align-items:center;justify-content:center;`;
+      let result = null;
+      [[before, lb], [after, la]].forEach(([src, lab], i) => {
         const col = document.createElement('div');
-        col.style.cssText = `display:flex;flex-direction:column;gap:${10 / z}px;`;
-        const tag = document.createElement('div');
-        tag.textContent = lab;
-        tag.style.cssText = `color:${ink};font:800 ${Math.max(24, LEG * 1.15)}px ${DISPLAY};letter-spacing:-.015em;height:${(tile.labelH - 10) / z}px;` +
-          'display:flex;align-items:flex-end;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        col.style.cssText = `display:flex;flex-direction:column;gap:${18 / z}px;`;
+        const tag = tagEl(lab, {...(i ? {tone: 'good'} : {fill: look.pine, ink: '#fff'}), px: at1080(42), max: tile.width / z, inline: true, rim: 'transparent'});
+        const head = document.createElement('div');
+        head.style.cssText = `height:${(tile.labelH - 14) / z}px;display:flex;align-items:flex-end;margin-left:${i ? -10 / z : 0}px;`;
+        head.appendChild(tag);
+        const hold = document.createElement('div');
+        hold.style.cssText = `position:relative;width:${tile.width / z}px;height:${tile.height / z}px;`;
         const frame = document.createElement('div');
-        frame.style.cssText = `position:relative;width:${tile.width / z}px;height:${tile.height / z}px;overflow:hidden;` +
-          `outline:3px solid ${border};background:${look.deep};`;
+        frame.style.cssText = `position:absolute;inset:0;overflow:hidden;box-shadow:0 0 0 1.5px ${look.pine};background:${look.deep};`;
+        hold.appendChild(frame);
+        if (i) result = hold;
         const im = picture(src);
         im.style.cssText = `position:absolute;left:${img.left / z}px;top:${img.top / z}px;width:${img.width / z}px;height:${img.height / z}px;max-width:none;`;
         frame.appendChild(im);
-        col.appendChild(tag);
+        col.appendChild(head);
         if (columns.length) {
           const heads = document.createElement('div');
           heads.style.cssText = `display:flex;width:${tile.width / z}px;`;
           columns.forEach((c, n) => {
-            const head = document.createElement('div');
-            head.dataset.column = n;
-            head.textContent = c;
-            head.style.cssText = `flex:1;text-align:center;color:#fff;font:700 ${LEG}px ${UI};transition:opacity .3s;`;
-            heads.appendChild(head);
+            const cell = document.createElement('div');
+            cell.dataset.column = n;
+            cell.textContent = c;
+            cell.style.cssText = `flex:1;text-align:center;color:${look.pine};font:700 ${LANE}px ${UI};transition:opacity .3s;`;
+            heads.appendChild(cell);
             const shade = document.createElement('div');
             shade.dataset.shade = n;
-            shade.style.cssText = `position:absolute;z-index:1;top:0;bottom:0;left:${100 * n / columns.length}%;width:${100 / columns.length}%;background:${look.deep};opacity:0;transition:opacity .3s;`;
+            shade.style.cssText = `position:absolute;z-index:1;top:0;bottom:0;left:${100 * n / columns.length}%;width:${100 / columns.length}%;background:${look.mint};opacity:0;transition:opacity .3s;`;
             frame.appendChild(shade);
           });
           col.appendChild(heads);
         }
-        col.appendChild(frame); wrap.appendChild(col);
+        col.appendChild(hold); wrap.appendChild(col);
       });
       document.documentElement.appendChild(wrap);
-      // BEFORE is there at once; AFTER opens beside it.
+      // BEFORE is there at once; AFTER opens beside it, and the corners close on it.
       openPlate(wrap.lastElementChild, 420, 300);
+      const cs = frameCorners(result, look.mark, {w: tile.width / z, h: tile.height / z, gap: 10 / z, stroke: 6, keyline: ''});
+      cs.forEach((e) => e.animate([{opacity: 0, transform: `translate(${e.dataset.dx * 26}px,${e.dataset.dy * 26}px)`}, {opacity: 1, transform: 'none'}], {duration: 260, delay: 700, easing: 'cubic-bezier(.2,.9,.25,1)', fill: 'backwards'}));
     },
     compareLight(n) {
       const wrap = document.getElementById('__agnt_stage_compare');
@@ -563,7 +634,7 @@ export function installStage({z, look}) {
     // AFTER (the live page) on the right. The `before` image covers the page;
     // progress p moves the divider from the right edge (p=0, all BEFORE) to
     // the left (p=1, all AFTER). Labels sit at the foot of the picture and ride
-    // beside the divider for the whole wipe; reaching p=1 removes the whole
+    // beside the divider while their side has room; reaching p=1 removes the whole
     // overlay, labels included.
     wipe(before, lb, la, ms, from = 0, to = 1, at = 'bottom') {
       // The wipe covers the app pane only: an open lane (assistant log,
@@ -587,18 +658,18 @@ export function installStage({z, look}) {
           `background:${look.mark};box-shadow:0 0 0 1.5px #fff;color:#fff;`;
         knob.appendChild(icon('info', 34, 4));
         bar.appendChild(knob);
-        const tag = (t, bg, ink) => {
-          const e = document.createElement('div');
-          e.className = 'w-tag';
-          e.textContent = t;
-          e.style.cssText = `position:absolute;${at === 'top' ? 'top' : 'bottom'}:${24 / z}px;left:0;background:${bg};color:${ink};` +
-            `padding:7px 18px 9px;font:700 ${Math.max(22, LEG)}px/1.15 ${UI};white-space:nowrap;box-shadow:0 0 0 1.5px rgba(255,255,255,.85);`;
+        const tag = (t, o) => {
+          const e = tagEl(t, o);
+          e.classList.add('w-tag');
+          e.style.position = 'absolute'; e.style.left = '0'; e.style.transition = 'opacity .14s';
+          e.style[at === 'top' ? 'top' : 'bottom'] = `${24 / z}px`;
           return e;
         };
-        const tb = tag(lb, look.pine, '#fff'), ta = tag(la, T.good.fill, T.good.ink);
+        const tb = tag(lb, {fill: look.pine, ink: '#fff'}), ta = tag(la, {tone: 'good'});
         tb.dataset.side = 'before'; ta.dataset.side = 'after';
         wrap.append(img, bar, tb, ta);
         document.documentElement.appendChild(wrap);
+        hug(tb); hug(ta);
       }
       const img = wrap.querySelector('.w-img'), bar = wrap.querySelector('.w-bar');
       const tags = [...wrap.querySelectorAll('.w-tag')];
@@ -609,15 +680,14 @@ export function installStage({z, look}) {
         const x = W * (1 - p);
         img.style.clipPath = `inset(0 ${W - x}px 0 ${PX}px)`;
         bar.style.left = `${x - 3}px`;
-        // Both labels stay up for the whole wipe, riding beside the divider:
-        // BEFORE just left of it, AFTER just right, each held inside the pane
-        // and never on top of the other (at the ends they stack on one side).
-        const M = 24 / z, G = 18 / z;
+        // Each label rides beside the divider on its own side, and shows only
+        // while that side has room for all of it: the divider never crosses one.
+        const M = 24 / z, G = 34 / z;
         const tb = tags.find((t) => t.dataset.side === 'before'), ta = tags.find((t) => t.dataset.side === 'after');
-        const wb = tb.offsetWidth, wa = ta.offsetWidth;
-        let bL = Math.min(Math.max(x - G - wb, M), W - M - wb), aL = Math.min(Math.max(x + G, M), W - M - wa);
-        if (bL + wb + G > aL) { if (x > W / 2) bL = aL - G - wb; else aL = bL + wb + G; }
+        const bL = x - G - tb.offsetWidth, aL = x + G;
         tb.style.left = `${bL}px`; ta.style.left = `${aL}px`;
+        tb.style.opacity = bL >= M ? '1' : '0';
+        ta.style.opacity = aL + ta.offsetWidth <= W - M ? '1' : '0';
         if (u < 1) requestAnimationFrame(step);
         else if (to >= 1) setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, 260);
       };
@@ -692,14 +762,14 @@ export function installStage({z, look}) {
       const t = document.createElement('div');
       t.id = '__agnt_stage_term';
       t.style.cssText = `position:fixed;${side}:0;bottom:0;width:${lw}px;height:${h / z}px;z-index:2147483646;pointer-events:none;` +
-        `background:${look.deep};overflow:hidden;font:${LEG * 0.94}px/1.4 ${MONO};color:${look.mint};`;
+        `background:${look.deep};overflow:hidden;font:${LANE}px/1.38 ${MONO};color:${look.mint};box-shadow:inset 0 -2px 0 ${look.fern};`;
       const bar = document.createElement('div');
       bar.style.cssText = BAR;
       const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;';
       bar.append(barMark(), tt); t.appendChild(bar);
       const body = document.createElement('div');
       body.id = '__agnt_stage_term_body';
-      body.style.cssText = 'position:absolute;left:0;right:0;bottom:0;top:' + LEG * 1.72 + 'px;' +
+      body.style.cssText = 'position:absolute;left:0;right:0;bottom:0;top:' + LANE * 1.72 + 'px;' +
         'padding:10px 16px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;overflow:hidden;';
       t.appendChild(body);
       document.documentElement.appendChild(t);
@@ -719,16 +789,24 @@ export function installStage({z, look}) {
       body.appendChild(row);
       // Keep the first (prompt) line and the newest `keep - 1`.
       while (body.children.length > (keep || 4)) body.removeChild(body.children[1]);
+      this.termFit();
+    },
+    // The rows a terminal was given all have to be readable: step the type
+    // down to the floor before any row runs under the title bar.
+    termFit() {
+      const body = document.getElementById('__agnt_stage_term_body');
+      const full = () => [...body.children].reduce((n, e) => n + e.offsetHeight + 6, 14) > body.clientHeight;
+      for (let px = parseFloat(body.style.fontSize) || LANE; full() && px > LEG; px -= .5) body.style.fontSize = `${Math.max(LEG, px - .5)}px`;
     },
     termMark(id, text, tone) {
       const row = document.getElementById(id);
       if (!row) return;
-      const {fill: c, ink} = tone === 'good' ? T.good : T.bad;
-      row.style.outline = `3px solid ${c}`; row.style.outlineOffset = '2px';
-      const tag = document.createElement('div');
-      tag.textContent = text;
-      tag.style.cssText = `display:table;margin-top:6px;text-indent:0;background:${c};color:${ink};font:700 ${LEG * 0.86}px ${UI};padding:3px 10px;`;
+      const tn = tone === 'good' ? 'good' : 'bad';
+      row.style.outline = `3px solid ${T[tn].fill}`; row.style.outlineOffset = '2px';
+      const tag = tagEl(text, {tone: tn, px: LANE, rim: 'transparent'});
+      tag.style.marginTop = '8px'; tag.style.textIndent = '0';
       row.appendChild(tag);
+      this.termFit();
     },
     unterm() { document.getElementById('__agnt_stage_term')?.remove(); this.termH = 0; },
     unhud() {

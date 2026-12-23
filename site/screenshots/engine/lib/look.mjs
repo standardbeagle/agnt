@@ -20,7 +20,7 @@ export const LOOK = Object.freeze({
   mono: "'JetBrains Mono','DejaVu Sans Mono',monospace",
   // Each tone: `fill`/`ink` for a solid tag, `lit` for text on pine.
   tones: {
-    bad: {fill: '#cf2a10', ink: '#ffffff', lit: '#ff9c87'},
+    bad: {fill: '#cf2a10', ink: '#ffffff', lit: '#ffb4a3'},
     warn: {fill: '#ffc42e', ink: '#241a00', lit: '#ffcf5c'},
     good: {fill: '#0a7a4a', ink: '#ffffff', lit: '#74e6a6'},
     info: {fill: '#0b3b2e', ink: '#d8f3e3', lit: '#d8f3e3'},
