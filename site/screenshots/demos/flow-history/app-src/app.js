@@ -2,7 +2,7 @@
 // without a build step. This is the "before" the AI is asked to clean up.
 (function () {
   const {createElement: h, useState, useEffect, Fragment} = React;
-  const money = (n) => '$' + n.toFixed(2);
+  const money = (n) => '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
   function getMe() {
     return fetch('/api/me').then((r) => r.json());
@@ -23,10 +23,11 @@
     const [me, setMe] = useState(null);
     useEffect(() => { getMe().then(setMe); }, []);
     return h('aside', {className: 'side'},
-      h('div', {className: 'k'}, 'Signed in'),
-      h('div', {className: 'v'}, me ? me.name : '…'),
-      h('div', {className: 'k'}, 'Team'),
-      h('div', {className: 'v'}, me ? me.team + ', ' + me.role.toLowerCase() : '…'));
+      h('div', {className: 'spine', 'aria-hidden': true}, h('span', null, 'Order book')),
+      h('div', {className: 'plate'},
+        h('div', {className: 'k'}, 'Kept by'),
+        h('div', {className: 'v'}, me ? me.name : '…'),
+        h('div', {className: 'k'}, me ? me.team + ', ' + me.role.toLowerCase() : '…')));
   }
 
   function OrderRow({order, onSelect, selected}) {
@@ -42,14 +43,24 @@
       h('td', {className: 'go'}, h('a', {href: '/order?id=' + order.id}, 'Open')));
   }
 
+  const STATUSES = ['new', 'packed', 'shipped'];
+  function Filters({counts, filter, onFilter}) {
+    const tab = (key, label, n) => h('button', {key, type: 'button', 'aria-pressed': filter === key, onClick: () => onFilter(key)}, label, ' ', h('b', null, n));
+    return h('div', {className: 'filters', role: 'group', 'aria-label': 'Show orders'},
+      tab('', 'All', STATUSES.reduce((n, s) => n + counts[s], 0)),
+      STATUSES.map((s) => tab(s, s[0].toUpperCase() + s.slice(1), counts[s])));
+  }
+
   function OrdersPage() {
     const [orders, setOrders] = useState(null);
+    const [counts, setCounts] = useState(null);
+    const [filter, setFilter] = useState('');
     const [selected, setSelected] = useState(null);
     const [now, setNow] = useState(Date.now());
     const [loadedAt] = useState(Date.now());
     useEffect(() => {
-      fetch('/api/orders').then((r) => r.json()).then((d) => setOrders(d.orders));
-    }, []);
+      fetch('/api/orders' + (filter && '?status=' + filter)).then((r) => r.json()).then((d) => { setOrders(d.orders); setCounts(d.counts); });
+    }, [filter]);
     useEffect(() => {
       const t = setInterval(() => setNow(Date.now()), 30);
       return () => clearInterval(t);
@@ -57,7 +68,8 @@
     return h(Fragment, null,
       h('div', {className: 'bar'},
         h('h1', null, 'Orders'),
-        h('span', {className: 'ago'}, 'updated ' + ((now - loadedAt) / 1000).toFixed(1) + ' s ago')),
+        h('span', {className: 'ago'}, 'updated ' + ((now - loadedAt) / 1000).toFixed(1) + ' s ago'),
+        counts && h(Filters, {counts, filter, onFilter: setFilter})),
       h('table', {className: 'orders'},
         h('thead', null, h('tr', null, h('th', null, 'Order'), h('th', null, 'Customer'), h('th', {className: 'num'}, 'Total'), h('th', null, 'Status'), h('th', null, ''))),
         h('tbody', null, (orders || []).map((o) =>

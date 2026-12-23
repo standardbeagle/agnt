@@ -24,7 +24,10 @@ export function route(method, url) {
   if (method !== 'GET') return null;
   if (p === '/api/me') return [200, ME, 40];
   if (p === '/api/orders') {
-    return [200, {orders: ORDERS.map((o) => ({id: o.id, customer: o.customer, total: o.total}))}, 80];
+    const status = u.searchParams.get('status');
+    const counts = {new: 0, packed: 0, shipped: 0};
+    for (const o of ORDERS) counts[o.status]++;
+    return [200, {counts, orders: ORDERS.map((o) => ({id: o.id, customer: o.customer, total: o.total})).filter((o) => !status || ORDERS.find((x) => x.id === o.id).status === status)}, 80];
   }
   let m = p.match(/^\/api\/orders\/(\d+)\/status$/);
   if (m) {

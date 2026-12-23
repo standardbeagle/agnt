@@ -1,27 +1,34 @@
-/* Ledgerline makes bound account books: a combed-marble cover on the left, a ruled ledger page on the right. */
+/* Ledgerline makes bound account books: the cloth spine on the left, a ruled ledger page on the right. */
 @font-face { font-family: "Archivo"; src: url(/archivo.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: block; }
-:root { --ink: #0d3b46; --rule: #b5cfdc; --red: #e2432a; --ochre: #f4b41a; --marble: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 120'><path fill='%230d3b46' d='M0 -180c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M0 -158c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M0 -142c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M0 -130c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M0 -106c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M0 -76c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M0 -60c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M0 -38c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M0 -22c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M0 -10c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M0 14c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M0 44c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M0 60c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M0 82c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M0 98c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M0 110c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M0 134c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M0 164c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M0 180c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M0 202c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M0 218c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M0 230c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M0 254c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M0 284c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 -146c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M40 -124c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M40 -108c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M40 -96c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 -72c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M40 -42c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 -26c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M40 -4c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M40 12c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M40 24c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 48c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M40 78c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 94c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M40 116c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M40 132c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M40 144c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 168c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M40 198c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 214c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f4b41a' d='M40 236c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23f6f1e4' d='M40 252c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%23e2432a' d='M40 264c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%230d3b46' d='M40 288c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/><path fill='%237fb6b2' d='M40 318c9 6 16 18 20 50 4-32 11-44 20-50v200h-40Z'/></svg>"); }
+:root { --ink: #0d3b46; --rule: #b5cfdc; --red: #e2432a; --ochre: #f4b41a; }
 * { box-sizing: border-box; }
 body { margin: 0; font: 17px/1.35 "Archivo", sans-serif; color: var(--ink); background: #fff; }
 :focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 .shell { display: grid; grid-template-rows: 64px 1fr; min-height: 100vh; }
 .top { display: flex; align-items: center; gap: 32px; padding: 0 40px 0 24px; background: var(--ink); color: #fff; }
-.brand { width: 236px; font-weight: 800; font-size: 27px; font-stretch: 118%; letter-spacing: -.03em; }
+.brand { width: 168px; font-weight: 800; font-size: 27px; font-stretch: 118%; letter-spacing: -.03em; }
 nav { display: flex; align-self: stretch; }
 nav a { display: grid; place-items: center; padding: 0 20px; color: #fff; text-decoration: none; font-weight: 600; }
 nav a:hover { background: #17505d; }
 nav a.on { background: #fff; color: var(--ink); }
 .who { margin-left: auto; font-weight: 600; }
 .body { display: flex; }
-.side { width: 260px; flex: none; padding: 44px 26px 0; background: var(--marble) 0 0 / 80px 120px; border-right: 14px solid var(--red); }
-.side .k, .side .v { background: #fff; padding: 0 16px; }
-.side .k { padding-top: 12px; font-size: 15px; }
-.side .v { font-weight: 700; font-size: 18px; line-height: 1.25; padding-bottom: 12px; }
-.side .v { margin-top: -1px; }
-.side .v + .k { margin-top: -1px; border-top: 2px solid var(--rule); }
-main { flex: 1; min-width: 0; padding: 26px 40px 0 36px; }
+.side { width: 176px; flex: none; display: flex; flex-direction: column; background: var(--ink); border-right: 1px solid var(--ink); box-shadow: 3px 0 #fff, 4px 0 var(--rule), 7px 0 #fff, 8px 0 var(--rule), 11px 0 #fff, 12px 0 var(--rule); }
+/* The spine: a red title label between raised, gilt-ruled bands. */
+.spine { flex: 1; max-height: 400px; display: grid; place-items: center; margin: 24px 0; background: linear-gradient(var(--ochre) 0 0) 0 22px / 100% 2px no-repeat, linear-gradient(var(--ochre) 0 0) 0 calc(100% - 22px) / 100% 2px no-repeat, #b52a16; border-block: 14px solid #1d5663; }
+.spine span { writing-mode: vertical-rl; rotate: 180deg; font-size: 52px; line-height: 1; font-weight: 800; font-stretch: 112%; letter-spacing: -.03em; color: #ffd878; }
+.plate { padding: 0 16px 28px 24px; color: #fff; }
+.k { font-size: 15px; line-height: 1.3; color: #cfe3e6; }
+.v { font-weight: 700; font-size: 20px; line-height: 1.4; }
+main { flex: 1; min-width: 0; padding: 26px 40px 0 48px; }
 .bar { display: flex; align-items: baseline; gap: 20px; margin-bottom: 8px; }
 h1 { margin: 0; font-size: 58px; line-height: 1; font-weight: 800; font-stretch: 112%; letter-spacing: -.045em; }
+/* The page's index tabs. */
+.filters { display: flex; gap: 6px; margin-left: auto; }
+.filters button { padding: 7px 14px; font: inherit; font-weight: 600; color: var(--ink); background: none; border: 1.5px solid var(--rule); border-bottom: 3px solid var(--rule); cursor: pointer; }
+.filters button:hover { border-color: var(--ink); }
+.filters button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.filters b { margin-left: 6px; font-variant-numeric: tabular-nums; }
 .ago { font-variant-numeric: tabular-nums; }
 table.orders { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 0 14px; height: 50px; border-bottom: 1.5px solid var(--rule); }
@@ -54,10 +61,12 @@ td.item svg { width: 74px; height: 74px; margin-right: 24px; vertical-align: mid
 .i1 { fill: var(--ink); }
 .sum { margin-top: 20px; font-size: 24px; font-weight: 700; }
 @media (max-width: 1000px) {
-  .brand { width: 176px; font-size: 24px; }
-  .side { width: 196px; padding: 36px 14px 0; border-right-width: 10px; }
-  main { padding: 26px 24px 0; }
-  .bar { flex-wrap: wrap; }
+  .side { width: 148px; }
+  .plate { padding-inline: 16px 8px; }
+  main { padding: 20px 24px 0 34px; }
+  th { height: 36px; }
+  .filters { margin: 0; }
+  .bar { flex-wrap: wrap; row-gap: 8px; }
   th, td { padding: 0 10px; }
   td { font-size: 17px; }
   td.num { font-size: 18px; }
