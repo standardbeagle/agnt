@@ -262,7 +262,7 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
 });
 
 test("a lane centres agnt's failure bar on the app", {skip}, async () => {
-  const {ctx, pg, d} = await topPage(await serve('<body style="margin:0"><iframe name="__devtool_content_frame" style="border:0;width:100%;height:100vh"></iframe><div id="__devtool-chaos-hud" data-slot="bottom-center" style="position:fixed;left:50%;translate:-50% 0;bottom:10px;width:200px;height:30px"></div></body>'), '__devtool_content_frame');
+  const {ctx, pg, d} = await topPage(await serve('<body style="margin:0"><iframe name="__devtool_content_frame" style="border:0;width:100%;height:100vh"></iframe><div id="__devtool-chaos-hud" data-slot="bottom-center" style="position:fixed;left:50%;translate:-50% 0;bottom:10px;width:640px;height:30px"></div><div id="__devtool-agentloop" style="position:fixed;right:16px;bottom:16px;width:380px;height:200px"></div></body>'), '__devtool_content_frame');
   const off = (pane) => pg.evaluate((left) => {
     const b = document.getElementById('__devtool-chaos-hud').getBoundingClientRect();
     return Math.abs((b.left + b.right) / 2 - (left + innerWidth) / 2) < 2;
@@ -272,6 +272,15 @@ test("a lane centres agnt's failure bar on the app", {skip}, async () => {
   const lane = await pg.evaluate(() => document.querySelector('iframe').getBoundingClientRect().left);
   assert.ok(lane > 100, 'premise: the lane is open');
   assert.equal(await off(lane), true);
+  await pg.evaluate(() => { const st = document.getElementById('__devtool-chaos-hud').style; st.left = '20px'; st.translate = ''; });
+  assert.equal(await off(lane), true, 'also where agnt makes room for its cards');
+  const over = await pg.evaluate(() => {
+    const [b, c] = ['__devtool-chaos-hud', '__devtool-agentloop'].map((id) => document.getElementById(id).getBoundingClientRect());
+    return {overlap: b.top < c.bottom, left: b.left};
+  });
+  assert.equal(over.overlap, false, 'the cards sit above the bar');
+  assert.ok(over.left >= lane, 'the bar stays off the lane');
+  await pg.evaluate(() => { const st = document.getElementById('__devtool-chaos-hud').style; st.left = '50%'; st.translate = '-50% 0'; });
   await d.lane(0, {ms: 0});
   assert.equal(await off(0), true, 'back when the lane closes');
   await ctx.close();

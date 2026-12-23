@@ -129,7 +129,7 @@ export default async function run(d) {
     await d.frame(['#drawer', '#map'], {pad: 28, ms: 700});
     await d.label('#drawer', 'trapped by main { transform }', {tone: 'bad'});
     await d.sleep(1700);
-    await d.label('#map', `${eaten.n} clicks eaten by ${eaten.cause}`, {tone: 'bad'});
+    await d.label('#map', `${eaten.n} clicks eaten by ${eaten.cause}`, {tone: 'bad', only: true});
     await d.sleep(1900);
     // The film's zoom makes the content column ~620px: the tiles and charts
     // are wider and spill under the event feed. agnt's content-spill check
@@ -278,6 +278,13 @@ export default async function run(d) {
 
     const vo12 = d.say('n12', {wait: false});
     const amazing = path.join(WORK, 'amazing');
+    // The rebuilt page fills the lane's narrow pane; agnt's button would sit on
+    // its headings for the rest of the film, which is about the page.
+    await d.page.evaluate(() => {
+      const st = document.createElement('style');
+      st.textContent = '#__devtool-indicator{visibility:hidden}';
+      window.__devtoolGetMountRoot().appendChild(st);
+    });
     for (const f of ['styles.css', 'app.js', 'index.html']) fs.copyFileSync(path.join(amazing, f), path.join(WORK, f));
     await show({t: 'note', s: ''}, call(`Write styles.css · ${lines(path.join(WORK, 'styles.css'))} lines`), {t: 'ok', s: '+ dark tokens, glow, type scale'},
       call(`Write app.js · ${lines(path.join(WORK, 'app.js'))} lines`), {t: 'ok', s: '+ streaming canvas, power-flow map'},

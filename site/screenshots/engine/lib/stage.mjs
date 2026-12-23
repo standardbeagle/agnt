@@ -874,13 +874,17 @@ export function installStage({z, look}) {
         ind.position = {x, y: ind.position.y};
         ind.bug.style.left = x + 'px';
       };
-      // agnt's failure bar centres on the whole window, which the lane has
-      // narrowed: centre it on the app instead, so no lane or tag covers it.
-      const centreBar = (shift) => {
+      // agnt's failure bar centres on the whole window, or in the space left of
+      // its error cards; a lane leaves neither wide enough. Give it a row of its
+      // own, centred on the app, with the cards lifted above it.
+      const centreBar = (shift, room) => {
         const root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
         let css = root.querySelector('#__agnt_stage_barcss');
         if (!css) { css = document.createElement('style'); css.id = '__agnt_stage_barcss'; root.appendChild(css); }
-        css.textContent = shift ? `#__devtool-chaos-hud[data-slot*="center"]{margin-left:${shift}px}` : '';
+        const bar = '#__devtool-chaos-hud', low = `${bar}[data-slot="bottom-center"]`, cards = '#__devtool-agentloop';
+        css.textContent = !shift ? '' :
+          `${bar}[data-slot*="center"]{left:calc(50% + ${shift}px)!important;translate:-50% 0!important;max-width:calc(100% - ${room + 16}px)!important}` +
+          `${low} ~ ${cards},${cards}:has(~ ${low}){margin-bottom:52px}`;
       };
       if (!w) {
         centreBar(0);
@@ -897,7 +901,7 @@ export function installStage({z, look}) {
       f.style.position = 'fixed'; f.style.top = '0px'; f.style.transformOrigin = '0 0';
       if (!f.style.left) { f.style.left = '0px'; f.style.width = '100%'; f.style.height = '100%'; f.getBoundingClientRect(); }
       const lw = w / z;
-      centreBar(side === 'left' ? lw / 2 : -lw / 2);
+      centreBar(side === 'left' ? lw / 2 : -lw / 2, lw);
       if (fit === 'scale') {
         const k = (innerWidth - w) / innerWidth;
         f.style.width = '100%'; f.style.height = `${100 / k}%`;
