@@ -96,7 +96,7 @@ async function film(d) {
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await show({t: 'user', s: 'customers say the shop is slow'});
   await d.sleep(3600);
-  await show(call('proxy exec  auditPerformance()'));
+  await show(call('audit the speed'));
   await d.sleep(700);
   await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100`});
   await vo2;
@@ -146,7 +146,7 @@ async function film(d) {
   await show(call('Edit hollin/index.html'), {t: 'ok', s: '+ <script defer src=…>  ×3'}, {t: 'err', s: '- hero.png'}, {t: 'ok', s: '+ hero-960.webp'},
     {t: 'err', s: '- trail.png · city.png · cargo.png'}, {t: 'ok', s: '+ 400 px .webp, loading="lazy"  ×3'});
   await vo6;
-  await show(gap, call('reload · auditPerformance()'));
+  await show(gap, call('audit the speed again'));
   await reload(d);
   const a1 = await audit(d);
   console.log('  after:', JSON.stringify(a1));

@@ -94,13 +94,13 @@ export default guarded(async (d) => {
   const v7 = d.say('c7', {wait: false});
   await d.badge('agnt', HOUSE, {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.sleep(1800);
-  await d.hud([call('diagnoseLayoutIssues()')], {title: 'Claude · via agnt', pos: 'lane', maxLines: 18});
+  await d.hud([call('diagnose the layout')], {title: 'Claude · via agnt', pos: 'lane', maxLines: 18});
   const L0 = await diagnose(d);
   const G = groups(L0.findings);
   const trap = G.find((g) => g.check === 'containing-block-trap');
   if (!trap || trap.el !== '#drawer' || trap.prop !== 'transform') throw new Error('the voice says a transform traps the panel: ' + JSON.stringify(G));
   const agnt = laneLog(d);
-  await agnt.show(call('diagnoseLayoutIssues()'), {t: 'err', s: `${L0.count} problems, each with its cause`});
+  await agnt.show(call('diagnose the layout'), {t: 'err', s: `${L0.count} problems, each with its cause`});
   await showGroups(d, agnt.show, G.slice(0, 4), 300);
   await d.score('Layout problems  {n}', L0.count, {tone: 'bad'});
   await d.label('.drawer-head', 'trapped here · by a transform on <main>', {tone: 'bad', side: 'bottom'});
@@ -112,7 +112,7 @@ export default guarded(async (d) => {
   await reload(d, appReady);
   const L1 = await diagnose(d);
   if (L1.count !== 0) throw new Error('the voice says zero: ' + JSON.stringify(L1.findings.slice(0, 3)));
-  await agnt.fresh(call('Edit index.html, styles.css'), call('diagnoseLayoutIssues()'), {t: 'ok', s: `${L0.count} → 0 problems`});
+  await agnt.fresh(call('Edit index.html, styles.css'), call('check the layout again'), {t: 'ok', s: `${L0.count} → 0 problems`});
   await d.score('Layout problems  {n}', 0, {tone: 'good'});
   await d.click('#open-incidents', {ms: 420, after: 600});
   const r1 = await drawerRect(d);

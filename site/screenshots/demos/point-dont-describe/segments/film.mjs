@@ -57,7 +57,7 @@ export default guarded(async (d) => {
   const L0 = await diagnose(d);
   const spills = L0.findings.filter((f) => f.check === 'content-spill');
   if (!spills.length) throw new Error('the voice says agnt names the tiles as too wide: ' + JSON.stringify(L0));
-  await fresh(call('diagnoseLayoutIssues()'), {t: 'err', s: `content-spill: ${spills[0].el}`}, {t: 'note', s: '  columns never shrink below 190px'});
+  await fresh(call('diagnose the layout'), {t: 'err', s: `content-spill: ${spills[0].el}`}, {t: 'note', s: '  columns never shrink below 190px'});
   await d.sleep(1500);
   applyEdits(WORK, SPILL_FIX);
   await show(call('Edit styles.css'), {t: 'add', s: '.tiles { repeat(4, minmax(0, 1fr)) }'});

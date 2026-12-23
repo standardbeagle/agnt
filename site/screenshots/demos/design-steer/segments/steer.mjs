@@ -136,7 +136,7 @@ async function film(d) {
   const vo2 = d.say('n2', {wait: false});
   const k = c1.constraints || {};
   await show({t: 'user', s: c1.message},
-    call('proxylog  design_chat'),
+    call('read your message'),
     {t: 'out', s: `preserve  ${(k.preserve || []).slice(0, 3).join(', ')}`},
     {t: 'out', s: `vary      ${(k.vary || []).slice(0, 2).join(', ')}`});
   await d.frame([SEC, DOCK], {pad: 30, max: 1.6, ms: 700});
@@ -203,12 +203,12 @@ async function film(d) {
   const src = fs.readFileSync(file, 'utf8');
   if (!ORIGINAL.test(src)) throw new Error('index.html: features section not found');
   fs.writeFileSync(file, src.replace(ORIGINAL, () => html));
-  await show({t: 'note', s: ''}, call('proxylog  design_chat · intent ship'),
+  await show({t: 'note', s: ''}, call('read your choice'),
     call('Edit lumen/index.html'),
     {t: 'err', s: '- <h2 class="features-title">Built to…'},
     {t: 'ok', s: '+ <section … grid-template-columns:…1.15fr…'},
     {t: 'ok', s: '+   <div …color:var(--brass)">01</div>'},
-    call('proxy exec  location.reload()'));
+    call('reload the page'));
   await vo6;
   await reload(d, appReady);
   await settle(d, 700);

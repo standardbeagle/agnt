@@ -152,7 +152,7 @@ export default async function run(d) {
     await reload(d, appReady);
     const L1 = await diagnose(d);
     if (L1.count !== 0) throw new Error(`narration says zero issues; diagnoseLayoutIssues found ${L1.count}: ` + JSON.stringify(L1.findings.slice(0, 3)));
-    await show(call('reload · diagnoseLayoutIssues()'), {t: 'ok', s: `${L0.count} → 0 findings`});
+    await show(call('check the layout again'), {t: 'ok', s: `${L0.count} → 0 findings`});
     await d.score('Layout issues  {n}', 0, {tone: 'good'});
     await d.click('#open-incidents', {ms: 450, after: 600});
     const open = await cf.evaluate(() => { const r = document.querySelector('#drawer').getBoundingClientRect(); return r.top >= 0 && r.right <= innerWidth + 1 && r.width > 100; });
@@ -164,7 +164,7 @@ export default async function run(d) {
 
     // ── BEAT 2: chaos, swallowed error, verified ──
     const vo5 = d.say('n5', {wait: false});
-    await fresh(call('proxy chaos  add_rule'), {t: 'out', s: 'http_error 500'},
+    await fresh(call('break the telemetry on purpose'), {t: 'out', s: 'every call fails: 500'},
       {t: 'out', s: 'on /api/telemetry'});
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
@@ -185,7 +185,7 @@ export default async function run(d) {
     }, 6000, 500);
     if (!got.length) throw new Error('no chaos_swallowed_error in the inbox');
     await d.clearLabels();
-    await show(call('get_incidents'), {t: 'err', s: 'chaos_swallowed_error'},
+    await show(call('read agnt’s alerts'), {t: 'err', s: 'the page hid the error'},
       {t: 'note', s: '  ' + got[0].summary.split('\n')[0].replace(/^chaos injected /, 'injected ').slice(0, 96)});
     await d.score('Swallowed errors  {n}', got.length, {tone: 'bad'});
     await vo6;
@@ -212,7 +212,7 @@ export default async function run(d) {
     const vo7b = d.say('n7b', {wait: false});
     const again = (await incidentsRead(sess.code)).filter((x) => x.source === 'chaos_swallowed_error').length;
     if (again) throw new Error(`narration says the page stopped swallowing; ${again} new swallowed error(s)`);
-    await show(call('get_incidents'), {t: 'ok', s: 'no new swallowed errors'});
+    await show(call('read agnt’s alerts'), {t: 'ok', s: 'no new swallowed errors'});
     await d.score('Swallowed errors  {n}', 0, {tone: 'good'});
     await vo7b;
     await chaos('CLEAR');
@@ -235,7 +235,7 @@ export default async function run(d) {
     await d.click('button:has-text("Send to AI")', {frame: 'chrome', ms: 600, after: 300});
     await d.hideCursor();
     await d.lane(LANE, {ms: 700, reflow: false, side: 'right'});
-    await fresh(call('proxylog {types:["responsive_request"]}'));
+    await fresh(call('read your request'));
     const req = await waitFor(async () => (await proxylog(d, {types: ['responsive_request'], limit: 1}))[0], 6000, 300);
     if (!req) throw new Error('responsive_request never reached the proxy log');
     const rq = req.responsive_request || {};
@@ -268,7 +268,7 @@ export default async function run(d) {
     await d.sleep(500);
     const vo11 = d.say('n11', {wait: false});
     await d.lane(LANE, {ms: 700});
-    await fresh(call('proxy exec  auditDesign()'));
+    await fresh(call('audit the design'));
     const A0 = await designAudit(d);
     if (A0.grade !== 'C') throw new Error(`narration says the design audit grades the look a C; got ${A0.grade} ${A0.score}`);
     await show({t: 'err', s: `grade ${A0.grade} · ${A0.score}/100 · ${A0.n} findings`},
@@ -288,7 +288,7 @@ export default async function run(d) {
     if (!(A1.score >= A0.score + 15) || A1.grade !== 'A') throw new Error(`narration says the grade climbs to an A; audit ${A0.grade} ${A0.score} → ${A1.grade} ${A1.score} · ${A1.n} findings left: ${JSON.stringify(A1.detail || A1.types)}`);
     const L2 = await diagnose(d);
     if (L2.count !== 0) throw new Error(`the amazing page has ${L2.count} layout findings`);
-    await show(call('reload · auditDesign()'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A0.score} → ${A1.score}/100`},
+    await show(call('audit the design again'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A0.score} → ${A1.score}/100`},
       {t: 'ok', s: 'layout issues still 0'});
     await d.score('Design  {n}/100', A1.score, {tone: 'good'});
     await vo12;

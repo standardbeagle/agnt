@@ -84,7 +84,7 @@ async function film(d) {
   must(taps.length === 2 && taps.every((x) => x.details.width === '26px'), 'narration says these buttons are too small', taps);
   d.beat('risk');
   const vo3 = d.say('n3', {wait: false});
-  await show(call('checkResponsiveRisk()'));
+  await show(call('look for what will break'));
   await d.sleep(1500);
   await show({t: 'err', s: `#times  min-width ${min.details.minWidth}`}, {t: 'out', s: `  too wide at ${min.details.breakpointsAffected.join(', ')}`});
   await d.label('#times', `can't go under ${min.details.minWidth}`, {tone: 'warn'});
@@ -95,7 +95,7 @@ async function film(d) {
 
   // ── Proven, at three widths.
   await d.clearLabels();
-  await show(gap, call('responsive_audit'));
+  await show(gap, call('audit every width'));
   const a0 = await widths(d);
   const phone0 = a0.find((v) => v.width === PHONE);
   const off = phone0.issues.filter((i) => i.severity === 'critical' && /horizontal scroll/.test(i.message));
@@ -127,7 +127,7 @@ async function film(d) {
   await vo5;
   d.beat('clipped');
   const vo5b = d.say('n5b', {wait: false});
-  await show(gap, call('checkTextFragility()'), ...cut.flatMap((x) => [{t: 'err', s: x.text}, {t: 'out', s: `  ${x.details.hiddenContent} hidden`}]));
+  await show(gap, call('check for cut-off text'), ...cut.flatMap((x) => [{t: 'err', s: x.text}, {t: 'out', s: `  ${x.details.hiddenContent} hidden`}]));
   await d.label('.what', `${cut.find((x) => x !== book).details.hiddenContent} hidden`, {tone: 'bad'});
   await d.label('#book', `${book.details.hiddenContent} hidden`, {tone: 'bad'});
   await vo5b;
@@ -171,7 +171,7 @@ async function film(d) {
   must(left.right <= PHONE && left.sw <= PHONE, 'the prices are on the phone screen', left);
   d.beat('after');
   const vo7 = d.say('n7', {wait: false});
-  await show(gap, call('responsive_audit · text check'), {t: 'ok', s: `Deutsch  ${de.map((v) => v.width).join(' · ')}  clean`}, {t: 'ok', s: `English  ${en.map((v) => v.width).join(' · ')}  clean`});
+  await show(gap, call('audit every width · text'), {t: 'ok', s: `Deutsch  ${de.map((v) => v.width).join(' · ')}  clean`}, {t: 'ok', s: `English  ${en.map((v) => v.width).join(' · ')}  clean`});
   await label(d, '#times', 'prices back on screen', {tone: 'good'});
   await d.sleep(2600);
   await d.clearLabels();

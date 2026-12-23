@@ -74,7 +74,7 @@ async function film(d) {
   await d.sleep(4200);
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
-  await show(call('proxy exec  auditAnimations()'));
+  await show(call('audit the animations'));
   await d.sleep(700);
   must(a0.grade === 'F' && a0.running === 2, 'narration says F and two animations', a0);
   await show({t: 'err', s: `grade ${a0.grade} · ${a0.score}/100 · ${a0.issues} issues`});
@@ -130,7 +130,7 @@ async function film(d) {
   must(a1.grade === 'A' && a1.running === 0 && a1.issues === 0, 'narration says A', a1);
   d.beat('after');
   const vo6 = d.say('n6', {wait: false});
-  await show(gap, call('reload · auditAnimations()'), {t: 'ok', s: `grade ${a0.grade} ${a0.score} → ${a1.grade} ${a1.score}`}, {t: 'ok', s: `animations running ${a0.running} → ${a1.running}`});
+  await show(gap, call('audit the animations again'), {t: 'ok', s: `grade ${a0.grade} ${a0.score} → ${a1.grade} ${a1.score}`}, {t: 'ok', s: `animations running ${a0.running} → ${a1.running}`});
   await d.sleep(700);
   const l1 = await layouts(d);
   console.log('  layouts/s, paused, after:', l1);

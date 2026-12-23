@@ -107,7 +107,7 @@ async function take(d) {
   await d.hideCursor();
   await d.lane(620, {ms: 700, reflow: false, side: 'right'});
   const vo6 = d.say('n6', {wait: false});
-  await show({t: 'user', s: 'make the lobby work on a phone'}, call('proxylog responsive_request'));
+  await show({t: 'user', s: 'make the lobby work on a phone'}, call('read your request'));
   const [e] = await proxylog(d, {types: ['responsive_request'], limit: 1});
   const rq = e && e.responsive_request;
   if (!rq || rq.width !== 375 || rq.overflow !== st.overflow) throw new Error('responsive_request did not carry the sent width: ' + JSON.stringify(rq && {w: rq.width, o: rq.overflow}));

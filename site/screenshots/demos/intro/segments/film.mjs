@@ -49,7 +49,7 @@ export default guarded(async (d) => {
 
     // ── Layout: every problem, with its cause ──
     const v3 = d.say('i3', {wait: false});
-    await show({t: 'note', s: ''}, call('diagnoseLayoutIssues()'));
+    await show({t: 'note', s: ''}, call('diagnose the layout'));
     const L0 = await diagnose(d);
     const G = groups(L0.findings);
     if (!G.some((g) => g.check === 'containing-block-trap')) throw new Error('the voice says agnt names why the panel is misplaced: ' + JSON.stringify(G));
@@ -101,7 +101,7 @@ export default guarded(async (d) => {
     await chaos('ADD-RULE', {chaos_rule: {id: 'fail-telemetry', type: 'http_error', enabled: true, url_pattern: '/api/telemetry',
       error_codes: [500], error_message: 'chaos: injected failure', probability: 1.0}});
     await chaos('ENABLE');
-    await fresh(call('chaos: fail /api/telemetry'), {t: 'err', s: '500 on every call'});
+    await fresh(call('break the telemetry on purpose'), {t: 'err', s: '500 on every call'});
     await d.sleep(900);
     if (!/LIVE/.test(await cf.textContent('#live'))) throw new Error('the voice says the page still says live');
     await d.label('#live', 'still says LIVE', {tone: 'bad'});
@@ -155,7 +155,7 @@ export default guarded(async (d) => {
     const v12 = d.say('i12', {wait: false});
     const A0 = await designAudit(d);
     if (A0.grade !== 'C') throw new Error(`the voice says a C; the audit says ${A0.grade} ${A0.score}`);
-    await show(call('auditDesign()'), {t: 'err', s: `grade ${A0.grade} · ${A0.score}/100`});
+    await show(call('audit the design'), {t: 'err', s: `grade ${A0.grade} · ${A0.score}/100`});
     await d.score('Design  {n}/100', A0.score, {tone: 'bad'});
     await v12;
     const v13 = d.say('i13', {wait: false});
@@ -163,9 +163,10 @@ export default guarded(async (d) => {
     addOnCall(WORK, {fixed: true});
     await reload(d, appReady);
     await d.sleep(800);
+    await clearCards(d); // a poll cut off by the reload logs a failed fetch
     const A1 = await designAudit(d);
     if (A1.grade !== 'A') throw new Error(`the voice says an A; the audit says ${A1.grade} ${A1.score}`);
-    await show(call('rebuild · auditDesign()'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A1.score}/100`});
+    await show(call('rebuild it, audit again'), {t: 'ok', s: `grade ${A0.grade} → ${A1.grade} · ${A1.score}/100`});
     await d.score('Design  {n}/100', A1.score, {tone: 'good'});
     await v13;
 

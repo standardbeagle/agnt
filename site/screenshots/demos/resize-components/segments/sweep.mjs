@@ -147,7 +147,7 @@ async function take(d) {
   await d.sleep(500);
   await d.hideCursor();
   await d.lane(620, {ms: 700, reflow: false, side: 'right'});
-  await show({t: 'user', s: 'the lobby breaks on phones'}, call('proxylog responsive_request'));
+  await show({t: 'user', s: 'the lobby breaks on phones'}, call('read your request'));
   const [e] = await proxylog(d, {types: ['responsive_request'], limit: 1});
   const rq = e && e.responsive_request;
   if (!rq || rq.width !== 375 || !(rq.causes || []).length) throw new Error('responsive_request missing: ' + JSON.stringify(rq && {w: rq.width}));

@@ -76,7 +76,7 @@ async function film(d) {
   await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await show({t: 'user', s: 'clicking Phone goes wrong'});
   await d.sleep(3400);
-  await show(call('proxy exec  auditDOMComplexity()'));
+  await show(call('audit the page structure'));
   await d.sleep(600);
   must(d0.grade === 'F', 'narration says F', d0);
   await show({t: 'err', s: `grade ${d0.grade} · ${d0.score}/100 · ${d0.issues} issues`});
@@ -107,7 +107,7 @@ async function film(d) {
   await d.unpill();
   const vo5 = d.say('n5', {wait: false});
   log.length = 0;
-  await show(call('proxy exec  auditCSS()'), {t: 'err', s: `grade ${c0.grade} · ${c0.score}/100`});
+  await show(call('audit the CSS'), {t: 'err', s: `grade ${c0.grade} · ${c0.score}/100`});
   await d.sleep(1300);
   await show({t: 'err', s: `${c0.inline} inline styles`}, {t: 'out', s: `  ${c0.patterns} repeated, should be classes`});
   await d.label('#patients', `${c0.inline} inline styles on this page`, {tone: 'bad'});
