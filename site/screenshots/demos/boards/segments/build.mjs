@@ -322,7 +322,7 @@ export default async function run(d) {
     `.reviews { padding: 72px 56px 24px; border-top: 1px solid var(--line); }\n.reviews h2 { margin-bottom: 32px; }\n` +
     `.review-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }\n` +
     `.review { margin: 0; padding: 28px; background: var(--ink-1); border: 1px solid var(--line); border-radius: var(--r); }\n` +
-    `.review blockquote { margin: 0 0 16px; font: 500 var(--t-20)/1.4 var(--serif); color: var(--bone); }\n` +
+    `.review blockquote { margin: 0 0 16px; font: 500 var(--t-20)/1.4 var(--display); color: var(--bone); }\n` +
     `.review figcaption { color: var(--brass); font-size: var(--t-14); letter-spacing: .04em; }\n` +
     `.mega-compare { padding: 10px 20px; font-size: var(--t-14); }\n` +
     `@media (max-width: 1000px) { .review-cards { grid-template-columns: minmax(0, 1fr); } .reviews { padding: 56px 24px 16px; } }\n`);
