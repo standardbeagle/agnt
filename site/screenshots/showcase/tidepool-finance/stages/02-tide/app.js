@@ -117,9 +117,10 @@ function drawCashflow(host, months) {
   const x = (i) => padL + i * ((W - padL - 10) / (months.length - 1));
   const y = (v) => padT + (1 - v / max) * (H - padT - padB);
   const inc = months.map((m, i) => [x(i), y(m.income)]), out = months.map((m, i) => [x(i), y(m.spending)]);
-  const grid = [0, 0.25, 0.5, 0.75, 1].map((k) => `<line class="cf-grid" x1="${padL}" x2="${W - 10}" y1="${y(max * k)}" y2="${y(max * k)}"/>` +
+  const grid = Array.from({length: max / 2000 + 1}, (_, i) => (i * 2000) / max).map((k) => `<line class="cf-grid" x1="${padL}" x2="${W - 10}" y1="${y(max * k)}" y2="${y(max * k)}"/>` +
     `<text class="cf-axis" x="${padL - 12}" y="${y(max * k) + 4}" text-anchor="end">$${(max * k / 1000).toFixed(0)}k</text>`).join('');
-  const labels = months.map((m, i) => `<text class="cf-axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">${m.month}</text>`).join('');
+  const every = W < 420 ? 2 : 1; // a phone has room for every other month
+  const labels = months.map((m, i) => i % every ? '' : `<text class="cf-axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">${m.month}</text>`).join('');
   const base = y(0);
   host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Income and spending, last 12 months">
     <defs>
@@ -219,12 +220,21 @@ async function loadSpending() {
 }
 
 // ---------------------------------------------------------------- activity
+const ICON = {
+  Food: '<path d="M4 10h16l-1.6 9.2H5.6zM8 10l3-6M16 10l-3-6M9.5 13.5v2.5M14.5 13.5v2.5"/>',
+  Income: '<path d="M12 3v10M8 9.5l4 4 4-4M3 17c3-2.6 6-2.6 9 0s6 2.6 9 0M3 21c3-2.6 6-2.6 9 0s6 2.6 9 0"/>',
+  'Getting around': '<path d="M3 15h18l-2.6 5H5.6zM6 15v-4h11v4M9 11V7h5v4M11.5 7V4"/>',
+  Health: '<path d="M2 20 9 7l4 7 2.5-4L22 20zM9 7V3l4 1.6L9 6"/>',
+  Giving: '<path d="M12 20C4 14 3 10.5 4.6 7.8 6.5 5 10.5 5.5 12 9c1.5-3.5 5.5-4 7.4-1.2C21 10.5 20 14 12 20z"/>',
+  Fun: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M12 6.2a5.8 5.8 0 0 1 5.8 5.8"/>',
+  Transfer: '<path d="M4 9h15l-4-4M20 15H5l4 4"/>',
+};
 async function loadTransactions() {
   const t = await getJSON('/api/transactions');
-  $('#tx-body').innerHTML = t.slice(0, 7).map((x, i) => {
+  $('#tx-body').innerHTML = t.slice(0, 6).map((x, i) => {
     const col = CAT[x.category] || '#4b6469';
-    return `<li class="rise" style="animation-delay:${0.2 + i * 0.05}s"><span class="tx-mono" style="background:${shade(col, 0.72)}">${esc(x.merchant[0])}</span>
-      <span class="tx-what"><b>${esc(x.merchant)}</b><span>${x.date} · ${esc(x.category)}</span></span>
+    return `<li class="rise" style="animation-delay:${0.2 + i * 0.05}s"><span class="tx-mono" style="background:${shade(col, 0.72)}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[x.category] || ICON.Transfer}</svg></span>
+      <span class="tx-what"><b>${esc(x.merchant)}</b><span>${x.date}, ${esc(x.category.toLowerCase())}</span></span>
       <span class="tx-amt ${x.amount > 0 ? 'in' : ''}">${x.amount > 0 ? '+' : ''}${money(x.amount)}</span></li>`;
   }).join('');
 }
