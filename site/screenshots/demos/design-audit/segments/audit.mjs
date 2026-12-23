@@ -11,6 +11,7 @@ import path from 'node:path';
 import {BEATS} from '../../../showcase/lumen-studio/beats.mjs';
 import {resetWorkCopy, SHOWCASE, WORK} from '../upstream.mjs';
 import {execJSON, reload} from './agnt.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const EDITS = BEATS.find((b) => b.id === '01-audit').edits;
 // The beat's edits in three passes: the markup tells, the design system, the jump.
@@ -108,12 +109,13 @@ async function film(d) {
 
   // ── The tells, pinned to their elements.
   await cf.evaluate(() => window.scrollTo(0, 0));
+  const showButton = await hideButton(d); // it would sit on the words being labelled
   const vo3 = d.say('n3', {wait: false});
   await d.label('h1', 'gradient text', {tone: 'bad'});
   await d.sleep(900);
-  await d.label('.cta-row .btn-primary', 'purple-to-pink gradient', {tone: 'bad'});
+  await d.label('.cta-row .btn-primary', 'purple-to-pink gradient', {tone: 'bad', only: true, side: 'bottom'});
   await d.sleep(900);
-  await d.label('.lede', 'low contrast', {tone: 'warn'});
+  await d.label('.lede', 'low contrast', {tone: 'warn', only: true, side: 'bottom'});
   await d.sleep(800);
   await d.clearLabels();
   await cf.evaluate(() => document.querySelector('#features').scrollIntoView({block: 'center', behavior: 'smooth'}));
@@ -123,6 +125,7 @@ async function film(d) {
 
   // ── Pass 1: the markup tells.
   await d.clearLabels();
+  await showButton();
   const vo4 = d.say('n4', {wait: false});
   apply(PASS.markup);
   await show({t: 'note', s: ''}, call('Edit lumen/index.html'),

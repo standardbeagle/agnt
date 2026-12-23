@@ -81,7 +81,7 @@ export default async function run(d) {
   if (!/Watering today/.test(digest) || !/Alerts/.test(digest)) throw new Error('the sketch lost its labels: ' + digest);
   const watering = await api(d, 'watering'), alerts = await api(d, 'alerts');
   const show = laneLog(d);
-  await d.lane(700, {reflow: false});
+  await d.lane(700, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'read your message'}, {t: 'ok', s: cut(digest, 110)}, {t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: '+ section.watering  section.alerts'});
   const alertRows = (list) => list.map((a) => `<li><b>${a.at}</b> ${esc(a.text)}</li>`).join('');
   const html = path.join(APP, 'index.html'), css = path.join(APP, 'styles.css');
@@ -144,7 +144,7 @@ export default async function run(d) {
   const cols = await execJSON(d, `JSON.stringify({w:innerWidth, cols:getComputedStyle(document.querySelector('.work')).gridTemplateColumns.split(' ').length})`);
   if (cols.w >= 1400 || cols.cols !== 1) throw new Error('the cause is not what the voice says: ' + JSON.stringify(cols));
   const show2 = laneLog(d);
-  await d.lane(700, {reflow: false});
+  await d.lane(700, {ms: 500, fit: 'scale'});
   await show2({t: 'call', s: 'read your message'}, {t: 'ok', s: `the same 2 boxes · note "${NOTE}"`});
   await d.sleep(700);
   await show2({t: 'call', s: 'measure the columns'}, {t: 'out', s: `window ${cols.w}px · ${cols.cols} column`}, {t: 'err', s: '2 columns start at 1400px'});

@@ -227,7 +227,7 @@ async function film(d) {
   const vo8 = sayOver(d, 'n8');
   const log = [];
   const show = async (...ls) => { log.push(...ls); await d.hud(log, {pos: 'lane', maxLines: 15, title: 'Claude · via agnt run'}); };
-  await d.lane(720, {reflow: false});
+  await d.lane(720, {ms: 500, fit: 'scale'});
   const lineOf = (re) => ((note.msg.match(re) || [''])[0]).trim();
   await show({t: 'user', s: note.msg.split('\n')[0]},
     {t: 'out', s: lineOf(/^\s+font-weight:.*$/m)},

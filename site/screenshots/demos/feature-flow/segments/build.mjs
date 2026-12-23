@@ -286,7 +286,7 @@ export default async function run(d) {
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16}); };
   const cut = (s, n = 74) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-  await d.lane(720, {reflow: false});
+  await d.lane(720, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'read your message'}, {t: 'user', s: '3 sketches'});
   await d.sleep(400);
   await show({t: 'out', s: cut(sNew)}, {t: 'out', s: cut(sRoom.replace(/^\d+ shapes?: 1\) /, ''))},
@@ -400,7 +400,7 @@ export default async function run(d) {
     text: 'Built from the sketches: reviews above the features, Compare lamps in the Shop menu, and a checkout behind Pre-order. Here it is, running on the dev server:',
     link: state.share.url, linkText: 'Open the demo · LUM-42'});
   await tracker(d.env, '/api/ticket/status', {status: 'In review'});
-  await d.lane(720, {reflow: false});
+  await d.lane(720, {ms: 500, fit: 'scale'});
   const pub = [];
   const show2 = async (...l) => { pub.push(...l); await d.hud(pub, {pos: 'lane', maxLines: 12}); };
   await show2({t: 'call', s: `tunnel status ${tun.id}`}, {t: 'out', s: `cloudflare · dev server :${tun.local} → ${tun.url.replace('https://', '')}`});

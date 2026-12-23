@@ -206,7 +206,7 @@ export default async function run(d) {
   await d.unhud();
   await d.lane(0, {ms: 500});
   await d.page.waitForFunction(() => document.getElementById('status').textContent === 'Released', undefined, {timeout: 5000});
-  await d.label('#status', 'Released', {tone: 'good'});
+  await d.label('#status', 'shipped', {tone: 'good', side: 'left'});
   const vo19 = say(d, 'n19a', {breathMs: 0});
   await d.sleep(900);
   await vo19;

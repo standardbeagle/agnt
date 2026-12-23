@@ -18,7 +18,7 @@ export default async function run(d) {
   await d.sleep(600);
   await d.label('#title', 'the request · LUM-42', {tone: 'info'});
   await d.sleep(1400);
-  await d.label('.ask', 'reviews · Compare lamps · checkout', {tone: 'good', only: true});
+  await d.label('.ask', 'three things to build', {tone: 'good', only: true, side: 'bottom'});
   await vo1;
   await drift;
   await d.clearLabels();

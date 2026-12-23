@@ -146,8 +146,9 @@ async function take(d) {
   await d.clearLabels();
   await d.unfocus({ms: 450});
   await d.click('#open-incidents', {ms: 400, after: 200});
-  await d.label('#drawer', 'trapped by main { transform }', {tone: 'bad', only: true});
+  await d.label('#drawer', 'trapped · by main { transform }', {tone: 'bad', only: true});
   await d.sleep(1600);
+  await d.clearLabels();
   await closeDrawer();
   await show({t: 'out', s: `${zi.n} z-index rules ignored`});
   await d.label('#t-load .trend', 'z-index: 2 · ignored', {tone: 'bad', only: true});

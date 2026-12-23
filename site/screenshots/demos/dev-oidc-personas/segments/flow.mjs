@@ -146,7 +146,7 @@ export default async function run(d) {
   if (!pm) throw new Error('the panel message never reached the proxy log');
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16, title: 'Claude · via agnt'}); };
-  await d.lane(720, {reflow: false});
+  await d.lane(720, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'read your message'}, {t: 'user', s: fitWords(pm.message, 70)});
   await d.sleep(500);
   fs.writeFileSync(path.join(dir, 'approve.json'), JSON.stringify(APPROVE, null, 2) + '\n');
@@ -208,7 +208,7 @@ export default async function run(d) {
   // 9. Claude runs Ship as Sam, the way its devauth tool does.
   const vo7 = sayOver(d, 'n7');
   log.length = 0;
-  await d.lane(720, {reflow: false});
+  await d.lane(720, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'devauth  handoff ship  page /requests/42'});
   const origin = `http://127.0.0.1:${d.env.PROXY_PORT}`;
   const res = await fetch(origin + '/__agnt/oidc/handoff', {method: 'POST', headers: {Origin: origin, 'content-type': 'application/x-www-form-urlencoded'},

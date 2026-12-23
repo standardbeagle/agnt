@@ -66,7 +66,7 @@ export default async function run(d) {
   await d.click(at(d, pin2.x, pin2.y), {ms: 420, after: 200});
   if (await count(d, 'marker') !== 2) throw new Error('expected two pins: ' + JSON.stringify(await marks(d)));
   await tool(d, 'text');
-  await write(d, pin1.x + 34, h1.y - 36, N_TYPO);
+  await write(d, pin1.x + 34, h1.y + h1.h + 20, N_TYPO); // under the title: the dock covers the space above it
   await write(d, pin2.x + 44, pin2.y - 2, N_PRICE);
   await vo3;
 
@@ -135,7 +135,7 @@ export default async function run(d) {
   for (const [re, what] of need) if (!items.some((s) => re.test(s))) throw new Error('agnt did not describe ' + what + ': ' + sum);
   if (items.length !== 4) throw new Error('expected exactly four marks: ' + sum);
   const show = laneLog(d);
-  await d.lane(760, {reflow: false});
+  await d.lane(760, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'read your message'});
   for (const [re] of need) { await d.sleep(450); await show({t: 'ok', s: cut(items.find((s) => re.test(s)), 150)}); }
   await vo8;
@@ -184,7 +184,7 @@ export default async function run(d) {
   await d.sleep(1700);
   await d.label('.book', `${before.book.w} × ${before.book.h} → ${now.book.w} × ${now.book.h}`, {tone: 'good'});
   await d.sleep(1300);
-  await d.label('.notice', 'moved up', {tone: 'good'});
+  await d.label('.notice', 'moved up', {tone: 'good', side: 'right'});
   await vo10;
   await d.sleep(300);
   await d.clearLabels();

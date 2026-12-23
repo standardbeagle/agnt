@@ -68,7 +68,8 @@ export const PHONE_FIX = `
   .hero { padding: 16px; }
   .hero h1 { font-size: 46px; }
   .board th:nth-child(3), .board td:nth-child(3), .board th:nth-child(4), .board td:nth-child(4) { display: none; }
-  .board th, .board td { padding: 9px 10px; }
+  .board th, .board td { padding: 9px 8px; }
+  .board td:nth-child(2) { white-space: normal; }
 }
 `;
 

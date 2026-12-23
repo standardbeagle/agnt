@@ -230,7 +230,7 @@ export default async function run(d) {
 
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 14}); };
-  await d.lane(700, {reflow: false});
+  await d.lane(700, {ms: 500, fit: 'scale'});
   await show({t: 'call', s: 'read your message'},
     {t: 'user', s: pm.message.split('\n')[0]});
   await d.sleep(500);
