@@ -33,54 +33,87 @@ const INVOICES = [
 
 const usd = (n) => '$' + n.toLocaleString('en-US');
 
+// An amount as a register: a wheel for every digit. Its text is still $1,650.
+const register = (n) => '<span class="reg">' + usd(n).replace(/[$,]/g, '<s>$&</s>').replace(/\d/g, '<i>$&</i>') + '</span>';
+
+// Usage this month, in millions of API calls, against each plan's allowance.
+const USAGE = [
+  {customer: 'Halyard Logistics', used: 6.8, plan: 5},
+  {customer: 'Corvid Analytics', used: 3.9, plan: 5},
+  {customer: 'Lumen Dental', used: 0.7, plan: 1},
+  {customer: 'Fernway Foods', used: 0.3, plan: 1},
+];
+// A dial from 0 to 150% of the plan over 240 degrees; past 100% is red.
+const at = (share, r) => { const a = (share / 1.5 * 240 - 210) * Math.PI / 180; return `${(100 + r * Math.cos(a)).toFixed(1)} ${(100 + r * Math.sin(a)).toFixed(1)}`; };
+const dial = ({customer, used, plan}) => {
+  const ticks = Array.from({length: 16}, (_, i) => `<path stroke="${i > 10 ? '#a80f1b' : '#14181a'}" stroke-width="${i % 5 ? 2.5 : 5}" d="M${at(i / 10, 80)}L${at(i / 10, i % 5 ? 70 : 64)}"/>`).join('');
+  const over = used > plan;
+  return `<div class="dial${over ? ' over' : ''}"><svg viewBox="0 0 200 172" aria-hidden="true"><path d="M31 168A94 94 0 1 1 169 168Z" fill="#fff" stroke="#14181a" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M${at(1, 84)}A84 84 0 0 1 ${at(1.5, 84)}" fill="none" stroke="#a80f1b" stroke-width="7"/>${ticks}
+    <path d="M${at(used / plan, 72)}L${at(used / plan, -20)}" stroke="${over ? '#a80f1b' : '#14181a'}" stroke-width="7" stroke-linecap="round"/><circle cx="100" cy="100" r="11" fill="#14181a"/>
+    <text x="100" y="152" text-anchor="middle" font-size="27" font-weight="700" fill="#14181a">${used}M</text></svg><b>${customer}</b><span>${over ? `${(used - plan).toFixed(1)}M over its plan` : `of ${plan}M calls`}</span></div>`;
+};
+
 const shell = (title, active, body, script = '') => `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${title} · Meterly Billing</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <style>
-  :root { --bg:#eef1f5; --panel:#ffffff; --line:#e1e6ee; --txt:#14202e; --mut:#5d6b7e; --acc:#2456d6; --side:#16202e; }
+  @font-face { font-family:"B612"; font-weight:400; font-display:swap; src:url(/b612-400.woff2) format("woff2"); }
+  @font-face { font-family:"B612"; font-weight:700; font-display:swap; src:url(/b612-700.woff2) format("woff2"); }
+  :root { --metal:#ccd3d4; --ink:#14181a; --mut:#454e51; --red:#a80f1b; --line:#8d989a; }
   * { margin:0; box-sizing:border-box; }
-  body { font:14px/1.5 Inter,'Segoe UI',Roboto,-apple-system,sans-serif; background:var(--bg); color:var(--txt); }
-  header { display:flex; align-items:center; gap:18px; height:54px; padding:0 22px; background:var(--side); color:#e9eef6; }
-  .brand { font-weight:700; font-size:16px; display:flex; align-items:center; gap:9px; } .brand i { width:22px; height:22px; border-radius:6px; background:linear-gradient(135deg,#3d7bff,#22b8a0); display:inline-block; }
-  .brand span { color:#8fb0ff; font-weight:600; }
-  .search { margin-left:auto; background:#222d3d; border:1px solid #2f3b4d; border-radius:8px; padding:6px 12px; color:#9aa8bb; font-size:13px; width:240px; }
-  .avatar { width:30px; height:30px; border-radius:50%; background:#3d7bff; color:#fff; display:grid; place-items:center; font-size:12px; font-weight:700; }
-  .layout { display:grid; grid-template-columns:176px 1fr; min-height:calc(100vh - 54px); }
-  aside { background:var(--panel); border-right:1px solid var(--line); padding:16px 12px; }
-  aside a { display:block; padding:8px 12px; border-radius:8px; color:var(--mut); text-decoration:none; margin-bottom:3px; font-weight:500; }
-  aside a.on { background:#e8eefc; color:var(--acc); font-weight:600; }
-  main { padding:22px 28px; min-width:0; }
-  .crumb { font-size:12.5px; color:var(--mut); margin-bottom:6px; } .crumb a { color:var(--acc); text-decoration:none; }
-  h1 { font-size:22px; margin-bottom:14px; display:flex; align-items:center; gap:10px; letter-spacing:-.01em; }
-  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:16px; }
-  .kpi, .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; box-shadow:0 1px 2px rgba(20,32,46,.04); }
-  .kpi .l { color:var(--mut); font-size:12.5px; } .kpi .n { font-size:24px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
-  .panel { margin-bottom:16px; } .panel h2 { font-size:14px; margin-bottom:10px; }
-  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
-  th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th { color:var(--mut); font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.05em; }
-  .num { text-align:right; } td a { color:var(--txt); text-decoration:none; font-weight:600; }
-  .chip { font-size:11.5px; padding:2px 9px; border-radius:99px; font-weight:600; }
-  .chip.paid { background:#e3f6ea; color:#17803d; } .chip.sent { background:#e6eefc; color:#2456d6; }
-  .chip.overdue { background:#fde8e8; color:#c42b2b; } .chip.draft { background:#eef1f5; color:var(--mut); }
-  .filters { display:flex; gap:8px; margin-bottom:12px; } .filters span { padding:4px 11px; border:1px solid var(--line); background:#fff; border-radius:99px; font-size:12.5px; color:var(--mut); }
-  .filters span.on { border-color:var(--acc); color:var(--acc); font-weight:600; }
-  .sheet { background:#fffdf8; border:1px solid #e7e0d2; border-radius:6px; box-shadow:0 10px 30px rgba(20,32,46,.10); padding:30px 36px 28px; max-width:760px; }
-  .sheet-top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:22px; }
-  .sheet-top .from { font-weight:700; font-size:15px; display:flex; align-items:center; gap:8px; } .sheet-top .from i { width:18px; height:18px; border-radius:5px; background:linear-gradient(135deg,#3d7bff,#22b8a0); display:inline-block; }
-  .sheet-top .inv { text-align:right; } .sheet-top .inv b { display:block; font-size:22px; letter-spacing:-.01em; }
-  .meta { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:18px; }
-  .meta div { color:var(--mut); font-size:12px; } .meta b { display:block; color:var(--txt); font-size:14px; }
-  #items td { padding:11px 4px; } #items th { padding:8px 4px; }
-  .totalbar { display:flex; justify-content:space-between; align-items:baseline; margin-top:18px; padding:14px 4px 4px; border-top:2px solid var(--txt); font-weight:700; font-size:18px; font-variant-numeric:tabular-nums; }
-  .totalbar b { font-size:26px; letter-spacing:-.01em; }
-  .feed div { padding:7px 0; color:var(--mut); border-bottom:1px solid var(--line); } .feed b { color:var(--txt); font-weight:600; }
+  body { font:17px/1.4 "B612",sans-serif; background:var(--metal); color:var(--ink); min-height:100vh; }
+  header { display:flex; align-items:center; gap:34px; height:62px; padding:0 34px; background:var(--ink); color:#fff; }
+  .brand { font-weight:700; font-size:24px; letter-spacing:-.03em; } .brand span { font-weight:400; margin-left:8px; }
+  nav { display:flex; gap:26px; flex:1; } nav a { color:#d5dcdd; text-decoration:none; padding:18px 0 14px; border-bottom:4px solid transparent; }
+  nav a:hover { color:#fff; border-color:#6d787b; } nav a.on { color:#fff; border-color:#ef3340; }
+  a:focus-visible { outline:3px solid var(--red); outline-offset:3px; } nav a:focus-visible { outline-color:#fff; }
+  .who { font-size:16px; }
+  main { padding:18px 34px 12px; max-width:1280px; margin:auto; }
+  h1 { font-size:34px; line-height:1.1; letter-spacing:-.04em; margin-bottom:16px; }
+  h2 { font-size:22px; letter-spacing:-.03em; margin:22px 0 12px; }
+  .num { text-align:right; }
+
+  /* a register: every digit is a wheel behind a window */
+  .reg { display:inline-flex; align-items:center; font-weight:700; font-variant-numeric:tabular-nums; line-height:1; vertical-align:middle; }
+  .reg i { font-style:normal; display:grid; place-items:center; width:.98em; height:1.4em; margin-right:.05em; color:#fff;
+    background:linear-gradient(#000 0,#3a4144 26%,#1d2224 50%,#33393c 74%,#000 100%); box-shadow:inset 0 0 0 .035em #000; }
+  .reg s { text-decoration:none; padding:0 .1em 0 .05em; }
+
+  .kpis { display:grid; grid-template-columns:auto 1fr auto; gap:0 36px; padding:22px 28px 26px; background:#f4f6f6; border:5px solid var(--ink); }
+  .kpi .l { margin-bottom:10px; } .kpi .reg { font-size:46px; } .kpi:first-child .reg { font-size:86px; }
+  .kpi { display:flex; flex-direction:column; justify-content:space-between; }
+  .kpi .late { font-weight:700; font-size:40px; line-height:64px; letter-spacing:-.05em; color:var(--red); }
+  .dials { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; }
+  .dial { text-align:center; } .dial svg { display:block; width:100%; max-width:200px; margin:0 auto 4px; }
+  .dial b { display:block; } .dial.over span { color:var(--red); font-weight:700; }
+
+  .crumb { margin-bottom:10px; } .crumb a { color:var(--ink); text-underline-offset:4px; }
+  .filters { display:flex; gap:26px; margin-bottom:10px; } .filters span { padding-bottom:4px; } .filters .on { font-weight:700; border-bottom:4px solid var(--red); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:0 14px; white-space:nowrap; } th { font-weight:400; height:34px; }
+  #invoice-list { background:#f4f6f6; border:5px solid var(--ink); } #invoice-list td { height:48px; border-top:1px solid var(--line); }
+  #invoice-list .reg { font-size:22px; } td a { color:var(--ink); font-weight:700; text-underline-offset:4px; }
+  .chip { font-weight:700; } .chip.paid { font-weight:400; } .chip.draft { font-weight:400; color:var(--mut); } .chip.overdue { background:var(--red); color:#fff; padding:4px 10px 2px; }
+
+  .sheet { background:#fff; border:5px solid var(--ink); padding:24px 32px 26px; max-width:920px; margin:auto; }
+  .sheet-top { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:18px; }
+  .sheet-top .inv b { font-size:40px; line-height:1; letter-spacing:-.05em; margin:0 16px 0 12px; }
+  .meta { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; } .meta b { display:block; }
+  #items { margin-top:20px; } #items th, #items td { padding:0; } #items td { height:58px; border-top:2px solid var(--ink); font-size:20px; }
+  .totalbar { display:flex; justify-content:space-between; align-items:center; margin-top:26px; border-top:5px solid var(--ink); padding-top:18px; font-size:26px; font-weight:700; }
+  .totalbar .reg { font-size:76px; }
+  @media (max-width:1000px) {
+    .who { display:none; } nav { gap:20px; } nav a:nth-child(n+5) { display:none; }
+    .kpis { grid-template-columns:auto auto; row-gap:22px; } .kpi:first-child { grid-column:1 / -1; }
+  }
 </style></head><body>
-<header><div class="brand"><i></i>Meterly<span>Billing</span></div><div class="search">Search invoices, customers…</div><div class="avatar">RM</div></header>
-<div class="layout"><aside>
+<header><div class="brand">Meterly<span>Billing</span></div><nav>
   <a href="/" class="${active === 'dash' ? 'on' : ''}">Dashboard</a><a href="/invoices" class="${active === 'inv' ? 'on' : ''}">Invoices</a>
   <a href="#">Customers</a><a href="#">Plans</a><a href="#">Reports</a><a href="#">Settings</a>
-</aside><main>${body}</main></div>${script}</body></html>`;
+</nav><div class="who">Rosa Marsh</div></header>
+<main>${body}</main>${script}</body></html>`;
 
 const pages = {
   '/': async () => {
@@ -91,26 +124,22 @@ const pages = {
     return shell('Dashboard', 'dash', `
       <h1>Receivables</h1>
       <div class="kpis">
-        <div class="kpi"><div class="l">Outstanding</div><div class="n">${usd(open.reduce((s, i) => s + t(i), 0))}</div></div>
-        <div class="kpi"><div class="l">Overdue</div><div class="n" style="color:#f87171">1 invoice</div></div>
-        <div class="kpi"><div class="l">Collected in May</div><div class="n">${usd(paid.reduce((s, i) => s + t(i), 0))}</div></div>
+        <div class="kpi"><div class="l">Outstanding</div>${register(open.reduce((s, i) => s + t(i), 0))}</div>
+        <div class="kpi"><div class="l">Overdue</div><div class="late">1 invoice</div></div>
+        <div class="kpi"><div class="l">Collected in May</div>${register(paid.reduce((s, i) => s + t(i), 0))}</div>
       </div>
-      <div class="panel"><h2>Activity</h2><div class="feed">
-        <div><b>Halyard Logistics</b> · INV-1042 is 9 days overdue</div>
-        <div><b>Fernway Foods</b> · INV-1044 sent</div>
-        <div><b>Brightwell Freight</b> · INV-1040 paid</div>
-        <div><b>Saltmarsh Press</b> · INV-1045 drafted</div>
-      </div></div>`);
+      <h2>API calls in May</h2>
+      <div class="dials">${USAGE.map(dial).join('')}</div>`);
   },
   '/invoices': async () => {
     const {invoiceTotals} = await billing();
     const rows = INVOICES.slice().reverse().map((i) => `<tr data-id="${i.id}"><td><a href="/invoices/${i.id}">${i.id}</a></td><td>${i.customer}</td><td>${i.issued}</td>
-      <td><span class="chip ${i.status}">${i.status[0].toUpperCase() + i.status.slice(1)}</span></td><td class="num">${usd(invoiceTotals(i).total)}</td></tr>`).join('');
+      <td><span class="chip ${i.status}">${i.status[0].toUpperCase() + i.status.slice(1)}</span></td><td class="num">${register(invoiceTotals(i).total)}</td></tr>`).join('');
     return shell('Invoices', 'inv', `
       <div class="crumb"><a href="/">Dashboard</a> / Invoices</div>
       <h1>Invoices</h1>
-      <div class="filters"><span class="on">All · 8</span><span>Open · 4</span><span>Overdue · 1</span><span>Paid · 3</span><span>Draft · 1</span></div>
-      <div class="panel" id="invoice-list"><table>
+      <div class="filters"><span class="on">All 8</span><span>Open 4</span><span>Overdue 1</span><span>Paid 3</span><span>Draft 1</span></div>
+      <div id="invoice-list"><table>
         <tr><th>Invoice</th><th>Customer</th><th>Issued</th><th>Status</th><th class="num">Total</th></tr>${rows}
       </table></div>`);
   },
@@ -119,7 +148,7 @@ const pages = {
 const detail = (id) => shell(id, 'inv', `
   <div class="crumb"><a href="/">Dashboard</a> / <a href="/invoices">Invoices</a> / ${id}</div>
   <div class="sheet" id="sheet">
-    <div class="sheet-top"><div class="from"><i></i>Meterly, Inc.</div><div class="inv" id="title">Invoice<b>${id}</b></div></div>
+    <div class="sheet-top"><div class="from">Meterly, Inc.</div><div class="inv" id="title">Invoice<b>${id}</b></div></div>
     <div class="meta" id="meta"></div>
     <div id="line-items"><table id="items"></table><div class="totalbar" id="totalbar"></div></div>
   </div>`,
@@ -130,13 +159,18 @@ fetch('/api/invoices/${id}').then(function(r){return r.json()}).then(function(in
   document.getElementById('meta').innerHTML = '<div>Billed to<b>' + inv.customer + '</b></div><div>Issued<b>' + inv.issued + '</b></div><div>Terms<b>Net 15</b></div>';
   document.getElementById('items').innerHTML = '<tr><th>Description</th><th class="num">Amount</th></tr>' +
     inv.items.map(function(it, i){ return '<tr id="li-' + i + '"><td>' + it.name + '</td><td class="num li">' + usd(it.amount) + '</td></tr>'; }).join('');
-  document.getElementById('totalbar').innerHTML = '<span>Total due</span><b id="total">' + usd(inv.total) + '</b>';
+  document.getElementById('totalbar').innerHTML = '<span>Total due</span><b id="total" class="reg">' + usd(inv.total).replace(/[$,]/g, '<s>$&</s>').replace(/\\d/g, '<i>$&</i>') + '</b>';
 });
 </script>`);
 
 http.createServer(async (req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   try {
+    if (/^\/b612-[47]00\.woff2$/.test(p)) {
+      res.writeHead(200, {'Content-Type': 'font/woff2', 'Cache-Control': 'no-store'});
+      res.end(fs.readFileSync(path.join(here, 'app', p)));
+      return;
+    }
     const m = p.match(/^\/api\/invoices\/(INV-\d+)$/);
     if (m) {
       const inv = INVOICES.find((i) => i.id === m[1]);
