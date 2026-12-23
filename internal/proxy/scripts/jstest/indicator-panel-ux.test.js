@@ -291,6 +291,40 @@ describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
     await wait(300);
     expect(ind.state.position).toEqual({ x: 20, y: 20 });
   });
+
+  it('still makes way after the content frame loads another page', async () => {
+    const { pill } = await receipt(() => false);
+    const { win } = rt;
+    // jsdom gives a navigated frame a new window; a browser keeps the object
+    // and swaps the page behind it. Two frames behind one proxy stand in.
+    const pages = [0, 1].map(() => win.document.body.appendChild(win.document.createElement('iframe')));
+    // jsdom has no hit testing, without which the capsule takes its first spot.
+    pages.forEach((f) => { f.contentDocument.elementFromPoint = () => f.contentDocument.body; });
+    const frame = pages[0];
+    let page = frame.contentWindow;
+    const contentWin = new Proxy({}, {
+      get: (_, key) => {
+        if (key === 'frameElement') return frame;
+        const v = page[key];
+        return typeof v === 'function' && /^(add|remove)EventListener$/.test(key) ? v.bind(page) : v;
+      },
+    });
+    const ctx = win.__devtool_context;
+    ctx.isChrome = () => true;
+    ctx.activeContent = () => ({ win: contentWin, frameId: 'f1' });
+    await wait(2100); // the backstop notices the new active frame
+
+    page = pages[1].contentWindow;
+    frame.dispatchEvent(new win.Event('load'));
+    expect(pill.getAttribute('data-spot'), 'premise: beside the bug').toBe('side');
+
+    const bar = page.document.createElement('div');
+    bar.id = '__devtool-sketch-compare';
+    bar.getBoundingClientRect = () => ({ left: 100, right: 900, top: 712, bottom: 752, width: 800, height: 40 });
+    page.document.body.appendChild(bar);
+    page.document.dispatchEvent(new page.CustomEvent('devtool:sketch-compare', { detail: { shown: true } }));
+    expect(pill.getAttribute('data-spot')).toBe('stack-2');
+  });
 });
 
 describe('edge-aware bug', { timeout: 30_000 }, () => {

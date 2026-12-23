@@ -5267,7 +5267,7 @@
   // A home set by the host page (setHome), used over bugHome and never saved.
   var hostHome = null;
   var placeTimer = 0;
-  var placeBound = null; // { win, onScroll } for the page window being watched
+  var placeBound = null; // { win, doc, frame, onScroll } for the page being watched
   var placeFrame = 0; // interval watching for a new page window
 
   // True when page content is under the square (x, top, size) in page
@@ -5384,18 +5384,33 @@
   // the content frame navigates) and the viewport size.
   function bindPagePlacement() {
     var win = targetWindow();
-    if (placeBound && placeBound.win === win) return;
+    var doc;
+    try { doc = win.document; } catch (e) { return; } // the frame is navigating
+    // A frame's window object stays the same through a navigation while its
+    // listeners go with the old page, so the document says which page this is.
+    if (placeBound && placeBound.doc === doc) return;
     unbindPagePlacement();
     var onScroll = function() { scheduleBugPlacement(350); };
     try {
       win.addEventListener('scroll', onScroll, { passive: true, capture: true });
       win.addEventListener('devtool:sketch-compare', onCompareBar, true);
     } catch (e) { return; }
-    placeBound = { win: win, onScroll: onScroll };
+    var frame = null;
+    try { frame = win !== window ? win.frameElement : null; } catch (e) { /* cross-origin parent */ }
+    if (frame) frame.addEventListener('load', onPageFrameLoad);
+    placeBound = { win: win, doc: doc, frame: frame, onScroll: onScroll };
+  }
+
+  // The content frame loaded a page: watch that one, and look again at what the
+  // capsule and the bug sit on, as the bar may have opened before the load.
+  function onPageFrameLoad() {
+    bindPagePlacement();
+    onCompareBar();
   }
 
   function unbindPagePlacement() {
     if (!placeBound) return;
+    if (placeBound.frame) placeBound.frame.removeEventListener('load', onPageFrameLoad);
     try {
       placeBound.win.removeEventListener('scroll', placeBound.onScroll, { capture: true });
       placeBound.win.removeEventListener('devtool:sketch-compare', onCompareBar, true);
@@ -5415,12 +5430,12 @@
   function startBugPlacement() {
     bugHome = { x: state.position.x, y: state.position.y };
     window.addEventListener('resize', onPlacementResize);
-    // The content frame's window is replaced on every navigation; a cheap
-    // identity check rebinds the scroll watch and re-places the bug then.
+    // The frame's load event covers a navigation; this catches a different
+    // frame becoming the active one.
     placeFrame = setInterval(function() {
-      var before = placeBound && placeBound.win;
+      var before = placeBound && placeBound.doc;
       bindPagePlacement();
-      if (placeBound && placeBound.win !== before) scheduleBugPlacement(600);
+      if (placeBound && placeBound.doc !== before) scheduleBugPlacement(600);
     }, 2000);
     bindPagePlacement();
     scheduleBugPlacement(900);
