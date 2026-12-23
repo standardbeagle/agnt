@@ -9,7 +9,7 @@ main { min-height: 100vh; background: linear-gradient(var(--sky) 566px, var(--fu
 .name { margin: 0; font-size: 21px; font-weight: 700; }
 [hidden] { display: none !important; }
 .head { grid-area: 2 / 1; display: flex; align-items: baseline; gap: 22px; }
-h1 { margin: 0; white-space: nowrap; font: 400 66px/1 "Caprasimo", serif; letter-spacing: -.02em; }
+h1 { margin: 0 0 -5px; white-space: nowrap; font: 400 66px/1.09 "Caprasimo", serif; letter-spacing: -.02em; }
 .search { grid-area: 1 / 2 / 3; align-self: end; display: grid; gap: 6px; font-weight: 700; }
 .search input { width: 100%; font: 600 22px/1.2 "Cabin", sans-serif; color: var(--soil); padding: 14px 16px; border: 3px solid var(--soil); border-radius: 0; background: #fff; }
 .search input::placeholder { color: #75594a; opacity: 1; }
@@ -27,6 +27,13 @@ h1 { margin: 0; white-space: nowrap; font: 400 66px/1 "Caprasimo", serif; letter
 .packet strong { padding: 12px 10px 0 12px; font: 400 21px/1.08 "Caprasimo", serif; }
 .packet svg { display: block; width: 100%; height: 218px; }
 .packet span { padding: 9px 10px 0 12px; background: #fff; color: var(--soil); font-size: 16px; font-weight: 600; line-height: 1.22; }
+/* In the soil, either side of the stake: what it costs, and into the bag. */
+.buy { position: absolute; left: 0; right: 0; bottom: -46px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; color: #fff; }
+.buy b { font: 400 27px/1.3 "Caprasimo", serif; }
+.buy button { height: 42px; border: 0; background: var(--sky); color: var(--soil); font: 700 18px/1.2 "Cabin", sans-serif; cursor: pointer; }
+.buy button:hover { background: #fff; }
+.buy button.in { background: #ffd84a; }
+.buy button:focus-visible { outline: 4px solid #fff; outline-offset: 2px; }
 .grow { display: none; }
 /* One to three results: a bigger packet, and what its back says about growing. */
 .few { grid-template-columns: 1fr 1fr; gap: 40px; }
@@ -37,6 +44,7 @@ h1 { margin: 0; white-space: nowrap; font: 400 66px/1 "Caprasimo", serif; letter
 .few .packet strong { padding: 16px 16px 0 18px; font-size: 27px; }
 .few .packet svg { height: 206px; background: inherit; }
 .few .packet span { padding: 14px 16px 0 18px; font-size: 18px; }
+.few .buy { width: 276px; }
 .few .grow { display: block; margin: 0; padding-top: 8px; }
 .grow div { padding: 13px 0 14px; border-bottom: 3px solid var(--soil); }
 .grow div:first-child { padding-top: 0; }
@@ -61,7 +69,7 @@ h1 { margin: 0; white-space: nowrap; font: 400 66px/1 "Caprasimo", serif; letter
   h1 { font-size: 56px; }
   .search, .clear { grid-area: auto; justify-self: stretch; }
   .clear { justify-self: start; }
-  .list { grid-template-columns: repeat(3, 1fr); }
+  .list { grid-template-columns: repeat(3, 1fr); row-gap: 62px; padding-bottom: 70px; }
   .list.few { grid-template-columns: 1fr; }
   main:has(.few) { background: linear-gradient(var(--sky) 640px, var(--soil) 640px); }
 }

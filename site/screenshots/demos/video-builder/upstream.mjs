@@ -14,15 +14,16 @@ export const INNER = path.join(here, 'out', 'release-filter');
 const MEDIA = path.join(INNER, 'out');
 const PORT = Number(process.env.PORT || 8111);
 
+// [team, merged on, title, what it means for the people who use it]
 const NOTES = [
-  ['design', 'New empty states for search and the activity feed'],
-  ['platform', 'Build cache keyed on the lockfile, not the branch'],
-  ['mobile', 'Offline queue retries uploads when the radio comes back'],
-  ['design', 'Dark theme contrast pass on every form control'],
-  ['platform', 'Request IDs in every log line and error page'],
-  ['mobile', 'Push settings move into the profile screen'],
-  ['design', 'Release notes filter by team'],
-  ['platform', 'Health checks report the slowest dependency'],
+  ['design', 'Fri 4 Dec', 'New empty search page', 'See what to try when nothing matches.'],
+  ['platform', 'Fri 4 Dec', 'Faster repeat builds', 'Only the code you changed is rebuilt.'],
+  ['mobile', 'Thu 3 Dec', 'Uploads survive dead spots', 'Photos finish sending once you reconnect.'],
+  ['design', 'Thu 3 Dec', 'Stronger dark theme', 'Forms are easier to read at night.'],
+  ['platform', 'Wed 2 Dec', 'Request IDs on error pages', 'Quote the ID and support finds the fault.'],
+  ['mobile', 'Tue 1 Dec', 'Push settings have moved', 'You will find them on your profile.'],
+  ['design', 'Tue 1 Dec', 'Release notes filter by team', 'Show only the changes you care about.'],
+  ['platform', 'Mon 30 Nov', 'Clearer health checks', 'See which service is slowing you down.'],
 ];
 
 const app = `<!DOCTYPE html>
@@ -50,14 +51,17 @@ const app = `<!DOCTYPE html>
   .ship { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 172px minmax(0,896px) 132px minmax(0,1fr); grid-template-rows:329px 112px 1fr; }
   .bridge { grid-area:1/2; align-self:end; width:166px; height:329px; display:block; }
   #list { grid-area:1/3; list-style:none; padding:0; display:flex; flex-wrap:wrap-reverse; align-content:flex-start; gap:3px; }
-  #list li { width:calc(50% - 2px); height:80px; display:flex; align-items:center; gap:16px; padding:0 12px 0 0; color:#fff; font-weight:600; font-size:20px; line-height:1.25;
+  #list li { width:calc(50% - 2px); height:80px; display:flex; align-items:center; gap:14px; padding:0 8px 0 0; color:#fff;
     border:solid rgb(0 0 0/.28); border-width:3px 0 4px; background-image:repeating-linear-gradient(90deg,rgb(0 0 0/.09) 0 4px,transparent 4px 14px); }
+  #list h2 { font-size:21px; line-height:1.25; font-weight:750; letter-spacing:-.01em; } #list p { font-size:16px; line-height:1.3; }
   #list li[hidden] { display:none; }
   #list.one { flex-flow:column-reverse nowrap; }
-  #list.one li { width:100%; height:auto; min-height:80px; flex:1; padding:0 32px; font-size:32px; font-weight:700; }
-  #list.one .tag { display:none; }
-  .tag { flex:none; align-self:stretch; width:98px; display:flex; align-items:center; justify-content:center; text-transform:capitalize; font:900 24px/1 "Big Shoulders",sans-serif;
+  #list.one li { width:100%; height:auto; min-height:80px; flex:1; gap:30px; padding:0 24px 0 0; }
+  #list.one h2 { font-size:38px; line-height:1.15; } #list.one p { font-size:25px; }
+  #list.one .tag { width:150px; } #list.one .tag b { display:none; } #list.one time { font:900 34px/1.25 "Big Shoulders",sans-serif; }
+  .tag { flex:none; align-self:stretch; width:98px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
     background:rgb(0 0 0/.26); }
+  .tag b { text-transform:capitalize; font:900 24px/1.25 "Big Shoulders",sans-serif; } time { font-size:15px; line-height:1.3; font-weight:600; white-space:nowrap; }
   #list [data-team=design] { background-color:var(--design); } #list [data-team=platform] { background-color:var(--platform); } #list [data-team=mobile] { background-color:var(--mobile); }
   .hull { grid-area:2/2/3/5; background:linear-gradient(var(--hull) 82px,var(--boot) 82px); clip-path:polygon(0 0,calc(100% - 20px) 0,calc(100% - 104px) 100%,34px 100%); }
   .bow { grid-area:1/4; align-self:end; justify-self:end; width:132px; height:27px; margin-bottom:-1px; background:var(--hull); clip-path:polygon(14px 0,100% 0,calc(100% - 20px) 100%,0 100%); }
@@ -69,9 +73,10 @@ const app = `<!DOCTYPE html>
     .ship { grid-template-columns:0 0 minmax(0,1fr) 68px 0; padding-left:28px; } .bridge { display:none; } .bow { width:68px; }
     .hull { grid-column:3/5; clip-path:polygon(0 0,calc(100% - 20px) 0,calc(100% - 70px) 100%,24px 100%); } #count { grid-column:3; margin-left:26px; }
     .sea { margin-left:-28px; min-height:31px; }
-    #list li { font-size:17px; gap:10px; padding-right:10px; } .tag { width:80px; font-size:21px; } #list.one li { font-size:25px; padding:0 20px; }
+    #list li { gap:10px; } #list h2 { font-size:18px; } #list:not(.one) p { display:none; } .tag { width:84px; } .tag b { font-size:21px; } time { font-size:14px; }
+    #list.one li { gap:20px; padding-right:12px; } #list.one h2 { font-size:32px; } #list.one p { font-size:22px; } #list.one .tag { width:128px; } #list.one time { font-size:29px; }
   }
-  @media (max-width:560px) { header,.top { padding-left:16px; padding-right:16px; } .ship { padding-left:12px; grid-template-columns:0 0 minmax(0,1fr) 30px 0; grid-template-rows:auto 112px 1fr; } .bow { width:30px; } #list li { width:100%; } #list.one li { font-size:21px; } .sea { margin-left:-12px; } }
+  @media (max-width:560px) { header,.top { padding-left:16px; padding-right:16px; } .ship { padding-left:12px; grid-template-columns:0 0 minmax(0,1fr) 30px 0; grid-template-rows:auto 112px 1fr; } .bow { width:30px; } #list li { width:100%; } #list:not(.one) p { display:block; font-size:15px; } #list.one h2 { font-size:22px; } #list.one p { font-size:17px; } #list.one .tag { width:92px; } #list.one time { font-size:22px; } .sea { margin-left:-12px; } }
   @media (prefers-reduced-motion:no-preference) { #list li { animation:lower .32s cubic-bezier(.2,.8,.3,1) both; } @keyframes lower { from { transform:translateY(-18px); } } }
 </style></head><body>
 <header><b>Harbor</b><span>Release notes · week 49</span></header>
@@ -89,7 +94,7 @@ const app = `<!DOCTYPE html>
   <svg class="bridge" viewBox="0 0 156 308" aria-hidden="true"><path fill="#d9402f" d="M4 158h32v150H4z"/><path fill="#131a3d" d="M4 158h32v22H4z"/><path fill="#fff" d="M30 104h112v204H30zM14 84h142v32H14z"/><path fill="#25357c" d="M20 91h130v14H20z"/><path stroke="#fff" stroke-width="4" d="M46 84v23M72 84v23M98 84v23M124 84v23"/><path fill="none" stroke="#131a3d" stroke-width="5" d="M86 84V22M66 44h40M74 62h24"/><path fill="#d9402f" d="M78 12h16v12H78z"/><path fill="#d3d7e6" d="M30 146h112v5H30z"/><path fill="#25357c" d="M42 160h14v16h-14z"/><path fill="#25357c" d="M66 160h14v16h-14z"/><path fill="#ffc24d" d="M90 160h14v16h-14z"/><path fill="#25357c" d="M114 160h14v16h-14z"/><path fill="#d3d7e6" d="M30 187h112v5H30z"/><path fill="#25357c" d="M42 201h14v16h-14z"/><path fill="#25357c" d="M66 201h14v16h-14z"/><path fill="#25357c" d="M90 201h14v16h-14z"/><path fill="#25357c" d="M114 201h14v16h-14z"/><path fill="#d3d7e6" d="M30 228h112v5H30z"/><path fill="#25357c" d="M42 242h14v16h-14z"/><path fill="#ffc24d" d="M66 242h14v16h-14z"/><path fill="#25357c" d="M90 242h14v16h-14z"/><path fill="#25357c" d="M114 242h14v16h-14z"/><path fill="#d3d7e6" d="M30 269h112v5H30z"/><path fill="#25357c" d="M42 283h14v16h-14z"/><path fill="#25357c" d="M66 283h14v16h-14z"/><path fill="#25357c" d="M90 283h14v16h-14z"/><path fill="#ffc24d" d="M114 283h14v16h-14z"/></svg>
   <div class="bow"></div>
   <ul id="list">
-${NOTES.map(([t, s]) => `    <li data-team="${t}"><span class="tag">${t}</span>${s}</li>`).join('\n')}
+${NOTES.map(([t, day, s, why]) => `    <li data-team="${t}"><span class="tag"><b>${t}</b><time>${day}</time></span><div><h2>${s}</h2><p>${why}</p></div></li>`).join('\n')}
   </ul>
   <div class="hull"></div>
   <p id="count"></p>

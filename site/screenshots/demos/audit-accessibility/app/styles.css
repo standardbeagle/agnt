@@ -24,7 +24,10 @@ form > :not(.field) { grid-column: 1 / -1; }
 .slots { display: grid; grid-template-columns: repeat(4, 1fr); }
 .slots button { font: inherit; font-size: 24px; font-weight: 700; height: 60px; border: 3px solid var(--ink); border-radius: 0; background: white; color: var(--ink); }
 .slots button + button { margin-left: -3px; }
-.slots button:hover, .icon:hover { background: #ffe9e5; }
+/* The chosen time: the yellow of the doctor's shirt, and a tick. */
+.slots button[aria-pressed="true"] { background: #ffd23f; font-size: 28px; }
+.slots button[aria-pressed="true"]::before { content: ""; display: inline-block; width: 24px; height: 20px; margin-right: 12px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='m2 10 7 7L22 3' fill='none' stroke='%23111' stroke-width='5'/%3E%3C/svg%3E") no-repeat; }
+.slots button[aria-pressed="false"]:hover, .icon:hover { background: #ffe9e5; }
 .slots button:focus-visible { position: relative; z-index: 1; }
 .book { font: inherit; font-size: 25px; font-weight: 700; height: 72px; border: 0; border-radius: 0; background: var(--book); color: white; }
 #policy { margin: -8px 0 0; }

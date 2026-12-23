@@ -25,7 +25,7 @@
         <span class="month">Tuesday 14 April</span>
         <button type="button" class="icon" id="next"><svg viewBox="0 0 20 20"><path d="m8 4 6 6-6 6"/></svg></button>
       </div>
-      <div class="slots"><button type="button">09:10</button><button type="button">10:40</button><button type="button">13:20</button><button type="button">15:50</button></div>
+      <div class="slots"><button type="button" aria-pressed="false">09:10</button><button type="button" aria-pressed="true">10:40</button><button type="button" aria-pressed="false">13:20</button><button type="button" aria-pressed="false">15:50</button></div>
       <button type="button" class="book" id="book">Book this visit</button>
       <p class="hint" id="policy">Free to cancel up to two hours before.</p>
     </form>
@@ -37,5 +37,9 @@
     <p>Sees adults and children. Speaks English, Twi and French.</p>
   </aside>
 </main>
+<script>
+const times = document.querySelectorAll('.slots button');
+for (const t of times) t.addEventListener('click', () => times.forEach((b) => b.setAttribute('aria-pressed', String(b === t))));
+</script>
 </body>
 </html>
