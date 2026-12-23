@@ -1,22 +1,70 @@
+/* Tidewater Ferries: the booking page is drawn on the nautical chart of its own crossing. */
+@font-face{font-family:"Albert Sans";src:url(albert-sans.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:block}
+@font-face{font-family:"Albert Sans";src:url(albert-sans-italic.woff2) format("woff2");font-weight:100 900;font-style:italic;font-display:block}
+:root{--ink:#1b2733;--soft:#4c5a66;--land:#f3d489;--shoal:#b9dff0;--deep:#fbfdfd;--mag:#ad0f6c;--rule:#c4d2d9}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eef4f7;color:#12263a}
-.top{display:flex;align-items:center;gap:.6rem;padding:.9rem 1.5rem;background:#0f3d5e;color:#fff}
-.top .logo{font-size:1.3rem}.top .where{margin-left:auto;opacity:.8;font-size:.9rem}
-.wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:1.5rem;max-width:1100px;margin:0 auto;padding:1.5rem}
-h1{margin:.2rem 0 0;font-size:1.6rem}.sub{margin:.2rem 0 1rem;color:#4b6378}
-#trips{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
-#trips li{display:flex;align-items:center;gap:1rem;background:#fff;border:2px solid #d5e2ea;border-radius:12px;padding:.8rem 1rem;cursor:pointer}
-#trips li.on{border-color:#1479b8;box-shadow:0 0 0 3px #1479b822}
-#trips .t{font-weight:700;font-size:1.15rem;min-width:4.5rem}#trips .v{color:#4b6378;flex:1}#trips .p{font-weight:700}
-#summary{background:#fff;border-radius:14px;padding:1.1rem;border:1px solid #d5e2ea;align-self:start}
-#summary h2{margin:0 0 .6rem;font-size:1rem;color:#4b6378;text-transform:uppercase;letter-spacing:.06em}
-#summary .total{font-size:1.8rem;font-weight:800;margin:.4rem 0 1rem}
-button{font:inherit;font-weight:700;border:0;border-radius:10px;background:#1479b8;color:#fff;padding:.8rem 1.2rem;cursor:pointer;width:100%}
-.done{background:#e3f6ea;border:2px solid #2f9e5b;border-radius:12px;padding:.9rem 1rem;font-weight:700;color:#185c34}
-#mbar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:.8rem;padding:.8rem 1rem;background:#fff;border-top:1px solid #c9d7e0;box-shadow:0 -6px 20px #0f3d5e22}
+body{margin:0;min-height:100vh;font:17px/1.4 "Albert Sans",sans-serif;background:var(--deep);color:var(--ink);font-variant-numeric:tabular-nums}
+.top{position:relative;display:flex;align-items:center;gap:12px;width:470px;padding:22px 36px 0}
+.logo{width:50px;height:28px;fill:var(--ink)}.logo .wl{fill:none;stroke:var(--mag);stroke-width:2.5}
+.top b{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.top .where{display:none}
+
+/* The chart, inside a graduated chart border. */
+.chart{position:absolute;inset:0 0 0 470px;min-height:653px;margin:0;border-left:2px solid var(--ink)}
+.chart::before{content:"";position:absolute;inset:0 auto 0 0;width:9px;border-right:2px solid var(--ink);background:repeating-linear-gradient(var(--ink) 0 46px,#fff 46px 92px)}
+.chart svg{display:block;width:100%;height:100%;background:var(--deep)}
+.shoal{fill:none;stroke:var(--shoal);stroke-width:46;stroke-linejoin:round}
+.line{fill:none;stroke:#7fb4cc;stroke-width:15;stroke-linejoin:round}
+.land{fill:var(--land);stroke:var(--ink);stroke-width:1.8}
+.line{stroke:#d9eff8}
+.sound{font:italic 500 12px "Albert Sans",sans-serif;fill:#4f6775}
+.names{font:700 21px "Albert Sans",sans-serif;fill:var(--ink)}.names .s{font-size:15px}
+.waters{font:italic 500 19px "Albert Sans",sans-serif;fill:#1f5d7c}
+.rose{fill:var(--mag);text-anchor:middle;font:600 11px "Albert Sans",sans-serif}
+.rose .ticks{fill:none;stroke:var(--mag);stroke-width:1.2}
+.rose .star{fill:#fff;stroke:var(--mag);stroke-width:1.2}
+#track{fill:none;stroke:var(--mag);stroke-width:4;stroke-dasharray:13 7}
+#fixes circle{fill:#fff;stroke:var(--mag);stroke-width:3.5}
+#fixes text{font:700 17px "Albert Sans",sans-serif;fill:var(--mag);paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+#fixes .end{font-size:25px;font-weight:800}
+
+.wrap{position:relative;min-height:560px;pointer-events:none}
+.trips{width:470px;padding:22px 36px 30px;pointer-events:auto}
+h1{margin:0;font-size:43px;line-height:1.05;font-weight:800;letter-spacing:-.025em}
+.sub{margin:8px 0 18px;color:var(--soft)}
+#trips{list-style:none;margin:0 -14px;padding:0;border-top:2px solid var(--ink)}
+#trips li{display:flex;align-items:center;gap:16px;padding:9px 14px;border-bottom:1px solid var(--rule);cursor:pointer}
+#trips li:hover{background:#eef7fb}
+#trips li.on{background:var(--mag);border-color:var(--mag);color:#fff}
+#trips .t{font-size:33px;font-weight:800;letter-spacing:-.02em;min-width:92px;line-height:1.2}
+#trips .v{flex:1;font-weight:600;line-height:1.25}#trips small{display:block;font-size:15px;font-weight:400;font-style:italic}
+#trips .p{font-size:19px;font-weight:700}
+.note{margin:18px 0 0;color:var(--soft);font-style:italic}
+.done{margin:18px -14px 0;padding:13px 14px;border:2px solid var(--ink);background:var(--land);font-weight:700}
+
+/* The trip, set in the chart's lower right corner like its title block. */
+#summary{position:absolute;right:28px;bottom:26px;width:262px;padding:18px 20px 20px;background:#fff;border:2px solid var(--ink);outline:1px solid var(--ink);outline-offset:3px;pointer-events:auto}
+#summary h2{margin:0 0 4px;font-size:21px;font-weight:800}
+#summary .total{margin:2px 0 12px;font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
+button{width:100%;padding:13px 20px;border:0;border-radius:3px;background:var(--ink);color:#fff;font:700 18px "Albert Sans",sans-serif;cursor:pointer}
+button:hover{background:#000}button:focus-visible{outline:3px solid var(--mag);outline-offset:3px}
+
+#mbar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:14px;padding:12px 18px;background:#fff;border-top:2px solid var(--ink)}
 #mbar[hidden]{display:none}
-#mbar .mtrip{flex:1;font-weight:700}#mbar button{width:auto;min-width:8.5rem}
+#mbar .mtrip{flex:1;font-size:20px;font-weight:700}#mbar button{width:auto;min-width:136px}
+
+@media (max-width:1000px) and (min-width:601px){
+  .top,.trips{width:360px;padding-left:24px;padding-right:24px}
+  .chart{left:360px;overflow:hidden}.chart svg{width:820px;margin-left:-190px}
+  #trips{margin:0 -10px}#trips li{padding:9px 10px;gap:8px}#trips .t{min-width:82px;font-size:29px}
+  h1{font-size:35px}.done{margin:16px -10px 0}
+  #summary{right:20px;bottom:20px;width:236px}
+}
 @media (max-width:600px){
-  .wrap{grid-template-columns:1fr;padding:1rem 1rem 6rem}
-  .top .where{display:none}
+  .top{width:auto;padding:14px 18px 12px}
+  .chart{position:relative;inset:auto;min-height:0;height:208px;overflow:hidden;border:solid var(--ink);border-width:2px 0}
+  .chart::before{inset:0 0 auto;width:auto;height:8px;border:0;border-bottom:2px solid var(--ink);background:repeating-linear-gradient(90deg,var(--ink) 0 34px,#fff 34px 68px)}
+  .chart svg{width:760px;height:605px;margin:-168px 0 0 -172px}
+  .note{display:none}
+  .trips{width:auto;padding:16px 18px 96px}h1{font-size:33px}.sub{margin:4px 0 12px}
 }
