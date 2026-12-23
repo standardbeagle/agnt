@@ -2,18 +2,27 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Crewdeck · Workspace settings</title>
+<title>Crewdeck workspace settings</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="mark">C</span> Crewdeck</div>
-  <span class="crumb">Settings / Workspace</span>
-  <span class="avatar" aria-label="Signed in as R. Achebe">RA</span>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M20 0a20 20 0 1 1 0 40 20 20 0 0 1 0-40Zm0 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM10 21a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm20 0a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/></svg>Crewdeck</div>
+  <span class="crumb">Call recording for field crews</span>
+  <span class="who">Rosalind Achebe</span>
 </header>
 
 <main class="page">
+  <svg class="reels" viewBox="0 0 300 1500" aria-hidden="true">
+    <path stroke="#4a2418" stroke-width="9" d="M84 290L164 890"/>
+    <g transform="translate(284 290)"><circle r="200" fill="#4a2418"/><g fill="none" stroke="#6d3a28" stroke-width="2"><circle r="84"/><circle r="93"/><circle r="102"/><circle r="111"/><circle r="120"/><circle r="129"/><circle r="138"/><circle r="147"/><circle r="156"/><circle r="165"/><circle r="174"/><circle r="183"/><circle r="192"/></g>
+    <g transform="rotate(14)"><path fill="#fff" fill-rule="evenodd" d="M-250 0a250 250 0 1 0 500 0a250 250 0 1 0-500 0ZM-46-86C-74-118-86-150-82-178-60-204 60-204 82-178 86-150 74-118 46-86 24-98-24-98-46-86ZM97.500 3.200C139 -5 171 1 195 18 206 50 146 154 113 160 87 149 65 123 51.500 83 74 69 98 27 97.500 3.200ZM-97.500 3.200C-139 -5-171 1-195 18-206 50-146 154-113 160-87 149-65 123-51.500 83-74 69-98 27-97.500 3.200Z"/></g>
+    <circle r="62" fill="#5e0f2e"/><path fill="#fff" d="M-7-46h14v28H-7ZM-43.300 16.900l24.300-14 7 12.200-24.300 14ZM43.300 16.900l-24.300-14-7 12.200 24.300 14Z"/><circle r="13" fill="#fff"/><path id="rim" fill="none" d="M-120 189A224 224 0 0 1-120-189"/><text class="rim"><textPath href="#rim" startOffset="50%" text-anchor="middle">30 days<tspan dx="44" class="set">90 days</tspan><tspan dx="44">1 year</tspan></textPath></text></g>
+    <g transform="translate(284 890)"><circle r="120" fill="#4a2418"/><g fill="none" stroke="#6d3a28" stroke-width="2"><circle r="84"/><circle r="93"/><circle r="102"/><circle r="111"/></g>
+    <g transform="rotate(14)"><path fill="#fff" fill-rule="evenodd" d="M-250 0a250 250 0 1 0 500 0a250 250 0 1 0-500 0ZM-46-86C-74-118-86-150-82-178-60-204 60-204 82-178 86-150 74-118 46-86 24-98-24-98-46-86ZM97.500 3.200C139 -5 171 1 195 18 206 50 146 154 113 160 87 149 65 123 51.500 83 74 69 98 27 97.500 3.200ZM-97.500 3.200C-139 -5-171 1-195 18-206 50-146 154-113 160-87 149-65 123-51.500 83-74 69-98 27-97.500 3.200Z"/></g>
+    <circle r="62" fill="#5e0f2e"/><path fill="#fff" d="M-7-46h14v28H-7ZM-43.300 16.900l24.300-14 7 12.200-24.300 14ZM43.300 16.900l-24.300-14-7 12.200 24.300 14Z"/><circle r="13" fill="#fff"/></g>
+  </svg>
   <nav class="side">
     <a href="#">Profile</a>
     <a class="on" href="#">Workspace</a>
@@ -33,7 +42,7 @@
       </div>
       <div class="field">
         <label for="ws-zone">Time zone</label>
-        <select id="ws-zone"><option>UTC−05:00 · Eastern</option></select>
+        <select id="ws-zone"><option>Eastern (UTC−05:00)</option></select>
       </div>
       <div class="field">
         <label for="ws-retention">Recording retention
