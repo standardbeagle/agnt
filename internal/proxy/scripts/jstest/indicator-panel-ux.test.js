@@ -259,6 +259,38 @@ describe('activity capsule keeps off the page', { timeout: 30_000 }, () => {
     expect(pill.style.left).toBe('320px');
     expect(pill.style.bottom).toBe('200px');
   });
+
+  it('makes way for the sketch compare bar that opens in its row', async () => {
+    const { pill } = await receipt(() => false);
+    expect(pill.getAttribute('data-spot'), 'premise: beside the bug').toBe('side');
+    const { win, root } = rt;
+    const bar = win.document.createElement('div');
+    bar.id = '__devtool-sketch-compare';
+    // The 768px viewport's bottom row, where the side capsule spans 708..748.
+    bar.getBoundingClientRect = () => ({ left: 100, right: 900, top: 712, bottom: 752, width: 800, height: 40 });
+    root.appendChild(bar);
+    win.document.dispatchEvent(new win.CustomEvent('devtool:sketch-compare', { detail: { shown: true } }));
+    expect(pill.getAttribute('data-spot')).toBe('stack-2');
+    expect(pill.style.opacity).toBe('1');
+  });
+
+  it('moves the bug off a compare bar that reaches it, and home when the bar goes', async () => {
+    const { ind } = await receipt(() => false);
+    const { win, root } = rt;
+    const bar = win.document.createElement('div');
+    bar.id = '__devtool-sketch-compare';
+    bar.getBoundingClientRect = () => ({ left: 16, right: 900, top: 712, bottom: 752, width: 884, height: 40 });
+    const announce = () => win.document.dispatchEvent(new win.CustomEvent('devtool:sketch-compare', { detail: {} }));
+    root.appendChild(bar);
+    announce();
+    await wait(300);
+    expect(ind.state.position.x).toBe(20);
+    expect(ind.state.position.y, 'the bug sits above the bar').toBeGreaterThanOrEqual(768 - 712);
+    bar.remove();
+    announce();
+    await wait(300);
+    expect(ind.state.position).toEqual({ x: 20, y: 20 });
+  });
 });
 
 describe('edge-aware bug', { timeout: 30_000 }, () => {

@@ -19,6 +19,8 @@
 - **Typing a number in Inspect keeps every digit.** The first digit moved the
   row into CHANGED and dropped the cursor, so typing 400 set 4. A row now stays
   put while you type or drag, and moves once you leave the field.
+- **agnt's button and status capsule keep off the sketch compare bar** instead of
+  covering its left end.
 - **agnt's status capsule stays with its button** when the window is resized or
   the page moves the button. It used to stay where it was first drawn.
 - **A failure your page already reported no longer returns as a new card.** When

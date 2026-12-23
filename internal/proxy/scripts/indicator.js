@@ -380,8 +380,28 @@
     return false;
   }
 
+  // True when rect r meets agnt's own "Compare with sketch" bar, which sits in
+  // the bug's row at the bottom of the window. The page scan above skips
+  // everything of agnt's, so the bar is asked for by name.
+  function rectMeetsCompareBar(r) {
+    var bar = sketchCompareBar();
+    if (!bar || typeof bar.getBoundingClientRect !== 'function') return false;
+    var b = bar.getBoundingClientRect();
+    return b.width > 0 && b.height > 0 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+  }
+
+  function sketchCompareBar() {
+    // The sketch tool runs in the page's own frame, so its bar is there.
+    var w = targetWindow();
+    try {
+      var root = w.__devtoolGetMountRoot ? w.__devtoolGetMountRoot() : w.document;
+      return root && root.querySelector ? root.querySelector('#__devtool-sketch-compare') : null;
+    } catch (e) { return null; } // the frame is navigating
+  }
+
   // placeReceiptPill places the capsule on the first clear spot and returns
-  // true, or returns false when every spot covers page content.
+  // true, or returns false when every spot covers page content or the sketch
+  // compare bar.
   function placeReceiptPill() {
     var pill = state.receiptPill;
     if (!pill) return false;
@@ -399,7 +419,8 @@
         var r = receiptSpotRect(pill, spots[i], v);
         if (r.left < 0 || r.right > v.w || r.top < 0) continue; // runs off screen
         var dy = pageH - v.h;
-        if (!rectCoversContent(doc, { left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy })) {
+        var inPage = { left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy };
+        if (!rectMeetsCompareBar(inPage) && !rectCoversContent(doc, inPage)) {
           pill.setAttribute('data-spot', spots[i].kind + (i === 0 ? '' : '-' + i));
           return true;
         }
@@ -5231,8 +5252,9 @@
   // The bug floats over the app, so it must not sit on the app's content.
   // From its home position (where the developer last put it) it slides along
   // its edge — then along the bottom/top edge — to the nearest spot where it
-  // covers no text, control or media in the page. It re-checks after load, a
-  // drag, a resize, a scroll settling, and a content-frame navigation, and
+  // covers no text, control or media in the page, nor the sketch compare bar.
+  // It re-checks after load, a drag, a resize, a scroll settling, the compare
+  // bar opening or closing, and a content-frame navigation, and
   // goes back home when home is clear again. Auto moves are never saved; the
   // home position is.
   // ---------------------------------------------------------------------
@@ -5303,7 +5325,11 @@
     var home = hostHome || bugHome || state.position;
     var maxX = Math.max(0, v.w - BUG_PX);
     var maxY = Math.max(0, v.h - BUG_PX);
-    var clear = function(x, y) { return !bugCoversContent(doc, x, pageH - y - BUG_PX, BUG_PX); };
+    var clear = function(x, y) {
+      var top = pageH - y - BUG_PX;
+      return !rectMeetsCompareBar({ left: x, top: top, right: x + BUG_PX, bottom: top + BUG_PX }) &&
+        !bugCoversContent(doc, x, top, BUG_PX);
+    };
     var best = null;
     var prevPE = state.container.style.pointerEvents;
     state.container.style.pointerEvents = 'none';
@@ -5354,21 +5380,34 @@
     placeTimer = setTimeout(placeBug, typeof ms === 'number' ? ms : 250);
   }
 
-  // Watches the page window's scroll (rebound when the content frame
-  // navigates) and the viewport size.
+  // Watches the page window's scroll and its sketch compare bar (rebound when
+  // the content frame navigates) and the viewport size.
   function bindPagePlacement() {
     var win = targetWindow();
     if (placeBound && placeBound.win === win) return;
     unbindPagePlacement();
     var onScroll = function() { scheduleBugPlacement(350); };
-    try { win.addEventListener('scroll', onScroll, { passive: true, capture: true }); } catch (e) { return; }
+    try {
+      win.addEventListener('scroll', onScroll, { passive: true, capture: true });
+      win.addEventListener('devtool:sketch-compare', onCompareBar, true);
+    } catch (e) { return; }
     placeBound = { win: win, onScroll: onScroll };
   }
 
   function unbindPagePlacement() {
     if (!placeBound) return;
-    try { placeBound.win.removeEventListener('scroll', placeBound.onScroll, { capture: true }); } catch (e) { /* window gone */ }
+    try {
+      placeBound.win.removeEventListener('scroll', placeBound.onScroll, { capture: true });
+      placeBound.win.removeEventListener('devtool:sketch-compare', onCompareBar, true);
+    } catch (e) { /* window gone */ }
     placeBound = null;
+  }
+
+  // The sketch compare bar opened or closed: the capsule makes way now, and the
+  // bug moves off it (or back home) once the bar has settled.
+  function onCompareBar() {
+    refreshReceiptPill();
+    scheduleBugPlacement(250);
   }
 
   function onPlacementResize() { scheduleBugPlacement(300); }
