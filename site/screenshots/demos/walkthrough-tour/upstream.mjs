@@ -49,21 +49,39 @@ h1 { font-size:58px; line-height:1.2; letter-spacing:-.01em; }
 .add:hover { background:#a92c10; }
 .add.done { background:var(--cobalt); }
 .pickup { margin-top:16px; background:var(--cobalt); color:#fff; border-radius:8px; padding:13px 22px; font-size:19px; line-height:1.3; }
-.checkout { display:none; grid-template-columns:1.4fr 1fr; gap:22px; padding-top:16px; }
-.panel { background:var(--enamel); border:6px solid var(--cobalt); border-radius:14px; padding:18px 24px 22px; }
-.panel h2 { font-size:29px; line-height:1.2; margin-bottom:8px; }
-.line { display:flex; justify-content:space-between; padding:12px 0; border-bottom:2px solid var(--rim); font-size:19px; }
-.total { display:flex; justify-content:space-between; padding-top:14px; font-weight:700; font-size:23px; }
-.when { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:6px 0 18px; }
-.when span { border:2px solid var(--cobalt); border-radius:8px; padding:10px; text-align:center; font-weight:700; }
-.when span.on { background:var(--cobalt); color:#fff; }
-.place { width:100%; height:52px; background:var(--coral); color:#fff; border:0; border-radius:8px; font:inherit; font-weight:700; font-size:20px; cursor:pointer; }
+.checkout { display:none; grid-template-columns:414px 410px 1fr; gap:0 38px; height:calc(100vh - 160px); min-height:452px; }
+.order, .kiosk { position:relative; display:flex; flex-direction:column; }
+.order { background:linear-gradient(90deg, transparent 54px, var(--cobalt) 54px, var(--cobalt) 74px, transparent 74px, transparent 340px, var(--cobalt) 340px, var(--cobalt) 360px, transparent 360px) 0 40px no-repeat; }
+.panel { background:var(--enamel); border:6px solid var(--cobalt); border-radius:14px; padding:16px 24px 18px; }
+.panel h2, .kiosk h2 { font-family:Sansita, "Segoe UI", Roboto, sans-serif; font-weight:800; color:var(--cobalt); font-size:33px; line-height:1.2; }
+.line { display:grid; grid-template-columns:120px 1fr auto; gap:0 18px; align-items:center; margin-top:8px; padding:10px 14px 0 6px; background:#cdebf2; border-bottom:8px solid var(--cobalt); }
+.pic { height:112px; background-position:center bottom; background-size:contain; background-repeat:no-repeat; }
+.line b { display:block; font-family:Sansita, "Segoe UI", Roboto, sans-serif; font-weight:800; font-size:25px; line-height:1.2; color:var(--cobalt); }
+.line i { display:block; font-style:normal; line-height:1.35; }
+.amount { align-self:start; padding-top:2px; font-size:21px; font-weight:700; }
+.many .line { grid-template-columns:52px 1fr auto; border-bottom-width:4px; padding-top:5px; margin-top:6px; }
+.many .pic { height:52px; } .many .line b { font-size:20px; } .many .line i + i { display:none; }
+.detail { display:flex; justify-content:space-between; padding-top:9px; font-size:18px; line-height:1.4; }
+.lines + .detail { padding-top:14px; }
+.total { display:flex; justify-content:space-between; align-items:baseline; margin-top:10px; padding-top:8px; border-top:2px solid var(--rim); font-weight:700; font-size:23px; }
+.sum { font-family:Sansita, "Segoe UI", Roboto, sans-serif; font-size:33px; line-height:1.2; color:var(--cobalt); }
+.awning { height:72px; margin:0 -15px; border-top:12px solid var(--cobalt); background:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MCA2NCIgd2lkdGg9IjgwIiBoZWlnaHQ9IjY0Ij48cGF0aCBmaWxsPSIjMWIzYTljIiBkPSJNMCAwaDQwdjQ3cS0yMCAyMi00MCAwek00MCAwaDQwdjQ3cS0yMCAyMi00MCAweiIvPjxwYXRoIGZpbGw9IiNlODUwMmYiIGQ9Ik0wIDBoNDB2NDJxLTIwIDIyLTQwIDB6Ii8+PHBhdGggZmlsbD0iI2ZmZmZmZiIgZD0iTTQwIDBoNDB2NDJxLTIwIDIyLTQwIDB6Ii8+PHBhdGggZmlsbD0iI2Q1ZTRlZSIgZD0iTTQwIDBoNDB2N0g0MHoiLz48cGF0aCBmaWxsPSIjYzUzYTFjIiBkPSJNMCAwaDQwdjdIMHoiLz48L3N2Zz4=") 0 0/80px 64px repeat-x; position:relative; }
+.front { flex:1; display:flex; flex-direction:column; margin-top:-18px; padding:28px 20px 0; background:var(--enamel); border:solid var(--cobalt); border-width:0 8px; }
+.when { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:8px 0 16px; }
+.when button { height:52px; border:3px solid var(--cobalt); border-radius:8px; background:#fff; color:var(--ink); font:inherit; font-size:20px; font-weight:700; cursor:pointer; }
+.when button.on { background:var(--cobalt); color:#fff; }
+.hatch { flex:1; display:flex; flex-direction:column; justify-content:center; padding:0 18px 4px; border:8px solid var(--cobalt); border-bottom:0; background:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA3OCIgd2lkdGg9IjY0IiBoZWlnaHQ9Ijc4Ij48cGF0aCBmaWxsPSIjZmZmZmZmIiBkPSJNOCAyMmg0NmwtNiA1NkgxNHpNODggMjJoNDZsLTYgNTZIOTR6Ii8+PHBhdGggZmlsbD0iI2Q1ZTRlZSIgZD0iTTQyIDIyaDEybC02IDU2aC05ek0xMjIgMjJoMTJsLTYgNTZoLTl6Ii8+PHBhdGggZmlsbD0iIzFiM2E5YyIgZD0iTTQgMTRoNTR2MTFINHpNMTAgNmg0MnY5SDEwek04NCAxNGg1NHYxMUg4NHpNOTAgNmg0MnY5SDkweiIvPjxwYXRoIGZpbGw9IiNlODUwMmYiIGQ9Ik0xMSA0Mmg0MGwtMiAxOEgxM3pNOTEgNDJoNDBsLTIgMThIOTN6Ii8+PC9zdmc+") right 22px bottom/84px auto no-repeat #ffd36b; font-size:18px; line-height:1.3; }
+.ready { font-family:Sansita, "Segoe UI", Roboto, sans-serif; font-weight:800; font-size:58px; line-height:1.1; color:var(--cobalt); }
+.place { height:60px; margin:0 -28px; background:var(--coral); color:#fff; border:0; border-radius:8px; font:inherit; font-weight:700; font-size:22px; cursor:pointer; position:relative; }
 .place:hover { background:#a92c10; }
-body.at-checkout { background:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAwIDIyMCI+PHBhdGggZmlsbD0iIzJmODZhNiIgZD0iTTAgMTYwaDEyMDB2NjBIMHoiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMCAxNzZxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMTczIDIwNXExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik0zNDYgMTk2cTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTUxOSAxODdxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNNjkyIDE3OHExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik04NjUgMjA3cTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTEwMzggMTk4cTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTMxIDE4OXExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik0yMDQgMTgwcTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTM3NyAyMDlxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNNTUwIDIwMHExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik03MjMgMTkxcTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTg5NiAxODJxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMTA2OSAyMTFxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNNjIgMjAycTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTIzNSAxOTNxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNNDA4IDE4NHExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik01ODEgMjEzcTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTc1NCAyMDRxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNOTI3IDE5NXExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik0xMTAwIDE4NnExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik05MyAxNzdxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSIjMjQ1MTlhIiBkPSJNNTAwIDEzOGg3MDB2MThINTAweiIvPjxwYXRoIGZpbGw9IiMwZjI1NmIiIGQ9Ik01MjAgMTUwaDEydjcwaC0xMnoiLz48cGF0aCBmaWxsPSIjMGYyNTZiIiBkPSJNNTg0IDE1MGgxMnY3MGgtMTJ6Ii8+PHBhdGggZmlsbD0iIzBmMjU2YiIgZD0iTTY0OCAxNTBoMTJ2NzBoLTEyeiIvPjxwYXRoIGZpbGw9IiMwZjI1NmIiIGQ9Ik03MTIgMTUwaDEydjcwaC0xMnoiLz48cGF0aCBmaWxsPSIjMGYyNTZiIiBkPSJNNzc2IDE1MGgxMnY3MGgtMTJ6Ii8+PHBhdGggZmlsbD0iIzBmMjU2YiIgZD0iTTg0MCAxNTBoMTJ2NzBoLTEyeiIvPjxwYXRoIGZpbGw9IiMwZjI1NmIiIGQ9Ik05MDQgMTUwaDEydjcwaC0xMnoiLz48cGF0aCBmaWxsPSIjMGYyNTZiIiBkPSJNOTY4IDE1MGgxMnY3MGgtMTJ6Ii8+PHBhdGggZmlsbD0iIzBmMjU2YiIgZD0iTTEwMzIgMTUwaDEydjcwaC0xMnoiLz48cGF0aCBmaWxsPSIjMGYyNTZiIiBkPSJNMTA5NiAxNTBoMTJ2NzBoLTEyeiIvPjxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik04MzAgNThoMTg4djgwSDgzMHoiLz48cGF0aCBmaWxsPSIjMWIzYTljIiBkPSJNODQ2IDgwaDEwMHYzNEg4NDZ6TTk2MiA4MGg0MnY1OGgtNDJ6Ii8+PHBhdGggZmlsbD0iI2U4NTAyZiIgZD0iTTgzOCAxMTRoMTE2djhIODM4eiIvPjxwYXRoIGZpbGw9IiNmZmQzNmIiIGQ9Ik04NTIgODZoODh2MjhoLTg4eiIvPjxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik04NjYgOTRoMTZsLTIgMjBoLTEyek04OTYgOTRoMTZsLTIgMjBoLTEyeiIvPjxwYXRoIGZpbGw9IiMxYjNhOWMiIGQ9Ik04NjYgOTRoMTZ2NGgtMTZ6TTg5NiA5NGgxNnY0aC0xNnpNODE0IDQwaDIyMHYxMEg4MTR6Ii8+PHBhdGggZmlsbD0iI2U4NTAyZiIgZD0iTTgyMCA0OGgyNnYyNnEtMTMgMTQtMjYgMHoiLz48cGF0aCBmaWxsPSIjZmZmZmZmIiBkPSJNODQ2IDQ4aDI2djI2cS0xMyAxNC0yNiAweiIvPjxwYXRoIGZpbGw9IiNlODUwMmYiIGQ9Ik04NzIgNDhoMjZ2MjZxLTEzIDE0LTI2IDB6Ii8+PHBhdGggZmlsbD0iI2ZmZmZmZiIgZD0iTTg5OCA0OGgyNnYyNnEtMTMgMTQtMjYgMHoiLz48cGF0aCBmaWxsPSIjZTg1MDJmIiBkPSJNOTI0IDQ4aDI2djI2cS0xMyAxNC0yNiAweiIvPjxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik05NTAgNDhoMjZ2MjZxLTEzIDE0LTI2IDB6Ii8+PHBhdGggZmlsbD0iI2U4NTAyZiIgZD0iTTk3NiA0OGgyNnYyNnEtMTMgMTQtMjYgMHoiLz48cGF0aCBmaWxsPSIjZmZmZmZmIiBkPSJNMTAwMiA0OGgyNnYyNnEtMTMgMTQtMjYgMHoiLz48cGF0aCBzdHJva2U9IiMxYjNhOWMiIHN0cm9rZS13aWR0aD0iNSIgZD0iTTExMTAgMTM4VjUyIi8+PHBhdGggZmlsbD0iI2U4NTAyZiIgZD0iTTExMTIgNTRsNDQgMTMtNDQgMTN6Ii8+PHBhdGggZmlsbD0iIzFiM2E5YyIgZD0iTTU5MCAxMzh2LTIwaC03di05aDI2djloLTd2MjB6TTcxMCAxMzh2LTIwaC03di05aDI2djloLTd2MjB6Ii8+PHBhdGggZmlsbD0iI2ZmZmZmZiIgZD0iTTU2NiAxMDhjMTQgMiAyMC0yIDI2LTEwIDMtNyA3LTExIDEzLTEwbDYgNCA3IDItOCAyYy0xIDktOSAxNS0yMiAxNS0xMSAwLTE3IDAtMjItM3oiLz48cGF0aCBmaWxsPSIjZTg1MDJmIiBkPSJNNjExIDkxbDkgMy0xMCAyeiIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSI2IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik0yMjYgNjJxMTgtMTggMzQgMCAxNi0xOCAzNCAwTTM1MiAxMDRxMTItMTIgMjMgMCAxMS0xMiAyMyAwIi8+PC9zdmc+") center bottom/max(100%, 800px) auto no-repeat var(--wall); }
+.where { margin:0 -20px; padding:11px 20px 12px; background:var(--cobalt); color:#fff; font-size:18px; line-height:1.35; }
+.gull { margin:0 -40px 0 -26px; background:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgNDcwIiB3aWR0aD0iMzIwIiBoZWlnaHQ9IjQ3MCI+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTE5MCA0MHEyMC0yMiA0MCAwIDIwLTIyIDQwIDBNMjUwIDk2cTE0LTE1IDI4IDAgMTQtMTUgMjggMCIvPjxwYXRoIGZpbGw9IiMxYjNhOWMiIGQ9Ik05OCAzMzBoMTA0djE0MEg5OHoiLz48cGF0aCBmaWxsPSIjMjQ1MTlhIiBkPSJNMTc0IDMzMGgyOHYxNDBoLTI4eiIvPjxwYXRoIGZpbGw9IiMwZjI1NmIiIGQ9Ik05OCAzNzJoMTA0djE0SDk4ek05OCAzOTZoMTA0djE0SDk4eiIvPjxwYXRoIGZpbGw9IiMxYjNhOWMiIGQ9Ik04MCAzMDRoMTQwdjI4SDgweiIvPjxwYXRoIHN0cm9rZT0iI2U4NTAyZiIgc3Ryb2tlLXdpZHRoPSI4IiBkPSJNMTQwIDI1OHY0NE0xNjggMjU4djQ0Ii8+PHBhdGggZmlsbD0iI2U4NTAyZiIgZD0iTTExOCAyOTZoMzB2OWgtMzB6TTE0NiAyOTZoMzB2OWgtMzB6Ii8+PHBhdGggZmlsbD0iIzFiM2E5YyIgZD0iTTIyNiAyMTRsODggMTAtMjAgMTAgMTIgMTQtOTAtNnoiLz48cGF0aCBmaWxsPSIjZmZmZmZmIiBkPSJNNjQgMTI4Yy00LTQ2IDcyLTU4IDg0LTggOCAzOCA2MiA2MCAxMjAgMTA0LTQ0IDM0LTEwNCA0OC0xNDYgMzQtNTItMTgtNTQtODItNTgtMTMweiIvPjxwYXRoIGZpbGw9IiNkNWU0ZWUiIGQ9Ik0xMjggMTcyYzQ2LTIgOTYgMjggMTQwIDUyLTU2IDI2LTEzMiAyMC0xNDAtNTJ6Ii8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYTljM2Q2IiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTE1NiAyMDRxMzQgMTggNzIgMjAiLz48cGF0aCBmaWxsPSIjZTg1MDJmIiBkPSJNNjYgMTE0bC00NCAxNCA2IDEwIDQwIDB6Ii8+PHBhdGggZmlsbD0iI2M1M2ExYyIgZD0iTTIyIDEyOGw0NiAzdjdIMjh6Ii8+PGNpcmNsZSBjeD0iOTYiIGN5PSIxMTYiIHI9IjciIGZpbGw9IiMxNDIzNWEiLz48cGF0aCBmaWxsPSIjMjIyNTJlIiBkPSJNOTYgMjA2bDEwLTUgNiA4LTggNy05LTN6TTIwNiAxOTZsNy0zIDQgNi04IDR6Ii8+PC9zdmc+") center bottom/auto min(100%, 450px) no-repeat; }
+body.at-checkout { background:linear-gradient(#24519a, #24519a) 0 calc(100% - 52px)/100% 22px no-repeat, url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgNjQiIHdpZHRoPSIzMjAiIGhlaWdodD0iNjQiPjxwYXRoIGZpbGw9IiMyZjg2YTYiIGQ9Ik0wIDBoMzIwdjY0SDB6Ii8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTYwIDIycTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTIxMCAxOHExMi04IDI0IDB0MjQgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdmYzRkNiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik0xMzAgNDRxMTItOCAyNCAwdDI0IDAiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiM3ZmM0ZDYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMjUwIDUwcTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2ZjNGQ2IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTEwIDUycTEyLTggMjQgMHQyNCAwIi8+PHBhdGggZmlsbD0iIzBmMjU2YiIgZD0iTTMwIDBoMTZ2NjRIMzB6TTE5MCAwaDE2djY0aC0xNnoiLz48L3N2Zz4=") 0 100%/290px 58px repeat-x var(--wall); }
+body.at-checkout .wrap { padding-top:12px; padding-bottom:0; }
 body.at-checkout .menu-view { display:none; }
 body.at-checkout .checkout { display:grid; }
-@media (max-width:900px) { .nav { display:none; } .menu { grid-template-columns:1fr 1fr; background:none; } .drink { background:linear-gradient(transparent 172px, var(--cobalt) 172px, var(--cobalt) 184px, var(--enamel) 184px); } .checkout { grid-template-columns:1fr; } }
-@media (max-width:560px) { .top { flex-wrap:wrap; padding:10px 16px; } .wrap { padding:12px 16px 24px; } h1 { font-size:44px; } .menu { grid-template-columns:1fr; } }
+@media (max-width:900px) { .nav { display:none; } .menu { grid-template-columns:1fr 1fr; background:none; } .drink { background:linear-gradient(transparent 172px, var(--cobalt) 172px, var(--cobalt) 184px, var(--enamel) 184px); } .checkout { grid-template-columns:1fr 1fr; gap:0 34px; } .gull { display:none; } .line { grid-template-columns:92px 1fr auto; gap:0 12px; } .pic { height:88px; } }
+@media (max-width:560px) { .top { flex-wrap:wrap; padding:10px 16px; } .wrap { padding:12px 16px 24px; } h1 { font-size:44px; } .menu { grid-template-columns:1fr; } .checkout { grid-template-columns:1fr; height:auto; gap:24px; } .order { background:none; } .awning { margin:0 -8px; } .front { min-height:370px; } .place { margin:0 -16px; } body.at-checkout .wrap { padding-bottom:74px; } }
 `;
 
 const drink = (n, name, desc, price, extra = '') =>
@@ -89,8 +107,15 @@ ${drink(3, 'Almond croissant', 'Baked this morning, twice.', '3.95')}
 </section>`;
 
 const CHECKOUT = `<section class="checkout">
-<div class="panel summary"><h2>Your order</h2><div class="lines"></div><div class="total"><span>Total</span><span class="sum">$0.00</span></div></div>
-<div class="panel"><h2>Pickup time</h2><div class="when"><span class="on">10 min</span><span>20 min</span><span>30 min</span></div><button class="place" type="button">Place order</button></div>
+<div class="order"><div class="panel summary"><h2>Your order</h2><div class="lines"></div>
+<div class="detail"><span>Name on the cup</span><strong>Maya</strong></div><div class="detail"><span>Pay with</span><strong>Card ending 4417</strong></div>
+<div class="total"><span>Total</span><span class="sum">$0.00</span></div></div></div>
+<div class="kiosk"><div class="awning"></div><div class="front"><h2>Pickup time</h2>
+<div class="when"><button class="on" type="button" aria-pressed="true" data-at="10:40">10 min</button><button type="button" aria-pressed="false" data-at="10:50">20 min</button><button type="button" aria-pressed="false" data-at="11:00">30 min</button></div>
+<div class="hatch"><span>Ready at</span><span class="ready" aria-live="polite">10:40</span></div>
+<button class="place" type="button">Place order</button>
+<p class="where"><strong>Pier 4 kiosk</strong>, open until 6 pm</p></div></div>
+<div class="gull"></div>
 </section>`;
 
 // The live page's own fonts. A board share may load none (board.go allows only
@@ -118,21 +143,34 @@ ${CHECKOUT}
 <script>
   const cart = [];
   const $ = (s) => document.querySelector(s);
+  const OPTIONS = {
+    'Flat white': ['8 oz, hot', 'Double ristretto', 'Whole milk'],
+    'Matcha latte': ['12 oz, hot', 'Oat milk', 'Lightly sweet'],
+    'Cold brew': ['16 oz, over ice', 'No sugar'],
+    'Almond croissant': ['Warmed', 'In a bag'],
+  };
   const money = (n) => '$' + n.toFixed(2);
   function render() {
     $('.cart-count').textContent = cart.length;
     document.body.classList.toggle('at-checkout', location.pathname === '/checkout');
-    $('.lines').innerHTML = cart.map((c) => '<div class="line"><span>' + c.name + '</span><span>' + money(c.price) + '</span></div>').join('') ||
-      '<div class="line"><span>Nothing yet</span><span></span></div>';
+    const kinds = [...new Set(cart.map((c) => c.name))].map((name) => cart.filter((c) => c.name === name));
+    $('.lines').classList.toggle('many', kinds.length > 1);
+    $('.lines').innerHTML = kinds.map((same) => '<div class="line"><span class="pic ' + same[0].pic + '"></span><span><b>' + same[0].name + '</b>' +
+      OPTIONS[same[0].name].map((o) => '<i>' + o + '</i>').join('') + '</span><span class="amount">' + (same.length > 1 ? same.length + ' for ' : '') + money(same.length * same[0].price) + '</span></div>').join('') ||
+      '<p class="detail">Nothing yet</p>';
     $('.sum').textContent = money(cart.reduce((a, c) => a + c.price, 0));
   }
   document.querySelectorAll('.add').forEach((b) => b.addEventListener('click', () => {
     const card = b.closest('.drink');
-    cart.push({name: card.querySelector('h2').textContent, price: Number(card.querySelector('.price').textContent.slice(1))});
+    cart.push({pic: card.querySelector('.cup').classList[1], name: card.querySelector('h2').textContent, price: Number(card.querySelector('.price').textContent.slice(1))});
     b.textContent = 'Added'; b.classList.add('done');
     render();
   }));
   $('.cart').addEventListener('click', () => { history.pushState({}, '', '/checkout'); render(); });
+  document.querySelectorAll('.when button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.when button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+    $('.ready').textContent = b.dataset.at;
+  }));
   addEventListener('popstate', render);
   render();
 </script>
