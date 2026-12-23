@@ -85,7 +85,7 @@ export default guarded(async (d) => {
   d.beat('screenshot');
   const v5 = d.say('c5', {wait: false});
   await show({t: 'note', s: ''}, call('screenshot'), {t: 'warn', s: '  shows it · cannot say why'});
-  await d.label('#drawer', 'visible in the picture · no cause', {tone: 'warn'});
+  await d.label('.drawer-head', 'you can see it · but not why', {tone: 'warn', side: 'bottom'});
   await v5;
   await d.clearLabels();
   await d.say('c6');
@@ -103,7 +103,7 @@ export default guarded(async (d) => {
   await agnt.show(call('diagnoseLayoutIssues()'), {t: 'err', s: `${L0.count} problems, each with its cause`});
   await showGroups(d, agnt.show, G.slice(0, 4), 300);
   await d.score('Layout problems  {n}', L0.count, {tone: 'bad'});
-  await d.label('#drawer', 'trapped by a transform on <main>', {tone: 'bad'});
+  await d.label('.drawer-head', 'trapped here · by a transform on <main>', {tone: 'bad', side: 'bottom'});
   await v7;
 
   const v8 = d.say('c8', {wait: false});

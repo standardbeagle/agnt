@@ -211,6 +211,11 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
     await pg.waitForTimeout(400);
     assert.equal(await side(), want);
   }
+  // No side has room for the tag: it slides over the element, whole.
+  await pg.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="wide" style="position:absolute;left:150px;top:4px;width:calc(100vw - 300px);height:calc(100vh - 8px)"></div>'));
+  await d.label('#wide', 'visible in the picture · no cause', {only: true});
+  await pg.waitForTimeout(400);
+  assert.ok(await pg.evaluate(() => { const r = document.querySelector('.agnt-tag').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }), 'the tag is cut by the frame');
   const lines = [{t: 'call', s: 'one'}, {t: 'call', s: 'two'}];
   const dimmed = () => pg.evaluate(() => [...document.querySelectorAll('#__agnt_stage_hud div')].filter((e) => e.style.opacity === '0.82').length);
   await d.hud(lines, {pos: 'lane'});

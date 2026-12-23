@@ -404,7 +404,15 @@ export function installStage({z, look}) {
           if (least < 1) break;
         }
         apply(chosen || sides[0]);
-        const at = vp(tag.getBoundingClientRect());
+        let at = vp(tag.getBoundingClientRect());
+        // No side had room, but enough of the element is in view to carry the
+        // tag: over part of it reads better than cut by the pane's edge.
+        const area = (at.right - at.left) * (at.bottom - at.top);
+        if (over(at, safe) < area - 1 && over(target, frame) > area) {
+          const into = (lo, hi, min, max) => (hi > max ? Math.max(max - hi, min - lo) : Math.max(0, min - lo));
+          tag.style.translate = `${into(at.left, at.right, safe.left, safe.right) * toCss}px ${into(at.top, at.bottom, safe.top, safe.bottom) * toCss}px`;
+          at = vp(tag.getBoundingClientRect());
+        }
         shown = over(at, frame) / ((at.right - at.left) * (at.bottom - at.top) || 1);
         openPlate(tag, 180, wait + (outline && !spot ? 200 : 0));
       }
