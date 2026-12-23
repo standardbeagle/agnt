@@ -355,7 +355,7 @@ const SUB_STYLES = {
   // engine's own caption face, centred between the agnt wordmark slot (left)
   // and the logo slot (right): MarginL/R reserve 70 script units (350 px at
   // 1920) on each side. MarginV centres one line in a 100 px band.
-  band: 'FontName=agnt Caption,FontSize=15.5,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginL=62,MarginR=62,MarginV=5',
+  band: 'FontName=agnt Caption,FontSize=17.5,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginL=62,MarginR=62,MarginV=4',
   top: 'FontName=DejaVu Sans,FontSize=8.5,PrimaryColour=&H00FFFFFF,BorderStyle=4,BackColour=&H90101317,Outline=0,Shadow=0,Alignment=8,MarginV=14',
 };
 const subStyleFor = (spec) => {
@@ -407,7 +407,7 @@ export const restoreCueSpelling = (cues, scriptText, onMismatch = () => {}) => {
   }).filter((c) => c.text); // a cue holding only the tail of a split word
 };
 
-export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 44 : 64);
+export const captionMaxChars = (spec) => spec.captionMaxChars || (spec.captionBand ? 40 : 64);
 // The single vp9 video-encode flag set the final mux uses whenever it re-encodes.
 const VP9_VIDEO = ['-c:v', 'libvpx-vp9', '-crf', '33', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1'];
 // Above 1080p (a demo with an `output` size) the one final encode spends the
@@ -597,7 +597,9 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
     const lit = wordmark.ranges?.length > 0;
     vparts.push(lit ? `[${wmIdx}:v]format=rgba,split=2[wmA][wmB]` : `[${wmIdx}:v]format=rgba[wmA]`);
     vparts.push(`[wmA]colorchannelmixer=aa=${wordmark.dim ?? 0.72}[wmdim]`);
-    step(`[wmdim]overlay=${scalePx(BAND_INSET, k)}:${y}:shortest=1`);
+    // A closing card carries the wordmark itself.
+    const off = cardRanges.length ? `:enable='not(${enableExpr(cardRanges)})'` : '';
+    step(`[wmdim]overlay=${scalePx(BAND_INSET, k)}:${y}:shortest=1${off}`);
     if (lit) step(`[wmB]overlay=${scalePx(BAND_INSET, k)}:${y}:shortest=1:enable='${enableExpr(wordmark.ranges)}'`);
   }
   if (brandOn) {
@@ -730,7 +732,7 @@ const buildColdOpen = async (seg, src, startSec, textSeq, view, workDir) => {
   if (textSeq) {
     args.push('-framerate', String(view.fps), '-i', textSeq.pattern);
     const shown = H - (view.band || 0);
-    const y0 = seg.textAt === 'bottom' ? `${shown - scalePx(48, view.k)}-h` : seg.textAt === 'top' ? String(scalePx(48, view.k)) : String(Math.round(shown * 0.40));
+    const y0 = seg.textAt === 'top' ? String(scalePx(48, view.k)) : seg.textAt === 'middle' ? String(Math.round(shown * 0.40)) : `${shown - scalePx(48, view.k)}-h`;
     // The type starts on the third frame; its last picture is held to the cut.
     const lead = 2, hold = Math.max(0, frames - lead - textSeq.frames);
     graph = `[0:v]${zoom}[bg];[1:v]format=rgba,tpad=start=${lead}:color=black@0:stop=${hold}:stop_mode=clone[tx];` +

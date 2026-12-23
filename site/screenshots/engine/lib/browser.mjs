@@ -392,7 +392,14 @@ export class BrowserDriver {
       console.warn(`  hud title "${title}": the AI is "your coding assistant" / "AI assistant", not "agent" (the voice says agnt as "agent")`);
     }
     this._hud = lines;
-    const shown = lines.slice(-maxLines);
+    // The lane folds earlier steps itself, so it needs their calls: only the
+    // newest step is held to maxLines, and it keeps its call.
+    let shown = lines.slice(-maxLines);
+    if (pos === 'lane' && dim) {
+      const at = Math.max(0, lines.findLastIndex((l) => l.t === 'call' || l.t === 'user'));
+      const step = lines.slice(at);
+      shown = [...lines.slice(0, at), ...(step.length > maxLines ? [step[0], ...step.slice(1 - maxLines)] : step)];
+    }
     await this.page.evaluate(([tt, l, p, dm, sz]) => window.__agntStage.hud(tt, l, p, dm, sz), [title, shown, pos, dim, size]);
   }
   // A terminal docked at the foot of the lane, in the lane's type scale: real
@@ -537,9 +544,11 @@ export class BrowserDriver {
     this._wipeP = to < 1 ? to : undefined;
     this.sfx('whoosh');
     const pic = await this._picture(before);
-    await this.page.evaluate(([b, l1, l2, t, f, tt, at]) => window.__agntStage.wipe(b, l1, l2, t, f, tt, at),
-      [pic, labels[0], labels[1], ms, from, to, labelsAt]);
-    await this.sleep(ms + hold + (to >= 1 ? 280 : 0));
+    // A fresh wipe holds on Before long enough to be read as the start.
+    const lead = before && from === 0 ? 300 : 0;
+    await this.page.evaluate(([b, l1, l2, t, f, tt, at, ld]) => window.__agntStage.wipe(b, l1, l2, t, f, tt, at, ld),
+      [pic, labels[0], labels[1], ms, from, to, labelsAt, lead]);
+    await this.sleep(lead + ms + hold + (to >= 1 ? 280 : 0));
   }
 
   async uncompare() { await this.stage(); await this.page.evaluate(() => window.__agntStage.uncompare()); }

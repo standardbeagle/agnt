@@ -167,35 +167,42 @@ export function installStage({z, look}) {
     return s;
   };
   // The selection frame: four corners round `box`, `gap` px outside its edge.
-  // `keyline` keeps them readable on a page of their own colour.
-  const frameCorners = (box, color, {w, h, gap = 0, stroke = 4, keyline = '#fff'}) => {
+  // A light edge inside a dark one keeps them readable on any page.
+  const frameCorners = (box, color, {w, h, gap = 0, stroke = 4}) => {
     const len = Math.max(stroke * 2, Math.min(36 / z, w * .34, h * .42));
     return [['left', 'top'], ['right', 'top'], ['right', 'bottom'], ['left', 'bottom']].map(([sx, sy]) => {
       const e = document.createElement('i');
       e.style.cssText = `position:absolute;${sx}:${-gap}px;${sy}:${-gap}px;width:${len}px;height:${len}px;box-sizing:border-box;` +
         `border-${sx}:${stroke}px solid ${color};border-${sy}:${stroke}px solid ${color};` +
-        (keyline ? `filter:drop-shadow(0 0 .8px ${keyline}) drop-shadow(0 0 .8px ${keyline});` : '');
+        `filter:drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff) drop-shadow(0 0 1px ${look.deep});`;
       e.dataset.dx = sx === 'left' ? -1 : 1; e.dataset.dy = sy === 'top' ? -1 : 1;
       box.appendChild(e);
       return e;
     });
   };
   // The kit's one entrance: the corners close in, then what they hold is there.
-  const closeIn = (els, from, ms = 220) => els.forEach((e) => e.animate(
+  const closeIn = (els, from, ms = 220, delay = 0) => els.forEach((e) => e.animate(
     [{transform: `translate(${e.dataset.dx * from}px,${e.dataset.dy * from}px)`, opacity: 0}, {opacity: 1, offset: .2}, {transform: 'none', opacity: 1}],
-    {duration: ms, easing: 'cubic-bezier(.2,.9,.25,1)', fill: 'backwards'}));
-  // A plate opens from the edge its icon sits on.
-  const openPlate = (e, ms = 220, delay = 0) => e.animate([{clipPath: 'inset(-8px 100% -8px -8px)'}, {clipPath: 'inset(-8px -8px -8px -8px)'}],
-    {duration: ms, delay, easing: 'cubic-bezier(.3,.8,.2,1)', fill: 'backwards'});
+    {duration: ms, delay, easing: 'cubic-bezier(.2,.9,.25,1)', fill: 'backwards'}));
+  // A plate opens from the edge its icon sits on, empty; its words cut in whole
+  // once it is open, so no frame shows half a letter.
+  const openPlate = (e, ms = 180, delay = 0) => {
+    e.animate([{clipPath: 'inset(-8px 100% -8px -8px)'}, {clipPath: 'inset(-8px -8px -8px -8px)'}],
+      {duration: ms, delay, easing: 'cubic-bezier(.3,.8,.2,1)', fill: 'backwards'});
+    for (const w of e.querySelectorAll('.words')) w.animate([{opacity: 0}, {opacity: 0}], {duration: ms * .7, delay, fill: 'backwards'});
+  };
   // Type sizes on the 1080p frame, after the UI zoom. Films are watched in a
-  // docs column and on phones, so what a viewer must read (TAG) is larger than
-  // what they skim (LANE); nothing goes under LEG.
+  // docs column and on phones, so a tag's words (TAG), its detail (SUB) and
+  // the lane's current step (STEP) are large; the lane's bar and its earlier
+  // steps are LANE, and nothing goes under LEG. EDGE keeps every tag and plate
+  // off the frame's edges and the caption band.
   const at1080 = (px) => Math.ceil((px / z) * 2) / 2;
-  const LEG = at1080(26), LANE = at1080(30), TAG = at1080(38);
+  const LEG = at1080(26), LANE = at1080(32), STEP = at1080(42), SUB = at1080(38), TAG = at1080(52);
+  const EDGE = 28;
   // The kit's one tag: a plate with the tone's icon and a short head. Anything
   // after ' · ' in the text is detail, set smaller: under the head, or beside
   // it when `inline`. BEFORE/AFTER read as words.
-  const tagEl = (text, {tone, fill, ink, px = TAG, max = 660 / z, inline = false, rim = 'rgba(255,255,255,.9)'}) => {
+  const tagEl = (text, {tone, fill, ink, px = TAG, max = 860 / z, inline = false, rim = 'rgba(255,255,255,.9)'}) => {
     const t = toneOf(tone), [head, ...rest] = String(text).split(' · ');
     const e = document.createElement('div');
     e.style.cssText = `display:flex;align-items:flex-start;gap:${px * .38}px;box-sizing:border-box;width:max-content;max-width:${max}px;background:${fill || t.fill};color:${ink || t.ink};` +
@@ -206,7 +213,7 @@ export function installStage({z, look}) {
     words.style.cssText = inline ? `display:flex;align-items:baseline;gap:${px * .5}px;white-space:nowrap;` : 'min-width:0;text-wrap:balance;';
     const line = (s, css) => { const d = document.createElement('div'); d.textContent = s; d.style.cssText = css; words.appendChild(d); };
     line({BEFORE: 'Before', AFTER: 'After'}[head] || head, `font:700 ${px}px/1.16 ${UI};`);
-    if (rest.length) line(rest.join(', '), `font:600 ${Math.max(LEG * px / TAG, px * .74)}px/1.24 ${UI};`);
+    if (rest.length) line(rest.join(', '), `font:600 ${px * SUB / TAG}px/1.24 ${UI};`);
     e.appendChild(words);
     return e;
   };
@@ -310,6 +317,8 @@ export function installStage({z, look}) {
       // One spotlight handing over to the next switches at once: fading the new
       // one in over a cleared layer would flash the whole page bright.
       const handover = only && spot && !!document.querySelector('#__agnt_stage_labels [data-spot]');
+      // The outgoing label is gone before the next one opens.
+      const wait = only && !spot && document.getElementById('__agnt_stage_labels') ? 100 : 0;
       if (only) this.clearLabels(!spot);
       let layer = document.getElementById('__agnt_stage_labels');
       if (!layer) {
@@ -335,21 +344,28 @@ export function installStage({z, look}) {
       if (outline && !spot) {
         const w = (r.width + 8) / z, h = (r.height + 8) / z;
         // The corners are the mark: they close on the element, then its tag opens.
-        closeIn(frameCorners(box, c, {w, h, gap: 4, stroke: 5}), 40 / z, 300);
+        // On an element that touches the frame's edge they stay just inside it.
+        const hold = document.createElement('div'), p = this.pane(), m = 8;
+        const x0 = r.x * cam.s + cam.tx, y0 = r.y * cam.s + cam.ty, x1 = x0 + r.width * cam.s, y1 = y0 + r.height * cam.s;
+        const inset = (over) => (over > 0 && over < 40 ? over / (cam.s * z) : 0);
+        const il = inset(p.x + m + 8 - x0), it = inset(m + 8 - y0), ir = inset(x1 + m + 8 - p.x - p.width), ib = inset(y1 + m + 8 - p.height);
+        hold.style.cssText = `position:absolute;left:${il}px;top:${it}px;right:${ir}px;bottom:${ib}px;`;
+        box.appendChild(hold);
+        closeIn(frameCorners(hold, c, {w: w - il - ir, h: h - it - ib, gap: 4, stroke: 5}), 40 / z, 260, wait);
       }
       if (text) {
         // Pinned inside the camera but sized for the frame: the same type at
         // any zoom.
-        const tag = tagEl(text, {tone: tn, px: TAG / cam.s, max: 660 / z / cam.s});
+        const tag = tagEl(text, {tone: tn, px: TAG / cam.s, max: 860 / z / cam.s});
         tag.classList.add('agnt-tag');
         tag.style.position = 'absolute';
         box.appendChild(tag);
         hug(tag);
         const sides = [
-          {bottom: '100%', left: '-3px', marginBottom: '9px'},
-          {top: '100%', left: '-3px', marginTop: '9px'},
-          {left: '100%', top: '-2px', marginLeft: '10px'},
-          {right: '100%', top: '-2px', marginRight: '10px'},
+          {bottom: '100%', left: '-3px', marginBottom: '18px'},
+          {top: '100%', left: '-3px', marginTop: '18px'},
+          {left: '100%', top: '-2px', marginLeft: '18px'},
+          {right: '100%', top: '-2px', marginRight: '18px'},
         ];
         const apply = (o) => {
           for (const k of ['top', 'bottom', 'left', 'right', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight']) tag.style[k] = '';
@@ -367,7 +383,8 @@ export function installStage({z, look}) {
         // and to other tags. When no side is free, the least covered wins.
         const k0 = ['top', 'bottom', 'right', 'left'].indexOf(side);
         if (k0 > 0) sides.unshift(...sides.splice(k0, 1));
-        const M = 12, toCss = 1 / (cam.s * z);
+        const M = EDGE, toCss = 1 / (cam.s * z);
+        const safe = {left: frame.left + M, right: frame.right - M, top: M, bottom: frame.bottom - M};
         const target = {left: r.x * cam.s + cam.tx, right: (r.x + r.width) * cam.s + cam.tx, top: r.y * cam.s + cam.ty, bottom: (r.y + r.height) * cam.s + cam.ty};
         let chosen = null, least = Infinity;
         for (const o of sides) {
@@ -379,14 +396,14 @@ export function installStage({z, look}) {
             dx = Math.min(0, frame.right - M - q.right) || Math.max(0, frame.left + M - q.left);
             q = {...q, left: q.left + dx, right: q.right + dx};
           }
-          const cost = 4 * ((q.right - q.left) * (q.bottom - q.top) - over(q, frame)) + others.reduce((n, t) => n + 2 * over(q, t), 0) + over(q, target);
+          const cost = 4 * ((q.right - q.left) * (q.bottom - q.top) - over(q, safe)) + others.reduce((n, t) => n + 2 * over(q, t), 0) + over(q, target);
           if (cost < least - 1) { least = cost; chosen = {...o, ...(dx ? {left: `${-3 + dx * toCss}px`} : {})}; }
           if (least < 1) break;
         }
         apply(chosen || sides[0]);
         const at = vp(tag.getBoundingClientRect());
         shown = over(at, frame) / ((at.right - at.left) * (at.bottom - at.top) || 1);
-        openPlate(tag, 220, outline && !spot ? 230 : 0);
+        openPlate(tag, 180, wait + (outline && !spot ? 200 : 0));
       }
       if (spot && !handover) requestAnimationFrame(() => { box.style.opacity = '1'; });
       return shown; // how much of the tag is inside the app's pane, 0 to 1
@@ -397,20 +414,20 @@ export function installStage({z, look}) {
       if (!l) return;
       if (!fade) { l.remove(); return; }
       l.removeAttribute('id');
-      l.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards'}).onfinish = () => l.remove();
+      l.animate([{opacity: 1}, {opacity: 0}], {duration: 90, fill: 'forwards'}).onfinish = () => l.remove();
     },
     // A verdict card. mode 'modal' (default): centred, the frame dimmed
     // behind it. mode 'stamp': a compact card that springs in at the top of
     // the app pane over an undimmed page and leaves after `holdMs`.
     badge(big, sub, tone, mode, holdMs, at = 'top') {
       this.unbadge(true);
-      const {fill, ink, lit} = toneOf(tone);
+      const {fill, ink} = toneOf(tone), plain = tone === 'info' || !T[tone];
       const stamp = mode === 'stamp';
       const wrap = document.createElement('div');
       wrap.id = '__agnt_stage_badge';
       const pane = this.pane();
       wrap.style.cssText = stamp
-        ? `position:fixed;left:${pane.x / z}px;width:${pane.width / z}px;${at === 'bottom' ? `bottom:${28 / z}px` : at === 'middle' ? 'top:50%;transform:translateY(-50%)' : `top:${28 / z}px`};display:flex;justify-content:center;` +
+        ? `position:fixed;left:${pane.x / z}px;width:${pane.width / z}px;${at === 'bottom' ? `bottom:${44 / z}px` : at === 'middle' ? 'top:50%;transform:translateY(-50%)' : `top:${44 / z}px`};display:flex;justify-content:center;` +
           'z-index:2147483646;pointer-events:none;'
         : 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;' +
           'z-index:2147483646;pointer-events:none;background:rgba(6,37,28,0);transition:background .3s,opacity .2s;';
@@ -419,18 +436,19 @@ export function installStage({z, look}) {
       const plate = document.createElement('div');
       plate.style.cssText = `display:flex;align-items:stretch;background:${look.pine};box-shadow:0 0 0 1.5px rgba(216,243,227,.5);font-family:${UI};text-align:left;`;
       const key = document.createElement('div');
-      key.style.cssText = `display:flex;align-items:center;padding:0 ${stamp ? 18 : 28}px;background:${tone === 'info' || !T[tone] ? look.mark : fill};color:${tone === 'info' || !T[tone] ? '#fff' : ink};`;
+      key.style.cssText = `display:flex;align-items:center;padding:0 ${stamp ? 18 : 28}px;background:${plain ? look.deep : fill};color:${plain ? look.mark : ink};`;
       key.appendChild(icon(T[tone] ? tone : 'info', stamp ? 40 : 72));
       const words = document.createElement('div');
+      words.className = 'words';
       words.style.cssText = `padding:${stamp ? '12px 28px 15px 22px' : '24px 48px 30px 36px'};`;
       const b = document.createElement('div');
       b.textContent = big;
-      b.style.cssText = `color:${lit};font:800 ${stamp ? 46 : 84}px/1.02 ${DISPLAY};letter-spacing:-.025em;`;
+      b.style.cssText = `color:#fff;font:800 ${stamp ? 50 : 84}px/1.02 ${DISPLAY};letter-spacing:-.025em;`;
       words.appendChild(b);
       if (sub) {
         const s = document.createElement('div');
         s.textContent = sub;
-        s.style.cssText = `color:#fff;font-size:${at1080(stamp ? 36 : 42)}px;margin-top:${stamp ? 6 : 12}px;font-weight:500;max-width:${stamp ? 780 : 720}px;line-height:1.26;text-wrap:balance;`;
+        s.style.cssText = `color:${look.mint};font-size:${at1080(stamp ? 42 : 46)}px;margin-top:${stamp ? 6 : 12}px;font-weight:500;max-width:${stamp ? 780 : 720}px;line-height:1.26;text-wrap:balance;`;
         words.appendChild(s);
       }
       plate.append(key, words);
@@ -440,14 +458,24 @@ export function installStage({z, look}) {
       const hudEl = document.getElementById('__agnt_stage_hud');
       if (hudEl && !stamp) hudEl.style.visibility = 'hidden';
       const box = card.getBoundingClientRect(), rk = this.rectScale() / z;
-      closeIn(frameCorners(card, look.mark, {w: box.width * rk, h: box.height * rk, gap: 10, stroke: 5, keyline: stamp ? '#fff' : ''}), 26, 260);
+      closeIn(frameCorners(card, look.mark, {w: box.width * rk, h: box.height * rk, gap: 10, stroke: 5}), 26, 260);
+      if (stamp) this.clearBug(card);
       openPlate(plate, 260);
       requestAnimationFrame(() => {
         if (!stamp) wrap.style.background = 'rgba(6,37,28,.78)';
       });
       if (stamp && holdMs) setTimeout(() => { if (document.getElementById('__agnt_stage_badge') === wrap) this.unbadge(); }, holdMs);
     },
+    // agnt's floating button never peeks out from behind a plate.
+    clearBug(plate) {
+      const bug = window.__devtool_indicator?.state?.bug;
+      if (!plate) { if (this._bugHid) { this._bugHid.style.visibility = ''; this._bugHid = null; } return; }
+      if (!bug || !bug.getBoundingClientRect) return;
+      const a = plate.getBoundingClientRect(), b = bug.getBoundingClientRect(), g = 40;
+      if (a.left - g < b.right && a.right + g > b.left && a.top - g < b.bottom && a.bottom + g > b.top) { bug.style.visibility = 'hidden'; this._bugHid = bug; }
+    },
     unbadge(now) {
+      this.clearBug(null);
       const hudEl = document.getElementById('__agnt_stage_hud');
       if (hudEl) hudEl.style.visibility = '';
       const w = document.getElementById('__agnt_stage_badge');
@@ -458,9 +486,10 @@ export function installStage({z, look}) {
     },
     // A terminal-style panel: what the agent is doing, as the tool calls it
     // makes. `lines` are [{t:'user'|'call'|'out'|'ok'|'err'|'warn'|'note'|'add'|'del'|'more', s}].
-    // In the lane: legible type (>= 26 px on the frame), wrapping only at word
-    // or punctuation boundaries with a hanging indent, older steps dimmed so
-    // the newest call and its result read first.
+    // The lane shows one step at a time: the newest call and what came back, in
+    // large type. The two steps before it stay as one line each, their call
+    // under the sign of how they ended. `dim: false` keeps the whole log.
+    // Lines wrap only at word or punctuation boundaries, with a hanging indent.
     hud(title, lines, pos, dim = true, size = 1) {
       let h = document.getElementById('__agnt_stage_hud');
       // A HUD still fading out from unhud() is taken back, not removed under
@@ -480,7 +509,7 @@ export function installStage({z, look}) {
         : 'right:24px;top:96px;';
       h.style.cssText = `position:fixed;width:${lane ? lw : 430}px;${place}z-index:2147483645;pointer-events:none;` +
         `background:${look.deep};border:0 solid ${look.pine};box-shadow:0 0 0 1.5px rgba(255,255,255,.35);` +
-        `font:${lane ? Math.max(LANE, LEG * size) : LEG}px/1.4 ${MONO};color:${look.mint};overflow:hidden;` +
+        `font:${lane ? Math.max(LANE, LEG * size) : LEG}px/1.36 ${MONO};text-align:left;letter-spacing:0;color:${look.mint};overflow:hidden;` +
         'transition:opacity .3s;opacity:1;';
       // The lane ends in a line, so it never runs into the caption band.
       if (lane) h.style.boxShadow = `inset 0 -2px 0 ${look.fern}`;
@@ -497,20 +526,42 @@ export function installStage({z, look}) {
         ? `padding:12px 16px 14px;position:absolute;left:0;right:0;top:${barH}px;bottom:${this.termH ? this.termH / z + 8 : 76}px;overflow:hidden;`
         : 'padding:11px 15px 13px;';
       // The newest step starts at the last call/user line.
-      let stepStart = 0;
-      lines.forEach((ln, i) => { if (ln.t === 'call' || ln.t === 'user') stepStart = i; });
+      const starts = lines.flatMap((ln, i) => (ln.t === 'call' || ln.t === 'user' ? [i] : []));
+      const stepStart = starts.at(-1) ?? 0, steps = lane && dim;
+      const past = [];
+      if (steps) {
+        for (const [n, from] of starts.slice(0, -1).entries()) {
+          const end = lines.slice(from, starts[n + 1]).findLast((l) => ['ok', 'err', 'warn'].includes(l.t));
+          past.push({t: end?.t || lines[from].t, s: lines[from].s});
+        }
+        for (const p of past.slice(-2)) {
+          const row = document.createElement('div');
+          row.textContent = pre[p.t] + p.s;
+          row.style.cssText = `color:${p.t === 'err' || p.t === 'warn' ? col[p.t] : look.mint};white-space:pre;overflow:hidden;text-overflow:ellipsis;opacity:.82;margin-bottom:.3em;`;
+          row.dataset.past = '1';
+          body.appendChild(row);
+        }
+      }
       lines.forEach((ln, i) => {
+        if (steps && i < stepStart && starts.length) return;
         const row = document.createElement('div');
         if (ln.t === 'note' && !ln.s) { row.style.height = '0.6em'; body.appendChild(row); return; }
         // A line that brought its own mark keeps one, not two.
         const own = (pre[ln.t] || '').trim() ? ln.s.replace(/^[+\-✓✗!]\s+/, '') : ln.s;
         row.appendChild(breakable((pre[ln.t] || '') + own));
         row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
-          `padding-left:2ch;text-indent:-2ch;${lane && dim && i < stepStart ? 'opacity:.82;' : ''}` +
-          (i === stepStart && (ln.t === 'call' || ln.t === 'user') && lane ? `box-shadow:-16px 0 0 ${look.pine},16px 0 0 ${look.pine};background:${look.pine};margin:4px 0;` : '');
+          `padding-left:2ch;text-indent:-2ch;${steps ? 'font-size:var(--step);' : ''}` +
+          (i === stepStart && (ln.t === 'call' || ln.t === 'user') && lane ? `box-shadow:inset 6px 0 0 ${look.mark};background:${look.lit};margin:4px -16px 8px;padding:6px 16px 8px calc(16px + 2ch);` : '');
         body.appendChild(row);
       });
       h.appendChild(body);
+      // A long step gives up the earlier ones, then its type size.
+      if (steps) {
+        const full = () => body.scrollHeight > body.clientHeight + 1;
+        h.style.setProperty('--step', `${STEP}px`);
+        while (full() && body.firstChild?.dataset.past) body.firstChild.remove();
+        for (let px = STEP; full() && px > LANE; px -= .5) h.style.setProperty('--step', `${px - .5}px`);
+      }
       // Lane: top-aligned until full, then the oldest whole rows drop off so
       // the newest line shows. Scrolling instead would slice the top row in
       // half under the title bar; a row is either fully on screen or gone.
@@ -537,15 +588,15 @@ export function installStage({z, look}) {
       const lw = this.laneW / z;
       const place = this.laneW ? (this.laneSide === 'right' ? `right:${16}px;bottom:16px;max-width:${lw - 32}px;` : `left:16px;bottom:16px;max-width:${lw - 32}px;`)
         : 'right:22px;bottom:20px;';
-      const prev = el.dataset.tone || tone, was = toneOf(prev);
+      const prev = el.dataset.tone || tone;
       el.style.cssText = `position:fixed;${place}z-index:2147483646;pointer-events:none;box-sizing:border-box;display:flex;align-items:stretch;background:${look.pine};` +
-        `color:${was.lit};white-space:nowrap;overflow:hidden;font:800 ${at1080(42)}px/1.1 ${DISPLAY};letter-spacing:-.01em;box-shadow:0 0 0 1.5px rgba(216,243,227,.6);` +
+        `color:#fff;white-space:nowrap;overflow:hidden;font:800 ${at1080(42)}px/1.1 ${DISPLAY};letter-spacing:-.01em;box-shadow:0 0 0 1.5px rgba(216,243,227,.6);` +
         'transition:color .25s;font-variant-numeric:tabular-nums;';
       const key = document.createElement('div'), words = document.createElement('div');
       words.style.cssText = `padding:${at1080(12)}px ${at1080(24)}px ${at1080(16)}px ${at1080(18)}px;`;
       const wear = (tn) => {
         const t = toneOf(tn);
-        key.style.cssText = `display:flex;align-items:center;padding:0 ${at1080(14)}px;background:${T[tn] && tn !== 'info' ? t.fill : look.mark};color:${T[tn] && tn !== 'info' ? t.ink : '#fff'};`;
+        key.style.cssText = `display:flex;align-items:center;padding:0 ${at1080(14)}px;background:${T[tn] && tn !== 'info' ? t.fill : look.deep};color:${T[tn] && tn !== 'info' ? t.ink : look.mark};`;
         key.replaceChildren(icon(T[tn] ? tn : 'info', at1080(38), 5.5));
       };
       wear(prev);
@@ -554,7 +605,7 @@ export function installStage({z, look}) {
       const fit = () => { for (let px = at1080(42); el.scrollWidth > el.clientWidth + 1 && px > LEG; px -= 1) el.style.fontSize = `${px}px`; };
       const land = () => {
         el.dataset.tone = tone;
-        wear(tone); el.style.color = c;
+        wear(tone);
         fit();
         el.animate([{boxShadow: `0 0 0 1.5px ${c}`}, {boxShadow: `0 0 0 9px ${c}`, offset: .3}, {boxShadow: '0 0 0 1.5px rgba(216,243,227,.6)'}], {duration: 460, easing: 'ease-out'});
       };
@@ -640,7 +691,7 @@ export function installStage({z, look}) {
     // the left (p=1, all AFTER). Labels sit at the foot of the picture and ride
     // beside the divider while their side has room; reaching p=1 removes the whole
     // overlay, labels included.
-    wipe(before, lb, la, ms, from = 0, to = 1, at = 'bottom') {
+    wipe(before, lb, la, ms, from = 0, to = 1, at = 'bottom', lead = 0) {
       // The wipe covers the app pane only: an open lane (assistant log,
       // terminal) stays live beside it. Progress p runs across the pane.
       let wrap = document.getElementById('__agnt_stage_compare');
@@ -666,10 +717,10 @@ export function installStage({z, look}) {
           const e = tagEl(t, o);
           e.classList.add('w-tag');
           e.style.position = 'absolute'; e.style.left = '0'; e.style.transition = 'opacity .14s';
-          e.style[at === 'top' ? 'top' : 'bottom'] = `${24 / z}px`;
+          e.style[at === 'top' ? 'top' : 'bottom'] = `${44 / z}px`;
           return e;
         };
-        const tb = tag(lb, {fill: look.pine, ink: '#fff'}), ta = tag(la, {tone: 'good'});
+        const tb = tag(lb, {fill: look.slate, ink: '#fff'}), ta = tag(la, {tone: 'good'});
         tb.dataset.side = 'before'; ta.dataset.side = 'after';
         wrap.append(img, bar, tb, ta);
         document.documentElement.appendChild(wrap);
@@ -677,16 +728,23 @@ export function installStage({z, look}) {
       }
       const img = wrap.querySelector('.w-img'), bar = wrap.querySelector('.w-bar');
       const tags = [...wrap.querySelectorAll('.w-tag')];
-      const t0 = performance.now();
+      // Only the words Before and After travel with the divider; what was
+      // measured opens under them when it stops. A wipe that never stops
+      // carries it all the way.
+      const detail = (on) => tags.forEach((t) => { const d = t.querySelector('.words').children[1]; if (d) d.style.display = on ? '' : 'none'; });
+      detail(to >= 1 && from === 0);
+      // A fresh wipe holds on Before for `lead` first.
+      const t0 = performance.now() + lead;
       const step = (now) => {
-        const u = Math.min(1, (now - t0) / ms), e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const u = Math.max(0, Math.min(1, (now - t0) / ms)), e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
         const p = from + (to - from) * e;
         const x = W * (1 - p);
         img.style.clipPath = `inset(0 ${W - x}px 0 ${PX}px)`;
         bar.style.left = `${x - 3}px`;
         // Each label rides beside the divider on its own side, and shows only
         // while that side has room for all of it: the divider never crosses one.
-        const M = 24 / z, G = 34 / z;
+        if (u >= 1 && to < 1) detail(true);
+        const M = EDGE / z, G = 34 / z;
         const tb = tags.find((t) => t.dataset.side === 'before'), ta = tags.find((t) => t.dataset.side === 'after');
         const bL = x - G - tb.offsetWidth, aL = x + G;
         tb.style.left = `${bL}px`; ta.style.left = `${aL}px`;

@@ -215,6 +215,10 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
   const dimmed = () => pg.evaluate(() => [...document.querySelectorAll('#__agnt_stage_hud div')].filter((e) => e.style.opacity === '0.82').length);
   await d.hud(lines, {pos: 'lane'});
   assert.equal(await dimmed(), 1);
+  // Earlier steps: the last two calls, each under the sign of how it ended.
+  await d.hud([{t: 'call', s: 'zero'}, {t: 'call', s: 'one'}, {t: 'err', s: 'broke'}, {t: 'call', s: 'two'}, {t: 'ok', s: 'fine'}, {t: 'call', s: 'three'}, {t: 'out', s: 'now'}], {pos: 'lane'});
+  assert.deepEqual(await pg.evaluate(() => [...document.getElementById('__agnt_stage_hud').lastChild.children].map((e) => e.textContent.trim())),
+    ['✗ one', '✓ two', '› three', 'now']);
   await d.hud(lines, {dim: false});
   assert.equal(await dimmed(), 0);
   await ctx.close();

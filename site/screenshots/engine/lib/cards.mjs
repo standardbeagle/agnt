@@ -30,8 +30,8 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   const bandPx = Math.round((view.band || 0) * 1440 / view.width);
   const S = H - bandPx;                       // the picture area above the band
   const cta = seg.cta || null;
-  const slab = cta?.cmd || cta?.url ? 132 : 0;
-  const picW = 700, picH = Math.round(picW * S / 1440), picX = 1440 - picW - 92, picY = Math.round((S - slab - picH) / 2) - (seg.chip ? 36 : 0);
+  const slab = cta?.cmd || cta?.url ? 104 : 0, foot = slab ? slab + 40 : 0;  // the command bar, and the room it takes
+  const picW = 700, picH = Math.round(picW * S / 1440), picX = 1440 - picW - 92, picY = Math.round((S - foot - picH) / 2) - (seg.chip ? 40 : 0);
   const k = picW / 1440;
   const n = seg.title.length;
   const size = fromImg ? (n <= 20 ? 96 : n <= 34 ? 78 : 62) : (n <= 34 ? 116 : 92);
@@ -40,18 +40,22 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   // the command and the result.
   const kicker = fromImg ? '' : (seg.kicker || '').replace(new RegExp(`^${brand.name}\\s*(·\\s*|$)`, 'i'), '') || brand.sub || '';
   const tick = '<svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="square"><path d="M6 17l7 7L26 9"/></svg>';
+  // 'what was fixed · the measured result': the cause left, the result right.
+  const [cause, ...result] = (seg.chip || '').split(' · ');
+  const chipHTML = seg.chip ? `<div class="chip">${tick}${result.length === 1 ? `<span>${escapeHTML(cause)}</span><b>${escapeHTML(result[0])}</b>` : escapeHTML(seg.chip)}</div>` : '';
+  const chipPx = Math.min(44, Math.floor(1120 / Math.max(1, (seg.chip || '').length)));
   const sub = seg.sub && (seg.dur || 3) >= SUB_MIN_SEC;
   return `<!DOCTYPE html><html style="zoom:${(view.width / 1440).toFixed(4)}"><head><meta charset="utf-8"><style>
   * { box-sizing:border-box; }
   body { margin:0; width:1440px; height:${H}px; overflow:hidden; background:${LOOK.deep}; color:${LOOK.pine}; font-family:${LOOK.ui}; }
   .stage { position:absolute; left:0; right:0; top:0; bottom:${bandPx}px; overflow:hidden; background:${LOOK.mint}; }
-  .copy { position:absolute; left:72px; top:0; bottom:${slab}px; width:${fromImg ? picX - 72 - 56 : 1296}px;
+  .copy { position:absolute; left:72px; top:0; bottom:${foot}px; width:${fromImg ? picX - 72 - 56 : 1296}px;
           display:flex; flex-direction:column; justify-content:center; }
   .brand { display:flex; align-items:center; gap:16px; font:800 58px/1 ${LOOK.display}; letter-spacing:-.03em; }
   .brand small { font:600 25px/1.15 ${LOOK.ui}; letter-spacing:0; color:${LOOK.fern}; margin:10px 0 0 6px; }
   h1 { margin:34px 0 0; font:800 ${size}px/.98 ${LOOK.display}; font-stretch:88%; letter-spacing:-.03em; text-wrap:balance; }
   .sub { margin:24px 0 0; font-size:${seg.large ? 32 : 27}px; line-height:1.32; font-weight:500; color:${LOOK.fern}; }
-  .slab { position:absolute; left:0; right:0; bottom:0; height:${slab}px; padding:0 72px; background:${LOOK.pine};
+  .slab { position:absolute; left:72px; right:92px; bottom:40px; height:${slab}px; padding:0 40px; background:${LOOK.pine};
           display:flex; align-items:center; justify-content:space-between; gap:32px; white-space:nowrap; }
   .cmd { font:700 ${cta?.url && !fromImg ? 48 : 58}px/1 ${LOOK.mono}; letter-spacing:-.035em; color:#fff; }
   .cmd b { color:${LOOK.mark}; margin-right:.45em; }
@@ -61,18 +65,25 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
   .pic img { position:absolute; left:0; top:0; width:1440px; height:${H}px; }
   .frame { position:absolute; left:${picX}px; top:${picY}px; width:${picW}px; height:${picH}px; z-index:3; }
   .corner { position:absolute; display:block; }
-  .chip { position:absolute; left:0; top:${picH + 38}px; display:flex; align-items:center; gap:14px; padding:11px 24px 14px 18px; background:${LOOK.tones.good.fill}; color:#fff;
-          font-size:38px; line-height:1.1; font-weight:700; word-spacing:.12em; white-space:nowrap; }
+  .chip { position:absolute; left:0; top:${picH + 36}px; width:${picW}px; height:84px; display:flex; align-items:center; gap:18px; padding:0 26px 3px 22px; background:${LOOK.tones.good.fill}; color:#fff;
+          font-size:${chipPx}px; line-height:1; font-weight:700; word-spacing:.12em; white-space:nowrap; }
+  .chip b { margin-left:auto; font:800 1.16em/1 ${LOOK.display}; letter-spacing:-.02em; word-spacing:0; }
   .chip svg { flex:none; }
-  .copy .chip { position:static; align-self:flex-start; margin-top:34px; }
+  .copy .chip { position:static; width:auto; align-self:flex-start; margin-top:34px; }
   ${moves ? `
   .pic { transform:none; }
   .corner, .frame .chip { visibility:hidden; }
   .go .pic { animation:recede .44s cubic-bezier(.7,0,.15,1) both; }
   .go .corner { animation:snap .26s cubic-bezier(.2,.9,.25,1) .4s forwards; }
-  .go .frame .chip { animation:open .24s cubic-bezier(.3,.8,.2,1) .66s both, show .01s linear .66s forwards; }
-  .copy > *, .slab > * { clip-path:inset(-10% 100% -20% 0); }
-  .go .copy > *, .go .slab > * { animation:open .26s cubic-bezier(.3,.8,.2,1) .24s both; }
+  .go .frame .chip { animation:open .2s cubic-bezier(.3,.8,.2,1) .56s both, show .01s linear .56s forwards; }
+  .chip > * { visibility:hidden; } .go .chip > * { animation:show .01s linear .7s forwards; }
+  /* Plates open; words cut in whole, one after the other as the picture clears them. */
+  .copy > *, .slab > * { visibility:hidden; }
+  .slab { clip-path:inset(0 100% 0 0); }
+  .go .slab { animation:open .24s cubic-bezier(.3,.8,.2,1) .3s both; }
+  .go .copy > * { animation:show .01s linear .3s forwards; }
+  .go .copy > * + * { animation-delay:.38s; }
+  .go .slab > * { animation:show .01s linear .5s forwards; }
   @keyframes open { from { clip-path:inset(-10% 100% -20% 0); } to { clip-path:inset(-10% -5% -20% -5%); } }
   .tl { --x:-70px; --y:-44px } .tr { --x:70px; --y:-44px } .br { --x:70px; --y:44px } .bl { --x:-70px; --y:44px }
   @keyframes recede { from { transform:none; } to { transform:translate(${picX}px,${picY}px) scale(${k.toFixed(5)}); } }
@@ -86,11 +97,11 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
       <div class="brand">${markSVG(54, LOOK.mark)}<span class="name">${escapeHTML(brand.name)}</span>${kicker ? `<small>${escapeHTML(kicker)}</small>` : ''}</div>
       <h1>${escapeHTML(seg.title)}</h1>
       ${sub ? `<p class="sub">${escapeHTML(seg.sub)}</p>` : ''}
-      ${seg.chip && !fromImg ? `<div class="chip">${tick}${escapeHTML(seg.chip)}</div>` : ''}
+      ${fromImg ? '' : chipHTML}
     </div>
     ${slab ? `<div class="slab">${cta.cmd ? `<div class="cmd"><b>$</b>${escapeHTML(cta.cmd)}</div>` : ''}${cta.url && !(cta.cmd && fromImg) ? `<div class="url">${escapeHTML(cta.url)}</div>` : ''}</div>` : ''}
     ${fromImg ? `<div class="pic"><img src="${fromImg}" alt=""></div>
-    <div class="frame">${corners(picW, picH)}${seg.chip ? `<div class="chip">${tick}${escapeHTML(seg.chip)}</div>` : ''}</div>` : ''}
+    <div class="frame">${corners(picW, picH)}${chipHTML}</div>` : ''}
   </div>
 <script>window.__go = () => document.body.classList.add('go');</script></body></html>`;
 };
@@ -99,17 +110,16 @@ export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg =
 export const wordmarkHTML = (name) => `<div id="el" style="display:inline-flex;align-items:center;gap:13px;padding:4px;
   font:800 46px/1 ${LOOK.display};letter-spacing:-.03em;color:${LOOK.mint}">${markSVG(42, LOOK.mark)}<span style="margin-top:-5px">${escapeHTML(name)}</span></div>`;
 
-// One line of cold-open type: a plate that opens from its left edge while the
-// selection frame closes on it. `p` runs 0..1; assemble renders one transparent
+// One line of cold-open type: a mint plate that opens from its icon block, then
+// the line cuts in whole. `p` runs 0..1; assemble renders one transparent
 // picture per frame of the move and holds the last.
 export const coldOpenHTML = (text, p = 1) => {
   const open = 1 - Math.pow(1 - Math.min(1, p / 0.7), 3);
-  const close = 1 - Math.pow(1 - Math.max(0, (p - 0.35) / 0.65), 3);
-  const corner = (pos, x, y, sides) => `<i style="position:absolute;${pos};width:46px;height:46px;${sides.map((s) => `border-${s}:9px solid ${LOOK.mark}`).join(';')};
-    box-sizing:border-box;opacity:${p >= 0.35 ? 1 : 0};transform:translate(${(x * 34 * (1 - close)).toFixed(1)}px,${(y * 22 * (1 - close)).toFixed(1)}px)"></i>`;
-  return `<div id="el" style="display:inline-block;position:relative;padding:52px 64px;max-width:1720px;box-sizing:border-box">
-    <div style="padding:20px 40px 30px;background:${LOOK.mint};color:${LOOK.pine};font:800 100px/1 ${LOOK.display};letter-spacing:-.035em;
-      text-align:center;text-wrap:balance;clip-path:inset(0 ${((1 - open) * 100).toFixed(2)}% 0 0)">${escapeHTML(text)}</div>
-    ${corner('left:42px;top:30px', -1, -1, ['left', 'top'])}${corner('right:42px;top:30px', 1, -1, ['right', 'top'])}
-    ${corner('right:42px;bottom:30px', 1, 1, ['right', 'bottom'])}${corner('left:42px;bottom:30px', -1, 1, ['left', 'bottom'])}</div>`;
+  // Two sentences too long for one line break between them, and the plate hugs them.
+  const lines = text.length > 34 ? escapeHTML(text).replace(/([.?!]) (?=\S)/, '$1<br>') : escapeHTML(text);
+  return `<div id="el" style="display:inline-block;max-width:1800px;box-sizing:border-box">
+    <div style="display:flex;align-items:stretch;clip-path:inset(0 ${((1 - open) * 100).toFixed(2)}% 0 0)">
+      <div style="flex:none;display:flex;align-items:center;padding:0 30px;background:${LOOK.mark}">${markSVG(74, '#fff')}</div>
+      <div style="padding:22px 46px 32px 38px;background:${LOOK.mint};color:${LOOK.pine};font:800 96px/1 ${LOOK.display};letter-spacing:-.035em;
+        text-align:left;text-wrap:balance"><span style="opacity:${p >= 0.6 ? 1 : 0}">${lines}</span></div></div></div>`;
 };
