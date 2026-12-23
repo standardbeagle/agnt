@@ -55,7 +55,7 @@ svg { overflow: visible; }
 .menu button:hover, .menu button:focus-visible { background: var(--paint); }
 
 /* Each bar is a stack of boxes on the quay. */
-.spark { display: flex; align-items: flex-end; gap: 6px; height: 34px; }
+.spark { margin-right: 182px; display: flex; align-items: flex-end; gap: 6px; height: 34px; }
 .spark i { flex: 1; background: repeating-linear-gradient(0deg, #2d5f9a 0 6px, #f4f3ee 6px 7px); }
 .spark i:nth-child(3n) { background: repeating-linear-gradient(0deg, #c4432b 0 6px, #f4f3ee 6px 7px); }
 .note { margin: 6px 0 0; font-size: 14px; line-height: 16px; color: var(--ink); }
