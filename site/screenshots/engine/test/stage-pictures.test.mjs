@@ -188,7 +188,7 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
     assert.equal(await side(), want);
   }
   const lines = [{t: 'call', s: 'one'}, {t: 'call', s: 'two'}];
-  const dimmed = () => pg.evaluate(() => [...document.querySelectorAll('#__agnt_stage_hud div')].filter((e) => e.style.opacity === '0.55').length);
+  const dimmed = () => pg.evaluate(() => [...document.querySelectorAll('#__agnt_stage_hud div')].filter((e) => e.style.opacity === '0.72').length);
   await d.hud(lines, {pos: 'lane'});
   assert.equal(await dimmed(), 1);
   await d.hud(lines, {dim: false});

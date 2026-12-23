@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {captureSettings, concatPlan, concatScript, filmClock, filmTimePage, frameFilmMs, slowClock, takeCodecArgs} from '../lib/screencast.mjs';
-import {cardMotionHTML, outputView} from '../lib/assemble.mjs';
+import {outputView} from '../lib/assemble.mjs';
 import {engineLaunch, frameScale, scalePx, ENGINE_CHROMIUM_LAUNCH_OPTIONS} from '../lib/util.mjs';
 import {validateDemoSpec} from '../lib/schema.mjs';
 
@@ -61,12 +61,6 @@ test('capture and output are opt-in, scaled in one place, and validated', () => 
   }
   assert.match(takeCodecArgs(' V libx264 ').join(' '), /yuv444p.*matroska/);
   assert.match(takeCodecArgs('').join(' '), /libvpx-vp9/);
-});
-
-test('a card with dissolve:false starts with its type already arriving', () => {
-  const seg = {id: 'c', type: 'card', title: 't', sub: 's'}, view = {width: 1920, height: 1080};
-  assert.doesNotMatch(cardMotionHTML(seg, view), /animation-delay:-/);
-  assert.match(cardMotionHTML({...seg, dissolve: false}, view), /\.go \.r2 \{ animation-delay:-/);
 });
 
 let chromium = null;

@@ -56,6 +56,7 @@ import {synthNarration} from './lib/narration.mjs';
 import {installTeardown} from './lib/procs.mjs';
 import {validateDemoSpec} from './lib/schema.mjs';
 import {captureSettings} from './lib/screencast.mjs';
+import {useEngineFonts} from './lib/look.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const screenshotsDir = path.dirname(here);
@@ -94,6 +95,7 @@ if (!demoArg) {
   console.error('usage: node engine/demo.mjs <demo-dir> [--assemble-only] [--only=id1,id2] [--inspect[=id]] [--publish]');
   process.exit(2);
 }
+useEngineFonts();   // before any browser or ffmpeg starts: both read the bundled faces
 const demoDir = path.resolve(screenshotsDir, demoArg);
 const spec = readJSON(path.join(demoDir, 'demo.json'));
 spec.viewport = spec.viewport || {width: 1440, height: 900};

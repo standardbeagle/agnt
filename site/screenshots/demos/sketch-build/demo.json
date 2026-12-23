@@ -50,7 +50,6 @@
       "dur": 3,
       "kicker": "agnt · sketch mode",
       "title": "Sketch it on your app. Get it built.",
-      "footer": "Real proxy, real source edit, measured by agnt.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

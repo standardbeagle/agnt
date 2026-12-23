@@ -43,7 +43,6 @@
       "kicker": "agnt · sketch mode",
       "title": "Don't describe it. Draw it.",
       "sub": "Your coding assistant gets the drawing, the note, and the elements under it.",
-      "footer": "Real proxy, real source edit, measured by agnt.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

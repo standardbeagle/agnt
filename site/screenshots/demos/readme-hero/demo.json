@@ -50,8 +50,7 @@
       "chip": "verified live",
       "cta": {
         "cmd": "npx -y @standardbeagle/agnt",
-        "url": "github.com/standardbeagle/agnt",
-        "typed": false
+        "url": "github.com/standardbeagle/agnt"
       }
     }
   ],

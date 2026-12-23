@@ -50,7 +50,6 @@
       "dur": 3,
       "kicker": "agnt · dev sign-in",
       "title": "Play every part. Stay in your flow.",
-      "footer": "Test users in your agnt file. Other people's steps, one press away.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

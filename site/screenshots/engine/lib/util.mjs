@@ -4,6 +4,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import {runGroup} from './procs.mjs';
+import {LOOK} from './look.mjs';
+
+// Everything around the picture: the caption band and the letterbox.
+export const BAND_COLOR = LOOK.deep;
 
 // --- content-keyed assembly cache: pure key functions -----------------------
 // Fields are NUL-joined before hashing so "a|b","c" and "a","b|c" cannot collide
@@ -23,6 +27,7 @@ export const mezzKey = (takeFastKey, seg, view) => sha256([
   String(seg.trimSeconds ?? ''),
   String(view.width), String(view.height), String(view.fps), String(view.band ?? ''),
   ...(view.hq ? ['hq'] : []),
+  BAND_COLOR,
 ]);
 
 // Cheap content identity for a take file: size + mtime. Re-recording a take
@@ -108,8 +113,8 @@ export const normalize = (src, dst, {width, height, fps, band = 0, hq = false}, 
   const sc = hq ? ':flags=lanczos' : '';
   return ffAsync(['-i', src, ...(trimSeconds ? ['-t', String(trimSeconds)] : []), '-an',
     '-vf', band
-      ? `scale=${width}:${height - band}:force_original_aspect_ratio=decrease${sc},pad=${width}:${height}:(ow-iw)/2:0:color=#0b0d12`
-      : `scale=${width}:${height}:force_original_aspect_ratio=decrease${sc},pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0f1117`,
+      ? `scale=${width}:${height - band}:force_original_aspect_ratio=decrease${sc},pad=${width}:${height}:(ow-iw)/2:0:color=${BAND_COLOR}`
+      : `scale=${width}:${height}:force_original_aspect_ratio=decrease${sc},pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=${BAND_COLOR}`,
     '-c:v', 'libvpx-vp9', '-crf', hq ? '16' : '34', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
     '-row-mt', '1', '-pix_fmt', 'yuv420p', '-r', String(fps), dst]);
 };

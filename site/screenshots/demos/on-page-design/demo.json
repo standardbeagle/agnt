@@ -55,7 +55,6 @@
       "dur": 3,
       "kicker": "agnt \u00b7 design on the live page",
       "title": "Design on the real page. Your AI writes the code.",
-      "footer": "Real agnt run session, real source edits, measured on reload.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

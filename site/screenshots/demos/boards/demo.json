@@ -50,7 +50,6 @@
       "dur": 3,
       "kicker": "agnt · sketch",
       "title": "Sketch it on your app. Get it built.",
-      "footer": "New pages in your layout. Room made on the live page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

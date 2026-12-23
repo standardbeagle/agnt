@@ -69,8 +69,7 @@
       "sub": "Ask Claude: “Check every state of our components.”",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
-        "url": "github.com/standardbeagle/agnt",
-        "typed": false
+        "url": "github.com/standardbeagle/agnt"
       },
       "drift": true,
       "large": true

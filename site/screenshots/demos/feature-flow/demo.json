@@ -73,7 +73,6 @@
    "dur": 3,
    "kicker": "agnt · ticket to release",
    "title": "From the ticket to the release, in one flow",
-   "footer": "Sketch on the live app. Share it live. Feedback back to your AI.",
    "cta": {
     "cmd": "npx @standardbeagle/agnt",
     "url": "github.com/standardbeagle/agnt"

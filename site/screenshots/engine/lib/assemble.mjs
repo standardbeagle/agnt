@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {resolveSayAnchor, speakIds, spokenText} from './narration.mjs';
 import {engineLaunch, frameScale, raiseHint, readyWaits, ffAsync, ffReport, probeDur, normalize, readJSON, scalePx, writeJSON, ttsKey, mezzKey, fileFastKey} from './util.mjs';
+import {DEFAULT_CARD_BRAND, cardMotionHTML, coldOpenHTML, wordmarkHTML} from './cards.mjs';
 import {buildScreencastTake, slowAnimations, slowClock, startScreencast, takeCodec} from './screencast.mjs';
 import {minimaxSettings, runMiniMaxTTS, stripPauses} from './tts-minimax.mjs';
 import {audioSettings, ensureAudioAssets, tidySfx} from './audio.mjs';
@@ -107,30 +108,6 @@ export const cachedMezz = (takeFastKey, seg, view, {cacheDir, mezzOut}, deps) =>
   const r = run(mezzOut);
   return r && typeof r.then === 'function' ? r.then(store) : store();
 };
-
-// The wordmark at a card's bottom right. spec.cardBrand ({name, sub}) sets it
-// for demos of other products; without one it stays agnt's.
-const DEFAULT_CARD_BRAND = {name: 'agnt', sub: 'dev'};
-const escapeHTML = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-export const cardHTML = (kicker, title, sub, view, brand = DEFAULT_CARD_BRAND, cta = null) => `<!DOCTYPE html><html style="zoom:${(view.width / 1440).toFixed(4)}"><head><style>
-  body { margin:0; width:1440px; height:${Math.round(view.height * 1440 / view.width)}px; background:#0f1117; color:#e6e9ef;
-         font:15px -apple-system,'Segoe UI',Roboto,sans-serif; display:flex; align-items:center; }
-  .wrap { padding-left:120px; max-width:1000px; }
-  .kicker { color:#4f8cff; font-size:22px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:18px; }
-  h1 { font-size:64px; line-height:1.12; margin:0 0 22px; font-weight:800; letter-spacing:-.01em; }
-  .sub { color:#9aa3b2; font-size:26px; line-height:1.45; }
-  .bar { position:fixed; left:0; top:0; bottom:0; width:10px; background:linear-gradient(#4f8cff,#22c55e); }
-  .brand { position:fixed; right:56px; bottom:44px; color:#9aa3b2; font-size:20px; }
-  .cmd { margin-top:34px; display:inline-flex; align-items:center; gap:14px; background:#161b26; border:1px solid #2c3446;
-         border-radius:12px; padding:16px 26px; font:600 30px 'JetBrains Mono','DejaVu Sans Mono',monospace; color:#e6e9ef; }
-  .cmd i { color:#22c55e; font-style:normal; }
-  .url { margin-top:18px; color:#4f8cff; font-size:22px; font-weight:600; }
-  .brand b { color:#e6e9ef; } .brand span { color:#4f8cff; }
-</style></head><body><div class="bar"></div><div class="wrap">
-  ${kicker ? `<div class="kicker">${kicker}</div>` : ''}<h1>${title}</h1><div class="sub">${sub}</div>
-  ${cta?.cmd ? `<div class="cmd"><i>$</i>${escapeHTML(cta.cmd)}</div>` : ''}${cta?.url ? `<div class="url">${escapeHTML(cta.url)}</div>` : ''}
-</div><div class="brand"><b>${escapeHTML(brand.name)}</b>${brand.sub ? `<span>·</span>${escapeHTML(brand.sub)}` : ''}</div></body></html>`;
 
 // Keep-range endpoint grammar: "start" | "end" | "mark:<name>[+|-<seconds>]".
 // A keep range [a, b] keeps footage from a to b; everything else in the take
@@ -374,11 +351,11 @@ const SUB_STYLE = 'FontName=DejaVu Sans,FontSize=9,PrimaryColour=&H00FFFFFF,Bord
 const SUB_STYLES = {
   bottom: SUB_STYLE,
   'lower-left': 'FontName=DejaVu Sans,FontSize=8.5,PrimaryColour=&H00FFFFFF,BorderStyle=4,BackColour=&H90101317,Outline=0,Shadow=0,Alignment=1,MarginL=18,MarginR=150,MarginV=26',
-  // The caption band (spec.captionBand): a dark strip under the picture. Bold
-  // Noto Sans at ~41 px on a 1080 frame, centred between the agnt wordmark
-  // slot (left) and the logo slot (right): MarginL/R reserve 70 script units
-  // (350 px at 1920) on each side. MarginV centres one line in a 100 px band.
-  band: 'FontName=Noto Sans,Bold=1,FontSize=11,PrimaryColour=&H00F4F6FA,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginL=70,MarginR=70,MarginV=7',
+  // The caption band (spec.captionBand): a dark strip under the picture. The
+  // engine's own caption face, centred between the agnt wordmark slot (left)
+  // and the logo slot (right): MarginL/R reserve 70 script units (350 px at
+  // 1920) on each side. MarginV centres one line in a 100 px band.
+  band: 'FontName=agnt Caption,FontSize=12.5,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginL=70,MarginR=70,MarginV=7',
   top: 'FontName=DejaVu Sans,FontSize=8.5,PrimaryColour=&H00FFFFFF,BorderStyle=4,BackColour=&H90101317,Outline=0,Shadow=0,Alignment=8,MarginV=14',
 };
 const subStyleFor = (spec) => {
@@ -619,7 +596,7 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
     // then encodes forever (a narration that never names the product).
     const lit = wordmark.ranges?.length > 0;
     vparts.push(lit ? `[${wmIdx}:v]format=rgba,split=2[wmA][wmB]` : `[${wmIdx}:v]format=rgba[wmA]`);
-    vparts.push(`[wmA]colorchannelmixer=aa=${wordmark.dim ?? 0.45}[wmdim]`);
+    vparts.push(`[wmA]colorchannelmixer=aa=${wordmark.dim ?? 0.72}[wmdim]`);
     step(`[wmdim]overlay=${scalePx(BAND_INSET, k)}:${y}:shortest=1`);
     if (lit) step(`[wmB]overlay=${scalePx(BAND_INSET, k)}:${y}:shortest=1:enable='${enableExpr(wordmark.ranges)}'`);
   }
@@ -639,92 +616,6 @@ export const buildFinalMuxArgs = (spec, {silent, out, srtPath}, opts) => {
   return {argv, encodeCount: 1, path: brandOn ? 'narrated-brand' : 'narrated'};
 };
 
-// --- cards ------------------------------------------------------------------
-
-// The animated card (default). One centred column: the product wordmark draws
-// on, kicker / headline / sub rise in, and a closing card's install command
-// types itself out with a caret and a "copied" flash. `fromImg` (a data URL of
-// the previous segment's last frame) cross-dissolves into the card. Nothing is
-// placed in the bottom caption band. All motion is CSS, keyed off `.go`.
-export const cardMotionHTML = (seg, view, brand = DEFAULT_CARD_BRAND, {fromImg = null} = {}) => {
-  const H = Math.round(view.height * 1440 / view.width);
-  const bandPx = Math.round((view.band || 0) * 1440 / view.width);
-  const cta = seg.cta || null;
-  const cmd = cta?.cmd ? escapeHTML(cta.cmd) : '';
-  // cta.typed:false shows the whole command from the card's first frame, with
-  // no caret and no "copied" flash (an autoplaying README loop: the command
-  // has to be readable at once, and nothing reaches a viewer's clipboard).
-  const typed = cta?.typed !== false;
-  return `<!DOCTYPE html><html style="zoom:${(view.width / 1440).toFixed(4)}"><head><meta charset="utf-8"><style>
-  * { box-sizing: border-box; }
-  body { margin:0; width:1440px; height:${H}px; overflow:hidden; color:#e9edf3;
-         background: radial-gradient(900px 520px at 22% 18%, #182345 0%, rgba(11,13,18,0) 70%),
-                     radial-gradient(700px 480px at 85% 90%, #0f2a22 0%, rgba(11,13,18,0) 70%), #0b0d12;
-         font-family: 'Inter','Noto Sans','Segoe UI',system-ui,sans-serif; }
-  .stage { position:absolute; left:0; right:0; top:0; bottom:${bandPx}px; display:flex; align-items:center; }
-  .wrap { margin-left:150px; width:1140px; }
-  .mark { display:inline-flex; align-items:center; gap:14px; font:800 46px/1 'JetBrains Mono','DejaVu Sans Mono',monospace;
-          letter-spacing:-.03em; clip-path: inset(0 100% 0 0); }
-  .mark i { width:15px; height:15px; border-radius:50%; background:#22c55e; box-shadow:0 0 18px #22c55e99; }
-  .mark small { font:600 20px 'Noto Sans',sans-serif; color:#7d8799; letter-spacing:.02em; margin-left:6px; }
-  .kicker { color:#7aa2ff; font-size:19px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; margin:30px 0 14px; }
-  h1 { font-size:${seg.title.length > 48 ? 58 : 68}px; line-height:1.07; margin:0 0 18px; font-weight:800; letter-spacing:-.022em; max-width:1120px; }
-  .sub { color:#a7b0c0; font-size:25px; line-height:1.42; max-width:1000px; }
-  .rise { opacity:0; transform: translateY(14px); }
-  .go .mark { animation: draw .45s cubic-bezier(.6,0,.2,1) forwards; }
-  .go .rise { animation: rise .55s cubic-bezier(.2,.8,.2,1) forwards; }
-  .go .r1 { animation-delay:.18s } .go .r2 { animation-delay:.28s } .go .r3 { animation-delay:.40s } .go .r4 { animation-delay:.52s }
-  ${seg.dissolve === false ? `.go .mark { animation-delay:-.2s } .go .r1 { animation-delay:-.16s } .go .r2 { animation-delay:-.12s } .go .r3 { animation-delay:-.02s } .go .r4 { animation-delay:.1s }` : ''}
-  ${seg.drift ? `.go .wrap { transform-origin:0 50%; animation: drift ${seg.dur || 3}s linear forwards; }
-  @keyframes drift { to { transform: scale(1.035); } }` : ''}
-  @keyframes draw { to { clip-path: inset(0 0 0 0); } }
-  @keyframes rise { to { opacity:1; transform:none; } }
-  .row { display:flex; align-items:center; gap:18px; margin-top:34px; }
-  .cmd { display:inline-flex; align-items:center; gap:14px; background:#141925; border:1px solid #2c3446; border-radius:14px;
-         padding:18px 26px; font:600 32px 'JetBrains Mono','DejaVu Sans Mono',monospace; color:#e9edf3; min-width:520px; }
-  .cmd b { color:#22c55e; font-weight:600; }
-  .caret { display:inline-block; width:3px; height:34px; background:#e9edf3; margin-left:2px; animation: blink 1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity:0; } }
-  .copy { font:700 18px 'Noto Sans',sans-serif; color:#7d8799; border:1px solid #2c3446; border-radius:10px; padding:10px 14px;
-          transition: color .2s, border-color .2s, background .2s; }
-  .copy.ok { color:#0b0d12; background:#22c55e; border-color:#22c55e; }
-  .url { margin-top:16px; color:#7aa2ff; font-size:21px; font-weight:600; }
-  .chip { display:inline-block; margin-left:18px; vertical-align:middle; font:800 26px 'Noto Sans',sans-serif; color:#4ade80;
-          border:2px solid #22c55e; border-radius:999px; padding:8px 18px; }
-  ${seg.large ? `.sub { font-size:34px } .cmd { font-size:42px; padding:20px 30px } .url { font-size:28px } h1 { font-size:80px }` : ''}
-  .foot { margin-top:26px; color:#6f7a8c; font-size:17px; }
-  .from { position:fixed; inset:0; width:1440px; height:${H}px; object-fit:cover; z-index:5; }
-  .go .from { animation: fade .38s ease-in forwards; }
-  @keyframes fade { to { opacity:0; } }
-</style></head><body>
-  ${fromImg ? `<img class="from" src="${fromImg}">` : ''}
-  <div class="stage"><div class="wrap">
-    <div class="mark"><i></i>${escapeHTML(brand.name)}${seg.chip ? `<span class="chip">${escapeHTML(seg.chip)}</span>` : ''}</div>
-    ${seg.kicker ? `<div class="kicker rise r1">${escapeHTML(seg.kicker)}</div>` : '<div style="height:30px"></div>'}
-    <h1 class="rise r2">${escapeHTML(seg.title)}</h1>
-    <div class="sub rise r3">${escapeHTML(seg.sub)}</div>
-    ${cmd ? (typed
-      ? `<div class="row rise r4"><div class="cmd"><b>$</b><span id="t"></span><span class="caret"></span></div><div class="copy" id="cp">copy</div></div>`
-      : `<div class="row rise r4"><div class="cmd"><b>$</b><span id="t">${cmd}</span></div></div>`) : ''}
-    ${cta?.url ? `<div class="url rise r4">${escapeHTML(cta.url)}</div>` : ''}
-    ${seg.footer ? `<div class="foot rise r4">${escapeHTML(seg.footer)}</div>` : ''}
-  </div></div>
-<script>
-  window.__go = () => {
-    document.body.classList.add('go');
-    const cmd = ${JSON.stringify(typed ? cta?.cmd || '' : '')};
-    if (!cmd) return;
-    const el = document.getElementById('t');
-    let i = 0;
-    setTimeout(function type() {
-      el.textContent = cmd.slice(0, ++i);
-      if (i < cmd.length) setTimeout(type, 34);
-      else setTimeout(() => { const c = document.getElementById('cp'); c.textContent = '✓ copied'; c.classList.add('ok'); }, 260);
-    }, 700);
-  };
-</script></body></html>`;
-};
-
 // --- small ffmpeg helpers -----------------------------------------------------
 
 // Integrated loudness (LUFS) of an audio file via ebur128.
@@ -741,7 +632,7 @@ const detectFreezes = async (file, total, minFreeze) => {
   return parseFreezes(stderr || '', total);
 };
 
-// Last frame of a video as a JPEG data URL (for a card's cross-dissolve).
+// Last frame of a video as a JPEG data URL (the picture a card's frame closes on).
 const lastFrameDataURL = async (file, workDir, id) => {
   const jpg = path.join(workDir, id + '-last.jpg');
   try {
@@ -759,16 +650,6 @@ const renderPNG = async (browser, html, file, dpr = 1) => {
   await pg.close();
   return file;
 };
-
-// The product wordmark chip for the band's left slot.
-const WORDMARK_HTML = (name) => `<div id="el" style="display:inline-flex;align-items:center;gap:12px;padding:6px 4px;
-  font:800 40px/1 'JetBrains Mono','DejaVu Sans Mono',monospace;letter-spacing:-.03em;color:#f4f6fa">
-  <span style="width:13px;height:13px;border-radius:50%;background:#22c55e;box-shadow:0 0 14px #22c55e88"></span>${escapeHTML(name)}</div>`;
-
-// One line of kinetic type for a cold open.
-const COLDOPEN_HTML = (text) => `<div id="el" style="display:inline-block;padding:18px 34px;border-radius:22px;
-  background:rgba(8,10,16,.78);font:800 84px/1.08 'Inter','Noto Sans',sans-serif;letter-spacing:-.02em;color:#fff;
-  max-width:1680px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.45)">${escapeHTML(text)}</div>`;
 
 // Record an animated card: a short Playwright video of cardMotionHTML, cut to
 // start when the animation starts, normalized like any other segment.
@@ -826,8 +707,16 @@ const recordCardHi = async (browser, seg, view, brand, fromImg, workDir, slow) =
 
 // A cold open: `dur` seconds of another segment's picture starting at `at`
 // (a take mark or seconds), with a slow push-in so the first frame already
-// moves, and one line of kinetic type rising in over it.
-const buildColdOpen = async (seg, src, startSec, textPNG, view, workDir) => {
+// moves, and one line of type whose plate opens over it (coldOpenHTML).
+const COLDOPEN_TYPE_SEC = 0.4;
+const renderColdOpenType = async (browser, seg, view, workDir) => {
+  const n = Math.max(2, Math.round(COLDOPEN_TYPE_SEC * view.fps));
+  for (let i = 0; i < n; i++) {
+    await renderPNG(browser, coldOpenHTML(seg.text, (i + 1) / n), path.join(workDir, `${seg.id}-text-${String(i).padStart(3, '0')}.png`), view.k);
+  }
+  return {pattern: path.join(workDir, `${seg.id}-text-%03d.png`), frames: n};
+};
+const buildColdOpen = async (seg, src, startSec, textSeq, view, workDir) => {
   const dur = seg.dur || 2;
   const push = seg.push ?? 1.07;
   const out = path.join(workDir, seg.id + '.webm');
@@ -838,12 +727,14 @@ const buildColdOpen = async (seg, src, startSec, textPNG, view, workDir) => {
     `x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${view.fps}`;
   const args = ['-ss', startSec.toFixed(3), '-t', String(dur), '-i', src];
   let graph;
-  if (textPNG) {
-    args.push('-loop', '1', '-t', String(dur), '-i', textPNG);
+  if (textSeq) {
+    args.push('-framerate', String(view.fps), '-i', textSeq.pattern);
     const shown = H - (view.band || 0);
     const y0 = seg.textAt === 'bottom' ? `${shown - scalePx(48, view.k)}-h` : seg.textAt === 'top' ? String(scalePx(48, view.k)) : String(Math.round(shown * 0.40));
-    graph = `[0:v]${zoom}[bg];[1:v]format=rgba,fade=t=in:st=0.12:d=0.35:alpha=1[tx];` +
-      `[bg][tx]overlay=x=(W-w)/2:y='${y0}+36*max(0,1-(t-0.12)/0.35)':shortest=1[v]`;
+    // The type starts on the third frame; its last picture is held to the cut.
+    const lead = 2, hold = Math.max(0, frames - lead - textSeq.frames);
+    graph = `[0:v]${zoom}[bg];[1:v]format=rgba,tpad=start=${lead}:color=black@0:stop=${hold}:stop_mode=clone[tx];` +
+      `[bg][tx]overlay=x=(W-w)/2:y=${y0}:eof_action=repeat[v]`;
   } else graph = `[0:v]${zoom}[v]`;
   await ffAsync([...args, '-filter_complex', graph, '-map', '[v]', '-an', '-t', String(dur),
     '-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '5',
@@ -924,7 +815,8 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
       if (seg.animate === false) {
         if (!pg) pg = await browser.newPage({viewport: {width: view.width, height: view.height}});
         const png = path.join(workDir, seg.id + '.png');
-        await pg.setContent(cardHTML(seg.kicker, seg.title, seg.sub, view, spec.cardBrand, seg.cta));
+        const last = timeline[i - 1]?.file;
+        await pg.setContent(cardMotionHTML(seg, view, spec.cardBrand, {fromImg: last ? await lastFrameDataURL(last, workDir, seg.id) : null}));
         await pg.waitForTimeout(120);
         await pg.screenshot({path: png});
         t.file = path.join(workDir, seg.id + '.webm');
@@ -933,7 +825,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
           '-row-mt', '1', '-pix_fmt', 'yuv420p', t.file]);
       } else {
         const prev = timeline[i - 1]?.file;
-        const fromImg = prev && seg.dissolve !== false ? await lastFrameDataURL(prev, workDir, seg.id) : null;
+        const fromImg = prev ? await lastFrameDataURL(prev, workDir, seg.id) : null;
         t.file = await recordCard(browser, seg, view, spec.cardBrand || DEFAULT_CARD_BRAND, fromImg, workDir, spec.capture?.slow ?? 1);
       }
     } else if (seg.type === 'coldopen') {
@@ -947,8 +839,8 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
         if (startSec === null) throw new Error(`coldopen ${seg.id}: ${seg.at} falls outside the kept footage of ${seg.from}`);
       }
       startSec = Math.max(0, Math.min(startSec, probeDur(src.file) - (seg.dur || 2)));
-      const textPNG = seg.text ? await renderPNG(browser, COLDOPEN_HTML(seg.text), path.join(workDir, seg.id + '-text.png'), view.k) : null;
-      t.file = await buildColdOpen(seg, src.file, startSec, textPNG, view, workDir);
+      const textSeq = seg.text ? await renderColdOpenType(browser, seg, view, workDir) : null;
+      t.file = await buildColdOpen(seg, src.file, startSec, textSeq, view, workDir);
     }
   }
   if (pg) await pg.close();
@@ -1061,7 +953,7 @@ const assembleWith = async (spec, {demoDir, workDir, outDir}, browsers) => {
   if (wantWordmark) {
     const ranges = [];
     for (const v of voiced) for (const c of v.cues) if (nameRe.test(c.text)) ranges.push([Math.max(0, v.at + c.start - 0.2), v.at + c.end + 0.7]);
-    const image = await renderPNG(browser, WORDMARK_HTML(brandName), path.join(workDir, 'wordmark.png'), view.k);
+    const image = await renderPNG(browser, wordmarkHTML(brandName), path.join(workDir, 'wordmark.png'), view.k);
     wordmark = {image, ranges: mergeIntervals(ranges)};
   }
   if (browser) await browser.close();

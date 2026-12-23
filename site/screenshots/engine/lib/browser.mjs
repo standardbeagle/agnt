@@ -21,6 +21,7 @@ import {DEFAULT_STOP_GRACE_MS, childGroups, closeBrowser, installTeardown, launc
 import {shiftMarks, trimTakeHead} from './browser-marks.mjs';
 import {buildScreencastTake, filmClock, filmTimePage, slowAnimations, slowClock, startScreencast} from './screencast.mjs';
 import {snapshotPixels, diffPixels, rawPicture} from './pngpix.mjs';
+import {LOOK} from './look.mjs';
 import {applyZoom, quietIndicator, cameraFor, compareLayout, glidePath, installStage, installZoom, productChrome,
   rectInside, uncamera, unionRect, wipeDividerX, wipeSplitFor} from './stage.mjs';
 import {SAY_BREATH_MS} from './narration.mjs';
@@ -160,7 +161,7 @@ export class BrowserDriver {
 
   // --- stage: cursor + camera ------------------------------------------------
   async stage() {
-    await this.page.evaluate(installStage, this.uiZoom);
+    await this.page.evaluate(installStage, {z: this.uiZoom, look: LOOK});
     if (this.frameName !== '__devtool_content_frame') await this.page.evaluate((n) => { window.__agntStage.frameName = n; }, this.frameName);
     if (this.uiZoom !== 1) await this.page.evaluate(applyZoom, this.uiZoom);
     if (this.quiet) await this.page.evaluate(quietIndicator);

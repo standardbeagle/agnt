@@ -300,7 +300,7 @@ turns full strength while a caption containing the name is on screen, so the
 name is always visible when it is spoken (the voice says agnt as "agent").
 A narration that never says the name keeps it dim throughout. `"wordmark": false` turns it off.
 
-**Captions.** Band captions are bold Noto Sans at about 41 px, centred between
+**Captions.** Band captions are set in the engine's caption face (Instrument Sans at weight 650, `agnt Caption`), about 34 px tall on a 1920 frame, centred between
 the wordmark and logo slots, one line at a time (`captionMaxChars`, default 50
 in the band). Long cues break at clause boundaries (after `, ; : . ? !`) and
 never end a line on an article or preposition (`breakLine` in
@@ -355,16 +355,27 @@ Findings are warnings; `"lint": {"strict": true}` (or `AGNT_DEMO_STRICT=1`)
 fails the render instead. Thresholds: `lint.maxGap`, `cueLead`, `maxOutro`,
 `hookWindow`, `minFreeze`.
 
-**Cards** are animated by default (recorded, not screenshotted): the wordmark
-draws on, kicker / title / sub rise in, a `cta.cmd` types itself out with a
-caret and a "copied" flash, and the previous segment's last frame
-cross-dissolves into the card. Optional `chip` (a hero number beside the
-wordmark, e.g. `"F → A"`) and `footer` (one small line). Nothing is drawn in
-the caption band. `"drift": true` adds a slow push-in for as long as the card holds; `"large": true` sets bigger type, for a closing card read on a phone; `"animate": false` renders the old static card;
-`"dissolve": false` skips the cross-dissolve. `"cta": {"typed": false}` shows the
-whole command from the first frame, with no caret or "copied" flash (for an
-autoplaying README loop, where the command must read at once). Closing cards
-default to 3 s (`lint.maxOutro`).
+**The look** lives in `lib/look.mjs`: one palette, three typefaces, the
+selection-frame mark, and a fill / ink / on-dark colour for each tone (`bad`,
+`warn`, `good`, `info`). Cards, labels, badges, the lane, the wipe and the
+caption band all read it, so change it there. The faces are bundled in
+`engine/fonts` (SIL Open Font License) and handed to Chromium and ffmpeg through
+a private fontconfig file, so a film looks the same whichever machine renders
+it; set `FONTCONFIG_FILE` yourself to override that. The orange corner frame is
+the signature: it closes on whatever the film is pointing at (a labelled
+element, a badge, the last picture on a card).
+
+**Cards** (`lib/cards.mjs`) are recorded, not screenshotted. The film's last
+picture fills the frame, then recedes in 0.6 s into the corner frame on the
+right, uncovering the wordmark, the headline and the install command. That is
+the only move, and the command is complete the moment it shows: nothing types,
+nothing pretends to be copied. `sub` shows only on a card of 4 s or longer
+(`SUB_MIN_SEC`); a 3 s closing card carries its headline and its command.
+Optional `chip` is a hero number on the corner of the frame (`"F → A"`).
+`"drift": true` leans further into the picture while the card holds; `"large":
+true` sets a bigger `sub`; `"dissolve": false` starts with the picture already
+in its frame; `"animate": false` renders a still. Nothing is drawn in the
+caption band. Closing cards default to 3 s (`lint.maxOutro`).
 
 **Cold open** segment — a flash-forward that starts on motion:
 
@@ -374,7 +385,7 @@ default to 3 s (`lint.maxOutro`).
 
 `dur` seconds (0.8-5) of segment `from`'s picture starting at `at` (a take
 mark endpoint, through any keep ranges, or seconds), with a slow push-in and
-one line of kinetic type rising in (`textAt`: `middle`, the default, `top` or
+one line of type on a plate that opens from its left edge (`textAt`: `middle`, the default, `top` or
 `bottom`, to keep it off the picture's subject). A whoosh marks the cut back.
 
 ### Driver API added in engine v11

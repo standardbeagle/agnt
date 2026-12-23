@@ -143,11 +143,48 @@ export function productChrome([hide, indicator]) {
 }
 
 // Install (idempotent) the cursor element and camera state in the top frame.
-export function installStage(z) {
+export function installStage({z, look}) {
   if (window.__agntStage) return;
   const ns = 'http://www.w3.org/2000/svg';
-  const UI = "'Inter','Noto Sans','Segoe UI',Roboto,sans-serif";
-  const MONO = "'JetBrains Mono','DejaVu Sans Mono',monospace";
+  const UI = look.ui, MONO = look.mono, DISPLAY = look.display, T = look.tones;
+  const toneOf = (tone) => T[tone] || T.info;
+  // Each tone has a shape as well as a colour: a cross, a warning, a tick, and
+  // agnt's own mark for plain information.
+  const ICONS = {bad: '<path d="M8 8l16 16M24 8L8 24"/>', warn: '<path d="M16 5v14M16 26v.5"/>', good: '<path d="M6 17l7 7L26 9"/>',
+    info: '<path d="M4 10V4h6M22 4h6v6M28 22v6h-6M10 28H4v-6"/><circle cx="16" cy="16" r="3" fill="currentColor"/>'};
+  // Drawn node by node: a page's Trusted Types policy refuses innerHTML.
+  const icon = (tone, size, width = 5) => {
+    const s = document.createElementNS(ns, 'svg');
+    for (const [k, v] of Object.entries({width: size, height: size, viewBox: '0 0 32 32', fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'square'})) s.setAttribute(k, v);
+    s.style.cssText = 'flex:none;display:block;';
+    for (const [, tag, attrs] of (ICONS[tone] || ICONS.info).matchAll(/<(\w+) ([^>]*)\/>/g)) {
+      const e = document.createElementNS(ns, tag);
+      for (const [, k, v] of attrs.matchAll(/([\w-]+)="([^"]*)"/g)) e.setAttribute(k, v);
+      s.appendChild(e);
+    }
+    return s;
+  };
+  // The selection frame: four corners round `box`, `gap` px outside its edge.
+  // `keyline` keeps them readable on a page of their own colour.
+  const frameCorners = (box, color, {w, h, gap = 0, stroke = 4, keyline = '#fff'}) => {
+    const len = Math.max(stroke * 2, Math.min(26 / z, w * .34, h * .42));
+    return [['left', 'top'], ['right', 'top'], ['right', 'bottom'], ['left', 'bottom']].map(([sx, sy]) => {
+      const e = document.createElement('i');
+      e.style.cssText = `position:absolute;${sx}:${-gap}px;${sy}:${-gap}px;width:${len}px;height:${len}px;box-sizing:border-box;` +
+        `border-${sx}:${stroke}px solid ${color};border-${sy}:${stroke}px solid ${color};` +
+        (keyline ? `filter:drop-shadow(0 0 .8px ${keyline}) drop-shadow(0 0 .8px ${keyline});` : '');
+      e.dataset.dx = sx === 'left' ? -1 : 1; e.dataset.dy = sy === 'top' ? -1 : 1;
+      box.appendChild(e);
+      return e;
+    });
+  };
+  // The kit's one entrance: the corners close in, then what they hold is there.
+  const closeIn = (els, from, ms = 220) => els.forEach((e) => e.animate(
+    [{transform: `translate(${e.dataset.dx * from}px,${e.dataset.dy * from}px)`, opacity: 0}, {opacity: 1, offset: .2}, {transform: 'none', opacity: 1}],
+    {duration: ms, easing: 'cubic-bezier(.2,.9,.25,1)', fill: 'backwards'}));
+  // A plate opens from the edge its icon sits on.
+  const openPlate = (e, ms = 220, delay = 0) => e.animate([{clipPath: 'inset(-8px 100% -8px -8px)'}, {clipPath: 'inset(-8px -8px -8px -8px)'}],
+    {duration: ms, delay, easing: 'cubic-bezier(.3,.8,.2,1)', fill: 'backwards'});
   // Legible on a 1080p frame: >= 26 px after the UI zoom.
   const LEG = Math.ceil((26 / z) * 2) / 2;
   // A snapshot as an element: an <img> for a data URL, or a <canvas> painted
@@ -162,7 +199,10 @@ export function installStage(z) {
     c.getContext('2d').putImageData(new ImageData(px, src.w, src.h), 0, 0);
     return c;
   };
-  const toneColor = (tone) => tone === 'good' ? '#22c55e' : tone === 'bad' ? '#ef4444' : tone === 'warn' ? '#f59e0b' : '#4f8cff';
+  // The title bar of the lane and of its terminal.
+  const BAR = `word-spacing:.14em;display:flex;align-items:center;gap:10px;height:${LEG * 1.72}px;box-sizing:border-box;padding:0 16px;background:${look.pine};` +
+    `font:700 ${LEG * 0.86}px/1 ${UI};color:#fff;white-space:nowrap;overflow:hidden;`;
+  const barMark = () => { const m = icon('info', LEG * .92, 4); m.style.color = look.mark; return m; };
   const cur = document.createElement('div');
   cur.id = '__agnt_stage_cursor';
   cur.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;' +
@@ -177,7 +217,7 @@ export function installStage(z) {
   svg.appendChild(p);
   const ring = document.createElement('div');
   ring.style.cssText = 'position:absolute;left:-18px;top:-18px;width:36px;height:36px;border-radius:50%;' +
-    'border:3px solid #4f8cff;opacity:0;transform:scale(.4);';
+    `border:4px solid ${look.mark};opacity:0;transform:scale(.4);`;
   cur.appendChild(ring); cur.appendChild(svg);
   document.documentElement.appendChild(cur);
 
@@ -234,7 +274,7 @@ export function installStage(z) {
     // The tag goes on the side with free room (above, below, right, left):
     // clear of the frame edge, the lane, and the other labels' tags.
     label(r, text, tone, only, side, spot, outline = true) {
-      const c = tone === 'good' ? '#22c55e' : tone === 'warn' ? '#f59e0b' : tone === 'info' ? '#4f8cff' : '#ef4444';
+      const tn = T[tone] ? tone : 'bad', {fill: c, ink} = T[tn];
       // One spotlight handing over to the next switches at once: fading the new
       // one in over a cleared layer would flash the whole page bright.
       const handover = only && spot && !!document.querySelector('#__agnt_stage_labels [data-spot]');
@@ -256,20 +296,26 @@ export function installStage(z) {
       const L = layer.getBoundingClientRect();
       const lx = (vx) => (vx * cam.s + cam.tx - L.left) / (cam.s * z), ly = (vy) => (vy * cam.s + cam.ty - L.top) / (cam.s * z);
       box.style.cssText = `position:absolute;left:${lx(r.x - 4)}px;top:${ly(r.y - 4)}px;width:${(r.width + 8) / z}px;` +
-        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(8,10,16,.8);' : outline ? `border:2.5px solid ${c};border-radius:6px;box-shadow:0 0 0 4px ${c}33;` : ''}` +
-        (handover ? '' : 'opacity:0;transform:scale(1.04);transition:opacity .3s,transform .3s;');
+        `height:${(r.height + 8) / z}px;${spot ? 'border-radius:10px;box-shadow:0 0 0 4000px rgba(6,37,28,.82);' : ''}` +
+        (spot && !handover ? 'opacity:0;transition:opacity .3s;' : '');
       if (spot) box.dataset.spot = '1';
       layer.appendChild(box);
+      if (outline && !spot) {
+        const w = (r.width + 8) / z, h = (r.height + 8) / z;
+        // The corners carry the mark; a thin line between them shows its extent.
+        box.style.boxShadow = `inset 0 0 0 ${1.5}px ${c}, 0 0 0 1px rgba(255,255,255,.7)`;
+        closeIn(frameCorners(box, c, {w, h, gap: 3, stroke: 5}), 18);
+      }
       if (text) {
         const tag = document.createElement('div');
         tag.className = 'agnt-tag';
-        tag.textContent = text;
-        tag.style.cssText = `position:absolute;background:${c};color:#fff;font:700 ${LEG}px/1.2 ${UI};` +
-          'padding:4px 10px;border-radius:6px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.35);';
+        tag.append(icon(tn, LEG * .8), text);
+        tag.style.cssText = `word-spacing:.14em;position:absolute;display:flex;align-items:center;gap:.4em;background:${c};color:${ink};font:700 ${LEG}px/1.2 ${UI};` +
+          'padding:4px 12px 5px 9px;white-space:nowrap;box-shadow:0 0 0 1.5px rgba(255,255,255,.85);';
         box.appendChild(tag);
         const sides = [
-          {bottom: '100%', left: '-2px', marginBottom: '6px'},
-          {top: '100%', left: '-2px', marginTop: '6px'},
+          {bottom: '100%', left: '-3px', marginBottom: '7px'},
+          {top: '100%', left: '-3px', marginTop: '7px'},
           {left: '100%', top: '-2px', marginLeft: '8px'},
           {right: '100%', top: '-2px', marginRight: '8px'},
         ];
@@ -294,8 +340,9 @@ export function installStage(z) {
           if (inPane && !others.some((q) => hits(b, q))) { chosen = o; break; }
         }
         apply(chosen);
+        openPlate(tag, 200, outline && !spot ? 140 : 0);
       }
-      requestAnimationFrame(() => { box.style.opacity = '1'; box.style.transform = 'scale(1)'; });
+      if (spot && !handover) requestAnimationFrame(() => { box.style.opacity = '1'; });
     },
     clearLabels() { document.getElementById('__agnt_stage_labels')?.remove(); },
     // A verdict card. mode 'modal' (default): centred, the frame dimmed
@@ -303,7 +350,7 @@ export function installStage(z) {
     // the app pane over an undimmed page and leaves after `holdMs`.
     badge(big, sub, tone, mode, holdMs, at = 'top') {
       this.unbadge(true);
-      const c = toneColor(tone);
+      const {fill, ink, lit} = toneOf(tone);
       const stamp = mode === 'stamp';
       const wrap = document.createElement('div');
       wrap.id = '__agnt_stage_badge';
@@ -312,26 +359,37 @@ export function installStage(z) {
         ? `position:fixed;left:${pane.x / z}px;width:${pane.width / z}px;${at === 'bottom' ? `bottom:${28 / z}px` : at === 'middle' ? 'top:50%;transform:translateY(-50%)' : `top:${28 / z}px`};display:flex;justify-content:center;` +
           'z-index:2147483646;pointer-events:none;'
         : 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;' +
-          'z-index:2147483646;pointer-events:none;background:rgba(8,10,16,0);transition:background .35s,backdrop-filter .35s;';
+          'z-index:2147483646;pointer-events:none;background:rgba(6,37,28,0);transition:background .3s,opacity .2s;';
       const card = document.createElement('div');
-      card.style.cssText = `background:#0f1117f2;border:2px solid ${c};border-radius:${stamp ? 18 : 22}px;` +
-        `padding:${stamp ? '16px 34px 15px' : '26px 46px 24px'};text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.55);` +
-        `opacity:0;transform:${stamp ? 'translateY(-16px) scale(.92)' : 'scale(.86)'};` +
-        `transition:opacity .25s,transform .4s cubic-bezier(.2,1.4,.4,1);font-family:${UI};`;
+      card.style.cssText = 'position:relative;display:flex;align-items:stretch;transition:opacity .2s;';
+      const plate = document.createElement('div');
+      plate.style.cssText = `display:flex;align-items:stretch;background:${look.pine};font-family:${UI};text-align:left;`;
+      const key = document.createElement('div');
+      key.style.cssText = `display:flex;align-items:center;padding:0 ${stamp ? 18 : 28}px;background:${tone === 'info' || !T[tone] ? look.mark : fill};color:${tone === 'info' || !T[tone] ? '#fff' : ink};`;
+      key.appendChild(icon(T[tone] ? tone : 'info', stamp ? 40 : 72));
+      const words = document.createElement('div');
+      words.style.cssText = `padding:${stamp ? '12px 28px 15px 22px' : '24px 48px 30px 36px'};`;
       const b = document.createElement('div');
       b.textContent = big;
-      b.style.cssText = `color:${c};font-size:${stamp ? 46 : 76}px;font-weight:800;letter-spacing:-.02em;line-height:1;`;
-      const s = document.createElement('div');
-      s.textContent = sub || '';
-      s.style.cssText = `color:#e6e9ef;font-size:${stamp ? Math.max(18, LEG * 0.72) : 20}px;margin-top:${stamp ? 8 : 12}px;font-weight:500;max-width:${stamp ? 760 : 620}px;line-height:1.35;`;
-      card.appendChild(b); if (sub) card.appendChild(s);
+      b.style.cssText = `color:${lit};font:800 ${stamp ? 46 : 84}px/1.02 ${DISPLAY};letter-spacing:-.025em;`;
+      words.appendChild(b);
+      if (sub) {
+        const s = document.createElement('div');
+        s.textContent = sub;
+        s.style.cssText = `color:#fff;font-size:${stamp ? Math.max(20, LEG * 0.86) : Math.max(24, LEG)}px;margin-top:${stamp ? 5 : 10}px;font-weight:500;max-width:${stamp ? 760 : 660}px;line-height:1.28;text-wrap:balance;`;
+        words.appendChild(s);
+      }
+      plate.append(key, words);
+      card.appendChild(plate);
       wrap.appendChild(card);
       document.documentElement.appendChild(wrap);
       const hudEl = document.getElementById('__agnt_stage_hud');
       if (hudEl && !stamp) hudEl.style.visibility = 'hidden';
+      const box = card.getBoundingClientRect(), rk = this.rectScale() / z;
+      closeIn(frameCorners(card, look.mark, {w: box.width * rk, h: box.height * rk, gap: 10, stroke: 5, keyline: stamp ? '#fff' : ''}), 26, 260);
+      openPlate(plate, 260);
       requestAnimationFrame(() => {
-        if (!stamp) { wrap.style.background = 'rgba(8,10,16,.74)'; wrap.style.backdropFilter = 'blur(4px)'; }
-        card.style.opacity = '1'; card.style.transform = 'none';
+        if (!stamp) wrap.style.background = 'rgba(6,37,28,.78)';
       });
       if (stamp && holdMs) setTimeout(() => { if (document.getElementById('__agnt_stage_badge') === wrap) this.unbadge(); }, holdMs);
     },
@@ -341,7 +399,7 @@ export function installStage(z) {
       const w = document.getElementById('__agnt_stage_badge');
       if (!w) return;
       if (now) { w.remove(); return; }
-      w.style.background = 'rgba(8,10,16,0)'; w.firstChild.style.opacity = '0';
+      w.style.background = 'rgba(6,37,28,0)'; w.firstChild.style.opacity = '0';
       setTimeout(() => w.remove(), 380);
     },
     // A terminal-style panel: what the agent is doing, as the tool calls it
@@ -362,30 +420,24 @@ export function installStage(z) {
       const lane = pos === 'lane';
       const lw = (this.laneW || 640) / z;
       const side = this.laneSide === 'right' ? 'right' : 'left';
-      const place = lane ? `${side}:0;top:0;bottom:0;border-radius:0;border-width:0 ${side === 'left' ? '1px 0 0' : '0 0 1px'};width:${lw}px!important;`
+      const place = lane ? `${side}:0;top:0;bottom:0;border-width:0 ${side === 'left' ? '1px 0 0' : '0 0 1px'};width:${lw}px!important;`
         : pos === 'top-left' ? 'left:24px;top:76px;' : pos === 'bottom-left' ? 'left:24px;bottom:96px;'
         : pos === 'bottom-right' ? 'right:24px;bottom:24px;'
         : 'right:24px;top:96px;';
       h.style.cssText = `position:fixed;width:${lane ? lw : 430}px;${place}z-index:2147483645;pointer-events:none;` +
-        'background:#0d1017f5;border:1px solid #2a3142;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.5);' +
-        `font:${lane ? LEG * size : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:#c9d1e0;overflow:hidden;` +
+        `background:${look.deep};border:0 solid ${look.pine};box-shadow:0 0 0 1.5px rgba(255,255,255,.35);` +
+        `font:${lane ? LEG * size : Math.max(13.5, LEG * 0.8)}px/1.42 ${MONO};color:${look.mint};overflow:hidden;` +
         'transition:opacity .3s;opacity:1;';
-      if (lane) { h.style.background = '#0b0e14'; h.style.boxShadow = 'none'; }
-      const col = {user: '#f5f7fa', call: '#7aa2ff', out: '#c9d1e0', ok: '#4ade80', err: '#f87171', note: '#8b93a7', warn: '#fbbf24', add: '#4ade80', del: '#f87171', hot: '#f87171', more: '#7aa2ff'};
+      if (lane) h.style.boxShadow = 'none';
+      const col = {user: '#ffffff', call: '#ffffff', out: look.mint, ok: T.good.lit, err: T.bad.lit, note: look.moss, warn: T.warn.lit, add: T.good.lit, del: T.bad.lit, hot: T.bad.lit, more: look.moss};
       const pre = {user: '❯ ', call: '› ', out: '  ', ok: '✓ ', err: '✗ ', note: '  ', warn: '! ', add: '+ ', del: '- ', hot: '  ', more: '  '};
       h.innerHTML = '';
       const bar = document.createElement('div');
-      bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;background:#151a24;border-bottom:1px solid #232a38;' +
-        `font:600 ${Math.max(12.5, LEG * 0.66)}px ${UI};color:#aab3c2;white-space:nowrap;overflow:hidden;`;
-      for (const dc of ['#ff5f57', '#febc2e', '#28c840']) {
-        const dot = document.createElement('span');
-        dot.style.cssText = `flex:none;width:10px;height:10px;border-radius:50%;background:${dc};display:inline-block;`;
-        bar.appendChild(dot);
-      }
-      const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'margin-left:8px;overflow:hidden;text-overflow:ellipsis;';
-      bar.appendChild(tt); h.appendChild(bar);
+      bar.style.cssText = BAR;
+      const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;';
+      bar.append(barMark(), tt); h.appendChild(bar);
       const body = document.createElement('div');
-      const barH = Math.max(12.5, LEG * 0.66) * 1.25 + 21;
+      const barH = LEG * 1.72;
       body.style.cssText = lane
         ? `padding:12px 16px 14px;position:absolute;left:0;right:0;top:${barH}px;bottom:${this.termH ? this.termH / z + 8 : 72}px;overflow:hidden;`
         : 'padding:11px 15px 13px;';
@@ -397,7 +449,8 @@ export function installStage(z) {
         if (ln.t === 'note' && !ln.s) { row.style.height = '0.6em'; body.appendChild(row); return; }
         row.appendChild(breakable((pre[ln.t] || '') + ln.s));
         row.style.cssText = `color:${col[ln.t] || col.out};white-space:pre-wrap;overflow-wrap:normal;word-break:normal;` +
-          `padding-left:2ch;text-indent:-2ch;${lane && dim && i < stepStart ? 'opacity:.55;' : ''}`;
+          `padding-left:2ch;text-indent:-2ch;${lane && dim && i < stepStart ? 'opacity:.72;' : ''}` +
+          (i === stepStart && (ln.t === 'call' || ln.t === 'user') && lane ? `box-shadow:-16px 0 0 ${look.pine},16px 0 0 ${look.pine};background:${look.pine};margin:4px 0;` : '');
         body.appendChild(row);
       });
       h.appendChild(body);
@@ -413,7 +466,7 @@ export function installStage(z) {
     // each change registers. A counted change keeps the old colour until the
     // number lands, so a frame never shows a mid-count number in the final tone.
     pill(text, tone, num) {
-      const c = toneColor(tone);
+      const c = toneOf(tone).lit;
       let el = document.getElementById('__agnt_stage_pill');
       if (!el) {
         el = document.createElement('div');
@@ -428,14 +481,14 @@ export function installStage(z) {
       const place = this.laneW ? (this.laneSide === 'right' ? `right:${16}px;bottom:16px;max-width:${lw - 32}px;` : `left:16px;bottom:16px;max-width:${lw - 32}px;`)
         : 'right:22px;bottom:20px;';
       const prev = el.dataset.color || c;
-      el.style.cssText = `position:fixed;${place}z-index:2147483646;pointer-events:none;background:#0f1117f0;` +
-        `border:2px solid ${prev};color:${prev};border-radius:999px;padding:8px 18px 8px 16px;white-space:nowrap;` +
-        `font:800 ${Math.max(22, LEG * 0.95)}px ${UI};letter-spacing:.01em;box-shadow:0 10px 30px rgba(0,0,0,.45);` +
+      el.style.cssText = `position:fixed;${place}z-index:2147483646;pointer-events:none;background:${look.pine};` +
+        `border-left:10px solid ${prev};color:${prev};padding:7px 18px 9px 14px;white-space:nowrap;` +
+        `font:800 ${Math.max(24, LEG * 1.1)}px/1.1 ${DISPLAY};letter-spacing:-.01em;box-shadow:0 0 0 1.5px rgba(255,255,255,.6);` +
         'transition:border-color .25s,color .25s,left .5s;font-variant-numeric:tabular-nums;';
       const land = () => {
         el.dataset.color = c;
         el.style.borderColor = c; el.style.color = c;
-        el.animate([{transform: 'scale(1)'}, {transform: 'scale(1.16)'}, {transform: 'scale(1)'}], {duration: 520, easing: 'ease-out'});
+        el.animate([{boxShadow: `0 0 0 1.5px ${c}`}, {boxShadow: `0 0 0 9px ${c}`, offset: .3}, {boxShadow: '0 0 0 1.5px rgba(255,255,255,.6)'}], {duration: 460, easing: 'ease-out'});
       };
       // num = {from, to, ms}: count the number in `text` ("{n}") from `from`.
       if (num && typeof num.to === 'number' && typeof num.from === 'number' && num.from !== num.to) {
@@ -462,19 +515,18 @@ export function installStage(z) {
       const wrap = document.createElement('div');
       wrap.id = '__agnt_stage_compare';
       const {tile, img} = L;
-      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;background:#0b0d12;' +
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;background:' + look.deep + ';' +
         `display:flex;gap:${tile.gap / z}px;padding:${tile.gap / z}px;padding-top:0;${L.crop ? 'align-items:center;justify-content:center' : 'align-items:flex-end'};`;
-      [[before, lb, '#5b6578', '#c9d1e0'], [after, la, '#22c55e', '#4ade80']].forEach(([src, lab, border, ink], i) => {
+      [[before, lb, look.moss, '#ffffff'], [after, la, T.good.lit, T.good.lit]].forEach(([src, lab, border, ink], i) => {
         const col = document.createElement('div');
-        col.style.cssText = `display:flex;flex-direction:column;gap:${10 / z}px;opacity:0;transform:translateY(14px);` +
-          `transition:opacity .35s ${i * 0.3}s,transform .45s ${i * 0.3}s cubic-bezier(.2,.8,.2,1);`;
+        col.style.cssText = `display:flex;flex-direction:column;gap:${10 / z}px;`;
         const tag = document.createElement('div');
         tag.textContent = lab;
-        tag.style.cssText = `color:${ink};font:800 ${Math.max(22, LEG)}px ${UI};letter-spacing:.01em;height:${(tile.labelH - 10) / z}px;` +
+        tag.style.cssText = `color:${ink};font:800 ${Math.max(24, LEG * 1.15)}px ${DISPLAY};letter-spacing:-.015em;height:${(tile.labelH - 10) / z}px;` +
           'display:flex;align-items:flex-end;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
         const frame = document.createElement('div');
         frame.style.cssText = `position:relative;width:${tile.width / z}px;height:${tile.height / z}px;overflow:hidden;` +
-          `border:3px solid ${border};border-radius:14px;background:#11141b;box-shadow:0 20px 50px rgba(0,0,0,.5);`;
+          `outline:3px solid ${border};background:${look.deep};`;
         const im = picture(src);
         im.style.cssText = `position:absolute;left:${img.left / z}px;top:${img.top / z}px;width:${img.width / z}px;height:${img.height / z}px;max-width:none;`;
         frame.appendChild(im);
@@ -486,11 +538,11 @@ export function installStage(z) {
             const head = document.createElement('div');
             head.dataset.column = n;
             head.textContent = c;
-            head.style.cssText = `flex:1;text-align:center;color:#e6e9ef;font:700 ${LEG}px ${UI};transition:opacity .3s;`;
+            head.style.cssText = `flex:1;text-align:center;color:#fff;font:700 ${LEG}px ${UI};transition:opacity .3s;`;
             heads.appendChild(head);
             const shade = document.createElement('div');
             shade.dataset.shade = n;
-            shade.style.cssText = `position:absolute;z-index:1;top:0;bottom:0;left:${100 * n / columns.length}%;width:${100 / columns.length}%;background:#0b0d12;opacity:0;transition:opacity .3s;`;
+            shade.style.cssText = `position:absolute;z-index:1;top:0;bottom:0;left:${100 * n / columns.length}%;width:${100 / columns.length}%;background:${look.deep};opacity:0;transition:opacity .3s;`;
             frame.appendChild(shade);
           });
           col.appendChild(heads);
@@ -498,7 +550,8 @@ export function installStage(z) {
         col.appendChild(frame); wrap.appendChild(col);
       });
       document.documentElement.appendChild(wrap);
-      requestAnimationFrame(() => wrap.querySelectorAll(':scope > div').forEach((c) => { c.style.opacity = '1'; c.style.transform = 'none'; }));
+      // BEFORE is there at once; AFTER opens beside it.
+      openPlate(wrap.lastElementChild, 420, 300);
     },
     compareLight(n) {
       const wrap = document.getElementById('__agnt_stage_compare');
@@ -528,22 +581,21 @@ export function installStage(z) {
         img.style.cssText = `position:absolute;left:${-PX}px;top:0;width:${innerWidth / z}px;height:${H}px;object-fit:cover;clip-path:inset(0 0 0 0);`;
         const bar = document.createElement('div');
         bar.className = 'w-bar';
-        bar.style.cssText = `position:absolute;top:0;bottom:0;left:${W - 3}px;width:6px;background:#f5f7fa;` +
-          'box-shadow:0 0 24px rgba(255,255,255,.55),0 0 0 1px rgba(0,0,0,.25);';
+        bar.style.cssText = `position:absolute;top:0;bottom:0;left:${W - 3}px;width:6px;background:${look.mark};box-shadow:0 0 0 1.5px #fff;`;
         const knob = document.createElement('div');
-        knob.style.cssText = 'position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;' +
-          `background:#f5f7fa;box-shadow:0 6px 18px rgba(0,0,0,.45);color:#0b0d12;font:800 20px/44px ${UI};text-align:center;`;
-        knob.textContent = '‹ ›';
+        knob.style.cssText = 'position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;display:grid;place-items:center;' +
+          `background:${look.mark};box-shadow:0 0 0 1.5px #fff;color:#fff;`;
+        knob.appendChild(icon('info', 34, 4));
         bar.appendChild(knob);
-        const tag = (t, c, side) => {
+        const tag = (t, bg, ink) => {
           const e = document.createElement('div');
           e.className = 'w-tag';
           e.textContent = t;
-          e.style.cssText = `position:absolute;${at === 'top' ? 'top' : 'bottom'}:${24 / z}px;left:0;background:#0f1117f0;border:2px solid ${c};color:${c};` +
-            `border-radius:999px;padding:8px 18px;font:800 ${Math.max(20, LEG * 0.8)}px ${UI};white-space:nowrap;`;
+          e.style.cssText = `position:absolute;${at === 'top' ? 'top' : 'bottom'}:${24 / z}px;left:0;background:${bg};color:${ink};` +
+            `padding:7px 18px 9px;font:700 ${Math.max(22, LEG)}px/1.15 ${UI};white-space:nowrap;box-shadow:0 0 0 1.5px rgba(255,255,255,.85);`;
           return e;
         };
-        const tb = tag(lb, '#e6e9ef', 'left'), ta = tag(la, '#22c55e', 'right');
+        const tb = tag(lb, look.pine, '#fff'), ta = tag(la, T.good.fill, T.good.ink);
         tb.dataset.side = 'before'; ta.dataset.side = 'after';
         wrap.append(img, bar, tb, ta);
         document.documentElement.appendChild(wrap);
@@ -608,7 +660,7 @@ export function installStage(z) {
         setTimeout(() => { f.setAttribute('style', f.dataset.agntOrig); delete f.dataset.agntLane; }, (ms || 0) + 40);
         return {fit: null};
       }
-      document.documentElement.style.background = '#0b0e14';
+      document.documentElement.style.background = look.deep;
       this.laneSide = side;
       f.style.position = 'fixed'; f.style.top = '0px'; f.style.transformOrigin = '0 0';
       if (!f.style.left) { f.style.left = '0px'; f.style.width = '100%'; f.style.height = '100%'; f.getBoundingClientRect(); }
@@ -640,21 +692,14 @@ export function installStage(z) {
       const t = document.createElement('div');
       t.id = '__agnt_stage_term';
       t.style.cssText = `position:fixed;${side}:0;bottom:0;width:${lw}px;height:${h / z}px;z-index:2147483646;pointer-events:none;` +
-        'background:#0b0e14;border-top:2px solid #2a3142;overflow:hidden;' +
-        `font:${LEG * 0.9}px/1.4 ${MONO};color:#c9d1e0;`;
+        `background:${look.deep};overflow:hidden;font:${LEG * 0.94}px/1.4 ${MONO};color:${look.mint};`;
       const bar = document.createElement('div');
-      bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;background:#151a24;border-bottom:1px solid #232a38;' +
-        `font:600 ${Math.max(12.5, LEG * 0.66)}px ${UI};color:#aab3c2;white-space:nowrap;overflow:hidden;`;
-      for (const dc of ['#ff5f57', '#febc2e', '#28c840']) {
-        const dot = document.createElement('span');
-        dot.style.cssText = `flex:none;width:10px;height:10px;border-radius:50%;background:${dc};display:inline-block;`;
-        bar.appendChild(dot);
-      }
-      const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'margin-left:8px;overflow:hidden;text-overflow:ellipsis;';
-      bar.appendChild(tt); t.appendChild(bar);
+      bar.style.cssText = BAR;
+      const tt = document.createElement('span'); tt.textContent = title; tt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;';
+      bar.append(barMark(), tt); t.appendChild(bar);
       const body = document.createElement('div');
       body.id = '__agnt_stage_term_body';
-      body.style.cssText = 'position:absolute;left:0;right:0;bottom:0;top:' + (Math.max(12.5, LEG * 0.66) * 1.25 + 21) + 'px;' +
+      body.style.cssText = 'position:absolute;left:0;right:0;bottom:0;top:' + LEG * 1.72 + 'px;' +
         'padding:10px 16px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;overflow:hidden;';
       t.appendChild(body);
       document.documentElement.appendChild(t);
@@ -666,9 +711,9 @@ export function installStage(z) {
       if (!body) return;
       const row = document.createElement('div');
       if (id) row.id = id;
-      const col = {prompt: '#e6e9ef', bad: '#f87171', good: '#4ade80', mut: '#8b93a7'}[tone] || '#c9d1e0';
+      const col = {prompt: '#ffffff', bad: T.bad.lit, good: T.good.lit, mut: look.moss}[tone] || look.mint;
       row.style.cssText = `color:${col};white-space:pre-wrap;overflow-wrap:normal;padding-left:2ch;text-indent:-2ch;` +
-        (tone === 'bad' || tone === 'good' ? `background:${tone === 'bad' ? '#f8717114' : '#4ade8014'};border-radius:6px;padding:4px 8px 4px calc(8px + 2ch);margin:0 -8px;` : '');
+        (tone === 'bad' || tone === 'good' ? `background:${look.pine};padding:4px 8px 4px calc(8px + 2ch);margin:0 -8px;` : '');
       row.appendChild(breakable(text));
       row.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260});
       body.appendChild(row);
@@ -678,11 +723,11 @@ export function installStage(z) {
     termMark(id, text, tone) {
       const row = document.getElementById(id);
       if (!row) return;
-      const c = tone === 'good' ? '#22c55e' : '#ef4444';
-      row.style.outline = `2.5px solid ${c}`; row.style.outlineOffset = '2px';
+      const {fill: c, ink} = tone === 'good' ? T.good : T.bad;
+      row.style.outline = `3px solid ${c}`; row.style.outlineOffset = '2px';
       const tag = document.createElement('div');
       tag.textContent = text;
-      tag.style.cssText = `display:table;margin-top:6px;text-indent:0;background:${c};color:#fff;font:700 ${LEG * 0.8}px ${UI};padding:3px 10px;border-radius:6px;`;
+      tag.style.cssText = `display:table;margin-top:6px;text-indent:0;background:${c};color:${ink};font:700 ${LEG * 0.86}px ${UI};padding:3px 10px;`;
       row.appendChild(tag);
     },
     unterm() { document.getElementById('__agnt_stage_term')?.remove(); this.termH = 0; },

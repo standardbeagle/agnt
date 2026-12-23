@@ -226,7 +226,7 @@ test('schema: coldopen segments, card motion fields, audio, lint, brand band', (
     segments: [
       {id: 'hook', type: 'coldopen', from: 'take', at: 'mark:fixed-0.5', dur: 2, text: 'F to A in 40 seconds'},
       {id: 'take', type: 'browser', script: './t.mjs'},
-      {id: 'out', type: 'card', title: 't', sub: 's', chip: 'F → A', footer: 'open source', animate: true},
+      {id: 'out', type: 'card', title: 't', sub: 's', chip: 'F → A', animate: true},
     ],
     narration: {voice: 'v', segments: [{id: 'n1', text: 'hi', beat: 'fixed'}]}};
   assert.deepEqual(validateDemoSpec(ok).errors, []);

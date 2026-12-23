@@ -55,7 +55,6 @@
       "dur": 3,
       "kicker": "agnt · inspect and resize",
       "title": "Drag it on the page. Get it in the source.",
-      "footer": "Real agnt run session, real source edit, measured on reload.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
