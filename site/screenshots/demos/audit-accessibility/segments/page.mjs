@@ -27,10 +27,10 @@ const FIX = [
   [H, '<span>Reason for visit</span>', '<label for="reason">Reason for visit</label>'],
   [H, 'class="icon" id="prev"', 'class="icon" id="prev" aria-label="Previous day"'],
   [H, 'class="icon" id="next"', 'class="icon" id="next" aria-label="Next day"'],
-  [H, '<img id="doctor" src="/doctor.svg">', '<img id="doctor" src="/doctor.svg" alt="Dr. Osei in a white coat with a stethoscope">'],
-  ['styles.css', '--hint: #a7a3c9; --book: #a99cf0;', '--hint: #5c5880; --book: #6a5acd;'],
+  [H, '<img id="doctor" src="/doctor.svg">', '<img id="doctor" src="/doctor.svg" alt="Dr. Osei in round glasses beside a red and green eye chart">'],
+  ['styles.css', '--hint: #b3b3ab; --book: #8ccfa8;', '--hint: #4c4c46; --book: #0c7843;'],
 ];
-const FIX_RING = [['styles.css', 'outline: 4px solid #f2a33c;', 'outline: 4px solid #120f33;']];
+const FIX_RING = [['styles.css', 'outline: 4px solid #f2a33c;', 'outline: 4px solid #111111;']];
 
 export async function setup(d) {
   resetWorkCopy();
