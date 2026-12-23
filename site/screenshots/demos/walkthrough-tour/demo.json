@@ -56,7 +56,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Let your AI show you what it built",
-      "chip": "tour → share link",
+      "chip": "One tour · share link",
       "sub": "A live walkthrough in your browser. Shared as a link, with feedback back to your AI.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

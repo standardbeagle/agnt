@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · design mode",
       "title": "Any layout. Only your palette.",
-      "chip": "Matches preview",
+      "chip": "Built page · matches preview",
       "sub": "Off-palette options are refused. Options that break the slot are flagged. What ships is checked.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

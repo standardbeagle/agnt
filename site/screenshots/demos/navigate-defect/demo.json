@@ -50,7 +50,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Tell your AI where it hurts.",
-      "chip": "$2,100 → $1,650",
+      "chip": "Invoice total · $2,100 → $1,650",
       "sub": "It drives your running app there, follows the number to the source, and checks the fix.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

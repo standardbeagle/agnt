@@ -41,7 +41,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Does your app say LIVE on a 500?",
-      "chip": "LIVE → RECONNECTING",
+      "chip": "On a 500 · LIVE → RECONNECTING",
       "sub": "Chaos at the proxy. Swallowed errors caught, sent to your AI, verified on the page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

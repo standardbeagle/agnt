@@ -43,7 +43,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Two words were enough.",
-      "chip": "“nothing happened” → fixed",
+      "chip": "“Nothing happened” · fixed",
       "sub": "agnt records what the person did, so your AI can work out what they meant.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

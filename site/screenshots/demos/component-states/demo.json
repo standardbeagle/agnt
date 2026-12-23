@@ -65,7 +65,7 @@
       "dur": 5,
       "dissolve": false,
       "title": "Give your AI eyes.",
-      "chip": "states from your CSS",
+      "chip": "Every state · from your CSS",
       "sub": "Ask Claude: “Check every state of our components.”",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

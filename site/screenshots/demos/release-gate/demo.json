@@ -75,7 +75,7 @@
       "dur": 3,
       "kicker": "agnt · release gate",
       "title": "Check the fix. Then check everything.",
-      "chip": "release_qa: PASS",
+      "chip": "Release check · PASS",
       "sub": "verify_change rechecks what you fixed. release_qa runs one broad pass before you ship.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

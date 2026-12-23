@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · performance audit",
       "title": "Fast for everyone, not just you.",
-      "chip": "F → A",
+      "chip": "Performance · F → A",
       "sub": "agnt measures how your live page loads, and names what holds it up.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

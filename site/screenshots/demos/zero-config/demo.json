@@ -66,7 +66,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Just run agnt.",
-      "chip": "agnt",
+      "chip": "One command · agnt",
       "sub": "No config file: agnt runs your dev script, proxies your app, and sends your AI short, filtered errors.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

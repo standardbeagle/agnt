@@ -41,7 +41,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Real errors, straight to Claude.",
-      "chip": "500 → 201",
+      "chip": "Save customer · 500 → 201",
       "sub": "Failures caught at the proxy, delivered to your AI's inbox, verified on the page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

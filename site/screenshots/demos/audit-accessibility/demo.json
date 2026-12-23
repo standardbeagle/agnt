@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · accessibility audit",
       "title": "Build it for everyone.",
-      "chip": "F → A",
+      "chip": "Accessibility · F → A",
       "sub": "Labels, names, contrast and focus, checked against WCAG rules on your live page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

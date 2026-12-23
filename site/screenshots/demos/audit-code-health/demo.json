@@ -53,7 +53,7 @@
       "dur": 3,
       "kicker": "agnt · DOM and CSS audits",
       "title": "Looks the same. Easier to change.",
-      "chip": "F → A",
+      "chip": "Code health · F → A",
       "sub": "agnt audits the structure and the styling behind your live page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "Give your AI the live page.",
       "sub": "Real failures caught, fixes verified, designs measured.",
-      "chip": "$0 → $27,532",
+      "chip": "Silent 500 fixed · $0 → $27,532",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · security audit",
       "title": "Find it before they do.",
-      "chip": "F → A",
+      "chip": "Security · F → A",
       "sub": "Exposed keys, unsafe scripts, stored tokens and more, found on your live page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

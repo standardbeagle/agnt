@@ -50,7 +50,7 @@
       "dur": 3,
       "kicker": "agnt · responsive mode",
       "title": "Drag until it breaks. Recheck until it fits.",
-      "chip": "765 → 0",
+      "chip": "Sideways scroll · 765px → 0",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

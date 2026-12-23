@@ -41,7 +41,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Broken builds, straight to Claude.",
-      "chip": "build_fail → verified",
+      "chip": "Broken build · verified fixed",
       "sub": "agnt reads your dev server's output, files the failure in your AI's inbox, and verifies the clean rebuild.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

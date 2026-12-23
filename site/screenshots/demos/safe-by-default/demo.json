@@ -46,7 +46,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Safe by default.",
-      "chip": "agnt allow",
+      "chip": "Runs after · agnt allow",
       "sub": "agnt runs nothing from a new or changed .agnt.kdl until you review it and approve it yourself.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

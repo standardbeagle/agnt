@@ -43,7 +43,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Send the element, and where it sits.",
-      "chip": "3 levels up → found",
+      "chip": "Cause found · 3 levels up",
       "sub": "A picked element carries its parents and its children, with the cause marked.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

@@ -47,7 +47,7 @@
       "kicker": "agnt · open source",
       "title": "Give your AI eyes.",
       "sub": "agnt finds the bug in your live browser. Claude fixes the source. agnt checks again.",
-      "chip": "verified live",
+      "chip": "Every fix · verified live",
       "cta": {
         "cmd": "npx -y @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

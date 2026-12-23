@@ -43,7 +43,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "See how the page is built.",
-      "chip": "3 problems → 0",
+      "chip": "Structure problems · 3 → 0",
       "sub": "Page structure tags every stacking context and containing block, with the cause.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

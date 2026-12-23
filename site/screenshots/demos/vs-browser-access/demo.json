@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "More than dev tools.",
       "sub": "The others hand your AI a browser. agnt tells it what's wrong.",
-      "chip": "same page · measured",
+      "chip": "Same page · measured",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · SEO / Meta audit",
       "title": "Help people find it.",
-      "chip": "F → A",
+      "chip": "SEO · F → A",
       "sub": "Title, description, link previews, headings and links, checked on your live page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

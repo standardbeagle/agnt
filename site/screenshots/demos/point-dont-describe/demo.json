@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "Point. Don't describe.",
       "sub": "Pick it on the page. Your AI gets that exact element.",
-      "chip": "right element, first time",
+      "chip": "Right element · first time",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

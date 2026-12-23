@@ -53,7 +53,7 @@
       "dur": 3,
       "kicker": "agnt · API and loading audits",
       "title": "One wait, not four.",
-      "chip": "serial → parallel",
+      "chip": "Four loaders · serial → parallel",
       "sub": "agnt's audits read every request and every loader on your live page, and time them.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

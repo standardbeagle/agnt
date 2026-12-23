@@ -20,7 +20,7 @@
       "id": "card-outro", "type": "card", "dur": 3,
       "kicker": "agnt · Full Page Audit",
       "title": "Know what to fix first.",
-      "chip": "C → A",
+      "chip": "Whole page · C → A",
       "sub": "Eight audits of your live page, scored and sorted, sent to your AI from one button.",
       "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
     }

@@ -65,7 +65,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Your dev build, on your phone.",
-      "chip": "public link · closed after",
+      "chip": "Public link · closed after",
       "sub": "agnt's tunnel opens your dev server on a phone. Its errors arrive labelled untrusted, and Claude confirms them on its own page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

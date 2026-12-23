@@ -36,10 +36,10 @@
       "id": "hook",
       "type": "coldopen",
       "from": "steer",
-      "at": "mark:beat:verified-0.2",
+      "at": "mark:beat:wipe-1.3",
       "dur": 2.2,
       "text": "Two sentences. Shipped.",
-      "push": 1.06
+      "textAt": "top", "push": 1.06
     },
     {
       "id": "steer",
@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · design mode",
       "title": "Say it. See it. Ship it.",
-      "chip": "Matches preview",
+      "chip": "Built page · matches preview",
       "sub": "Steer your live page in plain words. Every option is held to the page's own design.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

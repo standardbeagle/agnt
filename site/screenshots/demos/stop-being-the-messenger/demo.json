@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "Stop being the messenger.",
       "sub": "Browser and build errors reach your AI by themselves.",
-      "chip": "file and line included",
+      "chip": "Error sent · file and line",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

@@ -63,7 +63,7 @@
       "dur": 3,
       "kicker": "agnt · Pro: replay testing",
       "title": "Record once. Replay offline.",
-      "chip": "backend: off",
+      "chip": "Replayed with · backend off",
       "sub": "One real run, replayed in headless Chrome with every page and API call answered from the recording.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

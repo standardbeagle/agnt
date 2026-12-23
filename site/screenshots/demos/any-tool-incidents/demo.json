@@ -53,7 +53,7 @@
       "dur": 3,
       "kicker": "agnt · incidents watch",
       "title": "Any tool. Every browser error.",
-      "chip": "plain text · no shell",
+      "chip": "Any AI tool · plain text",
       "sub": "agnt incidents watch runs your tool's own command once per browser error, with the error as its input.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

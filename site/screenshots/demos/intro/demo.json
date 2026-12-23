@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "Meet agnt.",
       "sub": "It sees the page, says what's wrong, and checks the fix.",
-      "chip": "checked live",
+      "chip": "Every fix · checked live",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

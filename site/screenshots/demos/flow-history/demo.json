@@ -20,7 +20,7 @@
       "dur": 3,
       "kicker": "agnt · Pro: flow recorder",
       "title": "Every page. Every API call.",
-      "chip": "18 calls → 4",
+      "chip": "API calls · 18 → 4",
       "sub": "Duplicate, N+1 and computable calls found across a whole flow, fixed by your AI, proven by a re-run. React render storms: free.",
       "cta": {"cmd": "npx @standardbeagle/agnt", "url": "github.com/standardbeagle/agnt"}
     }

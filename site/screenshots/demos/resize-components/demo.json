@@ -50,7 +50,7 @@
       "dur": 3,
       "kicker": "agnt · responsive mode",
       "title": "Every width, measured live.",
-      "chip": "5 of 6 → 10 of 10",
+      "chip": "5 of 6 broke · all 10 fit",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"

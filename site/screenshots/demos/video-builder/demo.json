@@ -64,7 +64,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Your AI writes the demo.",
-      "chip": "lint clean",
+      "chip": "Pacing check · clean",
       "sub": "agnt records it through the real proxy, lints the pacing, and assembles a narrated video.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

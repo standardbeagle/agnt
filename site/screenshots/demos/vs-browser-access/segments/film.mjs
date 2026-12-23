@@ -51,7 +51,7 @@ export default guarded(async (d) => {
   const {show, fresh} = laneLog(d, 'the same page · four other ways in', 20);
 
   const v0 = d.say('c0', {wait: false});
-  await d.push('.top-right', {scale: 1.35, ms: 2300});
+  await d.push('.top-right', {scale: 1.35, ms: 3400});
   await d.click('#open-incidents', {ms: 420, after: 250});
   await d.unfocus({ms: 600});
   const r0 = await drawerRect(d);

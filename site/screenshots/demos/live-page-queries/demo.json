@@ -45,7 +45,7 @@
       "dur": 3,
       "kicker": "agnt · live page queries",
       "title": "Your AI can ask the page.",
-      "chip": "10 queries",
+      "chip": "Asked the live page · 10 queries",
       "sub": "What's open, what they did, what the network said, how it's laid out: live, while they use it.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

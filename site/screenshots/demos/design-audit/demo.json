@@ -39,7 +39,7 @@
       "at": "mark:beat:wipe+0.2",
       "dur": 2.2,
       "text": "F to A, on the live page.",
-      "push": 1.05
+      "textAt": "top", "push": 1.05
     },
     {
       "id": "audit",
@@ -53,7 +53,7 @@
       "dur": 3,
       "kicker": "agnt · design audit",
       "title": "Give your AI eyes.",
-      "chip": "F → A",
+      "chip": "Design grade · F → A",
       "sub": "Design and performance audits on your real, rendered page. Every finding names its element.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

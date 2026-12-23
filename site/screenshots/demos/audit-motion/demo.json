@@ -53,7 +53,7 @@
       "dur": 3,
       "kicker": "agnt · animation audit",
       "title": "When it's paused, let it rest.",
-      "chip": "F → A",
+      "chip": "Motion · F → A",
       "sub": "agnt finds the animations that keep your live page busy while nothing moves.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",

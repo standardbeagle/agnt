@@ -46,7 +46,7 @@
       "kicker": "agnt · open source",
       "title": "Give your AI the live page.",
       "sub": "Find it in the browser. Fix it in the source. Verify it live.",
-      "chip": "verified live",
+      "chip": "Every fix · verified live",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
