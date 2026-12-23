@@ -63,7 +63,7 @@ export default async function run(d) {
     await d.push('.cashflow', {scale: 1.15, ms: 3200}); // slow drift: never a still frame
     await vo0;
     const vo1 = d.say('n1', {wait: false});
-    const push = d.push('.cf-net', {scale: 2.1, ms: 2500});
+    const push = d.push('#cf-net', {scale: 2.1, ms: 2500});
     await d.sleep(1500);
     await d.label('#cf-net', 'saved this year?', {tone: 'bad'});
     await push;
