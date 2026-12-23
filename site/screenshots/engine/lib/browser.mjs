@@ -884,7 +884,10 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
   ran = true;
   } finally {
     if (started) mark('end');
-    await session?.stop();
+    try {
+    // The session owns the proxy: ending it cuts the app off, which must not
+    // reach the take's tail (a card closes on its last frame).
+    if (session && started && !capture) await pg.waitForTimeout(600).catch(() => {});
     let frames = null, recErr = null;
     if (rec) frames = await rec.stop().catch((e) => { recErr = e; return null; });
     const video = started && !capture ? pg.video() : null;
@@ -909,6 +912,7 @@ export const recordBrowser = async (seg, {demoDir, workDir, viewport, env, sayDu
     }
     if (capture) fs.rmSync(framesDir, {recursive: true, force: true});
     if (recErr && ran) throw recErr;
+    } finally { await session?.stop(); }
   }
   return {video: path.join(workDir, seg.id + '.webm'), marks: events};
 };

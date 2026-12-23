@@ -94,13 +94,13 @@ const serve = (html, headers = {}) => new Promise((r) => {
 before(async () => { if (haveBrowser) browser = await chromium.launch(CHROMIUM_LAUNCH_OPTIONS); });
 after(async () => { await browser?.close(); for (const s of servers) s.close(); });
 
-const topPage = async (url) => {
+const topPage = async (url, frameName = 'top') => {
   const ctx = await browser.newContext({viewport: VIEW});
   await ctx.addInitScript(installZoom, Z);
   const pg = await ctx.newPage();
   await pg.goto(url, {waitUntil: 'load'});
   await pg.evaluate(applyZoom, Z);
-  const d = new BrowserDriver(pg, contentFrameFinder(pg, 'top'), () => {}, {}, {uiZoom: Z, frameName: 'top'});
+  const d = new BrowserDriver(pg, contentFrameFinder(pg, frameName), () => {}, {}, {uiZoom: Z, frameName});
   await d.stage();
   return {ctx, pg, d};
 };
@@ -246,11 +246,34 @@ test('d.label takes a preferred side; a lane log can keep older steps bright', {
     const clear = (r.selectNodeContents(body.children[1]), body.getBoundingClientRect().right - r.getBoundingClientRect().right);
     return [clear >= 10, y(i) === y(i + 4)];
   }), [true, true]);
+  // A title too long for the bar is set smaller, not cut.
+  const bar = async (title) => {
+    await d.hud([{t: 'call', s: 'one'}], {pos: 'lane', title});
+    return pg.evaluate(() => { const t = document.getElementById('__agnt_stage_hud').firstChild.lastChild; return [t.scrollWidth <= t.clientWidth, t.style.fontSize !== '']; });
+  };
+  assert.deepEqual(await bar('Claude · via agnt'), [true, false]);
+  assert.deepEqual(await bar('the same page · four other ways in · no'), [true, true]);
   // Large type closes up column spaces and keeps an aside's bracket with its word.
   await d.hud([{t: 'call', s: 'check'}, {t: 'ok', s: '  0 findings  (was 14)'}], {pos: 'lane'});
   assert.deepEqual(await pg.evaluate(() => { const row = document.getElementById('__agnt_stage_hud').lastChild.lastChild; return [row.textContent.replace(/\u00a0/g, ' '), row.querySelectorAll('wbr').length]; }), ['✓ 0 findings (was 14)', 0]);
   await d.hud(lines, {dim: false});
   assert.equal(await dimmed(), 0);
+  await ctx.close();
+});
+
+test("a lane centres agnt's failure bar on the app", {skip}, async () => {
+  const {ctx, pg, d} = await topPage(await serve('<body style="margin:0"><iframe name="__devtool_content_frame" style="border:0;width:100%;height:100vh"></iframe><div id="__devtool-chaos-hud" data-slot="bottom-center" style="position:fixed;left:50%;translate:-50% 0;bottom:10px;width:200px;height:30px"></div></body>'), '__devtool_content_frame');
+  const off = (pane) => pg.evaluate((left) => {
+    const b = document.getElementById('__devtool-chaos-hud').getBoundingClientRect();
+    return Math.abs((b.left + b.right) / 2 - (left + innerWidth) / 2) < 2;
+  }, pane);
+  assert.equal(await off(0), true, 'premise: centred on the window');
+  await d.lane(620, {ms: 0, fit: 'scale'});
+  const lane = await pg.evaluate(() => document.querySelector('iframe').getBoundingClientRect().left);
+  assert.ok(lane > 100, 'premise: the lane is open');
+  assert.equal(await off(lane), true);
+  await d.lane(0, {ms: 0});
+  assert.equal(await off(0), true, 'back when the lane closes');
   await ctx.close();
 });
 

@@ -247,6 +247,10 @@ export function installStage({z, look}) {
   // The title bar of the lane and of its terminal.
   const BAR = `word-spacing:.14em;display:flex;align-items:center;gap:10px;height:${LANE * 1.72}px;box-sizing:border-box;padding:0 16px;background:${look.pine};` +
     `font:700 ${LANE * 0.9}px/1 ${UI};color:#fff;white-space:nowrap;overflow:hidden;`;
+  // A long title steps its type down to be read whole.
+  const fitTitle = (tt) => {
+    for (let k = 1; tt.scrollWidth > tt.clientWidth && k > .7; k -= .05) tt.style.fontSize = `${k - .05}em`;
+  };
   const barMark = () => { const m = icon('info', LANE * .92, 4); m.style.color = look.mark; return m; };
   const cur = document.createElement('div');
   cur.id = '__agnt_stage_cursor';
@@ -584,6 +588,7 @@ export function installStage({z, look}) {
         if (steps) hangs.push(row);
       });
       h.appendChild(body);
+      fitTitle(tt);
       // Wrapped lines start under the words, whatever the face makes of the mark.
       for (const row of hangs) {
         const first = row.firstChild, g = document.createRange();
@@ -843,7 +848,8 @@ export function installStage({z, look}) {
     //   fit 'scale'  — the iframe keeps its full layout width and is scaled
     //                  to fit the pane (for apps that would clip when narrowed).
     // agnt's indicator is moved clear of a left lane rather than hidden, so
-    // its receipts stay on screen. Returns what was applied.
+    // its receipts stay on screen, and its failure bar is centred on the app.
+    // Returns what was applied.
     lane(w, ms, side = 'left', fit = 'reflow') {
       // The app's iframe: the segment's contentFrame name (default agnt's
       // content frame, or the page's first iframe). 'top': no iframe.
@@ -868,7 +874,16 @@ export function installStage({z, look}) {
         ind.position = {x, y: ind.position.y};
         ind.bug.style.left = x + 'px';
       };
+      // agnt's failure bar centres on the whole window, which the lane has
+      // narrowed: centre it on the app instead, so no lane or tag covers it.
+      const centreBar = (shift) => {
+        const root = window.__devtoolGetMountRoot ? window.__devtoolGetMountRoot() : document.body;
+        let css = root.querySelector('#__agnt_stage_barcss');
+        if (!css) { css = document.createElement('style'); css.id = '__agnt_stage_barcss'; root.appendChild(css); }
+        css.textContent = shift ? `#__devtool-chaos-hud[data-slot*="center"]{margin-left:${shift}px}` : '';
+      };
       if (!w) {
+        centreBar(0);
         if (this._bugX !== undefined) { moveBug(this._bugX); delete this._bugX; }
         this.laneW = 0;
         this.slab(0, ms);
@@ -882,6 +897,7 @@ export function installStage({z, look}) {
       f.style.position = 'fixed'; f.style.top = '0px'; f.style.transformOrigin = '0 0';
       if (!f.style.left) { f.style.left = '0px'; f.style.width = '100%'; f.style.height = '100%'; f.getBoundingClientRect(); }
       const lw = w / z;
+      centreBar(side === 'left' ? lw / 2 : -lw / 2);
       if (fit === 'scale') {
         const k = (innerWidth - w) / innerWidth;
         f.style.width = '100%'; f.style.height = `${100 / k}%`;
@@ -920,6 +936,7 @@ export function installStage({z, look}) {
         'padding:10px 16px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;overflow:hidden;';
       t.appendChild(body);
       document.documentElement.appendChild(t);
+      fitTitle(tt);
       const hb = document.getElementById('__agnt_stage_hud')?.lastElementChild;
       if (hb) hb.style.bottom = (h / z + 8) + 'px';
     },
