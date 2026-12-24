@@ -28,6 +28,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -301,6 +302,10 @@ func bindingFor(model string) raceBinding {
 	case "autorestart-stop-race":
 		if protected {
 			return &autoRestartStopBinding{}
+		}
+	case "proxy-reap-race":
+		if protected {
+			return &proxyReapBinding{}
 		}
 	case "proxy-restart-race":
 		return &proxyRestartBinding{protected: protected}
@@ -636,6 +641,111 @@ func (ab *autoRestartStopBinding) observe(w *raceWorld, machine, instance string
 		return swState(map[string]string{
 			"proc.stop.begin": "Asked", "proc.stop.cancelled": "Cancelled", "proc.stop.locked": "Locked", "end": "Answered",
 		}[w.actors["s"].at])
+	}
+	return swFault("no observation for %s %s", machine, instance)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// proxy-reap-race
+
+type proxyReapBinding struct{}
+
+// restoredProxy starts proxy web of a project with no session, as a daemon that restarted restores it.
+func restoredProxy(w *raceWorld, d *Daemon) (path string, err error) {
+	app := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		_, _ = rw.Write([]byte("app"))
+	}))
+	w.closers = append(w.closers, app.Close)
+	path = normalizePath(filepath.Join(w.root, "proj"))
+	_ = os.MkdirAll(path, 0o755)
+	d.handleExplicitStart(ProxyEvent{
+		Type: ExplicitStart, ProxyID: "web", Path: path, Config: &config.ProxyConfig{URL: app.URL, MaxLogSize: 100},
+	})
+	if _, ok := d.exactProxy("web"); !ok {
+		return "", errors.New("proxy web did not start")
+	}
+	return path, nil
+}
+
+func (proxyReapBinding) reset(w *raceWorld, fixture string) swReply {
+	if fixture != "restored-proxy-no-session" {
+		return swReply{Result: "unsupported", Message: "fixture " + fixture}
+	}
+	d := newDriverDaemon(w, DaemonConfig{EnableStatePersistence: true, StatePath: filepath.Join(w.root, "state.json")})
+	path, err := restoredProxy(w, d)
+	if err != nil {
+		return swFault("%v", err)
+	}
+	client := daemonclient.NewClient(daemonclient.WithSocketPath(d.hub.SocketPath()))
+	if err := client.Connect(); err != nil {
+		return swFault("connect: %v", err)
+	}
+	w.closers = append(w.closers, func() { _ = client.Close() })
+	armAll("proxy.reap.begin", "proxy.reap.locked", "proxy.reap.decided", "session.register.begin", "session.register.locked")
+	r := newActor("r", func() any { d.reapUnclaimed(map[string]string{"web": path}); return nil })
+	w.actors["r"] = r
+	if err := r.advance("proxy.reap.begin"); err != nil {
+		return swFault("%v", err)
+	}
+	j := newActor("j", func() any {
+		_, err := client.SessionRegister("s1", "", path, "sh", nil)
+		return err
+	})
+	w.actors["j"] = j
+	if err := j.advance("session.register.begin"); err != nil {
+		return swFault("%v", err)
+	}
+	return swOK()
+}
+
+func (proxyReapBinding) perform(w *raceWorld, r swRequest) swReply {
+	a := w.actors[r.Instance]
+	if a == nil {
+		return swFault("no actor %s", r.Instance)
+	}
+	var target string
+	switch r.Machine + "." + r.Action {
+	case "Reap.lock":
+		target = "proxy.reap.locked"
+	case "Reap.seesNone":
+		target = "proxy.reap.decided"
+	case "Join.lock":
+		target = "session.register.locked"
+	case "Reap.seesSession", "Reap.stop", "Join.register":
+		target = "end"
+	default:
+		return swFault("no binding for %s.%s", r.Machine, r.Action)
+	}
+	if err := a.advance(target); err != nil {
+		return swFault("%s %s: %v", r.Action, r.Instance, err)
+	}
+	if err, ok := a.result.(error); ok && err != nil {
+		return swFault("%s %s: %v", r.Action, r.Instance, err)
+	}
+	return swDone()
+}
+
+func (proxyReapBinding) observe(w *raceWorld, machine, instance string) swReply {
+	reap, join := w.actors["r"], w.actors["j"]
+	switch machine {
+	case "Gate":
+		if reap.at == "proxy.reap.locked" || reap.at == "proxy.reap.decided" || join.at == "session.register.locked" {
+			return swState("Held")
+		}
+		return swState("Free")
+	case "Proxy":
+		if _, ok := w.d.exactProxy("web"); ok {
+			return swState("Running")
+		}
+		return swState("Stopped")
+	case "Reap":
+		return swState(map[string]string{
+			"proxy.reap.begin": "Due", "proxy.reap.locked": "Locked", "proxy.reap.decided": "Condemned", "end": "Done",
+		}[reap.at])
+	case "Join":
+		return swState(map[string]string{
+			"session.register.begin": "Asked", "session.register.locked": "Locked", "end": "Registered",
+		}[join.at])
 	}
 	return swFault("no observation for %s %s", machine, instance)
 }

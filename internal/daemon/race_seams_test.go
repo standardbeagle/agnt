@@ -409,3 +409,37 @@ func procStopDuringAutoRestartLaunch(t *testing.T, stopArg func(id string) strin
 		t.Errorf("process %s (pid %d) runs after PROC STOP answered", id, cur.PID())
 	}
 }
+
+// proxy-reap-race: a session of the project registers after the reap of a restored proxy found none and
+// before it stops the proxy. Without the project gate the session registered, and then lost the proxy.
+func TestRaceProxyReapAgainstReturningSession(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{EnableStatePersistence: true, StatePath: filepath.Join(w.root, "state.json")})
+	path, err := restoredProxy(w, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := raceClient(t, w)
+	armAll("proxy.reap.decided")
+	reap := newActor("reap", func() any { d.reapUnclaimed(map[string]string{"web": path}); return nil })
+	w.actors["reap"] = reap
+	mustAdvance(t, reap, "proxy.reap.decided")
+
+	join := newActor("join", func() any {
+		_, err := client.SessionRegister("s1", "", path, "sh", nil)
+		return err
+	})
+	w.actors["join"] = join
+	joinedFirst := tryAdvance(join, "end") == nil
+	mustAdvance(t, reap, "end")
+	if !joinedFirst {
+		mustAdvance(t, join, "end")
+	}
+	if err, _ := join.result.(error); err != nil {
+		t.Fatalf("SESSION REGISTER: %v", err)
+	}
+	if _, running := d.exactProxy("web"); joinedFirst && !running {
+		t.Error("the session registered and its project's proxy was then reaped as unclaimed")
+	}
+}

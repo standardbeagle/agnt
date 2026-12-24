@@ -1,0 +1,51 @@
+// UNPROTECTED VARIANT of ../proxy-reap-race.kdl: the reap as it was, without the project's gate. SESSION
+// REGISTER held the gate, but nothing on the other side waited for it. `statewalk check` on it must report
+// `claimed-is-kept` broken, and TLC must find the same; models/races/expect-violations.sh checks both.
+//
+// The counterexample: seesNone r, register j; the reap then stops the proxy the session came back for.
+model "unprotected-proxy-reap-race"
+fixture "restored-proxy-no-session"
+
+actor "daemon" role="daemon"
+
+machine "Proxy" {
+    state "Running" initial=#true terminal=#true observe="proxym.Get(web) finds it"
+    state "Stopped" terminal=#true observe="proxym.Get(web) finds nothing"
+    instance "web"
+}
+
+machine "Reap" {
+    state "Due" initial=#true observe="the grace is over"
+    state "Condemned" observe="saw no session, parked at proxy.reap.decided"
+    state "Done" terminal=#true observe="returned"
+    instance "r"
+
+    action "seesSession" environment=#true {
+        move from="Due" to="Done"
+        roles "daemon"
+        requires "j is Registered" bound=#true
+    }
+    action "seesNone" environment=#true {
+        move from="Due" to="Condemned"
+        roles "daemon"
+        requires "not (j is Registered)" bound=#true
+    }
+    action "stop" environment=#true {
+        move from="Condemned" to="Done"
+        roles "daemon"
+        effect instance="web" from="Running" to="Stopped"
+    }
+}
+
+machine "Join" {
+    state "Asked" initial=#true observe="SESSION REGISTER asked"
+    state "Registered" terminal=#true observe="answered, and the registry holds the session"
+    instance "j"
+
+    action "register" environment=#true {
+        move from="Asked" to="Registered"
+        roles "daemon"
+    }
+}
+
+invariant "claimed-is-kept" "r is Condemned => not (j is Registered)"
