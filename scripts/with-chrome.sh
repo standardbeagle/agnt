@@ -39,6 +39,6 @@ fi
 # clean up, so a signal reaches the command and not a shell in front of it.
 echo "browser: $newest" >&2
 AGNT_PLAYWRIGHT_CHROME=$newest
-PATH="$(cd -- "$(dirname -- "$0")" && pwd)/playwright-chrome:$PATH"
+PATH="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/playwright-chrome:$PATH"
 export AGNT_PLAYWRIGHT_CHROME PATH
 exec "$@"

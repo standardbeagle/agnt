@@ -18,7 +18,7 @@ func TestChromeDiesWithAKilledTestBinary(t *testing.T) {
 	pidFile := filepath.Join(dir, "pid")
 	chrome := fakeChrome(t, dir, "echo $$ >'"+pidFile+".tmp' && mv '"+pidFile+".tmp' '"+pidFile+"'\nexec sleep 60")
 
-	cmd := childCommand(chrome)
+	cmd := childCommand(chrome, "TMPDIR="+dir) // a killed child leaves its profile
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
 	require.Eventually(t, func() bool { _, err := os.Stat(pidFile); return err == nil }, 30*time.Second, 10*time.Millisecond)
