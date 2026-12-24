@@ -156,10 +156,10 @@ func contains(list []string, s string) bool {
 
 // raceWorld is one reset's daemon and actors.
 type raceWorld struct {
-	t       *testing.T
-	d       *Daemon
-	root    string
-	actors  map[string]*raceActor
+	t      *testing.T
+	d      *Daemon
+	root   string
+	actors map[string]*raceActor
 	// unblock runs before the actors are waited for: it ends what would keep one from returning.
 	unblock func()
 	closers []func()
