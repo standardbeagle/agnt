@@ -12,6 +12,14 @@ const CART = [
 const orders = new Map();
 let next = 1042;
 
+// The delivery day: 2 days for express, 7 for ground, never a Sunday or Christmas Day.
+const arrives = (shipping) => {
+  const d = new Date();
+  d.setDate(d.getDate() + (shipping === 'express' ? 2 : 7));
+  while (d.getDay() === 0 || (d.getMonth() === 11 && d.getDate() === 25)) d.setDate(d.getDate() + 1);
+  return d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
+};
+
 const json = (res, code, body) => { res.writeHead(code, {'Content-Type': 'application/json'}); res.end(JSON.stringify(body)); };
 const later = (ms, fn) => setTimeout(fn, ms);
 
@@ -25,7 +33,7 @@ http.createServer((req, res) => {
       let o;
       try { o = JSON.parse(body); } catch { return json(res, 400, {error: 'bad json'}); }
       const id = next++;
-      orders.set(id, {id, shipping: o.shipping, items: CART, total_cents: o.total_cents});
+      orders.set(id, {id, shipping: o.shipping, items: CART, total_cents: o.total_cents, arrives: arrives(o.shipping)});
       json(res, 201, {id});
     }));
     return;

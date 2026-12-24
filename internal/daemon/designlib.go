@@ -347,10 +347,14 @@ func (d *Daemon) hubHandleDesignLib(ctx context.Context, conn *hubpkg.Connection
 	return newCommandRouter("DESIGNLIB").dispatch(ctx, conn, cmd, d.designLibActions())
 }
 
+// savedLibraryActions read the library and change nothing in it.
+var savedLibraryActions = map[string]bool{"SUMMARY": true, "EXPORT": true}
+
 func (d *Daemon) designLibActions() map[string]handlerFn {
 	type call = func(conn *hubpkg.Connection, project string, q designQuery) (any, error)
 	// free marks the actions a caller without the library may make; they
-	// work on the one-component store.
+	// work on the one-component store. Without a license the library itself can
+	// still be read when there is one (savedLibraryActions).
 	on := func(free bool, f call) handlerFn {
 		return noCtx(func(conn *hubpkg.Connection, cmd *hubproto.Command) error { return d.designLibCall(conn, cmd, free, f) })
 	}
@@ -454,6 +458,18 @@ func exportPath(project, p string) (string, error) {
 	if r, err := filepath.Rel(root, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("path %q leaves the project through a link", p)
 	}
+	// Nor into a library's own directory, this project's or one inside it: an
+	// export never touches one. Compared as files, because names differ in case
+	// on some systems.
+	for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
+		lib, err := os.Stat(designlib.Dir(filepath.Dir(filepath.Dir(at))))
+		if err != nil {
+			continue
+		}
+		if fi, err := os.Stat(at); err == nil && os.SameFile(fi, lib) {
+			return "", fmt.Errorf("path %q is inside the library's own directory", p)
+		}
+	}
 	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("%s is a link; agnt does not write through links", p)
 	}
@@ -477,7 +493,17 @@ func (d *Daemon) designLibCall(conn *hubpkg.Connection, cmd *hubproto.Command, f
 	if err != nil {
 		return d.writeScopeErr(conn, err, "session_code")
 	}
-	q.store, q.licensed, err = d.designView(project)
+	if savedLibraryActions[strings.ToUpper(cmd.SubVerb)] {
+		// These read the library or nothing, never the one-component store. A
+		// library exists only because someone with a license crawled it: it
+		// stays readable, only filling it is Pro.
+		q.licensed = d.designLibAllowed()
+		if q.store, err = d.designStore(project); err == nil {
+			free = len(q.store.Pages()) > 0
+		}
+	} else {
+		q.store, q.licensed, err = d.designView(project)
+	}
 	if err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}

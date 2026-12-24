@@ -5,6 +5,7 @@ description: A feature request goes from ticket to release with agnt. The develo
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # From the ticket to the release
 
@@ -19,8 +20,7 @@ without anyone copying it over, and the same link shows the changes.
   captions="/video/feature-flow.vtt"
   label="Demo: Maya in product files a ticket for reviews on a lamp maker's launch page, a Compare lamps button in the Shop menu, and a checkout. The developer sketches all three on the running app with agnt's sketch mode: a checkout in a new page in the app's layout, reviews in room made above the features, and a button in the open Shop menu. Claude builds them, opens an agnt tunnel to the dev server, publishes a share link and posts it on the ticket. Maya opens the link, takes a three-step tour, and asks in the feedback box for a primary button and star ratings. agnt tells Claude the feedback arrived; Claude makes both changes and Maya reloads the same link to see them. She signs off, and Claude tags the release, checks agnt for open incidents and moves the ticket to Released." />
 
-*Narrated, 2:22. The ticket tracker and the lamp shop are small apps built
-for the video ([`seed.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/feature-flow/seed.mjs), [`upstream.mjs`](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/demos/feature-flow/upstream.mjs)).*
+*Narrated, 2:26. The ticket tracker and lamp shop are small apps made for the film.*
 
 **At a glance**
 
@@ -33,48 +33,44 @@ for the video ([`seed.mjs`](https://github.com/standardbeagle/agnt/tree/main/sit
 **The ticket (0:00).** Maya, in product, asks for reviews on the launch page,
 a Compare lamps button in the Shop menu, and a checkout.
 
-**Sketch on the running app (0:14).** In agnt's sketch mode, **New page in
+**Sketch on the running app (0:20).** In agnt's sketch mode, **New page in
 this layout** keeps the app's header, menu and footer, and the checkout is
 drawn in it. On the launch page, **Make room** drags the features panel down
 and the reviews are drawn in the gap. The Shop menu is opened and the missing
 button sketched into it. The same steps are shown in detail in
 [New page, new room, new button](./boards.md).
 
-**Build (1:09).** Claude gets each sketch as a picture and a plain
+**Build (1:12).** Claude gets each sketch as a picture and a plain
 description, and builds all three. The reviews sit where the room was made,
 and Pre-order opens the checkout.
 
-**The demo link (1:28).** Claude opens an agnt tunnel to the dev server,
+**The demo link (1:31).** Claude opens an agnt tunnel to the dev server,
 publishes a share link to the live page, and posts it on the ticket through
 the tracker's API.
 
-**Feedback in the demo (1:35).** Maya opens the link, with no dev setup. A
+**Feedback in the demo (1:40).** Maya opens the link, with no dev setup. A
 three-step tour shows her what changed, and she asks in the page's feedback
 box for a primary Compare lamps button and star ratings on each review.
 
-**The changes (1:53).** agnt tells Claude that feedback arrived, with the
+**The changes (1:58).** agnt tells Claude that feedback arrived, with the
 share's id but not the feedback text. Claude reads it with `publish feedback`
 and edits the source. Maya reloads the same link: the button is primary and
 every review has its stars.
 
-**Release (2:07).** Maya signs off on the ticket. Claude commits, tags the
+**Release (2:13).** Maya signs off on the ticket. Claude commits, tags the
 release, checks agnt for open incidents, and moves the ticket to Released.
 
-## Honest about the take
+## Limits
 
-- The sketches, the descriptions agnt sends, the share link, the tour, the
-  feedback and the feedback-arrived notice are real. The take fails unless
-  each change is in the rebuilt page and, after Maya's reload, the button is
-  primary and all three reviews show their stars.
-- Claude's side is scripted. Its notice is read from the same event stream
-  agnt's channel forwards to Claude, not from a live Claude Code session.
-- The commit and the version tag are scripted text. The open-incidents check
-  and the ticket's moves are real calls.
-- In the recording Maya's browser reaches the share on the same machine. A
-  reviewer elsewhere needs the share listener exposed, for example with
-  `agnt publish serve --tunnel`; see
+- A reviewer outside your machine needs the share listener exposed, for example
+  with `agnt publish serve --tunnel`. See
   [Share the build with the people you choose](./cloudflare-access.md) for
   limiting who gets in.
-- A share link does not run the page's own scripts, so the drawn lamp in the
-  hero is blank in Maya's view, and the Shop menu in this demo's copy of the
-  app opens without JavaScript.
+- A share link does not run the page's own scripts, so elements drawn by page
+  JavaScript (such as the lamp in the hero here) are blank in the shared view.
+
+<MadeWithAgnt demo="feature-flow">
+
+The sketches, descriptions, share link, tour, feedback, feedback-arrived notice, open-incidents check and ticket updates are all real. Claude's side is scripted (reading the notice from agnt's event stream rather than a live Claude Code session), and the commit and version tag are scripted text. During recording, Maya's browser reached the share on the same machine, and this app's Shop menu was built to open without JavaScript.
+
+</MadeWithAgnt>

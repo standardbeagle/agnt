@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const demoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIVE = path.join(demoDir, 'out', 'live');
@@ -101,8 +102,10 @@ export default async function run(d) {
   };
 
   // --- 0s: the bug, on motion ---------------------------------------------------
+  // agnt's button would sit on Join, and this assistant has no agnt yet.
+  const showButton = await hideButton(d);
   const vo1 = d.say('n1', {wait: false});
-  const push = d.push('#hero', {scale: 1.45, ms: 1600});
+  const push = d.push('#hero', {scale: 1.3, ms: 1600});
   await d.moveTo(900, 600, {ms: 700});
   await d.sleep(900);
   await tryJoin(3);
@@ -141,6 +144,7 @@ export default async function run(d) {
   restore();
   await reloadPlain(d);
   await d.unpill();
+  await showButton();
   title = 'Claude · via agnt';
   log.length = 0;
   await show({t: 'note', s: 'restored the original files'});
@@ -148,7 +152,7 @@ export default async function run(d) {
   await d.unhud();
   await d.unfocus({ms: 400, wait: false});
   // Name agnt on screen as the voice does, before its panel opens.
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.push('#hero', {scale: 1.1, ms: 2200, wait: true}); // keep moving under the badge
   await d.unfocus({ms: 400});
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
@@ -209,15 +213,16 @@ export default async function run(d) {
   // --- the moment: the click lands -------------------------------------------------
   await d.lane(0, {ms: 500});
   await d.unhud();
-  await d.focus('#hero', {scale: 1.4, ms: 500});
+  await hideButton(d);
+  await d.focus('#hero', {scale: 1.3, ms: 500});
   await d.click('#join', {ms: 500, after: 300});
   d.beat('joined');
   const vo8 = d.say('n8', {wait: false});   // said once the click has landed
   const t = await joinText(d);
   if (t === 'Join lobby') throw new Error('narration says Join responds; it did not');
-  await d.label('#join', 'one click · it responds', {tone: 'good'});
+  await d.label('#join', 'one click · it responds', {tone: 'good', side: 'bottom'});
   d.sfx('chime');
-  await d.focus('#hero', {scale: 1.55, ms: 4200, wait: false}); // slow push to the end
+  await d.focus('#join', {scale: 1.5, ms: 4200, wait: false}); // slow push to the end, the button and its label in view
   await vo8;
   // The tagline starts on the last shot; the cut to the card is the pause
   // before "eyes."

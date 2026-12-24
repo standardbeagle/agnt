@@ -5,6 +5,7 @@ description: A build from a sketch comes out in the wrong place. agnt measures t
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Not where you drew it? Send it back.
 
@@ -18,7 +19,7 @@ note and send it again instead of starting over.
   poster="/img/sketch-revise-poster.webp"
   label="Demo: on a greenhouse control screen two boxes are drawn side by side, Watering today and Alerts. The first build stacks them, and agnt's check reads Nothing here yet in the Alerts box. The sketch is reopened, a note is added, Claude fixes a breakpoint, and the same check finds both panels where they were drawn." />
 
-*Narrated, 1:00. Fernhill is an invented greenhouse, written for this video.*
+*Narrated, 1:04. Fernhill is a small greenhouse page made for the film.*
 
 **At a glance**
 
@@ -47,12 +48,8 @@ Add a note, *side by side*, and send it again.
 the two columns only start at 1400px. It changes that one number. The same
 check now finds both panels where they were drawn.
 
-## How it's made
+<MadeWithAgnt demo="sketch-revise">
 
-The scripted demo engine records the take against the real stack. Claude's side
-is scripted, and its first build contains the mistake on purpose: the
-stylesheet really stacks the panels at this width. Both verdicts are agnt's own
-measurements (`__devtool_sketch.compareInfo()`). The take throws if the first
-check does not fail, if the panel ever holds more than one sketch, or if either
-panel ends more than 6px from its box. `make demo NAME=sketch-revise`
-re-records it.
+Both sketch comparisons came from agnt's own measurements against the live page, and the first stylesheet really stacks the panels at 1280px. Claude's side is scripted, with that breakpoint mistake included on purpose in the first build.
+
+</MadeWithAgnt>

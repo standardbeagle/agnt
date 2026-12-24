@@ -43,7 +43,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "See how the page is built.",
-      "chip": "3 problems → 0",
+      "chip": "Structure problems · 3 → 0",
       "sub": "Page structure tags every stacking context and containing block, with the cause.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -63,16 +63,16 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant built this port operations dashboard. Open the Region filter, and its last option disappears."
+        "text": "Your AI coding assistant built this port operations dashboard. Open the Region filter, <#0.15#> and its last option disappears."
       },
       {
         "id": "n2",
         "beat": "cut",
-        "text": "The menu should sit on top of everything. Instead, the card below covers it, so East yard can't be clicked."
+        "text": "The menu should sit on top of everything. Instead, the card below covers it, so East yard can't be clicked. And no, a bigger z-index won't help."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. Its Page structure view breaks the page into the boxes it's built from, and lists the problems."
+        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. Its Page structure view breaks the page into the boxes it's built from, and lists the problems."
       },
       {
         "id": "n4",
@@ -82,7 +82,10 @@
       {
         "id": "n5",
         "beat": "stacking",
-        "text": "A stacking context is a layer the browser paints as one piece. This card is dimmed with opacity, and that makes it one. So the menu's z-index of 100 only counts inside the card, and the next card paints over it."
+        "text": "A stacking context is a layer the browser paints as one piece. This card is dimmed with opacity, and that makes it one. So the menu's z-index of 100 only counts inside the card, and the next card paints over it.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n6",
@@ -100,7 +103,10 @@
       {
         "id": "n9",
         "beat": "fixed",
-        "text": "Now the menu opens on top, with no problems left, and the toast sits in the corner."
+        "text": "Now the menu opens on top, with no problems left, and the toast sits in the corner.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

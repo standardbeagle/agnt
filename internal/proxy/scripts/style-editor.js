@@ -4648,8 +4648,10 @@
     if (!controlContainer) return;
     var rowEl = controlContainer.parentNode;
     // Keep the live field mounted through a drag or a run of typed digits.
-    if (state.editTarget && !state.undoing && !state.redoing &&
-        controlContainer.contains(controlContainer.getRootNode().activeElement)) return;
+    var active = controlContainer.getRootNode().activeElement;
+    if (!state.undoing && !state.redoing && active && controlContainer.contains(active) &&
+        (state.editTarget || (state.fieldEdit === property && rowEl.getAttribute('data-mixed') !== '1' &&
+          active.matches('input[type=number], input[type=range]')))) return;
     // Re-render with the new value pulled live from the element. The
     // control rebuild path mirrors Reset's behaviour so we know it
     // produces a control consistent with the rest of the panel.
@@ -4662,14 +4664,26 @@
     }
     controlContainer.innerHTML = '';
     var freshControl = renderControlForRow(property, liveValue, function(newValue, opts) {
-      applyInlineStyleEdit(property, newValue, undefined, undefined, opts);
-      refreshRowForProperty(property);
+      editFromField(property, newValue, opts, true);
     }, multiInfo);
     controlContainer.appendChild(freshControl);
     syncRowSliderVisibility(rowEl);
     if (rowEl && rowEl.querySelector) {
       var ruleSlot = rowEl.querySelector('[data-rule-edit-slot]');
       if (ruleSlot) populateRuleEditSlot(ruleSlot, property);
+    }
+  }
+
+  // Apply an edit made in a row's own control. The refreshes it causes leave
+  // the number field or slider in use alone (refreshRowForProperty).
+  function editFromField(property, value, opts, refresh) {
+    var outer = state.fieldEdit;
+    state.fieldEdit = property;
+    try {
+      applyInlineStyleEdit(property, value, undefined, undefined, opts);
+      if (refresh || state.selection.length > 1) refreshRowForProperty(property);
+    } finally {
+      state.fieldEdit = outer;
     }
   }
 
@@ -10004,6 +10018,37 @@
     };
     strip.setExpanded(false);
     var changed = [], wasGrid, lastTotal = 0;
+    // Moving a focused field drops its focus and the rest of a typed number,
+    // and pulls a slider out from under the pointer. A row in use stays where
+    // it is; release() moves it once focus has left it.
+    var held = false, pressed = false, watching = false;
+    function rowInUse() {
+      if (state.undoing || state.redoing || !strip.isConnected) return null;
+      var active = strip.getRootNode().activeElement;
+      return active && active.matches('input, textarea') ? active.closest('[data-property-row]') : null;
+    }
+    // A press elsewhere takes the focus first and clicks later. Rows move
+    // after the click, so it lands where it was aimed.
+    function down() { pressed = true; }
+    function up() {
+      setTimeout(function() { pressed = false; release(); }, 0);
+    }
+    function watch(on) {
+      if (watching === on) return;
+      watching = on;
+      var change = on ? 'addEventListener' : 'removeEventListener';
+      window[change]('pointerdown', down, true);
+      window[change]('pointerup', up, true);
+      window[change]('pointercancel', up, true);
+    }
+    function release() {
+      if (pressed && strip.isConnected) return;
+      if (rowInUse()) return;
+      watch(false);
+      if (held && strip.isConnected) refresh();
+    }
+    strip.rowEntered = function() { pressed = false; watch(true); };
+    strip.rowLeft = function() { setTimeout(release, 0); };
     var more = strip.contentEl.appendChild(ui.caption(''));
     more.dataset.changedElsewhere = '';
     // Count pending edits, not controls. A single row can edit a selection.
@@ -10067,8 +10112,10 @@
       var query = search.value.trim().toLowerCase();
       var expanded = strip.contentEl.style.display !== 'none';
       changed = [];
+      var inUse = rowInUse();
+      held = false;
       sections.forEach(function(section) {
-        section.disclose(cs, query, changed, expanded && !query ? strip.contentEl : null);
+        if (section.disclose(cs, query, changed, expanded && !query ? strip.contentEl : null, inUse)) held = true;
       });
       var labels = [];
       function add(ch) { if (ch.widths && labels.indexOf(ch.widths) < 0) labels.push(ch.widths); }
@@ -10082,13 +10129,15 @@
       renderMoves();
       var total = totalPendingChanges();
       var grew = total > lastTotal;
-      lastTotal = total;
-      if (grew && !expanded) {
+      // Opening CHANGED would push the row in use down the panel.
+      if (grew && !expanded && inUse) held = true;
+      else lastTotal = total;
+      if (grew && !expanded && !inUse) {
         strip.setExpanded(true);
         return refresh();
       }
       reset.hidden = !changed.length;
-      strip.style.display = total && !query ? 'block' : 'none';
+      strip.style.display = (total || (inUse && strip.contains(inUse))) && !query ? 'block' : 'none';
       strip.updateCount(total - other);
     }
     search.oninput = refresh;
@@ -10137,6 +10186,10 @@
         var rowControls = [];
         var showingAll = false;
 
+        function changedStrip() {
+          return (state.panel && state.panel.querySelector('[data-changed-strip]')) || { rowEntered: function() {}, rowLeft: function() {} };
+        }
+
         // Build a property row with blue dot, name, control, and optional !important icon.
         function buildPropertyRow(entry) {
           var row = document.createElement('div');
@@ -10169,11 +10222,13 @@
           row.addEventListener('focusin', function() {
             row.setAttribute('data-row-focused', '1');
             syncRowSliderVisibility(row);
+            changedStrip().rowEntered();
           });
           row.addEventListener('focusout', function(e) {
             if (e && e.relatedTarget && row.contains(e.relatedTarget)) return;
             row.removeAttribute('data-row-focused');
             syncRowSliderVisibility(row);
+            changedStrip().rowLeft();
           });
 
           // Blue dot indicator (hidden by default)
@@ -10388,12 +10443,11 @@
           resetBtn.title = 'Reset to original';
 
           var control = renderControlForRow(entry.property, entry.value, function(newValue, opts) {
-            applyInlineStyleEdit(entry.property, newValue, undefined, undefined, opts);
+            editFromField(entry.property, newValue, opts);
             dot.style.display = 'inline-block';
             resetBtn.style.display = 'inline-block';
             section.updateChanged(countCategoryChanges(entries));
-            if (state.selection.length > 1) refreshRowForProperty(entry.property);
-            else populateRuleEditSlot(ruleEditSlot, entry.property);
+            populateRuleEditSlot(ruleEditSlot, entry.property);
           }, multiInfo);
           controlContainer.appendChild(control);
           row.appendChild(controlContainer);
@@ -10433,12 +10487,11 @@
             else row.removeAttribute('data-mixed');
             controlContainer.innerHTML = '';
             var freshControl = renderControlForRow(entry.property, liveValue, function(newValue, opts) {
-              applyInlineStyleEdit(entry.property, newValue, undefined, undefined, opts);
+              editFromField(entry.property, newValue, opts);
               dot.style.display = 'inline-block';
               resetBtn.style.display = 'inline-block';
               section.updateChanged(countCategoryChanges(entries));
-              if (state.selection.length > 1) refreshRowForProperty(entry.property);
-              else populateRuleEditSlot(ruleEditSlot, entry.property);
+              populateRuleEditSlot(ruleEditSlot, entry.property);
             }, nextMulti);
             controlContainer.appendChild(freshControl);
             syncRowSliderVisibility(row);
@@ -10501,8 +10554,8 @@
         });
         toggle.onclick = function() { showingAll = !showingAll; refresh(); };
         defaults.__devtoolReveal = function() { if (!showingAll) toggle.click(); };
-        section.disclose = function(cs, query, changed, destination) {
-          var count = 0, set = 0, folded = 0, matches = 0;
+        section.disclose = function(cs, query, changed, destination, inUse) {
+          var kept = false, count = 0, set = 0, folded = 0, matches = 0;
           if (query && !lastQuery) previousExpanded = section.contentEl.style.display !== 'none';
           list.forEach(function(group) {
             var authored = false, modified = false, match = false, sideMatch = false;
@@ -10511,7 +10564,10 @@
               if (edited) { changed.push(ctrl); count++; modified = true; }
               ctrl.dot.style.display = ctrl.resetBtn.style.display = edited ? 'inline-block' : 'none';
               var parent = edited && destination ? destination : ctrl.home;
-              if (ctrl.row.parentNode !== parent) parent.appendChild(ctrl.row);
+              if (ctrl.row.parentNode !== parent) {
+                if (ctrl.row === inUse) kept = true;
+                else parent.appendChild(ctrl.row);
+              }
               if (!ctrl.entry.isDefault || (!edited && !isPseudoElement(state.scope) && state.selectedElement.style.getPropertyValue(ctrl.property))) authored = true;
               if (ctrl.property.indexOf(query) !== -1) {
                 match = true;
@@ -10521,14 +10577,18 @@
             if (authored || modified) set++;
             var primary = authored || modified || contextualProperty(group.key, cs);
             var holder = primary ? visible : defaults;
-            if (group.el.parentNode !== holder) holder.appendChild(group.el);
+            var using = !!inUse && group.el.contains(inUse);
+            if (group.el.parentNode !== holder) {
+              if (using) kept = true;
+              else holder.appendChild(group.el);
+            }
             if (!primary) folded++;
             if (match) matches++;
             group.el.hidden = !match;
             if (!group.button) return;
             // A group edited through CHANGED must not also show its
             // opposite representation in the original section.
-            if (destination && modified) {
+            if (destination && modified && !using) {
               group.el.hidden = true;
               return;
             }
@@ -10553,6 +10613,7 @@
           toggle.hidden = !!query || !folded;
           toggle.textContent = showingAll ? 'Hide defaults' : 'Show ' + folded + ' default properties';
           toggle.setAttribute('aria-expanded', String(showingAll));
+          return kept;
         };
 
         // Expose a refresh method for rows (used by Reset All)
@@ -10572,11 +10633,10 @@
               ctrl.controlContainer.innerHTML = '';
               var freshControl = renderControlForRow(ctrl.property, liveValue, (function(prop, dot, resetBtn) {
                 return function(newValue, opts) {
-                  applyInlineStyleEdit(prop, newValue, undefined, undefined, opts);
+                  editFromField(prop, newValue, opts);
                   dot.style.display = 'inline-block';
                   resetBtn.style.display = 'inline-block';
                   section.updateChanged(countCategoryChanges(entries));
-                  if (state.selection.length > 1) refreshRowForProperty(prop);
                 };
               })(ctrl.property, ctrl.dot, ctrl.resetBtn), mInfo);
               ctrl.controlContainer.appendChild(freshControl);

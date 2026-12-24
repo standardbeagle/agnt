@@ -5,7 +5,7 @@ description: Install agnt, run it in your project, open your app through the pro
 
 # Getting Started
 
-agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. This guide gets you from install to your first check on a live page.
+agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. This guide gets you from install to your first check on a live page.
 
 ## The fastest path
 

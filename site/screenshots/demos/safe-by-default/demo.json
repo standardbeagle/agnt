@@ -46,7 +46,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Safe by default.",
-      "chip": "agnt allow",
+      "chip": "Runs after · agnt allow",
       "sub": "agnt runs nothing from a new or changed .agnt.kdl until you review it and approve it yourself.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -66,12 +66,12 @@
     "segments": [
       {
         "id": "n0",
-        "text": "You just cloned a teammate's weather app. Its agnt config starts a dev server, runs a hook, and adds rules to your AI's safety checks."
+        "text": "You just cloned a teammate's weather app. Its agnt config starts a dev server, runs a hook, and adds rules to your AI's safety checks. <#0.2#> Do you trust it?"
       },
       {
         "id": "n1",
         "beat": "run",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Start it in this repo, and agnt runs nothing from that file."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Start it in this repo, and agnt runs nothing from that file."
       },
       {
         "id": "n2",
@@ -81,7 +81,10 @@
       {
         "id": "n3",
         "beat": "review",
-        "text": "You read the file first. Then you approve it yourself, with agnt allow."
+        "text": "You read the file first. Then you approve it yourself, with agnt allow.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n4",
@@ -91,12 +94,15 @@
       {
         "id": "n5",
         "beat": "pull",
-        "text": "Later, a pull changes the file. A new script would copy your environment out of the repo, and the rules now point the safety bypass at PATH, which is always set."
+        "text": "Later, a pull changes the file. And this one's ugly. A new script would copy your environment out of the repo, and the rules now point the safety bypass at PATH, which is always set."
       },
       {
         "id": "n6",
         "beat": "refused",
-        "text": "agnt sees the file changed since you approved it, so nothing runs, until you review it again."
+        "text": "agnt sees the file changed since you approved it. So nothing runs, <#0.2#> until you review it again.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n7a",

@@ -50,7 +50,6 @@
       "dur": 3,
       "kicker": "agnt · sketch mode",
       "title": "Sketch it on your app. Get it built.",
-      "footer": "Real proxy, real source edit, measured by agnt.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -71,15 +70,15 @@
       {
         "id": "n1",
         "at": "hook",
-        "text": "Your AI coding assistant built these pricing cards from three boxes drawn on the live page."
+        "text": "Your AI coding assistant built these pricing cards from <#0.15#> three boxes, drawn on the live page."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Pricing was still a to-do, so in agnt's sketch mode, you draw the cards right on the running app."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Pricing was still a to-do, so in agnt's sketch mode, you draw the cards right on the running app."
       },
       {
         "id": "n3",
-        "text": "Each box snaps to the page and to its neighbours. Type a label, and it binds to its box."
+        "text": "Each box snaps to the page and to its neighbours, so you don't need a steady hand. Type a label, and it binds to its box."
       },
       {
         "id": "n5",
@@ -92,16 +91,22 @@
       },
       {
         "id": "n7",
-        "text": "It swaps the to-do for three cards in the page source. Watch the reload."
+        "text": "It swaps the to-do for three cards in the page source. <#0.2#> Watch the reload."
       },
       {
         "id": "n8",
         "beat": "ghost",
-        "text": "agnt ghosts your sketch back over the page and measures every box. Built here, within six pixels."
+        "text": "agnt ghosts your sketch back over the page and measures every box. Built here, within six pixels.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n9",
-        "text": "Your sketch, then the build. One round trip."
+        "text": "Your sketch, then the build. One round trip.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

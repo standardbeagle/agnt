@@ -39,7 +39,7 @@
       "from": "page",
       "at": "mark:beat:noname-1.4",
       "dur": 2.2,
-      "text": "No labels. No names.",
+      "text": "Looks labelled. It isn’t.",
       "push": 1.06
     },
     {
@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · accessibility audit",
       "title": "Build it for everyone.",
-      "chip": "F → A",
+      "chip": "Accessibility · F → A",
       "sub": "Labels, names, contrast and focus, checked against WCAG rules on your live page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -74,15 +74,15 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this clinic's booking form. It looks clear. But for a patient using a screen reader, these boxes have no names."
+        "text": "Your coding assistant built this clinic's booking form. It looks clear, doesn't it? <#0.2#> But for a patient using a screen reader, these boxes have no names."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser. Claude runs its accessibility audit on the running page."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. So Claude runs its accessibility audit on the running page."
       },
       {
         "id": "n3",
-        "text": "It tests the page against WCAG rules. The grade is F: ten problems, each tied to its element.",
+        "text": "It tests the page against WCAG rules. And the grade is <#0.2#> F. Ten problems, each tied to its element.",
         "beat": "grade"
       },
       {
@@ -91,7 +91,7 @@
       },
       {
         "id": "n5",
-        "text": "And four pieces of text too pale to read, one of them the button that books the visit."
+        "text": "And four pieces of text too pale to read. One of them is the button that books the visit. The one button that matters."
       },
       {
         "id": "n6",
@@ -100,8 +100,11 @@
       },
       {
         "id": "n7",
-        "text": "A deeper check covers people who use a keyboard. Press Tab, and the ring that shows where you are is too faint.",
-        "beat": "tab"
+        "text": "Then the part almost everyone forgets: the keyboard. Press Tab, and the ring that shows where you are is too faint.",
+        "beat": "tab",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n8",
@@ -109,7 +112,10 @@
       },
       {
         "id": "n9",
-        "text": "Same page, same audits. Every problem they found is gone, and the F is an A."
+        "text": "Same page, same audits. Every problem they found is gone, and the F <#0.15#> is an A.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n10a",

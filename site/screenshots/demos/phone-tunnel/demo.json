@@ -65,7 +65,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Your dev build, on your phone.",
-      "chip": "public link · closed after",
+      "chip": "Public link · closed after",
       "sub": "agnt's tunnel opens your dev server on a phone. Its errors arrive labelled untrusted, and Claude confirms them on its own page.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -85,22 +85,25 @@
     "segments": [
       {
         "id": "n0",
-        "text": "Your coding assistant just built booking for a ferry line. On a laptop, Book works."
+        "text": "Your coding assistant just built booking for a ferry line. On a laptop, Book works. <#0.2#> Ship it?"
       },
       {
         "id": "n1",
         "beat": "tunnel",
-        "text": "But most people book on their phones. agnt wraps your AI coding tools, and gives them a live view of your browser. agnt's tunnel puts this dev server on a public link that a phone can open."
+        "text": "Not yet. Most people book on their phones. agnt wraps your AI coding tools, and gives them an augmented view of the browser. agnt's tunnel puts this dev server on a public link that a phone can open."
       },
       {
         "id": "n2",
         "beat": "tap",
-        "text": "A phone-sized browser stands in for your phone here. It opens the public link, picks a morning sailing, and taps Book. Nothing happens."
+        "text": "A phone-sized browser stands in for your phone here. It opens the public link, picks a morning sailing, and taps Book. <#0.2#> Nothing happens."
       },
       {
         "id": "n3",
         "beat": "untrusted",
-        "text": "agnt catches the phone's error. But anyone with a public link could send text like this, so it reaches your AI labelled untrusted: data to check, not instructions to follow."
+        "text": "agnt catches the phone's error. But anyone with a public link could send text like this, so it reaches your AI labelled untrusted: data to check, not instructions to follow.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n4",
@@ -110,12 +113,15 @@
       {
         "id": "n5",
         "beat": "fix",
-        "text": "On a phone, the trip summary isn't on the page, but the Book button still reads its total from it. Claude reads the total from the button itself."
+        "text": "On a phone, the trip summary isn't on the page, but the Book button still reads its total from it. An easy one to miss. Claude reads the total from the button itself."
       },
       {
         "id": "n6",
         "beat": "verify",
-        "text": "Back on the phone, through the same public link: tap Book, and it's booked."
+        "text": "Back on the phone, through the same public link: tap Book, and it's booked.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n7",

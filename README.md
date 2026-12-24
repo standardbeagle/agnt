@@ -179,11 +179,14 @@ reruns when your AI asks.
 
 | | Browser MCP (Playwright MCP, Chrome DevTools MCP) | agnt |
 |---|---|---|
-| Which browser | One your AI launches and drives | The tab you are using, with your data and sign-in |
+| Which browser | One your AI launches, or your own Chrome once you connect it | Any browser you open your app in, through agnt's proxy |
+| What your AI gets | Page snapshots, screenshots, console, network; your AI works out what is wrong | What is wrong, what causes it and a fix; then the same check again |
 | Build and server output | Not seen | Read from the dev server, with file and line |
 | Errors | Seen when your AI looks | Typed into your AI's session when it is idle (wrapped tools) |
 | Driving the page | Yes | Yes, through the same proxy |
-| Best for | Scripted runs on a page your AI controls | Debugging the app you are working on |
+| Best for | Scripted runs (Playwright), performance traces (DevTools) | Building and debugging the app you are working on |
+
+They work together. [The same broken page through each of them](https://dev.standardbeagle.com/agnt/compare/browser-access) shows what every tool returned.
 
 ## Features
 

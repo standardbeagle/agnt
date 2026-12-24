@@ -13,10 +13,10 @@ function drawChart(canvas, data, color, lo, hi) {
   const g = canvas.getContext('2d');
   g.scale(dpr, dpr);
   g.clearRect(0, 0, w, h);
-  g.strokeStyle = '#e5e8ec'; g.lineWidth = 1;
+  g.strokeStyle = '#20384a'; g.lineWidth = 1;
   for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, (h * i) / 4); g.lineTo(w, (h * i) / 4); g.stroke(); }
   if (data.length < 2) return;
-  g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath();
+  g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
   data.forEach((v, i) => {
     const x = (i / (HISTORY - 1)) * w, y = h - ((v - lo) / (hi - lo)) * h;
     i ? g.lineTo(x, y) : g.moveTo(x, y);
@@ -24,8 +24,8 @@ function drawChart(canvas, data, color, lo, hi) {
   g.stroke();
 }
 function drawCharts() {
-  drawChart($('#c-load'), series.load, '#2f6fde', 320, 500);
-  drawChart($('#c-freq'), series.freq, '#3cb371', 49.9, 50.1);
+  drawChart($('#c-load'), series.load, '#4cd3c6', 320, 500);
+  drawChart($('#c-freq'), series.freq, '#ffb547', 49.9, 50.1);
 }
 
 // ---- topology -------------------------------------------------------------
@@ -34,13 +34,13 @@ async function loadTopology() {
   sites = s;
   const byId = Object.fromEntries(s.map((x) => [x.id, x]));
   $('#topo').innerHTML = links.map(([a, b]) =>
-    `<line x1="${byId[a].x}" y1="${byId[a].y}" x2="${byId[b].x}" y2="${byId[b].y}" stroke="#b9c3d0" stroke-width="1.5"/>`).join('') +
-    s.map((x) => `<circle cx="${x.x}" cy="${x.y}" r="6" fill="#2f6fde"/>`).join('');
+    `<line x1="${byId[a].x}" y1="${byId[a].y}" x2="${byId[b].x}" y2="${byId[b].y}" stroke="#5f8ea6" stroke-width="2"/>`).join('') +
+    s.map((x) => `<circle class="${x.kind}" cx="${x.x}" cy="${x.y}" r="7"/>`).join('') + '<text x="24" y="40">Harrow Basin</text><text x="24" y="300">Calder Valley</text><text x="748" y="300">Wynd Coast</text>';
   placePins();
 }
 function placePins(state = []) {
   const map = $('#map'), W = map.clientWidth, H = map.clientHeight;
-  const k = Math.min(W / 860, H / 320), ox = (W - 860 * k) / 2, oy = (H - 320 * k) / 2;
+  const k = Math.min(W / 860, H / 320), ox = (W - 860 * k) / 2, oy = 0;
   const st = Object.fromEntries(state.map((x) => [x.id, x]));
   $('#pins').innerHTML = sites.map((s) =>
     `<button class="pin ${st[s.id]?.status === 'degraded' ? 'degraded' : ''}" style="left:${ox + s.x * k}px;top:${oy + s.y * k + 22}px">${s.name}</button>`).join('');

@@ -5,6 +5,7 @@ description: "A help tooltip opens far from its icon. Picked with agnt's element
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Three levels up
 
@@ -19,7 +20,7 @@ container, and your AI gets its children, with the one that overflows flagged.
   poster="/img/element-context-poster.webp"
   label="Demo: on a workspace settings page the help tooltip for Recording retention opens far from its icon. The user picks the tooltip with agnt's element picker; the attachment chip shows a breadcrumb of its parents with the settings panel marked as its containing block because of a transform. The message Claude receives lists the tooltip as position fixed, its containing block as the panel (transform: matrix(1, 0, 0, 1, 0, 0)), a trap, and the ancestors nearest first with the panel third. Claude finds the panel's entrance animation holding its last frame, translateY(0), stops it holding that frame, and after a reload the containing block is the viewport and the tooltip opens beside its icon. Further down the page an invite link spills out of its card. The user picks the row around it, and the second message lists the row's three children with their sizes, the link marked as overflowing right. Claude lets the link shrink, and the row fits its card." />
 
-*Narrated, 1:30.*
+*Narrated, 1:29.*
 
 **At a glance**
 
@@ -32,9 +33,9 @@ container, and your AI gets its children, with the one that overflows flagged.
 
 **The tooltip (0:00).** The video opens on the settings page your AI coding
 assistant built. The help icon next to *Recording retention* opens its tooltip
-well away from the icon; the label gives the offset the take measured.
+well away from the icon; the label shows the measured offset.
 
-**Pick it.** agnt is introduced in plain words. The user picks the tooltip
+**Pick it.** The user picks the tooltip
 with agnt's element picker. Hovering the attachment chip shows the breadcrumb:
 `body › main.page(grid) › section.panel(transform → containing block) ›
 div.fields(grid) › div.field(flex) › div#retention-tip.tip`.
@@ -67,14 +68,8 @@ unbroken text unless `min-width` is 0, so Claude sets that on the link and lets
 an ellipsis cut the text. After a reload, `elementContext('#invite')` flags no
 child, and the link ends inside the row.
 
-## How it's made
+<MadeWithAgnt demo="element-context">
 
-Recorded by the scripted demo engine
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md))
-against a real daemon, proxy and agent session. The pick is a real pick in
-agnt's panel, the breadcrumb is read from the chip, and the message lines on
-screen come from the two agnt delivered, read back through the `agnt mcp`
-server.
-The take throws if any claim the voice makes does not hold. The page is
-synthetic and served from a working copy, so each fix is a real edit to the file
-the page loads. `make demo NAME=element-context` re-records it.
+Both element picks, the attachment breadcrumbs and the messages delivered to Claude came from agnt during the recording on a sample settings page made for the film. The CSS fixes are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

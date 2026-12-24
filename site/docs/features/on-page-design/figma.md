@@ -1,5 +1,6 @@
 ---
 title: Send a component to Figma
+description: "Send a component from your running app to Figma as editable layers, built from the page's real HTML and CSS rather than a screenshot."
 ---
 
 # Send a component to Figma

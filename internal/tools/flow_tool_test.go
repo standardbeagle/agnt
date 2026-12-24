@@ -57,7 +57,7 @@ func TestFlowTool_UnlicensedRefusesGatedActions(t *testing.T) {
 
 func refuseAll(t *testing.T, h *flowHandler, fc *fakeFlowClient) {
 	t.Helper()
-	for _, action := range []string{"start", "status", "report", "compare"} {
+	for _, action := range []string{"start", "status"} {
 		res, _, _ := h.handle(context.Background(), FlowInput{Action: action, ProxyID: "dev", Name: "x", Before: "a", After: "b", Directory: t.TempDir()})
 		if res == nil || !res.IsError || !strings.Contains(resultText(res), "Pro license") {
 			t.Fatalf("%s: want licence refusal, got %+v", action, res)
@@ -152,6 +152,14 @@ func TestFlowTool_StopSavesAfterTheLicenseEnds(t *testing.T) {
 			}
 			if out.Path == "" || !strings.Contains(out.Summary, "1 API call(s)") {
 				t.Fatalf("stop reported nothing: %+v", out)
+			}
+			// What was recorded stays readable.
+			for _, in := range []FlowInput{{Action: "report", Name: "checkout"}, {Action: "compare", Before: "checkout", After: "checkout"}} {
+				in.Directory = dir
+				res, out, _ := h.handle(context.Background(), in)
+				if res != nil && res.IsError || out.Summary == "" {
+					t.Fatalf("%s refused: %+v", in.Action, res)
+				}
 			}
 			saved, err := flowhistory.Load(dir, "checkout")
 			if err != nil || len(saved.Recording.Calls) != 2 {

@@ -154,6 +154,17 @@ describe('swallowed error: the story before the detector', () => {
     expect(t.root().querySelector('[data-kind="error"]')).toBeNull();
   });
 
+  it('a report its card already told does not come back as a new card once that card is gone', () => {
+    const t = boot();
+    t.send(incident([swallowed(3)]));
+    t.send(incident([reported]));
+    expect(t.al.dismiss('fp-sw')).toBe(true);
+    t.send(incident([reported])); // the next ping lists it again: still unread
+    expect(t.card('fp-rep')).toBeNull();
+    t.send(incident([{ ...reported, count: 4 }])); // it happened again
+    expect(t.card('fp-rep').dataset.kind).toBe('expected');
+  });
+
   it('a read that returns the report (before any ping carried it) resolves the swallowed card', () => {
     const t = boot();
     t.send(incident([swallowed(3)]));
@@ -529,6 +540,19 @@ describe('chaos HUD', () => {
     expect(hud(t).dataset.state).toBe('paused');
     expect(hud(t).textContent).toContain('Paused · rules kept');
     expect(hud(t).querySelector('[data-role="primary"]').textContent).toBe('Resume');
+  });
+
+  it('says when the bar comes and goes, not on every count', () => {
+    const t = boot();
+    let told = 0;
+    t.win.document.addEventListener('devtool:chaos-hud', () => { told++; });
+    t.send(st(true));
+    expect(told).toBe(1);
+    t.send(st(true, { stats: { affected_count: 2, total_requests: 2 } }));
+    expect(told).toBe(1);
+    t.send({ type: 'chaos_state', payload: { enabled: false, rules: [], stats: {} } });
+    expect(hud(t)).toBeNull();
+    expect(told).toBe(2);
   });
 
   // After a max_hits rule was used up the banner still read "Injecting lost

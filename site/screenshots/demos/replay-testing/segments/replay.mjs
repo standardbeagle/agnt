@@ -16,6 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnGroup} from '../../../engine/lib/procs.mjs';
 import {APP, PORTS, resetApp} from '../upstream.mjs';
 import {startMCP} from './mcp.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEMO = path.resolve(here, '..');
@@ -87,7 +88,7 @@ export default async function run(d) {
     // agnt, in plain words; replay testing starts recording.
     d.beat('record');
     const vo1 = d.say('n1', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3200, sfx: false});
     await d.sleep(3400);
     const rec = await rt(st, {action: 'record', name: SCENARIO, proxy_id: d.env.PROXY_ID});
     if (rec.isError) throw new Error('record failed: ' + rec.text);
@@ -161,10 +162,12 @@ export default async function run(d) {
     }
     await show(d, {t: 'err', s: 'backend :8122 stopped'}, {t: 'err', s: 'rates service :8123 stopped'});
     await d.goto(new URL('checkout', d.env.PROXY_URL).href);
+    await d.lane(LANE, {ms: 0}); // the new page starts at full width, under the lane
+    await show(d);
     await d.cf().waitForFunction(() => !document.querySelector('#banner').hidden, undefined, {timeout: 10000});
     const banner = await d.cf().evaluate(() => document.querySelector('#banner').textContent);
     if (!/502/.test(banner)) throw new Error('expected the live page to fail with a 502: ' + banner);
-    await d.label('#banner', 'live page · backend down', {tone: 'bad', frame: 'content'});
+    await d.label('#banner', 'live page · backend down', {tone: 'bad', frame: 'content', side: 'bottom'});
     await vo5;
 
     // The replay, with nothing behind the front end.
@@ -204,8 +207,8 @@ export default async function run(d) {
     const why = (/(TypeError: .*?\(reading '[^']+'\))/.exec(pageErr) || [pageErr])[1] || pageErr;
     d.beat('failed');
     const vo7b = d.say('n7b', {wait: false});
-    await show(d, {t: 'err', s: 'FAILED · page error on picking Express'}, {t: 'err', s: why.slice(0, 80)});
-    await d.badge('replay · failed', why.slice(0, 64), {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 3000});
+    await show(d, {t: 'err', s: 'FAILED · page error on picking Express'}, {t: 'err', s: fitWords(why, 80)});
+    await d.badge('replay · failed', fitWords(why, 64), {tone: 'bad', mode: 'stamp', at: 'bottom', holdMs: 3000});
     await vo7b;
 
     // The fix.

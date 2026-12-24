@@ -80,9 +80,9 @@ async function film(d) {
   const vo3 = d.say('n3', {wait: false});
   await open(d, '/', '.cards');
   await d.lane(LANE, {fit: 'scale'});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await d.sleep(3000);
-  await show({t: 'user', s: 'can people find this page?'}, {t: 'call', s: 'proxy exec  auditPageQuality()'});
+  await show({t: 'user', s: 'can people find this page?'}, {t: 'call', s: 'audit the page for search'});
   const a0 = await audit(d);
   console.log('  before:', JSON.stringify(a0));
   const n = (a, t) => (a.issues.find((x) => x.type === t) || {}).count || 0;
@@ -136,7 +136,7 @@ async function film(d) {
   if (a1.grade !== 'A') throw new Error('the voice says A; measured ' + JSON.stringify(a1));
   d.beat('after');
   const vo8 = d.say('n8', {wait: false});
-  await show({t: 'note', s: ''}, {t: 'call', s: 'reload · auditPageQuality()'}, {t: 'ok', s: `${a0.score} → ${a1.score}/100`});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'reload, audit again'}, {t: 'ok', s: `${a0.score} → ${a1.score}/100`});
   await d.score('SEO / Meta  {n}/100', a1.score, {tone: 'good'});
   await d.badge(`${a0.grade} → ${a1.grade}`, `${a0.score} → ${a1.score}, same page, same audit`, {mode: 'stamp', at: 'bottom', tone: 'good', holdMs: 2400});
   await vo8;

@@ -5,6 +5,7 @@ description: Your AI's edit breaks the Vite build, and the page in your browser 
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # The build that broke quietly
 
@@ -17,7 +18,7 @@ the build, reads its output, and tells your AI the moment it fails.
   poster="/img/build-break-poster.webp"
   label="Demo: an AI edit adds a discount line to a checkout page with a missing bracket; the Vite watch build fails and the open page still shows the old build; agnt reads the build output, puts a Build failed card on the page and the failure, with src/cart.ts line 9, in Claude's incident inbox; a one-character fix rebuilds cleanly and the same card turns Verified fixed by the clean build, and a reload shows the discount." />
 
-*Narrated, 0:55.*
+*Narrated, 0:58.*
 
 **At a glance**
 
@@ -41,7 +42,7 @@ is on the page. (Vite
 empties `dist/` when a rebuild starts, so a reload at this point would show a
 blank page, again with no reason given.)
 
-**What agnt read.** agnt is introduced in plain words. It runs the Vite
+**What agnt read.** agnt runs the Vite
 build as a managed process and scans its output. `agnt monitor` shows Vite's
 own failure line, `src/cart.ts:9:39: ERROR: Expected ")" but found ";"`, and
 agnt's incident card appears on the page: *Build failed*, with the message and
@@ -73,11 +74,8 @@ as incident cards (instead of the generic process-error toast), and a
 retirement turns the card *Verified*. Stopping the process clears it without
 claiming a fix.
 
-## How it's made
+<MadeWithAgnt demo="build-break">
 
-Recorded by the scripted demo engine
-([`site/screenshots/engine/`](https://github.com/standardbeagle/agnt/blob/main/site/screenshots/README.md))
-against a real daemon and proxy, and real Vite 6 in watch mode run by the
-daemon. The digest, the inbox reads, the card states and the retirement are
-real, and the take throws if the incident does not appear, does not name the
-line, or does not retire. `make demo NAME=build-break` re-records it.
+Vite 6 runs in watch mode under agnt during the recording, and the error digest, inbox reads, incident card states and retirement all came from agnt. The code edits are scripted so the film runs the same way every time.
+
+</MadeWithAgnt>

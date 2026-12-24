@@ -1,4 +1,14 @@
-body { margin: 0; min-height: 100vh; background: #12324a; color: #f2f7fa; font: 18px/1.5 "Noto Sans", system-ui, sans-serif; }
-header { padding: 20px 56px; font-size: 22px; border-bottom: 1px solid #2d5068; }
-main { padding: 110px 56px; max-width: 760px; }
-h1 { margin: 0 0 12px; font-size: 52px; line-height: 1.1; letter-spacing: -.02em; }
+@font-face { font-family: Lexend; src: url(lexend.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; grid-template-rows: auto 1fr 250px; background: #bfe0ec; color: #12324a; font: 20px/1.5 Lexend, sans-serif; }
+header { padding: 26px 56px 0; font-size: 24px; letter-spacing: -.02em; }
+main { padding: 34px 56px 0; }
+h1 { margin: 0 0 14px; font-size: 68px; line-height: 1.02; letter-spacing: -.045em; font-weight: 700; }
+p { max-width: 34em; margin: 0; }
+/* The ferry alongside: upper deck and windows, coral stripe, navy hull, water. */
+body::after { content: ""; background:
+  radial-gradient(130px 26px at 50% 100%, #2f7f97 98%, transparent) 0 100% / 150px 26px repeat-x,
+  linear-gradient(#c8401c, #c8401c) 0 108px / 100% 16px no-repeat,
+  radial-gradient(circle at 50% 50%, #bfe0ec 11px, #fff 11.5px 15px, transparent 15.5px) 24px 148px / 96px 40px repeat-x,
+  linear-gradient(90deg, transparent 16px, #12324a 16px 80px, transparent 80px) 0 34px / 96px 40px repeat-x,
+  linear-gradient(#fff 108px, #12324a 108px); }

@@ -52,7 +52,7 @@ async function take(d) {
   await vo0;
   // Name agnt and responsive mode; the drag starts as the line reaches it.
   const vo1 = d.say('n1', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await wcam(d, null, {ms: 800});
   await d.sleep(Math.max(900, d.sayDurs.n1 * 1000 - 3400));
   const vo2 = (async () => { await vo1; return d.say('n2', {wait: false}); })();
@@ -107,7 +107,7 @@ async function take(d) {
   await d.hideCursor();
   await d.lane(620, {ms: 700, reflow: false, side: 'right'});
   const vo6 = d.say('n6', {wait: false});
-  await show({t: 'user', s: 'make the lobby work on a phone'}, call('proxylog responsive_request'));
+  await show({t: 'user', s: 'make the lobby work on a phone'}, call('read your request'));
   const [e] = await proxylog(d, {types: ['responsive_request'], limit: 1});
   const rq = e && e.responsive_request;
   if (!rq || rq.width !== 375 || rq.overflow !== st.overflow) throw new Error('responsive_request did not carry the sent width: ' + JSON.stringify(rq && {w: rq.width, o: rq.overflow}));

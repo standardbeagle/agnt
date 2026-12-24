@@ -43,7 +43,7 @@
       "dur": 3,
       "kicker": "agnt · open source",
       "title": "Two words were enough.",
-      "chip": "“nothing happened” → fixed",
+      "chip": "“Nothing happened” · fixed",
       "sub": "agnt records what the person did, so your AI can work out what they meant.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -68,16 +68,16 @@
       {
         "id": "n2",
         "beat": "clicked",
-        "text": "Nothing happens. So she types two words: nothing happened. No selector, no screenshot, not even which button."
+        "text": "Nothing happens. So she types two words: <#0.15#> nothing happened. No selector, no screenshot, not even which button. The most honest bug report there is."
       },
       {
         "id": "n3",
-        "text": "agnt wraps your AI coding tools and gives them a live view of your browser. It records every click, so Claude reads the record."
+        "text": "agnt wraps your AI coding tools and gives them an augmented view of the browser. It records every click, so Claude reads the record."
       },
       {
         "id": "n4",
         "beat": "hit",
-        "text": "Her last click landed on an empty, invisible box. No request went out, and nothing on the page changed."
+        "text": "Her last click landed on an empty, invisible box. No request went out, and nothing on the page changed. She was right."
       },
       {
         "id": "n5",
@@ -96,7 +96,7 @@
       {
         "id": "n8",
         "beat": "crash",
-        "text": "It presses the button through agnt. Now the click lands, and the handler crashes: the driver list is empty."
+        "text": "It presses the button through agnt. Now the click lands, <#0.2#> and the handler crashes: the driver list is empty. There were two bugs."
       },
       {
         "id": "n9",
@@ -105,7 +105,10 @@
       {
         "id": "n10",
         "beat": "assigned",
-        "text": "She clicks again. A real request, the row updates, and agnt shows both."
+        "text": "She clicks again. A real request, the row updates, and agnt shows both.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n11a",

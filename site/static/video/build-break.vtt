@@ -1,77 +1,92 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:01.842
+00:00:00.001 --> 00:00:01.843
 Your AI coding assistant is adding
 
-00:00:01.842 --> 00:00:04.010
+00:00:01.843 --> 00:00:04.011
 a member discount to this checkout page.
 
-00:00:04.564 --> 00:00:05.535
+00:00:04.564 --> 00:00:05.642
 It saves the edit.
 
-00:00:05.535 --> 00:00:07.692
-The page in your browser doesn't change.
+00:00:05.642 --> 00:00:07.320
+And the page in your browser
 
-00:00:08.230 --> 00:00:09.584
+00:00:07.620 --> 00:00:08.669
+doesn't change.
+
+00:00:09.203 --> 00:00:10.613
 The new code never built.
 
-00:00:09.584 --> 00:00:11.263
-The page itself won't tell you,
+00:00:10.613 --> 00:00:12.588
+The page won't tell you, and Claude
 
-00:00:11.263 --> 00:00:13.538
-and Claude never reads the build terminal.
+00:00:12.588 --> 00:00:14.336
+never reads the build terminal.
 
-00:00:13.538 --> 00:00:15.541
+00:00:14.336 --> 00:00:16.423
 You'd both keep testing a stale page.
 
-00:00:15.541 --> 00:00:16.733
-That red card is agnt.
+00:00:16.423 --> 00:00:17.664
+We've all lost an hour
 
-00:00:17.262 --> 00:00:18.994
+00:00:17.664 --> 00:00:19.413
+to that. That red card is agnt.
+
+00:00:19.966 --> 00:00:21.667
 agnt wraps your AI coding tools,
 
-00:00:18.994 --> 00:00:20.833
-and gives them a supercharged view
+00:00:21.667 --> 00:00:23.368
+and gives them an augmented view
 
-00:00:20.833 --> 00:00:23.160
-of your live browser and your build output.
+00:00:23.368 --> 00:00:25.334
+of the browser and your build output.
 
-00:00:23.160 --> 00:00:25.649
-It read Vite's output, and saw the build fail.
+00:00:25.334 --> 00:00:26.504
+It read Vite's output,
 
-00:00:26.748 --> 00:00:28.050
+00:00:26.504 --> 00:00:27.726
+and saw the build fail.
+
+00:00:28.839 --> 00:00:30.153
 Nobody pastes a log.
 
-00:00:28.050 --> 00:00:30.719
-agnt drops it in Claude's incident inbox:
+00:00:30.153 --> 00:00:31.797
+agnt drops it in Claude's
 
-00:00:30.719 --> 00:00:33.649
-a missing bracket in cart dot T S, line nine.
+00:00:31.797 --> 00:00:33.965
+incident inbox: a missing bracket
 
-00:00:34.712 --> 00:00:35.831
-One character.
+00:00:33.965 --> 00:00:35.740
+in cart dot T S, line nine.
 
-00:00:37.855 --> 00:00:39.113
+00:00:36.801 --> 00:00:37.363
+One
+
+00:00:37.613 --> 00:00:38.395
+character.
+
+00:00:39.952 --> 00:00:41.373
 Vite rebuilds cleanly,
 
-00:00:39.113 --> 00:00:40.828
+00:00:41.373 --> 00:00:43.311
 and agnt retires the incident.
 
-00:00:40.828 --> 00:00:42.486
+00:00:43.311 --> 00:00:45.185
 The same card turns verified,
 
-00:00:42.486 --> 00:00:43.572
+00:00:45.185 --> 00:00:46.412
 by the clean build.
 
-00:00:46.167 --> 00:00:48.470
+00:00:48.961 --> 00:00:51.160
 Reload, and the discount is live.
 
-00:00:49.001 --> 00:00:49.679
+00:00:51.688 --> 00:00:52.366
 agnt.
 
-00:00:49.929 --> 00:00:51.570
+00:00:52.616 --> 00:00:54.257
 Your AI sees when the build
 
-00:00:52.166 --> 00:00:52.948
+00:00:54.866 --> 00:00:55.648
 breaks.
 

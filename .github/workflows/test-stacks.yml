@@ -58,7 +58,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: '26.15.1'
       - name: Capture and compare Playground for all three themes
         env:
           AGNT_WP_DRIFT: ${{ runner.temp }}/wp-drift

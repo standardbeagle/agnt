@@ -1,110 +1,134 @@
 WEBVTT
 
-00:00:02.167 --> 00:00:03.501
+00:00:02.200 --> 00:00:03.693
 Your coding assistant built
 
-00:00:03.501 --> 00:00:05.229
+00:00:03.693 --> 00:00:05.629
 an order desk for a coffee roaster.
 
-00:00:05.229 --> 00:00:07.106
+00:00:05.629 --> 00:00:07.731
 Here, a cafe adds a note to its order.
 
-00:00:07.631 --> 00:00:09.264
-This customer types a button
+00:00:08.278 --> 00:00:09.327
+This customer
 
-00:00:09.264 --> 00:00:10.898
-into the note, and sends it.
+00:00:09.627 --> 00:00:11.089
+types a button into the note,
 
-00:00:12.819 --> 00:00:15.190
-On the desk, it's a working Refund button.
+00:00:11.089 --> 00:00:11.745
+and sends it.
 
-00:00:15.190 --> 00:00:17.166
+00:00:13.684 --> 00:00:14.769
+And on the desk,
+
+00:00:14.769 --> 00:00:17.143
+it's a working Refund button. Ouch.
+
+00:00:17.143 --> 00:00:19.517
 The page draws whatever it's given.
 
-00:00:17.713 --> 00:00:20.071
-agnt wraps your AI coding tools, and gives
+00:00:20.051 --> 00:00:21.843
+agnt wraps your AI coding tools,
 
-00:00:20.071 --> 00:00:22.653
-them a supercharged view of your live browser.
+00:00:21.843 --> 00:00:23.355
+and gives them an augmented
 
-00:00:22.653 --> 00:00:25.067
-Claude runs its security audit on the page.
+00:00:23.355 --> 00:00:25.146
+view of the browser. Claude runs
 
-00:00:25.626 --> 00:00:28.673
-It reads the page, its scripts and its storage.
+00:00:25.146 --> 00:00:26.882
+its security audit on the page.
 
-00:00:28.673 --> 00:00:31.006
+00:00:27.422 --> 00:00:28.636
+It reads the page,
+
+00:00:28.636 --> 00:00:30.525
+its scripts and its storage.
+
+00:00:30.525 --> 00:00:32.953
 Grade F, with two critical problems.
 
-00:00:31.557 --> 00:00:32.780
-A payment key in code
+00:00:33.497 --> 00:00:34.757
+A payment key, in code
 
-00:00:32.780 --> 00:00:34.469
+00:00:34.757 --> 00:00:36.418
 that every visitor downloads.
 
-00:00:34.469 --> 00:00:36.275
-A discount formula run as code.
+00:00:36.418 --> 00:00:38.250
+A discount formula, run as code.
 
-00:00:36.806 --> 00:00:39.012
+00:00:38.780 --> 00:00:40.986
 A sign-in token in browser storage.
 
-00:00:39.012 --> 00:00:41.408
+00:00:40.986 --> 00:00:43.382
 A card reader that trusts any website.
 
-00:00:41.945 --> 00:00:43.923
-And the note is drawn as HTML:
+00:00:43.920 --> 00:00:45.677
+And the note is drawn as HTML.
 
-00:00:43.923 --> 00:00:45.769
+00:00:45.677 --> 00:00:46.848
+That one has a name:
+
+00:00:46.848 --> 00:00:48.487
 stored cross-site scripting.
 
-00:00:46.835 --> 00:00:48.632
+00:00:49.532 --> 00:00:51.487
 Claude moves the key to the server,
 
-00:00:48.632 --> 00:00:50.942
-does the sum without eval, checks the sender,
+00:00:51.487 --> 00:00:52.939
+does the sum without eval,
 
-00:00:50.942 --> 00:00:52.482
+00:00:52.939 --> 00:00:53.944
+checks the sender,
+
+00:00:53.944 --> 00:00:55.620
 and shows notes as plain text.
 
-00:00:53.018 --> 00:00:55.047
+00:00:56.148 --> 00:00:57.945
 agnt doesn't check validation,
 
-00:00:55.047 --> 00:00:57.956
-so Claude adds it: the form refuses markup,
+00:00:57.945 --> 00:01:00.042
+so Claude adds it: the form refuses
 
-00:00:57.956 --> 00:00:59.512
-and the API rejects it.
+00:01:00.042 --> 00:01:01.899
+markup, and the API rejects it.
 
-00:01:00.530 --> 00:01:01.671
+00:01:02.903 --> 00:01:03.929
 Same button again.
 
-00:01:01.671 --> 00:01:03.764
+00:01:03.929 --> 00:01:05.810
 The form stops it before sending.
 
-00:01:03.764 --> 00:01:06.363
-A request that skips the form gets a 400.
+00:01:05.810 --> 00:01:07.691
+And a request that skips the form
 
-00:01:07.629 --> 00:01:09.174
+00:01:07.941 --> 00:01:09.130
+gets a 400.
+
+00:01:10.402 --> 00:01:11.963
 On the desk, the stored
 
-00:01:09.174 --> 00:01:10.584
+00:01:11.963 --> 00:01:13.389
 button is plain text.
 
-00:01:10.584 --> 00:01:11.860
+00:01:13.389 --> 00:01:14.679
 Same audit: F to A.
 
-00:01:12.408 --> 00:01:14.319
+00:01:15.216 --> 00:01:17.434
 One warning is left, about framing.
 
-00:01:14.319 --> 00:01:16.940
-And it's a page check, not a full security test.
+00:01:17.434 --> 00:01:19.906
+And let's be honest: it's a page check,
 
-00:01:18.548 --> 00:01:19.261
+00:01:19.906 --> 00:01:21.490
+not a full security test.
+
+00:01:23.118 --> 00:01:23.749
 agnt.
 
-00:01:19.511 --> 00:01:20.444
+00:01:23.999 --> 00:01:25.049
 Find it before
 
-00:01:20.782 --> 00:01:21.564
+00:01:25.383 --> 00:01:26.131
 they do.
 

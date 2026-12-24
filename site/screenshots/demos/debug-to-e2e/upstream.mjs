@@ -35,9 +35,9 @@ const makeCopy = (dir) => {
   fs.rmSync(dir, {recursive: true, force: true});
   fs.mkdirSync(dir, {recursive: true});
   for (const f of ['index.html', 'styles.css', 'app.js']) fs.copyFileSync(path.join(SHOW, 'stages', '00-meh', f), path.join(dir, f));
-  patch(path.join(dir, 'styles.css'), '.chart { width: 560px; height: 200px; display: block; }', '.chart { width: 100%; height: 200px; display: block; }');
-  patch(path.join(dir, 'styles.css'), '.pin.degraded { border-color: #e04848; color: #e04848; }',
-    '.pin.degraded { border-color: #e04848; color: #e04848; }\n.pin.selected { background: #2f6fde; border-color: #2f6fde; color: #fff; }');
+  patch(path.join(dir, 'styles.css'), '.chart { width: 560px; height: 132px; display: block; }', '.chart { width: 100%; height: 132px; display: block; }');
+  patch(path.join(dir, 'styles.css'), '.pin.degraded { border-color: #ff6b72; color: #ff9aa0; }',
+    '.pin.degraded { border-color: #ff6b72; color: #ff9aa0; }\n.pin.selected { background: #ffb547; border-color: #ffb547; color: #06101a; }');
   patch(path.join(dir, 'app.js'), 'let sites = [];', 'let sites = [];\nlet selected = \'\';');
   patch(path.join(dir, 'app.js'), "`<button class=\"pin ${st[s.id]?.status === 'degraded' ? 'degraded' : ''}\"",
     "`<button class=\"pin ${st[s.id]?.status === 'degraded' ? 'degraded' : ''} ${s.name === selected ? 'selected' : ''}\"");

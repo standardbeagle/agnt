@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startMCP} from '../../nothing-happened/segments/mcp.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const demoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIVE = path.join(demoDir, 'out', 'live', 'app');
@@ -171,7 +172,7 @@ async function take(d) {
   // --- agnt, named; Tools → Page structure ---------------------------------------
   const vo3 = d.say('n3', {wait: false});
   await d.unfocus({ms: 600, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
   await d.sleep(600);
   await chromeClick(d.page.locator('button.__devtool-tools-btn'));
@@ -282,13 +283,15 @@ async function take(d) {
   const free = await d.page.evaluate(() => window.__devtool_indicator.state.bug.getBoundingClientRect().bottom);
   const tb = await d.boxOf('#saved');
   if (free > tb.y - 44) throw new Error(`agnt's button (to y ${Math.round(free)}) would cover the toast's label (toast at ${Math.round(tb.y)})`);
-  await d.label('#saved', 'fixed · stuck in the sidebar', {tone: 'bad'});
+  const showButton = await hideButton(d); // it would cover the label's mark
+  await d.label('#saved', 'fixed · stuck in the sidebar', {tone: 'bad', side: 'right'});
   d.beat('trap');
   const vo6 = d.say('n6', {wait: false});
   await d.sleep(5200);
-  await d.label('#saved', 'should be: the corner of the screen', {tone: 'warn', only: true});
+  await d.label('#saved', 'should be: the corner of the screen', {tone: 'warn', only: true, side: 'right'});
   await vo6;
   await d.clearLabels();
+  await showButton();
 
   // --- Send to AI ---------------------------------------------------------------
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
@@ -321,7 +324,7 @@ async function take(d) {
   if (!/\*\*Page structure\*\*/.test(msg) || probs.length !== 3) throw new Error('the message should carry the outline and its 3 problems: ' + msg.slice(0, 400));
   if (!/article#throughput\.card\.stale \d+×\d+ \[stacking context \(opacity: 0\.94\)/.test(msg)) throw new Error('the outline does not tag the card\'s opacity: ' + msg);
   if (!/aside\.sidebar \d+×\d+ \[containing block for 1 fixed descendant \(transform/.test(msg)) throw new Error('the outline does not tag the sidebar: ' + msg);
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT}"`}, {t: 'out', s: `+ Page structure · ${probs.length} problems`},
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: `"${REPORT}"`}, {t: 'out', s: `+ Page structure · ${probs.length} problems`},
     {t: 'out', s: '#throughput: stacking context (opacity)'}, {t: 'out', s: 'aside.sidebar: containing block (transform)'});
   await d.sleep(900);
   edit('styles.css', STALE, STALE_FIX);
@@ -333,7 +336,7 @@ async function take(d) {
   await reload();
   const after = await exec('JSON.stringify((function(){var r=__devtool.pageStructure();return {problems:r.problems.length,stacking:r.counts.stackingContexts,cb:r.counts.containingBlocks,summary:r.summary}})())');
   console.log('  after the fix:', JSON.stringify(after));
-  await show({t: 'call', s: 'reload · pageStructure()'}, {t: 'out', s: after.summary});
+  await show({t: 'call', s: 'reload, check the structure'}, {t: 'out', s: after.summary});
   await vo8;
 
   // --- verify on the page --------------------------------------------------------

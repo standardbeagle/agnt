@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import {state, until, devOutput, lineCount, sayOver, TTY} from './shared.mjs';
 
-const PROJECT = '/tmp/zc-world/home/trail-shop';
+const PROJECT = '/tmp/zc-world/home/updraft-kites';
 const LANE = 840;
 const msgs = async () => (await state()).ai.filter((x) => x.msg);
 // What agnt types is one message per ping: "[agnt] …", then a pull: line. An
@@ -34,7 +34,7 @@ export async function setup(d) {
   await d.page.evaluate(([src, w, z]) => {
     const t = document.createElement('iframe');
     t.id = '__zc_term'; t.name = '__zc_term'; t.src = src;
-    t.style.cssText = `position:fixed;left:0;top:0;width:${w / z}px;height:100%;border:0;border-right:1px solid #232a38;background:#0b0e14;z-index:2147483000;`;
+    t.style.cssText = `position:fixed;left:0;top:0;width:${w / z}px;height:100%;border:0;border-right:1px solid #232a38;background:#0b0e14;z-index:2147483601;`; // over the engine's lane panel (2147483600), which would hide it
     document.documentElement.appendChild(t);
   }, [TTY, LANE, d.uiZoom]);
   await d.page.frameLocator('#__zc_term').locator('.xterm-screen').waitFor({timeout: 15000});
@@ -79,7 +79,7 @@ export default async function run(d) {
   console.log(`  build: raw ${rawBuild} lines -> ${gotBuild.length} messages, ${lineCount(gotBuild.map((x) => x.msg).join('\n'))} lines`);
   d.beat('build-told');
   const vo4 = sayOver(d, 'n4');
-  await d.badge(`${rawBuild} lines → ${lineCount(gotBuild.map((x) => x.msg).join('\n'))}`, 'build output, then what your AI was sent', {tone: 'good', mode: 'stamp', at: 'bottom', holdMs: 3600});
+  await d.badge(`${rawBuild} lines → ${lineCount(gotBuild.map((x) => x.msg).join('\n'))}`, 'build output, then what your AI was sent', {tone: 'good', mode: 'stamp', at: 'top', holdMs: 3600});
   await until('the build fix', (s) => s.ai.some((x) => x.fixed === 'src/cart.ts'), 15000);
   await d.cf().waitForSelector('#items li', {timeout: 15000});
   await vo4;
@@ -93,7 +93,7 @@ export default async function run(d) {
   const vo5 = sayOver(d, 'n5');
   await d.click('#place');
   await inFrame(d, '#status.bad').waitFor({timeout: 8000});
-  await d.label('#status', 'the page names no cause', {tone: 'bad'});
+  await d.label('#status', 'the page names no cause', {tone: 'bad', side: 'bottom'});
   await vo5;
   const srv = await until('the server error reached the AI', (s) => s.ai.filter((x) => x.msg).slice(n0).find((x) => /^\[agnt\][^\n]*POST \/api\/checkout → 500[^\n]*reading 'zip'/.test(x.msg)), 15000);
   d.beat('server-told');
@@ -123,7 +123,7 @@ export default async function run(d) {
   if (!(told.rx > done.at)) throw new Error('the page error was delivered while the AI was busy');
   d.beat('browser-told');
   const vo8 = sayOver(d, 'n8');
-  await d.badge('5 errors → 1 message', 'held until your AI was idle', {tone: 'good', mode: 'stamp', at: 'bottom', holdMs: 3200});
+  await d.badge('5 errors → 1 message', 'held until your AI was idle', {tone: 'good', mode: 'stamp', at: 'top', holdMs: 3200});
   await until('the page fix', (s) => s.ai.some((x) => x.fixed === 'src/main.ts'), 15000);
   await toldOnce('the five page errors', CAUSE.page);
   await vo8;

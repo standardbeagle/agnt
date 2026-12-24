@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Crewdeck · Workspace settings</title>
+<title>Crewdeck workspace settings</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="mark">C</span> Crewdeck</div>
-  <span class="crumb">Settings / Workspace</span>
-  <span class="avatar" aria-label="Signed in as R. Achebe">RA</span>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M20 0a20 20 0 1 1 0 40 20 20 0 0 1 0-40Zm0 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM10 21a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm20 0a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/></svg>Crewdeck</div>
+  <span class="crumb">Call recording for field crews</span>
+  <span class="who">Rosalind Achebe</span>
 </header>
 
 <main class="page">
@@ -27,15 +27,19 @@
     <h1>Workspace</h1>
     <p class="lede">These settings apply to everyone in Tallgrass Field Crew.</p>
     <div class="fields">
-      <div class="field">
+      <div class="field wide">
         <label for="ws-name">Workspace name</label>
         <input id="ws-name" value="Tallgrass Field Crew">
       </div>
       <div class="field">
         <label for="ws-zone">Time zone</label>
-        <select id="ws-zone"><option>UTC−05:00 · Eastern</option></select>
+        <select id="ws-zone"><option>Eastern (UTC−05:00)</option></select>
       </div>
       <div class="field">
+        <label for="ws-lang">Default language</label>
+        <select id="ws-lang"><option>English (US)</option></select>
+      </div>
+      <div class="field wide retention">
         <label for="ws-retention">Recording retention
           <button class="help" id="retention-help" type="button" aria-label="About recording retention" aria-describedby="retention-tip">?</button></label>
         <select id="ws-retention"><option>90 days</option><option>30 days</option><option>1 year</option></select>
@@ -44,16 +48,24 @@
           <p>Call recordings older than this are deleted every night. Exports you saved are kept.</p>
         </div>
       </div>
-      <div class="field">
-        <label for="ws-lang">Default language</label>
-        <select id="ws-lang"><option>English (US)</option></select>
-      </div>
     </div>
     <div class="actions">
       <button class="ghost" type="button">Cancel</button>
       <button class="primary" type="button">Save changes</button>
     </div>
   </section>
+
+  <aside class="kept" aria-label="Recordings kept">
+    <svg viewBox="-252 -252 504 504" aria-hidden="true">
+      <clipPath id="wound"><circle id="tape" r="150"/></clipPath>
+      <g clip-path="url(#wound)"><circle r="196" fill="#4a2418"/><g fill="none" stroke="#6d3a28" stroke-width="2"><circle r="84"/><circle r="93"/><circle r="102"/><circle r="111"/><circle r="120"/><circle r="129"/><circle r="138"/><circle r="147"/><circle r="156"/><circle r="165"/><circle r="174"/><circle r="183"/><circle r="192"/></g></g>
+      <path transform="rotate(14)" fill="#fff" fill-rule="evenodd" d="M-250 0a250 250 0 1 0 500 0a250 250 0 1 0-500 0ZM-46-86C-74-118-86-150-82-178-60-204 60-204 82-178 86-150 74-118 46-86 24-98-24-98-46-86ZM97.500 3.200C139 -5 171 1 195 18 206 50 146 154 113 160 87 149 65 123 51.500 83 74 69 98 27 97.500 3.200ZM-97.500 3.200C-139 -5-171 1-195 18-206 50-146 154-113 160-87 149-65 123-51.500 83-74 69-98 27-97.500 3.200Z"/>
+      <circle r="250" fill="none" stroke="#5e0f2e" stroke-width="4"/>
+      <circle r="58" fill="#5e0f2e"/><path fill="#fff" d="M-8-38H8V38H-8Z"/><path fill="#fff" d="M-8-38H8V38H-8Z" transform="rotate(60)"/><path fill="#fff" d="M-8-38H8V38H-8Z" transform="rotate(120)"/>
+    </svg>
+    <p><b id="kept-for">90 days</b> of calls on the reel</p>
+    <ol id="scale"><li>30 days</li><li class="set">90 days</li><li>1 year</li></ol>
+  </aside>
 
   <section class="panel">
     <h2>Notifications</h2>

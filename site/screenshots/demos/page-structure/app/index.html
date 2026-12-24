@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Harborline · Port operations</title>
+<title>Harborline Port operations</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="mark">H</span> Harborline <b>Ops</b></div>
+  <div class="brand"><svg class="mark" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="14" fill="none" stroke="currentColor" stroke-width="3.500"/><path stroke="currentColor" stroke-width="3.500" d="M0 17h34"/></svg>Harborline Ops</div>
   <nav class="tabs">
     <a class="on" href="#">Overview</a>
     <a href="#">Berths</a>
@@ -16,14 +16,13 @@
     <a href="#">Yard</a>
   </nav>
   <input class="search" type="search" placeholder="Search vessels, berths, cargo" aria-label="Search">
-  <span class="avatar" aria-label="Signed in as M. Okafor">MO</span>
 </header>
 
 <div class="shell">
   <aside class="sidebar">
     <nav class="side-nav">
       <a class="on" href="#">Today</a>
-      <a href="#">Arrivals <i>6</i></a>
+      <a href="#">Arrivals <i>5</i></a>
       <a href="#">Departures <i>4</i></a>
       <a href="#">Cranes</a>
       <a href="#">Reports</a>
@@ -34,10 +33,10 @@
 
   <main class="board">
     <section class="kpis" aria-label="Today">
-      <div class="kpi"><small>Moves / hr</small><strong>184</strong><span class="up">+6%</span></div>
-      <div class="kpi"><small>Berths in use</small><strong>7 / 9</strong><span>2 free at 11:00</span></div>
-      <div class="kpi"><small>Avg. dwell</small><strong>3.2 d</strong><span class="down">+0.4 d</span></div>
-      <div class="kpi"><small>Gate queue</small><strong>21</strong><span>trucks</span></div>
+      <div class="kpi"><strong>184</strong><span>moves an hour,<br>up 6%</span></div>
+      <div class="kpi"><strong>7</strong><span>of 9 berths in use,<br>2 free at 11:00</span></div>
+      <div class="kpi"><strong>3.2</strong><span>days a box waits,<br>up 0.4</span></div>
+      <div class="kpi"><strong>21</strong><span>trucks queuing<br>at the gate</span></div>
     </section>
 
     <div class="cols">
@@ -59,35 +58,30 @@
             <i style="height:71%"></i><i style="height:66%"></i><i style="height:78%"></i><i style="height:84%"></i>
             <i style="height:74%"></i><i style="height:69%"></i><i style="height:81%"></i><i style="height:88%"></i>
           </div>
-          <p class="note">Containers moved per hour · <span id="region-label">all regions</span> · refreshing</p>
+          <p class="note">Containers moved each hour, <span id="region-label">all regions</span>, refreshing</p>
         </article>
 
         <article class="card" id="berths">
-          <span class="live">Live</span>
           <h2>Berth schedule</h2>
-          <table>
-            <thead><tr><th>Berth</th><th>Vessel</th><th>ETA</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr><td>B2</td><td>Northern Lark</td><td>09:40</td><td><em class="ok">Alongside</em></td></tr>
-              <tr><td>B4</td><td>Cape Tessaly</td><td>10:15</td><td><em class="warn">Pilot on board</em></td></tr>
-              <tr><td>B5</td><td>Mira Solenne</td><td>11:00</td><td><em>Scheduled</em></td></tr>
-              <tr><td>B7</td><td>Halden Grey</td><td>12:30</td><td><em>Scheduled</em></td></tr>
-            </tbody>
-          </table>
+          <span class="live">Live, 09:52</span>
+          <svg class="quay" viewBox="0 0 800 209" preserveAspectRatio="none" aria-hidden="true"><path fill="#1d6b63" d="M0 0h800v209H0z"/><path fill="none" stroke="#2c7f75" stroke-width="2" d="M0 147q5-4 10 0t10 0M231 34q5-4 10 0t10 0M583 85q5-4 10 0t10 0M263 120q5-4 10 0t10 0M604 87q5-4 10 0t10 0M548 102q5-4 10 0t10 0M653 39q5-4 10 0t10 0M299 113q5-4 10 0t10 0M558 9q5-4 10 0t10 0M547 75q5-4 10 0t10 0M738 129q5-4 10 0t10 0M98 82q5-4 10 0t10 0M739 110q5-4 10 0t10 0M515 92q5-4 10 0t10 0M730 145q5-4 10 0t10 0M298 54q5-4 10 0t10 0M670 53q5-4 10 0t10 0M122 48q5-4 10 0t10 0M343 47q5-4 10 0t10 0M750 89q5-4 10 0t10 0M583 140q5-4 10 0t10 0M47 44q5-4 10 0t10 0M449 81q5-4 10 0t10 0M337 31q5-4 10 0t10 0M727 9q5-4 10 0t10 0M292 55q5-4 10 0t10 0M532 148q5-4 10 0t10 0M412 26q5-4 10 0t10 0M324 45q5-4 10 0t10 0M292 68q5-4 10 0t10 0M266 85q5-4 10 0t10 0M491 37q5-4 10 0t10 0M725 73q5-4 10 0t10 0M690 102q5-4 10 0t10 0"/><path fill="#cfcdc4" d="M0 183h800v26H0z"/><path fill="#3a4441" d="M0 183h800v5H0z"/><path stroke="#f2bf2c" stroke-width="3" stroke-dasharray="16 9" d="M0 195h800"/><circle cx="20" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="60" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="100" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="140" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="180" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="220" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="260" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="300" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="340" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="380" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="420" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="460" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="500" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="540" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="580" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="620" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="660" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="700" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="740" cy="185.5" r="3.500" fill="#f2bf2c"/><circle cx="780" cy="185.5" r="3.500" fill="#f2bf2c"/><path stroke="#ffffff66" stroke-width="2" stroke-dasharray="3 7" d="M200 0v183"/><path stroke="#ffffff66" stroke-width="2" stroke-dasharray="3 7" d="M400 0v183"/><path stroke="#ffffff66" stroke-width="2" stroke-dasharray="3 7" d="M600 0v183"/><g transform="translate(10 137) rotate(0)"><path fill="#2c5f86" stroke="#fff" stroke-width="2" d="M4 0H144C162 1 174 11.760000000000002 178 21C174 30.24 162 41 144 42H4Q0 42 0 38V4Q0 0 4 0z"/><path fill="#e8eae5" d="M8 5h116v32h-116z"/><path fill="#fff" d="M128 3h17v36h-17z"/><path fill="#1c2422" d="M134 1h6v40h-6z"/><path fill="#2d5f9a" d="M14 9h14v5.5h-14z"/><path fill="#5a6663" d="M25 9h3v5.5h-3z"/><path fill="#e9b63a" d="M31 9h14v5.5h-14z"/><path fill="#5a6663" d="M42 9h3v5.5h-3z"/><path fill="#fff" d="M48 9h14v5.5h-14z"/><path fill="#5a6663" d="M59 9h3v5.5h-3z"/><path fill="#fff" d="M65 9h14v5.5h-14z"/><path fill="#5a6663" d="M76 9h3v5.5h-3z"/><path fill="#fff" d="M82 9h14v5.5h-14z"/><path fill="#5a6663" d="M93 9h3v5.5h-3z"/><path fill="#fff" d="M99 9h14v5.5h-14z"/><path fill="#5a6663" d="M110 9h3v5.5h-3z"/><path fill="#1c2422" d="M14 17h14v5.5h-14z"/><path fill="#5a6663" d="M25 17h3v5.5h-3z"/><path fill="#c4432b" d="M48 17h14v5.5h-14z"/><path fill="#5a6663" d="M59 17h3v5.5h-3z"/><path fill="#c4432b" d="M65 17h14v5.5h-14z"/><path fill="#5a6663" d="M76 17h3v5.5h-3z"/><path fill="#fff" d="M99 17h14v5.5h-14z"/><path fill="#5a6663" d="M110 17h3v5.5h-3z"/><path fill="#c4432b" d="M14 25h14v5.5h-14z"/><path fill="#5a6663" d="M25 25h3v5.5h-3z"/><path fill="#2d5f9a" d="M31 25h14v5.5h-14z"/><path fill="#5a6663" d="M42 25h3v5.5h-3z"/><path fill="#1c2422" d="M65 25h14v5.5h-14z"/><path fill="#5a6663" d="M76 25h3v5.5h-3z"/><path fill="#1c2422" d="M82 25h14v5.5h-14z"/><path fill="#5a6663" d="M93 25h3v5.5h-3z"/><path fill="#e9b63a" d="M99 25h14v5.5h-14z"/><path fill="#5a6663" d="M110 25h3v5.5h-3z"/><path fill="#000" d="M14 17h0v0h-0z"/></g><g transform="translate(216 66) rotate(9)"><path fill="#7d3a2a" stroke="#fff" stroke-width="2" d="M4 0H146C164 1 176 11.200000000000001 180 20C176 28.799999999999997 164 39 146 40H4Q0 40 0 36V4Q0 0 4 0z"/><path fill="#c4432b" d="M30 4h13v6h-13z"/><path fill="#c4432b" d="M30 11h13v6h-13z"/><path fill="#2d5f9a" d="M30 25h13v6h-13z"/><path fill="#f3f1ea" d="M30 32h13v6h-13z"/><path fill="#2d5f9a" d="M45 4h13v6h-13z"/><path fill="#2d5f9a" d="M45 11h13v6h-13z"/><path fill="#d9803a" d="M45 18h13v6h-13z"/><path fill="#f3f1ea" d="M45 25h13v6h-13z"/><path fill="#7a3f63" d="M60 4h13v6h-13z"/><path fill="#c4432b" d="M60 11h13v6h-13z"/><path fill="#2d5f9a" d="M60 18h13v6h-13z"/><path fill="#f3f1ea" d="M60 25h13v6h-13z"/><path fill="#2d5f9a" d="M60 32h13v6h-13z"/><path fill="#2d5f9a" d="M90 4h13v6h-13z"/><path fill="#c4432b" d="M90 11h13v6h-13z"/><path fill="#7a3f63" d="M90 18h13v6h-13z"/><path fill="#f3f1ea" d="M90 25h13v6h-13z"/><path fill="#d9803a" d="M105 4h13v6h-13z"/><path fill="#7a3f63" d="M105 11h13v6h-13z"/><path fill="#c4432b" d="M105 18h13v6h-13z"/><path fill="#d9803a" d="M105 25h13v6h-13z"/><path fill="#d9803a" d="M105 32h13v6h-13z"/><path fill="#e9b63a" d="M120 4h13v6h-13z"/><path fill="#4d8a57" d="M120 11h13v6h-13z"/><path fill="#e9b63a" d="M120 18h13v6h-13z"/><path fill="#e9b63a" d="M120 25h13v6h-13z"/><path fill="#f3f1ea" d="M120 32h13v6h-13z"/><path fill="#7a3f63" d="M135 4h13v6h-13z"/><path fill="#e9b63a" d="M135 11h13v6h-13z"/><path fill="#e9b63a" d="M135 18h13v6h-13z"/><path fill="#e9b63a" d="M135 25h13v6h-13z"/><path fill="#d9803a" d="M135 32h13v6h-13z"/><path fill="#fff" d="M9 3h15v34h-15z"/><path fill="#1c2422" d="M12 15h8v10h-8z"/><path fill="#fff" d="M154 16h8v8h-8z"/></g><g transform="translate(396 150) rotate(-150)"><path fill="#e9b63a" stroke="#fff" stroke-width="1.5" d="M2 0h16q9 2 11 6.500q-2 4.500-11 6.500h-16z"/><path fill="#fff" d="M9 3h9v7h-9z"/></g><g transform="translate(256 156) rotate(-70)"><path fill="#e9b63a" stroke="#fff" stroke-width="1.5" d="M2 0h16q9 2 11 6.500q-2 4.500-11 6.500h-16z"/><path fill="#fff" d="M9 3h9v7h-9z"/></g><g transform="translate(412 139) rotate(0)"><path fill="#ffffff1f" stroke="#fff" stroke-width="2" stroke-dasharray="7 5" d="M4 0H138C156 1 168 11.200000000000001 172 20C168 28.799999999999997 156 39 138 40H4Q0 40 0 36V4Q0 0 4 0z"/></g><g transform="translate(626 141) rotate(0)"><path fill="#ffffff1f" stroke="#fff" stroke-width="2" stroke-dasharray="7 5" d="M4 0H124C142 1 154 10.64 158 19C154 27.36 142 37 124 38H4Q0 38 0 34V4Q0 0 4 0z"/></g><path stroke="#fff" stroke-width="1.500" fill="none" d="M14 177L4 185M158 177L180 185"/></svg>
+          <ol class="bays">
+            <li><b>B2</b><strong>Northern Lark</strong><em class="ok">Alongside since 09:40</em></li>
+            <li><b>B4</b><strong>Cape Tessaly</strong><em class="warn">Pilot on board, 10:15</em></li>
+            <li><b>B5</b><strong>Mira Solenne</strong><em>Due 11:00</em></li>
+            <li><b>B7</b><strong>Harrow Grey</strong><em>Due 12:30</em></li>
+          </ol>
         </article>
       </div>
 
       <article class="card vessels" id="vessels">
         <h2>Vessels inbound</h2>
         <ul class="vlist">
-          <li><b>Northern Lark</b><span>Ro-Ro · 14,200 t</span></li>
-          <li><b>Cape Tessaly</b><span>Container · 2,140 TEU</span></li>
-          <li><b>Mira Solenne</b><span>Bulk · 38,000 t</span></li>
-          <li><b>Halden Grey</b><span>Container · 1,860 TEU</span></li>
-          <li><b>Orrin Bay</b><span>Tanker · 22,500 t</span></li>
-          <li><b>Selka Wren</b><span>Container · 980 TEU</span></li>
-          <li><b>Tamsin Rook</b><span>Ro-Ro · 9,700 t</span></li>
-          <li><b>Vale Corvid</b><span>Bulk · 41,300 t</span></li>
+          <li><svg viewBox="0 0 170 26" aria-hidden="true"><path fill="#a3aca8" d="M6 4h130v11h-130z"/><path stroke="#2c5f86" stroke-width="2" d="M8 9h126"/><path fill="#a3aca8" d="M130 1h13v14h-13z"/><path fill="#1c2422" d="M130 3h13v2.5h-13z"/><path fill="#1f2b29" d="M1 14h152l12-3l-6 9H3z"/><path fill="#b5402c" d="M3 20h155l-4 5H6z"/></svg><b>Northern Lark</b><span>Ro-ro, 14,200 t</span></li>
+          <li><svg viewBox="0 0 170 26" aria-hidden="true"><path fill="#4d8a57" d="M24 10h8v4h-8z"/><path fill="#8b9a96" d="M24 5.5h8v4h-8z"/><path fill="#8b9a96" d="M33 10h8v4h-8z"/><path fill="#c4432b" d="M33 5.5h8v4h-8z"/><path fill="#4d8a57" d="M33 1h8v4h-8z"/><path fill="#c4432b" d="M42 10h8v4h-8z"/><path fill="#e9b63a" d="M42 5.5h8v4h-8z"/><path fill="#e9b63a" d="M51 10h8v4h-8z"/><path fill="#4d8a57" d="M51 5.5h8v4h-8z"/><path fill="#8b9a96" d="M51 1h8v4h-8z"/><path fill="#e9b63a" d="M60 10h8v4h-8z"/><path fill="#c4432b" d="M60 5.5h8v4h-8z"/><path fill="#e9b63a" d="M69 10h8v4h-8z"/><path fill="#c4432b" d="M69 5.5h8v4h-8z"/><path fill="#4d8a57" d="M69 1h8v4h-8z"/><path fill="#e9b63a" d="M78 10h8v4h-8z"/><path fill="#e9b63a" d="M78 5.5h8v4h-8z"/><path fill="#e9b63a" d="M87 10h8v4h-8z"/><path fill="#4d8a57" d="M87 5.5h8v4h-8z"/><path fill="#2d5f9a" d="M87 1h8v4h-8z"/><path fill="#4d8a57" d="M96 10h8v4h-8z"/><path fill="#c4432b" d="M96 5.5h8v4h-8z"/><path fill="#2d5f9a" d="M105 10h8v4h-8z"/><path fill="#e9b63a" d="M105 5.5h8v4h-8z"/><path fill="#2d5f9a" d="M105 1h8v4h-8z"/><path fill="#4d8a57" d="M114 10h8v4h-8z"/><path fill="#2d5f9a" d="M114 5.5h8v4h-8z"/><path fill="#2d5f9a" d="M123 10h8v4h-8z"/><path fill="#4d8a57" d="M123 5.5h8v4h-8z"/><path fill="#e9b63a" d="M123 1h8v4h-8z"/><path fill="#c4432b" d="M132 10h8v4h-8z"/><path fill="#4d8a57" d="M132 5.5h8v4h-8z"/><path fill="#8b9a96" d="M141 10h8v4h-8z"/><path fill="#8b9a96" d="M141 5.5h8v4h-8z"/><path fill="#8b9a96" d="M141 1h8v4h-8z"/><path fill="#a3aca8" d="M6 2h13v13h-13z"/><path fill="#1c2422" d="M6 4h13v2.5h-13z"/><path fill="#c4432b" d="M9 0h5v2h-5z"/><path fill="#1f2b29" d="M1 14h154l12-3l-6 9H3z"/><path fill="#b5402c" d="M3 20h157l-4 5H6z"/></svg><b>Cape Tessaly</b><span>Container, 2,140 TEU</span></li>
+          <li><svg viewBox="0 0 170 26" aria-hidden="true"><path fill="#6d7975" d="M28 11h14v4h-14z"/><path fill="#6d7975" d="M47 11h14v4h-14z"/><path fill="#6d7975" d="M66 11h14v4h-14z"/><path fill="#6d7975" d="M85 11h14v4h-14z"/><path fill="#6d7975" d="M104 11h14v4h-14z"/><path fill="#6d7975" d="M123 11h14v4h-14z"/><path fill="#a3aca8" d="M6 2h13v13h-13z"/><path fill="#1c2422" d="M6 4h13v2.5h-13z"/><path fill="#c4432b" d="M9 0h5v2h-5z"/><path fill="#1f2b29" d="M1 14h146l12-3l-6 9H3z"/><path fill="#b5402c" d="M3 20h149l-4 5H6z"/></svg><b>Mira Solenne</b><span>Bulk, 38,000 t</span></li>
+          <li><svg viewBox="0 0 170 26" aria-hidden="true"><path fill="#4d8a57" d="M24 10h8v4h-8z"/><path fill="#8b9a96" d="M24 5.5h8v4h-8z"/><path fill="#c4432b" d="M33 10h8v4h-8z"/><path fill="#4d8a57" d="M33 5.5h8v4h-8z"/><path fill="#4d8a57" d="M33 1h8v4h-8z"/><path fill="#4d8a57" d="M42 10h8v4h-8z"/><path fill="#8b9a96" d="M42 5.5h8v4h-8z"/><path fill="#c4432b" d="M51 10h8v4h-8z"/><path fill="#c4432b" d="M51 5.5h8v4h-8z"/><path fill="#c4432b" d="M51 1h8v4h-8z"/><path fill="#c4432b" d="M60 10h8v4h-8z"/><path fill="#c4432b" d="M60 5.5h8v4h-8z"/><path fill="#c4432b" d="M69 10h8v4h-8z"/><path fill="#4d8a57" d="M69 5.5h8v4h-8z"/><path fill="#8b9a96" d="M69 1h8v4h-8z"/><path fill="#c4432b" d="M78 10h8v4h-8z"/><path fill="#c4432b" d="M78 5.5h8v4h-8z"/><path fill="#2d5f9a" d="M87 10h8v4h-8z"/><path fill="#4d8a57" d="M87 5.5h8v4h-8z"/><path fill="#2d5f9a" d="M87 1h8v4h-8z"/><path fill="#e9b63a" d="M96 10h8v4h-8z"/><path fill="#8b9a96" d="M96 5.5h8v4h-8z"/><path fill="#e9b63a" d="M105 10h8v4h-8z"/><path fill="#4d8a57" d="M105 5.5h8v4h-8z"/><path fill="#4d8a57" d="M105 1h8v4h-8z"/><path fill="#2d5f9a" d="M114 10h8v4h-8z"/><path fill="#e9b63a" d="M114 5.5h8v4h-8z"/><path fill="#a3aca8" d="M6 2h13v13h-13z"/><path fill="#1c2422" d="M6 4h13v2.5h-13z"/><path fill="#c4432b" d="M9 0h5v2h-5z"/><path fill="#1f2b29" d="M1 14h133l12-3l-6 9H3z"/><path fill="#b5402c" d="M3 20h136l-4 5H6z"/></svg><b>Harrow Grey</b><span>Container, 1,860 TEU</span></li>
+          <li><svg viewBox="0 0 170 26" aria-hidden="true"><path stroke="#6d7975" stroke-width="2" fill="none" d="M26 12h90M69 14V7M60 14V9"/><path fill="#a3aca8" d="M6 2h13v13h-13z"/><path fill="#1c2422" d="M6 4h13v2.5h-13z"/><path fill="#c4432b" d="M9 0h5v2h-5z"/><path fill="#1f2b29" d="M1 14h126l12-3l-6 9H3z"/><path fill="#b5402c" d="M3 20h129l-4 5H6z"/></svg><b>Orrin Bay</b><span>Tanker, 22,500 t</span></li>
         </ul>
       </article>
     </div>

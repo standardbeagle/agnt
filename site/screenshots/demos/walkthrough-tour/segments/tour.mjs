@@ -37,7 +37,7 @@ export default async function run(d) {
   // agnt, in plain words.
   const vo1 = d.say('n1', {wait: false});
   await d.unfocus({ms: 800, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · gives them your live browser', {mode: 'stamp', at: 'bottom', holdMs: 4200, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 4200, sfx: false});
   await vo1;
 
   // Claude calls the walkthrough tool; the tour starts in the page.
@@ -76,8 +76,10 @@ export default async function run(d) {
 
   // Steps 4-5 on timers.
   d.beat('timer');
-  await d.say('n5', {wait: false});
+  // The line runs over the step change, so wait for the step first.
+  const vo5 = d.say('n5', {wait: false});
   await d.walkthroughStep(5);
+  await vo5;
   await d.waitFor(() => {
     const h = window.__devtool_walkthrough_host;
     return h && !h.status().running;

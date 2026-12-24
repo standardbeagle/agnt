@@ -41,7 +41,7 @@ export default async function run(d) {
   // 1. Two labelled boxes in the empty space under the numbers.
   await d.sleep(600);
   const vo2 = sayOver(d, 'n2');
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'middle', holdMs: 3000, sfx: false});
   await openSketch(d);
   await cf.evaluate(() => { window.__devtool_sketch.state.strokeColor = '#f59e0b'; });   // the dock's Amber swatch
   const m = await rectOf(d, 'main');
@@ -81,8 +81,8 @@ export default async function run(d) {
   if (!/Watering today/.test(digest) || !/Alerts/.test(digest)) throw new Error('the sketch lost its labels: ' + digest);
   const watering = await api(d, 'watering'), alerts = await api(d, 'alerts');
   const show = laneLog(d);
-  await d.lane(700, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'ok', s: cut(digest, 110)}, {t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: '+ section.watering  section.alerts'});
+  await d.lane(700, {ms: 500, fit: 'scale'});
+  await show({t: 'call', s: 'read your message'}, {t: 'ok', s: cut(digest, 110)}, {t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: '+ section.watering  section.alerts'});
   const alertRows = (list) => list.map((a) => `<li><b>${a.at}</b> ${esc(a.text)}</li>`).join('');
   const html = path.join(APP, 'index.html'), css = path.join(APP, 'styles.css');
   const build = `  <div class="work">\n    <section class="watering"><h2>Watering today</h2>` +
@@ -91,14 +91,15 @@ export default async function run(d) {
   fs.writeFileSync(html, swap(fs.readFileSync(html, 'utf8'), [['</main>', build + '</main>']]));
   fs.appendFileSync(css, `.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: ${gap}px; margin-top: 28px; }
 @media (min-width: 1400px) { .work { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
-.work section { min-height: ${H}px; padding: 22px 26px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-.work h2 { margin: 0 0 14px; font-size: 22px; }
+.work section { min-height: ${H}px; padding: 20px 26px; background: var(--panel); border-top: 6px solid var(--lamp); }
+.work h2 { margin: 0 0 10px; font-size: 34px; line-height: 1.1; }
 .bed { display: flex; align-items: center; gap: 16px; padding: 10px 0; white-space: pre; }
 .bed span { width: 170px; }
-.bed i { height: 14px; border-radius: 7px; background: var(--amber); }
+.bed b { font-size: 26px; line-height: 1; }
+.bed i { height: 24px; background: var(--water); }
 .alerts ul { margin: 0; padding: 0; list-style: none; }
-.alerts li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.alerts li b { color: var(--rose); margin-right: 8px; }
+.alerts li { padding: 10px 0; border-bottom: 2px solid var(--line); }
+.alerts li b { color: var(--warn); margin-right: 8px; }
 `);
   await d.sleep(1100);
   await vo3b;
@@ -143,10 +144,10 @@ export default async function run(d) {
   const cols = await execJSON(d, `JSON.stringify({w:innerWidth, cols:getComputedStyle(document.querySelector('.work')).gridTemplateColumns.split(' ').length})`);
   if (cols.w >= 1400 || cols.cols !== 1) throw new Error('the cause is not what the voice says: ' + JSON.stringify(cols));
   const show2 = laneLog(d);
-  await d.lane(700, {reflow: false});
-  await show2({t: 'call', s: 'proxylog  panel_message'}, {t: 'ok', s: `the same 2 boxes · note "${NOTE}"`});
+  await d.lane(700, {ms: 500, fit: 'scale'});
+  await show2({t: 'call', s: 'read your message'}, {t: 'ok', s: `the same 2 boxes · note "${NOTE}"`});
   await d.sleep(700);
-  await show2({t: 'call', s: 'proxy exec  .work columns'}, {t: 'out', s: `window ${cols.w}px · ${cols.cols} column`}, {t: 'err', s: '2 columns start at 1400px'});
+  await show2({t: 'call', s: 'measure the columns'}, {t: 'out', s: `window ${cols.w}px · ${cols.cols} column`}, {t: 'err', s: '2 columns start at 1400px'});
   await d.sleep(1900);
   fs.writeFileSync(css, swap(fs.readFileSync(css, 'utf8'), [['@media (min-width: 1400px)', '@media (min-width: 900px)']]));
   await show2({t: 'call', s: 'Edit styles.css'}, {t: 'err', s: '- min-width: 1400px'}, {t: 'ok', s: '+ min-width: 900px'});

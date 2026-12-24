@@ -1,13 +1,75 @@
-*{box-sizing:border-box}
-body{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f3ec;color:#22281f}
-.top{display:flex;align-items:center;gap:.6rem;padding:.8rem 1.4rem;background:#fff;border-bottom:1px solid #e4dfd3}
-.logo{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;background:#5a7d3a;color:#fff;font-weight:700}
-.crumb{color:#6f7566;font-size:.85rem}
-main{max-width:760px;margin:1.6rem auto;padding:0 1.4rem}
-h1{font-size:1.7rem;margin:.2rem 0 1rem}
-.search{display:grid;gap:.35rem;font-size:.85rem;color:#4d5446}
-.search input{font:inherit;font-size:1.05rem;padding:.7rem .9rem;border:1px solid #cfc8b8;border-radius:9px;background:#fff}
-.count{color:#6f7566;font-size:.9rem;margin:.9rem 0 .5rem}
-.list{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
-.list li{display:flex;justify-content:space-between;gap:1rem;background:#fff;border:1px solid #e4dfd3;border-radius:9px;padding:.7rem .9rem}
-.list li span{color:#6f7566;font-size:.88rem;text-align:right}
+/* Hollow Row Seeds: every packet stands on a stake in the row it was sown in. */
+@font-face { font-family: "Caprasimo"; src: url(caprasimo.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: "Cabin"; src: url(cabin.woff2) format("woff2"); font-weight: 400 700; font-display: block; }
+:root { --soil: #40210f; --furrow: #2c1508; --sky: #d8d0fa; --stake: #b98a4e; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.3 "Cabin", sans-serif; color: var(--soil); background: var(--soil); }
+main { min-height: 100vh; background: linear-gradient(var(--sky) 566px, var(--furrow) 566px, var(--furrow) 578px, var(--soil) 578px); }
+.top { display: grid; grid-template-columns: 1fr 380px; column-gap: 40px; align-items: end; max-width: 1240px; margin: 0 auto; padding: 24px 24px 0; }
+.name { margin: 0; font-size: 21px; font-weight: 700; }
+[hidden] { display: none !important; }
+.head { grid-area: 2 / 1; display: flex; align-items: baseline; gap: 22px; }
+h1 { margin: 0 0 -5px; white-space: nowrap; font: 400 66px/1.09 "Caprasimo", serif; letter-spacing: -.02em; }
+.search { grid-area: 1 / 2 / 3; align-self: end; display: grid; gap: 6px; font-weight: 700; }
+.search input { width: 100%; font: 600 22px/1.2 "Cabin", sans-serif; color: var(--soil); padding: 14px 16px; border: 3px solid var(--soil); border-radius: 0; background: #fff; }
+.search input::placeholder { color: #75594a; opacity: 1; }
+.search input:focus-visible { outline: 4px solid #7a2a8c; outline-offset: 0; }
+.count { margin: 0; white-space: nowrap; font-size: 19px; font-weight: 700; }
+.clear, .none button { font: 700 17px/1.2 "Cabin", sans-serif; color: var(--soil); background: none; border: 0; cursor: pointer; }
+.clear { grid-area: 1 / 2; justify-self: end; align-self: start; padding: 4px 0; text-decoration: underline 2px; text-underline-offset: 4px; }
+.clear:hover { color: #7a2a8c; }
+.list { list-style: none; max-width: 1240px; margin: 26px auto 0; padding: 0 24px 40px; min-height: 440px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+.list li { position: relative; padding-bottom: 72px; }
+/* the stake, then the soil heaped at its foot */
+.list li::before { content: ""; position: absolute; left: calc(50% - 8px); bottom: 14px; width: 16px; height: 90px; background: var(--stake); }
+.list li::after { content: ""; position: absolute; left: calc(50% - 46px); bottom: 6px; width: 92px; height: 26px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: var(--soil); }
+.packet { position: relative; z-index: 1; display: grid; grid-template-rows: 80px 1fr 76px; height: 374px; background: var(--c); color: var(--t); }
+.packet strong { padding: 12px 10px 0 12px; font: 400 21px/1.08 "Caprasimo", serif; }
+.packet svg { display: block; width: 100%; height: 218px; }
+.packet span { padding: 9px 10px 0 12px; background: #fff; color: var(--soil); font-size: 16px; font-weight: 600; line-height: 1.22; }
+/* In the soil, either side of the stake: what it costs, and into the bag. */
+.buy { position: absolute; left: 0; right: 0; bottom: -46px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; color: #fff; }
+.buy b { font: 400 27px/1.3 "Caprasimo", serif; }
+.buy button { height: 42px; border: 0; background: var(--sky); color: var(--soil); font: 700 18px/1.2 "Cabin", sans-serif; cursor: pointer; }
+.buy button:hover { background: #fff; }
+.buy button.in { background: #ffd84a; }
+.buy button:focus-visible { outline: 4px solid #fff; outline-offset: 2px; }
+.grow { display: none; }
+/* One to three results: a bigger packet, and what its back says about growing. */
+.few { grid-template-columns: 1fr 1fr; gap: 40px; }
+.few li { display: grid; grid-template-columns: 276px 1fr; gap: 0 28px; }
+.few li::before { left: 130px; }
+.few li::after { left: 92px; }
+.few .packet { grid-template-rows: 92px 1fr 76px; }
+.few .packet strong { padding: 16px 16px 0 18px; font-size: 27px; }
+.few .packet svg { height: 206px; background: inherit; }
+.few .packet span { padding: 14px 16px 0 18px; font-size: 18px; }
+.few .buy { width: 276px; }
+.few .grow { display: block; margin: 0; padding-top: 8px; }
+.grow div { padding: 13px 0 14px; border-bottom: 3px solid var(--soil); }
+.grow div:first-child { padding-top: 0; }
+.grow dt { font-weight: 700; font-size: 17px; }
+.grow dd { margin: 2px 0 0; font: 400 25px/1.1 "Caprasimo", serif; }
+.few .none { grid-column: 1 / -1; }
+.none .packet { background: radial-gradient(70px 110px at 50% 44%, #dcb988 99%, transparent) , linear-gradient(#c9a06a 272px, #fff 272px); border-top: 26px solid #a87f49; }
+.none h2 { margin: 6px 0 10px; font: 400 40px/1.05 "Caprasimo", serif; }
+.none p { max-width: 420px; margin: 0 0 20px; font-size: 21px; font-weight: 500; }
+.none button { margin: 0 6px 0 0; padding: 11px 18px; border: 3px solid var(--soil); background: #fff; }
+.none button:hover { background: var(--soil); color: #fff; }
+.tomato { --c: #d9341c; --t: #fff; }
+.kale { --c: #a9dfe0; --t: #0f3f3d; }
+.bean { --c: #5fae3c; --t: #1c2f08; }
+.chard { --c: #14402a; --t: #fff; }
+.basil { --c: #ffd84a; --t: #2b3a06; }
+.cosmos { --c: #57208c; --t: #fff; }
+@media (max-width: 1000px) {
+  main { background: linear-gradient(var(--sky) 330px, var(--soil) 330px); }
+  .top { grid-template-columns: 1fr; }
+  .head { grid-area: auto; flex-wrap: wrap; row-gap: 4px; }
+  h1 { font-size: 56px; }
+  .search, .clear { grid-area: auto; justify-self: stretch; }
+  .clear { justify-self: start; }
+  .list { grid-template-columns: repeat(3, 1fr); row-gap: 62px; padding-bottom: 70px; }
+  .list.few { grid-template-columns: 1fr; }
+  main:has(.few) { background: linear-gradient(var(--sky) 640px, var(--soil) 640px); }
+}

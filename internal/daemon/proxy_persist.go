@@ -42,15 +42,24 @@ const defaultRestoreClaimGrace = 2 * time.Minute
 // default for the host's daemon, and one beside a socket of its own otherwise,
 // as the PID tracker's is, so two daemons never restore each other's proxies.
 func StatePathForSocket(socketPath string) string {
-	if socketPath == "" || socketPath == protocol.DefaultSocketPath() {
+	if !protocol.IsIsolatedSocket(socketPath) {
 		return DefaultStatePath()
 	}
+	return isolatedSocketFile(socketPath, "state")
+}
+
+// isolatedSocketFile is where the isolated daemon on socketPath keeps its file
+// of the given kind. Decide "isolated" with protocol.IsIsolatedSocket, never by
+// comparing with protocol.DefaultSocketPath: that one returns AGNT_SOCKET when
+// it is set, so a daemon isolated that way would share the host daemon's files,
+// find the host daemon on its own saved ports and kill it.
+func isolatedSocketFile(socketPath, kind string) string {
 	if strings.HasPrefix(socketPath, `\\.\pipe\`) {
 		// A named pipe is no directory to put a file beside.
 		sum := sha256.Sum256([]byte(socketPath))
-		return filepath.Join(filepath.Dir(DefaultStatePath()), "state-"+hex.EncodeToString(sum[:6])+".json")
+		return filepath.Join(filepath.Dir(DefaultStatePath()), kind+"-"+hex.EncodeToString(sum[:6])+".json")
 	}
-	return socketPath + ".state.json"
+	return socketPath + "." + kind + ".json"
 }
 
 func (d *Daemon) restoreClaimGrace() time.Duration {

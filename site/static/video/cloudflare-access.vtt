@@ -1,101 +1,125 @@
 WEBVTT
 
-00:00:02.366 --> 00:00:05.141
-Your AI coding assistant just finished a staging
+00:00:02.400 --> 00:00:03.976
+Your AI coding assistant just
 
-00:00:05.141 --> 00:00:07.396
-build. Dana, your client at the agency,
+00:00:03.976 --> 00:00:05.334
+finished a staging build.
 
-00:00:07.396 --> 00:00:10.056
-needs to see it today, and nobody else should.
+00:00:05.334 --> 00:00:07.073
+Dana, your client at the agency,
 
-00:00:10.602 --> 00:00:12.987
-agnt wraps your AI coding tools, and gives them
+00:00:07.073 --> 00:00:08.268
+needs to see it today.
 
-00:00:12.987 --> 00:00:15.169
-a live view of your browser and your build.
+00:00:08.568 --> 00:00:09.652
+And nobody else should.
 
-00:00:15.705 --> 00:00:18.231
-agnt shares the build at a web address you own,
+00:00:10.204 --> 00:00:11.771
+agnt wraps your AI coding tools,
 
-00:00:18.231 --> 00:00:19.951
+00:00:11.771 --> 00:00:13.337
+and gives them an augmented view
+
+00:00:13.337 --> 00:00:14.806
+of the browser and your build.
+
+00:00:15.345 --> 00:00:16.569
+agnt shares the build
+
+00:00:16.569 --> 00:00:18.026
+at a web address you own,
+
+00:00:18.026 --> 00:00:19.891
 with Cloudflare Access in front.
 
-00:00:19.951 --> 00:00:22.316
-Access lets in only the people on your list.
+00:00:19.891 --> 00:00:20.998
+Access lets in only
 
-00:00:22.866 --> 00:00:24.523
+00:00:20.998 --> 00:00:22.397
+the people on your list.
+
+00:00:22.935 --> 00:00:24.492
 In the project's agnt config,
 
-00:00:24.523 --> 00:00:26.238
+00:00:24.492 --> 00:00:26.102
 that's one block: the address,
 
-00:00:26.238 --> 00:00:28.524
+00:00:26.102 --> 00:00:28.249
 and the Access app that holds your list.
 
-00:00:28.524 --> 00:00:30.696
+00:00:28.249 --> 00:00:30.289
 A Cloudflare tunnel does the plumbing.
 
-00:00:31.254 --> 00:00:32.757
-Anyone else with the link,
+00:00:30.859 --> 00:00:32.553
+Links get forwarded. It happens.
 
-00:00:32.757 --> 00:00:34.318
-from a forwarded email say,
+00:00:32.553 --> 00:00:33.876
+But anyone else who opens
 
-00:00:34.318 --> 00:00:35.821
-is stopped at the sign-in.
+00:00:33.876 --> 00:00:35.728
+this one is stopped at the sign-in.
 
-00:00:36.362 --> 00:00:37.816
-And someone who goes around
+00:00:36.293 --> 00:00:37.790
+And someone sneakier, who goes
 
-00:00:37.816 --> 00:00:39.432
-Cloudflare with a forged pass,
+00:00:37.790 --> 00:00:39.636
+around Cloudflare with a forged pass,
 
-00:00:39.432 --> 00:00:41.317
-straight to agnt's end of the link,
+00:00:39.636 --> 00:00:41.383
+straight to agnt's end of the link?
 
-00:00:41.317 --> 00:00:42.717
-is refused by agnt itself.
+00:00:41.683 --> 00:00:43.881
+Refused, by agnt itself.
 
-00:00:43.632 --> 00:00:45.332
+00:00:44.733 --> 00:00:46.752
 This is what that stranger sees:
 
-00:00:45.332 --> 00:00:46.713
-Cloudflare's sign-in page.
+00:00:46.752 --> 00:00:49.149
+Cloudflare's sign-in page. That's all.
 
-00:00:47.468 --> 00:00:49.524
-Dana gets straight in. For this recording,
+00:00:49.899 --> 00:00:50.819
+Dana gets straight
 
-00:00:49.524 --> 00:00:50.846
+00:00:50.819 --> 00:00:51.995
+in. For this recording,
+
+00:00:51.995 --> 00:00:53.375
 a service token on the list
 
-00:00:50.846 --> 00:00:52.315
+00:00:53.375 --> 00:00:54.909
 stands in for the sign-in code
 
-00:00:52.315 --> 00:00:53.637
+00:00:54.909 --> 00:00:56.289
 Cloudflare would email her.
 
-00:00:54.199 --> 00:00:56.140
+00:00:56.847 --> 00:00:58.743
 She sees your build over https,
 
-00:00:56.140 --> 00:00:57.768
+00:00:58.743 --> 00:01:00.334
 at the address you shared.
 
-00:00:58.303 --> 00:01:00.911
-Every request through the shared link has to pass
+00:01:00.892 --> 00:01:02.823
+Every request through the shared
 
-00:01:00.911 --> 00:01:03.519
-that check, agnt's live link to your AI included.
+00:01:02.823 --> 00:01:04.512
+link has to pass that check,
 
-00:01:03.519 --> 00:01:05.808
-Nobody outside your list can reach your AI.
+00:01:04.512 --> 00:01:06.745
+agnt's live link to your AI included.
 
-00:01:06.365 --> 00:01:07.078
+00:01:06.745 --> 00:01:08.193
+Nobody outside your list
+
+00:01:08.193 --> 00:01:09.279
+can reach your AI.
+
+00:01:09.822 --> 00:01:10.500
 agnt.
 
-00:01:07.328 --> 00:01:08.853
+00:01:10.750 --> 00:01:12.461
 Share the build with the people you
 
-00:01:09.448 --> 00:01:10.196
+00:01:13.083 --> 00:01:13.831
 choose.
 

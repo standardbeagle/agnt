@@ -49,6 +49,22 @@ export function validateDemoSpec(spec) {
   if (spec.fps !== undefined && (!isNumber(spec.fps) || spec.fps <= 0)) {
     err('fps: must be a positive number');
   }
+  if (spec.capture !== undefined) {
+    const c = spec.capture;
+    if (!isObject(c)) err('capture: must be an object');
+    else {
+      for (const k of Object.keys(c)) if (!['scale', 'slow'].includes(k)) err(`capture.${k}: unknown setting`);
+      if (c.scale !== undefined && !(isNumber(c.scale) && c.scale >= 1 && c.scale <= 3)) err('capture.scale: must be a number from 1 to 3');
+      if (c.slow !== undefined && !(isNumber(c.slow) && c.slow >= 1 && c.slow <= 4)) err('capture.slow: must be a number from 1 to 4');
+    }
+  }
+  if (spec.output !== undefined) {
+    const o = spec.output, even = (n) => Number.isInteger(n) && n > 0 && n % 2 === 0;
+    if (!isObject(o) || !even(o.width) || !even(o.height)) err('output: must be {width, height} in even whole pixels');
+    else if (isObject(spec.viewport) && Math.abs(o.width * spec.viewport.height - o.height * spec.viewport.width) > spec.viewport.width) {
+      err('output: must have the viewport\'s aspect ratio');
+    }
+  }
   if (spec.env !== undefined && !isObject(spec.env)) {
     err('env: must be an object');
   }
@@ -130,6 +146,7 @@ function validateColdOpen(seg, at, err) {
   }
   if (seg.dur !== undefined && (!isNumber(seg.dur) || seg.dur < 0.8 || seg.dur > 5)) err(`${at}.dur: must be 0.8-5 seconds`);
   if (seg.text !== undefined && !isString(seg.text)) err(`${at}.text: must be a string`);
+  if (seg.textAt !== undefined && !['top', 'middle', 'bottom'].includes(seg.textAt)) err(`${at}.textAt: must be top, middle or bottom`);
   if (seg.push !== undefined && (!isNumber(seg.push) || seg.push < 1 || seg.push > 1.4)) err(`${at}.push: must be 1-1.4`);
 }
 
@@ -153,8 +170,8 @@ function validateCard(seg, at, err) {
   if (!isString(seg.sub)) err(`${at}.sub: card requires a string sub`);
   if (seg.kicker !== undefined && !isString(seg.kicker)) err(`${at}.kicker: must be a string`);
   if (seg.dur !== undefined && (!isNumber(seg.dur) || seg.dur <= 0)) err(`${at}.dur: must be a positive number`);
-  for (const k of ['animate', 'dissolve']) if (seg[k] !== undefined && typeof seg[k] !== 'boolean') err(`${at}.${k}: must be a boolean`);
-  for (const k of ['chip', 'footer']) if (seg[k] !== undefined && !isString(seg[k])) err(`${at}.${k}: must be a string`);
+  for (const k of ['animate', 'dissolve', 'drift', 'large']) if (seg[k] !== undefined && typeof seg[k] !== 'boolean') err(`${at}.${k}: must be a boolean`);
+  for (const k of ['chip']) if (seg[k] !== undefined && !isString(seg[k])) err(`${at}.${k}: must be a string`);
 }
 
 function validateCli(seg, at, err) {

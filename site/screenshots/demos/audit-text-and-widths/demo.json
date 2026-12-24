@@ -73,12 +73,12 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this booking page for a ferry line. On your laptop, in English, it looks finished."
+        "text": "Your coding assistant built this booking page for a ferry line. On your laptop, in English, it looks finished. <#0.2#> That's two big ifs."
       },
       {
         "id": "n2",
         "beat": "agnt",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. So Claude asks agnt what could break."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. So Claude asks agnt what could break."
       },
       {
         "id": "n3",
@@ -88,12 +88,12 @@
       {
         "id": "n4",
         "beat": "phone",
-        "text": "The responsive audit proves it. It loads the page at phone, tablet and desktop width, and on the phone, the prices are off the screen."
+        "text": "The responsive audit proves it. It loads the page at phone, tablet and desktop width. And on the phone, the prices are off the screen. The prices!"
       },
       {
         "id": "n5",
         "beat": "german",
-        "text": "Now the same page in German. The words are longer, and two of them are cut off."
+        "text": "Now the same page in German. The words are longer, and two of them are <#0.2#> cut off."
       },
       {
         "id": "n5b",
@@ -108,7 +108,10 @@
       {
         "id": "n7",
         "beat": "after",
-        "text": "Then agnt checks both languages at all three widths. Nothing is cut off, and nothing runs off the screen."
+        "text": "Then agnt checks both languages at all three widths. Nothing is cut off, and nothing runs off the screen.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

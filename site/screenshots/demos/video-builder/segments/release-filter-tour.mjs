@@ -10,7 +10,7 @@ export async function setup(d) {
 
 export default async function run(d) {
   const cf = d.cf();
-  const moving = d.push('#list', {scale: 1.08, ms: 2600});
+  const moving = d.push('main', {scale: 1.03, ms: 2600});
   const v0 = d.say('r0', {wait: false});
   await moving;
   await v0;
@@ -19,7 +19,7 @@ export default async function run(d) {
   if (!shown) throw new Error('the Design filter left nothing on the page');
   d.beat('filtered');
   const v1 = d.say('r1', {wait: false});
-  await d.label('#count', `${shown} design changes`, {tone: 'good'});
-  await d.focus('#list', {scale: 1.2, ms: 2400});
+  await d.label('#count', `${shown} design changes`, {tone: 'good', side: 'right'});
+  await d.push('main', {scale: 1.05, ms: 2400});
   await v1;
 }

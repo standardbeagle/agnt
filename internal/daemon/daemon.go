@@ -605,10 +605,10 @@ type Daemon struct {
 func PIDTrackerPath(socketPath string) string { return pidTrackerPathFor(socketPath) }
 
 func pidTrackerPathFor(socketPath string) string {
-	if socketPath == "" || socketPath == protocol.DefaultSocketPath() {
+	if !protocol.IsIsolatedSocket(socketPath) {
 		return "" // library default: XDG state dir, AppName-derived
 	}
-	return socketPath + ".pids.json"
+	return isolatedSocketFile(socketPath, "pids")
 }
 
 // isShuttingDown reports whether Stop has begun. Used by ApplyAlertsConfig to
@@ -974,6 +974,7 @@ func (d *Daemon) bootstrap() error {
 	// Register session cleanup callback with Hub
 	// Uses deferred cleanup so daemonclient.ResilientClient reconnects don't kill processes.
 	d.hub.SetSessionCleanup(d.onSessionConnectionClosed)
+	d.hub.SetOnSocketRestored(d.onSocketRestored)
 	d.daemonStartupLog("info", "daemon_session_cleanup_registered", "daemon session cleanup callback registered")
 
 	// Start the Hub (handles socket creation, accept loop, client management)

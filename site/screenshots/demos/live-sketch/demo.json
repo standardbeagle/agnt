@@ -43,7 +43,6 @@
       "kicker": "agnt · sketch mode",
       "title": "Don't describe it. Draw it.",
       "sub": "Your coding assistant gets the drawing, the note, and the elements under it.",
-      "footer": "Real proxy, real source edit, measured by agnt.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
         "url": "github.com/standardbeagle/agnt"
@@ -62,11 +61,11 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your AI coding assistant is building this finance app, and the Goals panel is still empty. So you draw what belongs there."
+        "text": "Your AI coding assistant is building this finance app, and the Goals panel is still empty. You could write a paragraph about it. <#0.2#> Or just draw it."
       },
       {
         "id": "n2",
-        "text": "agnt wraps your AI coding tools, and gives them a live view of your browser. Its sketch mode snaps each loop to a circle. Then a note, in your own words."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser. Its sketch mode snaps each loop to a circle. Then a note, in your own words."
       },
       {
         "id": "n3",
@@ -88,7 +87,10 @@
       },
       {
         "id": "n7",
-        "text": "Seventy-seven, seventy-five, thirty-five percent. From three circles."
+        "text": "Seventy-seven, seventy-five, thirty-five percent. <#0.15#> From three circles.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

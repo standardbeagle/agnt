@@ -31,7 +31,7 @@ export const BEATS = [
       // The edge-fade overlay sits on top of every site pin and eats the clicks.
       ['styles.css', `.map-vignette { position: absolute; inset: 0; background:`, `.map-vignette { position: absolute; inset: 0; pointer-events: none; background:`],
       // z-index on a static element is discarded.
-      ['styles.css', `.trend { z-index: 2; color: #999; font-size: 12px; }`, `.trend { color: #999; font-size: 12px; }`],
+      ['styles.css', `.trend { z-index: 2; color: #6d8799; font-size: 14px; }`, `.trend { color: #6d8799; font-size: 14px; }`],
     ],
   },
   {
@@ -84,15 +84,15 @@ async function poll() {
 }`],
       ['app.js', `setInterval(poll, 1000);
 `, ``],
-      ['styles.css', `.events time { color: #999; font-size: 11px; float: right; }`, `.events time { color: #999; font-size: 11px; float: right; }
+      ['styles.css', `.events time { color: #6d8799; font-size: 13px; float: right; }`, `.events time { color: #6d8799; font-size: 13px; float: right; }
 
 /* telemetry link states */
-.live.stale { color: #ffd27a; }
-.live.recovered { color: #fff; background: #3cb371; border-radius: 10px; padding: 2px 8px; }
+.live.stale { color: #ffb547; }
+.live.recovered { color: #06101a; background: #6fe3a4; border-radius: 10px; padding: 2px 8px; }
 body[data-link="stale"] .chart, body[data-link="stale"] #topo { opacity: .3; }
-body[data-link="stale"] .charts .card-head::after { content: " — telemetry interrupted, retrying"; color: #e04848; font-weight: normal; }
+body[data-link="stale"] .charts .card-head::after { content: " — telemetry interrupted, retrying"; color: #ff9aa0; font-weight: 500; }
 body[data-link="recovered"] .card, body[data-link="recovered"] .tile { animation: recovered 1.6s ease-out; }
-@keyframes recovered { from { box-shadow: 0 0 0 3px #3cb371; } to { box-shadow: 0 0 0 0 transparent; } }`],
+@keyframes recovered { from { box-shadow: 0 0 0 3px #6fe3a4; } to { box-shadow: 0 0 0 0 transparent; } }`],
     ],
   },
   {
@@ -101,6 +101,7 @@ body[data-link="recovered"] .card, body[data-link="recovered"] .tile { animation
     edits: [
       ['styles.css', `/* telemetry link states */`, `/* narrow screens */
 @media (max-width: 1100px) {
+  .brand-sub, .avatar { display: none; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { display: none; }
 }
@@ -111,7 +112,9 @@ body[data-link="recovered"] .card, body[data-link="recovered"] .tile { animation
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .charts { grid-template-columns: minmax(0, 1fr); }
   .chart { width: 100%; }
-  .map { height: 240px; }
+  .map { height: 200px; }
+  .pin { font-size: 12px; padding: 2px 4px; }
+  #topo text { display: none; }
   .drawer { width: 100%; }
 }
 

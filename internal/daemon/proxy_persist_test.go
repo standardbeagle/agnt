@@ -217,6 +217,24 @@ func TestProxyStopTellsTheProjectsOtherSessions(t *testing.T) {
 
 func TestStatePathForSocket(t *testing.T) {
 	require.Equal(t, DefaultStatePath(), StatePathForSocket(""))
-	require.Equal(t, DefaultStatePath(), StatePathForSocket(protocol.DefaultSocketPath()))
+	require.Equal(t, DefaultStatePath(), StatePathForSocket(protocol.PlatformSocketPath()))
 	require.Equal(t, "/tmp/w/d.sock.state.json", StatePathForSocket("/tmp/w/d.sock"))
+}
+
+// AGNT_SOCKET makes its socket protocol.DefaultSocketPath. That daemon is still
+// isolated: with the host daemon's files it read the host daemon's proxy ports
+// on start and killed the host daemon holding them.
+func TestAgntSocketDaemonKeepsItsOwnFiles(t *testing.T) {
+	const sock = "/tmp/w/d.sock"
+	t.Setenv("AGNT_SOCKET", sock)
+	require.Equal(t, sock, protocol.DefaultSocketPath(), "premise")
+	require.Equal(t, "/tmp/w/d.sock.state.json", StatePathForSocket(sock))
+	require.Equal(t, "/tmp/w/d.sock.pids.json", PIDTrackerPath(sock))
+	require.Equal(t, DefaultStatePath(), StatePathForSocket(protocol.PlatformSocketPath()))
+	require.Empty(t, PIDTrackerPath(protocol.PlatformSocketPath()))
+
+	const pipe = `\\.\pipe\agnt-w`
+	require.Equal(t, filepath.Dir(DefaultStatePath()), filepath.Dir(StatePathForSocket(pipe)))
+	require.Equal(t, filepath.Dir(DefaultStatePath()), filepath.Dir(PIDTrackerPath(pipe)))
+	require.NotEqual(t, StatePathForSocket(pipe), PIDTrackerPath(pipe))
 }

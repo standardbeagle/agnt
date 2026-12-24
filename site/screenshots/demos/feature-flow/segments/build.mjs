@@ -92,9 +92,10 @@ const box = async (d, r, ms = 450) => { await inPageDrag(d, line({x: r.x, y: r.y
 // is that box's label.
 const write = async (d, x, y, text) => {
   const z = d.uiZoom;
-  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90, sfx: false});
+  await d.click({x: x * z, y: y * z, width: 1, height: 1}, {ms: 260, after: 90});
   await d.page.keyboard.type(text, {delay: 18});
   await d.page.keyboard.press('Enter');
+  d.sfx('tick');
   await d.sleep(110);
 };
 const tool = (d, id) => d.click('#__devtool-tool-' + id, {ms: 300, after: 60});
@@ -197,10 +198,11 @@ export default async function run(d) {
   await write(d, sum.x + 24, sum.y + 34, SUM);
   await write(d, buy.x + 40, buy.y + 18, BUY);
   await vo4;
+  // Attaching takes a few seconds: the next line runs over it.
+  const vo5 = sayOver(d, 'n5');
   await attach(d);
 
   // 4. Make room on the launch page, above the features.
-  const vo5 = sayOver(d, 'n5');
   const fTop = await cf.evaluate(() => Math.round(document.querySelector('#features').getBoundingClientRect().top + scrollY));
   await scrollPage(d, fTop - 130);
   await openSketch(d);
@@ -284,8 +286,8 @@ export default async function run(d) {
   const log = [];
   const show = async (...lines) => { log.push(...lines); await d.hud(log, {pos: 'lane', maxLines: 16}); };
   const cut = (s, n = 74) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-  await d.lane(720, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: '3 sketches'});
+  await d.lane(720, {ms: 500, fit: 'scale'});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: '3 sketches'});
   await d.sleep(400);
   await show({t: 'out', s: cut(sNew)}, {t: 'out', s: cut(sRoom.replace(/^\d+ shapes?: 1\) /, ''))},
     {t: 'out', s: cut(sMenu.replace(/^\d+ shapes?: 1\) /, ''))});
@@ -315,7 +317,7 @@ export default async function run(d) {
     `.reviews { padding: 72px 56px 24px; border-top: 1px solid var(--line); }\n.reviews h2 { margin-bottom: 32px; }\n` +
     `.review-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }\n` +
     `.review { margin: 0; padding: 28px; background: var(--ink-1); border: 1px solid var(--line); border-radius: var(--r); }\n` +
-    `.review blockquote { margin: 0 0 16px; font: 500 var(--t-20)/1.4 var(--serif); color: var(--bone); }\n` +
+    `.review blockquote { margin: 0 0 16px; font: 500 var(--t-20)/1.4 var(--display); color: var(--bone); }\n` +
     `.review figcaption { color: var(--brass); font-size: var(--t-14); letter-spacing: .04em; }\n` +
     `.mega-compare { padding: 10px 20px; font-size: var(--t-14); }\n` +
     `@media (max-width: 1000px) { .review-cards { grid-template-columns: minmax(0, 1fr); } .reviews { padding: 56px 24px 16px; } }\n`);
@@ -398,7 +400,7 @@ export default async function run(d) {
     text: 'Built from the sketches: reviews above the features, Compare lamps in the Shop menu, and a checkout behind Pre-order. Here it is, running on the dev server:',
     link: state.share.url, linkText: 'Open the demo · LUM-42'});
   await tracker(d.env, '/api/ticket/status', {status: 'In review'});
-  await d.lane(720, {reflow: false});
+  await d.lane(720, {ms: 500, fit: 'scale'});
   const pub = [];
   const show2 = async (...l) => { pub.push(...l); await d.hud(pub, {pos: 'lane', maxLines: 12}); };
   await show2({t: 'call', s: `tunnel status ${tun.id}`}, {t: 'out', s: `cloudflare · dev server :${tun.local} → ${tun.url.replace('https://', '')}`});

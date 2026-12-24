@@ -107,7 +107,7 @@ async function film(d) {
   const vo0 = d.say('n0', {wait: false});
   await d.push(SUM, {scale: 1.12, ms: 4000});
   // Name the product on screen as the voice does, for viewers with no context.
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3600, sfx: false});
   await d.push(SUM, {scale: 1.18, ms: 2600});
   await vo0;
 
@@ -150,7 +150,7 @@ async function film(d) {
   const sc = (entry && entry.design_state && entry.design_state.scheme) || {};
   const vars = Object.keys(sc.css_vars || {}).filter((v) => !/^--t-/.test(v));
   await show({t: 'user', s: 'redesign the order summary'},
-    call('proxylog  design_state'),
+    call('read what you picked'),
     {t: 'out', s: `palette  ${(sc.palette || []).length} colors · ${vars.slice(0, 2).join(' ')}`},
     call('design.addAlternative(<purple gradient>)'),
     {t: 'err', s: `off-scheme: ${rej.clashes.map((c) => c.replace(/^(colour|font) /, '')).join(' ')}`});
@@ -220,11 +220,11 @@ async function film(d) {
   fs.writeFileSync(file, src.replace(m[0], () => m[1] + html));
   await d.lane(LANE, {fit: 'scale', ms: 500});
   await d.frame([SUM, DOCK], {pad: 40, max: 1.8, ms: 500, wait: false});
-  await show(call('proxylog  design_chat · intent ship'), {t: 'out', s: short(ev.message || 'ship', 44)},
+  await show(call('read your choice'), {t: 'out', s: short(ev.message || 'ship', 44)},
     call('Edit lumen/index.html'),
     {t: 'err', s: '- <div class="summary-name">Fold One</div>'},
     {t: 'ok', s: '+ <div class="summary-top">…Fold One…$289'},
-    call('proxy exec  location.reload()'));
+    call('reload the page'));
   await vo8;
   await reload(d, appReady);
   await settle(d, 700);

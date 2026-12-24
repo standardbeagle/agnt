@@ -35,7 +35,9 @@ const measure = `function(src, sel, widths){
     if(src.html) f.srcdoc=src.html; else f.src=src.url;
     document.body.appendChild(f);});}));
 }`;
-const BIKE = `<svg viewBox="0 0 320 200" role="img" aria-label="A city bike"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#16213a" stroke-width="7"><circle cx="82" cy="134" r="46"/><circle cx="240" cy="134" r="46"/></g><g stroke="#f0603f" stroke-width="9"><path d="M82 134 L122 74 L210 74 L156 134 Z M122 74 L156 134 M210 74 L240 134"/></g><g stroke="#16213a" stroke-width="7"><path d="M122 74 L114 52 M98 52 H130 M210 74 L202 44 H226"/><circle cx="156" cy="134" r="9"/></g></g></svg>`;
+const BIKE = '<img src="tern.svg" alt="A white tern riding a city bike" width="640" height="420">';
+const rack = (free, docks) => `<span class="fill" aria-hidden="true"><i style="width:${Math.round(free / docks * 100)}%"></i></span>`;   // how much of the stand is free
+const PIN = '<svg class="pin" viewBox="0 0 40 52" aria-hidden="true"><path d="M20 51C8 34 2 28 2 19a18 18 0 0 1 36 0c0 9-6 15-18 32Z"/><circle cx="20" cy="19" r="10"/><path class="spokes" d="M20 9v20M10 19h20M13 12l14 14M27 12 13 26"/></svg>';
 
 export async function setup(d) {
   seed();
@@ -47,13 +49,13 @@ export async function setup(d) {
 
 export default async function run(d) {
   // 1. No page to draw on: Tools → Design board.
-  await d.sleep(600);
+  await d.sleep(1600); // the opening line runs on over this shot
   const vo2 = sayOver(d, 'n2');
   await d.push('.empty', {scale: 1.35, ms: 4200, pad: 80});
   await vo2;
   const vo3 = sayOver(d, 'n3');
   await d.unfocus({ms: 500, wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   await d.sleep(3600);
   await openBoard(d);
   await vo3;
@@ -100,7 +102,7 @@ export default async function run(d) {
   // 5. Send to AI: saved in the project, the request in agnt's panel.
   const vo7 = sayOver(d, 'n7');
   await bclick(d, B(d, '.bar button', {hasText: 'Send to AI'}));
-  await boardToast(d, /build request is in the agnt panel/);
+  await boardToast(d, /Review the request in the agnt panel/);
   await d.sleep(1200);
   await vo7;
   await send(d);
@@ -122,7 +124,7 @@ export default async function run(d) {
   if (want.map((w) => w.hero + '/' + w.features).join(' ') !== '1/1 2/3 2/3') throw new Error('the voice describes other columns than the board has: ' + JSON.stringify(want));
   const show = laneLog(d);
   await d.lane(700, {reflow: false});
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 92)});
+  await show({t: 'call', s: 'read your message'}, {t: 'user', s: cut(pm.message.split('\n')[0], 92)});
   await d.sleep(600);
   await show({t: 'call', s: `Read .agnt/designs/${SLUG}.json`}, {t: 'ok', s: blocks.join(' · ')});
   await d.sleep(600);
@@ -140,7 +142,7 @@ export default async function run(d) {
     <div><h1>${esc(heading)}</h1><p>${esc(shop.about)}</p><p class="cta"><a class="btn" href="#">Book a bike</a><a class="btn plain" href="#">See prices</a></p></div>
     <div class="shot">${BIKE}</div>
   </section>
-  <div class="map" data-block="map">${shop.stands.map((s) => `<span style="left:${s.x}%;top:${s.y}%">${esc(s.name)} · ${s.free} free</span>`).join('')}</div>
+  <div class="map" data-block="map"><span class="you" style="left:${shop.visitor.x}%;top:${shop.visitor.y}%">You</span>${shop.stands.map((s) => `<span class="stand${s.name === shop.visitor.nearest ? ' nearest' : ''}" style="left:${s.x}%;top:${s.y}%">${PIN}<span class="tag"><b>${esc(s.name)}</b>${s.name === shop.visitor.nearest ? '<em>Nearest</em>' : ''}<span>${s.free} of ${s.docks} free</span>${rack(s.free, s.docks)}</span></span>`).join('')}</div>
   <h2 data-block="heading">${esc(shop.whyTitle)}</h2>
   <section class="cards" data-block="features">${shop.why.map((w) => `<article><h3>${esc(w.title)}</h3><p>${esc(w.text)}</p></article>`).join('')}</section>
   <footer data-block="footer"><span>© 2026 ${esc(shop.name)}</span>${shop.legal.map((l) => `<a href="#">${esc(l)}</a>`).join('')}</footer>
@@ -149,32 +151,52 @@ export default async function run(d) {
   fs.writeFileSync(index, swap(fs.readFileSync(index, 'utf8'), [['  <p class="empty">Tern Cycles website: nothing here yet.</p>', page]]));
   fs.appendFileSync(path.join(APP, 'styles.css'), `/* The landing page, from the board .agnt/designs/${SLUG}.json */
 body { container: page / inline-size; }
-main { display: flex; flex-direction: column; gap: 20px; padding: 16px 24px 24px; }
-a { color: var(--soft); text-decoration: none; }
+main { display: flex; flex-direction: column; gap: 22px; padding: 16px 24px 0; }
+a { color: inherit; text-decoration: none; }
+a:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
+a:focus-visible { outline: 3px solid var(--cap); outline-offset: 3px; }
 h1, h2, h3, p { margin: 0; }
-.nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
-.nav strong { font-size: 20px; color: var(--blue); }
+h1, h2, h3, .nav strong { font-weight: 900; letter-spacing: -.045em; }
+.nav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; font-weight: 600; }
+.nav strong { font-size: 27px; line-height: 1.1; }
 .nav .btn { margin-left: auto; }
-.btn { display: inline-block; padding: 9px 18px; border: 2px solid var(--blue); border-radius: 8px; background: var(--blue); color: #fff; font-weight: 600; }
-.btn.plain { background: none; color: var(--blue); }
+.btn { display: inline-block; padding: 12px 20px 9px; border: 3px solid var(--cap); background: var(--cap); color: #fff; font-weight: 700; line-height: 1.3; }
+.btn:hover { background: #fff; color: var(--cap); text-decoration: none; }
+.btn.plain { background: none; color: var(--cap); }
+.btn.plain:hover { background: #fff; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: center; }
-.hero h1 { font-size: 38px; line-height: 1.15; }
-.hero p { margin-top: 14px; color: var(--soft); font-size: 18px; }
+.hero h1 { font-size: 54px; line-height: .95; }
+.hero p { max-width: 30em; margin-top: 18px; font-size: 18px; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; }
-.hero .cta { font-size: 16px; }
-.shot { display: grid; place-items: center; min-height: 280px; border-radius: 12px; background: #dfe6ff; }
-.shot svg { width: 78%; max-width: 380px; }
-.map { position: relative; height: 170px; border-radius: 12px; background: linear-gradient(178deg, #dcebd9 0 56%, #bcd9f2 57%); }
-.map span { position: absolute; transform: translate(-50%, -50%); padding: 4px 10px; border-radius: 99px; background: var(--coral); color: #2b0c04; font-size: 14px; font-weight: 600; white-space: nowrap; }
-h2 { text-align: center; font-size: 26px; }
+.hero .cta { font-size: 17px; }
+.shot img { display: block; width: 100%; height: auto; }
+.map { container-type: inline-size; position: relative; height: 230px; margin: 0 -24px; border-block: 5px solid var(--cap); background: url(map.svg) center / cover; }
+.stand { position: absolute; }
+.pin { position: absolute; left: -20px; bottom: 0; width: 40px; height: 52px; fill: var(--cap); stroke: #fff; stroke-width: 2; }
+.pin circle { fill: #fff; }
+.pin .spokes { fill: none; stroke: var(--cap); }
+.tag { position: absolute; left: 26px; bottom: 4px; width: max-content; padding: 8px 11px 9px; background: var(--card); border: 2px solid var(--cap); font-size: 16px; font-weight: 600; line-height: 1.2; }
+.tag b { font-size: 21px; font-weight: 800; letter-spacing: -.03em; }
+.tag em { margin-left: 8px; padding: 3px 7px 1px; background: #c4240f; color: #fff; font-size: 14px; font-style: normal; font-weight: 700; }
+.tag > span { display: block; }
+.fill { height: 9px; margin-top: 5px; border: 2px solid var(--cap); }
+.fill i { display: block; height: 100%; background: var(--cap); }
+.nearest .pin { left: -26px; width: 52px; height: 68px; fill: #c4240f; }
+.nearest .tag { left: 32px; border-color: #c4240f; }
+.nearest .fill i { background: #c4240f; }
+.you { position: absolute; transform: translate(-50%, -100%); padding: 5px 9px 3px; background: #14577c; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.2; }
+.you::after { content: ""; position: absolute; left: 50%; top: calc(100% + 5px); width: 16px; height: 16px; margin-left: -8px; border: 3px solid #fff; border-radius: 50%; background: #14577c; box-shadow: 0 0 0 2px #14577c; }
+@container (max-width: 860px) { .tag, .nearest .tag { left: 0; bottom: auto; top: 5px; transform: translateX(-50%); padding: 5px 8px 6px; font-size: 14px; } .tag b { font-size: 17px; } .tag em { margin-left: 5px; padding: 2px 5px 0; font-size: 12px; } }
+@container (max-width: 480px) { .you { margin: -8px 0 0 -16px; } }
+h2 { margin-top: 8px; text-align: center; font-size: 38px; line-height: 1.1; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-.cards article { padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-.cards h3 { font-size: 18px; }
-.cards p { margin-top: 4px; color: var(--soft); }
-footer { padding-top: 16px; border-top: 1px solid var(--line); color: var(--soft); }
+.cards article { padding: 18px 20px 20px; border-top: 9px solid var(--cap); background: var(--card); }
+.cards h3 { font-size: 24px; line-height: 1.1; letter-spacing: -.03em; }
+.cards p { margin-top: 8px; }
+footer { margin: 4px -24px 0; padding: 20px 24px 17px; background: var(--cap); color: #fff; }
 footer span { flex: 1; }
 @container page (min-width: 768px) { .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container page (min-width: 1024px) { .hero h1 { font-size: 52px; } }
+@container page (min-width: 1024px) { .hero h1 { font-size: 72px; } .shot img { width: auto; height: 300px; margin: 0 auto; } }
 `);
   await show({t: 'call', s: 'Edit index.html  styles.css'}, {t: 'ok', s: `+ <h1>${heading}`}, {t: 'ok', s: '+ menu, picture, map, 3 cards, footer'}, {t: 'ok', s: '+ @container (min-width: 768px)'});
   await d.sleep(1100);
@@ -204,7 +226,7 @@ footer span { flex: 1; }
   await d.cf().evaluate(() => scrollTo({top: 0, behavior: 'smooth'}));
   await d.lane(1060, {ms: 1300, fit: 'reflow'});
   const s = (n) => `${n} column${n > 1 ? 's' : ''}`;
-  await check({t: 'call', s: 'proxy exec  measure the page'});
+  await check({t: 'call', s: 'measure the page'});
   for (const g of got) { await check({t: 'ok', s: `${g.width}px  top ${s(g.hero)} · cards ${s(g.features)} = board`}); await d.sleep(600); }
   const pane = await d.cf().evaluate(() => ({w: innerWidth, hero: new Set([...document.querySelector('.hero').children].map((e) => Math.round(e.getBoundingClientRect().left))).size}));
   if (pane.hero !== 1) throw new Error('narrowing the window did not stack the page: ' + JSON.stringify(pane));

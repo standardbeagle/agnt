@@ -54,7 +54,7 @@
       "dur": 3,
       "kicker": "agnt · performance audit",
       "title": "Fast for everyone, not just you.",
-      "chip": "F → A",
+      "chip": "Performance · F → A",
       "sub": "agnt measures how your live page loads, and names what holds it up.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -74,27 +74,27 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this page for a bike shop. It looks great. But load it on a slow connection: a blank screen, and then one photo crawls in."
+        "text": "Your coding assistant built this page for a bike shop. It looks great. <#0.2#> On your connection. On a slow one: a blank screen, and then one photo crawls in."
       },
       {
         "id": "n2",
         "beat": "audit",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude runs agnt's performance audit."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude runs agnt's performance audit."
       },
       {
         "id": "n3",
         "beat": "lcp",
-        "text": "The main picture takes over four seconds to show up. Google counts that as poor."
+        "text": "The main picture takes over four seconds to show up. Google counts that as poor. So would anyone waiting."
       },
       {
         "id": "n4",
         "beat": "scripts",
-        "text": "agnt says why. Three scripts have to load before the page can draw anything, and two of them come from other companies."
+        "text": "agnt says why. Three scripts have to load before the page can draw anything. And two of them come from other companies."
       },
       {
         "id": "n5",
         "beat": "photos",
-        "text": "And the photos are enormous. The big one is almost six megabytes, four times wider than its space."
+        "text": "And the photos are enormous. The big one is almost six megabytes, <#0.2#> four times wider than its space."
       },
       {
         "id": "n6",
@@ -104,12 +104,18 @@
       {
         "id": "n7",
         "beat": "after",
-        "text": "Same slow connection, same audit. The picture is there in under a second, and the grade goes from F to A."
+        "text": "Same slow connection, same audit. The picture is there in under a second, and the grade goes from F to A.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8",
         "beat": "widget",
-        "text": "The chat button is still slow to arrive. It just doesn't hold up the page any more."
+        "text": "The chat button is still slow to arrive. That's fine. It just doesn't hold up the page any more.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n9a",

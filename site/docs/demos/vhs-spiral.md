@@ -5,6 +5,7 @@ description: 'Join lobby ignores every click. An AI assistant with no browser gu
 ---
 
 import DemoVideo from '@site/src/components/DemoVideo';
+import MadeWithAgnt from '@site/src/components/MadeWithAgnt';
 
 # Three blind guesses vs one measured fix
 
@@ -18,7 +19,7 @@ the page.
   captions="/video/vhs-spiral.vtt"
   label="Narrated demo: Join lobby ignores clicks. An AI assistant without a browser tries z-index 999, a rewritten click handler and pointer-events !important, each declared fixed, none working. Through agnt the same assistant finds an invisible .glare sheen on top of the button, adds pointer-events: none, re-checks and the click lands." />
 
-*Narrated, with captions — 0:53.*
+*Narrated, with captions, 0:57.*
 
 **At a glance**
 
@@ -39,7 +40,7 @@ tool: `z-index: 999`, then a rewritten click handler, then
 applied and the page reloaded, and each time the click still does nothing.
 
 **The same assistant, through agnt.** agnt wraps your AI coding tools and
-gives them a live view of your browser. The original files are restored and
+gives them an augmented view of the browser. The original files are restored and
 the bug is reported in agnt's panel. The assistant runs agnt's layout
 diagnostics,
 [`diagnoseLayoutIssues()`](../api/frontend/layout-diagnostics.md) on the live
@@ -50,9 +51,8 @@ the whole hero card. No screenshot would show it. agnt's agent spotlight rings i
 and the same check: nothing in the way. The panel shows **Verified**, and the
 click lands.
 
-## How it's made
+<MadeWithAgnt demo="vhs-spiral">
 
-Recorded by the scripted demo engine against the real stack and a working copy
-of the [Orbit Arcade showcase](https://github.com/standardbeagle/agnt/tree/main/site/screenshots/showcase/orbit-arcade).
-The blind rounds are replayed transcripts (`attempts/*.json`) whose edits are
-applied for real. `make demo NAME=vhs-spiral` re-records it.
+The layout diagnostics, panel message and click checks ran live through agnt on a small game lobby made for the film. The three blind attempts are replayed transcripts whose edits were applied for real to the page, and the agnt fix is scripted.
+
+</MadeWithAgnt>

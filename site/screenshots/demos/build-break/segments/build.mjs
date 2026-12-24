@@ -151,7 +151,7 @@ export default async function run(d) {
     console.log('  card:', JSON.stringify(card0));
     d.beat('card');
     const vo2 = d.say('n2', {wait: false});
-    await d.badge('agnt', 'wraps your AI coding tools · live browser + build output', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+    await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
     await d.sleep(3000);
     await d.term('agnt monitor --types process', {height: TERM_H});
     await d.termLine('$ agnt monitor --types process', {tone: 'prompt'});

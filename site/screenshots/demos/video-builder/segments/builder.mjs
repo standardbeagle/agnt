@@ -15,6 +15,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnGroup} from '../../../engine/lib/procs.mjs';
 import {INNER} from '../upstream.mjs';
+import {fitWords} from '../../../engine/lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS = path.resolve(here, '../../..');
@@ -68,7 +69,7 @@ export default async function run(d) {
 
   // 0s: context first, on motion. The feature itself, used once.
   const vo0 = d.say('n0', {wait: false});
-  const moving = d.push('#list', {scale: 1.06, ms: 2800});
+  const moving = d.push('main', {scale: 1.03, ms: 2800});
   await d.sleep(1300);
   await d.click('[data-team="platform"]');
   await moving;
@@ -77,8 +78,9 @@ export default async function run(d) {
   // The spec, written for real. The line starts as the lane opens: no gap.
   d.beat('spec');
   const vo1 = d.say('n1', {wait: false});
+  await d.unfocus({ms: 600, wait: false}); // the page whole beside the lane
   await d.lane(LANE, {ms: 600});
-  await d.badge('agnt', 'gives your AI a live browser · and a scripted demo engine', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
+  await d.badge('agnt', 'gives your AI an augmented view of the browser · and a scripted demo engine', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   fs.mkdirSync(INNER, {recursive: true});
   fs.writeFileSync(path.join(INNER, 'demo.json'), JSON.stringify(DRAFT, null, 2) + '\n');
   fs.copyFileSync(path.join(here, 'release-filter-tour.mjs'), path.join(INNER, 'tour.mjs'));
@@ -106,7 +108,7 @@ export default async function run(d) {
     for (const l of run.lines) {
       if (shown.has(l) || !re.test(l)) continue;
       shown.add(l);
-      await d.termLine(plain(l).slice(0, 90), {tone: /FAIL|failed/.test(l) ? 'bad' : /clean|assembled/.test(l) ? 'good' : 'mut', keep: 6,
+      await d.termLine(fitWords(plain(l), 90), {tone: /FAIL|failed/.test(l) ? 'bad' : /clean|assembled/.test(l) ? 'good' : 'mut', keep: 6,
         id: /FAIL/.test(l) ? 'vb-fail' : /lint: clean/.test(l) ? 'vb-clean' : undefined});
     }
   };

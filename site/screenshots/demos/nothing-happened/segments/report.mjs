@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startMCP} from './mcp.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const demoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIVE = path.join(demoDir, 'out', 'live', 'app');
@@ -110,6 +111,9 @@ export default async function run(d) {
     await tool('proxy', {action: 'exec', id: PID, code: 'setTimeout(function(){location.reload()},30); "reloading"'});
     await d.sleep(500);
     await ready(d);
+    // The drawer slides in on load; mid-slide it hangs over the edge, and a
+    // layout check would rightly say so.
+    await d.cf().evaluate(() => Promise.all(document.getElementById('drawer').getAnimations().map((a) => a.finished)).then(() => true));
   };
   const assignText = () => d.cf().evaluate(() => document.getElementById('assign-driver').textContent.trim());
   const rowState = () => d.cf().evaluate(() => {
@@ -118,6 +122,8 @@ export default async function run(d) {
   });
 
   // --- 0s: context, on motion -------------------------------------------------------
+  // Zoomed in, the button would slide over the table's last row.
+  const showButton = await hideButton(d);
   const vo1 = d.say('n1', {wait: false});
   const push = d.push('#drawer', {scale: 1.25, ms: 3600});
   await d.moveTo(1500, 700, {ms: 1400});
@@ -140,6 +146,7 @@ export default async function run(d) {
   await d.unfocus({ms: 500});
 
   // Two words in agnt's panel.
+  await showButton();
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));
   await d.sleep(350);
   await panelZoom(d, 1.6);
@@ -157,7 +164,7 @@ export default async function run(d) {
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(false));
   await d.hideCursor();
   await d.lane(LANE, {fit: 'scale'});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   let msg = null;
   for (let i = 0; i < 40 && !msg; i++) {
     msg = (await proxylog({types: ['panel_message'], limit: 5})).map((e) => e.data.message || '').find((m) => m.includes(REPORT));
@@ -165,13 +172,13 @@ export default async function run(d) {
   }
   if (!msg) throw new Error('her message never reached the proxy log');
   console.log('  panel_message:', JSON.stringify(msg));
-  await show({t: 'call', s: 'proxylog  panel_message'}, {t: 'user', s: `"${REPORT}"`});
+  await show({t: 'call', s: 'read her message'}, {t: 'user', s: `"${REPORT}"`});
   await d.sleep(700);
   const pages = (await tool('currentpage', {proxy_id: PID, action: 'list'})).structured?.sessions || [];
   const page = pages.find((p) => p.active) || pages[0];
   if (!page) throw new Error('currentpage listed no page');
   console.log('  currentpage:', JSON.stringify(page));
-  await show({t: 'call', s: 'currentpage'}, {t: 'out', s: `${page.page_title.split(' · ')[0]} · ${page.error_count} errors`});
+  await show({t: 'call', s: 'look at the open page'}, {t: 'out', s: `${page.page_title.split(' · ')[0]} · ${page.error_count} errors`});
   await d.sleep(600);
 
   // Her last click: what it hit, and where.
@@ -187,15 +194,15 @@ export default async function run(d) {
   if (hit !== '#toasts') throw new Error('the voice says her click hit the empty toast box; the log says ' + hit);
   if (click.target.text) throw new Error('the voice says the box was empty; it has text: ' + click.target.text);
   const {client_x: cx, client_y: cy} = click.position || {};
-  await show({t: 'call', s: 'proxylog  interaction · click'}, {t: 'err', s: `hit div${hit} at (${cx}, ${cy})`}, {t: 'out', s: 'no text, not a control'});
+  await show({t: 'call', s: 'find her last click'}, {t: 'err', s: `hit div${hit} at (${cx}, ${cy})`}, {t: 'out', s: 'no text, not a control'});
   const since = new Date(Date.parse(click.ts) - 1500).toISOString();
   const after = await proxylog({types: ['http', 'mutation', 'error'], since});
   console.log('  after the click:', JSON.stringify(after.map((e) => e.type)));
   const nReq = after.filter((e) => e.type === 'http').length, nMut = after.filter((e) => e.type === 'mutation').length;
   const nErr = after.filter((e) => e.type === 'error').length;
   if (nReq || nMut || nErr) throw new Error(`the voice says nothing followed the click; ${nReq} requests, ${nMut} mutations, ${nErr} errors`);
-  await show({t: 'call', s: 'proxylog  since the click'}, {t: 'out', s: '0 requests, changes or errors'});
-  await d.focus('.d-foot', {scale: 1.6, ms: 600});
+  await show({t: 'call', s: 'what followed the click'}, {t: 'out', s: '0 requests, changes or errors'});
+  await d.frame(['.d-code', '.d-foot'], {scale: 1.45, ms: 600});
   await vo3;
 
   const vo4 = d.say('n4', {wait: false});
@@ -213,12 +220,12 @@ export default async function run(d) {
   if (!trap || trap.cause !== '#drawer' || trap.cause_property !== 'transform') throw new Error('the voice says the drawer transform traps the toasts: ' + JSON.stringify(f0));
   const other = f0.filter((x) => x !== icpt && x !== trap);
   if (other.length) throw new Error('unexplained layout findings on the page: ' + JSON.stringify(other));
-  await show({t: 'note', s: ''}, {t: 'call', s: 'diagnose layout'}, {t: 'err', s: 'click-interception'}, {t: 'out', s: '#toasts covers #assign-driver'});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'diagnose the layout'}, {t: 'err', s: 'click-interception'}, {t: 'out', s: '#toasts covers #assign-driver'});
   const dc = await tool('diagnose', {action: 'click', proxy_id: PID, selector: '#assign-driver', raw: true});
   const dcr = dc.structured?.raw || JSON.parse(dc.text);
   console.log('  diagnose click:', JSON.stringify(dcr).slice(0, 600));
   if (dcr.verdict !== 'obstructed' || dcr.evidence?.atPoint?.selector !== '#toasts') throw new Error('diagnose click does not say #toasts obstructs Assign driver: ' + JSON.stringify(dcr).slice(0, 300));
-  await show({t: 'call', s: 'diagnose click #assign-driver'}, {t: 'err', s: 'obstructed by #toasts'});
+  await show({t: 'call', s: 'test a click on Assign driver'}, {t: 'err', s: 'obstructed by #toasts'});
   await d.label('#assign-driver', 'she meant Assign driver', {tone: 'warn'});
   d.beat('meant');
   await vo5;
@@ -228,7 +235,7 @@ export default async function run(d) {
   const ins = await exec(`JSON.stringify((function(){var r=__devtool.inspect('#toasts');return {pos:r.position&&r.position.position||r.stacking.position,z:r.stacking.zIndex,trap:r.container&&r.container.trappedBy}})())`);
   console.log('  inspect #toasts:', JSON.stringify(ins));
   if (ins.pos !== 'fixed' || !ins.trap || ins.trap.selector !== '#drawer' || ins.trap.property !== 'transform') throw new Error('inspect does not say fixed, trapped by the drawer transform: ' + JSON.stringify(ins));
-  await show({t: 'err', s: 'containing-block-trap'}, {t: 'call', s: "proxy exec  inspect('#toasts')"}, {t: 'out', s: `position ${ins.pos} · z-index ${ins.z}`},
+  await show({t: 'err', s: 'containing-block-trap'}, {t: 'call', s: 'inspect the toast area'}, {t: 'out', s: `position ${ins.pos} · z-index ${ins.z}`},
     {t: 'out', s: `containing block: ${ins.trap.selector}`}, {t: 'out', s: `(its ${ins.trap.property})`});
   await d.label('#toasts', 'toast area · pinned here by the drawer', {tone: 'bad', only: true});
   d.beat('trap');
@@ -239,7 +246,7 @@ export default async function run(d) {
   await d.clearLabels();
   edit('index.html', TOASTS_DIV, '');
   edit('index.html', '<script src="app.js"></script>', '<div id="toasts" class="toasts" aria-live="polite"></div>\n<script src="app.js"></script>');
-  edit('styles.css', '  right: 12px;\n  bottom: 10px;', '  left: 50%;\n  bottom: 10px;\n  transform: translateX(-50%);');
+  edit('styles.css', '  right: 12px;\n  bottom: 10px;', '  left: 50%;\n  bottom: 64px;\n  transform: translateX(-50%);');
   edit('styles.css', '  z-index: 20;\n}', '  z-index: 20;\n  pointer-events: none;\n}');
   edit('styles.css', '.toast { background', '.toast { pointer-events: auto; background');
   await show({t: 'note', s: ''}, {t: 'call', s: 'Edit index.html'}, {t: 'ok', s: '+ #toasts out of the drawer'},
@@ -247,7 +254,7 @@ export default async function run(d) {
   await reload();
   const f1 = await diagnoseLayout();
   if (f1.length) throw new Error('the voice says nothing is in the way now: ' + JSON.stringify(f1));
-  await show({t: 'call', s: 'reload · diagnose layout'}, {t: 'ok', s: `0 findings  (was ${f0.length})`});
+  await show({t: 'call', s: 'reload, diagnose again'}, {t: 'ok', s: `0 findings  (was ${f0.length})`});
   d.sfx('chime');
   await vo7;
 
@@ -255,7 +262,7 @@ export default async function run(d) {
   const vo8 = d.say('n8', {wait: false});
   const t1 = new Date(Date.now() - 500).toISOString();
   await exec("document.getElementById('assign-driver').click(); 'pressed'");
-  await show({t: 'call', s: 'proxy exec  press #assign-driver'});
+  await show({t: 'call', s: 'press Assign driver'});
   let err = null;
   for (let i = 0; i < 30 && !err; i++) {
     err = (await proxylog({types: ['error'], since: t1})).map((e) => e.data).pop() || null;
@@ -271,11 +278,11 @@ export default async function run(d) {
   if (reqs) throw new Error('the voice says no request went out; ' + reqs);
   const nOpts = await exec("String(document.getElementById('driver-select').options.length)");
   if (Number(nOpts) !== 0) throw new Error('the voice says the driver list is empty; it has ' + nOpts);
-  await show({t: 'call', s: 'proxylog  error'}, {t: 'err', s: "TypeError: reading 'value'"}, {t: 'out', s: `at app.js:${badLine} · 0 requests`},
+  await show({t: 'call', s: 'read the page’s errors'}, {t: 'err', s: "TypeError: reading 'value'"}, {t: 'out', s: `at app.js:${badLine} · 0 requests`},
     {t: 'out', s: '#driver-select: 0 options'});
-  await d.focus('.field', {scale: 1.25, ms: 600, wait: false});
-  await d.label('#driver-select', 'driver list: empty', {tone: 'bad'});
   d.beat('crash');
+  await d.focus('.field', {scale: 1.25, ms: 600, wait: false});
+  await d.label('#driver-select', 'driver list: empty', {tone: 'bad', side: 'top'});
   await vo8;
 
   // --- fix 3: the zone match --------------------------------------------------------
@@ -302,6 +309,7 @@ export default async function run(d) {
 
   // --- she clicks again ---------------------------------------------------------------
   await d.clearLabels();
+  await hideButton(d);
   await d.lane(0, {ms: 500});
   await d.unhud();
   // The "Card hidden · Undo" row stays 5 s; it sits where the button is.
@@ -319,25 +327,27 @@ export default async function run(d) {
   const [st, drv] = await rowState();
   const post = (await proxylog({types: ['http'], since: t2, url_pattern: '/api/orders/2481/assign'})).map((e) => e.data).pop();
   if (!post || post.method !== 'POST' || post.status_code !== 200) throw new Error('the voice says a real request went out: ' + JSON.stringify(post));
+  // The button's own change can be logged before the row's: wait for the row.
+  const rowChanges = (ms) => ms.filter((m) => /#rows\b/.test((m.target && m.target.selector) || '')).length;
   let muts = [];
-  for (let i = 0; i < 20 && !muts.length; i++) {
+  for (let i = 0; i < 20 && !rowChanges(muts); i++) {
+    if (i) await d.sleep(200);
     muts = (await proxylog({types: ['mutation'], since: t2})).map((e) => e.data.mutation).filter(Boolean);
-    if (!muts.length) await d.sleep(200);
   }
   if (!muts.length) throw new Error('the voice says agnt shows the row change; no mutations logged');
   console.log('  after the fix:', st, drv, JSON.stringify(post).slice(0, 200), muts.length, 'mutations');
   console.log('  mutation targets:', JSON.stringify(muts.map((m) => [m.mutation_type, m.target && m.target.selector, m.triggered_by && m.triggered_by.target])));
-  const inRows = muts.filter((m) => /#rows\b/.test((m.target && m.target.selector) || '')).length;
+  const inRows = rowChanges(muts);
   if (!inRows) throw new Error('the voice says agnt shows the row update; no mutation in #rows');
   await d.unfocus({ms: 500});
   await d.lane(LANE, {fit: 'scale'});
   await d.label('tr[data-id="2481"]', `${st} · ${drv}`, {tone: 'good'});
   log.length = 0;
-  await show({t: 'call', s: 'proxylog  http · mutation'}, {t: 'ok', s: `POST …/2481/assign → ${post.status_code}`},
+  await show({t: 'call', s: 'read what the click did'}, {t: 'ok', s: `POST …/2481/assign → ${post.status_code}`},
     {t: 'ok', s: `${muts.length} DOM changes · ${inRows} in #rows`});
   const f2 = await diagnoseLayout();
   if (f2.length) throw new Error('layout findings came back: ' + JSON.stringify(f2));
-  await show({t: 'call', s: 'diagnose layout'}, {t: 'ok', s: '0 findings'});
+  await show({t: 'call', s: 'diagnose the layout'}, {t: 'ok', s: '0 findings'});
   d.sfx('chime');
   await vo10;
 

@@ -33,9 +33,9 @@ export function resetApp() {
 }
 
 const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>${title} · Fernway</title><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/styles.css"></head><body>
-<header class="top"><span class="logo">Fernway</span><span class="crumb">${title}</span></header>
+<title>${title} | Fernway</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/styles.css"></head><body>
+<header class="top"><span class="logo">Fernway</span><span class="crumb">House plants, posted</span></header>
 <main>${body}</main>
 <script>window.RATES = 'http://127.0.0.1:${PORTS.rates}';</script>
 <script src="/app.js"></script></body></html>`;
@@ -44,8 +44,8 @@ const CHECKOUT = page('Checkout', `
 <h1>Checkout</h1>
 <p id="banner" class="banner" hidden></p>
 <form id="order" data-testid="order-form">
-  <section class="card"><h2>Your plants</h2><ul id="cart" class="lines" aria-busy="true"></ul></section>
-  <section class="card"><h2>Shipping to 97201</h2><div id="rates" class="rates" aria-busy="true"><p class="muted">Getting rates…</p></div></section>
+  <section class="card shelf"><h2>Your plants</h2><ul id="cart" class="lines" aria-busy="true"></ul></section>
+  <section class="card ship"><h2>Shipping to 97201</h2><div id="rates" class="rates" aria-busy="true"><p class="muted">Getting rates…</p></div></section>
   <section class="card totals"><dl>
     <dt>Plants</dt><dd id="subtotal">–</dd>
     <dt>Shipping</dt><dd id="shipping">–</dd>
@@ -56,7 +56,7 @@ const CHECKOUT = page('Checkout', `
 
 const CONFIRM = page('Order confirmed', `
 <h1 id="title">Order confirmed</h1>
-<section class="card" id="receipt" aria-busy="true"><p class="muted">Loading your order…</p></section>`);
+<section class="card shelf" id="receipt" aria-busy="true"><p class="muted">Loading your order…</p></section>`);
 
 function send(res, code, type, body) {
   res.writeHead(code, {'Content-Type': type, 'Cache-Control': 'no-store'});
@@ -80,6 +80,7 @@ export function serve(port = PORTS.front) {
     if (u.pathname.startsWith('/api/')) return forward(req, res);
     if (u.pathname === '/' || u.pathname === '/checkout') return send(res, 200, 'text/html; charset=utf-8', CHECKOUT);
     if (/^\/orders\/\d+$/.test(u.pathname)) return send(res, 200, 'text/html; charset=utf-8', CONFIRM);
+    if (u.pathname === '/gabarito.woff2') return send(res, 200, 'font/woff2', fs.readFileSync(path.join(here, 'fonts', 'gabarito.woff2')));
     const f = {'/app.js': 'application/javascript', '/styles.css': 'text/css'}[u.pathname];
     if (f) return send(res, 200, f, fs.readFileSync(path.join(APP, u.pathname.slice(1))));
     send(res, 404, 'text/plain', 'not found');

@@ -53,7 +53,7 @@
       "dur": 3,
       "kicker": "agnt · animation audit",
       "title": "When it's paused, let it rest.",
-      "chip": "F → A",
+      "chip": "Motion · F → A",
       "sub": "agnt finds the animations that keep your live page busy while nothing moves.",
       "cta": {
         "cmd": "npx @standardbeagle/agnt",
@@ -73,22 +73,22 @@
     "segments": [
       {
         "id": "n1",
-        "text": "Your coding assistant built this player for sleep sounds. It's paused, and nothing seems to move."
+        "text": "Your coding assistant built this player for sleep sounds. It's paused, and nothing seems to move. <#0.2#> Seems to."
       },
       {
         "id": "n1b",
         "beat": "busy",
-        "text": "But Chrome is redoing the page layout on every frame, over and over."
+        "text": "Underneath, Chrome is redoing the page layout on every frame, over and over."
       },
       {
         "id": "n2",
         "beat": "agnt",
-        "text": "agnt wraps your AI coding tools, and gives them a supercharged view of your live browser and your build output. Claude runs agnt's animation audit, which checks every animation still running."
+        "text": "agnt wraps your AI coding tools, and gives them an augmented view of the browser and your build output. Claude runs agnt's animation audit, which checks every animation still running."
       },
       {
         "id": "n3",
         "beat": "pumps",
-        "text": "Two of them never stop. The glow behind the cover fades too little to notice. And the progress bar drifts by a hair, which forces a new layout on every frame."
+        "text": "Two of them never stop. The glow behind the cover fades too little to notice. And the progress bar drifts by a hair, which forces a new layout on every frame. All that work, for nothing you can see."
       },
       {
         "id": "n4",
@@ -103,12 +103,18 @@
       {
         "id": "n6",
         "beat": "after",
-        "text": "Paused again, the audit goes from F to A, and Chrome has almost nothing to do."
+        "text": "Paused again, the audit goes from F to A. And Chrome has almost nothing to do. As it should, in a sleep app.",
+        "minimax": {
+          "emotion": "calm"
+        }
       },
       {
         "id": "n7",
         "beat": "play",
-        "text": "Press play, and the motion comes back, still with almost no layout work."
+        "text": "Press play, and the motion comes back, still with almost no layout work.",
+        "minimax": {
+          "emotion": "happy"
+        }
       },
       {
         "id": "n8a",

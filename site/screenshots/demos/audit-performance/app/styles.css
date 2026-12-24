@@ -1,19 +1,21 @@
-:root{--ink:#1d2a22;--paper:#f5f1e8;--moss:#2f6b4f;--ember:#e8632c;--line:#ddd5c5}
+@font-face{font-family:"Red Hat Display";src:url(/red-hat-display.woff2) format("woff2");font-weight:300 900;font-display:block}
+:root{--ink:#17281f;--dusk:#ffd9a0;--moss:#1c5a3b}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Noto Sans","Segoe UI",Arial,sans-serif}
-header{display:flex;align-items:center;gap:40px;padding:16px 40px}
-header b{font:800 26px/1 "Noto Sans",Arial,sans-serif;letter-spacing:-.03em}
-nav{display:flex;gap:26px;flex:1;font-size:15px}
-.bag{font-size:15px;border:1.5px solid var(--ink);border-radius:20px;padding:5px 14px}.bag i{font-style:normal;font-weight:700}
-.hero{display:flex;align-items:center;gap:36px;padding:4px 40px 18px}
-.copy{flex:1}
-.copy .tag{color:#b5430f;font-weight:700;margin:0}
-h1{font:800 46px/1.04 "Noto Sans",Arial,sans-serif;letter-spacing:-.035em;margin:8px 0 12px}
-.copy p{margin:0 0 18px;max-width:34ch}
-button{background:var(--moss);color:#fff;border:0;border-radius:8px;padding:13px 22px;font:700 16px "Noto Sans",Arial,sans-serif}
-.hero img{border-radius:14px;background:#e6dfd0;object-fit:cover}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding:0 40px 30px}
-.cards article{display:flex;gap:16px;align-items:center;background:#fffdf8;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.cards img{width:190px;height:119px;object-fit:cover;background:#e6dfd0}
-.cards h2{margin:0;font-size:20px}.cards p{margin:0;font-size:14px}.stars{color:#a04a0c;min-height:21px}
-#chat{position:fixed;right:56px;bottom:148px;background:var(--ink);color:#fff;border-radius:24px;padding:10px 18px;font-size:14px}
+body{margin:0;background:var(--dusk);color:var(--ink);font:500 17px/1.45 "Red Hat Display",sans-serif}
+header{display:flex;align-items:center;gap:26px;height:72px;padding:0 0 0 40px;width:530px}
+header b{font-weight:900;font-size:27px;line-height:1;letter-spacing:-.04em}
+nav{display:flex;gap:20px;flex:1;font-size:16px;font-weight:700}
+.bag{position:absolute;z-index:1;right:28px;top:20px;font-size:16px;font-weight:700;background:var(--dusk);border-radius:6px;padding:5px 13px}.bag i{font-style:normal;font-weight:900}
+.hero{display:flex;height:397px;padding-left:40px}
+.copy{flex:1;align-self:center;padding:0 24px 22px 0}
+h1{font-weight:900;font-size:65px;line-height:.94;letter-spacing:-.05em;margin:0 0 18px;text-wrap:balance}
+.copy p{margin:0 0 22px;max-width:36ch;font-size:18px}
+button{background:var(--moss);color:#fff;border:0;border-radius:6px;padding:14px 24px;font:800 18px "Red Hat Display",sans-serif;cursor:pointer}
+button:hover{background:var(--ink)}button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.hero img{flex:none;width:750px;height:469px;margin-top:-72px;background:#e6a87c;object-fit:cover}
+.cards{display:grid;grid-template-columns:repeat(3,1fr)}
+.cards article{display:flex;gap:4px;align-items:center;min-height:184px;padding-left:10px;background:#b9d8ae}
+.cards article:nth-child(2){background:#f8c6a4}.cards article:nth-child(3){background:#aed0e6}
+.cards img{flex:none;width:240px;height:150px;object-fit:cover}
+.cards h2{margin:0 0 2px;font-weight:900;font-size:29px;line-height:1.1;letter-spacing:-.04em}.cards p{margin:0;font-size:16px;font-weight:600;white-space:nowrap}.stars{min-height:23px}
+#chat{position:fixed;right:28px;bottom:206px;background:var(--ink);color:#fff;border-radius:6px;padding:11px 18px;font-size:16px;font-weight:700}

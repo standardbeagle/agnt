@@ -59,7 +59,7 @@ async function film(d) {
 
   // agnt, and the button.
   const vo2 = d.say('n2', {wait: false});
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'top', holdMs: 3600, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'top', holdMs: 3600, sfx: false});
   await d.sleep(2600);
   await root.evaluate(() => window.__devtool_indicator.togglePanel(true));
   await d.sleep(1300);
@@ -115,7 +115,7 @@ async function film(d) {
   if (order.slice(0, 4).join() !== 'accessibility,security,seo,api') throw new Error('the voice follows accessibility, security, SEO, API; the report says ' + order);
   d.beat('report');
   const vo5 = d.say('n5', {wait: false});
-  await show({t: 'user', s: `Full Page Audit: ${a0.grade}, ${a0.overall}/100`}, {t: 'call', s: 'proxy exec  auditAll()'});
+  await show({t: 'user', s: `Full Page Audit: ${a0.grade}, ${a0.overall}/100`}, {t: 'call', s: 'audit the whole page'});
   for (const k of order) { await show({t: tone(a0.scores[k]), s: `${String(a0.scores[k]).padStart(3)}  ${NAMES[k]}`}); await d.sleep(170); }
   await d.score('Full page  {n}/100', a0.overall, {tone: 'warn'});
   await vo5;
@@ -125,7 +125,7 @@ async function film(d) {
   const vo6 = d.say('n6', {wait: false});
   await show({t: 'note', s: ''}, {t: 'call', s: 'Edit index.html, styles.css'});
   await d.focus('.words', {scale: 1.5, ms: 700});
-  await d.label('.lede', 'too pale to read', {tone: 'bad'});
+  await d.label('.lede', 'too pale to read', {tone: 'bad', side: 'right'});
   await d.label('input[name=day]', 'no label', {tone: 'bad'});
   applyEdits(WORK, FIXES.accessibility);
   await show({t: 'ok', s: '+ labels, contrast, alt text'});
@@ -157,7 +157,7 @@ async function film(d) {
 
   // The same audit.
   const vo9 = d.say('n9', {wait: false});
-  await show({t: 'note', s: ''}, {t: 'call', s: 'proxy exec  auditAll()'});
+  await show({t: 'note', s: ''}, {t: 'call', s: 'audit the whole page'});
   const a1 = await audit(d);
   console.log('  after:', JSON.stringify(a1));
   if (a1.grade !== 'A') throw new Error('the voice says A; measured ' + a1.summary);

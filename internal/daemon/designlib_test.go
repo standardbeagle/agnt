@@ -63,12 +63,14 @@ func TestDesignLib_GateAtTheDaemon(t *testing.T) {
 	var lib, site atomic.Bool
 	d, c := designDaemon(t, &lib, &site)
 	dir := normalizePath(t.TempDir())
-	seedLibrary(t, d, dir)
 	scope := protocol.DirectoryFilter{Directory: dir}
 
-	_, err := c.DesignLibrary("SUMMARY", scope, nil)
-	assert.ErrorContains(t, err, "component_extract")
+	for _, action := range []string{"SUMMARY", "EXPORT", "CLEAR"} {
+		_, err := c.DesignLibrary(action, scope, nil)
+		assert.ErrorContains(t, err, "component_extract", action)
+	}
 
+	seedLibrary(t, d, dir)
 	lib.Store(true)
 	r, err := c.DesignLibrary("SUMMARY", scope, map[string]interface{}{"section": "outliers"})
 	require.NoError(t, err)
@@ -88,8 +90,86 @@ func TestDesignLib_GateAtTheDaemon(t *testing.T) {
 	assert.ErrorContains(t, err, "no proxy is running", "with both licences the crawl gets as far as finding a proxy")
 
 	lib.Store(false)
+	for _, action := range []string{"CRAWL", "CLEAR"} {
+		_, err = c.DesignLibrary(action, scope, nil)
+		assert.ErrorContains(t, err, "component_extract", "%s after the licence is gone", action)
+	}
+}
+
+// When the licence is gone the library can be read and exported, and nothing a
+// caller without one does changes a byte of it on disk.
+func TestDesignLib_SavedLibraryOutlivesTheLicense(t *testing.T) {
+	var lib, site atomic.Bool
+	lib.Store(true)
+	site.Store(true)
+	d, c := designDaemon(t, &lib, &site)
+	dir := normalizePath(t.TempDir())
+	seedLibrary(t, d, dir)
+	paid, err := d.designStore(dir)
+	require.NoError(t, err)
+	require.NoError(t, paid.Save())
+	onDisk := func() map[string]string {
+		out := map[string]string{}
+		require.NoError(t, filepath.WalkDir(designlib.Dir(dir), func(path string, e os.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			out[path] = string(b)
+			return err
+		}))
+		return out
+	}
+	before := onDisk()
+	require.NotEmpty(t, before)
+
+	lib.Store(false)
+	site.Store(false)
+	scope := protocol.DirectoryFilter{Directory: dir}
+	r, err := c.DesignLibrary("SUMMARY", scope, nil)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, r["pages"])
+	_, err = c.DesignLibrary("EXPORT", scope, nil)
+	require.NoError(t, err)
+	md, err := os.ReadFile(filepath.Join(dir, "DESIGN.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(md), "#2463eb")
+
+	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"path": ".agnt/design-library/x.md", "overwrite": true})
+	assert.ErrorContains(t, err, "inside the library's own directory")
+	require.NoError(t, os.MkdirAll(designlib.Dir(filepath.Join(dir, "app")), 0o700))
+	_, err = c.DesignLibrary("EXPORT", scope, map[string]interface{}{"path": "app/.agnt/design-library/x.md"})
+	assert.ErrorContains(t, err, "inside the library's own directory", "a library of a project inside this one")
+	// A one-component store that cannot be opened is no reason to refuse it.
+	require.NoError(t, os.MkdirAll(filepath.Join(designlib.FreeDir(dir), "library.json"), 0o700))
 	_, err = c.DesignLibrary("SUMMARY", scope, nil)
-	assert.ErrorContains(t, err, "component_extract", "removing the licence closes the library at once")
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(designlib.FreeDir(dir)))
+
+	// Every request that would change the library is refused.
+	for _, action := range []string{"CRAWL", "CLEAR"} {
+		_, err = c.DesignLibrary(action, scope, nil)
+		assert.ErrorContains(t, err, "component_extract", action)
+	}
+	// A free crawl "replaces the component kept before": in its own store. Do
+	// to the store it is given everything a crawl does, and clear it too.
+	free, licensed, err := d.designView(dir)
+	require.NoError(t, err)
+	require.False(t, licensed)
+	require.NotSame(t, paid, free)
+	free.BeginCrawl([]string{"/"}, true)
+	obs := designlib.PageObs{V: 1, URL: "/", Title: "Free"}
+	require.NoError(t, obs.Validate())
+	free.Add(obs, time.Now())
+	free.EndCrawl(designlib.Crawl{Stopped: "done", Start: []string{"/"}})
+	require.NoError(t, free.Save())
+	require.NoError(t, free.Clear())
+
+	assert.Equal(t, before, onDisk())
+	assert.Len(t, paid.Pages(), 3)
+	reopened, err := designlib.Open(dir)
+	require.NoError(t, err)
+	assert.Len(t, reopened.Pages(), 3, "and it is whole for the next license")
 }
 
 // A crawl running when the license ends can still be stopped. It holds the

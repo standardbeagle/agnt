@@ -11,6 +11,7 @@ import path from 'node:path';
 import {BEATS} from '../../../showcase/lumen-studio/beats.mjs';
 import {resetWorkCopy, SHOWCASE, WORK} from '../upstream.mjs';
 import {execJSON, reload} from './agnt.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const EDITS = BEATS.find((b) => b.id === '01-audit').edits;
 // The beat's edits in three passes: the markup tells, the design system, the jump.
@@ -89,13 +90,14 @@ async function film(d) {
   // ── The audit, through the AI's own tool call.
   await d.clearLabels();
   await d.unfocus({ms: 500, wait: false});
+  const showButton = await hideButton(d); // beside the lane it would sit on the page's words
   await d.lane(LANE, {fit: 'scale'});
   const vo2 = d.say('n2', {wait: false});
   // Name the product on screen as the voice does, for viewers with no context.
-  await d.badge('agnt', 'wraps your AI coding tools · a live view of your browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
+  await d.badge('agnt', 'wraps your AI coding tools, adds an augmented view of the browser', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   // Let the agnt card hold before the grade stamp takes its place.
   await d.sleep(3200);
-  await show({t: 'user', s: 'make the launch page look like ours'}, call('proxy exec  auditDesign()'));
+  await show({t: 'user', s: 'make the launch page look like ours'}, call('audit the design'));
   const a0 = await design(d);
   // The payoff line says "F to A": hold the take to it.
   if (a0.grade !== 'F') throw new Error(`narration says the meh page grades F; the design audit says ${a0.grade} ${a0.score}`);
@@ -111,9 +113,9 @@ async function film(d) {
   const vo3 = d.say('n3', {wait: false});
   await d.label('h1', 'gradient text', {tone: 'bad'});
   await d.sleep(900);
-  await d.label('.cta-row .btn-primary', 'purple-to-pink gradient', {tone: 'bad'});
+  await d.label('.cta-row .btn-primary', 'purple-to-pink gradient', {tone: 'bad', only: true, side: 'bottom'});
   await d.sleep(900);
-  await d.label('.lede', 'low contrast', {tone: 'warn'});
+  await d.label('.lede', 'low contrast', {tone: 'warn', only: true, side: 'bottom'});
   await d.sleep(800);
   await d.clearLabels();
   await cf.evaluate(() => document.querySelector('#features').scrollIntoView({block: 'center', behavior: 'smooth'}));
@@ -134,7 +136,7 @@ async function film(d) {
   const a1 = await design(d);
   if (!(a1.n < a0.n)) throw new Error(`pass 1 did not reduce the findings (${a0.n} → ${a1.n})`);
   if (['A', 'B'].includes(a1.grade)) throw new Error(`pass 1 already passes (${a1.grade}); the narration says it still fails`);
-  await show(call('proxy exec  reload · auditDesign()'), {t: 'warn', s: `${a0.n} → ${a1.n} findings · grade ${a1.grade}`});
+  await show(call('audit the design again'), {t: 'warn', s: `${a0.n} → ${a1.n} findings · grade ${a1.grade}`});
   await d.score('Design audit  {n}/100', a1.score, {tone: gradeTone(a1.grade)});
   d.beat('pass1');
   await vo4;
@@ -152,7 +154,7 @@ async function film(d) {
   await cf.evaluate(() => window.scrollTo(0, 0));
   const a2 = await design(d);
   if (a2.grade !== 'A') throw new Error(`pass 2 did not reach an A (${a2.grade} ${a2.score})`);
-  await show(call('proxy exec  reload · auditDesign()'), {t: 'ok', s: `${a1.n} → ${a2.n} findings · grade ${a2.grade} · ${a2.score}/100`});
+  await show(call('audit the design again'), {t: 'ok', s: `${a1.n} → ${a2.n} findings · grade ${a2.grade} · ${a2.score}/100`});
   await d.score('Design audit  {n}/100', a2.score, {tone: 'good'});
   d.beat('pass2');
   await vo5;
@@ -168,7 +170,7 @@ async function film(d) {
   await d.sleep(1600);
   const shift1 = await cls(d);
   if (!(shift1 !== null && shift1 < 0.01)) throw new Error(`pass 3 left a layout shift (CLS ${shift1})`);
-  await show(call('proxy exec  reload · auditPerformance()'), {t: 'ok', s: `layout shift ${shift0} → ${shift1}`});
+  await show(call('audit the speed again'), {t: 'ok', s: `layout shift ${shift0} → ${shift1}`});
   d.beat('pass3');
   await vo6;
 
@@ -176,6 +178,7 @@ async function film(d) {
   await d.unhud();
   await d.unpill();
   await d.lane(0, {ms: 600});
+  await showButton();
   await cf.evaluate(() => window.scrollTo(0, 0));
   await d.sleep(300);
   await d.wipe(before, {labels: [`Before · ${a0.grade} · CLS ${shift0}`, `After · ${a2.grade} · CLS ${shift1}`], to: 0.5, ms: 1300});

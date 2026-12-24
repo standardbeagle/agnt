@@ -45,7 +45,7 @@ function vendorReact() {
   return out;
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Ledgerline</title>
+const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ledgerline</title>
 <link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div>
 <script src="/vendor/react.js"></script><script src="/app.js"></script></body></html>`;
 
@@ -77,6 +77,7 @@ export function serve(port) {
         res.end(body);
         return;
       }
+      if (u.pathname === '/archivo.woff2') { res.writeHead(200, {'Content-Type': 'font/woff2'}); res.end(fs.readFileSync(path.join(here, 'fonts', 'archivo.woff2'))); return; }
       if (u.pathname === '/' || u.pathname === '/order' || u.pathname === '/cart') {
         res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'});
         res.end(PAGE);

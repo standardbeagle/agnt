@@ -18,6 +18,10 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['*.test.js'],
     restoreMocks: true,
+    // Only a guard against a hang: tests await events, never the clock. The
+    // board tests need 2-4 s each on a free runner, so vitest's 5 s default
+    // failed correct tests on a loaded one.
+    testTimeout: 20000,
     // Large jsdom fixtures can release closed realms between batches.
     execArgv: ['--expose-gc'],
     // One worker per booked core under fleet-run (FLEET_RUN_CORES). Outside

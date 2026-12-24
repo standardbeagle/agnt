@@ -1,19 +1,26 @@
-:root{--sea:#0d3b4f;--foam:#eaf3f4;--red:#c8372d;--ink:#10262f;--line:#c6d8db}
+@font-face{font-family:"Red Hat Display";src:url(/red-hat-display.woff2) format("woff2");font-weight:300 900;font-display:block}
+:root{--sea:#17394a;--foam:#eef2f1;--red:#a32a20;--ink:#10262f;--line:#b9c7ca}
 *{box-sizing:border-box}
-body{margin:0;background:var(--foam);color:var(--ink);font:17px/1.5 "Noto Sans","Segoe UI",Arial,sans-serif}
-header{background:var(--sea);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 36px}
-header b{font-size:23px}
-nav{display:flex;gap:8px}nav button{height:44px;background:none;color:#fff;border:1.5px solid transparent;border-radius:8px;padding:0 12px;font:inherit}
-nav [aria-current]{border-color:#fff}
-main{display:flex;flex-wrap:wrap;gap:24px;padding:26px 36px}
+body{margin:0;background:var(--foam);color:var(--ink);font:500 17px/1.5 "Red Hat Display",sans-serif}
+header{height:236px;background:#dfe9ec url(/quay.svg) 25% 100%/auto 236px repeat-x;display:flex;align-items:flex-start;justify-content:space-between;padding:12px 36px}
+header b{font-size:27px;font-weight:900;letter-spacing:-.02em}
+nav{display:flex;gap:6px}nav button{height:44px;background:none;color:var(--ink);border:2px solid transparent;padding:0 12px;font:inherit;font-weight:700;cursor:pointer}
+nav [aria-current]{border-color:var(--ink)}
+button:focus-visible{outline:3px solid #e3a52f;outline-offset:2px}
+main{display:flex;flex-wrap:wrap;gap:20px 40px;padding:16px 36px 24px}
 #trip{flex:1 1 300px;min-width:0}
-h1{font-size:38px;line-height:1.45;margin:0}.sub{margin:2px 0 18px}
-table{width:100%;min-width:720px;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
-th,td{text-align:left;padding:15px 14px;border-bottom:1px solid var(--line)}th{background:#d8e8ea;font-size:15px}
-#pay{flex:0 0 300px;background:#fff;border-radius:12px;border-top:6px solid var(--red);padding:18px 22px 24px}
-h2{font-size:22px;line-height:1.4;margin:0 0 8px}
+h1{font-size:38px;line-height:1.45;font-weight:900;letter-spacing:-.03em;margin:0}.sub{margin:0 0 14px;font-size:19px}
+table{width:100%;min-width:720px;border-collapse:collapse;border-top:4px solid var(--sea);font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}th{font-size:16px;font-weight:600;padding:7px 14px 7px 0}
+td:first-child{font-size:25px;line-height:1.2;font-weight:900}td:last-child{font-size:21px;line-height:1.2;font-weight:800}
+[data-t=open]{color:#1f5d3a;font-weight:700}[data-t=few]{color:#7c4a00;font-weight:700}[data-t=full]{color:var(--red);font-weight:700}
+th:first-child,td:first-child{padding-left:14px}
+.chosen{background:var(--sea);color:#fff}.chosen [data-t]{color:#fff}
+#pay{flex:0 0 300px;align-self:flex-start;background:#fff;border-top:10px solid #e3a52f;padding:14px 22px 22px}
+h2{font-size:24px;line-height:1.3;font-weight:900;letter-spacing:-.02em;margin:0 0 6px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .row .what{width:150px;overflow:hidden;white-space:nowrap}
-.total{font-size:20px;border:0}
-.step{display:flex;gap:10px;align-items:center}.step button{width:26px;height:26px;border:1px solid var(--sea);border-radius:6px;background:#fff;color:var(--sea);font:700 16px/1 Arial,sans-serif;padding:0}
-#book{width:150px;height:48px;overflow:hidden;white-space:nowrap;background:var(--red);color:#fff;border:0;border-radius:9px;font:700 17px "Noto Sans","Segoe UI",Arial,sans-serif;padding:0 16px;margin-top:10px}
+.total{font-size:23px;font-weight:800;border:0}
+.step{display:flex;gap:10px;align-items:center}.step button{width:26px;height:26px;border:2px solid var(--sea);background:#fff;color:var(--sea);font:800 16px/1 "Red Hat Display",sans-serif;padding:0;cursor:pointer}
+#book{width:150px;height:48px;overflow:hidden;white-space:nowrap;background:var(--red);color:#fff;border:0;font:800 18px "Red Hat Display",sans-serif;cursor:pointer;padding:0 16px;margin-top:10px}
+@media (max-width:600px){header{height:262px;flex-wrap:wrap;align-content:flex-start;gap:0 12px}header b{flex-basis:100%}main{padding:16px 24px 24px}header{padding:12px 24px;background-size:auto 176px;background-position:46% 100%}}

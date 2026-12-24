@@ -120,7 +120,7 @@ async function take(d) {
   await d.clearLabels();
   await show({t: 'note', s: ''}, {t: 'user', s: 'Check this page for layout problems.'});
   await d.sleep(700);
-  await show(call('proxy exec diagnoseLayoutIssues()'));
+  await show(call('diagnose the layout'));
   await vo2;
 
   // ── The result, and each finding pinned on the page as it lands ──
@@ -146,8 +146,9 @@ async function take(d) {
   await d.clearLabels();
   await d.unfocus({ms: 450});
   await d.click('#open-incidents', {ms: 400, after: 200});
-  await d.label('#drawer', 'trapped by main { transform }', {tone: 'bad', only: true});
+  await d.label('#drawer', 'trapped · by main { transform }', {tone: 'bad', only: true});
   await d.sleep(1600);
+  await d.clearLabels();
   await closeDrawer();
   await show({t: 'out', s: `${zi.n} z-index rules ignored`});
   await d.label('#t-load .trend', 'z-index: 2 · ignored', {tone: 'bad', only: true});
@@ -164,7 +165,7 @@ async function take(d) {
   await reload(d, appReady);
   const L1 = await diagnose(d);
   if (L1.count !== 0) throw new Error(`narration says zero; found ${L1.count}: ` + JSON.stringify(L1.findings.slice(0, 3)));
-  await show({t: 'note', s: ''}, call('proxy exec diagnoseLayoutIssues()'), {t: 'ok', s: `${L0.count} → 0 layout problems`});
+  await show({t: 'note', s: ''}, call('check the layout again'), {t: 'ok', s: `${L0.count} → 0 layout problems`});
   await d.score('Layout problems  {n}', 0, {tone: 'good', ms: 0});
   await vo4;
 
