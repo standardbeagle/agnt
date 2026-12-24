@@ -411,14 +411,16 @@ func TestShimExecProtocolRoundTrip(t *testing.T) {
     }
 }
 `)
-	activeSession(t, d.sessionRegistry, "shim-rt", project, "")
+	// SESSION REGISTER stores the normalized path; the shim sends the path as
+	// its shell has it.
+	activeSession(t, d.sessionRegistry, "shim-rt", normalizePath(project), "")
 
 	client := daemonclient.NewClient(daemonclient.WithSocketPath(d.config.SocketPath), daemonclient.WithTimeout(10*time.Second))
 	require.NoError(t, client.Connect())
 	defer client.Close()
 
 	resp, err := client.ShimExec(protocol.ShimExecRequest{
-		ProjectPath: project,
+		ProjectPath: project + string(filepath.Separator),
 		SessionCode: "shim-rt",
 		Command:     "npm",
 		Args:        []string{"run", "lint"},
@@ -448,13 +450,13 @@ func TestShimRegisterProtocolRoundTrip(t *testing.T) {
 	defer client.Close()
 
 	require.NoError(t, client.ShimRegister(protocol.ShimRegisterRequest{
-		ProjectPath: project,
+		ProjectPath: project + string(filepath.Separator),
 		BinDir:      filepath.Join(project, ".agnt", "bin"),
 		SessionCode: "shim-reg",
 	}))
 
 	m := shims.LoadManifest()
-	entry := m.Projects[project]
+	entry := m.Projects[normalizePath(project)]
 	require.NotNil(t, entry)
 	assert.Equal(t, []string{"shim-reg"}, entry.Sessions)
 }

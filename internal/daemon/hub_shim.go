@@ -40,7 +40,8 @@ func (d *Daemon) hubHandleShimRegister(ctx context.Context, conn *hubpkg.Connect
 	if err != nil || req.ProjectPath == "" || req.BinDir == "" {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "SHIM REGISTER requires project_path and bin_dir")
 	}
-	if err := shims.RecordInstall(req.ProjectPath, req.BinDir, req.SessionCode); err != nil {
+	// The session end releases the entry under the session's normalized path.
+	if err := shims.RecordInstall(normalizePath(req.ProjectPath), req.BinDir, req.SessionCode); err != nil {
 		return conn.WriteErr(hubproto.ErrInternal, err.Error())
 	}
 	d.ensureShimWatcher()
@@ -56,6 +57,10 @@ func (d *Daemon) hubHandleShimExec(ctx context.Context, conn *hubpkg.Connection,
 	if err != nil || req.ProjectPath == "" || req.Command == "" {
 		return conn.WriteErr(hubproto.ErrInvalidArgs, "SHIM EXEC requires project_path and command")
 	}
+	// Sessions and processes are stored under the normalized path. The shim
+	// sends its raw working directory, which on Windows matched neither, so
+	// every command passed through.
+	req.ProjectPath = normalizePath(req.ProjectPath)
 	resp := d.routeShim(ctx, &req)
 	data, _ := json.Marshal(resp)
 	return conn.WriteJSON(data)
