@@ -23,9 +23,19 @@ type fakeHub struct {
 	conns   []net.Conn
 	stopped bool
 	wg      sync.WaitGroup
+
+	// onShutdown, when set before the first connection, runs on SHUTDOWN
+	// before it is answered.
+	onShutdown func()
 }
 
 func startFakeHub(t *testing.T, path, version string) *fakeHub {
+	t.Helper()
+	return startFakeHubFunc(t, path, func() string { return version })
+}
+
+// startFakeHubFunc is startFakeHub with the version asked for at each INFO.
+func startFakeHubFunc(t *testing.T, path string, version func() string) *fakeHub {
 	t.Helper()
 	_ = os.Remove(path)
 	ln, err := net.Listen("unix", path)
@@ -53,7 +63,7 @@ func startFakeHub(t *testing.T, path, version string) *fakeHub {
 			h.wg.Add(1)
 			go func() {
 				defer h.wg.Done()
-				serveFakeHubConn(c, version)
+				h.serve(c, version)
 			}()
 		}
 	}()
@@ -61,7 +71,7 @@ func startFakeHub(t *testing.T, path, version string) *fakeHub {
 	return h
 }
 
-func serveFakeHubConn(c net.Conn, version string) {
+func (h *fakeHub) serve(c net.Conn, version func() string) {
 	r := bufio.NewReader(c)
 	w := protocol.NewWriter(c)
 	var buf strings.Builder
@@ -81,7 +91,12 @@ func serveFakeHubConn(c net.Conn, version string) {
 		case "PING":
 			_ = w.WritePong()
 		case "STATUS", "INFO":
-			_ = w.WriteJSON([]byte(`{"version":"` + version + `"}`))
+			_ = w.WriteJSON([]byte(`{"version":"` + version() + `"}`))
+		case "SHUTDOWN":
+			if h.onShutdown != nil {
+				h.onShutdown()
+			}
+			_ = w.WriteOK("")
 		default:
 			_ = w.WriteOK("")
 		}

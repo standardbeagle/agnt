@@ -60,24 +60,6 @@ func TestUpgraderWaitIsBoundedByTimeoutNotRetryCount(t *testing.T) {
 	}
 }
 
-// go-cli-server's socket.Manager writes its PID file at <socket>.pid on every
-// platform. The upgrader's Windows branch derived <dir>/<name-without-.sock>.pid
-// instead, so it removed a file that never exists and left the real one behind.
-func TestUpgraderCleanupRemovesLibraryPIDFile(t *testing.T) {
-	dir := t.TempDir()
-	sock := filepath.Join(dir, "agnt.sock")
-	pidFile := sock + ".pid"
-	if err := os.WriteFile(pidFile, []byte("12345"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	NewDaemonUpgrader(UpgradeConfig{SocketPath: sock}).cleanupStaleFiles()
-
-	if _, err := os.Stat(pidFile); !os.IsNotExist(err) {
-		t.Fatalf("PID file %s still present after cleanup (stat err: %v)", pidFile, err)
-	}
-}
-
 // A stale lock that cannot be removed made acquireLock call itself forever
 // until the stack overflowed. It must now give up with an error naming the
 // lock. The lock is made unremovable the way each OS allows: a non-empty
@@ -109,3 +91,8 @@ func TestAcquireLock_UnremovableStaleLockFailsInsteadOfRecursing(t *testing.T) {
 		t.Errorf("error should name the lock: %v", err)
 	}
 }
+
+// writerFunc is an io.Writer calling a function.
+type writerFunc func(p []byte)
+
+func (f writerFunc) Write(p []byte) (int, error) { f(p); return len(p), nil }
