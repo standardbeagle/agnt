@@ -84,17 +84,17 @@ func TestExitInfoStore_SetOverwritesOnRestart(t *testing.T) {
 	assert.Equal(t, "stopped", got.Reason)
 }
 
-// TestExitInfoStore_Clear removes entries on explicit Clear — used on process
-// start to reset the death record for the next run.
-func TestExitInfoStore_Clear(t *testing.T) {
+// TestExitInfoStore_WatchClears: watching a new process drops the death record
+// of the previous run under its id.
+func TestExitInfoStore_WatchClears(t *testing.T) {
 	t.Parallel()
 	store := newProcessExitInfoStore(10 * time.Minute)
 
 	store.Set(&ProcessExitInfo{ProcessID: "p1", ExitCode: 1, Reason: "crash", EndedAt: time.Now()})
-	store.Clear("p1")
+	store.Watch(goprocess.NewManagedProcess(goprocess.ProcessConfig{ID: "p1"}))
 
 	_, ok := store.Get("p1")
-	assert.False(t, ok, "Clear should remove the entry")
+	assert.False(t, ok, "Watch should remove the entry")
 }
 
 // TestClassifyExitReason verifies the reason-string policy.
