@@ -820,13 +820,18 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 	if seams.Enabled {
 		seams.At("proc.restart.stopping")
 	}
-	// Stop the process if running
-	if proc.State().String() == "running" {
+	// Stop the process if running. One that another stop is ending still runs
+	// too: StopProcess waits for it, under the other stop's time limit.
+	if state := proc.State(); state == goprocess.StateRunning || state == goprocess.StateStopping {
 		// Mark this stop as daemon-initiated so the health.OutageClassifier
 		// treats the upcoming outage as a Rebuild rather than a Crash.
 		d.healthTracker.MarkDaemonInitiatedStop(processID)
-		stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
+		stopCtx := ctx
+		if state == goprocess.StateRunning {
+			var cancel context.CancelFunc
+			stopCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+		}
 		if err := pm.StopProcess(stopCtx, proc); err != nil {
 			debug.Warn("daemon", "error stopping process %s: %v", processID, err)
 			d.recordStartupEntry(processID, "", "warning", "stop_failed",
@@ -834,7 +839,7 @@ func (d *Daemon) restartProcess(ctx context.Context, proc *goprocess.ManagedProc
 			// A process that is still running was not stopped: dropping it from
 			// the registry and launching a second copy would orphan it, holding
 			// its port, with nothing tracking it. Leave it as it was.
-			if proc.State().String() == "running" {
+			if !proc.IsDone() {
 				restoreAutoRestart()
 				return nil, fmt.Errorf("restart aborted: process %s is still running after a failed stop: %w", processID, err)
 			}
