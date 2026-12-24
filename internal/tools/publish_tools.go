@@ -108,7 +108,7 @@ Examples:
   publish {action: "rotate", id: "<share-id>"}
   publish {action: "feedback", id: "<share-id>", limit: 50}
   publish {action: "feedback", id: "<share-id>", cursor: "<next_cursor>"}`,
-	}, makePublishHandler(dt))
+	}, makePublishHandler(dt), objectShape[publish.PublishedWalkthrough]("walkthrough"))
 }
 
 func makePublishHandler(dt *DaemonTools) func(context.Context, *mcp.CallToolRequest, PublishInput) (*mcp.CallToolResult, PublishOutput, error) {

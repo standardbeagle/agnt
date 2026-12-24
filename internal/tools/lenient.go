@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -32,7 +33,10 @@ func pickProcessID(id, processID string) string {
 // causing hard validation errors when AI agents send unrecognized parameters.
 // This helper generates the same schema but removes that constraint, so unknown
 // properties are silently ignored (Go's JSON unmarshalling already drops them).
-func addLenientTool[In, Out any](s *mcp.Server, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
+//
+// shapes give the parameters their Go type cannot describe, an `any` or a
+// json.RawMessage field, the schema of what the handler accepts in them.
+func addLenientTool[In, Out any](s *mcp.Server, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out], shapes ...paramShape) {
 	rt := reflect.TypeFor[In]()
 	if rt.Kind() == reflect.Pointer {
 		rt = rt.Elem()
@@ -40,6 +44,14 @@ func addLenientTool[In, Out any](s *mcp.Server, t *mcp.Tool, h mcp.ToolHandlerFo
 	schema, err := jsonschema.ForType(rt, &jsonschema.ForOptions{})
 	if err == nil {
 		schema.AdditionalProperties = nil
+		for _, p := range shapes {
+			field, ok := schema.Properties[p.name]
+			if !ok {
+				panic(fmt.Sprintf("tool %s has no parameter %q to give a shape", t.Name, p.name))
+			}
+			p.schema.Description = field.Description
+			schema.Properties[p.name] = p.schema
+		}
 		normalizeUnrestricted(schema)
 		t.InputSchema = schema
 	}
@@ -64,9 +76,47 @@ func addLenientTool[In, Out any](s *mcp.Server, t *mcp.Tool, h mcp.ToolHandlerFo
 	mcp.AddTool(s, t, h)
 }
 
-// normalizeUnrestricted rewrites every subschema that would marshal to the
-// boolean shorthand `true` into an annotated object form. Detection is by the
-// marshalled bytes — exactly the representation the strict client rejects.
+// paramShape is the published schema of one top-level input parameter.
+type paramShape struct {
+	name   string
+	schema *jsonschema.Schema
+}
+
+// objectShape publishes the fields of T for a parameter the handler takes as
+// free-form JSON and checks itself. It names the fields and their types, and
+// leaves what is required and what is unknown to that check, whose messages say
+// more than a schema mismatch does.
+func objectShape[T any](name string) paramShape {
+	schema, err := jsonschema.For[T](&jsonschema.ForOptions{})
+	if err != nil {
+		panic(fmt.Sprintf("shape of parameter %q: %v", name, err))
+	}
+	openObjects(schema)
+	return paramShape{name, schema}
+}
+
+// openObjects drops the required lists and the refusal of unknown properties
+// from every struct in a schema inferred from a Go type.
+func openObjects(s *jsonschema.Schema) {
+	if s == nil {
+		return
+	}
+	s.Required = nil
+	if s.Properties != nil {
+		s.AdditionalProperties = nil
+	}
+	for _, p := range s.Properties {
+		openObjects(p)
+	}
+	openObjects(s.Items)
+	openObjects(s.AdditionalProperties)
+}
+
+// normalizeUnrestricted rewrites every subschema that says nothing about its
+// value into one that lists every JSON type: a bare one would marshal to the
+// boolean shorthand `true`, and one with only a description leaves a model to
+// guess. Detection is by the marshalled bytes — exactly the representation the
+// strict client rejects.
 //
 // Traversal is reflective over the three schema-valued field shapes
 // (*Schema, []*Schema, map[string]*Schema) rather than a hand-written list of
@@ -111,7 +161,7 @@ func normalizeSchemaTree(s *jsonschema.Schema, seen map[*jsonschema.Schema]bool)
 		case schemaPtrType:
 			child := fv.Interface().(*jsonschema.Schema)
 			if isUnrestricted(child) {
-				fv.Set(reflect.ValueOf(unrestrictedReplacement()))
+				fv.Set(reflect.ValueOf(unrestrictedReplacement(child)))
 				continue
 			}
 			normalizeSchemaTree(child, seen)
@@ -119,7 +169,7 @@ func normalizeSchemaTree(s *jsonschema.Schema, seen map[*jsonschema.Schema]bool)
 		case schemaSliceType:
 			for j, child := range fv.Interface().([]*jsonschema.Schema) {
 				if isUnrestricted(child) {
-					fv.Index(j).Set(reflect.ValueOf(unrestrictedReplacement()))
+					fv.Index(j).Set(reflect.ValueOf(unrestrictedReplacement(child)))
 					continue
 				}
 				normalizeSchemaTree(child, seen)
@@ -129,7 +179,7 @@ func normalizeSchemaTree(s *jsonschema.Schema, seen map[*jsonschema.Schema]bool)
 			m := fv.Interface().(map[string]*jsonschema.Schema)
 			for name, child := range m {
 				if isUnrestricted(child) {
-					m[name] = unrestrictedReplacement()
+					m[name] = unrestrictedReplacement(child)
 					continue
 				}
 				normalizeSchemaTree(child, seen)
@@ -138,18 +188,27 @@ func normalizeSchemaTree(s *jsonschema.Schema, seen map[*jsonschema.Schema]bool)
 	}
 }
 
-// isUnrestricted reports whether s marshals to the bare `true` a strict client
-// rejects.
+// isUnrestricted reports whether s, its description aside, marshals to the bare
+// `true` a strict client rejects.
 func isUnrestricted(s *jsonschema.Schema) bool {
 	if s == nil {
 		return false
 	}
-	b, err := json.Marshal(s)
+	bare := *s
+	bare.Description = ""
+	b, err := json.Marshal(&bare)
 	return err == nil && string(b) == "true"
 }
 
-// unrestrictedReplacement is the annotated stand-in for an unrestricted schema:
-// still accepts any value, but never marshals to a boolean.
-func unrestrictedReplacement() *jsonschema.Schema {
-	return &jsonschema.Schema{Description: "Arbitrary JSON value"}
+// unrestrictedReplacement is the stand-in for an unrestricted schema: still
+// accepts any value, and says so.
+func unrestrictedReplacement(s *jsonschema.Schema) *jsonschema.Schema {
+	description := s.Description
+	if description == "" {
+		description = "Arbitrary JSON value"
+	}
+	return &jsonschema.Schema{
+		Types:       []string{"object", "array", "string", "number", "boolean", "null"},
+		Description: description,
+	}
 }

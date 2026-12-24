@@ -31,6 +31,31 @@ type WalkthroughInput struct {
 	Mode     string `json:"mode,omitempty" jsonschema:"For start: auto (auto-play, default) or manual (user steps with next/prev)"`
 }
 
+// walkthroughScript is what the browser-side player reads from script. It is
+// the published shape only: the script reaches the player as it was sent, and
+// the player's own check says what is wrong with one.
+type walkthroughScript struct {
+	ID    string                  `json:"id" jsonschema:"Script id, required"`
+	Title string                  `json:"title" jsonschema:"Title of the panel"`
+	Steps []walkthroughScriptStep `json:"steps" jsonschema:"The steps in order, at least one"`
+}
+
+type walkthroughScriptStep struct {
+	Title        string                   `json:"title" jsonschema:"Step heading"`
+	Body         string                   `json:"body" jsonschema:"Narration text"`
+	Target       string                   `json:"target" jsonschema:"CSS selector of the element to highlight"`
+	Gesture      string                   `json:"gesture" jsonschema:"Animated affordance over the target: hover, click, scroll or drag. Needs target"`
+	GestureLabel string                   `json:"gesture_label" jsonschema:"Text under the affordance, at most 64 bytes. Needs gesture"`
+	Advance      walkthroughScriptAdvance `json:"advance" jsonschema:"What moves on to the next step (default: auto)"`
+}
+
+type walkthroughScriptAdvance struct {
+	Type  string  `json:"type" jsonschema:"auto, click-target (needs the step's target) or wait"`
+	MS    float64 `json:"ms" jsonschema:"auto: milliseconds to show the step (default 5000)"`
+	When  string  `json:"when" jsonschema:"wait: url-contains, element-present or element-visible"`
+	Value string  `json:"value" jsonschema:"wait: the text the URL contains, or the element's CSS selector"`
+}
+
 // WalkthroughOutput defines output for the walkthrough tool.
 type WalkthroughOutput struct {
 	Success bool   `json:"success"`
@@ -78,7 +103,7 @@ Examples:
   ]}}
   walkthrough {action:"status", proxy_id:"dev"}
   walkthrough {action:"next", proxy_id:"dev"}`,
-	}, dt.makeWalkthroughHandler())
+	}, dt.makeWalkthroughHandler(), objectShape[walkthroughScript]("script"))
 }
 
 func (dt *DaemonTools) makeWalkthroughHandler() func(context.Context, *mcp.CallToolRequest, WalkthroughInput) (*mcp.CallToolResult, WalkthroughOutput, error) {
