@@ -178,9 +178,10 @@ func (d *Daemon) RunAutostartAsync(
 	// Before any script starts: the scripts are given its addresses.
 	d.applyOutboxCtx(ctx, projectPath, agntConfig)
 	d.applyMocksCtx(ctx, projectPath, agntConfig)
-	if ctx.Err() != nil {
+	if err := ctx.Err(); err != nil {
 		// The project's last session left: registering its scripts would put
 		// back the entries its cleanup removed.
+		result.Errors = append(result.Errors, err.Error())
 		return result
 	}
 

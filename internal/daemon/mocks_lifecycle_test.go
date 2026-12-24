@@ -77,7 +77,7 @@ func TestAutostart_CancelledAppliesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	result := d.RunAutostartAsync(ctx, dir, nil)
-	require.Empty(t, result.Errors)
+	require.Equal(t, []string{context.Canceled.Error()}, result.Errors)
 	require.Empty(t, result.Warning, "the config must load, or the test proves nothing")
 	assert.Nil(t, d.outboxFor(dir))
 	assert.Empty(t, d.scriptRegistry.List(dir))
