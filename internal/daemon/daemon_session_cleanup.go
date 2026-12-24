@@ -773,18 +773,16 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 
 	// Detach the ending session from the project's shim manifest entry.
 	// Runs for EVERY session end, not just the last — see
-	// releaseProjectShims for why a skipped detach leaks the bin dir.
-	d.releaseProjectShims(projectPath, sessionCode)
+	// releaseProjectShims for why a skipped detach leaks the bin dir. The one
+	// exception is a session-host session of the project that runs under the
+	// same id: the entry is its own, and SESSION-HOST KILL releases it.
+	if !d.sessionHostRuns(projectPath, sessionCode) {
+		d.releaseProjectShims(projectPath, sessionCode)
+	}
 
 	var wg sync.WaitGroup
 
 	if !hasOtherSessions {
-		// The departing project stops contributing its automation quota to the
-		// daemon-wide ceiling.
-		if d.sessionm != nil {
-			d.sessionm.ClearProjectMaxSessions(projectPath)
-		}
-
 		// Last session for this project — stop all proxies and browsers
 		wg.Add(1)
 		go func() {
@@ -936,21 +934,19 @@ func (d *Daemon) doCleanupExact(sessionCode string, expected *Session, expectedP
 		// just torn down. Pinned errors survive (they live outside the ring).
 		d.maybeRetireOnSessionEnd(projectPath)
 
-		// The project's alerts settings go with it; the next session's
-		// connect applies them again from .agnt.kdl.
-		d.retireProjectAlertsConfig(projectPath)
-
 		// Cancel any in-flight autostart run for this project, then drop the
 		// handle so the next session triggers a fresh autostart. Matching the
 		// "script registry is ephemeral" rule: autostart state does not carry
 		// over between sessions. Cancel must precede Remove — Cancel(projectPath)
 		// looks the handle up by key and is a no-op once the entry is gone.
-		// It also precedes retireMocks: an autostart that has not yet started
-		// the mocks sees it is cancelled (applyMocksCtx) and does not.
+		// It also precedes the retire calls below: an autostart that has not
+		// yet applied the runtime config or started the mocks or the outbox
+		// sees it is cancelled (the apply...Ctx functions) and does not.
 		if d.autostartManager != nil {
 			d.autostartManager.Cancel(projectPath)
 			d.autostartManager.Remove(projectPath)
 		}
+		d.retireProjectRuntimeConfig(projectPath)
 		d.retireMocks(projectPath)
 		d.retireOutbox(projectPath)
 		d.unwatchProject(projectPath)

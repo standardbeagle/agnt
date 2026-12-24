@@ -59,6 +59,7 @@ func ensureDaemonBinary() string {
 	}
 
 	daemonPath := daemonCopyPath(self)
+	removeReplacedBinaries(daemonPath)
 	if daemonBinaryFresh(self, daemonPath) {
 		return daemonPath
 	}
@@ -159,7 +160,7 @@ func copyExecutable(src, dst string) error {
 		old := fmt.Sprintf("%s.old-%d", dst, os.Getpid())
 		if os.Rename(dst, old) == nil {
 			if err2 := os.Rename(tmpName, dst); err2 == nil {
-				_ = os.Remove(old) // fails while the old daemon still runs; harmless
+				_ = os.Remove(old) // fails while the old daemon runs; see removeReplacedBinaries
 				return nil
 			} else {
 				_ = os.Rename(old, dst)
@@ -168,6 +169,17 @@ func copyExecutable(src, dst string) error {
 		}
 	}
 	return err
+}
+
+// removeReplacedBinaries deletes daemon copies copyExecutable moved aside on
+// Windows because they were running. An upgrade replaces the copy before it
+// stops the old daemon, so the file goes at the next provisioning: the start of
+// the new one. One still running cannot be deleted and stays.
+func removeReplacedBinaries(daemonPath string) {
+	matches, _ := filepath.Glob(daemonPath + ".old-*")
+	for _, m := range matches {
+		os.Remove(m)
+	}
 }
 
 // removeStaleTemps reaps `.agnt-daemon-*` temp files left behind when a

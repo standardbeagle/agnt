@@ -120,7 +120,7 @@ func (d *Daemon) hubHandleProcStatus(ctx context.Context, conn *hubpkg.Connectio
 
 	// Surface the last known death record so a simple status call
 	// reveals "never started" vs "died at T with code C".
-	if info, ok := d.processExitInfo.Get(processID); ok {
+	if info, ok := d.processExitInfo.Get(proc.ID, proc.ProjectPath); ok {
 		exitInfoToResponse(resp, info)
 	}
 
@@ -610,7 +610,7 @@ func (d *Daemon) hubHandleProcList(ctx context.Context, conn *hubpkg.Connection,
 		}
 		// Surface death records inline so proc list shows dead processes
 		// at a glance.
-		if info, ok := d.processExitInfo.Get(p.ID); ok {
+		if info, ok := d.processExitInfo.Get(p.ID, p.ProjectPath); ok {
 			exitInfoToResponse(entry, info)
 		}
 		// Check for rogue process using the same port
