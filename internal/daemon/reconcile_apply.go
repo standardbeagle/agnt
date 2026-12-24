@@ -341,18 +341,14 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 	if proc != nil && !proc.IsDone() {
 		d.plannedStops.Store(proc, struct{}{})
 	}
-	if err := d.hub.ProcessManager().Stop(stopCtx, processID); err != nil {
+	if _, err := d.stopProcess(stopCtx, processID, projectPath, false); err != nil {
 		d.plannedStops.Delete(proc)
 		err = fmt.Errorf("stop script %s: %w", processID, err)
 		d.startupLog(projectPath).Error(name, "reconcile_script_stop_failed", err.Error())
 		return err
 	}
 	d.hub.ProcessManager().RemoveByPath(processID, projectPath)
-	d.retireIncidentProcessOwner(processID)
 	d.urlTracker.ClearProcess(processID)
-	if d.autoRestarter != nil {
-		d.autoRestarter.Unregister(processID)
-	}
 
 	if prune {
 		d.scriptRegistry.Remove(name, projectPath)

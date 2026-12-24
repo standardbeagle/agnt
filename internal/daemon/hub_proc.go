@@ -903,6 +903,35 @@ func procGateKey(processID, projectPath string) string {
 	return "proc:" + processID + "\x00" + normalizePath(projectPath)
 }
 
+// cancelAutoRestarts withdraws the auto-restart registrations of processes
+// that are about to be stopped together, and waits for the relaunches already
+// under way, so whatever they started is in the process registry when it
+// returns. Call it before the stop: a process that exits while its siblings
+// are still stopping is otherwise relaunched. ctx bounds the wait.
+func (d *Daemon) cancelAutoRestarts(ctx context.Context, processIDs []string) {
+	if d.autoRestarter == nil {
+		return
+	}
+	// Withdraw them all before waiting for any.
+	projects := make(map[string]string, len(processIDs))
+	for _, id := range processIDs {
+		if projectPath, ok := d.autoRestarter.RegisteredProject(id); ok {
+			projects[id] = projectPath
+			d.autoRestarter.Unregister(id)
+		}
+	}
+	for id, projectPath := range projects {
+		unlock, err := d.lockProcCtx(ctx, id, projectPath)
+		if err != nil {
+			debug.Log("daemon", "gave up waiting for a relaunch of %s: %v", id, err)
+			return
+		}
+		// A restart that held the gate registers before it releases it.
+		d.autoRestarter.Unregister(id)
+		unlock()
+	}
+}
+
 // lockProcForStop takes the operation gate for a caller that is about to stop
 // the process, and withdraws its auto-restart registration, which it returns.
 //

@@ -359,25 +359,7 @@ func procStopDuringAutoRestartLaunch(t *testing.T, stopArg func(id string) strin
 	w := raceWorldFor(t)
 	defer w.close()
 	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
-	path := normalizePath(w.root)
-	id := makeProcessID(path, "dev")
-	seams.Arm("proc.autorestart.launching", 1)
-
-	// dev crashes on its first run and stays up on its second.
-	cfg := DefaultAutoRestartConfig()
-	cfg.Enabled, cfg.RestartDelay = true, time.Millisecond
-	marker := filepath.Join(w.root, "crashed-once")
-	if _, err := d.StartScript(context.Background(), StartScriptConfig{
-		ProcessID: id, ProjectPath: path, WorkingDir: path,
-		Command: "sh", Args: []string{"-c", `[ -e "$0" ] && exec sleep 300; : >"$0"; exit 1`, marker},
-		AutoRestart: true, AutoRestartConfig: &cfg,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	parked, err := seams.Expect(nil, "proc.autorestart.launching", settleWindow)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id, path, parked := parkRelaunch(t, w)
 
 	client := raceClient(t, w)
 	stop := newActor("stop", func() any {
@@ -397,15 +379,93 @@ func procStopDuringAutoRestartLaunch(t *testing.T, stopArg func(id string) strin
 		t.Errorf("PROC STOP of a process being relaunched: %v", err)
 	}
 
-	// The monitor is gone when its registration is; wait for it, so nothing can start after the check.
+	assertStaysStopped(t, d, id, path)
+}
+
+// parkRelaunch starts dev under auto-restart. It crashes on its first run and
+// stays up on its second; the monitor is parked having removed the first and
+// not yet started the second.
+func parkRelaunch(t *testing.T, w *raceWorld) (id, path string, parked *seams.Parked) {
+	t.Helper()
+	d := w.d
+	path = normalizePath(w.root)
+	id = makeProcessID(path, "dev")
+	seams.Arm("proc.autorestart.launching", 1)
+
+	// dev crashes on its first run and stays up on its second.
+	cfg := DefaultAutoRestartConfig()
+	cfg.Enabled, cfg.RestartDelay = true, time.Millisecond
+	marker := filepath.Join(w.root, "crashed-once")
+	if _, err := d.StartScript(context.Background(), StartScriptConfig{
+		ProcessID: id, ProjectPath: path, WorkingDir: path,
+		Command: "sh", Args: []string{"-c", `[ -e "$0" ] && exec sleep 300; : >"$0"; exit 1`, marker},
+		AutoRestart: true, AutoRestartConfig: &cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parked, err := seams.Expect(nil, "proc.autorestart.launching", settleWindow)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return id, path, parked
+}
+
+// assertStaysStopped waits for every auto-restart monitor to end, so nothing
+// can start afterwards, and checks that dev does not run.
+func assertStaysStopped(t *testing.T, d *Daemon, id, path string) {
+	t.Helper()
 	monitorsDone := make(chan struct{})
 	go func() { d.autoRestarter.wg.Wait(); close(monitorsDone) }()
 	select {
 	case <-monitorsDone:
 	case <-time.After(settleWindow):
-		t.Errorf("the auto-restart monitor of %s still runs after PROC STOP", id)
+		t.Errorf("the auto-restart monitor of %s still runs after the stop", id)
 	}
 	if cur, err := d.hub.ProcessManager().GetByPath(id, path); err == nil && pidLive(cur.PID()) {
-		t.Errorf("process %s (pid %d) runs after PROC STOP answered", id, cur.PID())
+		t.Errorf("process %s (pid %d) runs after the stop finished", id, cur.PID())
+	}
+}
+
+// The stops that cover more than one named process, landing in the same place
+// of a relaunch as in TestRaceProcStopDuringAutoRestartLaunch.
+func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
+	stops := map[string]func(d *Daemon, path string) error{
+		"session end": func(d *Daemon, path string) error {
+			s, _ := d.sessionRegistry.Get("s1")
+			d.doCleanupExact("s1", s, nil)
+			return nil
+		},
+		"stop all": func(d *Daemon, path string) error {
+			d.StopAllResources(context.Background())
+			return nil
+		},
+		"config reload": func(d *Daemon, path string) error {
+			return d.stopReconcileScript(context.Background(), "dev", path, true)
+		},
+	}
+	for name, stop := range stops {
+		t.Run(name, func(t *testing.T) {
+			w := raceWorldFor(t)
+			defer w.close()
+			d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+			id, path, parked := parkRelaunch(t, w)
+			if _, err := raceClient(t, w).SessionRegister("s1", "", path, "sh", nil); err != nil {
+				t.Fatal(err)
+			}
+			a := newActor("stop", func() any { return stop(d, path) })
+			w.actors["stop"] = a
+			if err := tryAdvance(a, "end"); err == nil {
+				t.Logf("the stop finished (%v) while the relaunch was mid-way", a.result)
+			}
+			parked.Release()
+			if a.at != "end" {
+				mustAdvance(t, a, "end")
+			}
+			if err, _ := a.result.(error); err != nil {
+				t.Errorf("stop: %v", err)
+			}
+			assertStaysStopped(t, d, id, path)
+		})
 	}
 }

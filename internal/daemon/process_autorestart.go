@@ -344,6 +344,21 @@ func (r *ProcessAutoRestarter) RegisteredNamed(name string) map[string]string {
 	return named
 }
 
+// RegisteredIDs returns the ids registered for projectPath, or every id when
+// projectPath is "". It includes a process that is between two lifetimes,
+// which the process registry does not list.
+func (r *ProcessAutoRestarter) RegisteredIDs(projectPath string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var ids []string
+	for id, state := range r.processes {
+		if projectPath == "" || normalizePath(state.projectPath) == normalizePath(projectPath) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // Registration returns the current registration for a process, if any.
 func (r *ProcessAutoRestarter) Registration(processID string) (autoRestartRegistration, bool) {
 	r.mu.RLock()
