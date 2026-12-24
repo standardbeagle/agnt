@@ -665,10 +665,16 @@ func (r *ProcessAutoRestarter) relaunch(processID string, dead *process.ManagedP
 	// never reaching MaxRestarts, crash_loop_backoff or restart_gave_up.
 	r.daemon.readySignaler.Reset(processID)
 	proc, startupErr := r.daemon.startScriptWithRetry(myState.monitorCtx, processID, myState.projectPath, myState.workingDir, myState.command, myState.args, myState.env, myState.expectedPorts, true)
-	if startupErr == nil {
-		r.daemon.armReadiness(processID, myState.expectedPorts)
+	if startupErr != nil {
+		if myState.monitorCtx.Err() != nil {
+			// Withdrawn mid-launch: the stop explains the end, not a failure.
+			r.daemon.markScriptNotRunning(processID)
+			return nil, nil, relaunchWithdrawn
+		}
+		return nil, startupErr, relaunchTried
 	}
-	return proc, startupErr, relaunchTried
+	r.daemon.armReadiness(processID, myState.expectedPorts)
+	return proc, nil, relaunchTried
 }
 
 // Shutdown stops all monitoring goroutines. The provided context bounds how long
