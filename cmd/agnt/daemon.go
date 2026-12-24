@@ -359,14 +359,13 @@ func (l daemonLifecycle) pidOf(socketPath string) int {
 	return l.daemonPID(socketPath)
 }
 
-// waitForExit polls until nothing accepts on the socket and the daemon's
-// process (pid, read before the shutdown was sent; 0 when unknown) has
-// exited, or exitTimeout elapses. It returns true only when the daemon is
-// verifiably gone.
+// waitForExit polls until the daemon that ran as pid (read before the shutdown
+// was sent; 0 when unknown) is gone by daemonclient.OldDaemonGone, or
+// exitTimeout elapses. The socket may answer by then: another client's daemon.
 func (l daemonLifecycle) waitForExit(socketPath string, pid int) bool {
 	deadline := l.now().Add(l.exitTimeout)
 	for l.now().Before(deadline) {
-		if !l.isRunning(socketPath) && (pid <= 0 || l.pidAlive == nil || !l.pidAlive(pid)) {
+		if daemonclient.OldDaemonGone(pid, l.pidAlive, func() bool { return l.isRunning(socketPath) }) {
 			return true
 		}
 		l.sleep(l.pollInterval)
@@ -386,11 +385,13 @@ func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	// Verify the daemon actually stopped by checking the socket is no longer
-	// accepting connections.  This is important on Windows where Unix signals
-	// are not delivered and the process could linger.
+	// Verify the daemon actually stopped. This is important on Windows where
+	// Unix signals are not delivered and the process could linger.
 	if l.waitForExit(socketPath, pid) {
 		fmt.Fprintln(stdout, "Daemon stopped")
+		if l.isRunning(socketPath) {
+			fmt.Fprintf(stdout, "Another agnt client has already started a new daemon on %s\n", socketPath)
+		}
 		return 0
 	}
 
@@ -399,26 +400,37 @@ func (l daemonLifecycle) stop(socketPath string, stdout, stderr io.Writer) int {
 	return 1
 }
 
-func (l daemonLifecycle) restart(socketPath string, stdout, stderr io.Writer) int {
-	// Stop the existing daemon, and do not start until it is verifiably gone:
-	// the auto-start client connects to whatever answers on the socket, so
-	// starting while the old daemon is still dying "restarts" onto it, or
-	// has the new daemon's start kill it mid-stop.
+// retire stops the daemon on socketPath, if there is one, for a caller about to
+// replace it (restart, `agnt upgrade`). nil means the daemon that answered is
+// gone; another client may have started a new one since. When nothing answers,
+// a daemon someone else is stopping gets the same time to finish.
+func (l daemonLifecycle) retire(socketPath string) error {
 	pid := l.pidOf(socketPath)
 	connected, err := l.shutdown(socketPath)
 	switch {
 	case connected && !l.waitForExit(socketPath, pid):
 		if err != nil {
-			fmt.Fprintf(stderr, "Error: shutdown request failed (%v) and ", err)
-		} else {
-			fmt.Fprint(stderr, "Error: ")
+			return fmt.Errorf("shutdown request failed (%w) and the old daemon is still running on %s %s later",
+				err, socketPath, l.exitTimeout)
 		}
-		fmt.Fprintf(stderr, "the old daemon is still running on %s %s later; not starting a new one\n",
-			socketPath, l.exitTimeout)
-		return 1
+		return fmt.Errorf("the old daemon is still running on %s %s later", socketPath, l.exitTimeout)
 	case !connected && l.isRunning(socketPath):
-		fmt.Fprintf(stderr, "Error: a daemon is answering on %s but could not be reached to stop it (%v); not starting a new one\n",
-			socketPath, err)
+		return fmt.Errorf("a daemon is answering on %s but could not be reached to stop it (%w)", socketPath, err)
+	case !connected && pid > 0:
+		// Someone else's stop is under way: see daemonclient.WaitForStoppingDaemon,
+		// also for why running out of time is no error here.
+		l.waitForExit(socketPath, pid)
+	}
+	return nil
+}
+
+func (l daemonLifecycle) restart(socketPath string, stdout, stderr io.Writer) int {
+	// Do not start until the old daemon is verifiably gone: the auto-start
+	// client connects to whatever answers on the socket, so starting while the
+	// old daemon is still dying "restarts" onto it, or has the new daemon's
+	// start kill it mid-stop.
+	if err := l.retire(socketPath); err != nil {
+		fmt.Fprintf(stderr, "Error: %v; not starting a new one\n", err)
 		return 1
 	}
 
