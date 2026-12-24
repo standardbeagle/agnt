@@ -13,7 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMCPToolInventory(t *testing.T) {
+// inventoryClient is connected to the server `agnt serve` builds, with every
+// optional tool registered.
+func inventoryClient(t *testing.T) *mcp.ClientSession {
+	t.Helper()
 	// Include channel_reply and isolate the snapshot store and license lookup.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -23,12 +26,16 @@ func TestMCPToolInventory(t *testing.T) {
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(t.Context(), st, nil)
 	require.NoError(t, err)
-	defer ss.Close()
+	t.Cleanup(func() { ss.Close() })
 	client := mcp.NewClient(&mcp.Implementation{Name: "inventory"}, nil)
 	cs, err := client.Connect(t.Context(), ct, nil)
 	require.NoError(t, err)
-	defer cs.Close()
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
 
+func TestMCPToolInventory(t *testing.T) {
+	cs := inventoryClient(t)
 	var registered []string
 	for tool, err := range cs.Tools(t.Context(), nil) {
 		require.NoError(t, err)
