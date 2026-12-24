@@ -478,3 +478,35 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 		})
 	}
 }
+
+// A config reload left the proxies of a script it restarts to the exit event.
+// When the replacement ran before that event was handled, they stayed, on the
+// port the script no longer used.
+func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+	path := normalizePath(w.root)
+	id := makeProcessID(path, "dev")
+	if _, err := d.StartScript(context.Background(), StartScriptConfig{
+		ProcessID: id, ProjectPath: path, WorkingDir: path, Command: "sleep", Args: []string{"300"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.trackScriptProxy(id, "proxy-of-dev")
+
+	seams.Arm("proxy.events.stopped", 1)
+	err := d.stopReconcileScript(context.Background(), "dev", path, false)
+	left := scriptProxyIDs(d, id)
+	parked, parkErr := seams.Expect(nil, "proxy.events.stopped", settleWindow)
+	if parkErr != nil {
+		t.Fatal(parkErr)
+	}
+	parked.Release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("the reload stopped dev and would now start its replacement, but %v is still in place", left)
+	}
+}

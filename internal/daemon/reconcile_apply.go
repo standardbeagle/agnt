@@ -343,6 +343,9 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 		return err
 	}
 	d.removeStopped(processID, projectPath)
+	// Its proxies go now. The event of its exit can be handled after the
+	// replacement runs, and then leaves them in place, on the old port.
+	d.handleScriptStopped(ProxyEvent{Type: ScriptStopped, ScriptID: processID, KeepReadiness: true})
 	d.urlTracker.ClearProcess(processID)
 
 	if prune {

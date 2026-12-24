@@ -11,6 +11,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/debug"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/tunnel"
 	"github.com/standardbeagle/go-cli-server/process"
 )
@@ -117,6 +118,9 @@ func (d *Daemon) handleProxyEvents() {
 			case ExplicitStart:
 				d.handleExplicitStart(event)
 			case ScriptStopped:
+				if seams.Enabled {
+					seams.At("proxy.events.stopped")
+				}
 				d.handleScriptStopped(event)
 			case FallbackPortCheck:
 				d.handleFallbackPortCheck(event)
