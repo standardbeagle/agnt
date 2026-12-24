@@ -47,6 +47,7 @@ House voice (approved 2026-12-06): MiniMax `English_captivating_female1`, G3 set
   - Put `<#0.15#>` to `<#0.3#>` right before the surprise, the number or the turn, not at every full stop.
   - Set `"minimax": {"emotion": "happy"}` on payoffs (the fix holds, F to A) and `"calm"` on caveats, risks and questions. Leave most lines without one: the contrast is what the ear hears.
   - **Talk, don't write copy (user, 2026-12-24).** One person showing a friend something they like: whole sentences, contractions, connecting words, the reason before the action. *"Let's start with the moths, because honestly, they're the best thing on here"*, not *"The moths. To the top."* Clipped fragments kill the phrasing. Give context before the first click, and let the film run longer rather than trim a line.
+  - **Name the real thing (user, 2026-12-24).** *"All the features on the rest of the page still work, like the number of tickets remaining for each show"*, not *"everything works like it did before"*. Swap "everything", "the changes" and "it works" for the band, the count or the size on screen.
   - When you change a line in a finished film, fit the picture to the line. Takes are paced to the voice, so re-record the footage when a line changes; don't only remix the audio.
 - Every take is cached in `out/.work/cache`, keyed on text and all settings, so re-renders are free and keep the approved read. MiniMax varies take to take; delete the cache entry for a fresh read.
 - Captions are timed per sentence and split to fit the band; they keep the "agnt" spelling.
