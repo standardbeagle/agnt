@@ -220,7 +220,7 @@ export default async function run(d) {
   const vo8 = d.say('n8', {wait: false});   // said once the click has landed
   const t = await joinText(d);
   if (t === 'Join lobby') throw new Error('narration says Join responds; it did not');
-  await d.label('#join', 'one click · it responds', {tone: 'good'});
+  await d.label('#join', 'one click · it responds', {tone: 'good', side: 'bottom'});
   d.sfx('chime');
   await d.focus('#join', {scale: 1.5, ms: 4200, wait: false}); // slow push to the end, the button and its label in view
   await vo8;

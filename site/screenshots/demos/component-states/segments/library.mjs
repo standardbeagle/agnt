@@ -34,9 +34,25 @@ async function film(d) {
   await d.stage();
   const cf = d.cf();
   await cf.waitForSelector('#compare', {timeout: 15000});
-  const toGrid = (block = 'start') => cf.evaluate((b) => document.querySelector('#compare').scrollIntoView({block: b}), block);
+  // From the top of the grid, or as far down as the ghost rows need to be in view.
+  const toGrid = (block = 'start') => d.cf().evaluate((b) => {
+    document.querySelector('#compare').scrollIntoView({block: b});
+    const ghosts = [...document.querySelectorAll('#compare tbody tr')].filter((r) => /ghost/.test(r.querySelector('th').textContent));
+    const over = ghosts.length ? ghosts.at(-1).getBoundingClientRect().bottom + 24 - innerHeight : 0;
+    if (b === 'start' && over > 0) scrollBy(0, over);
+  }, block);
   const cell = (row, col) => cf.locator(`#compare tbody tr:nth-child(${row}) td:nth-child(${col + 1})`);
-  if (!/^btn--ghost/.test((await cf.locator('#compare tbody tr:nth-child(3) th').textContent()).trim())) throw new Error('row 3 is not the ghost button');
+  // The rows are in the order of the variants' fingerprints, which move with
+  // the app's markup: find the ghost button's by its name.
+  const ghostRows = async () => {
+    const names = (await d.cf().locator('#compare tbody tr th').allTextContents()).map((t) => t.trim());
+    const at = names.findIndex((t) => /^btn--ghost/.test(t)) + 1;
+    if (!at) throw new Error('no ghost button row: ' + names.join(' | '));
+    const by = [at - 1, at + 1].find((n) => /ghost/.test(names[n - 1] || '')) || at; // the other one, when it is next to it
+    console.log('  rows:', names.join(' | '), '· ghost', at, by);
+    return [at, Math.min(at, by), Math.max(at, by)];
+  };
+  const [ghost] = await ghostRows();
   await cf.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
   await toGrid();
   await d.sleep(300);
@@ -50,9 +66,9 @@ async function film(d) {
   await d.sleep(d.sayDurs.n4 * 1000 * 0.42);
   // The button's normal look and its hover, lit; the cells the frame cuts are dimmed.
   const span = async (a, b) => { const p = await d.box(a), q = await d.box(b); return {x: p.x, y: p.y, width: q.x + q.width - p.x, height: q.y + q.height - p.y}; };
-  await d.label(await span(cell(3, 1), cell(3, 2)), '', {spot: true});
-  await d.focus(await span(cell(3, 1), cell(3, 2)), {ms: 700, pad: 60});
-  await d.label(cell(3, 2), 'this rule, rendered', {tone: 'bad', side: 'bottom'});
+  await d.label(await span(cell(ghost, 1), cell(ghost, 2)), '', {spot: true});
+  await d.focus(await span(cell(ghost, 1), cell(ghost, 2)), {ms: 700, pad: 60});
+  await d.label(cell(ghost, 2), 'this rule, rendered', {tone: 'bad', side: 'bottom'});
   await vo4;
   await d.clearLabels();
   await d.unhud();
@@ -200,8 +216,9 @@ async function film(d) {
   await d.sleep(300);
   const after = await d.snapshot();
   const th3 = await d.box('#compare thead th:nth-child(3)'), th4 = await d.box('#compare thead th:nth-child(4)');
-  const r3 = await d.box('#compare tbody tr:nth-child(3)'), r4 = await d.box('#compare tbody tr:nth-child(4)');
-  if (!/ghost/.test(await d.cf().locator('#compare tbody tr:nth-child(3)').textContent())) throw new Error('row 3 is not the ghost button');
+  const [, from, to] = await ghostRows();
+  const r3 = await d.box(`#compare tbody tr:nth-child(${from})`), r4 = await d.box(`#compare tbody tr:nth-child(${to})`);
+  if (r4.y + r4.height > 980) throw new Error('the ghost rows run below the picture: ' + JSON.stringify(r4));
   await d.lane(LANE, {side: 'right', ms: 0});
   await d.cf().evaluate(() => window.scrollTo(0, 0));
   await show();

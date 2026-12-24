@@ -125,7 +125,7 @@ async function film(d) {
   const vo6 = d.say('n6', {wait: false});
   await show({t: 'note', s: ''}, {t: 'call', s: 'Edit index.html, styles.css'});
   await d.focus('.words', {scale: 1.5, ms: 700});
-  await d.label('.lede', 'too pale to read', {tone: 'bad'});
+  await d.label('.lede', 'too pale to read', {tone: 'bad', side: 'right'});
   await d.label('input[name=day]', 'no label', {tone: 'bad'});
   applyEdits(WORK, FIXES.accessibility);
   await show({t: 'ok', s: '+ labels, contrast, alt text'});

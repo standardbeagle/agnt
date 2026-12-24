@@ -162,10 +162,12 @@ export default async function run(d) {
     }
     await show(d, {t: 'err', s: 'backend :8122 stopped'}, {t: 'err', s: 'rates service :8123 stopped'});
     await d.goto(new URL('checkout', d.env.PROXY_URL).href);
+    await d.lane(LANE, {ms: 0}); // the new page starts at full width, under the lane
+    await show(d);
     await d.cf().waitForFunction(() => !document.querySelector('#banner').hidden, undefined, {timeout: 10000});
     const banner = await d.cf().evaluate(() => document.querySelector('#banner').textContent);
     if (!/502/.test(banner)) throw new Error('expected the live page to fail with a 502: ' + banner);
-    await d.label('#banner', 'live page · backend down', {tone: 'bad', frame: 'content'});
+    await d.label('#banner', 'live page · backend down', {tone: 'bad', frame: 'content', side: 'bottom'});
     await vo5;
 
     // The replay, with nothing behind the front end.

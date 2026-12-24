@@ -34,7 +34,7 @@ export async function setup(d) {
   await d.page.evaluate(([src, w, z]) => {
     const t = document.createElement('iframe');
     t.id = '__zc_term'; t.name = '__zc_term'; t.src = src;
-    t.style.cssText = `position:fixed;left:0;top:0;width:${w / z}px;height:100%;border:0;border-right:1px solid #232a38;background:#0b0e14;z-index:2147483000;`;
+    t.style.cssText = `position:fixed;left:0;top:0;width:${w / z}px;height:100%;border:0;border-right:1px solid #232a38;background:#0b0e14;z-index:2147483601;`; // over the engine's lane panel (2147483600), which would hide it
     document.documentElement.appendChild(t);
   }, [TTY, LANE, d.uiZoom]);
   await d.page.frameLocator('#__zc_term').locator('.xterm-screen').waitFor({timeout: 15000});
@@ -93,7 +93,7 @@ export default async function run(d) {
   const vo5 = sayOver(d, 'n5');
   await d.click('#place');
   await inFrame(d, '#status.bad').waitFor({timeout: 8000});
-  await d.label('#status', 'the page names no cause', {tone: 'bad'});
+  await d.label('#status', 'the page names no cause', {tone: 'bad', side: 'bottom'});
   await vo5;
   const srv = await until('the server error reached the AI', (s) => s.ai.filter((x) => x.msg).slice(n0).find((x) => /^\[agnt\][^\n]*POST \/api\/checkout → 500[^\n]*reading 'zip'/.test(x.msg)), 15000);
   d.beat('server-told');

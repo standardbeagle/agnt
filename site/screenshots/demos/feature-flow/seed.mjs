@@ -39,6 +39,7 @@ export function seed() {
   fs.mkdirSync(APP, {recursive: true});
   for (const f of fs.readdirSync(src)) fs.copyFileSync(path.join(src, f), path.join(APP, f));
   addMegaMenu();
+  forShare();
   fs.writeFileSync(TICKETS, JSON.stringify({...TICKET, activity: [
     {who: 'Maya Lind', at: '09:12', text: 'Filed this for launch week. Shop menu and launch page, please.'},
   ]}, null, 2));
@@ -69,9 +70,24 @@ const MEGA_CSS = `/* Shop mega menu: a <details>, so it opens without script. */
 `;
 
 // On the dev server the page's scripts run, so Escape closes the menu too.
-const MEGA_JS = `const shop = document.querySelector('details.shop');
+const MEGA_JS = `document.querySelector('#hero-lamp')?.style.setProperty('background', 'none'); // the script draws the lamp
+const shop = document.querySelector('details.shop');
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && shop && shop.open) shop.open = false; });
 `;
+
+// The demo link serves the page under agnt's public policy: no page scripts, and
+// fonts only from files. So the font is a file here, and a still of the lamp
+// (hero-lamp.webp, its canvas captured) stands in until the script draws it.
+function forShare() {
+  const file = path.join(APP, 'styles.css');
+  let css = fs.readFileSync(file, 'utf8');
+  const embedded = /url\(data:font\/woff2;base64,[^)]*\)/g;
+  if ((css.match(embedded) || []).length !== 1) throw new Error('seed: expected one embedded font in the showcase CSS');
+  css = css.replace(embedded, 'url(jost.woff2)') + '\n.hero-canvas { background: url(hero-lamp.webp) center / cover no-repeat; }\n';
+  fs.writeFileSync(file, css);
+  fs.copyFileSync(path.join(SHOWCASE, 'fonts', 'jost.woff2'), path.join(APP, 'jost.woff2'));
+  fs.copyFileSync(path.join(here, 'hero-lamp.webp'), path.join(APP, 'hero-lamp.webp'));
+}
 
 function addMegaMenu() {
   const file = path.join(APP, 'index.html');

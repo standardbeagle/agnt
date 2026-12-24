@@ -78,6 +78,7 @@ export default async function run(d) {
   // The spec, written for real. The line starts as the lane opens: no gap.
   d.beat('spec');
   const vo1 = d.say('n1', {wait: false});
+  await d.unfocus({ms: 600, wait: false}); // the page whole beside the lane
   await d.lane(LANE, {ms: 600});
   await d.badge('agnt', 'gives your AI an augmented view of the browser · and a scripted demo engine', {mode: 'stamp', at: 'bottom', holdMs: 3000, sfx: false});
   fs.mkdirSync(INNER, {recursive: true});

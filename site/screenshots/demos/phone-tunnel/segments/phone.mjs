@@ -171,7 +171,7 @@ export default async function run(d) {
     await d.sleep(500);
     await d.click('#book');
     await cf.waitForFunction(() => /^Booked: /.test(document.getElementById('done').textContent), undefined, {timeout: 8000});
-    await d.label('#done', 'works on a laptop', {tone: 'good'});
+    await d.label('#done', 'works on a laptop', {tone: 'good', side: 'bottom'});
     await moving;
     await vo0;
     await d.clearLabels();
@@ -320,6 +320,9 @@ export default async function run(d) {
       {t: 'err', s: "- Number(document.querySelector('#summary .total')…)"},
       {t: 'ok', s: '+ book(Number(btn.dataset.cents))'});
     await vo5;
+
+    // The bug is fixed: put away agnt's card about it.
+    await d.page.evaluate(() => { const l = window.__devtool_agentloop; for (const c of l.cards()) l.dismiss(c.fp); });
 
     // The phone again, through the same public link.
     d.beat('verify');

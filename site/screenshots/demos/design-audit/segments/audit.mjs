@@ -90,6 +90,7 @@ async function film(d) {
   // ── The audit, through the AI's own tool call.
   await d.clearLabels();
   await d.unfocus({ms: 500, wait: false});
+  const showButton = await hideButton(d); // beside the lane it would sit on the page's words
   await d.lane(LANE, {fit: 'scale'});
   const vo2 = d.say('n2', {wait: false});
   // Name the product on screen as the voice does, for viewers with no context.
@@ -109,7 +110,6 @@ async function film(d) {
 
   // ── The tells, pinned to their elements.
   await cf.evaluate(() => window.scrollTo(0, 0));
-  const showButton = await hideButton(d); // it would sit on the words being labelled
   const vo3 = d.say('n3', {wait: false});
   await d.label('h1', 'gradient text', {tone: 'bad'});
   await d.sleep(900);
@@ -125,7 +125,6 @@ async function film(d) {
 
   // ── Pass 1: the markup tells.
   await d.clearLabels();
-  await showButton();
   const vo4 = d.say('n4', {wait: false});
   apply(PASS.markup);
   await show({t: 'note', s: ''}, call('Edit lumen/index.html'),
@@ -179,6 +178,7 @@ async function film(d) {
   await d.unhud();
   await d.unpill();
   await d.lane(0, {ms: 600});
+  await showButton();
   await cf.evaluate(() => window.scrollTo(0, 0));
   await d.sleep(300);
   await d.wipe(before, {labels: [`Before · ${a0.grade} · CLS ${shift0}`, `After · ${a2.grade} · CLS ${shift1}`], to: 0.5, ms: 1300});

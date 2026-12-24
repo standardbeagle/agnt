@@ -15,6 +15,7 @@ import {spawn} from 'node:child_process';
 import {PROJECT, resetWorkCopy} from '../upstream.mjs';
 import {FIX1, FIX2, applyEdits} from '../edits.mjs';
 import {startMCP} from '../../replay-testing/segments/mcp.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const LANE = 640;
 const PHONE = 375;
@@ -55,6 +56,7 @@ const reload = async (d) => {
   await d.agentExec('setTimeout(function(){location.reload()},30); "reloading"');
   await d.sleep(450);
   await d.cf().waitForFunction(ready, undefined, {timeout: 15000});
+  await hideButton(d); // the reload brought it back
   await d.sleep(300);
 };
 
@@ -140,6 +142,7 @@ async function film(d, st) {
   d.beat('found');
   const vo2 = d.say('n2', {wait: false});
   await d.page.evaluate((w) => { window.__devtool_responsive.open(); window.__devtool_responsive.setWidth(w); }, PHONE);
+  await hideButton(d); // it would sit on the phone's edge, over the banner and the labels
   await d.sleep(1200);
   await d.cf().waitForFunction(ready, undefined, {timeout: 15000});
   const m0 = await measure(d);

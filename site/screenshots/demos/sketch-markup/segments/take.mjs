@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {panelMessage, execJSON, reload} from './ai.mjs';
 import {seed, APP} from '../seed.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 import {sayOver, inChrome, rectOf, stroke, line, write, tool, moreTool, openSketch, attach, send, closePanel, laneLog, cut, swap, at} from './hand.mjs';
 
 const RED = '#f43f5e', GREEN = '#10b981', BLUE = '#3b82f6';
@@ -160,6 +161,7 @@ export default async function run(d) {
   await d.unhud();
   await d.lane(0, {ms: 450});
   await reload(d);
+  await hideButton(d); // it would cover the new price
 
   // 9. Each correction, measured on the live page.
   const now = await execJSON(d, PAGE);

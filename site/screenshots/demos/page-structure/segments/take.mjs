@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startMCP} from '../../nothing-happened/segments/mcp.mjs';
+import {hideButton} from '../../hero-pulse-ops/segments/agnt.mjs';
 
 const demoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIVE = path.join(demoDir, 'out', 'live', 'app');
@@ -282,6 +283,7 @@ async function take(d) {
   const free = await d.page.evaluate(() => window.__devtool_indicator.state.bug.getBoundingClientRect().bottom);
   const tb = await d.boxOf('#saved');
   if (free > tb.y - 44) throw new Error(`agnt's button (to y ${Math.round(free)}) would cover the toast's label (toast at ${Math.round(tb.y)})`);
+  const showButton = await hideButton(d); // it would cover the label's mark
   await d.label('#saved', 'fixed · stuck in the sidebar', {tone: 'bad', side: 'right'});
   d.beat('trap');
   const vo6 = d.say('n6', {wait: false});
@@ -289,6 +291,7 @@ async function take(d) {
   await d.label('#saved', 'should be: the corner of the screen', {tone: 'warn', only: true, side: 'right'});
   await vo6;
   await d.clearLabels();
+  await showButton();
 
   // --- Send to AI ---------------------------------------------------------------
   await d.page.evaluate(() => window.__devtool.indicator.togglePanel(true));

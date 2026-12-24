@@ -68,6 +68,7 @@ export default async function run(d) {
 
   // agnt runs nothing from a new file, and tells the AI why.
   d.beat('run');
+  await d.unfocus({ms: 500, wait: false}); // the drift would leave the labels cut at the side
   const vo1 = d.say('n1', {wait: false});
   await d.badge('agnt', 'wraps your AI coding tools, runs nothing you have not approved', {mode: 'stamp', at: 'bottom', holdMs: 3400, sfx: false});
   await typeIn(d, 'agnt run claude');
@@ -79,7 +80,8 @@ export default async function run(d) {
   d.beat('told');
   const vo2 = d.say('n2', {wait: false});
   await d.label('#panelwin', 'nothing from the file ran', {tone: 'bad'});
-  await d.label('#win1', 'your AI is told, with the exact command', {tone: 'info'});
+  await d.sleep(2200);
+  await d.label('#win1', 'your AI is told, with the exact command', {tone: 'info', only: true, side: 'bottom'});
   console.log('  ai saw (new):', told.aiSaw);
   await d.sleep(1800);
   const closing = ctrlC(d); // the first close can take several seconds
