@@ -10,6 +10,7 @@ import (
 	"github.com/standardbeagle/agnt/internal/config"
 	"github.com/standardbeagle/agnt/internal/proxy"
 	"github.com/standardbeagle/agnt/internal/scope"
+	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/go-cli-server/script"
 )
 
@@ -343,10 +344,13 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 		return err
 	}
 	d.removeStopped(processID, projectPath)
-	// Its proxies go now. The event of its exit can be handled after the
-	// replacement runs, and then leaves them in place, on the old port.
-	d.handleScriptStopped(ProxyEvent{Type: ScriptStopped, ScriptID: processID, KeepReadiness: true})
 	d.urlTracker.ClearProcess(processID)
+	dropCtx, cancelDrop := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelDrop()
+	dropErr := d.dropStoppedScriptProxies(dropCtx, processID)
+	if dropErr != nil {
+		d.startupLog(projectPath).Error(name, "reconcile_proxy_stop_failed", dropErr.Error())
+	}
 
 	if prune {
 		d.scriptRegistry.Remove(name, projectPath)
@@ -354,10 +358,41 @@ func (d *Daemon) stopReconcileScript(ctx context.Context, name, projectPath stri
 		d.portKillDeclined.Delete(processID)
 		d.launchEnv.Delete(processID)
 		d.runLaunches.Delete(processID)
-		return nil
+		return dropErr
 	}
 	if entry, ok := d.scriptRegistry.Get(name, projectPath); ok {
 		entry.SetState(script.StateStopped)
 	}
-	return nil
+	return dropErr
+}
+
+// dropStoppedScriptProxies stops the proxies of a script whose process was
+// stopped and removed, and returns once they are gone. Call it before a
+// replacement starts: a ScriptStopped event handled after that keeps them.
+//
+// It goes through the proxy event queue, behind the events the old process
+// left there. A URL it printed just before the stop would otherwise create a
+// proxy on its old port once the replacement runs.
+//
+// Never call it from the proxy event loop: it waits for that loop.
+func (d *Daemon) dropStoppedScriptProxies(ctx context.Context, processID string) error {
+	handled := make(chan struct{})
+	select {
+	case d.proxyEvents <- ProxyEvent{Type: ScriptStopped, ScriptID: processID, KeepReadiness: true, handled: handled}:
+	case <-ctx.Done():
+		return fmt.Errorf("stop proxies of %s: %w", processID, ctx.Err())
+	case <-d.ctx.Done():
+		return fmt.Errorf("stop proxies of %s: %w", processID, d.ctx.Err())
+	}
+	if seams.Enabled {
+		seams.At("reconcile.proxies.queued")
+	}
+	select {
+	case <-handled:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("stop proxies of %s: %w", processID, ctx.Err())
+	case <-d.ctx.Done():
+		return fmt.Errorf("stop proxies of %s: %w", processID, d.ctx.Err())
+	}
 }

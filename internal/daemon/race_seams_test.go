@@ -11,11 +11,13 @@ package daemon
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/standardbeagle/agnt/internal/daemonclient"
 	"github.com/standardbeagle/agnt/internal/proxy"
+	"github.com/standardbeagle/agnt/internal/scope"
 	"github.com/standardbeagle/agnt/internal/seams"
 	"github.com/standardbeagle/agnt/internal/testutil/wait"
 	goprocess "github.com/standardbeagle/go-cli-server/process"
@@ -479,34 +481,87 @@ func TestRaceProjectStopsDuringAutoRestartLaunch(t *testing.T) {
 	}
 }
 
-// A config reload left the proxies of a script it restarts to the exit event.
-// When the replacement ran before that event was handled, they stayed, on the
-// port the script no longer used.
+// reload-proxy-race: an event of the old process that the proxy event loop handles late. The reload used
+// to start the replacement without waiting for it. The exit event then found the script running and kept
+// its proxies; a URL event created one. Both proxies pointed at the port the script no longer used.
 func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
-	w := raceWorldFor(t)
-	defer w.close()
-	d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
-	path := normalizePath(w.root)
-	id := makeProcessID(path, "dev")
-	if _, err := d.StartScript(context.Background(), StartScriptConfig{
-		ProcessID: id, ProjectPath: path, WorkingDir: path, Command: "sleep", Args: []string{"300"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	d.trackScriptProxy(id, "proxy-of-dev")
+	for _, tc := range []struct {
+		name, point string
+		event       ProxyEventType
+	}{
+		{"exit event handled late", "proxy.events.stopped", ScriptStopped},
+		{"url event handled late", "proxy.events.url", URLDetected},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := raceWorldFor(t)
+			defer w.close()
+			path := normalizePath(w.root)
+			writeConfig(t, path, reloadProxyConfig)
+			d := newDriverDaemon(w, DaemonConfig{StartupMonitorTimeout: 150 * time.Millisecond})
+			id := makeProcessID(path, "dev")
+			start := func() {
+				t.Helper()
+				if _, err := d.StartScript(context.Background(), StartScriptConfig{
+					ProcessID: id, ProjectPath: path, WorkingDir: path, Command: "sleep", Args: []string{"300"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start()
+			oldURL := ProxyEvent{Type: URLDetected, ScriptID: id, URL: "http://localhost:3002", Path: path}
+			held := oldURL
+			if tc.event == ScriptStopped {
+				d.handleURLDetected(oldURL)
+				if len(scriptProxyIDs(d, id)) != 1 {
+					t.Fatal("dev has no proxy to begin with")
+				}
+				held = ProxyEvent{Type: ScriptStopped, ScriptID: id, KeepReadiness: true}
+			}
+			seams.Arm(tc.point, 1)
+			d.proxyEvents <- held
+			loop, err := seams.Expect(nil, tc.point, settleWindow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var once sync.Once
+			release := func() { once.Do(loop.Release) }
+			w.unblock = release
 
-	seams.Arm("proxy.events.stopped", 1)
-	err := d.stopReconcileScript(context.Background(), "dev", path, false)
-	left := scriptProxyIDs(d, id)
-	parked, parkErr := seams.Expect(nil, "proxy.events.stopped", settleWindow)
-	if parkErr != nil {
-		t.Fatal(parkErr)
+			seams.Arm("reconcile.proxies.queued", 1)
+			stop := newActor("reload", func() any {
+				return d.stopReconcileScript(context.Background(), "dev", path, false)
+			})
+			w.actors["reload"] = stop
+			mustAdvance(t, stop, "reconcile.proxies.queued", "end")
+			if stop.at != "end" {
+				release()
+				mustAdvance(t, stop, "end")
+			}
+			if stop.result != nil {
+				t.Fatal(stop.result)
+			}
+			start()
+			release()
+			drainProxyEvents(t, d)
+
+			if ids := scriptProxyIDs(d, id); len(ids) != 0 {
+				t.Errorf("the replacement runs with the old process's proxies %v", ids)
+			}
+			if ps := d.proxym.ListScoped(scope.Project(path)); len(ps) != 0 {
+				t.Errorf("a proxy to %s still runs beside the replacement", ps[0].TargetURL)
+			}
+		})
 	}
-	parked.Release()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(left) != 0 {
-		t.Errorf("the reload stopped dev and would now start its replacement, but %v is still in place", left)
+}
+
+// drainProxyEvents returns once the proxy event loop has handled everything queued so far.
+func drainProxyEvents(t *testing.T, d *Daemon) {
+	t.Helper()
+	handled := make(chan struct{})
+	d.proxyEvents <- ProxyEvent{Type: ScriptStopped, ScriptID: "no-such-script", handled: handled}
+	select {
+	case <-handled:
+	case <-time.After(settleWindow):
+		t.Fatal("the proxy event loop did not handle its queue")
 	}
 }

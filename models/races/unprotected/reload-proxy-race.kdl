@@ -1,0 +1,59 @@
+// UNPROTECTED VARIANT of ../reload-proxy-race.kdl: the reload removes the script's proxies directly, not
+// through the event queue. `statewalk check` must report the invariant broken
+// (models/races/expect-violations.sh). Counterexample: stop, clean and start; the loop then handles the URL
+// event and creates a proxy to the old port.
+model "unprotected-reload-proxy-race"
+fixture "dev-running-url-event-taken"
+
+actor "daemon" role="daemon"
+
+machine "Reload" {
+    state "Asked" initial=#true observe="has not stopped dev yet"
+    state "Queued" observe="dev is stopped, its proxies are not removed yet"
+    state "Cleaned" observe="stopReconcileScript returned"
+    state "Done" terminal=#true observe="the replacement was started"
+    instance "rl"
+
+    action "stop" environment=#true description="stops dev and removes it from the process manager" {
+        move from="Asked" to="Queued"
+        roles "daemon"
+        effect instance="dev" from="Old" to="Gone"
+    }
+    action "clean" environment=#true description="stops the proxies linked to dev at this moment" {
+        move from="Queued" to="Cleaned"
+        roles "daemon"
+        effect instance="web" from="OldPort" to="Absent"
+    }
+    action "start" environment=#true {
+        move from="Cleaned" to="Done"
+        roles "daemon"
+        effect instance="dev" from="Gone" to="New"
+    }
+}
+
+machine "Event" {
+    state "Taken" initial=#true observe="the loop took it from the queue, parked at proxy.events.url"
+    state "Handled" terminal=#true observe="handleURLDetected returned"
+    instance "url"
+
+    action "handle" environment=#true description="creates the proxy for the URL the old process printed" {
+        move from="Taken" to="Handled"
+        roles "daemon"
+        effect instance="web" from="Absent" to="OldPort"
+    }
+}
+
+machine "Script" {
+    state "Old" initial=#true observe="the process manager holds the old process"
+    state "Gone" observe="the process manager holds nothing under dev"
+    state "New" terminal=#true observe="the process manager holds the replacement"
+    instance "dev"
+}
+
+machine "Proxy" {
+    state "Absent" initial=#true terminal=#true observe="no proxy of the project runs"
+    state "OldPort" terminal=#true observe="a proxy to the old process's URL runs"
+    instance "web"
+}
+
+invariant "no-old-proxy-beside-the-replacement" "dev is New => web is Absent"

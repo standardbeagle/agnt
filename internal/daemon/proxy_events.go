@@ -114,7 +114,13 @@ func (d *Daemon) handleProxyEvents() {
 			debug.Log("daemon", "Received proxy event: type=%d scriptID=%s URL=%s path=%s", event.Type, event.ScriptID, event.URL, event.Path)
 			switch event.Type {
 			case URLDetected:
+				if seams.Enabled {
+					seams.At("proxy.events.url")
+				}
 				d.handleURLDetected(event)
+				if seams.Enabled {
+					seams.At("proxy.events.url.handled")
+				}
 			case ExplicitStart:
 				d.handleExplicitStart(event)
 			case ScriptStopped:
@@ -126,6 +132,9 @@ func (d *Daemon) handleProxyEvents() {
 				d.handleFallbackPortCheck(event)
 			default:
 				debug.Warn("daemon", "Unknown proxy event type: %d", event.Type)
+			}
+			if event.handled != nil {
+				close(event.handled)
 			}
 		}
 	}

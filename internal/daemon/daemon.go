@@ -118,6 +118,7 @@ type ProxyEvent struct {
 	KeepReadiness  bool
 	fallbackScript *script.Entry // original registry entry; reconcile can retire it before the timer fires
 	fallbackStarts int64         // a restart reuses the entry
+	handled        chan struct{} // closed once the event was handled, when set
 }
 
 // DaemonConfig holds configuration for the daemon.
