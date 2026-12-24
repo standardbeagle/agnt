@@ -185,19 +185,8 @@ func runUpgrade(cmd *cobra.Command, args []string) {
 	// Stop the daemon first - critical on Windows to avoid EBUSY errors
 	fmt.Println("\nStopping daemon...")
 	if daemonclient.IsDaemonRunning(socketPath) {
-		if err := daemonclient.StopDaemon(socketPath); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to stop daemon: %v\n", err)
-		}
-		// Wait for daemon to fully exit with retry
-		for i := 0; i < 10; i++ {
-			time.Sleep(500 * time.Millisecond)
-			if !daemonclient.IsDaemonRunning(socketPath) {
-				break
-			}
-		}
-		// Final check
-		if daemonclient.IsDaemonRunning(socketPath) {
-			fmt.Fprintf(os.Stderr, "Error: daemon is still running after stop request.\n")
+		if err := defaultDaemonLifecycle().retire(socketPath); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v; nothing was upgraded.\n", err)
 			fmt.Fprintf(os.Stderr, "Please close any applications using agnt and try again.\n")
 			os.Exit(1)
 		}

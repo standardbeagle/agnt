@@ -208,20 +208,38 @@ func handleDaemonStop(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error
 		}, nil
 	}
 
-	// Stop the daemon
-	if err := daemonclient.StopDaemon(socketPath); err != nil {
+	if err := dt.stopDaemon(socketPath); err != nil {
 		return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon: %v", err))
 	}
 
-	// Close our connection
-	dt.resetClient()
-
-	return nil, DaemonOutput{
-		Running:    false,
+	out := DaemonOutput{
 		SocketPath: socketPath,
 		Success:    true,
 		Message:    "Daemon stopped successfully",
-	}, nil
+	}
+	if daemonclient.IsDaemonRunning(socketPath) {
+		out.Running = true
+		out.Message = "Daemon stopped; another agnt client has already started a new one"
+	}
+	return nil, out, nil
+}
+
+// waitForDaemonExit is a variable so a test can see the wait begin.
+var waitForDaemonExit = daemonclient.WaitForDaemonExit
+
+// stopDaemon asks the daemon to stop and waits for its process to exit. It
+// holds clientMu throughout, so a concurrent tool call waits in ensureConnected
+// instead of starting a new daemon, which would kill the old one mid-stop.
+func (dt *DaemonTools) stopDaemon(socketPath string) error {
+	dt.clientMu.Lock()
+	defer dt.clientMu.Unlock()
+
+	pid := daemonclient.DaemonPID(socketPath)
+	if err := daemonclient.StopDaemon(socketPath); err != nil {
+		return err
+	}
+	dt.resetClientLocked()
+	return waitForDaemonExit(context.Background(), socketPath, pid, daemonclient.DaemonStopBound)
 }
 
 func handleDaemonRestart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, error) {
@@ -232,12 +250,9 @@ func handleDaemonRestart(dt *DaemonTools) (*mcp.CallToolResult, DaemonOutput, er
 
 	// Stop if running
 	if daemonclient.IsDaemonRunning(socketPath) {
-		if err := daemonclient.StopDaemon(socketPath); err != nil {
-			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon: %v", err))
+		if err := dt.stopDaemon(socketPath); err != nil {
+			return fail[DaemonOutput](fmt.Sprintf("failed to stop daemon, not starting a new one: %v", err))
 		}
-
-		// Close our connection
-		dt.resetClient()
 	}
 
 	// Start again

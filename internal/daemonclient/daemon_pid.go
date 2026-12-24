@@ -1,6 +1,8 @@
 package daemonclient
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -35,17 +37,44 @@ func DaemonPID(socketPath string) int {
 	return pid
 }
 
-// daemonGone reports whether the daemon on socketPath has stopped: nothing
-// accepts on the socket and its process (pid, 0 when unknown) has exited.
-func daemonGone(socketPath string, pid int) bool {
-	if IsRunning(socketPath) {
-		return false
+// OldDaemonGone is the one rule for "the daemon that was asked to stop is
+// gone": its process, whose pid was read before the request, has exited.
+//
+// The socket says nothing about that process. It closes seconds before the
+// process exits, and any client may open it again right after with a new
+// daemon, so a caller that waited for it to stay silent reported a stopped
+// daemon as still running (models/races/daemon-replace-race.kdl). Only when the
+// pid is unknown (0) is a silent socket the best answer there is.
+func OldDaemonGone(pid int, alive func(pid int) bool, answers func() bool) bool {
+	if pid > 0 {
+		return !alive(pid)
 	}
-	return pid <= 0 || !ProcessAlive(pid)
+	return !answers()
 }
 
-// stopWaitPoll is how often CleanupZombieDaemonsAfterStop re-checks a stopping
-// daemon. A variable so tests can shorten it.
+// WaitForDaemonExit waits for the daemon that ran as pid on socketPath (from
+// DaemonPID, read before it was asked to stop) to be gone, by OldDaemonGone. It
+// gives up when ctx ends or after bound. Nothing may start a daemon on the
+// socket before it returns nil: the start kills the old one mid-stop.
+func WaitForDaemonExit(ctx context.Context, socketPath string, pid int, bound time.Duration) error {
+	deadline := time.NewTimer(bound)
+	defer deadline.Stop()
+	ticker := time.NewTicker(stopWaitPoll)
+	defer ticker.Stop()
+	for !OldDaemonGone(pid, ProcessAlive, func() bool { return IsRunning(socketPath) }) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return fmt.Errorf("the old daemon is still running on %s %s after it was asked to stop", socketPath, bound)
+		case <-ticker.C:
+		}
+	}
+	return nil
+}
+
+// stopWaitPoll is how often a stopping daemon is checked again. A variable so
+// tests can shorten it.
 var stopWaitPoll = 100 * time.Millisecond
 
 // CleanupZombieDaemonsAfterStop is CleanupZombieDaemons for a caller that is
