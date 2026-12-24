@@ -478,6 +478,13 @@ func newFallbackTestDaemon(t *testing.T) (*Daemon, string) {
 	return daemon, tmpDir
 }
 
+// writeFallbackConfig declares one script-linked proxy with a fallback-port, as
+// the check reads the project's config again before it creates the proxy.
+func writeFallbackConfig(t *testing.T, dir, proxyName, script string, port int) {
+	t.Helper()
+	writeConfig(t, dir, fmt.Sprintf("proxies {\n    %s {\n        script %q\n        fallback-port %d\n    }\n}\n", proxyName, script, port))
+}
+
 // countStartupEntriesByEvent returns the number of startupErrorStore entries
 // with the given event type.
 func countStartupEntriesByEvent(daemon *Daemon, eventType string) int {
@@ -536,11 +543,61 @@ func TestFallbackReschedulesForRestartedScript(t *testing.T) {
 	}
 }
 
+// TestFallbackCheckFollowsAReload forces: check scheduled, config reloaded,
+// check handled. The check must not act on the config it was scheduled with.
+func TestFallbackCheckFollowsAReload(t *testing.T) {
+	const scripts = "scripts {\n    dev {\n        run \"true\"\n    }\n    api {\n        run \"true\"\n    }\n}\n"
+	web := func(body string) string { return scripts + "proxies {\n    web {\n" + body + "    }\n}\n" }
+	for _, tc := range []struct{ name, reloaded, target string }{
+		{"proxy removed", scripts, ""},
+		{"fallback-port removed", web("        script \"dev\"\n"), ""},
+		{"linked to another script", web("        script \"api\"\n        fallback-port 18091\n"), ""},
+		{"fallback-port changed", web("        script \"dev\"\n        fallback-port 18092\n"), "http://localhost:18092"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, dir := newFallbackTestDaemon(t)
+			d.fallbackCheckDelay = time.Hour // the reload's own check must not fire during the test
+			if _, err := d.scriptRegistry.Register("dev", dir, scriptConfigToEntry(&config.ScriptConfig{Run: "true"})); err != nil {
+				t.Fatal(err)
+			}
+			writeConfig(t, dir, web("        script \"dev\"\n        fallback-port 18091\n"))
+			cfg, err := config.LoadAllowedConfig(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			queue := &Daemon{ctx: t.Context(), scriptRegistry: d.scriptRegistry, proxyEvents: make(chan ProxyEvent, 1)}
+			queue.scheduleFallbackPortChecks(t.Context(), cfg, dir, nil)
+
+			writeConfig(t, dir, tc.reloaded)
+			if _, err := d.ReconcileProjectConfig(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case event := <-queue.proxyEvents:
+				d.handleFallbackPortCheck(event)
+			case <-time.After(2 * time.Second):
+				t.Fatal("fallback check not queued")
+			}
+
+			target := ""
+			if p, ok := d.exactProxy(makeProcessID(dir, "web")); ok {
+				target = p.Stats().TargetURL
+			}
+			if target != tc.target {
+				t.Errorf("fallback proxy targets %q, want %q", target, tc.target)
+			}
+			skipped := countStartupEntriesByEvent(d, "startup_proxy_fallback_skipped_config_changed")
+			if want := tc.target == ""; (skipped == 1) != want {
+				t.Errorf("%d skip entries, want one: %v", skipped, want)
+			}
+		})
+	}
+}
+
 // TestProxyEvent_HandleFallbackPortCheck_CreatesProxy verifies that a
 // FallbackPortCheck event with no pre-existing proxy creates a proxy targeting
 // localhost:<fallback-port> and records a startup_proxy_fallback_used entry.
 func TestProxyEvent_HandleFallbackPortCheck_CreatesProxy(t *testing.T) {
-	t.Parallel()
 	daemon, tmpDir := newFallbackTestDaemon(t)
 
 	proxyName := "dev"
@@ -550,6 +607,7 @@ func TestProxyEvent_HandleFallbackPortCheck_CreatesProxy(t *testing.T) {
 		Script:       scriptName,
 		FallbackPort: 8080,
 	}
+	writeFallbackConfig(t, tmpDir, proxyName, scriptName, 8080)
 
 	daemon.handleFallbackPortCheck(ProxyEvent{
 		Type:      FallbackPortCheck,
@@ -598,12 +656,12 @@ func TestProxyEvent_HandleFallbackPortCheck_CreatesProxy(t *testing.T) {
 }
 
 func TestProxyEvent_HandleFallbackPortCheck_PreservesProcessIncidentOwner(t *testing.T) {
-	t.Parallel()
 	daemon, tmpDir := newFallbackTestDaemon(t)
 
 	scriptID := makeProcessID(tmpDir, "dev")
 	daemon.registerIncidentProcessOwner(scriptID, "owned-session")
 	processOwner, _ := daemon.incidentProcessOwner.Load(scriptID)
+	writeFallbackConfig(t, tmpDir, "web", "dev", 8080)
 
 	daemon.handleFallbackPortCheck(ProxyEvent{
 		Type:      FallbackPortCheck,
@@ -794,7 +852,6 @@ func TestProxyEvent_HandleFallbackPortCheck_InvalidEvent(t *testing.T) {
 // proxy name does NOT skip. The skip must be scoped to the specific proxy
 // name, not to "any proxy tracked under this script".
 func TestProxyEvent_HandleFallbackPortCheck_SiblingProxyDoesNotSkip(t *testing.T) {
-	t.Parallel()
 	daemon, tmpDir := newFallbackTestDaemon(t)
 
 	scriptName := "web"
@@ -815,6 +872,7 @@ func TestProxyEvent_HandleFallbackPortCheck_SiblingProxyDoesNotSkip(t *testing.T
 	// Fire a FallbackPortCheck for a DIFFERENT proxy name ("api") linked to
 	// the same script. It must create its own fallback proxy rather than
 	// skipping because a sibling already exists.
+	writeFallbackConfig(t, tmpDir, "api", scriptName, 8081)
 	daemon.handleFallbackPortCheck(ProxyEvent{
 		Type:      FallbackPortCheck,
 		ScriptID:  scriptID,
@@ -843,7 +901,6 @@ func TestProxyEvent_HandleFallbackPortCheck_SiblingProxyDoesNotSkip(t *testing.T
 // TestProxyEvent_HandleFallbackPortCheck_CustomHost verifies that the Host
 // field on the proxy config is honored when building the target URL.
 func TestProxyEvent_HandleFallbackPortCheck_CustomHost(t *testing.T) {
-	t.Parallel()
 	daemon, tmpDir := newFallbackTestDaemon(t)
 
 	proxyCfg := &config.ProxyConfig{
@@ -851,6 +908,7 @@ func TestProxyEvent_HandleFallbackPortCheck_CustomHost(t *testing.T) {
 		FallbackPort: 9090,
 		Host:         "127.0.0.1",
 	}
+	writeConfig(t, tmpDir, "proxies {\n    api {\n        script \"dev\"\n        fallback-port 9090\n        host \"127.0.0.1\"\n    }\n}\n")
 
 	daemon.handleFallbackPortCheck(ProxyEvent{
 		Type:      FallbackPortCheck,
