@@ -1,0 +1,105 @@
+// UNPROTECTED VARIANT of ../upgrade-lock-race.kdl: the lock was a file created with O_EXCL. An upgrade that
+// found it failed at once, a killed upgrade left it behind, and one older than 5 minutes was removed by
+// whoever judged it stale. `statewalk check` must report `one-upgrade-at-a-time` and `nobody-fails` broken
+// (models/races/expect-violations.sh): acquire, refused; and killed, seesStale twice, breaks twice.
+model "unprotected-upgrade-lock-race"
+fixture "older-daemon-running"
+
+actor "client" role="client"
+
+machine "Daemon" {
+    state "Older" initial=#true observe="answers with the older version"
+    state "Stopping" observe="asked to stop: its socket is closed, its process is stopping its work"
+    state "Down" observe="stopped: its process has exited"
+    state "Current" terminal=#true observe="answers with the new version"
+    instance "d"
+
+    action "exits" environment=#true description="finishes stopping" {
+        move from="Stopping" to="Down"
+        roles "client"
+    }
+}
+
+machine "Lock" {
+    state "Free" initial=#true terminal=#true observe="no upgrade holds the lock"
+    state "Held" observe="an upgrade holds the lock"
+    state "Stale" terminal=#true observe="the lock file of a killed upgrade"
+    instance "l"
+}
+
+machine "Upgrade" {
+    state "Asked" initial=#true observe="its client saw the older daemon"
+    state "Holding" observe="holds the lock; about to read the daemon's version"
+    state "Waiting" observe="holds the lock; waits for the old daemon's process to exit"
+    state "Replacing" observe="holds the lock; about to start the new daemon"
+    state "Done" terminal=#true observe="returned: the daemon is current"
+    state "Killed" terminal=#true observe="its process was killed while it held the lock"
+    state "SawStale" observe="judged the lock file stale, has not removed it yet"
+    state "Failed" terminal=#true observe="returned: upgrade already in progress"
+    instance "ua"
+    instance "u1"
+    instance "u2"
+
+    action "acquire" environment=#true description="takes the free lock (at once, or after waiting for it)" {
+        move from="Asked" to="Holding"
+        roles "client"
+        requires "l is Free" bound=#true
+        effect instance="l" from="Free" to="Held"
+    }
+    action "refused" environment=#true description="the lock file exists: gives up at once" {
+        move from="Asked" to="Failed"
+        roles "client"
+        requires "l in (Held, Stale)" bound=#true
+    }
+    action "seesStale" environment=#true description="the lock file is older than 5 minutes" {
+        move from="Asked" to="SawStale"
+        roles "client"
+        requires "l is Stale" bound=#true
+    }
+    action "breaks" environment=#true description="removes the lock file, whoever's it is by now, and creates its own" {
+        move from="SawStale" to="Holding"
+        roles "client"
+        effect instance="l" from="Stale" to="Held"
+        effect instance="l" from="Free" to="Held"
+    }
+    action "stopOld" environment=#true description="the daemon is older: asks it to stop" {
+        move from="Holding" to="Waiting"
+        roles "client"
+        requires "d is Older" bound=#true
+        effect instance="d" from="Older" to="Stopping"
+    }
+    action "findsSilence" environment=#true description="nothing answers: a killed upgrade had stopped it, or it is still stopping" {
+        move from="Holding" to="Waiting"
+        roles "client"
+        requires "d in (Stopping, Down)" bound=#true
+    }
+    action "seesExit" environment=#true description="the old daemon's process has exited" {
+        move from="Waiting" to="Replacing"
+        roles "client"
+        requires "d in (Down, Current)" bound=#true
+    }
+    action "findsCurrent" environment=#true description="another upgrade has finished: nothing to do; releases the lock" {
+        move from="Holding" to="Done"
+        roles "client"
+        requires "d is Current" bound=#true
+        effect instance="l" from="Held" to="Free"
+    }
+    action "startNew" environment=#true description="starts the new daemon (or reaches one already there); releases the lock" {
+        move from="Replacing" to="Done"
+        roles "client"
+        effect instance="d" from="Down" to="Current"
+        effect instance="l" from="Held" to="Free"
+    }
+    action "killed" environment=#true description="the process holding the lock is killed" {
+        move from="Holding" to="Killed"
+        move from="Waiting" to="Killed"
+        move from="Replacing" to="Killed"
+        roles "client"
+        requires "self == ua" bound=#true
+        effect instance="l" from="Held" to="Stale"
+    }
+}
+
+invariant "one-upgrade-at-a-time" "count(Upgrade, Holding, Waiting, Replacing) <= 1"
+invariant "no-start-over-a-stopping-daemon" "count(Upgrade, Replacing) > 0 => d in (Down, Current)"
+invariant "nobody-fails" "count(Upgrade, Failed) == 0"
