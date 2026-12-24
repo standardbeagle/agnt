@@ -708,12 +708,13 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 	}
 
 	// Stop each proxy
-	var stillRunning []string
+	var stopped []string
 	for _, proxyID := range proxyIDs {
 		debug.Log("daemon", "Stopping proxy %s (script: %s)", proxyID, event.ScriptID)
 		err := d.proxym.Stop(d.ctx, proxyID)
 		if err == nil {
 			d.retireIncidentProxyOwner(proxyID)
+			stopped = append(stopped, proxyID)
 			continue
 		}
 		// Already gone is success for a teardown intent, not a failure. The
@@ -724,26 +725,29 @@ func (d *Daemon) handleScriptStopped(event ProxyEvent) {
 		// agent is noise; treat idempotent teardown as done.
 		if errors.Is(err, proxy.ErrProxyNotFound) {
 			d.retireIncidentProxyOwner(proxyID)
+			stopped = append(stopped, proxyID)
 			debug.Log("daemon", "Proxy %s already stopped (script: %s)", proxyID, event.ScriptID)
 			continue
 		}
 		debug.Warn("daemon", "Failed to stop proxy %s: %v", proxyID, err)
 		d.recordStartupEntry(event.ScriptID, "", "warning", "proxy_stop_failed",
 			fmt.Sprintf("failed to stop proxy %s on script stop: %v", proxyID, err), 0)
-		if _, registered := d.exactProxy(proxyID); registered {
-			stillRunning = append(stillRunning, proxyID)
-		} else {
+		if _, registered := d.exactProxy(proxyID); !registered {
 			d.retireIncidentProxyOwner(proxyID)
+			stopped = append(stopped, proxyID)
 		}
 	}
 
-	// Clear tracking, but keep a proxy that failed to stop linked to its
-	// script: it still holds its port, and dropping the link would leave later
-	// script-stop events and restarts unable to reach it.
-	d.clearScriptProxies(event.ScriptID)
-	for _, proxyID := range stillRunning {
-		d.trackScriptProxy(event.ScriptID, proxyID)
+	if seams.Enabled {
+		seams.At("proxy.events.stopped.unlink")
 	}
+	// Unlink only what was stopped. A proxy that failed to stop still holds its
+	// port, and one a replacement got meanwhile is its own: without the link,
+	// later script-stop events and restarts could not reach either.
+	for _, proxyID := range stopped {
+		d.untrackScriptProxy(proxyID)
+	}
+	d.forgetScriptHealth(event.ScriptID)
 }
 
 // FlushScriptProxyConnections closes idle connections on all proxies linked to a script.
@@ -843,13 +847,17 @@ func (d *Daemon) clearScriptProxies(scriptID string) {
 	}
 	d.scriptProxyMu.Unlock()
 
+	d.forgetScriptHealth(scriptID)
+	debug.Log("daemon", "Cleared proxy tracking for script %s", scriptID)
+}
+
+func (d *Daemon) forgetScriptHealth(scriptID string) {
 	if d.healthTracker != nil {
 		d.healthTracker.Forget(scriptID)
 	}
 	if d.outageClassifier != nil {
 		d.outageClassifier.Forget(scriptID)
 	}
-	debug.Log("daemon", "Cleared proxy tracking for script %s", scriptID)
 }
 
 // makeProxyIDFromURL creates a unique proxy ID from project path, proxy name, and URL.

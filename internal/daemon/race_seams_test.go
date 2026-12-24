@@ -575,6 +575,28 @@ func TestRaceReloadDropsProxiesBeforeTheReplacementStarts(t *testing.T) {
 	}
 }
 
+// The cleanup after a script's stop used to unlink every proxy the script had by the time it finished,
+// also one a replacement got while the old ones were being stopped. Later stops then did not reach it.
+func TestRaceScriptStopKeepsTheReplacementsProxyLinked(t *testing.T) {
+	w := raceWorldFor(t)
+	defer w.close()
+	d := newDriverDaemon(w, DaemonConfig{})
+	const id = "stopped-script"
+	d.trackScriptProxy(id, "old-proxy")
+	seams.Arm("proxy.events.stopped.unlink", 1)
+	d.emitScriptStopped(id)
+	loop, err := seams.Expect(nil, "proxy.events.stopped.unlink", settleWindow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.trackScriptProxy(id, "new-proxy")
+	loop.Release()
+	drainProxyEvents(t, d)
+	if ids := scriptProxyIDs(d, id); len(ids) != 1 || ids[0] != "new-proxy" {
+		t.Errorf("linked proxies %v, want only new-proxy", ids)
+	}
+}
+
 // drainProxyEvents returns once the proxy event loop has handled everything queued so far.
 func drainProxyEvents(t *testing.T, d *Daemon) {
 	t.Helper()
