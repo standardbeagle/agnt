@@ -258,8 +258,10 @@ func (d *Daemon) shimRunOneShot(ctx context.Context, req *protocol.ShimExecReque
 	result, err := d.hub.ProcessManager().StartOrReuse(ctx, procCfg)
 	if err != nil {
 		// The shell's PATH may have it. Not while a watch is stopped for the
-		// command: postNote restarts it before the shell could run anything.
-		if postNote == nil && errors.Is(err, exec.ErrNotFound) {
+		// command: postNote restarts it before the shell could run anything. Nor
+		// for a rerouted one: the shell would run it in the directory the rule
+		// keeps it out of.
+		if postNote == nil && rerouteDir == "" && errors.Is(err, exec.ErrNotFound) {
 			return passthroughResponse()
 		}
 		return shimErrorResponse(cmdline, err)

@@ -398,6 +398,32 @@ func TestRouteShim_CommandTheDaemonCannotFindPasses(t *testing.T) {
 	}
 }
 
+// A rerouted command must not fall back to the shell, which would run it in the
+// directory the rule keeps it out of.
+func TestRouteShim_ReroutedCommandTheDaemonCannotFindIsAnError(t *testing.T) {
+	// No t.Parallel(): changes PATH.
+	project := shimTestProject(t, `shims {
+    rules {
+        elsewhere {
+            match "npm run build"
+            action "reroute"
+            dir "other"
+        }
+    }
+}
+`)
+	require.NoError(t, os.MkdirAll(filepath.Join(project, "other"), 0o755))
+	d := shimTestDaemon(t)
+	activeSession(t, d.sessionRegistry, "shim-reroute", project, "")
+	t.Setenv("PATH", t.TempDir())
+	resp := d.routeShim(context.Background(), &protocol.ShimExecRequest{
+		ProjectPath: project, Command: "npm", Args: []string{"run", "build"},
+	})
+	assert.Equal(t, "handled", resp.Action)
+	assert.Equal(t, 1, resp.ExitCode)
+	assert.NotEmpty(t, resp.Message)
+}
+
 // TestShimExecProtocolRoundTrip exercises the full socket path: client
 // ShimExec → hub SHIM EXEC handler → JSON response.
 func TestShimExecProtocolRoundTrip(t *testing.T) {
